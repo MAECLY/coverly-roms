@@ -479,6 +479,9 @@ fn choose(
             order.insert(0, release);
         }
     }
+    // A fill never picks an animated image on its own (art slots D12):
+    // they follow every static one, and one left first is never auto.
+    order.sort_by_key(|&i| cands[i].animated);
     let reason = explain(
         opts.strategy,
         ctx,
@@ -493,7 +496,7 @@ fn choose(
         .map(|&i| cands[i].clone())
         .collect();
     let c = confidence(&chosen);
-    if c >= opts.auto_threshold && note.is_none() {
+    if c >= opts.auto_threshold && note.is_none() && !chosen.animated {
         (
             PlanAction::Auto {
                 chosen,

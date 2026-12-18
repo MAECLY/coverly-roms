@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "page": 0,
+  "total": 1,
+  "limit": 50,
+  "data": [
+    {
+      "id": 4001,
+      "score": 5,
+      "style": "alternate",
+      "width": 920,
+      "height": 430,
+      "nsfw": false,
+      "humor": false,
+      "epilepsy": false,
+      "mime": "image/png",
+      "url": "{{BASE}}/cdn/grid/4001.png",
+      "thumb": "{{BASE}}/cdn/thumb/4001.png",
+      "upvotes": 5,
+      "downvotes": 0
+    }
+  ]
+}

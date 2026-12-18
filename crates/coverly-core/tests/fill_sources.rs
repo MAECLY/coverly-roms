@@ -907,3 +907,33 @@ mod embedded {
         assert!(alts.iter().all(|c| c.source != ID), "{alts:?}");
     }
 }
+
+#[test]
+fn settings_reach_the_request() {
+    let w = world();
+    let keys = sgdb_key();
+    let profile = common::profile("anbernic-stock");
+    let db = SystemDb::builtin();
+    let scan = scan_library(w.lib.path(), &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &[Media::Cover]);
+    let mut s = settings(StrategyKind::Popularity);
+    s.sgdb.nsfw = true;
+    w.env(&keys).plan(
+        w.lib.path(),
+        &profile,
+        &db,
+        &art,
+        &s,
+        &NoProgress,
+        &AtomicBool::new(false),
+    );
+    let grids: Vec<String> = w
+        .server
+        .requests()
+        .into_iter()
+        .map(|r| r.path)
+        .filter(|p| p.contains("/grids/"))
+        .collect();
+    assert!(!grids.is_empty());
+    assert!(grids.iter().all(|p| p.contains("nsfw=any")), "{grids:?}");
+}

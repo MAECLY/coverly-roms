@@ -201,6 +201,18 @@ impl Media {
         }
     }
 
+    /// The SteamGridDB asset family that serves it, if any.
+    pub fn sgdb_family(self) -> Option<crate::sources::steamgriddb::SgdbFamily> {
+        use crate::sources::steamgriddb::SgdbFamily;
+        match self {
+            Media::Cover | Media::CoverWide | Media::CoverSquare => Some(SgdbFamily::Grids),
+            Media::Background => Some(SgdbFamily::Heroes),
+            Media::Logo => Some(SgdbFamily::Logos),
+            Media::Icon => Some(SgdbFamily::Icons),
+            Media::Screenshot | Media::Title => None,
+        }
+    }
+
     /// Always written as PNG whatever the output format: it carries
     /// transparency.
     pub fn needs_alpha(self) -> bool {

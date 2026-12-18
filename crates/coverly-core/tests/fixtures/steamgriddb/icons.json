@@ -1,0 +1,36 @@
+{
+  "success": true,
+  "page": 0,
+  "total": 2,
+  "limit": 50,
+  "data": [
+    {
+      "id": 5001,
+      "score": 2,
+      "style": "official",
+      "width": 256,
+      "height": 256,
+      "nsfw": false,
+      "humor": false,
+      "epilepsy": false,
+      "mime": "image/png",
+      "url": "{{BASE}}/cdn/icon/5001.png",
+      "upvotes": 2,
+      "downvotes": 0
+    },
+    {
+      "id": 5002,
+      "score": 9,
+      "style": "official",
+      "width": 32,
+      "height": 32,
+      "nsfw": false,
+      "humor": false,
+      "epilepsy": false,
+      "mime": "image/vnd.microsoft.icon",
+      "url": "{{BASE}}/cdn/icon/5002.ico",
+      "upvotes": 9,
+      "downvotes": 0
+    }
+  ]
+}

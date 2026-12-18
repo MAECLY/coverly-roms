@@ -1,0 +1,15 @@
+{
+  "success": true,
+  "data": [
+    { "id": 1, "url": "https://evil.example/logo/1.png", "mime": "image/png" },
+    {
+      "id": 2,
+      "url": "{{BASE}}/cdn/logo/2.png",
+      "thumb": "https://evil.example/t/2.png",
+      "mime": "image/png"
+    },
+    { "id": 3, "url": "{{BASE}}/cdn/logo/3\u202e.png", "mime": "image/png" },
+    { "id": 4, "url": "{{BASE}}/cdn/logo/4.png", "mime": "image/jpeg" },
+    { "id": 5, "url": "{{BASE}}/cdn/logo/5.png", "mime": "image/png" }
+  ]
+}

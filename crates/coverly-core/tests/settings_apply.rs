@@ -607,3 +607,28 @@ fn fill_settings_carry_sgdb() {
     s.sources.steamgriddb.styles.heroes = vec!["material".into()];
     assert_eq!(s.fill_settings().sgdb, s.sources.steamgriddb);
 }
+
+#[test]
+fn a_fill_plan_never_picks_an_animated_candidate() {
+    let lib = tempfile::TempDir::new().unwrap();
+    let animated = Candidate {
+        animated: true,
+        votes: Some(Votes { up: 99, down: 0 }),
+        ..cand("Final Fantasy (Europe)")
+    };
+    let still = cand("Final Fantasy (Europe) (Rev 1)");
+    let action = one_rom_action(
+        lib.path(),
+        vec![animated.clone(), still],
+        &PlanOptions::default(),
+    );
+    match action {
+        PlanAction::Auto { chosen, .. } | PlanAction::Review { chosen, .. } => {
+            assert!(!chosen.animated, "{chosen:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+    // Only an animated image: never auto.
+    let action = one_rom_action(lib.path(), vec![animated], &PlanOptions::default());
+    assert!(!matches!(action, PlanAction::Auto { .. }), "{action:?}");
+}

@@ -318,13 +318,26 @@ impl FillEnv<'_> {
     /// The sources of this job; `refresh` ignores cached listings and
     /// `ttl_secs` is how long a libretro index stays fresh.
     pub fn sources(&self, refresh: bool, ttl_secs: i64) -> Sources<'_> {
+        self.sources_with(refresh, ttl_secs, &crate::settings::SgdbSettings::default())
+    }
+
+    /// [`FillEnv::sources`] with the SteamGridDB settings (styles,
+    /// animated, content filters) of the user (art slots spec D25).
+    pub fn sources_with(
+        &self,
+        refresh: bool,
+        ttl_secs: i64,
+        sgdb: &crate::settings::SgdbSettings,
+    ) -> Sources<'_> {
         let mut sg = SgdbConfig {
             base: self.endpoints.steamgriddb.clone(),
             ..SgdbConfig::default()
-        };
+        }
+        .with_settings(sgdb);
         if refresh {
             sg.search_ttl_secs = 0;
             sg.grids_ttl_secs = 0;
+            sg.stable_ttl_secs = 0;
         }
         Sources {
             libretro: self.libretro(refresh, ttl_secs),
@@ -399,7 +412,8 @@ impl FillEnv<'_> {
             },
         )
         .with_overrides(&overrides);
-        let all = self.sources(settings.refresh, settings.index_ttl_secs);
+        let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
+        all.steamgriddb.set_languages(&settings.languages);
         let (sources, skipped) = all.enabled(&settings.sources);
         let gopts = GatherOptions {
             consensus: settings.strategy == StrategyKind::Popularity,
@@ -489,7 +503,8 @@ impl FillEnv<'_> {
         settings: &FillSettings,
     ) -> Result<Vec<Candidate>, ArtError> {
         let q = clean_query(query)?;
-        let all = self.sources(settings.refresh, settings.index_ttl_secs);
+        let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
+        all.steamgriddb.set_languages(&settings.languages);
         let (sources, _) = all.enabled(&settings.sources);
         if sources.is_empty() {
             return Ok(Vec::new());

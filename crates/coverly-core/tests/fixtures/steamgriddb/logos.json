@@ -1,0 +1,80 @@
+{
+  "success": true,
+  "page": 0,
+  "total": 4,
+  "limit": 50,
+  "data": [
+    {
+      "id": 7001,
+      "score": 12,
+      "style": "custom",
+      "width": 800,
+      "height": 310,
+      "nsfw": false,
+      "humor": false,
+      "epilepsy": false,
+      "mime": "image/png",
+      "language": "en",
+      "url": "{{BASE}}/cdn/logo/7001.png",
+      "thumb": "{{BASE}}/cdn/logo_thumb/7001.png",
+      "upvotes": 12,
+      "downvotes": 0,
+      "author": {
+        "name": "  Pixel Smith  ",
+        "steam64": "76561190000000001",
+        "avatar": "https://avatars.example/a.jpg"
+      }
+    },
+    {
+      "id": 7002,
+      "score": 3,
+      "style": "official",
+      "width": 640,
+      "height": 248,
+      "nsfw": false,
+      "humor": false,
+      "epilepsy": false,
+      "mime": "image/png",
+      "language": "en",
+      "url": "{{BASE}}/cdn/logo/7002.png",
+      "thumb": "{{BASE}}/cdn/logo_thumb/7002.png",
+      "upvotes": 3,
+      "downvotes": 0,
+      "author": {
+        "name": "Logo Keeper",
+        "steam64": "76561190000000002",
+        "avatar": "https://avatars.example/b.jpg"
+      }
+    },
+    {
+      "id": 7003,
+      "score": 1,
+      "style": "white",
+      "width": 800,
+      "height": 300,
+      "nsfw": false,
+      "humor": true,
+      "epilepsy": false,
+      "mime": "image/png",
+      "language": "en",
+      "url": "{{BASE}}/cdn/logo/7003.png",
+      "upvotes": 1,
+      "downvotes": 0
+    },
+    {
+      "id": 7004,
+      "score": 2,
+      "style": "official",
+      "width": 800,
+      "height": 300,
+      "nsfw": false,
+      "humor": false,
+      "epilepsy": false,
+      "mime": "image/png",
+      "language": "ja",
+      "url": "{{BASE}}/cdn/logo/7004.png",
+      "upvotes": 3,
+      "downvotes": 0
+    }
+  ]
+}
