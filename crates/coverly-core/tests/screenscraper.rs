@@ -110,6 +110,8 @@ fn run(
         size: 16,
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
+        ext_ids: &[],
+        max_assets: 5,
     })
 }
 
@@ -231,6 +233,8 @@ fn requests_are_spaced_by_the_min_interval() {
             size: 16,
             file_name: file,
             rom_path: None,
+            ext_ids: &[],
+            max_assets: 5,
         })
         .unwrap();
     }
@@ -270,6 +274,8 @@ fn maxthreads_from_ssuser_set_the_thread_count() {
         size: 16,
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
+        ext_ids: &[],
+        max_assets: 5,
     })
     .unwrap();
     assert_eq!(src.threads(), 3);
@@ -317,6 +323,8 @@ fn a_reached_quota_skips_screenscraper_for_the_run() {
         size: 16,
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
+        ext_ids: &[],
+        max_assets: 5,
     };
     src.candidates(&q).unwrap();
     // A cached game needs no request; a title search does, and is refused.
@@ -403,6 +411,8 @@ fn a_system_without_a_screenscraper_id_is_unavailable() {
             size: 0,
             file_name: "x.p8",
             rom_path: None,
+            ext_ids: &[],
+            max_assets: 5,
         })
         .unwrap_err();
     assert!(matches!(e, SourceError::SystemUnavailable { .. }));
@@ -533,6 +543,8 @@ fn odd_run(w: &W) -> SourceError {
         size: 16,
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
+        ext_ids: &[],
+        max_assets: 5,
     })
     .unwrap_err()
 }
@@ -616,6 +628,8 @@ fn the_last_quota_is_what_the_latest_answer_said() {
         size: 16,
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
+        ext_ids: &[],
+        max_assets: 5,
     })
     .unwrap();
     assert_eq!(
@@ -906,6 +920,8 @@ fn a_typex_cover_is_the_flyer() {
             size: 0,
             file_name: "Raiden IV (Type X)",
             rom_path: None,
+            ext_ids: &[],
+            max_assets: 5,
         })
         .unwrap();
     assert_eq!(c.len(), 1, "{c:?}");

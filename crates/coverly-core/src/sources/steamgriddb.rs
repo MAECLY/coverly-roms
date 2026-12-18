@@ -372,6 +372,7 @@ impl<'a> SteamGridDbSource<'a> {
             votes: Some(g.votes()),
             consensus: 0,
             origin: Some(origin.trim_end().to_string()),
+            ..Default::default()
         })
     }
 

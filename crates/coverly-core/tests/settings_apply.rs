@@ -129,6 +129,7 @@ fn cand(name: &str) -> Candidate {
         votes: None,
         consensus: 0,
         origin: None,
+        ..Default::default()
     }
 }
 

@@ -65,6 +65,8 @@ fn query<'a>(
         size: 0,
         file_name: stem,
         rom_path: None,
+        ext_ids: &[],
+        max_assets: 5,
     }
 }
 

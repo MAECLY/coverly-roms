@@ -66,6 +66,8 @@ fn real_m6_steamgriddb_key_finds_voted_covers() {
                 size: 0,
                 file_name: title,
                 rom_path: None,
+                ext_ids: &[],
+                max_assets: 5,
             })
             .unwrap();
         eprintln!(
@@ -116,6 +118,8 @@ fn real_m6_screenscraper_dev_credentials_find_box_art() {
             size: 0,
             file_name: "Sonic The Hedgehog (USA, Europe).md",
             rom_path: None,
+            ext_ids: &[],
+            max_assets: 5,
         })
         .unwrap();
     eprintln!("{} covers; threads {}", c.len(), src.threads());

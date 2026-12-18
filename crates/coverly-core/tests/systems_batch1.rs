@@ -453,6 +453,8 @@ fn cover_lookup_finds_batch_systems() {
             size: 0,
             file_name: stem,
             rom_path: None,
+            ext_ids: &[],
+            max_assets: 5,
         })
         .unwrap();
     assert_eq!(
@@ -995,6 +997,8 @@ fn model2_and_model3_covers_use_the_mame_folder() {
                 size: 0,
                 file_name: stem,
                 rom_path: None,
+                ext_ids: &[],
+                max_assets: 5,
             })
             .unwrap();
         assert_eq!(

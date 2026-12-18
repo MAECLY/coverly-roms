@@ -509,6 +509,8 @@ impl FillEnv<'_> {
             size: 0,
             file_name: &q,
             rom_path: None,
+            ext_ids: &[],
+            max_assets: 5,
         };
         let mut found = Vec::new();
         for source in &sources {

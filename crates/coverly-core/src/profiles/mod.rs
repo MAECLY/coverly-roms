@@ -128,10 +128,13 @@ pub enum ProfileFolder {
 /// `cover-square`, `background`, `logo`, `icon`, `screenshot`, `title`):
 /// settings, the webview and the library store read them. Never rename.
 /// The declaration order is the display order and the `BTreeMap` order.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Media {
     /// Box art (front cover).
+    #[default]
     Cover,
     /// Wide cover (Steam's horizontal capsule, about 2.14:1).
     CoverWide,

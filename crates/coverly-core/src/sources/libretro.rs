@@ -436,6 +436,7 @@ impl<'a> LibretroSource<'a> {
             votes: None,
             consensus: 0,
             origin: None,
+            ..Default::default()
         }
     }
 }
@@ -598,6 +599,8 @@ mod tests {
                     size: 0,
                     file_name: stem,
                     rom_path: None,
+                    ext_ids: &[],
+                    max_assets: 5,
                 })
                 .unwrap();
             let has = src.has_name(nds, Media::Cover, stem).unwrap();

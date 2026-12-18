@@ -352,6 +352,8 @@ mod embedded {
                 size: 0,
                 file_name: &file_name,
                 rom_path: Some(path),
+                ext_ids: &[],
+                max_assets: 5,
             })
             .unwrap()
     }
@@ -512,6 +514,8 @@ mod embedded {
                 size: 0,
                 file_name: "Game.vpk",
                 rom_path: None,
+                ext_ids: &[],
+                max_assets: 5,
             })
             .unwrap();
         assert!(none.is_empty());

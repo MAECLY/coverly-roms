@@ -19,10 +19,13 @@ use crate::systems::System;
 
 /// How a candidate matched the ROM, weakest first (the derived order is
 /// the ranking order).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum MatchKind {
     /// Similar title by fuzzy score.
+    #[default]
     Fuzzy,
     /// Same normalised title, any region or revision.
     TitleExact,
@@ -47,7 +50,7 @@ impl Votes {
 }
 
 /// One image a source offers for a ROM and media.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Candidate {
     /// Source id, e.g. `libretro`.
     pub source: String,
@@ -69,6 +72,67 @@ pub struct Candidate {
     /// Where it came from inside the source (e.g. `game 5248 · grid 80211`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// A small preview of the image (SteamGridDB `thumb`), same host rules
+    /// as `url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_url: Option<String>,
+    /// The source's style name (SteamGridDB `official`, `blurred`…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// Width and height as the source reports them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u32, u32)>,
+    /// An animated image (WebP, APNG or GIF): fills never pick one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub animated: bool,
+    /// The uploader's display name only (never an account id or avatar).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// Two-letter language of the image (logos).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The source's id of the image (SteamGridDB asset id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<u64>,
+}
+
+/// What kind of exact id a game has (art slots spec D10): a SteamGridDB
+/// game id, or one of the platform ids its API looks games up by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExtIdKind {
+    SteamGridDb,
+    Steam,
+    Origin,
+    Egs,
+    Bnet,
+    Uplay,
+    Flashpoint,
+    Eshop,
+}
+
+impl ExtIdKind {
+    /// The SteamGridDB platform name (`/games/{platform}/{id}`); `None`
+    /// for a SteamGridDB game id itself.
+    pub fn platform(self) -> Option<&'static str> {
+        match self {
+            ExtIdKind::SteamGridDb => None,
+            ExtIdKind::Steam => Some("steam"),
+            ExtIdKind::Origin => Some("origin"),
+            ExtIdKind::Egs => Some("egs"),
+            ExtIdKind::Bnet => Some("bnet"),
+            ExtIdKind::Uplay => Some("uplay"),
+            ExtIdKind::Flashpoint => Some("flashpoint"),
+            ExtIdKind::Eshop => Some("eshop"),
+        }
+    }
+}
+
+/// An exact id of a game in another catalogue.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ExtId {
+    pub kind: ExtIdKind,
+    pub value: String,
 }
 
 /// What a source is asked for: one ROM, one media.
@@ -99,6 +163,12 @@ pub struct ArtQuery<'a> {
     /// The ROM (file or game folder) on disk; `None` when unknown. Only the
     /// embedded source reads it, through the budgeted console readers.
     pub rom_path: Option<&'a std::path::Path>,
+    /// Exact ids of the game (D10): a source that knows one of them skips
+    /// its name search.
+    pub ext_ids: &'a [ExtId],
+    /// Most images per game a source with many per game (SteamGridDB)
+    /// keeps: 5 for fills, 50 for the gallery (D22).
+    pub max_assets: usize,
 }
 
 /// Why a source could not answer.
@@ -431,7 +501,58 @@ mod tests {
         let c: Candidate = serde_json::from_str(old).unwrap();
         assert_eq!(c.votes, None);
         assert_eq!(c.origin, None);
-        assert!(!serde_json::to_string(&c).unwrap().contains("origin"));
+        assert_eq!(c.thumb_url, None);
+        assert_eq!(c.style, None);
+        assert_eq!(c.size, None);
+        assert!(!c.animated);
+        assert_eq!(c.author, None);
+        assert_eq!(c.language, None);
+        assert_eq!(c.asset_id, None);
+        let json = serde_json::to_string(&c).unwrap();
+        for absent in [
+            "origin",
+            "thumb_url",
+            "style",
+            "size",
+            "animated",
+            "author",
+            "language",
+            "asset_id",
+        ] {
+            assert!(!json.contains(absent), "{absent} in {json}");
+        }
+        let full = Candidate {
+            thumb_url: Some("https://t".into()),
+            style: Some("official".into()),
+            size: Some((800, 310)),
+            animated: true,
+            author: Some("someone".into()),
+            language: Some("en".into()),
+            asset_id: Some(7),
+            ..c
+        };
+        let back: Candidate = serde_json::from_str(&serde_json::to_string(&full).unwrap()).unwrap();
+        assert_eq!(back, full);
+    }
+
+    #[test]
+    fn ext_id_platforms_are_the_api_enum() {
+        use ExtIdKind::*;
+        assert_eq!(SteamGridDb.platform(), None);
+        let all = [Steam, Origin, Egs, Bnet, Uplay, Flashpoint, Eshop];
+        let names: Vec<&str> = all.iter().filter_map(|k| k.platform()).collect();
+        assert_eq!(
+            names,
+            [
+                "steam",
+                "origin",
+                "egs",
+                "bnet",
+                "uplay",
+                "flashpoint",
+                "eshop"
+            ]
+        );
     }
 
     #[test]

@@ -637,6 +637,7 @@ impl ArtSource for ScreenScraperSource<'_> {
                     votes: None,
                     consensus: 0,
                     origin: Some(format!("jeu {}", game.id)),
+                    ..Default::default()
                 }
             })
             .partition(|c| !c.regions.is_empty());
