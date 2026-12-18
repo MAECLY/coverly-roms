@@ -5245,3 +5245,13 @@ time {
     box-shadow: 0 0 0 1px CanvasText;
   }
 }
+
+/* Inicio (library spec §8.2): 32 px gutters, 24 px at the minimum window. */
+@media (max-width: 960px) {
+  .start-main {
+    padding: 2rem 1.5rem;
+  }
+  .start-library-card {
+    padding: 1.25rem;
+  }
+}

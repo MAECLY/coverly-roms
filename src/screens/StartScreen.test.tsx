@@ -8,11 +8,14 @@ import { setBackend } from '@/ipc/backend';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import {
   createMockBackend,
+  MOCK_DEVICE,
   MOCK_DOWNLOADS,
+  MOCK_LIBRARY_HOME,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
 import { Root } from '@/Root';
 import { resetLibraryStore } from '@/stores/libraryStore';
+import { resetMyLibraryStore } from '@/stores/myLibraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
 import { resetSettingsStore } from '@/stores/settingsStore';
 
@@ -31,6 +34,7 @@ describe('Start screen', () => {
     backend = createMockBackend({ delayMs: 0, now: FIXTURE_NOW });
     setBackend(backend);
     resetLibraryStore();
+    resetMyLibraryStore();
     resetSettingsStore();
     resetNavStore();
   });
@@ -39,7 +43,7 @@ describe('Start screen', () => {
     setBackend(null);
   });
 
-  it('lists recent libraries with their ROM counts', async () => {
+  it('lists recent folders with their ROM counts', async () => {
     renderApp();
     const small = await screen.findByRole('button', { name: /^Small library/ });
     expect(within(small).getByText('240 ROMs')).toBeInTheDocument();
@@ -149,7 +153,7 @@ describe('Start screen', () => {
   it('lists connected drives and opens one', async () => {
     render(<Root />);
     const section = await screen.findByRole('region', {
-      name: 'Connected drives',
+      name: 'Devices',
     });
     await userEvent.click(
       await within(section).findByRole('button', {
@@ -165,11 +169,11 @@ describe('Start screen', () => {
     backend.mountedVolumes = () => Promise.resolve([]);
     renderApp('es');
     const section = await screen.findByRole('region', {
-      name: 'Unidades conectadas',
+      name: 'Dispositivos',
     });
     expect(
       await within(section).findByText(
-        'No se encontraron unidades ni tarjetas SD.',
+        'No hay ninguna tarjeta ni disco conectado.',
       ),
     ).toBeInTheDocument();
   });
@@ -184,9 +188,9 @@ describe('Start screen', () => {
     };
     renderApp();
     const section = await screen.findByRole('region', {
-      name: 'Connected drives',
+      name: 'Devices',
     });
-    await within(section).findByText('No drives or SD cards found.');
+    await within(section).findByText('No card or drive is connected.');
     window.dispatchEvent(new Event('focus'));
     expect(
       await within(section).findByRole('button', { name: 'Open Card' }),
@@ -321,5 +325,152 @@ describe('Start screen', () => {
       await screen.findByRole('button', { name: 'Abrir carpeta…' }),
     ).toBeInTheDocument();
     expect((await backend.getSettings()).settings.general.language).toBe('es');
+  });
+
+  describe('my library', () => {
+    function useLibrary(library: 'none' | 'two-roots' | 'corrupt') {
+      backend = createMockBackend({ delayMs: 0, now: FIXTURE_NOW, library });
+      setBackend(backend);
+    }
+
+    it('shows_my_library_with_roots_and_states', async () => {
+      renderApp('es');
+      const block = await screen.findByRole('region', {
+        name: 'Mi biblioteca',
+      });
+      expect(
+        await within(block).findByRole('heading', {
+          level: 3,
+          name: 'Mi biblioteca',
+        }),
+      ).toBeInTheDocument();
+      expect(within(block).getByText('Principal')).toBeInTheDocument();
+      expect(within(block).getByText('No conectada')).toBeInTheDocument();
+      expect(within(block).getByText('~/Documents/ROMS')).toBeInTheDocument();
+      expect(
+        within(block).getByRole('list', { name: 'Sistemas de la biblioteca' }),
+      ).toBeInTheDocument();
+      expect(
+        within(block).getByRole('button', { name: 'Abrir biblioteca' }),
+      ).toBeEnabled();
+    });
+
+    it('opens the library on its main root', async () => {
+      renderApp();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Open library' }),
+      );
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'ROMS' }),
+      ).toBeInTheDocument();
+    });
+
+    it('devices_list_with_import_and_open', async () => {
+      renderApp();
+      const section = await screen.findByRole('region', { name: 'Devices' });
+      const device = (await within(section).findByText('ANBERNIC')).closest(
+        'li',
+      )!;
+      await screen.findByRole('heading', { name: 'My library' });
+      await userEvent.click(
+        await within(device).findByRole('button', {
+          name: 'Import to library',
+        }),
+      );
+      const nav = useNavStore.getState();
+      expect(nav.screen).toBe('organize');
+      expect(nav.organizeSource).toBe(MOCK_DEVICE);
+      expect(nav.organizeLaunch?.import?.rootPath).toBe(MOCK_LIBRARY_HOME);
+      expect(nav.organizeLaunch?.mode).toBe('copy');
+      expect(nav.organizeLaunch?.locked).toBe(true);
+    });
+
+    it('device_holding_a_root_has_no_import', async () => {
+      backend.mountedVolumes = () =>
+        Promise.resolve([{ path: '/Users/demo', name: 'Macintosh HD' }]);
+      renderApp();
+      const section = await screen.findByRole('region', { name: 'Devices' });
+      expect(
+        await within(section).findByText('Holds folders of your library'),
+      ).toBeInTheDocument();
+      expect(
+        within(section).queryByRole('button', { name: 'Import to library' }),
+      ).toBeNull();
+      expect(
+        within(section).getByRole('button', { name: 'Open Macintosh HD' }),
+      ).toBeEnabled();
+    });
+
+    it('recent_folders_renamed_and_forgettable', async () => {
+      renderApp('es');
+      const recent = await screen.findByRole('region', {
+        name: 'Carpetas recientes',
+      });
+      await userEvent.click(
+        await within(recent).findByRole('button', {
+          name: 'Olvidar Empty library',
+        }),
+      );
+      await waitFor(() =>
+        expect(
+          within(recent).queryByRole('button', { name: /^Empty library/ }),
+        ).toBeNull(),
+      );
+    });
+
+    it('open_folder_still_works', async () => {
+      useLibrary('none');
+      renderApp();
+      const other = await screen.findByRole('region', {
+        name: 'Other folders',
+      });
+      await userEvent.click(
+        within(other).getByRole('button', { name: 'Open folder…' }),
+      );
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Fixture SD (12k)',
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it('corrupt_database_shows_restore_and_open_folder', async () => {
+      useLibrary('corrupt');
+      renderApp();
+      const block = await screen.findByRole('region', { name: 'My library' });
+      expect(
+        await within(block).findByText(/The library database can't be read/),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        within(block).getByRole('button', { name: 'Restore copy' }),
+      );
+      expect(
+        await within(block).findByRole('button', { name: 'Open library' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Open folder…' }),
+      ).toBeEnabled();
+    });
+
+    it('invites to create a library and uses the suggestion', async () => {
+      useLibrary('none');
+      renderApp('es');
+      const block = await screen.findByRole('region', {
+        name: 'Mi biblioteca',
+      });
+      expect(
+        await within(block).findByText('Crea tu biblioteca'),
+      ).toBeInTheDocument();
+      expect(
+        within(block).getByText('Sugerencia: ~/Documents/ROMS'),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        within(block).getByRole('button', { name: 'Usar esta carpeta' }),
+      );
+      expect(
+        await within(block).findByRole('button', { name: 'Abrir biblioteca' }),
+      ).toBeInTheDocument();
+    });
   });
 });

@@ -1,0 +1,293 @@
+import {
+  FolderPlus,
+  Import,
+  LibraryBig,
+  RotateCcw,
+  TriangleAlert,
+} from 'lucide-react';
+import { useContext, useMemo, type ReactNode } from 'react';
+
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { LocaleContext } from '@/i18n/core';
+import { useT } from '@/i18n/useT';
+import { getBackend } from '@/ipc/backend';
+import { errorKey, type BackendError } from '@/ipc/errors';
+import type { LibraryRoot } from '@/ipc/types';
+import { formatDate, formatRelative, formatSize } from '@/lib/format';
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
+
+import { LibraryShelf } from './LibraryShelf';
+import { importRoot, MASTER_LAYOUT, shortPath } from './home';
+import { RootList } from './RootList';
+
+export interface LibraryBlockProps {
+  /** Opens the library, filtered to one system when given (`null` is
+   * the folded «+N» spine: no filter). */
+  onOpen(systemId?: string | null): void;
+  /** Imports a folder the user picks into `root`. */
+  onImport(root: LibraryRoot): void;
+  /** A folder is opening: actions wait. */
+  opening: boolean;
+  /** Unix ms; tests pin it. */
+  now?: number;
+}
+
+/** The raised surface the block sits on, whatever it shows. */
+function Surface({ children, label }: { children: ReactNode; label: string }) {
+  return (
+    <section aria-labelledby="library-heading" className="flex flex-col gap-3">
+      <h2
+        id="library-heading"
+        className="m-0 text-dense font-semibold text-cr-text"
+      >
+        {label}
+      </h2>
+      <div className="flex flex-col gap-5 rounded-lg border border-cr-border bg-cr-surface p-6 shadow-raised start-library-card">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * «Mi biblioteca» on Inicio (library spec §8.1–8.3): the library with its
+ * figures, its shelf of systems and its folders; the invitation to create
+ * one; or why its database cannot be read, with the copy to restore.
+ */
+export function LibraryBlock({
+  onOpen,
+  onImport,
+  opening,
+  now,
+}: LibraryBlockProps) {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const n = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const home = useMyLibraryStore((s) => s.home);
+  const status = useMyLibraryStore((s) => s.status);
+  const error = useMyLibraryStore((s) => s.error);
+  const names = useMyLibraryStore((s) => s.systemNames);
+  const store = useMyLibraryStore.getState;
+  const heading = t('start.library.heading');
+
+  /** Asks for a folder with the native picker, then runs `then`. */
+  async function withFolder(then: (path: string) => Promise<unknown>) {
+    let path: string | null;
+    try {
+      path = await (await getBackend()).pickFolder();
+    } catch {
+      return;
+    }
+    if (path) await then(path);
+  }
+
+  if (status === 'idle' || status === 'loading')
+    return (
+      <Surface label={heading}>
+        <div aria-hidden className="h-24" />
+      </Surface>
+    );
+
+  if (status === 'error' || !home)
+    return (
+      <Surface label={heading}>
+        <Unreadable error={error} />
+      </Surface>
+    );
+
+  const library = home.library;
+  if (!library)
+    return (
+      <Surface label={heading}>
+        <div className="flex max-w-[64ch] flex-col gap-2">
+          <h3 className="m-0 font-display text-title font-semibold text-cr-text">
+            {t('start.create.title')}
+          </h3>
+          <p className="m-0 text-dense text-cr-text-secondary">
+            {t('start.create.body')}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button
+            variant="primary"
+            disabled={opening}
+            onClick={() =>
+              void withFolder((path) =>
+                store().create(t('start.create.defaultName'), MASTER_LAYOUT, [
+                  path,
+                ]),
+              )
+            }
+          >
+            <LibraryBig aria-hidden />
+            {t('start.create.action')}
+          </Button>
+          {home.suggestion && (
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-ui text-cr-text-secondary">
+              <span className="truncate">
+                {t('start.create.suggest', {
+                  path: shortPath(home.suggestion),
+                })}
+              </span>
+              <Button
+                variant="link"
+                size="sm"
+                disabled={opening}
+                onClick={() =>
+                  void store().create(
+                    t('start.create.defaultName'),
+                    MASTER_LAYOUT,
+                    [home.suggestion!],
+                  )
+                }
+              >
+                {t('start.create.useSuggested')}
+              </Button>
+            </span>
+          )}
+        </div>
+        <ChangeError error={error} />
+      </Surface>
+    );
+
+  const games = home.roots.reduce((g, r) => g + r.games, 0);
+  const bytes = home.roots.reduce((b, r) => b + r.bytes, 0);
+  const scans = home.roots
+    .map((r) => r.last_scan_at)
+    .filter((s): s is number => s !== null && s > 0);
+  const lastScan = scans.length > 0 ? Math.max(...scans) : null;
+  const target = importRoot(home);
+  const canOpen = home.roots.some((r) => r.state !== 'missing');
+
+  return (
+    <Surface label={heading}>
+      <div className="flex flex-col gap-1.5">
+        <h3 className="m-0 truncate font-display text-title font-semibold text-cr-text">
+          {library.name}
+        </h3>
+        <p className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-ui text-cr-text-secondary">
+          <Figure>{t('start.library.games', { n: n.format(games) })}</Figure>
+          <Figure>
+            {t('start.library.systems', { n: n.format(home.systems.length) })}
+          </Figure>
+          <Figure>{formatSize(bytes, locale)}</Figure>
+          <Figure>
+            {lastScan === null
+              ? t('start.library.neverScanned')
+              : t('start.library.scanned', {
+                  when: formatRelative(lastScan * 1000, locale, now),
+                })}
+          </Figure>
+        </p>
+      </div>
+      {home.systems.length > 0 && (
+        <LibraryShelf
+          systems={home.systems}
+          names={names}
+          onOpen={(id) => onOpen(id)}
+        />
+      )}
+      <div className="flex flex-col gap-1">
+        <h4 className="m-0 text-ui font-semibold text-cr-text">
+          {t('start.library.roots')}
+        </h4>
+        <RootList
+          roots={home.roots}
+          busy={opening}
+          onLocate={(root) =>
+            void withFolder((path) => store().locate(root.id, path))
+          }
+          onPick={(root, path) => void store().pick(root.id, path)}
+          onRemove={(root) => void store().removeRoot(root.id)}
+        />
+      </div>
+      <ChangeError error={error} />
+      <div className="flex flex-wrap items-center gap-2 border-t border-cr-border pt-4">
+        <Button
+          variant="primary"
+          disabled={opening || !canOpen}
+          onClick={() => onOpen()}
+        >
+          {t('start.library.open')}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={opening || !target}
+          onClick={() => target && onImport(target)}
+        >
+          <Import aria-hidden />
+          {t('start.library.import')}
+        </Button>
+        <Button
+          variant="ghost"
+          className="ml-auto"
+          disabled={opening}
+          onClick={() => void withFolder((path) => store().addRoot(path))}
+        >
+          <FolderPlus aria-hidden />
+          {t('start.library.addRoot')}
+        </Button>
+      </div>
+    </Surface>
+  );
+}
+
+/** One labelled figure of the library: the label is in the text. */
+function Figure({ children }: { children: ReactNode }) {
+  return <span className="tabular-nums">{children}</span>;
+}
+
+/** A refused change (add, locate, create…), in the block's own words. */
+function ChangeError({ error }: { error: BackendError | null }) {
+  const t = useT();
+  if (!error) return null;
+  const text =
+    error.code === 'root-invalid' && error.detail
+      ? t(`start.create.rootInvalid.${error.detail}`)
+      : t(errorKey(error.code), { detail: error.detail ?? '' });
+  return (
+    <Alert variant="danger">
+      <p className="m-0">{text}</p>
+    </Alert>
+  );
+}
+
+/** The database cannot be read: say so, and offer its last copy. */
+function Unreadable({ error }: { error: BackendError | null }) {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const backup = error?.code === 'library-corrupt' ? error.backup : undefined;
+  const text =
+    error?.code === 'library-corrupt'
+      ? backup
+        ? t('errors.library-corrupt', {
+            date: formatDate(backup.created_at, locale),
+          })
+        : t('start.library.corruptNoBackup')
+      : t(errorKey(error?.code ?? 'io'), {
+          detail: error?.detail ?? '',
+        });
+  return (
+    <div role="alert" className="flex items-start gap-3">
+      <TriangleAlert
+        aria-hidden
+        className="mt-0.5 size-4 shrink-0 text-cr-warning"
+      />
+      <div className="flex flex-col items-start gap-3">
+        <p className="m-0 max-w-[70ch] text-dense text-cr-text">{text}</p>
+        {backup && (
+          <Button
+            variant="primary"
+            onClick={() =>
+              void useMyLibraryStore.getState().restore(backup.name)
+            }
+          >
+            <RotateCcw aria-hidden />
+            {t('start.library.restore')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

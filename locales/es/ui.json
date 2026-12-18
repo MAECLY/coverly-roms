@@ -14,16 +14,14 @@
   "start": {
     "openFolder": "Abrir carpeta…",
     "dropHint": "O suelta aquí una carpeta o tarjeta SD.",
-    "recent": "Bibliotecas recientes",
-    "noRecent": "Todavía no hay bibliotecas recientes.",
+    "recent": "Carpetas recientes",
+    "noRecent": "Todavía no hay carpetas recientes.",
     "notConnected": "No conectada",
     "forget": "Olvidar {name}",
     "roms": "{n} ROMs",
     "scanningStart": "Leyendo la carpeta…",
     "romsFound": "{n} ROMs encontradas",
     "progressLabel": "Progreso del escaneo",
-    "volumes": "Unidades conectadas",
-    "noVolumes": "No se encontraron unidades ni tarjetas SD.",
     "openVolume": "Abrir {name}",
     "suggestSystemFolders": "Parece una carpeta organizada por sistema",
     "organizeOffer": {
@@ -37,6 +35,64 @@
     },
     "progress": {
       "folders": "Carpeta {done} de {total}"
+    },
+    "library": {
+      "heading": "Mi biblioteca",
+      "games": "{n} juegos",
+      "systems": "{n} sistemas",
+      "scanned": "Leída {when}",
+      "neverScanned": "Sin leer todavía",
+      "open": "Abrir biblioteca",
+      "import": "Importar…",
+      "addRoot": "Añadir carpeta…",
+      "roots": "Carpetas",
+      "main": "Principal",
+      "offline": "No conectada",
+      "missing": "No encontrada",
+      "locate": "Localizar…",
+      "ambiguous": "Hay dos discos iguales: elige cuál",
+      "shelfMore": "+{n} sistemas",
+      "spine": "{system}: {n} juegos",
+      "shelf": "Sistemas de la biblioteca",
+      "pick": "Usar esta",
+      "remove": "Quitar de la biblioteca",
+      "restore": "Restaurar copia",
+      "resume": "Continuar importación",
+      "corruptNoBackup": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada.",
+      "openRoot": "Abrir {name}"
+    },
+    "create": {
+      "title": "Crea tu biblioteca",
+      "body": "Una sola biblioteca en este ordenador, con sus carpetas aunque cambien de disco. Tus tarjetas y consolas serán destinos que podrás comparar con ella.",
+      "action": "Crear biblioteca…",
+      "suggest": "Sugerencia: {path}",
+      "useSuggested": "Usar esta carpeta",
+      "name": "Nombre",
+      "defaultName": "Mi biblioteca",
+      "layout": "Estructura",
+      "layoutMaster": "Estructura maestra de Coverly",
+      "deviceLayout": "Esta carpeta sigue el formato de {profile}. La biblioteca la leerá con su estructura maestra; para reordenarla, usa Organizar.",
+      "submit": "Crear biblioteca",
+      "cancel": "Cancelar",
+      "remove": "Quitar {name}",
+      "rootInvalid": {
+        "nested": "Esa carpeta está dentro de otra carpeta de la biblioteca (o la contiene).",
+        "system-root": "Elige una carpeta, no el disco de arranque entero.",
+        "home": "Elige una carpeta dentro de tu carpeta personal, no la carpeta personal entera.",
+        "app-dir": "Esa carpeta es de Coverly (caché, datos o copias de seguridad) o las contiene.",
+        "not-a-folder": "Eso no es una carpeta."
+      }
+    },
+    "devices": {
+      "heading": "Dispositivos",
+      "import": "Importar a la biblioteca",
+      "open": "Abrir",
+      "soon": "Pronto podrás comparar y sincronizar cada dispositivo con tu biblioteca.",
+      "none": "No hay ninguna tarjeta ni disco conectado.",
+      "holdsLibrary": "Tiene carpetas de tu biblioteca"
+    },
+    "other": {
+      "heading": "Otras carpetas"
     }
   },
   "settings": {
