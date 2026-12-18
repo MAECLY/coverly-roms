@@ -1129,6 +1129,14 @@ pub enum PlanWarning {
     LargeTransfer { bytes: u64, items: usize },
 }
 
+/// Marks a plan as an import into the library (library spec D23): apply
+/// writes it into the journal header so an undo can update the library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportTag {
+    pub library_id: String,
+    pub import_id: String,
+}
+
 /// A dry run: what would move where, and why.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OrganizePlan {
@@ -1190,6 +1198,10 @@ pub struct OrganizePlan {
     /// empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emulator_roots: Vec<super::translate_plan::EmulatorRoot>,
+    /// Set when the plan imports into the library (D23); older plans have
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<ImportTag>,
 }
 
 /// One future plan item as the survey found it.
@@ -4385,6 +4397,7 @@ pub fn plan_from_survey(
         target_anchor,
         translated: translated.views,
         emulator_roots: translated.roots,
+        import: None,
     };
     // Informational: the gate runs on the decided plan at apply time; a
     // folder game extraction under the threshold is asked then, with no

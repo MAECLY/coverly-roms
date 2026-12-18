@@ -484,6 +484,7 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
         },
     );
     OrganizePlan {
+        import: None,
         source_root: "/Users/me/ROMs-Downloaded".into(),
         target_root: "/Users/me/ROMs-Downloaded".into(),
         roms_dir: "/Users/me/ROMs-Downloaded/ROMS".into(),

@@ -3028,6 +3028,7 @@ mod tests {
     fn keep_organize_plan(st: &AppState, source: &Path, target: &Path) -> u64 {
         use coverly_core::organize::{Counts as OrganizeCounts, NameMode, Survey, TransferMode};
         let plan = OrganizePlan {
+            import: None,
             source_root: source.to_path_buf(),
             target_root: target.to_path_buf(),
             roms_dir: target.join("ROMS"),

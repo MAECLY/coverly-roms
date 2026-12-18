@@ -3321,6 +3321,7 @@ mod tests {
 
     fn plan_with_items(items: Vec<OrganizeItem>) -> OrganizePlan {
         OrganizePlan {
+            import: None,
             source_root: PathBuf::from("pile"),
             target_root: PathBuf::from("lib"),
             roms_dir: PathBuf::from("lib"),
