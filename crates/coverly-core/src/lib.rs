@@ -24,6 +24,7 @@ pub mod identify;
 pub mod image;
 pub mod integrations;
 pub mod jobs;
+pub mod library;
 pub mod matching;
 pub mod net;
 pub mod organize;
