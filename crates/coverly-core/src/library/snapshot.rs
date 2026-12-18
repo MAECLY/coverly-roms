@@ -300,24 +300,32 @@ impl ScannedRoot {
     }
 }
 
-/// Scans `root` with the library's layout fitted to it (a flat root
-/// holding the system folders scans as it opens today) and builds its
-/// snapshot. Read-only on disk. Used by the CLI and the app.
+/// Scans `root` with the library's layout used flat (a root is the folder
+/// that holds the system folders, D8, also when it holds none yet, so an
+/// emptied root syncs as empty) and builds its snapshot. Read-only on
+/// disk. Used by the CLI and the app.
 pub fn scan_root(
     root: &Path,
     layout: &Profile,
     systems: &SystemDb,
     opts: &ScanOptions,
 ) -> ScannedRoot {
-    let fitted = fit_to_root(layout, root, systems);
-    let roms_dir = if fitted.roms_root.is_empty() {
+    let mut flat = layout.clone();
+    flat.roms_root = String::new();
+    let fitted = fit_to_root(&flat, root, systems);
+    let scan = scan_library(root, &fitted, systems, opts);
+    ScannedRoot::from_scan(&scan, root, &roms_dir(root, &fitted))
+}
+
+/// The ROMs folder of `root` for a profile already fitted to it (what a
+/// scan with that profile reads).
+pub fn roms_dir(root: &Path, fitted: &Profile) -> PathBuf {
+    if fitted.roms_root.is_empty() {
         root.to_path_buf()
     } else {
         crate::scan::find_dir_ignoring_case(root, &fitted.roms_root)
             .unwrap_or_else(|| root.join(&fitted.roms_root))
-    };
-    let scan = scan_library(root, &fitted, systems, opts);
-    ScannedRoot::from_scan(&scan, root, &roms_dir)
+    }
 }
 
 struct GameRow {

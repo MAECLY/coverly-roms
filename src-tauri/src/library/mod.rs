@@ -25,7 +25,7 @@ use coverly_core::organize::{count_library_loose_roms, DEFAULT_LAYOUT};
 use coverly_core::profiles::custom::{find_profile, ProfileFile};
 use coverly_core::profiles::{detect_with_fallback, fit_to_root, Media, Profile};
 use coverly_core::scan::{
-    scan_library_with_progress, ChildEntry, RomEntry, ScanOptions, ScanProgress,
+    scan_library_with_progress, ChildEntry, LibraryScan, RomEntry, ScanOptions, ScanProgress,
 };
 use coverly_core::settings::Settings;
 use coverly_core::systems::SystemDb;
@@ -96,6 +96,16 @@ pub fn open_session(
     systems: &SystemDb,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> Result<(Session, LibraryView), IpcError> {
+    open_session_scan(req, systems, progress).map(|(session, view, _)| (session, view))
+}
+
+/// [`open_session`], also handing back the scan it made (a library root's
+/// snapshot is built from it without reading the folder again).
+pub fn open_session_scan(
+    req: &OpenRequest<'_>,
+    systems: &SystemDb,
+    progress: &mut dyn FnMut(ScanProgress),
+) -> Result<(Session, LibraryView, LibraryScan), IpcError> {
     let root = req.path;
     let shown = root.display().to_string();
     match fs::metadata(root) {
@@ -217,6 +227,8 @@ pub fn open_session(
             .and_then(|s| s.revision_defaults_of(root))
             .cloned()
             .unwrap_or_default(),
+        library_root: None,
+        offline: None,
     };
     let session = Session {
         generation: req.generation,
@@ -226,7 +238,7 @@ pub fn open_session(
         systems: session_systems,
         entries,
     };
-    Ok((session, view))
+    Ok((session, view, scan))
 }
 
 /// The profile the library at `root` is read with, picked and fitted as

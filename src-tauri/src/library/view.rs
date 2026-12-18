@@ -266,6 +266,30 @@ pub struct LibraryView {
     /// member of its group any more.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub revision_defaults: BTreeMap<String, String>,
+    /// The library root this folder is (library spec §7.2); left out for
+    /// a folder opened with «Abrir carpeta».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_root: Option<LibraryRootRef>,
+    /// Set when the root's volume is not connected: the view comes from
+    /// the snapshot and no file can be read (D20).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offline: Option<OfflineInfo>,
+}
+
+/// Which library root a [`LibraryView`] shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LibraryRootRef {
+    pub id: String,
+    /// The library's name.
+    pub name: String,
+}
+
+/// An offline root's snapshot: the volume to connect and when it was read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OfflineInfo {
+    pub volume: String,
+    /// Unix seconds of the last scan (0 when never scanned).
+    pub read_at: i64,
 }
 
 /// Payload of the `library-scan-progress` event.
