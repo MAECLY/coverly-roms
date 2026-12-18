@@ -165,7 +165,13 @@ pub fn volume_identity(path: &Path) -> Option<VolumeIdentity> {
 #[cfg(not(windows))]
 fn os_volume_identity(real: &Path) -> Option<VolumeIdentity> {
     let mount = mount_point(real);
-    let label = mount_label(&mount);
+    let label = if cfg!(target_os = "macos") && !mount.starts_with("/Volumes") {
+        // The boot disk and its data volume (`/`, `/Users`…): the name
+        // Finder shows, from the `/Volumes` entry that resolves to `/`.
+        boot_volume_name().or_else(|| mount_label(&mount))
+    } else {
+        mount_label(&mount)
+    };
     Some(match os_volume_uuid(&mount) {
         Some(uuid) => VolumeIdentity {
             id: format!("uuid:{uuid}"),
@@ -245,6 +251,17 @@ fn os_volume_identity(real: &Path) -> Option<VolumeIdentity> {
             label,
         },
     })
+}
+
+/// The name of the `/Volumes` entry that is the boot disk (`Macintosh HD`).
+#[cfg(not(windows))]
+fn boot_volume_name() -> Option<String> {
+    let root = std::fs::canonicalize("/").ok()?;
+    std::fs::read_dir("/Volumes")
+        .ok()?
+        .flatten()
+        .find(|e| std::fs::canonicalize(e.path()).is_ok_and(|p| p == root))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
 }
 
 /// The display name of a mount: its last component (`/Volumes/Card` →

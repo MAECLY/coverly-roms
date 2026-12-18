@@ -10,6 +10,7 @@
 //! it (D21), and backed up with `VACUUM INTO` before every migration and at
 //! most once a day (D3).
 
+pub mod roots;
 mod schema;
 
 use std::path::{Path, PathBuf};
@@ -18,6 +19,7 @@ use std::time::Duration;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+pub use roots::{validate_name, ForbiddenDirs, Library, RootState, RootStatus};
 pub use schema::SCHEMA_VERSION;
 
 /// How many rolling backups are kept (D3).
