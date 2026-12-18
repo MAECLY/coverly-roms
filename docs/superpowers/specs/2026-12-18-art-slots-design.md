@@ -272,7 +272,8 @@ pub struct SgdbConfig {
 pub fn assets_path(family: SgdbFamily, target: &SgdbTarget, media: Media, cfg: &SgdbConfig, page: u8) -> String;
 ```
 
-Per media: Cover asks grids `dimensions=600x900,342x482,660x930`;
+Per media: Cover asks grids `dimensions=600x900,342x482` (today's
+string; `660x930` is not requested so the path stays byte-identical);
 CoverWide grids `920x430,460x215`; CoverSquare grids `1024x1024,512x512`;
 Background heroes (no dimensions filter, all three sizes); Logo logos
 `mimes=image/png,image/webp`; Icon icons `mimes=image/png` and
