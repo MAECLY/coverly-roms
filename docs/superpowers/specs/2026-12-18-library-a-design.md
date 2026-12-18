@@ -67,7 +67,7 @@ Conclusions that shape the decisions (§4):
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | **A new library database**, `<data dir>/library/library.sqlite3`, separate from the cache (`<cache dir>/coverly.sqlite3`). | The cache is disposable by design: `Cache::open` sets aside a corrupt or newer file and rebuilds silently, and «Vaciar caché» (`clear_cache`) deletes it. The library is the user's own data: losing it silently is never acceptable. Data dir is where job journals and identity overrides already live, and it is never touched by «Vaciar caché». |
+| D1 | **A new library database**, `<app data dir>/library/library.sqlite3`, separate from the cache (`<cache dir>/coverly.sqlite3`). `<app data dir>` is the **platform** data dir (`AppDirs::resolve(None, None).data`, the app's `AppState.base.data_dir`), the same place as `identity-overrides.json`; it **never follows `safety.backup_dir`** (the «job data folder» where journals and backups go, which the user can move to another disk). | The cache is disposable by design: `Cache::open` sets aside a corrupt or newer file and rebuilds silently, and «Vaciar caché» (`clear_cache`) deletes it. The library is the user's own data: losing it silently is never acceptable. Tying it to `safety.backup_dir` would make the library «disappear» when the user moves backups or unplugs the backup disk; manual identities (and the art track's `art-choices.json`, its D18) already live in the platform data dir for the same reason. |
 | D2 | **Schema versioned with `PRAGMA user_version`**, starting at 1, migrated forward in one `BEGIN IMMEDIATE` transaction (the cache's pattern). Before any migration a backup copy is made with `VACUUM INTO`. A **newer** schema is refused (never set aside); a **corrupt** file is never moved or rebuilt automatically: the app reports `library-corrupt` and offers the newest backup. | User data: refuse loudly, keep everything, let the user decide. |
 | D3 | Rolling backups: `VACUUM INTO library/backups/library-<YYYYMMDD-HHMMSS>.sqlite3` before every migration and at most once a day on first write, **keeping the newest 7**. | Cheap (the expected database is a few MB for ~10 000 games), and it makes D2's «restore» real. |
 | D4 | The model supports several libraries (`libraries` table), but **tanda A's UI and CLI create exactly one**: «Mi biblioteca». A second create is refused with `library-exists`. | `TODO.md` speaks of «una biblioteca propia, la definitiva». The table costs nothing and avoids a migration if Miguel ever wants two. |
@@ -76,18 +76,20 @@ Conclusions that shape the decisions (§4):
 | D7 | **No marker file is written into roots** in tanda A. | Identity comes from the volume and the relative path; writing into the user's ROM folders just to create a library is a write they did not ask for. Recorded as Q1 for Miguel. |
 | D8 | **Root = the folder that holds the system folders** (`~/Documents/ROMS` itself, with `PS4/`, `SFC/`… directly inside), i.e. the library layout is always used «flat» (the existing `flat` option of Organizar). | Matches Miguel's real library and the `coverly-library` profile, whose ROMs folder is `ROMS`: choosing `~/Documents/ROMS` must not create `~/Documents/ROMS/ROMS`. |
 | D9 | **The master layout is a profile id**, default `coverly-library` (the game-folders spec's master layout). The picker offers `coverly-library` and the user's **custom** profiles that have `game_folders` on; built-in device profiles are not offered. Changing it later is out of tanda A (it would mean re-organising the whole library). | «Perfil de organización interno, independiente del de cada dispositivo». Device layouts are destinations (block 4), not the library's own format. |
-| D10 | Roots must not nest, must not be a volume root of the boot disk or the user's home itself, must be writable for import (a read-only root is allowed but import into it is disabled with the reason), and must not be inside the app's cache or data dirs. | Avoid scanning a whole disk twice and mixing app data with games. |
-| D11 | **A snapshot of every root lives in the database**: games and files with their relative paths, sizes, mtimes and what the scan already knows (system, role, title, region, version, title ID or serial, CRC when the cache has it). It is written after each successful scan of that root, inside one transaction. Nothing extra is hashed for it. | «No depende de que la unidad esté conectada para ver qué hay», without slowing the scan (7 473 entries scan in ~176 ms cold today; the snapshot write is one transaction). |
+| D10 | Roots must not nest, must not be a volume root of the boot disk or the user's home itself, must be writable for import (a read-only root is allowed but import into it is disabled with the reason), and must neither be inside nor contain the app's cache dir, the app data dir or the job data folder (`safety.backup_dir` when set). | Avoid scanning a whole disk twice and mixing app data with games (the existing `check_organize_data_dir` refuses an organise whose journals would land in the tree it writes; this catches it at create time). |
+| D11 | **A snapshot of every root lives in the database**: games and files with their relative paths, sizes, mtimes and what the core scan (`scan::LibraryScan`) already knows (system, role, title stem, demo, version group, revision, children). Region, version, title ID and the `crc32:size` content key are optional enrichments the caller adds when it already has them (the app from its open session and the cache; the CLI leaves them empty). It is written after each successful scan of that root, inside one transaction. Nothing extra is read or hashed for it. | «No depende de que la unidad esté conectada para ver qué hay», without slowing the scan (7 473 entries scan in ~176 ms cold today; the snapshot write is one transaction). |
 | D12 | **Stable game ids**: a game gets a random UUID v4 the first time it is seen. On a later scan a row is matched by (root, relative path of its primary file); failing that by content key (`crc32:size`, or title ID + kind for consoles), so a renamed or moved game keeps its id. Unmatched rows are **marked missing** (`missing_since`), never deleted in tanda A. | Tanda B (metadata), C (collections, player state) and block 5 (saves) attach to the game id; a rescan must not orphan them. |
 | D13 | **Import is Organizar with a library preset**: source = the picked folder or device; target = a root of the library (the main root by default); layout = the library's layout, flat, **locked**; mode = **Copy by default**, Move only when the user picks it. | Reuses the planner, the duplicates step, the large-transfer and free-space checks, the journal, pause/resume and undo, exactly as `TODO.md` asks. |
 | D14 | In **copy** mode the duplicates step is forced to **Report** (games already in the library are listed as «Ya en la biblioteca» and not copied), whatever `dedupe.organize_step` says. In **move** mode the user's setting applies. | `SetAside` moves pile copies into `<source>/_Duplicados`, which is a write to the source; copy must leave the source byte-for-byte intact. |
-| D15 | Import from a **device** (a folder that is already sorted by system, e.g. an Anbernic SD) needs the walk to **descend into sorted system folders** and treat their files as candidates with the folder's system as evidence. Added as a new walk option used only by import; plain Organizar keeps leaving sorted folders alone. | Today `walk` records sorted folders and never descends, so an SD card would import nothing (`PlanWarning::SortedOnly`). |
-| D16 | Import brings **games and their fixed folders' content** (updates, DLC, mods, cheats, licences by name). It does **not** import device art folders (`Imgs/`, `media/`…), saves, BIOS or emulator data in tanda A. | Art waits for the library art store (tanda B and the `feat/art-slots-sgdb` track); saves are block 5. Recorded as Q3. |
+| D15 | Import from a **device** (a folder that is already sorted by system, e.g. an Anbernic SD) needs the walk to **descend into sorted system folders** and treat their files as candidates with the folder's system as evidence. Added as `OrganizeOptions.descend_sorted` (passed on to `WalkOptions.descend_sorted`), set only by the import preset; plain Organizar keeps leaving sorted folders alone. While descending, `WalkOptions.art_dirs` is the **union of every built-in profile's `art_dir_names`** plus the target's, so a card's `Imgs/`, `media/`, `images/`… are skipped whatever layout the card uses. | Today `walk` records sorted folders and never descends, so an SD card would import nothing (`PlanWarning::SortedOnly`). The target layout alone does not know the card's art folder names. |
+| D16 | Import brings **games and their fixed folders' content** (updates, DLC, mods, cheats) and the companions Organizar already moves with a ROM (`organize.companion_exts`: `.sav`, `.srm`, `state*`, `.cht`, patches…). It does **not** import device art folders (`Imgs/`, `media/`…), frontend save or state folders (`saves/`, `states/`), BIOS folders or emulator data in tanda A. **Licences follow the existing rule** (game folders spec D17): they go with their game only by one exclusive rename on the same volume in **move** mode; in **copy** mode, and in a move across volumes, they **stay in the source** and the item's outcome says so. Never copied, never opened. | Art waits for the library art store (tanda B and the `feat/art-slots-sgdb` track); save folders are block 5. Companions are what Organizar does today; changing that is out of scope. Copying licence files is a decision for Miguel (Q6); the existing code never copies them. Recorded as Q3 and Q6. |
 | D17 | **Undo of an import is the undo of its organise job** (copies removed when unchanged; moves put back), followed by a rescan of the affected systems and a snapshot sync. The `imports` table links the import to its job id. | One history and one undo for every change, as today. |
 | D18 | «Bibliotecas recientes» is **kept, renamed «Carpetas recientes»** and moved under «Abrir carpeta». Nothing is converted automatically. When there is no library yet, the create form **suggests** recent folders as the first root (pre-filled with the most recent one that uses `coverly-library`, else none). `settings.library.recent` is unchanged; `settings.json` needs no migration. | A recent SD card is a future device, not a root; creating a library is an explicit act. |
 | D19 | Tanda A browses **one root at a time** in the library screen, with a root switcher when there are several. Inicio shows totals across all roots from the database. A merged «all roots» view is out of scope (§6). | The open `Session` and every job (fill, organise, dedupe, extras) are single-root by contract (`root_canon` checks, journal `root`). Merging them is a refactor of its own. Recorded as Q2. |
-| D20 | An **offline root** opens **read-only from its snapshot**: the same `LibraryView` with `offline: true`, art marks unknown, and every action that needs files (fill, organise, duplicates, art, reveal, identify) disabled with «Conecta {volumen} para…». | «Shows contents when a volume is disconnected» without pretending files are there. |
+| D20 | An **offline root** opens **read-only from its snapshot**: the same `LibraryView` with an optional `offline: { volume, read_at }` field, no open `Session` (so any file call answers `no-library`), and every action that needs files (fill, organise, duplicates, art, reveal, identify, extras) disabled in the UI with «Conecta {volumen} para hacerlo». **`ArtMark` and `ArtMarks` are not changed** (the art track adds a `kept` mark there): offline entries carry `unsupported` marks and the webview hides art badges and art filters while `offline` is set. | «Shows contents when a volume is disconnected» without pretending files are there, and without touching the art track's wire types. |
 | D21 | The library database is opened by both the app and the CLI; WAL mode and a 5 s busy timeout (the cache's) handle concurrent use. A write that still finds the database locked fails with `library-busy`; reads never block on it for more than the timeout. | Same model as the cache, which already shares one file between the app and the CLI. |
+| D22 | Ids are UUID v4 from the **`uuid` crate** (`features = ["v4"]`), added to the workspace and `coverly-core`. It is already in `Cargo.lock` (1.28, through Tauri), MIT/Apache-2.0; `pnpm notices` regenerates the third-party notices. No new npm package. | Random ids that never collide across the app and the CLI; `new_job_id` (time + pid + counter) is meant for journals, not for rows that live forever. |
+| D23 | **Import is not a new command**: `OrganizeRequest` gains `import: Option<{ root_id }>`. When it is set, Rust **ignores** the webview's `layout`, `target`, `flat`, `game_folders` and `duplicates` and derives them from the library (D13, D14); `mode` is only `copy` or `move` (never `None`, which would mean «move on the same volume»). The plan carries `import: Option<ImportTag { library_id, import_id }>`, saved with the job's plan, so apply writes it into the journal header (`JobMeta.import`) and a resume keeps it. | One planner, one review screen, one apply and one undo; the webview cannot widen an import into an organise of the library itself. |
 
 ## 5. Data model
 
@@ -98,7 +100,7 @@ library 1 ─── n root 1 ─── n game 1 ─── n file
                               │
                               ├── n art_asset    (modelled, not filled in tanda A)
                               └── n save_file    (modelled, not filled in tanda A)
-library 1 ─── n import ─── 1 organise job (journal in <data dir>/jobs)
+library 1 ─── n import ─── 1 organise job (journal in the job data folder)
 ```
 
 - **library**: identity (id, name), the master layout, creation time.
@@ -200,7 +202,7 @@ CREATE TABLE save_files (
 CREATE TABLE imports (
   id             TEXT PRIMARY KEY,     -- UUID v4
   library_id     TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
-  root_id        TEXT NOT NULL REFERENCES roots(id),
+  root_id        TEXT REFERENCES roots(id) ON DELETE SET NULL,  -- a removed (empty) root keeps its import history
   job_id         TEXT,                 -- organise journal id, once applied
   source_path    TEXT NOT NULL,
   source_volume  TEXT,                 -- volume_id of the source
@@ -233,7 +235,7 @@ PRAGMA user_version = 1;
 
 ### 5.5 Snapshot sync (`coverly_core::library::snapshot`)
 
-Input: a root id and the scan result the app already builds for the open session (`SessionEntry` + `GameContent` children), or the CLI's scan. In one transaction:
+Input: a root id and a `ScannedRoot`, a plain struct built by `ScannedRoot::from_scan(&LibraryScan, root)` from the core scan (`scan::scan_library` with the library's layout profile passed through `profiles::fit::fit_to_root`, so a flat root holding the system folders scans as it opens today). The app then fills the optional fields (region, version, title ID, content key) from its open session's entries and the cache; the CLI leaves them empty. Core never depends on the app's view types. In one transaction:
 
 1. Mark the start time `t`.
 2. For each scanned game: find its row by `(root_id, rel_path)`, else by `content_key`, else by `(system_id, title_id, kind)` among this root's rows that are missing or not yet seen in this sync; update it (clear `missing_since`, set `last_seen_at = t`) or insert a new UUID.
@@ -241,7 +243,7 @@ Input: a root id and the scan result the app already builds for the open session
 4. Rows of this root not seen at `t`: set `missing_since = t` if null.
 5. Update the root's `games`, `bytes`, `last_scan_at`, `last_seen_at`, `last_path`, `volume_label`.
 
-A sync never touches other roots. It is skipped (with a log line) when the scan reported a stop (unreadable root, cancelled): a partial scan must not mark half the library missing.
+A sync never touches other roots. It is **skipped** (with a log line, `SyncOutcome::Skipped`) when the root is not a readable folder at sync time or the scan's warnings name the ROMs folder itself (`ROMs folder … not found`, or an I/O error on it: `scan_library` then returns no systems): a scan that could not read the root must not mark the whole library missing. Unreadable sub-folders only produce warnings about themselves; their games are marked missing like any other vanished game, never deleted.
 
 ### 5.6 What tanda A does not fill
 
@@ -266,26 +268,30 @@ A sync never touches other roots. It is skipped (with a log line) when the scan 
 | `LibraryDb::create_library(name, layout, roots: &[PathBuf], resolver) -> Library` | Validates D4, D9, D10; resolves each root's identity; one transaction. |
 | `LibraryDb::library() -> Option<Library>` / `roots(resolver) -> Vec<RootStatus>` | Reads, with each root's state (§5.4). |
 | `LibraryDb::add_root(path, resolver)` / `remove_root(id)` (only when it has no games) / `locate_root(id, path, resolver)` (D6) / `pick_ambiguous(id, path)` | Root maintenance. |
-| `snapshot::sync(db, root_id, scanned: &ScannedRoot)` | §5.5. `ScannedRoot` is a plain struct the app and the CLI both build from a scan; core does not depend on the app's views. |
+| `snapshot::ScannedRoot::from_scan(&LibraryScan, root) -> ScannedRoot` / `snapshot::sync(db, root_id, &ScannedRoot) -> SyncOutcome` | §5.5. |
 | `snapshot::load(db, root_id) -> ScannedRoot` | The offline view (D20). |
-| `import::plan_options(library, root, mode) -> OrganizeOptions` | The preset of D13–D15 over the user's settings. |
+| `import::preset(base: OrganizeOptions, library, root_path, mode) -> OrganizeOptions` | The preset of D13–D16 over the options the caller built from the user's settings: `layout` = the library's, `target` = the root, `flat = true`, `mode = Some(mode)`, `duplicates` = `Report` in copy mode, `descend_sorted = true`, `game_folders = None` (the layout's own value). |
+| `import::check_source(source, roots) -> Result<(), ImportRefusal>` | `source-inside-library` / `library-inside-source`, compared on canonical paths. |
 | `LibraryDb::record_import(…)`, `finish_import(…)`, `mark_undone(job_id)` | The `imports` table (D17). |
 | `LibraryDb::backup_now()` / `backups()` / `restore(backup)` | D3; restore copies the backup over the database only after the current file is itself set aside as `library.sqlite3.replaced-<unix secs>`. |
 
-Organise changes (small and isolated): `WalkOptions.descend_sorted: bool` (D15), and `JobMeta.import: Option<ImportTag { library_id, import_id }>` written in the journal header as an optional field (older builds ignore it; older journals parse unchanged).
+Organise changes (small and isolated): `OrganizeOptions.descend_sorted: bool` and `WalkOptions.descend_sorted: bool` (D15, default `false`); `OrganizePlan.import: Option<ImportTag { library_id, import_id }>` (serde default, skipped when `None`, so saved plans of older jobs load unchanged), copied by `apply_organize` into `JobMeta.import` and written in the journal header as an optional field (`#[serde(default, skip_serializing_if = "Option::is_none")]`; older builds ignore it, older journals parse unchanged). `write::job_import(data_dir, job) -> Option<ImportTag>` reads it back for undo hooks.
 
 ### 7.2 IPC (Tauri commands, `src-tauri/src/library_db.rs` + `ipc.rs`)
 
+Folder paths come from the webview's native picker (`backend.pickFolder()`, the dialog plugin «Abrir carpeta» already uses) or from a row of `mounted_volumes`, exactly as `open_library(path)` receives them today; Rust validates every one (D10) and never trusts the webview's idea of what a path is.
+
 | Command | Arguments | Returns | Errors |
 |---|---|---|---|
-| `library_home` | — | `LibraryHomeView` (`library` or null; per root: `id`, `label`, `path`, `state`, `games`, `bytes`, `last_scan_at`; `systems`: top system counts for the shelf; `recent_imports`) | `library-corrupt`, `library-newer`, `library-busy`, `io` |
-| `create_library` | `name`, `layout`, `roots` (paths picked in Rust through `pick_folder`, never typed by the webview) | `LibraryHomeView` | `library-exists`, `bad-request` (name), `root-invalid` (`{ reason }`: `nested`, `system-root`, `home`, `app-dir`, `not-a-folder`), `unknown-profile`, `library-busy` |
-| `add_library_root` / `remove_library_root` / `locate_library_root` / `pick_library_root` | root id, and a picked path where needed | `LibraryHomeView` | as above + `root-has-games`, `root-mismatch` (D6 sample below 80 %) |
-| `open_library_root` | `rootId` | `LibraryView` (with `offline` and `root_id`); an offline root opens its snapshot (D20) and is never an error | the `open_library` errors, `root-missing`, `root-ambiguous` |
-| `start_import` | `source` (picked path or a connected volume's path from `mounted_volumes`), `rootId`, `mode` (`copy`/`move`) | `OrganizePlanView` via the existing organise flow | `source-inside-library`, `library-inside-source` (when the source would contain the target root), `root-read-only`, `job-running`, `import-running` |
-| `library_backups` / `restore_library_backup` | — / backup name | list / `LibraryHomeView` | `io` |
+| `library_home` | — | `LibraryHomeView`: `library` or null (`id`, `name`, `layout`); `roots[]` (`id`, `label`, `path`, `state`, `main`, `games`, `bytes`, `last_scan_at`, `candidates` when ambiguous); `systems[]` (`id`, `games`, across roots, largest first) for the shelf; `recent_imports[]` (`id`, `mode`, `status`, `job`, `counts`, `started_at`); `suggestion` (a recent folder path, D18, only when there is no library); `backups[]` only when the database could not be opened | `library-corrupt` (detail: newest backup name and date), `library-newer`, `library-busy`, `io` |
+| `create_library` | `name`, `layout`, `roots: string[]` | `LibraryHomeView` | `library-exists`, `bad-request` (name), `root-invalid` (`{ why }`: `nested`, `system-root`, `home`, `app-dir`, `not-a-folder`), `unknown-profile`, `library-busy` |
+| `add_library_root` (`path`) / `remove_library_root` (`rootId`) / `locate_library_root` (`rootId`, `path`) / `pick_library_root` (`rootId`, `path`: one of `candidates`) | as listed | `LibraryHomeView` | as above + `root-has-games`, `root-mismatch` (D6 sample below 80 %) |
+| `open_library_root` | `rootId` | `LibraryView` (with `library_root: { id, name }` and, offline, `offline: { volume, read_at }`); an online root is opened with `AppState::open(path, Some(layout))`, then its snapshot is synced; an offline root opens its snapshot (D20) and is never an error | the `open_library` errors, `root-missing`, `root-ambiguous` |
+| `organize_plan` (existing) | `request.import: { rootId }` (D23) | `OrganizePlanView` | existing errors + `source-inside-library`, `library-inside-source`, `root-read-only`, `root-missing`, `import-running` |
+| `organize_apply` / `organize_resume` / `organize_undo` / `undo_last_job` (existing) | unchanged | unchanged | `import-running` on apply. Hooks: an apply of an import plan claims and records the import row (D21, §9); when it ends, and after the undo of a job whose header carries `import`, the app rescans the target root and syncs its snapshot, and the row becomes `done`/`paused`/`failed`/`undone`. |
+| `library_backups` / `restore_library_backup` | — / backup name | list / `LibraryHomeView` | `io`, `bad-request` (unknown name) |
 
-Existing commands keep working: `open_library(path)` is «Abrir carpeta»; `recent_libraries` and `forget_recent_library` back «Carpetas recientes». After an import's apply finishes, and after its undo, the app rescans the target root and calls `snapshot::sync`. The shapes are pinned in `src/ipc/contract.sample.json` like every other command, and the mock backend gains a library with two roots (one offline) for the browser.
+Existing commands keep working: `open_library(path)` is «Abrir carpeta»; `recent_libraries` and `forget_recent_library` back «Carpetas recientes». The shapes are pinned in `src/ipc/contract.sample.json` like every other command, and the mock backend gains a library with two roots (one offline), selectable with `?mockLibrary=none|two-roots|corrupt` (default `two-roots`).
 
 ### 7.3 CLI (`crates/coverly-cli/src/library.rs`)
 
@@ -299,11 +305,11 @@ coverly library import SOURCE [--root ROOT_ID] [--move] [--apply] [--duplicates 
 coverly undo --job JOB_ID               # existing; an import's job id is printed by import and status
 ```
 
-`import` is a dry run unless `--apply` (like `organize`), prints the same plan summary as `organize`, and copies unless `--move`. `--duplicates set-aside` is refused without `--move` (D14). The CLI uses the same database path (`<data dir>/library/library.sqlite3`, where the data dir is resolved as the other commands do: `--data-dir`, else the `data_dir` setting, else the platform default), so the app and the CLI see the same library.
+`import` is a dry run unless `--apply` (like `organize`), prints the same plan summary as `organize`, and copies unless `--move`. `--duplicates set-aside` is refused without `--move` (D14). Every `library` subcommand takes `--library-dir DIR` (default `<platform data dir>/library`, the app's path, D1), so the app and the CLI see the same library and tests use a temp dir. `import --apply` also takes the existing `--data-dir` and `--cache-dir`, which keep their meaning (job journals: `--data-dir`, else `safety.backup_dir`, else the platform data dir). `coverly undo` marks the import row `undone` when the undone journal's header carries `import` and the library database is reachable (best effort: the next scan resyncs the snapshot either way).
 
 ## 8. UI
 
-The UI will be built following the skills **impeccable** (Operate mode: precision and restraint) and **frontend-design**, with the app's existing tokens (`design/tokens.json`: greyboard neutrals, buckram teal for actions and selection, manila for warnings; Archivo for display, Atkinson Hyperlegible Next for everything else; the `text-ui`, `text-dense`, `text-caption` scale). No `PRODUCT.md` or `DESIGN.md` exists yet; the incumbent system is preserved and extended, not replaced.
+The UI will be built following the skills **impeccable** (Operate mode: precision and restraint) and **frontend-design**, with the app's brand guide [`docs/08-brand/brand.md`](../../08-brand/brand.md) and tokens (`design/tokens.json`: greyboard neutrals, buckram teal for actions and selection, manila for warnings; Archivo for display, Atkinson Hyperlegible Next for everything else, Atkinson Hyperlegible Mono for paths and counts; the `text-ui`, `text-dense`, `text-caption` scale) and the `src/components/ui` primitives. No `PRODUCT.md` or `DESIGN.md` exists; `brand.md` plays that role and the incumbent system is preserved and extended, not replaced. No new tokens (`pnpm tokens:check`).
 
 ### 8.1 Design plan
 
@@ -335,7 +341,7 @@ The UI will be built following the skills **impeccable** (Operate mode: precisio
 │                                                                                          │
 │        Dispositivos                                                                      │
 │         ▭ ANBERNIC   /Volumes/ANBERNIC                [Importar a la biblioteca] [Abrir] │
-│         ▭ TinyExt    /Volumes/TinyExt                 [Importar a la biblioteca] [Abrir] │
+│         ▭ TinyExt    /Volumes/TinyExt     Tiene carpetas de tu biblioteca         [Abrir] │
 │         Pronto podrás comparar y sincronizar cada dispositivo con tu biblioteca.         │
 │                                                                                          │
 │        Otras carpetas                                                                    │
@@ -348,6 +354,8 @@ The UI will be built following the skills **impeccable** (Operate mode: precisio
 ```
 
 At **900 × 700** (the minimum window): the column fills the width minus 24 px gutters; the stat items wrap to two lines; the shelf keeps one row and folds earlier (12 spines); root rows put the state badge under the path; device rows put their two buttons under the name. Nothing scrolls horizontally.
+
+«Dispositivos» lists `mounted_volumes()`. A volume that holds a root of the library (by volume identity) stays listed, with «Tiene carpetas de tu biblioteca» instead of «Importar a la biblioteca» (importing it would be `library-inside-source`). Ambiguous and missing roots are fixed from their row in «Carpetas» (pick one of the two paths; «Localizar…» opens the picker).
 
 ### 8.3 No library yet (first run, and after updating from 0.5.x)
 
@@ -373,7 +381,7 @@ The library block becomes the invitation, in the same place and size:
  Cómo importar   (●) Copiar: el origen no se toca      ( ) Mover: los archivos salen del origen
 ```
 
-Picking **Mover** shows one inline line under it (manila): «Los archivos se moverán desde {origen}. Podrás deshacerlo desde el historial.» The duplicates control shows «Ya en la biblioteca: no se copian» and is locked while Copiar is selected (D14). The rest is the existing proposal → review → apply → result. The result screen's primary action becomes «Abrir biblioteca», and «Deshacer importación» uses the existing undo with its confirmation.
+Picking **Mover** shows one inline line under it (manila): «Los archivos se moverán desde {origen}. Podrás deshacerlo desde el historial.» The duplicates control shows «Ya en la biblioteca: no se copian» and is locked while Copiar is selected (D14). When the plan has licence companions and the mode is Copiar, the existing per-item note («se queda en el origen») applies; no new copy is needed. The rest is the existing proposal → review → apply → result. The result screen's primary action becomes «Abrir biblioteca», and «Deshacer importación» uses the existing undo with its confirmation.
 
 ### 8.5 Library screen touches
 
@@ -382,6 +390,8 @@ Picking **Mover** shows one inline line under it (manila): «Los archivos se mov
 - «Importar…» in the library's actions menu, same flow as §8.4.
 
 ### 8.6 Copy (es / en)
+
+Keys follow `locales/{es,en}/ui.json`, a nested catalogue: a key is either a string or an object, never both, so new groups (`start.library`, `start.create`, `start.devices`, `start.other`, `organize.import`, `library.offline…`) are new objects and the reasons of `root-invalid` live under `start.create.rootInvalid` (the error itself, like `extras-refused`, carries `{ why }` and has one generic string). Every new error code is added to `ERROR_CODES` in `src/ipc/errors.ts`. `start.volumes` and `start.noVolumes` are replaced by `start.devices.heading` and `start.devices.none` (removed only after `git grep` shows no other user).
 
 | Key | es | en |
 |---|---|---|
@@ -431,9 +441,22 @@ Picking **Mover** shows one inline line under it (manila): «Los archivos se mov
 | `errors.library-newer` | La biblioteca se creó con una versión más nueva de Coverly. Actualiza la app para abrirla. | This library was made by a newer Coverly. Update the app to open it. |
 | `errors.library-busy` | La biblioteca está ocupada por otro proceso de Coverly. Inténtalo en unos segundos. | Another Coverly process is using the library. Try again in a few seconds. |
 | `errors.library-exists` | Ya tienes una biblioteca. | You already have a library. |
-| `errors.root-invalid.nested` | Esa carpeta está dentro de otra carpeta de la biblioteca (o la contiene). | That folder is inside another library folder (or contains one). |
-| `errors.root-invalid.system-root` | Elige una carpeta, no el disco de arranque entero. | Pick a folder, not the whole startup disk. |
-| `errors.root-invalid.home` | Elige una carpeta dentro de tu carpeta personal, no la carpeta personal entera. | Pick a folder inside your home folder, not the whole home folder. |
+| `errors.root-invalid` | Esa carpeta no puede ser parte de la biblioteca. | That folder can't be part of the library. |
+| `start.create.rootInvalid.nested` | Esa carpeta está dentro de otra carpeta de la biblioteca (o la contiene). | That folder is inside another library folder (or contains one). |
+| `start.create.rootInvalid.system-root` | Elige una carpeta, no el disco de arranque entero. | Pick a folder, not the whole startup disk. |
+| `start.create.rootInvalid.home` | Elige una carpeta dentro de tu carpeta personal, no la carpeta personal entera. | Pick a folder inside your home folder, not the whole home folder. |
+| `start.create.rootInvalid.app-dir` | Esa carpeta es de Coverly (caché, datos o copias de seguridad) o las contiene. | That folder holds Coverly's own data (cache, data or backups), or is inside it. |
+| `start.create.rootInvalid.not-a-folder` | Eso no es una carpeta. | That isn't a folder. |
+| `start.create.cancel` | Cancelar | Cancel |
+| `start.create.remove` | Quitar {name} | Remove {name} |
+| `start.library.pick` | Usar esta | Use this one |
+| `start.library.remove` | Quitar de la biblioteca | Remove from library |
+| `start.library.restore` | Restaurar copia | Restore copy |
+| `start.library.resume` | Continuar importación | Continue import |
+| `start.devices.holdsLibrary` | Tiene carpetas de tu biblioteca | Holds folders of your library |
+| `start.noRecent` (renamed) | Todavía no hay carpetas recientes. | No recent folders yet. |
+| `errors.root-missing` | No se encuentra esa carpeta de la biblioteca. Usa «Localizar…». | That library folder can't be found. Use “Locate…”. |
+| `errors.root-ambiguous` | Hay dos discos iguales conectados. Elige cuál usar en Inicio. | Two identical drives are connected. Pick which one in Home. |
 | `errors.root-mismatch` | Esa carpeta no parece la de antes: faltan la mayoría de sus juegos. | That folder doesn't look like the one before: most of its games are missing. |
 | `errors.root-has-games` | Solo se puede quitar una carpeta sin juegos. | Only a folder with no games can be removed. |
 | `errors.source-inside-library` | Eso ya es parte de la biblioteca. | That's already part of the library. |
@@ -443,7 +466,7 @@ Picking **Mover** shows one inline line under it (manila): «Los archivos se mov
 
 ### 8.7 Visual verification
 
-Checked in the browser with the mock backend (dev server on a port in 1480–1499, never 1431), in es and en, light and dark, at 1440 × 900 and 900 × 700, for: no library, the create form, a library with two roots (one offline), the import options bar in copy and in move, and the offline library banner. Screenshots go to `/private/tmp/claude-501/s/115731894289/scratchpad/library-a/`.
+Checked in the browser with the mock backend (`pnpm dev --port 1487 --strictPort`; never `make web`, whose fixed port 1431 belongs to another project on this machine), in es and en, light and dark, at 1440 × 900 and 900 × 700, for: no library, the create form, a library with two roots (one offline), the import options bar in copy and in move, and the offline library banner. Screenshots go to `/private/tmp/claude-501/s/115731894289/scratchpad/library-a/`.
 
 ## 9. Error handling and edge cases
 
@@ -464,10 +487,10 @@ Checked in the browser with the mock backend (dev server on a port in 1480–149
 | Not enough space in the root | The existing `NoSpace` warning blocks apply. |
 | A game already in the library | Reported «Ya en la biblioteca», not copied (D14). |
 | Name collision in the target | Existing no-clobber rules (` (2)` never for set members; never overwrite). |
-| Licences in the source | Copied or moved next to their file by name only, never opened (existing rule). |
+| Licences in the source | Recognised by name only, never opened. Move mode on one volume: one exclusive rename next to their game. Copy mode, or a move across volumes: they stay in the source and the item's outcome says so (existing game folders D17; Q6). |
 | Undo after files were changed in the library | Existing undo rules: changed files are kept and reported as `kept`. |
 | Import journal pruned by history depth | Import journals follow `keep_organize_journals_days` (90 days) like every organise job; after that the import row stays but «Deshacer» is unavailable. |
-| App and CLI import at the same time | Inside the app, `JobManager` already allows one job. Across processes, `start_import` and `coverly library import --apply` claim the import in one `BEGIN IMMEDIATE` transaction: if another import of the same library is `applying`, the second is refused with `import-running` (a row left `applying` by a crash is shown as `paused` once its journal says so, and can be resumed or undone). |
+| App and CLI import at the same time | Inside the app, `JobManager` already allows one job. Across processes, the app's `organize_apply` of an import plan and `coverly library import --apply` claim the import in one `BEGIN IMMEDIATE` transaction: if another import of the same library is `applying`, the second is refused with `import-running` (a row left `applying` by a crash is shown as `paused` once its journal says so, and can be resumed or undone). |
 
 ## 10. Safety
 
@@ -476,7 +499,7 @@ Checked in the browser with the mock backend (dev server on a port in 1480–149
 - **Nothing is overwritten**: the existing no-clobber writer is the only writer.
 - **The library database is never deleted or rebuilt automatically** (D2) and is backed up (D3).
 - **Creating a library writes nothing to disk** outside the app's data dir (D7).
-- **Keys and licences** are recognised by file name only and never read, included, downloaded or decrypted.
+- **Keys and licences** are recognised by file name only and never read, included, downloaded or decrypted; an import never copies one (D16). A test runs a copy import with a licence beside a game under `consoles::start_open_log()` and asserts the licence path is never in `take_open_log()` and is not in the library afterwards.
 - **Real data is read-only during development**: tests use synthetic fixtures in temporary folders; any check against a real library uses a `cp -RXp` copy under `target/`, and no `._` files are left.
 
 ## 11. Migration
@@ -492,11 +515,11 @@ Checked in the browser with the mock backend (dev server on a port in 1480–149
 ### 12.1 Rust (`cargo test --workspace --no-fail-fast`)
 
 - `library::db`: create from nothing; open v1; v0 → v1 migration takes a backup first; newer `user_version` refused without moving the file; garbage file reported `corrupt` and left in place; restore sets the current file aside; backup rotation keeps 7; two connections (app + CLI) with WAL: a reader is not blocked by a writer; a second writer waits up to the busy timeout.
-- `volumes`: `volume_identity` on the test machine returns a strong id for the temp dir's volume on macOS and Linux; the Windows GUID path is formatted as `guid:\\?\Volume{…}\` (unit test of the formatter; the call itself runs in the Windows CI job).
+- `volumes`: `volume_identity` on the test machine returns a strong id for the temp dir's volume on macOS and Linux; the Windows GUID path is formatted as `guid:\\?\Volume{…}\` (unit test of the pure formatter). GitHub Actions is unavailable for this repo, so the Windows code is compile-checked with `scripts/dev/clippy-windows.sh` and its runtime is listed in the PR as untested on Windows.
 - Root resolution with the fake `VolumeResolver`: last path valid; mount point changed (`/Volumes/Card` → `/Volumes/Card 1`); drive letter changed (`E:` → `F:`); volume absent → offline; two volumes with one UUID → ambiguous; weak id gone → missing; `locate` accepted at ≥ 80 % and refused below.
 - Root validation: nested both ways, boot volume root, home, app dirs, not a folder.
 - `snapshot::sync`: first sync inserts; second sync with no change is a no-op on ids; a renamed file keeps its game id (content key); a moved console game keeps its id (title ID); a vanished game gets `missing_since` and comes back clearing it; a stopped scan does not sync; other roots untouched.
-- Import: copy from a synthetic pile into a synthetic library root → files copied into the master layout, games already in the library reported and not copied, **source tree byte-identical and no `._*` files**; copy with `SetAside` in the settings still only reports; move → source emptied of imported files, undo restores them; undo of a copy import removes the copies and leaves the source as it was; import from a synthetic Anbernic-shaped card (sorted system folders) imports its games (D15) while plain Organizar on the same card still reports `SortedOnly`; device art folders and saves are left (D16); a licence file follows its game by name and is never opened (a test file whose content would fail any parse).
+- Import: copy from a synthetic pile into a synthetic library root → files copied into the master layout, games already in the library reported and not copied, **source tree byte-identical and no `._*` files**; copy with `SetAside` in the settings still only reports; move → source emptied of imported files, undo restores them; undo of a copy import removes the copies and leaves the source as it was; import from a synthetic Anbernic-shaped card (sorted system folders) imports its games (D15) while plain Organizar on the same card still reports `SortedOnly`; the card's `Imgs/` and `saves/` folders are left (D16) while a `.sav` companion beside its ROM is copied; a licence beside a game stays in the source in copy mode, moves by rename in a same-volume move, and is never opened (open log); the plan's `import` tag reaches the journal header and survives a resume; the webview's `layout`/`target`/`duplicates` are ignored when `import` is set (D23).
 - CLI: `library create/list/status/add-root/scan/import` against temp dirs with `--data-dir`; `import` dry run writes nothing; `--duplicates set-aside` without `--move` refused; `status --json` shape pinned.
 - Tauri `AppState` tests: `library_home` with no database, after create, with an offline root (snapshot view, `offline: true`), import apply then undo updates the snapshot; contract sample updated and checked by `src-tauri/tests/contract.rs`.
 
@@ -510,7 +533,7 @@ Create a library → see it in Inicio → import from a mock device in copy mode
 
 ### 12.4 Gates
 
-`make check` (lint, types, clippy with warnings denied, tokens check, tests) before the PR. No test is weakened to pass.
+`make check` (tokens, lint, types, format, Vitest, rustfmt, clippy with warnings denied, cargo tests), plus what it does not cover: `pnpm check-all` (adds the notices and credits checks the new `uuid` dependency touches), `scripts/dev/clippy-windows.sh` and `pnpm build`. No test is weakened to pass.
 
 ## 13. Risks
 
@@ -522,7 +545,8 @@ Create a library → see it in Inicio → import from a mock device in copy mode
 | Descending sorted folders (D15) changes organise behaviour | Behind an option used only by import; plain Organizar tests stay as they are. |
 | Copy imports of large libraries take hours | Existing large-transfer confirmation, pause/resume and progress; the import row records `paused` so Inicio can offer «Continuar importación». |
 | Single-root browsing feels limiting with two roots | Root switcher in the header; totals across roots in Inicio; merged view tracked as Q2. |
-| Concurrent change by the art-slots track | No `Media` variant named anywhere; `art_assets.slot` is free text. |
+| Concurrent change by the art-slots track | No `Media` variant named anywhere; `art_assets.slot` is free text; `ArtMark`/`ArtMarks` untouched (D20). Both tracks edit `locales/*/ui.json`, `src/ipc/types.ts`, `src/ipc/contract.sample.json` and the mock backend: new keys go in new objects, and merges of `origin/main` resolve those files key by key, never by taking one side. |
+| Offline LibraryView without a session | Every file command already fails with `no-library` when no session is open; the UI disables them first, so the error is a backstop, not a path. |
 
 ## 14. Owner questions (implemented with the safe default, listed in the PR)
 
@@ -531,21 +555,27 @@ Create a library → see it in Inicio → import from a mock device in copy mode
 - **Q3.** When importing from a device, bring its art (`Imgs/`, `media/`) and saves too? Default: **games only** in tanda A (D16); art with the library art store, saves with block 5.
 - **Q4.** One library only, or allow several (e.g. «Retro» and «Moderno»)? Default: **one** (D4); the database already allows more.
 - **Q5.** In copy mode, games already in the library are only reported. Should a «better copy» from the source (e.g. a verified dump replacing a bad one) be offered as a replacement? Default: **only reported** (D14); replacement belongs with integrity (tanda D).
+- **Q6.** Copy imports leave licence files (`.rap`, `.rif`, `.tik`, `work.bin`…) in the source, because Organizar never copies a licence (game folders D17). Should an import copy them beside their game? Default: **no**, they stay in the source and the result says so.
 
 ## 15. Tasks (granular conventional commits, `git push` after each)
 
-1. `feat(core): add volume identity with Windows volume GUIDs and a resolver trait`
-2. `feat(core): add the library database with schema v1, backups and restore`
-3. `feat(core): create a library with validated roots and resolve root states`
-4. `feat(core): sync and load root snapshots with stable game ids`
-5. `feat(organize): descend sorted system folders for imports`
-6. `feat(core): import preset over organise with copy by default and an import tag in the journal`
-7. `feat(cli): add library create, list, status, add-root, scan and import`
-8. `feat(app): library commands, offline snapshot views and import hooks`
-9. `feat(ui): redesign Inicio around the library with devices and other folders`
-10. `feat(ui): create library form and root states`
-11. `feat(ui): import preset in Organizar and offline banner in the library`
-12. `docs: ADR 0012, desktop-app and organize docs, TODO and tracker`
+The implementation plan ([`../plans/2026-12-18-library-a.md`](../plans/2026-12-18-library-a.md)) splits these into TDD tasks.
+
+1. `build(core): add the uuid crate for library ids`
+2. `feat(core): add volume identity with Windows volume GUIDs and a resolver trait`
+3. `feat(core): add the library database with schema v1, backups and restore`
+4. `feat(core): create a library with validated roots and resolve root states`
+5. `feat(core): sync and load root snapshots with stable game ids`
+6. `feat(organize): descend sorted system folders for imports`
+7. `feat(organize): carry an import tag from the plan into the journal`
+8. `feat(core): import preset over organise with copy by default`
+9. `feat(cli): add library create, list, status, add-root, scan and import`
+10. `feat(app): library commands, offline snapshot views and import hooks`
+11. `feat(ui): library types, backend and mock`
+12. `feat(ui): redesign Inicio around the library with devices and other folders`
+13. `feat(ui): create library form and root states`
+14. `feat(ui): import preset in Organizar and offline banner in the library`
+15. `docs: ADR 0012, desktop-app and organize docs, TODO and tracker`
 
 ## 16. Sources
 
@@ -556,7 +586,7 @@ Create a library → see it in Inicio → import from a mock device in copy mode
 - Batocera: [adding games and BIOS](https://wiki.batocera.org/add_games_bios).
 - Windows: [`GetVolumeNameForVolumeMountPointW`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumenameforvolumemountpointw), [`GetVolumePathNameW`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumepathnamew).
 - SQLite: [WAL](https://www.sqlite.org/wal.html), [`VACUUM INTO`](https://www.sqlite.org/lang_vacuum.html#vacuuminto).
-- Code read for this spec: `crates/coverly-core/src/volumes.rs`, `cache/mod.rs`, `organize/{plan,apply,walk}.rs`, `write/mod.rs` (`JobKind`, `JobMeta`), `profiles/builtin.rs` (`coverly-library`), `settings/model.rs` (`RecentLibrary`, `OrganizeDedupeMode`); `src-tauri/src/{state,ipc}.rs`, `library/{mod,view}.rs`, `organize/view.rs`; `src/screens/StartScreen.tsx`, `src/stores/navStore.ts` (`OrganizeLaunch`); `docs/04-architecture/desktop-app.md`.
+- Code read for this spec: `crates/coverly-core/src/volumes.rs`, `paths.rs` (`AppDirs`), `cache/mod.rs`, `scan/mod.rs` (`LibraryScan`, `RomEntry`), `profiles/fit.rs` (`fit_to_root`), `organize/{plan,apply,walk,target,extract}.rs` (`OrganizeOptions`, `WalkOptions`, `TransferMode`, `PlanWarning`, `move_licence`, `DEFAULT_COMPANION_EXTS`), `write/mod.rs` (`JobKind`, `JobMeta`, `Line::Header`, `new_job_id`), `settings/{model,apply}.rs` (`RecentLibrary`, `OrganizeDedupeMode`, `Settings::data_dir`), `profiles/builtin.rs` (`LIBRARY_PROFILE_ID`); `crates/coverly-cli/src/{main,settings,undo,organize}.rs`; `src-tauri/src/{state,ipc,error}.rs`, `library/{mod,view}.rs` (`open_session`, `LibraryView`, `ArtMarks`), `organize/view.rs` (`OrganizeRequest`); `src/screens/StartScreen.tsx`, `src/stores/navStore.ts` (`OrganizeLaunch`), `src/ipc/{backend,errors,tauriBackend}.ts`, `src/i18n/core.ts`; `docs/04-architecture/desktop-app.md`; the art track's spec on `origin/feat/art-slots-sgdb` (`2026-12-18-art-slots-design.md`, D18, D20).
 
 ## 17. Self-review
 
@@ -564,3 +594,4 @@ Create a library → see it in Inicio → import from a mock device in copy mode
 - **Contradictions checked**: copy default (D13) vs the user's duplicates setting (D14 overrides only in copy mode); «roots across volumes» (D5) vs single-root browsing (D19: the model and Inicio cover every root, browsing is per root); «no writes when creating» (D7) vs backups (written only in the app's data dir); offline view (D20) vs «actions need files» (disabled with a reason, never attempted).
 - **Ambiguities resolved**: root = folder holding system folders (D8); what «device» means in tanda A (a connected volume, D15/§6); what is imported (D16); what happens to recents (D18); how the second library is refused (D4).
 - **Scope**: nothing from tandas B–D or block 4 is promised; the art track's enum is untouched.
+- **Adversarial review (2026-12-18, before the plan).** Checked every named file, function and type against `main` at `5fe10387` and fixed: the database location (the platform data dir, not `safety.backup_dir`, D1); folder picking (the webview's picker, there is no Rust `pick_folder`, §7.2); licences in copy mode (never copied, D16, Q6); companions and save folders (D16); the import tag's path (plan → `JobMeta`, D23); `descend_sorted` needing an `OrganizeOptions` field and the card's art folders (D15); the snapshot input (core `LibraryScan` + `fit_to_root`, not the app's view types, §5.5) and a concrete skip rule; the offline view not touching `ArtMark` (the art track changes it, D20); the missing id generator (`uuid`, D22); `start_import` folded into `organize_plan` (D23); nested i18n keys and missing copy (§8.6); the dev port (1431 belongs to another project); the gates (`make check` lacks the notices check); `imports.root_id` blocking root removal (now `ON DELETE SET NULL`).
