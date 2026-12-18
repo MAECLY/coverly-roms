@@ -657,6 +657,16 @@ pub fn builtin_profiles() -> Vec<Profile> {
                         Media::Title,
                         "{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png",
                     ),
+                    // ES-DE's own folders for logos and backgrounds (art
+                    // slots spec D17).
+                    (
+                        Media::Logo,
+                        "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png",
+                    ),
+                    (
+                        Media::Background,
+                        "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png",
+                    ),
                 ],
                 None,
             )
@@ -680,6 +690,8 @@ pub fn builtin_profiles() -> Vec<Profile> {
                         "{system_dir}/images/{stem}-screenshot.png",
                     ),
                     (Media::Title, "{system_dir}/images/{stem}-titleshot.png"),
+                    (Media::Logo, "{system_dir}/images/{stem}-marquee.png"),
+                    (Media::Background, "{system_dir}/images/{stem}-fanart.png"),
                 ],
                 None,
             )
@@ -705,6 +717,10 @@ pub fn builtin_profiles() -> Vec<Profile> {
                     (
                         Media::Title,
                         "{root}/thumbnails/{libretro}/Named_Titles/{libretro_stem}.png",
+                    ),
+                    (
+                        Media::Logo,
+                        "{root}/thumbnails/{libretro}/Named_Logos/{libretro_stem}.png",
                     ),
                 ],
                 None,
@@ -790,6 +806,20 @@ fn library_profile() -> Profile {
                     Media::Title,
                     "{system_dir}/{rel_dir}/.media/{stem}-title.png",
                 ),
+                (
+                    Media::CoverWide,
+                    "{system_dir}/{rel_dir}/.media/{stem}-wide.png",
+                ),
+                (
+                    Media::CoverSquare,
+                    "{system_dir}/{rel_dir}/.media/{stem}-square.png",
+                ),
+                (
+                    Media::Background,
+                    "{system_dir}/{rel_dir}/.media/{stem}-background.png",
+                ),
+                (Media::Logo, "{system_dir}/{rel_dir}/.media/{stem}-logo.png"),
+                (Media::Icon, "{system_dir}/{rel_dir}/.media/{stem}-icon.png"),
             ],
             None,
         )
@@ -841,7 +871,12 @@ fn profile(
                 let slot = MediaSlot {
                     template: template.to_string(),
                     format: ImageFormat::Png,
-                    max_size,
+                    // The new slots keep their own box (art slots spec D3).
+                    max_size: if media.is_legacy() {
+                        max_size
+                    } else {
+                        media.default_box()
+                    },
                 };
                 (media, slot)
             })
@@ -896,6 +931,87 @@ mod tests {
         )
     }
 
+    fn slot_path_in(id: &str, media: Media, rel_dir: &str) -> PathBuf {
+        let p = profile(id);
+        let slot = p.slot(media).expect("slot");
+        let system_dir = Path::new("/sd").join(&p.roms_root).join("SFC");
+        render(
+            &slot.template,
+            &TemplateVars {
+                root: Path::new("/sd"),
+                system_dir: &system_dir,
+                rel_dir: Path::new(rel_dir),
+                stem: "Zelda (USA)",
+                system_id: "snes",
+                libretro: Some("Nintendo - Super Nintendo Entertainment System"),
+            },
+        )
+    }
+
+    #[test]
+    fn new_slots_only_where_the_frontend_has_the_folder() {
+        use std::collections::BTreeSet;
+        let keys = |id: &str| -> BTreeSet<Media> { profile(id).slots.keys().copied().collect() };
+        let set = |m: &[Media]| -> BTreeSet<Media> { m.iter().copied().collect() };
+        for id in ["anbernic-stock", "garlicos", "onion", "minui"] {
+            assert_eq!(keys(id), set(&[Media::Cover]), "{id}");
+        }
+        assert_eq!(keys("muos"), set(&[Media::Cover, Media::Screenshot]));
+        let mut legacy_logo_bg = Media::LEGACY.to_vec();
+        legacy_logo_bg.extend([Media::Logo, Media::Background]);
+        assert_eq!(keys("esde"), set(&legacy_logo_bg));
+        assert_eq!(keys("batocera"), set(&legacy_logo_bg));
+        let mut legacy_logo = Media::LEGACY.to_vec();
+        legacy_logo.push(Media::Logo);
+        assert_eq!(keys("retroarch"), set(&legacy_logo));
+        assert_eq!(keys("coverly-library"), set(&Media::ALL));
+
+        assert_eq!(
+            slot_path_in("esde", Media::Logo, "Hacks"),
+            PathBuf::from("/sd/downloaded_media/snes/marquees/Hacks/Zelda (USA).png")
+        );
+        assert_eq!(
+            slot_path_in("esde", Media::Background, ""),
+            PathBuf::from("/sd/downloaded_media/snes/fanart/Zelda (USA).png")
+        );
+        assert_eq!(
+            slot_path_in("batocera", Media::Logo, ""),
+            PathBuf::from("/sd/roms/SFC/images/Zelda (USA)-marquee.png")
+        );
+        assert_eq!(
+            slot_path_in("batocera", Media::Background, ""),
+            PathBuf::from("/sd/roms/SFC/images/Zelda (USA)-fanart.png")
+        );
+        assert_eq!(
+            slot_path_in("retroarch", Media::Logo, ""),
+            PathBuf::from(
+                "/sd/thumbnails/Nintendo - Super Nintendo Entertainment System/Named_Logos/Zelda (USA).png"
+            )
+        );
+        for (m, suffix) in [
+            (Media::CoverWide, "wide"),
+            (Media::CoverSquare, "square"),
+            (Media::Background, "background"),
+            (Media::Logo, "logo"),
+            (Media::Icon, "icon"),
+        ] {
+            assert_eq!(
+                slot_path_in("coverly-library", m, "Zelda"),
+                PathBuf::from(format!(
+                    "/sd/ROMS/SFC/Zelda/.media/Zelda (USA)-{suffix}.png"
+                ))
+            );
+        }
+        for p in builtin_profiles() {
+            for (m, slot) in &p.slots {
+                if !m.is_legacy() {
+                    assert_eq!(slot.max_size, m.default_box(), "{} {m:?}", p.id);
+                    assert_eq!(slot.format, ImageFormat::Png, "{} {m:?}", p.id);
+                }
+            }
+        }
+    }
+
     #[test]
     fn has_the_expected_ids_in_order() {
         let ids: Vec<String> = builtin_profiles().into_iter().map(|p| p.id).collect();
@@ -942,7 +1058,7 @@ mod tests {
     fn esde_mirrors_subfolders_under_downloaded_media() {
         let p = profile("esde");
         assert!(p.mirror_subdirs);
-        assert_eq!(p.slots.len(), 3);
+        assert_eq!(p.slots.len(), 5);
         assert_eq!(
             cover_path("esde", "Hacks"),
             PathBuf::from("/sd/downloaded_media/snes/covers/Hacks/Zelda (USA).png")

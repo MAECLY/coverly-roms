@@ -268,7 +268,7 @@ fn multi_slot_layouts_keep_their_slots_and_retroarch_stays_png() {
     s.art.single_slot_media = Media::Title;
     s.art.output_format = OutputFormat::Jpg;
     let esde = s.art_profile(&common::profile("esde"));
-    assert_eq!(esde.slots.len(), 3);
+    assert_eq!(esde.slots.len(), 5);
     assert!(esde.slot(Media::Cover).unwrap().template.ends_with(".jpg"));
     let ra = s.art_profile(&common::profile("retroarch"));
     assert!(ra.fixed_format);

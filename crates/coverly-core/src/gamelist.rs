@@ -60,7 +60,7 @@ enum Mode {
 }
 
 /// D31: cover → thumbnail (+ image when unusable), screenshot → image,
-/// title → titleshot.
+/// title → titleshot; logo → marquee, background → fanart.
 fn wanted(art: &[(Media, String)]) -> Vec<(&'static str, String, Mode)> {
     let of = |m: Media| art.iter().find(|(x, _)| *x == m).map(|(_, v)| v.clone());
     let (cover, shot, title) = (of(Media::Cover), of(Media::Screenshot), of(Media::Title));
@@ -75,6 +75,13 @@ fn wanted(art: &[(Media, String)]) -> Vec<(&'static str, String, Mode)> {
     }
     if let Some(t) = title {
         out.push(("titleshot", t, Mode::Normal));
+    }
+    // Art slots spec D17: logo → marquee, background → fanart.
+    if let Some(l) = of(Media::Logo) {
+        out.push(("marquee", l, Mode::Normal));
+    }
+    if let Some(b) = of(Media::Background) {
+        out.push(("fanart", b, Mode::Normal));
     }
     out
 }

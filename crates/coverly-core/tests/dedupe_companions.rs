@@ -631,3 +631,31 @@ fn retroarch_thumbnails_under_the_old_name_travel_with_the_extra() {
     // The old name is never what `art_slots` calls a cover.
     assert!(art_slots(&units[1], &lib.ctx(&p)).is_empty());
 }
+
+#[test]
+fn esde_marquee_and_fanart_follow_the_duplicate() {
+    // ES-DE's `marquees/` and `fanart/` are slots now (art slots spec D17,
+    // Q9): a duplicate's logo and background travel like its cover.
+    let lib = Lib::new();
+    let gb = lib.root.join("ROMs/gb");
+    let units = vec![
+        unit(0, "gb", &gb, &["Tetris.gb"], UnitKind::Single),
+        unit(1, "gb", &gb, &["Tetris (JUE).gb"], UnitKind::Single),
+    ];
+    let media = lib.root.join("downloaded_media/gb");
+    touch(&media.join("covers/Tetris.png"));
+    let cover = touch(&media.join("covers/Tetris (JUE).png"));
+    let logo = touch(&media.join("marquees/Tetris (JUE).png"));
+    let fanart = touch(&media.join("fanart/Tetris (JUE).png"));
+    let p = profile("esde");
+    let out = companions_for(&group("gb", &[0, 1]), 0, &units, &lib.ctx(&p));
+    let (travels, _, _, _) = &out[1];
+    assert_eq!(
+        sorted(travels.clone()),
+        sorted(vec![
+            travel(&cover, TravelKind::Art(Media::Cover)),
+            travel(&fanart, TravelKind::Art(Media::Background)),
+            travel(&logo, TravelKind::Art(Media::Logo)),
+        ])
+    );
+}
