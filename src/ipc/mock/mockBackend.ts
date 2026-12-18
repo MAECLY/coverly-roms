@@ -38,7 +38,15 @@ import {
 } from './mockExtras';
 import { createMockJobs, mockTitle, type MockExport } from './mockJobs';
 import {
+  createMockLibraryDb,
+  MOCK_LIBRARY_FIXTURE,
+  MOCK_LIBRARY_HOME,
+  readMockLibrary,
+  type MockLibraryScenario,
+} from './mockLibraryDb';
+import {
   createMockOrganize,
+  MOCK_DEVICE,
   ORGANIZE_SYSTEMS,
   readMockPick,
   type MockExtractRate,
@@ -65,6 +73,12 @@ export { escapeXml } from './svg';
 export { readMockExtract } from './mockOrganize';
 export type { MockExport } from './mockJobs';
 export type { MockDedupeScenario } from './mockDedupe';
+export type { MockLibraryScenario } from './mockLibraryDb';
+export {
+  MOCK_DEVICE,
+  MOCK_LIBRARY_ARCADE,
+  MOCK_LIBRARY_HOME,
+} from './mockLibraryDb';
 export type { MockExtrasPick } from './mockExtras';
 export { MOCK_EXTRAS } from './extrasFixture';
 export { MOCK_PCARCADE, MOCK_PCARCADE_PILE } from './pcArcadeFixture';
@@ -130,6 +144,8 @@ export interface MockOptions {
   /** What the Extras «Añadir archivos» picker answers (default:
    * `?mockExtrasPick=`, else two audio files). */
   extrasPick?: MockExtrasPick;
+  /** The library database (default: `?mockLibrary=`, else `two-roots`). */
+  library?: MockLibraryScenario;
 }
 
 export interface MockBackend extends Backend {
@@ -831,8 +847,20 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
     { pick: opts.extrasPick ?? readMockExtrasPick() },
   );
+  const libraryDb = createMockLibraryDb(
+    {
+      now,
+      open: (path) => self.openLibrary(path),
+      closeSession() {
+        generation += 1;
+        current = null;
+        return generation;
+      },
+    },
+    opts.library ?? readMockLibrary(),
+  );
 
-  return {
+  const self: MockBackend = {
     ...jobs,
     ...settings,
     ...updates,
@@ -855,7 +883,32 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ? Promise.resolve().then(() => extras.undoExtrasJob(job))
         : dedupe.ownsDedupeJob(job)
           ? dedupe.dedupeUndo(job, includeLater)
-          : organize.organizeUndo(job, includeLater),
+          : organize.organizeUndo(job, includeLater).then((v) => {
+              // Like Rust: an undone import's row and root follow.
+              for (const r of v.report) libraryDb.undone(r.job);
+              return v;
+            }),
+    // Like Rust (library spec D23): an import plans with the library's
+    // preset, and its apply claims the import first.
+    async organizePlan(request, decisions) {
+      const req = libraryDb.importRequest(request);
+      const view = await organize.organizePlan(req, decisions);
+      libraryDb.notePlan(view.plan_id, request);
+      return view;
+    },
+    async organizeApply(planId, decisions, confirm) {
+      libraryDb.claimImport(planId);
+      return organize.organizeApply(planId, decisions, confirm);
+    },
+    libraryHome: libraryDb.libraryHome,
+    createLibrary: libraryDb.createLibrary,
+    addLibraryRoot: libraryDb.addLibraryRoot,
+    removeLibraryRoot: libraryDb.removeLibraryRoot,
+    locateLibraryRoot: libraryDb.locateLibraryRoot,
+    pickLibraryRoot: libraryDb.pickLibraryRoot,
+    openLibraryRoot: libraryDb.openLibraryRoot,
+    libraryBackups: libraryDb.libraryBackups,
+    restoreLibraryBackup: libraryDb.restoreLibraryBackup,
     async onEntriesUpdated(cb) {
       const off = await jobs.onEntriesUpdated(cb);
       extrasUpdated.add(cb);
@@ -888,7 +941,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         listeners.forEach((cb) => cb({ generation: gen, ...p }));
       // Like the real backend: announce the generation before any work.
       emit({ done: 0, total: 0, folder: '', roms: 0 });
-      const lib = MOCK_LIBRARIES.find((l) => l.path === path);
+      const lib =
+        MOCK_LIBRARIES.find((l) => l.path === path) ??
+        (path === MOCK_LIBRARY_HOME
+          ? { path, ...MOCK_LIBRARY_FIXTURE }
+          : undefined);
       // A pile organised by the mock opens with its layout; a loose one is `no-profile`.
       const scanned = lib
         ? generateLibrary({
@@ -952,7 +1009,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       return Promise.resolve([...recents]);
     },
     mountedVolumes: () =>
-      Promise.resolve([{ path: '/mock/Small library', name: 'Small library' }]),
+      Promise.resolve([
+        { path: '/mock/Small library', name: 'Small library' },
+        { path: MOCK_DEVICE, name: 'ANBERNIC' },
+      ]),
     librarySettings: () =>
       Promise.resolve({
         ignored_dirs: settings.current().library.ignored_dirs,
@@ -1231,4 +1291,6 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       });
     },
   };
+  void organize.onOrganizeChanged((v) => libraryDb.applyEnded(v));
+  return self;
 }

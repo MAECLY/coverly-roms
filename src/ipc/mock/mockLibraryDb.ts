@@ -1,0 +1,545 @@
+/**
+ * The library database of the mock backend (library spec §7.2): one
+ * library with roots in every state, imports recorded through the mock
+ * organise, and a corrupt database to restore. `?mockLibrary=none |
+ * two-roots | corrupt` picks the scenario (default `two-roots`).
+ */
+import type { Backend } from '../backend';
+import { BackendError } from '../errors';
+import type {
+  ImportCounts,
+  ImportMode,
+  ImportSummary,
+  LibraryBackup,
+  LibraryHome,
+  LibraryRoot,
+  LibraryView,
+  OrganizeJobView,
+  OrganizeRequest,
+  RootInvalidWhy,
+} from '../types';
+import { generateLibrary } from './fixture';
+import { MOCK_DEVICE } from './mockOrganize';
+
+export type MockLibraryScenario = 'none' | 'two-roots' | 'corrupt';
+export const MOCK_LIBRARY_SCENARIOS: readonly MockLibraryScenario[] = [
+  'none',
+  'two-roots',
+  'corrupt',
+];
+
+/** The main root: the owner's library on the startup disk. */
+export const MOCK_LIBRARY_HOME = '/Users/demo/Documents/ROMS';
+/** The second root, on a drive that is not connected. */
+export const MOCK_LIBRARY_ARCADE = '/Volumes/TinyExt/Arcade';
+/** The main root's fixture (seed, count): what it opens with. */
+export const MOCK_LIBRARY_FIXTURE = { seed: 21, count: 1_200 } as const;
+export { MOCK_DEVICE };
+
+const HOME_DIR = '/Users/demo';
+const LIBRARY_ID = 'lib-mock-1';
+const MAIN_ID = 'root-main';
+const ARCADE_ID = 'root-arcade';
+
+/** `?mockLibrary=`, else `two-roots`. */
+export function readMockLibrary(): MockLibraryScenario {
+  try {
+    const v = new URLSearchParams(window.location.search).get('mockLibrary');
+    return (MOCK_LIBRARY_SCENARIOS as readonly (string | null)[]).includes(v)
+      ? (v as MockLibraryScenario)
+      : 'two-roots';
+  } catch {
+    return 'two-roots';
+  }
+}
+
+export interface MockLibraryHost {
+  /** Unix seconds that dates are relative to. */
+  now: number;
+  /** Opens a connected root like «Abrir carpeta». */
+  open(path: string): Promise<LibraryView>;
+  /** Drops the open library and answers the new generation. */
+  closeSession(): number;
+}
+
+export type MockLibraryApi = Pick<
+  Backend,
+  | 'libraryHome'
+  | 'createLibrary'
+  | 'addLibraryRoot'
+  | 'removeLibraryRoot'
+  | 'locateLibraryRoot'
+  | 'pickLibraryRoot'
+  | 'openLibraryRoot'
+  | 'libraryBackups'
+  | 'restoreLibraryBackup'
+> & {
+  /** Like Rust (D23): an import request with the library's layout,
+   * target and preset; throws the refusals. Other requests pass as they
+   * are. */
+  importRequest(req: OrganizeRequest): OrganizeRequest;
+  /** Like Rust's claim: records the import of plan `planId`'s apply. */
+  claimImport(planId: number): void;
+  /** Remembers that plan `planId` is an import. */
+  notePlan(planId: number, req: OrganizeRequest): void;
+  /** An organise apply ended: its import row follows. */
+  applyEnded(view: OrganizeJobView): void;
+  /** An organise job was undone: its import row follows. */
+  undone(job: string): void;
+};
+
+interface Row {
+  summary: ImportSummary;
+  planId: number | null;
+}
+
+interface PlanImport {
+  rootId: string;
+  mode: ImportMode;
+  source: string;
+}
+
+/** A root's snapshot, for the offline view. */
+interface SnapshotGame {
+  system: string;
+  folder: string;
+  name: string;
+  ext: string;
+  size: number;
+}
+
+const ARCADE_SNAPSHOT: readonly SnapshotGame[] = [
+  { system: 'mame', folder: 'MAME', name: 'pacman', ext: 'zip', size: 22_000 },
+  { system: 'mame', folder: 'MAME', name: 'galaga', ext: 'zip', size: 38_000 },
+  {
+    system: 'neogeo',
+    folder: 'NEOGEO',
+    name: 'mslug',
+    ext: 'zip',
+    size: 9_400_000,
+  },
+];
+
+const ZERO_COUNTS: ImportCounts = {
+  copied: 0,
+  moved: 0,
+  in_library: 0,
+  skipped: 0,
+  failed: 0,
+};
+
+/** Path `p` is `root` or inside it. */
+const within = (p: string, root: string) =>
+  p === root || p.startsWith(`${root.replace(/\/+$/, '')}/`);
+
+export function createMockLibraryDb(
+  host: MockLibraryHost,
+  scenario: MockLibraryScenario = readMockLibrary(),
+): MockLibraryApi {
+  const now = host.now;
+  const day = 86_400;
+  let corrupt = scenario === 'corrupt';
+  let library: LibraryHome['library'] = null;
+  let roots: LibraryRoot[] = [];
+  const rows: Row[] = [];
+  const plans = new Map<number, PlanImport>();
+  /** Games per system of the main root's fixture. */
+  const fixtureShelf = (() => {
+    const lib = generateLibrary({
+      seed: MOCK_LIBRARY_FIXTURE.seed,
+      count: MOCK_LIBRARY_FIXTURE.count,
+      root: MOCK_LIBRARY_HOME,
+      generation: 0,
+      now,
+    });
+    return lib.systems
+      .filter((s) => s.system_id)
+      .map((s) => ({ id: s.system_id!, games: s.roms }));
+  })();
+  /** Games added to the shelf by imports, per system. */
+  const imported = new Map<string, number>();
+
+  const backups: LibraryBackup[] = [
+    {
+      name: 'library-20261218-091500.sqlite3',
+      created_at: now - 2 * 3600,
+      bytes: 409_600,
+    },
+    {
+      name: 'library-20261217-090000.sqlite3',
+      created_at: now - day - 3600,
+      bytes: 401_408,
+    },
+  ];
+
+  function seedTwoRoots() {
+    library = {
+      id: LIBRARY_ID,
+      name: 'Mi biblioteca',
+      layout: 'coverly-library',
+    };
+    const mainGames = fixtureShelf.reduce((n, s) => n + s.games, 0);
+    roots = [
+      {
+        id: MAIN_ID,
+        label: 'Macintosh HD',
+        path: MOCK_LIBRARY_HOME,
+        state: 'online',
+        main: true,
+        games: mainGames,
+        bytes: mainGames * 18_000_000,
+        last_scan_at: now - 3600,
+        writable: true,
+      },
+      {
+        id: ARCADE_ID,
+        label: 'TinyExt',
+        path: MOCK_LIBRARY_ARCADE,
+        state: 'offline',
+        main: false,
+        games: ARCADE_SNAPSHOT.length,
+        bytes: ARCADE_SNAPSHOT.reduce((n, g) => n + g.size, 0),
+        last_scan_at: now - 3 * day,
+        writable: false,
+      },
+    ];
+    rows.length = 0;
+    rows.push({
+      planId: null,
+      summary: {
+        id: 'import-mock-1',
+        mode: 'copy',
+        status: 'done',
+        job: null,
+        root_id: MAIN_ID,
+        source: MOCK_DEVICE,
+        counts: { ...ZERO_COUNTS, copied: 41, in_library: 3 },
+        started_at: now - 2 * day,
+        finished_at: now - 2 * day + 60,
+      },
+    });
+  }
+  if (scenario === 'two-roots') seedTwoRoots();
+
+  function home(): LibraryHome {
+    if (corrupt) {
+      const [newest] = backups;
+      throw new BackendError(
+        'library-corrupt',
+        undefined,
+        undefined,
+        newest
+          ? { name: newest.name, created_at: newest.created_at }
+          : undefined,
+      );
+    }
+    if (!library) {
+      return {
+        library: null,
+        roots: [],
+        systems: [],
+        recent_imports: [],
+        suggestion: MOCK_LIBRARY_HOME,
+      };
+    }
+    const shelf = new Map<string, number>();
+    if (roots.some((r) => r.id === MAIN_ID)) {
+      for (const s of fixtureShelf) shelf.set(s.id, s.games);
+    }
+    if (roots.some((r) => r.id === ARCADE_ID)) {
+      for (const g of ARCADE_SNAPSHOT)
+        shelf.set(g.system, (shelf.get(g.system) ?? 0) + 1);
+    }
+    for (const [id, n] of imported) shelf.set(id, (shelf.get(id) ?? 0) + n);
+    return {
+      library: { ...library },
+      roots: roots.map((r) => ({ ...r })),
+      systems: [...shelf]
+        .filter(([, n]) => n > 0)
+        .map(([id, games]) => ({ id, games }))
+        .sort((a, b) => b.games - a.games || a.id.localeCompare(b.id)),
+      recent_imports: rows
+        .map((r) => ({ ...r.summary }))
+        .sort((a, b) => b.started_at - a.started_at)
+        .slice(0, 5),
+    };
+  }
+
+  function invalid(why: RootInvalidWhy): never {
+    throw new BackendError('root-invalid', why);
+  }
+
+  /** Like Rust's `check_folder` (D10), on mock paths. */
+  function checkRoot(path: string, others: readonly string[]) {
+    if (!path.startsWith('/') || path.endsWith('.gba')) invalid('not-a-folder');
+    if (path.split('/').filter(Boolean).length === 0) invalid('system-root');
+    if (path === HOME_DIR) invalid('home');
+    if (path.includes('/Library/Application Support/')) invalid('app-dir');
+    if (others.some((o) => within(path, o) || within(o, path)))
+      invalid('nested');
+  }
+
+  function requireLibrary() {
+    if (corrupt) home();
+    if (!library) throw new BackendError('bad-request', 'no library');
+    return library;
+  }
+
+  function root(id: string): LibraryRoot {
+    const r = roots.find((x) => x.id === id);
+    if (!r) throw new BackendError('bad-request', 'unknown root');
+    return r;
+  }
+
+  let nextRoot = 1;
+  let nextImport = 1;
+
+  const newRoot = (path: string, main: boolean): LibraryRoot => ({
+    id: `root-new-${nextRoot++}`,
+    path,
+    state: 'online',
+    main,
+    games: 0,
+    bytes: 0,
+    last_scan_at: null,
+    writable: true,
+    label: path.startsWith('/Volumes/') ? path.split('/')[2]! : 'Macintosh HD',
+  });
+
+  function snapshotView(r: LibraryRoot, generation: number): LibraryView {
+    const folders = [...new Set(ARCADE_SNAPSHOT.map((g) => g.folder))];
+    const systems = folders.map((folder, index) => {
+      const games = ARCADE_SNAPSHOT.filter((g) => g.folder === folder);
+      return {
+        index,
+        folder,
+        dir: folder,
+        system_id: games[0]!.system,
+        name: folder === 'MAME' ? 'Arcade (MAME)' : 'Neo Geo',
+        roms: games.length,
+      };
+    });
+    return {
+      generation,
+      root: r.path,
+      name: r.path.split('/').pop() ?? r.path,
+      profile: {
+        id: library!.layout,
+        name: 'Coverly library',
+        media: [],
+        detected: false,
+        evidence: [],
+        fitted: false,
+        gamelist: false,
+      },
+      systems,
+      entries: ARCADE_SNAPSHOT.map((g, id) => ({
+        id,
+        system: folders.indexOf(g.folder),
+        rel_path: `${g.folder}/${g.name}.${g.ext}`,
+        dir: g.folder,
+        name: g.name,
+        ext: g.ext,
+        size: g.size,
+        mtime: (r.last_scan_at ?? now) - day,
+        regions: [],
+        art: {
+          cover: 'unsupported',
+          screenshot: 'unsupported',
+          title: 'unsupported',
+        },
+      })),
+      warnings: [],
+      scan_ms: 0,
+      loose_files: 0,
+      library_root: { id: r.id, name: library!.name },
+      offline: { volume: r.label ?? 'TinyExt', read_at: r.last_scan_at ?? 0 },
+    };
+  }
+
+  return {
+    libraryHome: () => Promise.resolve().then(home),
+    async createLibrary(name, layout, paths) {
+      if (corrupt) home();
+      if (library) throw new BackendError('library-exists');
+      const trimmed = name.trim();
+      if (!trimmed || trimmed.length > 80)
+        throw new BackendError('bad-request', 'name');
+      if (paths.length === 0) invalid('not-a-folder');
+      if (layout !== 'coverly-library')
+        throw new BackendError('unknown-profile', layout);
+      const accepted: string[] = [];
+      for (const p of paths) {
+        checkRoot(p, accepted);
+        accepted.push(p);
+      }
+      library = { id: LIBRARY_ID, name: trimmed, layout };
+      roots = accepted.map((p, i) => newRoot(p, i === 0));
+      return home();
+    },
+    async addLibraryRoot(path) {
+      requireLibrary();
+      checkRoot(
+        path,
+        roots.map((r) => r.path),
+      );
+      roots = [...roots, newRoot(path, false)];
+      return home();
+    },
+    async removeLibraryRoot(id) {
+      requireLibrary();
+      const r = root(id);
+      if (r.games > 0) throw new BackendError('root-has-games');
+      roots = roots.filter((x) => x.id !== id);
+      if (r.main && roots[0]) roots[0] = { ...roots[0], main: true };
+      return home();
+    },
+    async locateLibraryRoot(id, path) {
+      requireLibrary();
+      const r = root(id);
+      if (
+        !path
+          .split('/')
+          .pop()
+          ?.includes(r.path.split('/').pop() ?? '')
+      )
+        throw new BackendError('root-mismatch');
+      roots = roots.map((x) =>
+        x.id === id
+          ? { ...x, path, state: 'online', writable: true, last_scan_at: now }
+          : x,
+      );
+      return home();
+    },
+    async pickLibraryRoot(id, path) {
+      requireLibrary();
+      const r = root(id);
+      if (!(r.candidates ?? []).includes(path))
+        throw new BackendError('root-mismatch');
+      roots = roots.map((x) =>
+        x.id === id
+          ? { ...x, path, state: 'online', candidates: [], writable: true }
+          : x,
+      );
+      return home();
+    },
+    async openLibraryRoot(id) {
+      requireLibrary();
+      const r = root(id);
+      if (r.state === 'missing') throw new BackendError('root-missing');
+      if (r.state === 'ambiguous') throw new BackendError('root-ambiguous');
+      if (r.state === 'offline') return snapshotView(r, host.closeSession());
+      const view = await host.open(r.path);
+      roots = roots.map((x) => (x.id === id ? { ...x, last_scan_at: now } : x));
+      return { ...view, library_root: { id: r.id, name: library!.name } };
+    },
+    libraryBackups: () => Promise.resolve(backups.map((b) => ({ ...b }))),
+    async restoreLibraryBackup(name) {
+      if (!backups.some((b) => b.name === name))
+        throw new BackendError('bad-request', 'unknown backup');
+      corrupt = false;
+      seedTwoRoots();
+      return home();
+    },
+    importRequest(req) {
+      if (!req.import) return req;
+      const lib = requireLibrary();
+      const r = root(req.import.root_id);
+      if (r.state === 'ambiguous') throw new BackendError('root-ambiguous');
+      if (r.state !== 'online') throw new BackendError('root-missing');
+      for (const x of roots) {
+        if (within(req.source, x.path))
+          throw new BackendError('source-inside-library');
+        if (within(x.path, req.source))
+          throw new BackendError('library-inside-source');
+      }
+      if (!r.writable) throw new BackendError('root-read-only');
+      const mode: ImportMode = req.mode === 'move' ? 'move' : 'copy';
+      return {
+        ...req,
+        layout: lib.layout,
+        target: r.path,
+        flat: true,
+        mode,
+        duplicates: mode === 'copy' ? 'report' : (req.duplicates ?? null),
+        game_folders: null,
+      };
+    },
+    notePlan(planId, req) {
+      if (!req.import) return;
+      plans.set(planId, {
+        rootId: req.import.root_id,
+        mode: req.mode === 'move' ? 'move' : 'copy',
+        source: req.source,
+      });
+    },
+    claimImport(planId) {
+      const p = plans.get(planId);
+      if (!p) return;
+      if (rows.some((r) => r.summary.status === 'applying'))
+        throw new BackendError('import-running');
+      rows.push({
+        planId,
+        summary: {
+          id: `import-mock-${++nextImport}`,
+          mode: p.mode,
+          status: 'applying',
+          job: null,
+          root_id: p.rootId,
+          source: p.source,
+          counts: null,
+          started_at: now + nextImport,
+          finished_at: null,
+        },
+      });
+    },
+    applyEnded(view) {
+      const row = rows.find(
+        (r) => r.planId === view.plan_id && r.summary.status === 'applying',
+      );
+      if (!row || view.state === 'applying') return;
+      const report = view.report;
+      const counts: ImportCounts = report
+        ? {
+            copied: report.copied,
+            moved: report.moved,
+            in_library: 0,
+            skipped: report.skipped,
+            failed: report.failed,
+          }
+        : ZERO_COUNTS;
+      row.summary = {
+        ...row.summary,
+        job: view.job,
+        status:
+          view.state === 'paused'
+            ? 'paused'
+            : view.state === 'done'
+              ? 'done'
+              : 'failed',
+        counts,
+        finished_at: now + nextImport + 30,
+      };
+      const added = counts.copied + counts.moved;
+      roots = roots.map((r) =>
+        r.id === row.summary.root_id
+          ? { ...r, games: r.games + added, last_scan_at: now }
+          : r,
+      );
+      if (added > 0) imported.set('gba', (imported.get('gba') ?? 0) + added);
+    },
+    undone(job) {
+      const row = rows.find((r) => r.summary.job === job);
+      if (!row || row.summary.status === 'undone') return;
+      const added =
+        (row.summary.counts?.copied ?? 0) + (row.summary.counts?.moved ?? 0);
+      row.summary = { ...row.summary, status: 'undone' };
+      roots = roots.map((r) =>
+        r.id === row.summary.root_id
+          ? { ...r, games: Math.max(0, r.games - added) }
+          : r,
+      );
+      imported.set('gba', Math.max(0, (imported.get('gba') ?? 0) - added));
+    },
+  };
+}
