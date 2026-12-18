@@ -39,6 +39,7 @@ quick-xml.workspace = true
 semver.workspace = true
 base64.workspace = true
 minisign-verify.workspace = true
+uuid.workspace = true
 minisign = { workspace = true, optional = true }
 # The OS credential store (feature `keychain`): the app and the CLI.
 keyring = { workspace = true, optional = true }
