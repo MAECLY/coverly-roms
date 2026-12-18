@@ -468,6 +468,9 @@ describe('Start screen', () => {
       await userEvent.click(
         within(block).getByRole('button', { name: 'Usar esta carpeta' }),
       );
+      await userEvent.click(
+        within(block).getByRole('button', { name: 'Crear biblioteca' }),
+      );
       expect(
         await within(block).findByRole('button', { name: 'Abrir biblioteca' }),
       ).toBeInTheDocument();

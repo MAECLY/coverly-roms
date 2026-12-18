@@ -5,7 +5,7 @@ import {
   RotateCcw,
   TriangleAlert,
 } from 'lucide-react';
-import { useContext, useMemo, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,8 @@ import { formatDate, formatRelative, formatSize } from '@/lib/format';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 import { LibraryShelf } from './LibraryShelf';
-import { importRoot, MASTER_LAYOUT, shortPath } from './home';
+import { CreateLibraryForm } from './CreateLibraryForm';
+import { importRoot, shortPath } from './home';
 import { RootList } from './RootList';
 
 export interface LibraryBlockProps {
@@ -70,6 +71,8 @@ export function LibraryBlock({
   const names = useMyLibraryStore((s) => s.systemNames);
   const store = useMyLibraryStore.getState;
   const heading = t('start.library.heading');
+  /** The create form, open with these folders; null: the invitation. */
+  const [form, setForm] = useState<string[] | null>(null);
 
   /** Asks for a folder with the native picker, then runs `then`. */
   async function withFolder(then: (path: string) => Promise<unknown>) {
@@ -97,6 +100,19 @@ export function LibraryBlock({
     );
 
   const library = home.library;
+  if (!library && form)
+    return (
+      <Surface label={heading}>
+        <CreateLibraryForm
+          initialRoots={form}
+          onCancel={() => {
+            store().clearError();
+            setForm(null);
+          }}
+        />
+      </Surface>
+    );
+
   if (!library)
     return (
       <Surface label={heading}>
@@ -112,13 +128,8 @@ export function LibraryBlock({
           <Button
             variant="primary"
             disabled={opening}
-            onClick={() =>
-              void withFolder((path) =>
-                store().create(t('start.create.defaultName'), MASTER_LAYOUT, [
-                  path,
-                ]),
-              )
-            }
+            aria-expanded={false}
+            onClick={() => setForm([])}
           >
             <LibraryBig aria-hidden />
             {t('start.create.action')}
@@ -134,13 +145,7 @@ export function LibraryBlock({
                 variant="link"
                 size="sm"
                 disabled={opening}
-                onClick={() =>
-                  void store().create(
-                    t('start.create.defaultName'),
-                    MASTER_LAYOUT,
-                    [home.suggestion!],
-                  )
-                }
+                onClick={() => setForm([home.suggestion!])}
               >
                 {t('start.create.useSuggested')}
               </Button>
