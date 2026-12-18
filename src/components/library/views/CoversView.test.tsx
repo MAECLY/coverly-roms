@@ -18,7 +18,12 @@ import {
 } from '@/ipc/mock/fixture';
 import { addonViewsLibrary } from '@/ipc/mock/addonViewsFixture';
 import { createMockBackend, MOCK_LIBRARIES } from '@/ipc/mock/mockBackend';
-import { MEDIA, REGIONS, type EntryView, type Media } from '@/ipc/types';
+import {
+  LEGACY_MEDIA,
+  REGIONS,
+  type EntryView,
+  type LegacyMedia as Media,
+} from '@/ipc/types';
 import { clearArtCache } from '@/lib/artCache';
 import { groupEntries } from '@/lib/grouping';
 import { titleWithoutRegions } from '@/lib/tileLabel';
@@ -53,7 +58,7 @@ function grouped(entries: readonly EntryView[], groupBy: GroupBy) {
   return groupEntries(entries, groupBy, {
     systems: big.systems,
     regionOrder: REGIONS,
-    artMedia: MEDIA,
+    artMedia: LEGACY_MEDIA,
   });
 }
 

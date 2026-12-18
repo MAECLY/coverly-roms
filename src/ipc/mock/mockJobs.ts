@@ -62,9 +62,23 @@ const FAIL_KINDS: readonly ItemErrorKind[] = [
   'name-invalid',
 ];
 
+/** A stable number per media: the legacy three keep the seeds they had
+ * before the art slots, so every mock outcome stays the same. */
+const MEDIA_SEEDS: readonly Media[] = [
+  'cover',
+  'screenshot',
+  'title',
+  'cover-wide',
+  'cover-square',
+  'background',
+  'logo',
+  'icon',
+];
+const mediaSeed = (media: Media) => MEDIA_SEEDS.indexOf(media);
+
 /** auto (7 in 10), review (2 in 10) or none, per entry and media. */
 export function mockClass(id: number, media: Media): ActionKind {
-  const k = (id + MEDIA.indexOf(media)) % 10;
+  const k = (id + mediaSeed(media)) % 10;
   return k < 7 ? 'auto' : k < 9 ? 'review' : 'none';
 }
 
@@ -159,7 +173,7 @@ function candidatesFor(
 ) {
   const t = mockTitle(e.name);
   const action = mockClass(e.id, media);
-  const variant = (e.id + MEDIA.indexOf(media)) % 10 === 8;
+  const variant = (e.id + mediaSeed(media)) % 10 === 8;
   const candidates: CandidateView[] =
     action === 'auto'
       ? [
@@ -473,7 +487,7 @@ export function createMockJobs(
     mark: ArtMark,
   ): EntryArtUpdate | null {
     if (!art) return null;
-    journal.changes.push({ id, media, before: art[media] });
+    journal.changes.push({ id, media, before: art[media] ?? 'unsupported' });
     const update = { id, art: { ...art, [media]: mark } };
     if (host.current()?.generation === generation) host.patch([update]);
     return update;
@@ -1037,7 +1051,7 @@ export function createMockJobs(
               e.name,
               e.size,
               iso(e.mtime),
-              ...media.map((m) => e.art[m]),
+              ...media.map((m) => e.art[m] ?? 'unsupported'),
             ];
           }),
         ];

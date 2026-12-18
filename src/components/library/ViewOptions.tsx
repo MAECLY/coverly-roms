@@ -20,7 +20,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Toggle } from '@/components/ui/toggle';
 import { useT } from '@/i18n/useT';
-import type { Media } from '@/ipc/types';
+import type { LegacyMedia as Media } from '@/ipc/types';
 import { cn } from '@/lib/utils';
 import { COLUMN_DEFS, moveColumn, toggleColumn } from '@/lib/detailsColumns';
 import type { SortKey } from '@/lib/sort';

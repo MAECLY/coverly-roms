@@ -409,13 +409,19 @@
     "status": "{media}: {state}",
     "media": {
       "cover": "Portada",
+      "cover-wide": "Portada ancha",
+      "cover-square": "Portada cuadrada",
+      "background": "Fondo",
+      "logo": "Logo",
+      "icon": "Icono",
       "screenshot": "Captura",
       "title": "Pantalla de título"
     },
     "mark": {
       "present": "presente",
       "missing": "falta",
-      "unsupported": "no admitida por este formato"
+      "unsupported": "no admitida por este formato",
+      "kept": "guardada en Coverly"
     },
     "none": {
       "cover": "Sin portada",

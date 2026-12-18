@@ -23,10 +23,10 @@ import { useElementSize } from '@/hooks/useElementSize';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import {
-  MEDIA,
+  LEGACY_MEDIA,
   REGIONS,
   type EntryView,
-  type Media,
+  type LegacyMedia as Media,
   type SystemView,
 } from '@/ipc/types';
 import { COVER_GAP, metrics as coverMetrics } from '@/lib/coverSizes';
@@ -330,7 +330,7 @@ export function ShelvesView({
         ? groupEntries(input, 'system', {
             systems,
             regionOrder: REGIONS,
-            artMedia: MEDIA,
+            artMedia: LEGACY_MEDIA,
           })
         : { ordered: input, sections: inputSections };
     return {

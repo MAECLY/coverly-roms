@@ -23,7 +23,7 @@ import type {
   ChildOrigin,
   ChildView,
   EntryView,
-  Media,
+  LegacyMedia as Media,
 } from '@/ipc/types';
 import { childCaption, ORIGIN_KEY, trayChildren } from '@/lib/childArt';
 import { formatSize } from '@/lib/format';
@@ -167,6 +167,7 @@ const SLOT_STATE: Record<ArtMark, SlotState> = {
   present: 'filled',
   missing: 'missing',
   unsupported: 'unsupported',
+  kept: 'filled',
 };
 
 /** The id of cell `col` of `entryId`: the name cell keeps the plain entry id,

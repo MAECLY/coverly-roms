@@ -85,6 +85,7 @@ describe('profile templates (mirror of profiles::custom)', () => {
         'thumbnails/Nintendo - Super Nintendo Entertainment System/Named_Snaps/Mario _ Luigi_ A_B_C_D_E_F_G_H_I (USA).png',
       title:
         'thumbnails/Nintendo - Super Nintendo Entertainment System/Named_Titles/Mario _ Luigi_ A_B_C_D_E_F_G_H_I (USA).png',
+      logo: 'thumbnails/Nintendo - Super Nintendo Entertainment System/Named_Logos/Mario _ Luigi_ A_B_C_D_E_F_G_H_I (USA).png',
     });
     expect(
       renderTemplate('{system_dir}/Imgs/{stem}.png', {

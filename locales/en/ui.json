@@ -409,13 +409,19 @@
     "status": "{media}: {state}",
     "media": {
       "cover": "Cover",
+      "cover-wide": "Wide cover",
+      "cover-square": "Square cover",
+      "background": "Background",
+      "logo": "Logo",
+      "icon": "Icon",
       "screenshot": "Screenshot",
       "title": "Title screen"
     },
     "mark": {
       "present": "present",
       "missing": "missing",
-      "unsupported": "not supported by this layout"
+      "unsupported": "not supported by this layout",
+      "kept": "kept in Coverly"
     },
     "none": {
       "cover": "No cover",

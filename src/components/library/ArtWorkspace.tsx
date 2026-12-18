@@ -31,7 +31,9 @@ import { useT } from '@/i18n/useT';
 import { getBackend, type Backend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import {
-  MEDIA,
+  LEGACY_MEDIA,
+  type ArtMark,
+  type LegacyMedia,
   type CandidateView,
   type EntryArtUpdate,
   type EntryView,
@@ -82,10 +84,11 @@ function searchTitle(state: IdentityState | undefined, name: string): string {
   return name.replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || name;
 }
 
-const SLOT_STATE: Record<'present' | 'missing' | 'unsupported', SlotState> = {
+const SLOT_STATE: Record<ArtMark, SlotState> = {
   present: 'filled',
   missing: 'missing',
   unsupported: 'unsupported',
+  kept: 'filled',
 };
 
 /**
@@ -259,7 +262,7 @@ export function ArtWorkspace({
 
   /** The next writable slot still missing its image after `from`, if any. */
   function nextMissing(from: Media): Media | undefined {
-    const order = MEDIA.filter(canWrite);
+    const order = (LEGACY_MEDIA as readonly Media[]).filter(canWrite);
     const at = order.indexOf(from);
     return [...order.slice(at + 1), ...order.slice(0, at)].find(
       (m) => entry.art[m] === 'missing',
@@ -396,7 +399,7 @@ export function ArtWorkspace({
     if (ok) setApplied(null);
   }
 
-  const activeIndex = active ? MEDIA.indexOf(active) : -1;
+  const activeIndex = active ? LEGACY_MEDIA.indexOf(active as LegacyMedia) : -1;
   const shown = listing && listing.media === active ? listing : null;
 
   let body: ReactNode = null;
@@ -554,7 +557,7 @@ export function ArtWorkspace({
   const edge =
     activeIndex === 0
       ? 'start'
-      : activeIndex === MEDIA.length - 1
+      : activeIndex === LEGACY_MEDIA.length - 1
         ? 'end'
         : undefined;
 
@@ -569,7 +572,7 @@ export function ArtWorkspace({
           aria-label={t('drawer.art')}
           className="grid grid-cols-3 gap-1 data-[orientation=horizontal]:items-stretch data-[orientation=horizontal]:gap-1 data-[orientation=horizontal]:border-b-0"
         >
-          {MEDIA.map((m) => {
+          {LEGACY_MEDIA.map((m) => {
             const mark = entry.art[m];
             const actionable = canWrite(m);
             const shownMark = actionable ? mark : 'unsupported';

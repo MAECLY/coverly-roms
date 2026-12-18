@@ -17,11 +17,11 @@ import { MOCK_ADDONS } from '@/ipc/mock/addonViewsFixture';
 import { FIXTURE_NOW, generateLibrary } from '@/ipc/mock/fixture';
 import { createMockBackend, MOCK_LIBRARIES } from '@/ipc/mock/mockBackend';
 import {
-  MEDIA,
+  LEGACY_MEDIA,
   REGIONS,
   type EntryView,
   type LibraryView,
-  type Media,
+  type LegacyMedia as Media,
 } from '@/ipc/types';
 import { clearArtCache } from '@/lib/artCache';
 import { buildGames } from '@/lib/games';
@@ -57,7 +57,7 @@ function Harness({
   const { ordered: entries, sections } = groupEntries(input, groupBy, {
     systems: big.systems,
     regionOrder: REGIONS,
-    artMedia: MEDIA,
+    artMedia: LEGACY_MEDIA,
   });
   return (
     <I18nProvider locale="en">

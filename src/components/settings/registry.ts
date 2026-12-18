@@ -198,6 +198,36 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     hint: 'settings.art.media',
   },
   {
+    id: 'setting-art-media-cover-wide',
+    section: 'art',
+    label: 'art.media.cover-wide',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-cover-square',
+    section: 'art',
+    label: 'art.media.cover-square',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-background',
+    section: 'art',
+    label: 'art.media.background',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-logo',
+    section: 'art',
+    label: 'art.media.logo',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-icon',
+    section: 'art',
+    label: 'art.media.icon',
+    hint: 'settings.art.media',
+  },
+  {
     id: 'setting-art-media-screenshot',
     section: 'art',
     label: 'art.media.screenshot',

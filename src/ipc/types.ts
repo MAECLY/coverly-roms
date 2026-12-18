@@ -10,15 +10,52 @@ import type { BackendError, ErrorCode } from './errors';
 
 export * from './dedupeTypes';
 
-export type Media = 'cover' | 'screenshot' | 'title';
-export const MEDIA: readonly Media[] = ['cover', 'screenshot', 'title'];
+/** Art slots; the serde names of `profiles::Media` (a wire contract). */
+export type Media =
+  | 'cover'
+  | 'cover-wide'
+  | 'cover-square'
+  | 'background'
+  | 'logo'
+  | 'icon'
+  | 'screenshot'
+  | 'title';
+/** Every slot in display order (art slots spec D1): the panel, Ajustes,
+ * the profile editor and the art cache use it. */
+export const MEDIA: readonly Media[] = [
+  'cover',
+  'cover-wide',
+  'cover-square',
+  'background',
+  'logo',
+  'icon',
+  'screenshot',
+  'title',
+];
+/** The three slots the views know (Galería, Estanterías, filters, Huecos
+ * de arte): those views look exactly as before the art slots (D27). */
+export type LegacyMedia = 'cover' | 'screenshot' | 'title';
+export const LEGACY_MEDIA: readonly LegacyMedia[] = [
+  'cover',
+  'screenshot',
+  'title',
+];
 
-export type ArtMark = 'present' | 'missing' | 'unsupported';
+/** `kept`: Coverly holds a chosen image for a slot the layout has no
+ * folder for (D20). */
+export type ArtMark = 'present' | 'missing' | 'unsupported' | 'kept';
 
+/** The legacy three always; a new slot only when the layout has it or
+ * Coverly keeps a choice for it (read them with `artMark`). */
 export interface ArtMarks {
   cover: ArtMark;
   screenshot: ArtMark;
   title: ArtMark;
+  'cover-wide'?: ArtMark;
+  'cover-square'?: ArtMark;
+  background?: ArtMark;
+  logo?: ArtMark;
+  icon?: ArtMark;
 }
 
 export type Region =

@@ -6,7 +6,7 @@
  * whitelists; an unknown or broken value falls back to its default, so a
  * stale or hand-edited key can never break startup.
  */
-import { MEDIA, type Media } from '@/ipc/types';
+import { LEGACY_MEDIA, type LegacyMedia } from '@/ipc/types';
 
 export type ViewId =
   'covers' | 'details' | 'columns' | 'gallery' | 'mounts' | 'shelves';
@@ -100,7 +100,7 @@ export interface ViewPrefs {
   /** Views that group (spec §B.5). */
   groupBy: GroupBy;
   /** Covers, Shelves, Gallery. */
-  art: Media;
+  art: LegacyMedia;
   /** Details: visible columns, in order, with widths. */
   columns: DetailsColumn[];
   /** Details rows. */
@@ -202,7 +202,7 @@ export function sanitisePrefs(raw: unknown): ViewPrefs {
     view: pick(VIEW_IDS, r.view, DEFAULT_PREFS.view),
     coverSize: pick(COVER_SIZE_IDS, r.coverSize, DEFAULT_PREFS.coverSize),
     groupBy: pick(GROUP_BY_IDS, r.groupBy, DEFAULT_PREFS.groupBy),
-    art: pick(MEDIA, r.art, DEFAULT_PREFS.art),
+    art: pick(LEGACY_MEDIA, r.art, DEFAULT_PREFS.art),
     columns: sanitiseColumns(r.columns),
     density: pick(DENSITY_IDS, r.density, DEFAULT_PREFS.density),
     inspector:

@@ -259,6 +259,21 @@ const png = (template: string) => ({
   max_height: null,
 });
 
+/** A new slot's own box (`Media::default_box`, art slots spec D3). */
+const BOXES = {
+  'cover-wide': [920, 430],
+  'cover-square': [1024, 1024],
+  background: [1920, 1080],
+  logo: [800, 400],
+  icon: [256, 256],
+} as const;
+const boxed = (media: keyof typeof BOXES, template: string) => ({
+  template,
+  format: 'png' as const,
+  max_width: BOXES[media][0],
+  max_height: BOXES[media][1],
+});
+
 /** `SYSTEM_FOLDERS` of `profiles/builtin.rs`: the folder each frontend
  * names for the systems of batch 1 (spec §6.1); Absent cells are left out. */
 const EARLY_CONSOLES = {
@@ -550,6 +565,14 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         title: png(
           '{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png',
         ),
+        logo: boxed(
+          'logo',
+          '{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png',
+        ),
+        background: boxed(
+          'background',
+          '{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png',
+        ),
       },
     },
     builtin: true,
@@ -572,6 +595,11 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         cover: png('{system_dir}/images/{stem}-image.png'),
         screenshot: png('{system_dir}/images/{stem}-screenshot.png'),
         title: png('{system_dir}/images/{stem}-titleshot.png'),
+        logo: boxed('logo', '{system_dir}/images/{stem}-marquee.png'),
+        background: boxed(
+          'background',
+          '{system_dir}/images/{stem}-fanart.png',
+        ),
       },
     },
     builtin: true,
@@ -597,6 +625,10 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         title: png(
           '{root}/thumbnails/{libretro}/Named_Titles/{libretro_stem}.png',
         ),
+        logo: boxed(
+          'logo',
+          '{root}/thumbnails/{libretro}/Named_Logos/{libretro_stem}.png',
+        ),
       },
     },
     builtin: true,
@@ -616,6 +648,20 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         cover: png('{system_dir}/{rel_dir}/.media/{stem}.png'),
         screenshot: png('{system_dir}/{rel_dir}/.media/{stem}-screenshot.png'),
         title: png('{system_dir}/{rel_dir}/.media/{stem}-title.png'),
+        'cover-wide': boxed(
+          'cover-wide',
+          '{system_dir}/{rel_dir}/.media/{stem}-wide.png',
+        ),
+        'cover-square': boxed(
+          'cover-square',
+          '{system_dir}/{rel_dir}/.media/{stem}-square.png',
+        ),
+        background: boxed(
+          'background',
+          '{system_dir}/{rel_dir}/.media/{stem}-background.png',
+        ),
+        logo: boxed('logo', '{system_dir}/{rel_dir}/.media/{stem}-logo.png'),
+        icon: boxed('icon', '{system_dir}/{rel_dir}/.media/{stem}-icon.png'),
       },
     },
     builtin: true,
