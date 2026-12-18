@@ -8,7 +8,7 @@ use serde::Serialize;
 use super::model::{ProxyChoice, Settings, CONTAINER_CLASS_KEYS, KNOWN_SOURCES};
 use crate::matching::parse_region_order;
 use crate::profiles::naming::validate_folder_override;
-use crate::profiles::{builtin_profiles, Profile};
+use crate::profiles::{builtin_profiles, Media, Profile};
 use crate::systems::SystemDb;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -116,6 +116,21 @@ impl Settings {
         }
         if self.art.media.is_empty() {
             out.push(FieldError::new("art.media", Required));
+        }
+        // A handheld's one slot holds a cover-like image (D16).
+        if !matches!(
+            self.art.single_slot_media,
+            Media::Cover | Media::CoverSquare | Media::Screenshot | Media::Title
+        ) {
+            out.push(FieldError::new("art.single_slot_media", Invalid));
+        }
+        for (family, list, known) in self.sources.steamgriddb.styles.families() {
+            if list.iter().any(|s| !known.contains(&s.as_str())) {
+                out.push(FieldError::new(
+                    format!("sources.steamgriddb.styles.{family}"),
+                    Invalid,
+                ));
+            }
         }
         for (id, size) in &self.art.max_size {
             if !known_profiles.iter().any(|k| k == id) {

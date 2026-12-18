@@ -1845,3 +1845,82 @@ fn two_spellings_of_one_root_in_the_file_are_one_library() {
     s.prune_revision_defaults(Path::new("/Volumes/SD"), &|_, _| false);
     assert!(s.library.revision_defaults.is_empty());
 }
+
+#[test]
+fn default_art_media_is_legacy() {
+    assert_eq!(Settings::default().art.media, Media::LEGACY.to_vec());
+    let sg = SgdbSettings::default();
+    assert_eq!(sg.styles.logos, ["official"]);
+    assert!(sg.styles.grids.is_empty() && sg.styles.heroes.is_empty());
+    assert!(sg.styles.icons.is_empty());
+    assert!(!sg.animated && !sg.nsfw && !sg.humor && !sg.epilepsy);
+    assert_eq!(Settings::default().sources.steamgriddb, sg);
+}
+
+#[test]
+fn an_unknown_media_name_is_dropped_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        r#"{"version":3,"art":{"media":["cover","hologram","logo"],"jpeg_quality":80}}"#,
+    );
+    let (s, report) = load_settings(dir.path(), &known());
+    assert_eq!(s.art.media, [Media::Cover, Media::Logo]);
+    assert_eq!(s.art.jpeg_quality, 80);
+    assert_eq!(report.fixed, ["art.media"]);
+}
+
+#[test]
+fn unknown_sgdb_style_is_refused_and_falls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        r#"{"version":3,"sources":{"steamgriddb":{"styles":{"logos":["neon"],"grids":["blurred","blurred"]},"nsfw":true}}}"#,
+    );
+    let (s, report) = load_settings(dir.path(), &known());
+    let sg = &s.sources.steamgriddb;
+    assert_eq!(sg.styles.logos, SgdbSettings::default().styles.logos);
+    assert_eq!(sg.styles.grids, ["blurred"], "duplicates are dropped");
+    assert!(sg.nsfw, "the rest of the group is kept");
+    assert!(
+        report
+            .fixed
+            .iter()
+            .any(|f| f.starts_with("sources.steamgriddb")),
+        "{:?}",
+        report.fixed
+    );
+}
+
+#[test]
+fn logo_as_single_slot_falls_back_to_cover() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        r#"{"version":3,"art":{"single_slot_media":"logo"}}"#,
+    );
+    let (s, report) = load_settings(dir.path(), &known());
+    assert_eq!(s.art.single_slot_media, Media::Cover);
+    assert_eq!(report.fixed, ["art.single_slot_media"]);
+    for bad in [Media::CoverWide, Media::Background, Media::Icon] {
+        let mut s = Settings::default();
+        s.art.single_slot_media = bad;
+        assert!(s
+            .validate(&known())
+            .iter()
+            .any(|e| e.field == "art.single_slot_media"));
+    }
+}
+
+#[test]
+fn cover_square_as_single_slot_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        r#"{"version":3,"art":{"single_slot_media":"cover-square","media":["cover-square"]}}"#,
+    );
+    let (s, report) = load_settings(dir.path(), &known());
+    assert_eq!(s.art.single_slot_media, Media::CoverSquare);
+    assert_eq!(s.art.media, [Media::CoverSquare]);
+    assert!(report.fixed.is_empty(), "{:?}", report.fixed);
+}

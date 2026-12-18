@@ -735,3 +735,45 @@ fn a_manual_pick_writes_to_the_rom_name_and_undo_removes_it() {
     undo_last(w.data.path()).unwrap();
     assert!(!w.img(RUSH).exists());
 }
+
+#[test]
+fn saved_legacy_media_never_writes_new_slots() {
+    // An ES-DE card with a logo folder in the layout, libretro listing a
+    // logo for the game, and saved settings that only ask for the legacy
+    // three: the plan never holds a logo item.
+    let lib = TempDir::new().unwrap();
+    let r = lib.path();
+    common::write(r, &format!("ROMs/gba/{SUN}.gba"), "golden-sun-bytes");
+    let w = world();
+    w.server
+        .serve_libretro_index(GBA, "Named_Logos", &["Golden Sun (USA, Europe).png"]);
+    let mut profile = common::profile("esde");
+    profile.slots.insert(
+        Media::Logo,
+        coverly_core::profiles::MediaSlot {
+            template: "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png".into(),
+            format: coverly_core::profiles::ImageFormat::Png,
+            max_size: Media::Logo.default_box(),
+        },
+    );
+    let settings = coverly_core::settings::Settings::default();
+    let fill = FillSettings {
+        sources: vec!["libretro".into()],
+        ..settings.fill_settings()
+    };
+    assert_eq!(fill.media, Media::LEGACY.to_vec());
+    let db = SystemDb::builtin();
+    let scan = scan_library(r, &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &Media::ALL);
+    let plan = w.env().plan(
+        r,
+        &profile,
+        &db,
+        &art,
+        &fill,
+        &NoProgress,
+        &AtomicBool::new(false),
+    );
+    assert!(!plan.items.is_empty());
+    assert!(plan.items.iter().all(|i| i.media != Media::Logo));
+}

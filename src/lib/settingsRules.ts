@@ -121,6 +121,13 @@ export const DEFAULT_SETTINGS: Settings = {
       { id: 'screenscraper', enabled: false },
       { id: 'embedded', enabled: true },
     ],
+    steamgriddb: {
+      styles: { grids: [], heroes: [], logos: ['official'], icons: [] },
+      animated: false,
+      nsfw: false,
+      humor: false,
+      epilepsy: false,
+    },
   },
   network: {
     concurrency: 4,
@@ -339,6 +346,17 @@ const isSwitchCatalog: Kind = (v) =>
     ([k, ok]) => !Object.prototype.hasOwnProperty.call(v, k) || ok(v[k]),
   );
 
+const isSgdbSettings: Kind = (v) =>
+  isObject(v) &&
+  (!('styles' in v) ||
+    (isObject(v.styles) &&
+      Object.values(v.styles as Record<string, unknown>).every(
+        listOf(isStr),
+      ))) &&
+  ['animated', 'nsfw', 'humor', 'epilepsy'].every(
+    (k) => !(k in v) || isBool(v[k]),
+  );
+
 const SHAPES: { [G in SettingsGroup]: Record<keyof Settings[G], Kind> } = {
   general: {
     language: oneOf(['auto', 'en', 'es']),
@@ -375,7 +393,7 @@ const SHAPES: { [G in SettingsGroup]: Record<keyof Settings[G], Kind> } = {
     match_method: oneOf(['hash-then-name', 'hash-only', 'name-only']),
     max_hash_mb: isUint(),
   },
-  sources: { order: listOf(isSourceEntry) },
+  sources: { order: listOf(isSourceEntry), steamgriddb: isSgdbSettings },
   network: {
     concurrency: isUint(),
     timeout_secs: isUint(),

@@ -142,7 +142,19 @@
           "id": "embedded",
           "enabled": true
         }
-      ]
+      ],
+      "steamgriddb": {
+        "styles": {
+          "grids": [],
+          "heroes": [],
+          "logos": ["official"],
+          "icons": []
+        },
+        "animated": false,
+        "nsfw": false,
+        "humor": false,
+        "epilepsy": false
+      }
     },
     "network": {
       "concurrency": 4,

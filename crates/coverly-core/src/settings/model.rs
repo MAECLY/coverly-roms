@@ -309,6 +309,8 @@ pub struct SourceEntry {
 pub struct SourcesSettings {
     /// Every known source once, preferred first.
     pub order: Vec<SourceEntry>,
+    /// What SteamGridDB is asked for (art slots spec D25).
+    pub steamgriddb: SgdbSettings,
 }
 
 impl Default for SourcesSettings {
@@ -321,8 +323,87 @@ impl Default for SourcesSettings {
                     enabled: *id == "libretro" || *id == crate::sources::embedded::ID,
                 })
                 .collect(),
+            steamgriddb: SgdbSettings::default(),
         }
     }
+}
+
+/// SteamGridDB grid styles, in the API's spelling (art slots spec D13).
+pub const SGDB_STYLES_GRIDS: [&str; 5] =
+    ["alternate", "blurred", "white_logo", "material", "no_logo"];
+/// SteamGridDB hero styles.
+pub const SGDB_STYLES_HEROES: [&str; 3] = ["alternate", "blurred", "material"];
+/// SteamGridDB logo styles.
+pub const SGDB_STYLES_LOGOS: [&str; 4] = ["official", "white", "black", "custom"];
+/// SteamGridDB icon styles.
+pub const SGDB_STYLES_ICONS: [&str; 2] = ["official", "custom"];
+
+/// Preferred styles per SteamGridDB asset family, preferred first. A
+/// preference, never a filter: other styles follow (D13). Empty = any.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SgdbStyles {
+    pub grids: Vec<String>,
+    pub heroes: Vec<String>,
+    pub logos: Vec<String>,
+    pub icons: Vec<String>,
+}
+
+impl Default for SgdbStyles {
+    fn default() -> Self {
+        SgdbStyles {
+            grids: Vec::new(),
+            heroes: Vec::new(),
+            logos: vec!["official".to_string()],
+            icons: Vec::new(),
+        }
+    }
+}
+
+impl SgdbStyles {
+    /// Each family's list with the names it may hold.
+    pub fn families(&self) -> [(&'static str, &Vec<String>, &'static [&'static str]); 4] {
+        [
+            ("grids", &self.grids, &SGDB_STYLES_GRIDS),
+            ("heroes", &self.heroes, &SGDB_STYLES_HEROES),
+            ("logos", &self.logos, &SGDB_STYLES_LOGOS),
+            ("icons", &self.icons, &SGDB_STYLES_ICONS),
+        ]
+    }
+
+    fn dedupe(&mut self) {
+        for list in [
+            &mut self.grids,
+            &mut self.heroes,
+            &mut self.logos,
+            &mut self.icons,
+        ] {
+            let mut seen: Vec<String> = Vec::new();
+            list.retain(|s| {
+                if seen.contains(s) {
+                    false
+                } else {
+                    seen.push(s.clone());
+                    true
+                }
+            });
+        }
+    }
+}
+
+/// What SteamGridDB is asked for and shown (art slots spec D12–D14, D25).
+/// The content filters are off (`false`: such images are filtered out).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SgdbSettings {
+    pub styles: SgdbStyles,
+    /// Also ask for animated images (gallery only; fills never pick them).
+    pub animated: bool,
+    /// Adult content.
+    pub nsfw: bool,
+    pub humor: bool,
+    /// Images that may cause seizures.
+    pub epilepsy: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -828,6 +909,7 @@ impl Settings {
             .into_iter()
             .filter(|m| self.art.media.contains(m))
             .collect();
+        self.sources.steamgriddb.styles.dedupe();
         let mut regions: Vec<String> = Vec::new();
         for r in &self.matching.regions {
             let r = r.trim().to_ascii_lowercase();

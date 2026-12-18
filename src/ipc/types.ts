@@ -577,6 +577,30 @@ export interface SourceEntry {
   enabled: boolean;
 }
 
+/** SteamGridDB style names per asset family (art slots spec D13). */
+export const SGDB_STYLES = {
+  grids: ['alternate', 'blurred', 'white_logo', 'material', 'no_logo'],
+  heroes: ['alternate', 'blurred', 'material'],
+  logos: ['official', 'white', 'black', 'custom'],
+  icons: ['official', 'custom'],
+} as const;
+export type SgdbFamily = keyof typeof SGDB_STYLES;
+
+/** What SteamGridDB is asked for (`sources.steamgriddb`, spec D25). */
+export interface SgdbSettings {
+  /** Preferred first; a preference, never a filter. */
+  styles: {
+    grids: string[];
+    heroes: string[];
+    logos: string[];
+    icons: string[];
+  };
+  animated: boolean;
+  nsfw: boolean;
+  humor: boolean;
+  epilepsy: boolean;
+}
+
 export interface Settings {
   version: number;
   general: {
@@ -616,7 +640,7 @@ export interface Settings {
     match_method: MatchMethod;
     max_hash_mb: number;
   };
-  sources: { order: SourceEntry[] };
+  sources: { order: SourceEntry[]; steamgriddb: SgdbSettings };
   network: {
     concurrency: number;
     timeout_secs: number;

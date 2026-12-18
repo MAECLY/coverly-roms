@@ -102,6 +102,8 @@ pub struct FillSettings {
     /// a different job data folder (D27 backup location, `--data-dir`)
     /// never hides manual matches.
     pub overrides_dir: Option<PathBuf>,
+    /// What SteamGridDB is asked for (styles, animated, content filters).
+    pub sgdb: crate::settings::SgdbSettings,
 }
 
 impl Default for FillSettings {
@@ -124,6 +126,7 @@ impl Default for FillSettings {
             sources: plan.sources,
             index_ttl_secs: INDEX_TTL_SECS,
             overrides_dir: None,
+            sgdb: crate::settings::SgdbSettings::default(),
         }
     }
 }

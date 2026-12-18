@@ -9,7 +9,7 @@ use crate::image::Fit;
 use crate::jobs::ApplyOptions;
 use crate::matching::{default_region_order, parse_region_order};
 use crate::net::{NetConfig, ProxyMode};
-use crate::profiles::{ImageFormat, Profile};
+use crate::profiles::{ImageFormat, Media, Profile};
 use crate::scan::ScanOptions;
 use crate::write::OverwritePolicy;
 
@@ -77,6 +77,7 @@ impl Settings {
                 .map(|e| e.id.clone())
                 .collect(),
             index_ttl_secs: i64::from(self.network.index_refresh_hours) * 3600,
+            sgdb: self.sources.steamgriddb.clone(),
             ..FillSettings::default()
         }
     }
@@ -99,13 +100,27 @@ impl Settings {
             (false, OutputFormat::Jpg) => Some(ImageFormat::Jpg),
         };
         let size = self.art.max_size.get(&p.id).map(|m| (m.width, m.height));
-        for slot in p.slots.values_mut() {
-            if let Some(f) = format {
-                slot.format = f;
-                slot.template = with_extension(&slot.template, f);
+        for (media, slot) in p.slots.iter_mut() {
+            // Logos and icons carry transparency: always PNG (D7).
+            let f = if media.needs_alpha() {
+                Some(ImageFormat::Png)
+            } else {
+                format
+            };
+            if let Some(f) = f {
+                if !(p.fixed_format && f != slot.format) {
+                    slot.format = f;
+                    slot.template = with_extension(&slot.template, f);
+                }
             }
-            if size.is_some() {
-                slot.max_size = size;
+            // The per-profile size is a cover box: only the legacy three
+            // take it; the new slots keep their own (D3, D7).
+            if media.is_legacy() {
+                if size.is_some() {
+                    slot.max_size = size;
+                }
+            } else if slot.max_size.is_none() {
+                slot.max_size = media.default_box();
             }
         }
         p
@@ -117,6 +132,15 @@ impl Settings {
             Fit::Contain
         } else {
             Fit::Stretch
+        }
+    }
+
+    /// How images of `media` fit the slot box: backgrounds, logos and icons
+    /// are never stretched (D7), the rest follow "keep aspect".
+    pub fn fit_for(&self, media: Media) -> Fit {
+        match media {
+            Media::Background | Media::Logo | Media::Icon => Fit::Contain,
+            _ => self.fit(),
         }
     }
 

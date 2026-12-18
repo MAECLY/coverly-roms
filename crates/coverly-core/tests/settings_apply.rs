@@ -528,3 +528,81 @@ fn switch_icons_and_the_fallback_only_count_while_the_catalogue_is_on() {
         "refresh_days in seconds"
     );
 }
+
+/// The library layout with the five new slots (as the built-ins have them
+/// from the art slots spec D17), PNG, no box of their own.
+fn library_with_new_slots() -> coverly_core::profiles::Profile {
+    let mut p = common::profile("coverly-library");
+    for (m, suffix) in [
+        (Media::CoverWide, "wide"),
+        (Media::CoverSquare, "square"),
+        (Media::Background, "background"),
+        (Media::Logo, "logo"),
+        (Media::Icon, "icon"),
+    ] {
+        p.slots.insert(
+            m,
+            coverly_core::profiles::MediaSlot {
+                template: format!("{{system_dir}}/{{rel_dir}}/.media/{{stem}}-{suffix}.png"),
+                format: ImageFormat::Png,
+                max_size: None,
+            },
+        );
+    }
+    p
+}
+
+#[test]
+fn art_profile_overrides_touch_only_legacy_slots() {
+    let mut s = Settings::default();
+    s.art.output_format = OutputFormat::Jpg;
+    s.art.max_size.insert(
+        "coverly-library".into(),
+        MaxSize {
+            width: 300,
+            height: 300,
+        },
+    );
+    let p = s.art_profile(&library_with_new_slots());
+    let cover = p.slot(Media::Cover).unwrap();
+    assert!(cover.template.ends_with(".jpg"), "{}", cover.template);
+    assert_eq!(cover.max_size, Some((300, 300)));
+    for m in [Media::Logo, Media::Icon] {
+        let slot = p.slot(m).unwrap();
+        assert_eq!(slot.format, ImageFormat::Png);
+        assert!(slot.template.ends_with(".png"), "{}", slot.template);
+        assert_eq!(slot.max_size, m.default_box());
+    }
+    let bg = p.slot(Media::Background).unwrap();
+    assert_eq!(bg.format, ImageFormat::Jpg);
+    assert!(bg.template.ends_with(".jpg"), "{}", bg.template);
+    assert_eq!(bg.max_size, Some((1920, 1080)));
+    assert_eq!(p.slot(Media::CoverWide).unwrap().max_size, Some((920, 430)));
+    // Idempotent.
+    assert_eq!(s.art_profile(&p), p);
+}
+
+#[test]
+fn fit_for_never_stretches_background_logo_icon() {
+    use coverly_core::image::Fit;
+    let mut s = Settings::default();
+    for m in Media::ALL {
+        assert_eq!(s.fit_for(m), Fit::Contain);
+    }
+    s.art.keep_aspect = false;
+    assert_eq!(s.fit_for(Media::Cover), Fit::Stretch);
+    assert_eq!(s.fit_for(Media::CoverWide), Fit::Stretch);
+    assert_eq!(s.fit_for(Media::CoverSquare), Fit::Stretch);
+    assert_eq!(s.fit_for(Media::Screenshot), Fit::Stretch);
+    for m in [Media::Background, Media::Logo, Media::Icon] {
+        assert_eq!(s.fit_for(m), Fit::Contain);
+    }
+}
+
+#[test]
+fn fill_settings_carry_sgdb() {
+    let mut s = Settings::default();
+    s.sources.steamgriddb.nsfw = true;
+    s.sources.steamgriddb.styles.heroes = vec!["material".into()];
+    assert_eq!(s.fill_settings().sgdb, s.sources.steamgriddb);
+}
