@@ -54,25 +54,35 @@ design source of truth.
 - Huecos de arte filter «sin fondo» and a «Fondo» column in the CSV for
   layouts without the slot (they come with the background task).
 - Any change to Organizar's plan: Organizar moves ROMs and never writes
-  art today; it only re-keys the stored choices when it moves a ROM
-  (§6.4), as it already does for manual identities.
+  a game's own art slots today (the only art it writes is an update's or
+  DLC's icon and banner, `ChildMedia`, in the library layout,
+  `organize/apply.rs` `read_child_art`, which this spec does not touch);
+  it only re-keys the stored choices when it moves a ROM (§6.4), as it
+  already does for manual identities.
+- New views of the art: the Galería view's media tabs, Estanterías, the
+  view filters and Huecos de arte keep the three legacy media
+  (`LEGACY_MEDIA` in TS, §6.6); only the panel, Ajustes, the profile
+  editor and the Detalles thumbnail (D15) see the new slots.
 - A release.
 
 ## 3. What exists today (read before changing)
 
 | Layer | Where | What matters here |
 |---|---|---|
-| Art model | `crates/coverly-core/src/profiles/mod.rs` `enum Media { Cover, Screenshot, Title }`, `Media::ALL`, `#[serde(rename_all = "lowercase")]`; `MediaSlot { template, format, max_size }` | Three slots. 72 Rust files name `Media::`; exhaustive `match`es in `csv_util.rs`, `custom.rs` (`media_key`), `cli/main.rs`, `cli/audit.rs` (`MediaArg`), `libretro.rs` (`media_dir`), `screenscraper.rs`, `src-tauri/src/library/art.rs` (`media_name`), `library/view.rs` (`ArtMarks`). |
+| Art model | `crates/coverly-core/src/profiles/mod.rs` `enum Media { Cover, Screenshot, Title }` (derives `Ord`: declaration order is `BTreeMap` order), `Media::ALL`, `#[serde(rename_all = "lowercase")]`; `MediaSlot { template, format, max_size }` | Three slots. 72 Rust files name `Media::`; exhaustive `match`es in `csv_util.rs` (`media_name`), `custom.rs` (`media_key`; `media_of` iterates `Media::ALL`), `coverly-cli/src/main.rs` (`media_name`), `coverly-cli/src/audit.rs` (`MediaArg`, also used by `fill.rs`), `libretro.rs` (`named_dir`), `screenscraper.rs` (`media_type`, `MEDIA_TYPES`), `src-tauri/src/library/art.rs` (`media_name`), `library/view.rs` (`ArtMarks::from_states`). |
 | Built-in layouts | `profiles/builtin.rs` | `anbernic-stock`, `garlicos`, `onion`, `minui`: one slot (`HANDHELD_COVER` 250×360). `muos`: cover (`box/`) and screenshot (`preview/`). `esde`: covers, screenshots, titlescreens under `downloaded_media/<system>/`. `batocera`: `images/<stem>-image.png`, `-screenshot`, `-titleshot`, plus `gamelist.xml`. `retroarch`: `Named_Boxarts`, `Named_Snaps`, `Named_Titles`. `coverly-library`: `.media/<stem>.png`, `-screenshot`, `-title`. |
-| Art settings | `settings/model.rs` `ArtSettings { media: Vec<Media> (default Media::ALL), single_slot_media, output_format, max_size per profile, keep_aspect, jpeg_quality, overwrite }`; `settings/apply.rs` `art_profile` applies the output format and the per-profile `max_size` to **every** slot | Default `media` is `Media::ALL`: growing `ALL` would silently widen every new install's fills (D4). The per-profile `max_size` override would squash a logo into a cover box (D7). |
-| Sources | `sources/mod.rs` `ArtSource`, `ArtQuery { system, media, canonical, rom, stem, by_name, fuzzy, min_score, max_candidates, hash, size, file_name, rom_path }`, `Candidate { source, media, name, url, fallback_url, regions, kind, score, votes, consensus, origin }` | No thumbnail, style, author, size or animated flag on a candidate. |
-| SteamGridDB | `sources/steamgriddb.rs` | `/search/autocomplete/{term}` then `/grids/game/{id}?dimensions=600x900,342x482&types=static&nsfw=false&humor=false&epilepsy=false`, Cover only, up to 2 games, 50 grids per game, cache `sgdb-search-2` (7 days) and `sgdb-grids-2` (2 days), image URLs only on `steamgriddb.com` hosts over HTTPS, 16 MB per image. `SgdbConfig` has `nsfw/humor/epilepsy` but nothing sets them from the settings. |
-| Gather | `gather/mod.rs` | Candidate lists cached under `candidates-3`. `add_consensus` asks every **other** `Media::ALL` listing of a source whether it has the same name (D9 b): a new `Logo` listing on libretro would change cover rankings (D5). |
-| Fill | `fill/mod.rs` | The only writer of art into a layout (journaled, undoable). Manual writes from the panel: `set_entry_art` (a candidate), `set_entry_art_from_file`, `remove_entry_art`, `set_entry_art_from_search`. |
-| Manual identities | `identify/overrides.rs`, `identity-overrides.json` in the app data dir, keyed by the ROM's NFC absolute path; `organize/apply.rs` `rekey_override` moves the key when Organizar moves the ROM and journals it (`record_override_moved`) | The pattern the art choices follow (§6.4). |
+| Art settings | `settings/model.rs` `ArtSettings { media: Vec<Media> (default Media::ALL), single_slot_media, output_format, max_size per profile, keep_aspect, jpeg_quality, overwrite }`; `settings/apply.rs` `art_profile` applies the output format and the per-profile `max_size` to **every** slot, and `fit()` gives `Fit::Stretch` when `keep_aspect` is off; `settings/load.rs` `parse_tolerant` resets one unparsable field to its default (it never renames the file aside) and `keep_good_entries` drops bad entries one by one only for the listed fields | Default `media` is `Media::ALL`: growing `ALL` would silently widen every new install's fills (D4). The per-profile `max_size` override would squash a logo into a cover box and `Stretch` would distort it (D7). |
+| Sources | `sources/mod.rs` `ArtSource`, `ArtQuery { system, media, canonical, rom, stem, by_name, fuzzy, min_score, max_candidates, hash, size, file_name, rom_path }` (23 struct literals across the workspace), `Candidate { source, media, name, url, fallback_url, regions, kind, score, votes, consensus, origin }` | No thumbnail, style, author, size or animated flag on a candidate. `max_candidates` (gather default 5) also caps SteamGridDB images per game. |
+| SteamGridDB | `sources/steamgriddb.rs` | `/search/autocomplete/{term}` then `/grids/game/{id}?dimensions=600x900,342x482&types=static&nsfw=false&humor=false&epilepsy=false`, Cover only, up to 2 games, up to 50 grids parsed per game but only `max_candidates` (5) kept per game, cache `sgdb-search-2` (7 days; the cached `Game` is only `{ id, name }`) and `sgdb-grids-2` (2 days), image URLs only on `steamgriddb.com` hosts over HTTPS (`net::hosts` registers `www.` and `cdn2.`), `MAX_IMAGE_BYTES` 16 MB per image. `SgdbConfig { base, search_ttl_secs, grids_ttl_secs, nsfw, humor, epilepsy }`; `FillEnv::sources(refresh, ttl)` builds it from defaults, so nothing sets the filters from the settings. |
+| ScreenScraper | `sources/screenscraper.rs` | `media_type(media, arcade)`; `parse_game` keeps only `MEDIA_TYPES = ["box-2D", "flyer", "ss", "sstitle"]` **before** caching the game under `ss-game-1`, so new types need a new namespace (D24). |
+| Gather | `gather/mod.rs` | Candidate lists cached under `candidates-3`, key built from the options (`cache_key`). `add_consensus` asks every **other** `Media::ALL` listing of a source whether it has the same name (D9 b): a new `Logo` listing on libretro would change cover rankings (D5). |
+| Fill | `fill/mod.rs` | The only writer of a game's art into a layout (journaled, undoable). `FillSettings { media, sources, overrides_dir, … }`; `spec_for` fails with `ArtError::NoSlot` when the profile lacks the slot; `candidate_image` re-encodes a preview through the art store (`<cache dir>/art`); `ImageLimits::default()` caps input at 20 MB and 8192 px. Manual writes from the panel: `set_entry_art` (a candidate), `set_entry_art_from_file`, `remove_entry_art`, `set_entry_art_from_search`. |
+| Panel commands | `src-tauri/src/state.rs` `entry_candidates` (refuses with `BadRequest("this layout cannot store that media")` when the slot is missing; runs a whole `env.plan` for one entry and keeps it as the single `EntryPick`), `entry_candidate_art` (full image re-encoded, used by each tile), `set_entry_art` (decides the kept plan and applies it) | The gallery reuses these; slots the layout lacks need a path that does not go through the layout's slot (§7). |
+| Manual identities | `identify/overrides.rs` (`MAX_OVERRIDES_BYTES` 8 MB, `load_for_update` renames a bad file aside as `.bad-<unix>`), `identity-overrides.json` in the app data dir (`FillSettings.overrides_dir`, set by the app and the CLI), keyed by the ROM's NFC absolute path; `organize/apply.rs` `rekey_override` moves the key when Organizar moves the ROM and journals it (`write/mod.rs` `record_override_moved` → `Op::OverrideMoved`, undone in `write/undo_organize.rs`) | The pattern the art choices follow (§6.4). |
+| Library layout `.media/` | `builtin.rs` `library_profile`: `.media/<stem>.png`, `-screenshot`, `-title`; `art/children.rs`: an update's or DLC's own `<childstem>-icon.png` / `-banner.png` in the `.media/` beside the child | The game's new `Icon` uses the same `-icon` suffix on the game's own stem: one naming rule, two owners kept apart by stem (tested, §10). |
 | Wire | `src-tauri/src/library/view.rs` `ArtMarks { cover, screenshot, title }` of `ArtMark = present \| missing \| unsupported`, mirrored in `src/ipc/types.ts` (`Media`, `MEDIA`, `ArtMarks`), pinned by `contract.sample.json` + `contract.test.ts`; `library/art.rs` `read_art_bytes(entry, media)` reads only paths the scan found, inside the root | «Ids, never paths» stays. |
-| Panel | `src/components/library/DetailDrawer.tsx` (352 px aside), `ArtWorkspace.tsx` (slots row, candidate list, «Desde archivo…», search by title) | The gallery extends `ArtWorkspace`; the panel layouts of block 9 come later (§8.6). |
-| Views | `views/DetailsView.tsx` (the «Detalles» treegrid; `thumb` column, 34 px comfortable rows, 24 px compact), `GalleryView`, `CoversView`, `ShelvesView`, `ColumnsView`, `MountsView` («Huecos de arte») | The wide cover goes in the Detalles thumbnail (D15). |
+| Panel | `src/components/library/DetailDrawer.tsx` (`.drawer`, 22 rem = 352 px aside, `drawer-header` with the `h2`), `ArtWorkspace.tsx` (Radix `Tabs` with one trigger per `MEDIA` in a 3-column grid, each an `ArtThumb` + name + `SlotMark`; triggers of slots the layout lacks are `disabled`; candidates as `button`s with `aria-pressed` and an inline «Reemplazar / Cancelar» confirm; the existing `drawer.inUse` badge; skeleton tiles; auto-advance to the next missing slot after a write, `nextMissing`; auto-load after `AUTO_LOAD_DELAY_MS`) | The gallery extends `ArtWorkspace` and keeps its interaction model; `usePanelSection` + `viewStore.PanelSection` (`'version' \| 'extras' \| child-n`) already place panel sections; the panel layouts of block 9 come later (§8.6). |
+| Views | `views/DetailsView.tsx` (the «Detalles» treegrid; `thumb` column 40 px wide in `lib/detailsColumns.ts`, rows 34 px comfortable, 24 px compact), `GalleryView` (media tabs and a slot list over `MEDIA`), `CoversView`, `ShelvesView` (`artMedia: MEDIA`), `ColumnsView`, `MountsView` («Huecos de arte», its own `MOUNT_MEDIA`); `lib/viewPrefs.ts` (`art: pick(MEDIA, …)`), `lib/artCache.ts` (`dropArtUrls` loops `MEDIA`), `lib/settingsRules.ts`, `lib/profileTemplate.ts`, `ProfileEditor.tsx`, the mock (`mockJobs`, `mockOrganize`, `mockSettings`) | Every `MEDIA` loop would silently grow to eight: §6.6 says which ones do. The wide cover goes in the Detalles thumbnail (D15). |
 | Settings UI | `components/settings/ArtSection.tsx` (`setting-art-media-*` checkboxes, single slot select), `SourcesSection.tsx`, `IntegrationsSection.tsx` (SteamGridDB card with the key), `registry.ts` (search ids) | New SteamGridDB group in Fuentes (§8.5). |
 | Credentials | `credentials/keychain.rs`, service `com.maecly.coverlyroms`, account `steamgriddb-api-key` | Checked on 2026-12-18 with `security find-generic-password` (attributes only, no secret read): **no key is stored on this machine**, so §10 uses recorded fixtures and the live checks stay for Miguel (Q3). |
 
@@ -173,29 +183,31 @@ the app key the TODO mentions, would settle it.
 |---|---|---|---|
 | D1 | New `Media` values | `CoverWide`, `CoverSquare`, `Background`, `Logo`, `Icon`. Serde moves from `lowercase` to `kebab-case`, which keeps `cover`, `screenshot`, `title` byte for byte and names the new ones `cover-wide`, `cover-square`, `background`, `logo`, `icon`. `Media::ALL` order (display order): Cover, CoverWide, CoverSquare, Background, Logo, Icon, Screenshot, Title. A new `Media::LEGACY = [Cover, Screenshot, Title]`. | The five slots this tanda can fill; kebab names match the wire style of the rest of the app. |
 | D2 | The other §4.1 slots | **Not defined now.** `Marquee`, `BoxBack`, `BoxSpine`, `Box3D`, `Physical` and `Bezel` have no source in this tanda; defining them would add an always-«unsupported» column to Huecos de arte, six more checkboxes in Ajustes and arms in every exhaustive `match` with nothing behind them. They come with the tanda that brings their source (ScreenScraper box and support types, GameTDB). | Cheap in code, not harmless in the UI. |
-| D3 | Size limit per slot | A `Media::default_box()`: CoverWide 920×430, CoverSquare 1024×1024, Background 1920×1080, Logo 800×400, Icon 256×256 (Cover, Screenshot, Title keep the profile's box). A profile slot can still set its own `max_size`; the built-in slots of §4.3 use these. Input caps: static 16 MB (as today), animated 24 MB (D12). | One limit per slot, as asked; sizes are the largest each frontend shows well and the largest SteamGridDB size of that shape. |
-| D4 | Defaults of `art.media` | `ArtSettings::default().media` becomes `Media::LEGACY.to_vec()`, not `Media::ALL`. Saved settings keep what they have; `normalise` keeps the `ALL` order and drops unknown names. The new types are opt-in in Ajustes › Arte. | A fill never starts writing new folders on an existing ES-DE or Batocera card because of an update. |
+| D3 | Size limit per slot | A `Media::default_box()`: CoverWide 920×430, CoverSquare 1024×1024, Background 1920×1080, Logo 800×400, Icon 256×256 (Cover, Screenshot, Title keep the profile's box). A profile slot can still set its own `max_size`; the built-in slots of §4.3 use these. Input caps: static 16 MB (`MAX_IMAGE_BYTES`, as today; the image pipeline's own `ImageLimits::default()` stays 20 MB), animated 24 MB (D12) through a separate `MAX_ANIMATED_BYTES` and `ImageLimits { max_input_bytes: 24 MB, .. }` used only for animated originals. | One limit per slot, as asked; sizes are the largest each frontend shows well and the largest SteamGridDB size of that shape. |
+| D4 | Defaults of `art.media` | `ArtSettings::default().media` becomes `Media::LEGACY.to_vec()`, not `Media::ALL`. Saved settings keep what they have; `normalise` keeps the `ALL` order. Unknown names cannot reach `normalise` (serde refuses the whole array), so `load.rs` `keep_good_entries` gains an `("art", "media")` arm that drops unknown names one by one, reporting the field as fixed, and a future slot name never resets the user's list. The new types are opt-in in Ajustes › Arte. | A fill never starts writing new folders on an existing ES-DE or Batocera card because of an update. |
 | D5 | Consensus | `add_consensus` counts only `Media::LEGACY` listings. | Otherwise libretro's new `Named_Logos` listing would change the rank of every cover (D9 b of the main spec). |
 | D6 | Which sources fill which slot | SteamGridDB: Cover, CoverWide, CoverSquare, Background, Logo, Icon. libretro: Logo from `Named_Logos` (no key; first in the §4.1 logo order). ScreenScraper: `wheel-hd` then `wheel` → Logo, `fanart` → Background, `steamgrid` → CoverWide (its `parse_game` already keeps region-less media since PR #35). Embedded: none of the new slots. The order between sources stays the user's order in Fuentes. | Existing sources learn the new slots at the cost of a mapping each; new providers wait. If the ScreenScraper mapping grows past a mapping and its fixtures, it moves to its own PR (§12). |
-| D7 | Output format and size overrides | `art_profile` applies the per-profile `max_size` and the JPG output format to Cover, Screenshot and Title only. Logo and Icon are always PNG (they carry transparency); CoverWide, CoverSquare and Background follow the output format. | Keeps today's behaviour for the three old slots and never flattens a logo onto black. |
-| D8 | Game matching on SteamGridDB | The SteamGridDB game a ROM matched is remembered in the choice store (§6.4) as `sgdb_game`, so the other types reuse it without a new search. The user can change it in the gallery («No es este juego»). When an exact platform id is known (`ArtQuery.ext_ids`, D10), `/games/{platform}/{id}` replaces the search. | One search per game, not one per type; the user fixes a wrong match once. |
+| D7 | Output format, size overrides and fit | `art_profile` applies the per-profile `max_size` and the JPG output format to Cover, Screenshot and Title only. Logo and Icon are always PNG (they carry transparency); CoverWide, CoverSquare and Background follow the output format. `keep_aspect = off` (`Fit::Stretch`) applies to the legacy three and CoverWide/CoverSquare only: Background, Logo and Icon are always `Fit::Contain` (a new `Settings::fit_for(media)`; `fit()` stays for callers that have no media). | Keeps today's behaviour for the three old slots, never flattens a logo onto black and never stretches a 3:1 hero to 16:9 or a logo to a box. |
+| D8 | Game matching on SteamGridDB | An automatic match is **not** written anywhere new: the search answer is cached (`sgdb-search-3`, 7 days) and the match is deterministic (D11), so every type of a game reuses the same search without a new request, and a fill of thousands of ROMs never rewrites the choice file. Only the user's correction in the gallery («No es este juego») is stored, as `sgdb_game` (`set_by: user`) in the choice store (§6.4), and fed to the source as an `ExtId` of kind `SteamGridDb` (D10), which skips the search. When an exact platform id is known, `/games/{platform}/{id}` replaces the search. The pinned id is part of gather's cache key, so changing it never reuses the old lists. | One search per game, not one per type; the user fixes a wrong match once; no write per ROM during fills. |
 | D9 | Heroes in a 16:9 slot | Written whole, contained in the slot box (`Fit::Contain`), never cropped. | Cropping 3:1 to 16:9 throws away two thirds of the width; ES-DE and Batocera themes already cover-fit fanart. Q6. |
-| D10 | Exact ids | `ArtQuery` gains `ext_ids: &[ExtId]` with `ExtId { kind: ExtIdKind, value: String }`, `ExtIdKind = SteamGridDb \| Steam \| Eshop \| Egs \| Gog…` (only the SteamGridDB platform names plus `SteamGridDb`). Filled today from the choice store only (`sgdb_game`, or an id the user typed in the gallery). Wikidata fills it in a later tanda. `eshop` lookups are built but not sent until Q4 is answered. | The lookup path exists and is tested; its feed arrives later. |
+| D10 | Exact ids | `ArtQuery` gains `ext_ids: &[ExtId]` with `ExtId { kind: ExtIdKind, value: String }`, `ExtIdKind = SteamGridDb \| Steam \| Origin \| Egs \| Bnet \| Uplay \| Flashpoint \| Eshop` (exactly the OpenAPI platform enum of §4.1 plus `SteamGridDb`; the TODO's `gog` is not in the API and is left out). Filled today from the choice store only (the user's `sgdb_game`, or a Steam app id typed in the gallery and resolved once). Wikidata fills it in a later tanda. `eshop` lookups are built but not sent until Q4 is answered. | The lookup path exists and is tested; its feed arrives later. |
 | D11 | Tie-break | Among several **exact-title** games: `verified` first, then a `release_date` whose year equals the year the ROM's DAT or name carries (when one is known), then the **earliest** `release_date` (retro titles predate their remakes), then the lowest id. Among images of one game: net votes, then the slot's preferred dimension, then the preferred style order (D13), then the user's languages for logos (`matching.languages`, then `en`, then untagged), then id. | The TODO's «desempatar por release_date y verified», made deterministic. |
-| D12 | Animated art | Off by default. When on, the gallery also asks `types=static,animated`, shows an «Animada» tag and plays it only on hover or focus (and never with reduced motion; the static `thumb` stands in). A chosen animated image is kept **as downloaded** in the choice store (format sniffed: WebP, APNG or GIF only; 24 MB cap; dimensions checked from the header) for the app to show. When it is written into a layout, the first frame is written as a still, because no built-in frontend slot plays animation; the panel says so. Fills never pick animated images on their own. | «Animadas con su propio límite», without sending animation where it is not shown. |
+| D12 | Animated art | Off by default. When on, the gallery also asks `types=static,animated`, shows an «Animada» tag and plays it only on hover or focus (and never with reduced motion; the static `thumb` stands in). A chosen animated image is kept **as downloaded** in the choice store (format sniffed: WebP, APNG or GIF only; 24 MB cap; dimensions checked from the header against the 8192 px limit) for the app to show; `read_art` serves a kept animated file with that 24 MB cap (legacy art keeps `MAX_ART_BYTES` 20 MB). When it is written into a layout, the first frame is written as a still, because no built-in frontend slot plays animation; the panel says so. Fills never pick animated images on their own. | «Animadas con su propio límite», without sending animation where it is not shown. |
 | D13 | Styles | Per asset family, an ordered preference list (empty = any): grids `alternate`, `blurred`, `white_logo`, `material`, `no_logo`; heroes `alternate`, `blurred`, `material`; logos `official`, `white`, `black`, `custom`; icons `official`, `custom`. Defaults: grids, heroes and icons empty; logos `official` first. The list is a **preference**, not a filter: preferred styles rank first, others follow, so a game with only `custom` logos still gets one. The gallery can narrow to one style. | Never an empty gallery because of a setting. |
 | D14 | Content filters | `nsfw`, `humor`, `epilepsy` booleans in Ajustes (all off), sent as `false` or `any`, and re-checked on every answer as today. | Same safety as now, made visible. |
 | D15 | Wide cover in Detalles | The Detalles view options gain «Miniatura: Portada / Portada ancha» (default Portada). With Portada ancha the thumbnail column is 2.14:1 (72×34 at comfortable density, 52×24 compact); a game without a wide cover shows its cover centred on the wide mount, and without either the dashed missing mount. Other views keep the cover. | The list is the only view whose rows are wide; mixing shapes inside one column reads as noise, so it is one shape per choice. |
-| D16 | Handheld single-slot layouts | `single_slot_media` accepts Cover, CoverSquare, Screenshot, Title. Logo, Icon, Background and CoverWide are refused by `validate` for single-slot layouts. The slot keeps its 250×360 box; a square image is contained in it. | «Las portátiles usan portada o cuadrada»; nothing changes unless the user picks Cuadrada. |
+| D16 | Handheld single-slot layouts | `single_slot_media` accepts Cover, CoverSquare, Screenshot, Title. Logo, Icon, Background and CoverWide are refused by `validate` (`art.single_slot_media`, `Invalid`; the tolerant loader then falls back to Cover). The slot keeps its 250×360 box; a square image is contained in it. A fill only writes media that are in `art.media` (today's rule, `chosen_media` and gather's filter), so choosing «Portada cuadrada» in the single-slot select also adds `cover-square` to `art.media` in the same settings patch (UI rule in `ArtSection`, tested); a settings file edited by hand keeps today's behaviour (nothing written for a single-slot media that is not active, as with Screenshot today). | «Las portátiles usan portada o cuadrada»; nothing changes unless the user picks Cuadrada, and picking it actually fills. |
 | D17 | New built-in slots | ES-DE: Logo `{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png`, Background `…/fanart/{rel_dir}/{stem}.png`. Batocera: Logo `{system_dir}/images/{stem}-marquee.png`, Background `{system_dir}/images/{stem}-fanart.png`, and `gamelist.xml` `<marquee>` and `<fanart>` with the same merge rules as the old three. RetroArch: Logo `{root}/thumbnails/{libretro}/Named_Logos/{libretro_stem}.png`. `coverly-library`: all five under `.media/` (§4.3). muOS, the handhelds and MinUI: unchanged. | Only where the frontend already has the folder (§4.3). muOS `splash/` is a launch screen: Q5. |
-| D18 | Where a choice lives | `art-choices.json` in the **app data dir**, beside `identity-overrides.json`: not in the cache (Clear cache must not forget choices), not in the job data folder (moving backups must not forget them). Keyed like manual identities by the ROM's NFC absolute path; Organizar re-keys it when it moves a ROM, journaled (§6.4). The bytes of a chosen image the layout cannot store live in `art-choices/<sha256>.<ext>` beside it, content-addressed and removed when no choice points to them. | The pattern users already trust for manual identities; survives rescans, Clear cache and moves. Block 3 imports it (§6.5). |
-| D19 | What «Usar esta» does | Always records the choice (pinned). If the active layout has the slot, it also writes the file like today (journaled, `undo`). If it has not, the choice is kept by Coverly (new mark `kept`) and the panel says which layout lacks the folder. A later fill, in any scope, uses a pinned choice as its candidate for that slot and never replaces it with another. | One action, one rule; the user's pick wins over automation. |
+| D18 | Where a choice lives | `art-choices.json` in the **app data dir**, beside `identity-overrides.json`: not in the cache (Clear cache must not forget choices), not in the job data folder (moving backups must not forget them). Keyed like manual identities by the ROM's NFC absolute path; Organizar re-keys it when it moves a ROM, journaled (§6.4). The bytes of a chosen image the layout cannot store live in `art-choices/<sha1>.<ext>` beside it, content-addressed and removed when no choice points to them. | The pattern users already trust for manual identities; survives rescans, Clear cache and moves. Block 3 imports it (§6.5). |
+| D19 | What «Usar esta» does | Always records the choice (pinned). If the active layout has the slot, it also writes the file like today (journaled, `undo`). If it has not, the processed image (PNG, `Media::default_box`, `Fit::Contain`) is kept by Coverly (new mark `kept`) and the panel says which layout lacks the folder. A later fill (app or CLI: both read the store from `FillSettings.overrides_dir`, the app data dir), in any scope, uses a pinned choice as the only candidate for that slot and never replaces it with another; scope `missing` still skips a slot whose file exists. «Desde archivo…» on a slot the layout has writes as today and **clears** the slot's pinned choice (the file is now the truth); on a slot the layout lacks it is kept like a pick (`source: "file"`, no URL). «Quitar» (`remove_entry_art`) clears the pinned choice too. | One action, one rule; the user's pick wins over automation, and a later manual action is never overridden by an older pick. |
 | D20 | New mark | `ArtMark` gains `kept`: «Coverly has a chosen image for this slot, but this layout has no folder for it». Only produced for a slot the layout lacks and the choice store has. | Without it the panel would show a chosen logo as «not supported». |
 | D21 | Logo over background | The panel header gets a hero band when the game has a Background (in the layout or kept): background cover-fit in a 3:1 band across the panel's width (352×117), the logo bottom-left inside it, at most 60% of the width and 56 px high. Without a background, no band (the panel stays short). Without a logo, the background alone. The game's name stays as the `h2` below; the logo image is decorative (`alt=""`). | The PS5/Xbox dashboard look the TODO asks for, at the size of today's panel. |
-| D22 | Gallery requests | The gallery asks SteamGridDB for one asset type when its tab is first opened for a game, then reads the cache. «Cargar más» asks `page=n+1` (at most 4 pages = 200 images per type). No prefetch of other tabs, no thumbnails downloaded off-screen (`loading="lazy"` through the existing art cache with at most 4 in flight). | Polite load (§4.2). |
+| D22 | Gallery requests | The gallery asks SteamGridDB for one asset type when its tab is first opened for a game, then reads the cache. Page 0 comes from the entry's normal listing (`entry_candidates`, every enabled source) with `GatherOptions.max_assets = 50` for SteamGridDB (fills keep 5: `ArtQuery` gains `max_assets`, which SteamGridDB uses instead of `max_candidates`, and gather's `cache_key` includes it). «Cargar más» asks SteamGridDB only, `page=n+1` of the game already matched (at most 4 pages = 200 images per type), and **appends** to the kept `EntryPick`, so candidate indices never shift. No prefetch of other tabs; the auto-advance after a write (`nextMissing`) only moves to slots that are in `art.media`, so applying a cover never opens a logo list on its own. Thumbnails load only when visible (`IntersectionObserver`, at most 4 in flight). | Polite load (§4.2). |
 | D23 | Thumbnails | Gallery tiles show SteamGridDB's `thumb` URL (same host rules as `url`), fetched by Rust and sent as bytes like every image (the webview never gets a remote URL). | Small downloads; same safety path as today. |
-| D24 | Cache namespaces | New `sgdb-assets-1` (key = base + full path with every filter, 2 days, 7 days for logos and icons, which change less), `sgdb-games-1` (platform lookups, 7 days); `sgdb-search-2` kept. Gathered candidate lists move to `candidates-4` (the `Candidate` shape grows). | A changed filter never reuses another answer; old entries age out. |
-| D25 | Settings shape | `SourcesSettings` gains `steamgriddb: SgdbSettings { styles: SgdbStyles { grids, heroes, logos, icons }, animated: bool, nsfw: bool, humor: bool, epilepsy: bool }`, `#[serde(default)]`. `SETTINGS_VERSION` stays 3 (the field defaults; no migration needed). | Additive and readable by this version. |
+| D24 | Cache namespaces | New `sgdb-assets-1` for every family, Cover included (key = base + full path with every filter and page, 2 days, 7 days for logos and icons, which change less; `sgdb-grids-2` is no longer read and ages out), `sgdb-games-1` (platform and id lookups, 7 days), `sgdb-search-3` (the cached `Game` gains `verified` and `release_date`; an old `sgdb-search-2` entry would read with both missing for 7 days and silently skip D11). ScreenScraper `ss-game-2` (`MEDIA_TYPES` gains `wheel-hd`, `wheel`, `fanart`, `steamgrid` and the filter runs before caching). Gathered candidate lists move to `candidates-4` (the `Candidate` shape grows). | A changed filter never reuses another answer; no cached answer parsed by an older parser is read; old entries age out. |
+| D25 | Settings shape | `SourcesSettings` gains `steamgriddb: SgdbSettings { styles: SgdbStyles { grids, heroes, logos, icons }, animated: bool, nsfw: bool, humor: bool, epilepsy: bool }`, `#[serde(default)]`; style lists hold only the family's known names (`validate`: unknown → `Invalid`; `normalise` drops duplicates). `SETTINGS_VERSION` stays 3 (the field defaults; no migration needed). The settings reach the source through `FillSettings.sgdb` (filled by `Settings::fill_settings`) and a new `FillEnv::sources_with(refresh, ttl, &SgdbSettings)`; `FillEnv::sources(refresh, ttl)` keeps its signature and uses the defaults (previews and `fetch` do not depend on filters). | Additive and readable by this version; one path from Ajustes to the request. |
+| D26 | Listing a slot the layout lacks | `entry_candidates` no longer refuses a media the layout lacks when the media is one of the five new ones: it plans against `Settings::kept_profile(profile, media)`, the layout plus one virtual slot for that media with the `coverly-library` naming (`{system_dir}/{rel_dir}/.media/{stem}-logo.png`…, rendered only to list; `Media::default_box`, PNG). That plan is **never applied**: `set_entry_art` on such a slot takes D19's kept path and never calls `env.apply`, and a test asserts the virtual path is never created. `FillEnv::candidate_image` uses `Media::default_box` and PNG when the profile has no slot instead of failing with `NoSlot`. Legacy media the layout lacks stay refused as today. | The gallery works for every type on every layout without a second listing pipeline and without any write outside the layout's folders. |
+| D27 | Views keep the legacy media | TS gains `LEGACY_MEDIA = ['cover', 'screenshot', 'title']`; `GalleryView` tabs and slot list, `ShelvesView` `artMedia`, `viewPrefs` `art`, the art filters, `lib/audit.ts` and `MountsView` use it, so those views look exactly as today. `MEDIA` (eight) is used by `ArtWorkspace`, `ArtSection`, `ProfileEditor`, `profileTemplate`, `settingsRules`, and `artCache.dropArtUrls` (which must forget every slot of a rewritten entry). | The new slots appear where the TODO asks (panel, Ajustes, Detalles) and nowhere by accident. |
 
 ## 6. Data model
 
@@ -247,12 +259,15 @@ filters do not travel in the query: the source gets them in `SgdbConfig`
 ```rust
 pub enum SgdbFamily { Grids, Heroes, Logos, Icons }
 pub struct SgdbConfig {
-    pub base: String, pub search_ttl_secs: i64, pub assets_ttl_secs: i64,
+    pub base: String, pub search_ttl_secs: i64,
+    pub grids_ttl_secs: i64,          // existing field, now the TTL of every family but logos/icons
+    pub stable_ttl_secs: i64,         // logos and icons: 7 days (D24)
     pub nsfw: bool, pub humor: bool, pub epilepsy: bool,
     pub animated: bool,
     pub styles: SgdbStyles,           // D13 preference order per family
     pub max_pages: u8,                // 4 (D22)
 }
+// `FillEnv::sources` with `refresh` keeps zeroing every TTL, the new one included.
 /// `/{family}/game/{id}?…` or `/{family}/{platform}/{id}?…`
 pub fn assets_path(family: SgdbFamily, target: &SgdbTarget, media: Media, cfg: &SgdbConfig, page: u8) -> String;
 ```
@@ -283,14 +298,14 @@ pub const CHOICES_DIR: &str = "art-choices";
 pub struct ArtChoices { version: u32 /* 1 */, entries: BTreeMap<String /* NFC abs ROM path */, GameChoices> }
 
 pub struct GameChoices {
-    pub sgdb_game: Option<SgdbGameRef>,      // { id, name, verified, set_by: auto | user }
+    pub sgdb_game: Option<SgdbGameRef>,      // { id, name, verified }: only the user's correction (D8)
     pub slots: BTreeMap<Media, ArtChoice>,
 }
 pub struct ArtChoice {
     pub source: String, pub asset_id: Option<u64>, pub url: String,
     pub style: Option<String>, pub size: Option<(u32, u32)>, pub animated: bool,
     pub author: Option<String>,
-    pub sha256: Option<String>,              // kept bytes, when the layout lacks the slot or the image is animated
+    pub sha1: Option<String>,              // kept bytes, when the layout lacks the slot or the image is animated
     pub chosen_at: i64,
     pub previous: Option<Box<ArtChoice>>,    // one level, for «Deshacer» (§9)
 }
@@ -300,16 +315,25 @@ pub struct ArtChoice {
   renamed aside (`.bad-<unix>`) before the next save, never lost.
 - Written atomically (temp file + rename) on every choice.
 - An animated kept image (D12) is stored with a PNG still of its first
-  frame beside it (`<sha256>.still.png`), made by the same image
+  frame beside it (`<sha1>.still.png`), made by the same image
   pipeline; the still is what a layout gets and what reduced motion
   shows.
-- Kept bytes: `art-choices/<sha256>.<ext>`, written only after the image
+- Kept bytes: `art-choices/<sha1>.<ext>`, written only after the image
   passed `process_image` (static) or the animated checks (D12); total
   size capped at 1 GB, and a choice that would pass it is refused with a
   clear error (never an eviction of another choice).
 - **Organizar:** next to `rekey_override`, a `rekey_choice(from, to)`
-  that moves the entry and journals it with the same writer
-  (`record_choice_moved`), so undoing the organise run moves it back.
+  that moves the entry and journals it with the same writer: a new
+  `Op::ChoiceMoved { from, to }` (`write/mod.rs`, written by
+  `record_choice_moved`, beside `Op::OverrideMoved` in every exhaustive
+  `match`), undone in `write/undo_organize.rs` exactly like
+  `OverrideMoved`, so undoing the organise run moves it back. A journal
+  with the new op is not readable by v0.5.x (downgrade note, §9).
+  `OrganizeApply` gets the choices path the way it gets
+  `overrides_path`.
+- The store is a plain module in `coverly-core` with no Tauri
+  dependency, so the CLI fill reads it too (`FillSettings.overrides_dir`
+  is its folder, D19).
 - **Never** stores a key, a steam64, an avatar URL or a ROM's bytes.
 
 ### 6.5 Meeting block 3
@@ -321,18 +345,41 @@ adapter over the database. Nothing in this spec stores a game id of its
 own, so the import has no conflicts. This is noted for the block 3 spec
 on `feat/library-a`; no code depends on it now.
 
+Checked against `feat/library-a` (`accc4222`, spec only, 2026-12-18):
+its `art_assets.slot` is opaque text «owned by the art track», so **the
+kebab serde names of D1 are the contract** (`cover`, `cover-wide`,
+`cover-square`, `background`, `logo`, `icon`, `screenshot`, `title`) and
+must never be renamed. Its content-addressed column is `store_sha1`; this
+store names kept files by SHA-1 like the existing art store
+(`jobs/mod.rs` `ArtStore`, `sha1` is already a dependency; no `sha2`
+crate is added), so the import copies the hash as it is.
+Its D20 keeps `ArtMark`/`ArtMarks` unchanged and expects this track's
+`kept`; offline roots send `unsupported` marks, which the optional keys
+of §6.6 already allow. Neither track edits the other's files except
+`organize/apply.rs` (this one adds `rekey_choice` beside
+`rekey_override`; library-a adds `descend_sorted` to the walk), a merge
+both sides can keep.
+
 ### 6.6 Wire (`src-tauri/src/library/view.rs`, `src/ipc/types.ts`)
 
 - `Media` in TS: `'cover' | 'cover-wide' | 'cover-square' | 'background' |
-  'logo' | 'icon' | 'screenshot' | 'title'`; `MEDIA` in D1 order.
+  'logo' | 'icon' | 'screenshot' | 'title'`; `MEDIA` in D1 order;
+  `LEGACY_MEDIA` for the views of D27. Every `entry.art[m]` read for a
+  new media goes through `artMark(entry, m)`, which returns
+  `'unsupported'` for a missing key.
+- `viewStore.PanelSection` gains `'art'` (the gallery section) so a view
+  can open the panel at the gallery.
 - `ArtMark` gains `'kept'` (D20).
 - `ArtMarks` keeps `cover`, `screenshot`, `title` required and adds the
   five new keys as **optional**, left out when the mark would be
   `unsupported` and nothing is kept (so a retro entry on an Anbernic card
   has today's exact shape). `contract.sample.json` gains one entry with
   every key.
-- `CandidateView` gains `thumb`, `style`, `size`, `animated`, `author`,
-  `language`; never a URL.
+- `CandidateView` gains `has_thumb`, `style`, `size`, `animated`,
+  `author`, `language` (all optional, left out when empty, so
+  `contract.sample.json` entries without them still match); never a URL.
+- `SettingsView.sources` gains `steamgriddb` (D25), mirrored in
+  `src/ipc/types.ts`, the mock's defaults and `settingsRules.ts`.
 
 ## 7. Interfaces and commands
 
@@ -341,18 +388,23 @@ the UI thread with the existing `blocking`):
 
 | Command | Shape | Notes |
 |---|---|---|
-| `entry_candidates` | `(generation, entry_id, media, opts?: { page?: u8, style?: string, sgdb_game?: u64 }) → CandidateView[]` | Existing; the new `opts` drive the gallery (style chip, «Cargar más», a game the user picked). Without `opts` it behaves as today. |
-| `entry_candidate_thumb` | `(generation, entry_id, media, candidate) → bytes` | New: the candidate's `thumb` (D23), falling back to the full image under 2 MB. |
-| `set_entry_art` | unchanged signature → `EntryArtUpdate[]` | Records the choice (D19); writes when the layout has the slot. |
+| `entry_candidates` | `(generation, entry_id, media, opts?: { page?: u8, style?: string }) → CandidateView[]` | Existing. Page 0 (no `opts`, or `page: 0`) behaves as today, plus D22's `max_assets = 50` and D26 for slots the layout lacks. `page ≥ 1` asks SteamGridDB only for the matched game and returns **only the new** candidates, appended to the kept `EntryPick` with continuing indices. `style` narrows the SteamGridDB request (`styles=<one>`) and replaces the SteamGridDB part of the pick. |
+| `entry_candidate_art` | `(generation, entry_id, media, candidate, thumb?: bool)` → bytes | Existing (full image re-encoded for the slot). With `thumb: true` it fetches the candidate's `thumb_url` (D23) through the art store and re-encodes it within 512×512 PNG; a candidate without a thumb falls back to the full image. Gallery tiles always pass `thumb: true`; the existing preview keeps the full image. |
+| `set_entry_art` | unchanged signature → `EntryArtUpdate[]` | Records the choice (D19); writes when the layout has the slot, keeps it otherwise (D26). |
 | `sgdb_games` | `(generation, entry_id, query?: string) → SgdbGameView[] { id, name, year?, verified, current }` | New: «No es este juego». Search by the ROM's title, or by `query`. |
-| `set_sgdb_game` | `(generation, entry_id, game: { id } \| { steam: string })` → `()` | New: stores `sgdb_game` (`set_by: user`); a Steam app id is resolved through `/games/steam/{id}`. Clears the cached candidate lists of that entry. |
+| `set_sgdb_game` | `(generation, entry_id, game: { id: u64 } \| { steam: string } \| null)` → `()` | New: stores `sgdb_game` (`set_by: user`), or forgets it with `null`; a Steam app id (digits only, ≤ 10) is resolved through `/games/steam/{id}`. The cached candidate lists are not deleted: the pinned id is in gather's key (D8), so the next listing misses and asks again. |
 | `clear_entry_choice` | `(generation, entry_id, media) → EntryArtUpdate[]` | New: «Quitar elección». Restores `previous` if any; never deletes a file in the layout (that is `remove_entry_art`, journaled, as today). |
-| `read_art` | unchanged | For a `kept` slot it serves the kept bytes from `art-choices/` (the path comes from the store, never the webview, and must resolve inside the app data dir). |
+| `read_art` | unchanged | For a `kept` slot it serves the kept bytes from `art-choices/` (the path comes from the store, never the webview, and must resolve inside the canonical app data dir; caps of D12). |
+| `set_entry_art_from_file`, `remove_entry_art` | unchanged signatures | Clear the slot's pinned choice (D19); from file on a slot the layout lacks keeps the image. |
 
-CLI (`coverly-cli`): `--media` accepts the five new names; `coverly fill`
-uses `art.media` from the settings as today. `coverly audit` CSV/JSON
-columns: the old three always, a new slot only when the layout has it
-(so the CSV of an Anbernic card is unchanged byte for byte).
+CLI (`coverly-cli`): `--media` (`MediaArg`, shared by `audit` and
+`fill`) accepts the five new names; `coverly fill` uses `art.media` from
+the settings as today and honours pinned choices (D19). `coverly audit`
+CSV/JSON columns follow the media asked for, filtered by the layout's
+slots as today, so the CSV of an Anbernic card is unchanged byte for
+byte and an ES-DE card gains `logo` and `background` columns only when
+those media are asked for or active. `coverly profiles` lists the new
+slots in its MEDIA column.
 
 ## 8. UI
 
@@ -361,10 +413,14 @@ the review against generic defaults (§8.7).
 
 ### 8.1 Design plan
 
-- **Color:** the incumbent tokens only. Buckram (`--cr-primary`) for the
-  chosen tile ring and focus, greyboard neutrals for tile mounts, Manila
-  only for the small «Animada» tag (the brand's one use of Manila: a
-  filled tag with dark ink). No new hues.
+- **Color:** the incumbent tokens only. The chosen tile keeps today's
+  treatment (`aria-pressed`, the `drawer.inUse` badge, the existing focus
+  ring); greyboard neutrals for tile mounts. «Animada» is a neutral
+  greyboard tag with mono text: Manila is reserved by `brand.md` for the
+  «applied this run» tab, source labels and the `ROMs` tag («Manila =
+  you can still undo it»), and Buckram for slot spines and rules, so
+  neither gets a new meaning here. No new hues, no new tokens
+  (`pnpm tokens:check`).
 - **Type:** Atkinson Hyperlegible Next for everything; the mono for
   dimensions (`920 × 430`) as the app already does for sizes.
 - **The one memorable thing: the slot grammar learns shapes.** Today a
@@ -374,7 +430,8 @@ the review against generic defaults (§8.7).
   type picker in the panel is a row of these miniature mounts, so you see
   at a glance which shapes the game has and which are missing.
 - **Layout:** left-aligned, the panel's existing 352 px column, no cards
-  inside cards.
+  inside cards. At the 900×700 minimum window the panel keeps 352 px and
+  the gallery scrolls inside it; no horizontal scroll.
 
 ### 8.2 Panel header (D21)
 
@@ -402,9 +459,17 @@ the review against generic defaults (§8.7).
 ### 8.3 Gallery (in `ArtWorkspace`)
 
 ```
-Arte                                            1 de 8
-[▯ ▭ ▢ ▬ ◧ ▪ ▭ ▭]   ← type picker: mounts at each type's shape,
- Por Anc Cua Fon Log Ico Cap Tít   filled / dashed / «kept» dot
+Arte
+┌────────┬────────┬────────┬────────┐  type picker: today's Radix Tabs,
+│  ▯     │  ▭     │  ▢     │  ▬     │  4 × 2 instead of 3 × 1; each
+│Portada │Portada │Portada │Fondo   │  trigger = mini mount at the
+│        │ancha   │cuadrada│        │  type's shape + full name (wraps,
+│◦ falta │● pres. │◦ falta │◆ guard.│  never abbreviated) + SlotMark;
+├────────┼────────┼────────┼────────┤  the mark word stays in
+│  ◧     │  ▪     │  ▭     │  ▭     │  aria-describedby as today
+│Logo    │Icono   │Captura │Pantalla│
+│        │        │        │de tít. │  (sketch abbreviates for width;
+└────────┴────────┴────────┴────────┘   the UI never does)
 ──────────────────────────────────────────────
 Logo de «Lantern Harbor» (2016) ✓ en SteamGridDB  [No es este juego]
 Estilo: (Todos) (Oficial) (Blanco) (Negro) (Personal)
@@ -422,8 +487,18 @@ Estilo: (Todos) (Oficial) (Blanco) (Negro) (Personal)
   outline in the «unsupported» stroke and a one-line note under the
   gallery: «Este diseño (Anbernic) no tiene carpeta para logos. Coverly
   la guarda y la muestra aquí.»
-- Tiles: a `radiogroup` per type; arrow keys move, Enter or «Usar esta»
-  applies; the current choice has the Buckram ring and «En uso».
+- Tiles keep today's model: one `button` per candidate inside a
+  labelled `group`, `aria-pressed` when the slot has art, the inline
+  «Reemplazar / Cancelar» confirm when it would replace a file and the
+  overwrite policy is not «backup», the existing `drawer.inUse` badge on
+  the image in use. No new keyboard model (Tab moves between tiles as
+  today). Tiles are grouped under a small caption per source, in the
+  Fuentes order (the list mixes libretro, SteamGridDB and ScreenScraper
+  candidates as today); the SteamGridDB controls (game line, style
+  chips, «Cargar más») sit with the SteamGridDB group only and appear only
+  when that source is enabled and has a key.
+- Triggers of types the layout cannot store are **enabled** for the five
+  new types (D26) and stay disabled for the legacy three, as today.
 - Logo tiles pick their mount from the style: `white` on the dark
   greyboard mount, `black` on the light one, others on the mid neutral,
   so no logo disappears into its tile.
@@ -481,8 +556,13 @@ them without rework.
 - First idea: a dark gradient over the whole hero with the title in
   white on it. Rejected: it duplicates the heading and fights light
   themes; the scrim is only behind the logo.
-- Removed accessory: a «Fuente» badge on every tile. The source is the
-  same for the whole list; it is said once in the gallery header.
+- Removed accessory: a «Fuente» badge on every tile. Tiles are grouped by
+  source with one caption per group instead.
+- First idea: one row of eight tiny tabs with abbreviated names. Rejected:
+  abbreviations fail i18n and screen readers; 4 × 2 keeps full names.
+- First idea: a new radiogroup for tiles. Rejected: the panel already has
+  a tested button-and-confirm model; a second model for the same action
+  would be inconsistent.
 
 ### 8.8 Copy (es / en)
 
@@ -493,10 +573,9 @@ them without rework.
 | `art.media.background` | Fondo | Background |
 | `art.media.logo` | Logo | Logo |
 | `art.media.icon` | Icono | Icon |
-| `art.mark.kept` | Guardada en Coverly | Kept in Coverly |
+| `art.mark.kept` | guardada en Coverly | kept in Coverly |
 | `drawer.gallery.notThisGame` | No es este juego | Not this game |
 | `drawer.gallery.loadMore` | Cargar más | Load more |
-| `drawer.gallery.inUse` | En uso | In use |
 | `drawer.gallery.animated` | Animada | Animated |
 | `drawer.gallery.empty` | SteamGridDB no tiene {media} de este juego. | SteamGridDB has no {media} for this game. |
 | `drawer.gallery.noFolder` | Este diseño ({layout}) no tiene carpeta para {media}. Coverly la guarda y la muestra aquí. | This layout ({layout}) has no folder for {media}. Coverly keeps it and shows it here. |
@@ -533,10 +612,16 @@ Style names are shown translated: alternate «Alternativa», blurred
   exclusive to it), a key in logs, URLs or the choice file; a remote URL
   in the webview; an image outside `steamgriddb.com` from this source;
   console keys or licences (no file named like one is ever opened).
-- **Downgrade:** a v0.5.x build reading settings that contain
-  `cover-wide` in `art.media` fails to parse that file; the existing loader
-  renames it to a backup and starts from defaults (`settings/load.rs`).
-  This is noted in the CHANGELOG entry (§11).
+- **Downgrade:** a v0.5.x build reading settings whose `art.media`
+  contains a new name cannot parse that one field: its tolerant loader
+  (`parse_tolerant`) resets `art.media` to its default (the legacy three
+  plus nothing else, since v0.5.x's `ALL` is those three) and reports it
+  as fixed; `single_slot_media: cover-square` falls back to `cover`, and
+  `sources.steamgriddb` is ignored as an unknown field. A custom profile
+  file with a new slot fails v0.5.x's profile validation
+  (`slots.logo` → `Unknown`), and an organise journal holding
+  `Op::ChoiceMoved` cannot be undone by v0.5.x. `art-choices.json` is
+  ignored by v0.5.x. All noted in the CHANGELOG entry (§11).
 
 ## 10. Testing strategy
 
@@ -545,33 +630,49 @@ Rust (`cargo test --workspace`):
 - `Media` serde: old names unchanged, new kebab names, unknown name
   rejected; `ALL` order; `LEGACY`; `default_box`; `needs_alpha`.
 - Settings: defaults keep `art.media == LEGACY`; a saved file with the
-  old three loads unchanged; `normalise` orders new media; `validate`
-  refuses Logo as single-slot media; `SgdbSettings` defaults.
+  old three loads unchanged; `normalise` orders new media; an unknown
+  name inside `art.media` is dropped alone (`keep_good_entries`) and the
+  rest kept; `validate` refuses Logo as single-slot media; `SgdbSettings`
+  defaults; unknown style names refused; `fill_settings()` carries
+  `sgdb`.
 - `art_profile`: max size and JPG apply only to the legacy three; Logo
-  stays PNG under JPG output.
+  stays PNG under JPG output; `fit_for(Background | Logo | Icon)` is
+  `Contain` with `keep_aspect` off.
 - Built-ins: ES-DE, Batocera, RetroArch and library slots of D17 render
   the expected paths; every other built-in has exactly today's slots
   (snapshot of `slots` keys per profile); Batocera gamelist writes
   `<marquee>` and `<fanart>` only when those media were written.
 - `add_consensus` counts only legacy listings (a libretro mock whose
   `Named_Logos` has the name does not raise a cover's consensus).
+- Library layout: a game's `<stem>-icon.png` and an update's
+  `<childstem>-icon.png` in the same `.media/` are each read only as
+  their owner's art (scan and `children.rs`).
+- Duplicates: on ES-DE, a duplicate's `marquees/` and `fanart/` files now
+  follow its keeper like its cover (dedupe companions iterate
+  `Media::ALL` over the profile's slots).
 - SteamGridDB (mock server, recorded fixtures built from the OpenAPI
   schema and the existing fixtures' live field set): every family's path
-  and query per media and setting; Cover path identical to today at
-  default settings; filters sent as `false`/`any` and re-checked; styles
+  and query per media and setting; Cover path string identical to today
+  at default settings (the namespace changes, D24); `max_assets`
+  respected and part of the gather key; an old `sgdb-search-2` entry is
+  not read; filters sent as `false`/`any` and re-checked; styles
   rank as a preference, never filter; tie-break D11 (verified, matching
   year, earliest date, id); platform lookup path; `eshop` not sent;
   animated only when on; ICO never asked; hostile answers (wrong host,
   bidi in URL, 10 000 items, wrong MIME) dropped; cache keys differ per
   filter; pages capped at 4.
-- libretro `Named_Logos` → Logo; ScreenScraper `wheel-hd`, `wheel`,
-  `fanart`, `steamgrid` mapping from a recorded `jeuInfos` fixture.
+- libretro `Named_Logos` → Logo (`named_dir` returns `None` for the
+  other new media: no request); ScreenScraper `wheel-hd`, `wheel`,
+  `fanart`, `steamgrid` mapping from a recorded `jeuInfos` fixture, under
+  `ss-game-2`.
 - Choice store: round trip, bounded read, bad file renamed aside, atomic
   save, content-addressed bytes and their removal, 1 GB cap refusal,
   re-key on Organizar move and its undo, no secret-looking field ever
   serialised.
 - Fill: a pinned choice is used in scope `all` and never replaced; a
-  kept choice for a slot the layout lacks writes nothing.
+  kept choice for a slot the layout lacks writes nothing; listing a
+  slot the layout lacks (D26) never creates the virtual path; from file
+  and remove clear the pin.
 - CLI: `--media logo` accepted; audit CSV of an Anbernic fixture
   unchanged byte for byte; ES-DE fixture gains `logo` and `background`
   columns.
@@ -579,23 +680,28 @@ Rust (`cargo test --workspace`):
   one request per family for three known games, asserting the variants
   of §4.1 exist; run by Miguel (Q3).
 
-Vitest: `MEDIA` order and i18n parity for every new key; `ArtMarks`
-optional keys; `kept` mark rendering; gallery radiogroup keyboard; style
+Vitest: `MEDIA` order and i18n parity for every new key; `LEGACY_MEDIA`
+views unchanged (Galería tabs, Estanterías, view prefs, filters);
+`artCache.dropArtUrls` drops all eight; `ArtMarks` optional keys
+(`artMark` helper); picking «Portada cuadrada» as single slot also
+activates it; `kept` mark rendering; gallery tiles keep the button-and-confirm model; style
 chip narrowing; «Cargar más»; «No es este juego» flow with the mock
 backend; hero band present only with a background, decorative, still
 under reduced motion; Detalles thumbnail option persisted through
 `sanitisePrefs` with unknown values falling back; settings search finds
 the new ids. `contract.test.ts` with the new sample.
 
-Rendered checks (Chrome DevTools MCP or Playwright, port in 1480–1499,
-the mock backend): panel with and without background and logo, gallery
+Rendered checks (Chrome DevTools MCP or Playwright, mock backend served
+with `pnpm dev --port 1481 --strictPort`; never `make web`, which uses
+port 1431; stopped only by port): panel with and without background and logo, gallery
 on every type, Detalles with wide thumbnails, Ajustes › Arte and Fuentes ›
 SteamGridDB; es and en, light and dark, 1440×900 and 900×700. Screenshots
 in `/private/tmp/claude-501/s/115731894289/scratchpad/art-slots/`. The
 `impeccable detect` pass on the changed files.
 
-Gate before the PR: `make check` (the repo's full gate) with no test
-weakened.
+Gate before the PR: `make check` plus `pnpm check-all` (it adds
+`notices:check` and `credits:check`, which `make check` does not run)
+and `pnpm build`, with no test weakened.
 
 ## 11. Migration
 
@@ -606,9 +712,11 @@ weakened.
   shape change has done).
 - Layouts: existing art in ES-DE `marquees/`/`fanart/`, Batocera
   `-marquee`/`-fanart` and RetroArch `Named_Logos` is now **recognised**
-  by the scan (shown in the panel, no longer listed as orphan art in
-  Batocera's `images/`); nothing is written there until the user makes
-  the type active or picks an image.
+  by the scan (shown in the panel; Batocera's were already never orphans,
+  `art/mod.rs` `BATOCERA_POSTFIXES`); nothing is written there until the
+  user makes the type active or picks an image. Duplicates now carries
+  those files with their game (§10), which is the one visible change on
+  layouts that already had the folders.
 - Custom profiles: a saved profile keeps its slots; the profile editor
   offers the new slots.
 - CHANGELOG: new slots, SteamGridDB types and settings, the gallery, the
@@ -631,9 +739,12 @@ weakened.
 
 1. `docs(spec): art slots and full SteamGridDB design` (this file).
 2. `feat(core): add wide, square, background, logo and icon art slots`
-   (enum, `LEGACY`, boxes, exhaustive matches, consensus on legacy only).
+   (enum, `LEGACY`, boxes, exhaustive matches, consensus on legacy only,
+   libretro `named_dir` as `Option`).
 3. `feat(core): keep legacy art defaults and per-slot format rules`
-   (settings default, `art_profile`, single-slot validation).
+   (settings default, `keep_good_entries` for `art.media`, `art_profile`,
+   `fit_for`, single-slot validation, `SgdbSettings` and
+   `FillSettings.sgdb`).
 4. `feat(profiles): logo and background slots for ES-DE, Batocera and RetroArch`
    plus the library layout and Batocera gamelist tags.
 5. `feat(sources): request every SteamGridDB asset type with styles and filters`.
@@ -646,6 +757,10 @@ weakened.
 12. `feat(ui): wide cover thumbnails in Detalles`.
 13. `feat(ui): SteamGridDB styles, animated and content filters in Ajustes`.
 14. `docs: credits inventory with verified SteamGridDB terms; TODO ticks`.
+
+The implementation plan
+([`../plans/2026-12-18-art-slots.md`](../plans/2026-12-18-art-slots.md))
+splits these into smaller test-first tasks; the order above stays.
 
 The SteamGridDB credit already exists (block 7); no new source is added,
 so no credit changes beyond marking its terms as read in
@@ -662,11 +777,13 @@ so no credit changes beyond marking its terms as read in
 | Q5 | muOS `splash/` as Background? It is shown while a game launches, not behind the menu. | Not mapped. |
 | Q6 | Crop heroes from 3:1 to 16:9 for `fanart`? | No crop; contained (D9). |
 | Q7 | «Logo sobre el fondo en Detalles»: this spec reads «Detalles» as the game panel (the ficha), because the «Detalles» view is a list of 34 px rows. Right? | Panel header (D21); the Detalles view gets the wide thumbnail (D15). |
+| Q8 | The TODO's background task also asks for «fondo en Detalles y Galería». The Galería view is left as it is in this tanda (D27) so its tabs do not grow to eight. Add a «Fondo» tab to Galería now, or with the background task? | With the background task. |
+| Q9 | With ES-DE and Batocera, Duplicates will now carry a duplicate's marquee and fanart with it (they become known slots). Is that wanted, or should those slots stay out of Duplicates until the user activates them? | Carry them: they are that game's art. |
 
 ## 15. Self-review (2026-12-18)
 
 - Placeholders: none; every path, name, size and key is concrete. The
-  only open values are the seven questions, each with its default.
+  only open values are the nine questions, each with its default.
 - Contradictions checked: D4 (legacy defaults) vs goal 5 (new slots in
   layouts) — slots exist, writes need the type active or a pick; D7 vs D3
   — boxes come from D3 and the per-profile override only touches legacy
@@ -678,3 +795,48 @@ so no credit changes beyond marking its terms as read in
   manual writes; Organizar only re-keys choices (§2, §6.4).
 - Scope: no library model, no new providers, no other §4.1 slots, no
   release.
+
+## 16. Adversarial review (2026-12-18, stage 2)
+
+Checked against `TODO.md` 3.1, the code at `5fe10387`, the research
+docs, the safety rules and `feat/library-a` (`accc4222`). Fixed in place:
+
+1. `entry_candidates` refuses a media the layout lacks and `spec_for`
+   fails with `NoSlot`: the gallery could not list or preview kept slots.
+   → D26 (virtual slot, listed only) and `candidate_image` fallback.
+2. SteamGridDB keeps `max_candidates` (5) images per game, so the gallery
+   would show 5. → `ArtQuery.max_assets` (D22), in gather's key.
+3. «Cargar más» would rebuild the single `EntryPick` and shift indices.
+   → pages append (§7).
+4. Cached `Game` is `{ id, name }`: `sgdb-search-2` would hide
+   `verified`/`release_date` for 7 days. → `sgdb-search-3` (D24).
+5. ScreenScraper filters `MEDIA_TYPES` before caching under `ss-game-1`.
+   → `ss-game-2` (D24).
+6. `FillEnv::sources` builds `SgdbConfig` from defaults; nothing would
+   carry the new settings. → `FillSettings.sgdb`, `sources_with` (D25).
+7. `keep_aspect = off` stretches every slot. → `fit_for` (D7).
+8. `art.media` with an unknown name fails the whole field before
+   `normalise`. → `keep_good_entries` arm (D4); downgrade note rewritten
+   (the loader resets the field, it does not set the file aside).
+9. Single slot «Portada cuadrada» with legacy defaults would fill nothing.
+   → the select also activates it (D16).
+10. Writing the automatic SteamGridDB match on every fill would rewrite
+    the choice file per ROM. → only the user's correction is stored (D8).
+11. `gog` is not a SteamGridDB platform. → removed (D10).
+12. Kept files used SHA-256, a new dependency. → SHA-1 like `ArtStore`,
+    which also matches library-a's `store_sha1` (§6.5).
+13. «From file» and «Quitar» did not say what happens to a pin. → they
+    clear it (D19).
+14. Every TS `MEDIA` loop (Galería, Estanterías, view prefs, art cache…)
+    would grow to eight. → `LEGACY_MEDIA` for views (D27, §2).
+15. The panel's auto-advance would open logo lists on its own. → only
+    active types (D22).
+16. The gallery mixed sources but said «one source»; tiles proposed a new
+    radiogroup; `drawer.inUse` was duplicated; abbreviated tab names;
+    Manila and Buckram given new meanings against `brand.md`. → §8.1,
+    §8.3, §8.7, §8.8.
+17. Organizar does write child icon and banner art in the library layout;
+    `named_dir` (not `media_dir`); Batocera marquee/fanart were already
+    not orphans; the journal needs `Op::ChoiceMoved`. → §2, §3, §6.4, §11.
+18. `make web` serves on port 1431, which this track must never touch;
+    `make check` lacks `notices:check`/`credits:check`. → §10.
