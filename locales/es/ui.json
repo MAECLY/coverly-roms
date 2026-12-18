@@ -449,7 +449,11 @@
     "empty": "No se han encontrado ROMs en esta carpeta.",
     "emptyHint": "Comprueba que has elegido la tarjeta SD o su carpeta de ROMs. Avisos: {n}.",
     "noMatch": "Ninguna ROM coincide con la búsqueda y los filtros.",
-    "organizeLoose": "Organizar archivos sueltos…"
+    "organizeLoose": "Organizar archivos sueltos…",
+    "offlineBanner": "{volume} no está conectado. Ves lo que había en la última lectura ({date}).",
+    "needsVolume": "Conecta {volume} para hacerlo.",
+    "root": "Carpeta de la biblioteca",
+    "import": "Importar…"
   },
   "footer": {
     "version": "Versión {version}",
@@ -1798,6 +1802,15 @@
         "olderUpdate": "{emulator} solo usa la actualización más nueva",
         "configExists": "Ya hay un archivo de ajustes con ese nombre; Coverly no lo mezcla"
       }
+    },
+    "import": {
+      "title": "Importar a {library}",
+      "how": "Cómo importar",
+      "copy": "Copiar: el origen no se toca",
+      "move": "Mover: los archivos salen del origen",
+      "moveNote": "Los archivos se moverán desde {source}. Podrás deshacerlo desde el historial.",
+      "inLibrary": "Ya en la biblioteca: no se copian",
+      "undo": "Deshacer importación"
     }
   },
   "gameFolder": {

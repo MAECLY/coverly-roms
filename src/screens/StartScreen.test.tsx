@@ -361,7 +361,7 @@ describe('Start screen', () => {
         await screen.findByRole('button', { name: 'Open library' }),
       );
       expect(
-        await screen.findByRole('heading', { level: 1, name: 'ROMS' }),
+        await screen.findByRole('heading', { level: 1, name: 'Mi biblioteca' }),
       ).toBeInTheDocument();
     });
 

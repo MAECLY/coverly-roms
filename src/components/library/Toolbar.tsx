@@ -3,6 +3,7 @@ import {
   Copy,
   FileText,
   FolderTree,
+  Import,
   ListChecks,
   Search,
   Settings,
@@ -15,14 +16,16 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Kbd } from '@/components/ui/kbd';
+import { NativeSelect } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
-import { useT } from '@/i18n/useT';
-import type { LibraryView } from '@/ipc/types';
+import { useT, type TFunction } from '@/i18n/useT';
+import type { LibraryRoot, LibraryView } from '@/ipc/types';
 import { activeFilterCount } from '@/lib/filters';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
@@ -38,6 +41,8 @@ export function Toolbar({
   onReports,
   onOrganizeLoose,
   onDuplicates,
+  onImport,
+  onSwitchRoot,
 }: {
   view: LibraryView;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -49,6 +54,10 @@ export function Toolbar({
   onOrganizeLoose(): void;
   /** Opens the duplicates screen for this library (spec §4). */
   onDuplicates(): void;
+  /** Imports a folder into this library root (library spec §8.5). */
+  onImport?(): void;
+  /** Opens another root of the library. */
+  onSwitchRoot?(rootId: string): void;
 }) {
   const t = useT();
   const filters = useFilterStore((s) => s.filters);
@@ -64,6 +73,16 @@ export function Toolbar({
       ? t('dedupe.entry.count', { count: dupCount })
       : t('dedupe.entry.find');
   const running = isRunning(job);
+  const home = useMyLibraryStore((s) => s.home);
+  const offline = view.offline ?? null;
+  // Actions that need the files wait for the drive (D20).
+  const needsVolume = offline
+    ? t('library.needsVolume', { volume: offline.volume })
+    : null;
+  // The roots of the library this root belongs to (its id is the root's).
+  const rootId = view.library_root?.id;
+  const roots =
+    rootId && home?.roots.some((r) => r.id === rootId) ? home.roots : [];
   const jobsLabel = running
     ? t('toolbar.jobsRunning')
     : job?.state === 'paused'
@@ -87,11 +106,27 @@ export function Toolbar({
       </Tip>
       <div className="toolbar-title">
         <h1 className="toolbar-name truncate" title={view.root}>
-          {view.name}
+          {view.library_root?.name ?? view.name}
         </h1>
-        <span className="truncate text-caption text-cr-text-secondary">
-          {view.profile.name}
-        </span>
+        {roots.length > 1 && onSwitchRoot ? (
+          <NativeSelect
+            size="sm"
+            aria-label={t('library.root')}
+            className="max-w-[16rem]"
+            value={rootId}
+            onChange={(e) => onSwitchRoot(e.target.value)}
+          >
+            {roots.map((r) => (
+              <option key={r.id} value={r.id} disabled={r.state === 'missing'}>
+                {rootOption(t, r)}
+              </option>
+            ))}
+          </NativeSelect>
+        ) : (
+          <span className="truncate text-caption text-cr-text-secondary">
+            {view.library_root ? view.name : view.profile.name}
+          </span>
+        )}
       </div>
       <div className="toolbar-search relative shrink-0">
         <Search
@@ -140,7 +175,20 @@ export function Toolbar({
       <ViewSwitcher />
       <ViewOptions />
       <span className="toolbar-spacer" />
-      {view.loose_files > 0 && (
+      {view.library_root && onImport && (
+        <Tip content={needsVolume ?? t('library.import')}>
+          <Button
+            variant="outline"
+            aria-disabled={needsVolume !== null || undefined}
+            className="aria-disabled:text-cr-text-disabled"
+            onClick={() => !needsVolume && onImport()}
+          >
+            <Import aria-hidden className="toolbar-icon" />
+            <span className="toolbar-label">{t('library.import')}</span>
+          </Button>
+        </Tip>
+      )}
+      {view.loose_files > 0 && !offline && (
         <Tip content={t('library.organizeLoose')}>
           <Button variant="outline" onClick={onOrganizeLoose}>
             <FolderTree aria-hidden className="toolbar-icon" />
@@ -148,15 +196,32 @@ export function Toolbar({
           </Button>
         </Tip>
       )}
-      <Tip content={dupLabel}>
-        <Button variant="outline" onClick={onDuplicates}>
+      <Tip content={needsVolume ?? dupLabel}>
+        <Button
+          variant="outline"
+          aria-disabled={needsVolume !== null || undefined}
+          className="aria-disabled:text-cr-text-disabled"
+          onClick={() => !needsVolume && onDuplicates()}
+        >
           <Copy aria-hidden className="toolbar-icon" />
           <span className="toolbar-label tabular-nums">{dupLabel}</span>
         </Button>
       </Tip>
-      <Button variant="primary" onClick={onFill}>
-        {t('toolbar.fill')}
-      </Button>
+      {needsVolume ? (
+        <Tip content={needsVolume}>
+          <Button
+            variant="primary"
+            aria-disabled
+            className="bg-cr-surface-sunken text-cr-text-disabled shadow-none hover:bg-cr-surface-sunken"
+          >
+            {t('toolbar.fill')}
+          </Button>
+        </Tip>
+      ) : (
+        <Button variant="primary" onClick={onFill}>
+          {t('toolbar.fill')}
+        </Button>
+      )}
       {/* Secondary actions: text buttons on wide windows; below 1180px they
           turn into icon buttons (.toolbar-icon) and the label moves to the
           tooltip (.toolbar-label), so the toolbar stays on one row. */}
@@ -189,4 +254,12 @@ export function Toolbar({
       />
     </header>
   );
+}
+
+/** A root in the switcher: its name, and its state when not connected. */
+function rootOption(t: TFunction, r: LibraryRoot): string {
+  const name = r.label ?? r.path.split('/').filter(Boolean).pop() ?? r.path;
+  if (r.state === 'offline') return `${name} (${t('start.library.offline')})`;
+  if (r.state === 'missing') return `${name} (${t('start.library.missing')})`;
+  return name;
 }

@@ -43,6 +43,9 @@ interface Props {
   disabled?: boolean;
   /** Layout, target and folders are fixed (a library's loose files). */
   locked?: boolean;
+  /** An import: the mode has its own control (ImportModeControl) and,
+   * while copying, duplicates are the library's (D14). */
+  importing?: boolean;
   onChange(patch: Partial<OrganizeRequest>): void;
   /** "Another folder…": the screen asks for one and re-plans with it. */
   onPickTarget(): void;
@@ -58,6 +61,7 @@ export function OptionsBar({
   profiles,
   disabled = false,
   locked = false,
+  importing = false,
   onChange,
   onPickTarget,
 }: Props) {
@@ -117,23 +121,25 @@ export function OptionsBar({
           </NativeSelect>
         </Picker>
       )}
-      <Picker label={t('organize.mode.label')}>
-        <NativeSelect
-          size="sm"
-          value={plan.mode}
-          disabled={disabled}
-          onChange={(e) => onChange({ mode: e.target.value as TransferMode })}
-        >
-          <option
-            value="move"
-            disabled={!plan.move_allowed}
-            title={plan.move_allowed ? undefined : moveDisabled}
+      {!importing && (
+        <Picker label={t('organize.mode.label')}>
+          <NativeSelect
+            size="sm"
+            value={plan.mode}
+            disabled={disabled}
+            onChange={(e) => onChange({ mode: e.target.value as TransferMode })}
           >
-            {t('organize.mode.move')}
-          </option>
-          <option value="copy">{t('organize.mode.copy')}</option>
-        </NativeSelect>
-      </Picker>
+            <option
+              value="move"
+              disabled={!plan.move_allowed}
+              title={plan.move_allowed ? undefined : moveDisabled}
+            >
+              {t('organize.mode.move')}
+            </option>
+            <option value="copy">{t('organize.mode.copy')}</option>
+          </NativeSelect>
+        </Picker>
+      )}
       <Picker label={t('organize.names.label')}>
         <NativeSelect
           size="sm"
@@ -146,20 +152,26 @@ export function OptionsBar({
         </NativeSelect>
       </Picker>
       <Picker label={t('organize.dedupe.picker')}>
-        <NativeSelect
-          size="sm"
-          value={duplicates}
-          disabled={disabled}
-          onChange={(e) =>
-            onChange({ duplicates: e.target.value as OrganizeDedupeMode })
-          }
-        >
-          {ORGANIZE_DEDUPE_MODES.map((m) => (
-            <option key={m} value={m}>
-              {t(DEDUPE_LABEL[m])}
-            </option>
-          ))}
-        </NativeSelect>
+        {importing && plan.mode === 'copy' ? (
+          <NativeSelect size="sm" value="in-library" disabled>
+            <option value="in-library">{t('organize.import.inLibrary')}</option>
+          </NativeSelect>
+        ) : (
+          <NativeSelect
+            size="sm"
+            value={duplicates}
+            disabled={disabled}
+            onChange={(e) =>
+              onChange({ duplicates: e.target.value as OrganizeDedupeMode })
+            }
+          >
+            {ORGANIZE_DEDUPE_MODES.map((m) => (
+              <option key={m} value={m}>
+                {t(DEDUPE_LABEL[m])}
+              </option>
+            ))}
+          </NativeSelect>
+        )}
       </Picker>
     </div>
   );
