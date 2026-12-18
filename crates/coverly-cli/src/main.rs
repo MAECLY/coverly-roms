@@ -143,11 +143,7 @@ pub fn print_stdout(text: &str) -> Result<(), Failure> {
 
 /// The serialised name of a media, e.g. `cover`.
 pub fn media_name(media: Media) -> &'static str {
-    match media {
-        Media::Cover => "cover",
-        Media::Screenshot => "screenshot",
-        Media::Title => "title",
-    }
+    media.key()
 }
 
 fn profiles_table() -> String {

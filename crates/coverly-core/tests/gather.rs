@@ -789,3 +789,82 @@ fn hash_only_never_matches_by_name_when_identification_fails() {
         assert!(item.candidates[&Media::Cover].is_empty(), "{item:?}");
     }
 }
+
+/// A source whose only listing with the name is the logo one.
+struct LogoOnly;
+
+impl ArtSource for LogoOnly {
+    fn id(&self) -> &str {
+        "logo-only"
+    }
+    fn candidates(
+        &self,
+        q: &coverly_core::sources::ArtQuery,
+    ) -> Result<Vec<coverly_core::sources::Candidate>, coverly_core::sources::SourceError> {
+        Ok(vec![coverly_core::sources::Candidate {
+            source: "logo-only".into(),
+            media: q.media,
+            name: "Golden Sun (USA, Europe)".into(),
+            url: "https://example.invalid/a.png".into(),
+            fallback_url: None,
+            regions: vec![],
+            kind: MatchKind::Canonical,
+            score: 100,
+            votes: None,
+            consensus: 0,
+            origin: None,
+        }])
+    }
+    fn has_name(
+        &self,
+        _: &coverly_core::systems::System,
+        media: Media,
+        _: &str,
+    ) -> Result<bool, coverly_core::sources::SourceError> {
+        Ok(media == Media::Logo)
+    }
+    fn fetch(
+        &self,
+        _: &coverly_core::sources::Candidate,
+    ) -> Result<Vec<u8>, coverly_core::sources::SourceError> {
+        Ok(vec![])
+    }
+}
+
+#[test]
+fn consensus_counts_only_legacy_listings() {
+    let (lib, e) = (library(), env());
+    let s = server();
+    let db = SystemDb::builtin();
+    let profile = common::profile("anbernic-stock");
+    let scan = scan_library(lib.path(), &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &[Media::Cover]);
+    let targets = select_targets(
+        &art,
+        &TargetFilter {
+            systems: vec!["GBA".into()],
+            media: vec![Media::Cover],
+            scope: Scope::Missing,
+        },
+    );
+    let dats = DatStore::new(&e.http, &e.cache, s.base());
+    let id = Identifier::new(&e.cache, &dats, IdentifyOptions::default());
+    let src = LogoOnly;
+    let sources: Vec<&dyn ArtSource> = vec![&src];
+    let opts = GatherOptions {
+        consensus: true,
+        ..GatherOptions::default()
+    };
+    let g = gather(
+        &targets,
+        &db,
+        &sources,
+        &id,
+        &e.cache,
+        &opts,
+        &NoProgress,
+        &AtomicBool::new(false),
+    );
+    let c = &g.items[0].candidates[&Media::Cover][0];
+    assert_eq!(c.consensus, 1);
+}

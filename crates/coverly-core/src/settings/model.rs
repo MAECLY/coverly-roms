@@ -249,7 +249,9 @@ pub struct ArtSettings {
 impl Default for ArtSettings {
     fn default() -> Self {
         ArtSettings {
-            media: Media::ALL.to_vec(),
+            // The legacy three: an update never starts filling new folders
+            // on an existing card (art slots spec D4).
+            media: Media::LEGACY.to_vec(),
             single_slot_media: Media::Cover,
             output_format: OutputFormat::Profile,
             max_size: BTreeMap::new(),

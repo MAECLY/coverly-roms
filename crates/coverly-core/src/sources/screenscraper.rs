@@ -66,13 +66,17 @@ impl Default for SsConfig {
 }
 
 /// The ScreenScraper media type for a Coverly media: arcade covers, and
-/// those of the arcade family (Type X), are flyers.
-pub fn media_type(media: Media, arcade: bool) -> &'static str {
+/// those of the arcade family (Type X), are flyers. `None` for a media
+/// ScreenScraper is not asked for (no request is made).
+pub fn media_type(media: Media, arcade: bool) -> Option<&'static str> {
     match media {
-        Media::Cover if arcade => "flyer",
-        Media::Cover => "box-2D",
-        Media::Screenshot => "ss",
-        Media::Title => "sstitle",
+        Media::Cover if arcade => Some("flyer"),
+        Media::Cover => Some("box-2D"),
+        Media::Screenshot => Some("ss"),
+        Media::Title => Some("sstitle"),
+        Media::CoverWide | Media::CoverSquare | Media::Background | Media::Logo | Media::Icon => {
+            None
+        }
     }
 }
 
@@ -593,18 +597,20 @@ impl ArtSource for ScreenScraperSource<'_> {
                 system: q.system.name.clone(),
             });
         };
+        // Arcade-family systems that are not `arcade` (Type X) keep their
+        // covers as flyers too (spec 2026-10-26-pc-arcade P11).
+        let Some(wanted) = media_type(
+            q.media,
+            q.system.arcade || q.system.family == Family::Arcade,
+        ) else {
+            return Ok(Vec::new());
+        };
         let Some((game, kind, score)) = self.game(sid, q)? else {
             return Ok(Vec::new());
         };
         let Some(name) = game.name().map(str::to_string) else {
             return Ok(Vec::new());
         };
-        // Arcade-family systems that are not `arcade` (Type X) keep their
-        // covers as flyers too (spec 2026-10-26-pc-arcade P11).
-        let wanted = media_type(
-            q.media,
-            q.system.arcade || q.system.family == Family::Arcade,
-        );
         // A media without a region (`media=<type>`) or with a code Coverly
         // has no region for (`ss`, `cus`...) is region-agnostic: no region,
         // so it ranks after every region of the user's order, and it is

@@ -43,7 +43,7 @@ fn defaults_follow_the_spec() {
     );
     assert!(s.library.ignored_exts.contains(&"txt".to_string()));
     assert!(!s.library.include_hidden && !s.library.follow_symlinks);
-    assert_eq!(s.art.media, Media::ALL);
+    assert_eq!(s.art.media, Media::LEGACY);
     assert_eq!(s.art.single_slot_media, Media::Cover);
     assert_eq!(s.art.output_format, OutputFormat::Profile);
     assert!(s.art.keep_aspect);

@@ -123,11 +123,26 @@ pub enum ProfileFolder {
 }
 
 /// A kind of game art.
+///
+/// The serde names are a wire contract (`cover`, `cover-wide`,
+/// `cover-square`, `background`, `logo`, `icon`, `screenshot`, `title`):
+/// settings, the webview and the library store read them. Never rename.
+/// The declaration order is the display order and the `BTreeMap` order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Media {
     /// Box art (front cover).
     Cover,
+    /// Wide cover (Steam's horizontal capsule, about 2.14:1).
+    CoverWide,
+    /// Square cover (1:1).
+    CoverSquare,
+    /// Background or hero image (ES-DE and Batocera `fanart`).
+    Background,
+    /// Game logo on a transparent background (ES-DE `marquees`).
+    Logo,
+    /// Small square icon.
+    Icon,
     /// In-game screenshot.
     Screenshot,
     /// Title screen.
@@ -136,7 +151,58 @@ pub enum Media {
 
 impl Media {
     /// Every media type, in display order.
-    pub const ALL: [Media; 3] = [Media::Cover, Media::Screenshot, Media::Title];
+    pub const ALL: [Media; 8] = [
+        Media::Cover,
+        Media::CoverWide,
+        Media::CoverSquare,
+        Media::Background,
+        Media::Logo,
+        Media::Icon,
+        Media::Screenshot,
+        Media::Title,
+    ];
+
+    /// The three media every version before the art slots knew: the
+    /// default of `art.media`, and the only media consensus counts.
+    pub const LEGACY: [Media; 3] = [Media::Cover, Media::Screenshot, Media::Title];
+
+    /// The serialised name, e.g. `cover-wide`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Media::Cover => "cover",
+            Media::CoverWide => "cover-wide",
+            Media::CoverSquare => "cover-square",
+            Media::Background => "background",
+            Media::Logo => "logo",
+            Media::Icon => "icon",
+            Media::Screenshot => "screenshot",
+            Media::Title => "title",
+        }
+    }
+
+    /// Whether the media is one of [`Media::LEGACY`].
+    pub fn is_legacy(self) -> bool {
+        matches!(self, Media::Cover | Media::Screenshot | Media::Title)
+    }
+
+    /// Box written when the slot sets none. The legacy three keep the
+    /// profile's own box (`None`).
+    pub fn default_box(self) -> Option<(u32, u32)> {
+        match self {
+            Media::CoverWide => Some((920, 430)),
+            Media::CoverSquare => Some((1024, 1024)),
+            Media::Background => Some((1920, 1080)),
+            Media::Logo => Some((800, 400)),
+            Media::Icon => Some((256, 256)),
+            Media::Cover | Media::Screenshot | Media::Title => None,
+        }
+    }
+
+    /// Always written as PNG whatever the output format: it carries
+    /// transparency.
+    pub fn needs_alpha(self) -> bool {
+        matches!(self, Media::Logo | Media::Icon)
+    }
 }
 
 /// Image file format a slot is written in.
@@ -281,5 +347,70 @@ impl Profile {
             .get(&system.id)
             .unwrap_or(&self.accepts_containers)
             .contains(&kind)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Media;
+
+    #[test]
+    fn media_serde_keeps_old_names_and_uses_kebab_for_new() {
+        let names = [
+            (Media::Cover, "cover"),
+            (Media::CoverWide, "cover-wide"),
+            (Media::CoverSquare, "cover-square"),
+            (Media::Background, "background"),
+            (Media::Logo, "logo"),
+            (Media::Icon, "icon"),
+            (Media::Screenshot, "screenshot"),
+            (Media::Title, "title"),
+        ];
+        for (m, n) in names {
+            assert_eq!(serde_json::to_value(m).unwrap(), n);
+            assert_eq!(m.key(), n);
+            assert_eq!(serde_json::from_value::<Media>(n.into()).unwrap(), m);
+        }
+        assert!(serde_json::from_value::<Media>("Logo".into()).is_err());
+        assert!(serde_json::from_value::<Media>("hologram".into()).is_err());
+    }
+
+    #[test]
+    fn media_all_is_display_order_and_legacy_is_the_old_three() {
+        assert_eq!(
+            Media::ALL,
+            [
+                Media::Cover,
+                Media::CoverWide,
+                Media::CoverSquare,
+                Media::Background,
+                Media::Logo,
+                Media::Icon,
+                Media::Screenshot,
+                Media::Title,
+            ]
+        );
+        assert_eq!(
+            Media::LEGACY,
+            [Media::Cover, Media::Screenshot, Media::Title]
+        );
+        for m in Media::ALL {
+            assert_eq!(m.is_legacy(), Media::LEGACY.contains(&m));
+        }
+    }
+
+    #[test]
+    fn default_boxes_match_d3() {
+        assert_eq!(Media::CoverWide.default_box(), Some((920, 430)));
+        assert_eq!(Media::CoverSquare.default_box(), Some((1024, 1024)));
+        assert_eq!(Media::Background.default_box(), Some((1920, 1080)));
+        assert_eq!(Media::Logo.default_box(), Some((800, 400)));
+        assert_eq!(Media::Icon.default_box(), Some((256, 256)));
+        for m in Media::LEGACY {
+            assert_eq!(m.default_box(), None);
+        }
+        for m in Media::ALL {
+            assert_eq!(m.needs_alpha(), matches!(m, Media::Logo | Media::Icon));
+        }
     }
 }

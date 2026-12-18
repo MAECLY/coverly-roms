@@ -150,8 +150,8 @@ fn maps_box_2d_ss_and_sstitle_per_region_and_drops_hostile_entries() {
         run(&w, Media::Title, Some(&hashes())).unwrap()[0].regions,
         vec![Region::World]
     );
-    assert_eq!(media_type(Media::Cover, true), "flyer");
-    assert_eq!(media_type(Media::Cover, false), "box-2D");
+    assert_eq!(media_type(Media::Cover, true), Some("flyer"));
+    assert_eq!(media_type(Media::Cover, false), Some("box-2D"));
 }
 
 #[test]
@@ -858,9 +858,15 @@ fn screenscraper_media_type_asks_flyers_for_the_arcade_family() {
         let s = db.get(id).unwrap();
         s.arcade || s.family == Family::Arcade
     };
-    assert_eq!(media_type(Media::Cover, arcade_like("typex")), "flyer");
-    assert_eq!(media_type(Media::Cover, arcade_like("mame")), "flyer");
-    assert_eq!(media_type(Media::Cover, arcade_like("snes")), "box-2D");
+    assert_eq!(
+        media_type(Media::Cover, arcade_like("typex")),
+        Some("flyer")
+    );
+    assert_eq!(media_type(Media::Cover, arcade_like("mame")), Some("flyer"));
+    assert_eq!(
+        media_type(Media::Cover, arcade_like("snes")),
+        Some("box-2D")
+    );
 }
 
 #[test]

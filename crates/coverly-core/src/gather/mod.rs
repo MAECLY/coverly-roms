@@ -437,7 +437,7 @@ fn add_consensus(
 ) -> Result<(), SourceError> {
     for c in found.iter_mut() {
         let mut n: u8 = 1;
-        for other in Media::ALL.into_iter().filter(|&m| m != media) {
+        for other in Media::LEGACY.into_iter().filter(|&m| m != media) {
             match src.has_name(system, other, &c.name) {
                 Ok(true) => n = n.saturating_add(1),
                 Ok(false) => {}
