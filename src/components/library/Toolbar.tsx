@@ -148,7 +148,7 @@ export function Toolbar({
         />
         <Kbd
           aria-hidden
-          className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
+          className="toolbar-search-kbd pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
         >
           /
         </Kbd>

@@ -2051,6 +2051,10 @@ time {
   visibility: hidden;
 }
 
+.library-content[data-offline] .cover-tile__marks {
+  display: none;
+}
+
 .toolbar-title {
   display: flex;
   flex-direction: column;
@@ -2181,8 +2185,27 @@ time {
 /* Near the minimum width the search box gives up some room so the library
    name keeps a readable stretch (after the 1480px block, which it narrows). */
 @media (max-width: 1040px) {
+  .toolbar {
+    gap: 0.25rem;
+  }
+
   .toolbar-search {
-    width: 9rem;
+    width: 6.5rem;
+  }
+
+  /* A library root adds «Importar…» and the root switcher: the name and
+     the switcher keep 5.5rem instead of collapsing to a sliver. */
+  .toolbar-title {
+    min-width: 5.5rem;
+  }
+
+  /* The «/» hint gives its room back to the placeholder. */
+  .toolbar-search-kbd {
+    display: none;
+  }
+
+  .toolbar-search input {
+    padding-right: 0.5rem;
   }
 }
 
