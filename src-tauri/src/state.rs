@@ -937,24 +937,31 @@ impl AppState {
                     return Err(offline());
                 }
             }
-            if !place.root.is_dir() {
-                // The drive is back at another mount path (`/Volumes/X 1`):
-                // the location is connected, but the part's journal keeps
-                // the old path, so it cannot resume there (it can go on
-                // without it, D54).
-                if let (Some(id), Some(l)) = (&place.location_id, &library) {
-                    let moved = l.slots.iter().find_map(|s| {
+            // The drive is back at another mount path (`/Volumes/X 1`):
+            // the location is connected (the library matched it by its
+            // volume UUID there), but the part's journal keeps the old
+            // path, so it answers `location-moved` and the resume checks
+            // whether it can be rebound there (A.2 §29).
+            let moved = || {
+                let (Some(id), Some(l)) = (&place.location_id, &library) else {
+                    return None;
+                };
+                l.slots
+                    .iter()
+                    .find_map(|s| {
                         (s.part.location.id.as_ref() == Some(id))
                             .then(|| s.part.session())
                             .flatten()
                             .filter(|live| live.root != place.root && live.root.is_dir())
-                    });
-                    if let Some(live) = moved {
-                        return Err(IpcError::LocationMoved {
-                            volume: place.label.clone(),
-                            path: live.root.display().to_string(),
-                        });
-                    }
+                    })
+                    .map(|live| IpcError::LocationMoved {
+                        volume: place.label.clone(),
+                        path: live.root.display().to_string(),
+                    })
+            };
+            if !place.root.is_dir() {
+                if let Some(e) = moved() {
+                    return Err(e);
                 }
                 // The folder vanished under the job: its part is marked
                 // gone and the monitor looks again.
@@ -973,7 +980,10 @@ impl AppState {
             if let Some(want) = &place.volume_id {
                 let now = resolver.identity(&place.root).map(|i| i.id);
                 if now.as_deref() != Some(want.as_str()) {
-                    return Err(offline());
+                    // Another drive sits at the old path (two drives with
+                    // one label): the job's own drive may be live at
+                    // another mount path.
+                    return Err(moved().unwrap_or_else(offline));
                 }
             }
             Ok(())
@@ -992,15 +1002,115 @@ impl AppState {
     /// missing drive pauses on its part with «Continuar sin {disco}».
     pub fn run_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
         if self.jobs.places(job)?.len() <= 1 {
-            self.check_job_place(job)?;
+            self.check_or_rebind(job)?;
         }
         self.jobs.run(job, events)
     }
 
-    /// Resumes paused fill job `job` once its paused location is checked.
+    /// Resumes paused fill job `job` once its paused location is checked;
+    /// a drive back at another mount point is rebound first when it is
+    /// the same drive with the same files (A.2 §29).
     pub fn resume_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
-        self.check_job_place(job)?;
+        self.check_or_rebind(job)?;
         self.jobs.resume(job, events)
+    }
+
+    /// [`Self::check_job_place`], and on `location-moved` the rebind of
+    /// §29: when every check passes the job's next part moves to the new
+    /// path and the place is checked again; otherwise nothing changes and
+    /// the answer stays `location-moved`.
+    fn check_or_rebind(&self, job: u64) -> Result<(), IpcError> {
+        match self.check_job_place(job) {
+            Err(moved @ IpcError::LocationMoved { .. }) => match self.rebind_moved(job) {
+                Ok(true) => self.check_job_place(job),
+                Ok(false) => Err(moved),
+                Err(e) => {
+                    log::warn!("fill job {job}: not rebound to the new path: {e}");
+                    Err(moved)
+                }
+            },
+            other => other,
+        }
+    }
+
+    /// The checks and the rebind of A.2 §29. `Ok(false)` when a check
+    /// fails (nothing was written anywhere).
+    fn rebind_moved(&self, job: u64) -> Result<bool, IpcError> {
+        use coverly_core::library::roots::{LOCATE_PERCENT, LOCATE_SAMPLE};
+        let enough =
+            |found: usize, sampled: usize| sampled == 0 || found * 100 >= sampled * LOCATE_PERCENT;
+        let place = self.jobs.place(job)?;
+        // 1. A library location whose drive the job knows.
+        let (Some(id), Some(want)) = (&place.location_id, &place.volume_id) else {
+            return Ok(false);
+        };
+        // 2. The location is live at another folder.
+        let library = lock(&self.session).clone();
+        let live = library.as_ref().and_then(|l| {
+            l.slots.iter().find_map(|s| {
+                (s.part.location.id.as_ref() == Some(id))
+                    .then(|| s.part.session())
+                    .flatten()
+            })
+        });
+        let Some(live) = live else {
+            return Ok(false);
+        };
+        if live.root == place.root || !live.root.is_dir() {
+            return Ok(false);
+        }
+        // 3. The same drive.
+        let now = self.resolver().identity(&live.root).map(|i| i.id);
+        if now.as_deref() != Some(want.as_str()) {
+            log::info!("fill job {job}: another drive at {}", live.root.display());
+            return Ok(false);
+        }
+        let next = self.jobs.next_part(job)?;
+        let old = &next.session;
+        // 4. The part's games are at the same relative paths.
+        let (mut found, mut sampled) = (0, 0);
+        for e in old.entries.iter().take(LOCATE_SAMPLE) {
+            let Some(there) = coverly_core::write::rebased_path(&e.rom.path, &old.root, &live.root)
+                .or_else(|| {
+                    coverly_core::write::rebased_path(&e.rom.path, &old.root_canon, &live.root)
+                })
+            else {
+                continue;
+            };
+            sampled += 1;
+            let ok = std::fs::metadata(&there).is_ok_and(|m| {
+                if e.rom.is_dir {
+                    m.is_dir()
+                } else {
+                    m.is_file() && (!e.rom.companions.is_empty() || m.len() == e.rom.size)
+                }
+            });
+            if ok {
+                found += 1;
+            }
+        }
+        if !enough(found, sampled) {
+            log::info!("fill job {job}: {found} of {sampled} games at the new path");
+            return Ok(false);
+        }
+        // 5. What it wrote is there, unchanged.
+        if let Some(journal) = &next.journal {
+            let from = std::path::absolute(&old.root).map_err(|e| IpcError::Io(e.to_string()))?;
+            let to = std::path::absolute(&live.root).map_err(|e| IpcError::Io(e.to_string()))?;
+            let (found, sampled) = coverly_core::write::journal_written_sample(
+                &next.data_dir,
+                journal,
+                &from,
+                &to,
+                LOCATE_SAMPLE,
+            )?;
+            if !enough(found, sampled) {
+                log::info!("fill job {job}: {found} of {sampled} written files at the new path");
+                return Ok(false);
+            }
+        }
+        self.jobs.rebind(job, live)?;
+        Ok(true)
     }
 
     /// «Continuar sin {disco}» (A.2 D54): fill job `job`, paused because

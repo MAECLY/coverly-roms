@@ -666,6 +666,8 @@
     }
   },
   "sidebar": {
+    "moreShort": "More",
+    "more": "More views",
     "label": "Views",
     "expand": "Expand {name}",
     "collapse": "Collapse {name}"
@@ -1411,7 +1413,7 @@
     "historyLocations": "{n} locations",
     "skipLocation": "Continue without {volume}",
     "resumeNeeds": "Connect {volume} to continue.",
-    "resumeMoved": "{volume} came back at another path. This job started on the old path and can't continue on the new one: choose “Continue without {volume}” or cancel it. What was already written can be undone from the history.",
+    "resumeMoved": "{volume} came back at another path, but it could not be confirmed as the same drive with the same files, so the job does not continue there. Choose “Continue without {volume}” or cancel it. What was already written can be undone from the history.",
     "partState": {
       "pending": "Pending",
       "done": "Done",
@@ -2649,10 +2651,10 @@
       "handheld": "Handhelds",
       "computer": "Computers",
       "arcade": "Arcade",
-      "engine": "Game engines"
+      "engine": "Engines and fantasy consoles"
     },
     "familyHint": {
-      "engine": "Doom, TIC-80 and other games that bring their own engine"
+      "engine": "Doom, ScummVM, PICO-8, TIC-80 and other games that bring their own engine or virtual console"
     },
     "done": {
       "title": "Done: your library is in {path}.",

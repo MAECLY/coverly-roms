@@ -665,6 +665,36 @@ describe('mock fill jobs across locations (library A.2)', () => {
     expect((await done).locations[0]!.state).toBe('done');
   });
 
+  it('resume_follows_a_drive_back_at_another_mount_point', async () => {
+    const { b, view } = await twoLocations();
+    const v = await planned(b, view.generation, {
+      ...REQUEST,
+      entry_ids: tinyIds(view),
+    });
+    const paused = next(b, 'paused');
+    const w = window as unknown as {
+      __coverlyMock: {
+        setLocation(l: string, s: 'online' | 'offline', path?: string): void;
+      };
+    };
+    w.__coverlyMock.setLocation('TinyExt', 'offline');
+    await b.runFill(v.id);
+    await paused;
+    // The drive comes back as `/Volumes/TinyExt 1` (A.2 §29).
+    w.__coverlyMock.setLocation(
+      'TinyExt',
+      'online',
+      '/Volumes/TinyExt 1/Arcade',
+    );
+    const home = await b.libraryHome();
+    expect(home.roots.find((r) => r.label === 'TinyExt')?.path).toBe(
+      '/Volumes/TinyExt 1/Arcade',
+    );
+    const done = next(b, 'done');
+    await b.resumeFill(v.id);
+    expect((await done).locations[0]!.state).toBe('done');
+  });
+
   it('skip_location_continues', async () => {
     const { b, view } = await twoLocations();
     const mainIds = view.entries

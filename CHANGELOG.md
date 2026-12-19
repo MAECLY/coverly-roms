@@ -124,6 +124,17 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   the same way (`Zelda` brought `Zelda II`). Only split archive parts and
   disc tracks come with it.
 - «Organise loose files» and «Duplicates» open on a connected location.
+- **A paused fill resumes on a drive that came back at another mount point**
+  (`/Volumes/TinyExt` back as `/Volumes/TinyExt 1`), once Coverly has checked
+  it is the same drive with the same games and the same files it wrote. The
+  job's undo then works at the new path. If any check fails nothing changes
+  and the job can still go on without that drive (#74).
+- «Start from scratch» proposes `Documents/ROMs` on Linux too, not `~/ROMs`
+  (#74).
+- The first-run guide calls the group of Doom, ScummVM, PICO-8, TIC-80 and
+  friends «Engines and fantasy consoles», like the rest of the app (#74).
+- The library sidebar tabs fit on one row. In a narrow window the ones that do
+  not fit go under «More»; the open tab always stays in the row (#74).
 
 ### Changed
 

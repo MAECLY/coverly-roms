@@ -73,6 +73,42 @@ pub struct Session {
     pub entries: Vec<SessionEntry>,
 }
 
+impl Session {
+    /// This session as it would be had it been scanned at `live`'s root
+    /// (library A.2 §29): the same games, systems and art, every path
+    /// under the old root moved to the same relative path under the new
+    /// one, compared component-wise. Paths outside the root stay.
+    pub fn rebased(&self, live: &Session) -> Session {
+        let pairs = [
+            (self.root_canon.clone(), live.root_canon.clone()),
+            (self.root.clone(), live.root.clone()),
+        ];
+        let move_path = |p: &mut PathBuf| {
+            for (from, to) in &pairs {
+                if let Some(new) = coverly_core::write::rebased_path(p, from, to) {
+                    *p = new;
+                    return;
+                }
+            }
+        };
+        let mut out = self.clone();
+        out.root = live.root.clone();
+        out.root_canon = live.root_canon.clone();
+        for s in &mut out.systems {
+            move_path(&mut s.dir);
+        }
+        for e in &mut out.entries {
+            move_path(&mut e.rom.path);
+            e.rom.companions.iter_mut().for_each(move_path);
+            for c in &mut e.rom.children {
+                move_path(&mut c.path);
+            }
+            e.art.values_mut().for_each(move_path);
+        }
+        out
+    }
+}
+
 /// What to open.
 pub struct OpenRequest<'a> {
     pub path: &'a Path,

@@ -2096,6 +2096,15 @@ time {
   min-height: 0;
 }
 
+/* From 1280px the sidebar takes 18rem so its five tabs (Carpetas,
+   Sistemas, Fecha, Ubicaciones, Todo) sit on one row in Spanish too;
+   narrower, it keeps 15rem and the tabs that do not fit go under «Más». */
+@media (min-width: 1280px) {
+  .library-body {
+    grid-template-columns: 18rem 1fr auto;
+  }
+}
+
 .library-main {
   position: relative;
   display: flex;
