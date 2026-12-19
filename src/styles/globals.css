@@ -3747,6 +3747,336 @@ time {
   font-size: 0.8125rem;
 }
 
+/* The type picker (art slots §8.1): each trigger is a mini mount at the
+   type's real proportion, so the row shows which shapes the game has. */
+.art-ws__mount {
+  display: flex;
+  align-items: flex-end;
+  height: 2.5rem;
+}
+
+.art-ws__thumb.art-ws__shape {
+  --ar: 3 / 4;
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+  aspect-ratio: var(--ar);
+}
+
+.art-ws__shape[data-shape='cover-wide'] {
+  --ar: 92 / 43;
+}
+
+.art-ws__shape[data-shape='cover-square'],
+.art-ws__shape[data-shape='icon'] {
+  --ar: 1 / 1;
+}
+
+.art-ws__shape[data-shape='background'] {
+  --ar: 3 / 1;
+}
+
+.art-ws__shape[data-shape='logo'] {
+  --ar: 8 / 3;
+}
+
+.art-ws__shape[data-shape='screenshot'],
+.art-ws__shape[data-shape='title'] {
+  --ar: 4 / 3;
+}
+
+/* Wider than tall: fill the width and let the height follow. */
+.art-ws__shape:is(
+  [data-shape='cover-wide'],
+  [data-shape='background'],
+  [data-shape='logo']
+) {
+  width: 100%;
+  height: auto;
+}
+
+.art-ws__shape[data-shape='icon'] {
+  height: 70%;
+}
+
+.art-ws__shape .art-thumb {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  object-fit: cover;
+}
+
+.art-ws__shape[data-shape='logo'] img.art-thumb,
+.art-ws__shape[data-shape='icon'] img.art-thumb {
+  object-fit: contain;
+  background: var(--cr-greyboard-6);
+}
+
+.art-ws__shape[data-mark='unsupported'] .art-placeholder {
+  opacity: 0.45;
+}
+
+/* The gallery: one group per source, in the Fuentes order. */
+.art-gal {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.art-gal__source {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.art-gal__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+.art-gal__game {
+  display: contents;
+}
+
+.art-gal__games {
+  display: grid;
+  flex-basis: 100%;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-md);
+  background: var(--cr-surface);
+}
+
+.art-gal__games-skeleton {
+  height: 4.5rem;
+  border-radius: var(--cr-radius-md);
+  background: color-mix(in srgb, var(--cr-text) 7%, var(--cr-surface));
+}
+
+.art-gal__gamelist {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.art-gal__gamebtn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--cr-radius-md);
+  background: none;
+  color: var(--cr-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.art-gal__gamebtn:hover:not(:disabled) {
+  background: var(--cr-hover);
+}
+
+.art-gal__gamebtn[aria-current] {
+  border-color: var(--ws-edge);
+}
+
+.art-gal__gamebtn:focus-visible,
+.art-gal__chip:focus-visible,
+.art-gal__tile:focus-visible {
+  outline: 2px solid var(--cr-accent);
+  outline-offset: 2px;
+}
+
+.art-gal__gamename {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.art-gal__error {
+  margin: 0;
+  color: var(--cr-danger);
+  font-size: 0.8125rem;
+}
+
+.art-gal__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.art-gal__chip {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--cr-border);
+  border-radius: 999px;
+  background: var(--cr-surface);
+  color: var(--cr-text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.art-gal__chip:hover:not(:disabled) {
+  border-color: var(--ws-edge);
+  color: var(--cr-text);
+}
+
+.art-gal__chip[aria-pressed='true'] {
+  border-color: var(--cr-accent);
+  background: color-mix(in srgb, var(--cr-accent) 12%, var(--cr-surface));
+  color: var(--cr-text);
+}
+
+.art-gal__grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.art-gal__grid[data-cols='1'] {
+  --cols: 1;
+}
+
+.art-gal__grid[data-cols='3'] {
+  --cols: 3;
+}
+
+.art-gal__cell {
+  display: grid;
+  min-width: 0;
+  border-radius: var(--cr-radius-lg);
+}
+
+.art-gal__cell[data-pending] {
+  grid-column: 1 / -1;
+  background: var(--cr-surface);
+  box-shadow: 0 0 0 1px var(--cr-accent);
+}
+
+.art-gal__tile {
+  gap: 0.375rem;
+  padding: 0.375rem;
+  border-width: 1px;
+  background: var(--cr-surface);
+  color: var(--cr-text);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.art-gal__tile:hover:not(:disabled) {
+  border-color: var(--ws-edge);
+}
+
+.art-gal__tile:disabled {
+  cursor: progress;
+}
+
+.art-gal__tile[aria-pressed='true'] {
+  border-color: var(--cr-accent);
+}
+
+.art-gal__pic {
+  --ar: 3 / 4;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: var(--ar);
+  border-radius: var(--cr-radius-md);
+  background: color-mix(in srgb, var(--cr-text) 6%, var(--cr-surface));
+}
+
+.art-gal__pic[data-shape='cover-wide'] {
+  --ar: 92 / 43;
+}
+
+.art-gal__pic[data-shape='cover-square'],
+.art-gal__pic[data-shape='icon'] {
+  --ar: 1 / 1;
+}
+
+.art-gal__pic[data-shape='background'] {
+  --ar: 3 / 1;
+}
+
+.art-gal__pic[data-shape='logo'] {
+  --ar: 8 / 3;
+}
+
+.art-gal__pic[data-mount='dark'] {
+  background: var(--cr-greyboard-dark-4);
+}
+
+.art-gal__pic[data-mount='light'] {
+  background: var(--cr-greyboard-2);
+}
+
+.art-gal__pic[data-mount='mid'] {
+  background: var(--cr-greyboard-8);
+}
+
+.art-gal__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.art-gal__pic:is([data-shape='logo'], [data-shape='icon']) .art-gal__img {
+  padding: 0.375rem;
+  object-fit: contain;
+}
+
+.art-gal__pic--skeleton {
+  animation: art-ws-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .art-gal__pic--skeleton {
+    animation: none;
+  }
+}
+
+.art-gal__failed {
+  padding: 0.25rem;
+  color: var(--cr-text-muted);
+  font-size: 0.6875rem;
+  text-align: center;
+}
+
+.art-gal__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  min-width: 0;
+  color: var(--cr-text-secondary);
+  line-height: 1.35;
+}
+
+.art-gal__style {
+  color: var(--cr-text);
+  font-weight: 600;
+}
+
+.art-gal__author {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Stays in the accessibility tree (a live region) but takes no room. */
 .art-ws__status:empty {
   height: 0;

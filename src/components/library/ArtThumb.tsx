@@ -1,7 +1,7 @@
 import { useArtUrl } from '@/hooks/useArtUrl';
 import { switchTitleIdOf, useCatalogIconUrl } from '@/hooks/useCatalogIconUrl';
 import { useT } from '@/i18n/useT';
-import type { EntryView, Media } from '@/ipc/types';
+import { LEGACY_MEDIA, type EntryView, type Media } from '@/ipc/types';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 export function ArtThumb({
@@ -24,7 +24,12 @@ export function ArtThumb({
 }) {
   const t = useT();
   const mark = entry.art[media];
-  const url = useArtUrl(generation, entry.id, media, mark === 'present');
+  const url = useArtUrl(
+    generation,
+    entry.id,
+    media,
+    mark === 'present' || mark === 'kept',
+  );
   const iconsOn = useSettingsStore((s) => {
     const sw = s.settings?.catalogs.switch;
     return !!sw && sw.enabled && sw.icons;
@@ -53,10 +58,15 @@ export function ArtThumb({
       className={`art-thumb art-placeholder ${className}`}
       aria-hidden="true"
     >
-      {mark === 'present'
+      {mark === 'present' || mark === 'kept'
         ? ''
         : (placeholder ??
-          t(mark === 'missing' ? `art.none.${media}` : 'art.mark.unsupported'))}
+          t(
+            mark === 'missing' &&
+              (LEGACY_MEDIA as readonly Media[]).includes(media)
+              ? `art.none.${media}`
+              : 'art.mark.unsupported',
+          ))}
     </div>
   );
 }
