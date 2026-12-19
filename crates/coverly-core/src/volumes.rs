@@ -557,9 +557,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let uuid = volume_uuid(dir.path()).unwrap();
         let id = volume_identity(dir.path()).unwrap();
-        if uuid.starts_with("path:") {
+        // Windows names a volume by its GUID path, which is strong even
+        // when `volume_uuid` (the file system serial) has nothing.
+        if id.id.starts_with("guid:") {
+            assert!(!id.weak, "{}", id.id);
+        } else if uuid.starts_with("path:") {
             assert!(id.weak);
-        } else if !id.id.starts_with("guid:") {
+        } else {
             assert_eq!(id.id, format!("uuid:{uuid}"));
         }
     }
