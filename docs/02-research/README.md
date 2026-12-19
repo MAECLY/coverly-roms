@@ -14,3 +14,4 @@ Verified dossiers that inform the design. See also the tool landscape in [tool-l
 | [system-icons-and-views](system-icons-and-views.md) | System icons (RetroArch Monochrome, CC BY 4.0, plus Slot fallback) and library view modes from Finder, Explorer and ROM managers, with a repo audit | n/a |
 | [right-panel-layouts](right-panel-layouts.md) | Panel derecho (ficha del juego): inventario del panel actual, cómo lo resuelven otras apps y ocho diseños con maquetas (bloque 9 de TODO.md) | n/a |
 | [library-locations](library-locations.md) | «Mi biblioteca» en varias carpetas y discos: cómo lo resuelven 32 programas (gestores de ROMs, frontends, Steam, Plex, Lightroom…) y la recomendación para Coverly (bloques 3 y 3.2 de TODO.md) | n/a |
+| [engine-group-names](engine-group-names.md) | Cómo llaman ES-DE, libretro, LaunchBox, Batocera, Knulli, RetroBat, muOS, Pegasus y Playnite al grupo de Doom, ScummVM, PICO-8, TIC-80…, y el nombre elegido para Coverly | n/a |
