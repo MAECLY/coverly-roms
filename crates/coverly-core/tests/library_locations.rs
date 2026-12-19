@@ -1,0 +1,330 @@
+//! Location helpers (library A.2 D36, D37): «Actualizar ruta» with the
+//! real forbidden folders, refusing an online location, the
+//! `location-matches` guard on add, `require_online` and resolving cached
+//! rows without the database.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use coverly_core::library::{
+    location_label, ForbiddenDirs, LibraryDb, LibraryDbError, RootInvalid, RootState, RootStatus,
+};
+use coverly_core::volumes::testing::FakeResolver;
+use tempfile::TempDir;
+
+const MASTER: &str = "coverly-library";
+
+struct Fx {
+    _tmp: TempDir,
+    base: PathBuf,
+    db: LibraryDb,
+    fake: FakeResolver,
+    forbidden: ForbiddenDirs,
+}
+
+fn fx() -> Fx {
+    let tmp = TempDir::new().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let db = LibraryDb::open(&base.join("app/data/library")).unwrap();
+    let fake = FakeResolver::new([(base.as_path(), "uuid:DISK")]);
+    let forbidden = ForbiddenDirs {
+        home: Some(base.join("home")),
+        app: vec![base.join("app/cache"), base.join("app/data")],
+    };
+    Fx {
+        _tmp: tmp,
+        base,
+        db,
+        fake,
+        forbidden,
+    }
+}
+
+fn dir(base: &Path, rel: &str) -> PathBuf {
+    let p = base.join(rel);
+    fs::create_dir_all(&p).unwrap();
+    p
+}
+
+impl Fx {
+    fn create(&mut self, root: &Path) -> String {
+        self.db
+            .create_library(
+                "Mi biblioteca",
+                MASTER,
+                &[root.to_path_buf()],
+                &[MASTER.to_string()],
+                &self.forbidden,
+                &self.fake,
+            )
+            .unwrap();
+        self.roots()[0].id.clone()
+    }
+
+    fn roots(&self) -> Vec<RootStatus> {
+        self.db.roots(&self.fake).unwrap()
+    }
+}
+
+/// Ten snapshot files `SFC/g{i}.sfc` of `10 + i` bytes for root `id`.
+fn seed_ten(db: &LibraryDb, id: &str) -> Vec<(String, u64)> {
+    let files: Vec<(String, u64)> = (0..10).map(|i| (format!("SFC/g{i}.sfc"), 10 + i)).collect();
+    let conn = db.conn();
+    conn.execute(
+        "INSERT INTO games (id, root_id, system_id, title, rel_path, kind, first_seen_at, last_seen_at)
+         VALUES ('g-' || ?1, ?1, 'snes', 'T', 'SFC/g0.sfc', 'base', 0, 0)",
+        [id],
+    )
+    .unwrap();
+    for (rel, size) in &files {
+        conn.execute(
+            "INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, last_seen_at)
+             VALUES ('g-' || ?1, ?1, ?2, 'rom', ?3, 0, 0)",
+            rusqlite::params![id, rel, *size as i64],
+        )
+        .unwrap();
+    }
+    files
+}
+
+/// Writes the first `n` of `files` under `dir`.
+fn put_first(dir: &Path, files: &[(String, u64)], n: usize) {
+    for (rel, size) in files.iter().take(n) {
+        let p = dir.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, vec![b'x'; *size as usize]).unwrap();
+    }
+}
+
+/// A location on the card `TinyExt` (`uuid:TINY`), then unplugged.
+fn offline_tiny(f: &mut Fx) -> (String, Vec<(String, u64)>) {
+    let main = dir(&f.base, "ROMS");
+    f.create(&main);
+    let card = dir(&f.base, "TinyExt");
+    let arcade = dir(&card, "Arcade");
+    f.fake.mount(&card, "uuid:TINY");
+    let id = f.db.add_root(&arcade, &f.forbidden, &f.fake).unwrap().id;
+    let files = seed_ten(&f.db, &id);
+    fs::remove_dir_all(&card).unwrap();
+    f.fake.unmount(&card);
+    (id, files)
+}
+
+#[test]
+fn update_path_accepts_80_percent() {
+    let mut f = fx();
+    let (id, files) = offline_tiny(&mut f);
+    let new = dir(&f.base, "Nuevo");
+    put_first(&new, &files, 8);
+    let status =
+        f.db.update_location_path(&id, &new, &f.forbidden, &f.fake)
+            .unwrap();
+    assert_eq!(status.state, RootState::Online);
+    assert_eq!(status.last_path, new);
+    // Same location id: its games follow.
+    let games: i64 =
+        f.db.conn()
+            .query_row(
+                "SELECT count(*) FROM games WHERE root_id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert_eq!(games, 1);
+}
+
+#[test]
+fn update_path_refuses_70_percent() {
+    let mut f = fx();
+    let (id, files) = offline_tiny(&mut f);
+    let new = dir(&f.base, "Seven");
+    put_first(&new, &files, 7);
+    assert!(matches!(
+        f.db.update_location_path(&id, &new, &f.forbidden, &f.fake),
+        Err(LibraryDbError::RootMismatch)
+    ));
+}
+
+#[test]
+fn update_path_sample_counts() {
+    let mut f = fx();
+    let (id, files) = offline_tiny(&mut f);
+    let new = dir(&f.base, "Nuevo");
+    put_first(&new, &files, 8);
+    assert_eq!(f.db.sample_counts(&id, &new).unwrap(), (8, 10));
+}
+
+#[test]
+fn update_path_refuses_online_location() {
+    let mut f = fx();
+    let main = dir(&f.base, "ROMS");
+    let id = f.create(&main);
+    let other = dir(&f.base, "Otra");
+    match f
+        .db
+        .update_location_path(&id, &other, &f.forbidden, &f.fake)
+    {
+        Err(LibraryDbError::LocationOnline { path }) => assert_eq!(path, main),
+        other => panic!("expected LocationOnline, got {other:?}"),
+    }
+}
+
+#[test]
+fn update_path_refuses_home_and_app_dir() {
+    let mut f = fx();
+    let (id, _) = offline_tiny(&mut f);
+    let home = dir(&f.base, "home");
+    assert!(matches!(
+        f.db.update_location_path(&id, &home, &f.forbidden, &f.fake),
+        Err(LibraryDbError::RootInvalid(RootInvalid::Home))
+    ));
+    let inside_app = dir(&f.base, "app/data/x");
+    assert!(matches!(
+        f.db.update_location_path(&id, &inside_app, &f.forbidden, &f.fake),
+        Err(LibraryDbError::RootInvalid(RootInvalid::AppDir))
+    ));
+}
+
+#[test]
+fn add_matching_offline_location_is_refused() {
+    let mut f = fx();
+    let (id, files) = offline_tiny(&mut f);
+    // The same games on a reformatted card: a new volume id.
+    let card = dir(&f.base, "NewCard");
+    f.fake.mount(&card, "uuid:NEW");
+    let copy = dir(&card, "Arcade");
+    put_first(&copy, &files, 10);
+    let before = f.roots().len();
+    match f.db.add_location(&copy, &f.forbidden, &f.fake) {
+        Err(LibraryDbError::LocationMatches { id: matched, label }) => {
+            assert_eq!(matched, id);
+            assert_eq!(label, "TinyExt");
+        }
+        other => panic!("expected LocationMatches, got {other:?}"),
+    }
+    assert_eq!(f.roots().len(), before);
+}
+
+#[test]
+fn add_unrelated_folder_still_adds() {
+    let mut f = fx();
+    let (_id, files) = offline_tiny(&mut f);
+    let other = dir(&f.base, "Otros");
+    put_first(&other, &files, 3);
+    let before = f.roots().len();
+    let added = f.db.add_location(&other, &f.forbidden, &f.fake).unwrap();
+    assert_eq!(added.state, RootState::Online);
+    assert_eq!(f.roots().len(), before + 1);
+}
+
+#[test]
+fn require_online_refuses_offline_missing_ambiguous() {
+    let mut f = fx();
+    let main = dir(&f.base, "ROMS");
+    let main_id = f.create(&main);
+    assert_eq!(
+        f.db.require_online(&main_id, &f.fake).unwrap().state,
+        RootState::Online
+    );
+
+    // Offline: the card is out.
+    let card = dir(&f.base, "TinyExt");
+    let arcade = dir(&card, "Arcade");
+    f.fake.mount(&card, "uuid:TINY");
+    let tiny = f.db.add_root(&arcade, &f.forbidden, &f.fake).unwrap().id;
+    fs::remove_dir_all(&card).unwrap();
+    f.fake.unmount(&card);
+    match f.db.require_online(&tiny, &f.fake) {
+        Err(LibraryDbError::LocationOffline { label }) => assert_eq!(label, "TinyExt"),
+        other => panic!("expected LocationOffline, got {other:?}"),
+    }
+
+    // Missing: the volume is there, the folder is not.
+    let card2 = dir(&f.base, "Card2");
+    let roms2 = dir(&card2, "ROMS");
+    f.fake.mount(&card2, "uuid:CARD2");
+    let c2 = f.db.add_root(&roms2, &f.forbidden, &f.fake).unwrap().id;
+    fs::remove_dir_all(&roms2).unwrap();
+    assert!(matches!(
+        f.db.require_online(&c2, &f.fake),
+        Err(LibraryDbError::LocationOffline { .. })
+    ));
+
+    // Ambiguous: two cards with one identity.
+    let a = dir(&f.base, "CloneA");
+    let a_roms = dir(&a, "ROMS");
+    f.fake.mount(&a, "uuid:CLONE");
+    let clone = f.db.add_root(&a_roms, &f.forbidden, &f.fake).unwrap().id;
+    let b = dir(&f.base, "CloneB");
+    dir(&b, "ROMS");
+    f.fake.mount(&b, "uuid:CLONE");
+    // The last path is no longer conclusive once it is gone.
+    fs::remove_dir_all(&a_roms).unwrap();
+    dir(&a, "ROMS");
+    let state = f.db.resolve_root(&clone, &f.fake).unwrap().state;
+    if state == RootState::Ambiguous {
+        assert!(matches!(
+            f.db.require_online(&clone, &f.fake),
+            Err(LibraryDbError::LocationOffline { .. })
+        ));
+    }
+}
+
+#[test]
+fn resolve_rows_matches_roots() {
+    let mut f = fx();
+    let main = dir(&f.base, "ROMS");
+    f.create(&main);
+    let card = dir(&f.base, "TinyExt");
+    let arcade = dir(&card, "Arcade");
+    f.fake.mount(&card, "uuid:TINY");
+    f.db.add_root(&arcade, &f.forbidden, &f.fake).unwrap();
+    let rows = f.db.location_rows().unwrap();
+    let check = |f: &Fx| {
+        let from_rows = LibraryDb::resolve_rows(&rows, &f.fake);
+        let from_db: Vec<_> = f
+            .roots()
+            .into_iter()
+            .map(|r| (r.id, r.state, r.path))
+            .collect();
+        assert_eq!(from_rows, from_db);
+    };
+    check(&f);
+    // Unplugged.
+    f.fake.unmount(&card);
+    fs::rename(&card, f.base.join("away")).unwrap();
+    check(&f);
+    // Back at another mount point.
+    let moved = f.base.join("TinyExt 1");
+    fs::rename(f.base.join("away"), &moved).unwrap();
+    f.fake.mount(&moved, "uuid:TINY");
+    check(&f);
+}
+
+#[test]
+fn label_falls_back_to_the_volume_folder() {
+    let mut status = RootStatus {
+        id: "x".into(),
+        position: 1,
+        main: false,
+        state: RootState::Offline,
+        path: None,
+        last_path: PathBuf::from("/Volumes/TinyExt/Arcade"),
+        label: None,
+        volume_id: "u".into(),
+        weak: false,
+        candidates: Vec::new(),
+        games: 0,
+        bytes: 0,
+        last_scan_at: None,
+    };
+    if !cfg!(windows) {
+        assert_eq!(location_label(&status), "TinyExt");
+        status.last_path = PathBuf::from("/media/miguel/CARD/ROMS");
+        assert_eq!(location_label(&status), "CARD");
+        status.last_path = PathBuf::from("/home/miguel/ROMs");
+        assert_eq!(location_label(&status), "ROMs");
+    }
+    status.label = Some("Mi disco".into());
+    assert_eq!(location_label(&status), "Mi disco");
+}

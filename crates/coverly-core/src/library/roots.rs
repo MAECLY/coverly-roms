@@ -68,6 +68,49 @@ pub struct RootStatus {
     pub last_scan_at: Option<i64>,
 }
 
+/// A location's row, cached by the app's monitor so it can resolve
+/// states without opening the database every tick (A.2 §6.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocationRow {
+    pub id: String,
+    pub position: u32,
+    pub volume_id: String,
+    pub weak: bool,
+    pub rel_path: String,
+    pub last_path: PathBuf,
+    pub label: Option<String>,
+}
+
+/// The name a person knows a location by (A.2 §9.6 `{volume}`): its
+/// volume label, else the volume folder of its last path (`TinyExt` for
+/// `/Volumes/TinyExt/Arcade`, `CARD` for `/media/user/CARD/ROMS`, `E:` on
+/// Windows), else the folder's own name.
+pub fn location_label(status: &RootStatus) -> String {
+    if let Some(label) = status.label.as_deref().filter(|l| !l.trim().is_empty()) {
+        return label.to_string();
+    }
+    let path = status.path.as_ref().unwrap_or(&status.last_path);
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            Component::Prefix(p) => Some(p.as_os_str().to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    let first = |n: usize| parts.get(n).cloned();
+    let picked = match parts.first().map(String::as_str) {
+        Some("Volumes") => first(1),
+        Some("media") if parts.len() > 2 => first(2),
+        Some("run") if parts.get(1).map(String::as_str) == Some("media") => first(3),
+        Some(p) if p.ends_with(':') => first(0),
+        _ => None,
+    };
+    picked
+        .or_else(|| parts.last().cloned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
 /// A row of `roots`.
 #[derive(Clone, Debug)]
 struct RootRow {
@@ -444,32 +487,24 @@ impl LibraryDb {
         path: &Path,
         r: &dyn VolumeResolver,
     ) -> Result<RootStatus, LibraryDbError> {
+        self.relocate(id, path, &ForbiddenDirs::default(), r)
+    }
+
+    /// Points location `id` at `path` when it holds its games (D6), in one
+    /// update of its volume, relative path, last path and label.
+    fn relocate(
+        &mut self,
+        id: &str,
+        path: &Path,
+        forbidden: &ForbiddenDirs,
+        r: &dyn VolumeResolver,
+    ) -> Result<RootStatus, LibraryDbError> {
         let _row = self.root_row(id)?;
         let others = self.other_root_paths(Some(id), r)?;
-        let checked = check_folder(path, &others, &ForbiddenDirs::default(), r)?;
-        let sample: Vec<(String, i64)> = {
-            let mut stmt = self.conn.prepare(
-                "SELECT rel_path, size FROM files WHERE root_id = ?1 AND missing_since IS NULL
-                 ORDER BY rel_path LIMIT ?2",
-            )?;
-            let rows = stmt
-                .query_map(params![id, LOCATE_SAMPLE as i64], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            rows
-        };
-        if !sample.is_empty() {
-            let found = sample
-                .iter()
-                .filter(|(rel, size)| {
-                    std::fs::metadata(join_rel(&checked.real, rel))
-                        .is_ok_and(|m| m.is_file() && m.len() as i64 == *size)
-                })
-                .count();
-            if found * 100 < sample.len() * LOCATE_PERCENT {
-                return Err(LibraryDbError::RootMismatch);
-            }
+        let checked = check_folder(path, &others, forbidden, r)?;
+        let (found, total) = self.sample_counts(id, &checked.real)?;
+        if total > 0 && found * 100 < total * LOCATE_PERCENT {
+            return Err(LibraryDbError::RootMismatch);
         }
         self.backup_daily()?;
         let now = crate::time::now_unix();
@@ -497,6 +532,158 @@ impl LibraryDb {
             }
         }
         self.resolve_root(id, r)
+    }
+
+    /// The location rows, main first, for a cache (A.2 §6.2).
+    pub fn location_rows(&self) -> Result<Vec<LocationRow>, LibraryDbError> {
+        Ok(self
+            .root_rows()?
+            .into_iter()
+            .map(|r| LocationRow {
+                id: r.id,
+                position: r.position,
+                volume_id: r.volume_id,
+                weak: r.weak,
+                rel_path: r.rel_path,
+                last_path: r.last_path,
+                label: r.label,
+            })
+            .collect())
+    }
+
+    /// Resolves cached rows like [`Self::roots`], without the database:
+    /// `(id, state, path now)` in row order.
+    pub fn resolve_rows(
+        rows: &[LocationRow],
+        r: &dyn VolumeResolver,
+    ) -> Vec<(String, RootState, Option<PathBuf>)> {
+        rows.iter()
+            .map(|row| {
+                let full = RootRow {
+                    id: row.id.clone(),
+                    position: row.position,
+                    volume_id: row.volume_id.clone(),
+                    weak: row.weak,
+                    rel_path: row.rel_path.clone(),
+                    last_path: row.last_path.clone(),
+                    label: row.label.clone(),
+                    games: 0,
+                    bytes: 0,
+                    last_scan_at: None,
+                };
+                let s = resolve(&full, false, r);
+                (s.id, s.state, s.path)
+            })
+            .collect()
+    }
+
+    /// Location `id` when it is online now; else `LocationOffline` with
+    /// the drive to connect (A.2 D36: every cleanup that would mark or
+    /// remove games goes through this).
+    pub fn require_online(
+        &self,
+        id: &str,
+        r: &dyn VolumeResolver,
+    ) -> Result<RootStatus, LibraryDbError> {
+        let status = self.resolve_root(id, r)?;
+        if status.state == RootState::Online {
+            Ok(status)
+        } else {
+            Err(LibraryDbError::LocationOffline {
+                label: location_label(&status),
+            })
+        }
+    }
+
+    /// How many of location `id`'s sampled snapshot files are at `real`
+    /// with the same size: `(found, sampled)` (D6).
+    pub fn sample_counts(&self, id: &str, real: &Path) -> Result<(usize, usize), LibraryDbError> {
+        let sample: Vec<(String, i64)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT rel_path, size FROM files WHERE root_id = ?1 AND missing_since IS NULL
+                 ORDER BY rel_path LIMIT ?2",
+            )?;
+            let rows = stmt
+                .query_map(params![id, LOCATE_SAMPLE as i64], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        let found = sample
+            .iter()
+            .filter(|(rel, size)| {
+                std::fs::metadata(join_rel(real, rel))
+                    .is_ok_and(|m| m.is_file() && m.len() as i64 == *size)
+            })
+            .count();
+        Ok((found, sample.len()))
+    }
+
+    /// Whether `real` holds location `id`'s games: at least 80 % of the
+    /// sample; a location with no snapshot files matches nothing here
+    /// (callers that relocate skip the check for those).
+    fn sample_matches(&self, id: &str, real: &Path) -> Result<bool, LibraryDbError> {
+        let (found, total) = self.sample_counts(id, real)?;
+        Ok(total > 0 && found * 100 >= total * LOCATE_PERCENT)
+    }
+
+    /// «Actualizar ruta» (A.2 D37): relocates a whole location that is not
+    /// online to `path`, with the real forbidden folders; refused with
+    /// `LocationOnline` when the location is connected.
+    pub fn update_location_path(
+        &mut self,
+        id: &str,
+        path: &Path,
+        forbidden: &ForbiddenDirs,
+        r: &dyn VolumeResolver,
+    ) -> Result<RootStatus, LibraryDbError> {
+        let now = self.resolve_root(id, r)?;
+        if now.state == RootState::Online {
+            return Err(LibraryDbError::LocationOnline {
+                path: now.path.unwrap_or(now.last_path),
+            });
+        }
+        self.relocate(id, path, forbidden, r)
+    }
+
+    /// The offline or missing location whose snapshot `path` holds (≥ 80 %
+    /// of its sample), if any (A.2 D37).
+    pub fn find_matching_location(
+        &self,
+        path: &Path,
+        r: &dyn VolumeResolver,
+    ) -> Result<Option<RootStatus>, LibraryDbError> {
+        let Ok(real) = std::fs::canonicalize(path) else {
+            return Ok(None);
+        };
+        for root in self.roots(r)? {
+            if !matches!(root.state, RootState::Offline | RootState::Missing) {
+                continue;
+            }
+            if self.sample_matches(&root.id, &real)? {
+                return Ok(Some(root));
+            }
+        }
+        Ok(None)
+    }
+
+    /// «Añadir ubicación» (A.2 D37): refused with `LocationMatches` when
+    /// the folder holds an offline location's games (a reformatted or
+    /// cloned drive), else [`Self::add_root`].
+    pub fn add_location(
+        &mut self,
+        path: &Path,
+        forbidden: &ForbiddenDirs,
+        r: &dyn VolumeResolver,
+    ) -> Result<RootStatus, LibraryDbError> {
+        if let Some(found) = self.find_matching_location(path, r)? {
+            return Err(LibraryDbError::LocationMatches {
+                label: location_label(&found),
+                id: found.id,
+            });
+        }
+        self.add_root(path, forbidden, r)
     }
 
     /// Picks one of an ambiguous root's candidates (two volumes with one
