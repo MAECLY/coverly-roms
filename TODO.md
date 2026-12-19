@@ -717,7 +717,7 @@ Base:
 - [ ] Agrupar por colección en las vistas que agrupan, con un grupo «Sin colección».
 - [ ] Orden propio por colección (nombre, sistema, año, añadido, última partida o manual); el orden manual, solo en las manuales.
 
-Vista general (nombre por decidir; propuesta: «Vitrina / Showcase»):
+Vitrina (vista general de la biblioteca):
 
 - [ ] Un modo de la biblioteca con estantes: «Añadidos recientemente», «Favoritos», «Sin portada» y uno por cada colección fijada; «Seguir jugando» cuando haya estado del jugador. Añadir, quitar y reordenar estantes, cada uno con su orden. Reutiliza la vista «Estantes» y el arte ancho, el fondo y el logo de la tanda B.
 - [ ] Fijar una colección en el lateral.
@@ -732,14 +732,16 @@ Más adelante:
 - [ ] Bloque 4: un dispositivo sigue un conjunto de colecciones y la sincronización copia sus juegos.
 - [ ] Modo mando con las colecciones fijadas como pestañas.
 
-Preguntas para Miguel (con la opción segura por defecto):
+Decisiones de Miguel (2026-12-19, todas las opciones por defecto):
 
-1. ¿Carpetas de colecciones desde el principio? Por defecto, no: colecciones planas y fijadas, y carpetas cuando haya muchas.
-2. ¿Se puede ordenar a mano una colección inteligente? Por defecto, no: se ofrece «Convertir en manual».
-3. ¿Los ocultos desaparecen también de la búsqueda y los recuentos? Por defecto, sí, salvo con «Mostrar ocultos».
-4. ¿La vista general es la vista por defecto al abrir la biblioteca? Por defecto, no: se recuerda la última vista usada.
-5. Nombre de la vista general: «Vitrina / Showcase» (recomendado), «Panorama / Overview» o «Sala / Lounge». «Estantes» ya es una vista y choca con Coverly Shelf; «Inicio» ya existe.
-6. ¿Los dispositivos del bloque 4 siguen colecciones? Por defecto, sí, como origen de la selección; el dispositivo nunca es dueño de las colecciones.
+1. Sin carpetas de colecciones al principio: colecciones planas y fijadas; las carpetas, cuando haya muchas.
+2. Una colección inteligente no se ordena a mano: se ofrece «Convertir en manual».
+3. Los ocultos desaparecen de todas las vistas, la búsqueda y los recuentos, salvo con «Mostrar ocultos».
+4. La vista general no es la de por defecto: se abre la última vista usada.
+5. Nombre de la vista general: **Vitrina** (en inglés, *Showcase*).
+6. Los dispositivos del bloque 4 siguen colecciones como origen de lo que se copia; el dispositivo nunca es dueño de las colecciones.
+
+**Tanda:** 3.3 va como una tanda propia justo después de la tanda B (usa sus metadatos y su arte), antes de la tanda C.
 
 ## 4. Sincronizar con dispositivos
 
