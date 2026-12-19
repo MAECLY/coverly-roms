@@ -474,8 +474,8 @@ Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingS
 - [x] Investigar a fondo y escribir la spec: modelo de datos (biblioteca → juegos → archivos → arte / partidas), dónde vive la base de datos (la caché SQLite actual u otra), migración desde «bibliotecas recientes». (PR #67)
 - [x] Crear biblioteca: nombre, carpetas raíz, perfil de organización interno (el formato «maestro» de la biblioteca, independiente del de cada dispositivo). (PR #67)
 - [x] Importar a la biblioteca desde una carpeta o un dispositivo (copiar o mover, con deshacer), reutilizando Organizar y duplicados. (PR #67)
-- [ ] Ficha de juego con metadatos editables y fuentes nuevas (IGDB, MobyGames) además de las de arte.
-- [ ] Arte por juego en la biblioteca: guardar todos los tipos disponibles (huecos nuevos de 3.1). Elegir cuál usar en cada uno desde una galería, como el plugin de SteamGridDB en Decky, y que la elección no se pierda al volver a escanear. En la ficha, fondo a pantalla completa con el logo encima, como en el dashboard de PS5 o Xbox.
+- [x] Ficha de juego con metadatos editables y fuentes nuevas (IGDB, MobyGames) además de las de arte. (PR #75; IGDB sí, MobyGames no: ver [nota legal](docs/09-legal/igdb-mobygames.md))
+- [x] Arte por juego en la biblioteca: guardar todos los tipos disponibles (huecos nuevos de 3.1). Elegir cuál usar en cada uno desde una galería, como el plugin de SteamGridDB en Decky, y que la elección no se pierda al volver a escanear. En la ficha, fondo a pantalla completa con el logo encima, como en el dashboard de PS5 o Xbox. (PR #75)
 - [ ] Etiquetas libres por juego. Las colecciones manuales, inteligentes y los favoritos pasan a [§3.3](#33-colecciones-y-vista-general-de-la-biblioteca) (Miguel, 2026-12-19).
 - [ ] Estado del jugador y lectura de tiempo de juego donde exista.
 - [x] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas. (PR #67)
@@ -485,12 +485,12 @@ Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingS
 
 Auditoría de todas las fuentes, comparando lo que ofrecen con lo que usa Coverly, con archivo y línea: [`docs/02-research/source-capabilities.md`](docs/02-research/source-capabilities.md). El §4.2 propone el **modelo de metadatos unificado**: cada campo con sus fuentes por orden de prioridad, su origen y su fecha, y la edición manual siempre por encima. Tareas, por valor:
 
-- [ ] Modelo de metadatos por juego (§4.2), con el origen de cada campo y la edición manual con prioridad.
-- [ ] Leer los metadatos de los DAT de GameTDB **que ya se descargan**: desarrolladora, editora, fecha, jugadores y ESRB. Hoy se descartan en `identify/dat.rs`.
-- [ ] Ficha desde ScreenScraper: sinopsis por idioma, editora, desarrolladora, fechas por región, jugadores, nota y clasificaciones.
-- [ ] Ficha desde `metadat/` de libretro, bajo demanda y por CRC o serial: género, desarrolladora, editora, franquicia, año, jugadores y clasificaciones.
-- [ ] Ficha de Switch desde titledb y de Wii, Wii U, 3DS y DS desde el XML de GameTDB.
-- [ ] Guardar los ids externos de cada juego: gameid de ScreenScraper, SteamGridDB, IGDB, Wikidata, Steam, StoreId y RetroAchievements. Que se puedan corregir a mano.
+- [x] Modelo de metadatos por juego (§4.2), con el origen de cada campo y la edición manual con prioridad. (PR #75)
+- [x] Leer los metadatos de los DAT de GameTDB **que ya se descargan**: desarrolladora, editora, fecha, jugadores y ESRB. Hoy se descartan en `identify/dat.rs`. (PR #75)
+- [x] Ficha desde ScreenScraper: sinopsis por idioma, editora, desarrolladora, fechas por región, jugadores, nota y clasificaciones. (PR #75)
+- [x] Ficha desde `metadat/` de libretro, bajo demanda y por CRC o serial: género, desarrolladora, editora, franquicia, año, jugadores y clasificaciones. (PR #75)
+- [x] Ficha de Switch desde titledb y de Wii, Wii U, 3DS y DS desde el XML de GameTDB. (PR #75)
+- [x] Guardar los ids externos de cada juego: gameid de ScreenScraper, SteamGridDB, IGDB, Wikidata, Steam, StoreId y RetroAchievements. Que se puedan corregir a mano. (PR #75)
 - [ ] Agrupar versiones y regiones:
   - con `cloneof`, que hoy se guarda pero nadie lee;
   - con las de ScreenScraper, `XboxCrossGenSetId` y las releases de xdb.
@@ -507,7 +507,7 @@ Auditoría de todas las fuentes, comparando lo que ofrecen con lo que usa Coverl
   - hashes de Wii, Wii U y 3DS desde GameTDB;
   - regiones, idiomas y serial de ScreenScraper para contrastar con lo que se lee del archivo.
 - [ ] Cabeceras de Xbox en la ficha: región, clasificación e ids del XBE; media ID del XEX; descripción y editora del STFS.
-- [ ] Galería en la ficha con miniaturas y autor de cada imagen. El logo va sobre el fondo.
+- [x] Galería en la ficha con miniaturas y autor de cada imagen. El logo va sobre el fondo. (PR #75)
 - [ ] Bajo demanda desde la ficha:
   - manual, flyer y mapas de ScreenScraper;
   - vídeo como enlace (TheGamesDB, IGDB, Store), y su MP4 solo como opción apagada y con límite.
@@ -614,7 +614,7 @@ Tareas:
     - [x] Revisión (2026-12-19): el recorte a 16:9 también se aplica al elegir un fondo en la galería y en su vista previa; «Enteros» muestra la imagen completa en la ficha (antes era una franja 3:1); la lista de Windows comprueba lo que la CLI enseña de verdad, explica cómo bajar la CLI y añade la prueba de ARM64 sobre x64.
 
 - [ ] **Redump y No-Intro** para identificar por hash o serial. No tocar la sección de claves de disco de Redump.
-- [ ] **IGDB** como proveedor opcional con la clave del propio usuario, igual que SteamGridDB.
+- [x] **IGDB** como proveedor opcional con la clave del propio usuario, igual que SteamGridDB. (PR #75)
 - [ ] Pendiente de revisar antes de usarlas: SerialStation (operador y términos), DBox y los términos de No-Intro para los sistemas de Nintendo.
 - [ ] **Descartadas** (no usar):
   - 3dsdb.com, hax0kartik/3dsdb, nswdb y XboxUnity, por la scene o las claves;
