@@ -206,7 +206,7 @@ The app already uses "Inicio" for its home screen, with "Mi biblioteca" and Disp
 | ES | EN | Why |
 |---|---|---|
 | **Vitrina** | **Showcase** | A glass case where you display your best pieces. It fits a collector's ROM library and the art-centric product. It does not clash with "Inicio" or with the sibling product "Coverly Shelf". **Recommended.** |
-| Estantes | Shelves | The most literal (rows of games), and the industry word. But it collides with "Coverly Shelf" (the hShop extension) and is close to Steam's own term. |
+| Estantes | Shelves | The most literal (rows of games), and the industry word. But it collides with "Coverly Shelf" and is close to Steam's own term. |
 | Panorama | Overview | Neutral and clear. Less charming, and it reads like a dashboard. |
 | Sala | Lounge / Den | Warm and "couch" feeling. It fits a later controller mode better than a desktop view. |
 
