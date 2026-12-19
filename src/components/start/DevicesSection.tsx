@@ -1,10 +1,11 @@
 import { HardDrive, Import } from 'lucide-react';
 
+import { Tip } from '@/components/library/Tip';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n/useT';
 import type { LibraryHome, Volume } from '@/ipc/types';
 
-import { holdsLibrary } from './home';
+import { holdsLibrary, importBlocked } from './home';
 
 export interface DevicesSectionProps {
   volumes: readonly Volume[];
@@ -31,6 +32,10 @@ export function DevicesSection({
 }: DevicesSectionProps) {
   const t = useT();
   const hasLibrary = Boolean(home?.library);
+  const blocked = home && !canImport ? importBlocked(home) : null;
+  const blockedReason = blocked
+    ? t(`start.library.${blocked.key}`, blocked.values)
+    : null;
   return (
     <section aria-labelledby="devices-heading" className="flex flex-col gap-2">
       <h2
@@ -76,7 +81,7 @@ export function DevicesSection({
                       <span className="text-ui text-cr-text-secondary">
                         {t('start.devices.holdsLibrary')}
                       </span>
-                    ) : (
+                    ) : canImport || !blockedReason ? (
                       <Button
                         variant="outline"
                         size="sm"
@@ -86,6 +91,19 @@ export function DevicesSection({
                         <Import aria-hidden />
                         {t('start.devices.import')}
                       </Button>
+                    ) : (
+                      // Focusable and with its reason, like «Importar…».
+                      <Tip content={blockedReason}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-disabled
+                          className="aria-disabled:text-cr-text-disabled"
+                        >
+                          <Import aria-hidden />
+                          {t('start.devices.import')}
+                        </Button>
+                      </Tip>
                     ))}
                   <Button
                     variant="ghost"
