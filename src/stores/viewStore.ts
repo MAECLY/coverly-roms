@@ -34,7 +34,8 @@ function layoutOf(view: ViewId): Layout {
  * A section of the game panel a view can open it at (addon views §8.2,
  * §8.3): Versión, or one update or DLC by its child index (`child-2`).
  */
-export type PanelSection = 'version' | 'extras' | 'art' | `child-${number}`;
+export type PanelSection =
+  'version' | 'extras' | 'art' | 'sheet' | `child-${number}`;
 
 interface ViewState {
   scope: Scope;
@@ -58,6 +59,8 @@ interface ViewState {
    * starts open (addon views §8.4).
    */
   expanded: ReadonlySet<number> | null;
+  /** The game whose full sheet covers the central area (tanda B §8.4). */
+  fullSheet: { generation: number; id: number } | null;
   setScope(scope: Scope): void;
   /** Load the prefs of a library (Explorer's per-folder memory). */
   loadFor(root: string): void;
@@ -80,6 +83,9 @@ interface ViewState {
   setExpanded(id: number, open: boolean): void;
   /** The first time Details shows: these games start open. */
   initExpanded(ids: readonly number[]): void;
+  /** Opens the full sheet of a game over the central area. */
+  openFullSheet(generation: number, id: number): void;
+  closeFullSheet(): void;
   /** Per-library state back to defaults (prefs and root are kept). */
   reset(): void;
 }
@@ -102,6 +108,7 @@ export const useViewStore = create<ViewState>()((set, get) => {
     filtersOpen: false,
     overlay: 'none',
     expanded: null,
+    fullSheet: null,
     setScope: (scope) => set({ scope }),
     loadFor(root) {
       set({ root });
@@ -132,6 +139,8 @@ export const useViewStore = create<ViewState>()((set, get) => {
       set({ drawerOpen: true, panelSection: section ?? null }),
     closeDrawer: () => set({ drawerOpen: false, panelSection: null }),
     clearPanelSection: () => set({ panelSection: null }),
+    openFullSheet: (generation, id) => set({ fullSheet: { generation, id } }),
+    closeFullSheet: () => set({ fullSheet: null }),
     toggleFilters: () => set((s) => ({ filtersOpen: !s.filtersOpen })),
     setOverlay: (overlay) => set({ overlay }),
     closeOverlay: () => set({ overlay: 'none' }),
@@ -155,6 +164,7 @@ export const useViewStore = create<ViewState>()((set, get) => {
         filtersOpen: false,
         overlay: 'none',
         expanded: null,
+        fullSheet: null,
       }),
   };
 });

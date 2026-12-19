@@ -41,6 +41,7 @@ import type {
   ExtrasWriteView,
   FolderProbe,
   GameDetailsView,
+  GameSheetView,
   IdentityView,
   IntegrationTestResult,
   IntegrationView,
@@ -226,6 +227,41 @@ export function createTauriBackend(): Backend {
       call<void>('reveal_entry', { generation, entryId }),
     gameDetails: (generation, entryId, request) =>
       call<GameDetailsView>('game_details', { generation, entryId, request }),
+    gameSheet: (generation, entryId, request) =>
+      call<GameSheetView>('game_sheet', { generation, entryId, request }),
+    refreshGameSheet: (generation, entryId, request) =>
+      call<GameSheetView>('refresh_game_sheet', {
+        generation,
+        entryId,
+        request,
+      }),
+    setGameField: (generation, entryId, field, qualifier, value) =>
+      call<GameSheetView>('set_game_field', {
+        generation,
+        entryId,
+        field,
+        qualifier,
+        value,
+      }),
+    revertGameField: (generation, entryId, field, qualifier) =>
+      call<GameSheetView>('revert_game_field', {
+        generation,
+        entryId,
+        field,
+        qualifier,
+      }),
+    setGameExtId: (generation, entryId, kind, value) =>
+      call<GameSheetView>('set_game_ext_id', {
+        generation,
+        entryId,
+        kind,
+        value,
+      }),
+    revertGameExtId: (generation, entryId, kind) =>
+      call<GameSheetView>('revert_game_ext_id', { generation, entryId, kind }),
+    openExtId: (kind, value) => call<void>('open_ext_id', { kind, value }),
+    readKeptArt: (generation, entryId, media) =>
+      image('read_kept_art', { generation, entryId, media }),
     setDefaultRevision: (generation, entryId) =>
       call<Record<string, string>>('set_default_revision', {
         generation,

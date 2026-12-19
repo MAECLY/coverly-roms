@@ -82,6 +82,65 @@ describe('Tauri backend', () => {
     ]);
   });
 
+  it('names the game sheet commands by id (tanda B)', async () => {
+    const calls: [string, unknown][] = [];
+    mockIPC((cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'read_kept_art') return PNG.buffer;
+      if (cmd === 'open_ext_id') return null;
+      return { request: 7 };
+    });
+    const b = createTauriBackend();
+    await b.gameSheet(3, 9, 7);
+    await b.refreshGameSheet(3, 9, 8);
+    await b.setGameField(3, 9, 'players', '', {
+      kind: 'players',
+      min: 1,
+      max: 2,
+    });
+    await b.setGameField(3, 9, 'genres', '', null);
+    await b.revertGameField(3, 9, 'description', 'es');
+    await b.setGameExtId(3, 9, 'wikidata', 'Q42');
+    await b.revertGameExtId(3, 9, 'wikidata');
+    await b.openExtId('steam', '620');
+    expect((await b.readKeptArt(3, 9, 'logo')).mime).toBe('image/png');
+    expect(calls).toEqual([
+      ['game_sheet', { generation: 3, entryId: 9, request: 7 }],
+      ['refresh_game_sheet', { generation: 3, entryId: 9, request: 8 }],
+      [
+        'set_game_field',
+        {
+          generation: 3,
+          entryId: 9,
+          field: 'players',
+          qualifier: '',
+          value: { kind: 'players', min: 1, max: 2 },
+        },
+      ],
+      [
+        'set_game_field',
+        {
+          generation: 3,
+          entryId: 9,
+          field: 'genres',
+          qualifier: '',
+          value: null,
+        },
+      ],
+      [
+        'revert_game_field',
+        { generation: 3, entryId: 9, field: 'description', qualifier: 'es' },
+      ],
+      [
+        'set_game_ext_id',
+        { generation: 3, entryId: 9, kind: 'wikidata', value: 'Q42' },
+      ],
+      ['revert_game_ext_id', { generation: 3, entryId: 9, kind: 'wikidata' }],
+      ['open_ext_id', { kind: 'steam', value: '620' }],
+      ['read_kept_art', { generation: 3, entryId: 9, media: 'logo' }],
+    ]);
+  });
+
   it('names the game panel commands by id, never by path (part C)', async () => {
     const calls: [string, unknown][] = [];
     mockIPC((cmd, args) => {
