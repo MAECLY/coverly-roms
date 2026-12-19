@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use coverly_core::art::children::{ChildMedia, ChildOrigin, SkipWhy};
-use coverly_core::art::choices::CHOICES_DIR;
+use coverly_core::art::choices::{ArtChoice, CHOICES_DIR};
 use coverly_core::art::{resolve_art, target_path};
 use coverly_core::audit::{build_report, write_csv};
 use coverly_core::cache::{Cache, CACHE_FILE};
@@ -109,6 +109,10 @@ pub struct AppState {
     base: FillConfig,
     jobs: JobManager,
     picks: Mutex<Option<EntryPick>>,
+    /// Serialises every load-change-save of `art-choices.json` in this
+    /// process, so two writers never drop each other's pin (nor sweep a
+    /// kept image the other just stored).
+    choices_lock: Mutex<()>,
     searches: Mutex<Option<EntrySearch>>,
     credentials: Arc<dyn CredentialStore>,
     /// The source keys last read from `credentials`, so drawing thumbnails
@@ -411,6 +415,7 @@ impl AppState {
             prefs: Mutex::new(Prefs { settings, report }),
             jobs: JobManager::default(),
             picks: Mutex::new(None),
+            choices_lock: Mutex::new(()),
             searches: Mutex::new(None),
             credentials: Arc::new(MemoryStore::default()),
             keys: Mutex::new(KeyCache::default()),
@@ -756,6 +761,12 @@ impl AppState {
             .find(|j| !j.undone && j.root == root && j.kind == JobKind::Fill)
             .ok_or(IpcError::NothingToUndo)?;
         let report = undo_job(&data_dir, &job.job)?;
+        // A gallery pick written by that job goes with it (its previous
+        // pin, if any, comes back).
+        let cfg = self.fill_config();
+        if let Err(e) = self.update_choices_if(&cfg, |c| c.unpin_job(&job.job)) {
+            log::warn!("art choice of the undone job not taken back: {e}");
+        }
         let paths: Vec<PathBuf> = report
             .removed
             .iter()
@@ -882,6 +893,27 @@ impl AppState {
             if let Some(item) = plan.items.first_mut() {
                 replace_sgdb(item, only);
             }
+        } else if let Some(game) = sgdb_game.filter(|_| cfg.settings.sources.steamgriddb.animated) {
+            // Animated images are asked for here only, never by a fill
+            // (which never picks one): the static page is cached already.
+            let page = with_env(&cfg, |env| {
+                Ok(env.sgdb_page(&cfg.settings.sources.steamgriddb, game, media, 0, None)?)
+            });
+            match page {
+                Ok(page) => {
+                    if let Some(item) = plan.items.first_mut() {
+                        let known: BTreeSet<String> =
+                            candidates_of(item).iter().map(|c| c.url.clone()).collect();
+                        let moving: Vec<Candidate> = page
+                            .into_iter()
+                            .filter(|c| c.animated && !known.contains(&c.url))
+                            .collect();
+                        append_candidates(item, moving);
+                    }
+                }
+                // The static images are listed anyway.
+                Err(e) => log::warn!("animated SteamGridDB images not listed: {e:?}"),
+            }
         }
         let candidates = plan.items.first().map(candidate_views).unwrap_or_default();
         *self.picks.lock().unwrap_or_else(PoisonError::into_inner) = Some(EntryPick {
@@ -910,17 +942,29 @@ impl AppState {
         if page >= coverly_core::sources::steamgriddb::MAX_PAGES {
             return Err(IpcError::BadRequest("no more pages".into()));
         }
-        let mut slot = self.picks.lock().unwrap_or_else(PoisonError::into_inner);
-        let pick = match slot.as_mut() {
-            Some(p) if p.generation == generation && p.id == id && p.media == media => p,
-            _ => return Err(IpcError::BadRequest("list the candidates first".into())),
+        let same = |p: &EntryPick| p.generation == generation && p.id == id && p.media == media;
+        // The lock is not held across the network: thumbnails and a pick
+        // of a listed candidate go on while the page loads.
+        let game = {
+            let slot = self.picks.lock().unwrap_or_else(PoisonError::into_inner);
+            match slot.as_ref() {
+                Some(p) if same(p) => p.sgdb_game,
+                _ => return Err(IpcError::BadRequest("list the candidates first".into())),
+            }
         };
-        let Some(game) = pick.sgdb_game else {
+        let Some(game) = game else {
             return Ok(Vec::new());
         };
         let more = with_env(cfg, |env| {
             Ok(env.sgdb_page(&cfg.settings.sources.steamgriddb, game, media, page, style)?)
         })?;
+        let mut slot = self.picks.lock().unwrap_or_else(PoisonError::into_inner);
+        let pick = match slot.as_mut() {
+            // Listed again meanwhile (another entry, media or game): the
+            // page belongs to a list that is gone.
+            Some(p) if same(p) && p.sgdb_game == Some(game) => p,
+            _ => return Err(IpcError::BadRequest("list the candidates first".into())),
+        };
         let Some(item) = pick.plan.items.first_mut() else {
             return Ok(Vec::new());
         };
@@ -966,6 +1010,32 @@ impl AppState {
             }
             Ok(env.candidate_image(&session.profile, &c)?.bytes)
         })
+    }
+
+    /// Candidate `candidate` as the source serves it when it is animated
+    /// (the gallery plays it on hover), else as [`Self::entry_candidate_art`]
+    /// gives it.
+    pub fn entry_candidate_moving(
+        &self,
+        generation: u64,
+        id: u32,
+        media: Media,
+        candidate: u32,
+    ) -> Result<Vec<u8>, IpcError> {
+        let plan = self.picked(generation, id, media)?;
+        let c = plan
+            .items
+            .first()
+            .and_then(|item| {
+                candidates_of(item)
+                    .get(candidate as usize)
+                    .map(|c| (*c).clone())
+            })
+            .ok_or_else(|| IpcError::BadRequest(format!("no candidate {candidate}")))?;
+        if let Some(bytes) = with_env(&self.fill_config(), |env| Ok(env.animated_original(&c)?))? {
+            return Ok(bytes);
+        }
+        self.entry_candidate_art(generation, id, media, candidate, false)
     }
 
     /// Writes candidate `candidate` of the listed ones (existing art
@@ -1032,7 +1102,11 @@ impl AppState {
         }
         // The pick is remembered so a later fill never replaces it; a
         // store that cannot be written never fails the write itself.
-        let choice = choice_of(&chosen);
+        // Undoing the write's job takes the pin back too.
+        let choice = ArtChoice {
+            job: report.job_id.clone(),
+            ..choice_of(&chosen)
+        };
         if let Err(e) = self.update_choices(&cfg, |c| c.pin(&rom, media, choice)) {
             log::warn!("art choice not remembered: {e}");
         }
@@ -1892,6 +1966,9 @@ impl AppState {
         }
         remember_manual(&cfg.overrides_dir, &entry.rom.path, &c.name, &c.source)
             .map_err(|e| IpcError::Io(e.to_string()))?;
+        // Another image is in the slot now: an older gallery pin must not
+        // bring its image back on a later replacing fill.
+        self.forget_choice(&cfg, &entry.rom.path, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -2358,6 +2435,7 @@ impl AppState {
             target_root: plan.target_root.display().to_string(),
             layout: plan.layout.clone(),
             data_dir: cfg.data_dir.clone(),
+            overrides_dir: cfg.overrides_dir.clone(),
             external_tools,
         };
         Ok(self.organize.spawn_apply(start, guard, events, move |env| {
@@ -2396,6 +2474,7 @@ impl AppState {
             target_root: plan.target_root.display().to_string(),
             layout: plan.layout.clone(),
             data_dir: cfg.data_dir.clone(),
+            overrides_dir: cfg.overrides_dir.clone(),
             external_tools: OrganizeOptions::from_settings(&cfg.settings, None)
                 .limits
                 .external_tools,

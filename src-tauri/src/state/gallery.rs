@@ -167,22 +167,43 @@ impl AppState {
         cfg: &FillConfig,
         change: impl FnOnce(&mut ArtChoices),
     ) -> Result<(), IpcError> {
+        self.update_choices_if(cfg, |c| {
+            change(c);
+            true
+        })
+    }
+
+    /// Loads and changes the choices, saved only when `change` says it
+    /// changed them. One at a time ([`AppState::choices_lock`]): a save
+    /// from an older snapshot would drop a pin and sweep its kept image.
+    pub(super) fn update_choices_if(
+        &self,
+        cfg: &FillConfig,
+        change: impl FnOnce(&mut ArtChoices) -> bool,
+    ) -> Result<(), IpcError> {
+        let _one = self
+            .choices_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let path = Self::choices_path(cfg);
+        if !path.exists() {
+            let mut empty = ArtChoices::default();
+            if !change(&mut empty) {
+                return Ok(());
+            }
+            return empty.save(&path).map_err(|e| IpcError::Io(e.to_string()));
+        }
         let mut c = ArtChoices::load_for_update(&path);
-        change(&mut c);
+        if !change(&mut c) {
+            return Ok(());
+        }
         c.save(&path).map_err(|e| IpcError::Io(e.to_string()))
     }
 
     /// Forgets the pin of a slot after another image was written there or
     /// the art was removed (best effort).
     pub(super) fn forget_choice(&self, cfg: &FillConfig, rom: &Path, media: Media) {
-        let path = Self::choices_path(cfg);
-        if ArtChoices::read(&path).slot(rom, media).is_none() {
-            return;
-        }
-        if let Err(e) = self.update_choices(cfg, |c| {
-            c.clear(rom, media);
-        }) {
+        if let Err(e) = self.update_choices_if(cfg, |c| c.clear(rom, media)) {
             log::warn!("art choice not forgotten: {e}");
         }
     }
@@ -248,6 +269,9 @@ impl AppState {
         id: u32,
         game: Option<SgdbGamePick>,
     ) -> Result<Option<SgdbGameView>, IpcError> {
+        // A writer like any other: never beside an Organizar that rekeys
+        // the same choices, nor a pick being pinned.
+        let _writing = self.jobs.begin_manual()?;
         let session = self.known_entry(generation, id)?;
         let rom = session.entries[id as usize].rom.path.clone();
         let cfg = self.fill_config();

@@ -513,6 +513,56 @@ mod gallery {
     }
 
     #[test]
+    fn undoing_a_gallery_write_takes_its_pin_back() {
+        let w = fill_world();
+        let (st, generation) = opened(&w);
+        let cands = st
+            .entry_candidates(generation, 1, Media::Cover, None)
+            .unwrap();
+        let japan = cands
+            .iter()
+            .find(|c| c.name == "Golden Adventure (Japan)")
+            .unwrap()
+            .index;
+        st.set_entry_art(generation, 1, Media::Cover, japan)
+            .unwrap();
+        let rom = "ROMS/GBA/002 Golden Adventure.gba";
+        assert!(pinned_url(&w, rom, Media::Cover).is_some());
+        st.undo_last_job(generation).unwrap();
+        assert!(
+            pinned_url(&w, rom, Media::Cover).is_none(),
+            "an undone write leaves no pin to bring its image back"
+        );
+    }
+
+    #[test]
+    fn a_search_write_forgets_the_gallery_pin() {
+        let w = fill_world();
+        let (st, generation) = opened(&w);
+        let cands = st
+            .entry_candidates(generation, 1, Media::Cover, None)
+            .unwrap();
+        let japan = cands
+            .iter()
+            .find(|c| c.name == "Golden Adventure (Japan)")
+            .unwrap()
+            .index;
+        st.set_entry_art(generation, 1, Media::Cover, japan)
+            .unwrap();
+        let rom = "ROMS/GBA/002 Golden Adventure.gba";
+        assert!(pinned_url(&w, rom, Media::Cover).is_some());
+        let found = st
+            .search_entry_art(generation, 1, Media::Cover, "golden sun")
+            .unwrap();
+        st.set_entry_art_from_search(generation, 1, Media::Cover, found[0].index)
+            .unwrap();
+        assert!(
+            pinned_url(&w, rom, Media::Cover).is_none(),
+            "a later replacing fill must not write the old pick back"
+        );
+    }
+
+    #[test]
     fn clear_entry_choice_restores_previous() {
         let w = fill_world();
         let (st, generation) = opened(&w);
