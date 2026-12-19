@@ -798,8 +798,21 @@ fn remove_created_dir(ctx: &Ctx<'_>, dir: &Path, report: &mut UndoReport) {
 /// The target folders apply created before the job began (D19), removed
 /// innermost first when they hold nothing of the user's. Only the job root
 /// and its ancestors count: anything else in the header is ignored.
-pub(super) fn remove_created_roots(ctx: &Ctx<'_>, created: &[PathBuf], report: &mut UndoReport) {
+pub(super) fn remove_created_roots(
+    ctx: &Ctx<'_>,
+    created: &[PathBuf],
+    structure: bool,
+    report: &mut UndoReport,
+) {
     for dir in created.iter().rev() {
+        // A structure job's folders are the system folders inside its
+        // location (A.2 D40); the location itself is never among them.
+        if structure {
+            if dir.is_absolute() && dir.starts_with(ctx.root) && dir != ctx.root {
+                remove_created_root(ctx, dir, report);
+            }
+            continue;
+        }
         // A created emulator data folder (or a parent of one, D17): the
         // header keeps its resolved form.
         let resolved = fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());

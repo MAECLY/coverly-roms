@@ -110,6 +110,7 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             JobKind::Dedupe => organize_text(r, &trashed, JobKind::Dedupe),
             JobKind::Extras => organize_text(r, &trashed, JobKind::Extras),
             JobKind::Fill => fill_text(r),
+            JobKind::Structure => structure_text(r),
         })
         .collect();
     print_stdout(&text)
@@ -121,7 +122,26 @@ fn kind_name(kind: JobKind) -> &'static str {
         JobKind::Organize => "organize",
         JobKind::Dedupe => "dedupe",
         JobKind::Extras => "extras",
+        JobKind::Structure => "structure",
     }
+}
+
+/// A structure job (library A.2 D40): the system folders it created.
+fn structure_text(report: &UndoReport) -> String {
+    let mut text = format!(
+        "Undid structure job {}: {} folders removed",
+        report.job,
+        report.dirs_removed.len()
+    );
+    for p in &report.dirs_kept {
+        let _ = write!(
+            text,
+            "\n  kept folder {}; it isn't empty",
+            table::one_line(&p.display().to_string())
+        );
+    }
+    text.push('\n');
+    text
 }
 
 fn fill_text(report: &UndoReport) -> String {

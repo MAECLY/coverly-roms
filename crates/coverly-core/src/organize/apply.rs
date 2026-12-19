@@ -379,6 +379,7 @@ pub fn apply_organize(plan: &OrganizePlan, env: &ApplyEnv) -> Result<OrganizeRep
                 extra_roots: plan.emulator_roots.iter().map(|r| r.path.clone()).collect(),
                 import: plan.import.clone(),
                 overrides_dir: env.overrides_dir.map(Path::to_path_buf),
+                tag: crate::write::JournalTag::default(),
             },
         )
         .map_err(ApplyError::from)
