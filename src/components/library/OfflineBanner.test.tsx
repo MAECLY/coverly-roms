@@ -57,11 +57,18 @@ describe('OfflineBanner', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      /^2 ubicaciones no están conectadas: TinyExt \(leída el .+\), SD \(leída el .+\)\. Ves sus juegos como en la última lectura\.Gestionar ubicaciones$/,
+      /^2 ubicaciones no están conectadas: TinyExt \(leída el .+\), SD \(leída el .+\)\. Ves sus juegos como en la última lectura\./,
     );
+    // Each away drive's path can be updated from here, by name.
     expect(
       screen.queryByRole('button', { name: 'Actualizar ruta…' }),
     ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Actualizar ruta de TinyExt…' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Actualizar ruta de SD…' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
       /Gestionar ubicaciones$/,
     );

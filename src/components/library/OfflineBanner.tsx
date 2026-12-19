@@ -22,16 +22,20 @@ export function OfflineBanner({ away }: { away: readonly LocationView[] }) {
   const t = useT();
   const close = useLibraryStore((s) => s.close);
   const locale = useContext(LocaleContext);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{
+    location: LocationView;
+    path: string;
+  } | null>(null);
   const [first] = away;
   if (!first) return null;
-  // One away location of a library: its path can be updated from here
-  // (a drive that came back under another name, A.2 D49).
-  const one = away.length === 1 && first.id !== null ? first : null;
-  async function updatePath() {
+  // Each away location of a library: its path can be updated from here
+  // (a drive that came back under another name, A.2 D49); with several,
+  // one link per drive, named.
+  const updatable = away.filter((l) => l.id !== null);
+  async function updatePath(location: LocationView) {
     try {
       const path = await (await getBackend()).pickFolder();
-      if (path) setPicked(path);
+      if (path) setPicked({ location, path });
     } catch {
       // No folder: nothing to check.
     }
@@ -62,16 +66,19 @@ export function OfflineBanner({ away }: { away: readonly LocationView[] }) {
                 .join(', '),
             })}
       </p>
-      {one && (
+      {updatable.map((l) => (
         <Button
+          key={l.id}
           variant="link"
           size="sm"
           className="h-auto shrink-0 p-0 text-cr-text"
-          onClick={() => void updatePath()}
+          onClick={() => void updatePath(l)}
         >
-          {t('library.updatePath')}
+          {away.length === 1
+            ? t('library.updatePath')
+            : t('library.updatePathOf', { volume: l.label })}
         </Button>
-      )}
+      ))}
       <Button
         variant="link"
         size="sm"
@@ -80,11 +87,15 @@ export function OfflineBanner({ away }: { away: readonly LocationView[] }) {
       >
         {t('library.manageLocations')}
       </Button>
-      {one && picked !== null && (
+      {picked !== null && picked.location.id !== null && (
         <UpdatePathDialog
           open
-          location={{ id: one.id!, label: one.label, path: one.path }}
-          initialPath={picked}
+          location={{
+            id: picked.location.id,
+            label: picked.location.label,
+            path: picked.location.path,
+          }}
+          initialPath={picked.path}
           onOpenChange={(open) => {
             if (!open) setPicked(null);
           }}
