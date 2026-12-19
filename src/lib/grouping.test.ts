@@ -6,6 +6,7 @@ import {
   type ArtMark,
   type EntryView,
   type LibraryView,
+  type LocationView,
   type Region,
   type SystemView,
 } from '@/ipc/types';
@@ -179,12 +180,12 @@ describe('groupEntries', () => {
   it('folder: path relative to the system, root first, per system', () => {
     const { sections } = groupEntries(ENTRIES, 'folder', CTX);
     expect(shape(sections)).toEqual([
-      ['folder:0:', 3],
-      ['folder:0:Hacks', 1],
-      ['folder:1:', 3],
-      ['folder:1:Hacks', 1],
-      ['folder:2:', 2],
-      ['folder:2:Hacks', 2],
+      ['folder:0:0:', 3],
+      ['folder:0:0:Hacks', 1],
+      ['folder:0:1:', 3],
+      ['folder:0:1:Hacks', 1],
+      ['folder:0:2:', 2],
+      ['folder:0:2:Hacks', 2],
     ]);
     expect(sections[0]).toMatchObject({
       label: 'Game Boy',
@@ -283,6 +284,63 @@ describe('groupEntries', () => {
     const t0 = performance.now();
     groupEntries(view.entries, 'system', ctx(view));
     expect(performance.now() - t0).toBeLessThan(30);
+  });
+});
+
+describe('groupEntries by location (library A.2 D47)', () => {
+  const LOCATIONS: LocationView[] = [0, 1].map((index) => ({
+    index,
+    id: `loc-${index}`,
+    label: index === 0 ? 'Macintosh HD' : 'TinyExt',
+    path: index === 0 ? '/Users/me/ROMS' : '/Volumes/TinyExt/Arcade',
+    main: index === 0,
+    state: index === 0 ? 'online' : 'offline',
+    read_at: null,
+    games: 1,
+    loose_files: 0,
+    writable: index === 0,
+  }));
+  const on = (e: EntryView, location: number): EntryView => ({
+    ...e,
+    location,
+  });
+
+  it('groups_by_location_in_location_order', () => {
+    const entries = [
+      on(ENTRIES[0]!, 1),
+      on(ENTRIES[1]!, 0),
+      on(ENTRIES[2]!, 1),
+      on(ENTRIES[3]!, 0),
+    ];
+    const { ordered, sections } = groupEntries(entries, 'location', {
+      ...CTX,
+      locations: LOCATIONS,
+    });
+    expect(shape(sections)).toEqual([
+      ['location:0', 2],
+      ['location:1', 2],
+    ]);
+    expect(sections.map((s) => [s.label, s.locationIndex])).toEqual([
+      ['Macintosh HD', 0],
+      ['TinyExt', 1],
+    ]);
+    expect(ordered.map((e) => e.id)).toEqual([1, 3, 0, 2]);
+  });
+
+  it('same_rel_path_two_locations_not_merged', () => {
+    const game = (id: number, location: number): EntryView => ({
+      ...entry(id, 1, 'ROMS/SFC/Game', 'Game', [], 'mmm'),
+      rel_path: 'ROMS/SFC/Game/Game.pkg',
+      location,
+    });
+    const { sections } = groupEntries([game(0, 0), game(1, 1)], 'folder', {
+      ...CTX,
+      locations: LOCATIONS,
+    });
+    expect(shape(sections)).toEqual([
+      ['folder:0:1:Game', 1],
+      ['folder:1:1:Game', 1],
+    ]);
   });
 });
 

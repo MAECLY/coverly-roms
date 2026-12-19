@@ -9,6 +9,20 @@ export interface FolderNode {
   /** Entries in this folder and below. */
   count: number;
   children: FolderNode[];
+  /** The library location of the node (a tree by location, A.2 F21). */
+  location?: number;
+  /** Unique id when the tree is by location (`{location}:{path}`;
+   * `{location}:` for a location node); else the path. */
+  key?: string;
+  /** A location node: the first level of a tree by location. */
+  isLocation?: true;
+}
+
+export interface FolderTreeOptions {
+  /** Locations as the first level (two or more locations). */
+  byLocation?: boolean;
+  /** The locations' names, by index. */
+  labels?: readonly string[];
 }
 
 const collator = new Intl.Collator(undefined, {
@@ -21,10 +35,39 @@ function sortTree(node: FolderNode): void {
   node.children.forEach(sortTree);
 }
 
-/** The folder tree of the entries' `dir`s, with recursive counts. */
+/** The folder tree of the entries' `dir`s, with recursive counts. With
+ * `byLocation`, each location is a first-level node holding its own tree:
+ * the same folder on two drives is two folders (library A.2 F21). */
 export function buildFolderTree(
-  entries: readonly { dir: string }[],
+  entries: readonly { dir: string; location?: number }[],
+  opts: FolderTreeOptions = {},
 ): FolderNode {
+  if (opts.byLocation) {
+    const root: FolderNode = { path: '', name: '', count: 0, children: [] };
+    const by = new Map<number, { dir: string }[]>();
+    for (const e of entries) {
+      const k = e.location ?? 0;
+      let list = by.get(k);
+      if (!list) by.set(k, (list = []));
+      list.push(e);
+    }
+    for (const k of [...by.keys()].sort((a, b) => a - b)) {
+      const sub = buildFolderTree(by.get(k)!);
+      const tag = (n: FolderNode): FolderNode => ({
+        ...n,
+        location: k,
+        key: `${k}:${n.path}`,
+        children: n.children.map(tag),
+      });
+      root.count += sub.count;
+      root.children.push({
+        ...tag(sub),
+        name: opts.labels?.[k] ?? String(k),
+        isLocation: true,
+      });
+    }
+    return root;
+  }
   const root: FolderNode = { path: '', name: '', count: 0, children: [] };
   const index = new Map<string, FolderNode>([['', root]]);
   for (const e of entries) {

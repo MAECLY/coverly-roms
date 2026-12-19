@@ -29,6 +29,12 @@ export function folderLocation(
   };
 }
 
+/** The library has two or more locations: the location tab, facet and
+ * grouping are offered (library A.2 D46/D47). */
+export function multiLocation(view: LibraryView | null | undefined): boolean {
+  return Boolean(view?.library) && (view?.locations.length ?? 0) >= 2;
+}
+
 /** The location an entry is on (0 when the fixture left it out). */
 export function entryLocation(
   view: LibraryView,

@@ -36,6 +36,8 @@ import {
   type GroupBy,
   type ViewId,
 } from '@/lib/viewPrefs';
+import { multiLocation } from '@/lib/locations';
+import { useLibraryStore } from '@/stores/libraryStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
@@ -132,11 +134,19 @@ export function ViewOptions() {
   const show = controlsFor(prefs.view);
   const shelves = prefs.view === 'shelves';
   // Shelves are always grouped: no grouping reads as System (spec §B.5).
+  // «Ubicación» only with two or more locations (library A.2 D47).
+  const multi = useLibraryStore((s) => multiLocation(s.view));
+  const groupChoices = GROUP_BY_IDS.filter(
+    (g) => !(shelves && g === 'none') && (multi || g !== 'location'),
+  );
   const groupValue: GroupBy =
-    shelves && prefs.groupBy === 'none' ? 'system' : prefs.groupBy;
-  const groupChoices = shelves
-    ? GROUP_BY_IDS.filter((g) => g !== 'none')
-    : GROUP_BY_IDS;
+    shelves && prefs.groupBy === 'none'
+      ? 'system'
+      : prefs.groupBy === 'location' && !multi
+        ? shelves
+          ? 'system'
+          : 'none'
+        : prefs.groupBy;
   const sizeIndex = COVER_SIZE_IDS.indexOf(prefs.coverSize);
   const shown = new Set(prefs.columns.map((c) => c.id));
   const rows = [

@@ -496,7 +496,11 @@
     "locationsAway": "{count} ubicaciones, {away} sin conectar",
     "needsVolumeArt": "Conecta {volume} para ver y filtrar el arte.",
     "root": "Carpeta de la biblioteca",
-    "import": "Importar…"
+    "import": "Importar…",
+    "filter": {
+      "location": "Ubicación"
+    },
+    "locationOffline": "No conectada"
   },
   "footer": {
     "version": "Versión {version}",
@@ -653,7 +657,9 @@
     "thumb": {
       "cover": "Portada",
       "wide": "Portada ancha"
-    }
+    },
+    "locations": "Ubicaciones",
+    "allLocations": "Todas"
   },
   "date": {
     "week": "Esta semana",
@@ -1046,7 +1052,8 @@
       "missingOther": "Falta otro arte",
       "complete": "Completo",
       "root": "{system} (raíz)",
-      "noRegion": "Sin región"
+      "noRegion": "Sin región",
+      "location": "Ubicación"
     },
     "groupCount": "{group}, {n} juegos",
     "sortBy": "Ordenar por",

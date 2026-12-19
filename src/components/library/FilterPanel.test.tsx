@@ -6,6 +6,7 @@ import { generateLibrary } from '@/ipc/mock/fixture';
 import { pcArcadeLibrary } from '@/ipc/mock/pcArcadeFixture';
 import { computeFacets, EMPTY_FILTERS } from '@/lib/filters';
 import { useFilterStore } from '@/stores/filterStore';
+import { twoLocationView } from '@/test/twoLocations';
 
 import { FilterPanel } from './FilterPanel';
 
@@ -145,3 +146,33 @@ describe('FilterPanel «Quitar filtros»', () => {
 function escape(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+describe('FilterPanel location facet (library A.2 D46)', () => {
+  afterEach(() => useFilterStore.getState().reset());
+
+  it('location_facet_lists_counts_and_offline', () => {
+    const two = twoLocationView();
+    const counts = computeFacets(two.entries, [], EMPTY_FILTERS);
+    render(
+      <I18nProvider locale="es">
+        <FilterPanel view={two} facets={counts} />
+      </I18nProvider>,
+    );
+    const main = screen.getByRole('checkbox', { name: /^Macintosh HD/ });
+    const tiny = screen.getByRole('checkbox', { name: /^TinyExt/ });
+    const n0 = String(two.locations[0]!.games);
+    expect(main).toHaveAccessibleName(new RegExp(`${n0}$`));
+    expect(tiny).toHaveAccessibleName(/No conectada/);
+    fireEvent.click(tiny);
+    expect(useFilterStore.getState().filters.locations).toEqual([1]);
+  });
+
+  it('has no location facet with one location', () => {
+    render(
+      <I18nProvider locale="es">
+        <FilterPanel view={view} facets={facets} />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText('Ubicación')).toBeNull();
+  });
+});

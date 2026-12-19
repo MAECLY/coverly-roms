@@ -496,7 +496,11 @@
     "locationsAway": "{count} locations, {away} not connected",
     "needsVolumeArt": "Connect {volume} to see and filter art.",
     "root": "Library folder",
-    "import": "Import…"
+    "import": "Import…",
+    "filter": {
+      "location": "Location"
+    },
+    "locationOffline": "Not connected"
   },
   "footer": {
     "version": "Version {version}",
@@ -653,7 +657,9 @@
     "thumb": {
       "cover": "Cover",
       "wide": "Wide cover"
-    }
+    },
+    "locations": "Locations",
+    "allLocations": "All"
   },
   "date": {
     "week": "This week",
@@ -1046,7 +1052,8 @@
       "missingOther": "Other art missing",
       "complete": "Complete",
       "root": "{system} (root)",
-      "noRegion": "No region"
+      "noRegion": "No region",
+      "location": "Location"
     },
     "groupCount": "{group}, {n} games",
     "sortBy": "Sort by",

@@ -21,7 +21,8 @@ import {
   type Facets,
 } from '@/lib/filters';
 import { useFilterStore } from '@/stores/filterStore';
-import { viewOffline } from '@/lib/locations';
+import { multiLocation, viewOffline } from '@/lib/locations';
+import { Star, Unplug } from 'lucide-react';
 
 const MB = 1024 * 1024;
 const toMb = (bytes: number | null) =>
@@ -160,6 +161,7 @@ export function FilterPanel({
   const toggleSystem = useFilterStore((s) => s.toggleSystem);
   const toggleExt = useFilterStore((s) => s.toggleExt);
   const toggleRegion = useFilterStore((s) => s.toggleRegion);
+  const toggleLocation = useFilterStore((s) => s.toggleLocation);
   const setDates = useFilterStore((s) => s.setDates);
   const setSizes = useFilterStore((s) => s.setSizes);
   const clear = useFilterStore((s) => s.clear);
@@ -215,6 +217,51 @@ export function FilterPanel({
             </RadioGroup>
           )}
         </Group>
+        {multiLocation(view) && (
+          <Group legend={t('library.filter.location')}>
+            {view.locations.map((l) => {
+              const away = l.state !== 'online';
+              return (
+                <Option
+                  key={l.index}
+                  id={id('location', l.index)}
+                  control={
+                    <Checkbox
+                      id={id('location', l.index)}
+                      name="location"
+                      value={l.id ?? String(l.index)}
+                      checked={(f.locations ?? []).includes(l.index)}
+                      onCheckedChange={() => toggleLocation(l.index)}
+                    />
+                  }
+                  icon={
+                    away ? (
+                      <Unplug aria-hidden className="size-4 shrink-0" />
+                    ) : l.main ? (
+                      <Star
+                        aria-hidden
+                        className="size-4 shrink-0 fill-current text-cr-primary"
+                      />
+                    ) : undefined
+                  }
+                  label={
+                    away ? (
+                      <>
+                        {l.label}
+                        <span className="ml-1.5 text-caption text-cr-text-secondary">
+                          {t('library.locationOffline')}
+                        </span>
+                      </>
+                    ) : (
+                      l.label
+                    )
+                  }
+                  count={n.format(facets.locations?.get(l.index) ?? 0)}
+                />
+              );
+            })}
+          </Group>
+        )}
         <Group legend={t('filters.systems')}>
           {view.systems
             .filter((s) => s.roms > 0)

@@ -62,3 +62,23 @@ describe('scopes', () => {
     expect(resolveScope(system, 0)).toBe(system);
   });
 });
+
+describe('location scopes (library A.2 D46)', () => {
+  const at = (dir: string, location: number) =>
+    ({ dir, system: 0, mtime: NOW, location }) as EntryView;
+
+  it('a location scope keeps that location only', () => {
+    const scope = { kind: 'location', location: 1 } as const;
+    expect(inScope(at('PS4', 1), scope, NOW)).toBe(true);
+    expect(inScope(at('PS4', 0), scope, NOW)).toBe(false);
+    expect(inScope(e('PS4'), { kind: 'location', location: 0 }, NOW)).toBe(
+      true,
+    );
+  });
+
+  it('a folder pinned to a location ignores the same folder elsewhere', () => {
+    const scope = { kind: 'folder', path: 'PS4/Game', location: 0 } as const;
+    expect(inScope(at('PS4/Game', 0), scope, NOW)).toBe(true);
+    expect(inScope(at('PS4/Game', 1), scope, NOW)).toBe(false);
+  });
+});

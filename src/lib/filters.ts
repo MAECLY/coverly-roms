@@ -57,6 +57,8 @@ export interface Filters {
   sizeMax: number | null;
   /** Content chips; they work on games, not on scan entries. */
   content: ContentFilters;
+  /** Location indexes (library A.2 D46); empty = any. */
+  locations: readonly number[];
 }
 
 export const NO_CONTENT: ContentFilters = {
@@ -77,9 +79,10 @@ export const EMPTY_FILTERS: Filters = {
   sizeMin: null,
   sizeMax: null,
   content: NO_CONTENT,
+  locations: [],
 };
 
-export type FacetField = 'art' | 'systems' | 'exts' | 'regions';
+export type FacetField = 'art' | 'systems' | 'exts' | 'regions' | 'locations';
 
 /** Any media the layout supports is missing (unsupported never counts). */
 export function isMissingAny(e: EntryView): boolean {
@@ -130,6 +133,13 @@ export function matches(
     skip !== 'regions' &&
     f.regions.length > 0 &&
     !e.regions.some((r) => f.regions.includes(r))
+  ) {
+    return false;
+  }
+  if (
+    skip !== 'locations' &&
+    (f.locations?.length ?? 0) > 0 &&
+    !f.locations.includes(e.location ?? 0)
   ) {
     return false;
   }
@@ -211,6 +221,8 @@ export interface Facets {
   systems: Map<number, number>;
   exts: Map<string, number>;
   regions: Map<Region, number>;
+  /** Games per location index (library A.2 D46). */
+  locations: Map<number, number>;
 }
 
 function bump<K>(map: Map<K, number>, key: K): void {
@@ -231,6 +243,7 @@ export function computeFacets(
   const systems = new Map<number, number>();
   const exts = new Map<string, number>();
   const regions = new Map<Region, number>();
+  const locations = new Map<number, number>();
   for (const e of entries) {
     const key = keys[e.id] ?? '';
     if (matches(e, key, f, tokens, 'art')) {
@@ -241,8 +254,10 @@ export function computeFacets(
     if (matches(e, key, f, tokens, 'regions')) {
       for (const r of e.regions) bump(regions, r);
     }
+    if (matches(e, key, f, tokens, 'locations'))
+      bump(locations, e.location ?? 0);
   }
-  return { art, systems, exts, regions };
+  return { art, systems, exts, regions, locations };
 }
 
 /** Filter-panel filters set (not the search query, not the content
@@ -253,6 +268,7 @@ export function activeFilterCount(f: Filters): number {
     f.systems.length > 0,
     f.exts.length > 0,
     f.regions.length > 0,
+    (f.locations?.length ?? 0) > 0,
     f.modifiedFrom !== null || f.modifiedTo !== null,
     f.sizeMin !== null || f.sizeMax !== null,
   ].filter(Boolean).length;

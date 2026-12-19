@@ -22,6 +22,8 @@ interface FilterState {
   toggleSystem(index: number): void;
   toggleExt(ext: string): void;
   toggleRegion(region: Region): void;
+  /** Library location `index` in or out of the facet (A.2 D46). */
+  toggleLocation(index: number): void;
   setDates(from: number | null, to: number | null): void;
   setSizes(min: number | null, max: number | null): void;
   /** Presses or releases a «Mostrar juegos que» chip (D14). Kept in
@@ -53,6 +55,13 @@ export const useFilterStore = create<FilterState>()((set) => {
     toggleRegion: (r) =>
       set((s) => ({
         filters: { ...s.filters, regions: toggle(s.filters.regions, r) },
+      })),
+    toggleLocation: (i) =>
+      set((s) => ({
+        filters: {
+          ...s.filters,
+          locations: toggle(s.filters.locations ?? [], i),
+        },
       })),
     setDates: (modifiedFrom, modifiedTo) => patch({ modifiedFrom, modifiedTo }),
     setSizes: (sizeMin, sizeMax) => patch({ sizeMin, sizeMax }),

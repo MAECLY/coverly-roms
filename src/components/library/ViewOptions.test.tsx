@@ -1,11 +1,13 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { DEFAULT_SORT } from '@/lib/sort';
 import { DEFAULT_PREFS, VIEW_IDS, type ViewId } from '@/lib/viewPrefs';
+import { useLibraryStore } from '@/stores/libraryStore';
 import { useViewStore } from '@/stores/viewStore';
+import { twoLocationView } from '@/test/twoLocations';
 
 import { ViewOptions } from './ViewOptions';
 
@@ -225,5 +227,29 @@ describe('ViewOptions', () => {
     await user.click(sw);
     expect(useViewStore.getState().prefs.inspector).toBe(true);
     expect(sw).toBeChecked();
+  });
+});
+
+describe('ViewOptions group by location (library A.2 D47)', () => {
+  afterEach(() => {
+    useViewStore.getState().reset();
+    useLibraryStore.setState({ view: null });
+  });
+
+  it('group_by_location_offered_only_with_two_locations', async () => {
+    const { dialog } = await open('covers');
+    const group = within(dialog).getByRole('combobox', { name: 'Group by' });
+    expect(
+      within(group).queryByRole('option', { name: 'Location' }),
+    ).toBeNull();
+    cleanup();
+    useLibraryStore.setState({ view: twoLocationView() });
+    const again = await open('covers');
+    const group2 = within(again.dialog).getByRole('combobox', {
+      name: 'Group by',
+    });
+    expect(
+      within(group2).getByRole('option', { name: 'Location' }),
+    ).toBeInTheDocument();
   });
 });
