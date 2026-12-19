@@ -978,3 +978,40 @@ Findings fixed above:
 | F30 | `Scope { kind: 'folder' }` without a location would keep merging two locations' folders after D47. | D47 |
 
 Scope: §3.2 items stay non-goals; no schema or settings migration; no new crate or npm package.
+
+# Part 3 — follow-ups (branch `fix/library-a2-followups`, 2026-12-19)
+
+> Owner answers of 2026-12-19 to the A.2 questions: Q11 becomes **yes** (rebind a paused job to a drive that came back at a new mount point); single-location fill keeps refusing a missing folder; the onboarding default folder is `Documents/ROMs`; the engines group name is researched ([`docs/02-research/engine-group-names.md`](../../02-research/engine-group-names.md)); the library tabs fit one row.
+
+## 29. Rebinding a paused fill job to a drive at a new mount point (Q11, R3)
+
+**Case.** A fill job paused on location *L* (its drive left, or its folder was missing when the part's turn came). The drive comes back, but the OS mounts it elsewhere (`/Volumes/TinyExt` → `/Volumes/TinyExt 1`, a Windows letter change). The monitor re-associates *L* by volume UUID (D5) and the reconnect refresh (D29) gives *L* a live session at the new path. Until now «Reanudar» answered `location-moved` because the part's journal and plan keep absolute paths under the old root, and the only ways out were «Continuar sin {disco}» or «Cancelar».
+
+**Rule.** «Reanudar» (and «Aplicar» of a planned single-location job) first runs the place check (D32). When it answers `location-moved`, the app tries to **rebind** the job's current part; only when every check below passes does anything change, then the place check runs again and the job resumes. When any check fails, nothing is written anywhere (not the journal, not the drive) and the answer stays `location-moved`, as before.
+
+Checks, in order (all read-only):
+
+1. The part belongs to a library location (`location_id`) and the job recorded the drive's volume identity when it started (`volume_id`). Folder mode and weak identities never rebind.
+2. The open library has *L* live (not gone) at a root that differs from the part's root and is a folder.
+3. `resolver.identity(new root)` is the job's `volume_id` (the same drive, not another card that took the name).
+4. **ROM sample** (like «Actualizar ruta», D48): up to `LOCATE_SAMPLE` (200) of the part's own games, each at the same relative path under the new root: a file game is there with the same size (single-file games), a folder game is a folder. At least `LOCATE_PERCENT` (80 %) must be there; a part with no games skips this check.
+5. **Written sample**: up to 200 files the part's journal says it wrote (`created` / `replaced` with a SHA-1, the latest line per target, removed targets left out) are at the same relative path under the new root with the same SHA-1. At least 80 %; a journal with nothing written yet (paused before its first item) skips it.
+
+Rebind (only after 1–5), holding the job's lock, the job paused or planned:
+
+- **Journal** (core `write::rebase_journal(data_dir, job, from, to)`): every absolute path string under `from` (component-wise `strip_prefix`, never a byte slice) becomes the same relative path under `to`; anything else (backups in the data folder, emulator folders elsewhere, ids, dates, unknown fields) is kept byte-for-byte as JSON. The header's `root` must be `from`; an undone journal, a journal with an op this build does not know, or a bad line (other than a torn last line, which is dropped as resume does) is refused. The rewrite is atomic (temp file in the data folder, fsync, rename). The journal lives in the job data folder, so the rebind never writes to the drive.
+- **Memory**: the part's session is replaced by a copy rebased the same way (root, canonical root, system folders, game paths, companions, children, art), the plan (`root`, each item's `target` and `system_dir`) and the partial report (`target`, replaced `path`) likewise. Ids, decisions, the generation and the journal tag do not change.
+
+**Undo.** The rebased journal's root is the live root, so «Deshacer el último trabajo» and the history undo work against the new path through the existing group undo (D55) — the D31 checks (connected, same path, same drive) now pass. A journal that was **not** rebased (a finished job whose drive later moved) still answers `location-moved`; only a paused job rebinds.
+
+**Scope.** Fill jobs only (the jobs panel). Organise and duplicates keep their own pauses and refusals; their resume on a moved drive stays `location-moved` (listed in the PR as a follow-up). Parts other than the current one rebind when their turn comes (their place check pauses them first).
+
+**Risks.**
+
+| # | Risk | Mitigation |
+|---|---|---|
+| R21 | Another drive with the same UUID (a clone) mounted at the new path | Location resolution already marks two same-UUID drives `ambiguous` (not live): check 2 fails. |
+| R22 | The new path holds the same drive but a different folder layout | Checks 4 and 5 sample real files at the same relative paths; < 80 % refuses. |
+| R23 | Crash during the journal rewrite | Atomic rename: the old journal or the new one, never half. Memory is changed after the file. |
+| R24 | A string field that is not a path starts with the old root | Only absolute paths under the old root are rewritten; the journal's non-path strings are ids, dates, archive entry names and temp names, none absolute. |
+| R25 | The job resumes while a rebind runs | The rebind holds the job's lock and requires it paused or planned with no manual write running. |
