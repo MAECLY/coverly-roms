@@ -290,6 +290,45 @@ pub struct SsSheet {
     pub system: Option<u32>,
     #[serde(default)]
     pub rom_crcs: Vec<String>,
+    /// Variant labels from the matched ROM's flags and the game's
+    /// `notgame` mark (tanda C C5): `beta`, `demo`, `prototype`,
+    /// `translation`, `hack`, `unlicensed`, `not-game`. Answers cached by
+    /// older builds read as «no flags».
+    #[serde(default)]
+    pub variants: Vec<String>,
+}
+
+/// A flag of the API: `"1"`, `1`, `"true"` or `true` is set; anything else
+/// (`"0"`, missing, garbage) is not.
+fn flag(v: Option<&Value>) -> bool {
+    match v {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_u64() == Some(1),
+        Some(Value::String(s)) => matches!(s.trim(), "1" | "true"),
+        _ => false,
+    }
+}
+
+/// The variant labels of a `jeuInfos.php` game: the ROM flags `beta`,
+/// `demo`, `proto`, `trad`, `hack`, `unl` and the game's `notgame`.
+fn sheet_variants(v: &Value) -> Vec<String> {
+    let rom = v.get("rom");
+    let mut out: Vec<String> = [
+        ("beta", "beta"),
+        ("demo", "demo"),
+        ("proto", "prototype"),
+        ("trad", "translation"),
+        ("hack", "hack"),
+        ("unl", "unlicensed"),
+    ]
+    .into_iter()
+    .filter(|(k, _)| flag(rom.and_then(|r| r.get(*k))))
+    .map(|(_, label)| label.to_string())
+    .collect();
+    if flag(v.get("notgame")) {
+        out.push("not-game".to_string());
+    }
+    out
 }
 
 /// An array, or one object taken as a one-item list.
@@ -403,6 +442,7 @@ pub fn parse_sheet(v: &Value) -> Option<SsSheet> {
     };
     sheet.regions = codes("romregions");
     sheet.languages = codes("romlangues");
+    sheet.variants = sheet_variants(v);
     Some(sheet)
 }
 

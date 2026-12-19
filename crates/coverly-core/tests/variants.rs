@@ -143,3 +143,159 @@ fn offline_edit_refused() {
     assert_eq!(e.code(), "location-offline");
     assert!(f.db.variant_rows(&g).unwrap().is_empty());
 }
+
+// ---- Sources: ScreenScraper flags, DAT BIOS, gather (Task 4) ----
+
+use coverly_core::cache::Cache;
+use coverly_core::cache::DatRow;
+use coverly_core::identify::dat::DatGame;
+use coverly_core::metadata::gather::{gather_offline, store_gathered, GameKeys};
+use coverly_core::sources::screenscraper::{parse_sheet, SsSheet};
+use coverly_core::systems::SystemDb;
+
+fn ss_fixture() -> serde_json::Value {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/screenscraper/jeuinfos-flags.json"
+    ))
+    .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn ss_flags_parse() {
+    let v = ss_fixture();
+    let sheet = parse_sheet(&v["response"]["jeu"]).unwrap();
+    assert_eq!(sheet.variants, vec!["translation", "hack", "not-game"]);
+    // No flags at all → none.
+    let bare = serde_json::json!({ "id": "1", "rom": { "beta": "0" } });
+    assert!(parse_sheet(&bare).unwrap().variants.is_empty());
+    let bools = serde_json::json!({ "id": "1", "notgame": true, "rom": { "beta": true, "unl": "1", "proto": "true" } });
+    assert_eq!(
+        parse_sheet(&bools).unwrap().variants,
+        vec!["beta", "prototype", "unlicensed", "not-game"]
+    );
+}
+
+#[test]
+fn old_cached_sheet_reads() {
+    let old = r#"{"game_id":"3","names":[],"synopsis":[],"publisher":null,"developer":null,
+        "players":null,"note":null,"dates":[],"genres":[],"series":null,
+        "classifications":[],"regions":[],"languages":[]}"#;
+    let sheet: SsSheet = serde_json::from_str(old).unwrap();
+    assert!(sheet.variants.is_empty());
+}
+
+fn dat_row(game: &str, crc: &str) -> DatRow {
+    DatRow {
+        game: game.into(),
+        rom_name: format!("{game}.sfc"),
+        size: Some(1),
+        crc32: Some(crc.into()),
+        md5: None,
+        sha1: None,
+        serial: None,
+    }
+}
+
+fn dat_game(name: &str, crc: &str, bios: bool) -> DatGame {
+    DatGame {
+        name: name.into(),
+        roms: vec![dat_row(name, crc)],
+        cloneof: None,
+        region: None,
+        is_bios: bios,
+        meta: Default::default(),
+    }
+}
+
+fn snes_dat() -> String {
+    let systems = SystemDb::builtin();
+    coverly_core::identify::dat::dat_sources(systems.get("snes").unwrap()).remove(0)
+}
+
+#[test]
+fn dat_bios_lookup() {
+    let cache = Cache::in_memory().unwrap();
+    cache
+        .replace_dat_games(
+            "x.dat",
+            &[
+                dat_game("Sufami Turbo (Japan)", "00000001", true),
+                dat_game("Game (USA)", "00000002", false),
+            ],
+        )
+        .unwrap();
+    assert!(cache
+        .dat_game_is_bios("x.dat", "Sufami Turbo (Japan)")
+        .unwrap());
+    assert!(!cache.dat_game_is_bios("x.dat", "Game (USA)").unwrap());
+    assert!(!cache.dat_game_is_bios("x.dat", "Unknown").unwrap());
+    assert!(!cache.dat_game_is_bios("y.dat", "Game (USA)").unwrap());
+}
+
+#[test]
+fn gather_stores_nointro_variants() {
+    let cache = Cache::in_memory().unwrap();
+    cache
+        .replace_dat_games(
+            &snes_dat(),
+            &[dat_game("Sufami Turbo (Japan)", "00000001", true)],
+        )
+        .unwrap();
+    let systems = SystemDb::builtin();
+    let mut f = fx();
+    sync(
+        &mut f,
+        vec![
+            game("snes", "SFC/x.sfc", 1, 1),
+            game("snes", "SFC/y.sfc", 1, 1),
+        ],
+        10,
+    );
+    let g = ids(&f, &["SFC/x.sfc", "SFC/y.sfc"]);
+    let beta = GameKeys {
+        system_id: "snes".into(),
+        canonical: Some("Foo (USA) (Beta)".into()),
+        file_name: "x.sfc".into(),
+        file_title: "x".into(),
+        ..GameKeys::default()
+    };
+    let got = gather_offline(&beta, &systems, &cache, None, 20);
+    store_gathered(&mut f.db, &g[0], &got, 20, false).unwrap();
+    assert_eq!(
+        f.db.variant_rows(&g[0]).unwrap(),
+        vec![(VariantSource::Nointro, vec![Variant::Beta])]
+    );
+    let bios = GameKeys {
+        system_id: "snes".into(),
+        canonical: Some("Sufami Turbo (Japan)".into()),
+        file_name: "y.sfc".into(),
+        file_title: "y".into(),
+        ..GameKeys::default()
+    };
+    let got = gather_offline(&bios, &systems, &cache, None, 20);
+    store_gathered(&mut f.db, &g[1], &got, 20, false).unwrap();
+    assert_eq!(f.db.game_variants(&g[1]).unwrap().0, vec![Variant::NotGame]);
+}
+
+#[test]
+fn gather_without_canonical_writes_no_nointro_row() {
+    let cache = Cache::in_memory().unwrap();
+    let systems = SystemDb::builtin();
+    let mut f = fx();
+    sync(&mut f, vec![game("snes", "SFC/Foo (Hack).sfc", 1, 1)], 10);
+    let g = ids(&f, &["SFC/Foo (Hack).sfc"]).remove(0);
+    let keys = GameKeys {
+        system_id: "snes".into(),
+        canonical: None,
+        file_name: "Foo (Hack).sfc".into(),
+        file_title: "Foo".into(),
+        ..GameKeys::default()
+    };
+    let got = gather_offline(&keys, &systems, &cache, None, 20);
+    store_gathered(&mut f.db, &g, &got, 20, false).unwrap();
+    assert!(f.db.variant_rows(&g).unwrap().is_empty());
+    // The scan still labels it.
+    assert_eq!(f.db.game_variants(&g).unwrap().0, vec![Variant::Hack]);
+}

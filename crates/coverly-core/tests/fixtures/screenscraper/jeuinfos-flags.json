@@ -1,0 +1,20 @@
+{
+  "header": { "APIversion": "2.0", "success": "true" },
+  "response": {
+    "jeu": {
+      "id": "40112",
+      "notgame": "true",
+      "noms": [{ "region": "wor", "text": "Flagged Game" }],
+      "systeme": { "id": "4", "text": "Super Nintendo" },
+      "rom": {
+        "romcrc": "12345678",
+        "beta": "0",
+        "demo": "0",
+        "proto": 0,
+        "trad": "1",
+        "hack": 1,
+        "unl": "nope"
+      }
+    }
+  }
+}
