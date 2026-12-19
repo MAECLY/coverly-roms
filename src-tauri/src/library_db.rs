@@ -735,9 +735,6 @@ impl AppState {
         self.remove_library_root(id)
     }
 
-    /// «Actualizar ruta» (A.2 D37): an offline or missing location now
-    /// lives at `path`; refused for a connected one and for a folder that
-    /// does not hold its files.
     /// «Actualizar ruta», step one (A.2 D48): what Coverly would check
     /// before pointing location `id` at `path`; nothing is written.
     /// `location-online` while it is connected; `root-invalid` as the
@@ -757,6 +754,9 @@ impl AppState {
         })
     }
 
+    /// «Actualizar ruta» (A.2 D37): an offline or missing location now
+    /// lives at `path`; refused for a connected one and for a folder that
+    /// does not hold its files.
     pub fn update_location_path(&self, id: &str, path: &str) -> Result<LibraryHomeView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
