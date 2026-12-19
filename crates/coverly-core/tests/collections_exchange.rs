@@ -222,6 +222,38 @@ fn esde_rom_path_prefix_replaces_placeholder() {
 }
 
 #[test]
+fn esde_skips_paths_with_control_characters() {
+    // A newline in a file name would end the line early and add a line of
+    // its own to the .cfg; any control character is left out and counted.
+    let f = fx();
+    let systems = SystemDb::builtin();
+    let ids = vec![
+        id(&f, 0, "SFC/Chrono Trigger (USA).sfc"),
+        id(&f, 0, "GBA/A/Twin.gba"),
+    ];
+    let mut games = f.db.export_games(&ids, &roots(&f), &systems).unwrap();
+    games[1].rel_in_system = "A/Twin.gba\n%ROMPATH%/snes/injected.sfc".into();
+    let (text, counts) = write_esde(&games, &esde(), &systems, &BTreeMap::new(), None);
+    assert_eq!(text, "%ROMPATH%/snes/Chrono Trigger (USA).sfc\n");
+    assert_eq!(counts.games, 1);
+    assert_eq!(counts.skipped_bad_path, 1);
+
+    // A control character in the ROM path prefix leaves every game out.
+    let ids = vec![id(&f, 0, "SFC/Chrono Trigger (USA).sfc")];
+    let games = f.db.export_games(&ids, &roots(&f), &systems).unwrap();
+    let (text, counts) = write_esde(
+        &games,
+        &esde(),
+        &systems,
+        &BTreeMap::new(),
+        Some("/sd/ROMs\r\nx"),
+    );
+    assert_eq!(text, "");
+    assert_eq!(counts.games, 0);
+    assert_eq!(counts.skipped_bad_path, 1);
+}
+
+#[test]
 fn esde_name_is_sanitised() {
     assert_eq!(esde_file_name("A/B:C*").as_deref(), Some("custom-ABC.cfg"));
     assert_eq!(
