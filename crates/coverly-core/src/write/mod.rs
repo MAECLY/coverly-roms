@@ -2459,6 +2459,165 @@ fn header_kind_group(path: &Path) -> (JobKind, Option<String>) {
     }
 }
 
+/// `path` moved from under `from` to the same place under `to`, compared
+/// component-wise (`/a/b extra` is not under `/a/b`); `None` when it is
+/// not under `from`.
+pub fn rebased_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let rest = path.strip_prefix(from).ok()?;
+    if rest.as_os_str().is_empty() {
+        Some(to.to_path_buf())
+    } else {
+        Some(to.join(rest))
+    }
+}
+
+/// The journal of not-undone job `job` and its bytes without a torn
+/// last line.
+fn journal_bytes(data_dir: &Path, job: &str) -> Result<(PathBuf, Vec<u8>), WriteError> {
+    if !valid_job_id(job) {
+        return Err(WriteError::Journal(format!("not a job id: {job}")));
+    }
+    let path = data_dir.join("jobs").join(format!("{job}.jsonl"));
+    let mut bytes = fs::read(&path).map_err(|e| map_io(e, &path))?;
+    if bytes.last().is_some_and(|&b| b != b'\n') {
+        let keep = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        bytes.truncate(keep);
+    }
+    Ok((path, bytes))
+}
+
+/// How many of the files paused job `job` wrote under `from` are at the
+/// same relative path under `to` with the bytes it wrote: `(found,
+/// sampled)`, at most `max` sampled (library A.2 §29, check 5). The
+/// latest line per target counts; a removed target is left out. Reads
+/// only.
+pub fn journal_written_sample(
+    data_dir: &Path,
+    job: &str,
+    from: &Path,
+    to: &Path,
+    max: usize,
+) -> Result<(usize, usize), WriteError> {
+    let (path, _) = journal_bytes(data_dir, job)?;
+    let (_, entries, _) = parse(&path)?;
+    let mut order: Vec<PathBuf> = Vec::new();
+    let mut last: HashMap<PathBuf, Option<String>> = HashMap::new();
+    for line in entries {
+        let Line::Entry {
+            target, op, sha1, ..
+        } = line
+        else {
+            continue;
+        };
+        let written = match op {
+            Op::Created | Op::Replaced { .. } => sha1,
+            Op::Removed { .. } => None,
+            _ => continue,
+        };
+        if !last.contains_key(&target) {
+            order.push(target.clone());
+        }
+        last.insert(target, written);
+    }
+    let mut sampled = 0;
+    let mut found = 0;
+    for target in order {
+        if sampled == max {
+            break;
+        }
+        let Some(Some(want)) = last.get(&target) else {
+            continue;
+        };
+        let Some(there) = rebased_path(&target, from, to) else {
+            continue;
+        };
+        sampled += 1;
+        if fs::read(&there).is_ok_and(|b| sha1_hex(&b).eq_ignore_ascii_case(want)) {
+            found += 1;
+        }
+    }
+    Ok((found, sampled))
+}
+
+/// Rewrites paused job `job`'s journal for a drive that came back at
+/// another mount point (library A.2 §29): every absolute path under
+/// `from` becomes the same relative path under `to`; everything else,
+/// unknown fields included, is kept. Refused when the journal's root is
+/// not `from`, it is undone, it holds an op this build does not know, or a
+/// line is bad (a torn last line is dropped). Atomic: the old journal or
+/// the new one. Returns how many paths changed.
+pub fn rebase_journal(
+    data_dir: &Path,
+    job: &str,
+    from: &Path,
+    to: &Path,
+) -> Result<usize, WriteError> {
+    if !from.is_absolute() {
+        return Err(WriteError::OutsideRoot(from.to_path_buf()));
+    }
+    if !to.is_absolute() {
+        return Err(WriteError::OutsideRoot(to.to_path_buf()));
+    }
+    let (path, bytes) = journal_bytes(data_dir, job)?;
+    let (header, entries, _) = parse(&path)?;
+    let Line::Header { root, .. } = header else {
+        unreachable!("parse returns a header first")
+    };
+    if root != from {
+        return Err(WriteError::Journal(format!(
+            "{} belongs to {}",
+            path.display(),
+            root.display()
+        )));
+    }
+    if let Some(why) = undo_refusal(&entries) {
+        return Err(WriteError::Journal(format!("{}: {why}", path.display())));
+    }
+    fn walk(v: &mut serde_json::Value, from: &Path, to: &Path, n: &mut usize) -> bool {
+        match v {
+            serde_json::Value::String(s) => {
+                let p = Path::new(s.as_str());
+                if !p.is_absolute() {
+                    return true;
+                }
+                match rebased_path(p, from, to) {
+                    None => true,
+                    Some(new) => match new.to_str() {
+                        Some(new) => {
+                            *s = new.to_string();
+                            *n += 1;
+                            true
+                        }
+                        None => false,
+                    },
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().all(|x| walk(x, from, to, n)),
+            serde_json::Value::Object(o) => o.values_mut().all(|x| walk(x, from, to, n)),
+            _ => true,
+        }
+    }
+    let mut out = Vec::with_capacity(bytes.len() + 64);
+    let mut changed = 0;
+    for raw in bytes.split(|&b| b == b'\n') {
+        if raw.trim_ascii().is_empty() {
+            continue;
+        }
+        let mut value: serde_json::Value = serde_json::from_slice(raw)
+            .map_err(|e| WriteError::Journal(format!("{}: {e}", path.display())))?;
+        if !walk(&mut value, from, to, &mut changed) {
+            return Err(WriteError::Journal(format!(
+                "{} is not a UTF-8 path",
+                to.display()
+            )));
+        }
+        serde_json::to_writer(&mut out, &value).map_err(|e| WriteError::Journal(e.to_string()))?;
+        out.push(b'\n');
+    }
+    atomic_write(&path, &out, &format!(".{job}.rebase.tmp"))?;
+    Ok(changed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
