@@ -787,16 +787,33 @@ impl AppState {
         Ok(UndoView::new(&report, entries))
     }
 
-    /// The open session, if entry `id` exists and no job is writing.
-    fn known_entry(&self, generation: u64, id: u32) -> Result<Arc<Session>, IpcError> {
+    /// The live session holding global entry `id` of the open library
+    /// `generation` and the entry's id inside it (library A.2 D27). An
+    /// entry on a disconnected location answers `location-offline`.
+    pub(crate) fn entry_session(
+        &self,
+        generation: u64,
+        id: u32,
+    ) -> Result<(Arc<Session>, u32), IpcError> {
+        let library = self.open_library(generation)?;
+        let (k, local) = library.slot_of(id).ok_or(IpcError::UnknownEntry(id))?;
+        let part = &library.slots[k].part;
+        match part.session() {
+            Some(s) if s.entries.get(local as usize).is_some() => Ok((Arc::clone(s), local)),
+            Some(_) => Err(IpcError::UnknownEntry(id)),
+            None => Err(IpcError::LocationOffline {
+                volume: part.location.label.clone(),
+            }),
+        }
+    }
+
+    /// The session of entry `id` and its id there, if it exists and no
+    /// job is writing.
+    fn known_entry(&self, generation: u64, id: u32) -> Result<(Arc<Session>, u32), IpcError> {
         if self.jobs.busy() {
             return Err(IpcError::JobRunning);
         }
-        let session = self.session(generation)?;
-        if session.entries.get(id as usize).is_none() {
-            return Err(IpcError::UnknownEntry(id));
-        }
-        Ok(session)
+        self.entry_session(generation, id)
     }
 
     /// [`Self::known_entry`], marked as the one writer of the library
@@ -806,12 +823,12 @@ impl AppState {
         &self,
         generation: u64,
         id: u32,
-    ) -> Result<(ManualWrite<'_>, Arc<Session>, Arc<FillConfig>), IpcError> {
+    ) -> Result<(ManualWrite<'_>, Arc<Session>, u32, Arc<FillConfig>), IpcError> {
         let writing = self.jobs.begin_manual()?;
-        let session = self.known_entry(generation, id)?;
+        let (session, local) = self.known_entry(generation, id)?;
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
-        Ok((writing, session, cfg))
+        Ok((writing, session, local, cfg))
     }
 
     fn picked(&self, generation: u64, id: u32, media: Media) -> Result<Plan, IpcError> {
@@ -838,7 +855,7 @@ impl AppState {
         opts: Option<CandidateOpts>,
     ) -> Result<Vec<CandidateView>, IpcError> {
         let opts = opts.unwrap_or_default();
-        let session = self.known_entry(generation, id)?;
+        let (session, local) = self.known_entry(generation, id)?;
         let kept = session.profile.slot(media).is_none();
         if kept && media.is_legacy() {
             return Err(IpcError::BadRequest(
@@ -860,7 +877,7 @@ impl AppState {
         let profile = cfg.settings.kept_profile(&session.profile, media);
         let mut plan = with_env(&cfg, |env| {
             let db = SystemDb::builtin();
-            let (scan, _) = subset_scan(&session, &[id]);
+            let (scan, _) = subset_scan(&session, &[local]);
             let art = resolve_art(&scan, &profile, &db, &[media]);
             let settings = FillSettings {
                 media: vec![media],
@@ -999,7 +1016,7 @@ impl AppState {
         candidate: u32,
         thumb: bool,
     ) -> Result<Vec<u8>, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let plan = self.picked(generation, id, media)?;
         let c = plan
             .items
@@ -1054,7 +1071,7 @@ impl AppState {
         media: Media,
         candidate: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let mut plan = self.picked(generation, id, media)?;
         let kept = self.picked_kept(generation, id, media);
         let chosen = plan
@@ -1066,7 +1083,7 @@ impl AppState {
                     .map(|c| (*c).clone())
             })
             .ok_or_else(|| IpcError::BadRequest(format!("no candidate {candidate}")))?;
-        let rom = session.entries[id as usize].rom.path.clone();
+        let rom = session.entries[local as usize].rom.path.clone();
         if kept {
             let choice = with_env(&cfg, |env| {
                 Ok(env.keep_candidate(&cfg.overrides_dir.join(CHOICES_DIR), &chosen)?)
@@ -1134,10 +1151,10 @@ impl AppState {
         media: Media,
         file: &Path,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let target = art_target(&session, id, media)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let target = art_target(&session, local, media)?;
         let bytes = read_capped(file)?;
-        let entry = &session.entries[id as usize];
+        let entry = &session.entries[local as usize];
         let sys = &session.systems[entry.system as usize];
         let rel_path = entry
             .rom
@@ -1172,8 +1189,8 @@ impl AppState {
         id: u32,
         media: Media,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let path = session.entries[id as usize]
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let path = session.entries[local as usize]
             .art
             .get(&media)
             .cloned()
@@ -1185,7 +1202,7 @@ impl AppState {
             &cfg.data_dir,
             &cfg.settings.manual_options(),
         )?;
-        self.forget_choice(&cfg, &session.entries[id as usize].rom.path, media);
+        self.forget_choice(&cfg, &session.entries[local as usize].rom.path, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -1259,9 +1276,9 @@ impl AppState {
         generation: u64,
         id: u32,
     ) -> Result<crate::library::extras::ExtrasView, IpcError> {
-        let session = self.session(generation)?;
-        let (game_dir, listing) = crate::library::extras::read_listing(&session, id)?;
-        let system = session.entries[id as usize].system_id.clone();
+        let (session, local) = self.entry_session(generation, id)?;
+        let (game_dir, listing) = crate::library::extras::read_listing(&session, local)?;
+        let system = session.entries[local as usize].system_id.clone();
         let listed = lock(&self.extras).store(generation, id, game_dir, listing);
         Ok(crate::library::extras::view(
             id,
@@ -1281,7 +1298,7 @@ impl AppState {
         rev: u64,
         index: u32,
     ) -> Result<crate::library::extras::ExtrasHandle, IpcError> {
-        self.session(generation)?;
+        self.open_library(generation)?;
         let listed = lock(&self.extras).get(generation, id, rev)?;
         crate::library::extras::handle(&listed, index)
     }
@@ -1298,7 +1315,7 @@ impl AppState {
         index: u32,
         scope: &tauri::scope::fs::Scope,
     ) -> Result<crate::library::extras_media::MediaView, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let handle = self.extras_handle(generation, id, rev, index)?;
         let (canon, view) =
             crate::library::extras_media::media_target(&handle, &session.root_canon)?;
@@ -1316,7 +1333,7 @@ impl AppState {
         rev: u64,
         index: u32,
     ) -> Result<crate::library::extras_media::TextView, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let handle = self.extras_handle(generation, id, rev, index)?;
         crate::library::extras_media::read_text(&handle, &session.root_canon)
     }
@@ -1330,7 +1347,7 @@ impl AppState {
         rev: u64,
         index: u32,
     ) -> Result<PathBuf, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let handle = self.extras_handle(generation, id, rev, index)?;
         crate::library::extras_media::open_target(&handle, &session.root_canon)
     }
@@ -1343,7 +1360,7 @@ impl AppState {
         rev: u64,
         index: u32,
     ) -> Result<PathBuf, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let handle = self.extras_handle(generation, id, rev, index)?;
         crate::library::extras_media::reveal_target(&handle, &session.root_canon)
     }
@@ -1509,12 +1526,12 @@ impl AppState {
         id: u32,
         request: u32,
     ) -> Result<GameDetailsView, IpcError> {
-        let session = self.session(generation)?;
+        let (session, local) = self.entry_session(generation, id)?;
         // The memo only saves reads: without it every header is read again.
         let cache = self.cache().ok();
         crate::library::details::game_details(
             &session,
-            id,
+            local,
             request,
             self.title_list.as_ref(),
             cache.as_ref(),
@@ -1529,8 +1546,8 @@ impl AppState {
         generation: u64,
         id: u32,
     ) -> Result<BTreeMap<String, String>, IpcError> {
-        let session = self.session(generation)?;
-        let (group, rel) = crate::library::revision_choice(&session, id)?;
+        let (session, local) = self.entry_session(generation, id)?;
+        let (group, rel) = crate::library::revision_choice(&session, local)?;
         let root = session.root.clone();
         let settings = self.edit(|s| {
             s.set_revision_default(&root, &group, &rel);
@@ -1548,9 +1565,9 @@ impl AppState {
     /// `WriteDenied` when nothing could be written and a write was refused
     /// (the read-only reason the panel shows).
     pub fn read_child_art(&self, generation: u64, id: u32) -> Result<ChildArtReadView, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let root = absolute_root(&session)?;
-        let entry = &session.entries[id as usize];
+        let entry = &session.entries[local as usize];
         let mut skipped = Vec::new();
         let mut inside: Vec<(u32, &Path)> = Vec::new();
         for (index, child) in entry.rom.children.iter().enumerate() {
@@ -1588,7 +1605,7 @@ impl AppState {
             job,
             written: u32::try_from(report.written.len()).unwrap_or(u32::MAX),
             skipped,
-            children: crate::library::entry_children(&session, id)?,
+            children: crate::library::entry_children(&session, local)?,
         })
     }
 
@@ -1770,14 +1787,14 @@ impl AppState {
         id: u32,
         systems: &SystemDb,
     ) -> Result<IdentityView, IpcError> {
-        let session = self.session(generation)?;
+        let (session, local) = self.entry_session(generation, id)?;
         let cache = self.cache()?;
         let cfg = self.fill_config();
         let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
         let overrides = Overrides::read(&cfg.overrides_dir.join(OVERRIDES_FILE));
         crate::library::identify::identify_entry(
             &session,
-            id,
+            local,
             systems,
             &cache,
             &http,
@@ -1795,7 +1812,7 @@ impl AppState {
         media: Media,
         query: &str,
     ) -> Result<Vec<CandidateView>, IpcError> {
-        let session = self.known_entry(generation, id)?;
+        let (session, local) = self.known_entry(generation, id)?;
         if session.profile.slot(media).is_none() {
             return Err(IpcError::BadRequest(
                 "this layout cannot store that media".into(),
@@ -1804,7 +1821,7 @@ impl AppState {
         let cfg = self.fill_config();
         let db = SystemDb::builtin();
         let system = db
-            .get(&session.entries[id as usize].system_id)
+            .get(&session.entries[local as usize].system_id)
             .ok_or(IpcError::UnknownEntry(id))?;
         let settings = cfg.settings.fill_settings();
         let found = with_env(&cfg, |env| {
@@ -1837,8 +1854,8 @@ impl AppState {
         child_index: u32,
         query: &str,
     ) -> Result<Vec<CandidateView>, IpcError> {
-        let session = self.known_entry(generation, id)?;
-        let entry = &session.entries[id as usize];
+        let (session, local) = self.known_entry(generation, id)?;
+        let entry = &session.entries[local as usize];
         if entry.rom.children.get(child_index as usize).is_none() {
             return Err(IpcError::UnknownChild(child_index));
         }
@@ -1895,7 +1912,7 @@ impl AppState {
         child_index: u32,
         candidate: u32,
     ) -> Result<Vec<u8>, IpcError> {
-        self.session(generation)?;
+        self.open_library(generation)?;
         let c = self.searched_child(generation, id, child_index, candidate)?;
         with_env(&self.fill_config(), |env| Ok(env.child_candidate_png(&c)?))
     }
@@ -1931,7 +1948,7 @@ impl AppState {
         media: Media,
         candidate: u32,
     ) -> Result<Vec<u8>, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let c = self.searched(generation, id, media, candidate)?;
         with_env(&self.fill_config(), |env| {
             Ok(env.candidate_image(&session.profile, &c)?.bytes)
@@ -1948,11 +1965,11 @@ impl AppState {
         media: Media,
         candidate: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let c = self.searched(generation, id, media, candidate)?;
-        let target = art_target(&session, id, media)?;
+        let target = art_target(&session, local, media)?;
         let root = absolute_root(&session)?;
-        let entry = &session.entries[id as usize];
+        let entry = &session.entries[local as usize];
         let sys = &session.systems[entry.system as usize];
         let rel_path = entry
             .rom
@@ -2002,8 +2019,8 @@ impl AppState {
         slot: ChildMedia,
         candidate: u32,
     ) -> Result<Vec<crate::library::view::ChildView>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let child = session.entries[id as usize]
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let child = session.entries[local as usize]
             .rom
             .children
             .get(child_index as usize)
@@ -2034,15 +2051,15 @@ impl AppState {
                 return Err(IpcError::BadRequest(format!("{why:?}: {}", shown())));
             }
         }
-        crate::library::entry_children(&session, id)
+        crate::library::entry_children(&session, local)
     }
 
     /// "Forget manual match": entry `id` is identified as before again.
     pub fn clear_identity_override(&self, generation: u64, id: u32) -> Result<(), IpcError> {
-        let session = self.known_entry(generation, id)?;
+        let (session, local) = self.known_entry(generation, id)?;
         forget_manual(
             &self.fill_config().overrides_dir,
-            &session.entries[id as usize].rom.path,
+            &session.entries[local as usize].rom.path,
         )
         .map(|_| ())
         .map_err(|e| IpcError::Io(e.to_string()))

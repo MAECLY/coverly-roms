@@ -777,8 +777,10 @@ pub async fn read_child_art_bytes(
     slot: coverly_core::art::children::ChildMedia,
 ) -> Result<tauri::ipc::Response, IpcError> {
     blocking(move || {
-        let session = app.state::<AppState>().session(generation)?;
-        crate::library::art::read_child_art_bytes(&session, entry_id, child_index, slot)
+        let (session, local) = app
+            .state::<AppState>()
+            .entry_session(generation, entry_id)?;
+        crate::library::art::read_child_art_bytes(&session, local, child_index, slot)
             .map(tauri::ipc::Response::new)
     })
     .await
@@ -792,8 +794,8 @@ pub fn reveal_entry(
     generation: u64,
     entry_id: u32,
 ) -> Result<(), IpcError> {
-    let session = state.session(generation)?;
-    let path = entry_path(&session, entry_id)?;
+    let (session, local) = state.entry_session(generation, entry_id)?;
+    let path = entry_path(&session, local)?;
     app.opener()
         .reveal_item_in_dir(path)
         .map_err(|e| IpcError::Io(e.to_string()))

@@ -1,0 +1,173 @@
+//! Entry commands on the merged library (library A.2 D27): a global id
+//! routes to its location's part; an entry on a disconnected location
+//! answers `location-offline` and nothing is read or written.
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use common::write;
+use coverly_core::identify::sniff::fixtures;
+use coverly_core::net::testing::png_bytes;
+use coverly_core::profiles::Media;
+use coverly_core::volumes::testing::FakeResolver;
+use coverly_roms_lib::error::IpcError;
+use coverly_roms_lib::jobs::FillConfig;
+use coverly_roms_lib::library::view::{ArtMark, LibraryView};
+use coverly_roms_lib::state::AppState;
+use tempfile::TempDir;
+
+struct Fx {
+    _tmp: TempDir,
+    base: PathBuf,
+    resolver: Arc<FakeResolver>,
+}
+
+impl Fx {
+    fn new() -> Fx {
+        let tmp = TempDir::new().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        fs::create_dir_all(base.join("ROMS")).unwrap();
+        let resolver = Arc::new(FakeResolver::new([(base.as_path(), "uuid:DISK")]));
+        Fx {
+            _tmp: tmp,
+            base,
+            resolver,
+        }
+    }
+
+    fn state(&self) -> AppState {
+        AppState::new(
+            self.base.join("config"),
+            FillConfig::new(self.base.join("cache"), self.base.join("data")),
+        )
+        .with_volume_resolver(self.resolver.clone())
+    }
+
+    fn main(&self) -> PathBuf {
+        self.base.join("ROMS")
+    }
+}
+
+fn pngs(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(root) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(pngs(&p));
+        } else if p.extension().is_some_and(|x| x == "png") {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// A library on `ROMS` (Alpha) and `Two` (Beta), opened.
+fn two_locations(f: &Fx) -> (AppState, LibraryView, PathBuf) {
+    let two = f.base.join("Two");
+    write(&f.main(), "GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    write(&two, "GBA/Beta (USA).gba", &fixtures::gba_tagged(2));
+    let st = f.state();
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[f.main().display().to_string()],
+    )
+    .unwrap();
+    st.add_library_root(&two.display().to_string()).unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    (st, view, two)
+}
+
+#[test]
+fn art_from_a_file_lands_in_the_entrys_own_location() {
+    let f = Fx::new();
+    let (st, view, two) = two_locations(&f);
+    let beta = view.entries.iter().find(|e| e.location == 1).unwrap();
+    assert_eq!(beta.id, 1, "after the main location's one entry");
+    let file = f.base.join("pick.png");
+    fs::write(&file, png_bytes(300, 300)).unwrap();
+    let updates = st
+        .set_entry_art_from_file(view.generation, beta.id, Media::Cover, &file)
+        .unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].id, beta.id, "answered with the global id");
+    assert_eq!(updates[0].art.cover, ArtMark::Present);
+    assert_eq!(pngs(&two).len(), 1, "written under the second location");
+    assert!(pngs(&f.main()).is_empty(), "nothing under the main one");
+    // Reading it back goes to the same part.
+    assert!(!st
+        .read_entry_art_with(view.generation, beta.id, Media::Cover, false)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn an_entry_on_a_disconnected_location_is_location_offline() {
+    let f = Fx::new();
+    let tiny = f.base.join("TinyExt");
+    write(&f.main(), "GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    write(
+        &tiny,
+        "Arcade/GBA/Delta (USA).gba",
+        &fixtures::gba_tagged(4),
+    );
+    f.resolver.mount(&tiny, "uuid:TINY");
+    let st = f.state();
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[f.main().display().to_string()],
+    )
+    .unwrap();
+    st.add_library_root(&tiny.join("Arcade").display().to_string())
+        .unwrap();
+    st.open_my_library(&mut |_| {}).unwrap();
+    f.resolver.unmount(&tiny);
+    fs::rename(&tiny, f.base.join("away")).unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let delta = view.entries.iter().find(|e| e.location == 1).unwrap();
+    let file = f.base.join("pick.png");
+    fs::write(&file, png_bytes(300, 300)).unwrap();
+    assert_eq!(
+        st.set_entry_art_from_file(view.generation, delta.id, Media::Cover, &file)
+            .unwrap_err(),
+        IpcError::LocationOffline {
+            volume: "TinyExt".into()
+        }
+    );
+    assert!(matches!(
+        st.read_entry_art_with(view.generation, delta.id, Media::Cover, false),
+        Err(IpcError::LocationOffline { .. })
+    ));
+    // The online entry still answers.
+    let alpha = view.entries.iter().find(|e| e.location == 0).unwrap();
+    assert!(st.game_details(view.generation, alpha.id, 1).is_ok());
+}
+
+#[test]
+fn an_id_past_the_last_location_is_unknown() {
+    let f = Fx::new();
+    let (st, view, _) = two_locations(&f);
+    let past = u32::try_from(view.entries.len()).unwrap();
+    assert_eq!(
+        st.game_details(view.generation, past, 1).unwrap_err(),
+        IpcError::UnknownEntry(past)
+    );
+}
+
+#[test]
+fn a_stale_generation_is_refused_before_routing() {
+    let f = Fx::new();
+    let (st, view, _) = two_locations(&f);
+    st.open_my_library(&mut |_| {}).unwrap();
+    assert_eq!(
+        st.game_details(view.generation, 1, 1).unwrap_err(),
+        IpcError::StaleLibrary
+    );
+}
