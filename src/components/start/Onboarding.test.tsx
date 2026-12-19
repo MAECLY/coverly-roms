@@ -105,14 +105,20 @@ describe('onboarding (library A.2 D50/D51)', () => {
     await click(within(lib).getByRole('button', { name: 'Continuar' }));
     expect(within(lib).getByText('Paso 2 de 3')).toBeInTheDocument();
     await click(within(lib).getByRole('button', { name: 'Elegir carpeta…' }));
-    expect(await within(lib).findByText('Paso 3 de 3')).toBeInTheDocument();
+    // The summary is still step 2: «Listo» is the only step 3.
+    expect(
+      await within(lib).findByText(
+        /Coverly solo escribe aquí cuando tú lo pides/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(lib).getByText('Paso 2 de 3')).toBeInTheDocument();
     expect(
       within(lib).getByRole('heading', { name: '~/Documents/ROMS' }),
     ).toHaveFocus();
     expect(within(lib).getByLabelText('Nombre')).toHaveValue('Mi biblioteca');
     expect(
       within(lib).getByText(
-        'Esta carpeta será tu ubicación principal: lo que importes irá aquí. No se mueve nada.',
+        'Esta carpeta será tu ubicación principal. No se mueve nada al crear la biblioteca.',
       ),
     ).toBeInTheDocument();
     await click(within(lib).getByRole('button', { name: 'Crear biblioteca' }));
@@ -160,7 +166,13 @@ describe('onboarding (library A.2 D50/D51)', () => {
     await click(
       within(lib).getByRole('button', { name: 'Usar ~/Documents/ROMS' }),
     );
-    expect(await within(lib).findByText('Paso 3 de 3')).toBeInTheDocument();
+    // The summary is still step 2: «Listo» is the only step 3.
+    expect(
+      await within(lib).findByText(
+        /Coverly solo escribe aquí cuando tú lo pides/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(lib).getByText('Paso 2 de 3')).toBeInTheDocument();
   });
 
   it('fresh_lists_systems_by_family_with_nothing_picked', async () => {
@@ -212,10 +224,20 @@ describe('onboarding (library A.2 D50/D51)', () => {
     );
     const shown = within(lib).getAllByRole('checkbox');
     expect(shown.length).toBeGreaterThan(0);
-    await click(within(lib).getByRole('button', { name: 'Elegir todos' }));
+    // With a search, the button says it picks only what is shown.
+    await click(
+      within(lib).getByRole('button', {
+        name: `Elegir los ${shown.length} visibles`,
+      }),
+    );
     expect(
       within(lib).getByText(`Sistemas elegidos: ${shown.length}`),
     ).toBeInTheDocument();
+    await click(within(lib).getByRole('button', { name: 'Quitar todos' }));
+    expect(within(lib).getByText('Sistemas elegidos: 0')).toBeInTheDocument();
+    expect(
+      within(lib).queryByRole('button', { name: 'Quitar todos' }),
+    ).not.toBeInTheDocument();
   });
 
   it('fresh_creates_folders_then_undo_removes_them', async () => {
@@ -279,7 +301,13 @@ describe('onboarding (library A.2 D50/D51)', () => {
       ),
     ).toBeInTheDocument();
     await click(within(lib).getByRole('button', { name: 'Ya tengo juegos' }));
-    expect(await within(lib).findByText('Paso 3 de 3')).toBeInTheDocument();
+    // The summary is still step 2: «Listo» is the only step 3.
+    expect(
+      await within(lib).findByText(
+        /Coverly solo escribe aquí cuando tú lo pides/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(lib).getByText('Paso 2 de 3')).toBeInTheDocument();
   });
 
   it('tour_with_a_library_explains_without_creating', async () => {

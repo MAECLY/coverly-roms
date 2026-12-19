@@ -3,6 +3,7 @@ import { useContext, useEffect, useId, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
@@ -132,14 +133,26 @@ export function OnboardingHave({
             </Button>
           )}
         </div>
-        <p
-          aria-live="polite"
-          className="m-0 min-h-5 truncate text-ui text-cr-text-secondary"
-        >
-          {reading && path
-            ? t('onboard.probing', { path: shortPath(path) })
-            : ''}
-        </p>
+        <div className="flex max-w-[28rem] flex-col gap-2">
+          <p
+            id={`${id}-probing`}
+            aria-live="polite"
+            className="m-0 min-h-5 truncate text-ui text-cr-text-secondary"
+          >
+            {reading && path
+              ? t('onboard.probing', { path: shortPath(path) })
+              : ''}
+          </p>
+          {reading && (
+            // The read has no count to show: an indeterminate bar says it
+            // is still working on a large folder.
+            <Progress
+              value={null}
+              size="sm"
+              aria-labelledby={`${id}-probing`}
+            />
+          )}
+        </div>
         {failureText && (
           <p role="alert" className="m-0 text-ui text-cr-danger">
             {failureText}
@@ -157,7 +170,8 @@ export function OnboardingHave({
   const more = probe.systems.length - shown.length;
   return (
     <form className="flex flex-col gap-5" onSubmit={(e) => void create(e)}>
-      <StepHeading step={3} title={shortPath(probe.path)} mono />
+      {/* Still step 2: «Listo» is the last step of both paths. */}
+      <StepHeading step={2} title={shortPath(probe.path)} mono />
       <p className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-ui text-cr-text-secondary">
         <span className="tabular-nums">
           {t('start.library.games', { n: n.format(probe.games) })}
@@ -214,6 +228,9 @@ export function OnboardingHave({
         )}
         <p className="m-0 text-cr-text-secondary">
           {t('onboard.summary.mainNote')}
+        </p>
+        <p className="m-0 text-cr-text-secondary">
+          {t('onboard.summary.touch')}
         </p>
       </div>
       {failureText && (
