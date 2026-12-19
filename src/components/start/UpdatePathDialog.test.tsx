@@ -89,6 +89,34 @@ describe('UpdatePathDialog', () => {
     ).toBeInTheDocument();
   });
 
+  it('a_drive_with_no_name_still_shows_its_identity', async () => {
+    vi.spyOn(useMyLibraryStore.getState(), 'checkPath').mockResolvedValue(
+      check({ same_volume: false, volume_label: null }),
+    );
+    dialog();
+    expect(
+      await screen.findByText(
+        'Otro disco, sin nombre. Es normal si lo formateaste o lo copiaste a otro.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('description_is_the_two_paths_only', async () => {
+    vi.spyOn(useMyLibraryStore.getState(), 'checkPath').mockResolvedValue(
+      check(),
+    );
+    dialog();
+    const dlg = screen.getByRole('alertdialog');
+    const described = document.getElementById(
+      dlg.getAttribute('aria-describedby') ?? '',
+    );
+    expect(described).toHaveTextContent(TINY.path);
+    expect(described).not.toHaveTextContent('Elegir otra carpeta…');
+    expect(
+      screen.getByRole('button', { name: 'Elegir otra carpeta…' }),
+    ).toBeInTheDocument();
+  });
+
   it('update_path_disabled_below_threshold', async () => {
     vi.spyOn(useMyLibraryStore.getState(), 'checkPath').mockResolvedValue(
       check({ found: 12, accepted: false }),

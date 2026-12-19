@@ -165,18 +165,23 @@ export function UpdatePathDialog({
           };
   const lines = check ? [sample(check)] : [];
   const volume = check?.volume_label ?? null;
-  if (check && volume)
+  // The drive's identity is always shown; a drive with no name says so.
+  if (check)
     lines.push(
       check.same_volume
         ? {
             tone: 'ok',
             icon: CircleCheck,
-            text: t('updatePath.sameVolume', { label: volume }),
+            text: volume
+              ? t('updatePath.sameVolume', { label: volume })
+              : t('updatePath.sameVolumeUnnamed'),
           }
         : {
             tone: 'info',
             icon: Info,
-            text: t('updatePath.otherVolume', { label: volume }),
+            text: volume
+              ? t('updatePath.otherVolume', { label: volume })
+              : t('updatePath.otherVolumeUnnamed'),
           },
     );
   const blocked = !check?.accepted || checking || saving;
@@ -205,38 +210,41 @@ export function UpdatePathDialog({
           >
             {t('updatePath.title', { label: location.label })}
           </AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 pt-1">
-              <dt className="text-ui text-cr-text-secondary">
-                {t('updatePath.before')}
-              </dt>
-              <dd
-                className="col-span-2 m-0 truncate font-mono text-caption text-cr-text"
-                title={location.path}
-              >
-                {location.path}
-              </dd>
-              <dt className="text-ui text-cr-text-secondary">
-                {t('updatePath.after')}
-              </dt>
-              <dd
-                className="m-0 truncate font-mono text-caption text-cr-text"
-                title={path}
-              >
-                {path || '—'}
-              </dd>
-              <dd className="m-0">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => void pickAgain()}
+          {/* The description is the two paths only; the button to pick
+              another folder sits beside it, outside. */}
+          <div className="flex items-end gap-3 pt-1">
+            <AlertDialogDescription asChild>
+              <dl className="m-0 grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
+                <dt className="text-ui text-cr-text-secondary">
+                  {t('updatePath.before')}
+                </dt>
+                <dd
+                  className="m-0 truncate font-mono text-caption text-cr-text"
+                  title={location.path}
                 >
-                  {t('updatePath.pickAgain')}
-                </Button>
-              </dd>
-            </dl>
-          </AlertDialogDescription>
+                  {location.path}
+                </dd>
+                <dt className="text-ui text-cr-text-secondary">
+                  {t('updatePath.after')}
+                </dt>
+                <dd
+                  className="m-0 truncate font-mono text-caption text-cr-text"
+                  title={path}
+                >
+                  {path || '—'}
+                </dd>
+              </dl>
+            </AlertDialogDescription>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              disabled={saving}
+              onClick={() => void pickAgain()}
+            >
+              {t('updatePath.pickAgain')}
+            </Button>
+          </div>
         </AlertDialogHeader>
 
         <section
