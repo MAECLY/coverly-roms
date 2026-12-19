@@ -433,7 +433,10 @@ impl AppState {
             return Err(IpcError::JobRunning);
         }
         let guard = self.jobs.begin_manual_owned()?;
-        let (session, local) = self.known_entry(generation, id)?;
+        if self.jobs.busy() {
+            return Err(IpcError::JobRunning);
+        }
+        let (session, local) = self.entry_for_write(generation, id)?;
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
         Ok((guard, session, local, cfg))

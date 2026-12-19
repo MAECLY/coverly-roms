@@ -104,6 +104,9 @@ pub struct AppState {
     /// Shared with a background Extras add, which refreshes the entry's
     /// counts when it ends (part D D13).
     session: Arc<Mutex<Option<Arc<OpenLibrary>>>>,
+    /// Wakes the location monitor when a write finds its drive gone
+    /// (library A.2 §6.2); nothing until the monitor starts.
+    nudge: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     config_dir: PathBuf,
     prefs: Mutex<Prefs>,
     /// Folders, endpoints and test timings; the settings complete it.
@@ -412,6 +415,7 @@ impl AppState {
         AppState {
             latest: AtomicU64::new(0),
             session: Arc::new(Mutex::new(None)),
+            nudge: Mutex::new(None),
             config_dir,
             prefs: Mutex::new(Prefs { settings, report }),
             jobs: JobManager::default(),
@@ -807,6 +811,39 @@ impl AppState {
         }
     }
 
+    /// Wakes the location monitor with `nudge` when a write finds its
+    /// location's drive gone.
+    pub fn set_monitor_nudge(&self, nudge: Arc<dyn Fn() + Send + Sync>) {
+        *lock(&self.nudge) = Some(nudge);
+    }
+
+    /// [`Self::entry_session`] for a write: the location's folder is
+    /// checked first; a drive gone since the last look marks its part
+    /// gone, wakes the monitor and answers `location-offline`.
+    pub(crate) fn entry_for_write(
+        &self,
+        generation: u64,
+        id: u32,
+    ) -> Result<(Arc<Session>, u32), IpcError> {
+        let (session, local) = self.entry_session(generation, id)?;
+        if !session.root.is_dir() {
+            let library = self.open_library(generation)?;
+            if let Some((k, _)) = library.slot_of(id) {
+                let part = &library.slots[k].part;
+                if part.set_gone() {
+                    log::info!("location «{}» gone during a write", part.location.label);
+                    if let Some(nudge) = lock(&self.nudge).clone() {
+                        nudge();
+                    }
+                }
+                return Err(IpcError::LocationOffline {
+                    volume: part.location.label.clone(),
+                });
+            }
+        }
+        Ok((session, local))
+    }
+
     /// The session of entry `id` and its id there, if it exists and no
     /// job is writing.
     fn known_entry(&self, generation: u64, id: u32) -> Result<(Arc<Session>, u32), IpcError> {
@@ -825,7 +862,10 @@ impl AppState {
         id: u32,
     ) -> Result<(ManualWrite<'_>, Arc<Session>, u32, Arc<FillConfig>), IpcError> {
         let writing = self.jobs.begin_manual()?;
-        let (session, local) = self.known_entry(generation, id)?;
+        if self.jobs.busy() {
+            return Err(IpcError::JobRunning);
+        }
+        let (session, local) = self.entry_for_write(generation, id)?;
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
         Ok((writing, session, local, cfg))

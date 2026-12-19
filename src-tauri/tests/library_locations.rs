@@ -171,3 +171,47 @@ fn a_stale_generation_is_refused_before_routing() {
         IpcError::StaleLibrary
     );
 }
+
+#[test]
+fn a_write_on_a_gone_location_marks_it_and_wakes_the_monitor() {
+    let f = Fx::new();
+    let (st, view, two) = two_locations(&f);
+    let nudged = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let n = Arc::clone(&nudged);
+    st.set_monitor_nudge(Arc::new(move || {
+        n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }));
+    fs::rename(&two, f.base.join("pulled")).unwrap();
+    let beta = view.entries.iter().find(|e| e.location == 1).unwrap();
+    let file = f.base.join("pick.png");
+    fs::write(&file, png_bytes(300, 300)).unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            st.set_entry_art_from_file(view.generation, beta.id, Media::Cover, &file)
+                .unwrap_err(),
+            IpcError::LocationOffline {
+                volume: view.locations[1].label.clone()
+            }
+        );
+    }
+    assert_eq!(nudged.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let library = st.open_library(view.generation).unwrap();
+    assert!(library.slots[1].part.is_gone());
+    assert!(!library.slots[0].part.is_gone());
+}
+
+#[test]
+fn a_refresh_rebuilds_only_its_part() {
+    let f = Fx::new();
+    let (st, view, _) = two_locations(&f);
+    let before = st.open_library(view.generation).unwrap();
+    st.refresh_entries(
+        view.generation,
+        &[1],
+        &coverly_core::systems::SystemDb::builtin(),
+    )
+    .unwrap();
+    let after = st.open_library(view.generation).unwrap();
+    assert!(Arc::ptr_eq(&before.slots[0].part, &after.slots[0].part));
+    assert!(!Arc::ptr_eq(&before.slots[1].part, &after.slots[1].part));
+}
