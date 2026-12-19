@@ -449,11 +449,18 @@ export function LibraryScreen() {
               view={view}
               entry={sheetEntry}
               onClose={closeSheet}
-              onEditArt={(media) => onOpenArt(sheetEntry.id, media)}
+              onEditArt={(media) => {
+                // The art workspace lives in the panel: back to the view
+                // with the panel open on that slot.
+                closeFullSheet();
+                onOpenArt(sheetEntry.id, media);
+              }}
             />
           )}
         </main>
-        {(docked || drawerOpen) && selected && (
+        {/* The full sheet takes the panel's room too: the panel would only
+            repeat the same facts beside it. */}
+        {(docked || drawerOpen) && selected && !sheetEntry && (
           <DetailDrawer
             view={view}
             entry={selected}
@@ -475,7 +482,9 @@ export function LibraryScreen() {
       </div>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}
-      {!((docked || drawerOpen) && selected) && <MiniPlayer variant="strip" />}
+      {!((docked || drawerOpen) && selected && !sheetEntry) && (
+        <MiniPlayer variant="strip" />
+      )}
       <StatusBar
         total={counts}
         shown={orphansOpen ? counts : shownCounts}

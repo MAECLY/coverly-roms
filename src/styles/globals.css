@@ -6206,8 +6206,8 @@ time {
   }
 }
 
-/* Full game sheet (tanda B §8.3): over the central area only, the sidebar
-   and panel stay usable. The background bleeds to the edges with only the
+/* Full game sheet (tanda B §8.3): over the central area, which takes the
+   panel's room while it is open; the sidebar stays usable. The background bleeds to the edges with only the
    logo on it; everything under it is quiet rows. */
 .game-sheet {
   position: absolute;
