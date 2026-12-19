@@ -31,12 +31,14 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 3. [Biblioteca](#3-biblioteca)
    - 3.1. [Fuentes de nombres y arte por title ID](#31-fuentes-de-nombres-y-arte-por-title-id)
    - 3.2. [Almacenamiento: ubicaciones y lo que ocupa cada juego](#32-almacenamiento-ubicaciones-y-lo-que-ocupa-cada-juego)
+   - 3.3. [Colecciones y vista general de la biblioteca](#33-colecciones-y-vista-general-de-la-biblioteca)
 4. [Sincronizar con dispositivos](#4-sincronizar-con-dispositivos)
 5. [Partidas guardadas (saves)](#5-partidas-guardadas-saves)
 6. [Organización y exportación para frontends](#6-organización-y-exportación-para-frontends)
 7. [Agradecimientos y créditos](#7-agradecimientos-y-créditos)
 8. [Integraciones (cuentas, claves y servicios)](#8-integraciones-cuentas-claves-y-servicios)
 9. [Rediseño del panel derecho (ficha del juego) con varios diseños](#9-rediseño-del-panel-derecho-ficha-del-juego-con-varios-diseños)
+10. [Una biblioteca en varios equipos de la red](#10-una-biblioteca-en-varios-equipos-de-la-red)
 
 ## Fallos conocidos
 
@@ -474,7 +476,7 @@ Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingS
 - [x] Importar a la biblioteca desde una carpeta o un dispositivo (copiar o mover, con deshacer), reutilizando Organizar y duplicados. (PR #67)
 - [ ] Ficha de juego con metadatos editables y fuentes nuevas (IGDB, MobyGames) además de las de arte.
 - [ ] Arte por juego en la biblioteca: guardar todos los tipos disponibles (huecos nuevos de 3.1). Elegir cuál usar en cada uno desde una galería, como el plugin de SteamGridDB en Decky, y que la elección no se pierda al volver a escanear. En la ficha, fondo a pantalla completa con el logo encima, como en el dashboard de PS5 o Xbox.
-- [ ] Colecciones manuales, inteligentes y favoritos; etiquetas.
+- [ ] Etiquetas libres por juego. Las colecciones manuales, inteligentes y los favoritos pasan a [§3.3](#33-colecciones-y-vista-general-de-la-biblioteca) (Miguel, 2026-12-19).
 - [ ] Estado del jugador y lectura de tiempo de juego donde exista.
 - [x] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas. (PR #67)
 - [ ] Exportar / importar la biblioteca y su base de datos.
@@ -692,9 +694,63 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
 - [ ] Verificar una ubicación: volver a leerla y marcar lo que falta o cambió.
 - [ ] Liberar espacio: sugerir duplicados, actualizaciones viejas y demos de juegos que ya están completos, siempre con confirmación y deshacer.
 - [ ] Ubicaciones desconectadas: sus juegos siguen listados con su tamaño, marcados como no disponibles.
-- [ ] Decidir con Miguel: ¿una sola ubicación por disco, como Steam, o varias carpetas en el mismo disco?
+- [x] Decidido con Miguel (2026-12-19): **una sola ubicación por disco, como Steam.** Varias carpetas del mismo disco como ubicaciones distintas serían difíciles de mantener y se verían mal; lo que haya en otras carpetas se **importa** a la ubicación de ese disco (copiar o mover, con deshacer, como ya hace Importar).
+- [ ] Aplicarlo: «Añadir ubicación» rechaza una carpeta de un disco que ya tiene ubicación, explica por qué y ofrece «Importar a {ubicación}» con esa carpeta; la guía de primer uso y la CLI (`coverly library location add`) dicen lo mismo. Bibliotecas que ya tengan dos ubicaciones en el mismo disco: se respetan, se avisa una vez y se ofrece importar una en la otra (nunca se fusionan solas).
 - [ ] Duplicados entre todas las ubicaciones conectadas en un mismo plan (hoy se abren en la principal o en la primera conectada; spec A.2 §5.6 y Q16).
 - [ ] Exportar la auditoría de todas las ubicaciones en un archivo: decidir si una columna `location` en el CSV o un archivo por ubicación (hoy usa la principal o la primera conectada y lo dice en el nombre; spec A.2 Q15).
+
+## 3.3. Colecciones y vista general de la biblioteca
+
+> **Dependencias:** depende de 3 (la biblioteca, el id estable de cada juego, D12) y aprovecha la tanda B (metadatos para las reglas: género, año, jugadores; arte ancho, fondo y logo para los estantes). Lo usa 4: un dispositivo puede seguir colecciones («lo que quiero en la Anbernic»). Idea de Miguel (2026-12-19), inspirada en las colecciones y la página de inicio de la biblioteca de Steam: se toma la idea, no su aspecto ni su nombre, y la interfaz se hace con /impeccable y /frontend-design. Sustituye a la parte de colecciones de la tanda C.
+>
+> Investigación con fuentes (Steam, Playnite, LaunchBox, RomM, ES-DE, GOG Galaxy, Plex, Apple Music): [`docs/02-research/collections-and-overview.md`](docs/02-research/collections-and-overview.md).
+
+**Lo que hay hoy:** la vista «Estantes» ya muestra filas horizontales con «Ver los N», pero solo una agrupación a la vez (sistema, carpeta…). No hay colecciones, favoritos, ocultos ni «añadidos recientemente», y la interfaz no recibe el id estable del juego (`EntryView.id` es un índice de sesión).
+
+**Ideas que se toman y fallos de Steam que se evitan:**
+
+- Una colección es una etiqueta, nunca una copia de archivos. Un juego puede estar en todas las que quiera.
+- Se guardan en la base de datos de la biblioteca, con deshacer y en la copia de seguridad (las de Steam se pierden porque viven en una caché opaca).
+- Las reglas de las inteligentes admiten «O» dentro de un campo y «no es» (Steam solo tiene «Y», la queja más repetida).
+- Los juegos de un disco desconectado siguen en sus colecciones, en gris.
+
+### Tareas
+
+Base:
+
+- [ ] Llevar el id estable del juego (`games.id`) a la interfaz, para que una colección no pierda juegos al volver a escanear, mover o cambiar de disco.
+- [ ] Colecciones manuales: crear, renombrar y borrar con deshacer; color o icono. Añadir desde el menú contextual, desde la selección múltiple («Añadir a colección…» con búsqueda y «Nueva colección…») y arrastrando al lateral.
+- [ ] Colecciones del sistema: **Favoritos** (estrella en la portada y en la ficha) y **Ocultos** (fuera de todas las vistas salvo con «Mostrar ocultos»). No se pueden borrar.
+- [ ] Colecciones inteligentes = un filtro guardado: sistema, género, región, idioma, año, ubicación, jugadores, arte que falta, favorito, estado del jugador (cuando exista). «Y» entre campos, «O» dentro de un campo y «no es», con el número de juegos en vivo mientras se edita. «Guardar este filtro como colección» desde la barra de filtros y «Convertir en manual».
+- [ ] Pestaña «Colecciones» en el lateral y una cuadrícula con todas las colecciones (mosaico de portadas o una portada elegida, número de juegos, icono en las inteligentes).
+- [ ] Agrupar por colección en las vistas que agrupan, con un grupo «Sin colección».
+- [ ] Orden propio por colección (nombre, sistema, año, añadido, última partida o manual); el orden manual, solo en las manuales.
+
+Vitrina (vista general de la biblioteca):
+
+- [ ] Un modo de la biblioteca con estantes: «Añadidos recientemente», «Favoritos», «Sin portada» y uno por cada colección fijada; «Seguir jugando» cuando haya estado del jugador. Añadir, quitar y reordenar estantes, cada uno con su orden. Reutiliza la vista «Estantes» y el arte ancho, el fondo y el logo de la tanda B.
+- [ ] Fijar una colección en el lateral.
+- [ ] Carpetas de colecciones, de un solo nivel, solo para agruparlas.
+- [ ] Exportar e importar colecciones: JSON (por id y hash, avisando de lo que no encuentre) y, para frontends, colecciones propias de ES-DE y listas `.lpl` de RetroArch (enlaza con §6).
+- [ ] Importar favoritos de RetroArch y ES-DE a Favoritos, con vista previa y nunca solo.
+
+Más adelante:
+
+- [ ] Reglas anidadas (cualquiera / todas) y límites («los 25 añadidos más recientes»).
+- [ ] Colecciones automáticas por saga, desarrolladora y editora (con los metadatos de la tanda B).
+- [ ] Bloque 4: un dispositivo sigue un conjunto de colecciones y la sincronización copia sus juegos.
+- [ ] Modo mando con las colecciones fijadas como pestañas.
+
+Decisiones de Miguel (2026-12-19, todas las opciones por defecto):
+
+1. Sin carpetas de colecciones al principio: colecciones planas y fijadas; las carpetas, cuando haya muchas.
+2. Una colección inteligente no se ordena a mano: se ofrece «Convertir en manual».
+3. Los ocultos desaparecen de todas las vistas, la búsqueda y los recuentos, salvo con «Mostrar ocultos».
+4. La vista general no es la de por defecto: se abre la última vista usada.
+5. Nombre de la vista general: **Vitrina** (en inglés, *Showcase*).
+6. Los dispositivos del bloque 4 siguen colecciones como origen de lo que se copia; el dispositivo nunca es dueño de las colecciones.
+
+**Tanda:** 3.3 va como una tanda propia justo después de la tanda B (usa sus metadatos y su arte), antes de la tanda C.
 
 ## 4. Sincronizar con dispositivos
 
@@ -987,3 +1043,70 @@ El panel derecho (`DetailDrawer`) ya tiene mucha información y va a tener más.
 - [ ] **H. Secciones a medida + barra de comandos:** mostrar, ocultar y reordenar (también con botones Subir/Bajar) con «Restablecer»; barra de comandos del panel (⌘K) con acciones y secciones.
 - [ ] Arreglos que valen para cualquier diseño: no mostrar «.» ni «0 B» en juegos que son carpetas (Type X), y abrir el taller de arte al elegir un hueco en vez de tenerlo siempre abierto.
 - [ ] Revisar diseños y secciones al terminar 3 y 3.1 (los datos cambian), y otra vez con 4, 5 y 6.
+
+
+## 10. Una biblioteca en varios equipos de la red
+
+> **Pedido y definido por Miguel el 2026-12-19.** No se empieza hasta que Miguel lo diga. **Dependencias:** necesita «Exportar / importar la biblioteca y su base de datos» (§3, la misma pieza que usan el cambio de principal y la adopción), el id estable de cada juego (§3, D12), y para la fase 2, mover juegos entre ubicaciones (§3.2). Lo completa el bloque 4: una consola conectada a cualquier equipo enlazado es un dispositivo de la biblioteca. Investigación con fuentes (Steam, RomM, Plex, Jellyfin, Roon, Kodi, Calibre, Lightroom, Playnite, LaunchBox, Syncthing, SQLite): [`docs/02-research/multi-computer-library.md`](docs/02-research/multi-computer-library.md).
+
+Una persona con varios equipos en casa (Mac, Windows, Linux) gestiona **una sola biblioteca** por la red. Un Coverly es el **equipo principal** y guarda la base de datos; los demás son **equipos enlazados**: ven y gestionan la misma biblioteca y sus discos pasan a ser ubicaciones (una por disco, §3.2). Todo dentro de la red de casa, sin nube ni puertos abiertos a internet.
+
+**Por qué un principal y no sincronizar:** nadie comparte el archivo de la base de datos entre equipos (Calibre y Lightroom lo prohíben, Playnite y LaunchBox no lo soportan, y SQLite recomienda dejarla en un equipo y que los demás le pidan los cambios). Sincronizar dos bibliotecas en las dos direcciones crea conflictos difíciles de explicar; el modelo que funciona es el de Roon, Plex o RomM: uno guarda, los demás piden.
+
+**Nombres:** «Equipo principal / Main computer», «Equipo enlazado / Linked computer», «Ubicación de {equipo}», «Adoptar biblioteca / Adopt library», «Enlazar un equipo», «Puede cambiar la biblioteca / Solo ver». Nunca «servidor», «núcleo» ni «maestro».
+
+### Fase 1: una biblioteca en varios equipos
+
+- [ ] Identidad de cada instalación (par de claves). Anuncio en la red local (mDNS) y «Conectar por dirección» como alternativa.
+- [ ] Enlazar con un código de un solo uso que caduca a los 5 minutos y un intercambio seguro de claves (PAKE), con un número de verificación a la vista. Solo el principal muestra el código. Lista de equipos enlazados, permisos y «Desenlazar».
+- [ ] Conexión cifrada con certificados fijados al enlazar. Puerto fijo por defecto y configurable. Reglas de cortafuegos en los instaladores (Windows: solo redes privadas), las claves de red local de macOS 15+ y el aviso de mDNS en Linux.
+- [ ] Equipo enlazado = cliente del principal: ve la biblioteca entera desde una copia local de solo lectura con cambios en vivo, y manda las órdenes al principal. Un aviso arriba: «Biblioteca de {equipo} · conectada».
+- [ ] Ubicaciones remotas: la clave pasa a ser (equipo, UUID del volumen). «Equipo apagado» y «disco desconectado» son estados distintos, los dos en gris y en solo lectura.
+- [ ] Trabajos remotos: rellenar arte, organizar y verificar se planean desde cualquier equipo y corren en el que tiene el disco, con progreso, pausa al momento, sin reanudar solos y con deshacer (las reglas de PR #70 y #72).
+- [ ] Principal apagado: los equipos enlazados ven la biblioteca en solo lectura, con «La biblioteca está en {equipo}, que está apagado. Puedes mirar, pero no cambiar nada.»
+- [ ] Cambiar el principal desde Ajustes › Equipos › «Hacer principal a este equipo»: comprobar (los dos encendidos, misma versión, sin trabajos), congelar el viejo y hacer copia completa sin claves, pasarla y verificarla, anunciar el nuevo con una época nueva, archivar la base de datos vieja sin abrirla. «Volver a hacer principal a {anterior}» mientras no haya cambios nuevos.
+- [ ] Principal roto: «El equipo principal no volverá» en un enlazado, desde una copia de seguridad (o la copia local, confirmando y mostrando de cuándo es), con época nueva. Si el viejo vuelve, ve uno más nuevo, deja de hacer de principal y ofrece adoptar lo que tenga de más.
+- [ ] El principal manda su última copia de seguridad a cada equipo enlazado (sin claves, mostrando cuánto ocupa).
+- [ ] La misma versión de Coverly en todos los equipos; si no coincide, se dice cuál actualizar.
+- [ ] Las claves y licencias de consola (`prod.keys`, `title.keys`, `.rap`, zRIF, `.tik`, `keys.txt`…) nunca viajan por la red; las cuentas y claves de API (SteamGridDB, ScreenScraper…) se quedan en el principal y no se copian a los enlazados.
+
+### Fase 2
+
+- [ ] Adoptar la biblioteca de otro equipo, una sola vez:
+  - vista previa antes de nada: juegos nuevos, juegos que ya están (con dónde está cada copia) y conflictos;
+  - el mismo juego se reconoce por su contenido (hash, serial o title ID), nunca por el nombre; el mismo juego en dos equipos es un juego con dos copias, no un duplicado que borrar; los ids de la otra biblioteca se guardan como alias;
+  - lo editado a mano gana a lo descargado; si los dos lo editaron, gana el principal y el otro valor queda en el historial, con una pantalla de revisión antes de aplicar;
+  - colecciones: se juntan por nombre; una inteligente con otras reglas entra como «{nombre} ({equipo})»;
+  - estado del jugador: jugado si lo está en cualquiera, el mayor tiempo de juego, y la valoración del principal si difiere;
+  - los archivos no se mueven: los discos del otro equipo pasan a ser ubicaciones;
+  - copia de seguridad antes y «Deshacer adopción», que deja la otra biblioteca intacta (solo se leyó).
+- [ ] Copiar o mover juegos entre equipos (amplía mover entre ubicaciones de §3.2): espacio comprobado antes, cada archivo verificado por hash, se puede reanudar y deshacer.
+- [ ] Coverly en segundo plano para compartir los discos de un equipo sin abrir la app, con un icono visible mientras está activo.
+- [ ] La pantalla «Almacenamiento» (§3.2) agrupa las ubicaciones por equipo.
+
+### Más adelante
+
+- [ ] Una consola o SD conectada a cualquier equipo enlazado aparece como dispositivo de la biblioteca y se sincroniza desde cualquiera (bloque 4).
+- [ ] Encender por red (Wake-on-LAN) el equipo que tiene un disco que hace falta.
+- [ ] Cambios pequeños sin el principal (favoritos, colecciones), en cola hasta que vuelva.
+- [ ] Transporte QUIC para copias más rápidas.
+
+### Decisiones de Miguel (2026-12-19, todas las opciones por defecto)
+
+1. Con el principal apagado, los demás solo miran: no se cambia nada.
+2. Solo el principal enlaza equipos nuevos, que empiezan en «Solo ver»; Miguel les da «Puede cambiar la biblioteca».
+3. Un equipo con «Puede cambiar» puede borrar o mover archivos de otro equipo, siempre a la papelera de ese equipo, registrado y con deshacer.
+4. Claves y licencias dentro de la carpeta de un juego que se mueve entre equipos: se saltan y se avisa; nunca viajan por la red. Revisión legal pendiente, junto a la del §2.
+5. Coverly en segundo plano al iniciar sesión: apagado; se propone al enlazar.
+6. Ascender un enlazado con su copia local si el principal murió: sí, solo confirmando y mostrando de cuándo es; mejor una copia de seguridad real si existe.
+7. El principal manda su última copia de seguridad a los enlazados, sin claves.
+8. Al adoptar: lo manual gana; si los dos son manuales, gana el principal y el otro queda en el historial, con revisión antes.
+9. Dos bibliotecas separadas en la misma red: se permiten, pero primero se ofrece «Unirse» o «Adoptar».
+10. No se escucha en redes que Windows marca como públicas; se explica cómo marcarla como privada.
+11. Enlazar con código de un solo uso e intercambio seguro de claves, con número de verificación a la vista.
+12. Móviles y tabletas como cliente: fuera de este item; el protocolo lleva versión para poder añadirlos.
+13. Puerto fijo por defecto y configurable.
+
+### Orden
+
+1. Exportar e importar la biblioteca (§3). 2. Identidad y enlazar. 3. Cliente de solo lectura. 4. Ubicaciones remotas. 5. Trabajos remotos. 6. Cambiar el principal y recuperarse de uno roto. 7. Fase 2: adoptar, mover entre equipos (después de §3.2), segundo plano. 8. Bloque 4 en equipos enlazados y Wake-on-LAN.
