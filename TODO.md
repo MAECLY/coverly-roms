@@ -14,7 +14,7 @@ El detalle está en `RELEASING.md` y `docs/TRACKER.md`:
 - [ ] Copia de seguridad fuera del Mac de `~/.coverly-release/updater.key` y su contraseña (responsable: Miguel).
 - [ ] Credenciales de SteamGridDB y ScreenScraper para las pruebas reales (responsable: Miguel). SteamGridDB hecho el 2026-12-18: la clave de Miguel pasó las pruebas reales de `tests/real_m6.rs` (resultados en el §4.1 de la spec de huecos de arte); falta ScreenScraper.
 - [ ] Pruebas manuales de la app Tauri en macOS, Windows y Linux, y en la consola real (M2-12) (responsable: Miguel).
-- [ ] Pruebas manuales en un Windows real (x64 y, si hay, ARM): identidad del volumen por GUID y cambio de letra, el bloqueo de importación, la vista sin conexión, la galería con SteamGridDB, el instalador y WebView2 en ARM, y la detección en vivo de A.2 cuando llegue. Lista con pasos y resultados esperados: [`docs/07-build-and-release/windows-manual-tests.md`](docs/07-build-and-release/windows-manual-tests.md) (responsable: Miguel).
+- [ ] Pruebas manuales en un Windows real (x64 y, si hay, ARM): identidad del volumen por GUID y cambio de letra, el bloqueo de importación, la vista sin conexión, la galería con SteamGridDB, el instalador y WebView2 en ARM (y si el de ARM64 sustituye al de x64), y la detección en vivo de A.2 cuando llegue. Lista con pasos y resultados esperados: [`docs/07-build-and-release/windows-manual-tests.md`](docs/07-build-and-release/windows-manual-tests.md) (responsable: Miguel).
 - [ ] Enviar a SteamGridDB la consulta sobre el uso de la API, la clave propia de Coverly y el id de `eshop`: [`docs/09-legal/steamgriddb-request.md`](docs/09-legal/steamgriddb-request.md) (responsable: Miguel).
 
 ## Roadmap
@@ -601,6 +601,7 @@ Tareas:
     - [x] muOS: `splash/` es su hueco de fondo.
     - [x] «Quitar» en una imagen que solo guarda Coverly sigue sin poder deshacerse, con el aviso del diálogo (aprobado por Miguel).
     - [x] Windows: lista de pruebas manuales en [`docs/07-build-and-release/windows-manual-tests.md`](docs/07-build-and-release/windows-manual-tests.md).
+    - [x] Revisión (2026-12-19): el recorte a 16:9 también se aplica al elegir un fondo en la galería y en su vista previa; «Enteros» muestra la imagen completa en la ficha (antes era una franja 3:1); la lista de Windows comprueba lo que la CLI enseña de verdad, explica cómo bajar la CLI y añade la prueba de ARM64 sobre x64.
 
 - [ ] **Redump y No-Intro** para identificar por hash o serial. No tocar la sección de claves de disco de Redump.
 - [ ] **IGDB** como proveedor opcional con la clave del propio usuario, igual que SteamGridDB.

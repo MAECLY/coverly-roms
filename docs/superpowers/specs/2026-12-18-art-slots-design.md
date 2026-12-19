@@ -901,12 +901,20 @@ Implemented on `feat/art-followups`:
 3. **New types off by default (Q2): confirmed.** Pinned by
    `settings_file::new_art_types_stay_off_in_fills_by_default`.
 4. **Backgrounds (Q6): both, as a setting.** `art.backgrounds` =
-   `contain` (default, «Fondos: completos (encajar)», the behaviour of
-   D9) or `crop-16x9` («Recortar a 16:9»). The crop is a new
+   `contain` (default, «Fondos: Enteros» / "Whole", the behaviour of
+   D9) or `crop-16x9` («Recortados a 16:9 (centro)» / "Cropped to 16:9
+   (centre)"; renamed from «Completos (encajar)» / «Recortar a 16:9» in
+   review, the old words did not say what changes). The crop is a new
    `Fit::Crop { w, h }` (centre crop to the ratio, then contained, never
    upscaled) used only when a background slot is written (fills, the
-   panel's manual writes) and in the panel header band, which becomes
-   16:9. Every built-in background slot (ES-DE `fanart/`, Batocera
+   panel's manual writes, and a background picked in the gallery:
+   `FillEnv::apply_candidate` takes `fit`, `background_fit` and
+   `jpeg_quality` from `ManualOptions`), in the gallery preview
+   (`candidate_image` previews with the same fit) and in the panel header
+   band, which becomes 16:9. With `contain` the band takes the loaded
+   image's own ratio (never taller than 16:9, letterboxed past that) and
+   shows it whole (`object-fit: contain`); before the review fix it was a
+   fixed 3:1 cover crop, so «whole» was not whole in the panel. Every built-in background slot (ES-DE `fanart/`, Batocera
    `-fanart`, muOS `splash/`, the Coverly library) has the 16:9 default
    box, so the setting covers all of them. Non-destructive: the art
    store keeps the downloaded original, kept choices stay whole (D26),
@@ -926,3 +934,21 @@ Implemented on `feat/art-followups`:
    view, the gallery and SteamGridDB, the installer and WebView2 on ARM,
    and placeholders for A.2's live drive detection:
    [`docs/07-build-and-release/windows-manual-tests.md`](../../07-build-and-release/windows-manual-tests.md).
+
+### 17.1 Review fixes (2026-12-19)
+
+- **Gallery picks ignored the background fit.** `apply_candidate` built
+  its `ApplyOptions` from the defaults, so «Cropped to 16:9» wrote a
+  picked 1920×620 hero whole. It now passes the settings' fits and JPEG
+  quality; `fill_env::a_background_picked_in_the_gallery_follows_the_fondos_setting`
+  pins the 1102×620 write and preview.
+- **The panel's «whole» band was a 3:1 crop.** Fixed as described in
+  item 4, with plainer option names.
+- **Windows checklist.** Steps that read a volume id and a weak flag
+  from `coverly library status --json` (it prints neither) now check the
+  root's `id` staying the same across a letter change; the CLI download
+  (`coverly_<V>_windows_{x64,arm}.exe`, not shipped with the installer)
+  is step 0.4; the second-import refusal is exit code 1 with the CLI's
+  own text; installer names follow the release-names spec; and step 6.6
+  covers the unverified ARM64-over-x64 in-place replacement (release-names
+  D7, §10).
