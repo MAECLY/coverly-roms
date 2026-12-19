@@ -19,17 +19,46 @@ pub enum ArtMark {
     Present,
     Missing,
     Unsupported,
+    /// The layout has no slot for it, but the user kept an image in
+    /// Coverly (art slots spec D26).
+    Kept,
 }
 
-/// State of every media for one entry.
+/// State of every media for one entry. The five new media are left out
+/// when the layout has no slot and nothing is kept (an old entry keeps its
+/// shape).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ArtMarks {
     pub cover: ArtMark,
     pub screenshot: ArtMark,
     pub title: ArtMark,
+    #[serde(rename = "cover-wide", skip_serializing_if = "Option::is_none")]
+    pub cover_wide: Option<ArtMark>,
+    #[serde(rename = "cover-square", skip_serializing_if = "Option::is_none")]
+    pub cover_square: Option<ArtMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<ArtMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<ArtMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ArtMark>,
 }
 
 impl ArtMarks {
+    /// Only the three legacy marks (the five new ones left out).
+    pub fn legacy(cover: ArtMark, screenshot: ArtMark, title: ArtMark) -> ArtMarks {
+        ArtMarks {
+            cover,
+            screenshot,
+            title,
+            cover_wide: None,
+            cover_square: None,
+            background: None,
+            logo: None,
+            icon: None,
+        }
+    }
+
     /// Marks from the core's art states (absent media are unsupported).
     pub fn from_states(states: &BTreeMap<Media, ArtState>) -> ArtMarks {
         let mark = |media: Media| match states.get(&media) {
@@ -37,11 +66,51 @@ impl ArtMarks {
             Some(ArtState::Missing) => ArtMark::Missing,
             _ => ArtMark::Unsupported,
         };
+        let new = |media: Media| Some(mark(media)).filter(|m| *m != ArtMark::Unsupported);
         ArtMarks {
-            cover: mark(Media::Cover),
-            screenshot: mark(Media::Screenshot),
-            title: mark(Media::Title),
+            cover_wide: new(Media::CoverWide),
+            cover_square: new(Media::CoverSquare),
+            background: new(Media::Background),
+            logo: new(Media::Logo),
+            icon: new(Media::Icon),
+            ..ArtMarks::legacy(
+                mark(Media::Cover),
+                mark(Media::Screenshot),
+                mark(Media::Title),
+            )
         }
+    }
+
+    /// The mark of `media` (`Unsupported` for a new media left out).
+    pub fn get(&self, media: Media) -> ArtMark {
+        let opt = |m: Option<ArtMark>| m.unwrap_or(ArtMark::Unsupported);
+        match media {
+            Media::Cover => self.cover,
+            Media::Screenshot => self.screenshot,
+            Media::Title => self.title,
+            Media::CoverWide => opt(self.cover_wide),
+            Media::CoverSquare => opt(self.cover_square),
+            Media::Background => opt(self.background),
+            Media::Logo => opt(self.logo),
+            Media::Icon => opt(self.icon),
+        }
+    }
+
+    /// Marks `media` as kept in Coverly when the layout cannot store it.
+    pub fn set_kept(&mut self, media: Media) {
+        if self.get(media) != ArtMark::Unsupported {
+            return;
+        }
+        let slot = match media {
+            Media::CoverWide => &mut self.cover_wide,
+            Media::CoverSquare => &mut self.cover_square,
+            Media::Background => &mut self.background,
+            Media::Logo => &mut self.logo,
+            Media::Icon => &mut self.icon,
+            // Legacy media are never kept (D26).
+            Media::Cover | Media::Screenshot | Media::Title => return,
+        };
+        *slot = Some(ArtMark::Kept);
     }
 }
 

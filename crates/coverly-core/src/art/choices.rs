@@ -241,6 +241,20 @@ impl ArtChoices {
         Some(removed)
     }
 
+    /// Forgets the pin of a slot and its previous one (another image was
+    /// written there by hand or the art was removed).
+    pub fn clear(&mut self, rom: &Path, media: Media) -> bool {
+        let key = rom_key(rom);
+        let Some(g) = self.entries.get_mut(&key) else {
+            return false;
+        };
+        let removed = g.slots.remove(&media).is_some();
+        if g.is_empty() {
+            self.entries.remove(&key);
+        }
+        removed
+    }
+
     /// Sets (or clears) the SteamGridDB game the user picked.
     pub fn set_sgdb_game(&mut self, rom: &Path, game: Option<SgdbGameRef>) {
         let key = rom_key(rom);

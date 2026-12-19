@@ -95,11 +95,7 @@ fn rust_serialises_the_shared_sample() {
             size: 1_048_576,
             mtime: 1_700_000_000,
             regions: vec![Region::Usa],
-            art: ArtMarks {
-                cover: ArtMark::Present,
-                screenshot: ArtMark::Unsupported,
-                title: ArtMark::Unsupported,
-            },
+            art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
             content: GameContent::default(),
         }],
         warnings: vec![WarningView {
@@ -176,6 +172,12 @@ fn rust_serialises_the_shared_sample() {
                 votes: Some(Votes { up: 8, down: 1 }),
                 origin: Some("game 5248 · grid 80211".into()),
                 reason: Some(PickReason::Votes { score: 7, next: 2 }),
+                has_thumb: false,
+                style: None,
+                size: None,
+                animated: false,
+                author: None,
+                language: None,
             }],
             replaces_existing: false,
             decision: Some(Decision::Pick { candidate: 0 }),
@@ -190,7 +192,7 @@ fn rust_serialises_the_shared_sample() {
             generation: 3,
             entries: vec![EntryArtUpdate {
                 id: 0,
-                art: ArtMarks { cover: ArtMark::Present, screenshot: ArtMark::Unsupported, title: ArtMark::Unsupported },
+                art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
                 addons: None,
             }],
         },
@@ -219,6 +221,34 @@ fn rust_serialises_the_shared_sample() {
         "update_progress": UpdateProgressEvent { downloaded: 512, total: Some(1024) },
         "update_install": UpdateInstallView { restart_required: true },
         "volume": Volume { path: "/Volumes/SD".into(), name: "SD".into() },
+        "art_marks_all": ArtMarks {
+            cover_wide: Some(ArtMark::Present),
+            cover_square: Some(ArtMark::Missing),
+            background: Some(ArtMark::Missing),
+            logo: Some(ArtMark::Kept),
+            icon: Some(ArtMark::Present),
+            ..ArtMarks::legacy(ArtMark::Present, ArtMark::Missing, ArtMark::Unsupported)
+        },
+        "art_marks_legacy": ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
+        "gallery_candidate": coverly_roms_lib::jobs::view::CandidateView {
+            index: 3,
+            source: "steamgriddb".into(),
+            name: "Golden Sun".into(),
+            regions: vec![],
+            kind: MatchKind::TitleExact,
+            score: 95,
+            confidence: 0.5,
+            votes: Some(Votes { up: 12, down: 0 }),
+            origin: Some("game 5248 · grid 7001 · 800x310 custom".into()),
+            reason: None,
+            has_thumb: true,
+            style: Some("custom".into()),
+            size: Some((800, 310)),
+            animated: true,
+            author: Some("Pixel Smith".into()),
+            language: Some("en".into()),
+        },
+        "sgdb_game": coverly_roms_lib::state::SgdbGameView { id: 5248, name: "Golden Sun".into(), year: Some(2001), verified: true, current: true },
         "pick_reasons": [PickReason::Only, PickReason::Consensus { count: 3, next: 1 }, PickReason::SourceOrder { source: "libretro".into() }, PickReason::EmbeddedFirst, PickReason::Region { rom: true }, PickReason::User],
     });
     let expected: Value =
@@ -272,6 +302,25 @@ fn rust_reads_the_shared_requests() {
     assert_eq!(filters.len(), 4);
     let formats: Vec<ExportFormat> = serde_json::from_value(req["export_formats"].clone()).unwrap();
     assert_eq!(formats, vec![ExportFormat::Csv, ExportFormat::Json]);
+    let opts: coverly_roms_lib::state::CandidateOpts =
+        serde_json::from_value(req["candidate_opts"].clone()).unwrap();
+    assert_eq!((opts.page, opts.style.as_deref()), (Some(1), Some("white")));
+    let by_id: coverly_roms_lib::state::SgdbGamePick =
+        serde_json::from_value(req["sgdb_game_pick_id"].clone()).unwrap();
+    assert_eq!(
+        by_id,
+        coverly_roms_lib::state::SgdbGamePick::Id { id: 5248 }
+    );
+    let by_steam: coverly_roms_lib::state::SgdbGamePick =
+        serde_json::from_value(req["sgdb_game_pick_steam"].clone()).unwrap();
+    assert_eq!(
+        by_steam,
+        coverly_roms_lib::state::SgdbGamePick::Steam {
+            steam: "620".into()
+        }
+    );
+    let media: Vec<Media> = serde_json::from_value(req["art_media"].clone()).unwrap();
+    assert_eq!(media, Media::ALL);
 }
 
 /// The profile and keychain shapes added in M5 (Task 11 moves them into
@@ -2329,11 +2378,7 @@ fn game_content_entries_match_the_shared_sample() {
         size: 2_000_000,
         mtime: 1_700_000_000,
         regions: vec![],
-        art: ArtMarks {
-            cover: ArtMark::Present,
-            screenshot: ArtMark::Unsupported,
-            title: ArtMark::Unsupported,
-        },
+        art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
         content,
     };
     let game = entry(
@@ -2768,11 +2813,7 @@ fn extras_write_views_match_the_shared_sample() {
         generation: 3,
         entries: vec![EntryArtUpdate {
             id: 7,
-            art: ArtMarks {
-                cover: ArtMark::Present,
-                screenshot: ArtMark::Missing,
-                title: ArtMark::Unsupported,
-            },
+            art: ArtMarks::legacy(ArtMark::Present, ArtMark::Missing, ArtMark::Unsupported),
             addons: Some(FolderCountsView {
                 mods: 0,
                 cheats: 1,

@@ -30,6 +30,9 @@ use crate::systems::{System, SystemDb};
 /// other sources.
 /// Gathered candidate lists (4: candidates carry thumbnails, styles and
 /// sizes; art slots spec D24).
+/// Images listed per source and game in a fill (D22).
+pub const DEFAULT_MAX_ASSETS: usize = 5;
+
 pub const CANDIDATES_NS: &str = "candidates-4";
 const NS: &str = CANDIDATES_NS;
 
@@ -139,7 +142,7 @@ impl Default for GatherOptions {
             consensus: false,
             refresh: false,
             ttl_secs: INDEX_TTL_SECS,
-            max_assets: 5,
+            max_assets: DEFAULT_MAX_ASSETS,
             ext_ids: std::collections::BTreeMap::new(),
         }
     }

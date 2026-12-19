@@ -105,6 +105,9 @@ pub struct FillSettings {
     pub overrides_dir: Option<PathBuf>,
     /// What SteamGridDB is asked for (styles, animated, content filters).
     pub sgdb: crate::settings::SgdbSettings,
+    /// Most images listed per source and game (5 for fills, 50 for the
+    /// gallery, D22).
+    pub max_assets: usize,
 }
 
 impl Default for FillSettings {
@@ -128,6 +131,7 @@ impl Default for FillSettings {
             index_ttl_secs: INDEX_TTL_SECS,
             overrides_dir: None,
             sgdb: crate::settings::SgdbSettings::default(),
+            max_assets: crate::gather::DEFAULT_MAX_ASSETS,
         }
     }
 }
@@ -470,6 +474,7 @@ impl FillEnv<'_> {
             fuzzy: settings.fuzzy,
             ttl_secs: settings.index_ttl_secs,
             ext_ids,
+            max_assets: settings.max_assets.max(1),
             ..GatherOptions::default()
         };
         let gathered = gather(
@@ -732,6 +737,64 @@ impl FillEnv<'_> {
             chosen_at: crate::time::now_unix(),
             previous: None,
         })
+    }
+
+    /// The SteamGridDB source of this env with the user's settings, or
+    /// `None` without a usable key (no request is ever made then).
+    fn sgdb(&self, sgdb: &crate::settings::SgdbSettings) -> Option<SteamGridDbSource<'_>> {
+        let key = self
+            .keys
+            .steamgriddb
+            .clone()
+            .filter(|k| !k.expose().is_empty())?;
+        let cfg = SgdbConfig {
+            base: self.endpoints.steamgriddb.clone(),
+            ..SgdbConfig::default()
+        }
+        .with_settings(sgdb);
+        Some(SteamGridDbSource::new(
+            self.http,
+            self.cache,
+            Some(key),
+            cfg,
+        ))
+    }
+
+    /// One more page («Cargar más», D22) or one style of SteamGridDB images
+    /// of `game` for `media`; empty without a key.
+    pub fn sgdb_page(
+        &self,
+        sgdb: &crate::settings::SgdbSettings,
+        game: u64,
+        media: Media,
+        page: u8,
+        style: Option<&str>,
+    ) -> Result<Vec<Candidate>, ArtError> {
+        let Some(src) = self.sgdb(sgdb) else {
+            return Ok(Vec::new());
+        };
+        Ok(src.page(game, media, page, style)?)
+    }
+
+    /// SteamGridDB games for a title («No es este juego»); empty without
+    /// a key.
+    pub fn sgdb_games(&self, term: &str) -> Result<Vec<steamgriddb::SgdbGame>, ArtError> {
+        let Some(src) = self.sgdb(&crate::settings::SgdbSettings::default()) else {
+            return Ok(Vec::new());
+        };
+        Ok(src.games(&clean_query(term)?)?)
+    }
+
+    /// The SteamGridDB game behind an exact id; `None` without a key or
+    /// when SteamGridDB does not know it.
+    pub fn sgdb_resolve(
+        &self,
+        id: &crate::sources::ExtId,
+    ) -> Result<Option<steamgriddb::SgdbGame>, ArtError> {
+        let Some(src) = self.sgdb(&crate::settings::SgdbSettings::default()) else {
+            return Ok(None);
+        };
+        Ok(src.resolve(id)?)
     }
 
     /// Found candidate `c` re-encoded for a child's art slot (D11, «Buscar

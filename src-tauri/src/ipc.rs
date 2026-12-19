@@ -30,7 +30,7 @@ use crate::jobs::view::{
     JobHistoryView, JobItemView, JobProgressEvent, JobView, UndoView,
 };
 use crate::jobs::JobEvents;
-use crate::library::art::{entry_path, read_art_bytes};
+use crate::library::art::entry_path;
 use crate::library::refresh::EntryArtUpdate;
 use crate::library::view::{LibrarySettingsView, LibraryView, RecentView};
 use crate::organize::view::{
@@ -41,7 +41,7 @@ use crate::organize::OrganizeEvents;
 use crate::prefs::{credit_url, link_url, LinkId, SettingsUpdateView, SettingsView};
 use crate::profiles::{ProfileInfoView, ProfilePreviewView, ProfileSaveView};
 use crate::sources::SourceInfoView;
-use crate::state::AppState;
+use crate::state::{AppState, CandidateOpts, SgdbGamePick, SgdbGameView};
 use crate::update::{
     job_blocks_update, CheckTrigger, UpdateCheckView, UpdateInstallView, UpdateManager,
     UpdateProgressEvent,
@@ -198,8 +198,9 @@ pub async fn read_art(
     media: Media,
 ) -> Result<tauri::ipc::Response, IpcError> {
     blocking(move || {
-        let session = app.state::<AppState>().session(generation)?;
-        read_art_bytes(&session, entry_id, media).map(tauri::ipc::Response::new)
+        app.state::<AppState>()
+            .read_entry_art(generation, entry_id, media)
+            .map(tauri::ipc::Response::new)
     })
     .await
 }
@@ -865,10 +866,11 @@ pub async fn entry_candidates(
     generation: u64,
     entry_id: u32,
     media: Media,
+    opts: Option<CandidateOpts>,
 ) -> Result<Vec<CandidateView>, IpcError> {
     blocking(move || {
         app.state::<AppState>()
-            .entry_candidates(generation, entry_id, media)
+            .entry_candidates(generation, entry_id, media, opts)
     })
     .await
 }
@@ -880,11 +882,63 @@ pub async fn entry_candidate_art(
     entry_id: u32,
     media: Media,
     candidate: u32,
+    thumb: Option<bool>,
 ) -> Result<tauri::ipc::Response, IpcError> {
     blocking(move || {
         app.state::<AppState>()
-            .entry_candidate_art(generation, entry_id, media, candidate)
+            .entry_candidate_art(
+                generation,
+                entry_id,
+                media,
+                candidate,
+                thumb.unwrap_or(false),
+            )
             .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+/// SteamGridDB games for a title («No es este juego»).
+#[tauri::command]
+pub async fn sgdb_games(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    query: Option<String>,
+) -> Result<Vec<SgdbGameView>, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .sgdb_games(generation, entry_id, query)
+    })
+    .await
+}
+
+/// Records (or forgets, with `null`) the SteamGridDB game of an entry.
+#[tauri::command]
+pub async fn set_sgdb_game(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    game: Option<SgdbGamePick>,
+) -> Result<Option<SgdbGameView>, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_sgdb_game(generation, entry_id, game)
+    })
+    .await
+}
+
+/// Drops the pinned image of a slot and restores the one before it.
+#[tauri::command]
+pub async fn clear_entry_choice(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    media: Media,
+) -> Result<Vec<EntryArtUpdate>, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .clear_entry_choice(generation, entry_id, media)
     })
     .await
 }

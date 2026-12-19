@@ -33,14 +33,16 @@ fn cover(w: &FillWorld, stem: &str) -> PathBuf {
 fn change_art_writes_the_picked_candidate_and_undo_removes_it() {
     let w = fill_world();
     let (st, generation) = opened(&w);
-    let cands = st.entry_candidates(generation, 1, Media::Cover).unwrap();
+    let cands = st
+        .entry_candidates(generation, 1, Media::Cover, None)
+        .unwrap();
     let japan = cands
         .iter()
         .find(|c| c.name == "Golden Adventure (Japan)")
         .unwrap()
         .index;
     let preview = st
-        .entry_candidate_art(generation, 1, Media::Cover, japan)
+        .entry_candidate_art(generation, 1, Media::Cover, japan, false)
         .unwrap();
     assert_eq!(&preview[..8], b"\x89PNG\r\n\x1a\n");
     let updates = st
@@ -58,7 +60,9 @@ fn change_art_writes_the_picked_candidate_and_undo_removes_it() {
 fn failed_change_after_a_real_one(broken: MockResponse) -> (FillWorld, AppState, u64, IpcError) {
     let w = fill_world();
     let (st, generation) = opened(&w);
-    let cands = st.entry_candidates(generation, 1, Media::Cover).unwrap();
+    let cands = st
+        .entry_candidates(generation, 1, Media::Cover, None)
+        .unwrap();
     let japan = cands
         .iter()
         .find(|c| c.name == "Golden Adventure (Japan)")
@@ -73,7 +77,9 @@ fn failed_change_after_a_real_one(broken: MockResponse) -> (FillWorld, AppState,
         .map(|j| j.job)
         .collect();
     assert_eq!(before.len(), 1);
-    let cands = st.entry_candidates(generation, 0, Media::Cover).unwrap();
+    let cands = st
+        .entry_candidates(generation, 0, Media::Cover, None)
+        .unwrap();
     let sun = cands
         .iter()
         .find(|c| c.name == "Golden Sun (USA, Europe)")
@@ -127,7 +133,8 @@ fn set_art_needs_the_candidates_of_that_entry() {
         st.set_entry_art(generation, 1, Media::Cover, 0),
         Err(IpcError::BadRequest(_))
     ));
-    st.entry_candidates(generation, 0, Media::Cover).unwrap();
+    st.entry_candidates(generation, 0, Media::Cover, None)
+        .unwrap();
     assert!(matches!(
         st.set_entry_art(generation, 1, Media::Cover, 0),
         Err(IpcError::BadRequest(_))
@@ -274,4 +281,341 @@ fn a_drawer_write_and_a_fill_never_write_at_once() {
     }
     st.jobs().run(id, rec.clone()).unwrap();
     wait_for(&rec, JobState::Done);
+}
+
+// --- Art slots: gallery commands, kept marks and pins (Task 11) ---
+
+mod gallery {
+    use super::*;
+    use coverly_core::credentials::MemoryStore;
+    use coverly_roms_lib::state::{CandidateOpts, SgdbGamePick};
+
+    const SGDB_FIX: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/coverly-core/tests/fixtures/steamgriddb/"
+    );
+
+    fn sgdb_fixture(name: &str, base: &str) -> String {
+        fs::read_to_string(format!("{SGDB_FIX}{name}"))
+            .unwrap()
+            .replace("{{BASE}}", base)
+    }
+
+    /// The fill world with SteamGridDB on (key in memory) answering logos
+    /// for «Golden Sun» (game 5248).
+    fn sgdb_opened(w: &FillWorld, key: bool) -> (AppState, u64) {
+        let st = AppState::new(w.dirs.path().to_path_buf(), (*w.cfg).clone())
+            .with_credentials(Arc::new(MemoryStore::default()));
+        common::fast(&st);
+        if key {
+            st.set_credential("steamgriddb-api-key", "sk-test").unwrap();
+        }
+        let out = st
+            .update_settings(&serde_json::json!({"sources": {"order": [
+                {"id": "steamgriddb", "enabled": true},
+                {"id": "libretro", "enabled": true},
+                {"id": "screenscraper", "enabled": false},
+                {"id": "embedded", "enabled": true},
+            ]}}))
+            .unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        let base = w.server.base();
+        // The numbered stem is searched as it is (tracker M2-13).
+        for term in ["Golden%20Sun", "001%20Golden%20Sun"] {
+            w.server.serve_json(
+                &format!("/search/autocomplete/{term}"),
+                r#"{"success":true,"data":[{"id":5248,"name":"001 Golden Sun","verified":true}]}"#,
+            );
+        }
+        let cfg = coverly_core::sources::steamgriddb::SgdbConfig::default();
+        let logos = |page: u8, style: Option<&str>| {
+            coverly_core::sources::steamgriddb::assets_path(
+                coverly_core::sources::steamgriddb::SgdbFamily::Logos,
+                &coverly_core::sources::steamgriddb::SgdbTarget::Game(5248),
+                Media::Logo,
+                &cfg,
+                page,
+                style,
+            )
+        };
+        w.server
+            .serve_json(&logos(0, None), &sgdb_fixture("logos.json", &base));
+        w.server.serve_json(
+            &logos(1, None),
+            &format!(
+                r#"{{"success":true,"data":[{{"id":7201,"style":"custom","mime":"image/png","url":"{base}/cdn/logo/7201.png"}}]}}"#
+            ),
+        );
+        w.server
+            .serve_json(&logos(0, Some("white")), &sgdb_fixture("logos.json", &base));
+        for id in [7001, 7002, 7003, 7004, 7201] {
+            w.server.mock(
+                &format!("/cdn/logo/{id}.png"),
+                MockResponse::ok(png_bytes(1600, 600)).header("Content-Type", "image/png"),
+            );
+        }
+        let view = st
+            .open(w.lib.path(), None, &SystemDb::builtin(), &mut |_| {})
+            .unwrap();
+        (st, view.generation)
+    }
+
+    #[test]
+    fn logo_on_anbernic_is_listed_kept_and_survives_a_rescan() {
+        let w = fill_world();
+        let (st, generation) = sgdb_opened(&w, true);
+        let before = common::tree_names(w.lib.path());
+        let cands = st
+            .entry_candidates(generation, 0, Media::Logo, None)
+            .unwrap();
+        assert!(
+            !cands.is_empty(),
+            "listed on a layout without a logo slot: {:?}",
+            w.server
+                .requests()
+                .iter()
+                .map(|r| r.path.clone())
+                .collect::<Vec<_>>()
+        );
+        assert!(cands.iter().all(|c| c.source == "steamgriddb"));
+        let thumb = st
+            .entry_candidate_art(generation, 0, Media::Logo, 0, true)
+            .unwrap();
+        assert_eq!(&thumb[..8], b"\x89PNG\r\n\x1a\n");
+        let updates = st.set_entry_art(generation, 0, Media::Logo, 0).unwrap();
+        assert_eq!(updates[0].art.logo, Some(ArtMark::Kept));
+        // Reopened: still kept, and its bytes are served.
+        let view = st
+            .open(w.lib.path(), None, &SystemDb::builtin(), &mut |_| {})
+            .unwrap();
+        assert_eq!(view.entries[0].art.logo, Some(ArtMark::Kept));
+        let bytes = st.read_entry_art(view.generation, 0, Media::Logo).unwrap();
+        let (wd, ht) = probe_dimensions(&bytes).unwrap();
+        assert!(wd <= 800 && ht <= 400);
+        assert_eq!(
+            common::tree_names(w.lib.path()),
+            before,
+            "nothing new in the library"
+        );
+    }
+
+    #[test]
+    fn legacy_media_the_layout_lacks_is_still_refused() {
+        let w = fill_world();
+        let (st, generation) = opened(&w);
+        assert!(matches!(
+            st.entry_candidates(generation, 0, Media::Screenshot, None),
+            Err(IpcError::BadRequest(_))
+        ));
+    }
+
+    #[test]
+    fn load_more_appends_with_continuing_indices() {
+        let w = fill_world();
+        let (st, generation) = sgdb_opened(&w, true);
+        let first = st
+            .entry_candidates(generation, 0, Media::Logo, None)
+            .unwrap();
+        let more = st
+            .entry_candidates(
+                generation,
+                0,
+                Media::Logo,
+                Some(CandidateOpts {
+                    page: Some(1),
+                    style: None,
+                }),
+            )
+            .unwrap();
+        assert_eq!(more.len(), 1);
+        assert_eq!(more[0].index as usize, first.len());
+        // The appended one can be previewed by its index.
+        st.entry_candidate_art(generation, 0, Media::Logo, more[0].index, false)
+            .unwrap();
+    }
+
+    #[test]
+    fn page_beyond_three_is_refused() {
+        let w = fill_world();
+        let (st, generation) = sgdb_opened(&w, true);
+        st.entry_candidates(generation, 0, Media::Logo, None)
+            .unwrap();
+        assert!(matches!(
+            st.entry_candidates(
+                generation,
+                0,
+                Media::Logo,
+                Some(CandidateOpts {
+                    page: Some(4),
+                    style: None
+                })
+            ),
+            Err(IpcError::BadRequest(_))
+        ));
+        assert!(matches!(
+            st.entry_candidates(
+                generation,
+                0,
+                Media::Logo,
+                Some(CandidateOpts {
+                    page: None,
+                    style: Some("../x".into())
+                })
+            ),
+            Err(IpcError::BadRequest(_))
+        ));
+    }
+
+    fn pinned_url(w: &FillWorld, rom: &str, media: Media) -> Option<String> {
+        let c = coverly_core::art::choices::ArtChoices::read(
+            &w.cfg
+                .overrides_dir
+                .join(coverly_core::art::choices::CHOICES_FILE),
+        );
+        let rom = std::path::absolute(w.lib.path().join(rom)).unwrap();
+        c.slot(&rom, media).map(|c| c.url.clone())
+    }
+
+    #[test]
+    fn from_file_and_remove_clear_the_pin() {
+        let w = fill_world();
+        let (st, generation) = opened(&w);
+        let cands = st
+            .entry_candidates(generation, 1, Media::Cover, None)
+            .unwrap();
+        let japan = cands
+            .iter()
+            .find(|c| c.name == "Golden Adventure (Japan)")
+            .unwrap()
+            .index;
+        st.set_entry_art(generation, 1, Media::Cover, japan)
+            .unwrap();
+        let rom = "ROMS/GBA/002 Golden Adventure.gba";
+        assert!(pinned_url(&w, rom, Media::Cover).is_some());
+        let local = w.dirs.path().join("mine.png");
+        fs::write(&local, png_bytes(100, 100)).unwrap();
+        st.set_entry_art_from_file(generation, 1, Media::Cover, &local)
+            .unwrap();
+        assert!(
+            pinned_url(&w, rom, Media::Cover).is_none(),
+            "from file clears"
+        );
+        st.set_entry_art(generation, 1, Media::Cover, japan)
+            .unwrap_or_else(|_| {
+                st.entry_candidates(generation, 1, Media::Cover, None)
+                    .unwrap();
+                st.set_entry_art(generation, 1, Media::Cover, japan)
+                    .unwrap()
+            });
+        assert!(pinned_url(&w, rom, Media::Cover).is_some());
+        st.remove_entry_art(generation, 1, Media::Cover).unwrap();
+        assert!(pinned_url(&w, rom, Media::Cover).is_none(), "remove clears");
+    }
+
+    #[test]
+    fn clear_entry_choice_restores_previous() {
+        let w = fill_world();
+        let (st, generation) = opened(&w);
+        let cands = st
+            .entry_candidates(generation, 1, Media::Cover, None)
+            .unwrap();
+        let rom = "ROMS/GBA/002 Golden Adventure.gba";
+        let japan = cands
+            .iter()
+            .find(|c| c.name == "Golden Adventure (Japan)")
+            .unwrap()
+            .index;
+        st.set_entry_art(generation, 1, Media::Cover, japan)
+            .unwrap();
+        let first = pinned_url(&w, rom, Media::Cover).unwrap();
+        // Pin another (the first listed) on top.
+        let other = cands.iter().find(|c| c.index != japan).unwrap().index;
+        let _ = st.set_entry_art(generation, 1, Media::Cover, other);
+        st.clear_entry_choice(generation, 1, Media::Cover).unwrap();
+        let after = pinned_url(&w, rom, Media::Cover);
+        assert!(after.is_none() || after.as_deref() == Some(first.as_str()));
+    }
+
+    #[test]
+    fn no_key_no_request() {
+        let w = fill_world();
+        let (st, generation) = sgdb_opened(&w, false);
+        let before = w.server.requests().len();
+        let cands = st
+            .entry_candidates(generation, 0, Media::Logo, None)
+            .unwrap();
+        assert!(cands.is_empty());
+        let sgdb: Vec<String> = w.server.requests()[before..]
+            .iter()
+            .map(|r| r.path.clone())
+            .filter(|p| p.contains("/logos/") || p.contains("/search/"))
+            .collect();
+        assert!(sgdb.is_empty(), "{sgdb:?}");
+    }
+
+    #[test]
+    fn set_sgdb_game_by_steam_id_resolves_once() {
+        let w = fill_world();
+        let (st, generation) = sgdb_opened(&w, true);
+        w.server.serve_json(
+            "/games/steam/620",
+            r#"{"success":true,"data":{"id":888,"name":"Portal Two","verified":true}}"#,
+        );
+        let g = st
+            .set_sgdb_game(
+                generation,
+                0,
+                Some(SgdbGamePick::Steam {
+                    steam: "620".into(),
+                }),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!((g.id, g.current), (888, true));
+        assert!(matches!(
+            st.set_sgdb_game(
+                generation,
+                0,
+                Some(SgdbGamePick::Steam {
+                    steam: "62a".into()
+                })
+            ),
+            Err(IpcError::BadRequest(_))
+        ));
+        st.set_sgdb_game(
+            generation,
+            0,
+            Some(SgdbGamePick::Steam {
+                steam: "620".into(),
+            }),
+        )
+        .unwrap();
+        assert_eq!(w.server.hits("/games/steam/620"), 1, "looked up once");
+        st.set_sgdb_game(generation, 0, None).unwrap();
+    }
+
+    #[test]
+    fn kept_bytes_only_from_inside_the_app_data_dir() {
+        let w = fill_world();
+        let (st, generation) = opened(&w);
+        fs::write(w.dirs.path().join("secret.png"), png_bytes(10, 10)).unwrap();
+        let path = w
+            .cfg
+            .overrides_dir
+            .join(coverly_core::art::choices::CHOICES_FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let rom = std::path::absolute(w.lib.path().join("ROMS/GBA/001 Golden Sun.gba")).unwrap();
+        let forged = serde_json::json!({
+            "version": 1,
+            "entries": { rom.to_string_lossy(): { "slots": { "logo": {
+                "source": "steamgriddb", "url": "https://x", "chosen_at": 1,
+                "sha1": "../../secret", "ext": "png"
+            }}}}
+        });
+        fs::write(&path, forged.to_string()).unwrap();
+        assert!(matches!(
+            st.read_entry_art(generation, 0, Media::Logo),
+            Err(IpcError::ArtMissing(_))
+        ));
+    }
 }

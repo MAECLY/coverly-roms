@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use coverly_core::art::children::{ChildMedia, ChildOrigin, SkipWhy};
+use coverly_core::art::choices::CHOICES_DIR;
 use coverly_core::art::{resolve_art, target_path};
 use coverly_core::audit::{build_report, write_csv};
 use coverly_core::cache::{Cache, CACHE_FILE};
@@ -173,6 +174,13 @@ struct EntryPick {
     id: u32,
     media: Media,
     plan: Plan,
+    /// The SteamGridDB game the images came from («Cargar más», D22).
+    sgdb_game: Option<u64>,
+    /// Pages of SteamGridDB images listed so far (1 = the first).
+    pages: u8,
+    /// Listed against the virtual slot of a layout that lacks it (D26):
+    /// a pick is kept in Coverly, never written.
+    kept: bool,
 }
 
 /// The candidates last found by "Search by title", so a pick names one of them.
@@ -317,6 +325,13 @@ fn check_organize_data_dir(cfg: &FillConfig, roots: &[&Path]) -> Result<(), IpcE
 
 mod catalog;
 mod extras;
+mod gallery;
+
+use gallery::{
+    append_candidates, check_style, choice_of, overlay_kept, replace_sgdb, sgdb_game_of,
+    GALLERY_MAX_ASSETS,
+};
+pub use gallery::{CandidateOpts, SgdbGamePick, SgdbGameView};
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -756,33 +771,53 @@ impl AppState {
     }
 
     /// Every candidate for `media` of entry `id`, best first (the drawer's
-    /// "Change…"). Existing art does not hide candidates.
+    /// "Change…" and the gallery). Existing art does not hide candidates.
+    /// A new media the layout lacks is listed against a virtual slot
+    /// (D26); `opts.page` ≥ 1 appends one more SteamGridDB page and returns
+    /// only the new candidates; `opts.style` narrows SteamGridDB to one
+    /// style.
     pub fn entry_candidates(
         &self,
         generation: u64,
         id: u32,
         media: Media,
+        opts: Option<CandidateOpts>,
     ) -> Result<Vec<CandidateView>, IpcError> {
+        let opts = opts.unwrap_or_default();
         let session = self.known_entry(generation, id)?;
-        if session.profile.slot(media).is_none() {
+        let kept = session.profile.slot(media).is_none();
+        if kept && media.is_legacy() {
             return Err(IpcError::BadRequest(
                 "this layout cannot store that media".into(),
             ));
         }
+        let style = opts.style.as_deref().map(check_style).transpose()?;
         let cfg = self.fill_config();
-        let plan = with_env(&cfg, |env| {
+        if opts.page.unwrap_or(0) > 0 {
+            return self.more_candidates(
+                generation,
+                id,
+                media,
+                opts.page.unwrap_or(0),
+                style,
+                &cfg,
+            );
+        }
+        let profile = cfg.settings.kept_profile(&session.profile, media);
+        let mut plan = with_env(&cfg, |env| {
             let db = SystemDb::builtin();
             let (scan, _) = subset_scan(&session, &[id]);
-            let art = resolve_art(&scan, &session.profile, &db, &[media]);
+            let art = resolve_art(&scan, &profile, &db, &[media]);
             let settings = FillSettings {
                 media: vec![media],
                 scope: Scope::All,
                 overrides_dir: Some(cfg.overrides_dir.clone()),
+                max_assets: GALLERY_MAX_ASSETS,
                 ..cfg.settings.fill_settings()
             };
             Ok(env.plan(
                 &absolute_root(&session)?,
-                &session.profile,
+                &profile,
                 &db,
                 &art,
                 &settings,
@@ -793,23 +828,89 @@ impl AppState {
         if let Some(why) = &plan.paused {
             return Err(IpcError::Network(why.clone()));
         }
+        let sgdb_game = plan
+            .items
+            .first()
+            .and_then(|item| candidates_of(item).into_iter().find_map(sgdb_game_of));
+        if let (Some(style), Some(game)) = (style, sgdb_game) {
+            let only = with_env(&cfg, |env| {
+                Ok(env.sgdb_page(
+                    &cfg.settings.sources.steamgriddb,
+                    game,
+                    media,
+                    0,
+                    Some(style),
+                )?)
+            })?;
+            if let Some(item) = plan.items.first_mut() {
+                replace_sgdb(item, only);
+            }
+        }
         let candidates = plan.items.first().map(candidate_views).unwrap_or_default();
         *self.picks.lock().unwrap_or_else(PoisonError::into_inner) = Some(EntryPick {
             generation,
             id,
             media,
             plan,
+            sgdb_game,
+            pages: 1,
+            kept,
         });
         Ok(candidates)
     }
 
-    /// Candidate `candidate` of the listed ones, re-encoded as it would be written.
+    /// Page `page` (1–3) of the SteamGridDB images of the listed game,
+    /// appended to the pick with continuing indices.
+    fn more_candidates(
+        &self,
+        generation: u64,
+        id: u32,
+        media: Media,
+        page: u8,
+        style: Option<&str>,
+        cfg: &FillConfig,
+    ) -> Result<Vec<CandidateView>, IpcError> {
+        if page >= coverly_core::sources::steamgriddb::MAX_PAGES {
+            return Err(IpcError::BadRequest("no more pages".into()));
+        }
+        let mut slot = self.picks.lock().unwrap_or_else(PoisonError::into_inner);
+        let pick = match slot.as_mut() {
+            Some(p) if p.generation == generation && p.id == id && p.media == media => p,
+            _ => return Err(IpcError::BadRequest("list the candidates first".into())),
+        };
+        let Some(game) = pick.sgdb_game else {
+            return Ok(Vec::new());
+        };
+        let more = with_env(cfg, |env| {
+            Ok(env.sgdb_page(&cfg.settings.sources.steamgriddb, game, media, page, style)?)
+        })?;
+        let Some(item) = pick.plan.items.first_mut() else {
+            return Ok(Vec::new());
+        };
+        let start = candidates_of(item).len();
+        let known: BTreeSet<String> = candidates_of(item).iter().map(|c| c.url.clone()).collect();
+        let fresh: Vec<Candidate> = more
+            .into_iter()
+            .filter(|c| !known.contains(&c.url))
+            .collect();
+        append_candidates(item, fresh.clone());
+        pick.pages = pick.pages.max(page + 1);
+        Ok(fresh
+            .iter()
+            .enumerate()
+            .map(|(i, c)| candidate_view(start + i, c, None))
+            .collect())
+    }
+
+    /// Candidate `candidate` of the listed ones, re-encoded as it would be
+    /// written, or its small preview when `thumb`.
     pub fn entry_candidate_art(
         &self,
         generation: u64,
         id: u32,
         media: Media,
         candidate: u32,
+        thumb: bool,
     ) -> Result<Vec<u8>, IpcError> {
         let session = self.session(generation)?;
         let plan = self.picked(generation, id, media)?;
@@ -823,11 +924,16 @@ impl AppState {
             })
             .ok_or_else(|| IpcError::BadRequest(format!("no candidate {candidate}")))?;
         with_env(&self.fill_config(), |env| {
+            if thumb {
+                return Ok(env.thumb_image(&c)?.bytes);
+            }
             Ok(env.candidate_image(&session.profile, &c)?.bytes)
         })
     }
 
-    /// Writes candidate `candidate` of the listed ones (existing art backed up).
+    /// Writes candidate `candidate` of the listed ones (existing art
+    /// backed up) and pins it; on a slot the layout lacks it is kept in
+    /// Coverly instead (D26).
     pub fn set_entry_art(
         &self,
         generation: u64,
@@ -837,12 +943,23 @@ impl AppState {
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
         let (_writing, session, cfg) = self.writable_entry(generation, id)?;
         let mut plan = self.picked(generation, id, media)?;
-        let known = plan
+        let kept = self.picked_kept(generation, id, media);
+        let chosen = plan
             .items
             .first()
-            .map_or(0, |item| candidates_of(item).len());
-        if candidate as usize >= known {
-            return Err(IpcError::BadRequest(format!("no candidate {candidate}")));
+            .and_then(|item| {
+                candidates_of(item)
+                    .get(candidate as usize)
+                    .map(|c| (*c).clone())
+            })
+            .ok_or_else(|| IpcError::BadRequest(format!("no candidate {candidate}")))?;
+        let rom = session.entries[id as usize].rom.path.clone();
+        if kept {
+            let choice = with_env(&cfg, |env| {
+                Ok(env.keep_candidate(&cfg.overrides_dir.join(CHOICES_DIR), &chosen)?)
+            })?;
+            self.update_choices(&cfg, |c| c.pin(&rom, media, choice))?;
+            return self.refresh_entries(generation, &[id], &SystemDb::builtin());
         }
         plan.decide(&BTreeMap::from([(
             0,
@@ -876,7 +993,20 @@ impl AppState {
         if let Some(why) = report.paused {
             return Err(IpcError::Network(why));
         }
+        // The pick is remembered so a later fill never replaces it; a
+        // store that cannot be written never fails the write itself.
+        let choice = choice_of(&chosen);
+        if let Err(e) = self.update_choices(&cfg, |c| c.pin(&rom, media, choice)) {
+            log::warn!("art choice not remembered: {e}");
+        }
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
+    }
+
+    /// Whether the listed pick is for a slot the layout lacks.
+    fn picked_kept(&self, generation: u64, id: u32, media: Media) -> bool {
+        let slot = self.picks.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.as_ref()
+            .is_some_and(|p| p.generation == generation && p.id == id && p.media == media && p.kept)
     }
 
     /// Writes the image file the user picked (decoded and re-encoded).
@@ -914,6 +1044,7 @@ impl AppState {
             &cfg.data_dir,
             &cfg.settings.manual_options(),
         )?;
+        self.forget_choice(&cfg, &entry.rom.path, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -937,6 +1068,7 @@ impl AppState {
             &cfg.data_dir,
             &cfg.settings.manual_options(),
         )?;
+        self.forget_choice(&cfg, &session.entries[id as usize].rom.path, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -1113,7 +1245,13 @@ impl AppState {
             Some(s) if s.generation != generation => return Err(IpcError::StaleLibrary),
             Some(s) => Arc::clone(s),
         };
-        let (next, updates) = refresh_entries(&current, ids, systems);
+        let (next, mut updates) = refresh_entries(&current, ids, systems);
+        let choices = self.read_choices();
+        for u in &mut updates {
+            if let Some(e) = next.entries.get(u.id as usize) {
+                overlay_kept(&mut u.art, &choices, &e.rom.path);
+            }
+        }
         *slot = Some(Arc::new(next));
         Ok(updates)
     }
@@ -1152,6 +1290,13 @@ impl AppState {
             systems,
             &mut |p| emit(ScanProgressEvent::new(generation, p)),
         )?;
+        let mut view = view;
+        let choices = self.read_choices();
+        if !choices.is_empty() {
+            for (v, e) in view.entries.iter_mut().zip(&session.entries) {
+                overlay_kept(&mut v.art, &choices, &e.rom.path);
+            }
+        }
         self.install(session)?;
         log::info!(
             "library opened: {} ({} ROMs)",

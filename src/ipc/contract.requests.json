@@ -316,5 +316,18 @@
       ],
       "refused": "too-many"
     }
+  ],
+  "candidate_opts": { "page": 1, "style": "white" },
+  "sgdb_game_pick_id": { "id": 5248 },
+  "sgdb_game_pick_steam": { "steam": "620" },
+  "art_media": [
+    "cover",
+    "cover-wide",
+    "cover-square",
+    "background",
+    "logo",
+    "icon",
+    "screenshot",
+    "title"
   ]
 }

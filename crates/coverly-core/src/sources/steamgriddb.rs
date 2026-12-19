@@ -917,6 +917,21 @@ impl<'a> SteamGridDbSource<'a> {
     }
 }
 
+/// The SteamGridDB game a candidate of this source came from (its
+/// `origin` starts with `game <id>`).
+pub fn game_of(c: &Candidate) -> Option<u64> {
+    if c.source != SOURCE_ID {
+        return None;
+    }
+    c.origin
+        .as_deref()?
+        .strip_prefix("game ")?
+        .split(|ch: char| !ch.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
 /// A search or lookup result with a clean name (dropped without one).
 fn clean_game(g: Game) -> Option<Game> {
     Some(Game {

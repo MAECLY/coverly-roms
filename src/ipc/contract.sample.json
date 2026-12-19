@@ -4458,5 +4458,45 @@
     "truncated": false,
     "encoding": "cp437"
   },
-  "extras_text_encodings": ["utf-8", "cp437", "latin-1"]
+  "extras_text_encodings": ["utf-8", "cp437", "latin-1"],
+  "art_marks_all": {
+    "cover": "present",
+    "screenshot": "missing",
+    "title": "unsupported",
+    "cover-wide": "present",
+    "cover-square": "missing",
+    "background": "missing",
+    "logo": "kept",
+    "icon": "present"
+  },
+  "art_marks_legacy": {
+    "cover": "present",
+    "screenshot": "unsupported",
+    "title": "unsupported"
+  },
+  "gallery_candidate": {
+    "index": 3,
+    "source": "steamgriddb",
+    "name": "Golden Sun",
+    "regions": [],
+    "kind": "title-exact",
+    "score": 95,
+    "confidence": 0.5,
+    "votes": { "up": 12, "down": 0 },
+    "origin": "game 5248 · grid 7001 · 800x310 custom",
+    "reason": null,
+    "has_thumb": true,
+    "style": "custom",
+    "size": [800, 310],
+    "animated": true,
+    "author": "Pixel Smith",
+    "language": "en"
+  },
+  "sgdb_game": {
+    "id": 5248,
+    "name": "Golden Sun",
+    "year": 2001,
+    "verified": true,
+    "current": true
+  }
 }
