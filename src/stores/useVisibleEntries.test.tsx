@@ -330,6 +330,51 @@ describe('useVisibleEntries with collections (tanda 3.3)', () => {
     expect(result.current.membership.hiddenEntries.has(target.id)).toBe(true);
   });
 
+  it('group_by_collection_counts_a_shared_game_once', () => {
+    const view = useLibraryStore.getState().view!;
+    const shared = view.entries[0]!;
+    const { result } = renderHook(() => useVisibleEntries());
+    const total = result.current.counts.games;
+    const manual = (id: string, position: number) => ({
+      id,
+      kind: 'manual' as const,
+      name: id,
+      sort: { field: 'name' as const, dir: 'asc' as const },
+      pinned: false,
+      position,
+      members: [shared.game_id!],
+    });
+    act(() => {
+      const v = useLibraryStore.getState().view!;
+      useLibraryStore.setState({
+        view: {
+          ...v,
+          library: {
+            id: 'lib',
+            name: 'Mi biblioteca',
+            layout: 'coverly-library',
+          },
+        },
+      });
+      useCollectionsStore.setState({
+        collections: [manual('A', 2), manual('B', 3)],
+      });
+      useViewStore
+        .getState()
+        .setPrefs({ view: 'covers', groupBy: 'collection' });
+    });
+    // Laid out once per collection…
+    expect(
+      result.current.visible.filter((e) => e.id === shared.id),
+    ).toHaveLength(2);
+    // …but counted once: nothing is filtered.
+    expect(result.current.visibleGames).toHaveLength(
+      result.current.games.length,
+    );
+    expect(result.current.shownCounts.games).toBe(total);
+    act(() => useViewStore.getState().setPrefs({ groupBy: 'none' }));
+  });
+
   it('recent_scope_is_thirty_days', () => {
     const { result } = renderHook(() => useVisibleEntries());
     act(() => useViewStore.getState().setScope({ kind: 'recent' }));

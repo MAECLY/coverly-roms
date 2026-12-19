@@ -276,10 +276,18 @@ export function useVisibleEntries(): VisibleEntries {
       groupCollections,
     ],
   );
-  const visibleGames = useMemo(
-    () => grouped.ordered.map((e) => byEntry.get(e.id)!),
-    [grouped, byEntry],
-  );
+  // Grouped by collection, a game in two collections is laid out twice
+  // (Q-K8); the counts and the «filtered» flag count it once.
+  const visibleGames = useMemo(() => {
+    const seen = new Set<number>();
+    const out = [];
+    for (const e of grouped.ordered) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      out.push(byEntry.get(e.id)!);
+    }
+    return out;
+  }, [grouped, byEntry]);
   const shownCounts = useMemo(() => {
     if (scope.kind === 'orphans') return gameCounts([], orphans);
     if (visibleGames.length === games.length) return counts;
