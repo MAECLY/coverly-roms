@@ -811,7 +811,7 @@ so no credit changes beyond marking its terms as read in
 
 | # | Question | Default |
 |---|---|---|
-| Q1 | SteamGridDB's terms (2019) ban «automated use» and allow only personal, non-commercial use, while the same site publishes the API and lists bulk tools that use it. Is the reading of §4.2 acceptable, or do you want to write to SteamGridDB (and ask for the Coverly app key the TODO mentions) before this ships? | Ship as opt-in with the user's key and the limits of §4.2. |
+| Q1 | SteamGridDB's terms (2019) ban «automated use» and allow only personal, non-commercial use, while the same site publishes the API and lists bulk tools that use it. Is the reading of §4.2 acceptable, or do you want to write to SteamGridDB (and ask for the Coverly app key the TODO mentions) before this ships? | Ship as opt-in with the user's key and the limits of §4.2. **Answered «both»:** stays opt-in with the user's key, and Miguel sends the request in [`docs/09-legal/steamgriddb-request.md`](../../09-legal/steamgriddb-request.md) himself (§17). |
 | Q2 | New types off by default in fills (D4)? | Off; the gallery works for every type. **Confirmed by Miguel**; pinned by `new_art_types_stay_off_in_fills_by_default`. |
 | Q3 | No SteamGridDB key is stored on this machine, so the real checks of §10 did not run. Can you run `tests/real_m6.rs` with your key, or store it in the app so the next run can? | Fixtures from the official OpenAPI file. **Answered:** Miguel's key ran the live checks on 2026-12-18 (§4.1, §17). |
 | Q4 | SteamGridDB's `eshop` platform: which id does it take (title id, nsuId)? | Path built and tested, never sent. **Checked live 2026-12-18:** undocumented and no form resolves; stays unsent (§4.1). |
@@ -881,3 +881,48 @@ docs, the safety rules and `feat/library-a` (`accc4222`). Fixed in place:
     not orphans; the journal needs `Op::ChoiceMoved`. → §2, §3, §6.4, §11.
 18. `make web` serves on port 1431, which this track must never touch;
     `make check` lacks `notices:check`/`credits:check`. → §10.
+
+## 17. Miguel's answers and follow-ups (2026-12-18)
+
+Implemented on `feat/art-followups`:
+
+1. **Live checks (Q3, Q4).** Run with Miguel's key; findings and the
+   two code changes (API order when votes are 0, video thumbnails
+   dropped) are in §4.1. New ignored live tests in `tests/real_m6.rs`
+   cover every type and size, a style filter, animated images, the
+   content filters, the tie-break fields, search by name and the Steam
+   platform id; eShop stays unsent (no documented id).
+2. **Terms (Q1): both.** SteamGridDB stays off by default and needs
+   each user's key. A short request for Miguel to send (who we are, what
+   is used, limits, credit; asks whether the use is fine, for an app key
+   and for the eShop id) is in
+   [`docs/09-legal/steamgriddb-request.md`](../../09-legal/steamgriddb-request.md).
+   Coverly has not contacted SteamGridDB.
+3. **New types off by default (Q2): confirmed.** Pinned by
+   `settings_file::new_art_types_stay_off_in_fills_by_default`.
+4. **Backgrounds (Q6): both, as a setting.** `art.backgrounds` =
+   `contain` (default, «Fondos: completos (encajar)», the behaviour of
+   D9) or `crop-16x9` («Recortar a 16:9»). The crop is a new
+   `Fit::Crop { w, h }` (centre crop to the ratio, then contained, never
+   upscaled) used only when a background slot is written (fills, the
+   panel's manual writes) and in the panel header band, which becomes
+   16:9. Every built-in background slot (ES-DE `fanart/`, Batocera
+   `-fanart`, muOS `splash/`, the Coverly library) has the 16:9 default
+   box, so the setting covers all of them. Non-destructive: the art
+   store keeps the downloaded original, kept choices stay whole (D26),
+   and switching back affects the next write. The writers now take the
+   per-media fit (`image::fit_for_media`), which also makes D7 real:
+   logos and icons were stretched by jobs when «keep aspect» was off.
+5. **muOS (Q5): yes.** Background =
+   `{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png`, flat like
+   `box/` and `preview/`; the muOS cover and screenshot slots are
+   unchanged.
+6. **«Quitar» on an image kept only by Coverly stays non-undoable**, with
+   the dialog's warning («This can't be undone, but you can pick it again
+   from the gallery»). Approved by Miguel: there is no file in a layout
+   to journal, and the gallery can bring the image back.
+7. **Windows.** A manual checklist for a real PC (x64 and ARM): volume
+   GUID identity and drive-letter changes, the import lease, the offline
+   view, the gallery and SteamGridDB, the installer and WebView2 on ARM,
+   and placeholders for A.2's live drive detection:
+   [`docs/07-build-and-release/windows-manual-tests.md`](../../07-build-and-release/windows-manual-tests.md).
