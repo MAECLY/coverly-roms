@@ -1136,7 +1136,8 @@
     "previewEmpty": "Choose a game to see its art and file.",
     "slotHas": "has art",
     "filmstrip": "Filmstrip",
-    "fillThisGame": "Fill this game"
+    "fillThisGame": "Fill this game",
+    "showcase": "Showcase"
   },
   "filters": {
     "art": "Art",
@@ -2950,7 +2951,8 @@
     "emptyFavorites": "Star a game to see it here",
     "seeAll": "See all",
     "shelfMenu": "Options for the {name} shelf",
-    "empty": "The Showcase is empty. Add a shelf or pin a collection."
+    "empty": "The Showcase is empty. Add a shelf or pin a collection.",
+    "removed": "Removed the “{name}” shelf"
   },
   "export": {
     "title": "Export collections",

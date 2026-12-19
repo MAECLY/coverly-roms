@@ -29,6 +29,7 @@ import { GalleryView } from '@/components/library/views/GalleryView';
 import { MountsView } from '@/components/library/views/MountsView';
 import { QuickLook } from '@/components/library/views/QuickLook';
 import { ShelvesView } from '@/components/library/views/ShelvesView';
+import { ShowcaseView } from '@/components/library/views/ShowcaseView';
 import type { ViewContent, ViewProps } from '@/components/library/views/types';
 import { MiniPlayer } from '@/components/media/MiniPlayer';
 import { ReportsPanel } from '@/components/reports/ReportsPanel';
@@ -44,7 +45,7 @@ import { hasContent as gamesHaveContent } from '@/lib/addonSummary';
 import { ensureContentColumns } from '@/lib/detailsColumns';
 import { isTyping } from '@/lib/keyboard';
 import { newChildren } from '@/lib/seen';
-import { inspectorDocked, type ViewId } from '@/lib/viewPrefs';
+import { inspectorDocked, shownView, type ViewId } from '@/lib/viewPrefs';
 import { useFilterStore } from '@/stores/filterStore';
 import { useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
@@ -150,6 +151,7 @@ export function LibraryScreen() {
     prefs,
     setPrefs,
     enabled: overlay === 'none' && previewId === null,
+    library: Boolean(view?.library),
   });
 
   // Each library opens with its own view prefs (or the last ones used).
@@ -288,6 +290,8 @@ export function LibraryScreen() {
     fresh,
     onOpenVersion,
     onOpenChild,
+    membership,
+    now,
   };
   const list = {
     entries: visible,
@@ -357,7 +361,7 @@ export function LibraryScreen() {
     );
   } else {
     content = renderView(
-      prefs.view,
+      shownView(prefs.view, Boolean(view.library)),
       {
         ...list,
         sections,
@@ -500,7 +504,9 @@ export function LibraryScreen() {
                 membership={membership}
                 collections={collections}
                 scope={scope}
-                multi={MULTI_VIEWS.has(prefs.view)}
+                multi={MULTI_VIEWS.has(
+                  shownView(prefs.view, Boolean(view.library)),
+                )}
                 onReorder={reorder?.onReorder}
                 onStep={reorder?.onStep}
               >
@@ -597,6 +603,7 @@ const MULTI_VIEWS: ReadonlySet<ViewId> = new Set<ViewId>([
   'covers',
   'details',
   'shelves',
+  'showcase',
 ]);
 
 /** The library view for `prefs.view`; Details also sorts and sizes columns. */
@@ -618,5 +625,7 @@ function renderView(
       return <MountsView {...props} />;
     case 'shelves':
       return <ShelvesView {...props} />;
+    case 'showcase':
+      return <ShowcaseView {...props} />;
   }
 }

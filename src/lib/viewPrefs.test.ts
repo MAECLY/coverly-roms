@@ -13,6 +13,8 @@ import {
   readPrefsFile,
   remember,
   sanitisePrefs,
+  shownView,
+  viewsFor,
   writePrefsFile,
 } from './viewPrefs';
 
@@ -25,6 +27,7 @@ describe('view prefs', () => {
       'gallery',
       'mounts',
       'shelves',
+      'showcase',
     ]);
     expect(COVER_SIZE_IDS).toEqual(['xs', 's', 'm', 'l', 'xl']);
   });
@@ -254,5 +257,27 @@ describe('collection prefs (tanda 3.3)', () => {
   it('sanitise_accepts_collection_grouping', () => {
     expect(sanitisePrefs({ groupBy: 'collection' }).groupBy).toBe('collection');
     expect(sanitisePrefs({ groupBy: 'collections' }).groupBy).toBe('none');
+  });
+});
+
+describe('the Vitrina view (tanda 3.3 K14)', () => {
+  it('last_view_remembered', () => {
+    const s = new MemoryStorage();
+    const prefs = { ...DEFAULT_PREFS, view: 'showcase' as const };
+    writePrefsFile(s, {
+      last: prefs,
+      byLibrary: { '/lib': prefs },
+      order: ['/lib'],
+    });
+    const file = readPrefsFile(s);
+    expect(file.last.view).toBe('showcase');
+    expect(file.byLibrary['/lib']!.view).toBe('showcase');
+  });
+
+  it('not_offered_in_folder_mode', () => {
+    expect(viewsFor(false)).not.toContain('showcase');
+    expect(viewsFor(true).at(-1)).toBe('showcase');
+    expect(shownView('showcase', false)).toBe('covers');
+    expect(shownView('showcase', true)).toBe('showcase');
   });
 });

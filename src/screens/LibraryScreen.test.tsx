@@ -21,7 +21,7 @@ import {
   DEFAULT_PREFS,
   prefsFor,
   readPrefsFile,
-  VIEW_IDS,
+  FOLDER_VIEW_IDS,
   type ViewId,
 } from '@/lib/viewPrefs';
 import { useFilterStore } from '@/stores/filterStore';
@@ -456,6 +456,7 @@ const VIEW_NAMES: Record<ViewId, string> = {
   gallery: 'Gallery',
   mounts: 'Art slots',
   shelves: 'Shelves',
+  showcase: 'Showcase',
 };
 /** The role of each view's root (spec §B.8). */
 const VIEW_ROLES: Record<ViewId, 'grid' | 'treegrid' | 'group'> = {
@@ -465,6 +466,7 @@ const VIEW_ROLES: Record<ViewId, 'grid' | 'treegrid' | 'group'> = {
   gallery: 'group',
   mounts: 'grid',
   shelves: 'grid',
+  showcase: 'grid',
 };
 
 function viewRoot(id: ViewId): HTMLElement {
@@ -519,11 +521,11 @@ describe('Library views', () => {
     const switcher = screen.getByRole('radiogroup', { name: 'View' });
     const radios = within(switcher).getAllByRole('radio');
     expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual(
-      VIEW_IDS.map((id) => VIEW_NAMES[id]),
+      FOLDER_VIEW_IDS.map((id) => VIEW_NAMES[id]),
     );
     const statuses = screen.queryAllByRole('status').length;
     // Covers first is not a switch; start from Details so every view is one.
-    for (const id of [...VIEW_IDS.slice(1), 'covers' as const]) {
+    for (const id of [...FOLDER_VIEW_IDS.slice(1), 'covers' as const]) {
       await userEvent.click(
         within(switcher).getByRole('radio', { name: VIEW_NAMES[id] }),
       );
@@ -555,7 +557,7 @@ describe('Library views', () => {
       expect(
         await screen.findByRole('group', { name: 'Columns view' }),
       ).toBeInTheDocument();
-      for (const [i, id] of VIEW_IDS.entries()) {
+      for (const [i, id] of FOLDER_VIEW_IDS.entries()) {
         press(document.activeElement ?? document.body, String(i + 1), mod);
         expect(useViewStore.getState().prefs.view).toBe(id);
         expect(viewRoot(id)).toBeInTheDocument();

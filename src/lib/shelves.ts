@@ -146,6 +146,13 @@ export function seeAllTarget(
       const art = ART_FILTER_OF[value];
       return art ? { art } : {};
     }
+    // Group by collection and the Vitrina (tanda 3.3).
+    case 'collection':
+      return value && value !== 'none'
+        ? { scope: { kind: 'collection', id: value } }
+        : {};
+    case 'recent':
+      return { scope: { kind: 'recent' } };
     default:
       return {};
   }

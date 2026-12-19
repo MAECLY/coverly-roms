@@ -17,6 +17,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -106,7 +107,26 @@ interface ShelfProps {
   fan: boolean;
   /** id → first index in `entries` (a game may sit on two shelves). */
   indexOf: ReadonlyMap<number, number>;
+  /** The Vitrina's additions, if any. */
+  extras: ShelfExtras | undefined;
 }
+
+/** What the Vitrina adds to Estantes (tanda 3.3 K14): its own shelves,
+ * kept even when empty, with a menu in each header. */
+export interface ShelfExtras {
+  /** The grid's name. */
+  label: string;
+  /** Beside «Ver todo» in shelf `index`'s header. */
+  header(section: Section, index: number): ReactNode;
+  /** The line an empty shelf shows. */
+  empty(section: Section): string;
+  /** Alt+↑/↓ on the grid: move the active shelf. */
+  onMove?(index: number, dir: -1 | 1): void;
+}
+
+export type ShelvesViewProps = ViewProps & {
+  shelfExtras?: ShelfExtras | undefined;
+};
 
 /** One shelf: the shelf-rule header with its "See all", over a strip of
  *  tiles that scrolls sideways on its own and is virtualised. */
@@ -130,6 +150,7 @@ function Shelf({
   addons,
   fan,
   indexOf,
+  extras,
 }: ShelfProps) {
   // Multiple selection (tanda 3.3 K17).
   const multi = useSelectionStore((st) => st.selected);
@@ -214,6 +235,7 @@ function Shelf({
         rowIndex={shelfIndex * 2}
         style={{ position: 'relative', height: SECTION_ROW_H }}
       >
+        {extras?.header(section, shelfIndex)}
         <Button
           variant="link"
           size="sm"
@@ -238,6 +260,9 @@ function Shelf({
         style={{ height: metrics.tileH + 2 * GAP }}
         onScroll={(ev) => onScrolled(section.key, ev.currentTarget.scrollLeft)}
       >
+        {cells === 0 && extras && (
+          <p className="shelf__empty">{extras.empty(section)}</p>
+        )}
         <div
           className="shelf__track"
           style={{ width: virtualizer.getTotalSize() }}
@@ -328,7 +353,8 @@ export function ShelvesView({
   onOpen,
   onPreview,
   content,
-}: ViewProps) {
+  shelfExtras,
+}: ShelvesViewProps) {
   const t = useT();
   const baseId = useId();
   const setPrefs = useViewStore((s) => s.setPrefs);
@@ -339,6 +365,8 @@ export function ShelvesView({
   const groupBy = prefs.groupBy === 'none' ? 'system' : prefs.groupBy;
   // Shelves are always grouped: ungrouped is shown by system (spec §B.5).
   const { entries, sections } = useMemo(() => {
+    // The Vitrina brings its own shelves, empty ones too (K15).
+    if (shelfExtras) return { entries: input, sections: inputSections };
     const grouped =
       prefs.groupBy === 'none'
         ? groupEntries(input, 'system', {
@@ -351,8 +379,9 @@ export function ShelvesView({
       entries: grouped.ordered,
       sections: grouped.sections.filter((s) => s.count > 0),
     };
-  }, [input, inputSections, prefs.groupBy, systems]);
-  const systemMark: TileSystemMark = groupBy === 'system' ? 'none' : 'badge';
+  }, [input, inputSections, prefs.groupBy, systems, shelfExtras]);
+  const systemMark: TileSystemMark =
+    groupBy === 'system' && !shelfExtras ? 'none' : 'badge';
 
   const [ref, size, element] = useElementSize<HTMLDivElement>();
   const shelfH = shelfHeight(stop, contentLine);
@@ -522,11 +551,27 @@ export function ShelvesView({
     if (plain && step !== undefined) {
       ev.preventDefault();
       if (cursorShelf < 0) {
-        if (sections[0]) selectEntry(sections[0].start);
+        const first = sections.find((x) => x.count > 0);
+        if (first) selectEntry(first.start);
         return;
       }
-      const to = Math.min(sections.length - 1, Math.max(0, cursorShelf + step));
+      let to = Math.min(sections.length - 1, Math.max(0, cursorShelf + step));
+      // An empty Vitrina shelf has nothing to land on: go past it.
+      const dir = step > 0 ? 1 : -1;
+      while (to !== cursorShelf && sections[to]?.count === 0) to -= dir;
       if (to !== cursorShelf) moveToShelf(to, Math.abs(step) === 1);
+      return;
+    }
+    if (
+      shelfExtras?.onMove &&
+      ev.altKey &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') &&
+      cursorShelf >= 0
+    ) {
+      ev.preventDefault();
+      shelfExtras.onMove(cursorShelf, ev.key === 'ArrowUp' ? -1 : 1);
       return;
     }
     if (plain && seeAllShelf !== null) {
@@ -640,7 +685,10 @@ export function ShelvesView({
       <div
         ref={ref}
         role="grid"
-        aria-label={t('layouts.announce', { view: t('layouts.shelves') })}
+        aria-label={
+          shelfExtras?.label ??
+          t('layouts.announce', { view: t('layouts.shelves') })
+        }
         data-view-root=""
         aria-rowcount={sections.length * 2}
         aria-colcount={maxCells}
@@ -696,6 +744,7 @@ export function ShelvesView({
                 addons={addons}
                 fan={!reduced}
                 indexOf={indexOf}
+                extras={shelfExtras}
               />
             );
           })}

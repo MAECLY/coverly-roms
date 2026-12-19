@@ -1136,7 +1136,8 @@
     "previewEmpty": "Elige un juego para ver su arte y su archivo.",
     "slotHas": "con arte",
     "filmstrip": "Tira de juegos",
-    "fillThisGame": "Rellenar este juego"
+    "fillThisGame": "Rellenar este juego",
+    "showcase": "Vitrina"
   },
   "filters": {
     "art": "Arte",
@@ -2950,7 +2951,8 @@
     "emptyFavorites": "Marca un juego con la estrella para verlo aquí",
     "seeAll": "Ver todo",
     "shelfMenu": "Opciones del estante {name}",
-    "empty": "La Vitrina está vacía. Añade un estante o fija una colección."
+    "empty": "La Vitrina está vacía. Añade un estante o fija una colección.",
+    "removed": "Quitado el estante «{name}»"
   },
   "export": {
     "title": "Exportar colecciones",

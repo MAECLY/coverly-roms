@@ -45,8 +45,8 @@ import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
 
-const SIZED: readonly ViewId[] = ['covers', 'shelves'];
-const ART_CHOICE: readonly ViewId[] = ['covers', 'shelves'];
+const SIZED: readonly ViewId[] = ['covers', 'shelves', 'showcase'];
+const ART_CHOICE: readonly ViewId[] = ['covers', 'shelves', 'showcase'];
 const SORT_KEYS: readonly SortKey[] = [
   'library',
   'name',
@@ -84,8 +84,9 @@ function controlsFor(view: ViewId) {
     size: SIZED.includes(view),
     density: view === 'details',
     art: ART_CHOICE.includes(view),
-    groupBy: view !== 'columns',
-    sort: view !== 'details',
+    // The Vitrina's shelves group and sort themselves (tanda 3.3 K14).
+    groupBy: view !== 'columns' && view !== 'showcase',
+    sort: view !== 'details' && view !== 'showcase',
     columns: view === 'details',
     inspector: INSPECTOR_VIEWS.includes(view),
   };

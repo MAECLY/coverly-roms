@@ -1,4 +1,5 @@
 import type { EntryView, Media, SystemView } from '@/ipc/types';
+import type { Membership } from '@/stores/collectionsStore';
 import type { Game } from '@/lib/games';
 import type { Section } from '@/lib/grouping';
 import type { ViewPrefs } from '@/lib/viewPrefs';
@@ -28,6 +29,10 @@ export interface ViewContent {
   /** A click on one of a game's updates or DLC (the Galería tray): the
    * panel, at that child. */
   onOpenChild?(id: number, childIndex: number): void;
+  /** Library mode: who is in which collection (the Vitrina's shelves). */
+  membership?: Membership;
+  /** «Ahora» for «Añadidos recientemente» (ms). */
+  now?: number;
 }
 
 /** What every library view takes (spec §B.4). `entries` is already in
