@@ -2921,7 +2921,12 @@
     },
     "newTitle": "New smart collection",
     "editTitle": "Rules of {name}",
-    "empty": "With no conditions, every game is in."
+    "empty": "With no conditions, every game is in.",
+    "removeValue": "Remove {value}",
+    "pickFor": "Add a value to {field}",
+    "clause": "Condition {n}: {field}",
+    "fieldLabel": "Field",
+    "operator": "Operator"
   },
   "selection": {
     "count": "{count} selected",

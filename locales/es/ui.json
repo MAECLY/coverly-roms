@@ -2921,7 +2921,12 @@
     },
     "newTitle": "Nueva colección inteligente",
     "editTitle": "Reglas de {name}",
-    "empty": "Sin condiciones, entran todos los juegos."
+    "empty": "Sin condiciones, entran todos los juegos.",
+    "removeValue": "Quitar {value}",
+    "pickFor": "Añadir valor a {field}",
+    "clause": "Condición {n}: {field}",
+    "fieldLabel": "Campo",
+    "operator": "Condición"
   },
   "selection": {
     "count": "{count} seleccionados",

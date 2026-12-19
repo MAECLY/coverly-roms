@@ -10,13 +10,14 @@ import { create } from 'zustand';
 import { getBackend } from '@/ipc/backend';
 import type {
   CollectionChange,
+  CollectionRule,
   CollectionView,
   CollectionsView,
   GameFactsView,
   ShelfView,
 } from '@/ipc/collectionTypes';
 import { toBackendError, type BackendError } from '@/ipc/errors';
-import type { EntryView, LibraryView } from '@/ipc/types';
+import type { LibraryView } from '@/ipc/types';
 import { ruleMatches, subjectOf } from '@/lib/collectionRule';
 import type { Game } from '@/lib/games';
 
@@ -156,6 +157,31 @@ function revisionIds(g: Game): string[] {
   return out;
 }
 
+/** The games rule `rule` takes: one whose revision matches is in (K7);
+ * an unknown answer (an offline drive, a missing sheet) is not. */
+export function ruleGames(
+  rule: CollectionRule,
+  games: readonly Game[],
+  view: LibraryView,
+  facts: Readonly<Record<string, GameFactsView>>,
+  favoriteIds: ReadonlySet<string>,
+): Game[] {
+  return games.filter((g) =>
+    (g.revisions.length > 0 ? g.revisions : [g.entry]).some(
+      (e) =>
+        ruleMatches(
+          rule,
+          subjectOf(
+            e,
+            e.game_id ? facts[e.game_id] : undefined,
+            view,
+            favoriteIds,
+          ),
+        ) === 'match',
+    ),
+  );
+}
+
 export function buildMembership(
   collections: readonly CollectionView[],
   view: LibraryView | null,
@@ -186,28 +212,9 @@ export function buildMembership(
       list.push(g);
     };
     if (c.kind === 'smart') {
-      if (c.rule) {
-        const rule = c.rule;
-        for (const g of games) {
-          const revs: readonly EntryView[] =
-            g.revisions.length > 0 ? g.revisions : [g.entry];
-          if (
-            revs.some(
-              (e) =>
-                ruleMatches(
-                  rule,
-                  subjectOf(
-                    e,
-                    e.game_id ? facts[e.game_id] : undefined,
-                    view,
-                    favoriteIds,
-                  ),
-                ) === 'match',
-            )
-          )
-            add(g);
-        }
-      }
+      if (c.rule)
+        for (const g of ruleGames(c.rule, games, view, facts, favoriteIds))
+          add(g);
     } else {
       for (const id of c.members ?? []) {
         const g = byGameId.get(id);

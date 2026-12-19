@@ -20,6 +20,8 @@ import {
   type ArtFilter,
   type Facets,
 } from '@/lib/filters';
+import { filtersToRule } from '@/lib/collectionRule';
+import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { multiLocation, viewOffline } from '@/lib/locations';
 import { Star, Unplug } from 'lucide-react';
@@ -370,6 +372,20 @@ export function FilterPanel({
       <Button variant="outline" onClick={clear}>
         {t('filters.clear')}
       </Button>
+      {view.library && (
+        // A library keeps a filter as a smart collection (§9.5).
+        <Button
+          variant="ghost"
+          onClick={() => {
+            const { rule, dropped } = filtersToRule(f, view);
+            useCollectionsUiStore
+              .getState()
+              .open({ kind: 'rules', rule, dropped });
+          }}
+        >
+          {t('filters.saveAsCollection')}
+        </Button>
+      )}
     </section>
   );
 }

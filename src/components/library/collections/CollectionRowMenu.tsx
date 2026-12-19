@@ -95,7 +95,6 @@ export function CollectionRowMenu({
         {c.kind === 'smart' && (
           <>
             <DropdownMenuItem
-              disabled={c.rule_unreadable === true}
               onSelect={() => open({ kind: 'rules', collection: c })}
             >
               <SlidersHorizontal aria-hidden />
