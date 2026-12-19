@@ -934,7 +934,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - El reescaneo del importador no concilia las elecciones de arte.
   - Tandas C y D.
 
-### 2026-12-19 — Bloque 3, tanda 3.3: colecciones y la Vitrina (PR #PRNUM)
+### 2026-12-19 — Bloque 3, tanda 3.3: colecciones y la Vitrina ([PR #76](https://github.com/MAECLY/coverly-roms/pull/76))
 
 - **Rama:** `feat/library-collections` (worktree `../coverly-roms-library-3-3`). Diseño: [spec](superpowers/specs/2026-12-19-library-3-3-design.md), [plan](superpowers/plans/2026-12-19-library-3-3.md).
 - **Hecho:**
