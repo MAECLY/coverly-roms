@@ -673,3 +673,55 @@ fn undo_restores_shelves() {
     assert_eq!(f.db.shelves().unwrap(), before);
     assert!(f.db.collection(&c.id).unwrap().pinned);
 }
+
+fn added_dates(f: &Fx, id: &str) -> Vec<(String, i64)> {
+    let mut st =
+        f.db.conn()
+            .prepare(
+                "SELECT game_id, added_at FROM collection_members WHERE collection_id = ?1
+             ORDER BY game_id",
+            )
+            .unwrap();
+    st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn rename_and_undo_keep_when_members_were_added() {
+    let mut f = fx();
+    let g = three_games(&mut f);
+    let (c, _) =
+        f.db.create_collection(manual("RPG", vec![g[0].clone()]), 100)
+            .unwrap();
+    f.db.add_members(&c.id, std::slice::from_ref(&g[1]), 150)
+        .unwrap();
+    let dates = added_dates(&f, &c.id);
+    let mut when: Vec<i64> = dates.iter().map(|d| d.1).collect();
+    when.sort_unstable();
+    assert_eq!(when, vec![100, 150]);
+    // A rename rewrites the row but not when its games joined.
+    let (_, undo_rename) =
+        f.db.update_collection(
+            &c.id,
+            CollectionPatch {
+                name: Some("Otro".into()),
+                ..CollectionPatch::default()
+            },
+            300,
+        )
+        .unwrap();
+    assert_eq!(added_dates(&f, &c.id), dates);
+    f.db.undo_collection(undo_rename).unwrap();
+    assert_eq!(added_dates(&f, &c.id), dates);
+    // Undoing a removal and a delete gives back the original dates.
+    let undo_remove =
+        f.db.remove_members(&c.id, std::slice::from_ref(&g[0]), 400)
+            .unwrap();
+    f.db.undo_collection(undo_remove).unwrap();
+    assert_eq!(added_dates(&f, &c.id), dates);
+    let undo_delete = f.db.delete_collection(&c.id, 500).unwrap();
+    f.db.undo_collection(undo_delete).unwrap();
+    assert_eq!(added_dates(&f, &c.id), dates);
+}

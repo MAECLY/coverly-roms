@@ -185,6 +185,37 @@ fn record_undo(
     Ok(id)
 }
 
+/// When each member of `id` joined it.
+fn added_at_of(conn: &rusqlite::Connection, id: &str) -> rusqlite::Result<HashMap<String, i64>> {
+    let mut st = conn.prepare_cached(
+        "SELECT game_id, added_at FROM collection_members WHERE collection_id = ?1",
+    )?;
+    let rows = st
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<HashMap<String, i64>>>()?;
+    Ok(rows)
+}
+
+/// What an undo row keeps of a collection: the collection, plus when each
+/// member joined (`member_added`), so an undo gives back the «added» dates.
+fn snapshot(conn: &rusqlite::Connection, c: &Collection) -> Result<String, CollectionError> {
+    let mut v = serde_json::to_value(c)?;
+    if c.has_members() {
+        v["member_added"] = serde_json::to_value(added_at_of(conn, &c.id)?)?;
+    }
+    Ok(serde_json::to_string(&v)?)
+}
+
+/// Reads [`snapshot`]; rows written before `member_added` give no dates.
+fn read_snapshot(json: &str) -> Result<(Collection, HashMap<String, i64>), CollectionError> {
+    let mut v: serde_json::Value = serde_json::from_str(json)?;
+    let added = match v.as_object_mut().and_then(|o| o.remove("member_added")) {
+        Some(a) => serde_json::from_value(a).unwrap_or_default(),
+        None => HashMap::new(),
+    };
+    Ok((serde_json::from_value(v)?, added))
+}
+
 /// Adds `games` to `id` after its current members (manual position order).
 fn insert_members(
     tx: &Transaction<'_>,
@@ -236,8 +267,15 @@ fn sync_shelf(tx: &Transaction<'_>, library_id: &str, c: &Collection) -> rusqlit
     Ok(())
 }
 
-/// Writes `c` (row and members) over whatever has its id now.
-fn restore(tx: &Transaction<'_>, library_id: &str, c: &Collection) -> Result<(), CollectionError> {
+/// Writes `c` (row and members) over whatever has its id now. A member
+/// keeps the date it joined: from `added` (an undo snapshot), else from its
+/// row now, else `c.updated_at`.
+fn restore(
+    tx: &Transaction<'_>,
+    library_id: &str,
+    c: &Collection,
+    added: &HashMap<String, i64>,
+) -> Result<(), CollectionError> {
     let norm = match c.system_key {
         Some(k) => format!("\u{1}{}", k.as_str()),
         None => name_norm(&c.name),
@@ -282,6 +320,7 @@ fn restore(tx: &Transaction<'_>, library_id: &str, c: &Collection) -> Result<(),
             c.updated_at,
         ],
     )?;
+    let now_added = added_at_of(tx, &c.id)?;
     tx.execute(
         "DELETE FROM collection_members WHERE collection_id = ?1",
         [&c.id],
@@ -291,7 +330,12 @@ fn restore(tx: &Transaction<'_>, library_id: &str, c: &Collection) -> Result<(),
          SELECT ?1, id, ?2, ?3 FROM games WHERE id = ?4",
     )?;
     for (i, g) in c.members.iter().enumerate() {
-        st.execute(params![c.id, i as i64, c.updated_at, g])?;
+        let at = added
+            .get(g)
+            .or_else(|| now_added.get(g))
+            .copied()
+            .unwrap_or(c.updated_at);
+        st.execute(params![c.id, i as i64, at, g])?;
     }
     sync_shelf(tx, library_id, c)?;
     Ok(())
@@ -490,8 +534,8 @@ impl LibraryDb {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let before_json = serde_json::to_string(&before)?;
-        restore(&tx, &library_id, &after)?;
+        let before_json = snapshot(&tx, &before)?;
+        restore(&tx, &library_id, &after, &HashMap::new())?;
         if let Some(sort) = patch.sort {
             tx.execute(
                 "UPDATE showcase_shelves SET sort_field = ?2, sort_dir = ?3 WHERE key = ?1",
@@ -514,15 +558,9 @@ impl LibraryDb {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let before_json = snapshot(&tx, &before)?;
         tx.execute("DELETE FROM collections WHERE id = ?1", [id])?;
-        let undo = record_undo(
-            &tx,
-            &library_id,
-            "delete",
-            Some(id),
-            Some(serde_json::to_string(&before)?),
-            now,
-        )?;
+        let undo = record_undo(&tx, &library_id, "delete", Some(id), Some(before_json), now)?;
         tx.commit()?;
         Ok(undo)
     }
@@ -540,19 +578,13 @@ impl LibraryDb {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let before_json = snapshot(&tx, &before)?;
         f(&tx, &before)?;
         tx.execute(
             "UPDATE collections SET updated_at = ?2 WHERE id = ?1",
             params![id, now],
         )?;
-        let undo = record_undo(
-            &tx,
-            &library_id,
-            op,
-            Some(id),
-            Some(serde_json::to_string(&before)?),
-            now,
-        )?;
+        let undo = record_undo(&tx, &library_id, op, Some(id), Some(before_json), now)?;
         tx.commit()?;
         Ok(undo)
     }
@@ -736,8 +768,8 @@ impl LibraryDb {
                 }
             }
             (_, Some(json)) => {
-                let c: Collection = serde_json::from_str(&json)?;
-                restore(&tx, &library_id, &c)?;
+                let (c, added) = read_snapshot(&json)?;
+                restore(&tx, &library_id, &c, &added)?;
             }
             (_, None) => return Err(CollectionError::UndoExpired),
         }
