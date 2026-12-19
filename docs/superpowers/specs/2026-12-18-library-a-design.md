@@ -552,6 +552,7 @@ Create a library → see it in Inicio → import from a mock device in copy mode
 
 - **Q1.** Write a small marker file (`.coverly-library.json` with the library and root ids) into each root to recognise it on volumes without a UUID? Default: **no marker** (D7).
 - **Q2.** Should the library screen show every root merged into one view (needs the single-root session and jobs refactored), or is one root at a time with a switcher enough? Default: **one root at a time** (D19).
+  - **Resolved (Miguel, 2026-12-18): merged view.** One library whose folders are locations, shown together with a filter and a group-by «Ubicación», and no root switcher. D19 is superseded by tanda A.2: [`2026-12-19-library-a2-design.md`](2026-12-19-library-a2-design.md) (D27–D34).
 - **Q3.** When importing from a device, bring its art (`Imgs/`, `media/`) and saves too? Default: **games only** in tanda A (D16); art with the library art store, saves with block 5.
 - **Q4.** One library only, or allow several (e.g. «Retro» and «Moderno»)? Default: **one** (D4); the database already allows more.
 - **Q5.** In copy mode, games already in the library are only reported. Should a «better copy» from the source (e.g. a verified dump replacing a bad one) be offered as a replacement? Default: **only reported** (D14); replacement belongs with integrity (tanda D).
