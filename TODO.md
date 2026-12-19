@@ -684,7 +684,8 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
 - [ ] Verificar una ubicación: volver a leerla y marcar lo que falta o cambió.
 - [ ] Liberar espacio: sugerir duplicados, actualizaciones viejas y demos de juegos que ya están completos, siempre con confirmación y deshacer.
 - [ ] Ubicaciones desconectadas: sus juegos siguen listados con su tamaño, marcados como no disponibles.
-- [ ] Decidir con Miguel: ¿una sola ubicación por disco, como Steam, o varias carpetas en el mismo disco?
+- [x] Decidido con Miguel (2026-12-19): **una sola ubicación por disco, como Steam.** Varias carpetas del mismo disco como ubicaciones distintas serían difíciles de mantener y se verían mal; lo que haya en otras carpetas se **importa** a la ubicación de ese disco (copiar o mover, con deshacer, como ya hace Importar).
+- [ ] Aplicarlo: «Añadir ubicación» rechaza una carpeta de un disco que ya tiene ubicación, explica por qué y ofrece «Importar a {ubicación}» con esa carpeta; la guía de primer uso y la CLI (`coverly library location add`) dicen lo mismo. Bibliotecas que ya tengan dos ubicaciones en el mismo disco: se respetan, se avisa una vez y se ofrece importar una en la otra (nunca se fusionan solas).
 - [ ] Duplicados entre todas las ubicaciones conectadas en un mismo plan (hoy se abren en la principal o en la primera conectada; spec A.2 §5.6 y Q16).
 - [ ] Exportar la auditoría de todas las ubicaciones en un archivo: decidir si una columna `location` en el CSV o un archivo por ubicación (hoy usa la principal o la primera conectada y lo dice en el nombre; spec A.2 Q15).
 
