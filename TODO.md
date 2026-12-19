@@ -31,6 +31,7 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 3. [Biblioteca](#3-biblioteca)
    - 3.1. [Fuentes de nombres y arte por title ID](#31-fuentes-de-nombres-y-arte-por-title-id)
    - 3.2. [Almacenamiento: ubicaciones y lo que ocupa cada juego](#32-almacenamiento-ubicaciones-y-lo-que-ocupa-cada-juego)
+   - 3.3. [Colecciones y vista general de la biblioteca](#33-colecciones-y-vista-general-de-la-biblioteca)
 4. [Sincronizar con dispositivos](#4-sincronizar-con-dispositivos)
 5. [Partidas guardadas (saves)](#5-partidas-guardadas-saves)
 6. [Organización y exportación para frontends](#6-organización-y-exportación-para-frontends)
@@ -466,7 +467,7 @@ Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingS
 - [x] Importar a la biblioteca desde una carpeta o un dispositivo (copiar o mover, con deshacer), reutilizando Organizar y duplicados. (PR #67)
 - [ ] Ficha de juego con metadatos editables y fuentes nuevas (IGDB, MobyGames) además de las de arte.
 - [ ] Arte por juego en la biblioteca: guardar todos los tipos disponibles (huecos nuevos de 3.1). Elegir cuál usar en cada uno desde una galería, como el plugin de SteamGridDB en Decky, y que la elección no se pierda al volver a escanear. En la ficha, fondo a pantalla completa con el logo encima, como en el dashboard de PS5 o Xbox.
-- [ ] Colecciones manuales, inteligentes y favoritos; etiquetas.
+- [ ] Etiquetas libres por juego. Las colecciones manuales, inteligentes y los favoritos pasan a [§3.3](#33-colecciones-y-vista-general-de-la-biblioteca) (Miguel, 2026-12-19).
 - [ ] Estado del jugador y lectura de tiempo de juego donde exista.
 - [x] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas. (PR #67)
 - [ ] Exportar / importar la biblioteca y su base de datos.
@@ -688,6 +689,57 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
 - [ ] Aplicarlo: «Añadir ubicación» rechaza una carpeta de un disco que ya tiene ubicación, explica por qué y ofrece «Importar a {ubicación}» con esa carpeta; la guía de primer uso y la CLI (`coverly library location add`) dicen lo mismo. Bibliotecas que ya tengan dos ubicaciones en el mismo disco: se respetan, se avisa una vez y se ofrece importar una en la otra (nunca se fusionan solas).
 - [ ] Duplicados entre todas las ubicaciones conectadas en un mismo plan (hoy se abren en la principal o en la primera conectada; spec A.2 §5.6 y Q16).
 - [ ] Exportar la auditoría de todas las ubicaciones en un archivo: decidir si una columna `location` en el CSV o un archivo por ubicación (hoy usa la principal o la primera conectada y lo dice en el nombre; spec A.2 Q15).
+
+## 3.3. Colecciones y vista general de la biblioteca
+
+> **Dependencias:** depende de 3 (la biblioteca, el id estable de cada juego, D12) y aprovecha la tanda B (metadatos para las reglas: género, año, jugadores; arte ancho, fondo y logo para los estantes). Lo usa 4: un dispositivo puede seguir colecciones («lo que quiero en la Anbernic»). Idea de Miguel (2026-12-19), inspirada en las colecciones y la página de inicio de la biblioteca de Steam: se toma la idea, no su aspecto ni su nombre, y la interfaz se hace con /impeccable y /frontend-design. Sustituye a la parte de colecciones de la tanda C.
+>
+> Investigación con fuentes (Steam, Playnite, LaunchBox, RomM, ES-DE, GOG Galaxy, Plex, Apple Music): [`docs/02-research/collections-and-overview.md`](docs/02-research/collections-and-overview.md).
+
+**Lo que hay hoy:** la vista «Estantes» ya muestra filas horizontales con «Ver los N», pero solo una agrupación a la vez (sistema, carpeta…). No hay colecciones, favoritos, ocultos ni «añadidos recientemente», y la interfaz no recibe el id estable del juego (`EntryView.id` es un índice de sesión).
+
+**Ideas que se toman y fallos de Steam que se evitan:**
+
+- Una colección es una etiqueta, nunca una copia de archivos. Un juego puede estar en todas las que quiera.
+- Se guardan en la base de datos de la biblioteca, con deshacer y en la copia de seguridad (las de Steam se pierden porque viven en una caché opaca).
+- Las reglas de las inteligentes admiten «O» dentro de un campo y «no es» (Steam solo tiene «Y», la queja más repetida).
+- Los juegos de un disco desconectado siguen en sus colecciones, en gris.
+
+### Tareas
+
+Base:
+
+- [ ] Llevar el id estable del juego (`games.id`) a la interfaz, para que una colección no pierda juegos al volver a escanear, mover o cambiar de disco.
+- [ ] Colecciones manuales: crear, renombrar y borrar con deshacer; color o icono. Añadir desde el menú contextual, desde la selección múltiple («Añadir a colección…» con búsqueda y «Nueva colección…») y arrastrando al lateral.
+- [ ] Colecciones del sistema: **Favoritos** (estrella en la portada y en la ficha) y **Ocultos** (fuera de todas las vistas salvo con «Mostrar ocultos»). No se pueden borrar.
+- [ ] Colecciones inteligentes = un filtro guardado: sistema, género, región, idioma, año, ubicación, jugadores, arte que falta, favorito, estado del jugador (cuando exista). «Y» entre campos, «O» dentro de un campo y «no es», con el número de juegos en vivo mientras se edita. «Guardar este filtro como colección» desde la barra de filtros y «Convertir en manual».
+- [ ] Pestaña «Colecciones» en el lateral y una cuadrícula con todas las colecciones (mosaico de portadas o una portada elegida, número de juegos, icono en las inteligentes).
+- [ ] Agrupar por colección en las vistas que agrupan, con un grupo «Sin colección».
+- [ ] Orden propio por colección (nombre, sistema, año, añadido, última partida o manual); el orden manual, solo en las manuales.
+
+Vista general (nombre por decidir; propuesta: «Vitrina / Showcase»):
+
+- [ ] Un modo de la biblioteca con estantes: «Añadidos recientemente», «Favoritos», «Sin portada» y uno por cada colección fijada; «Seguir jugando» cuando haya estado del jugador. Añadir, quitar y reordenar estantes, cada uno con su orden. Reutiliza la vista «Estantes» y el arte ancho, el fondo y el logo de la tanda B.
+- [ ] Fijar una colección en el lateral.
+- [ ] Carpetas de colecciones, de un solo nivel, solo para agruparlas.
+- [ ] Exportar e importar colecciones: JSON (por id y hash, avisando de lo que no encuentre) y, para frontends, colecciones propias de ES-DE y listas `.lpl` de RetroArch (enlaza con §6).
+- [ ] Importar favoritos de RetroArch y ES-DE a Favoritos, con vista previa y nunca solo.
+
+Más adelante:
+
+- [ ] Reglas anidadas (cualquiera / todas) y límites («los 25 añadidos más recientes»).
+- [ ] Colecciones automáticas por saga, desarrolladora y editora (con los metadatos de la tanda B).
+- [ ] Bloque 4: un dispositivo sigue un conjunto de colecciones y la sincronización copia sus juegos.
+- [ ] Modo mando con las colecciones fijadas como pestañas.
+
+Preguntas para Miguel (con la opción segura por defecto):
+
+1. ¿Carpetas de colecciones desde el principio? Por defecto, no: colecciones planas y fijadas, y carpetas cuando haya muchas.
+2. ¿Se puede ordenar a mano una colección inteligente? Por defecto, no: se ofrece «Convertir en manual».
+3. ¿Los ocultos desaparecen también de la búsqueda y los recuentos? Por defecto, sí, salvo con «Mostrar ocultos».
+4. ¿La vista general es la vista por defecto al abrir la biblioteca? Por defecto, no: se recuerda la última vista usada.
+5. Nombre de la vista general: «Vitrina / Showcase» (recomendado), «Panorama / Overview» o «Sala / Lounge». «Estantes» ya es una vista y choca con Coverly Shelf; «Inicio» ya existe.
+6. ¿Los dispositivos del bloque 4 siguen colecciones? Por defecto, sí, como origen de la selección; el dispositivo nunca es dueño de las colecciones.
 
 ## 4. Sincronizar con dispositivos
 
