@@ -1,0 +1,342 @@
+//! Putting a game's sheet together (tanda B B4, B5, §6.3): offline from
+//! what Coverly already has (cached DATs and `metadat/` files, the Switch
+//! catalogue, the file name), online on request (missing DAT and
+//! `metadat/` files, ScreenScraper with the user's account, IGDB with the
+//! user's Twitch app). Opening a sheet only ever runs [`gather_offline`].
+
+use std::collections::BTreeMap;
+
+use super::fields::{validate, FieldId, FieldValue};
+use super::gametdb::{lookup_gametdb, region_name, rows_from_dat_meta, sheet_dat};
+use super::igdb::IgdbSource;
+use super::libretro_meta::{cached_rows, MetadatStore};
+use super::source::{FieldRow, GameIdKind, SourceId, SourceNote};
+use super::titledb::rows_from_catalog;
+use crate::cache::Cache;
+use crate::catalog::TitleNames;
+use crate::identify::dat::{DatError, DatStore};
+use crate::identify::hash::HashOutcome;
+use crate::identify::names::{parse_name, Region};
+use crate::library::{LibraryDb, LibraryDbError};
+use crate::net::Http;
+use crate::sources::screenscraper::ScreenScraperSource;
+use crate::sources::SourceError;
+use crate::systems::{System, SystemDb};
+
+/// What the gather knows about one game.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GameKeys {
+    pub system_id: String,
+    /// The identification DAT's game name, when identified.
+    pub canonical: Option<String>,
+    /// CRC32 of the primary file (hex), when hashed.
+    pub crc32: Option<String>,
+    pub size: u64,
+    /// The hashes ScreenScraper may be asked with (online only).
+    pub hash: Option<HashOutcome>,
+    pub file_name: String,
+    pub serials: Vec<String>,
+    /// Switch title id (hex), when read.
+    pub title_id: Option<String>,
+    /// The title parsed from the file name.
+    pub file_title: String,
+    pub regions: Vec<Region>,
+    /// Ids already known (stored or set by the user).
+    pub known_ids: Vec<(GameIdKind, String)>,
+}
+
+/// What a gather found: rows per source that answered (a source that
+/// failed or has nothing cached is absent, so its stored rows stay), the
+/// ids each gave, IGDB's live values and a note per source.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Gathered {
+    pub by_source: Vec<(SourceId, Vec<FieldRow>)>,
+    pub ext_ids: Vec<(SourceId, Vec<(GameIdKind, String)>)>,
+    /// IGDB values: shown, never stored (B10).
+    pub live: Vec<FieldRow>,
+    pub notes: BTreeMap<SourceId, SourceNote>,
+}
+
+impl Gathered {
+    fn put(&mut self, source: SourceId, rows: Vec<FieldRow>) {
+        let note = if rows.is_empty() {
+            SourceNote::NotFound
+        } else {
+            SourceNote::Ok
+        };
+        self.notes.insert(source, note);
+        self.by_source.retain(|(s, _)| *s != source);
+        self.by_source.push((source, rows));
+    }
+
+    /// Rows found offline only count when there are some: an empty cache
+    /// is not «the source has nothing».
+    fn put_found(&mut self, source: SourceId, rows: Vec<FieldRow>) {
+        if rows.is_empty() {
+            self.notes.entry(source).or_insert(SourceNote::NotFound);
+        } else {
+            self.put(source, rows);
+        }
+    }
+}
+
+/// Every source a refresh may ask, in one place.
+pub struct GatherEnv<'a> {
+    pub http: &'a dyn Http,
+    pub cache: &'a Cache,
+    pub systems: &'a SystemDb,
+    pub catalog: Option<&'a dyn TitleNames>,
+    /// The libretro-database base (`hosts::DATABASE_BASE` or a test mock).
+    pub database_base: &'a str,
+    /// ScreenScraper with the user's account, when on.
+    pub screenscraper: Option<&'a ScreenScraperSource<'a>>,
+    /// IGDB with the user's Twitch app, when on.
+    pub igdb: Option<&'a IgdbSource<'a>>,
+    /// No network at all (the app's offline switch, `--offline`).
+    pub offline: bool,
+}
+
+/// The title of the identification DAT's name (`Golden Sun (USA)` →
+/// `Golden Sun`), and the file's own title and regions.
+fn local_rows(keys: &GameKeys, now: i64) -> (Vec<FieldRow>, Vec<FieldRow>) {
+    let text = |t: &str| crate::sources::clean_text(t, 256).map(|text| FieldValue::Text { text });
+    let row = |field: FieldId, source: SourceId, v: Option<FieldValue>| {
+        v.and_then(|v| validate(field, "", v).ok())
+            .map(|v| FieldRow::new(field, "", source, v, now))
+    };
+    let nointro: Vec<FieldRow> = keys
+        .canonical
+        .as_deref()
+        .and_then(|c| {
+            row(
+                FieldId::Title,
+                SourceId::Nointro,
+                text(&parse_name(c, false).title),
+            )
+        })
+        .into_iter()
+        .collect();
+    let mut scan: Vec<FieldRow> = row(FieldId::Title, SourceId::Scan, text(&keys.file_title))
+        .into_iter()
+        .collect();
+    let regions: Vec<String> = keys
+        .regions
+        .iter()
+        .filter_map(|r| region_name(*r))
+        .collect();
+    if !regions.is_empty() {
+        scan.extend(row(
+            FieldId::Region,
+            SourceId::Scan,
+            Some(FieldValue::List { items: regions }),
+        ));
+    }
+    (nointro, scan)
+}
+
+fn titledb_rows(keys: &GameKeys, catalog: Option<&dyn TitleNames>, now: i64) -> Vec<FieldRow> {
+    let (Some(catalog), Some(tid)) = (catalog, keys.title_id.as_deref()) else {
+        return Vec::new();
+    };
+    let Ok(tid) = u64::from_str_radix(tid.trim(), 16) else {
+        return Vec::new();
+    };
+    catalog
+        .title(tid)
+        .map(|t| rows_from_catalog(&t, now))
+        .unwrap_or_default()
+}
+
+fn gametdb_rows(cache: &Cache, keys: &GameKeys, now: i64) -> Vec<FieldRow> {
+    lookup_gametdb(
+        cache,
+        &keys.system_id,
+        keys.canonical.as_deref(),
+        &keys.serials,
+    )
+    .ok()
+    .flatten()
+    .map(|(_, meta)| rows_from_dat_meta(&meta, now))
+    .unwrap_or_default()
+}
+
+/// The sheet from local data only: never a request (opening a panel).
+pub fn gather_offline(
+    keys: &GameKeys,
+    systems: &SystemDb,
+    cache: &Cache,
+    catalog: Option<&dyn TitleNames>,
+    now: i64,
+) -> Gathered {
+    let mut g = Gathered::default();
+    let (nointro, scan) = local_rows(keys, now);
+    if keys.canonical.is_some() {
+        g.put(SourceId::Nointro, nointro);
+    }
+    g.put(SourceId::Scan, scan);
+    if sheet_dat(&keys.system_id).is_some() {
+        g.put_found(SourceId::Gametdb, gametdb_rows(cache, keys, now));
+    }
+    if let Some(system) = systems.get(&keys.system_id) {
+        g.put_found(
+            SourceId::Libretro,
+            cached_rows(cache, system, keys.crc32.as_deref(), &keys.serials, now),
+        );
+    }
+    if keys.system_id == "switch" {
+        g.put_found(SourceId::Titledb, titledb_rows(keys, catalog, now));
+    }
+    g
+}
+
+fn note_of_dat(e: &DatError) -> SourceNote {
+    use crate::net::NetError;
+    match e {
+        DatError::Net(NetError::Offline(_) | NetError::Timeout) => SourceNote::Offline,
+        _ => SourceNote::Error,
+    }
+}
+
+/// «Actualizar desde las fuentes»: the offline gather, plus the missing
+/// DAT and `metadat/` files, ScreenScraper and IGDB when they are on. With
+/// `env.offline` nothing is requested and the network sources say so.
+pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
+    let mut g = gather_offline(keys, env.systems, env.cache, env.catalog, now);
+    for (on, source) in [
+        (env.screenscraper.is_some(), SourceId::Screenscraper),
+        (env.igdb.is_some(), SourceId::Igdb),
+    ] {
+        let note = match (on, env.offline) {
+            (false, _) => SourceNote::Off,
+            (true, true) => SourceNote::Offline,
+            (true, false) => continue,
+        };
+        g.notes.insert(source, note);
+    }
+    if env.offline {
+        return g;
+    }
+    let system = env.systems.get(&keys.system_id);
+    // GameTDB: its DAT, then the same cached lookup.
+    if let Some(dat) = sheet_dat(&keys.system_id) {
+        match DatStore::new(env.http, env.cache, env.database_base).ensure(dat) {
+            Ok(_) => g.put(SourceId::Gametdb, gametdb_rows(env.cache, keys, now)),
+            Err(e) => {
+                g.notes.insert(SourceId::Gametdb, note_of_dat(&e));
+            }
+        }
+    }
+    if let Some(system) = system {
+        match MetadatStore::new(env.http, env.cache, env.database_base).fetch_rows(
+            system,
+            keys.crc32.as_deref(),
+            &keys.serials,
+            now,
+        ) {
+            Ok(rows) => g.put(SourceId::Libretro, rows),
+            Err(e) => {
+                g.notes.insert(SourceId::Libretro, note_of_dat(&e));
+            }
+        }
+    }
+    if let (Some(ss), Some(system)) = (env.screenscraper, system) {
+        screenscraper(&mut g, ss, system, keys, now);
+    }
+    if let (Some(igdb), Some(system)) = (env.igdb, system) {
+        let title = g
+            .by_source
+            .iter()
+            .find(|(s, _)| *s == SourceId::Nointro)
+            .and_then(|(_, rows)| rows.first())
+            .and_then(|r| match &r.value {
+                Some(FieldValue::Text { text }) => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| keys.file_title.clone());
+        let mut known = keys.known_ids.clone();
+        for (_, ids) in &g.ext_ids {
+            known.extend(ids.iter().cloned());
+        }
+        match igdb.find(system, &title, &known) {
+            Ok(Some(game)) => {
+                g.notes.insert(SourceId::Igdb, SourceNote::Ok);
+                g.live = game.fields;
+                g.ext_ids.push((SourceId::Igdb, game.ext_ids));
+            }
+            Ok(None) => {
+                g.notes.insert(SourceId::Igdb, SourceNote::NotFound);
+            }
+            Err(e) => {
+                g.notes.insert(SourceId::Igdb, SourceNote::of_error(&e));
+            }
+        }
+    }
+    g
+}
+
+fn screenscraper(
+    g: &mut Gathered,
+    ss: &ScreenScraperSource<'_>,
+    system: &System,
+    keys: &GameKeys,
+    now: i64,
+) {
+    let Some(sid) = system.screenscraper else {
+        g.notes
+            .insert(SourceId::Screenscraper, SourceNote::NotFound);
+        return;
+    };
+    let gameid = keys
+        .known_ids
+        .iter()
+        .find(|(k, _)| *k == GameIdKind::Screenscraper)
+        .map(|(_, v)| v.as_str());
+    let answer: Result<_, SourceError> = ss.sheet(sid, &keys.file_name, keys.hash.as_ref(), gameid);
+    match answer {
+        Ok(Some(sheet)) => {
+            let (rows, ids) = sheet.rows(now);
+            g.put(SourceId::Screenscraper, rows);
+            g.ext_ids.push((SourceId::Screenscraper, ids));
+        }
+        Ok(None) => {
+            g.notes
+                .insert(SourceId::Screenscraper, SourceNote::NotFound);
+        }
+        Err(e) => {
+            g.notes
+                .insert(SourceId::Screenscraper, SourceNote::of_error(&e));
+        }
+    }
+}
+
+/// Stores a gather: one replace per storable source that answered (user
+/// rows untouched; IGDB values never written), the ids of each source
+/// (IGDB's included: ids, not content) and the sheet state. `refreshed`
+/// marks a «Actualizar desde las fuentes» run.
+pub fn store_gathered(
+    db: &mut LibraryDb,
+    game_id: &str,
+    g: &Gathered,
+    now: i64,
+    refreshed: bool,
+) -> Result<(), LibraryDbError> {
+    for (source, rows) in &g.by_source {
+        if source.storable() {
+            db.replace_source_fields(game_id, *source, rows, now)?;
+        }
+    }
+    for (source, ids) in &g.ext_ids {
+        if *source != SourceId::User {
+            db.replace_source_ext_ids(game_id, *source, ids, now)?;
+        }
+    }
+    let mut state = db.sheet_state(game_id)?;
+    state.gathered_at = Some(now);
+    if refreshed {
+        state.refreshed_at = Some(now);
+    }
+    for (source, note) in &g.notes {
+        state.notes.insert(*source, *note);
+    }
+    db.set_sheet_state(game_id, &state)
+}
