@@ -32,7 +32,7 @@ Dos dudas de la petición original:
 |---|---|---|---|---|---|---|
 | **libretro-thumbnails** | Portadas, capturas, pantallas de título y logos, buscados por nombre | https://github.com/libretro-thumbnails/libretro-thumbnails | Ninguna declarada (`license: null`) | Cortesía | «Portadas y capturas: libretro-thumbnails. Capturas vía MobyGames, Fandom y aportaciones de voluntarios. El arte pertenece a los desarrolladores y editores de cada juego.» (adaptado del README, líneas 157-165) | `crates/coverly-core/src/sources/libretro.rs:23-24`, `fill/mod.rs:343-345`, `systems/systems.toml:8` |
 | **libretro-database** | Identificar ROMs por hash, serie o nombre corto de arcade, y sacar el nombre del catálogo | https://github.com/libretro/libretro-database | CC-BY-SA-4.0 (comprobado en LICENSE) | Cortesía, porque solo se descarga a la caché del usuario (`dat.rs:1-8`). Pasa a obligatorio (BY + SA) si algún día se empaquetan los DAT | «Datos de identificación: libretro-database, © libretro contributors, CC BY-SA 4.0.» | `identify/dat.rs:20-21`, `:93-106`; `coverly-cli/src/organize.rs:431-434`; `coverly-cli/src/dedupe.rs:33` |
-| **SteamGridDB** | Portadas verticales hechas por la comunidad, con votos. Usa la clave de API del propio usuario | https://www.steamgriddb.com | **[SIN VERIFICAR]**: la página `/terms` se monta con JavaScript y no se pudo leer | Sin verificar; recomendado | «Arte de la comunidad de SteamGridDB. Cada imagen es de su autor.» | `sources/steamgriddb.rs:1-6`, `:24`, filtro de hosts en `:324-333`; `fill/mod.rs:315` |
+| **SteamGridDB** | Portadas verticales hechas por la comunidad, con votos. Usa la clave de API del propio usuario | https://www.steamgriddb.com | Términos de uso de SteamGridDB, LLC (en vigor desde 2019-07-31), leídos el 2026-12-18 (ver la nota de abajo). Cada imagen es de quien la subió | Recomendado | «Arte de la comunidad de SteamGridDB. Cada imagen es de su autor.» | `sources/steamgriddb.rs:1-6`, `:24`, filtro de hosts en `:324-333`; `fill/mod.rs:315` |
 | **ScreenScraper** | Medios (`box-2D`, `flyer`, `ss`, `sstitle`) e identificación por hash en Organizar. Solo se activa con credenciales de desarrollador y la cuenta del usuario | https://www.screenscraper.fr | CC-BY-NC-SA-4.0 (comprobado en `webapi2.php`) | **Obligatorio** por la cláusula BY. No dan una frase exacta. Su condición es que la app sea gratuita: «ne peut être intégré que dans les applications entièrement gratuites et distribuées, ou… avec l'autorisation préalable…». Coverly es AGPL y gratis. La gestión de cuotas también es obligatoria | «Datos y medios de ScreenScraper (https://www.screenscraper.fr), CC BY-NC-SA 4.0.» | `sources/screenscraper.rs:28`, `:30`, `:40`, `:71-74`, endpoints en `:496`, `:556`, `:641`; `src-tauri/src/state.rs:1460-1464`; `coverly-cli/src/organize.rs:444-458` |
 | **GitHub Releases** | El actualizador lee `latest.json` y baja las versiones firmadas | https://github.com | Términos de GitHub | Cortesía | «Actualizaciones distribuidas a través de GitHub Releases.» | `crates/coverly-core/src/update/mod.rs:19-24`; `src-tauri/tauri.conf.json:60-61` |
 
@@ -215,7 +215,15 @@ Hay unos 262 crates en macOS, unos 262 en Windows, unos 329 en Linux y **381 en 
 
 ## 7. Pendiente de verificar
 
-- Términos de SteamGridDB (hay que leerlos en un navegador real).
+- ~~Términos de SteamGridDB~~: leídos el 2026-12-18. Ver la nota de abajo.
+
+### Nota: términos de SteamGridDB (leídos el 2026-12-18)
+
+La página [`https://www.steamgriddb.com/terms`](https://www.steamgriddb.com/terms) se monta con JavaScript, así que el texto se leyó del propio bundle del sitio (el fragmento que carga el router para `/terms`, descargado como dato y sin ejecutarlo). Son los «SteamGridDB, LLC Terms of Use», en vigor desde el 2019-07-31. Prohíben el uso que no sea personal y no comercial, redistribuir partes del servicio sin permiso escrito, el «automated use» que cargue los servidores y el scraping. Quien sube una imagen conserva su propiedad.
+
+El mismo sitio publica la API y, en su `openapi.yml`, enumera herramientas que rellenan bibliotecas enteras (Steam ROM Manager, steamgrid, Steam Tinker Launch, la extensión de Playnite). Otros proyectos lo leen como motivo para pedir consentimiento ([botchris/game-vault#23](https://github.com/botchris/game-vault/pull/23), [boburning/portcove#527](https://github.com/boburning/portcove/issues/527)).
+
+Cómo lo aplica Coverly, pendiente de Miguel (Q1 del spec `docs/superpowers/specs/2026-12-18-art-slots-design.md`, §4.2): la fuente sigue apagada por defecto y necesita la clave del propio usuario; Coverly no lleva una clave compartida ni reutiliza la del plugin de Decky, no redistribuye imágenes (se quedan en la caché y en las carpetas del usuario) y no rastrea la web. Cada respuesta va a la caché, cada petición pasa por el cliente educado, la galería pide un solo tipo cuando se abre su pestaña y un relleno solo pide los tipos activos. Un permiso escrito de SteamGridDB, o la clave propia para Coverly que menciona el TODO, lo cerraría.
 - Condiciones de DAT-o-MATIC (No-Intro).
 - La frase original de Redump.
 - TOSEC y el DAT de MAME.

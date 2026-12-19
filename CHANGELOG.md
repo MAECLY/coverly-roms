@@ -8,6 +8,30 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+
+- Five new art slots: wide cover, square cover, background, logo and icon.
+  They are off by default; turn them on in Settings › Art. ES-DE gets
+  `marquees/` and `fanart/`, Batocera and Knulli get `-marquee` and
+  `-fanart` images (also in `gamelist.xml`), and RetroArch gets
+  `Named_Logos/`. On a layout without the folder, Coverly keeps the image
+  you choose so it is not lost.
+- An art gallery in the game panel, with one tab per shape. It groups the
+  candidates by source, filters by SteamGridDB style and loads more on
+  request. You can tell it which SteamGridDB game the ROM is, by search, ID
+  or Steam store link. Your choice survives rescans and Organise.
+- SteamGridDB now gives wide and square covers, backgrounds (heroes), logos
+  and icons, with your preferred styles first. Logos also come from
+  libretro's `Named_Logos`, and ScreenScraper gives wheels, fanart and
+  wide covers.
+- The game panel shows the game's background in its header with the logo
+  on top of it.
+- Details can show wide covers as thumbnails (View options › Thumbnail).
+- Settings › Sources › SteamGridDB has style order per type, animated art
+  and the NSFW, humour and epilepsy filters. Animated art you pick is kept
+  as is for the app, and only its first frame goes into a frontend's
+  folders. It never plays with reduced motion.
+
 ## [0.5.2] - 2026-11-15
 
 ### Fixed
