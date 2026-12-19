@@ -613,10 +613,11 @@
     "root-read-only": "That library folder can't be written to.",
     "import-running": "An import into this library is already running.",
     "location-offline": "{detail} isn't connected. Connect it and try again.",
-    "location-moved": "That drive is at another path now. Use “Update path” before going on.",
+    "location-moved": "{detail} is connected at another path since this change was made, so it can’t be undone from here. Your files are where they were.",
     "location-online": "That location is already connected; its path doesn't need updating.",
     "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
     "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
+    "mixed-locations": "Choose games from one location at a time.",
     "structure-exists": "That folder already has files. Pick an empty one or use “I already have games”.",
     "unknown": "Unexpected error: {detail}",
     "field": {
