@@ -153,6 +153,7 @@ describe('export and import collections (tanda 3.3 K20, K21)', () => {
       games: 6,
       skipped_offline: 2,
       skipped_no_folder: 1,
+      renamed: 1,
     });
     const dialog = await openExport(['c-rpg']);
     await userEvent.click(
@@ -168,6 +169,9 @@ describe('export and import collections (tanda 3.3 K20, K21)', () => {
       '2 sin exportar porque su disco no está conectado',
     );
     expect(status).toHaveTextContent('1 sin exportar porque ES-DE');
+    expect(status).toHaveTextContent(
+      'Ya había un archivo con ese nombre: se ha dejado como estaba',
+    );
   });
 
   it('import_preview_found_missing_and_methods', async () => {
