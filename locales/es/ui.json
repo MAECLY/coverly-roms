@@ -652,7 +652,7 @@
   },
   "sidebar": {
     "moreShort": "Más",
-    "more": "M\u00e1s vistas",
+    "more": "Más vistas",
     "label": "Vistas",
     "expand": "Desplegar {name}",
     "collapse": "Plegar {name}"
