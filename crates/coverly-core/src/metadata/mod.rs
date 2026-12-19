@@ -8,6 +8,7 @@ pub mod libretro_meta;
 pub mod resolve;
 pub mod source;
 pub mod store;
+pub mod titledb;
 
 pub use fields::{validate, FieldError, FieldId, FieldValue, PartialDate, AGE_RATING_ORGS};
 pub use resolve::{resolve, ResolvePrefs, ResolvedField};

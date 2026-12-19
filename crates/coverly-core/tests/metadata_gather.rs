@@ -180,3 +180,52 @@ fn wii_id6_finds_its_game_by_id4_too() {
         .unwrap();
     assert_eq!(game, "007 Legends (USA)");
 }
+
+mod titledb {
+    use coverly_core::catalog::CatalogTitle;
+    use coverly_core::consoles::TitleSource;
+    use coverly_core::metadata::titledb::rows_from_catalog;
+    use coverly_core::metadata::{FieldId, FieldValue, PartialDate, SourceId};
+
+    fn zelda(source: TitleSource) -> CatalogTitle {
+        CatalogTitle {
+            name: "The Legend of Zelda: Breath of the Wild".into(),
+            publisher: Some("Nintendo".into()),
+            release: Some("2017-03-03".into()),
+            region: Some("US".into()),
+            source,
+        }
+    }
+
+    #[test]
+    fn catalog_title_maps_to_rows() {
+        let rows = rows_from_catalog(&zelda(TitleSource::Titledb), 7);
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|r| r.source == SourceId::Titledb));
+        assert_eq!(rows[0].field, FieldId::Title);
+        assert_eq!(
+            rows[1].value,
+            Some(FieldValue::List {
+                items: vec!["Nintendo".into()]
+            })
+        );
+        assert_eq!(rows[2].field, FieldId::ReleaseDate);
+        assert_eq!(rows[2].qualifier, "us");
+        assert_eq!(
+            rows[2].value,
+            Some(FieldValue::Date {
+                date: PartialDate::parse("2017-03-03").unwrap()
+            })
+        );
+    }
+
+    #[test]
+    fn nlib_entries_and_bad_dates_are_not_titledb_rows() {
+        assert!(rows_from_catalog(&zelda(TitleSource::Nlib), 7).is_empty());
+        let mut t = zelda(TitleSource::Titledb);
+        t.release = Some("20170303".into());
+        t.region = Some("GB".into());
+        let rows = rows_from_catalog(&t, 7);
+        assert_eq!(rows.len(), 2);
+    }
+}
