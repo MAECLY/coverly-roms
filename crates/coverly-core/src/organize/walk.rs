@@ -584,8 +584,15 @@ fn listed_names(sheet: &Path, ext: &str) -> Vec<String> {
         let line = line.trim();
         match ext {
             "cue" => {
-                if line.len() > 4 && line[..4].eq_ignore_ascii_case("FILE") {
-                    let rest = line[4..].trim();
+                // `get` instead of slicing: a hand-made sheet may put a
+                // multibyte char across byte 4, and slicing there panics.
+                let rest = line
+                    .get(..4)
+                    .filter(|head| head.eq_ignore_ascii_case("FILE"))
+                    .and_then(|_| line.get(4..))
+                    .filter(|rest| !rest.is_empty());
+                if let Some(rest) = rest {
+                    let rest = rest.trim();
                     let name = if let Some(q) = rest.strip_prefix('"') {
                         q.split('"').next().unwrap_or("")
                     } else {
@@ -1822,6 +1829,22 @@ pub(crate) fn is_reparse_point(meta: &fs::Metadata) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cue_line_with_a_multibyte_char_at_byte_four_does_not_panic() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let sheet = tmp.path().join("Game.cue");
+        // "FIL€" puts byte 4 inside the euro sign; "ÑFILE" starts multibyte.
+        fs::write(
+            &sheet,
+            "FIL€ \"x.bin\" BINARY\nÑFILE \"y.bin\" BINARY\nfile \"Track 01.bin\" BINARY\n",
+        )
+        .unwrap();
+        assert_eq!(
+            listed_names(&sheet, "cue"),
+            vec!["Track 01.bin".to_string()]
+        );
+    }
 
     #[test]
     fn folder_per_game_suffix_reads_the_launcher_extension() {
