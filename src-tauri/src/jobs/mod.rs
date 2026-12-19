@@ -867,6 +867,15 @@ pub struct JobScope {
     pub volume_id: Option<String>,
 }
 
+/// The part a fill job writes next, for the rebind checks (A.2 §29).
+pub struct NextPart {
+    pub session: Arc<Session>,
+    /// Its journal, once it wrote.
+    pub journal: Option<String>,
+    /// The job's data folder.
+    pub data_dir: PathBuf,
+}
+
 /// Where a fill job writes: checked again before it runs or resumes
 /// (library A.2: a drive may have gone or been swapped meanwhile).
 #[derive(Clone, Debug)]
@@ -1340,6 +1349,89 @@ impl JobManager {
             job.halt.store(true, Ordering::SeqCst);
         }
         hit
+    }
+
+    /// The part job `job` writes next: its session, the journal it writes
+    /// into (once it wrote) and the job's data folder (library A.2 §29).
+    pub fn next_part(&self, job: u64) -> Result<NextPart, IpcError> {
+        let job = self.job(job)?;
+        let d = lock(&job.data);
+        let p = d
+            .parts
+            .iter()
+            .skip(d.cursor)
+            .find(|p| !matches!(p.state, PartState::Done | PartState::Skipped))
+            .ok_or(IpcError::NoJob)?;
+        Ok(NextPart {
+            session: Arc::clone(&p.spec.session),
+            journal: p.report.as_ref().and_then(|r| r.job_id.clone()),
+            data_dir: job.cfg.data_dir.clone(),
+        })
+    }
+
+    /// Moves the part job `job` writes next onto `live`, the same
+    /// location's session at the path its drive came back at (library
+    /// A.2 §29): its journal first (atomic, in the data folder), then its
+    /// session, plan and partial report. Only a paused or planned job,
+    /// with no manual write running; the caller has checked the drive and
+    /// a sample of its files.
+    pub fn rebind(&self, job: u64, live: &Session) -> Result<(), IpcError> {
+        let job = self.job(job)?;
+        let mut guard = lock(&job.data);
+        if self.manual_running() {
+            return Err(IpcError::JobRunning);
+        }
+        if !matches!(guard.state, JobState::Paused | JobState::Planned) {
+            return Err(IpcError::BadRequest("the job is not paused".into()));
+        }
+        let d = &mut *guard;
+        let k = (d.cursor..d.parts.len())
+            .find(|&k| !matches!(d.parts[k].state, PartState::Done | PartState::Skipped))
+            .ok_or(IpcError::NoJob)?;
+        let p = &mut d.parts[k];
+        let old = Arc::clone(&p.spec.session);
+        let absolute =
+            |r: &std::path::Path| std::path::absolute(r).map_err(|e| IpcError::Io(e.to_string()));
+        let (from, to) = (absolute(&old.root)?, absolute(&live.root)?);
+        if let Some(journal) = p.report.as_ref().and_then(|r| r.job_id.clone()) {
+            coverly_core::write::rebase_journal(&job.cfg.data_dir, &journal, &from, &to)?;
+        }
+        let pairs = [
+            (old.root_canon.clone(), live.root_canon.clone()),
+            (from, to),
+            (old.root.clone(), live.root.clone()),
+        ];
+        let move_path = |p: &mut PathBuf| {
+            for (from, to) in &pairs {
+                if let Some(new) = coverly_core::write::rebased_path(p, from, to) {
+                    *p = new;
+                    return;
+                }
+            }
+        };
+        if let Some(plan) = &mut p.plan {
+            move_path(&mut plan.root);
+            for item in &mut plan.items {
+                move_path(&mut item.target);
+                move_path(&mut item.system_dir);
+            }
+        }
+        if let Some(report) = &mut p.report {
+            for item in &mut report.items {
+                move_path(&mut item.target);
+                if let ItemStatus::Replaced { path, .. } = &mut item.status {
+                    move_path(path);
+                }
+            }
+        }
+        p.spec.session = Arc::new(old.rebased(live));
+        log::info!(
+            "fill job {}: «{}» rebound to {}",
+            job.id,
+            p.spec.label,
+            live.root.display()
+        );
+        Ok(())
     }
 
     /// Stops a running job (its thread ends it as `cancelled`) or ends a

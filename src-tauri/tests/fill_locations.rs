@@ -622,17 +622,23 @@ fn one_progress_across_locations() {
     assert!(apply.iter().all(|e| e.total == total), "{apply:?}");
 }
 
-#[test]
-fn resume_on_a_drive_back_at_another_path_explains_it() {
-    let f = fx();
-    let (st, view) = opened(&f);
-    let (rec, id, away) = paused_at_tiny(&f, &st, &view);
-    // The drive comes back, mounted at `TinyExt 1`.
-    fs::rename(&away, f.tiny()).unwrap();
+/// TinyExt's card comes back mounted at `TinyExt 1` with `uuid` (the
+/// folder `away` is put back first when given); the reconnect refresh
+/// runs. Returns the location's new folder.
+fn remount_moved(
+    f: &Fx,
+    st: &AppState,
+    view: &LibraryView,
+    away: Option<&Path>,
+    uuid: &str,
+) -> PathBuf {
+    if let Some(away) = away {
+        fs::rename(away, f.tiny()).unwrap();
+    }
     let moved = f.base.join("TinyExt 1");
     f.resolver.unmount(&f.card());
     fs::rename(f.card(), &moved).unwrap();
-    f.resolver.mount(&moved, "uuid:TINY");
+    f.resolver.mount(&moved, uuid);
     let tiny_id = view.locations[1].id.clone().unwrap();
     let refreshed = st
         .refresh_location(view.generation, &tiny_id, &mut |_| {})
@@ -644,6 +650,84 @@ fn resume_on_a_drive_back_at_another_path_explains_it() {
         "{:?}",
         refreshed.locations[1]
     );
+    moved.join("Arcade")
+}
+
+#[test]
+fn resume_on_a_drive_back_at_another_path_rebinds_and_finishes() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (rec, id, away) = paused_at_tiny(&f, &st, &view);
+    let moved = remount_moved(&f, &st, &view, Some(&away), "uuid:TINY");
+    st.resume_fill(id, rec.clone()).unwrap();
+    let done = wait_for(&rec, JobState::Done);
+    let states: Vec<PartStateView> = done.locations.iter().map(|l| l.state).collect();
+    assert_eq!(states, [PartStateView::Done, PartStateView::Done]);
+    assert!(!pngs(&moved).is_empty(), "written at the new path");
+    assert!(!f.tiny().exists(), "nothing recreated at the old path");
+    // The undo of the whole job works against the new path.
+    let generation = st.open_my_library(&mut |_| {}).unwrap().generation;
+    st.undo_last_job(generation).unwrap();
+    assert!(pngs(&moved).is_empty(), "{:?}", pngs(&moved));
+    assert!(pngs(&f.main()).is_empty(), "{:?}", pngs(&f.main()));
+}
+
+#[test]
+fn resume_mid_part_rebases_its_journal_and_undo_follows() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    serial(&st);
+    let tiny_id = view.locations[1].id.clone().unwrap();
+    let rec = Arc::new(Recorder::default());
+    let id = start(&st, &view, None, &rec);
+    // The drive leaves once TinyExt's part has written something.
+    let hook = {
+        let st = Arc::clone(&st);
+        let tiny = f.tiny();
+        When::new(
+            move || !pngs(&tiny).is_empty(),
+            move || st.location_gone(&tiny_id),
+        )
+    };
+    st.run_fill(id, hook.clone()).unwrap();
+    let paused = wait_for(&hook.rec, JobState::Paused);
+    assert_eq!(paused.paused.unwrap().location.unwrap().label, "TinyExt");
+    let written_before = pngs(&f.tiny()).len();
+    assert!(written_before >= 1);
+    let journal = paused
+        .journals
+        .iter()
+        .find(|j| {
+            list_jobs(&f.data())
+                .unwrap()
+                .iter()
+                .any(|s| &s.job == *j && s.root == f.tiny())
+        })
+        .cloned()
+        .expect("TinyExt's journal");
+    let moved = remount_moved(&f, &st, &view, None, "uuid:TINY");
+    st.resume_fill(id, hook.clone()).unwrap();
+    let done = wait_for(&hook.rec, JobState::Done);
+    assert!(done.journals.contains(&journal), "same journal continued");
+    let rows = list_jobs(&f.data()).unwrap();
+    let row = rows.iter().find(|s| s.job == journal).unwrap();
+    assert_eq!(row.root, moved, "the journal now names the new path");
+    assert!(pngs(&moved).len() > written_before);
+    let generation = st.open_my_library(&mut |_| {}).unwrap().generation;
+    st.undo_last_job(generation).unwrap();
+    assert!(pngs(&moved).is_empty(), "{:?}", pngs(&moved));
+}
+
+#[test]
+fn rebind_refused_when_the_drive_at_the_new_path_is_another() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (rec, id, away) = paused_at_tiny(&f, &st, &view);
+    let moved = remount_moved(&f, &st, &view, Some(&away), "uuid:TINY");
+    // Another card takes the new mount point before «Reanudar».
+    let card = moved.parent().unwrap().to_path_buf();
+    f.resolver.unmount(&card);
+    f.resolver.mount(&card, "uuid:OTHER");
     match st.resume_fill(id, rec.clone()) {
         Err(IpcError::LocationMoved { volume, path }) => {
             assert_eq!(volume, "TinyExt");
@@ -653,4 +737,99 @@ fn resume_on_a_drive_back_at_another_path_explains_it() {
     }
     assert_eq!(st.jobs().current().unwrap().state, JobState::Paused);
     assert!(pngs(&moved).is_empty());
+}
+
+#[test]
+fn rebind_refused_when_the_games_are_not_at_the_new_path() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (rec, id, away) = paused_at_tiny(&f, &st, &view);
+    let moved = remount_moved(&f, &st, &view, Some(&away), "uuid:TINY");
+    // Same drive, but most of the part's games are not where they were.
+    for (name, _) in &GAMES[..3] {
+        fs::remove_file(moved.join("GBA").join(name)).unwrap();
+    }
+    assert!(matches!(
+        st.resume_fill(id, rec.clone()),
+        Err(IpcError::LocationMoved { .. })
+    ));
+    assert_eq!(st.jobs().current().unwrap().state, JobState::Paused);
+    assert!(pngs(&moved).is_empty());
+}
+
+#[test]
+fn rebind_refused_when_written_files_are_not_at_the_new_path() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    serial(&st);
+    let tiny_id = view.locations[1].id.clone().unwrap();
+    let rec = Arc::new(Recorder::default());
+    let id = start(&st, &view, None, &rec);
+    let hook = {
+        let st = Arc::clone(&st);
+        let tiny = f.tiny();
+        When::new(
+            move || !pngs(&tiny).is_empty(),
+            move || st.location_gone(&tiny_id),
+        )
+    };
+    st.run_fill(id, hook.clone()).unwrap();
+    wait_for(&hook.rec, JobState::Paused);
+    let moved = remount_moved(&f, &st, &view, None, "uuid:TINY");
+    let journals_before: Vec<String> = list_jobs(&f.data())
+        .unwrap()
+        .iter()
+        .map(|j| j.root.display().to_string())
+        .collect();
+    for png in pngs(&moved) {
+        fs::write(png, b"changed since").unwrap();
+    }
+    assert!(matches!(
+        st.resume_fill(id, hook.clone()),
+        Err(IpcError::LocationMoved { .. })
+    ));
+    let journals_after: Vec<String> = list_jobs(&f.data())
+        .unwrap()
+        .iter()
+        .map(|j| j.root.display().to_string())
+        .collect();
+    assert_eq!(journals_before, journals_after, "no journal rewritten");
+}
+
+/// Calls `trigger` once, on the first apply progress event after `cond`
+/// holds.
+struct When {
+    rec: Recorder,
+    cond: Box<dyn Fn() -> bool + Send + Sync>,
+    trigger: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl When {
+    fn new(
+        cond: impl Fn() -> bool + Send + Sync + 'static,
+        trigger: impl FnOnce() + Send + 'static,
+    ) -> Arc<When> {
+        Arc::new(When {
+            rec: Recorder::default(),
+            cond: Box::new(cond),
+            trigger: Mutex::new(Some(Box::new(trigger))),
+        })
+    }
+}
+
+impl JobEvents for When {
+    fn progress(&self, event: JobProgressEvent) {
+        if event.phase == P::Apply && (self.cond)() {
+            if let Some(t) = self.trigger.lock().unwrap().take() {
+                t();
+            }
+        }
+        self.rec.progress(event);
+    }
+    fn changed(&self, view: JobView) {
+        self.rec.changed(view);
+    }
+    fn written(&self, generation: u64, ids: Vec<u32>) {
+        self.rec.written(generation, ids);
+    }
 }
