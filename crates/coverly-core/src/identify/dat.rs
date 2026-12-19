@@ -14,7 +14,9 @@ use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
 use crate::cache::{now_unix, Cache, CacheError, DatRow};
 use crate::identify::hash::HashOutcome;
+use crate::metadata::PartialDate;
 use crate::net::{Http, HttpRequest, NetError};
+use crate::sources::clean_text;
 use crate::systems::{is_safe_repo_path, System};
 
 pub const DATABASE_BASE: &str = crate::net::hosts::DATABASE_BASE;
@@ -30,6 +32,44 @@ pub(crate) const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'(')
     .remove(b')');
 
+/// Version of what [`parse_clrmamepro`] keeps. A DAT cached by an older
+/// parser is downloaded again once, without its ETag, so a `304` cannot
+/// keep rows that lack the newer fields (tanda B B6). 2: GameTDB metadata.
+pub const DAT_PARSER_VERSION: u32 = 2;
+
+/// The sheet facts a GameTDB DAT carries per game (tanda B B5), cleaned
+/// and bounded; every field optional. Other DATs leave it empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DatGameMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub developer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<PartialDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub users: Option<u8>,
+    /// `(organisation, rating)`: `("esrb", "T")`, `("pegi", "16")`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ratings: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// English, as GameTDB writes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+impl DatGameMeta {
+    /// No field set.
+    pub fn is_empty(&self) -> bool {
+        *self == DatGameMeta::default()
+    }
+}
+
 /// One game of a DAT with its ROM entries (`DatRow::game == name`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DatGame {
@@ -41,6 +81,8 @@ pub struct DatGame {
     pub region: Option<String>,
     /// `isbios "yes"`, or a `[BIOS]` mark in the name.
     pub is_bios: bool,
+    /// GameTDB sheet facts (empty for other DATs).
+    pub meta: DatGameMeta,
 }
 
 /// Why a DAT could not be parsed, fetched or stored.
@@ -75,6 +117,9 @@ pub enum DatStatus {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct DatMeta {
     found: bool,
+    /// [`DAT_PARSER_VERSION`] of the rows; 0 for rows cached before it.
+    #[serde(default)]
+    parser: u32,
 }
 
 /// `path` with each `/`-separated segment percent-encoded.
@@ -218,6 +263,8 @@ fn parse_game(body: &[(Tok, usize)]) -> Result<DatGame, DatError> {
     let mut serial = None;
     let mut isbios = false;
     let mut roms = Vec::new();
+    let mut meta = DatGameMeta::default();
+    let (mut year, mut month, mut day) = (None, None, None);
     let mut i = 0;
     while i < body.len() {
         match (&body[i].0, body.get(i + 1).map(|t| &t.0)) {
@@ -235,6 +282,25 @@ fn parse_game(body: &[(Tok, usize)]) -> Result<DatGame, DatError> {
                     "region" if !v.is_empty() => region = Some(v.clone()),
                     "serial" => serial = first_serial(v),
                     "isbios" => isbios = v.eq_ignore_ascii_case("yes"),
+                    "developer" => meta.developer = clean_text(v, 128),
+                    "publisher" => meta.publisher = clean_text(v, 128),
+                    "releaseyear" => year = v.trim().parse::<u16>().ok(),
+                    "releasemonth" => month = v.trim().parse::<u8>().ok(),
+                    "releaseday" => day = v.trim().parse::<u8>().ok(),
+                    "users" => {
+                        meta.users = v.trim().parse::<u8>().ok().filter(|n| (1..=64).contains(n))
+                    }
+                    "esrb_rating" | "pegi_rating" | "cero_rating" => {
+                        let org = k.split('_').next().unwrap_or_default();
+                        if let Some(r) = clean_text(v, 17).filter(|r| r.chars().count() <= 16) {
+                            meta.ratings.push((org.to_string(), r));
+                        }
+                    }
+                    "genre" => meta.genre = clean_text(v, 128),
+                    "language" => meta.language = clean_text(v, 256),
+                    "description" => {
+                        meta.description = clean_text(v, crate::metadata::fields::MAX_DESCRIPTION)
+                    }
                     _ => {}
                 }
                 i += 2;
@@ -249,12 +315,28 @@ fn parse_game(body: &[(Tok, usize)]) -> Result<DatGame, DatError> {
         }
     }
     let is_bios = isbios || name.contains("[BIOS]");
+    meta.region = region.as_deref().and_then(|r| clean_text(r, 64));
+    meta.release = year.and_then(|y| {
+        PartialDate::new(y, month, day)
+            .or_else(|| PartialDate::new(y, month, None))
+            .or_else(|| PartialDate::new(y, None, None))
+    });
+    // Only GameTDB DATs carry sheet facts: a region alone is not one.
+    if meta
+        == (DatGameMeta {
+            region: meta.region.clone(),
+            ..DatGameMeta::default()
+        })
+    {
+        meta = DatGameMeta::default();
+    }
     Ok(DatGame {
         name,
         roms,
         cloneof,
         region,
         is_bios,
+        meta,
     })
 }
 
@@ -352,7 +434,11 @@ impl<'a> DatStore<'a> {
 
     fn refresh(&self, dat: &str) -> Result<DatStatus, DatError> {
         let meta = self.cache.get_json::<DatMeta>(NS, dat)?;
-        if let Some(m) = &meta {
+        // Rows from an older parser lack fields: fetch them again whole.
+        let current = |m: &crate::cache::Stored<DatMeta>| {
+            !m.value.found || m.value.parser >= DAT_PARSER_VERSION
+        };
+        if let Some(m) = meta.as_ref().filter(|m| current(m)) {
             if now_unix() - m.fetched_at < self.ttl {
                 return Ok(if m.value.found {
                     DatStatus::Ready
@@ -363,7 +449,7 @@ impl<'a> DatStore<'a> {
         }
         let etag = meta
             .as_ref()
-            .filter(|m| m.value.found)
+            .filter(|m| m.value.found && current(m))
             .and_then(|m| m.etag.clone());
         match self.download(dat, etag) {
             // Older rows beat no rows: any failed refresh falls back to them.
@@ -389,8 +475,15 @@ impl<'a> DatStore<'a> {
                 Ok(DatStatus::Ready)
             }
             404 => {
-                self.cache
-                    .put_json(NS, dat, &DatMeta { found: false }, None)?;
+                self.cache.put_json(
+                    NS,
+                    dat,
+                    &DatMeta {
+                        found: false,
+                        parser: DAT_PARSER_VERSION,
+                    },
+                    None,
+                )?;
                 Ok(DatStatus::Missing)
             }
             200..=299 => {
@@ -400,8 +493,15 @@ impl<'a> DatStore<'a> {
                     return Err(DatError::Empty);
                 }
                 self.cache.replace_dat_games(dat, &games)?;
-                self.cache
-                    .put_json(NS, dat, &DatMeta { found: true }, resp.etag.as_deref())?;
+                self.cache.put_json(
+                    NS,
+                    dat,
+                    &DatMeta {
+                        found: true,
+                        parser: DAT_PARSER_VERSION,
+                    },
+                    resp.etag.as_deref(),
+                )?;
                 Ok(DatStatus::Ready)
             }
             status => Err(NetError::Status { status, url }.into()),

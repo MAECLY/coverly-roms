@@ -733,3 +733,128 @@ fn xbox360_name_prefix_lookup() {
         .collect();
     assert_eq!(games, ["Test Arcade Game (World)"]);
 }
+
+mod gametdb_meta {
+    //! Tanda B (spec B5, B6): the GameTDB DATs Coverly already downloads
+    //! carry developer, publisher, dates, players, ratings, genre,
+    //! language and description; they are kept, cleaned and bounded.
+
+    use super::{fixture_dat, http};
+    use coverly_core::cache::Cache;
+    use coverly_core::identify::dat::{
+        encode_path, parse_clrmamepro, DatGameMeta, DatStatus, DatStore, DAT_PARSER_VERSION,
+    };
+    use coverly_core::metadata::PartialDate;
+    use coverly_core::net::testing::MockServer;
+
+    #[test]
+    fn parse_game_keeps_gametdb_metadata() {
+        let games = parse_clrmamepro(&fixture_dat("gametdb-wiiu-meta.dat")).unwrap();
+        let g = games
+            .iter()
+            .find(|g| g.name == "007 Legends (Europe)")
+            .unwrap();
+        let m = &g.meta;
+        assert_eq!(m.developer.as_deref(), Some("Eurocom"));
+        assert_eq!(m.publisher.as_deref(), Some("Activision"));
+        assert_eq!(m.release, PartialDate::parse("2012-12-21"));
+        assert_eq!(m.users, Some(4));
+        assert_eq!(m.ratings, vec![("pegi".to_string(), "16".to_string())]);
+        assert_eq!(m.genre.as_deref(), Some("Action"));
+        assert_eq!(m.language.as_deref(), Some("English / French / German"));
+        assert_eq!(m.region.as_deref(), Some("Europe"));
+        assert!(m
+            .description
+            .as_deref()
+            .is_some_and(|d| d.starts_with("James Bond: 007 Legends")));
+        let usa = games
+            .iter()
+            .find(|g| g.name == "007 Legends (USA)")
+            .unwrap();
+        assert_eq!(
+            usa.meta.ratings,
+            vec![("esrb".to_string(), "T".to_string())]
+        );
+        // Identification fields are unchanged.
+        assert_eq!(g.roms[0].serial.as_deref(), Some("ASVP52"));
+        assert_eq!(g.region.as_deref(), Some("Europe"));
+    }
+
+    #[test]
+    fn meta_values_are_cleaned_and_bounded() {
+        let games = parse_clrmamepro(&fixture_dat("gametdb-wiiu-meta.dat")).unwrap();
+        let h = games
+            .iter()
+            .find(|g| g.name == "Hostile Game (Europe)")
+            .unwrap();
+        assert_eq!(h.meta.developer.as_deref(), Some("Bad Studio"));
+        assert_eq!(h.meta.publisher, None);
+        assert_eq!(h.meta.users, None);
+        assert_eq!(h.meta.release, None);
+        assert!(h.meta.ratings.is_empty(), "{:?}", h.meta.ratings);
+        // A DAT without any of these keys parses to an empty meta.
+        let plain =
+            parse_clrmamepro("game ( name \"X\" rom ( name \"x.bin\" size 1 crc 00000001 ) )")
+                .unwrap();
+        assert_eq!(plain[0].meta, DatGameMeta::default());
+        assert!(plain[0].meta.is_empty());
+    }
+
+    #[test]
+    fn replace_dat_games_stores_meta() {
+        let cache = Cache::in_memory().unwrap();
+        let games = parse_clrmamepro(&fixture_dat("gametdb-wiiu-meta.dat")).unwrap();
+        cache.replace_dat_games("dat/x.dat", &games).unwrap();
+        let m = cache
+            .dat_game_meta("dat/x.dat", "007 Legends (Europe)")
+            .unwrap()
+            .unwrap();
+        assert_eq!(m.developer.as_deref(), Some("Eurocom"));
+        assert!(cache.dat_game_meta("dat/x.dat", "Nope").unwrap().is_none());
+        // Replacing the DAT replaces its metas.
+        cache.replace_dat_games("dat/x.dat", &games[..1]).unwrap();
+        assert!(cache
+            .dat_game_meta("dat/x.dat", "007 Legends (USA)")
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn old_parser_refetches_without_etag() {
+        let server = MockServer::start();
+        let path = "dat/Nintendo - Wii U.dat";
+        server.serve_dat(path, &fixture_dat("gametdb-wiiu-meta.dat"));
+        let (http, cache) = (http(), Cache::in_memory().unwrap());
+        // What 0.6.x left: rows without metadata, a fresh meta with an ETag
+        // and no parser version.
+        let games = parse_clrmamepro(&fixture_dat("gametdb-wiiu-meta.dat")).unwrap();
+        cache.replace_dat(path, &games[0].roms).unwrap();
+        cache
+            .put_json(
+                "dat-meta",
+                path,
+                &serde_json::json!({ "found": true }),
+                Some("\"abc\""),
+            )
+            .unwrap();
+        let store = DatStore::new(&http, &cache, server.base());
+        assert_eq!(store.ensure(path).unwrap(), DatStatus::Ready);
+        let reqs: Vec<_> = server
+            .requests()
+            .into_iter()
+            .filter(|r| r.path == format!("/{}", encode_path(path)))
+            .collect();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].header("If-None-Match"), None);
+        let meta: serde_json::Value = cache.get_json("dat-meta", path).unwrap().unwrap().value;
+        assert_eq!(meta["parser"], DAT_PARSER_VERSION);
+        assert!(cache
+            .dat_game_meta(path, "007 Legends (Europe)")
+            .unwrap()
+            .is_some());
+        // A second store in a new process: fresh and current, no request.
+        let again = DatStore::new(&http, &cache, server.base());
+        assert_eq!(again.ensure(path).unwrap(), DatStatus::Ready);
+        assert_eq!(server.hits(&format!("/{}", encode_path(path))), 1);
+    }
+}

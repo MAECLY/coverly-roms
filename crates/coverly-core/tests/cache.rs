@@ -238,7 +238,7 @@ fn a_v1_database_migrates_to_v2_and_keeps_its_rows() {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(version, coverly_core::cache::SCHEMA_VERSION);
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
 }
 
 #[test]
@@ -421,18 +421,24 @@ fn migrates_v2_to_v3_keeping_rows() {
     assert!(!dir_names(tmp.path())
         .iter()
         .any(|n| n.contains(".corrupt-")));
-    assert_eq!(user_version(&path), 3);
+    assert_eq!(user_version(&path), SCHEMA_VERSION);
 }
 
 #[test]
-fn fresh_database_is_v3() {
+fn fresh_database_is_current() {
     let tmp = TempDir::new().unwrap();
     let path = tmp.path().join(CACHE_FILE);
     drop(Cache::open(&path).unwrap());
-    assert_eq!(SCHEMA_VERSION, 3);
-    assert_eq!(user_version(&path), 3);
+    assert_eq!(SCHEMA_VERSION, 4);
+    assert_eq!(user_version(&path), 4);
     let conn = rusqlite::Connection::open(&path).unwrap();
-    for table in ["content_keys", "content_key_index", "dedupe_choices"] {
+    for table in [
+        "content_keys",
+        "content_key_index",
+        "dedupe_choices",
+        "dat_game_meta",
+        "metadat_rows",
+    ] {
         let n: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -572,6 +578,7 @@ fn dat_by_serial_uses_the_index() {
                     cloneof: None,
                     region: Some("USA".into()),
                     is_bios: false,
+                    meta: Default::default(),
                 },
                 DatGame {
                     name: b.game.clone(),
@@ -579,6 +586,7 @@ fn dat_by_serial_uses_the_index() {
                     cloneof: Some("Driver 2 (USA) (Disc 1)".into()),
                     region: None,
                     is_bios: false,
+                    meta: Default::default(),
                 },
                 DatGame {
                     name: c.game.clone(),
@@ -586,6 +594,7 @@ fn dat_by_serial_uses_the_index() {
                     cloneof: None,
                     region: None,
                     is_bios: true,
+                    meta: Default::default(),
                 },
             ],
         )
@@ -779,4 +788,28 @@ fn migrating_to_v3_makes_cached_dats_download_again_for_their_serials() {
     assert_eq!(other.etag.as_deref(), Some("\"e2\""));
     assert_eq!(other.fetched_at, 1_700_000_000);
     assert_eq!(cache.dat_by_crc("psx.dat", "11111111").unwrap().len(), 1);
+}
+
+#[test]
+fn cache_v3_migrates_to_v4() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join(CACHE_FILE);
+    drop(Cache::open(&path).unwrap());
+    {
+        // Back to what a 0.6.x build left: v3 without the new tables.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("DROP TABLE dat_game_meta; DROP TABLE metadat_rows;")
+            .unwrap();
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        conn.execute(
+            "INSERT INTO dat_roms (dat, game, rom_name, rom_stem, size, crc32) VALUES ('d.dat','T','t.gb','t',1,'46DF91AD')",
+            [],
+        )
+        .unwrap();
+    }
+    let cache = Cache::open(&path).unwrap();
+    assert_eq!(cache.dat_by_crc("d.dat", "46DF91AD").unwrap().len(), 1);
+    assert!(cache.dat_game_meta("d.dat", "T").unwrap().is_none());
+    drop(cache);
+    assert_eq!(user_version(&path), 4);
 }
