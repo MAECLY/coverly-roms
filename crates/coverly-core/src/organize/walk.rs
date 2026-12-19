@@ -320,6 +320,7 @@ pub fn tree_now_without_fixed(dir: &Path) -> TreeSummary {
     }
     let opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: Vec::new(),
         roms_root: None,
         art_dirs: &[],
@@ -339,6 +340,7 @@ pub fn tree_now_without_fixed(dir: &Path) -> TreeSummary {
 pub fn tree_now(dir: &Path) -> TreeSummary {
     let opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: Vec::new(),
         roms_root: None,
         art_dirs: &[],
@@ -467,6 +469,113 @@ pub struct WalkOptions<'a> {
     /// spec D15): they are still listed in `sorted_folders`, and their
     /// files become candidates with the folder's system as evidence.
     pub descend_sorted: bool,
+    /// Walk only these paths (absolute, inside the source; a folder with
+    /// its subtree) plus their companions: the files a `.cue`, `.gdi` or
+    /// `.m3u` names and the other parts of a split archive (library A.2
+    /// D42, a drop import). `None` walks everything.
+    pub only: Option<&'a [PathBuf]>,
+}
+
+/// `only` plus the companions of its files (A.2 D42): the files a `.cue`,
+/// `.gdi` or `.m3u` names, and the files beside each one whose name starts
+/// with its stem (split archive parts `Game.7z.002`, `Game.part2.rar`,
+/// `Game.r00`, tracks `Game (Track 2).bin`).
+fn with_companions(only: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = only.to_vec();
+    for path in only {
+        if !path.is_file() {
+            continue;
+        }
+        let Some(dir) = path.parent() else { continue };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let prefix = name.split('.').next().unwrap_or("").to_lowercase();
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let mut named: Vec<String> = Vec::new();
+        if matches!(ext.as_str(), "cue" | "gdi" | "m3u") {
+            named = listed_names(path, &ext);
+        }
+        let Ok(read) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            let p = entry.path();
+            if out.contains(&p) || !entry.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            let n = entry.file_name().to_string_lossy().into_owned();
+            let lower = n.to_lowercase();
+            let same_stem = !prefix.is_empty()
+                && lower.starts_with(&prefix)
+                && lower[prefix.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c == '.' || c == ' ' || c == '(' || c == '_');
+            if same_stem || named.iter().any(|m| m.eq_ignore_ascii_case(&n)) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// The file names a small `.cue` (`FILE "x.bin"`), `.gdi` (fifth field)
+/// or `.m3u` (one per line) sheet names, without folders.
+fn listed_names(sheet: &Path, ext: &str) -> Vec<String> {
+    let Ok(meta) = fs::metadata(sheet) else {
+        return Vec::new();
+    };
+    if meta.len() > 1 << 20 {
+        return Vec::new();
+    }
+    let Ok(bytes) = fs::read(sheet) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let base = |s: &str| s.rsplit(['/', '\\']).next().unwrap_or(s).trim().to_string();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        match ext {
+            "cue" => {
+                if line.len() > 4 && line[..4].eq_ignore_ascii_case("FILE") {
+                    let rest = line[4..].trim();
+                    let name = if let Some(q) = rest.strip_prefix('"') {
+                        q.split('"').next().unwrap_or("")
+                    } else {
+                        rest.split_whitespace().next().unwrap_or("")
+                    };
+                    if !name.is_empty() {
+                        out.push(base(name));
+                    }
+                }
+            }
+            "gdi" => {
+                if let Some(start) = line.find('"') {
+                    let name = line[start + 1..].split('"').next().unwrap_or("");
+                    if !name.is_empty() {
+                        out.push(base(name));
+                    }
+                } else {
+                    let fields: Vec<&str> = line.split_whitespace().collect();
+                    if fields.len() >= 5 {
+                        out.push(base(fields[4]));
+                    }
+                }
+            }
+            _ => {
+                if !line.is_empty() && !line.starts_with('#') {
+                    out.push(base(line));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Walks `source` without following links or crossing volumes and sorts
@@ -536,6 +645,7 @@ pub fn walk(source: &Path, db: &SystemDb, opts: &WalkOptions) -> io::Result<Walk
         Vec::new()
     };
 
+    let allowed: Option<Vec<PathBuf>> = opts.only.map(with_companions);
     let walker = WalkDir::new(source)
         .follow_links(false)
         .same_file_system(true)
@@ -543,6 +653,15 @@ pub fn walk(source: &Path, db: &SystemDb, opts: &WalkOptions) -> io::Result<Walk
         .max_depth(opts.max_depth)
         .into_iter()
         .filter_entry(|entry| {
+            if let Some(allowed) = &allowed {
+                let p = entry.path();
+                let keep = allowed
+                    .iter()
+                    .any(|a| p.starts_with(a) || (entry.file_type().is_dir() && a.starts_with(p)));
+                if !keep {
+                    return false;
+                }
+            }
             if !entry.file_type().is_dir() {
                 return true;
             }
@@ -1710,6 +1829,7 @@ mod tests {
     fn tree_opts(probe: &dyn MetaProbe) -> WalkOptions<'_> {
         WalkOptions {
             descend_sorted: false,
+            only: None,
             skip_dirs: Vec::new(),
             roms_root: None,
             art_dirs: &[],

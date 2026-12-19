@@ -894,6 +894,10 @@ pub struct OrganizeOptions {
     /// set only by the library's import preset, so a device's games are
     /// imported; plain Organise leaves sorted folders alone.
     pub descend_sorted: bool,
+    /// Survey only these paths of the source (absolute, each inside it)
+    /// plus their companions (library A.2 D42: a drop import). `None` =
+    /// the whole source.
+    pub only: Option<Vec<PathBuf>>,
 }
 
 impl Default for OrganizeOptions {
@@ -920,6 +924,7 @@ impl Default for OrganizeOptions {
             emulators: BTreeMap::new(),
             emulator_data: BTreeMap::new(),
             descend_sorted: false,
+            only: None,
         }
     }
 }
@@ -1559,11 +1564,28 @@ pub fn survey(
     } else {
         profile.art_dir_names.clone()
     };
+    // A drop import (A.2 D42): only the dropped paths, each inside the
+    // source, never anything around them.
+    let only: Option<Vec<PathBuf>> = match &opts.only {
+        None => None,
+        Some(paths) => {
+            let mut out = Vec::with_capacity(paths.len());
+            for p in paths {
+                let abs = std::path::absolute(p).unwrap_or_else(|_| p.clone());
+                if !abs.starts_with(&source_abs) || abs == source_abs || !abs.exists() {
+                    return Err(OrganizeError::SourceMissing(abs));
+                }
+                out.push(abs);
+            }
+            Some(out)
+        }
+    };
     let mut walked = walk(
         &source_abs,
         env.db,
         &WalkOptions {
             descend_sorted: opts.descend_sorted,
+            only: only.as_deref(),
             skip_dirs,
             roms_root,
             art_dirs: &art_dirs,
@@ -1628,6 +1650,7 @@ pub fn survey(
     // a mod folder as one folder, an MSU-1 set as one set (D10).
     let tree_opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: Vec::new(),
         roms_root: None,
         art_dirs: &[],

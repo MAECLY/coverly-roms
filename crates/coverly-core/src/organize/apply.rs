@@ -1726,6 +1726,7 @@ impl<'a> Run<'a> {
         }
         let opts = WalkOptions {
             descend_sorted: false,
+            only: None,
             skip_dirs: Vec::new(),
             roms_root: None,
             art_dirs: &[],

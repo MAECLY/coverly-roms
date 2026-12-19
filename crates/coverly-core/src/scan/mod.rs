@@ -983,6 +983,7 @@ fn folder_entry(
 fn tree_options(profile: Option<&Profile>) -> WalkOptions<'_> {
     WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: Vec::new(),
         roms_root: None,
         art_dirs: &[],
