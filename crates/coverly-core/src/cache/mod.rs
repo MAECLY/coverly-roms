@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::identify::dat::DatGame;
+use crate::identify::dat::{DatGame, DatGameMeta};
 use crate::identify::hash::{HashOutcome, HASH_OUTCOME_VERSION};
 
 /// A `quick_ids` row: the outcome tagged with its shape version. A v1 row
@@ -33,7 +33,7 @@ struct StoredOutcomeRef<'a> {
 pub use crate::time::now_unix;
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 /// File name of the cache database inside the app cache dir.
 pub const CACHE_FILE: &str = "coverly.sqlite3";
 
@@ -84,6 +84,17 @@ CREATE INDEX IF NOT EXISTS content_key_index_path ON content_key_index (volume_u
 CREATE TABLE IF NOT EXISTS dedupe_choices (system TEXT NOT NULL, keeper_key TEXT NOT NULL, signature TEXT NOT NULL,
   saves_fp TEXT NOT NULL, chosen_at INTEGER NOT NULL, PRIMARY KEY (system, keeper_key));
 UPDATE kv SET etag = NULL, fetched_at = 0 WHERE ns = 'dat-meta';
+";
+
+/// v3 → v4 (tanda B §7.1): the GameTDB sheet facts per DAT game, and the
+/// rows of libretro `metadat/` field files (one value per CRC or serial).
+/// Old DATs are fetched again by their parser version (B6), not here.
+const SCHEMA_V4: &str = "
+CREATE TABLE IF NOT EXISTS dat_game_meta (dat TEXT NOT NULL, game TEXT NOT NULL, meta TEXT NOT NULL,
+  PRIMARY KEY (dat, game));
+CREATE TABLE IF NOT EXISTS metadat_rows (dat TEXT NOT NULL, crc32 TEXT, serial TEXT, value TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS metadat_rows_crc ON metadat_rows (dat, crc32);
+CREATE INDEX IF NOT EXISTS metadat_rows_serial ON metadat_rows (dat, serial);
 ";
 
 /// Why the cache could not be used.
@@ -343,6 +354,21 @@ impl Cache {
         Ok(())
     }
 
+    /// Deletes the rows of `ns` fetched before `before` (every row of `ns`
+    /// with `None`); how many went.
+    pub fn purge_kv(&self, ns: &str, before: Option<i64>) -> Result<usize, CacheError> {
+        let n = match before {
+            Some(t) => self.conn().execute(
+                "DELETE FROM kv WHERE ns = ?1 AND fetched_at < ?2",
+                params![ns, t],
+            )?,
+            None => self
+                .conn()
+                .execute("DELETE FROM kv WHERE ns = ?1", params![ns])?,
+        };
+        Ok(n)
+    }
+
     /// Marks `(ns, key)` as fetched now (an HTTP 304 revalidation).
     pub fn touch_json(&self, ns: &str, key: &str) -> Result<(), CacheError> {
         self.conn().execute(
@@ -356,28 +382,94 @@ impl Cache {
     /// game fields (`cloneof`, `region`, `isbios`) are left empty; use
     /// [`Cache::replace_dat_games`] to keep them.
     pub fn replace_dat(&self, dat: &str, rows: &[DatRow]) -> Result<(), CacheError> {
-        self.replace_dat_with(dat, rows.iter().map(|r| (r, None)))
+        self.replace_dat_with(dat, rows.iter().map(|r| (r, None)), &[])
     }
 
     /// Replaces every row of `dat` with the ROMs of `games`, keeping each
     /// game's `cloneof`, `region` and BIOS mark, in one transaction.
+    /// The GameTDB sheet facts of each game ([`DatGame::meta`], when not
+    /// empty) replace the DAT's previous ones in the same transaction.
     pub fn replace_dat_games(&self, dat: &str, games: &[DatGame]) -> Result<(), CacheError> {
         self.replace_dat_with(
             dat,
             games
                 .iter()
                 .flat_map(|g| g.roms.iter().map(move |r| (r, Some(g)))),
+            games,
         )
+    }
+
+    /// The GameTDB sheet facts of `game` in `dat`, when it has some.
+    pub fn dat_game_meta(&self, dat: &str, game: &str) -> Result<Option<DatGameMeta>, CacheError> {
+        let json: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT meta FROM dat_game_meta WHERE dat = ?1 AND game = ?2",
+                params![dat, game],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
+    }
+
+    /// Replaces every row of the `metadat/` file `dat` in one transaction.
+    pub fn replace_metadat(
+        &self,
+        dat: &str,
+        rows: &[crate::metadata::libretro_meta::MetadatRow],
+    ) -> Result<(), CacheError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM metadat_rows WHERE dat = ?1", params![dat])?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT INTO metadat_rows (dat, crc32, serial, value) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for r in rows {
+                insert.execute(params![dat, r.crc32, r.serial, r.value])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Values of the `metadat/` file `dat` for this CRC32 (upper case).
+    pub fn metadat_by_crc(&self, dat: &str, crc32: &str) -> Result<Vec<String>, CacheError> {
+        self.metadat_query("crc32", dat, &crc32.to_uppercase())
+    }
+
+    /// Values of the `metadat/` file `dat` for this normalised serial.
+    pub fn metadat_by_serial(&self, dat: &str, serial: &str) -> Result<Vec<String>, CacheError> {
+        self.metadat_query("serial", dat, serial)
+    }
+
+    fn metadat_query(&self, column: &str, dat: &str, key: &str) -> Result<Vec<String>, CacheError> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT value FROM metadat_rows WHERE dat = ?1 AND {column} = ?2 ORDER BY rowid"
+        ))?;
+        let rows = stmt.query_map(params![dat, key], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     fn replace_dat_with<'a>(
         &self,
         dat: &str,
         rows: impl Iterator<Item = (&'a DatRow, Option<&'a DatGame>)>,
+        games: &[DatGame],
     ) -> Result<(), CacheError> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM dat_roms WHERE dat = ?1", params![dat])?;
+        tx.execute("DELETE FROM dat_game_meta WHERE dat = ?1", params![dat])?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO dat_game_meta (dat, game, meta) VALUES (?1, ?2, ?3)",
+            )?;
+            for g in games.iter().filter(|g| !g.meta.is_empty()) {
+                insert.execute(params![dat, g.name, serde_json::to_string(&g.meta)?])?;
+            }
+        }
         {
             let mut insert = tx.prepare(
                 "INSERT INTO dat_roms (dat, game, rom_name, rom_stem, size, crc32, md5, sha1, \
@@ -883,20 +975,32 @@ fn is_unusable_database(err: &CacheError) -> bool {
 }
 
 /// Applies pragmas and migrations; fails on a database it cannot use.
+/// The `kv` namespaces with a storage limit, and that limit in seconds.
+const SHORT_LIVED: &[(&str, i64)] = &[(crate::metadata::igdb::NS, crate::metadata::igdb::TTL_SECS)];
+
 fn prepare(conn: Connection) -> Result<Connection, CacheError> {
     conn.busy_timeout(BUSY_TIMEOUT)?;
     let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     match version {
         SCHEMA_VERSION => {}
-        0..=2 => migrate(&conn)?,
+        0..=3 => migrate(&conn)?,
         _ => return Err(CacheError::Sql(rusqlite::Error::InvalidQuery)),
     }
     // Touch a table so a garbage file fails here, not on first use.
     conn.query_row("SELECT count(*) FROM kv", [], |r| r.get::<_, i64>(0))?;
+    // Answers a source's terms allow keeping a short while only (IGDB, a
+    // day): gone once expired, whether or not the source is asked again.
+    for (ns, ttl) in SHORT_LIVED {
+        // Best effort: a read-only or busy file still opens.
+        let _ = conn.execute(
+            "DELETE FROM kv WHERE ns = ?1 AND fetched_at < ?2",
+            params![ns, now_unix() - ttl],
+        );
+    }
     Ok(conn)
 }
 
-/// Brings a v0 (empty), v1 or v2 database to `SCHEMA_VERSION` in one write
+/// Brings a v0 (empty), v1, v2 or v3 database to `SCHEMA_VERSION` in one write
 /// transaction. The version is read again under the lock, so a second
 /// process that raced here finds the work done and changes nothing.
 fn migrate(conn: &Connection) -> Result<(), CacheError> {
@@ -904,16 +1008,12 @@ fn migrate(conn: &Connection) -> Result<(), CacheError> {
     let result = (|| -> Result<(), CacheError> {
         let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         match version {
-            0 => {
-                conn.execute_batch(SCHEMA_V1)?;
-                conn.execute_batch(SCHEMA_V2)?;
-                conn.execute_batch(SCHEMA_V3)?;
+            0..=3 => {
+                let steps = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4];
+                for step in steps.iter().skip(usize::try_from(version).unwrap_or(0)) {
+                    conn.execute_batch(step)?;
+                }
             }
-            1 => {
-                conn.execute_batch(SCHEMA_V2)?;
-                conn.execute_batch(SCHEMA_V3)?;
-            }
-            2 => conn.execute_batch(SCHEMA_V3)?,
             SCHEMA_VERSION => return Ok(()),
             _ => return Err(CacheError::Sql(rusqlite::Error::InvalidQuery)),
         }

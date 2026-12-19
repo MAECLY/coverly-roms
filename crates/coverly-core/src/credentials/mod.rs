@@ -18,13 +18,18 @@ pub enum CredentialKey {
     SteamgriddbApiKey,
     ScreenscraperUser,
     ScreenscraperPassword,
+    /// The user's own Twitch app (IGDB, tanda B B10).
+    IgdbClientId,
+    IgdbClientSecret,
 }
 
 impl CredentialKey {
-    pub const ALL: [CredentialKey; 3] = [
+    pub const ALL: [CredentialKey; 5] = [
         CredentialKey::SteamgriddbApiKey,
         CredentialKey::ScreenscraperUser,
         CredentialKey::ScreenscraperPassword,
+        CredentialKey::IgdbClientId,
+        CredentialKey::IgdbClientSecret,
     ];
 
     /// Account name in the store (also the wire name).
@@ -33,6 +38,8 @@ impl CredentialKey {
             CredentialKey::SteamgriddbApiKey => "steamgriddb-api-key",
             CredentialKey::ScreenscraperUser => "screenscraper-user",
             CredentialKey::ScreenscraperPassword => "screenscraper-password",
+            CredentialKey::IgdbClientId => "igdb-client-id",
+            CredentialKey::IgdbClientSecret => "igdb-client-secret",
         }
     }
 
@@ -234,6 +241,8 @@ pub struct UserCredentials {
 pub const SGDB_KEY_ENV: &str = "COVERLY_SGDB_KEY";
 pub const SS_USER_ENV: &str = "COVERLY_SS_USER";
 pub const SS_PASSWORD_ENV: &str = "COVERLY_SS_PASSWORD";
+pub const IGDB_CLIENT_ID_ENV: &str = "COVERLY_IGDB_CLIENT_ID";
+pub const IGDB_CLIENT_SECRET_ENV: &str = "COVERLY_IGDB_CLIENT_SECRET";
 
 /// Per key, whether a usable value is stored; `Err` = the store failed.
 pub type Presence = Result<Vec<(CredentialKey, bool)>, CredentialError>;
@@ -246,6 +255,8 @@ pub struct SourceKeys {
     pub steamgriddb: Option<Secret>,
     pub screenscraper_user: Option<UserCredentials>,
     pub screenscraper_dev: Option<DevCredentials>,
+    /// IGDB: the Twitch app's Client ID and Client Secret, both or none.
+    pub igdb: Option<(Secret, Secret)>,
 }
 
 /// A stored or typed value worth sending: trimmed, not empty, not too
@@ -289,8 +300,11 @@ impl SourceKeys {
                 .zip(values.iter().map(Option::is_some))
                 .collect()),
         };
-        let [sgdb, user, password] = values;
-        (SourceKeys::assemble(sgdb, user, password), presence)
+        let [sgdb, user, password, igdb_id, igdb_secret] = values;
+        (
+            SourceKeys::assemble(sgdb, user, password, igdb_id, igdb_secret),
+            presence,
+        )
     }
 
     /// The keys in the environment (`lookup` is `std::env::var` in the CLI).
@@ -299,6 +313,8 @@ impl SourceKeys {
             usable(lookup(SGDB_KEY_ENV)),
             usable(lookup(SS_USER_ENV)),
             usable(lookup(SS_PASSWORD_ENV)),
+            usable(lookup(IGDB_CLIENT_ID_ENV)),
+            usable(lookup(IGDB_CLIENT_SECRET_ENV)),
         )
     }
 
@@ -306,6 +322,8 @@ impl SourceKeys {
         sgdb: Option<Secret>,
         user: Option<Secret>,
         password: Option<Secret>,
+        igdb_id: Option<Secret>,
+        igdb_secret: Option<Secret>,
     ) -> SourceKeys {
         SourceKeys {
             steamgriddb: sgdb,
@@ -314,6 +332,7 @@ impl SourceKeys {
                 _ => None,
             },
             screenscraper_dev: DevCredentials::from_build(),
+            igdb: igdb_id.zip(igdb_secret),
         }
     }
 }
@@ -330,7 +349,9 @@ mod tests {
             [
                 "steamgriddb-api-key",
                 "screenscraper-user",
-                "screenscraper-password"
+                "screenscraper-password",
+                "igdb-client-id",
+                "igdb-client-secret"
             ]
         );
     }
@@ -412,6 +433,8 @@ mod tests {
                 (CredentialKey::SteamgriddbApiKey, true),
                 (CredentialKey::ScreenscraperUser, false),
                 (CredentialKey::ScreenscraperPassword, false),
+                (CredentialKey::IgdbClientId, false),
+                (CredentialKey::IgdbClientSecret, false),
             ]
         );
         let (_, failed) = SourceKeys::read_with_presence(&MemoryStore::unavailable());

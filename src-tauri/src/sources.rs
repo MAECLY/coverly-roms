@@ -36,6 +36,7 @@ impl AppState {
             CredentialKey::ScreenscraperUser | CredentialKey::ScreenscraperPassword => {
                 keys.screenscraper_user.is_some()
             }
+            CredentialKey::IgdbClientId | CredentialKey::IgdbClientSecret => keys.igdb.is_some(),
         };
         KNOWN_SOURCES
             .iter()
@@ -74,7 +75,9 @@ impl AppState {
         // A keychain that could not be read is not «no key»: say why
         // (spec D6/D16), unless this build cannot use the source anyway.
         let built = source != "screenscraper" || cfg.keys.screenscraper_dev.is_some();
-        if built && integrations::for_source(source).is_some_and(|e| !e.fields.is_empty()) {
+        let keyed = source == "igdb"
+            || integrations::for_source(source).is_some_and(|e| !e.fields.is_empty());
+        if built && keyed {
             self.key_presence()?;
         }
         let net = key_check_net(&cfg.net);
@@ -98,6 +101,22 @@ impl AppState {
                     let c = check_account(&http, &ss, dev, cfg.keys.screenscraper_user.as_ref());
                     (c.verdict, c.quota)
                 }
+            },
+            // A token request only (tanda B B10), never a game query.
+            "igdb" => match (&cfg.keys.igdb, coverly_core::cache::Cache::in_memory()) {
+                (Some((id, secret)), Ok(cache)) => (
+                    coverly_core::metadata::igdb::IgdbSource::with_config(
+                        &http,
+                        &cache,
+                        id.clone(),
+                        secret.clone(),
+                        self.igdb_config.clone(),
+                    )
+                    .check(),
+                    None,
+                ),
+                (None, _) => (KeyCheck::Missing, None),
+                (Some(_), Err(_)) => (KeyCheck::Unavailable, None),
             },
             _ => {
                 return Err(IpcError::BadRequest(

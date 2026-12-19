@@ -171,6 +171,7 @@ fn cache_dat(cache: &Cache, dat: &str, games: &[(&str, &[u8])]) {
             cloneof: None,
             region: None,
             is_bios: false,
+            meta: Default::default(),
         })
         .collect();
     cache.replace_dat_games(dat, &games).unwrap();

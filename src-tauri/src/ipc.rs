@@ -419,6 +419,120 @@ pub async fn game_details(
     .await
 }
 
+/// A game's sheet (tanda B §7.2): from the library database and local
+/// data only, never a request; `request` comes back so the webview drops
+/// a superseded answer.
+#[tauri::command]
+pub async fn game_sheet(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    request: u32,
+) -> Result<crate::library::sheet::GameSheetView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .game_sheet(generation, entry_id, request)
+    })
+    .await
+}
+
+/// «Actualizar desde las fuentes»: the network gather (source failures
+/// are notes on the sheet).
+#[tauri::command]
+pub async fn refresh_game_sheet(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    request: u32,
+) -> Result<crate::library::sheet::GameSheetView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .refresh_game_sheet(generation, entry_id, request)
+    })
+    .await
+}
+
+/// The person's own value of a sheet field (`null` = «empty by choice»).
+#[tauri::command]
+pub async fn set_game_field(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    field: String,
+    qualifier: String,
+    value: Option<serde_json::Value>,
+) -> Result<crate::library::sheet::GameSheetView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_game_field(generation, entry_id, &field, &qualifier, value)
+    })
+    .await
+}
+
+/// A sheet field back to its sources' value.
+#[tauri::command]
+pub async fn revert_game_field(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    field: String,
+    qualifier: String,
+) -> Result<crate::library::sheet::GameSheetView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .revert_game_field(generation, entry_id, &field, &qualifier)
+    })
+    .await
+}
+
+/// The person's own external id of `kind` (`null` = «no id»).
+#[tauri::command]
+pub async fn set_game_ext_id(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    kind: String,
+    value: Option<String>,
+) -> Result<crate::library::sheet::GameSheetView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_game_ext_id(generation, entry_id, &kind, value.as_deref())
+    })
+    .await
+}
+
+/// An external id back to its sources' value.
+#[tauri::command]
+pub async fn revert_game_ext_id(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    kind: String,
+) -> Result<crate::library::sheet::GameSheetView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .revert_game_ext_id(generation, entry_id, &kind)
+    })
+    .await
+}
+
+/// The image the library keeps for `media` of a game, connected or not
+/// (tanda B B17): raw bytes, like `read_entry_art`.
+#[tauri::command]
+pub async fn read_kept_art(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    media: Media,
+) -> Result<tauri::ipc::Response, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .read_kept_art(generation, entry_id, media)
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
 /// A game's `Extras/` by entry id, with the revision later handles name
 /// (part D D4, D22): read off the UI thread, never written.
 #[tauri::command]
@@ -1344,6 +1458,16 @@ pub fn open_logs_folder(app: AppHandle, state: State<'_, AppState>) -> Result<()
 pub fn open_link(app: AppHandle, link: LinkId) -> Result<(), IpcError> {
     app.opener()
         .open_url(link_url(link), None::<&str>)
+        .map_err(|e| IpcError::Io(e.to_string()))
+}
+
+/// Opens the provider's public game page of an external id. The URL is
+/// built in Rust from the id validated again (tanda B §6.4).
+#[tauri::command]
+pub fn open_ext_id(app: AppHandle, kind: String, value: String) -> Result<(), IpcError> {
+    let url = crate::prefs::ext_id_url(&kind, &value)?;
+    app.opener()
+        .open_url(url, None::<&str>)
         .map_err(|e| IpcError::Io(e.to_string()))
 }
 

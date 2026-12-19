@@ -39,6 +39,9 @@ const MAX_THREADS: u64 = 6;
 // credential), so another server or ROM never reuses an answer.
 // 2: the game keeps wheels, fanart and steamgrid media (art slots D6).
 const NS_GAME: &str = "ss-game-2";
+/// Game sheets (tanda B B9): a namespace of their own, so art answers
+/// cached before them need no migration.
+const NS_SHEET: &str = "ss-sheet";
 const MEDIA_TYPES: [&str; 8] = [
     "box-2D",
     "flyer",
@@ -251,6 +254,280 @@ fn parse_game(v: &Value) -> Option<SsGame> {
         system,
         rom_crcs,
     })
+}
+
+/// Most items kept from one list of a sheet answer.
+const MAX_SHEET_ITEMS: usize = 32;
+
+/// The text fields of a `jeuInfos.php` game (tanda B B9), cleaned and
+/// bounded. Read leniently: every field optional.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SsSheet {
+    pub game_id: String,
+    /// (region, name)
+    pub names: Vec<(String, String)>,
+    /// (language, text)
+    pub synopsis: Vec<(String, String)>,
+    pub publisher: Option<String>,
+    pub developer: Option<String>,
+    pub players: Option<(u8, u8)>,
+    /// 0–100 (the API's 0–20 × 5).
+    pub note: Option<u8>,
+    /// (region, date as sent)
+    pub dates: Vec<(String, String)>,
+    /// (language, genre)
+    pub genres: Vec<(String, String)>,
+    /// (name, number)
+    pub series: Option<(String, Option<String>)>,
+    /// (organisation lower case, rating)
+    pub classifications: Vec<(String, String)>,
+    /// ScreenScraper region codes of the matched ROM.
+    pub regions: Vec<String>,
+    /// Language codes of the matched ROM.
+    pub languages: Vec<String>,
+    /// System of the answer, and the ROM CRCs it names.
+    #[serde(default)]
+    pub system: Option<u32>,
+    #[serde(default)]
+    pub rom_crcs: Vec<String>,
+}
+
+/// An array, or one object taken as a one-item list.
+fn items(v: Option<&Value>) -> Vec<&Value> {
+    match v {
+        Some(Value::Array(a)) => a.iter().take(MAX_SHEET_ITEMS).collect(),
+        Some(o @ Value::Object(_)) => vec![o],
+        _ => Vec::new(),
+    }
+}
+
+/// A `{text}` object, a plain string or a number, cleaned.
+fn text_of(v: Option<&Value>, max: usize) -> Option<String> {
+    let v = v?;
+    let raw = match v {
+        Value::Object(_) => text(v.get("text")?)?,
+        other => text(other)?,
+    };
+    clean_text(&raw, max)
+}
+
+/// `(langue, text)` pairs of a list of `{langue, text}`.
+fn by_lang(v: Option<&Value>, max: usize) -> Vec<(String, String)> {
+    items(v)
+        .into_iter()
+        .filter_map(|n| {
+            let lang = text(n.get("langue")?)?;
+            let t = clean_text(&text(n.get("text")?)?, max)?;
+            region_ok(&lang).then_some((lang, t))
+        })
+        .collect()
+}
+
+/// `"1-4"`, `"2"`, `"1 - 4"` → (1, 4); anything outside 1..=64 → None.
+fn players_of(raw: &str) -> Option<(u8, u8)> {
+    let mut parts = raw.split('-').map(str::trim);
+    let min: u8 = parts.next()?.parse().ok()?;
+    let max: u8 = match parts.next() {
+        Some(p) => p.parse().ok()?,
+        None => min,
+    };
+    (parts.next().is_none() && min >= 1 && min <= max && max <= 64).then_some((min, max))
+}
+
+/// The sheet of a `jeu` object; `None` when it has no valid id.
+pub fn parse_sheet(v: &Value) -> Option<SsSheet> {
+    let game = parse_game(v)?;
+    let mut sheet = SsSheet {
+        game_id: game.id,
+        names: game.names,
+        system: game.system,
+        rom_crcs: game.rom_crcs,
+        ..SsSheet::default()
+    };
+    sheet.synopsis = by_lang(v.get("synopsis"), crate::metadata::fields::MAX_DESCRIPTION);
+    sheet.publisher = text_of(v.get("editeur"), 128);
+    sheet.developer = text_of(v.get("developpeur"), 128);
+    sheet.players = text_of(v.get("joueurs"), 16)
+        .as_deref()
+        .and_then(players_of);
+    sheet.note = text_of(v.get("note"), 4)
+        .and_then(|n| n.parse::<u8>().ok())
+        .filter(|n| *n <= 20)
+        .map(|n| n * 5);
+    sheet.dates = items(v.get("dates"))
+        .into_iter()
+        .filter_map(|d| {
+            let region = text(d.get("region")?)?;
+            let date = clean_text(&text(d.get("text")?)?, 10)?;
+            region_ok(&region).then_some((region, date))
+        })
+        .collect();
+    sheet.genres = items(v.get("genres"))
+        .into_iter()
+        .flat_map(|g| by_lang(g.get("noms"), 64))
+        .take(MAX_SHEET_ITEMS)
+        .collect();
+    sheet.series = items(v.get("familles"))
+        .into_iter()
+        .find_map(|f| {
+            let names = by_lang(f.get("noms"), 128);
+            names
+                .iter()
+                .find(|(l, _)| l == "en")
+                .or_else(|| names.first())
+                .map(|(_, n)| n.clone())
+        })
+        .map(|n| (n, None));
+    sheet.classifications = items(v.get("classifications"))
+        .into_iter()
+        .filter_map(|c| {
+            let org = text(c.get("type")?)?.trim().to_ascii_lowercase();
+            let rating = clean_text(&text(c.get("text")?)?, 16)?;
+            crate::metadata::AGE_RATING_ORGS
+                .contains(&org.as_str())
+                .then_some((org, rating))
+        })
+        .collect();
+    let rom = v.get("rom");
+    let codes = |key: &str| -> Vec<String> {
+        rom.and_then(|r| r.get(key))
+            .and_then(text)
+            .map(|s| {
+                s.split(',')
+                    .map(|c| c.trim().to_ascii_lowercase())
+                    .filter(|c| region_ok(c))
+                    .take(MAX_SHEET_ITEMS)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    sheet.regions = codes("romregions");
+    sheet.languages = codes("romlangues");
+    Some(sheet)
+}
+
+impl SsSheet {
+    /// The sheet rows (source `screenscraper`) and the ids it gives. Values
+    /// that do not fit their field are dropped.
+    pub fn rows(
+        &self,
+        now: i64,
+    ) -> (
+        Vec<crate::metadata::FieldRow>,
+        Vec<(crate::metadata::GameIdKind, String)>,
+    ) {
+        use crate::metadata::{validate, FieldId, FieldRow, FieldValue, PartialDate, SourceId};
+        let mut out = Vec::new();
+        let mut push = |field: FieldId, q: &str, v: Option<FieldValue>| {
+            if let Some(v) = v.and_then(|v| validate(field, q, v).ok()) {
+                if !out
+                    .iter()
+                    .any(|r: &FieldRow| r.field == field && r.qualifier == q)
+                {
+                    out.push(FieldRow::new(field, q, SourceId::Screenscraper, v, now));
+                }
+            }
+        };
+        let name = ["wor", "us", "eu"]
+            .iter()
+            .find_map(|r| self.names.iter().find(|(nr, _)| nr == r))
+            .or_else(|| self.names.first());
+        push(
+            FieldId::Title,
+            "",
+            name.map(|(_, t)| FieldValue::Text { text: t.clone() }),
+        );
+        for (lang, text) in &self.synopsis {
+            push(
+                FieldId::Description,
+                lang,
+                Some(FieldValue::Text { text: text.clone() }),
+            );
+        }
+        let one = |s: &Option<String>| s.clone().map(|t| FieldValue::List { items: vec![t] });
+        push(FieldId::Publisher, "", one(&self.publisher));
+        push(FieldId::Developer, "", one(&self.developer));
+        push(
+            FieldId::Players,
+            "",
+            self.players
+                .map(|(min, max)| FieldValue::Players { min, max }),
+        );
+        push(
+            FieldId::Rating,
+            "",
+            self.note.map(|score| FieldValue::Score { score }),
+        );
+        for (region, date) in &self.dates {
+            let q = if region == "sp" {
+                "es"
+            } else {
+                region.as_str()
+            };
+            push(
+                FieldId::ReleaseDate,
+                q,
+                PartialDate::parse(date).map(|date| FieldValue::Date { date }),
+            );
+        }
+        let genre_lang = if self.genres.iter().any(|(l, _)| l == "en") {
+            "en"
+        } else {
+            self.genres.first().map_or("", |(l, _)| l.as_str())
+        };
+        push(
+            FieldId::Genres,
+            "",
+            Some(FieldValue::List {
+                items: self
+                    .genres
+                    .iter()
+                    .filter(|(l, _)| l == genre_lang)
+                    .map(|(_, g)| g.clone())
+                    .collect(),
+            }),
+        );
+        push(
+            FieldId::Series,
+            "",
+            self.series
+                .clone()
+                .map(|(name, number)| FieldValue::Series { name, number }),
+        );
+        for (org, rating) in &self.classifications {
+            push(
+                FieldId::AgeRating,
+                org,
+                Some(FieldValue::Text {
+                    text: rating.clone(),
+                }),
+            );
+        }
+        push(
+            FieldId::Region,
+            "",
+            Some(FieldValue::List {
+                items: self
+                    .regions
+                    .iter()
+                    .filter_map(|c| ss_region(c))
+                    .filter_map(crate::metadata::gametdb::region_name)
+                    .collect(),
+            }),
+        );
+        push(
+            FieldId::Language,
+            "",
+            Some(FieldValue::List {
+                items: self.languages.clone(),
+            }),
+        );
+        let ids = crate::metadata::GameIdKind::Screenscraper
+            .validate(&self.game_id)
+            .map(|id| vec![(crate::metadata::GameIdKind::Screenscraper, id)])
+            .unwrap_or_default();
+        (out, ids)
+    }
 }
 
 /// Most ROM CRCs kept from one answer (hostile-safe bound).
@@ -592,6 +869,65 @@ impl<'a> ScreenScraperSource<'a> {
         let game = self.read_json(&resp)?.as_ref().and_then(pick);
         let _ = self.cache.put_json(NS_GAME, &key, &game, None);
         Ok(game)
+    }
+
+    /// The sheet of a game on system `sid`: by its ScreenScraper `gameid`
+    /// when known, else by the ROM's hashes. Needs the person's account
+    /// (`None` without it, and no request). Answers for another system,
+    /// or that name other ROMs than the hashed one, are refused like
+    /// [`Self::identify_by_hash`]. Cached in its own namespace.
+    pub fn sheet(
+        &self,
+        sid: u32,
+        file_name: &str,
+        hash: Option<&HashOutcome>,
+        gameid: Option<&str>,
+    ) -> Result<Option<SsSheet>, SourceError> {
+        if self.user.is_none() {
+            return Ok(None);
+        }
+        let mut params = vec![("systemeid", sid.to_string())];
+        let by_id = gameid.map(str::trim).filter(|g| !g.is_empty());
+        let crc = match (by_id, hash) {
+            (Some(g), _) => {
+                if g.len() > 12 || !g.bytes().all(|b| b.is_ascii_digit()) {
+                    return Ok(None);
+                }
+                params.push(("gameid", g.to_string()));
+                None
+            }
+            (None, Some(h)) => {
+                let Some(hp) = hash_params(file_name, h) else {
+                    return Ok(None);
+                };
+                params.extend(hp);
+                match h {
+                    HashOutcome::Content(r) => Some(r.full.crc32.to_ascii_uppercase()),
+                    HashOutcome::ZipEntry { crc32, .. } => Some(crc32.to_ascii_uppercase()),
+                    _ => None,
+                }
+            }
+            (None, None) => return Ok(None),
+        };
+        let key = format!("{}/jeuInfos.php?{}", self.cfg.base, Self::query(&params));
+        let sheet = match self.cache.get_json::<Option<SsSheet>>(NS_SHEET, &key) {
+            Ok(Some(s)) if now_unix() - s.fetched_at < self.cfg.ttl_secs => s.value,
+            _ => {
+                let resp = self.send(&self.api_url("jeuInfos.php", &params), MAX_JSON_BYTES)?;
+                let sheet = self
+                    .read_json(&resp)?
+                    .as_ref()
+                    .and_then(|v| v["response"].get("jeu").and_then(parse_sheet));
+                let _ = self.cache.put_json(NS_SHEET, &key, &sheet, None);
+                sheet
+            }
+        };
+        Ok(sheet.filter(|s| {
+            s.system.is_none_or(|got| got == sid)
+                && crc
+                    .as_ref()
+                    .is_none_or(|c| s.rom_crcs.is_empty() || s.rom_crcs.contains(c))
+        }))
     }
 
     fn media_url(&self, sid: u32, game: &str, media: &str) -> String {

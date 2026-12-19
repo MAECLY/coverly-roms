@@ -176,6 +176,20 @@ pub enum IpcError {
     /// «Empiezo de cero» on a folder that already has files (A.2 D41).
     #[error("that folder already has files")]
     StructureExists,
+    /// A sheet field, qualifier or value that does not fit (tanda B §6.1):
+    /// `detail` names the field.
+    #[error("{0} does not take that value")]
+    BadField(String),
+    /// An external id of the wrong shape or kind (tanda B §6.4).
+    #[error("{0} does not take that id")]
+    BadExtId(String),
+    /// A sheet edit on a game the library has not recorded (a folder
+    /// opened with «Abrir carpeta», or not scanned yet).
+    #[error("that game is not in the library")]
+    NoGameId,
+    /// The library's own art store is at its size cap (tanda B B13).
+    #[error("the library's art store is full")]
+    ArtStoreFull,
 }
 
 /// A library backup named by `library-corrupt`.

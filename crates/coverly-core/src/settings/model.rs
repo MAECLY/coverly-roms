@@ -326,6 +326,29 @@ pub struct SourcesSettings {
     pub order: Vec<SourceEntry>,
     /// What SteamGridDB is asked for (art slots spec D25).
     pub steamgriddb: SgdbSettings,
+    /// Sources of the game sheets (tanda B §7.3); apart from `order`, which
+    /// is the art order.
+    pub metadata: MetadataSourcesSettings,
+}
+
+/// The sheet sources that need the user's say (tanda B B10).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MetadataSourcesSettings {
+    /// IGDB with the user's own Twitch app: off until turned on.
+    pub igdb: bool,
+    /// ScreenScraper's texts on «Actualizar desde las fuentes» (it still
+    /// needs ScreenScraper's own switch and account).
+    pub screenscraper_text: bool,
+}
+
+impl Default for MetadataSourcesSettings {
+    fn default() -> Self {
+        MetadataSourcesSettings {
+            igdb: false,
+            screenscraper_text: true,
+        }
+    }
 }
 
 impl Default for SourcesSettings {
@@ -339,6 +362,7 @@ impl Default for SourcesSettings {
                 })
                 .collect(),
             steamgriddb: SgdbSettings::default(),
+            metadata: MetadataSourcesSettings::default(),
         }
     }
 }

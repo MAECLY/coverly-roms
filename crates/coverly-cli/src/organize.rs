@@ -862,6 +862,7 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
     let plan = KeyPlan {
         steamgriddb: false,
         screenscraper: ss_on,
+        igdb: false,
         default_endpoints: args.screenscraper_url.is_none(),
     };
     let keychain = cli_store();
@@ -2862,6 +2863,7 @@ mod tests {
         use coverly_core::credentials::{DevCredentials, Secret, SourceKeys, UserCredentials};
         let secret = || Secret::new("x");
         let keys = SourceKeys {
+            igdb: None,
             steamgriddb: None,
             screenscraper_user: Some(UserCredentials {
                 user: secret(),

@@ -90,6 +90,7 @@ export function mockSgdbAssets(
       confidence: 0.95,
       votes: { up, down: k % 4 === 3 ? 2 : 0 },
       origin: `game ${game} · grid ${game * 100 + k}`,
+      asset_id: game * 100 + k,
       reason: null,
       has_thumb: true,
       style: s,

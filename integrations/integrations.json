@@ -60,10 +60,17 @@
       "id": "igdb",
       "name": "IGDB",
       "kind": "api-key",
-      "group": "art",
-      "status": "planned",
-      "needs": ["client-id", "secret"],
-      "roadmap": "31-fuentes-de-nombres-y-arte-por-title-id"
+      "group": "names",
+      "status": "working",
+      "fields": [
+        { "key": "igdb-client-id", "input": "client-id", "required": true },
+        { "key": "igdb-client-secret", "input": "secret", "required": true }
+      ],
+      "test": "igdb",
+      "help_url": "https://api-docs.igdb.com/",
+      "credits": ["igdb"],
+      "setting": "sources.metadata.igdb",
+      "powers": ["sheet"]
     },
     {
       "id": "retroachievements",

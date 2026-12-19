@@ -189,6 +189,7 @@ fn rust_serialises_the_shared_sample() {
                 animated: false,
                 author: None,
                 language: None,
+                asset_id: None,
             }],
             replaces_existing: false,
             decision: Some(Decision::Pick { candidate: 0 }),
@@ -270,6 +271,7 @@ fn rust_serialises_the_shared_sample() {
             animated: true,
             author: Some("Pixel Smith".into()),
             language: Some("en".into()),
+            asset_id: Some(7001),
         },
         "sgdb_game": coverly_roms_lib::state::SgdbGameView { id: 5248, name: "Golden Sun".into(), year: Some(2001), verified: true, current: true },
         "pick_reasons": [PickReason::Only, PickReason::Consensus { count: 3, next: 1 }, PickReason::SourceOrder { source: "libretro".into() }, PickReason::EmbeddedFirst, PickReason::Region { rom: true }, PickReason::User],
@@ -3365,4 +3367,184 @@ fn rust_reads_the_shared_import_request() {
         serde_json::from_value(req["organize_request_drop"].clone()).unwrap();
     assert_eq!(drop.drop, Some(7));
     assert_eq!(drop.import.unwrap().root_id, "6f1c");
+}
+
+#[test]
+fn game_sheet_views_match_the_shared_sample() {
+    use coverly_core::metadata::sheet::{AlternativeView, ExtIdView, KeptArtView, SheetFieldView};
+    use coverly_core::metadata::{
+        FieldId, FieldValue, GameIdKind, PartialDate, SourceId, SourceNote,
+    };
+    use coverly_core::profiles::Media;
+    use coverly_roms_lib::library::sheet::{GameSheetView, ReadonlyReason};
+
+    let text = |s: &str| FieldValue::Text { text: s.into() };
+    let list = |items: &[&str]| FieldValue::List {
+        items: items.iter().map(|s| s.to_string()).collect(),
+    };
+    let row = |field, value: Option<FieldValue>, origin: Option<SourceId>, edited| SheetFieldView {
+        field,
+        qualifier: String::new(),
+        value,
+        origin,
+        edited,
+        fetched_at: Some(1_766_100_000),
+        alternatives: vec![],
+        live: false,
+    };
+    let mut fields = vec![
+        row(
+            FieldId::Title,
+            Some(text("Lantern Harbor")),
+            Some(SourceId::Nointro),
+            false,
+        ),
+        SheetFieldView {
+            alternatives: vec![AlternativeView {
+                source: SourceId::Gametdb,
+                value: list(&["Harbor Works"]),
+            }],
+            ..row(
+                FieldId::Developer,
+                Some(list(&["Tidal Studio"])),
+                Some(SourceId::User),
+                true,
+            )
+        },
+        row(
+            FieldId::ReleaseDate,
+            Some(FieldValue::Date {
+                date: PartialDate::new(2003, Some(11), None).unwrap(),
+            }),
+            Some(SourceId::Gametdb),
+            false,
+        ),
+        row(
+            FieldId::Players,
+            Some(FieldValue::Players { min: 1, max: 4 }),
+            Some(SourceId::Libretro),
+            false,
+        ),
+        SheetFieldView {
+            live: true,
+            fetched_at: None,
+            ..row(
+                FieldId::Rating,
+                Some(FieldValue::Score { score: 81 }),
+                Some(SourceId::Igdb),
+                false,
+            )
+        },
+        row(
+            FieldId::Series,
+            Some(FieldValue::Series {
+                name: "Harbor".into(),
+                number: Some("2".into()),
+            }),
+            Some(SourceId::Screenscraper),
+            false,
+        ),
+        row(FieldId::Description, None, Some(SourceId::User), true),
+    ];
+    fields.push(SheetFieldView {
+        fetched_at: None,
+        ..row(FieldId::Genres, None, None, false)
+    });
+    let ext_ids = vec![
+        ExtIdView {
+            kind: GameIdKind::Screenscraper,
+            value: Some("19533".into()),
+            origin: Some(SourceId::Screenscraper),
+            edited: false,
+            link: true,
+        },
+        ExtIdView {
+            kind: GameIdKind::Store,
+            value: None,
+            origin: None,
+            edited: false,
+            link: false,
+        },
+    ];
+    let sheet = GameSheetView {
+        request: 4,
+        game_id: Some("g-7f3a".into()),
+        editable: true,
+        readonly_reason: None,
+        fields,
+        ext_ids,
+        serial: Some("GTSE01".into()),
+        title_id: None,
+        gathered_at: Some(1_766_100_000),
+        refreshed_at: Some(1_766_100_060),
+        notes: [
+            (SourceId::Gametdb, SourceNote::Ok),
+            (SourceId::Igdb, SourceNote::Off),
+            (SourceId::Screenscraper, SourceNote::Offline),
+            (SourceId::Libretro, SourceNote::NotFound),
+            (SourceId::Titledb, SourceNote::Error),
+        ]
+        .into_iter()
+        .collect(),
+        kept_art: vec![KeptArtView {
+            slot: Media::Logo,
+            source: "steamgriddb".into(),
+            asset_id: Some(7001),
+            author: Some("lantern".into()),
+            size: Some((1600, 600)),
+            chosen_at: Some(1_766_100_100),
+            animated: false,
+            stored: true,
+        }],
+    };
+    let offline = GameSheetView {
+        request: 5,
+        game_id: Some("g-7f3a".into()),
+        editable: false,
+        readonly_reason: Some(ReadonlyReason::Offline),
+        fields: vec![],
+        ext_ids: vec![],
+        serial: None,
+        title_id: None,
+        gathered_at: None,
+        refreshed_at: None,
+        notes: Default::default(),
+        kept_art: vec![],
+    };
+    let actual = json!({
+        "game_sheet": sheet,
+        "game_sheet_offline": offline,
+        "game_sheet_readonly_reasons": [
+            ReadonlyReason::Offline,
+            ReadonlyReason::NotInLibrary,
+            ReadonlyReason::UnknownSystem,
+        ],
+        "game_sheet_errors": [
+            IpcError::BadField("players".into()),
+            IpcError::BadExtId("wikidata".into()),
+            IpcError::NoGameId,
+            IpcError::ArtStoreFull,
+        ],
+    });
+    let expected: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
+    for (key, value) in actual.as_object().unwrap() {
+        assert_eq!(
+            value,
+            &expected[key.as_str()],
+            "sample `{key}`:\n{}",
+            serde_json::to_string_pretty(value).unwrap()
+        );
+    }
+}
+
+#[test]
+fn rust_reads_the_shared_sheet_values() {
+    use coverly_core::metadata::FieldValue;
+    let req: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
+    let values: Vec<FieldValue> =
+        serde_json::from_value(req["sheet_field_values"].clone()).unwrap();
+    assert_eq!(values.len(), 6);
+    assert_eq!(values[3], FieldValue::Players { min: 1, max: 4 });
 }

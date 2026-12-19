@@ -161,6 +161,8 @@ import {
   type KeychainKind,
   type SourceTrouble,
   type LinkId,
+  GameSheetView,
+  FieldValueView,
 } from './types';
 
 /** Compiles only when `K` lists every key of `T`. */
@@ -362,6 +364,7 @@ const CANDIDATE_GALLERY_KEYS = [
   'animated',
   'author',
   'language',
+  'asset_id',
 ] as const;
 const CANDIDATE_ALL_KEYS = [
   ...CANDIDATE_KEYS,
@@ -2390,6 +2393,7 @@ describe('integrations contract', () => {
       'screenscraper',
       'switch-catalog',
       'updates',
+      'igdb',
     ]);
     for (const v of mine) {
       for (const k of Object.keys(v))
@@ -2823,5 +2827,87 @@ describe('art slots requests', () => {
     expect(requests.sgdb_game_pick_id).toEqual({ id: 5248 });
     expect(requests.sgdb_game_pick_steam).toEqual({ steam: '620' });
     expect(requests.art_media).toEqual([...MEDIA]);
+  });
+});
+
+describe('game sheet (tanda B §7.2)', () => {
+  it('the sheet answers use the Rust spellings', () => {
+    const sheet = sample.game_sheet as unknown as GameSheetView;
+    expect(sheet.request).toBe(4);
+    expect(sheet.fields.map((f) => f.origin)).toEqual([
+      'nointro',
+      'user',
+      'gametdb',
+      'libretro',
+      'igdb',
+      'screenscraper',
+      'user',
+      null,
+    ]);
+    const dev = sheet.fields[1]!;
+    expect(dev.alternatives).toEqual([
+      { source: 'gametdb', value: { kind: 'list', items: ['Harbor Works'] } },
+    ]);
+    expect(sheet.fields[2]!.value).toEqual({ kind: 'date', date: '2003-11' });
+    expect(sheet.fields[4]!.live).toBe(true);
+    // Optional fields are left out, never null; live only when set.
+    expect('live' in sheet.fields[0]!).toBe(false);
+    expect('fetched_at' in sheet.fields[7]!).toBe(false);
+    expect('title_id' in sheet).toBe(false);
+    expect(sheet.kept_art[0]).toEqual({
+      slot: 'logo',
+      source: 'steamgriddb',
+      asset_id: 7001,
+      author: 'lantern',
+      size: [1600, 600],
+      chosen_at: 1766100100,
+      animated: false,
+      stored: true,
+    });
+    expect(sheet.notes).toEqual({
+      gametdb: 'ok',
+      libretro: 'not-found',
+      titledb: 'error',
+      screenscraper: 'offline',
+      igdb: 'off',
+    });
+    expect(sheet.ext_ids[1]).toEqual({
+      kind: 'store',
+      value: null,
+      origin: null,
+      edited: false,
+      link: false,
+    });
+    const offline = sample.game_sheet_offline as unknown as GameSheetView;
+    expect(offline.readonly_reason).toBe('offline');
+    expect(offline.editable).toBe(false);
+    expect(sample.game_sheet_readonly_reasons).toEqual([
+      'offline',
+      'not-in-library',
+      'unknown-system',
+    ]);
+  });
+
+  it('its errors are known codes', () => {
+    for (const e of sample.game_sheet_errors)
+      expect(ERROR_CODES).toContain(e.code);
+    expect(sample.game_sheet_errors.map((e) => e.code)).toEqual([
+      'bad-field',
+      'bad-ext-id',
+      'no-game-id',
+      'art-store-full',
+    ]);
+  });
+
+  it('the values Rust reads', () => {
+    const values = requests.sheet_field_values as FieldValueView[];
+    expect(values.map((v) => v.kind)).toEqual([
+      'text',
+      'list',
+      'date',
+      'players',
+      'score',
+      'series',
+    ]);
   });
 });

@@ -2106,6 +2106,7 @@ time {
 }
 
 .library-main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -5961,4 +5962,536 @@ time {
   .toolbar-away__narrow {
     display: inline;
   }
+}
+
+/* Game sheet (tanda B §8.1, §8.2): labelled rows, the source as quiet text
+   on a hairline outline (never a colour per source), the person's own
+   value in the default text step with a pencil. Editing happens in place. */
+.sheet-sec__full {
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-body);
+  font-stretch: normal;
+  font-weight: 500;
+}
+
+.sheet-rows {
+  display: grid;
+  grid-template-columns: 6.75rem minmax(0, 1fr);
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+.sheet-row {
+  display: contents;
+}
+
+.sheet-row__label,
+.sheet-row__value {
+  padding-block: 0.3125rem;
+  border-top: 1px solid var(--cr-border);
+}
+
+.sheet-row:first-child > .sheet-row__label,
+.sheet-row:first-child > .sheet-row__value {
+  border-top: 0;
+}
+
+/* Label and value centre their first line on the row's 28 px buttons. */
+.sheet-row__label,
+.sheet-row__text {
+  line-height: 1.5;
+}
+
+.sheet-row__text {
+  padding-top: 0.21875rem;
+}
+
+.sheet-row > .sheet-row__label {
+  padding-top: 0.53125rem;
+}
+
+.sheet-row__text[data-field='description'] {
+  padding-top: 0;
+}
+
+.sheet-row__label {
+  padding-inline-end: 0.75rem;
+  color: var(--cr-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* A description reads at the panel's full width, under its label. */
+.sheet-row[data-field='description'] > .sheet-row__label {
+  grid-column: 1 / -1;
+  padding-bottom: 0;
+}
+
+.sheet-row[data-field='description'] > .sheet-row__value {
+  grid-column: 1 / -1;
+  padding-top: 0.125rem;
+  border-top: 0;
+}
+
+.sheet-row__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.125rem 0.375rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.sheet-row__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+.sheet-row__text[data-field='release-date'],
+.sheet-row__text[data-field='players'],
+.sheet-row__text[data-field='rating'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-row__text[data-folded='true'] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+
+.sheet-row__more {
+  flex-basis: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cr-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.sheet-row__meta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  gap: 0.125rem;
+  margin-inline-start: auto;
+}
+
+.sheet-row__action {
+  color: var(--cr-text-secondary);
+  opacity: 0.55;
+  transition: opacity var(--cr-duration-base) var(--cr-ease-standard);
+}
+
+.sheet-row:hover .sheet-row__action,
+.sheet-row:focus-within .sheet-row__action,
+.sheet-row__action:focus-visible {
+  opacity: 1;
+}
+
+.sheet-row__action:hover {
+  color: var(--cr-text);
+}
+
+.sheet-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-sm);
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-caption);
+  white-space: nowrap;
+}
+
+.sheet-origin--user {
+  border-color: var(--cr-border-strong);
+  color: var(--cr-text);
+}
+
+.sheet-origin__icon {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.sheet-row__value--editing {
+  display: block;
+}
+
+.sheet-editor {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.sheet-editor__inputs {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.sheet-editor__num {
+  width: 4.5rem;
+  flex: none;
+}
+
+.sheet-editor__hint,
+.sheet-editor__error {
+  margin: 0;
+  font: var(--cr-type-app-caption);
+}
+
+.sheet-editor__hint {
+  color: var(--cr-text-secondary);
+}
+
+.sheet-editor__error {
+  color: var(--cr-danger);
+}
+
+.sheet-editor__actions {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.sheet-readonly,
+.sheet-empty,
+.sheet-loading {
+  margin: 0 0 0.5rem;
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.sheet-notes {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.sheet-notes__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.sheet-notes__when {
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-caption);
+}
+
+.sheet-notes__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-caption);
+}
+
+.sheet-notes__list [data-note='error'] {
+  color: var(--cr-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-row__action {
+    transition: none;
+  }
+}
+
+/* Full game sheet (tanda B §8.3): over the central area, which takes the
+   panel's room while it is open; the sidebar stays usable. The background bleeds to the edges with only the
+   logo on it; everything under it is quiet rows. */
+.game-sheet {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  overflow-y: auto;
+  background: var(--cr-surface);
+  container-type: inline-size;
+  overscroll-behavior: contain;
+}
+
+.game-sheet__close {
+  position: absolute;
+  z-index: 2;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+
+.game-sheet__hero.drawer-hero {
+  margin: 0;
+  max-height: 40vh;
+  width: 100%;
+}
+
+.game-sheet__hero .drawer-hero__logo {
+  bottom: 1.5rem;
+  left: 2rem;
+  max-width: 42%;
+  max-height: 7rem;
+}
+
+.game-sheet__hero .drawer-hero__bg {
+  animation: game-sheet-hero-in var(--cr-duration-slow) var(--cr-ease-enter);
+}
+
+@keyframes game-sheet-hero-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.game-sheet__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.25rem;
+  padding: 1.5rem 2rem 0.5rem;
+}
+
+.game-sheet:not([data-hero]) .game-sheet__head {
+  padding-top: 1.25rem;
+  padding-right: 7rem;
+}
+
+.game-sheet__cover {
+  flex: none;
+  width: 7.5rem;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-md);
+  background: var(--cr-surface-sunken);
+}
+
+.game-sheet__cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.game-sheet__titles {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.game-sheet__title {
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: 2rem;
+  font-stretch: 87.5%;
+  font-weight: var(--cr-font-weight-heavy);
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.game-sheet__title:focus {
+  outline: none;
+}
+
+.game-sheet__title:focus-visible {
+  outline: 2px solid var(--cr-primary);
+  outline-offset: 2px;
+}
+
+.game-sheet__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  color: var(--cr-text-secondary);
+  font-size: 0.875rem;
+}
+
+.game-sheet__code {
+  font-family: var(--cr-font-mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-sheet > .sheet-readonly,
+.game-sheet__error,
+.game-sheet > .sheet-loading {
+  margin: 0.5rem 2rem 0;
+}
+
+.game-sheet__body {
+  display: grid;
+  gap: 1.5rem 2.5rem;
+  padding: 1rem 2rem 2.5rem;
+}
+
+@container (min-width: 760px) {
+  .game-sheet__body {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+
+.game-sheet__prose,
+.game-sheet__facts {
+  min-width: 0;
+}
+
+.game-sheet .sheet-rows {
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+}
+
+.game-sheet__prose .sheet-row__text[data-field='description'] {
+  max-width: 68ch;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.game-sheet__h {
+  margin: 1.5rem 0 0.375rem;
+  font-family: var(--cr-font-display);
+  font-size: 0.875rem;
+  font-stretch: 87.5%;
+  font-weight: 700;
+}
+
+.game-sheet__facts > .game-sheet__h:first-child {
+  margin-top: 0;
+}
+
+.game-sheet__more {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+.game-sheet__more > summary {
+  width: fit-content;
+  color: var(--cr-text-secondary);
+  cursor: pointer;
+}
+
+.game-sheet__more[open] > summary {
+  margin-bottom: 0.25rem;
+}
+
+.game-sheet__add {
+  margin-inline-start: -0.5rem;
+}
+
+.game-sheet__rating {
+  max-width: 22rem;
+}
+
+.sheet-id__value {
+  font-family: var(--cr-font-mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-sheet__art {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-sheet__slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-md);
+  background: var(--cr-surface);
+  color: var(--cr-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  transition: background-color var(--cr-duration-base) var(--cr-ease-standard);
+}
+
+.game-sheet__slot:hover:not(:disabled) {
+  background: var(--cr-surface-sunken);
+}
+
+.game-sheet__slot:focus-visible {
+  outline: 2px solid var(--cr-primary);
+  outline-offset: 1px;
+}
+
+.game-sheet__slot:disabled {
+  cursor: default;
+}
+
+.game-sheet__slot[data-state='none'] {
+  color: var(--cr-text-secondary);
+  border-style: dashed;
+}
+
+.game-sheet__slot-icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-sheet__hero .drawer-hero__bg {
+    animation: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .game-sheet__head {
+    flex-direction: column;
+    padding-inline: 1.25rem;
+  }
+
+  .game-sheet__body {
+    padding-inline: 1.25rem;
+  }
+
+  .game-sheet__cover {
+    width: 5rem;
+  }
+
+  .game-sheet__title {
+    font-size: 1.5rem;
+  }
+
+  /* Too narrow for two columns of rows: each label sits over its value. */
+  .game-sheet .sheet-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .game-sheet .sheet-row > .sheet-row__label {
+    padding-bottom: 0;
+  }
+
+  .game-sheet .sheet-row > .sheet-row__value {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+/* Gallery (tanda B §8.4): the image the library kept for the slot. */
+.art-gal__tile[data-chosen],
+.art-ws__candidate[data-chosen] {
+  border-color: var(--cr-primary);
+  box-shadow: 0 0 0 1px var(--cr-primary);
+}
+
+.art-ws__keptnote {
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-caption);
 }

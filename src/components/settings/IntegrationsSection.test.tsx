@@ -80,7 +80,13 @@ describe('integrations tab', () => {
       within(panel)
         .getAllByRole('heading', { level: 2 })
         .map((h) => h.textContent),
-    ).toEqual(['Covers and art', 'Catalogues', 'Updates', 'Coming later']);
+    ).toEqual([
+      'Covers and art',
+      'Names and metadata',
+      'Catalogues',
+      'Updates',
+      'Coming later',
+    ]);
     expect(
       within(panel)
         .getAllByRole('heading', { level: 3 })
@@ -88,12 +94,10 @@ describe('integrations tab', () => {
     ).toEqual([
       'SteamGridDB',
       'ScreenScraper',
+      'IGDB',
       'Switch catalogue',
       'Coverly updates',
     ]);
-    expect(
-      within(panel).queryByRole('heading', { name: 'Names and metadata' }),
-    ).not.toBeInTheDocument();
     expect(
       within(panel).queryByRole('heading', { name: 'Achievements' }),
     ).not.toBeInTheDocument();
@@ -140,8 +144,8 @@ describe('integrations tab', () => {
     expect(items.map((li) => li.querySelector('strong')?.textContent)).toEqual(
       PLANNED.map((p) => p.name),
     );
-    expect(items[0]).toHaveTextContent('client ID and secret');
-    expect(items[0]).toHaveTextContent('Art, metadata and external IDs');
+    expect(items[0]).toHaveTextContent('RetroAchievements');
+    expect(items[0]).toHaveTextContent('user name and API key');
     // Each row says what that service adds: no two read the same.
     const uses = items.map((li) => li.querySelector('span span')?.textContent);
     expect(new Set(uses).size).toBe(PLANNED.length);

@@ -157,7 +157,8 @@
         "nsfw": false,
         "humor": false,
         "epilepsy": false
-      }
+      },
+      "metadata": { "igdb": false, "screenscraper_text": true }
     },
     "network": {
       "concurrency": 4,
@@ -555,7 +556,9 @@
     "set": {
       "steamgriddb-api-key": true,
       "screenscraper-user": false,
-      "screenscraper-password": false
+      "screenscraper-password": false,
+      "igdb-client-id": false,
+      "igdb-client-secret": false
     }
   },
   "profile_info": {
@@ -4543,7 +4546,8 @@
     "size": [800, 310],
     "animated": true,
     "author": "Pixel Smith",
-    "language": "en"
+    "language": "en",
+    "asset_id": 7001
   },
   "sgdb_game": {
     "id": 5248,
@@ -4719,5 +4723,143 @@
     {
       "code": "import-running"
     }
-  ]
+  ],
+  "game_sheet": {
+    "editable": true,
+    "ext_ids": [
+      {
+        "edited": false,
+        "kind": "screenscraper",
+        "link": true,
+        "origin": "screenscraper",
+        "value": "19533"
+      },
+      {
+        "edited": false,
+        "kind": "store",
+        "link": false,
+        "origin": null,
+        "value": null
+      }
+    ],
+    "fields": [
+      {
+        "alternatives": [],
+        "edited": false,
+        "fetched_at": 1766100000,
+        "field": "title",
+        "origin": "nointro",
+        "qualifier": "",
+        "value": { "kind": "text", "text": "Lantern Harbor" }
+      },
+      {
+        "alternatives": [
+          {
+            "source": "gametdb",
+            "value": { "items": ["Harbor Works"], "kind": "list" }
+          }
+        ],
+        "edited": true,
+        "fetched_at": 1766100000,
+        "field": "developer",
+        "origin": "user",
+        "qualifier": "",
+        "value": { "items": ["Tidal Studio"], "kind": "list" }
+      },
+      {
+        "alternatives": [],
+        "edited": false,
+        "fetched_at": 1766100000,
+        "field": "release-date",
+        "origin": "gametdb",
+        "qualifier": "",
+        "value": { "date": "2003-11", "kind": "date" }
+      },
+      {
+        "alternatives": [],
+        "edited": false,
+        "fetched_at": 1766100000,
+        "field": "players",
+        "origin": "libretro",
+        "qualifier": "",
+        "value": { "kind": "players", "max": 4, "min": 1 }
+      },
+      {
+        "alternatives": [],
+        "edited": false,
+        "field": "rating",
+        "live": true,
+        "origin": "igdb",
+        "qualifier": "",
+        "value": { "kind": "score", "score": 81 }
+      },
+      {
+        "alternatives": [],
+        "edited": false,
+        "fetched_at": 1766100000,
+        "field": "series",
+        "origin": "screenscraper",
+        "qualifier": "",
+        "value": { "kind": "series", "name": "Harbor", "number": "2" }
+      },
+      {
+        "alternatives": [],
+        "edited": true,
+        "fetched_at": 1766100000,
+        "field": "description",
+        "origin": "user",
+        "qualifier": "",
+        "value": null
+      },
+      {
+        "alternatives": [],
+        "edited": false,
+        "field": "genres",
+        "origin": null,
+        "qualifier": "",
+        "value": null
+      }
+    ],
+    "game_id": "g-7f3a",
+    "gathered_at": 1766100000,
+    "kept_art": [
+      {
+        "animated": false,
+        "asset_id": 7001,
+        "author": "lantern",
+        "chosen_at": 1766100100,
+        "size": [1600, 600],
+        "slot": "logo",
+        "source": "steamgriddb",
+        "stored": true
+      }
+    ],
+    "notes": {
+      "gametdb": "ok",
+      "igdb": "off",
+      "libretro": "not-found",
+      "screenscraper": "offline",
+      "titledb": "error"
+    },
+    "refreshed_at": 1766100060,
+    "request": 4,
+    "serial": "GTSE01"
+  },
+  "game_sheet_errors": [
+    { "code": "bad-field", "detail": "players" },
+    { "code": "bad-ext-id", "detail": "wikidata" },
+    { "code": "no-game-id" },
+    { "code": "art-store-full" }
+  ],
+  "game_sheet_offline": {
+    "editable": false,
+    "ext_ids": [],
+    "fields": [],
+    "game_id": "g-7f3a",
+    "kept_art": [],
+    "notes": {},
+    "readonly_reason": "offline",
+    "request": 5
+  },
+  "game_sheet_readonly_reasons": ["offline", "not-in-library", "unknown-system"]
 }

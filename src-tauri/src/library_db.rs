@@ -33,6 +33,8 @@ use crate::library::view::{
 use crate::library::{open_session_scan, OpenRequest};
 use crate::state::gallery::overlay_kept;
 use crate::state::AppState;
+use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
+use coverly_core::library::choices_sync::{import_choices_once, reconcile_choices};
 
 /// The library folder inside the platform data dir (D1).
 pub const LIBRARY_DIR: &str = "library";
@@ -284,6 +286,21 @@ fn rescan_root(
     let scanned = snapshot::scan_root(path, layout, &SystemDb::builtin(), scan);
     // Re-checked after the scan: a drive unplugged mid-scan marks nothing.
     snapshot::sync_checked(db, &root, &scanned, resolver, now_unix())
+}
+
+/// Marks `kept` every slot of a snapshot part's games the library keeps
+/// an image for (tanda B B17): an offline game still shows its art.
+fn mark_kept(db: &LibraryDb, root_id: &str, view: &mut LibraryView) {
+    for entry in &mut view.entries {
+        let Ok(Some(game)) = db.game_by_location_path(root_id, &entry.rel_path) else {
+            continue;
+        };
+        for art in db.chosen_art(&game.id).unwrap_or_default() {
+            if art.sha1.is_some() {
+                entry.art.set_library_kept(art.slot);
+            }
+        }
+    }
 }
 
 /// A snapshot part's own view (D20, library A.2 §10.1): the location's
@@ -644,6 +661,7 @@ impl AppState {
                         log::warn!("location {}: not read ({e}); showing its snapshot", root.id);
                         let scanned = snapshot::load(&db, &root.id)?;
                         let mut view = snapshot_part_view(generation, &layout, &scanned);
+                        mark_kept(&db, &root.id, &mut view);
                         view.warnings.push(WarningView {
                             path: path.display().to_string(),
                             message: format!("this location could not be read: {e}"),
@@ -659,13 +677,37 @@ impl AppState {
                 }
             }
             let scanned = snapshot::load(&db, &root.id)?;
-            let view = snapshot_part_view(generation, &layout, &scanned);
+            let mut view = snapshot_part_view(generation, &layout, &scanned);
+            mark_kept(&db, &root.id, &mut view);
             parts.push(Arc::new(Part::snapshot(
                 location,
                 root.state,
                 root.last_scan_at.unwrap_or(0),
                 view,
             )));
+        }
+        // The first open with sheets: the existing art choices of every
+        // online location become the library's own (tanda B §7.4).
+        let online: Vec<RootStatus> = roots
+            .iter()
+            .filter(|r| r.state == RootState::Online)
+            .cloned()
+            .collect();
+        let overrides_dir = self.fill_config().overrides_dir.clone();
+        let imported = if online.is_empty() {
+            Ok(0)
+        } else {
+            import_choices_once(
+                &mut db,
+                self.library_dir(),
+                &overrides_dir,
+                &choices,
+                &online,
+                now_unix(),
+            )
+        };
+        if let Err(e) = imported {
+            log::warn!("art choices not imported into the library: {e}");
         }
         let library_ref = LibraryRootRef {
             id: library.id.clone(),
@@ -963,8 +1005,62 @@ impl AppState {
         };
         let scanned = ScannedRoot::from_scan(scan, path, &roms);
         let result = snapshot::sync_checked(db, root, &scanned, &*self.resolver(), now_unix());
-        if let Err(e) = result {
-            log::warn!("root {}: snapshot not saved: {e}", root.id);
+        match result {
+            Ok(outcome) => self.reconcile_after_sync(db, root, &outcome),
+            Err(e) => log::warn!("root {}: snapshot not saved: {e}", root.id),
+        }
+    }
+
+    /// After a sync of `root` (tanda B §7.4): renamed games keep their
+    /// art choices and manual identities, and the choices mirror and the
+    /// library's own art rows agree. A failure is logged: the scan stays.
+    pub(crate) fn reconcile_after_sync(
+        &self,
+        db: &mut LibraryDb,
+        root: &RootStatus,
+        outcome: &SyncOutcome,
+    ) {
+        let SyncOutcome::Synced { moved, .. } = outcome else {
+            return;
+        };
+        let cfg = self.fill_config();
+        let overrides_path = cfg.overrides_dir.join(OVERRIDES_FILE);
+        let mut overrides = Overrides::load_for_update(&overrides_path);
+        let mut failed = None;
+        let mut overrides_changed = false;
+        let saved = self.update_choices_if(&cfg, |choices| {
+            let before = choices.clone();
+            let ids_before = overrides.clone();
+            match reconcile_choices(
+                db,
+                self.library_dir(),
+                &cfg.overrides_dir,
+                choices,
+                &mut overrides,
+                root,
+                moved,
+                now_unix(),
+            ) {
+                Ok(_) => {
+                    overrides_changed = overrides != ids_before;
+                    *choices != before
+                }
+                Err(e) => {
+                    failed = Some(e);
+                    false
+                }
+            }
+        });
+        if let Some(e) = failed {
+            log::warn!("root {}: art choices not reconciled: {e}", root.id);
+        }
+        if let Err(e) = saved {
+            log::warn!("root {}: art choices not saved: {e}", root.id);
+        }
+        if overrides_changed {
+            if let Err(e) = overrides.save(&overrides_path) {
+                log::warn!("root {}: manual identities not saved: {e}", root.id);
+            }
         }
     }
 
@@ -1128,8 +1224,13 @@ impl AppState {
                 log::warn!("import job {job}: undo not recorded: {e}");
             }
             if let Some(root) = root {
-                if let Err(e) = rescan_root(&mut db, &root, &layout, &scan, &*self.resolver()) {
-                    log::warn!("root {root}: snapshot not synced after undo: {e}");
+                match rescan_root(&mut db, &root, &layout, &scan, &*self.resolver()) {
+                    Ok(outcome) => {
+                        if let Ok(status) = db.resolve_root(&root, &*self.resolver()) {
+                            self.reconcile_after_sync(&mut db, &status, &outcome);
+                        }
+                    }
+                    Err(e) => log::warn!("root {root}: snapshot not synced after undo: {e}"),
                 }
             }
         }

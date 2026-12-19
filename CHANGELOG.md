@@ -10,6 +10,18 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **A sheet for every game.** Each game in the library has a sheet:
+  developer, publisher, release date, genres, players, score, age ratings,
+  series, languages and a description, each showing where it came from
+  (GameTDB, libretro, titledb, ScreenScraper with your account, or IGDB if you
+  turn it on with your own keys; IGDB is shown live and never saved). Edit any
+  field in place; your value wins, survives a rescan or a rename, and can be
+  reverted to the source. External ids can be corrected and open the game's
+  page. «Open full sheet» shows the game's background across the view with
+  its logo on it. The art you choose is kept by the library and marked
+  «Chosen» in the gallery, so a game on a disconnected drive still shows its
+  sheet and art, read-only. On the command line: `coverly library game show`,
+  `edit`, `ids` and `refresh`.
 - **One view of the whole library.** Opening the library now shows the games
   of every location together, with no folder switcher. The header says how
   many locations there are and how many are not connected. Games on a

@@ -42,6 +42,10 @@ import type {
   FillRequest,
   FolderProbe,
   GameDetailsView,
+  GameIdKind,
+  GameSheetView,
+  FieldId,
+  FieldValueView,
   IdentityView,
   IntegrationTestResult,
   IntegrationView,
@@ -171,6 +175,56 @@ export interface Backend {
     entryId: number,
     request: number,
   ): Promise<GameDetailsView>;
+  /** A game's sheet (tanda B §7.2): local data only, never a request.
+   * `request` comes back: drop an answer that is not the latest. */
+  gameSheet(
+    generation: number,
+    entryId: number,
+    request: number,
+  ): Promise<GameSheetView>;
+  /** «Actualizar desde las fuentes»: the sources that are on, online;
+   * a source that fails is a note on the sheet. */
+  refreshGameSheet(
+    generation: number,
+    entryId: number,
+    request: number,
+  ): Promise<GameSheetView>;
+  /** The person's own value (`null`: empty by choice). */
+  setGameField(
+    generation: number,
+    entryId: number,
+    field: FieldId,
+    qualifier: string,
+    value: FieldValueView | null,
+  ): Promise<GameSheetView>;
+  /** Back to the sources' value. */
+  revertGameField(
+    generation: number,
+    entryId: number,
+    field: FieldId,
+    qualifier: string,
+  ): Promise<GameSheetView>;
+  /** The person's own id (`null`: no id). */
+  setGameExtId(
+    generation: number,
+    entryId: number,
+    kind: GameIdKind,
+    value: string | null,
+  ): Promise<GameSheetView>;
+  /** Back to the sources' id. */
+  revertGameExtId(
+    generation: number,
+    entryId: number,
+    kind: GameIdKind,
+  ): Promise<GameSheetView>;
+  /** Opens the provider's game page (the URL is built in Rust). */
+  openExtId(kind: GameIdKind, value: string): Promise<void>;
+  /** The image the library keeps for a slot, connected or not. */
+  readKeptArt(
+    generation: number,
+    entryId: number,
+    media: Media,
+  ): Promise<ArtImage>;
   /** Makes this revision the default of its group in this library (D7);
    * answers the library's choices (version group → `rel_path`). */
   setDefaultRevision(

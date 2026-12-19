@@ -18,10 +18,12 @@ import {
   LEGACY_MEDIA,
   SGDB_STYLES,
   type CandidateView,
+  type KeptArtView,
   type Media,
   type SgdbFamily,
   type SgdbGameView,
 } from '@/ipc/types';
+import { isChosen } from '@/lib/sheet';
 import { KNOWN_SOURCES } from '@/lib/settingsRules';
 import { useReducedMotion } from '@/lib/useReducedMotion';
 
@@ -244,6 +246,9 @@ export interface GalleryTiles {
   pressed: boolean;
   /** The layout has no folder for the slot: a pick is kept in Coverly. */
   kept: boolean;
+  /** The image chosen for the slot and kept by the library (tanda B): the
+   * candidate with its source, author and size carries «Elegida». */
+  chosen?: Pick<KeptArtView, 'source' | 'author' | 'size' | 'asset_id'> | null;
   disabled: boolean;
   candidateRef: (index: number, el: HTMLButtonElement | null) => void;
   replaceRef: Ref<HTMLButtonElement>;
@@ -310,6 +315,10 @@ export function ArtGallery({
 
   function tile(c: CandidateView): ReactNode {
     const isPending = tiles.pending === c.index;
+    const chosen = isChosen(c, tiles.chosen ?? null);
+    const chosenBadge = chosen && (
+      <Badge variant="primary">{t('gallery.chosen')}</Badge>
+    );
     const inUse = tiles.pressed && tiles.inUse === c.index;
     const meta = rows ? (
       <span className="art-ws__info">
@@ -319,6 +328,7 @@ export function ArtGallery({
         <CandidateMeta c={c} position={c.index + 1} compact hideSource />
         {c.style && <span className="hint">{styleName(t, c.style)}</span>}
         {inUse && <Badge variant="success">{t('drawer.inUse')}</Badge>}
+        {!inUse && chosenBadge}
       </span>
     ) : !c.style && !c.size && !c.author ? (
       // A source without SteamGridDB's details (libretro, ScreenScraper):
@@ -329,6 +339,7 @@ export function ArtGallery({
         </span>
         <CandidateMeta c={c} position={c.index + 1} compact hideSource />
         {inUse && <Badge variant="success">{t('drawer.inUse')}</Badge>}
+        {!inUse && chosenBadge}
       </span>
     ) : (
       <span className="art-gal__meta">
@@ -358,6 +369,7 @@ export function ArtGallery({
           </Badge>
         )}
         {inUse && <Badge variant="success">{t('drawer.inUse')}</Badge>}
+        {!inUse && chosenBadge}
       </span>
     );
     return (
@@ -382,6 +394,7 @@ export function ArtGallery({
           }
           disabled={tiles.disabled}
           data-animated={c.animated || undefined}
+          data-chosen={chosen || undefined}
           onClick={() => tiles.onPick(c)}
           onPointerEnter={() => setHot(c.index)}
           onPointerLeave={() => setHot((h) => (h === c.index ? null : h))}

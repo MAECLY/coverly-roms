@@ -1,0 +1,105 @@
+clrmamepro (
+	name "Nintendo - Nintendo Wii U"
+	description "Nintendo - Nintendo Wii U"
+	version "2026.11.15"
+	extensions "wux"
+	homepage "https://github.com/RobLoach/libretro-database-gametdb"
+)
+
+game (
+	name "007 Legends (Europe)"
+	serial "ASVP52"
+	developer "Eurocom"
+	publisher "Activision"
+	releaseyear 2012
+	releasemonth 12
+	releaseday 21
+	users 4
+	pegi_rating "16"
+	region "Europe"
+	language "English / French / German"
+	genre "Action"
+	analog 1
+	controls "Wii U GamePad / Pro Controller"
+	description "James Bond: 007 Legends is an Action-Adventure First-Person Shooter set to release during the fiftieth anniversary of the James Bond film..."
+	rom (
+		name "007 Legends (Europe).wux"
+		size 25025314816
+		crc F9A74A9B
+		md5 09B40A9A70ADA4E3C015EE77E7638EEE
+		sha1 3737FD25B65922ABB3F01E9748609A34D9A7B501
+		serial "ASVP52"
+	)
+)
+
+game (
+	name "007 Legends (USA)"
+	serial "ASVE52"
+	developer "Eurocom"
+	publisher "Activision"
+	releaseyear 2012
+	releasemonth 12
+	releaseday 11
+	users 4
+	esrb_rating "T"
+	region "USA"
+	language "English"
+	genre "Action"
+	analog 1
+	controls "Wii U GamePad / Pro Controller"
+	description "James Bond: 007 Legends is an Action-Adventure First-Person Shooter set to release during the fiftieth anniversary of the James Bond film..."
+	rom (
+		name "007 Legends (USA).wux"
+		size 25025314816
+		crc 2C854B60
+		md5 322A2D008B55A897DF2F148D4AF8A098
+		sha1 8BD4F3C7B5F477D9F6917564DA10C8019DD10EF4
+		serial "ASVE52"
+	)
+)
+
+game (
+	name "ABC Wipeout 3 (USA)"
+	serial "AW3E52"
+	developer "Activision"
+	publisher "Activision"
+	releaseyear 2012
+	releasemonth 9
+	releaseday 25
+	users 4
+	esrb_rating "E10+"
+	region "USA"
+	language "English"
+	genre "Puzzle"
+	analog 1
+	controls "Wii U GamePad / Wii Remote / Nunchuk"
+	description "Welcome back to Wipeout where things are wetter, wilder and wackier than ever! Jump, dodge, and slide your way through wacky Wipeout..."
+	rom (
+		name "ABC Wipeout 3 (USA).wux"
+		size 25025314816
+		crc C8E5A3AA
+		md5 A193B21070EF8CCF26A08219BC4F61E9
+		sha1 BAD0F5E1D46E12E4EA9B4697846AC4F05ED3408A
+		serial "AW3E52"
+	)
+)
+
+game (
+	name "Hostile Game (Europe)"
+	serial "HSTP01"
+	developer "Bad Studio"
+	publisher ""
+	releaseyear 3
+	releasemonth 13
+	users 0
+	pegi_rating "this rating text is far too long to be one"
+	region "Europe"
+	language "English / Klingon"
+	genre "Action / / Puzzle"
+	rom (
+		name "Hostile Game (Europe).wux"
+		size 100
+		crc 0BADF00D
+		serial "HSTP01"
+	)
+)

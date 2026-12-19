@@ -112,6 +112,22 @@ impl ArtMarks {
         };
         *slot = Some(ArtMark::Kept);
     }
+
+    /// Marks `media` of an offline game as kept by the library (tanda B
+    /// B17): every media, the legacy ones too, since the snapshot has no
+    /// files to show.
+    pub fn set_library_kept(&mut self, media: Media) {
+        match media {
+            Media::Cover => self.cover = ArtMark::Kept,
+            Media::Screenshot => self.screenshot = ArtMark::Kept,
+            Media::Title => self.title = ArtMark::Kept,
+            Media::CoverWide => self.cover_wide = Some(ArtMark::Kept),
+            Media::CoverSquare => self.cover_square = Some(ArtMark::Kept),
+            Media::Background => self.background = Some(ArtMark::Kept),
+            Media::Logo => self.logo = Some(ArtMark::Kept),
+            Media::Icon => self.icon = Some(ArtMark::Kept),
+        }
+    }
 }
 
 /// One ROM.

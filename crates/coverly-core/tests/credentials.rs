@@ -16,12 +16,20 @@ fn keys_are_a_closed_set() {
         CredentialKey::parse("screenscraper-password"),
         Some(CredentialKey::ScreenscraperPassword)
     );
+    assert_eq!(
+        CredentialKey::parse("igdb-client-id"),
+        Some(CredentialKey::IgdbClientId)
+    );
+    assert_eq!(
+        CredentialKey::parse("igdb-client-secret"),
+        Some(CredentialKey::IgdbClientSecret)
+    );
     for bad in ["", "github", "../x", "STEAMGRIDDB-API-KEY"] {
         assert_eq!(CredentialKey::parse(bad), None, "{bad}");
     }
     let accounts: std::collections::BTreeSet<_> =
         CredentialKey::ALL.iter().map(|k| k.account()).collect();
-    assert_eq!(accounts.len(), 3);
+    assert_eq!(accounts.len(), 5);
 }
 
 #[test]

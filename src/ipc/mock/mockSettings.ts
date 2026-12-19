@@ -518,12 +518,22 @@ export function createMockSettings(opts: {
     const quota = scenario === 'quota' ? MOCK_SS_USED_UP : MOCK_SS_QUOTA;
     return { verdict: 'ok', quota: { ...quota } };
   };
+  /** IGDB's test (a token request in Rust): the same verdicts, no quota. */
+  const checkFields = (e: Integration): IntegrationTestResult => {
+    keychainFails();
+    const keys = e.fields.map((f) => f.key);
+    if (!keys.every((k) => creds[k])) return { verdict: 'missing' };
+    const said = keys.map((k) => verdicts.get(k)).find((v) => v);
+    return { verdict: said ?? 'ok' };
+  };
   const enabledOf = (e: Integration) =>
     e.source
       ? settings.sources.order.some((o) => o.id === e.source && o.enabled)
       : e.id === 'switch-catalog'
         ? settings.catalogs.switch.enabled
-        : true;
+        : e.id === 'igdb'
+          ? settings.sources.metadata.igdb
+          : true;
   /** Like Rust's `view_of`, field order and left-out optionals included. */
   const view = (): IntegrationView[] =>
     WORKING.map((e) => {
@@ -840,12 +850,12 @@ export function createMockSettings(opts: {
     integrationsView: () => Promise.resolve(view()),
     async testIntegration(id) {
       const e = working(id);
-      if (!e.test || !e.source)
+      if (!e.test || (!e.source && e.fields.length === 0))
         throw new BackendError(
           'bad-request',
           `\`${id}\` has no connection test`,
         );
-      const result = check(e.source);
+      const result = e.source ? check(e.source) : checkFields(e);
       const at = now();
       health.set(id, { verdict: result.verdict, at });
       if (result.quota) ssQuota = { quota: { ...result.quota }, at };

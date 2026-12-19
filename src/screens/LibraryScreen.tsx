@@ -12,6 +12,7 @@ import { JobsPanel } from '@/components/fill/JobsPanel';
 import { ReviewQueue } from '@/components/fill/ReviewQueue';
 import { ContentFilters } from '@/components/library/ContentFilters';
 import { DetailDrawer } from '@/components/library/DetailDrawer';
+import { GameSheet } from '@/components/library/sheet/GameSheet';
 import { FilterPanel } from '@/components/library/FilterPanel';
 import { OfflineBanner } from '@/components/library/OfflineBanner';
 import { OrphansList } from '@/components/library/OrphansList';
@@ -76,6 +77,8 @@ export function LibraryScreen() {
   const prefs = useViewStore((s) => s.prefs);
   const filtersOpen = useViewStore((s) => s.filtersOpen);
   const drawerOpen = useViewStore((s) => s.drawerOpen);
+  const fullSheet = useViewStore((s) => s.fullSheet);
+  const closeFullSheet = useViewStore((s) => s.closeFullSheet);
   const sort = useViewStore((s) => s.sort);
   const toggleSort = useViewStore((s) => s.toggleSort);
   const openDrawer = useViewStore((s) => s.openDrawer);
@@ -207,6 +210,23 @@ export function LibraryScreen() {
   // Docked, the inspector follows the selection; otherwise Enter opens it.
   const docked = inspectorDocked(prefs);
 
+  // The full sheet (tanda B §8.3), for a game of this library.
+  const sheetEntry =
+    fullSheet && fullSheet.generation === view.generation
+      ? (view.entries[fullSheet.id] ?? null)
+      : null;
+  const closeSheet = () => {
+    const id = sheetEntry?.id;
+    closeFullSheet();
+    // Back to the game in the view once the view is reachable again (the
+    // view root holds the focus; the selection marks the game).
+    if (id !== undefined) select(id);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>('.library-content [data-view-root]')
+        ?.focus(),
+    );
+  };
   const onOpen = (id: number) => {
     setWorkspaceMedia(null);
     select(id);
@@ -417,11 +437,30 @@ export function LibraryScreen() {
             ref={contentRef}
             className="library-content"
             data-offline={offline ? '' : undefined}
+            // Under the full sheet the view is out of reach (tanda B §8.3).
+            aria-hidden={sheetEntry ? true : undefined}
+            inert={sheetEntry ? true : undefined}
           >
             {content}
           </div>
+          {sheetEntry && (
+            <GameSheet
+              key={`${view.generation}:${sheetEntry.id}`}
+              view={view}
+              entry={sheetEntry}
+              onClose={closeSheet}
+              onEditArt={(media) => {
+                // The art workspace lives in the panel: back to the view
+                // with the panel open on that slot.
+                closeFullSheet();
+                onOpenArt(sheetEntry.id, media);
+              }}
+            />
+          )}
         </main>
-        {(docked || drawerOpen) && selected && (
+        {/* The full sheet takes the panel's room too: the panel would only
+            repeat the same facts beside it. */}
+        {(docked || drawerOpen) && selected && !sheetEntry && (
           <DetailDrawer
             view={view}
             entry={selected}
@@ -443,7 +482,9 @@ export function LibraryScreen() {
       </div>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}
-      {!((docked || drawerOpen) && selected) && <MiniPlayer variant="strip" />}
+      {!((docked || drawerOpen) && selected && !sheetEntry) && (
+        <MiniPlayer variant="strip" />
+      )}
       <StatusBar
         total={counts}
         shown={orphansOpen ? counts : shownCounts}

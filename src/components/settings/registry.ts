@@ -381,6 +381,19 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     label: 'settings.sgdb.epilepsy',
     hint: 'settings.sgdb.contentHint',
   },
+  // Fuentes › Fichas de juego (tanda B §8.5)
+  {
+    id: 'setting-sheet-screenscraper',
+    section: 'sources',
+    label: 'settings.sheetSources.screenscraperLabel',
+    hint: 'settings.sheetSources.screenscraper',
+  },
+  {
+    id: 'setting-sheet-igdb',
+    section: 'sources',
+    label: 'settings.sheetSources.igdb',
+    hint: 'settings.sheetSources.igdbNote',
+  },
   {
     id: 'setting-matching-max-hash-mb',
     section: 'matching',

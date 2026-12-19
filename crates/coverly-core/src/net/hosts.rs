@@ -24,6 +24,8 @@ pub const STEAMGRIDDB_CDN: &str = "https://cdn2.steamgriddb.com/";
 pub const SCREENSCRAPER: &str = "https://api.screenscraper.fr/";
 pub const ESHOP_ICONS: &str = "https://img-eshop.cdn.nintendo.net/";
 pub const NLIB: &str = "https://api.nlib.cc/";
+pub const IGDB: &str = "https://api.igdb.com/";
+pub const TWITCH_OAUTH: &str = "https://id.twitch.tv/oauth2/";
 pub const MAECLY_GITHUB: &str = "https://github.com/MAECLY/";
 
 pub const ENDPOINTS: &[Endpoint] = &[
@@ -72,6 +74,18 @@ pub const ENDPOINTS: &[Endpoint] = &[
         credit: Some("nlib"),
         credentials: false,
     },
+    // IGDB (tanda B B10): the API and the Twitch token endpoint, both with
+    // the user's own Twitch app.
+    Endpoint {
+        prefix: IGDB,
+        credit: Some("igdb"),
+        credentials: true,
+    },
+    Endpoint {
+        prefix: TWITCH_OAUTH,
+        credit: Some("igdb"),
+        credentials: true,
+    },
     // The updater: Coverly's own releases, nothing to credit.
     Endpoint {
         prefix: MAECLY_GITHUB,
@@ -93,6 +107,8 @@ pub const SCREENSCRAPER_BASE: &str = "https://api.screenscraper.fr/api2";
 /// Default base of the optional nlib fallback (adjustments D9); the user
 /// may replace it in the settings.
 pub const NLIB_BASE: &str = "https://api.nlib.cc";
+pub const IGDB_BASE: &str = "https://api.igdb.com/v4";
+pub const TWITCH_TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
 pub const UPDATE_STABLE: &str =
     "https://github.com/MAECLY/coverly-roms/releases/latest/download/latest.json";
 pub const UPDATE_BETA: &str =
@@ -251,9 +267,11 @@ mod tests {
             STEAMGRIDDB_BASE,
             SCREENSCRAPER_BASE,
             NLIB_BASE,
+            IGDB_BASE,
         ] {
             assert!(allowed(&format!("{base}/x"), &[]), "{base}");
         }
+        assert!(allowed(TWITCH_TOKEN_URL, &[]));
         assert!(allowed(UPDATE_STABLE, &[]));
         assert!(allowed(UPDATE_BETA, &[]));
     }

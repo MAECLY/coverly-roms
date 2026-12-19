@@ -179,6 +179,120 @@ export interface GameDetailsView {
   children: ChildDetailView[];
 }
 
+/** A sheet field (tanda B §6.1, Rust `FieldId`). */
+export type FieldId =
+  | 'title'
+  | 'sort-title'
+  | 'description'
+  | 'developer'
+  | 'publisher'
+  | 'release-date'
+  | 'genres'
+  | 'players'
+  | 'rating'
+  | 'age-rating'
+  | 'series'
+  | 'region'
+  | 'language';
+
+/** Where a sheet value came from (tanda B §6.2, Rust `SourceId`). */
+export type SheetSource =
+  | 'gametdb'
+  | 'libretro'
+  | 'nointro'
+  | 'titledb'
+  | 'screenscraper'
+  | 'igdb'
+  | 'scan'
+  | 'user';
+
+/** An external id kind (tanda B §6.4, Rust `GameIdKind`). */
+export type GameIdKind =
+  | 'screenscraper'
+  | 'steamgriddb'
+  | 'igdb'
+  | 'wikidata'
+  | 'steam'
+  | 'retroachievements'
+  | 'store';
+
+/** What a sheet source said last (Rust `SourceNote`). */
+export type SourceNote = 'ok' | 'not-found' | 'off' | 'offline' | 'error';
+
+/** A sheet value (Rust `FieldValue`): dates are `YYYY[-MM[-DD]]`. */
+export type FieldValueView =
+  | { kind: 'text'; text: string }
+  | { kind: 'list'; items: string[] }
+  | { kind: 'date'; date: string }
+  | { kind: 'players'; min: number; max: number }
+  | { kind: 'score'; score: number }
+  | { kind: 'series'; name: string; number?: string };
+
+/** One field + qualifier as the sheet shows it. */
+export interface SheetFieldView {
+  field: FieldId;
+  /** A language (description), region (release date) or organisation
+   * (age rating); `''` otherwise. */
+  qualifier: string;
+  /** `null`: nothing known, or emptied by the person (`edited`). */
+  value: FieldValueView | null;
+  origin: SheetSource | null;
+  edited: boolean;
+  fetched_at?: number;
+  /** Every other source's value, best first. */
+  alternatives: { source: SheetSource; value: FieldValueView }[];
+  /** An IGDB value shown live, never stored. */
+  live?: true;
+}
+
+/** One external id kind: the person's id first, else a source's. */
+export interface ExtIdView {
+  kind: GameIdKind;
+  value: string | null;
+  origin: SheetSource | null;
+  edited: boolean;
+  /** The provider has a public game page (`openExtId`). */
+  link: boolean;
+}
+
+/** A slot's image chosen for the game and kept by the library. */
+export interface KeptArtView {
+  slot: Media;
+  source: string;
+  /** SteamGridDB asset id: marks the very candidate in the gallery. */
+  asset_id?: number;
+  author?: string;
+  /** `[width, height]`. */
+  size?: [number, number];
+  chosen_at?: number;
+  animated: boolean;
+  /** The bytes are in the library (shown with the drive away). */
+  stored: boolean;
+}
+
+/** Why a sheet cannot be edited. */
+export type SheetReadonlyReason =
+  'offline' | 'not-in-library' | 'unknown-system';
+
+/** A game's sheet (tanda B §7.2). */
+export interface GameSheetView {
+  /** The request id sent, echoed: drop an answer that is not the latest. */
+  request: number;
+  game_id: string | null;
+  editable: boolean;
+  readonly_reason?: SheetReadonlyReason;
+  /** Every field, resolved (absent values have `value: null`). */
+  fields: SheetFieldView[];
+  /** Every id kind. */
+  ext_ids: ExtIdView[];
+  serial?: string;
+  title_id?: string;
+  gathered_at?: number;
+  refreshed_at?: number;
+  notes: Partial<Record<SheetSource, SourceNote>>;
+  kept_art: KeptArtView[];
+}
+
 /** Why «Leer el arte incluido» wrote nothing for a child (Rust `SkipWhy`). */
 export type ChildSkipWhy =
   | 'key-material'
@@ -656,6 +770,8 @@ export interface CandidateView {
   author?: string;
   /** ISO 639-1 language of a logo. */
   language?: string;
+  /** SteamGridDB asset id (the gallery's «Elegida», tanda B). */
+  asset_id?: number;
 }
 
 /** Options of `entryCandidates` (art slots D22). */
@@ -941,7 +1057,12 @@ export interface Settings {
     match_method: MatchMethod;
     max_hash_mb: number;
   };
-  sources: { order: SourceEntry[]; steamgriddb: SgdbSettings };
+  sources: {
+    order: SourceEntry[];
+    steamgriddb: SgdbSettings;
+    /** Sheet sources (tanda B): IGDB off until turned on. */
+    metadata: { igdb: boolean; screenscraper_text: boolean };
+  };
   network: {
     concurrency: number;
     timeout_secs: number;
@@ -1071,11 +1192,17 @@ export type CatalogStatus =
   | { state: 'remove-failed' };
 
 export type CredentialKey =
-  'steamgriddb-api-key' | 'screenscraper-user' | 'screenscraper-password';
+  | 'steamgriddb-api-key'
+  | 'screenscraper-user'
+  | 'screenscraper-password'
+  | 'igdb-client-id'
+  | 'igdb-client-secret';
 export const CREDENTIAL_KEYS: readonly CredentialKey[] = [
   'steamgriddb-api-key',
   'screenscraper-user',
   'screenscraper-password',
+  'igdb-client-id',
+  'igdb-client-secret',
 ];
 
 /** What "Test key" found (never the key itself). */

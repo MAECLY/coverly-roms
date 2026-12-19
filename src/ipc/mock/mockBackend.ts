@@ -40,6 +40,7 @@ import {
   readMockExtrasPick,
   type MockExtrasPick,
 } from './mockExtras';
+import { createMockSheet } from './mockSheet';
 import { createMockJobs, mockTitle, type MockExport } from './mockJobs';
 import {
   createMockLibraryDb,
@@ -754,6 +755,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       noteTroubles: (troubles, answered) =>
         settings.noteTroubles(troubles, answered),
       organizing: () => organize.isApplying() || dedupe.isDedupeApplying(),
+      artPicked: (generation, id, media, c) =>
+        sheet.keep(entryOf(generation, id), media, c),
       locationOnline: (id) => {
         const state = libraryDb.locationState(id);
         return state === undefined || state === 'online';
@@ -875,6 +878,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     if (!e) throw new BackendError('unknown-entry', String(id));
     return e;
   };
+
+  // Tanda B: game sheets (`?mockSheet=`, `mockSheet.ts`).
+  const sheet = createMockSheet({
+    entryOf,
+    tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
+    now,
+    opened: settings.opened,
+  });
 
   /** Listeners of `library-entries-updated` the Extras writes notify (the
    * fill jobs notify theirs). */
@@ -1379,6 +1390,25 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         bytes: new TextEncoder().encode(mockChildArtSvg(e, child, slot)),
         mime: 'image/svg+xml',
       };
+    },
+    gameSheet: sheet.gameSheet,
+    refreshGameSheet: sheet.refreshGameSheet,
+    setGameField: sheet.setGameField,
+    revertGameField: sheet.revertGameField,
+    setGameExtId: sheet.setGameExtId,
+    revertGameExtId: sheet.revertGameExtId,
+    openExtId: sheet.openExtId,
+    async readKeptArt(gen, id, media) {
+      const e = entryOf(gen, id);
+      if (!sheet.keptOf(e).includes(media)) {
+        throw new BackendError('not-found', `no kept ${media}`);
+      }
+      return (LEGACY_MEDIA as readonly Media[]).includes(media)
+        ? {
+            bytes: new TextEncoder().encode(mockArtSvg(e, media)),
+            mime: 'image/svg+xml',
+          }
+        : mockShapeImage(e.name, media, (e.id * 47) % 360, false);
     },
     // Part D: a game's Extras/ (`?mockPick=extras`, `mockExtras.ts`).
     extrasList: extras.extrasList,

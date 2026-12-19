@@ -26,6 +26,7 @@ pub mod integrations;
 pub mod jobs;
 pub mod library;
 pub mod matching;
+pub mod metadata;
 pub mod net;
 pub mod organize;
 pub mod paths;

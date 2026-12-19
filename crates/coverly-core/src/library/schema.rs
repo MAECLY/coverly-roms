@@ -1,9 +1,9 @@
-//! Schema of the library database (library spec §5.2). Later tandas add
-//! `SCHEMA_V2`… steps applied in order inside one transaction, after a
-//! backup (D2, D3).
+//! Schema of the library database (library spec §5.2). Each step brings
+//! the file one version up; `migrate` applies the missing steps in order
+//! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -106,3 +106,53 @@ CREATE TABLE IF NOT EXISTS imports (
   undone_at      INTEGER
 );
 ";
+
+/// v1 → v2 (tanda B spec §6.5): the game sheet (fields per source, external
+/// ids, gather state) and the chosen art kept by the library. Only adds:
+/// no v1 row is rewritten.
+pub(crate) const SCHEMA_V2: &str = "
+CREATE TABLE IF NOT EXISTS game_fields (
+  game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  field       TEXT NOT NULL,
+  qualifier   TEXT NOT NULL DEFAULT '',
+  source      TEXT NOT NULL,
+  value       TEXT,
+  fetched_at  INTEGER NOT NULL,
+  PRIMARY KEY (game_id, field, qualifier, source)
+);
+CREATE TABLE IF NOT EXISTS game_ext_ids (
+  game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,
+  source      TEXT NOT NULL,
+  value       TEXT,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (game_id, kind, source)
+);
+CREATE TABLE IF NOT EXISTS game_sheet_state (
+  game_id       TEXT PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  gathered_at   INTEGER,
+  refreshed_at  INTEGER,
+  refresh_note  TEXT
+);
+ALTER TABLE art_assets ADD COLUMN ext        TEXT;
+ALTER TABLE art_assets ADD COLUMN url        TEXT;
+ALTER TABLE art_assets ADD COLUMN asset_id   INTEGER;
+ALTER TABLE art_assets ADD COLUMN author     TEXT;
+ALTER TABLE art_assets ADD COLUMN style      TEXT;
+ALTER TABLE art_assets ADD COLUMN width      INTEGER;
+ALTER TABLE art_assets ADD COLUMN height     INTEGER;
+ALTER TABLE art_assets ADD COLUMN animated   INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE art_assets ADD COLUMN chosen_at  INTEGER;
+CREATE UNIQUE INDEX IF NOT EXISTS art_assets_one_chosen ON art_assets (game_id, slot) WHERE chosen = 1;
+CREATE INDEX IF NOT EXISTS art_assets_game ON art_assets (game_id);
+CREATE INDEX IF NOT EXISTS game_fields_game ON game_fields (game_id);
+";
+
+/// The step that brings a file at version `from` to `from + 1`.
+pub(crate) fn step(from: i32) -> Option<&'static str> {
+    match from {
+        0 => Some(SCHEMA_V1),
+        1 => Some(SCHEMA_V2),
+        _ => None,
+    }
+}

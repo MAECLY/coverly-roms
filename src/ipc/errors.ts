@@ -73,6 +73,10 @@ export const ERROR_CODES = [
   'location-mismatch',
   'location-matches',
   'structure-exists',
+  'bad-field',
+  'bad-ext-id',
+  'no-game-id',
+  'art-store-full',
   'unknown',
 ] as const;
 

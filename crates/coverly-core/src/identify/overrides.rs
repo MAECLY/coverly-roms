@@ -124,6 +124,22 @@ impl Overrides {
         self.entries.remove(&rom_key(rom)).is_some()
     }
 
+    /// Moves the identity of `from` to `to` (the ROM was renamed or moved);
+    /// `false` when `from` had none. An identity already at `to` is kept.
+    pub fn rekey(&mut self, from: &Path, to: &Path) -> bool {
+        let (f, t) = (rom_key(from), rom_key(to));
+        if f == t || self.entries.contains_key(&t) {
+            return false;
+        }
+        match self.entries.remove(&f) {
+            Some(id) => {
+                self.entries.insert(t, id);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

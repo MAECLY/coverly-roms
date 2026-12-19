@@ -904,3 +904,32 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/a2-fixes/` (`tabs-*`, `library-*` en es/en, claro/oscuro, 1440×900 y 900×700; `flow-*` del flujo de reanudar en la ruta nueva en el mock).
 - **Pendiente:** organizar y duplicados en un disco movido siguen con `location-moved`; un trabajo ya terminado cuyo disco cambia de punto de montaje no se reescribe.
 
+
+### 2026-12-19 — Bloque 3, tanda B: ficha de juego, metadatos editables y arte guardado por juego ([PR #75](https://github.com/MAECLY/coverly-roms/pull/75))
+
+- **Rama:** `feat/library-b` (worktree `../coverly-roms-library-b`). Diseño: [spec](superpowers/specs/2026-12-19-library-b-design.md), [plan](superpowers/plans/2026-12-19-library-b.md), [nota legal](09-legal/igdb-mobygames.md).
+- **Hecho:**
+  - Modelo de ficha con el origen de cada campo. La edición del usuario manda, va por id de juego y sobrevive a reescaneos y cambios de nombre. «Volver a {fuente}» la deshace.
+  - Fuentes: campos de los DAT de GameTDB, `metadat/` de libretro, titledb, textos de ScreenScraper e IGDB. IGDB es opcional, con las claves del usuario, en vivo con caché de 24 h y nunca se guarda.
+  - Ids externos que se pueden corregir y abrir.
+  - Arte elegido guardado por juego. La galería marca «Elegida» por asset id de SteamGridDB.
+  - Ficha en el panel y ficha completa con fondo a todo el ancho y el logo encima.
+  - Fuentes › «Fichas de juego».
+  - CLI `coverly library game show|edit|ids|refresh`.
+  - Guía (es/en), arquitectura, créditos y CHANGELOG.
+- **Evidencia:**
+  - `make check` en verde: Vitest 3020, Rust 4434 pasan, 0 fallos, 24 ignorados.
+  - Clippy con todas las features, `clippy-windows.sh`, `notices:check`, `credits:check` y `pnpm build` en verde.
+  - Datos reales en solo lectura: 2 zips de GBA y 1 de SFC copiados con `cp -RXp` desde `/Volumes/TinyExt` a `target/library-b-real` (0 archivos `._`).
+    - `refresh` en línea rellenó desarrolladora, editora, fecha, géneros, jugadores, ESRB y serie desde libretro.
+    - Una edición más un cambio de nombre y un reescaneo dan «0 new, 3 seen», con el mismo id y la edición conservada.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-b/`, en es/en, claro/oscuro, 1440×900 y 900×700:
+  - `panel-*`: mezcla de orígenes, edición, volver a la fuente, vacía, sin conexión;
+  - `full-*`: héroe con logo, IGDB, sin conexión, vacía;
+  - `gallery-logo-*`: «Elegida»;
+  - `sources-*`.
+- **Pendiente:**
+  - MobyGames, por la licencia; lo decide Miguel.
+  - `content_key` sin rellenar.
+  - El reescaneo del importador no concilia las elecciones de arte.
+  - Tandas C y D.

@@ -10,6 +10,8 @@
 //! it (D21), and backed up with `VACUUM INTO` before every migration and at
 //! most once a day (D3).
 
+pub mod art_store;
+pub mod choices_sync;
 pub mod import;
 pub mod roots;
 mod schema;
@@ -262,20 +264,28 @@ impl LibraryDb {
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        match version {
-            0 => tx.execute_batch(schema::SCHEMA_V1)?,
-            SCHEMA_VERSION => return Ok(()),
-            found => return Err(LibraryDbError::Newer { found }),
+        if version == SCHEMA_VERSION {
+            return Ok(());
         }
-        let now = crate::time::now_unix();
-        tx.execute(
-            "INSERT OR IGNORE INTO meta (key, value) VALUES ('created_by', ?1)",
-            [crate::VERSION],
-        )?;
-        tx.execute(
-            "INSERT OR IGNORE INTO meta (key, value) VALUES ('created_at', ?1)",
-            [now.to_string()],
-        )?;
+        if !(0..SCHEMA_VERSION).contains(&version) {
+            return Err(LibraryDbError::Newer { found: version });
+        }
+        for from in version..SCHEMA_VERSION {
+            let sql = schema::step(from)
+                .ok_or_else(|| LibraryDbError::Io(format!("no schema step from {from}")))?;
+            tx.execute_batch(sql)?;
+            if from == 0 {
+                let now = crate::time::now_unix();
+                tx.execute(
+                    "INSERT OR IGNORE INTO meta (key, value) VALUES ('created_by', ?1)",
+                    [crate::VERSION],
+                )?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO meta (key, value) VALUES ('created_at', ?1)",
+                    [now.to_string()],
+                )?;
+            }
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(())

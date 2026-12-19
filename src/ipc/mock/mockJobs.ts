@@ -290,6 +290,13 @@ export interface MockJobsHost {
    * checks it before it starts and between items, like Rust's monitor
    * (library A.2 D56). */
   locationOnline?(id: string): boolean;
+  /** A gallery pick was applied: the library keeps it (tanda B). */
+  artPicked?(
+    generation: number,
+    id: number,
+    media: Media,
+    c: CandidateView,
+  ): void;
 }
 
 export interface MockJobsOptions {
@@ -1247,6 +1254,12 @@ export function createMockJobs(
       }
       const key = `${romKey(generation, id)}|${media}`;
       pins.set(key, (pins.get(key) ?? 0) + 1);
+      host.artPicked?.(
+        generation,
+        id,
+        media,
+        picked(generation, id, media)[candidate]!,
+      );
       const art = entry(generation, id).art;
       if (picks?.kept) {
         // Kept in Coverly (D26): no journal, nothing written in the library.

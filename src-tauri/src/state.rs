@@ -126,6 +126,10 @@ pub struct AppState {
     /// process, so two writers never drop each other's pin (nor sweep a
     /// kept image the other just stored).
     choices_lock: Mutex<()>,
+    /// Size cap of the library's own art store (tanda B B13).
+    pub(crate) art_store_cap: u64,
+    /// Where IGDB and its token are asked (tests point them elsewhere).
+    pub(crate) igdb_config: coverly_core::metadata::igdb::IgdbConfig,
     searches: Mutex<Option<EntrySearch>>,
     credentials: Arc<dyn CredentialStore>,
     /// The source keys last read from `credentials`, so drawing thumbnails
@@ -265,7 +269,7 @@ fn absolute_root(session: &Session) -> Result<PathBuf, IpcError> {
 }
 
 /// Where the profile stores `media` for entry `id`.
-fn art_target(session: &Session, id: u32, media: Media) -> Result<PathBuf, IpcError> {
+pub(crate) fn art_target(session: &Session, id: u32, media: Media) -> Result<PathBuf, IpcError> {
     let entry = &session.entries[id as usize];
     let sys = &session.systems[entry.system as usize];
     let db = SystemDb::builtin();
@@ -458,6 +462,8 @@ impl AppState {
             jobs: JobManager::default(),
             picks: Mutex::new(None),
             choices_lock: Mutex::new(()),
+            art_store_cap: coverly_core::library::art_store::MAX_ART_STORE,
+            igdb_config: coverly_core::metadata::igdb::IgdbConfig::default(),
             searches: Mutex::new(None),
             credentials: Arc::new(MemoryStore::default()),
             keys: Mutex::new(KeyCache::default()),
@@ -502,6 +508,21 @@ impl AppState {
     /// The platform cache and data folders (never the job data folder).
     pub(crate) fn base_dirs(&self) -> (&Path, &Path) {
         (&self.base.cache_dir, &self.base.data_dir)
+    }
+
+    /// Asks IGDB and its token at `config` instead of the real hosts (tests).
+    pub fn with_igdb_config(
+        mut self,
+        config: coverly_core::metadata::igdb::IgdbConfig,
+    ) -> AppState {
+        self.igdb_config = config;
+        self
+    }
+
+    /// Caps the library's art store at `bytes` instead of 2 GiB (tests).
+    pub fn with_art_store_cap(mut self, bytes: u64) -> AppState {
+        self.art_store_cap = bytes;
+        self
     }
 
     /// Asks `list` for a title's newest version instead of nobody (tests).
@@ -660,6 +681,9 @@ impl AppState {
                 p.report = LoadReport::default();
                 drop(p);
                 self.catalog_settings_changed(&before, &next);
+                if before.sources.metadata.igdb && !next.sources.metadata.igdb {
+                    self.forget_igdb_answers();
+                }
                 Ok(SettingsUpdateView {
                     settings: next,
                     errors: Vec::new(),
@@ -1656,6 +1680,7 @@ impl AppState {
         candidate: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        self.art_store_room(generation, id)?;
         let mut plan = self.picked(generation, id, media)?;
         let kept = self.picked_kept(generation, id, media);
         let chosen = plan
@@ -1673,6 +1698,7 @@ impl AppState {
                 Ok(env.keep_candidate(&cfg.overrides_dir.join(CHOICES_DIR), &chosen)?)
             })?;
             self.update_choices(&cfg, |c| c.pin(&rom, media, choice))?;
+            self.keep_pick(generation, id, media, None);
             return self.refresh_entries(generation, &[id], &SystemDb::builtin());
         }
         plan.decide(&BTreeMap::from([(
@@ -1718,6 +1744,7 @@ impl AppState {
         if let Err(e) = self.update_choices(&cfg, |c| c.pin(&rom, media, choice)) {
             log::warn!("art choice not remembered: {e}");
         }
+        self.keep_pick(generation, id, media, None);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -1738,6 +1765,7 @@ impl AppState {
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let target = art_target(&session, local, media)?;
+        self.art_store_room(generation, id)?;
         let bytes = read_capped(file)?;
         let entry = &session.entries[local as usize];
         let sys = &session.systems[entry.system as usize];
@@ -1764,6 +1792,7 @@ impl AppState {
             &self.manual_options_for(&cfg, generation, id),
         )?;
         self.forget_choice(&cfg, &entry.rom.path, media);
+        self.keep_pick(generation, id, media, Some("upload"));
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -1788,6 +1817,7 @@ impl AppState {
             &self.manual_options_for(&cfg, generation, id),
         )?;
         self.forget_choice(&cfg, &session.entries[local as usize].rom.path, media);
+        self.unkeep_pick(generation, id, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -2254,6 +2284,24 @@ impl AppState {
         std::fs::create_dir_all(dir).map_err(|e| IpcError::Io(e.to_string()))?;
         Cache::open(&dir.join(CACHE_FILE)).map_err(|e| IpcError::Io(e.to_string()))
     }
+
+    /// Drops the stored IGDB answers (IGDB turned off or a key of it
+    /// removed): its terms allow keeping them only while in use (B10).
+    pub(crate) fn forget_igdb_answers(&self) {
+        if let Ok(cache) = self.cache() {
+            coverly_core::metadata::igdb::forget_cached(&cache);
+        }
+    }
+
+    /// [`AppState::forget_igdb_answers`] when `key` is one of IGDB's.
+    pub(crate) fn forget_igdb_answers_of(&self, key: CredentialKey) {
+        if matches!(
+            key,
+            CredentialKey::IgdbClientId | CredentialKey::IgdbClientSecret
+        ) {
+            self.forget_igdb_answers();
+        }
+    }
 }
 
 /// Profiles, credentials and "Search by title".
@@ -2400,6 +2448,9 @@ impl AppState {
         let stored = store_secret(self.credentials.as_ref(), key, value);
         self.forget_keys();
         self.forget_health_of(key);
+        if value.is_empty() {
+            self.forget_igdb_answers_of(key);
+        }
         stored?;
         log::info!("credential set: {}", key.account());
         Ok(self.credential_status())
@@ -2413,6 +2464,7 @@ impl AppState {
         let cleared = self.credentials.clear(key);
         self.forget_keys();
         self.forget_health_of(key);
+        self.forget_igdb_answers_of(key);
         cleared?;
         log::info!("credential cleared: {}", key.account());
         Ok(self.credential_status())
@@ -2607,6 +2659,7 @@ impl AppState {
         candidate: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        self.art_store_room(generation, id)?;
         let c = self.searched(generation, id, media, candidate)?;
         let target = art_target(&session, local, media)?;
         let root = absolute_root(&session)?;
@@ -2641,6 +2694,7 @@ impl AppState {
         // Another image is in the slot now: an older gallery pin must not
         // bring its image back on a later replacing fill.
         self.forget_choice(&cfg, &entry.rom.path, media);
+        self.keep_pick(generation, id, media, Some(&c.source));
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 

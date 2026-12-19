@@ -264,6 +264,9 @@ pub struct CandidateView {
     pub author: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// SteamGridDB asset id (the gallery's «Elegida», tanda B).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -384,6 +387,7 @@ pub fn candidate_view(index: usize, c: &Candidate, reason: Option<PickReason>) -
         animated: c.animated,
         author: c.author.clone(),
         language: c.language.clone(),
+        asset_id: c.asset_id,
     }
 }
 

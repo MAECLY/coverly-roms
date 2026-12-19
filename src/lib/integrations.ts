@@ -32,7 +32,7 @@ export type IntegrationKind = 'api-key' | 'account' | 'dataset' | 'link';
 export type IntegrationGroup =
   'art' | 'names' | 'achievements' | 'catalogs' | 'updates';
 export type IntegrationStatus = 'working' | 'planned';
-export type IntegrationTest = 'steamgriddb' | 'screenscraper';
+export type IntegrationTest = 'steamgriddb' | 'screenscraper' | 'igdb';
 
 export interface IntegrationField {
   key: CredentialKey;
@@ -96,6 +96,7 @@ const INPUTS = allOf<FieldInput>({
 const TESTS = allOf<IntegrationTest>({
   steamgriddb: true,
   screenscraper: true,
+  igdb: true,
 });
 const SOURCES = allOf<SourceId>({
   libretro: true,

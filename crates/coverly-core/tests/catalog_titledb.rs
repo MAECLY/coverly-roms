@@ -639,7 +639,7 @@ fn the_shared_cache_keeps_its_schema_version() {
     let version: i32 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, coverly_core::cache::SCHEMA_VERSION);
     let tables: i64 = conn
         .query_row(
             "SELECT count(*) FROM sqlite_master WHERE name IN ('titledb', 'ncas')",

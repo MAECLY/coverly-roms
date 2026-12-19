@@ -427,6 +427,17 @@
       "remove": "Remove {style}",
       "up": "Move {style} up",
       "down": "Move {style} down"
+    },
+    "sheetSources": {
+      "title": "Game sheets",
+      "local": "GameTDB and libretro: data Coverly already has on your computer.",
+      "screenscraperLabel": "Synopses, dates and ratings",
+      "screenscraper": "From ScreenScraper, with your account.",
+      "igdb": "IGDB",
+      "igdbNote": "Free for non-commercial use with your Twitch account. IGDB data is shown but not saved.",
+      "igdbNeedsKeys": "Needs the Client ID and the Client Secret.",
+      "igdbKeys": "Client ID and Client Secret in Integrations",
+      "igdbCredit": "About IGDB"
     }
   },
   "about": {
@@ -639,6 +650,10 @@
     "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
     "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
     "structure-exists": "That folder already has files. Pick an empty one or use “I already have games”.",
+    "bad-field": "That value doesn't fit this field.",
+    "bad-ext-id": "That id doesn't have the right format.",
+    "no-game-id": "This game isn't in your library yet.",
+    "art-store-full": "The library's image store is full. Remove some kept images and try again.",
     "unknown": "Unexpected error: {detail}",
     "field": {
       "range": "Use a value from {min} to {max}.",
@@ -2069,7 +2084,8 @@
     "stateLine": {
       "off": {
         "fill": "Turn it on to use it when filling covers.",
-        "organize": "Turn it on to use its names when organising."
+        "organize": "Turn it on to use its names when organising.",
+        "sheet": "Turn it on in Sources to use it in game sheets."
       },
       "missing": {
         "api-key": "The API key is missing.",
@@ -2166,7 +2182,11 @@
         "keywords": "updates, version, channel, github, latest.json"
       },
       "igdb": {
-        "use": "Art, metadata and external IDs"
+        "use": "Summary, dates, genres, rating and Steam ids for game sheets, with your own Twitch app.",
+        "unlocks": "Sheet data the local databases do not have. Shown live and never saved in your library.",
+        "steps": "Create a «Confidential» app in the Twitch developer console (it asks for two-step verification) and paste its Client ID and Client Secret here. Free for non-commercial use.",
+        "privacy": "The game's title, its platform and, when known, its IGDB or Steam ids are sent with your Client ID and a temporary token over HTTPS. The Client Secret only goes to Twitch to ask for that token. Never paths or files.",
+        "keywords": "twitch, client id, client secret, metadata, sheet, summary, rating"
       },
       "retroachievements": {
         "use": "Achievements per game"
@@ -2643,5 +2663,111 @@
       "undone": "{n} empty folders were removed.",
       "kept": "{n} already had files and stayed."
     }
+  },
+  "sheet": {
+    "title": "Game sheet",
+    "openFull": "Open full sheet",
+    "close": "Close",
+    "field": {
+      "title": "Title",
+      "sort-title": "Sort title",
+      "description": "Description",
+      "developer": "Developer",
+      "publisher": "Publisher",
+      "release-date": "Release date",
+      "genres": "Genres",
+      "players": "Players",
+      "rating": "Score",
+      "age-rating": "Age rating",
+      "series": "Series",
+      "region": "Region",
+      "language": "Languages"
+    },
+    "otherDates": "Other dates",
+    "descriptionLang": "({lang})",
+    "showMore": "Show more",
+    "showLess": "Show less",
+    "edit": "Edit {field}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "add": "Add",
+    "revertTo": "Revert to {source}",
+    "removeMine": "Remove your value",
+    "clearValue": "Leave empty",
+    "origin": {
+      "user": "Edited by you",
+      "scan": "File",
+      "tip": "From {source}, read on {date}",
+      "userTip": "Edited by you on {date}",
+      "liveTip": "From IGDB, live: not saved",
+      "scanTip": "Read from the file name"
+    },
+    "approxDate": "approx.",
+    "emptyByChoice": "Left empty by you",
+    "refresh": "Refresh from sources",
+    "refreshing": "Refreshing the sheet…",
+    "refreshedAgo": "Refreshed {when}",
+    "neverRefreshed": "Local data only",
+    "note": {
+      "ok": "{source}: done",
+      "not-found": "{source}: no data",
+      "off": "{source}: off",
+      "offline": "{source}: offline",
+      "error": "{source}: failed"
+    },
+    "readonly": {
+      "offline": "Connect {volume} to edit the sheet",
+      "not-in-library": "Add this folder to the library to edit the sheet",
+      "unknown-system": "Unknown system: the sheet cannot be saved"
+    },
+    "extIds": "External ids",
+    "extId": {
+      "screenscraper": "ScreenScraper",
+      "steamgriddb": "SteamGridDB",
+      "igdb": "IGDB",
+      "wikidata": "Wikidata",
+      "steam": "Steam",
+      "retroachievements": "RetroAchievements",
+      "store": "Microsoft Store",
+      "open": "Open on {site}",
+      "invalid": "That id is not in {site}'s format",
+      "none": "No id",
+      "edit": "Edit the {site} id",
+      "value": "{site} id"
+    },
+    "serial": "Serial",
+    "titleId": "Title ID",
+    "art": "Art",
+    "editArt": "Edit art",
+    "empty": "The sources don't know this game yet. Refresh from the sources or type the facts yourself.",
+    "loading": "Reading the sheet…",
+    "hint": {
+      "list": "Separate values with commas",
+      "date": "YYYY, YYYY-MM or YYYY-MM-DD",
+      "players": "Minimum and maximum",
+      "score": "From 0 to 100",
+      "seriesNumber": "Number"
+    },
+    "playersMin": "Minimum",
+    "playersMax": "Maximum",
+    "seriesName": "Name",
+    "ageShort": "Age",
+    "facts": "Details",
+    "addRating": "Add a rating",
+    "ratingOrg": "Organisation",
+    "ratingValue": "Rating",
+    "addIn": "Add {field}",
+    "otherDescriptions": "In other languages",
+    "artState": {
+      "kept": "Kept in the library",
+      "present": "In the folder",
+      "none": "No image"
+    },
+    "editArtSlot": "Edit art: {slot}",
+    "dialogLabel": "Sheet of {title}"
+  },
+  "gallery": {
+    "chosen": "Chosen",
+    "keptInLibrary": "Kept in the library"
   }
 }

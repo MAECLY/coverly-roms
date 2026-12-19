@@ -25,9 +25,10 @@ const PROXY_ENV: [&str; 4] = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-/// A GET request: URL, optional conditional ETag and Last-Modified, a body
+/// A request: URL, optional conditional ETag and Last-Modified, a body
 /// size cap, an optional Bearer key (redacted in `Debug`) and whether a 403
-/// pauses.
+/// pauses. A GET unless [`HttpRequest::post`] gave it a body (IGDB, which
+/// takes its queries and its token request as POST bodies).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpRequest {
     pub url: String,
@@ -44,6 +45,11 @@ pub struct HttpRequest {
     /// Follow a redirect only to the request's own host (eShop icons, spec
     /// D8): any other target is refused before it is contacted.
     pub same_host_redirects: bool,
+    /// A POST body and its content type; `None` sends a GET. The body is a
+    /// [`Secret`]: it may hold a client secret (redacted in `Debug`).
+    pub post: Option<(&'static str, Secret)>,
+    /// Extra headers (IGDB's `Client-ID`), values redacted in `Debug`.
+    pub headers: Vec<(&'static str, Secret)>,
 }
 
 /// Most redirects followed by a [`HttpRequest::same_host_redirects`] request.
@@ -177,7 +183,21 @@ impl HttpRequest {
             bearer: None,
             forbidden_pauses: true,
             same_host_redirects: false,
+            post: None,
+            headers: Vec::new(),
         }
+    }
+    /// A POST of `body` (`content_type`) to `url`.
+    pub fn post(url: impl Into<String>, content_type: &'static str, body: Secret) -> HttpRequest {
+        HttpRequest {
+            post: Some((content_type, body)),
+            ..HttpRequest::get(url)
+        }
+    }
+    /// One more header; its value never shows in `Debug`.
+    pub fn header(mut self, name: &'static str, value: Secret) -> HttpRequest {
+        self.headers.push((name, value));
+        self
     }
     /// Redirects are followed only to the same host (spec D8).
     pub fn same_host_redirects(mut self) -> HttpRequest {
@@ -444,17 +464,31 @@ impl UreqHttp {
         manual: bool,
     ) -> Result<(ureq::http::Response<ureq::Body>, HttpResponse), NetError> {
         let agent = self.agent_for(url, manual)?;
-        let mut builder = agent.get(url);
-        if let Some(tag) = &req.if_none_match {
-            builder = builder.header("If-None-Match", tag);
+        fn with_headers<B>(
+            mut builder: ureq::RequestBuilder<B>,
+            req: &HttpRequest,
+        ) -> ureq::RequestBuilder<B> {
+            if let Some(tag) = &req.if_none_match {
+                builder = builder.header("If-None-Match", tag);
+            }
+            if let Some(stamp) = &req.if_modified_since {
+                builder = builder.header("If-Modified-Since", stamp);
+            }
+            if let Some(key) = &req.bearer {
+                builder = builder.header("Authorization", format!("Bearer {}", key.expose()));
+            }
+            for (name, value) in &req.headers {
+                builder = builder.header(*name, value.expose());
+            }
+            builder
         }
-        if let Some(stamp) = &req.if_modified_since {
-            builder = builder.header("If-Modified-Since", stamp);
+        let resp = match &req.post {
+            Some((content_type, body)) => with_headers(agent.post(url), req)
+                .header("Content-Type", *content_type)
+                .send(body.expose().as_bytes()),
+            None => with_headers(agent.get(url), req).call(),
         }
-        if let Some(key) = &req.bearer {
-            builder = builder.header("Authorization", format!("Bearer {}", key.expose()));
-        }
-        let resp = builder.call().map_err(transport)?;
+        .map_err(transport)?;
         let header = |name: &str| {
             resp.headers()
                 .get(name)

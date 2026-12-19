@@ -162,7 +162,7 @@ impl AppState {
     }
 
     /// Loads, changes and saves the choices.
-    pub(super) fn update_choices(
+    pub(crate) fn update_choices(
         &self,
         cfg: &FillConfig,
         change: impl FnOnce(&mut ArtChoices),
@@ -176,7 +176,7 @@ impl AppState {
     /// Loads and changes the choices, saved only when `change` says it
     /// changed them. One at a time ([`AppState::choices_lock`]): a save
     /// from an older snapshot would drop a pin and sweep its kept image.
-    pub(super) fn update_choices_if(
+    pub(crate) fn update_choices_if(
         &self,
         cfg: &FillConfig,
         change: impl FnOnce(&mut ArtChoices) -> bool,
@@ -220,6 +220,7 @@ impl AppState {
         self.update_choices(&cfg, |c| {
             c.unpin(&rom, media);
         })?;
+        self.rekeep_pick(generation, id, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -234,6 +235,7 @@ impl AppState {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let rom = session.entries[local as usize].rom.path.clone();
         self.update_choices_if(&cfg, |c| c.clear(&rom, media))?;
+        self.unkeep_pick(generation, id, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -291,6 +293,7 @@ impl AppState {
         let cfg = self.fill_config();
         let Some(pick) = game else {
             self.update_choices(&cfg, |c| c.set_sgdb_game(&rom, None))?;
+            self.note_sgdb_game(generation, id, None);
             return Ok(None);
         };
         let ext = match pick {
@@ -320,6 +323,7 @@ impl AppState {
             verified: found.verified,
         };
         self.update_choices(&cfg, |c| c.set_sgdb_game(&rom, Some(stored)))?;
+        self.note_sgdb_game(generation, id, Some(found.id));
         Ok(Some(SgdbGameView {
             id: found.id,
             name: found.name,

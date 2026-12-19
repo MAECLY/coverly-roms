@@ -332,6 +332,7 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
     let plan = KeyPlan {
         steamgriddb,
         screenscraper,
+        igdb: false,
         default_endpoints: (!steamgriddb || args.steamgriddb_url.is_none())
             && (!screenscraper || args.screenscraper_url.is_none()),
     };

@@ -18,6 +18,10 @@ Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada
 
   > Datos y medios de ScreenScraper (screenscraper.fr), CC BY-NC-SA 4.0.
 
+- [IGDB](https://api-docs.igdb.com/). Datos de la ficha (resumen, fechas, géneros, valoración) e ids de Steam, solo si lo activas y con tu propia app de Twitch. Se muestran en vivo y no se guardan. Licencia: Gratis para uso no comercial (acuerdo de Twitch Developer Services).
+
+  > Datos de juegos de IGDB.com (https://www.igdb.com/).
+
 - Arte dentro de los juegos. Iconos y arte que traen los propios archivos de juego (SMDH, NACP, ICON0…), leídos en local. Licencia: © los titulares de cada juego.
 - Iconos de la Nintendo eShop. Iconos de los juegos de Switch, solo si los activas; se guardan en tu caché local y nunca se redistribuyen. Licencia: © Nintendo.
 
@@ -30,11 +34,11 @@ Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada
   > Nombres de títulos de Switch: blawar/titledb (MIT, © 2019 Blake Warner). Los nombres y el arte de los juegos pertenecen a sus titulares.
 
 - [nlib (api.nlib.cc)](https://github.com/ghost-land/nlib-api). Respaldo opcional para nombres de Switch, solo si lo activas; Coverly no incluye nada de su código. Licencia: GPL-3.0.
-- [libretro-database](https://github.com/libretro/libretro-database). Identificar ROMs por hash, serie o nombre corto de arcade, y el nombre del catálogo; se descarga a tu caché. Licencia: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- [libretro-database](https://github.com/libretro/libretro-database). Identificar ROMs por hash, serie o nombre corto de arcade, el nombre del catálogo y los datos de la ficha (metadat/); se descarga a tu caché. Licencia: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
   > Datos de identificación: libretro-database, © libretro contributors, CC BY-SA 4.0.
 
-- [GameTDB](https://www.gametdb.com/). Los ID de GameCube, Wii, Wii U y PS3 que trae libretro-database. Licencia: Permiso de su FAQ.
+- [GameTDB](https://www.gametdb.com/). Los ID de GameCube, Wii, Wii U y PS3 que trae libretro-database, y desarrolladora, editora, fecha, jugadores y clasificación en la ficha del juego. Licencia: Permiso de su FAQ.
 
   > Datos de juegos de GameTDB (https://www.gametdb.com/), donde puedes añadir juegos y arte nuevos.
 

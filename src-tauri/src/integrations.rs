@@ -251,6 +251,8 @@ impl AppState {
         let entry = working(id)?;
         let source = match (entry.test, &entry.source) {
             (Some(_), Some(source)) => source.as_str(),
+            // A sheet source, not an art one: tested by its own id.
+            (Some(coverly_core::integrations::TestKind::Igdb), None) => "igdb",
             _ => {
                 return Err(IpcError::BadRequest(format!(
                     "`{id}` has no connection test"
@@ -315,6 +317,9 @@ impl AppState {
         }
         self.forget_keys();
         self.integration_book().forget(id);
+        for f in &entry.fields {
+            self.forget_igdb_answers_of(f.key);
+        }
         if let Some(e) = first_error {
             return Err(e.into());
         }
@@ -476,7 +481,13 @@ mod tests {
         let ids: Vec<&str> = view.iter().map(|v| v.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["steamgriddb", "screenscraper", "switch-catalog", "updates"]
+            [
+                "steamgriddb",
+                "screenscraper",
+                "switch-catalog",
+                "updates",
+                "igdb"
+            ]
         );
         assert_eq!(card(&view, "switch-catalog").state, State::Off);
         assert_eq!(card(&view, "updates").state, State::Saved);
@@ -541,6 +552,30 @@ mod tests {
     }
 
     #[test]
+    fn igdb_card_is_off_by_default_and_its_test_needs_both_keys() {
+        let store: Arc<dyn CredentialStore> = Arc::new(MemoryStore::default());
+        let (st, _d) = app(store.clone(), None);
+        let view = st.integrations_view();
+        let igdb = card(&view, "igdb");
+        assert!(!igdb.enabled);
+        assert_eq!(igdb.fields.len(), 2);
+        assert!(igdb.fields.iter().all(|f| !f.set));
+        // No keys: the verdict says so without a request.
+        assert_eq!(
+            st.test_integration("igdb").unwrap().verdict,
+            KeyCheck::Missing
+        );
+        store.set(CredentialKey::IgdbClientId, "id").unwrap();
+        let (st, _d) = app(store.clone(), None);
+        assert_eq!(
+            st.test_integration("igdb").unwrap().verdict,
+            KeyCheck::Missing
+        );
+        let json = serde_json::to_string(&st.integrations_view()).unwrap();
+        assert!(!json.contains("\"id\":\"id\""), "{json}");
+    }
+
+    #[test]
     fn forget_clears_every_field_even_when_one_fails() {
         let store = Arc::new(FailOnce {
             inner: MemoryStore::default(),
@@ -562,7 +597,7 @@ mod tests {
         );
         let view = st.forget_integration("screenscraper").unwrap();
         assert!(card(&view, "screenscraper").fields.iter().all(|f| !f.set));
-        for id in ["igdb", "nope", "switch-catalog", "updates"] {
+        for id in ["retroachievements", "nope", "switch-catalog", "updates"] {
             assert!(
                 matches!(st.forget_integration(id), Err(IpcError::BadRequest(_))),
                 "{id}"
@@ -609,7 +644,7 @@ mod tests {
         assert_eq!(sgdb.state, State::Error);
         assert_eq!(sgdb.reason, Some(Reason::Check(KeyCheck::Invalid)));
 
-        for id in ["nope", "igdb", "switch-catalog", "updates"] {
+        for id in ["nope", "retroachievements", "switch-catalog", "updates"] {
             assert!(
                 matches!(st.test_integration(id), Err(IpcError::BadRequest(_))),
                 "{id}"

@@ -129,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
       humor: false,
       epilepsy: false,
     },
+    metadata: { igdb: false, screenscraper_text: true },
   },
   network: {
     concurrency: 4,
@@ -347,6 +348,12 @@ const isSwitchCatalog: Kind = (v) =>
     ([k, ok]) => !Object.prototype.hasOwnProperty.call(v, k) || ok(v[k]),
   );
 
+/* Sheet sources (tanda B): booleans only, absent ones take the default. */
+const isMetadataSources: Kind = (v) =>
+  isObject(v) &&
+  Object.entries(v).every(
+    ([k, x]) => !['igdb', 'screenscraper_text'].includes(k) || isBool(x),
+  );
 const isSgdbSettings: Kind = (v) =>
   isObject(v) &&
   (!('styles' in v) ||
@@ -395,7 +402,11 @@ const SHAPES: { [G in SettingsGroup]: Record<keyof Settings[G], Kind> } = {
     match_method: oneOf(['hash-then-name', 'hash-only', 'name-only']),
     max_hash_mb: isUint(),
   },
-  sources: { order: listOf(isSourceEntry), steamgriddb: isSgdbSettings },
+  sources: {
+    order: listOf(isSourceEntry),
+    steamgriddb: isSgdbSettings,
+    metadata: isMetadataSources,
+  },
   network: {
     concurrency: isUint(),
     timeout_secs: isUint(),

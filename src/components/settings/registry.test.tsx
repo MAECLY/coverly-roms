@@ -139,10 +139,14 @@ describe('settings registry', () => {
     expect(
       SETTINGS_INDEX.filter((e) => e.id.startsWith('setting-sources-switch')),
     ).toEqual([]);
-    // Fuentes only indexes its SteamGridDB group (art slots §8.5).
+    // Fuentes only indexes its SteamGridDB group (art slots §8.5) and its
+    // game sheet sources (tanda B §8.5).
     expect(
       SETTINGS_INDEX.filter(
-        (e) => e.section === 'sources' && !e.id.startsWith('setting-sgdb-'),
+        (e) =>
+          e.section === 'sources' &&
+          !e.id.startsWith('setting-sgdb-') &&
+          !e.id.startsWith('setting-sheet-'),
       ),
     ).toEqual([]);
   });

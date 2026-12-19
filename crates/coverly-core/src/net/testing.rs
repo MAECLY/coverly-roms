@@ -40,6 +40,10 @@ impl MockResponse {
 pub struct RecordedRequest {
     pub path: String,
     pub headers: Vec<(String, String)>,
+    /// `GET`, `POST`…
+    pub method: String,
+    /// The request body (POST), as sent.
+    pub body: Vec<u8>,
 }
 
 impl RecordedRequest {
@@ -95,6 +99,11 @@ impl MockServer {
     }
     pub fn mock(&self, path: &str, resp: MockResponse) {
         self.mock_seq(path, vec![resp]);
+    }
+    /// Answers every path that starts with `prefix` (query included) and
+    /// has no exact route.
+    pub fn mock_prefix(&self, prefix: &str, resp: MockResponse) {
+        self.mock_seq(&format!("{prefix}*"), vec![resp]);
     }
     pub fn mock_seq(&self, path: &str, seq: Vec<MockResponse>) {
         self.routes
@@ -208,6 +217,7 @@ fn serve(
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
     reader.read_line(&mut line)?;
+    let method = line.split_whitespace().next().unwrap_or("GET").to_string();
     let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
     let mut headers = Vec::new();
     loop {
@@ -219,13 +229,36 @@ fn serve(
             headers.push((k.trim().to_string(), v.trim().to_string()));
         }
     }
+    let len = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(1 << 20);
+    let mut body = vec![0u8; len];
+    std::io::Read::read_exact(&mut reader, &mut body)?;
     log.lock().unwrap().push(RecordedRequest {
         path: path.clone(),
         headers,
+        method,
+        body,
     });
     let resp = {
         let mut map = routes.lock().unwrap();
-        match map.get_mut(&path) {
+        let key = if map.contains_key(&path) {
+            path.clone()
+        } else {
+            map.keys()
+                .filter_map(|k| {
+                    k.strip_suffix('*')
+                        .filter(|p| path.starts_with(p))
+                        .map(|_| k)
+                })
+                .max_by_key(|k| k.len())
+                .cloned()
+                .unwrap_or_else(|| path.clone())
+        };
+        match map.get_mut(&key) {
             Some(q) if q.len() > 1 => q.pop_front().unwrap(),
             Some(q) => q
                 .front()
