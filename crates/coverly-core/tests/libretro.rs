@@ -373,3 +373,56 @@ fn has_name_checks_other_media_indexes() {
         "missing index (404) = no names"
     );
 }
+
+#[test]
+fn named_logos_fill_the_logo_slot() {
+    let server = gba_server();
+    server.serve_libretro_index(GBA, "Named_Logos", &["Golden Sun (USA, Europe).png"]);
+    let (http, cache) = (http(), Cache::in_memory().unwrap());
+    let src = LibretroSource::new(&http, &cache, cfg(&server));
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun (USA, Europe)", false);
+    let c = src
+        .candidates(&ArtQuery {
+            media: Media::Logo,
+            ..query(
+                db.get("gba").unwrap(),
+                &rom,
+                "Golden Sun (USA, Europe)",
+                None,
+            )
+        })
+        .unwrap();
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].media, Media::Logo);
+    assert!(c[0].url.contains("/Named_Logos/"), "{}", c[0].url);
+}
+
+#[test]
+fn no_request_for_media_without_a_libretro_folder() {
+    let server = gba_server();
+    let (http, cache) = (http(), Cache::in_memory().unwrap());
+    let src = LibretroSource::new(&http, &cache, cfg(&server));
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun (USA, Europe)", false);
+    for media in [
+        Media::CoverWide,
+        Media::CoverSquare,
+        Media::Background,
+        Media::Icon,
+    ] {
+        let c = src
+            .candidates(&ArtQuery {
+                media,
+                ..query(
+                    db.get("gba").unwrap(),
+                    &rom,
+                    "Golden Sun (USA, Europe)",
+                    None,
+                )
+            })
+            .unwrap();
+        assert!(c.is_empty());
+    }
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+}

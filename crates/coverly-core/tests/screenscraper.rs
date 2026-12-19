@@ -11,7 +11,8 @@ use coverly_core::organize::evidence::OnlineLookup;
 use coverly_core::organize::online::ScreenScraperLookup;
 use coverly_core::profiles::Media;
 use coverly_core::sources::screenscraper::{
-    check_account, media_type, AccountCheck, ScreenScraperSource, SsConfig, QUERY_VALUE, SOFTNAME,
+    check_account, media_type, media_types, AccountCheck, ScreenScraperSource, SsConfig,
+    QUERY_VALUE, SOFTNAME,
 };
 use coverly_core::sources::{ArtQuery, ArtSource, KeyCheck, MatchKind, SourceError};
 use coverly_core::systems::SystemDb;
@@ -933,4 +934,65 @@ fn a_typex_cover_is_the_flyer() {
             enc("flyer(jp)")
         )
     );
+}
+
+#[test]
+fn wheel_hd_then_wheel_then_fanart_and_steamgrid_map() {
+    assert_eq!(media_types(Media::Logo, false), ["wheel-hd", "wheel"]);
+    assert_eq!(media_type(Media::Background, false), Some("fanart"));
+    assert_eq!(media_type(Media::CoverWide, false), Some("steamgrid"));
+    assert_eq!(media_type(Media::CoverSquare, false), None);
+    assert_eq!(media_type(Media::Icon, false), None);
+    let w = w();
+    w.server
+        .serve_json(&jeu_infos_path(), &fixture("jeuinfos-media.json"));
+    let logos = run(&w, Media::Logo, Some(&hashes())).unwrap();
+    assert_eq!(logos.len(), 2, "wheel-hd us and eu; wheel only when no hd");
+    assert!(logos.iter().all(|c| c.url.contains("media=wheel-hd")));
+    assert!(logos.iter().all(|c| c.media == Media::Logo));
+    let fanart = run(&w, Media::Background, Some(&hashes())).unwrap();
+    assert_eq!(fanart.len(), 1);
+    assert!(fanart[0].url.ends_with("media=fanart"));
+    let wide = run(&w, Media::CoverWide, Some(&hashes())).unwrap();
+    assert!(wide[0].url.ends_with("media=steamgrid"));
+    // No square cover or icon in ScreenScraper.
+    assert!(run(&w, Media::Icon, Some(&hashes())).unwrap().is_empty());
+    // Without wheel-hd, wheel fills the logo slot.
+    let w2 = super_w_without_hd();
+    let logos = run(&w2, Media::Logo, Some(&hashes())).unwrap();
+    assert_eq!(logos.len(), 1);
+    assert!(logos[0].url.contains("media=wheel") && !logos[0].url.contains("wheel-hd"));
+}
+
+fn super_w_without_hd() -> W {
+    let w = w();
+    let mut v: serde_json::Value = serde_json::from_str(&fixture("jeuinfos-media.json")).unwrap();
+    v["response"]["jeu"]["medias"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|m| m["type"] != "wheel-hd");
+    w.server.serve_json(&jeu_infos_path(), &v.to_string());
+    w
+}
+
+#[test]
+fn old_ss_game_1_entries_are_not_read() {
+    let w = w();
+    // The key the old cache used for this ROM, with a game without media.
+    let path = jeu_infos_path();
+    let rest = path.split_once(&creds()).unwrap().1;
+    let key = format!("{}/jeuInfos.php?{rest}|", w.cfg.base);
+    w.cache
+        .put_json(
+            "ss-game-1",
+            &key,
+            &serde_json::json!({"id": "3", "names": [], "medias": []}),
+            None,
+        )
+        .unwrap();
+    w.server
+        .serve_json(&jeu_infos_path(), &fixture("jeuinfos-media.json"));
+    let logos = run(&w, Media::Logo, Some(&hashes())).unwrap();
+    assert!(!logos.is_empty());
+    assert_eq!(w.server.hits(&jeu_infos_path()), 1);
 }

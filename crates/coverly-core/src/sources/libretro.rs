@@ -44,9 +44,8 @@ pub fn named_dir(media: Media) -> Option<&'static str> {
         Media::Cover => Some("Named_Boxarts"),
         Media::Screenshot => Some("Named_Snaps"),
         Media::Title => Some("Named_Titles"),
-        Media::CoverWide | Media::CoverSquare | Media::Background | Media::Logo | Media::Icon => {
-            None
-        }
+        Media::Logo => Some("Named_Logos"),
+        Media::CoverWide | Media::CoverSquare | Media::Background | Media::Icon => None,
     }
 }
 
