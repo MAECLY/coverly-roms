@@ -133,10 +133,19 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
   async applyLocations(e) {
     const view = get().view;
     if (!view || e.generation !== view.generation) return;
-    set({ view: { ...view, locations: e.locations } });
-    for (const c of e.changed) {
-      if (c.to === 'online') await get().refreshLocation(c.id);
-    }
+    // A location coming back keeps how it was shown until it is read
+    // again: if the refresh is refused (a job runs), its games stay
+    // read-only, and the monitor announces it again later.
+    const back = new Set(
+      e.changed.filter((c) => c.to === 'online').map((c) => c.id),
+    );
+    const locations = e.locations.map((l) => {
+      if (l.id === null || !back.has(l.id)) return l;
+      const was = view.locations.find((v) => v.id === l.id);
+      return was ? { ...l, state: was.state, writable: was.writable } : l;
+    });
+    set({ view: { ...view, locations } });
+    for (const id of back) await get().refreshLocation(id);
   },
   async refreshLocation(id) {
     const view = get().view;

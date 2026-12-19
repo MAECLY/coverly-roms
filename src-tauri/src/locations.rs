@@ -30,6 +30,10 @@ const TICK: Duration = Duration::from_secs(5);
 const DEBOUNCE: Duration = Duration::from_millis(400);
 /// The thread checks its shutdown flag at least this often.
 const SLICE: Duration = Duration::from_millis(250);
+/// A view that still disagrees with the drives (a refresh refused while
+/// a job ran, a part installed just as its drive left) is announced
+/// again at most this often.
+const RETRY: Duration = Duration::from_secs(15);
 
 /// Payload of `library-locations`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -93,6 +97,7 @@ impl LocationMonitor {
             rev: None,
             fp: None,
             states: HashMap::new(),
+            retried: HashMap::new(),
         };
         let handle = std::thread::Builder::new()
             .name("coverly-locations".into())
@@ -142,6 +147,8 @@ struct Looper {
     rev: Option<u64>,
     fp: Option<u64>,
     states: HashMap<String, RootState>,
+    /// When each disagreeing location was last announced again.
+    retried: HashMap<String, Instant>,
 }
 
 impl Looper {
@@ -177,13 +184,16 @@ impl Looper {
     }
 
     /// Resolves the locations again when something may have changed and
-    /// tells the webview what did.
+    /// tells the webview what did. Even when nothing changed, a view that
+    /// disagrees with the drives is announced again (see [`RETRY`]).
     fn check(&mut self, state: &AppState, event: bool) {
         let resolver = state.resolver();
         let fp = fingerprint(&resolver.mounted());
         let rev = state.library_rev();
         let same = self.fp == Some(fp) && self.rev == Some(rev) && self.rows.is_some();
         if same && !event {
+            let changed = self.reconcile(state, &[]);
+            self.announce(state, changed);
             return;
         }
         if self.rows.is_none() || self.rev != Some(rev) {
@@ -198,6 +208,7 @@ impl Looper {
         for (id, now, _) in &resolved {
             let before = self.states.insert(id.clone(), *now);
             if let Some(from) = before.filter(|b| b != now) {
+                self.retried.remove(id);
                 changed.push(LocationChange {
                     id: id.clone(),
                     from,
@@ -210,6 +221,56 @@ impl Looper {
         }
         self.states
             .retain(|id, _| resolved.iter().any(|(r, _, _)| r == id));
+        let again = self.reconcile(state, &changed);
+        changed.extend(again);
+        self.announce(state, changed);
+    }
+
+    /// The open view's locations whose state disagrees with the last
+    /// resolved one, not already in `changed`: a connected drive shown
+    /// offline (its refresh failed, or a write marked it gone for a
+    /// moment) is announced again so the webview reads it; a part shown
+    /// online whose drive left (installed just after the unplug) is
+    /// marked gone. At most once per [`RETRY`] per location.
+    fn reconcile(&mut self, state: &AppState, changed: &[LocationChange]) -> Vec<LocationChange> {
+        let (generation, locations) = state.open_locations();
+        if generation.is_none() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for l in &locations {
+            let Some(id) = &l.id else { continue };
+            let Some(now) = self.states.get(id).copied() else {
+                continue;
+            };
+            if changed.iter().any(|c| &c.id == id) {
+                continue;
+            }
+            let shown_online = l.state == RootState::Online;
+            if shown_online == (now == RootState::Online) {
+                self.retried.remove(id);
+                continue;
+            }
+            if now != RootState::Online {
+                // Marking it gone is idempotent and cheap: no throttle.
+                state.location_gone(id);
+            }
+            let due = self.retried.get(id).is_none_or(|t| t.elapsed() >= RETRY);
+            if !due {
+                continue;
+            }
+            self.retried.insert(id.clone(), Instant::now());
+            out.push(LocationChange {
+                id: id.clone(),
+                from: l.state,
+                to: now,
+            });
+        }
+        out
+    }
+
+    /// Emits `changed` with every location of the open view as resolved.
+    fn announce(&self, state: &AppState, changed: Vec<LocationChange>) {
         if changed.is_empty() {
             return;
         }
@@ -218,7 +279,7 @@ impl Looper {
         }
         let (generation, mut locations) = state.open_locations();
         for l in &mut locations {
-            if let Some((_, s, _)) = resolved.iter().find(|(id, _, _)| l.id.as_ref() == Some(id)) {
+            if let Some(s) = l.id.as_ref().and_then(|id| self.states.get(id)) {
                 l.state = *s;
                 if *s != RootState::Online {
                     l.writable = false;

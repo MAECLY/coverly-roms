@@ -153,3 +153,46 @@ fn stop_ends_the_thread_promptly() {
     monitor.stop();
     assert!(t.elapsed() < Duration::from_secs(2));
 }
+
+#[test]
+fn a_part_marked_gone_while_its_drive_is_here_is_announced_again() {
+    let (_f, st, _) = setup();
+    let (monitor, wake, events) = start(&st);
+    wait_until(|| monitor.db_opens() >= 1);
+    // A write found the folder missing for a moment (a sleeping drive):
+    // the part is gone, the drive is still mounted.
+    let (_, locations) = st.open_locations();
+    let id = locations[1].id.clone().unwrap();
+    st.location_gone(&id);
+    wake.wake();
+    wait_until(|| !events.lock().unwrap().is_empty());
+    let e = events.lock().unwrap()[0].clone();
+    assert_eq!(e.changed.len(), 1);
+    assert_eq!(e.changed[0].id, id);
+    assert_eq!(e.changed[0].from, RootState::Offline);
+    assert_eq!(e.changed[0].to, RootState::Online);
+    monitor.stop();
+}
+
+#[test]
+fn a_part_shown_online_after_its_drive_left_is_marked_gone() {
+    let (f, st, tiny) = setup();
+    let (monitor, wake, events) = start(&st);
+    wait_until(|| monitor.db_opens() >= 1);
+    f.resolver.unmount(&tiny);
+    wake.wake();
+    wait_until(|| events.lock().unwrap().len() == 1);
+    // A reopen installed just after the unplug, still reading it online.
+    f.resolver.mount(&tiny, "uuid:TINY");
+    st.open_my_library(&mut |_| {}).unwrap();
+    f.resolver.unmount(&tiny);
+    wake.wake();
+    // The monitor's last word was already «offline»: no state change,
+    // yet the new part must not stay writable.
+    let (generation, _) = st.open_locations();
+    wait_until(|| {
+        let library = st.open_library(generation.unwrap()).unwrap();
+        library.slots[1].part.is_gone()
+    });
+    monitor.stop();
+}
