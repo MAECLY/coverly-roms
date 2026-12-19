@@ -132,6 +132,19 @@ describe('export and import collections (tanda 3.3 K20, K21)', () => {
     );
   });
 
+  it('rom_path_hint_follows_the_format', async () => {
+    await openLibrary();
+    const dialog = await openExport(['c-rpg']);
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: 'ES-DE (colección propia)' }),
+    );
+    expect(dialog).toHaveTextContent('Vacío: %ROMPATH%');
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: 'RetroArch (lista .lpl)' }),
+    );
+    expect(dialog).toHaveTextContent('Vacío: la carpeta actual de cada juego');
+  });
+
   it('export_report_counts_skipped', async () => {
     await openLibrary();
     vi.spyOn(backend, 'pickFolder').mockResolvedValue('/Users/demo/Desktop');

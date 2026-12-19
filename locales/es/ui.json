@@ -2971,8 +2971,11 @@
     "doneOne": "Exportado 1 juego",
     "skipped": "{skipped} sin exportar porque su disco no está conectado",
     "noFolder": "{count} sin exportar porque ES-DE no tiene carpeta para su sistema",
-    "romPathHint": "Se escribe delante de cada ruta. Vacío: la carpeta actual de cada juego.",
-    "close": "Hecho"
+    "close": "Hecho",
+    "romPathHint": {
+      "esde": "Se escribe delante de cada ruta. Vacío: %ROMPATH%, la carpeta de ROMs de ES-DE.",
+      "retroarch": "Se escribe delante de cada ruta. Vacío: la carpeta actual de cada juego."
+    }
   },
   "import": {
     "title": "Importar colecciones",

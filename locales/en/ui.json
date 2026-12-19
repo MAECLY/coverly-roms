@@ -2971,8 +2971,11 @@
     "doneOne": "Exported 1 game",
     "skipped": "{skipped} left out because their drive is not connected",
     "noFolder": "{count} left out because ES-DE has no folder for their system",
-    "romPathHint": "Written before every path. Empty: each game's current folder.",
-    "close": "Done"
+    "close": "Done",
+    "romPathHint": {
+      "esde": "Written before every path. Empty: %ROMPATH%, ES-DE's ROM folder.",
+      "retroarch": "Written before every path. Empty: each game's current folder."
+    }
   },
   "import": {
     "title": "Import collections",

@@ -155,7 +155,9 @@ export function ExportDialog({
                       onChange={(ev) => setRomPath(ev.target.value)}
                     />
                   </FieldControl>
-                  <FieldDescription>{t('export.romPathHint')}</FieldDescription>
+                  <FieldDescription>
+                    {t(`export.romPathHint.${format}`)}
+                  </FieldDescription>
                 </Field>
               )}
               {error && (

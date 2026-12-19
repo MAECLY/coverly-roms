@@ -6772,9 +6772,10 @@ time {
 }
 .collections-grid__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
   padding: 1rem 1.5rem 0.75rem;
 }
 .collections-grid__tiles {
