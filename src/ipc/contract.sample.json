@@ -4861,5 +4861,316 @@
     "readonly_reason": "offline",
     "request": 5
   },
-  "game_sheet_readonly_reasons": ["offline", "not-in-library", "unknown-system"]
+  "game_sheet_readonly_reasons": [
+    "offline",
+    "not-in-library",
+    "unknown-system"
+  ],
+  "collection_change": {
+    "undo": 17,
+    "view": {
+      "collections": [
+        {
+          "id": "c-fav",
+          "kind": "system",
+          "members": ["g-1"],
+          "name": "",
+          "pinned": false,
+          "position": 0,
+          "sort": {
+            "dir": "asc",
+            "field": "name"
+          },
+          "system_key": "favorites"
+        },
+        {
+          "color": "chart-2",
+          "cover_game_id": "g-2",
+          "icon": "trophy",
+          "id": "c-rpg",
+          "kind": "manual",
+          "members": ["g-2", "g-1"],
+          "name": "RPG pendientes",
+          "pinned": true,
+          "position": 2,
+          "sort": {
+            "dir": "asc",
+            "field": "manual"
+          }
+        },
+        {
+          "id": "c-snes",
+          "kind": "smart",
+          "name": "Sin portada de SNES",
+          "pinned": false,
+          "position": 3,
+          "rule": {
+            "all": [
+              {
+                "field": "system",
+                "in": ["snes"]
+              },
+              {
+                "field": "art",
+                "in": ["missing-cover"]
+              },
+              { "field": "favorite", "is": true },
+              { "field": "region", "in": ["japan"], "not": true },
+              { "field": "year", "from": 1990, "to": 1999 },
+              { "field": "players", "atLeast": 2 }
+            ],
+            "v": 1
+          },
+          "sort": {
+            "dir": "desc",
+            "field": "year"
+          }
+        },
+        {
+          "id": "c-new",
+          "kind": "smart",
+          "name": "De una versión nueva",
+          "pinned": false,
+          "position": 4,
+          "rule_unreadable": true,
+          "sort": {
+            "dir": "desc",
+            "field": "year"
+          }
+        }
+      ],
+      "shelves": [
+        {
+          "key": "recent",
+          "position": 0,
+          "sort": {
+            "dir": "desc",
+            "field": "added"
+          }
+        },
+        {
+          "collection_id": "c-rpg",
+          "key": "c:c-rpg",
+          "position": 1,
+          "sort": {
+            "dir": "asc",
+            "field": "name"
+          }
+        }
+      ]
+    }
+  },
+  "collection_errors": [
+    {
+      "code": "bad-collection-name"
+    },
+    {
+      "code": "collection-exists"
+    },
+    {
+      "code": "bad-rule",
+      "detail": "year: from after to"
+    },
+    {
+      "code": "system-collection"
+    },
+    {
+      "code": "not-manual"
+    },
+    {
+      "code": "not-smart"
+    },
+    {
+      "code": "unknown-collection"
+    },
+    {
+      "code": "bad-collection-style"
+    },
+    {
+      "code": "unknown-game",
+      "detail": "g-9"
+    },
+    {
+      "code": "import-format",
+      "detail": "not UTF-8"
+    },
+    {
+      "code": "import-expired"
+    },
+    {
+      "code": "undo-expired"
+    },
+    {
+      "code": "bad-shelf"
+    },
+    {
+      "code": "forbidden-dir"
+    },
+    {
+      "code": "location-offline",
+      "detail": {
+        "volume": "TinyExt"
+      }
+    }
+  ],
+  "collections_view": {
+    "collections": [
+      {
+        "id": "c-fav",
+        "kind": "system",
+        "members": ["g-1"],
+        "name": "",
+        "pinned": false,
+        "position": 0,
+        "sort": {
+          "dir": "asc",
+          "field": "name"
+        },
+        "system_key": "favorites"
+      },
+      {
+        "color": "chart-2",
+        "cover_game_id": "g-2",
+        "icon": "trophy",
+        "id": "c-rpg",
+        "kind": "manual",
+        "members": ["g-2", "g-1"],
+        "name": "RPG pendientes",
+        "pinned": true,
+        "position": 2,
+        "sort": {
+          "dir": "asc",
+          "field": "manual"
+        }
+      },
+      {
+        "id": "c-snes",
+        "kind": "smart",
+        "name": "Sin portada de SNES",
+        "pinned": false,
+        "position": 3,
+        "rule": {
+          "all": [
+            {
+              "field": "system",
+              "in": ["snes"]
+            },
+            {
+              "field": "art",
+              "in": ["missing-cover"]
+            },
+            { "field": "favorite", "is": true },
+            { "field": "region", "in": ["japan"], "not": true },
+            { "field": "year", "from": 1990, "to": 1999 },
+            { "field": "players", "atLeast": 2 }
+          ],
+          "v": 1
+        },
+        "sort": {
+          "dir": "desc",
+          "field": "year"
+        }
+      },
+      {
+        "id": "c-new",
+        "kind": "smart",
+        "name": "De una versión nueva",
+        "pinned": false,
+        "position": 4,
+        "rule_unreadable": true,
+        "sort": {
+          "dir": "desc",
+          "field": "year"
+        }
+      }
+    ],
+    "shelves": [
+      {
+        "key": "recent",
+        "position": 0,
+        "sort": {
+          "dir": "desc",
+          "field": "added"
+        }
+      },
+      {
+        "collection_id": "c-rpg",
+        "key": "c:c-rpg",
+        "position": 1,
+        "sort": {
+          "dir": "asc",
+          "field": "name"
+        }
+      }
+    ]
+  },
+  "export_report": {
+    "files": ["/Users/me/Desktop/custom-RPG.cfg"],
+    "games": 12,
+    "renamed": 1,
+    "skipped_no_folder": 1,
+    "skipped_offline": 3
+  },
+  "game_facts": {
+    "g-1": {
+      "genres": ["RPG"],
+      "languages": ["en", "ja"],
+      "players": 1,
+      "year": 1995
+    },
+    "g-2": {}
+  },
+  "import_preview": {
+    "collections": [
+      {
+        "final_name": "RPG (2)",
+        "items": [
+          {
+            "game_id": "g-1",
+            "label": "Chrono Trigger (USA)",
+            "method": "path",
+            "path": "%ROMPATH%/snes/Chrono Trigger (USA).sfc",
+            "ticked": true,
+            "title": "Chrono Trigger (USA)"
+          },
+          {
+            "game_id": "g-2",
+            "label": "Super Metroid",
+            "method": "name",
+            "ticked": false,
+            "title": "Super Metroid (Japan)"
+          },
+          {
+            "label": "Nope",
+            "path": "/x/Nope.sfc",
+            "ticked": false
+          }
+        ],
+        "name": "RPG",
+        "skipped": 1,
+        "smart": false
+      }
+    ],
+    "skipped": 1,
+    "token": "import-1-0000abcd"
+  },
+  "library_entry_with_game": {
+    "added": 1766100000,
+    "art": {
+      "cover": "present",
+      "screenshot": "missing",
+      "title": "missing"
+    },
+    "dir": "snes",
+    "ext": "sfc",
+    "game_id": "g-1",
+    "id": 0,
+    "location": 1,
+    "mtime": 1700000000,
+    "name": "Chrono Trigger (USA)",
+    "regions": ["usa"],
+    "rel_path": "snes/Chrono Trigger (USA).sfc",
+    "size": 4194304,
+    "system": 0
+  }
 }

@@ -369,3 +369,25 @@ describe('sectionLabel', () => {
     ).toBe('layouts.group.root|{"system":"Game Boy"}');
   });
 });
+
+describe('group by collection (tanda 3.3 K12)', () => {
+  it('groups_entry_under_each_collection_then_none', () => {
+    const g = groupEntries(ENTRIES, 'collection', {
+      ...CTX,
+      collections: [
+        { id: 'c-fav', label: 'Favoritos', members: new Set([4, 1]) },
+        { id: 'c-rpg', label: 'RPG', members: new Set([1, 9]) },
+        { id: 'c-empty', label: 'Vacía', members: new Set() },
+      ],
+    });
+    expect(shape(g.sections)).toEqual([
+      ['collection:c-fav', 2],
+      ['collection:c-rpg', 2],
+      ['collection:none', 9],
+    ]);
+    // Entry 1 is in both, in the order the list had.
+    expect(g.ordered.slice(0, 4).map((e) => e.id)).toEqual([1, 4, 1, 9]);
+    expect(g.sections[2]!.labelKey).toBe('collections.groupNone');
+    expect(g.ordered).toHaveLength(13);
+  });
+});

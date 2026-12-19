@@ -933,3 +933,48 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - `content_key` sin rellenar.
   - El reescaneo del importador no concilia las elecciones de arte.
   - Tandas C y D.
+
+### 2026-12-19 — Bloque 3, tanda 3.3: colecciones y la Vitrina ([PR #76](https://github.com/MAECLY/coverly-roms/pull/76))
+
+- **Rama:** `feat/library-collections` (worktree `../coverly-roms-library-3-3`). Diseño: [spec](superpowers/specs/2026-12-19-library-3-3-design.md), [plan](superpowers/plans/2026-12-19-library-3-3.md).
+- **Hecho:**
+  - Esquema v3 de la biblioteca: colecciones por id estable de juego, orden manual, estantes de la Vitrina y deshacer. Favoritos y Ocultos vienen de serie.
+  - Colecciones manuales e inteligentes. Las reglas JSON v1 usan «Y» entre campos, «O» dentro de un campo y «no es»; Rust y TypeScript comparten un fixture.
+  - Ocultos fuera de vistas, búsqueda y recuentos, con «Mostrar ocultos».
+  - Lateral con pestaña «Colecciones» y bloque «Fijadas»; cuadrícula de colecciones; cabecera con orden propio; editor de reglas con recuento en vivo; «Guardar este filtro como colección».
+  - Selección múltiple con barra, menú del juego, estrella, selector «Añadir a colección…» y arrastrar al lateral.
+  - Agrupar por colección; ordenar por añadido, año y manual.
+  - Vitrina (⌘7), con estantes que se añaden, quitan y mueven, y héroe solo con fondo.
+  - Exportar a JSON, ES-DE y `.lpl`; importar con vista previa, más favoritos de RetroArch y ES-DE.
+  - Aviso al quitar una ubicación con juegos en colecciones.
+  - CLI `coverly library collection list|show|create|add|remove|rename|delete|export|import`.
+  - El grupo de motores se llama «Motores de juego».
+  - `fill` conserva lo subido y las elecciones sin URL.
+  - Guía (es/en), arquitectura y CHANGELOG.
+- **Evidencia:**
+  - `make check` en verde (cifras en el PR).
+  - Datos reales: GB, GBC y SFC copiados con `cp -RXp` desde `/Volumes/TinyExt/ROMs-Downloaded/ROMS` a `target/lib33`, 22 archivos y 0 `._`. Los `shasum` de los originales y de las copias son iguales antes y después.
+  - En la CLI:
+    - `create` y `scan` dan 10 juegos.
+    - Una colección manual de 3 juegos, una inteligente (`system in [gb]`, 6 juegos) y 1 favorito.
+    - `export` json/esde (`--rom-path /userdata/roms`, carpetas `snes`/`gb`/`gbc`) y retroarch.
+    - `import` del `.lpl` en simulación y luego `--apply`: 3 encontrados por ruta, renombrada «(2)».
+    - Un `.cfg` de ES-DE con `--into` da 6 coincidencias por nombre, que quedan sin marcar.
+    - JSON: coincidencia por id.
+  - Fallos hallados y arreglados: «1 games» y «imported 0 games» al importar una inteligente (`7be99b88`).
+- **Revisión (arreglos):**
+  - Exportar nunca sustituye un archivo que ya existe: escribe «nombre (2).ext» y lo dice; en la CLI, `--force` sustituye.
+  - Exportar conserva los juegos ocultos (ocultar es un filtro de vista).
+  - CLI: `coverly library collection undo <id>`; `delete` pregunta o pide `--yes`.
+  - El recuento del editor de reglas deja fuera los ocultos, como la colección guardada.
+  - Agrupar por colección cuenta una sola vez el juego que está en dos.
+  - Una importación que falla conserva su vista previa para reintentar; si falla a mitad, se deshace lo escrito; todas las listas de una importación comparten un solo deshacer.
+  - Un estante vacío de la Vitrina ocupa una línea.
+  - Si no se puede contar cuántas colecciones pierden juegos al quitar una ubicación, se pregunta igual.
+  - Renombrar y deshacer conservan la fecha en que cada juego entró en la colección.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-3-3/`, en es/en, claro/oscuro, 1440×900 y 900×700: `01-sidebar-pinned-tab`, `02-selection-bar`, `03-picker`, `04-collections-grid`, `05-import-preview`, `06-manual-collection`, `07-export`, `08-export-report`, `09-smart-collection`, `10-rule-editor`, `11-hidden-shown`, `12-showcase-no-hero`. La crítica corrigió la pista de la carpeta de ES-DE y la cabecera de la cuadrícula a 900 px (`a2c91288`).
+- **Pendiente:**
+  - Carpetas de colecciones (decisión 1).
+  - «Seguir jugando» y el orden por última partida, que esperan al estado del jugador.
+  - Captura de la Vitrina con héroe: el mock no tiene fondos; el héroe está probado en Vitest.
+  - Lo de «Más adelante» en §3.3.

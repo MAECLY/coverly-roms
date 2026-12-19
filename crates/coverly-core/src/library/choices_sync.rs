@@ -79,6 +79,12 @@ fn mirror_of(art: &KeptArt) -> Option<ArtChoice> {
     })
 }
 
+/// Whether fill can use `art` through the mirror (a fill source with a
+/// URL); the rest is pinned from the library itself (`library::pins`).
+pub(crate) fn mirrorable(art: &KeptArt) -> bool {
+    mirror_of(art).is_some()
+}
+
 /// The database's form of a mirror pin; its kept bytes are copied into
 /// the library store when present.
 fn kept_of(

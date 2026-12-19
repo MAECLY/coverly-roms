@@ -24,7 +24,15 @@ import {
 import { inScope, resolveScope } from '@/lib/scope';
 import { sortEntries } from '@/lib/sort';
 
+import {
+  buildMembership,
+  systemCollection,
+  useCollectionsStore,
+  type Membership,
+} from './collectionsStore';
 import { useFilterStore } from './filterStore';
+import { useT } from '@/i18n/useT';
+import { collectionName, COLLECTION_GROUP_VIEWS } from '@/lib/collectionName';
 import { isRunning, useJobStore } from './jobStore';
 import { useLibraryStore } from './libraryStore';
 import { useViewStore } from './viewStore';
@@ -45,8 +53,13 @@ export interface VisibleEntries {
   facets: Facets;
   /** How many games of the scope each content chip keeps (D14). */
   contentCounts: Readonly<Record<ContentKey, number>>;
-  /** Every game of the library that is not an orphan, in library order. */
+  /** Every game of the library that is not an orphan, in library order;
+   * hidden games left out unless «Mostrar ocultos» (tanda 3.3 K7). */
   games: readonly Game[];
+  /** The same with hidden games, always. */
+  allGames: readonly Game[];
+  /** Who is in which collection (library mode). */
+  membership: Membership;
   /** Updates and DLC whose game is not in their folder (D13). */
   orphans: readonly Game[];
   /** What the library holds (D4): games, demos, and inside them updates,
@@ -85,9 +98,12 @@ export function useVisibleEntries(): VisibleEntries {
   const setScope = useViewStore((s) => s.setScope);
   const sort = useViewStore((s) => s.sort);
   const storedGroupBy = useViewStore((s) => s.prefs.groupBy);
+  const viewId = useViewStore((s) => s.prefs.view);
   // «Ubicación» needs two locations; otherwise it reads as no grouping.
   const groupBy =
-    storedGroupBy === 'location' && !multiLocation(view)
+    (storedGroupBy === 'location' && !multiLocation(view)) ||
+    (storedGroupBy === 'collection' &&
+      (!view?.library || !COLLECTION_GROUP_VIEWS.has(viewId)))
       ? 'none'
       : storedGroupBy;
   const running = useJobStore((s) => isRunning(s.job));
@@ -96,10 +112,28 @@ export function useVisibleEntries(): VisibleEntries {
 
   // Games are folded once per library change and revision choice, never
   // on a keystroke in the search box (10 000-game libraries, D1).
-  const { games, orphans, byEntry } = useMemo(
+  const {
+    games: allGames,
+    orphans,
+    byEntry,
+  } = useMemo(
     () => buildGames(entries, revisionDefaults),
     [entries, revisionDefaults],
   );
+  // Collections (tanda 3.3): members over this view; Ocultos leave every
+  // list, count and facet unless «Mostrar ocultos» or Ocultos itself.
+  const collections = useCollectionsStore((s) => s.collections);
+  const facts = useCollectionsStore((s) => s.facts);
+  const showHidden = useCollectionsStore((s) => s.showHidden);
+  const membership = useMemo(
+    () => buildMembership(collections, view, allGames, facts),
+    [collections, view, allGames, facts],
+  );
+  const games = useMemo(() => {
+    const hidden = membership.hiddenEntries;
+    if (showHidden || hidden.size === 0) return allGames;
+    return allGames.filter((g) => !hidden.has(g.entry.id));
+  }, [allGames, membership, showHidden]);
   const counts = useMemo(() => gameCounts(games, orphans), [games, orphans]);
 
   // «Complementos sin juego base» once the last orphan is gone: all (D13).
@@ -108,10 +142,17 @@ export function useVisibleEntries(): VisibleEntries {
     if (scope !== storedScope) setScope(scope);
   }, [scope, storedScope, setScope]);
 
+  const hiddenId = systemCollection(collections, 'hidden')?.id;
   const scopedGames = useMemo(() => {
-    const pool = scope.kind === 'orphans' ? orphans : games;
-    return pool.filter((g) => inScope(g.entry, scope, now));
-  }, [games, orphans, scope, now]);
+    const pool =
+      scope.kind === 'orphans'
+        ? orphans
+        : scope.kind === 'collection' && scope.id === hiddenId
+          ? allGames
+          : games;
+    const members = (id: string) => membership.members.get(id);
+    return pool.filter((g) => inScope(g.entry, scope, now, members));
+  }, [games, allGames, orphans, scope, now, membership, hiddenId]);
   const scoped = useMemo(() => scopedGames.map((g) => g.entry), [scopedGames]);
   const contentCounts = useMemo(
     () => contentFacets(scopedGames),
@@ -135,6 +176,24 @@ export function useVisibleEntries(): VisibleEntries {
   );
   // Games sort by their representative entry; a game's updates and DLC
   // stay in the order Rust sent them.
+  // «Año» reads the sheet; «Manual» the open collection's own order.
+  const scopeCollection =
+    scope.kind === 'collection'
+      ? collections.find((c) => c.id === scope.id)
+      : undefined;
+  const manualOrder = useMemo(() => {
+    if (
+      scopeCollection?.kind !== 'manual' &&
+      scopeCollection?.kind !== 'system'
+    )
+      return undefined;
+    const order = new Map<number, number>();
+    (membership.games.get(scopeCollection.id) ?? []).forEach((g, i) => {
+      for (const r of g.revisions.length > 0 ? g.revisions : [g.entry])
+        order.set(r.id, i);
+    });
+    return order;
+  }, [scopeCollection, membership]);
   const sorted = useMemo(
     () =>
       sortEntries(
@@ -147,8 +206,21 @@ export function useVisibleEntries(): VisibleEntries {
             ? g.children.length + g.revisions.length - 1 + g.demos.length
             : (e.children?.length ?? 0);
         },
+        {
+          yearOf: (e) => (e.game_id ? facts[e.game_id]?.year : undefined),
+          ...(manualOrder ? { manualOrder } : {}),
+        },
       ),
-    [contentPassed, keys, filters, sort, systemNames, byEntry],
+    [
+      contentPassed,
+      keys,
+      filters,
+      sort,
+      systemNames,
+      byEntry,
+      facts,
+      manualOrder,
+    ],
   );
 
   // Art groups stay as they were when a fill started, so applied art does
@@ -168,6 +240,22 @@ export function useVisibleEntries(): VisibleEntries {
 
   const systems = view?.systems;
   const locations = view?.locations;
+  // Group by collection: sidebar order, Ocultos never a group (K12).
+  const t = useT();
+  const groupCollections = useMemo(
+    () =>
+      groupBy !== 'collection'
+        ? []
+        : [...collections]
+            .filter((c) => c.system_key !== 'hidden')
+            .sort((a, b) => a.position - b.position)
+            .map((c) => ({
+              id: c.id,
+              label: collectionName(c, t),
+              members: membership.members.get(c.id) ?? new Set<number>(),
+            })),
+    [groupBy, collections, membership, t],
+  );
   const grouped = useMemo(
     () =>
       groupEntries(sorted, groupBy, {
@@ -176,13 +264,30 @@ export function useVisibleEntries(): VisibleEntries {
         artMedia: artMedia ?? [],
         frozenArt,
         locations: locations ?? [],
+        collections: groupCollections,
       }),
-    [sorted, groupBy, systems, artMedia, frozenArt, locations],
+    [
+      sorted,
+      groupBy,
+      systems,
+      artMedia,
+      frozenArt,
+      locations,
+      groupCollections,
+    ],
   );
-  const visibleGames = useMemo(
-    () => grouped.ordered.map((e) => byEntry.get(e.id)!),
-    [grouped, byEntry],
-  );
+  // Grouped by collection, a game in two collections is laid out twice
+  // (Q-K8); the counts and the «filtered» flag count it once.
+  const visibleGames = useMemo(() => {
+    const seen = new Set<number>();
+    const out = [];
+    for (const e of grouped.ordered) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      out.push(byEntry.get(e.id)!);
+    }
+    return out;
+  }, [grouped, byEntry]);
   const shownCounts = useMemo(() => {
     if (scope.kind === 'orphans') return gameCounts([], orphans);
     if (visibleGames.length === games.length) return counts;
@@ -200,6 +305,8 @@ export function useVisibleEntries(): VisibleEntries {
     facets,
     contentCounts,
     games,
+    allGames,
+    membership,
     orphans,
     counts,
     shownCounts,

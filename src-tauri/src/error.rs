@@ -190,6 +190,72 @@ pub enum IpcError {
     /// The library's own art store is at its size cap (tanda B B13).
     #[error("the library's art store is full")]
     ArtStoreFull,
+    /// A collection name that is empty, too long or holds control
+    /// characters (tanda 3.3 §9.8).
+    #[error("that name does not work for a collection")]
+    BadCollectionName,
+    /// Another collection already has that name (case and accents
+    /// folded).
+    #[error("a collection with that name already exists")]
+    CollectionExists,
+    /// A smart rule that does not parse or breaks a bound; `detail` says
+    /// why.
+    #[error("those rules are not valid: {0}")]
+    BadRule(String),
+    /// Favorites and Hidden cannot be renamed, deleted or given rules.
+    #[error("Favorites and Hidden cannot be changed that way")]
+    SystemCollection,
+    /// Members of a smart collection follow its rule.
+    #[error("only manual collections allow that")]
+    NotManual,
+    #[error("that collection has no rules")]
+    NotSmart,
+    #[error("that collection no longer exists")]
+    UnknownCollection,
+    /// An icon or colour outside the app's sets.
+    #[error("that icon or color is not offered")]
+    BadCollectionStyle,
+    /// A game id the library does not have; `detail` is the id.
+    #[error("that game is not in the library: {0}")]
+    UnknownGame(String),
+    /// An import file that is not in the chosen format; `detail` says why.
+    #[error("that file is not in the chosen format: {0}")]
+    ImportFormat(String),
+    /// An import preview older than ten minutes, or unknown.
+    #[error("the preview expired: open the file again")]
+    ImportExpired,
+    /// An undo id that was already used or trimmed.
+    #[error("that change can no longer be undone")]
+    UndoExpired,
+    #[error("that shelf is not valid")]
+    BadShelf,
+    /// An export into a location or the app's own folders.
+    #[error("Coverly does not write there")]
+    ForbiddenDir,
+}
+
+impl From<coverly_core::library::collections::CollectionError> for IpcError {
+    fn from(e: coverly_core::library::collections::CollectionError) -> Self {
+        use coverly_core::library::collections::CollectionError as C;
+        match e {
+            C::BadName => IpcError::BadCollectionName,
+            C::Exists => IpcError::CollectionExists,
+            C::UnknownCollection => IpcError::UnknownCollection,
+            C::SystemCollection => IpcError::SystemCollection,
+            C::NotManual => IpcError::NotManual,
+            C::NotSmart => IpcError::NotSmart,
+            C::BadRule(why) => IpcError::BadRule(why),
+            C::BadStyle => IpcError::BadCollectionStyle,
+            C::UnknownGame(id) => IpcError::UnknownGame(id),
+            C::LocationOffline(label) => IpcError::LocationOffline { volume: label },
+            C::UndoExpired => IpcError::UndoExpired,
+            C::BadShelf => IpcError::BadShelf,
+            C::ImportFormat(why) => IpcError::ImportFormat(why),
+            C::ForbiddenDir => IpcError::ForbiddenDir,
+            C::NoLibrary => IpcError::NoLibrary,
+            C::Db(e) => e.into(),
+        }
+    }
 }
 
 /// A library backup named by `library-corrupt`.

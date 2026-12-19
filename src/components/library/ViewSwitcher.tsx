@@ -5,6 +5,7 @@ import {
   GalleryThumbnails,
   LayoutGrid,
   Library,
+  PanelsTopLeft,
   Table2,
   type LucideIcon,
 } from 'lucide-react';
@@ -27,7 +28,8 @@ import {
 } from '@/components/ui/toggle-group';
 import { useT } from '@/i18n/useT';
 import { modKeyLabel } from '@/lib/keyboard';
-import { VIEW_IDS, type ViewId } from '@/lib/viewPrefs';
+import { shownView, viewsFor, type ViewId } from '@/lib/viewPrefs';
+import { useLibraryStore } from '@/stores/libraryStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
@@ -39,24 +41,28 @@ const VIEW_ICONS: Record<ViewId, LucideIcon> = {
   gallery: GalleryThumbnails,
   mounts: GalleryHorizontalEnd,
   shelves: Library,
+  showcase: PanelsTopLeft,
 };
 
 /** Finder's four (Covers … Gallery) end here; Coverly's two follow. */
 const FINDER_VIEWS = 4;
 
-function isViewId(v: string): v is ViewId {
-  return (VIEW_IDS as readonly string[]).includes(v);
-}
-
 /**
- * The six library views (spec §B.6). Wide windows get one segmented control
+ * The library views (spec §B.6; the Vitrina, tanda 3.3, in a library
+ * only). Wide windows get one segmented control
  * with a hairline between Finder's views and Coverly's; below 1180px the CSS
  * swaps it for a single `View ▾` menu. Both stay mounted and read the same
  * `prefs.view`, so whichever is shown is always in step.
  */
 export function ViewSwitcher() {
   const t = useT();
-  const view = useViewStore((s) => s.prefs.view);
+  // The Vitrina only in a library (tanda 3.3 K14).
+  const library = useLibraryStore((s) => Boolean(s.view?.library));
+  const views = viewsFor(library);
+  const view = shownView(
+    useViewStore((s) => s.prefs.view),
+    library,
+  );
   const setView = useViewStore((s) => s.setView);
   const mod = modKeyLabel();
   const shortcut = (n: number) => (mod === '⌘' ? `⌘${n}` : `Ctrl+${n}`);
@@ -64,7 +70,7 @@ export function ViewSwitcher() {
   // assistive tech reads. Both modifiers work (spec §B.6).
   const keys = (n: number) => `Meta+${n} Control+${n}`;
   const choose = (v: string) => {
-    if (isViewId(v)) setView(v);
+    if ((views as readonly string[]).includes(v)) setView(v as ViewId);
   };
   const Current = VIEW_ICONS[view];
 
@@ -76,7 +82,7 @@ export function ViewSwitcher() {
         value={view}
         onValueChange={choose}
       >
-        {VIEW_IDS.map((id, i) => {
+        {views.map((id, i) => {
           const Icon = VIEW_ICONS[id];
           const name = t(`layouts.${id}`);
           return (
@@ -122,7 +128,7 @@ export function ViewSwitcher() {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuRadioGroup value={view} onValueChange={choose}>
-            {VIEW_IDS.map((id, i) => {
+            {views.map((id, i) => {
               const Icon = VIEW_ICONS[id];
               return (
                 <Fragment key={id}>

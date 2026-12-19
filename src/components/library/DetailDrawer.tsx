@@ -29,6 +29,7 @@ import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { ArtWorkspace } from './ArtWorkspace';
+import { FavoriteStar } from './collections/FavoriteStar';
 import { PanelHero } from './PanelHero';
 import { DemoSection } from './game/DemoSection';
 import { DlcSection } from './game/DlcSection';
@@ -260,6 +261,7 @@ export function DetailDrawer({
         <h2 id="drawer-title" className="drawer-title" title={entry.name}>
           {entry.name}
         </h2>
+        <FavoriteStar entry={entry} variant="panel" />
         <Tip content={t(revealLabelKey())}>
           <Button
             variant="ghost"

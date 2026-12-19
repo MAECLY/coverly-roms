@@ -225,7 +225,7 @@ describe('OrganizeScreen', () => {
       'Handhelds',
       'Computers',
       'Arcade',
-      'Engines and fantasy consoles',
+      'Game engines',
     ]);
     for (const g of groups) {
       const inGroup = [...g.querySelectorAll('option')].map(

@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Chrono Trigger (USA).sfc</path>
+    <name>Chrono Trigger</name>
+    <favorite>true</favorite>
+  </game>
+  <game>
+    <path>./Super Metroid (USA).sfc</path>
+    <name>Super Metroid</name>
+  </game>
+  <game>
+    <path>./Tom &amp; Jerry (USA).sfc</path>
+    <name>Tom &amp; Jerry</name>
+    <favorite>true</favorite>
+  </game>
+</gameList>

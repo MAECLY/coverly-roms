@@ -1,0 +1,13 @@
+{
+  "version": "1.5",
+  "items": [
+    {
+      "path": "/storage/roms/gba/Metroid Fusion (USA).gba",
+      "label": "Metroid Fusion (USA)",
+      "core_path": "/cores/mgba_libretro.so",
+      "core_name": "mGBA",
+      "crc32": "DETECT",
+      "db_name": "Nintendo - Game Boy Advance.lpl"
+    }
+  ]
+}

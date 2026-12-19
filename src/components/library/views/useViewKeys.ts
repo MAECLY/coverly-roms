@@ -10,6 +10,7 @@ import {
   type TypeAhead,
 } from '@/lib/keyboardNav';
 import { titleWithoutRegions } from '@/lib/tileLabel';
+import { useSelectionStore } from '@/stores/selectionStore';
 
 export interface ViewKeysOptions {
   entries: readonly EntryView[];
@@ -93,6 +94,7 @@ export function useViewKeys(
       if (next === null || !entry) return;
       ev.preventDefault();
       o.onSelect(entry.id);
+      useSelectionStore.getState().setActiveIndex(next);
       o.scrollToIndex(next);
     };
 

@@ -40,12 +40,12 @@ describe('first-run copy', () => {
 });
 
 // The group of systems that bring their own engine or virtual console
-// (Doom, ScummVM, PICO-8, TIC-80…) has one name everywhere, the one the
-// research picked (docs/02-research/engine-group-names.md).
+// (Doom, ScummVM, PICO-8, TIC-80…) has one name everywhere, the one Miguel
+// chose (docs/02-research/engine-group-names.md).
 describe('engine group name', () => {
   const want = {
-    es: 'Motores y consolas de fantasía',
-    en: 'Engines and fantasy consoles',
+    es: 'Motores de juego',
+    en: 'Game engines',
   } as const;
   for (const [lang, catalog] of [
     ['es', es],

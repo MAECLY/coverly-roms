@@ -155,8 +155,8 @@ fn v1_file_with_games_migrates_without_losing_rows() {
     let version: i32 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 2);
-    assert_eq!(SCHEMA_VERSION, 2);
+    // A v1 file goes through every step up to the current schema.
+    assert_eq!(version, SCHEMA_VERSION);
     assert_eq!(count(conn, "SELECT count(*) FROM libraries"), 1);
     assert_eq!(count(conn, "SELECT count(*) FROM roots"), 1);
     assert_eq!(count(conn, "SELECT count(*) FROM games"), 3);
@@ -215,14 +215,14 @@ fn second_open_is_a_no_op() {
 }
 
 #[test]
-fn fresh_database_is_v2() {
+fn fresh_database_has_the_v2_tables() {
     let dir = tempfile::tempdir().unwrap();
     let db = LibraryDb::open(dir.path()).unwrap();
     let v: i32 = db
         .conn()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 2);
+    assert_eq!(v, SCHEMA_VERSION);
     assert!(has_column(db.conn(), "art_assets", "author"));
     assert!(LibraryDb::backups(dir.path()).is_empty());
 }
@@ -233,10 +233,11 @@ fn newer_file_is_refused() {
     {
         let conn = Connection::open(LibraryDb::path_in(dir.path())).unwrap();
         conn.execute_batch(SCHEMA_V1).unwrap();
-        conn.pragma_update(None, "user_version", 3).unwrap();
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
     }
     match LibraryDb::open(dir.path()) {
-        Err(LibraryDbError::Newer { found: 3 }) => {}
+        Err(LibraryDbError::Newer { found }) if found == SCHEMA_VERSION + 1 => {}
         other => panic!("expected Newer, got {:?}", other.map(|_| ())),
     }
 }

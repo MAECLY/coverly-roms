@@ -158,6 +158,30 @@ choose in the gallery is kept by the library, marked «Chosen», so a game on a
 drive that is not connected still shows its sheet and its art, read-only.
 MobyGames is not included (see [the legal note](../09-legal/igdb-mobygames.md)).
 
+**Collections.** Group games however you like. A collection is a label, never
+a copy: a game can be in as many as you want, and none of its files move.
+Add games from a game's menu, from the selection bar (⌘/Ctrl-click or
+Shift-click several, then «Add to collection…») or by dragging them onto a
+collection in the sidebar. Every change can be undone. **Favorites** (the star
+on a cover or in the sheet) and **Hidden** come with every library; hidden
+games leave every view, search and count until you turn on «Show hidden» in
+View options, or open Hidden itself. A **smart collection** is a saved filter:
+system, genre, region, language, year, location, players, missing art or
+favorite, with “any of” within a field and “is not”, and a live count while
+you edit it. «Save this filter as a collection» turns the filters you have on
+into one. Each collection keeps its own sort, and manual collections can be
+put in your own order. Games on a disconnected drive stay in their
+collections, greyed. Collections can be exported as Coverly JSON, an ES-DE
+custom collection or a RetroArch playlist, and imported back with a preview
+that shows how each game was matched. RetroArch and ES-DE favorites can be
+imported into Favorites.
+
+**The Showcase.** A view of the whole library in shelves: «Recently added»,
+«Favorites», «Missing cover» and one for each pinned collection. Add, remove
+and reorder shelves, each with its own sort. When the newest game of the
+first shelf has a background, it opens the page with its logo on it.
+Pinning a collection puts it in the sidebar and on the Showcase.
+
 **System icons.** Every system name in the app has its icon beside it: a plain
 silhouette of the hardware (from RetroArch's Monochrome theme, CC BY 4.0), or
 a short label where no neutral drawing exists.

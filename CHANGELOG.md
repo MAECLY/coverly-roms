@@ -10,6 +10,32 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **Collections.** Group games however you like; a collection is a label and
+  never moves a file. Add games from a game's menu, from the new selection
+  bar (⌘/Ctrl-click or Shift-click several) or by dragging them onto a
+  collection in the sidebar, which has a «Collections» tab and a «Pinned»
+  block. Every change can be undone. **Favorites** (a star on covers and in
+  the sheet) and **Hidden** come with every library; hidden games leave
+  every view, search and count unless «Show hidden» is on. **Smart
+  collections** are saved filters with “any of” within a field and “is not”,
+  and a live count while you edit them; «Save this filter as a collection»
+  makes one from the filters you have on. Each collection keeps its own sort,
+  and manual ones can be put in your own order. Group by collection is in
+  Covers, Details and Shelves. Export as Coverly JSON, an ES-DE custom
+  collection or a RetroArch playlist; import with a preview that shows how
+  each game was matched, and import RetroArch or ES-DE favorites into
+  Favorites. An export never replaces a file that is already there (it takes
+  a numbered name) and keeps hidden games; one «Undo» takes back a whole
+  import. Removing a location whose games are in collections asks first.
+  On the command line: `coverly library collection list`, `show`, `create`,
+  `add`, `remove`, `rename`, `delete` (asks first, or `--yes`), `undo` (by
+  the undo id a change prints), `export` (`--force` to replace files) and
+  `import`.
+- **The Showcase.** A library view in shelves: «Recently added», «Favorites»,
+  «Missing cover» and one per pinned collection, each with its own sort, added,
+  removed and reordered as you like (⌘7). The newest game with a background
+  opens the page with its logo.
+
 - **A sheet for every game.** Each game in the library has a sheet:
   developer, publisher, release date, genres, players, score, age ratings,
   series, languages and a description, each showing where it came from
@@ -149,6 +175,14 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   not fit go under «More»; the open tab always stays in the row (#74).
 
 ### Changed
+
+- **The library file moves to schema v3** for collections. An older build
+  refuses to open it; the backup taken before the migration stays at v2.
+- The group of Doom, ScummVM, PICO-8 and friends is now called «Game
+  engines» everywhere.
+- Filling missing art, in the app and with `coverly fill`, keeps art you
+  uploaded or picked without a link in the library: it counts as chosen and
+  is not replaced.
 
 - «Recent libraries» is now «Recent folders», under «Other folders».
 - SteamGridDB images keep SteamGridDB's own order: its API currently sends

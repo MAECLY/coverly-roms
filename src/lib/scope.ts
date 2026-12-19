@@ -21,7 +21,17 @@ export type Scope =
   | { kind: 'folder'; path: string; location?: number }
   /** One library location (library A.2 D46). */
   | { kind: 'location'; location: number }
-  | { kind: 'date'; bucket: DateBucket };
+  | { kind: 'date'; bucket: DateBucket }
+  /** One collection (tanda 3.3); its members come from `members`. */
+  | { kind: 'collection'; id: string }
+  /** «Añadidos recientemente»: first seen in the last 30 days (K6). */
+  | { kind: 'recent' };
+
+/** «Añadidos recientemente» reaches this far back (K6). */
+export const RECENT_DAYS = 30;
+
+/** A collection's members: entry ids of every revision of its games. */
+export type MembersOf = (id: string) => ReadonlySet<number> | undefined;
 
 const DAY = 86_400;
 
@@ -33,7 +43,12 @@ export function dateBucket(mtime: number, now: number): DateBucket {
   return 'older';
 }
 
-export function inScope(e: EntryView, scope: Scope, now: number): boolean {
+export function inScope(
+  e: EntryView,
+  scope: Scope,
+  now: number,
+  members?: MembersOf,
+): boolean {
   switch (scope.kind) {
     case 'all':
       return true;
@@ -53,6 +68,10 @@ export function inScope(e: EntryView, scope: Scope, now: number): boolean {
       return (e.location ?? 0) === scope.location;
     case 'date':
       return dateBucket(e.mtime, now) === scope.bucket;
+    case 'collection':
+      return members?.(scope.id)?.has(e.id) ?? false;
+    case 'recent':
+      return e.added !== undefined && e.added >= now - RECENT_DAYS * DAY;
   }
 }
 

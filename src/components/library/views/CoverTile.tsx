@@ -38,6 +38,8 @@ import { ArtStatusIcon } from '../ArtStatusIcon';
 import { ArtThumb } from '../ArtThumb';
 import { AwayBadge } from '../AwayBadge';
 import { useAwayLabel } from '../useAway';
+import { FavoriteStar } from '../collections/FavoriteStar';
+import { useCollectionMarks } from '../collections/marks';
 import { ChildThumb } from '../game/ChildThumb';
 
 /**
@@ -72,6 +74,11 @@ export interface CoverTileProps {
    * icons beside it; `fan` spreads the edges on hover and selection
    * (off under reduced motion, D17). */
   shelf?: { mode: ShelfAddons; fan: boolean } | undefined;
+  /** The DOM id when the game sits in two sections (K12); `entry-<id>`
+   * otherwise. */
+  domId?: string | undefined;
+  /** Its index in the view's entries, for a click on a second copy. */
+  index?: number | undefined;
 }
 
 /** Mono 11px: the advance of one character, in px (§8.2 chip). */
@@ -131,12 +138,18 @@ export function CoverTile({
   contentLine = false,
   isNew = false,
   shelf,
+  domId,
+  index,
 }: CoverTileProps): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
   // A game on a disconnected drive (library A.2 §9.1): greyed, with the
   // drive named for screen readers.
   const away = useAwayLabel(entry);
+  // Collections (tanda 3.3): the star, and «Oculto» when shown anyway.
+  const marks = useCollectionMarks();
+  const favorite = marks?.isFavorite(entry.id) ?? false;
+  const hidden = marks?.isHidden(entry.id) ?? false;
   // The library flag alone: every tile of a row keeps the row's height,
   // with or without a game behind it.
   const metrics = coverMetrics(size, contentLine);
@@ -224,6 +237,12 @@ export function CoverTile({
           />
         </span>
       )}
+      {marks && <FavoriteStar entry={entry} variant="tile" />}
+      {hidden && (
+        <span className="cover-tile__hidden">
+          {t('collections.hiddenMark')}
+        </span>
+      )}
       <span className="cover-tile__marks">
         <ArtStatusIcon media="cover" mark={entry.art.cover} />
         <ArtStatusIcon media="screenshot" mark={entry.art.screenshot} />
@@ -308,12 +327,15 @@ export function CoverTile({
   }
   return (
     <div
-      id={`entry-${entry.id}`}
+      id={domId ?? `entry-${entry.id}`}
       role="gridcell"
       aria-selected={selected}
       aria-colindex={colIndex}
       data-entry-id={entry.id}
+      data-entry-index={index}
       data-away={away === null ? undefined : ''}
+      data-favorite={favorite ? '' : undefined}
+      data-hidden={hidden ? '' : undefined}
       className={`cover-tile cover-tile--${size}`}
       style={
         {

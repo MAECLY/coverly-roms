@@ -2114,3 +2114,167 @@ pub async fn reveal_path(app: AppHandle, path: String) -> Result<(), IpcError> {
     })
     .await
 }
+
+// ------------------------------------------------------ collections (3.3)
+
+use crate::library::collections::{
+    CollectionChange, CollectionPatchIn, CollectionsView, ExportOptions, ExportReportView,
+    GameFactsView, ImportPreviewView, ImportTarget, ShelfInput,
+};
+
+/// Every collection and the Vitrina's shelves.
+#[tauri::command]
+pub async fn library_collections(app: AppHandle) -> Result<CollectionsView, IpcError> {
+    blocking(move || app.state::<AppState>().library_collections()).await
+}
+
+/// The facts smart rules read, by game id.
+#[tauri::command]
+pub async fn library_game_facts(app: AppHandle) -> Result<GameFactsView, IpcError> {
+    blocking(move || app.state::<AppState>().library_game_facts()).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn create_collection(
+    app: AppHandle,
+    name: String,
+    kind: String,
+    rule: Option<serde_json::Value>,
+    icon: Option<String>,
+    color: Option<String>,
+    games: Option<Vec<String>>,
+) -> Result<CollectionChange, IpcError> {
+    blocking(move || {
+        app.state::<AppState>().create_collection(
+            &name,
+            &kind,
+            rule.as_ref(),
+            icon,
+            color,
+            games.unwrap_or_default(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn update_collection(
+    app: AppHandle,
+    id: String,
+    patch: CollectionPatchIn,
+) -> Result<CollectionChange, IpcError> {
+    blocking(move || app.state::<AppState>().update_collection(&id, patch)).await
+}
+
+#[tauri::command]
+pub async fn delete_collection(app: AppHandle, id: String) -> Result<CollectionChange, IpcError> {
+    blocking(move || app.state::<AppState>().delete_collection(&id)).await
+}
+
+#[tauri::command]
+pub async fn set_collection_members(
+    app: AppHandle,
+    id: String,
+    add: Vec<String>,
+    remove: Vec<String>,
+) -> Result<CollectionChange, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_collection_members(&id, &add, &remove)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn order_collection(
+    app: AppHandle,
+    id: String,
+    games: Vec<String>,
+) -> Result<CollectionChange, IpcError> {
+    blocking(move || app.state::<AppState>().order_collection(&id, &games)).await
+}
+
+#[tauri::command]
+pub async fn order_collections(
+    app: AppHandle,
+    ids: Vec<String>,
+) -> Result<CollectionChange, IpcError> {
+    blocking(move || app.state::<AppState>().order_collections(&ids)).await
+}
+
+#[tauri::command]
+pub async fn convert_collection(
+    app: AppHandle,
+    id: String,
+    games: Vec<String>,
+) -> Result<CollectionChange, IpcError> {
+    blocking(move || app.state::<AppState>().convert_collection(&id, &games)).await
+}
+
+#[tauri::command]
+pub async fn set_showcase_shelves(
+    app: AppHandle,
+    shelves: Vec<ShelfInput>,
+) -> Result<CollectionChange, IpcError> {
+    blocking(move || app.state::<AppState>().set_showcase_shelves(shelves)).await
+}
+
+#[tauri::command]
+pub async fn undo_collection_change(
+    app: AppHandle,
+    undo: i64,
+) -> Result<CollectionsView, IpcError> {
+    blocking(move || app.state::<AppState>().undo_collection_change(undo)).await
+}
+
+#[tauri::command]
+pub async fn export_collections(
+    app: AppHandle,
+    ids: Vec<String>,
+    format: String,
+    dest: String,
+    options: Option<ExportOptions>,
+) -> Result<ExportReportView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>().export_collections(
+            &ids,
+            &format,
+            &dest,
+            options.unwrap_or_default(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn preview_collection_import(
+    app: AppHandle,
+    path: String,
+    format: String,
+) -> Result<ImportPreviewView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .preview_collection_import(&path, &format)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apply_collection_import(
+    app: AppHandle,
+    token: String,
+    targets: Vec<ImportTarget>,
+) -> Result<CollectionChange, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .apply_collection_import(&token, &targets)
+    })
+    .await
+}
+
+/// How many collections hold games of a location (the removal note).
+#[tauri::command]
+pub async fn location_collection_count(app: AppHandle, id: String) -> Result<usize, IpcError> {
+    blocking(move || app.state::<AppState>().location_collection_count(&id)).await
+}

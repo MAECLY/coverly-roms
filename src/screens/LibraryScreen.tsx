@@ -29,6 +29,7 @@ import { GalleryView } from '@/components/library/views/GalleryView';
 import { MountsView } from '@/components/library/views/MountsView';
 import { QuickLook } from '@/components/library/views/QuickLook';
 import { ShelvesView } from '@/components/library/views/ShelvesView';
+import { ShowcaseView } from '@/components/library/views/ShowcaseView';
 import type { ViewContent, ViewProps } from '@/components/library/views/types';
 import { MiniPlayer } from '@/components/media/MiniPlayer';
 import { ReportsPanel } from '@/components/reports/ReportsPanel';
@@ -44,7 +45,7 @@ import { hasContent as gamesHaveContent } from '@/lib/addonSummary';
 import { ensureContentColumns } from '@/lib/detailsColumns';
 import { isTyping } from '@/lib/keyboard';
 import { newChildren } from '@/lib/seen';
-import { inspectorDocked, type ViewId } from '@/lib/viewPrefs';
+import { inspectorDocked, shownView, type ViewId } from '@/lib/viewPrefs';
 import { useFilterStore } from '@/stores/filterStore';
 import { useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
@@ -52,6 +53,20 @@ import { useNavStore } from '@/stores/navStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
 import { useVisibleEntries } from '@/stores/useVisibleEntries';
+import {
+  collectionCount,
+  useCollectionsStore,
+  useCollectionsSync,
+} from '@/stores/collectionsStore';
+import { CollectionHeader } from '@/components/library/collections/CollectionHeader';
+import { CollectionsGrid } from '@/components/library/collections/CollectionsGrid';
+import { useManualReorder } from '@/components/library/collections/useManualReorder';
+import { CollectionsDialogs } from '@/components/library/collections/CollectionsDialogs';
+import { CollectionsSurface } from '@/components/library/collections/CollectionsSurface';
+import { CollectionMarksContext } from '@/components/library/collections/marks';
+import { useMarks } from '@/components/library/collections/useMarks';
+import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
+import { useCollectionSortSync } from '@/stores/useCollectionSort';
 import { useViewStore } from '@/stores/viewStore';
 import { awayLocations, duplicatesRoot, viewOffline } from '@/lib/locations';
 
@@ -70,7 +85,19 @@ export function LibraryScreen() {
     counts,
     shownCounts,
     byEntry,
+    membership,
   } = useVisibleEntries();
+  const collections = useCollectionsStore((s) => s.collections);
+  useCollectionSortSync();
+  const gridOpen = useCollectionsUiStore((s) => s.gridOpen);
+  // «Ver todas» belongs to this library session.
+  useEffect(
+    () => () => useCollectionsUiStore.getState().setGridOpen(false),
+    [],
+  );
+  const showHidden = useCollectionsStore((s) => s.showHidden);
+  const marks = useMarks(view, byEntry, membership);
+  useCollectionsSync(view);
   const scope = useViewStore((s) => s.scope);
   // «Complementos sin juego base» is a list, whatever the view mode (D13).
   const orphansOpen = scope.kind === 'orphans' && orphans.length > 0;
@@ -80,6 +107,11 @@ export function LibraryScreen() {
   const fullSheet = useViewStore((s) => s.fullSheet);
   const closeFullSheet = useViewStore((s) => s.closeFullSheet);
   const sort = useViewStore((s) => s.sort);
+  const openCollection =
+    scope.kind === 'collection'
+      ? collections.find((c) => c.id === scope.id)
+      : undefined;
+  const reorder = useManualReorder(openCollection, membership, sort.key);
   const toggleSort = useViewStore((s) => s.toggleSort);
   const openDrawer = useViewStore((s) => s.openDrawer);
   const closeDrawer = useViewStore((s) => s.closeDrawer);
@@ -118,6 +150,7 @@ export function LibraryScreen() {
     prefs,
     setPrefs,
     enabled: overlay === 'none' && previewId === null,
+    library: Boolean(view?.library),
   });
 
   // Each library opens with its own view prefs (or the last ones used).
@@ -256,6 +289,8 @@ export function LibraryScreen() {
     fresh,
     onOpenVersion,
     onOpenChild,
+    membership,
+    now,
   };
   const list = {
     entries: visible,
@@ -325,7 +360,7 @@ export function LibraryScreen() {
     );
   } else {
     content = renderView(
-      prefs.view,
+      shownView(prefs.view, Boolean(view.library)),
       {
         ...list,
         sections,
@@ -413,73 +448,111 @@ export function LibraryScreen() {
           });
         }}
       />
-      <div className="library-body">
-        <Sidebar
-          key={view.generation}
-          view={view}
-          games={games}
-          orphans={orphans.length}
-          now={now}
-        />
-        <main className="library-main">
-          {away.length > 0 && <OfflineBanner away={away} />}
-          <UpdateBanner />
-          {/* «Mostrar juegos que» above the views (D14, Q5); the orphans
+      <CollectionMarksContext.Provider value={marks}>
+        <div className="library-body">
+          <Sidebar
+            key={view.generation}
+            view={view}
+            games={games}
+            orphans={orphans.length}
+            now={now}
+            {...(view.library
+              ? { collections: { list: collections, membership, showHidden } }
+              : {})}
+          />
+          <main className="library-main">
+            {away.length > 0 && <OfflineBanner away={away} />}
+            <UpdateBanner />
+            {/* «Mostrar juegos que» above the views (D14, Q5); the orphans
               list is add-ons, not games, so it has no chips. */}
-          {!orphansOpen && (
-            <ContentFilters
-              counts={contentCounts}
-              shown={visibleGames.length}
-            />
-          )}
-          {filtersOpen && <FilterPanel view={view} facets={facets} />}
-          <div
-            ref={contentRef}
-            className="library-content"
-            data-offline={offline ? '' : undefined}
-            // Under the full sheet the view is out of reach (tanda B §8.3).
-            aria-hidden={sheetEntry ? true : undefined}
-            inert={sheetEntry ? true : undefined}
-          >
-            {content}
-          </div>
-          {sheetEntry && (
-            <GameSheet
-              key={`${view.generation}:${sheetEntry.id}`}
+            {!orphansOpen && (
+              <ContentFilters
+                counts={contentCounts}
+                shown={visibleGames.length}
+              />
+            )}
+            {filtersOpen && <FilterPanel view={view} facets={facets} />}
+            {openCollection && !gridOpen && (
+              <CollectionHeader
+                collection={openCollection}
+                view={view}
+                count={collectionCount(openCollection, membership, showHidden)}
+                games={membership.games.get(openCollection.id) ?? []}
+              />
+            )}
+            {gridOpen && view.library && (
+              <CollectionsGrid
+                view={view}
+                collections={collections}
+                membership={membership}
+              />
+            )}
+            <div
+              hidden={gridOpen && view.library ? true : undefined}
+              ref={contentRef}
+              className="library-content"
+              data-offline={offline ? '' : undefined}
+              // Under the full sheet the view is out of reach (tanda B §8.3).
+              aria-hidden={sheetEntry ? true : undefined}
+              inert={sheetEntry ? true : undefined}
+            >
+              <CollectionsSurface
+                view={view}
+                visible={visible}
+                byEntry={byEntry}
+                membership={membership}
+                collections={collections}
+                scope={scope}
+                multi={MULTI_VIEWS.has(
+                  shownView(prefs.view, Boolean(view.library)),
+                )}
+                onReorder={reorder?.onReorder}
+                onStep={reorder?.onStep}
+              >
+                {content}
+              </CollectionsSurface>
+            </div>
+            {sheetEntry && (
+              <GameSheet
+                key={`${view.generation}:${sheetEntry.id}`}
+                view={view}
+                entry={sheetEntry}
+                onClose={closeSheet}
+                onEditArt={(media) => {
+                  // The art workspace lives in the panel: back to the view
+                  // with the panel open on that slot.
+                  closeFullSheet();
+                  onOpenArt(sheetEntry.id, media);
+                }}
+              />
+            )}
+          </main>
+          {/* The full sheet takes the panel's room too: the panel would only
+            repeat the same facts beside it. */}
+          {(docked || drawerOpen) && selected && !sheetEntry && (
+            <DetailDrawer
               view={view}
-              entry={sheetEntry}
-              onClose={closeSheet}
-              onEditArt={(media) => {
-                // The art workspace lives in the panel: back to the view
-                // with the panel open on that slot.
-                closeFullSheet();
-                onOpenArt(sheetEntry.id, media);
+              entry={selected}
+              game={byEntry.get(selected.id)}
+              docked={docked}
+              workspaceMedia={workspaceMedia}
+              fresh={fresh}
+              onClose={() => {
+                // Docked, the close button undocks the pane. Either way the
+                // button that held the focus is gone: the view takes it back.
+                if (docked) setPrefs({ inspector: false });
+                closeDrawer();
+                document
+                  .querySelector<HTMLElement>(
+                    '.library-content [data-view-root]',
+                  )
+                  ?.focus();
               }}
             />
           )}
-        </main>
-        {/* The full sheet takes the panel's room too: the panel would only
-            repeat the same facts beside it. */}
-        {(docked || drawerOpen) && selected && !sheetEntry && (
-          <DetailDrawer
-            view={view}
-            entry={selected}
-            game={byEntry.get(selected.id)}
-            docked={docked}
-            workspaceMedia={workspaceMedia}
-            fresh={fresh}
-            onClose={() => {
-              // Docked, the close button undocks the pane. Either way the
-              // button that held the focus is gone: the view takes it back.
-              if (docked) setPrefs({ inspector: false });
-              closeDrawer();
-              document
-                .querySelector<HTMLElement>('.library-content [data-view-root]')
-                ?.focus();
-            }}
-          />
-        )}
-      </div>
+        </div>
+        {view.library && <CollectionsDialogs view={view} games={games} />}
+      </CollectionMarksContext.Provider>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}
       {!((docked || drawerOpen) && selected && !sheetEntry) && (
@@ -524,6 +597,14 @@ export function LibraryScreen() {
   );
 }
 
+/** The views that take ⌘/Shift-click and ⌘A (tanda 3.3 K17). */
+const MULTI_VIEWS: ReadonlySet<ViewId> = new Set<ViewId>([
+  'covers',
+  'details',
+  'shelves',
+  'showcase',
+]);
+
 /** The library view for `prefs.view`; Details also sorts and sizes columns. */
 function renderView(
   id: ViewId,
@@ -543,5 +624,7 @@ function renderView(
       return <MountsView {...props} />;
     case 'shelves':
       return <ShelvesView {...props} />;
+    case 'showcase':
+      return <ShowcaseView {...props} />;
   }
 }

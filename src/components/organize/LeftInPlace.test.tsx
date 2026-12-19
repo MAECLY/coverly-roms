@@ -89,7 +89,7 @@ describe('LeftInPlace', () => {
       'Portátiles',
       'Ordenadores',
       'Recreativas',
-      'Motores y consolas de fantasía',
+      'Motores de juego',
     ]);
     // Sorted by name inside a group; no icon, no count in the labels.
     expect(

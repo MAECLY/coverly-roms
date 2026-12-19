@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -148,11 +148,75 @@ CREATE INDEX IF NOT EXISTS art_assets_game ON art_assets (game_id);
 CREATE INDEX IF NOT EXISTS game_fields_game ON game_fields (game_id);
 ";
 
+/// v2 → v3 (tanda 3.3 spec §6.1): collections (manual, smart and the two
+/// system ones), their members by stable game id, the Vitrina shelves and
+/// the collection undo log. Only adds. System rows keep a control
+/// character in `name_norm`, so a user collection typed «favorites» never
+/// clashes with them (a validated name has no control character).
+pub(crate) const SCHEMA_V3: &str = "
+CREATE TABLE IF NOT EXISTS collections (
+  id             TEXT PRIMARY KEY,
+  library_id     TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  kind           TEXT NOT NULL CHECK (kind IN ('manual','smart','system')),
+  system_key     TEXT CHECK (system_key IN ('favorites','hidden')),
+  name           TEXT NOT NULL,
+  name_norm      TEXT NOT NULL,
+  icon           TEXT,
+  color          TEXT,
+  cover_game_id  TEXT REFERENCES games(id) ON DELETE SET NULL,
+  sort_field     TEXT NOT NULL DEFAULT 'name',
+  sort_dir       TEXT NOT NULL DEFAULT 'asc',
+  rule_json      TEXT,
+  pinned         INTEGER NOT NULL DEFAULT 0,
+  position       INTEGER NOT NULL,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  CHECK ((kind = 'system') = (system_key IS NOT NULL)),
+  CHECK ((kind = 'smart') = (rule_json IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS collections_name ON collections (library_id, name_norm);
+CREATE UNIQUE INDEX IF NOT EXISTS collections_system ON collections (library_id, system_key) WHERE system_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS collection_members (
+  collection_id  TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  game_id        TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  position       INTEGER,
+  added_at       INTEGER NOT NULL,
+  PRIMARY KEY (collection_id, game_id)
+);
+CREATE INDEX IF NOT EXISTS collection_members_game ON collection_members (game_id);
+
+CREATE TABLE IF NOT EXISTS showcase_shelves (
+  library_id     TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  key            TEXT NOT NULL,
+  collection_id  TEXT REFERENCES collections(id) ON DELETE CASCADE,
+  sort_field     TEXT NOT NULL,
+  sort_dir       TEXT NOT NULL,
+  position       INTEGER NOT NULL,
+  PRIMARY KEY (library_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS collection_undo (
+  id             INTEGER PRIMARY KEY,
+  library_id     TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  at             INTEGER NOT NULL,
+  op             TEXT NOT NULL,
+  collection_id  TEXT,
+  before_json    TEXT
+);
+
+INSERT OR IGNORE INTO collections (id, library_id, kind, system_key, name, name_norm, position, created_at, updated_at)
+  SELECT lower(hex(randomblob(16))), id, 'system', 'favorites', '', char(1) || 'favorites', 0, strftime('%s','now'), strftime('%s','now') FROM libraries;
+INSERT OR IGNORE INTO collections (id, library_id, kind, system_key, name, name_norm, position, created_at, updated_at)
+  SELECT lower(hex(randomblob(16))), id, 'system', 'hidden', '', char(1) || 'hidden', 1, strftime('%s','now'), strftime('%s','now') FROM libraries;
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
         0 => Some(SCHEMA_V1),
         1 => Some(SCHEMA_V2),
+        2 => Some(SCHEMA_V3),
         _ => None,
     }
 }

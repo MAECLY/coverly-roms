@@ -9,6 +9,16 @@ import {
 import { useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { Alert } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Tip } from '@/components/library/Tip';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
@@ -84,6 +94,24 @@ export function LibraryBlock({
    * left), or was opened again as a tour. */
   const [guide, setGuide] = useState<'kept' | 'tour' | null>(null);
   /** «Actualizar ruta» of this location with this folder (A.2 D48). */
+  // Removing a location drops its games from collections (tanda 3.3
+  // Q-K4): when it would, say how many first. When the count cannot be
+  // read, ask anyway (`count: null`): never remove without asking when
+  // collections might lose games.
+  const [removing, setRemoving] = useState<{
+    root: LibraryRoot;
+    count: number | null;
+  } | null>(null);
+  async function askRemove(root: LibraryRoot) {
+    let count: number | null;
+    try {
+      count = await (await getBackend()).locationCollectionCount(root.id);
+    } catch {
+      count = null;
+    }
+    if (count === 0) await store().removeRoot(root.id);
+    else setRemoving({ root, count });
+  }
   const [updating, setUpdating] = useState<{
     root: LibraryRoot;
     path: string;
@@ -280,7 +308,7 @@ export function LibraryBlock({
             void withFolder(async (path) => setUpdating({ root, path }))
           }
           onPick={(root, path) => void store().pick(root.id, path)}
-          onRemove={(root) => void store().removeRoot(root.id)}
+          onRemove={(root) => void askRemove(root)}
         />
       </div>
       <ChangeError error={error} />
@@ -325,6 +353,47 @@ export function LibraryBlock({
         </Button>
       </div>
       <div className="-mt-2">{guideLink}</div>
+      <AlertDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('start.library.removeTitle', {
+                name:
+                  removing?.root.label ?? shortPath(removing?.root.path ?? ''),
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {removing &&
+                (removing.count === null
+                  ? t('collections.removeLocationUnknown')
+                  : removing.count === 1
+                    ? t('collections.removeLocationOne')
+                    : t('collections.removeLocation', {
+                        count: removing.count,
+                      }))}{' '}
+              {t('start.library.removeBody')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('collections.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const id = removing?.root.id;
+                setRemoving(null);
+                if (id) void store().removeRoot(id);
+              }}
+            >
+              {t('start.library.removeConfirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {updating && (
         <UpdatePathDialog
           open

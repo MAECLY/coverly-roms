@@ -6495,3 +6495,540 @@ time {
   color: var(--cr-text-secondary);
   font: var(--cr-type-app-caption);
 }
+
+/* Collections (tanda 3.3 §9.1): the favourite star on a tile shows when
+   on, and on hover or selection otherwise; filled in the text colour. */
+.favorite-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: var(--cr-radius-full);
+  background: transparent;
+  color: var(--cr-text-secondary);
+  cursor: pointer;
+  transition:
+    color 150ms ease-out,
+    background-color 150ms ease-out,
+    opacity 150ms ease-out;
+}
+.favorite-star:hover {
+  color: var(--cr-text);
+  background: color-mix(in srgb, var(--cr-text) 8%, transparent);
+}
+.favorite-star--on {
+  color: var(--cr-text);
+}
+.favorite-star[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.favorite-star--tile {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  z-index: 1;
+  background: color-mix(in srgb, var(--cr-surface) 88%, transparent);
+  box-shadow: 0 0 0 1px var(--cr-border);
+  opacity: 0;
+}
+.favorite-star--tile.favorite-star--on,
+.cover-tile:hover .favorite-star--tile,
+.cover-tile[aria-selected='true'] .favorite-star--tile {
+  opacity: 1;
+}
+.cover-tile__hidden {
+  position: absolute;
+  bottom: 0.375rem;
+  left: 0.375rem;
+  padding: 0.0625rem 0.375rem;
+  border-radius: var(--cr-radius-full);
+  background: color-mix(in srgb, var(--cr-surface) 88%, transparent);
+  box-shadow: 0 0 0 1px var(--cr-border);
+  color: var(--cr-text-secondary);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+.cover-tile[data-hidden] .cover-tile__art .art-thumb {
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .favorite-star {
+    transition: none;
+  }
+}
+
+/* A collection's icon with its colour swatch (§6.4). */
+.collection-glyph {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--cr-text-secondary);
+}
+.collection-glyph__swatch {
+  position: absolute;
+  right: -0.1875rem;
+  bottom: -0.125rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: var(--cr-radius-full);
+  box-shadow: 0 0 0 1.5px var(--cr-surface);
+}
+
+/* Icon and colour choices in the collection dialog. */
+.collection-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-md);
+  color: var(--cr-text-secondary);
+  cursor: pointer;
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out;
+}
+.collection-choice:hover {
+  background: var(--cr-hover);
+}
+.collection-choice:has(input:checked) {
+  border-color: var(--cr-accent);
+  background: color-mix(in srgb, var(--cr-accent) 10%, transparent);
+  color: var(--cr-text);
+}
+.collection-choice:has(input:focus-visible) {
+  outline: var(--cr-border-width-focus) solid var(--cr-ring);
+  outline-offset: 2px;
+}
+.collection-choice__swatch {
+  width: 1rem;
+  height: 1rem;
+  border-radius: var(--cr-radius-full);
+}
+.collection-choice--none .collection-choice__swatch {
+  border: 1px dashed var(--cr-border-strong);
+}
+
+/* «Añadir a colección…» (§9.6). */
+.add-to__list {
+  display: grid;
+  max-height: 18rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.add-to__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--cr-control-sm);
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--cr-radius-sm);
+  cursor: default;
+}
+.add-to__row[data-active] {
+  background: var(--cr-hover);
+}
+.add-to__row--new {
+  color: var(--cr-text-secondary);
+}
+.add-to__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.add-to__box {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--cr-border-strong);
+  border-radius: var(--cr-radius-sm);
+}
+.add-to__box--on {
+  border-color: var(--cr-primary);
+  background: var(--cr-primary);
+  color: var(--primary-foreground);
+}
+.add-to__empty {
+  padding: 0.5rem;
+  color: var(--cr-text-secondary);
+}
+
+/* The selection bar (K17), over the bottom of the central area. */
+.collections-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.collections-surface > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.selection-bar {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.375rem 0.5rem 0.375rem 0.875rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-lg);
+  background: var(--cr-surface-raised);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+  transform: translateX(-50%);
+}
+.selection-bar__count {
+  margin-right: 0.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dragging games (K19): the label under the pointer and the rows. */
+.drag-label {
+  position: fixed;
+  z-index: 60;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-full);
+  background: var(--cr-surface-raised);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.16);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.drag-label[data-refused] {
+  color: var(--cr-text-secondary);
+}
+[data-collection-drop][data-drop-over='accepts'] {
+  border-radius: var(--cr-radius-md);
+  box-shadow: inset 0 0 0 2px var(--cr-accent);
+}
+[data-collection-drop][data-drop-over='refused'] {
+  cursor: no-drop;
+  opacity: 0.6;
+}
+[data-entry-id][data-drop-over='accepts'] {
+  box-shadow: inset 0 0 0 2px var(--cr-accent);
+}
+
+/* Rule editor (§9.5): field, operator, values, remove on one line. */
+.rule-row {
+  display: grid;
+  grid-template-columns: 8.5rem 6.5rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+}
+.rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  height: var(--cr-control-sm);
+  padding: 0 0.25rem 0 0.5rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-full);
+  background: var(--cr-surface-raised);
+  font-size: 0.8125rem;
+}
+.rule-chip__remove {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: var(--cr-radius-full);
+  color: var(--cr-text-secondary);
+}
+.rule-chip__remove:hover {
+  background: var(--cr-hover);
+  color: var(--cr-text);
+}
+.rule-chip__remove:focus-visible {
+  outline: 2px solid var(--cr-ring);
+  outline-offset: 1px;
+}
+
+/* «Ver todas» (§9.3): the collections as tiles over the central area. */
+.collections-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 1.5rem;
+}
+.collections-grid__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 1rem 1.5rem 0.75rem;
+}
+.collections-grid__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: 1.25rem 1rem;
+  margin: 0;
+  padding: 0.5rem 1.5rem;
+  list-style: none;
+}
+.collection-tile {
+  position: relative;
+}
+.collection-tile__open {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  border-radius: var(--cr-radius-md);
+}
+.collection-tile__open:focus-visible {
+  outline: 2px solid var(--cr-ring);
+  outline-offset: 3px;
+}
+.collection-tile__art {
+  display: grid;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-md);
+  background: var(--cr-surface-sunken);
+  transition: border-color var(--cr-duration-fast, 120ms) ease;
+}
+.collection-tile__art[data-mosaic] {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 1px;
+  background: var(--cr-border);
+}
+.collection-tile__art > * {
+  min-width: 0;
+  min-height: 0;
+}
+.collection-tile__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.collection-tile__blank {
+  background: var(--cr-surface-sunken);
+}
+.collection-tile__art[data-empty] {
+  place-items: center;
+  border-style: dashed;
+  background: transparent;
+}
+.collection-tile__empty {
+  padding: 0 1rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--cr-text-secondary);
+}
+.collection-tile__open:hover .collection-tile__art {
+  border-color: var(--cr-border-strong);
+}
+.collection-tile[data-drop-over='accepts'] .collection-tile__art {
+  border-color: var(--cr-accent);
+  box-shadow: 0 0 0 1px var(--cr-accent);
+}
+.collection-tile__name {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  margin-top: 0.25rem;
+  padding-right: 1.75rem;
+  font-weight: 600;
+}
+.collection-tile__count {
+  font-size: 0.8125rem;
+  color: var(--cr-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.collection-tile__menu {
+  position: absolute;
+  right: -0.25rem;
+  bottom: 1.125rem;
+}
+
+/* An open collection (§9.4). */
+.collection-header {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.75rem 1.25rem 0.5rem;
+  border-bottom: 1px solid var(--cr-border);
+}
+.collection-header__row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.collection-header__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.collection-header__count {
+  flex-shrink: 0;
+  font-size: 0.8125rem;
+  color: var(--cr-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.collection-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.collection-header__rules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  font-size: 0.8125rem;
+}
+.collection-header__clauses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.collection-header__clauses > li {
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-full);
+  background: var(--cr-surface-raised);
+}
+
+/* The Vitrina (tanda 3.3 §9.7): a hero band, then the shelves. */
+.showcase {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.showcase-hero {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--cr-border);
+}
+.showcase-hero .game-sheet__hero.drawer-hero {
+  max-height: 40vh;
+  aspect-ratio: 16 / 9;
+}
+@media (max-height: 760px) {
+  .showcase-hero .game-sheet__hero.drawer-hero {
+    max-height: 30vh;
+  }
+}
+.showcase-hero__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  padding: 0.75rem 1.5rem;
+}
+.showcase-hero__title {
+  margin: 0;
+  min-width: 0;
+  font: var(--cr-type-app-heading);
+  letter-spacing: -0.01em;
+}
+.showcase-hero__meta {
+  font-size: 0.8125rem;
+  color: var(--cr-text-secondary);
+}
+.showcase-hero__open {
+  margin-left: auto;
+  align-self: center;
+}
+.showcase__shelves {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.showcase__empty {
+  margin: 0;
+  padding: 2rem 1.5rem 0.5rem;
+  color: var(--cr-text-secondary);
+}
+.showcase__add {
+  flex-shrink: 0;
+  padding: 0.25rem 1rem 0.5rem;
+  border-top: 1px solid var(--cr-border);
+}
+.shelf__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0 1.5rem;
+  color: var(--cr-text-secondary);
+  font-size: 0.875rem;
+}
+
+/* Import preview (K21): what matched, how, and what did not. */
+.import-list {
+  display: grid;
+  gap: 0.5rem;
+}
+.import-list__items {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.import-list__items--missing > li {
+  padding: 0.25rem 0.5rem;
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--cr-radius-sm);
+  cursor: pointer;
+}
+.import-item:hover {
+  background: var(--cr-hover);
+}
+.import-item__method {
+  font-size: 0.75rem;
+  color: var(--cr-text-secondary);
+}
+.import-item__method[data-method='name'] {
+  color: var(--cr-manila-text);
+}

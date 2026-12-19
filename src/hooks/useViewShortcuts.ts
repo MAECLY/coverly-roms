@@ -11,7 +11,11 @@ import {
 import { useViewerStore } from '@/stores/viewerStore';
 
 /** Views with a cover size slider (spec §B.4.1). */
-const SIZED_VIEWS: ReadonlySet<ViewId> = new Set(['covers', 'shelves']);
+const SIZED_VIEWS: ReadonlySet<ViewId> = new Set([
+  'covers',
+  'shelves',
+  'showcase',
+]);
 const INSPECTOR_SET: ReadonlySet<ViewId> = new Set(INSPECTOR_VIEWS);
 const ALL_VIEWS: ReadonlySet<ViewId> = new Set(VIEW_IDS);
 /** Accumulated wheel delta, in px, per size stop. */
@@ -28,6 +32,8 @@ export interface ViewShortcutOptions {
   /** False while something owns the keyboard (an overlay, the art
    * workspace). The Extras media viewer always disables it while open. */
   enabled?: boolean;
+  /** A library: ⌘7 opens the Vitrina (tanda 3.3 K14); not in a folder. */
+  library?: boolean;
 }
 
 /** Text entry, where ⌘+ / ⌘− / ⌘0 / ⌘I may mean something to the field. */
@@ -82,13 +88,14 @@ export function useViewShortcuts({
   prefs,
   setPrefs,
   enabled = true,
+  library = false,
 }: ViewShortcutOptions): void {
   // Several stops can land between two renders (one wheel burst), so the
   // handlers step from the size they last asked for, not a stale render.
-  const latest = useRef({ prefs, setPrefs, enabled });
+  const latest = useRef({ prefs, setPrefs, enabled, library });
   useEffect(() => {
-    latest.current = { prefs, setPrefs, enabled };
-  }, [prefs, setPrefs, enabled]);
+    latest.current = { prefs, setPrefs, enabled, library };
+  }, [prefs, setPrefs, enabled, library]);
 
   useEffect(() => {
     let wheelAcc = 0;
@@ -120,6 +127,7 @@ export function useViewShortcuts({
       const view = ev.shiftKey ? null : viewForKey(ev);
       if (view !== null) {
         if (!active(ALL_VIEWS)) return;
+        if (view === 'showcase' && !latest.current.library) return;
         ev.preventDefault();
         const cur = latest.current;
         if (view === cur.prefs.view) return;

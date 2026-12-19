@@ -391,3 +391,59 @@ fn fill_help_names_the_key_variable() {
             .and(contains("--sources")),
     );
 }
+
+/// An upload kept by the library (no link to fetch again) is pinned by
+/// `coverly fill` and written from the library's store (tanda 3.3 §12.2).
+#[test]
+fn fill_uses_library_upload_pin() {
+    use coverly_core::library::art_store::{keep, KeptArt};
+    use coverly_core::library::LibraryDb;
+    use coverly_core::profiles::Media;
+    use coverly_core::volumes::OsVolumeResolver;
+
+    let f = fixture();
+    let library_dir = f.data.path().join("library");
+    let lib_cmd = |args: &[&str]| {
+        let mut cmd = common::coverly();
+        cmd.arg("library")
+            .arg("--library-dir")
+            .arg(&library_dir)
+            .args(args);
+        cmd
+    };
+    lib_cmd(&["create", "--name", "Mi biblioteca", "--location"])
+        .arg(f.lib.path().join("ROMS"))
+        .assert()
+        .success();
+    lib_cmd(&["scan"]).assert().success();
+    let mut db = LibraryDb::open_existing(&library_dir).unwrap().unwrap();
+    let root = db.roots(&OsVolumeResolver).unwrap()[0].id.clone();
+    let ids = db.game_ids_by_path(&root).unwrap();
+    let (game, _) = ids
+        .iter()
+        .find(|(rel, _)| rel.ends_with("001 Golden Sun.gba"))
+        .map(|(_, v)| v.clone())
+        .expect("the library scan found the game");
+    // A square upload, unlike the 5:7 libretro box art the server has.
+    let sha1 = keep(&library_dir, &png_bytes(300, 300), "png").unwrap();
+    db.choose_art(
+        &game,
+        &KeptArt::stored(Media::Cover, &sha1, "png", "upload"),
+        1_000,
+    )
+    .unwrap();
+    drop(db);
+    fill(&f)
+        .arg("--apply")
+        .assert()
+        .success()
+        .stdout(contains("filled 1"));
+    let (w, h) = probe_dimensions(&fs::read(cover(&f)).unwrap()).unwrap();
+    assert_eq!(w, h, "the upload was written, not the libretro art");
+    assert_eq!(
+        f.server.hits(
+            "/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Golden%20Sun%20(USA%2C%20Europe).png"
+        ),
+        0
+    );
+}

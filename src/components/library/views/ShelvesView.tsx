@@ -1,3 +1,9 @@
+import {
+  anchorIndex,
+  entryDomId,
+  firstIndexOf,
+  useSelectionStore,
+} from '@/stores/selectionStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   useCallback,
@@ -11,6 +17,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -34,7 +41,9 @@ import { hasFreshChild } from '@/lib/games';
 import { groupEntries, sectionLabel, type Section } from '@/lib/grouping';
 import { nearestByLeft } from '@/lib/keyboardNav';
 import {
+  EMPTY_SHELF_STRIP_H,
   SHELF_LIMIT,
+  emptyShelfHeight,
   seeAllTarget,
   shelfBoxWidth,
   shelfDlc,
@@ -98,7 +107,28 @@ interface ShelfProps {
   addons: ShelfAddons;
   /** Edges fan out on hover and selection (no reduced motion). */
   fan: boolean;
+  /** id → first index in `entries` (a game may sit on two shelves). */
+  indexOf: ReadonlyMap<number, number>;
+  /** The Vitrina's additions, if any. */
+  extras: ShelfExtras | undefined;
 }
+
+/** What the Vitrina adds to Estantes (tanda 3.3 K14): its own shelves,
+ * kept even when empty, with a menu in each header. */
+export interface ShelfExtras {
+  /** The grid's name. */
+  label: string;
+  /** Beside «Ver todo» in shelf `index`'s header. */
+  header(section: Section, index: number): ReactNode;
+  /** The line an empty shelf shows. */
+  empty(section: Section): string;
+  /** Alt+↑/↓ on the grid: move the active shelf. */
+  onMove?(index: number, dir: -1 | 1): void;
+}
+
+export type ShelvesViewProps = ViewProps & {
+  shelfExtras?: ShelfExtras | undefined;
+};
 
 /** One shelf: the shelf-rule header with its "See all", over a strip of
  *  tiles that scrolls sideways on its own and is virtualised. */
@@ -121,7 +151,11 @@ function Shelf({
   content,
   addons,
   fan,
+  indexOf,
+  extras,
 }: ShelfProps) {
+  // Multiple selection (tanda 3.3 K17).
+  const multi = useSelectionStore((st) => st.selected);
   const t = useT();
   const locale = useContext(LocaleContext);
   const contentLine = content?.line === true;
@@ -203,6 +237,7 @@ function Shelf({
         rowIndex={shelfIndex * 2}
         style={{ position: 'relative', height: SECTION_ROW_H }}
       >
+        {extras?.header(section, shelfIndex)}
         <Button
           variant="link"
           size="sm"
@@ -224,9 +259,17 @@ function Shelf({
         // Chromium (WebView2) makes a scroller with no focusable child a
         // Tab stop; the grid owns focus, so the strip never takes it.
         tabIndex={-1}
-        style={{ height: metrics.tileH + 2 * GAP }}
+        style={{
+          height:
+            cells === 0 && extras
+              ? EMPTY_SHELF_STRIP_H
+              : metrics.tileH + 2 * GAP,
+        }}
         onScroll={(ev) => onScrolled(section.key, ev.currentTarget.scrollLeft)}
       >
+        {cells === 0 && extras && (
+          <p className="shelf__empty">{extras.empty(section)}</p>
+        )}
         <div
           className="shelf__track"
           style={{ width: virtualizer.getTotalSize() }}
@@ -267,7 +310,8 @@ function Shelf({
                 </div>
               );
             }
-            const entry = entries[section.start + item.index];
+            const index = section.start + item.index;
+            const entry = entries[index];
             if (!entry) return null;
             const game = byEntry?.get(entry.id);
             return (
@@ -278,7 +322,9 @@ function Shelf({
                 generation={generation}
                 art={art}
                 size={size}
-                selected={entry.id === selectedId}
+                selected={entry.id === selectedId || multi.has(entry.id)}
+                domId={entryDomId(entry.id, index, indexOf)}
+                index={index}
                 systemMark={systemMark}
                 colIndex={item.index + 1}
                 style={at}
@@ -314,7 +360,8 @@ export function ShelvesView({
   onOpen,
   onPreview,
   content,
-}: ViewProps) {
+  shelfExtras,
+}: ShelvesViewProps) {
   const t = useT();
   const baseId = useId();
   const setPrefs = useViewStore((s) => s.setPrefs);
@@ -325,6 +372,8 @@ export function ShelvesView({
   const groupBy = prefs.groupBy === 'none' ? 'system' : prefs.groupBy;
   // Shelves are always grouped: ungrouped is shown by system (spec §B.5).
   const { entries, sections } = useMemo(() => {
+    // The Vitrina brings its own shelves, empty ones too (K15).
+    if (shelfExtras) return { entries: input, sections: inputSections };
     const grouped =
       prefs.groupBy === 'none'
         ? groupEntries(input, 'system', {
@@ -337,11 +386,15 @@ export function ShelvesView({
       entries: grouped.ordered,
       sections: grouped.sections.filter((s) => s.count > 0),
     };
-  }, [input, inputSections, prefs.groupBy, systems]);
-  const systemMark: TileSystemMark = groupBy === 'system' ? 'none' : 'badge';
+  }, [input, inputSections, prefs.groupBy, systems, shelfExtras]);
+  const systemMark: TileSystemMark =
+    groupBy === 'system' && !shelfExtras ? 'none' : 'badge';
 
   const [ref, size, element] = useElementSize<HTMLDivElement>();
   const shelfH = shelfHeight(stop, contentLine);
+  // An empty Vitrina shelf folds to one line (its text and drop target).
+  const heightOf = (i: number) =>
+    shelfExtras && sections[i]?.count === 0 ? emptyShelfHeight() : shelfH;
   // The «Complementos» choice shows only when some box has DLC.
   const byEntry = content?.byEntry;
   const anyDlc = useMemo(
@@ -351,12 +404,11 @@ export function ShelvesView({
     [entries, byEntry],
   );
   const pageShelves = Math.max(1, Math.floor(size.height / shelfH));
-  const indexOf = useMemo(
-    () => new Map(entries.map((e, i) => [e.id, i])),
-    [entries],
-  );
-  const selectedIndex =
-    selectedId === null ? -1 : (indexOf.get(selectedId) ?? -1);
+  // A game may sit on two shelves (group by collection, K12): the
+  // keyboard's copy is the active one.
+  const indexOf = useMemo(() => firstIndexOf(entries), [entries]);
+  const activeIndex = useSelectionStore((st) => st.activeIndex);
+  const selectedIndex = anchorIndex(entries, selectedId, indexOf, activeIndex);
   const activeShelf =
     selectedIndex < 0 ? -1 : shelfOfIndex(sections, selectedIndex);
   const activePos =
@@ -383,14 +435,14 @@ export function ShelvesView({
   const rangeExtractor = useActiveRange(cursorShelf, null);
   const getItemKey = useCallback(
     (i: number) =>
-      `${sections[i]?.key ?? i}:${stop}:${contentLine ? 'c' : ''}:${addons}`,
+      `${sections[i]?.key ?? i}:${stop}:${contentLine ? 'c' : ''}:${addons}:${sections[i]?.count === 0 ? 'e' : ''}`,
     [sections, stop, contentLine, addons],
   );
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual is not memoisable by the React Compiler
   const virtualizer = useVirtualizer({
     count: sections.length,
     getScrollElement: () => element.current,
-    estimateSize: () => shelfH,
+    estimateSize: heightOf,
     overscan: 1,
     getItemKey,
     rangeExtractor,
@@ -443,7 +495,10 @@ export function ShelvesView({
   function selectEntry(index: number) {
     const entry = entries[index];
     setSeeAll(null);
-    if (entry) onSelect(entry.id);
+    if (entry) {
+      onSelect(entry.id);
+      useSelectionStore.getState().setActiveIndex(index);
+    }
   }
 
   /** ↑/↓ (and Page keys): onto shelf `to`, at the cell whose left edge is
@@ -453,7 +508,11 @@ export function ShelvesView({
     const target = sections[to];
     if (!target) return;
     const current = document.getElementById(
-      seeAllShelf !== null ? seeAllId(seeAllShelf) : `entry-${selectedId}`,
+      seeAllShelf !== null
+        ? seeAllId(seeAllShelf)
+        : selectedId === null
+          ? ''
+          : entryDomId(selectedId, selectedIndex, indexOf),
     );
     const shelfEl = element.current?.querySelector(
       `[data-shelf-index="${to}"]`,
@@ -479,6 +538,8 @@ export function ShelvesView({
       if (id !== null) {
         setSeeAll(null);
         onSelect(id);
+        const at = hit?.getAttribute('data-entry-index');
+        if (at != null) useSelectionStore.getState().setActiveIndex(Number(at));
         return;
       }
     }
@@ -500,11 +561,27 @@ export function ShelvesView({
     if (plain && step !== undefined) {
       ev.preventDefault();
       if (cursorShelf < 0) {
-        if (sections[0]) selectEntry(sections[0].start);
+        const first = sections.find((x) => x.count > 0);
+        if (first) selectEntry(first.start);
         return;
       }
-      const to = Math.min(sections.length - 1, Math.max(0, cursorShelf + step));
+      let to = Math.min(sections.length - 1, Math.max(0, cursorShelf + step));
+      // An empty Vitrina shelf has nothing to land on: go past it.
+      const dir = step > 0 ? 1 : -1;
+      while (to !== cursorShelf && sections[to]?.count === 0) to -= dir;
       if (to !== cursorShelf) moveToShelf(to, Math.abs(step) === 1);
+      return;
+    }
+    if (
+      shelfExtras?.onMove &&
+      ev.altKey &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') &&
+      cursorShelf >= 0
+    ) {
+      ev.preventDefault();
+      shelfExtras.onMove(cursorShelf, ev.key === 'ArrowUp' ? -1 : 1);
       return;
     }
     if (plain && seeAllShelf !== null) {
@@ -586,7 +663,7 @@ export function ShelvesView({
     seeAllShelf !== null
       ? seeAllId(seeAllShelf)
       : activeVisible && selectedId !== null
-        ? `entry-${selectedId}`
+        ? entryDomId(selectedId, selectedIndex, indexOf)
         : undefined;
 
   const labelId = `${baseId}-addons`;
@@ -618,7 +695,10 @@ export function ShelvesView({
       <div
         ref={ref}
         role="grid"
-        aria-label={t('layouts.announce', { view: t('layouts.shelves') })}
+        aria-label={
+          shelfExtras?.label ??
+          t('layouts.announce', { view: t('layouts.shelves') })
+        }
         data-view-root=""
         aria-rowcount={sections.length * 2}
         aria-colcount={maxCells}
@@ -668,11 +748,13 @@ export function ShelvesView({
                 onScrolled={onScrolled}
                 style={{
                   transform: `translateY(${item.start}px)`,
-                  height: shelfH,
+                  height: heightOf(item.index),
                 }}
                 content={content}
                 addons={addons}
                 fan={!reduced}
+                indexOf={indexOf}
+                extras={shelfExtras}
               />
             );
           })}

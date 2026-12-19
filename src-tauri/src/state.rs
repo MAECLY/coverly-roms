@@ -176,6 +176,8 @@ pub struct AppState {
     library_dir: PathBuf,
     /// Finds the volumes a library root may be on (tests use a fake one).
     resolver: Arc<dyn coverly_core::volumes::VolumeResolver>,
+    /// Collection import previews, kept ten minutes (tanda 3.3 K21).
+    import_previews: Mutex<crate::library::collections::ImportPreviews>,
 }
 
 /// A snapshot of the stored keys, dropped when a credential is saved or
@@ -483,6 +485,7 @@ impl AppState {
             adds: Arc::new(Mutex::new(Default::default())),
             library_dir: base.data_dir.join(crate::library_db::LIBRARY_DIR),
             resolver: Arc::new(coverly_core::volumes::OsVolumeResolver),
+            import_previews: Mutex::new(Default::default()),
             base,
         }
     }
@@ -499,6 +502,11 @@ impl AppState {
     /// The library database folder (library spec D1).
     pub fn library_dir(&self) -> &Path {
         &self.library_dir
+    }
+
+    /// The collection import previews (tanda 3.3 K21).
+    pub fn import_previews(&self) -> &Mutex<crate::library::collections::ImportPreviews> {
+        &self.import_previews
     }
 
     pub(crate) fn resolver(&self) -> Arc<dyn coverly_core::volumes::VolumeResolver> {
@@ -732,6 +740,7 @@ impl AppState {
                 ..s.net_config()
             },
             overrides_dir: self.base.overrides_dir.clone(),
+            library_dir: Some(self.library_dir.clone()),
             settings: s,
             keys: self.source_keys(),
         })

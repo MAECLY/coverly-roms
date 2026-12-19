@@ -2,6 +2,7 @@
 //! and keeping, per entry, the paths only the backend may touch.
 
 pub mod art;
+pub mod collections;
 pub mod details;
 pub mod extras;
 pub mod extras_media;
@@ -226,6 +227,8 @@ pub fn open_session_scan(
                 regions: parse_name(rom.title_stem(), false).regions,
                 art: ArtMarks::from_states(&rom_art.art),
                 location: 0,
+                game_id: None,
+                added: None,
                 content: contents.next().unwrap_or_default(),
             });
             entries.push(SessionEntry {
@@ -613,6 +616,8 @@ mod tests {
             regions: vec![Region::Usa],
             art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
             location: 0,
+            game_id: None,
+            added: None,
             content: GameContent::default(),
         };
         assert_eq!(

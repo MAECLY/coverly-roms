@@ -1,6 +1,7 @@
 //! `coverly library`: the one library that lives on this computer
 //! (library spec §7.3). `create`, `list`, `status`, `location`
-//! (`list`, `add`, `remove`, `update-path`), `scan` and `import` (a dry
+//! (`list`, `add`, `remove`, `update-path`), `scan`, `game`, `collection`
+//! and `import` (a dry
 //! run unless `--apply`; copies unless `--move`). A location is what
 //! tanda A called a root: `add-root` and `--root` stay as aliases.
 //! The database is the app's (`<platform data dir>/library`), so both see
@@ -80,6 +81,10 @@ enum LibraryCommand {
     /// One game's sheet: show, edit, ids and refresh.
     #[command(subcommand)]
     Game(crate::library_game::GameCommand),
+    /// Collections: list, show, create, add, remove, rename, delete,
+    /// export and import (smart ones included).
+    #[command(subcommand, alias = "collections")]
+    Collection(crate::library_collection::CollectionCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -309,6 +314,7 @@ pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
         LibraryCommand::Scan(a) => scan(&dir, a),
         LibraryCommand::Import(a) => import_cmd(&dir, a),
         LibraryCommand::Game(c) => crate::library_game::run(&dir, c),
+        LibraryCommand::Collection(c) => crate::library_collection::run(&dir, c),
     }
 }
 

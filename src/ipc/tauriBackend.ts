@@ -16,6 +16,13 @@ import {
 } from './organizeWire';
 import { sniffImageMime } from './sniff';
 import type {
+  CollectionChange,
+  CollectionsView,
+  ExportReportView,
+  GameFactsView,
+  ImportPreviewView,
+} from './collectionTypes';
+import type {
   AddFinishedEvent,
   AddFinishedEventWire,
   AddPlanView,
@@ -302,6 +309,54 @@ export function createTauriBackend(): Backend {
       const picked = await open({ directory: true, multiple: false });
       return typeof picked === 'string' ? picked : null;
     },
+    async pickFile(extensions) {
+      const picked = await open({
+        directory: false,
+        multiple: false,
+        ...(extensions && extensions.length > 0
+          ? {
+              filters: [
+                { name: extensions.join(', '), extensions: [...extensions] },
+              ],
+            }
+          : {}),
+      });
+      return typeof picked === 'string' ? picked : null;
+    },
+    libraryCollections: () => call<CollectionsView>('library_collections'),
+    libraryGameFacts: () =>
+      call<Record<string, GameFactsView>>('library_game_facts'),
+    createCollection: (req) =>
+      call<CollectionChange>('create_collection', { ...req }),
+    updateCollection: (id, patch) =>
+      call<CollectionChange>('update_collection', { id, patch }),
+    deleteCollection: (id) =>
+      call<CollectionChange>('delete_collection', { id }),
+    setCollectionMembers: (id, add, remove) =>
+      call<CollectionChange>('set_collection_members', { id, add, remove }),
+    orderCollection: (id, games) =>
+      call<CollectionChange>('order_collection', { id, games }),
+    orderCollections: (ids) =>
+      call<CollectionChange>('order_collections', { ids }),
+    convertCollection: (id, games) =>
+      call<CollectionChange>('convert_collection', { id, games }),
+    setShowcaseShelves: (shelves) =>
+      call<CollectionChange>('set_showcase_shelves', { shelves }),
+    undoCollectionChange: (undo) =>
+      call<CollectionsView>('undo_collection_change', { undo }),
+    exportCollections: (ids, format, dest, options) =>
+      call<ExportReportView>('export_collections', {
+        ids,
+        format,
+        dest,
+        options: options ?? {},
+      }),
+    previewCollectionImport: (path, format) =>
+      call<ImportPreviewView>('preview_collection_import', { path, format }),
+    applyCollectionImport: (token, targets) =>
+      call<CollectionChange>('apply_collection_import', { token, targets }),
+    locationCollectionCount: (id) =>
+      call<number>('location_collection_count', { id }),
     onFolderDrop: (cb) =>
       getCurrentWebview().onDragDropEvent((event) => {
         if (event.payload.type !== 'drop') return;

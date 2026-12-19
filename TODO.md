@@ -453,6 +453,7 @@ Seguimiento de A.2 (respuestas de Miguel del 2026-12-19, PR #74):
 - [x] Nombre del grupo de motores: investigados ES-DE, libretro, LaunchBox, Batocera, Knulli, RetroBat, muOS, Pegasus y Playnite ([`docs/02-research/engine-group-names.md`](docs/02-research/engine-group-names.md)); queda «Motores y consolas de fantasía», el que ya usaba el resto de la app. (PR #74)
 - [x] «Empiezo de cero» propone `Documentos/ROMs` (`Documents/ROMs`, con R mayúscula y s minúscula) en todos los sistemas; en Linux sin `$XDG_DOCUMENTS_DIR` era `~/ROMs`. (PR #74)
 - [x] Pestañas de la barra lateral en una fila a 1440 px (barra de 18rem desde 1280 px); más estrecho, las que no caben van a «Más» y la abierta siempre se queda en la fila. (PR #74)
+- [ ] Organizar y duplicados también se reenganchan a un disco que vuelve en otro punto de montaje, como ya hace el relleno desde PR #74; y deshacer un trabajo terminado después de que el disco se moviera.
 
 ### Qué suele tener una biblioteca para considerarse como tal
 
@@ -718,21 +719,21 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
 
 Base:
 
-- [ ] Llevar el id estable del juego (`games.id`) a la interfaz, para que una colección no pierda juegos al volver a escanear, mover o cambiar de disco.
-- [ ] Colecciones manuales: crear, renombrar y borrar con deshacer; color o icono. Añadir desde el menú contextual, desde la selección múltiple («Añadir a colección…» con búsqueda y «Nueva colección…») y arrastrando al lateral.
-- [ ] Colecciones del sistema: **Favoritos** (estrella en la portada y en la ficha) y **Ocultos** (fuera de todas las vistas salvo con «Mostrar ocultos»). No se pueden borrar.
-- [ ] Colecciones inteligentes = un filtro guardado: sistema, género, región, idioma, año, ubicación, jugadores, arte que falta, favorito, estado del jugador (cuando exista). «Y» entre campos, «O» dentro de un campo y «no es», con el número de juegos en vivo mientras se edita. «Guardar este filtro como colección» desde la barra de filtros y «Convertir en manual».
-- [ ] Pestaña «Colecciones» en el lateral y una cuadrícula con todas las colecciones (mosaico de portadas o una portada elegida, número de juegos, icono en las inteligentes).
-- [ ] Agrupar por colección en las vistas que agrupan, con un grupo «Sin colección».
-- [ ] Orden propio por colección (nombre, sistema, año, añadido, última partida o manual); el orden manual, solo en las manuales.
+- [x] Llevar el id estable del juego (`games.id`) a la interfaz, para que una colección no pierda juegos al volver a escanear, mover o cambiar de disco. ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
+- [x] Colecciones manuales: crear, renombrar y borrar con deshacer; color o icono. Añadir desde el menú contextual, desde la selección múltiple («Añadir a colección…» con búsqueda y «Nueva colección…») y arrastrando al lateral. ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
+- [x] Colecciones del sistema: **Favoritos** (estrella en la portada y en la ficha) y **Ocultos** (fuera de todas las vistas salvo con «Mostrar ocultos»). No se pueden borrar. ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
+- [x] Colecciones inteligentes = un filtro guardado: sistema, género, región, idioma, año, ubicación, jugadores, arte que falta, favorito, estado del jugador (cuando exista). «Y» entre campos, «O» dentro de un campo y «no es», con el número de juegos en vivo mientras se edita. «Guardar este filtro como colección» desde la barra de filtros y «Convertir en manual». «Estado del jugador» espera a que exista. ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
+- [x] Pestaña «Colecciones» en el lateral y una cuadrícula con todas las colecciones (mosaico de portadas o una portada elegida, número de juegos, icono en las inteligentes). ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
+- [x] Agrupar por colección en las vistas que agrupan, con un grupo «Sin colección». ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
+- [x] Orden propio por colección (nombre, sistema, año, añadido, última partida o manual); el orden manual, solo en las manuales. «Última partida» espera al estado del jugador. ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
 
 Vitrina (vista general de la biblioteca):
 
-- [ ] Un modo de la biblioteca con estantes: «Añadidos recientemente», «Favoritos», «Sin portada» y uno por cada colección fijada; «Seguir jugando» cuando haya estado del jugador. Añadir, quitar y reordenar estantes, cada uno con su orden. Reutiliza la vista «Estantes» y el arte ancho, el fondo y el logo de la tanda B.
-- [ ] Fijar una colección en el lateral.
+- [x] Un modo de la biblioteca con estantes: «Añadidos recientemente», «Favoritos», «Sin portada» y uno por cada colección fijada; «Seguir jugando» cuando haya estado del jugador. Añadir, quitar y reordenar estantes, cada uno con su orden. Reutiliza la vista «Estantes» y el arte ancho, el fondo y el logo de la tanda B. «Seguir jugando» espera al estado del jugador. ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
+- [x] Fijar una colección en el lateral. ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
 - [ ] Carpetas de colecciones, de un solo nivel, solo para agruparlas.
-- [ ] Exportar e importar colecciones: JSON (por id y hash, avisando de lo que no encuentre) y, para frontends, colecciones propias de ES-DE y listas `.lpl` de RetroArch (enlaza con §6).
-- [ ] Importar favoritos de RetroArch y ES-DE a Favoritos, con vista previa y nunca solo.
+- [x] Exportar e importar colecciones: JSON (por id y hash, avisando de lo que no encuentre) y, para frontends, colecciones propias de ES-DE y listas `.lpl` de RetroArch (enlaza con §6). ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
+- [x] Importar favoritos de RetroArch y ES-DE a Favoritos, con vista previa y nunca solo. ([#76](https://github.com/MAECLY/coverly-roms/pull/76))
 
 Más adelante:
 

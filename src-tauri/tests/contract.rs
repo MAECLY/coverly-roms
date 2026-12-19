@@ -98,6 +98,8 @@ fn rust_serialises_the_shared_sample() {
             regions: vec![Region::Usa],
             art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
             location: 0,
+            game_id: None,
+            added: None,
             content: GameContent::default(),
         }],
         warnings: vec![WarningView {
@@ -2409,6 +2411,8 @@ fn game_content_entries_match_the_shared_sample() {
         regions: vec![],
         art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
         location: 0,
+        game_id: None,
+        added: None,
         content,
     };
     let game = entry(
@@ -3547,4 +3551,250 @@ fn rust_reads_the_shared_sheet_values() {
         serde_json::from_value(req["sheet_field_values"].clone()).unwrap();
     assert_eq!(values.len(), 6);
     assert_eq!(values[3], FieldValue::Players { min: 1, max: 4 });
+}
+
+/// Collections and the Vitrina (tanda 3.3 spec §7.1).
+fn collections_samples() -> Value {
+    use coverly_core::library::collections::exchange::MatchMethod;
+    use coverly_core::library::collections::{
+        CollectionKind, CollectionSort, GameFacts, SortDir, SortField, SystemKey,
+    };
+    use coverly_roms_lib::library::collections::{
+        CollectionChange, CollectionView, CollectionsView, ExportReportView, ImportItemView,
+        ImportListView, ImportPreviewView, ShelfView,
+    };
+    let name_asc = CollectionSort::default();
+    let favorites = CollectionView {
+        id: "c-fav".into(),
+        kind: CollectionKind::System,
+        system_key: Some(SystemKey::Favorites),
+        name: String::new(),
+        icon: None,
+        color: None,
+        cover_game_id: None,
+        sort: name_asc,
+        rule: None,
+        rule_unreadable: false,
+        pinned: false,
+        position: 0,
+        members: Some(vec!["g-1".into()]),
+    };
+    let manual = CollectionView {
+        id: "c-rpg".into(),
+        kind: CollectionKind::Manual,
+        system_key: None,
+        name: "RPG pendientes".into(),
+        icon: Some("trophy".into()),
+        color: Some("chart-2".into()),
+        cover_game_id: Some("g-2".into()),
+        sort: CollectionSort {
+            field: SortField::Manual,
+            dir: SortDir::Asc,
+        },
+        rule: None,
+        rule_unreadable: false,
+        pinned: true,
+        position: 2,
+        members: Some(vec!["g-2".into(), "g-1".into()]),
+    };
+    let smart = CollectionView {
+        id: "c-snes".into(),
+        kind: CollectionKind::Smart,
+        system_key: None,
+        name: "Sin portada de SNES".into(),
+        icon: None,
+        color: None,
+        cover_game_id: None,
+        sort: CollectionSort {
+            field: SortField::Year,
+            dir: SortDir::Desc,
+        },
+        rule: Some(json!({"v": 1, "all": [
+            {"field": "system", "in": ["snes"]},
+            {"field": "art", "in": ["missing-cover"]},
+            {"field": "favorite", "is": true},
+            {"field": "region", "in": ["japan"], "not": true},
+            {"field": "year", "from": 1990, "to": 1999},
+            {"field": "players", "atLeast": 2}
+        ]})),
+        rule_unreadable: false,
+        pinned: false,
+        position: 3,
+        members: None,
+    };
+    let newer = CollectionView {
+        id: "c-new".into(),
+        name: "De una versión nueva".into(),
+        rule: None,
+        rule_unreadable: true,
+        position: 4,
+        ..smart.clone()
+    };
+    let view = CollectionsView {
+        collections: vec![favorites, manual, smart, newer],
+        shelves: vec![
+            ShelfView {
+                key: "recent".into(),
+                collection_id: None,
+                sort: CollectionSort {
+                    field: SortField::Added,
+                    dir: SortDir::Desc,
+                },
+                position: 0,
+            },
+            ShelfView {
+                key: "c:c-rpg".into(),
+                collection_id: Some("c-rpg".into()),
+                sort: name_asc,
+                position: 1,
+            },
+        ],
+    };
+    let facts: std::collections::BTreeMap<String, GameFacts> = [
+        (
+            "g-1".to_string(),
+            GameFacts {
+                genres: vec!["RPG".into()],
+                year: Some(1995),
+                players_max: Some(1),
+                languages: vec!["en".into(), "ja".into()],
+            },
+        ),
+        ("g-2".to_string(), GameFacts::default()),
+    ]
+    .into_iter()
+    .collect();
+    let preview = ImportPreviewView {
+        token: "import-1-0000abcd".into(),
+        collections: vec![ImportListView {
+            name: "RPG".into(),
+            final_name: Some("RPG (2)".into()),
+            system_key: None,
+            smart: false,
+            items: vec![
+                ImportItemView {
+                    label: "Chrono Trigger (USA)".into(),
+                    path: Some("%ROMPATH%/snes/Chrono Trigger (USA).sfc".into()),
+                    game_id: Some("g-1".into()),
+                    method: Some(MatchMethod::Path),
+                    ticked: true,
+                    title: Some("Chrono Trigger (USA)".into()),
+                },
+                ImportItemView {
+                    label: "Super Metroid".into(),
+                    path: None,
+                    game_id: Some("g-2".into()),
+                    method: Some(MatchMethod::Name),
+                    ticked: false,
+                    title: Some("Super Metroid (Japan)".into()),
+                },
+                ImportItemView {
+                    label: "Nope".into(),
+                    path: Some("/x/Nope.sfc".into()),
+                    game_id: None,
+                    method: None,
+                    ticked: false,
+                    title: None,
+                },
+            ],
+            skipped: 1,
+        }],
+        skipped: 1,
+    };
+    let entry = EntryView {
+        id: 0,
+        system: 0,
+        rel_path: "snes/Chrono Trigger (USA).sfc".into(),
+        dir: "snes".into(),
+        name: "Chrono Trigger (USA)".into(),
+        ext: "sfc".into(),
+        size: 4_194_304,
+        mtime: 1_700_000_000,
+        regions: vec![Region::Usa],
+        art: ArtMarks::legacy(ArtMark::Present, ArtMark::Missing, ArtMark::Missing),
+        location: 1,
+        game_id: Some("g-1".into()),
+        added: Some(1_766_100_000),
+        content: GameContent::default(),
+    };
+    json!({
+        "library_entry_with_game": entry,
+        "collections_view": view.clone(),
+        "collection_change": CollectionChange { view, undo: 17 },
+        "game_facts": facts,
+        "import_preview": preview,
+        "export_report": ExportReportView {
+            files: vec!["/Users/me/Desktop/custom-RPG.cfg".into()],
+            games: 12,
+            skipped_offline: 3,
+            skipped_no_folder: 1,
+            renamed: 1,
+        },
+        "collection_errors": [
+            IpcError::BadCollectionName,
+            IpcError::CollectionExists,
+            IpcError::BadRule("year: from after to".into()),
+            IpcError::SystemCollection,
+            IpcError::NotManual,
+            IpcError::NotSmart,
+            IpcError::UnknownCollection,
+            IpcError::BadCollectionStyle,
+            IpcError::UnknownGame("g-9".into()),
+            IpcError::ImportFormat("not UTF-8".into()),
+            IpcError::ImportExpired,
+            IpcError::UndoExpired,
+            IpcError::BadShelf,
+            IpcError::ForbiddenDir,
+            IpcError::LocationOffline { volume: "TinyExt".into() },
+        ],
+    })
+}
+
+#[test]
+fn collection_views_match_the_shared_sample() {
+    let expected: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
+    let actual = collections_samples();
+    for (key, value) in actual.as_object().unwrap() {
+        assert_eq!(
+            value,
+            &expected[key.as_str()],
+            "sample `{key}`:\n{}",
+            serde_json::to_string_pretty(value).unwrap()
+        );
+    }
+}
+
+/// Prints the collection samples (run with `--ignored --nocapture` to
+/// refresh the shared file by hand).
+#[test]
+#[ignore]
+fn print_collection_samples() {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&collections_samples()).unwrap()
+    );
+}
+
+#[test]
+fn rust_reads_the_shared_collection_requests() {
+    use coverly_roms_lib::library::collections::{
+        CollectionPatchIn, ExportOptions, ImportTarget, ShelfInput,
+    };
+    let req: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
+    let patch: CollectionPatchIn = serde_json::from_value(req["collection_patch"].clone()).unwrap();
+    assert_eq!(patch.name.as_deref(), Some("RPG"));
+    assert_eq!(patch.icon, Some(None), "null clears the icon");
+    assert_eq!(patch.color, None, "absent leaves the color");
+    assert_eq!(patch.pinned, Some(true));
+    assert!(patch.rule.is_some());
+    let shelves: Vec<ShelfInput> = serde_json::from_value(req["showcase_shelves"].clone()).unwrap();
+    assert_eq!(shelves.len(), 2);
+    assert_eq!(shelves[1].collection_id.as_deref(), Some("c-rpg"));
+    let targets: Vec<ImportTarget> = serde_json::from_value(req["import_targets"].clone()).unwrap();
+    assert_eq!(targets[0].exclude, vec!["g-2".to_string()]);
+    assert_eq!(targets[1].into.as_deref(), Some("c-rpg"));
+    let opts: ExportOptions = serde_json::from_value(req["export_options"].clone()).unwrap();
+    assert_eq!(opts.rom_path.as_deref(), Some("/userdata/roms"));
 }

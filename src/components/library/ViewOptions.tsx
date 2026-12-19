@@ -36,14 +36,17 @@ import {
   type GroupBy,
   type ViewId,
 } from '@/lib/viewPrefs';
+import { COLLECTION_GROUP_VIEWS } from '@/lib/collectionName';
 import { multiLocation } from '@/lib/locations';
+import { useCollectionsStore } from '@/stores/collectionsStore';
+import { collectionSortKeys } from '@/stores/useCollectionSort';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
 
-const SIZED: readonly ViewId[] = ['covers', 'shelves'];
-const ART_CHOICE: readonly ViewId[] = ['covers', 'shelves'];
+const SIZED: readonly ViewId[] = ['covers', 'shelves', 'showcase'];
+const ART_CHOICE: readonly ViewId[] = ['covers', 'shelves', 'showcase'];
 const SORT_KEYS: readonly SortKey[] = [
   'library',
   'name',
@@ -59,7 +62,12 @@ const SORT_LABEL: Record<SortKey, string> = {
   mtime: 'columns.modified',
   version: 'layouts.column.version',
   content: 'layouts.column.content',
+  added: 'collections.sort.added',
+  year: 'collections.sort.year',
+  manual: 'collections.sort.manual',
 };
+/** Library mode adds «Añadido» and «Año» (tanda 3.3). */
+const LIBRARY_SORT_KEYS: readonly SortKey[] = [...SORT_KEYS, 'added', 'year'];
 const ART_CHOICES: readonly { media: Media; key: string }[] = [
   { media: 'cover', key: 'layouts.artCover' },
   { media: 'title', key: 'layouts.artTitle' },
@@ -76,8 +84,9 @@ function controlsFor(view: ViewId) {
     size: SIZED.includes(view),
     density: view === 'details',
     art: ART_CHOICE.includes(view),
-    groupBy: view !== 'columns',
-    sort: view !== 'details',
+    // The Vitrina's shelves group and sort themselves (tanda 3.3 K14).
+    groupBy: view !== 'columns' && view !== 'showcase',
+    sort: view !== 'details' && view !== 'showcase',
     columns: view === 'details',
     inspector: INSPECTOR_VIEWS.includes(view),
   };
@@ -136,13 +145,36 @@ export function ViewOptions() {
   // Shelves are always grouped: no grouping reads as System (spec §B.5).
   // «Ubicación» only with two or more locations (library A.2 D47).
   const multi = useLibraryStore((s) => multiLocation(s.view));
+  // Collections live in a library (tanda 3.3): group by collection,
+  // the added/year sorts and «Mostrar ocultos» only there.
+  const library = useLibraryStore((s) => Boolean(s.view?.library));
+  const showHidden = useCollectionsStore((s) => s.showHidden);
+  const setShowHidden = useCollectionsStore((s) => s.setShowHidden);
+  // An open collection sorts by its own keys («Manual» if manual).
+  const scope = useViewStore((s) => s.scope);
+  const openCollection = useCollectionsStore((s) =>
+    scope.kind === 'collection'
+      ? s.collections.find((c) => c.id === scope.id)
+      : undefined,
+  );
+  const sortKeys = openCollection
+    ? collectionSortKeys(openCollection)
+    : library
+      ? LIBRARY_SORT_KEYS
+      : SORT_KEYS;
   const groupChoices = GROUP_BY_IDS.filter(
-    (g) => !(shelves && g === 'none') && (multi || g !== 'location'),
+    (g) =>
+      !(shelves && g === 'none') &&
+      (multi || g !== 'location') &&
+      ((library && COLLECTION_GROUP_VIEWS.has(prefs.view)) ||
+        g !== 'collection'),
   );
   const groupValue: GroupBy =
     shelves && prefs.groupBy === 'none'
       ? 'system'
-      : prefs.groupBy === 'location' && !multi
+      : (prefs.groupBy === 'location' && !multi) ||
+          (prefs.groupBy === 'collection' &&
+            (!library || !COLLECTION_GROUP_VIEWS.has(prefs.view)))
         ? shelves
           ? 'system'
           : 'none'
@@ -311,9 +343,9 @@ export function ViewOptions() {
                   setSort({ key: e.target.value as SortKey, dir: sort.dir })
                 }
               >
-                {(SORT_KEYS.includes(sort.key)
-                  ? SORT_KEYS
-                  : [...SORT_KEYS, sort.key]
+                {(sortKeys.includes(sort.key)
+                  ? sortKeys
+                  : [...sortKeys, sort.key]
                 ).map((k) => (
                   <option key={k} value={k}>
                     {t(SORT_LABEL[k])}
@@ -413,6 +445,19 @@ export function ViewOptions() {
               </ul>
             </div>
           </Section>
+        )}
+
+        {library && (
+          <div className="view-options__section flex items-center justify-between gap-3">
+            <Label htmlFor={`${id}-hidden`} className="font-normal">
+              {t('collections.showHidden')}
+            </Label>
+            <Switch
+              id={`${id}-hidden`}
+              checked={showHidden}
+              onCheckedChange={setShowHidden}
+            />
+          </div>
         )}
 
         {show.inspector && (

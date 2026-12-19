@@ -28,6 +28,7 @@ const EXPECTED: Record<ViewId, Control[]> = {
   gallery: ['group', 'sort'],
   mounts: ['group', 'sort', 'inspector'],
   shelves: ['size', 'art', 'group', 'sort', 'inspector'],
+  showcase: ['size', 'art', 'inspector'],
 };
 
 async function open(view: ViewId) {

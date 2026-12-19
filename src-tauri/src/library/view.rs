@@ -154,6 +154,13 @@ pub struct EntryView {
     pub art: ArtMarks,
     /// Index in [`LibraryView::locations`] (library A.2): 0 in folder mode.
     pub location: u16,
+    /// The library game behind the entry (D12), library mode only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_id: Option<String>,
+    /// When the library first saw the game (`games.first_seen_at`, Unix
+    /// seconds), library mode only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
     /// What the game holds and what it is to other entries (addon views
     /// D2): every field is left out when empty, so an ordinary retro entry
     /// keeps its shape.

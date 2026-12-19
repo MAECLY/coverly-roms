@@ -1,0 +1,66 @@
+{
+  "format": "coverly-collections",
+  "version": 1,
+  "exported_at": 1766102400,
+  "library": { "id": "other-library", "name": "Otra" },
+  "collections": [
+    {
+      "name": "RPG pendientes",
+      "kind": "manual",
+      "icon": "trophy",
+      "color": null,
+      "sort": { "field": "manual", "dir": "asc" },
+      "rule": null,
+      "games": [
+        {
+          "game_id": "id-from-elsewhere",
+          "system": "snes",
+          "title": "Chrono Trigger (USA)",
+          "path": "SFC/Chrono Trigger (USA).sfc",
+          "content_key": null,
+          "crc32": "2d206bf7",
+          "size": 4194304
+        },
+        {
+          "game_id": "nope",
+          "system": "gba",
+          "title": "Metroid Fusion (USA)",
+          "path": "GBA/Metroid Fusion (USA).gba",
+          "content_key": null,
+          "crc32": null,
+          "size": null
+        }
+      ]
+    },
+    {
+      "name": "",
+      "kind": "system",
+      "system_key": "favorites",
+      "sort": { "field": "name", "dir": "asc" },
+      "rule": null,
+      "games": [
+        {
+          "game_id": "x",
+          "system": "gba",
+          "title": "Metroid Fusion (USA)",
+          "path": "../../etc/passwd",
+          "crc32": null,
+          "size": null
+        }
+      ]
+    },
+    {
+      "name": "Sin portada de SNES",
+      "kind": "smart",
+      "sort": { "field": "name", "dir": "asc" },
+      "rule": {
+        "v": 1,
+        "all": [
+          { "field": "system", "in": ["snes"] },
+          { "field": "art", "in": ["missing-cover"] }
+        ]
+      },
+      "games": []
+    }
+  ]
+}

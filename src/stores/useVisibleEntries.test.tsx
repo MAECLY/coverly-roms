@@ -8,6 +8,7 @@ import { createMockBackend, MOCK_LIBRARIES } from '@/ipc/mock/mockBackend';
 import type { JobView } from '@/ipc/types';
 import { applyFilters } from '@/lib/filters';
 
+import { useCollectionsStore } from './collectionsStore';
 import { useFilterStore } from './filterStore';
 import { useJobStore } from './jobStore';
 import { resetLibraryStore, useLibraryStore } from './libraryStore';
@@ -250,5 +251,129 @@ describe('useVisibleEntries on games (D1, D4, D13)', () => {
     const names = result.current.visible.map((e) => e.name);
     expect(names).toContain('Star Courier (USA)');
     expect(names).not.toContain('Star Courier (USA) (Rev 1)');
+  });
+});
+
+describe('useVisibleEntries with collections (tanda 3.3)', () => {
+  const NOW = Math.floor(Date.now() / 1000);
+  beforeEach(async () => {
+    setBackend(
+      createMockBackend({ delayMs: 0, now: FIXTURE_NOW, storage: null }),
+    );
+    resetLibraryStore();
+    await useLibraryStore.getState().open(MOCK_LIBRARIES[1].path);
+    const view = useLibraryStore.getState().view!;
+    useLibraryStore.setState({
+      view: {
+        ...view,
+        entries: view.entries.map((e, i) => ({
+          ...e,
+          game_id: `g-${e.id}`,
+          added: i < 5 ? NOW - 10 * 86_400 : NOW - 40 * 86_400,
+        })),
+      },
+    });
+  });
+  afterEach(() => {
+    act(() => {
+      useCollectionsStore.getState().reset();
+      useViewStore.getState().setScope({ kind: 'all' });
+      useFilterStore.getState().reset();
+    });
+    setBackend(null);
+  });
+
+  function withHidden(ids: string[]) {
+    useCollectionsStore.setState({
+      collections: [
+        {
+          id: 'c-hidden',
+          kind: 'system',
+          system_key: 'hidden',
+          name: '',
+          sort: { field: 'name', dir: 'asc' },
+          pinned: false,
+          position: 1,
+          members: ids,
+        },
+      ],
+    });
+  }
+
+  it('hidden_games_leave_search_counts_and_facets', () => {
+    const view = useLibraryStore.getState().view!;
+    const target = view.entries[0]!;
+    const { result } = renderHook(() => useVisibleEntries());
+    const before = result.current;
+    const sysBefore = before.facets.systems.get(target.system) ?? 0;
+    act(() => {
+      withHidden([target.game_id!]);
+      useFilterStore.getState().setQuery(target.name);
+    });
+    expect(result.current.visible.some((e) => e.id === target.id)).toBe(false);
+    act(() => useFilterStore.getState().reset());
+    expect(result.current.games).toHaveLength(before.games.length - 1);
+    expect(result.current.counts.games).toBe(before.counts.games - 1);
+    expect(result.current.facets.systems.get(target.system) ?? 0).toBe(
+      sysBefore - 1,
+    );
+    // Ocultos lists them; «Mostrar ocultos» brings them back.
+    act(() =>
+      useViewStore.getState().setScope({ kind: 'collection', id: 'c-hidden' }),
+    );
+    expect(result.current.visible.map((e) => e.id)).toEqual([target.id]);
+    act(() => {
+      useViewStore.getState().setScope({ kind: 'all' });
+      useCollectionsStore.getState().setShowHidden(true);
+    });
+    expect(result.current.games).toHaveLength(before.games.length);
+    expect(result.current.membership.hiddenEntries.has(target.id)).toBe(true);
+  });
+
+  it('group_by_collection_counts_a_shared_game_once', () => {
+    const view = useLibraryStore.getState().view!;
+    const shared = view.entries[0]!;
+    const { result } = renderHook(() => useVisibleEntries());
+    const total = result.current.counts.games;
+    const manual = (id: string, position: number) => ({
+      id,
+      kind: 'manual' as const,
+      name: id,
+      sort: { field: 'name' as const, dir: 'asc' as const },
+      pinned: false,
+      position,
+      members: [shared.game_id!],
+    });
+    act(() => {
+      const v = useLibraryStore.getState().view!;
+      useLibraryStore.setState({
+        view: {
+          ...v,
+          library: { id: 'lib', name: 'Mi biblioteca' },
+        },
+      });
+      useCollectionsStore.setState({
+        collections: [manual('A', 2), manual('B', 3)],
+      });
+      useViewStore
+        .getState()
+        .setPrefs({ view: 'covers', groupBy: 'collection' });
+    });
+    // Laid out once per collection…
+    expect(
+      result.current.visible.filter((e) => e.id === shared.id),
+    ).toHaveLength(2);
+    // …but counted once: nothing is filtered.
+    expect(result.current.visibleGames).toHaveLength(
+      result.current.games.length,
+    );
+    expect(result.current.shownCounts.games).toBe(total);
+    act(() => useViewStore.getState().setPrefs({ groupBy: 'none' }));
+  });
+
+  it('recent_scope_is_thirty_days', () => {
+    const { result } = renderHook(() => useVisibleEntries());
+    act(() => useViewStore.getState().setScope({ kind: 'recent' }));
+    expect(result.current.visible).toHaveLength(5);
   });
 });

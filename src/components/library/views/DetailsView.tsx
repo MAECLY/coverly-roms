@@ -1,3 +1,9 @@
+import {
+  anchorIndex,
+  entryDomId,
+  firstIndexOf,
+  useSelectionStore,
+} from '@/stores/selectionStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from 'lucide-react';
 import {
@@ -433,6 +439,8 @@ export function DetailsView({
   onSort,
   content,
 }: DetailsViewProps) {
+  // Multiple selection (tanda 3.3 K17).
+  const multi = useSelectionStore((st) => st.selected);
   const t = useT();
   const away = useAwayByLocation();
   const locale = useContext(LocaleContext);
@@ -483,17 +491,20 @@ export function DetailsView({
     () => new Map(rows.map((r, i) => [r.key, i])),
     [rows],
   );
-  const indexOf = useMemo(
-    () => new Map(entries.map((e, i) => [e.id, i])),
-    [entries],
-  );
+  // A game may sit in two sections (group by collection, K12).
+  const indexOf = useMemo(() => firstIndexOf(entries), [entries]);
+  const activeIndex = useSelectionStore((st) => st.activeIndex);
   // A revision that is not the default (opened from its row) still
   // selects its game's row.
   const selectedGame =
     selectedId === null ? null : (games?.get(selectedId) ?? null);
   const selectedEntry = selectedGame ? selectedGame.entry.id : selectedId;
-  const selectedIndex =
-    selectedEntry === null ? -1 : (indexOf.get(selectedEntry) ?? -1);
+  const selectedIndex = anchorIndex(
+    entries,
+    selectedEntry,
+    indexOf,
+    activeIndex,
+  );
   const selectedRow = selectedIndex < 0 ? -1 : (gameRow[selectedIndex] ?? -1);
 
   // The first time Details shows, the selected game starts open (§8.4).
@@ -599,6 +610,8 @@ export function DetailsView({
     if (!row || !owner) return;
     setActiveKey(row.key);
     if (owner.id !== selectedEntry) onSelect(owner.id);
+    if (row.kind !== 'section')
+      useSelectionStore.getState().setActiveIndex(row.index);
     virtualizer.scrollToIndex(r, { align: 'auto' });
   }
 
@@ -970,11 +983,12 @@ export function DetailsView({
               return (
                 <div
                   key={item.key}
-                  id={`entry-${e.id}`}
+                  id={entryDomId(e.id, row.index, indexOf)}
+                  data-entry-index={row.index}
                   role="row"
                   {...place}
                   aria-expanded={row.expandable ? row.expanded : undefined}
-                  aria-selected={e.id === selectedEntry}
+                  aria-selected={e.id === selectedEntry || multi.has(e.id)}
                   tabIndex={tabIndex}
                   data-entry-id={e.id}
                   data-row-key={row.key}

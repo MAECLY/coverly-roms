@@ -9,8 +9,15 @@
 import { LEGACY_MEDIA, type LegacyMedia } from '@/ipc/types';
 
 export type ViewId =
-  'covers' | 'details' | 'columns' | 'gallery' | 'mounts' | 'shelves';
-/** Switcher order (and ⌘1–⌘6). */
+  | 'covers'
+  | 'details'
+  | 'columns'
+  | 'gallery'
+  | 'mounts'
+  | 'shelves'
+  /** The Vitrina: a library's shelves of collections (tanda 3.3 K14). */
+  | 'showcase';
+/** Switcher order (and ⌘1–⌘7). */
 export const VIEW_IDS: readonly ViewId[] = [
   'covers',
   'details',
@@ -18,7 +25,23 @@ export const VIEW_IDS: readonly ViewId[] = [
   'gallery',
   'mounts',
   'shelves',
+  'showcase',
 ];
+/** What a plain folder offers: no Vitrina outside a library (K23). */
+export const FOLDER_VIEW_IDS: readonly ViewId[] = VIEW_IDS.filter(
+  (v) => v !== 'showcase',
+);
+
+/** The views offered in a library or in a plain folder. */
+export function viewsFor(library: boolean): readonly ViewId[] {
+  return library ? VIEW_IDS : FOLDER_VIEW_IDS;
+}
+
+/** The view a stored choice shows here: the Vitrina falls back to
+ * Portadas in a plain folder. */
+export function shownView(view: ViewId, library: boolean): ViewId {
+  return view === 'showcase' && !library ? 'covers' : view;
+}
 
 /**
  * Views that can dock the inspector (spec §B.5). Columns and Gallery have
@@ -29,6 +52,7 @@ export const INSPECTOR_VIEWS: readonly ViewId[] = [
   'details',
   'mounts',
   'shelves',
+  'showcase',
 ];
 
 /** Whether `prefs` dock the inspector in the view they show. */
@@ -47,7 +71,9 @@ export type GroupBy =
   | 'art'
   | 'letter'
   /** Only offered with two or more locations (library A.2 D47). */
-  | 'location';
+  | 'location'
+  /** Library mode: a game under each of its collections (tanda 3.3 K12). */
+  | 'collection';
 export const GROUP_BY_IDS: readonly GroupBy[] = [
   'none',
   'system',
@@ -56,6 +82,7 @@ export const GROUP_BY_IDS: readonly GroupBy[] = [
   'art',
   'letter',
   'location',
+  'collection',
 ];
 
 export type Density = 'comfortable' | 'compact';

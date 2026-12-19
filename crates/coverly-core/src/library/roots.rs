@@ -352,6 +352,14 @@ impl LibraryDb {
         for (position, c) in checked.iter().enumerate() {
             insert_root(&tx, &library.id, position as u32, c, now)?;
         }
+        // Favoritos and Ocultos exist in every library (tanda 3.3 K2).
+        for (position, key) in ["favorites", "hidden"].into_iter().enumerate() {
+            tx.execute(
+                "INSERT INTO collections (id, library_id, kind, system_key, name, name_norm, position, created_at, updated_at)
+                 VALUES (?1, ?2, 'system', ?3, '', char(1) || ?3, ?4, ?5, ?5)",
+                params![new_id(), library.id, key, position as i64, now],
+            )?;
+        }
         tx.commit()?;
         Ok(library)
     }

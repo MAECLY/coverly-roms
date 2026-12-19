@@ -54,7 +54,7 @@ impl AppState {
     /// The UI language the region file follows (spec D3): the language
     /// setting, else what the webview last said it shows, else the
     /// system's (`LC_ALL`, `LC_MESSAGES`, `LANG`).
-    fn catalog_locale(&self, s: &Settings) -> &'static str {
+    pub(crate) fn catalog_locale(&self, s: &Settings) -> &'static str {
         match s.general.language {
             LanguageChoice::Es => "es",
             LanguageChoice::En => "en",

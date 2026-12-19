@@ -303,6 +303,24 @@ fn mark_kept(db: &LibraryDb, root_id: &str, view: &mut LibraryView) {
     }
 }
 
+/// Gives each entry of a part its library game id and the time the
+/// library first saw it (tanda 3.3 §7.1): one query per location.
+fn stamp_game_ids(db: &LibraryDb, root_id: &str, view: &mut LibraryView) {
+    let ids = match db.game_ids_by_path(root_id) {
+        Ok(ids) => ids,
+        Err(e) => {
+            log::warn!("location {root_id}: game ids not read ({e})");
+            return;
+        }
+    };
+    for entry in &mut view.entries {
+        if let Some((id, first_seen)) = ids.get(&entry.rel_path) {
+            entry.game_id = Some(id.clone());
+            entry.added = Some(*first_seen);
+        }
+    }
+}
+
 /// A snapshot part's own view (D20, library A.2 §10.1): the location's
 /// games from the database with no art (every mark `unsupported`).
 /// Systems and ids are part-local; the merge offsets them.
@@ -360,6 +378,8 @@ fn snapshot_part_view(generation: u64, layout: &Profile, scanned: &ScannedRoot) 
                     ArtMark::Unsupported,
                 ),
                 location: 0,
+                game_id: None,
+                added: None,
                 content: Default::default(),
             });
         }
@@ -427,7 +447,7 @@ impl AppState {
     }
 
     /// Folders a root may not be or hold (D10).
-    fn forbidden_dirs(&self) -> ForbiddenDirs {
+    pub(crate) fn forbidden_dirs(&self) -> ForbiddenDirs {
         let (cache, data) = self.base_dirs();
         let mut app = vec![
             cache.to_path_buf(),
@@ -654,6 +674,7 @@ impl AppState {
                             }
                         }
                         self.sync_from_scan(&mut db, root, path, &scan, &session.profile);
+                        stamp_game_ids(&db, &root.id, &mut view);
                         parts.push(Arc::new(Part::live(location, session, view, true)));
                         continue;
                     }
@@ -662,6 +683,7 @@ impl AppState {
                         let scanned = snapshot::load(&db, &root.id)?;
                         let mut view = snapshot_part_view(generation, &layout, &scanned);
                         mark_kept(&db, &root.id, &mut view);
+                        stamp_game_ids(&db, &root.id, &mut view);
                         view.warnings.push(WarningView {
                             path: path.display().to_string(),
                             message: format!("this location could not be read: {e}"),
@@ -679,6 +701,7 @@ impl AppState {
             let scanned = snapshot::load(&db, &root.id)?;
             let mut view = snapshot_part_view(generation, &layout, &scanned);
             mark_kept(&db, &root.id, &mut view);
+            stamp_game_ids(&db, &root.id, &mut view);
             parts.push(Arc::new(Part::snapshot(
                 location,
                 root.state,
@@ -969,6 +992,7 @@ impl AppState {
             }
         }
         self.sync_from_scan(&mut db, &root, &path, &scan, &session.profile);
+        stamp_game_ids(&db, &root.id, &mut view);
         let part = Arc::new(Part::live(location_ref(&root), session, view, true));
         let parts: Vec<Arc<Part>> = current
             .slots

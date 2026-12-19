@@ -62,7 +62,10 @@
       "restore": "Restore copy",
       "resume": "Continue import",
       "corruptNoBackup": "The library database can't be read. Nothing was deleted.",
-      "openRoot": "Open {name}"
+      "openRoot": "Open {name}",
+      "removeTitle": "Remove {name} from the library?",
+      "removeBody": "Its files are not touched.",
+      "removeConfirm": "Remove"
     },
     "create": {
       "title": "Create your library",
@@ -663,7 +666,21 @@
       "unknown": "This does not exist.",
       "duplicate": "This is already used.",
       "not-absolute": "Use a full path (starting with / or a drive letter)."
-    }
+    },
+    "bad-collection-name": "That name does not work for a collection.",
+    "collection-exists": "A collection with that name already exists.",
+    "bad-rule": "Those rules are not valid.",
+    "system-collection": "Favorites and Hidden cannot be changed that way.",
+    "not-manual": "Only manual collections allow that.",
+    "not-smart": "That collection has no rules.",
+    "unknown-collection": "That collection no longer exists.",
+    "bad-collection-style": "That icon or color is not available.",
+    "unknown-game": "That game is not in the library.",
+    "import-format": "That file is not in the chosen format.",
+    "import-expired": "The preview expired: open the file again.",
+    "undo-expired": "That change can no longer be undone.",
+    "bad-shelf": "That shelf is not valid.",
+    "forbidden-dir": "Coverly does not write there: pick a folder outside your library."
   },
   "sidebar": {
     "moreShort": "More",
@@ -683,7 +700,8 @@
       "wide": "Wide cover"
     },
     "locations": "Locations",
-    "allLocations": "All"
+    "allLocations": "All",
+    "collections": "Collections"
   },
   "date": {
     "week": "This week",
@@ -1077,7 +1095,8 @@
       "complete": "Complete",
       "root": "{system} (root)",
       "noRegion": "No region",
-      "location": "Location"
+      "location": "Location",
+      "collection": "Collection"
     },
     "groupCount": "{group}, {n} games",
     "sortBy": "Sort by",
@@ -1120,7 +1139,8 @@
     "previewEmpty": "Choose a game to see its art and file.",
     "slotHas": "has art",
     "filmstrip": "Filmstrip",
-    "fillThisGame": "Fill this game"
+    "fillThisGame": "Fill this game",
+    "showcase": "Showcase"
   },
   "filters": {
     "art": "Art",
@@ -1142,7 +1162,8 @@
     "size": "Size (MB)",
     "min": "Min",
     "max": "Max",
-    "clear": "Clear filters"
+    "clear": "Clear filters",
+    "saveAsCollection": "Save this filter as a collection"
   },
   "regions": {
     "world": "World",
@@ -1982,7 +2003,7 @@
       "handheld": "Handhelds",
       "computer": "Computers",
       "arcade": "Arcade",
-      "engine": "Engines and fantasy consoles"
+      "engine": "Game engines"
     },
     "noEmulator": "No emulator",
     "pcOnly": "PC only; doesn't run on ARM handhelds",
@@ -2651,7 +2672,7 @@
       "handheld": "Handhelds",
       "computer": "Computers",
       "arcade": "Arcade",
-      "engine": "Engines and fantasy consoles"
+      "engine": "Game engines"
     },
     "familyHint": {
       "engine": "Doom, ScummVM, PICO-8, TIC-80 and other games that bring their own engine or virtual console"
@@ -2769,5 +2790,222 @@
   "gallery": {
     "chosen": "Chosen",
     "keptInLibrary": "Kept in the library"
+  },
+  "collections": {
+    "tab": "Collections",
+    "pinned": "Pinned",
+    "all": "See all",
+    "gridTitle": "Collections",
+    "favorites": "Favorites",
+    "hidden": "Hidden",
+    "new": "New collection",
+    "newEllipsis": "New collection…",
+    "newSmart": "New smart collection",
+    "empty": "Group your games any way you like. A collection never copies files.",
+    "count": "{count} games",
+    "countOne": "1 game",
+    "smart": "Smart",
+    "dropHere": "Drag games here",
+    "noMatch": "No game matches the rules",
+    "rename": "Rename",
+    "style": "Icon and color",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "editRules": "Edit rules",
+    "convert": "Convert to manual",
+    "export": "Export…",
+    "import": "Import…",
+    "delete": "Delete",
+    "convertNote": "Keeps today's {count} games as a regular collection; the rules are removed.",
+    "deleted": "Deleted “{name}”",
+    "created": "Created “{name}”",
+    "undo": "Undo",
+    "undone": "Change undone",
+    "added": "Added {count} games to {name}",
+    "addedOne": "Added 1 game to {name}",
+    "removed": "Removed {count} games from {name}",
+    "removedOne": "Removed 1 game from {name}",
+    "addTo": "Add to collection…",
+    "removeFrom": "Remove from {name}",
+    "search": "Search collections",
+    "noResults": "No collection has that name",
+    "favorite": "Add to Favorites",
+    "unfavorite": "Remove from Favorites",
+    "hide": "Hide",
+    "unhide": "Unhide",
+    "hiddenMark": "Hidden",
+    "showHidden": "Show hidden",
+    "dropRefused": "Smart collections fill themselves from their rules",
+    "manualSortOff": "Convert the collection to manual to order it by hand",
+    "sortLabel": "Sort by",
+    "sort": {
+      "name": "Name",
+      "system": "System",
+      "year": "Year",
+      "added": "Added",
+      "manual": "Manual"
+    },
+    "dir": {
+      "asc": "Ascending",
+      "desc": "Descending"
+    },
+    "offline": "Connect {volume} to change its collections",
+    "removeLocation": "Its games will leave {count} collections",
+    "removeLocationOne": "Its games will leave 1 collection",
+    "removeLocationUnknown": "Its games will leave any collections they are in",
+    "unreadableRule": "Rule from a newer version of Coverly",
+    "groupNone": "No collection",
+    "group": "Collection",
+    "nameLabel": "Name",
+    "iconLabel": "Icon",
+    "colorLabel": "Color",
+    "noColor": "No color",
+    "create": "Create",
+    "save": "Save",
+    "cancel": "Cancel",
+    "renameTitle": "Rename collection",
+    "styleTitle": "Icon and color",
+    "menu": "Actions for {name}",
+    "gameMenu": "Game actions",
+    "setCover": "Use as the cover of {name}",
+    "mosaic": "Covers of {name}",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "icon": {
+      "folder": "Folder",
+      "star": "Star",
+      "heart": "Heart",
+      "gamepad-2": "Controller",
+      "trophy": "Trophy",
+      "clock": "Clock",
+      "bookmark": "Bookmark",
+      "flag": "Flag"
+    },
+    "color": {
+      "chart-1": "Teal",
+      "chart-2": "Sand",
+      "chart-3": "Green",
+      "chart-4": "Blue",
+      "chart-5": "Orange"
+    },
+    "newNamed": "New collection “{name}”",
+    "gridMenu": "More collection actions",
+    "rulesLabel": "Rules:"
+  },
+  "rules": {
+    "title": "Games that meet all of these conditions:",
+    "field": {
+      "system": "System",
+      "genre": "Genre",
+      "region": "Region",
+      "language": "Language",
+      "year": "Year",
+      "location": "Location",
+      "players": "Players",
+      "art": "Art",
+      "ext": "Extension",
+      "favorite": "Favorite"
+    },
+    "is": "is",
+    "isNot": "is not",
+    "from": "From",
+    "to": "To",
+    "atLeast": "At least",
+    "add": "Add condition",
+    "remove": "Remove condition",
+    "yes": "Yes",
+    "no": "No",
+    "pick": "Pick values",
+    "matches": "{count} games match",
+    "matchesOne": "1 game matches",
+    "sheetNote": "Genre, year, players and language come from the game sheet: {with} of {total} games have one.",
+    "dropped": "Not saved: {parts}",
+    "droppedPart": {
+      "query": "the search",
+      "dates": "the dates",
+      "size": "the size",
+      "content": "the content"
+    },
+    "newTitle": "New smart collection",
+    "editTitle": "Rules of {name}",
+    "empty": "With no conditions, every game is in.",
+    "removeValue": "Remove {value}",
+    "pickFor": "Add a value to {field}",
+    "clause": "Condition {n}: {field}",
+    "fieldLabel": "Field",
+    "operator": "Operator"
+  },
+  "selection": {
+    "count": "{count} selected",
+    "countOne": "1 selected",
+    "clear": "Clear selection"
+  },
+  "showcase": {
+    "name": "Showcase",
+    "recent": "Recently added",
+    "missingCover": "Missing cover",
+    "addedAgo": "Added {when}",
+    "openSheet": "Open sheet",
+    "addShelf": "Add shelf",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "removeShelf": "Remove shelf",
+    "removePinned": "Remove from the Showcase (unpins it)",
+    "emptyRecent": "Games you add will show up here",
+    "emptyFavorites": "Star a game to see it here",
+    "seeAll": "See all",
+    "shelfMenu": "Options for the {name} shelf",
+    "empty": "The Showcase is empty. Add a shelf or pin a collection.",
+    "removed": "Removed the “{name}” shelf"
+  },
+  "export": {
+    "title": "Export collections",
+    "format": {
+      "json": "Coverly (JSON)",
+      "esde": "ES-DE (custom collection)",
+      "retroarch": "RetroArch (.lpl playlist)"
+    },
+    "formatLabel": "Format",
+    "romPath": "ROM folder on the device (optional)",
+    "choose": "Export…",
+    "done": "Exported {count} games",
+    "doneOne": "Exported 1 game",
+    "skipped": "{skipped} left out because their drive is not connected",
+    "noFolder": "{count} left out because ES-DE has no folder for their system",
+    "renamed": "A file with that name was already there: it was left as it was and the export got a number.",
+    "close": "Done",
+    "romPathHint": {
+      "esde": "Written before every path. Empty: %ROMPATH%, ES-DE's ROM folder.",
+      "retroarch": "Written before every path. Empty: each game's current folder."
+    }
+  },
+  "import": {
+    "title": "Import collections",
+    "favorites": "Import favorites…",
+    "format": {
+      "json": "Coverly (JSON)",
+      "esde": "ES-DE (custom collection)",
+      "retroarch": "RetroArch (.lpl playlist)",
+      "retroarch-favorites": "RetroArch favorites",
+      "esde-favorites": "ES-DE favorites (gamelist.xml)"
+    },
+    "formatLabel": "Format",
+    "pick": "Choose file…",
+    "found": "Found ({count})",
+    "missing": "Not found ({count})",
+    "method": {
+      "id": "by id",
+      "hash": "by content",
+      "path": "by path",
+      "name": "by name: check it"
+    },
+    "renamed": "Will be imported as “{name}” because that name exists",
+    "into": "Add to",
+    "intoNew": "A new collection",
+    "apply": "Import",
+    "done": "Imported {count} games",
+    "doneOne": "Imported 1 game",
+    "skipped": "{count} lines could not be read",
+    "favoritesTitle": "Import favorites"
   }
 }

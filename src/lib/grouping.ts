@@ -39,6 +39,54 @@ export interface GroupContext {
   frozenArt?: ReadonlyMap<number, ArtGroup> | null;
   /** The view's locations (group by location; main first). */
   locations?: readonly LocationView[];
+  /** Group by collection (tanda 3.3 K12): the collections in sidebar
+   * order, Ocultos left out; `members` holds entry ids. */
+  collections?: readonly {
+    id: string;
+    label: string;
+    members: ReadonlySet<number>;
+  }[];
+}
+
+/**
+ * Group by collection: a game sits under every collection it is in, in
+ * collection order, then «Sin colección» (K12). `ordered` may hold an
+ * entry more than once, so views key items by section and entry.
+ */
+function groupByCollection(
+  entries: readonly EntryView[],
+  ctx: GroupContext,
+): Grouped {
+  const ordered: EntryView[] = [];
+  const sections: Section[] = [];
+  const placed = new Set<number>();
+  for (const c of ctx.collections ?? []) {
+    const start = ordered.length;
+    for (const e of entries) {
+      if (!c.members.has(e.id)) continue;
+      ordered.push(e);
+      placed.add(e.id);
+    }
+    const count = ordered.length - start;
+    if (count > 0)
+      sections.push({
+        key: `collection:${c.id}`,
+        label: c.label,
+        start,
+        count,
+      });
+  }
+  const start = ordered.length;
+  for (const e of entries) if (!placed.has(e.id)) ordered.push(e);
+  if (ordered.length > start)
+    sections.push({
+      key: 'collection:none',
+      label: '',
+      labelKey: 'collections.groupNone',
+      start,
+      count: ordered.length - start,
+    });
+  return { ordered, sections };
 }
 
 export interface Grouped {
@@ -103,6 +151,7 @@ export function groupEntries(
   by: GroupBy,
   ctx: GroupContext,
 ): Grouped {
+  if (by === 'collection') return groupByCollection(entries, ctx);
   if (by === 'none') {
     return {
       ordered: entries,

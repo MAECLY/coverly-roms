@@ -7,6 +7,16 @@ import requests from './contract.requests.json';
 import { ERROR_CODES, toBackendError } from './errors';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
+import type {
+  CollectionChange,
+  CollectionPatch,
+  CollectionsView,
+  ExportReportView,
+  GameFactsView,
+  ImportPreviewView,
+  ImportTarget,
+  ShelfInput,
+} from './collectionTypes';
 import {
   type ImportCounts,
   type ImportSummary,
@@ -210,7 +220,13 @@ const ENTRY_CONTENT_KEYS = [
   'addons',
   'folder_root',
 ] as const;
-const ENTRY_ALL_KEYS = [...ENTRY_KEYS, ...ENTRY_CONTENT_KEYS] as const;
+/** Tanda 3.3: library mode only, left out in folder mode. */
+const ENTRY_LIBRARY_KEYS = ['game_id', 'added'] as const;
+const ENTRY_ALL_KEYS = [
+  ...ENTRY_KEYS,
+  ...ENTRY_LIBRARY_KEYS,
+  ...ENTRY_CONTENT_KEYS,
+] as const;
 const CHILD_KEYS = [
   'index',
   'rel_path',
@@ -781,7 +797,11 @@ const checks: [string, readonly string[], object][] = [
   [
     'EntryView with game content',
     ENTRY_ALL_KEYS satisfies AllKeys<EntryView, typeof ENTRY_ALL_KEYS>,
-    Object.assign({}, ...sample.game_content_entries) as object,
+    Object.assign(
+      {},
+      ...sample.game_content_entries,
+      sample.library_entry_with_game,
+    ) as object,
   ],
   [
     'ChildView',
@@ -2909,5 +2929,101 @@ describe('game sheet (tanda B §7.2)', () => {
       'score',
       'series',
     ]);
+  });
+});
+
+describe('collections (tanda 3.3 §7.1)', () => {
+  it('views keep the Rust shape', () => {
+    const view = sample.collections_view as unknown as CollectionsView;
+    expect(view.collections.map((c) => c.kind)).toEqual([
+      'system',
+      'manual',
+      'smart',
+      'smart',
+    ]);
+    expect(view.collections[0]!.system_key).toBe('favorites');
+    expect(view.collections[0]!.name).toBe('');
+    expect(view.collections[1]!.members).toEqual(['g-2', 'g-1']);
+    expect(view.collections[2]!.members).toBeUndefined();
+    expect(view.collections[2]!.rule!.all.map((c) => c.field)).toEqual([
+      'system',
+      'art',
+      'favorite',
+      'region',
+      'year',
+      'players',
+    ]);
+    expect(view.collections[3]!.rule_unreadable).toBe(true);
+    expect(view.collections[3]!.rule).toBeUndefined();
+    expect(Object.keys(view.collections[1]!).sort()).toEqual(
+      [
+        'id',
+        'kind',
+        'name',
+        'icon',
+        'color',
+        'cover_game_id',
+        'sort',
+        'pinned',
+        'position',
+        'members',
+      ].sort(),
+    );
+    expect(view.shelves[1]).toEqual({
+      key: 'c:c-rpg',
+      collection_id: 'c-rpg',
+      sort: { field: 'name', dir: 'asc' },
+      position: 1,
+    });
+    const change = sample.collection_change as unknown as CollectionChange;
+    expect(change.undo).toBe(17);
+    const facts = sample.game_facts as Record<string, GameFactsView>;
+    expect(facts['g-1']).toEqual({
+      genres: ['RPG'],
+      year: 1995,
+      players: 1,
+      languages: ['en', 'ja'],
+    });
+    expect(facts['g-2']).toEqual({});
+    const entry = sample.library_entry_with_game as unknown as EntryView;
+    expect(entry.game_id).toBe('g-1');
+    expect(entry.added).toBe(1_766_100_000);
+  });
+
+  it('import and export reports', () => {
+    const preview = sample.import_preview as unknown as ImportPreviewView;
+    const items = preview.collections[0]!.items;
+    expect(items.map((i) => i.method ?? null)).toEqual(['path', 'name', null]);
+    expect(items.map((i) => i.ticked)).toEqual([true, false, false]);
+    expect(preview.collections[0]!.final_name).toBe('RPG (2)');
+    const report = sample.export_report as unknown as ExportReportView;
+    expect(Object.keys(report).sort()).toEqual(
+      [
+        'files',
+        'games',
+        'skipped_offline',
+        'skipped_no_folder',
+        'renamed',
+      ].sort(),
+    );
+  });
+
+  it('its errors are known codes', () => {
+    for (const e of sample.collection_errors)
+      expect(ERROR_CODES).toContain(e.code);
+    const offline = toBackendError(sample.collection_errors.at(-1));
+    expect(offline.code).toBe('location-offline');
+    expect(offline.detail).toBe('TinyExt');
+  });
+
+  it('the requests Rust reads', () => {
+    const patch = requests.collection_patch as CollectionPatch;
+    expect(patch.icon).toBeNull();
+    expect('color' in patch).toBe(false);
+    const shelves = requests.showcase_shelves as ShelfInput[];
+    expect(shelves.map((s) => s.key)).toEqual(['recent', 'c:c-rpg']);
+    const targets = requests.import_targets as ImportTarget[];
+    expect(targets[0]!.exclude).toEqual(['g-2']);
+    expect(requests.export_options).toEqual({ rom_path: '/userdata/roms' });
   });
 });

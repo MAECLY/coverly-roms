@@ -10,7 +10,7 @@ const t = (k: string) =>
   ({
     'systems.family.console': 'Consolas',
     'systems.family.computer': 'Ordenadores',
-    'systems.family.engine': 'Motores y consolas de fantasía',
+    'systems.family.engine': 'Motores de juego',
   })[k] ?? k;
 
 describe('systemOptionGroups', () => {

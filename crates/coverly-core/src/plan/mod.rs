@@ -218,6 +218,10 @@ pub struct Plan {
     /// The sources that answered the gather (from [`Gathered::answered`]).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub answered: BTreeSet<String>,
+    /// The library whose kept art some items pin (`library:` URLs, tanda
+    /// 3.3 §12.2): apply reads those images from its store.
+    #[serde(skip)]
+    pub library_dir: Option<PathBuf>,
 }
 
 impl Plan {
@@ -236,6 +240,7 @@ impl Plan {
             pause_kind: None,
             troubles: Vec::new(),
             answered: BTreeSet::new(),
+            library_dir: None,
         };
         plan.recount();
         plan
@@ -470,6 +475,7 @@ pub fn build_plan(
         pause_kind: gathered.pause_kind,
         troubles: gathered.troubles.clone(),
         answered: gathered.answered.clone(),
+        library_dir: None,
     }
 }
 

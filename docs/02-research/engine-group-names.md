@@ -25,4 +25,4 @@ Comprobado el 2026-12-19 en las fuentes originales (enlazadas abajo). Pregunta d
 
 ## Decisión
 
-**«Motores y consolas de fantasía» / «Engines and fantasy consoles»**, el mismo nombre que ya usaba `systems.family.engine` en el resto de la app: un solo nombre en todas partes y los dos términos que usan los demás. La pista de la guía nombra ejemplos de las dos mitades: «Doom, ScummVM, PICO-8, TIC-80 y otros juegos que traen su propio motor o consola virtual». Miguel aceptaba «Motores de juego»; se cambia porque no cubre las consolas de fantasía del grupo.
+**«Motores de juego» / «Game engines»** (Miguel, 2026-12-19): un nombre corto en todas partes; la pista de la guía nombra también las consolas de fantasía.

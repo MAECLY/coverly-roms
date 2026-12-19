@@ -326,6 +326,11 @@ export interface EntryView {
   /** Index in `LibraryView.locations`. Rust always sends it; webview
    * fixtures of a folder may leave it out (read as 0). */
   location?: number;
+  /** The library game behind the entry (D12), library mode only. */
+  game_id?: string;
+  /** When the library first saw the game (Unix seconds), library mode
+   * only. */
+  added?: number;
   // Game content (addon views D2): every field is left out when empty, so
   // a plain retro entry has none of them. Rust decides every ordering.
   /** Updates and DLC in the game's folder, newest version first (Rust
@@ -2779,3 +2784,5 @@ export interface ExtrasTextView {
   truncated: boolean;
   encoding: TextEncoding;
 }
+
+export * from './collectionTypes';
