@@ -12,8 +12,10 @@ El detalle está en `RELEASING.md` y `docs/TRACKER.md`:
 - [x] Elegir el icono definitivo (Lean-To, v05 de la ronda 2).
 - [x] Etiquetar y publicar `v0.1.0` (https://github.com/MAECLY/coverly-roms/releases/tag/v0.1.0).
 - [ ] Copia de seguridad fuera del Mac de `~/.coverly-release/updater.key` y su contraseña (responsable: Miguel).
-- [ ] Credenciales de SteamGridDB y ScreenScraper para las pruebas reales (responsable: Miguel).
+- [ ] Credenciales de SteamGridDB y ScreenScraper para las pruebas reales (responsable: Miguel). SteamGridDB hecho el 2026-12-18: la clave de Miguel pasó las pruebas reales de `tests/real_m6.rs` (resultados en el §4.1 de la spec de huecos de arte); falta ScreenScraper.
 - [ ] Pruebas manuales de la app Tauri en macOS, Windows y Linux, y en la consola real (M2-12) (responsable: Miguel).
+- [ ] Pruebas manuales en un Windows real (x64 y, si hay, ARM): identidad del volumen por GUID y cambio de letra, el bloqueo de importación, la vista sin conexión, la galería con SteamGridDB, el instalador y WebView2 en ARM, y la detección en vivo de A.2 cuando llegue. Lista con pasos y resultados esperados: [`docs/07-build-and-release/windows-manual-tests.md`](docs/07-build-and-release/windows-manual-tests.md) (responsable: Miguel).
+- [ ] Enviar a SteamGridDB la consulta sobre el uso de la API, la clave propia de Coverly y el id de `eshop`: [`docs/09-legal/steamgriddb-request.md`](docs/09-legal/steamgriddb-request.md) (responsable: Miguel).
 
 ## Roadmap
 
@@ -572,7 +574,7 @@ Tareas:
     - tmdb2 de Sony, porque pide una clave del firmware;
     - las herramientas de fPKG;
     - LaunchBox, que no tiene términos.
-  - Avance en PR #68: el hueco `Media::Background` con su límite, los heroes de SteamGridDB, el fanart de ScreenScraper, `fanart` en ES-DE y Batocera, y el fondo en la ficha. Falta lo demás.
+  - Avance en PR #68: el hueco `Media::Background` con su límite, los heroes de SteamGridDB, el fanart de ScreenScraper, `fanart` en ES-DE y Batocera, y el fondo en la ficha; en `feat/art-followups`, `splash/` de muOS y la opción de recortar los heroes a 16:9 (Ajustes › Arte › Fondos). Falta lo demás.
   - Tareas: hueco `Media::Background` con su propio límite de tamaño; leer lo incrustado; pedirlo a SteamGridDB y ScreenScraper; proveedores nuevos (TheGamesDB, Steam); escribirlo en cada frontend (`fanart` en ES-DE, `background` en Pegasus…); fondo en Detalles y Galería, columna «Fondo» en Huecos de arte y filtro «sin fondo».
   - Comprobar antes: los términos de SteamGridDB, la cobertura real con una muestra de unos 20 juegos y el tamaño de `pic1` en PS4.
 - [x] **SteamGridDB completo** (petición de Miguel, 2026-11-01). Hecho en PR #68: portada ancha y cuadrada, fondo, logo e icono, estilos, animadas y filtros en Ajustes, galería en la ficha, logo sobre el fondo y portada ancha en Detalles. La parte de guardarlo por juego en la biblioteca sigue en el bloque 3, y la clave propia para Coverly, pendiente. Hoy Coverly solo pide portadas verticales estáticas (`/grids/game/{id}`, 600×900 y 342×482) y su modelo de arte solo tiene tres huecos: portada, captura y pantalla de título (`Media` en `profiles/mod.rs`). El plugin de Decky ofrece cinco tipos y la API v2 tiene más variantes:
@@ -591,6 +593,14 @@ Tareas:
   - **En la interfaz:** galería para elegir entre las opciones de cada tipo, como hace Decky; el logo sobre el fondo en Detalles; la portada ancha en la vista de lista o filas.
   - Respetar los límites de la API y la caché local. La clave de API la sigue poniendo el usuario.
   - Opcional: pedir a SteamGridDB una clave propia para Coverly. La del plugin de Decky es exclusiva suya y está prohibido reutilizarla. Si la dan, iría dentro de la app; si no, sigue la del usuario.
+  - Respuestas de Miguel a las preguntas de la tanda 1 (2026-12-18), hechas en `feat/art-followups` (spec §17):
+    - [x] Pruebas reales con su clave: todos los tipos, tamaños, estilos, animadas, filtros, desempate, búsqueda por nombre y por id de Steam. La API manda 0 votos en todo, así que se respeta su orden; las miniaturas de las animadas son vídeo y se descartan. El id de `eshop` no está documentado y ninguna forma probada responde: sigue sin enviarse.
+    - [x] Términos: las dos cosas. Sigue apagado por defecto y con la clave del usuario, y la consulta para que Miguel la envíe está en [`docs/09-legal/steamgriddb-request.md`](docs/09-legal/steamgriddb-request.md).
+    - [x] Los tipos nuevos siguen apagados por defecto en los rellenos (fijado por test).
+    - [x] Fondos: ajuste en Ajustes › Arte, «Completos (encajar)» (por defecto) o «Recortar a 16:9», en la ficha y en lo que se escribe; el original no se toca.
+    - [x] muOS: `splash/` es su hueco de fondo.
+    - [x] «Quitar» en una imagen que solo guarda Coverly sigue sin poder deshacerse, con el aviso del diálogo (aprobado por Miguel).
+    - [x] Windows: lista de pruebas manuales en [`docs/07-build-and-release/windows-manual-tests.md`](docs/07-build-and-release/windows-manual-tests.md).
 
 - [ ] **Redump y No-Intro** para identificar por hash o serial. No tocar la sección de claves de disco de Redump.
 - [ ] **IGDB** como proveedor opcional con la clave del propio usuario, igual que SteamGridDB.
