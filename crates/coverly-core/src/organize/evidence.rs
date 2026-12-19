@@ -1027,6 +1027,21 @@ pub fn identify_candidate(
     cloud_only: bool,
     env: &LadderEnv,
 ) -> Identification {
+    identify_candidate_in(path, outer_name, size, facts, cloud_only, None, env)
+}
+
+/// [`identify_candidate`] for a file found in a sorted system folder of a
+/// device being imported (library spec D15): `folder_system` adds a name
+/// level clue for that system, as strong as a name tag (`HINT`).
+pub fn identify_candidate_in(
+    path: &Path,
+    outer_name: &str,
+    size: u64,
+    facts: &mut Facts,
+    cloud_only: bool,
+    folder_system: Option<&str>,
+    env: &LadderEnv,
+) -> Identification {
     let insp = facts.inspection.clone();
     // Memoised digests of a raw file that changed size are stale.
     if insp.container == Container::Raw && facts.raw_crcs.first().is_some_and(|(_, s)| *s != size) {
@@ -1135,6 +1150,14 @@ pub fn identify_candidate(
     stems.dedup();
     for stem in &stems {
         name_hints(stem, &mut evidence);
+    }
+    if let Some(system) = folder_system.filter(|s| env.db.get(s).is_some()) {
+        evidence.push(Evidence::new(
+            IdLevel::Name,
+            system,
+            HINT,
+            format!("folder:{system}"),
+        ));
     }
     // 5. DAT by CRC.
     let mut crcs: Vec<(String, u64)> = match insp.container {

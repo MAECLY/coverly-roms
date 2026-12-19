@@ -35,6 +35,7 @@ fn put(root: &Path, rel: &str, bytes: &[u8]) -> PathBuf {
 fn run(root: &Path, probe: &dyn MetaProbe) -> Walked {
     let ignored = ["bios".to_string(), "saves".to_string()];
     let opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],
@@ -164,6 +165,7 @@ fn skip_dirs_and_roms_root() {
     put(tmp.path(), "ROMS/Loose.gb", b"x");
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: vec![tmp.path().join("Out")],
         roms_root: Some(tmp.path().join("ROMS")),
         art_dirs: &[],
@@ -195,6 +197,7 @@ fn an_unreadable_source_is_an_error() {
     let tmp = tempfile::tempdir().unwrap();
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],
@@ -230,6 +233,7 @@ fn opts_with<'a>(
     probe: &'a dyn MetaProbe,
 ) -> WalkOptions<'a> {
     WalkOptions {
+        descend_sorted: false,
         skip_dirs,
         roms_root,
         art_dirs: &[],
@@ -326,6 +330,7 @@ fn a_folder_the_target_layout_names_counts_as_sorted() {
         .insert("snes".into(), ProfileFolder::Named("SuperFam".into()));
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],
@@ -377,6 +382,7 @@ fn dragon_folder_in_downloads_is_still_walked() {
         .unwrap();
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],
@@ -470,6 +476,7 @@ fn folder_game_target_follows_the_layout() {
         .unwrap();
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],

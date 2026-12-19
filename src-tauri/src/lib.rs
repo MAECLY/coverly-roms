@@ -6,6 +6,7 @@ pub mod integrations;
 pub mod ipc;
 pub mod jobs;
 pub mod library;
+pub mod library_db;
 pub mod logging;
 pub mod organize;
 pub mod prefs;
@@ -76,6 +77,15 @@ pub fn run() {
             ipc::recent_libraries,
             ipc::forget_recent_library,
             ipc::mounted_volumes,
+            ipc::library_home,
+            ipc::create_library,
+            ipc::add_library_root,
+            ipc::remove_library_root,
+            ipc::locate_library_root,
+            ipc::pick_library_root,
+            ipc::open_library_root,
+            ipc::library_backups,
+            ipc::restore_library_backup,
             ipc::library_settings,
             ipc::set_library_settings,
             ipc::read_art,

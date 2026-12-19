@@ -31,6 +31,8 @@ import type {
   EntriesUpdated,
   EntryArtUpdate,
   ExportFormat,
+  LibraryBackup,
+  LibraryHome,
   ExtrasDropEvent,
   ExtrasMedia,
   ExtrasTextView,
@@ -93,6 +95,30 @@ export interface Backend {
   forgetRecentLibrary(path: string): Promise<RecentLibrary[]>;
   /** Drives and SD cards connected now (a read-only listing). */
   mountedVolumes(): Promise<Volume[]>;
+  /** Inicio's library: roots and their state, the shelf, the last
+   * imports (library spec §7.2). Never creates the database. */
+  libraryHome(): Promise<LibraryHome>;
+  /** Creates the one library; the first root is the main one. */
+  createLibrary(
+    name: string,
+    layout: string,
+    roots: string[],
+  ): Promise<LibraryHome>;
+  addLibraryRoot(path: string): Promise<LibraryHome>;
+  /** Only a root with no games. */
+  removeLibraryRoot(rootId: string): Promise<LibraryHome>;
+  /** Points a root that was not found at `path` (`root-mismatch` when it
+   * does not hold the root's games). */
+  locateLibraryRoot(rootId: string, path: string): Promise<LibraryHome>;
+  /** Which of two identical volumes holds the root (`path`: one of its
+   * `candidates`). */
+  pickLibraryRoot(rootId: string, path: string): Promise<LibraryHome>;
+  /** Opens a root: scanned when connected, else its snapshot (the view
+   * then carries `offline`). */
+  openLibraryRoot(rootId: string): Promise<LibraryView>;
+  libraryBackups(): Promise<LibraryBackup[]>;
+  /** Restores a backup; the current database is kept aside. */
+  restoreLibraryBackup(name: string): Promise<LibraryHome>;
   librarySettings(): Promise<LibrarySettings>;
   setLibrarySettings(s: LibrarySettings): Promise<LibrarySettings>;
   /** `still`: a kept animated image as its first frame. */

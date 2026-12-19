@@ -46,7 +46,7 @@ Identification runs on `std::thread::scope` workers with an atomic work index (O
 `organize::walk::walk` reads names and metadata only.
 
 - **Never followed:** symlinks, junctions and other reparse points (*symlink*), other mounted volumes, hidden folders, the ignored folders of the scan settings (`bios`, `saves`, `states`, …), the layout's art folders, and the target tree when it is inside the source. Folders deeper than 4 levels are reported (`organize.deepFolders`), not dropped silently.
-- **Already sorted:** a folder that resolves to a system (`SystemDb::resolve_folder`, any case) is not walked; it is reported once as *already in a system folder*.
+- **Already sorted:** a folder that resolves to a system (`SystemDb::resolve_folder`, any case) is not walked; it is reported once as *already in a system folder*. An import (below) sets `descend_sorted`: the walk goes into those folders, treats their files as candidates with the folder's system as evidence (`folder_system`), and skips the art folders of every built-in profile (`Imgs/`, `media/`, `images/`…) plus the target's, so a sorted SD card imports its games and not its art.
 - **Left in place** (each with a reason, never moved):
 
 | Reason | When |
@@ -270,6 +270,12 @@ Thresholds are `settings.organize.auto_threshold` / `review_threshold`, separate
 - **Roots**: targets stay inside `T`, sources inside the source root; the app refuses an apply when its job data folder lies inside the folder being organised.
 - **Case-insensitive names everywhere**: comparisons use NFC + lowercase on every volume; `GBA/` is never created next to `gba/`; a rename that only changes case is a no-op.
 - **One writer at a time** in the app: apply and resume take the `JobManager` manual-write guard (refused with `job-running` while a fill gathers, applies or is paused).
+
+## Import into the library
+
+Importing into the library ([library spec](../superpowers/specs/2026-12-18-library-a-design.md) D13–D17, D23) is this pipeline with a preset, not a new one. `library::import::preset` builds the `OrganizeOptions` from the library: the target is a root, the layout is the library's master layout, always flat, `descend_sorted` on, game folders from the layout, and in **copy** mode (the default) the duplicates step is forced to *report*, so games already in the library are listed as `in-library` and nothing is written into the source. In **move** mode the user's duplicates setting applies. `check_source` refuses a source inside a root (`source-inside-library`) or one that contains a root (`library-inside-source`).
+
+The plan carries an `ImportTag { library_id, import_id }`, saved with the job's plan, and apply writes it into the journal header (`"import": {…}`), so a resume keeps it. The `imports` table claims a row in a `BEGIN IMMEDIATE` transaction (`import-running` while another import applies), links it to its job, and records the counts when the apply ends; the app rescans the root and syncs its snapshot. Undo is the organise job's undo, after which the row is marked `undone` and the root rescanned. Rows left `applying` by a process that stopped are settled from their journal (paused when it can resume, else failed) the next time the library home is read. The CLI is `coverly library import SOURCE [--root ID] [--move] [--apply]`.
 
 ## Journal ops
 

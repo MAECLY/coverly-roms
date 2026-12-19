@@ -284,7 +284,111 @@ export interface LibraryView {
   /** The revision chosen per version group in this library (D7): version
    * group → `rel_path`. Left out when none was chosen. */
   revision_defaults?: Record<string, string>;
+  /** The library root this view shows (library spec §7.2); absent for a
+   * folder opened with «Abrir carpeta». */
+  library_root?: LibraryRootRef;
+  /** Set when the root's volume is not connected: the view is its
+   * snapshot, no file can be read and art is not shown (D20). */
+  offline?: OfflineInfo;
 }
+
+/** Which library root a `LibraryView` shows. */
+export interface LibraryRootRef {
+  id: string;
+  /** The library's name. */
+  name: string;
+}
+
+export interface OfflineInfo {
+  /** The volume to connect. */
+  volume: string;
+  /** Unix seconds of the last scan (0: never scanned). */
+  read_at: number;
+}
+
+/** Where a library root is now (library spec §5.4). */
+export type RootState = 'online' | 'offline' | 'missing' | 'ambiguous';
+
+export interface LibraryRef {
+  id: string;
+  name: string;
+  /** The master layout's profile id. */
+  layout: string;
+}
+
+/** One root of the library. */
+export interface LibraryRoot {
+  id: string;
+  /** The volume's name, when known. */
+  label?: string;
+  /** Where it is now, else where it was last seen. */
+  path: string;
+  state: RootState;
+  main: boolean;
+  games: number;
+  bytes: number;
+  last_scan_at: number | null;
+  /** The paths that hold it when two volumes share its identity. */
+  candidates?: string[];
+  /** Online and writable: imports can go there. */
+  writable: boolean;
+}
+
+/** Games of one system across every root (the shelf). */
+export interface ShelfSystem {
+  id: string;
+  games: number;
+}
+
+export type ImportMode = 'copy' | 'move';
+export type ImportStatus =
+  'planned' | 'applying' | 'paused' | 'done' | 'failed' | 'undone';
+
+export interface ImportCounts {
+  copied: number;
+  moved: number;
+  /** Games already in the library, not copied. */
+  in_library: number;
+  skipped: number;
+  failed: number;
+}
+
+/** One import into the library. */
+export interface ImportSummary {
+  id: string;
+  mode: ImportMode;
+  status: ImportStatus;
+  /** The organise job it ran as (undo with `organizeUndo`). */
+  job: string | null;
+  root_id: string | null;
+  source: string;
+  counts: ImportCounts | null;
+  started_at: number;
+  finished_at: number | null;
+}
+
+/** What Inicio shows of the library (`library_home`). */
+export interface LibraryHome {
+  library: LibraryRef | null;
+  roots: LibraryRoot[];
+  /** Largest first. */
+  systems: ShelfSystem[];
+  recent_imports: ImportSummary[];
+  /** A recent folder to offer as the first root, only while there is no
+   * library. */
+  suggestion?: string;
+}
+
+export interface LibraryBackup {
+  name: string;
+  /** Unix seconds. */
+  created_at: number;
+  bytes: number;
+}
+
+/** Why a folder cannot be a root (`root-invalid`). */
+export type RootInvalidWhy =
+  'nested' | 'system-root' | 'home' | 'app-dir' | 'not-a-folder';
 
 export interface ScanProgress {
   generation: number;
@@ -1803,6 +1907,10 @@ export interface OrganizeRequest {
   /** The emulator chosen per system for this run (mods spec D16); a
    * system left out uses the layout's default. */
   emulators?: Record<string, EmulatorChoice>;
+  /** An import into this library root (library spec D23): Rust then
+   * ignores `layout`, `target`, `flat`, `game_folders` and `duplicates`
+   * and takes them from the library; `mode` is copy unless it says move. */
+  import?: { root_id: string } | null;
 }
 
 /** The user's answer for one plan item. */

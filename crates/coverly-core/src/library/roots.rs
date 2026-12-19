@@ -1,0 +1,623 @@
+//! Creating the library and keeping track of its roots (library spec D4–D6,
+//! D9, D10, §5.4). A root is `(volume identity, path relative to the
+//! volume's mount point)` plus the last absolute path seen, so it survives
+//! a new mount point, a new drive letter and a renamed volume.
+
+use std::path::{Component, Path, PathBuf};
+
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use super::{new_id, LibraryDb, LibraryDbError, RootInvalid};
+use crate::volumes::{VolumeIdentity, VolumeResolver};
+
+/// Longest library name, in characters.
+pub const MAX_NAME_CHARS: usize = 80;
+/// Most snapshot files sampled by «Localizar…» (D6).
+pub const LOCATE_SAMPLE: usize = 200;
+/// Share of the sample that must be found, in percent (D6).
+pub const LOCATE_PERCENT: usize = 80;
+
+/// Folders a root may not be, contain or sit inside (D10).
+#[derive(Clone, Debug, Default)]
+pub struct ForbiddenDirs {
+    /// The user's home folder (refused itself, allowed inside).
+    pub home: Option<PathBuf>,
+    /// The cache dir, the app data dir and the job data folder.
+    pub app: Vec<PathBuf>,
+}
+
+/// The library's identity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Library {
+    pub id: String,
+    pub name: String,
+    /// The master layout's profile id (D9).
+    pub layout: String,
+    pub created_at: i64,
+}
+
+/// Where a root is now (§5.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RootState {
+    Online,
+    Offline,
+    Missing,
+    Ambiguous,
+}
+
+/// A root with its state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RootStatus {
+    pub id: String,
+    pub position: u32,
+    /// The first root: the default import target.
+    pub main: bool,
+    pub state: RootState,
+    /// Where it is now, when online.
+    pub path: Option<PathBuf>,
+    pub last_path: PathBuf,
+    pub label: Option<String>,
+    pub volume_id: String,
+    pub weak: bool,
+    /// Both paths, when ambiguous.
+    pub candidates: Vec<PathBuf>,
+    pub games: u64,
+    pub bytes: u64,
+    pub last_scan_at: Option<i64>,
+}
+
+/// A row of `roots`.
+#[derive(Clone, Debug)]
+struct RootRow {
+    id: String,
+    position: u32,
+    volume_id: String,
+    weak: bool,
+    rel_path: String,
+    last_path: PathBuf,
+    label: Option<String>,
+    games: u64,
+    bytes: u64,
+    last_scan_at: Option<i64>,
+}
+
+const ROOT_COLUMNS: &str = "id, position, volume_id, volume_weak, rel_path, last_path, volume_label, games, bytes, last_scan_at";
+
+fn root_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RootRow> {
+    Ok(RootRow {
+        id: r.get(0)?,
+        position: r.get::<_, i64>(1)? as u32,
+        volume_id: r.get(2)?,
+        weak: r.get::<_, i64>(3)? != 0,
+        rel_path: r.get(4)?,
+        last_path: PathBuf::from(r.get::<_, String>(5)?),
+        label: r.get(6)?,
+        games: r.get::<_, i64>(7)?.max(0) as u64,
+        bytes: r.get::<_, i64>(8)?.max(0) as u64,
+        last_scan_at: r.get(9)?,
+    })
+}
+
+/// A library name: trimmed, 1–80 characters, no control characters.
+pub fn validate_name(name: &str) -> Result<String, LibraryDbError> {
+    let name = name.trim();
+    let chars = name.chars().count();
+    if chars == 0 || chars > MAX_NAME_CHARS || name.chars().any(char::is_control) {
+        return Err(LibraryDbError::BadName);
+    }
+    Ok(name.to_string())
+}
+
+/// Path components compared case-insensitively on Windows.
+fn same_component(a: &Component<'_>, b: &Component<'_>) -> bool {
+    if cfg!(windows) {
+        a.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&b.as_os_str().to_string_lossy())
+    } else {
+        a == b
+    }
+}
+
+/// Whether `inner` is `outer` or below it, by component.
+pub(crate) fn is_within(inner: &Path, outer: &Path) -> bool {
+    let mut inner = inner.components();
+    for o in outer.components() {
+        match inner.next() {
+            Some(i) if same_component(&i, &o) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    is_within(a, b) && is_within(b, a)
+}
+
+/// `path` canonical when it exists, else as given.
+fn canonical_or_same(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// `real` relative to `mount`, `/`-separated (`""` for the mount itself).
+fn rel_to_mount(real: &Path, mount: &Path) -> Option<String> {
+    let rest = real.strip_prefix(mount).ok().or_else(|| {
+        // Windows drive roots may differ in case.
+        let n = mount.components().count();
+        is_within(real, mount).then(|| {
+            let mut c = real.components();
+            for _ in 0..n {
+                c.next();
+            }
+            c.as_path()
+        })
+    })?;
+    Some(
+        rest.components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
+}
+
+/// `mount` joined with a `/`-separated relative path.
+fn join_rel(mount: &Path, rel: &str) -> PathBuf {
+    let mut out = mount.to_path_buf();
+    for part in rel.split('/').filter(|p| !p.is_empty()) {
+        out.push(part);
+    }
+    out
+}
+
+/// A folder accepted as a root: its canonical path and volume identity.
+struct Checked {
+    real: PathBuf,
+    identity: VolumeIdentity,
+    rel: String,
+}
+
+/// D10 for one folder, against the other roots' paths.
+fn check_folder(
+    path: &Path,
+    others: &[PathBuf],
+    forbidden: &ForbiddenDirs,
+    r: &dyn VolumeResolver,
+) -> Result<Checked, LibraryDbError> {
+    let invalid = |why| Err(LibraryDbError::RootInvalid(why));
+    let Ok(real) = std::fs::canonicalize(path) else {
+        return invalid(RootInvalid::NotAFolder);
+    };
+    if !real.is_dir() {
+        return invalid(RootInvalid::NotAFolder);
+    }
+    if real.parent().is_none() {
+        return invalid(RootInvalid::SystemRoot);
+    }
+    if let Some(home) = &forbidden.home {
+        if same_path(&real, &canonical_or_same(home)) {
+            return invalid(RootInvalid::Home);
+        }
+    }
+    for app in &forbidden.app {
+        let app = canonical_or_same(app);
+        if is_within(&real, &app) || is_within(&app, &real) {
+            return invalid(RootInvalid::AppDir);
+        }
+    }
+    for other in others {
+        if is_within(&real, other) || is_within(other, &real) {
+            return invalid(RootInvalid::Nested);
+        }
+    }
+    let Some(identity) = r.identity(&real) else {
+        return invalid(RootInvalid::NotAFolder);
+    };
+    let Some(rel) = rel_to_mount(&real, &identity.mount) else {
+        return invalid(RootInvalid::NotAFolder);
+    };
+    Ok(Checked {
+        real,
+        identity,
+        rel,
+    })
+}
+
+impl LibraryDb {
+    /// The library, if one was created.
+    pub fn library(&self) -> Result<Option<Library>, LibraryDbError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, name, layout, created_at FROM libraries ORDER BY created_at, id LIMIT 1",
+                [],
+                |r| {
+                    Ok(Library {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        layout: r.get(2)?,
+                        created_at: r.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    fn require_library(&self) -> Result<Library, LibraryDbError> {
+        self.library()?.ok_or(LibraryDbError::NotFound)
+    }
+
+    /// Creates the one library (D4) with `roots` (the first is the main
+    /// root). Nothing is written outside the database (D7).
+    pub fn create_library(
+        &mut self,
+        name: &str,
+        layout: &str,
+        roots: &[PathBuf],
+        known_layouts: &[String],
+        forbidden: &ForbiddenDirs,
+        r: &dyn VolumeResolver,
+    ) -> Result<Library, LibraryDbError> {
+        let name = validate_name(name)?;
+        if !known_layouts.iter().any(|l| l == layout) {
+            return Err(LibraryDbError::UnknownProfile(layout.to_string()));
+        }
+        if self.library()?.is_some() {
+            return Err(LibraryDbError::Exists);
+        }
+        if roots.is_empty() {
+            return Err(LibraryDbError::RootInvalid(RootInvalid::NotAFolder));
+        }
+        let mut checked: Vec<Checked> = Vec::new();
+        for path in roots {
+            let others: Vec<PathBuf> = checked.iter().map(|c| c.real.clone()).collect();
+            checked.push(check_folder(path, &others, forbidden, r)?);
+        }
+        let now = crate::time::now_unix();
+        let library = Library {
+            id: new_id(),
+            name,
+            layout: layout.to_string(),
+            created_at: now,
+        };
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if tx.query_row("SELECT count(*) FROM libraries", [], |r| r.get::<_, i64>(0))? > 0 {
+            return Err(LibraryDbError::Exists);
+        }
+        tx.execute(
+            "INSERT INTO libraries (id, name, layout, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)",
+            params![library.id, library.name, library.layout, now],
+        )?;
+        for (position, c) in checked.iter().enumerate() {
+            insert_root(&tx, &library.id, position as u32, c, now)?;
+        }
+        tx.commit()?;
+        Ok(library)
+    }
+
+    fn root_rows(&self) -> Result<Vec<RootRow>, LibraryDbError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ROOT_COLUMNS} FROM roots ORDER BY position"
+        ))?;
+        let rows = stmt
+            .query_map([], root_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    fn root_row(&self, id: &str) -> Result<RootRow, LibraryDbError> {
+        self.conn
+            .query_row(
+                &format!("SELECT {ROOT_COLUMNS} FROM roots WHERE id = ?1"),
+                [id],
+                root_row,
+            )
+            .optional()?
+            .ok_or(LibraryDbError::NotFound)
+    }
+
+    /// Every root with its state now, main root first.
+    pub fn roots(&self, r: &dyn VolumeResolver) -> Result<Vec<RootStatus>, LibraryDbError> {
+        let rows = self.root_rows()?;
+        let main = rows.first().map(|row| row.position);
+        Ok(rows
+            .into_iter()
+            .map(|row| resolve(&row, main == Some(row.position), r))
+            .collect())
+    }
+
+    /// [`Self::roots`], persisting the new last path of roots that resolved
+    /// at another mount point or drive letter (§9).
+    pub fn refresh_roots(
+        &mut self,
+        r: &dyn VolumeResolver,
+    ) -> Result<Vec<RootStatus>, LibraryDbError> {
+        let roots = self.roots(r)?;
+        for root in &roots {
+            if let (RootState::Online, Some(path)) = (root.state, &root.path) {
+                if *path != root.last_path {
+                    self.touch_root(&root.id, path, root.label.as_deref())?;
+                }
+            }
+        }
+        self.roots(r)
+    }
+
+    /// One root with its state now.
+    pub fn resolve_root(
+        &self,
+        id: &str,
+        r: &dyn VolumeResolver,
+    ) -> Result<RootStatus, LibraryDbError> {
+        self.roots(r)?
+            .into_iter()
+            .find(|root| root.id == id)
+            .ok_or(LibraryDbError::NotFound)
+    }
+
+    /// Records that root `id` was found at `path` now.
+    pub fn touch_root(
+        &mut self,
+        id: &str,
+        path: &Path,
+        label: Option<&str>,
+    ) -> Result<(), LibraryDbError> {
+        let now = crate::time::now_unix();
+        self.conn.execute(
+            "UPDATE roots SET last_path = ?2, last_seen_at = ?3, volume_label = COALESCE(?4, volume_label) WHERE id = ?1",
+            params![id, path.to_string_lossy(), now, label],
+        )?;
+        Ok(())
+    }
+
+    /// Adds a root after the others.
+    pub fn add_root(
+        &mut self,
+        path: &Path,
+        forbidden: &ForbiddenDirs,
+        r: &dyn VolumeResolver,
+    ) -> Result<RootStatus, LibraryDbError> {
+        let library = self.require_library()?;
+        let others = self.other_root_paths(None, r)?;
+        let checked = check_folder(path, &others, forbidden, r)?;
+        self.backup_daily()?;
+        let now = crate::time::now_unix();
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let position: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(position) + 1, 0) FROM roots WHERE library_id = ?1",
+            [&library.id],
+            |r| r.get(0),
+        )?;
+        let id = insert_root(&tx, &library.id, position as u32, &checked, now)?;
+        tx.commit()?;
+        self.resolve_root(&id, r)
+    }
+
+    /// Paths of every root except `except` (their resolved path, and the
+    /// last one seen), for the nesting rule.
+    fn other_root_paths(
+        &self,
+        except: Option<&str>,
+        r: &dyn VolumeResolver,
+    ) -> Result<Vec<PathBuf>, LibraryDbError> {
+        let mut out = Vec::new();
+        for root in self.roots(r)? {
+            if Some(root.id.as_str()) == except {
+                continue;
+            }
+            if let Some(p) = root.path {
+                out.push(p);
+            }
+            out.push(root.last_path);
+        }
+        Ok(out)
+    }
+
+    /// Removes a root that has no games (its import history is kept).
+    pub fn remove_root(&mut self, id: &str) -> Result<(), LibraryDbError> {
+        self.root_row(id)?;
+        let games: i64 = self.conn.query_row(
+            "SELECT count(*) FROM games WHERE root_id = ?1 AND missing_since IS NULL",
+            [id],
+            |r| r.get(0),
+        )?;
+        if games > 0 {
+            return Err(LibraryDbError::RootHasGames);
+        }
+        self.backup_daily()?;
+        self.conn.execute("DELETE FROM roots WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// «Localizar…» (D6): accepts `path` for root `id` when at least 80 %
+    /// of a sample of up to 200 snapshot files are there with the same
+    /// size; then the root points there (another volume included).
+    pub fn locate_root(
+        &mut self,
+        id: &str,
+        path: &Path,
+        r: &dyn VolumeResolver,
+    ) -> Result<RootStatus, LibraryDbError> {
+        let _row = self.root_row(id)?;
+        let others = self.other_root_paths(Some(id), r)?;
+        let checked = check_folder(path, &others, &ForbiddenDirs::default(), r)?;
+        let sample: Vec<(String, i64)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT rel_path, size FROM files WHERE root_id = ?1 AND missing_since IS NULL
+                 ORDER BY rel_path LIMIT ?2",
+            )?;
+            let rows = stmt
+                .query_map(params![id, LOCATE_SAMPLE as i64], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        if !sample.is_empty() {
+            let found = sample
+                .iter()
+                .filter(|(rel, size)| {
+                    std::fs::metadata(join_rel(&checked.real, rel))
+                        .is_ok_and(|m| m.is_file() && m.len() as i64 == *size)
+                })
+                .count();
+            if found * 100 < sample.len() * LOCATE_PERCENT {
+                return Err(LibraryDbError::RootMismatch);
+            }
+        }
+        self.backup_daily()?;
+        let now = crate::time::now_unix();
+        let changed = self.conn.execute(
+            "UPDATE roots SET volume_id = ?2, volume_weak = ?3, rel_path = ?4, last_path = ?5,
+                    volume_label = ?6, last_seen_at = ?7 WHERE id = ?1",
+            params![
+                id,
+                checked.identity.id,
+                checked.identity.weak as i64,
+                checked.rel,
+                checked.real.to_string_lossy(),
+                checked.identity.label,
+                now
+            ],
+        );
+        match changed {
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                return Err(LibraryDbError::RootInvalid(RootInvalid::Nested))
+            }
+            other => {
+                other?;
+            }
+        }
+        self.resolve_root(id, r)
+    }
+
+    /// Picks one of an ambiguous root's candidates (two volumes with one
+    /// identity: a cloned card). Only the last path changes.
+    pub fn pick_root(
+        &mut self,
+        id: &str,
+        path: &Path,
+        r: &dyn VolumeResolver,
+    ) -> Result<RootStatus, LibraryDbError> {
+        let row = self.root_row(id)?;
+        let candidates = candidates(&row, r);
+        let real = canonical_or_same(path);
+        let Some(chosen) = candidates.iter().find(|c| same_path(c, &real)) else {
+            return Err(LibraryDbError::RootMismatch);
+        };
+        let label = r.identity(chosen).and_then(|i| i.label);
+        self.touch_root(id, chosen, label.as_deref())?;
+        self.resolve_root(id, r)
+    }
+}
+
+fn insert_root(
+    tx: &rusqlite::Transaction<'_>,
+    library_id: &str,
+    position: u32,
+    c: &Checked,
+    now: i64,
+) -> Result<String, LibraryDbError> {
+    let id = new_id();
+    let result = tx.execute(
+        "INSERT INTO roots (id, library_id, position, volume_id, volume_weak, rel_path, last_path,
+                            volume_label, added_at, last_seen_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+        params![
+            id,
+            library_id,
+            position as i64,
+            c.identity.id,
+            c.identity.weak as i64,
+            c.rel,
+            c.real.to_string_lossy(),
+            c.identity.label,
+            now
+        ],
+    );
+    match result {
+        Err(rusqlite::Error::SqliteFailure(e, _))
+            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+        {
+            Err(LibraryDbError::RootInvalid(RootInvalid::Nested))
+        }
+        other => {
+            other?;
+            Ok(id)
+        }
+    }
+}
+
+/// Every mounted folder that may be the root: volumes with its identity,
+/// joined with its relative path, that are folders now (deduplicated).
+fn candidates(row: &RootRow, r: &dyn VolumeResolver) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for volume in r.mounted() {
+        if volume.identity.id != row.volume_id {
+            continue;
+        }
+        let path = join_rel(&volume.mount, &row.rel_path);
+        if path.is_dir() && !out.iter().any(|p| same_path(p, &path)) {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// D5: the last path when it still is this volume; else the mounted
+/// volumes with this identity; else offline (missing when the volume is
+/// there but the folder is not, or the identity is weak).
+fn resolve(row: &RootRow, main: bool, r: &dyn VolumeResolver) -> RootStatus {
+    let mut status = RootStatus {
+        id: row.id.clone(),
+        position: row.position,
+        main,
+        state: RootState::Offline,
+        path: None,
+        last_path: row.last_path.clone(),
+        label: row.label.clone(),
+        volume_id: row.volume_id.clone(),
+        weak: row.weak,
+        candidates: Vec::new(),
+        games: row.games,
+        bytes: row.bytes,
+        last_scan_at: row.last_scan_at,
+    };
+    if row.last_path.is_dir()
+        && r.identity(&row.last_path)
+            .is_some_and(|i| i.id == row.volume_id)
+    {
+        status.state = RootState::Online;
+        status.path = Some(row.last_path.clone());
+        return status;
+    }
+    let found = candidates(row, r);
+    match found.len() {
+        0 => {
+            let volume_here = r.mounted().iter().any(|v| v.identity.id == row.volume_id);
+            status.state = if volume_here || row.weak {
+                RootState::Missing
+            } else {
+                RootState::Offline
+            };
+        }
+        1 => {
+            status.state = RootState::Online;
+            status.path = found.into_iter().next();
+        }
+        _ => {
+            status.state = RootState::Ambiguous;
+            status.candidates = found;
+        }
+    }
+    status
+}

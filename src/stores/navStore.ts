@@ -67,6 +67,9 @@ export interface OrganizeLaunch {
   flat?: boolean;
   /** Layout and target are the library's: they cannot change. */
   locked?: boolean;
+  /** An import into the library (library spec §8.4): the target root,
+   * shown under the title with the library's name. */
+  import?: { rootId: string; libraryName: string; rootPath: string };
 }
 
 export interface OpenSettingsOptions {

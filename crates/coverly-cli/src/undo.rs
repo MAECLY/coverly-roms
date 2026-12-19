@@ -33,6 +33,10 @@ pub struct UndoArgs {
     /// setting, else the app data folder).
     #[arg(long, value_name = "DIR")]
     data_dir: Option<PathBuf>,
+    /// The library database folder, told when an undone job was an
+    /// import (default: the app's).
+    #[arg(long, value_name = "DIR")]
+    library_dir: Option<PathBuf>,
 }
 
 fn fail(e: impl std::fmt::Display) -> Failure {
@@ -90,6 +94,9 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
         }
     };
     let (reports, trashed) = reports;
+    for r in &reports {
+        crate::library::note_undone(args.library_dir.as_deref(), &dirs.data, &r.job);
+    }
     let kind_of = |job: &str| {
         jobs.iter()
             .find(|j| j.job == job)

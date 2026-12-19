@@ -982,6 +982,7 @@ fn folder_entry(
 /// The options a scan measures a folder tree with (no recent window).
 fn tree_options(profile: Option<&Profile>) -> WalkOptions<'_> {
     WalkOptions {
+        descend_sorted: false,
         skip_dirs: Vec::new(),
         roms_root: None,
         art_dirs: &[],

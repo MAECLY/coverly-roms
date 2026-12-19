@@ -187,23 +187,31 @@ export function FilterPanel({
         noValidate
       >
         <Group legend={t('filters.art')} legendId={`${uid}-art`}>
-          <RadioGroup
-            name="art-filter"
-            aria-labelledby={`${uid}-art`}
-            value={f.art}
-            onValueChange={(v) => setArt(v as ArtFilter)}
-            className="gap-1.5"
-          >
-            {artOptions(view).map((a) => (
-              <Option
-                key={a}
-                id={id('art', a)}
-                control={<RadioGroupItem id={id('art', a)} value={a} />}
-                label={t(`filters.artOptions.${a}`)}
-                count={n.format(facets.art[a])}
-              />
-            ))}
-          </RadioGroup>
+          {view.offline ? (
+            // No art is read from a disconnected volume (D20): nothing to
+            // filter by, and the reason instead of empty choices.
+            <p className="m-0 max-w-48 pl-2 text-caption text-cr-text-secondary">
+              {t('library.needsVolumeArt', { volume: view.offline.volume })}
+            </p>
+          ) : (
+            <RadioGroup
+              name="art-filter"
+              aria-labelledby={`${uid}-art`}
+              value={f.art}
+              onValueChange={(v) => setArt(v as ArtFilter)}
+              className="gap-1.5"
+            >
+              {artOptions(view).map((a) => (
+                <Option
+                  key={a}
+                  id={id('art', a)}
+                  control={<RadioGroupItem id={id('art', a)} value={a} />}
+                  label={t(`filters.artOptions.${a}`)}
+                  count={n.format(facets.art[a])}
+                />
+              ))}
+            </RadioGroup>
+          )}
         </Group>
         <Group legend={t('filters.systems')}>
           {view.systems

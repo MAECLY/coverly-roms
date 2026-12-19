@@ -62,6 +62,10 @@ interface OrganizeState {
   error: BackendError | null;
   /** Organising the loose files of a library: its layout and target stay. */
   locked: boolean;
+  /** An import into the library (library spec D23, §8.4): copy by
+   * default, and while copying the duplicates stay «already in the
+   * library». */
+  importing: NonNullable<OrganizeLaunch['import']> | null;
   /** The change summary of the last refresh; cleared by any other edit. */
   lastRefresh: OrganizeRefresh | null;
   /** The plan in flight is a refresh (the button shows it is busy). */
@@ -135,6 +139,7 @@ const initial = {
   undo: null,
   error: null,
   locked: false,
+  importing: null as NonNullable<OrganizeLaunch['import']> | null,
   lastRefresh: null,
   refreshing: false,
   settingsStamp: null as string | null,
@@ -491,17 +496,24 @@ export const useOrganizeStore = create<OrganizeState>()((set, get) => {
       if (launch?.layout != null) request.layout = launch.layout;
       if (launch?.mode != null) request.mode = launch.mode;
       if (launch?.flat != null) request.flat = launch.flat;
+      const importing = launch?.import ?? null;
+      if (importing) {
+        // The backend's preset decides layout and target from the root.
+        request.import = { root_id: importing.rootId };
+        request.mode = launch?.mode ?? 'copy';
+      }
       set({
         ...initial,
         status: 'planning',
         source,
         request,
-        locked: launch?.locked === true,
+        locked: launch?.locked === true || importing !== null,
+        importing,
       });
       await plan();
     },
     async setOption(patch) {
-      const { request, locked } = get();
+      const { request, locked, importing } = get();
       if (!request || !editable()) return;
       const next = { ...patch };
       if (locked) {
@@ -509,6 +521,9 @@ export const useOrganizeStore = create<OrganizeState>()((set, get) => {
         delete next.target;
         delete next.flat;
       }
+      // Copying into the library never copies a game it already has (D14).
+      if (importing && (next.mode ?? request.mode) !== 'move')
+        delete next.duplicates;
       if (Object.keys(next).length === 0) return;
       set({ request: { ...request, ...next }, lastRefresh: null });
       await plan();
@@ -682,7 +697,15 @@ export const useOrganizeStore = create<OrganizeState>()((set, get) => {
       }
     },
     async openResult() {
-      const { job, plan } = get();
+      const { job, plan, importing } = get();
+      if (importing) {
+        await useLibraryStore
+          .getState()
+          .openRoot(importing.rootId, importing.rootPath);
+        useNavStore.getState().closeOrganize();
+        get().reset();
+        return;
+      }
       const target = job?.target_root ?? plan?.target_root;
       const layout = job?.layout ?? plan?.layout;
       if (!target) return;

@@ -8,6 +8,11 @@ import { ERROR_CODES, toBackendError } from './errors';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
 import {
+  type ImportCounts,
+  type ImportSummary,
+  type LibraryBackup,
+  type LibraryHome,
+  type LibraryRoot,
   CREDENTIAL_KEYS,
   EXTRAS_CATEGORIES,
   KEY_CHECKS,
@@ -170,6 +175,8 @@ const VIEW_KEYS = [
   'scan_ms',
   'loose_files',
   'revision_defaults',
+  'library_root',
+  'offline',
 ] as const;
 const ENTRY_KEYS = [
   'id',
@@ -628,7 +635,46 @@ const ORGANIZE_REQUEST_KEYS = [
   'duplicates',
   'game_folders',
   'emulators',
+  'import',
 ] as const;
+const LIBRARY_HOME_KEYS = [
+  'library',
+  'roots',
+  'systems',
+  'recent_imports',
+  'suggestion',
+] as const;
+const LIBRARY_ROOT_KEYS = [
+  'id',
+  'label',
+  'path',
+  'state',
+  'main',
+  'games',
+  'bytes',
+  'last_scan_at',
+  'candidates',
+  'writable',
+] as const;
+const IMPORT_SUMMARY_KEYS = [
+  'id',
+  'mode',
+  'status',
+  'job',
+  'root_id',
+  'source',
+  'counts',
+  'started_at',
+  'finished_at',
+] as const;
+const IMPORT_COUNTS_KEYS = [
+  'copied',
+  'moved',
+  'in_library',
+  'skipped',
+  'failed',
+] as const;
+const LIBRARY_BACKUP_KEYS = ['name', 'created_at', 'bytes'] as const;
 
 /** Compiles only when `K` lists every member of the union `T`. */
 type AllMembers<T, K extends readonly T[]> =
@@ -650,7 +696,52 @@ const checks: [string, readonly string[], object][] = [
   [
     'LibraryView',
     VIEW_KEYS satisfies AllKeys<LibraryView, typeof VIEW_KEYS>,
-    sample.library_view,
+    // A library root's fields are left out of a folder opened as such.
+    {
+      ...sample.library_view,
+      library_root: sample.library_root_ref,
+      offline: sample.library_offline,
+    },
+  ],
+  [
+    'LibraryHome',
+    LIBRARY_HOME_KEYS satisfies AllKeys<LibraryHome, typeof LIBRARY_HOME_KEYS>,
+    {
+      ...sample.library_home,
+      suggestion: sample.library_home_empty.suggestion,
+    },
+  ],
+  [
+    'LibraryRoot',
+    LIBRARY_ROOT_KEYS satisfies AllKeys<LibraryRoot, typeof LIBRARY_ROOT_KEYS>,
+    {
+      ...sample.library_home.roots[0]!,
+      candidates: sample.library_home.roots[2]!.candidates,
+    },
+  ],
+  [
+    'ImportSummary',
+    IMPORT_SUMMARY_KEYS satisfies AllKeys<
+      ImportSummary,
+      typeof IMPORT_SUMMARY_KEYS
+    >,
+    sample.library_home.recent_imports[0]!,
+  ],
+  [
+    'ImportCounts',
+    IMPORT_COUNTS_KEYS satisfies AllKeys<
+      ImportCounts,
+      typeof IMPORT_COUNTS_KEYS
+    >,
+    sample.library_home.recent_imports[0]!.counts!,
+  ],
+  [
+    'LibraryBackup',
+    LIBRARY_BACKUP_KEYS satisfies AllKeys<
+      LibraryBackup,
+      typeof LIBRARY_BACKUP_KEYS
+    >,
+    sample.library_backup,
   ],
   ['EntryView', ENTRY_KEYS, sample.library_view.entries[0]!],
   [
@@ -1050,7 +1141,10 @@ const checks: [string, readonly string[], object][] = [
       OrganizeRequest,
       typeof ORGANIZE_REQUEST_KEYS
     >,
-    requests.organize_request,
+    {
+      ...requests.organize_request,
+      import: requests.organize_request_import.import,
+    },
   ],
   [
     'FillRequest',
@@ -1062,6 +1156,35 @@ const checks: [string, readonly string[], object][] = [
 describe('wire contract', () => {
   it.each(checks)('%s keys match the Rust sample', (_name, keys, value) => {
     expect(Object.keys(value).sort()).toEqual([...keys].sort());
+  });
+
+  it('library views and errors use the Rust spellings (library spec §7.2)', () => {
+    const home = sample.library_home as LibraryHome;
+    expect(home.roots.map((r) => r.state)).toEqual([
+      'online',
+      'offline',
+      'ambiguous',
+    ]);
+    // Optional fields are left out, never null.
+    expect('candidates' in sample.library_home.roots[0]!).toBe(false);
+    expect('suggestion' in sample.library_home).toBe(false);
+    expect(sample.library_home_empty.library).toBeNull();
+    const codes = sample.library_errors.map((e) => e.code);
+    for (const code of codes) expect(ERROR_CODES).toContain(code);
+    const corrupt = toBackendError(sample.library_errors[0]);
+    expect(corrupt.code).toBe('library-corrupt');
+    expect(corrupt.backup).toEqual({
+      name: 'library-20261218-101500.sqlite3',
+      created_at: 1_766_052_900,
+    });
+    expect(toBackendError(sample.library_errors[1]).backup).toBeUndefined();
+    const invalid = toBackendError(
+      sample.library_errors.find((e) => e.code === 'root-invalid'),
+    );
+    expect(invalid.detail).toBe('nested');
+    const req: OrganizeRequest =
+      requests.organize_request_import as OrganizeRequest;
+    expect(req.import).toEqual({ root_id: '6f1c' });
   });
 
   it('the game panel answers use the Rust spellings (part C D3, D11)', () => {

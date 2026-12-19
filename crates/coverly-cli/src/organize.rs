@@ -229,7 +229,7 @@ fn fail(e: impl std::fmt::Display) -> Failure {
     }
 }
 
-fn organize_failure(e: OrganizeError) -> Failure {
+pub(crate) fn organize_failure(e: OrganizeError) -> Failure {
     let code = match &e {
         OrganizeError::SourceMissing(_) => 3,
         OrganizeError::UnknownLayout(_)
@@ -246,7 +246,7 @@ fn organize_failure(e: OrganizeError) -> Failure {
 
 /// Not enough space is an I/O failure that names both numbers; a missing
 /// plan or a journal error is a job error (exit 1).
-fn apply_failure(e: ApplyError, plan_target: Option<&Path>) -> Failure {
+pub(crate) fn apply_failure(e: ApplyError, plan_target: Option<&Path>) -> Failure {
     match (&e, plan_target) {
         (ApplyError::NoSpace { needed, free }, Some(target)) => fail(format!(
             "not enough space in {}: {needed} bytes needed, {free} free; nothing was written",
@@ -2119,7 +2119,7 @@ fn tools_off_hint(reason: &LeftReason, opts: &OrganizeOptions) -> &'static str {
 
 /// What happened to an applied plan: counts, skipped and failed items,
 /// how to undo it and how to open the result.
-fn render_report(plan: &OrganizePlan, report: &OrganizeReport) -> String {
+pub(crate) fn render_report(plan: &OrganizePlan, report: &OrganizeReport) -> String {
     let mut out = String::new();
     let job = report
         .job
@@ -2270,7 +2270,7 @@ fn staying(plan: &OrganizePlan) -> Vec<(&OrganizeItem, &LeftReason)> {
         .collect()
 }
 
-fn render_table(
+pub(crate) fn render_table(
     plan: &OrganizePlan,
     db: &SystemDb,
     opts: &OrganizeOptions,
@@ -3321,6 +3321,7 @@ mod tests {
 
     fn plan_with_items(items: Vec<OrganizeItem>) -> OrganizePlan {
         OrganizePlan {
+            import: None,
             source_root: PathBuf::from("pile"),
             target_root: PathBuf::from("lib"),
             roms_dir: PathBuf::from("lib"),

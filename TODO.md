@@ -28,6 +28,7 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
    2.2. [Arcade de PC: Taito Type X y Cave](#22-arcade-de-pc-taito-type-x-y-cave)
 3. [Biblioteca](#3-biblioteca)
    - 3.1. [Fuentes de nombres y arte por title ID](#31-fuentes-de-nombres-y-arte-por-title-id)
+   - 3.2. [Almacenamiento: ubicaciones y lo que ocupa cada juego](#32-almacenamiento-ubicaciones-y-lo-que-ocupa-cada-juego)
 4. [Sincronizar con dispositivos](#4-sincronizar-con-dispositivos)
 5. [Partidas guardadas (saves)](#5-partidas-guardadas-saves)
 6. [Organización y exportación para frontends](#6-organización-y-exportación-para-frontends)
@@ -422,6 +423,25 @@ Pedido por Miguel el 2026-11-09 (salió como «pendiente de decisión» de la Ta
 
 Hoy la app abre carpetas: en Inicio aparecen como «Unidades conectadas» y «Bibliotecas recientes», pero solo son rutas, y la «biblioteca» es lo que haya en esa ruta en ese momento. La idea es que exista **una biblioteca propia, la definitiva**, que vive en el ordenador y tiene identidad y funciones propias. Los dispositivos (la SD de la Anbernic, la Ayaneo…) pasan a ser destinos que se comparan y sincronizan con ella (bloque 4).
 
+### Modelo decidido: una biblioteca con ubicaciones, como Steam (Miguel, 2026-12-18)
+
+Investigación de 32 programas (gestores de ROMs, frontends, lanzadores, Steam, Plex, Lightroom, digiKam…) con fuentes: [`docs/02-research/library-locations.md`](docs/02-research/library-locations.md).
+
+- **Una sola biblioteca.** Las carpetas y los discos son **ubicaciones** donde se guardan los juegos (las «carpetas de biblioteca» de Steam), nunca bibliotecas distintas.
+- **Vista unida por defecto**, con filtro y agrupación por ubicación. Sin selector de carpeta.
+- **Una ubicación principal** al crearla, donde van los juegos nuevos. «Añadir ubicación» es opcional, para quien necesite un disco externo.
+- **Disco desconectado** (al abrir la app o con ella abierta): sus juegos siguen en la lista, en gris y en solo lectura, con el nombre del disco que hay que conectar. **Nunca se borran solos**: las limpiezas son manuales, enumeran lo que quitan y se niegan a correr sobre una ubicación desconectada. Al reconectar, la ubicación se reconoce por el UUID del volumen y sus juegos vuelven solos; si no aparece, «Actualizar ruta» la corrige entera de una vez.
+- **Importar copia por defecto**; mover es una opción, y las dos se pueden deshacer. Una carpeta que el usuario ya tiene se añade como ubicación y se lee donde está.
+- **Primer uso**: una guía para quien ya tiene juegos y otra para quien empieza sin ninguna ROM, que explica cómo se organizan las carpetas y crea la estructura de la ubicación principal.
+
+Tanda A.2 (justo después de la A, antes de cualquier release):
+
+- [ ] Ubicaciones en lugar de raíces en la interfaz: una principal por defecto y «Añadir ubicación» opcional.
+- [ ] Vista unida de todas las ubicaciones, con filtro y agrupación por ubicación; quitar el selector de raíz (una sesión y unos trabajos que abarcan la biblioteca, no una sola raíz).
+- [ ] Detectar en vivo que un disco se conecta o se desconecta: pasar sus juegos a gris y solo lectura, pausar o cancelar sin perder nada los trabajos que lo usaban, y reactivarlos al reconectar.
+- [ ] «Actualizar ruta» para una ubicación que no aparece por UUID.
+- [ ] Guía de primer uso con los dos caminos («Ya tengo juegos» / «Empiezo de cero»).
+
 ### Qué suele tener una biblioteca para considerarse como tal
 
 Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingStarted/comparisonWithOtherSoftware.html), [LaunchBox](https://mundobytes.com/en/Organize-your-game-library-with-Launchbox-or-Playnite/), [RomM](https://github.com/rommapp/romm/) ([docs](https://docs.romm.app/4.9.2/)), ES-DE y Batocera. En común:
@@ -439,14 +459,14 @@ Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingS
 
 ### Tareas
 
-- [ ] Investigar a fondo y escribir la spec: modelo de datos (biblioteca → juegos → archivos → arte / partidas), dónde vive la base de datos (la caché SQLite actual u otra), migración desde «bibliotecas recientes».
-- [ ] Crear biblioteca: nombre, carpetas raíz, perfil de organización interno (el formato «maestro» de la biblioteca, independiente del de cada dispositivo).
-- [ ] Importar a la biblioteca desde una carpeta o un dispositivo (copiar o mover, con deshacer), reutilizando Organizar y duplicados.
+- [x] Investigar a fondo y escribir la spec: modelo de datos (biblioteca → juegos → archivos → arte / partidas), dónde vive la base de datos (la caché SQLite actual u otra), migración desde «bibliotecas recientes». (PR #67)
+- [x] Crear biblioteca: nombre, carpetas raíz, perfil de organización interno (el formato «maestro» de la biblioteca, independiente del de cada dispositivo). (PR #67)
+- [x] Importar a la biblioteca desde una carpeta o un dispositivo (copiar o mover, con deshacer), reutilizando Organizar y duplicados. (PR #67)
 - [ ] Ficha de juego con metadatos editables y fuentes nuevas (IGDB, MobyGames) además de las de arte.
 - [ ] Arte por juego en la biblioteca: guardar todos los tipos disponibles (huecos nuevos de 3.1). Elegir cuál usar en cada uno desde una galería, como el plugin de SteamGridDB en Decky, y que la elección no se pierda al volver a escanear. En la ficha, fondo a pantalla completa con el logo encima, como en el dashboard de PS5 o Xbox.
 - [ ] Colecciones manuales, inteligentes y favoritos; etiquetas.
 - [ ] Estado del jugador y lectura de tiempo de juego donde exista.
-- [ ] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas.
+- [x] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas. (PR #67)
 - [ ] Exportar / importar la biblioteca y su base de datos.
 
 ### Lo que las fuentes ya ofrecen para la biblioteca (auditoría del 2026-11-01)
@@ -639,6 +659,21 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
   - el cupo de TheGamesDB;
   - los términos de SteamGridDB, Redump, No-Intro y RetroAchievements;
   - si la licencia de Wikidata es CC0.
+
+## 3.2. Almacenamiento: ubicaciones y lo que ocupa cada juego
+
+> **Dependencias:** depende de 3 (la biblioteca con ubicaciones, tandas A y A.2). Lo usa 4: las mismas barras dicen qué cabe en la SD al sincronizar. Idea de Miguel (2026-12-18), inspirada en el gestor de almacenamiento de Steam; se toma la idea, no su aspecto, y la interfaz se hace con /impeccable y /frontend-design. Investigación: [`docs/02-research/library-locations.md`](docs/02-research/library-locations.md) (§3 P2, §5.2 y §5.5).
+
+- [ ] Pantalla «Almacenamiento»: cada ubicación con su disco, estado (conectada o no), una barra de lo que ocupan tus juegos, otros archivos y el espacio libre, y cuántos juegos y cuánto ocupan.
+- [ ] Tamaño de cada juego desglosado: juego base, actualizaciones, DLC, demos, mods y trucos, extras y arte (y partidas cuando llegue el bloque 5). También por sistema y por ubicación.
+- [ ] Ordenar por tamaño y filtrar por sistema; seleccionar varios.
+- [ ] Mover juegos entre ubicaciones con su carpeta entera (actualizaciones, DLC, extras), también en lote: comprobar antes el espacio, verificar la copia y poder deshacer.
+- [ ] Ubicación principal (por defecto para lo nuevo) y reglas opcionales por sistema («PS3, PS4 y Switch, al disco externo»): pocas y visibles, porque muchas reglas se vuelven inmanejables (RomVault, LaunchBox).
+- [ ] Añadir y quitar ubicaciones; quitar una nunca borra sus archivos.
+- [ ] Verificar una ubicación: volver a leerla y marcar lo que falta o cambió.
+- [ ] Liberar espacio: sugerir duplicados, actualizaciones viejas y demos de juegos que ya están completos, siempre con confirmación y deshacer.
+- [ ] Ubicaciones desconectadas: sus juegos siguen listados con su tamaño, marcados como no disponibles.
+- [ ] Decidir con Miguel: ¿una sola ubicación por disco, como Steam, o varias carpetas en el mismo disco?
 
 ## 4. Sincronizar con dispositivos
 

@@ -33,6 +33,7 @@ use crate::jobs::JobEvents;
 use crate::library::art::entry_path;
 use crate::library::refresh::EntryArtUpdate;
 use crate::library::view::{LibrarySettingsView, LibraryView, RecentView};
+use crate::library_db::{BackupView, LibraryHomeView};
 use crate::organize::view::{
     FolderProbeView, OrganizeJobView, OrganizePlanView, OrganizeProgressEvent, OrganizeRequest,
     OrganizeUndoView, ORGANIZE_CHANGED_EVENT, ORGANIZE_PROGRESS_EVENT,
@@ -160,6 +161,89 @@ pub async fn open_library(
 #[tauri::command]
 pub async fn recent_libraries(app: AppHandle) -> Result<Vec<RecentView>, IpcError> {
     blocking(move || Ok(app.state::<AppState>().recent())).await
+}
+
+/// Inicio's library: its roots and their state, the shelf and the last
+/// imports (library spec §7.2). Never creates the database.
+#[tauri::command]
+pub async fn library_home(app: AppHandle) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().library_home()).await
+}
+
+/// Creates the library (one per computer); the first root is the main one.
+#[tauri::command]
+pub async fn create_library(
+    app: AppHandle,
+    name: String,
+    layout: String,
+    roots: Vec<String>,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .create_library(&name, &layout, &roots)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn add_library_root(app: AppHandle, path: String) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().add_library_root(&path)).await
+}
+
+#[tauri::command]
+pub async fn remove_library_root(
+    app: AppHandle,
+    root_id: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().remove_library_root(&root_id)).await
+}
+
+/// Points a root that was not found at `path` when it holds the root's
+/// games (D6).
+#[tauri::command]
+pub async fn locate_library_root(
+    app: AppHandle,
+    root_id: String,
+    path: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().locate_library_root(&root_id, &path)).await
+}
+
+/// Picks which of two volumes with the same identity holds the root.
+#[tauri::command]
+pub async fn pick_library_root(
+    app: AppHandle,
+    root_id: String,
+    path: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().pick_library_root(&root_id, &path)).await
+}
+
+/// Opens a library root: scanned when connected (emitting
+/// `library-scan-progress`), from its snapshot otherwise.
+#[tauri::command]
+pub async fn open_library_root(app: AppHandle, root_id: String) -> Result<LibraryView, IpcError> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        state.open_library_root(&root_id, &mut |event| {
+            let _ = app.emit(SCAN_PROGRESS_EVENT, event);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn library_backups(app: AppHandle) -> Result<Vec<BackupView>, IpcError> {
+    blocking(move || app.state::<AppState>().library_backups()).await
+}
+
+/// Restores a library backup; the current file is kept aside.
+#[tauri::command]
+pub async fn restore_library_backup(
+    app: AppHandle,
+    name: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().restore_library_backup(&name)).await
 }
 
 /// The drives and SD cards connected now (only lists folders, never writes).

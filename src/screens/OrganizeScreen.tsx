@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ArrowRight,
   ChevronRight,
   FileJson,
   FolderOpen,
@@ -23,6 +24,7 @@ import { HugeItemDialog } from '@/components/organize/HugeItemDialog';
 import { LargeTransferDialog } from '@/components/organize/LargeTransferDialog';
 import { LeftInPlace } from '@/components/organize/LeftInPlace';
 import type { IsNew } from '@/components/organize/NewMarks';
+import { ImportModeControl } from '@/components/organize/ImportModeControl';
 import { OptionsBar } from '@/components/organize/OptionsBar';
 import { OrganizeResult } from '@/components/organize/OrganizeResult';
 import { IntegrationNotice } from '@/components/settings/IntegrationNotice';
@@ -200,6 +202,7 @@ export function OrganizeScreen() {
   const job = useOrganizeStore((s) => s.job);
   const undo = useOrganizeStore((s) => s.undo);
   const locked = useOrganizeStore((s) => s.locked);
+  const importing = useOrganizeStore((s) => s.importing);
   const lastRefresh = useOrganizeStore((s) => s.lastRefresh);
   const refreshing = useOrganizeStore((s) => s.refreshing);
   const stamp = useOrganizeStore((s) => s.settingsStamp);
@@ -374,7 +377,11 @@ export function OrganizeScreen() {
           <ArrowLeft aria-hidden />
           {t('organize.back')}
         </Button>
-        <h1>{t('organize.title')}</h1>
+        <h1>
+          {importing
+            ? t('organize.import.title', { library: importing.libraryName })
+            : t('organize.title')}
+        </h1>
         <SettingsLink
           section="organize"
           label={t('organize.settingsLink')}
@@ -393,7 +400,19 @@ export function OrganizeScreen() {
               className="m-0 min-w-0 flex-1 truncate font-mono text-caption text-cr-text-secondary"
               title={source}
             >
-              {source}
+              {importing ? (
+                // From the source into the library root (spec §8.4).
+                <>
+                  {source}
+                  <ArrowRight
+                    aria-label={t('organize.target.label')}
+                    className="mx-2 inline size-3.5 align-[-2px]"
+                  />
+                  {importing.rootPath}
+                </>
+              ) : (
+                source
+              )}
             </p>
             {canRefresh && (
               <TooltipProvider>
@@ -504,6 +523,7 @@ export function OrganizeScreen() {
             undo={undo}
             error={error}
             declined={hugeDeclined}
+            importing={importing !== null}
             onOpen={() => void useOrganizeStore.getState().openResult()}
             onUndo={(all) => void useOrganizeStore.getState().undoJob(all)}
             onResume={() => void useOrganizeStore.getState().resume()}
@@ -514,6 +534,7 @@ export function OrganizeScreen() {
             plan={plan}
             duplicates={request?.duplicates ?? defaultDuplicates}
             locked={locked}
+            importing={importing !== null}
             profiles={profiles}
             systems={systems}
             busy={busy}
@@ -582,6 +603,8 @@ interface ProposalProps {
   duplicates: OrganizeDedupeMode;
   /** Layout and target belong to the library being tidied. */
   locked: boolean;
+  /** An import into the library (library spec §8.4). */
+  importing: boolean;
   profiles: ProfileInfo[];
   systems: SystemInfo[];
   busy: boolean;
@@ -618,6 +641,7 @@ function Proposal({
   plan,
   duplicates,
   locked,
+  importing,
   profiles,
   systems,
   busy,
@@ -667,12 +691,22 @@ function Proposal({
   }, [lastRefresh]);
   return (
     <>
+      {importing && (
+        <ImportModeControl
+          mode={plan.mode}
+          source={plan.source_root}
+          moveAllowed={plan.move_allowed}
+          disabled={busy}
+          onChange={(mode) => onOption({ mode })}
+        />
+      )}
       <OptionsBar
         plan={plan}
         duplicates={duplicates}
         profiles={profiles}
         disabled={busy}
         locked={locked}
+        importing={importing}
         onChange={onOption}
         onPickTarget={onPickTarget}
       />

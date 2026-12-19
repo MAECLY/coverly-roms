@@ -3,7 +3,12 @@ import { waitFor } from '@testing-library/react';
 
 import { setBackend, type Backend } from '@/ipc/backend';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
-import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
+import {
+  createMockBackend,
+  MOCK_DEVICE,
+  MOCK_LIBRARY_HOME,
+  type MockBackend,
+} from '@/ipc/mock/mockBackend';
 import { MOCK_HUGE } from '@/ipc/mock/adjustFixture';
 import { BackendError } from '@/ipc/errors';
 import {
@@ -874,5 +879,28 @@ describe('organise store', () => {
       expect(confirm?.items).toEqual([blood!.item]);
       await waitFor(() => expect(store().status).toBe('done'));
     });
+  });
+});
+
+describe('organize store: import preset', () => {
+  it('import_request_defaults_to_copy', async () => {
+    setBackend(
+      createMockBackend({ delayMs: 0, storage: null, pauseAfter: null }),
+    );
+    useOrganizeStore.getState().reset();
+    await useOrganizeStore.getState().start(MOCK_DEVICE, {
+      import: {
+        rootId: 'root-main',
+        libraryName: 'Mi biblioteca',
+        rootPath: MOCK_LIBRARY_HOME,
+      },
+    });
+    const s = useOrganizeStore.getState();
+    expect(s.request?.mode).toBe('copy');
+    expect(s.request?.import).toEqual({ root_id: 'root-main' });
+    expect(s.locked).toBe(true);
+    expect(s.importing?.rootId).toBe('root-main');
+    useOrganizeStore.getState().reset();
+    setBackend(null);
   });
 });

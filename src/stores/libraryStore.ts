@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand';
 
-import { getBackend } from '@/ipc/backend';
+import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
 import type {
   ChildView,
@@ -44,6 +44,14 @@ interface LibraryState {
   /** Opens `path`; `profileId` skips layout detection (e.g. right after
    * organising a pile into that layout). */
   open(path: string, profileId?: string): Promise<void>;
+  /** Opens library root `rootId` (at `path`, for the progress line):
+   * scanned when connected, else its snapshot (library spec D20). */
+  openRoot(rootId: string, path: string): Promise<void>;
+  /** What `open` and `openRoot` share: `load` answers the view. */
+  openWithLoader(
+    path: string,
+    load: (backend: Backend) => Promise<LibraryView>,
+  ): Promise<void>;
   forget(path: string): Promise<void>;
   /** Shows an error raised outside `open()` (e.g. the folder picker). */
   fail(e: unknown): void;
@@ -94,7 +102,16 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
       set({ recents: [] });
     }
   },
-  async open(path, profileId) {
+  open(path, profileId) {
+    return get().openWithLoader(path, (b) => b.openLibrary(path, profileId));
+  },
+  openRoot(rootId, path) {
+    return get().openWithLoader(path, (b) => b.openLibraryRoot(rootId));
+  },
+  async openWithLoader(
+    path: string,
+    load: (backend: Backend) => Promise<LibraryView>,
+  ) {
     const seq = (requestSeq += 1);
     // Every scan started before this open has a generation <= floor.
     const floor = maxSeenGen;
@@ -115,7 +132,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
         if (progress.generation < maxSeenGen) return;
         set({ progress });
       });
-      const view = await backend.openLibrary(path, profileId);
+      const view = await load(backend);
       if (seq !== requestSeq) return;
       useFilterStore.getState().reset();
       useViewStore.getState().reset();

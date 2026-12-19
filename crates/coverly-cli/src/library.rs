@@ -1,0 +1,685 @@
+//! `coverly library`: the one library that lives on this computer
+//! (library spec §7.3). `create`, `list`, `status`, `add-root`, `scan`
+//! and `import` (a dry run unless `--apply`; copies unless `--move`).
+//! The database is the app's (`<platform data dir>/library`), so both see
+//! the same library; `--library-dir` points elsewhere (tests).
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
+
+use clap::{Args, Subcommand, ValueEnum};
+use coverly_core::cache::{Cache, CACHE_FILE};
+use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
+use coverly_core::library::import::{
+    self, check_source, ImportCounts, ImportMode, ImportRow, ImportStatus,
+};
+use coverly_core::library::snapshot::{self, SyncOutcome};
+use coverly_core::library::{
+    ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
+};
+use coverly_core::net::{PoliteHttp, UreqHttp};
+use coverly_core::organize::{
+    apply_organize, plan_organize, ApplyEnv, ImportTag, OrganizeEnv, OrganizeOptions,
+    OrganizeReport, OsMetaProbe,
+};
+use coverly_core::paths::AppDirs;
+use coverly_core::profiles::custom::all_profiles;
+use coverly_core::profiles::{Profile, LIBRARY_PROFILE_ID};
+use coverly_core::scan::ScanOptions;
+use coverly_core::settings::OrganizeDedupeMode;
+use coverly_core::systems::SystemDb;
+use coverly_core::volumes::OsVolumeResolver;
+use coverly_core::write::trash::process_trash;
+
+/// Seconds since the Unix epoch.
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+use crate::organize::{apply_failure, organize_failure, render_report, render_table};
+use crate::{print_stdout, table, Failure};
+
+#[derive(Debug, Args)]
+pub struct LibraryArgs {
+    #[command(subcommand)]
+    command: LibraryCommand,
+    /// The library database folder (default: the app's,
+    /// `<data folder>/library`).
+    #[arg(long, value_name = "DIR", global = true)]
+    library_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+enum LibraryCommand {
+    /// Create the library with one or more root folders (nothing is
+    /// written into them).
+    Create(CreateArgs),
+    /// List the roots with their state (online, offline, missing,
+    /// ambiguous).
+    List,
+    /// The library, its roots and the last imports.
+    Status(StatusArgs),
+    /// Add a root folder.
+    AddRoot(AddRootArgs),
+    /// Scan the online roots and save what they hold (read-only on disk).
+    Scan(ScanArgs),
+    /// Import a folder or a device into the library: copies unless --move
+    /// (dry run unless --apply). Undo with `coverly undo --job JOB_ID`.
+    Import(Box<ImportArgs>),
+}
+
+#[derive(Debug, Args)]
+struct CreateArgs {
+    /// The library's name.
+    #[arg(long)]
+    name: String,
+    /// A root folder: the folder that holds the system folders.
+    /// Repeatable; the first is the main root (the default import target).
+    #[arg(long = "root", value_name = "DIR", required = true)]
+    roots: Vec<PathBuf>,
+    /// The master layout: `coverly-library`, or a custom profile with game
+    /// folders.
+    #[arg(long, value_name = "PROFILE_ID", default_value = LIBRARY_PROFILE_ID)]
+    layout: String,
+}
+
+#[derive(Debug, Args)]
+struct StatusArgs {
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct AddRootArgs {
+    /// The folder to add.
+    dir: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct ScanArgs {
+    /// Only this root (see `coverly library status --json`).
+    #[arg(long, value_name = "ROOT_ID")]
+    root: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum DuplicatesArg {
+    SetAside,
+    Report,
+    Off,
+}
+
+#[derive(Debug, Args)]
+struct ImportArgs {
+    /// The folder or device to import from.
+    source: PathBuf,
+    /// The root to import into (default: the main root).
+    #[arg(long, value_name = "ROOT_ID")]
+    root: Option<String>,
+    /// Move the files instead of copying them (undoable).
+    #[arg(long = "move")]
+    move_: bool,
+    /// Copy or move the files (default: show the plan only).
+    #[arg(long)]
+    apply: bool,
+    /// Games already in the library: only report them (always when
+    /// copying), set them aside in the source (needs --move), or not look.
+    #[arg(long, value_enum, value_name = "MODE")]
+    duplicates: Option<DuplicatesArg>,
+    /// Cached catalogues only: no download, no online lookup.
+    #[arg(long)]
+    offline: bool,
+    /// Data folder (job journals for `coverly undo`; default: the backup
+    /// location setting, else the app data folder).
+    #[arg(long, value_name = "DIR")]
+    data_dir: Option<PathBuf>,
+    /// Cache folder (catalogues, identification memo).
+    #[arg(long, value_name = "DIR")]
+    cache_dir: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    database_url: Option<String>,
+}
+
+fn fail(e: impl std::fmt::Display) -> Failure {
+    Failure {
+        code: 1,
+        message: e.to_string(),
+    }
+}
+
+/// Exit codes: 2 for a refusal the user can fix by asking differently, 3
+/// for a root that is not there, 1 for the database itself.
+fn library_failure(e: LibraryDbError) -> Failure {
+    let code = match &e {
+        LibraryDbError::Exists
+        | LibraryDbError::BadName
+        | LibraryDbError::RootInvalid(_)
+        | LibraryDbError::RootHasGames
+        | LibraryDbError::RootMismatch
+        | LibraryDbError::UnknownProfile(_)
+        | LibraryDbError::SourceInsideLibrary
+        | LibraryDbError::LibraryInsideSource => 2,
+        LibraryDbError::RootMissing | LibraryDbError::RootAmbiguous => 3,
+        _ => 1,
+    };
+    let message = match &e {
+        LibraryDbError::Exists => "a library already exists (one per computer)".to_string(),
+        LibraryDbError::SourceInsideLibrary => {
+            "that folder is already part of the library".to_string()
+        }
+        LibraryDbError::LibraryInsideSource => {
+            "the library is inside that folder; pick one that does not contain it".to_string()
+        }
+        LibraryDbError::Corrupt { newest_backup } => match newest_backup {
+            Some(b) => format!(
+                "the library database cannot be read; nothing was changed. The newest backup is {}",
+                b.name
+            ),
+            None => "the library database cannot be read; nothing was changed".to_string(),
+        },
+        _ => e.to_string(),
+    };
+    Failure { code, message }
+}
+
+/// The library folder: the flag, else `<platform data dir>/library` (D1:
+/// never the backup location setting).
+pub(crate) fn library_dir(flag: Option<&Path>) -> Result<PathBuf, Failure> {
+    match flag {
+        Some(p) => Ok(std::path::absolute(p)?),
+        None => AppDirs::resolve(None, None)
+            .map(|d| d.data.join("library"))
+            .ok_or_else(|| fail("cannot find the app data folder; pass --library-dir")),
+    }
+}
+
+fn open_existing(dir: &Path) -> Result<LibraryDb, Failure> {
+    LibraryDb::open_existing(dir)
+        .map_err(library_failure)?
+        .ok_or_else(|| fail("no library yet; create one with `coverly library create`"))
+}
+
+fn require_library(db: &LibraryDb) -> Result<Library, Failure> {
+    db.library()
+        .map_err(library_failure)?
+        .ok_or_else(|| fail("no library yet; create one with `coverly library create`"))
+}
+
+/// Folders a root may not be or hold (D10): home, the app's cache and
+/// data folders, the job data folder and the library folder itself.
+fn forbidden(dir: &Path) -> ForbiddenDirs {
+    let cli = crate::settings::load_cli_settings();
+    let mut app = vec![dir.to_path_buf()];
+    if let Some(d) = AppDirs::resolve(None, None) {
+        app.push(d.cache);
+        app.push(d.data);
+    }
+    if let Some(backups) = &cli.settings.safety.backup_dir {
+        app.push(backups.clone());
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    ForbiddenDirs { home, app }
+}
+
+/// `coverly-library` and the custom profiles with game folders (D9).
+fn known_layouts(profiles: &[(Profile, bool)]) -> Vec<String> {
+    profiles
+        .iter()
+        .filter(|(p, builtin)| p.id == LIBRARY_PROFILE_ID || (!builtin && p.game_folders))
+        .map(|(p, _)| p.id.clone())
+        .collect()
+}
+
+pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
+    let dir = library_dir(args.library_dir.as_deref())?;
+    match &args.command {
+        LibraryCommand::Create(a) => create(&dir, a),
+        LibraryCommand::List => list(&dir),
+        LibraryCommand::Status(a) => status(&dir, a),
+        LibraryCommand::AddRoot(a) => add_root(&dir, a),
+        LibraryCommand::Scan(a) => scan(&dir, a),
+        LibraryCommand::Import(a) => import_cmd(&dir, a),
+    }
+}
+
+fn create(dir: &Path, args: &CreateArgs) -> Result<(), Failure> {
+    let cli = crate::settings::load_cli_settings();
+    let profiles = all_profiles(&cli.custom);
+    let roots: Vec<PathBuf> = args
+        .roots
+        .iter()
+        .map(std::path::absolute)
+        .collect::<Result<_, _>>()?;
+    // Checked before the database file exists, so a refused create leaves
+    // nothing behind.
+    if let Some(existing) = LibraryDb::open_existing(dir).map_err(library_failure)? {
+        if existing.library().map_err(library_failure)?.is_some() {
+            return Err(library_failure(LibraryDbError::Exists));
+        }
+    }
+    let mut db = LibraryDb::open(dir).map_err(library_failure)?;
+    let library = db
+        .create_library(
+            &args.name,
+            &args.layout,
+            &roots,
+            &known_layouts(&profiles),
+            &forbidden(dir),
+            &OsVolumeResolver,
+        )
+        .map_err(library_failure)?;
+    let roots = db.roots(&OsVolumeResolver).map_err(library_failure)?;
+    let mut text = format!("Created «{}» ({})\n", library.name, library.layout);
+    text.push_str(&roots_table(&roots));
+    print_stdout(&text)
+}
+
+fn state_name(state: RootState) -> &'static str {
+    match state {
+        RootState::Online => "online",
+        RootState::Offline => "offline",
+        RootState::Missing => "missing",
+        RootState::Ambiguous => "ambiguous",
+    }
+}
+
+fn roots_table(roots: &[RootStatus]) -> String {
+    let mut rows = vec![vec![
+        "ID".to_string(),
+        "STATE".to_string(),
+        "VOLUME".to_string(),
+        "PATH".to_string(),
+        "GAMES".to_string(),
+        "".to_string(),
+    ]];
+    for r in roots {
+        let path = match (&r.path, r.state) {
+            (Some(p), _) => p.display().to_string(),
+            (None, RootState::Ambiguous) => r
+                .candidates
+                .iter()
+                .map(|c| c.display().to_string())
+                .collect::<Vec<_>>()
+                .join(" | "),
+            (None, _) => r.last_path.display().to_string(),
+        };
+        rows.push(vec![
+            r.id.clone(),
+            state_name(r.state).to_string(),
+            r.label.clone().unwrap_or_default(),
+            table::one_line(&path),
+            r.games.to_string(),
+            if r.main { "main".into() } else { String::new() },
+        ]);
+    }
+    table::render(&rows)
+}
+
+fn list(dir: &Path) -> Result<(), Failure> {
+    let mut db = open_existing(dir)?;
+    require_library(&db)?;
+    let roots = db
+        .refresh_roots(&OsVolumeResolver)
+        .map_err(library_failure)?;
+    print_stdout(&roots_table(&roots))
+}
+
+fn import_json(row: &ImportRow) -> serde_json::Value {
+    serde_json::json!({
+        "id": row.id,
+        "mode": row.mode,
+        "status": row.status,
+        "job": row.job_id,
+        "root": row.root_id,
+        "source": row.source_path,
+        "counts": row.counts,
+        "started_at": row.started_at,
+        "finished_at": row.finished_at,
+        "undone_at": row.undone_at,
+    })
+}
+
+fn status(dir: &Path, args: &StatusArgs) -> Result<(), Failure> {
+    let mut db = open_existing(dir)?;
+    let library = require_library(&db)?;
+    let roots = db
+        .refresh_roots(&OsVolumeResolver)
+        .map_err(library_failure)?;
+    let imports = db.recent_imports(10).map_err(library_failure)?;
+    if args.json {
+        let v = serde_json::json!({
+            "library": { "id": library.id, "name": library.name, "layout": library.layout },
+            "roots": roots.iter().map(|r| serde_json::json!({
+                "id": r.id,
+                "state": r.state,
+                "path": r.path.as_ref().unwrap_or(&r.last_path),
+                "label": r.label,
+                "main": r.main,
+                "games": r.games,
+                "bytes": r.bytes,
+                "last_scan_at": r.last_scan_at,
+                "candidates": r.candidates,
+            })).collect::<Vec<_>>(),
+            "imports": imports.iter().map(import_json).collect::<Vec<_>>(),
+        });
+        let mut s = serde_json::to_string_pretty(&v).map_err(fail)?;
+        s.push('\n');
+        return print_stdout(&s);
+    }
+    let games: u64 = roots.iter().map(|r| r.games).sum();
+    let mut text = format!(
+        "«{}» ({}): {games} games in {} root(s)\n",
+        library.name,
+        library.layout,
+        roots.len()
+    );
+    text.push_str(&roots_table(&roots));
+    if !imports.is_empty() {
+        text.push_str("\nLast imports\n");
+        for i in &imports {
+            let _ = writeln!(
+                text,
+                "  {} {} {} from {}{}",
+                i.started_at,
+                i.mode.as_str(),
+                i.status.as_str(),
+                table::one_line(&i.source_path.display().to_string()),
+                i.job_id
+                    .as_deref()
+                    .map(|j| format!(" (job {j})"))
+                    .unwrap_or_default()
+            );
+        }
+    }
+    print_stdout(&text)
+}
+
+fn add_root(dir: &Path, args: &AddRootArgs) -> Result<(), Failure> {
+    let mut db = open_existing(dir)?;
+    require_library(&db)?;
+    let path = std::path::absolute(&args.dir)?;
+    let root = db
+        .add_root(&path, &forbidden(dir), &OsVolumeResolver)
+        .map_err(library_failure)?;
+    print_stdout(&roots_table(&[root]))
+}
+
+/// Scans an online root and saves its snapshot; `None` when skipped.
+fn sync_root(
+    db: &mut LibraryDb,
+    root: &RootStatus,
+    layout: &Profile,
+    systems: &SystemDb,
+) -> Result<SyncOutcome, Failure> {
+    let Some(path) = &root.path else {
+        return Ok(SyncOutcome::Skipped);
+    };
+    let scanned = snapshot::scan_root(path, layout, systems, &ScanOptions::default());
+    let outcome = snapshot::sync(db, &root.id, &scanned, now_unix()).map_err(library_failure)?;
+    db.touch_root(&root.id, path, root.label.as_deref())
+        .map_err(library_failure)?;
+    Ok(outcome)
+}
+
+fn layout_of(library: &Library) -> Result<Profile, Failure> {
+    let cli = crate::settings::load_cli_settings();
+    all_profiles(&cli.custom)
+        .into_iter()
+        .map(|(p, _)| p)
+        .find(|p| p.id == library.layout)
+        .ok_or_else(|| {
+            Failure::usage(format!(
+                "the library's layout `{}` is not installed",
+                library.layout
+            ))
+        })
+}
+
+fn scan(dir: &Path, args: &ScanArgs) -> Result<(), Failure> {
+    let mut db = open_existing(dir)?;
+    let library = require_library(&db)?;
+    let layout = layout_of(&library)?;
+    let systems = SystemDb::builtin();
+    let roots = db
+        .refresh_roots(&OsVolumeResolver)
+        .map_err(library_failure)?;
+    let mut text = String::new();
+    let mut found = false;
+    for root in roots
+        .iter()
+        .filter(|r| args.root.as_deref().is_none_or(|id| id == r.id))
+    {
+        found = true;
+        let shown = root.path.as_ref().unwrap_or(&root.last_path);
+        let line = match sync_root(&mut db, root, &layout, &systems)? {
+            SyncOutcome::Synced {
+                inserted,
+                updated,
+                missing,
+            } => format!(
+                "{}: {} games ({inserted} new, {updated} seen, {missing} gone)",
+                shown.display(),
+                inserted + updated
+            ),
+            SyncOutcome::Skipped => format!(
+                "{}: not scanned ({})",
+                shown.display(),
+                state_name(root.state)
+            ),
+        };
+        let _ = writeln!(text, "{}", table::one_line(&line));
+    }
+    if !found {
+        return Err(Failure::usage(
+            "no such root (see `coverly library status`)",
+        ));
+    }
+    print_stdout(&text)
+}
+
+fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
+    crate::profile::check_folder(&args.source, "source")?;
+    let source = std::path::absolute(&args.source)?;
+    let mode = if args.move_ {
+        ImportMode::Move
+    } else {
+        ImportMode::Copy
+    };
+    if args.duplicates == Some(DuplicatesArg::SetAside) && mode == ImportMode::Copy {
+        return Err(Failure::usage(
+            "--duplicates set-aside writes into the source: it needs --move",
+        ));
+    }
+    let mut db = open_existing(dir)?;
+    let library = require_library(&db)?;
+    let roots = db
+        .refresh_roots(&OsVolumeResolver)
+        .map_err(library_failure)?;
+    let root = match &args.root {
+        Some(id) => roots.iter().find(|r| &r.id == id),
+        None => roots.iter().find(|r| r.main),
+    }
+    .ok_or_else(|| Failure::usage("no such root (see `coverly library status`)"))?
+    .clone();
+    let root_path = match (root.state, &root.path) {
+        (RootState::Online, Some(p)) => p.clone(),
+        (RootState::Ambiguous, _) => return Err(library_failure(LibraryDbError::RootAmbiguous)),
+        _ => {
+            return Err(Failure {
+                code: 3,
+                message: format!("the root {} is not connected", root.last_path.display()),
+            })
+        }
+    };
+    let every_root: Vec<PathBuf> = roots
+        .iter()
+        .map(|r| r.path.clone().unwrap_or_else(|| r.last_path.clone()))
+        .collect();
+    check_source(&source, &every_root).map_err(library_failure)?;
+
+    let cli = crate::settings::load_cli_settings();
+    let s = &cli.settings;
+    let mut base = OrganizeOptions::from_settings(s, None);
+    if let Some(d) = args.duplicates {
+        base.duplicates = match d {
+            DuplicatesArg::SetAside => OrganizeDedupeMode::SetAside,
+            DuplicatesArg::Report => OrganizeDedupeMode::Report,
+            DuplicatesArg::Off => OrganizeDedupeMode::Off,
+        };
+    }
+    base.offline = args.offline;
+    let opts = import::preset(base, &library, &root_path, mode);
+
+    let data = crate::settings::data_dir(args.data_dir.as_deref(), s);
+    let dirs = AppDirs::resolve(args.cache_dir.as_deref(), data.as_deref()).ok_or_else(|| {
+        fail("cannot find the app cache/data folders; pass --cache-dir and --data-dir")
+    })?;
+    std::fs::create_dir_all(&dirs.cache).map_err(fail)?;
+    let cache = Cache::open(&dirs.cache.join(CACHE_FILE)).map_err(fail)?;
+    let net = s.net_config();
+    let http = PoliteHttp::new(UreqHttp::new(&net), &net);
+    let store = DatStore::new(
+        &http,
+        &cache,
+        args.database_url
+            .clone()
+            .unwrap_or_else(|| DATABASE_BASE.into()),
+    );
+    let dats = (!opts.offline && opts.download_dats).then_some(&store);
+    let profiles: Vec<Profile> = all_profiles(&cli.custom)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    let systems = SystemDb::builtin();
+    let env = OrganizeEnv {
+        db: &systems,
+        profiles: &profiles,
+        cache: &cache,
+        dats,
+        probe: &OsMetaProbe,
+        online: None,
+        titles: None,
+        now: SystemTime::now(),
+    };
+    let cancel = AtomicBool::new(false);
+    let mut plan =
+        plan_organize(&source, &opts, &env, &|_| {}, &cancel).map_err(organize_failure)?;
+    let mut text = format!(
+        "Import into «{}» ({}), {}\n",
+        library.name,
+        root_path.display(),
+        match mode {
+            ImportMode::Copy => "copy: the source stays as it is",
+            ImportMode::Move => "move: files leave the source",
+        }
+    );
+    text.push_str(&render_table(&plan, &systems, &opts, !args.apply));
+    if !args.apply {
+        return print_stdout(&text);
+    }
+
+    let now = now_unix();
+    let source_volume = coverly_core::volumes::volume_identity(&source).map(|v| v.id);
+    std::fs::create_dir_all(&dirs.data).map_err(fail)?;
+    // An import a crash left `applying` would refuse this one forever;
+    // a live one (the app's, another CLI's) holds its lease and stays.
+    let resumable =
+        |import: &str, job: Option<&str>| import::resumable_job(&dirs.data, import, job);
+    db.settle_interrupted(&resumable).map_err(library_failure)?;
+    // Held until the import is recorded below (§9).
+    let (row, _lease) = db
+        .claim_import(&root.id, &source, source_volume.as_deref(), mode, now)
+        .map_err(library_failure)?;
+    plan.import = Some(ImportTag {
+        library_id: library.id.clone(),
+        import_id: row.id.clone(),
+    });
+    let trash = process_trash();
+    let apply_env = ApplyEnv {
+        data_dir: &dirs.data,
+        progress: &|_| {},
+        cancel: &cancel,
+        trash: &*trash,
+        tools: None,
+    };
+    let report = match apply_organize(&plan, &apply_env) {
+        Ok(report) => report,
+        Err(e) => {
+            let _ = db.finish_import(
+                &row.id,
+                ImportStatus::Failed,
+                &ImportCounts::default(),
+                now_unix(),
+            );
+            return Err(apply_failure(e, Some(&plan.target_root)));
+        }
+    };
+    if let Some(job) = &report.job {
+        db.set_import_job(&row.id, job).map_err(library_failure)?;
+    }
+    let status = import_status(&report);
+    let counts = ImportCounts::from_report(&report, plan.counts.in_library);
+    db.finish_import(&row.id, status, &counts, now_unix())
+        .map_err(library_failure)?;
+    // The root changed: its snapshot follows (read-only on disk).
+    let layout = layout_of(&library)?;
+    if let Ok(fresh) = db.resolve_root(&root.id, &OsVolumeResolver) {
+        sync_root(&mut db, &fresh, &layout, &systems)?;
+    }
+    text.push_str(&render_report(&plan, &report));
+    if let Some(job) = &report.job {
+        let _ = writeln!(
+            text,
+            "Import job {job} ({}); undo with `coverly undo --job {job}`",
+            status.as_str()
+        );
+    }
+    print_stdout(&text)?;
+    if report.paused.is_some() {
+        return Err(Failure {
+            code: 5,
+            message: "paused: the import stopped before the end; undo it with `coverly undo`"
+                .into(),
+        });
+    }
+    Ok(())
+}
+
+/// How an apply ended, for the imports table.
+fn import_status(report: &OrganizeReport) -> ImportStatus {
+    if report.paused.is_some() {
+        ImportStatus::Paused
+    } else if report.failed > 0 && report.copied + report.moved == 0 {
+        ImportStatus::Failed
+    } else {
+        ImportStatus::Done
+    }
+}
+
+/// After `coverly undo` of an import's job: marks the import undone when
+/// the library database can be reached (best effort; a later scan resyncs
+/// the snapshot either way).
+pub(crate) fn note_undone(flag: Option<&Path>, data_dir: &Path, job: &str) {
+    let Ok(Some(_)) = coverly_core::write::job_import(data_dir, job) else {
+        return;
+    };
+    let Ok(dir) = library_dir(flag) else {
+        return;
+    };
+    match LibraryDb::open_existing(&dir) {
+        Ok(Some(mut db)) => {
+            if let Err(e) = db.mark_undone(job, now_unix()) {
+                eprintln!("note: the library could not record the undo: {e}");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!("note: the library could not record the undo: {e}"),
+    }
+}

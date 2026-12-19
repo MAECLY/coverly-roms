@@ -373,6 +373,7 @@ pub fn apply_organize(plan: &OrganizePlan, env: &ApplyEnv) -> Result<OrganizeRep
                 source_root: Some(plan.source_root.clone()),
                 created_roots: created.clone(),
                 extra_roots: plan.emulator_roots.iter().map(|r| r.path.clone()).collect(),
+                import: plan.import.clone(),
             },
         )
         .map_err(ApplyError::from)
@@ -1714,6 +1715,7 @@ impl<'a> Run<'a> {
             return false;
         }
         let opts = WalkOptions {
+            descend_sorted: false,
             skip_dirs: Vec::new(),
             roms_root: None,
             art_dirs: &[],

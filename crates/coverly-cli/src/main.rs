@@ -25,6 +25,7 @@ mod dedupe;
 mod fill;
 mod integrations;
 mod keys;
+mod library;
 mod organize;
 mod profile;
 mod settings;
@@ -63,6 +64,9 @@ enum Command {
     /// Manage the accounts and keys of online services (values are never
     /// printed).
     Integrations(integrations::IntegrationsArgs),
+    /// The library on this computer: its roots, what they hold, and
+    /// imports into it (copies unless --move).
+    Library(Box<library::LibraryArgs>),
     /// Sort a pile of loose ROMs into one folder per system (dry run
     /// unless --apply).
     Organize(Box<organize::OrganizeArgs>),
@@ -115,6 +119,7 @@ fn main() -> ExitCode {
         Command::Dedupe(args) => dedupe::run(&args),
         Command::Fill(args) => fill::run(&args),
         Command::Integrations(args) => integrations::run(&args),
+        Command::Library(args) => library::run(&args),
         Command::Organize(args) => organize::run(&args),
         Command::Undo(args) => undo::run(&args),
         Command::Update(args) => update::run(&args),

@@ -49,6 +49,8 @@ import type {
   JobProgressEvent,
   JobView,
   KeyCheck,
+  LibraryBackup,
+  LibraryHome,
   LibrarySettings,
   LibraryView,
   OrganizeJobViewWire,
@@ -161,6 +163,21 @@ export function createTauriBackend(): Backend {
     forgetRecentLibrary: (path) =>
       call<RecentLibrary[]>('forget_recent_library', { path }),
     mountedVolumes: () => call<Volume[]>('mounted_volumes'),
+    libraryHome: () => call<LibraryHome>('library_home'),
+    createLibrary: (name, layout, roots) =>
+      call<LibraryHome>('create_library', { name, layout, roots }),
+    addLibraryRoot: (path) => call<LibraryHome>('add_library_root', { path }),
+    removeLibraryRoot: (rootId) =>
+      call<LibraryHome>('remove_library_root', { rootId }),
+    locateLibraryRoot: (rootId, path) =>
+      call<LibraryHome>('locate_library_root', { rootId, path }),
+    pickLibraryRoot: (rootId, path) =>
+      call<LibraryHome>('pick_library_root', { rootId, path }),
+    openLibraryRoot: (rootId) =>
+      call<LibraryView>('open_library_root', { rootId }),
+    libraryBackups: () => call<LibraryBackup[]>('library_backups'),
+    restoreLibraryBackup: (name) =>
+      call<LibraryHome>('restore_library_backup', { name }),
     librarySettings: () => call<LibrarySettings>('library_settings'),
     setLibrarySettings: (s) =>
       call<LibrarySettings>('set_library_settings', {

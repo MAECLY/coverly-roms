@@ -1,0 +1,757 @@
+//! The library itself in the app (library spec §7.2): Inicio's view of
+//! the library database, root maintenance, roots opened online or from
+//! their snapshot, and the hooks that keep imports and snapshots in step
+//! with organise applies and undos. The database is opened per call
+//! (WAL, a 5 s busy timeout), so the CLI can use it at the same time.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use coverly_core::identify::names::parse_name;
+use coverly_core::library::import::{ImportCounts, ImportMode, ImportRow, ImportStatus};
+use coverly_core::library::snapshot::{self, ScannedRoot, SyncOutcome};
+use coverly_core::library::{
+    ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
+};
+use coverly_core::organize::{ApplyError, OrganizeReport};
+use coverly_core::profiles::custom::{all_profiles, find_profile, ProfileFile};
+use coverly_core::profiles::{Profile, LIBRARY_PROFILE_ID};
+use coverly_core::scan::{LibraryScan, ScanOptions};
+use coverly_core::settings::Settings;
+use coverly_core::systems::SystemDb;
+use coverly_core::volumes::VolumeResolver;
+use serde::{Deserialize, Serialize};
+
+use crate::error::IpcError;
+use crate::library::view::{
+    ArtMark, ArtMarks, EntryView, LibraryRootRef, LibraryView, OfflineInfo, ProfileView,
+    ScanProgressEvent, SystemView,
+};
+use crate::state::AppState;
+
+/// The library folder inside the platform data dir (D1).
+pub const LIBRARY_DIR: &str = "library";
+/// Imports listed in Inicio.
+const RECENT_IMPORTS: usize = 5;
+
+/// What Inicio shows of the library (§7.2).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct LibraryHomeView {
+    pub library: Option<LibraryRefView>,
+    pub roots: Vec<RootView>,
+    /// Games per system across every root, largest first: the shelf.
+    pub systems: Vec<ShelfSystem>,
+    pub recent_imports: Vec<ImportView>,
+    /// A recent folder to offer as the first root (D18), only while there
+    /// is no library.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LibraryRefView {
+    pub id: String,
+    pub name: String,
+    pub layout: String,
+}
+
+/// One root and where it is now (§5.4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RootView {
+    pub id: String,
+    /// The volume's name, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Where it is now, else where it was last seen.
+    pub path: String,
+    pub state: RootState,
+    pub main: bool,
+    pub games: u64,
+    pub bytes: u64,
+    pub last_scan_at: Option<i64>,
+    /// The paths that hold it when two volumes share its identity.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<String>,
+    /// Online and writable: imports can go there.
+    pub writable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ShelfSystem {
+    pub id: String,
+    pub games: u64,
+}
+
+/// One import, for the list in Inicio.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ImportView {
+    pub id: String,
+    pub mode: ImportMode,
+    pub status: ImportStatus,
+    pub job: Option<String>,
+    pub root_id: Option<String>,
+    pub source: String,
+    pub counts: Option<ImportCounts>,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+}
+
+/// A library backup.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BackupView {
+    pub name: String,
+    pub created_at: i64,
+    pub bytes: u64,
+}
+
+/// `OrganizeRequest.import` (D23): only the root; the rest comes from
+/// the library.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct ImportRequest {
+    pub root_id: String,
+}
+
+impl From<&ImportRow> for ImportView {
+    fn from(r: &ImportRow) -> ImportView {
+        ImportView {
+            id: r.id.clone(),
+            mode: r.mode,
+            status: r.status,
+            job: r.job_id.clone(),
+            root_id: r.root_id.clone(),
+            source: r.source_path.display().to_string(),
+            counts: r.counts.clone(),
+            started_at: r.started_at,
+            finished_at: r.finished_at,
+        }
+    }
+}
+
+fn root_view(r: &RootStatus) -> RootView {
+    let path = r.path.as_ref().unwrap_or(&r.last_path);
+    RootView {
+        id: r.id.clone(),
+        label: r.label.clone(),
+        path: path.display().to_string(),
+        state: r.state,
+        main: r.main,
+        games: r.games,
+        bytes: r.bytes,
+        last_scan_at: r.last_scan_at,
+        candidates: r
+            .candidates
+            .iter()
+            .map(|c| c.display().to_string())
+            .collect(),
+        writable: r.state == RootState::Online
+            && r.path
+                .as_deref()
+                .is_some_and(coverly_core::organize::plan::dir_writable),
+    }
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// `coverly-library` and the custom profiles with game folders (D9).
+pub fn library_layouts(custom: &[ProfileFile]) -> Vec<String> {
+    all_profiles(custom)
+        .into_iter()
+        .filter(|(p, builtin)| p.id == LIBRARY_PROFILE_ID || (!builtin && p.game_folders))
+        .map(|(p, _)| p.id)
+        .collect()
+}
+
+/// Everything an import apply needs to record itself once it ends.
+pub(crate) struct ImportHook {
+    pub library_dir: PathBuf,
+    pub resolver: Arc<dyn VolumeResolver>,
+    pub import_id: String,
+    pub root_id: String,
+    pub layout: Profile,
+    pub scan: ScanOptions,
+    /// Held until the hook is dropped, after [`ImportHook::finish`]: while
+    /// it is, no process settles the import (§9).
+    pub _lease: Option<coverly_core::library::import::ImportLease>,
+}
+
+impl ImportHook {
+    /// Records how the apply ended and syncs the root's snapshot. Never
+    /// fails the apply: a database problem is logged.
+    pub fn finish(&self, outcome: &Result<OrganizeReport, ApplyError>, in_library: usize) {
+        let result = (|| -> Result<(), LibraryDbError> {
+            let mut db =
+                LibraryDb::open_existing(&self.library_dir)?.ok_or(LibraryDbError::NotFound)?;
+            let (status, counts) = match outcome {
+                Ok(report) => {
+                    if let Some(job) = &report.job {
+                        db.set_import_job(&self.import_id, job)?;
+                    }
+                    let status = if report.paused.is_some() {
+                        ImportStatus::Paused
+                    } else if report.failed > 0 && report.copied + report.moved == 0 {
+                        ImportStatus::Failed
+                    } else {
+                        ImportStatus::Done
+                    };
+                    (status, ImportCounts::from_report(report, in_library))
+                }
+                Err(_) => (ImportStatus::Failed, ImportCounts::default()),
+            };
+            db.finish_import(&self.import_id, status, &counts, now_unix())?;
+            rescan_root(
+                &mut db,
+                &self.root_id,
+                &self.layout,
+                &self.scan,
+                &*self.resolver,
+            )?;
+            Ok(())
+        })();
+        if let Err(e) = result {
+            log::warn!(
+                "import {}: the library was not updated: {e}",
+                self.import_id
+            );
+        }
+    }
+}
+
+/// Scans root `root_id` again when it is online and syncs its snapshot.
+fn rescan_root(
+    db: &mut LibraryDb,
+    root_id: &str,
+    layout: &Profile,
+    scan: &ScanOptions,
+    resolver: &dyn VolumeResolver,
+) -> Result<SyncOutcome, LibraryDbError> {
+    let root = db.resolve_root(root_id, resolver)?;
+    let Some(path) = root.path.as_deref() else {
+        return Ok(SyncOutcome::Skipped);
+    };
+    let scanned = snapshot::scan_root(path, layout, &SystemDb::builtin(), scan);
+    let outcome = snapshot::sync(db, root_id, &scanned, now_unix())?;
+    db.touch_root(root_id, path, root.label.as_deref())?;
+    Ok(outcome)
+}
+
+/// The offline view of a root (D20): the snapshot as a [`LibraryView`]
+/// with no art (every mark `unsupported`) and no session behind it.
+fn snapshot_view(
+    generation: u64,
+    library: &Library,
+    root: &RootStatus,
+    layout: &Profile,
+    scanned: &ScannedRoot,
+) -> LibraryView {
+    let db = SystemDb::builtin();
+    let mut by_system: BTreeMap<&str, Vec<&snapshot::ScannedGame>> = BTreeMap::new();
+    for g in &scanned.games {
+        by_system.entry(g.system_id.as_str()).or_default().push(g);
+    }
+    let mut systems = Vec::new();
+    let mut entries = Vec::new();
+    for (index, (system_id, games)) in by_system.into_iter().enumerate() {
+        let index = u16::try_from(index).unwrap_or(u16::MAX);
+        let folder = games
+            .first()
+            .and_then(|g| g.rel_path.split('/').next())
+            .unwrap_or(system_id)
+            .to_string();
+        systems.push(SystemView {
+            index,
+            folder: folder.clone(),
+            dir: folder,
+            system_id: Some(system_id.to_string()),
+            name: db
+                .get(system_id)
+                .map(|s| s.name.clone())
+                .unwrap_or_else(|| system_id.to_string()),
+            roms: u32::try_from(games.len()).unwrap_or(u32::MAX),
+        });
+        for g in games {
+            let primary = g.files.iter().find(|f| f.rel_path == g.rel_path);
+            let file_name = g.rel_path.rsplit('/').next().unwrap_or(&g.rel_path);
+            let ext = match file_name.rsplit_once('.') {
+                Some((_, e)) if primary.is_some() => e.to_lowercase(),
+                _ => String::new(),
+            };
+            entries.push(EntryView {
+                id: u32::try_from(entries.len()).unwrap_or(u32::MAX),
+                system: index,
+                rel_path: g.rel_path.clone(),
+                dir: g
+                    .rel_path
+                    .rsplit_once('/')
+                    .map(|(d, _)| d.to_string())
+                    .unwrap_or_default(),
+                name: g.title.clone(),
+                ext,
+                size: g.files.iter().map(|f| f.size).sum(),
+                mtime: primary.map_or(0, |f| f.mtime_ns / 1_000_000_000),
+                regions: parse_name(&g.title, false).regions,
+                art: ArtMarks::legacy(
+                    ArtMark::Unsupported,
+                    ArtMark::Unsupported,
+                    ArtMark::Unsupported,
+                ),
+                content: Default::default(),
+            });
+        }
+    }
+    let shown = root.last_path.display().to_string();
+    LibraryView {
+        generation,
+        root: shown.clone(),
+        name: root
+            .last_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or(shown),
+        profile: ProfileView {
+            id: layout.id.clone(),
+            name: layout.name.clone(),
+            media: Vec::new(),
+            detected: false,
+            evidence: Vec::new(),
+            fitted: false,
+            gamelist: false,
+        },
+        systems,
+        entries,
+        warnings: Vec::new(),
+        scan_ms: 0,
+        loose_files: 0,
+        revision_defaults: BTreeMap::new(),
+        library_root: Some(LibraryRootRef {
+            id: root.id.clone(),
+            name: library.name.clone(),
+        }),
+        offline: Some(OfflineInfo {
+            volume: root.label.clone().unwrap_or_else(|| {
+                root.last_path
+                    .components()
+                    .nth(2)
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            }),
+            read_at: root.last_scan_at.unwrap_or(0),
+        }),
+    }
+}
+
+/// The library side of [`AppState`].
+impl AppState {
+    fn library_db(&self) -> Result<Option<LibraryDb>, IpcError> {
+        Ok(LibraryDb::open_existing(self.library_dir())?)
+    }
+
+    fn require_library_db(&self) -> Result<(LibraryDb, Library), IpcError> {
+        let db = self
+            .library_db()?
+            .ok_or_else(|| IpcError::BadRequest("there is no library yet".into()))?;
+        let library = db
+            .library()?
+            .ok_or_else(|| IpcError::BadRequest("there is no library yet".into()))?;
+        Ok((db, library))
+    }
+
+    /// The library's layout profile.
+    pub(crate) fn library_layout(&self, library: &Library) -> Result<Profile, IpcError> {
+        find_profile(&self.custom_profiles(), &library.layout)
+            .ok_or_else(|| IpcError::UnknownProfile(library.layout.clone()))
+    }
+
+    /// Folders a root may not be or hold (D10).
+    fn forbidden_dirs(&self) -> ForbiddenDirs {
+        let (cache, data) = self.base_dirs();
+        let mut app = vec![
+            cache.to_path_buf(),
+            data.to_path_buf(),
+            self.config_dir().to_path_buf(),
+            self.fill_config().data_dir.clone(),
+        ];
+        app.dedup();
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
+        ForbiddenDirs { home, app }
+    }
+
+    /// Imports left `applying` by a process that stopped become `paused`
+    /// or `failed` (§9). A live import (this app's or a CLI's) holds its
+    /// lease and is left alone.
+    fn settle_imports(&self, db: &mut LibraryDb) {
+        let data_dir = self.fill_config().data_dir.clone();
+        let resumable = |import: &str, job: Option<&str>| {
+            coverly_core::library::import::resumable_job(&data_dir, import, job)
+        };
+        if let Err(e) = db.settle_interrupted(&resumable) {
+            log::warn!("cannot settle interrupted imports: {e}");
+        }
+    }
+
+    fn home_of(&self, db: &mut LibraryDb) -> Result<LibraryHomeView, IpcError> {
+        let Some(library) = db.library()? else {
+            return Ok(self.empty_home());
+        };
+        self.settle_imports(db);
+        let roots = db.refresh_roots(&*self.resolver())?;
+        Ok(LibraryHomeView {
+            library: Some(LibraryRefView {
+                id: library.id,
+                name: library.name,
+                layout: library.layout,
+            }),
+            roots: roots.iter().map(root_view).collect(),
+            systems: snapshot::systems_across_roots(db)?
+                .into_iter()
+                .map(|(id, games)| ShelfSystem { id, games })
+                .collect(),
+            recent_imports: db
+                .recent_imports(RECENT_IMPORTS)?
+                .iter()
+                .map(ImportView::from)
+                .collect(),
+            suggestion: None,
+        })
+    }
+
+    /// No library yet: the most recent folder opened with the library
+    /// layout, as a suggestion (D18).
+    fn empty_home(&self) -> LibraryHomeView {
+        let settings: Settings = self.settings();
+        let suggestion = settings
+            .library
+            .recent
+            .iter()
+            .filter(|r| r.profile_id == LIBRARY_PROFILE_ID && r.path.is_dir())
+            .max_by_key(|r| r.opened_at)
+            .map(|r| r.path.display().to_string());
+        LibraryHomeView {
+            suggestion,
+            ..LibraryHomeView::default()
+        }
+    }
+
+    /// Inicio's library (`library_home`): never creates the database.
+    pub fn library_home(&self) -> Result<LibraryHomeView, IpcError> {
+        match self.library_db()? {
+            None => Ok(self.empty_home()),
+            Some(mut db) => self.home_of(&mut db),
+        }
+    }
+
+    /// Creates the library with `roots` (the first is the main root).
+    pub fn create_library(
+        &self,
+        name: &str,
+        layout: &str,
+        roots: &[String],
+    ) -> Result<LibraryHomeView, IpcError> {
+        if let Some(db) = self.library_db()? {
+            if db.library()?.is_some() {
+                return Err(IpcError::LibraryExists);
+            }
+        }
+        let roots: Vec<PathBuf> = roots
+            .iter()
+            .map(|r| std::path::absolute(Path::new(r)).map_err(|e| IpcError::Io(e.to_string())))
+            .collect::<Result<_, _>>()?;
+        let mut db = LibraryDb::open(self.library_dir())?;
+        let created = db.create_library(
+            name,
+            layout,
+            &roots,
+            &library_layouts(&self.custom_profiles()),
+            &self.forbidden_dirs(),
+            &*self.resolver(),
+        );
+        match created {
+            Ok(library) => {
+                log::info!("library «{}» created ({} roots)", library.name, roots.len());
+                self.home_of(&mut db)
+            }
+            Err(e) => {
+                // A refused first create leaves no empty database behind.
+                if db.library().ok().flatten().is_none() {
+                    drop(db);
+                    remove_database(self.library_dir());
+                }
+                Err(e.into())
+            }
+        }
+    }
+
+    pub fn add_library_root(&self, path: &str) -> Result<LibraryHomeView, IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        db.add_root(&path, &self.forbidden_dirs(), &*self.resolver())?;
+        self.home_of(&mut db)
+    }
+
+    pub fn remove_library_root(&self, root_id: &str) -> Result<LibraryHomeView, IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        db.remove_root(root_id)?;
+        self.home_of(&mut db)
+    }
+
+    pub fn locate_library_root(
+        &self,
+        root_id: &str,
+        path: &str,
+    ) -> Result<LibraryHomeView, IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        db.locate_root(root_id, Path::new(path), &*self.resolver())?;
+        self.home_of(&mut db)
+    }
+
+    pub fn pick_library_root(
+        &self,
+        root_id: &str,
+        path: &str,
+    ) -> Result<LibraryHomeView, IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        db.pick_root(root_id, Path::new(path), &*self.resolver())?;
+        self.home_of(&mut db)
+    }
+
+    /// Opens root `root_id`: online, as «Abrir carpeta» opens a folder
+    /// (then its snapshot is synced from that same scan); offline, from
+    /// its snapshot (D20).
+    pub fn open_library_root(
+        &self,
+        root_id: &str,
+        emit: &mut dyn FnMut(ScanProgressEvent),
+    ) -> Result<LibraryView, IpcError> {
+        let (mut db, library) = self.require_library_db()?;
+        let layout = self.library_layout(&library)?;
+        let root = db.resolve_root(root_id, &*self.resolver())?;
+        match (root.state, &root.path) {
+            (RootState::Online, Some(path)) => {
+                let (mut view, scan, profile) =
+                    self.open_scanned(path, Some(&layout.id), &SystemDb::builtin(), emit)?;
+                self.sync_from_scan(&mut db, &root, path, &scan, &profile);
+                view.library_root = Some(LibraryRootRef {
+                    id: root.id.clone(),
+                    name: library.name.clone(),
+                });
+                Ok(view)
+            }
+            (RootState::Ambiguous, _) => Err(IpcError::RootAmbiguous),
+            (RootState::Missing, _) => Err(IpcError::RootMissing),
+            _ => {
+                let generation = self.begin_open();
+                self.close_session();
+                let scanned = snapshot::load(&db, &root.id)?;
+                Ok(snapshot_view(
+                    generation, &library, &root, &layout, &scanned,
+                ))
+            }
+        }
+    }
+
+    fn sync_from_scan(
+        &self,
+        db: &mut LibraryDb,
+        root: &RootStatus,
+        path: &Path,
+        scan: &LibraryScan,
+        profile: &Profile,
+    ) {
+        // A root is the folder holding the system folders (D8): an
+        // emptied root, which the open no longer fits, is that folder.
+        let roms = snapshot::roms_dir(path, profile);
+        let roms = if roms.is_dir() {
+            roms
+        } else {
+            path.to_path_buf()
+        };
+        let scanned = ScannedRoot::from_scan(scan, path, &roms);
+        let result = snapshot::sync(db, &root.id, &scanned, now_unix())
+            .and_then(|_| db.touch_root(&root.id, path, root.label.as_deref()));
+        if let Err(e) = result {
+            log::warn!("root {}: snapshot not saved: {e}", root.id);
+        }
+    }
+
+    pub fn library_backups(&self) -> Result<Vec<BackupView>, IpcError> {
+        Ok(LibraryDb::backups(self.library_dir())
+            .into_iter()
+            .map(|b| BackupView {
+                name: b.name,
+                created_at: b.created_at,
+                bytes: b.bytes,
+            })
+            .collect())
+    }
+
+    /// Puts backup `name` in place of the database (the current file is
+    /// kept aside, never deleted).
+    pub fn restore_library_backup(&self, name: &str) -> Result<LibraryHomeView, IpcError> {
+        let mut db = LibraryDb::restore(self.library_dir(), name)?;
+        self.home_of(&mut db)
+    }
+
+    /// The import options of `req` (D13, D14, D23): the root, the
+    /// library's layout and the preset; the webview's layout, target,
+    /// flat, game folders and duplicates are ignored.
+    pub(crate) fn import_options(
+        &self,
+        import: &ImportRequest,
+        source: &Path,
+        mut base: coverly_core::organize::OrganizeOptions,
+        mode: Option<coverly_core::organize::TransferMode>,
+    ) -> Result<(coverly_core::organize::OrganizeOptions, Profile), IpcError> {
+        let (db, library) = self.require_library_db()?;
+        let layout = self.library_layout(&library)?;
+        let roots = db.roots(&*self.resolver())?;
+        let root = roots
+            .iter()
+            .find(|r| r.id == import.root_id)
+            .ok_or_else(|| IpcError::BadRequest("unknown root".into()))?;
+        let path = match (root.state, &root.path) {
+            (RootState::Online, Some(p)) => p.clone(),
+            (RootState::Ambiguous, _) => return Err(IpcError::RootAmbiguous),
+            _ => return Err(IpcError::RootMissing),
+        };
+        let every: Vec<PathBuf> = roots
+            .iter()
+            .map(|r| r.path.clone().unwrap_or_else(|| r.last_path.clone()))
+            .collect();
+        coverly_core::library::import::check_source(source, &every)?;
+        if !coverly_core::organize::plan::dir_writable(&path) {
+            return Err(IpcError::RootReadOnly);
+        }
+        let mode = match mode {
+            Some(coverly_core::organize::TransferMode::Move) => ImportMode::Move,
+            _ => ImportMode::Copy,
+        };
+        base.layout = layout.id.clone();
+        let mut opts = coverly_core::library::import::preset(base, &library, &path, mode);
+        opts.game_folders = Some(layout.game_folders);
+        Ok((opts, layout))
+    }
+
+    /// Claims the import of an apply into `root_id` (§9): refused when
+    /// another import of the library is applying.
+    pub(crate) fn claim_import(
+        &self,
+        root_id: &str,
+        source: &Path,
+        mode: ImportMode,
+    ) -> Result<(coverly_core::organize::ImportTag, ImportHook), IpcError> {
+        let (mut db, library) = self.require_library_db()?;
+        let layout = self.library_layout(&library)?;
+        let volume = coverly_core::volumes::volume_identity(source).map(|v| v.id);
+        self.settle_imports(&mut db);
+        let (row, lease) = db.claim_import(root_id, source, volume.as_deref(), mode, now_unix())?;
+        let tag = coverly_core::organize::ImportTag {
+            library_id: library.id,
+            import_id: row.id.clone(),
+        };
+        Ok((
+            tag,
+            self.import_hook(row.id, root_id.to_string(), layout, Some(lease)),
+        ))
+    }
+
+    fn import_hook(
+        &self,
+        import_id: String,
+        root_id: String,
+        layout: Profile,
+        lease: Option<coverly_core::library::import::ImportLease>,
+    ) -> ImportHook {
+        ImportHook {
+            _lease: lease,
+            library_dir: self.library_dir().to_path_buf(),
+            resolver: self.resolver(),
+            import_id,
+            root_id,
+            layout,
+            scan: self.settings().scan_options(),
+        }
+    }
+
+    /// The hook of a resumed import job (its plan carries the tag): the
+    /// import goes back to `applying` under a new lease, refused with
+    /// `ImportRunning` while another import of the library applies. Any
+    /// other problem (no library, another library's tag) resumes the job
+    /// without recording it, as before.
+    pub(crate) fn resume_hook(
+        &self,
+        tag: &coverly_core::organize::ImportTag,
+    ) -> Result<Option<ImportHook>, IpcError> {
+        let Ok((mut db, library)) = self.require_library_db() else {
+            return Ok(None);
+        };
+        if library.id != tag.library_id {
+            return Ok(None);
+        }
+        let Ok(row) = db.import(&tag.import_id) else {
+            return Ok(None);
+        };
+        let (Some(root_id), Ok(layout)) = (row.root_id.clone(), self.library_layout(&library))
+        else {
+            return Ok(None);
+        };
+        self.settle_imports(&mut db);
+        let lease = match db.reclaim_import(&row.id) {
+            Ok(lease) => lease,
+            Err(LibraryDbError::ImportRunning) => return Err(LibraryDbError::ImportRunning.into()),
+            Err(e) => {
+                log::warn!("import {}: resume not recorded: {e}", row.id);
+                return Ok(None);
+            }
+        };
+        Ok(Some(self.import_hook(row.id, root_id, layout, Some(lease))))
+    }
+
+    /// After undoing organise jobs: each that was an import is marked
+    /// undone and its root's snapshot synced (best effort).
+    pub(crate) fn note_undone(&self, jobs: &[String]) {
+        let data_dir = self.fill_config().data_dir.clone();
+        let tagged: Vec<&String> = jobs
+            .iter()
+            .filter(|j| matches!(coverly_core::write::job_import(&data_dir, j), Ok(Some(_))))
+            .collect();
+        if tagged.is_empty() {
+            return;
+        }
+        let Ok((mut db, library)) = self.require_library_db() else {
+            return;
+        };
+        let Ok(layout) = self.library_layout(&library) else {
+            return;
+        };
+        let scan = self.settings().scan_options();
+        for job in tagged {
+            let root = db.import_by_job(job).ok().flatten().and_then(|r| r.root_id);
+            if let Err(e) = db.mark_undone(job, now_unix()) {
+                log::warn!("import job {job}: undo not recorded: {e}");
+            }
+            if let Some(root) = root {
+                if let Err(e) = rescan_root(&mut db, &root, &layout, &scan, &*self.resolver()) {
+                    log::warn!("root {root}: snapshot not synced after undo: {e}");
+                }
+            }
+        }
+    }
+}
+
+/// Removes a database file just created by a refused create (and its WAL
+/// files); the folder stays.
+fn remove_database(dir: &Path) {
+    for name in [
+        coverly_core::library::LIBRARY_FILE.to_string(),
+        format!("{}-wal", coverly_core::library::LIBRARY_FILE),
+        format!("{}-shm", coverly_core::library::LIBRARY_FILE),
+    ] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+}

@@ -78,6 +78,10 @@ pub struct OrganizeRequest {
     /// `{"ps4": "shadps4", "snes": "none"}`; a system left out uses the
     /// layout's default.
     pub emulators: BTreeMap<String, EmulatorChoice>,
+    /// An import into this library root (library spec D23): the layout,
+    /// target, flat, game folders and duplicates above are then ignored
+    /// and derived from the library; `mode` is copy unless it says move.
+    pub import: Option<crate::library_db::ImportRequest>,
 }
 
 /// A dry run kept by the backend under `plan_id`: the webview only sends

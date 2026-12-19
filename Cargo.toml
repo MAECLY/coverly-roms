@@ -57,4 +57,6 @@ minisign-verify = "0.3"
 minisign = "0.9"
 libc = "0.2"
 windows-sys = "0.61"
+# Random ids for library rows (library spec D22).
+uuid = { version = "1", features = ["v4"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }

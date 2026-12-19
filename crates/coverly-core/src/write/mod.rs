@@ -320,6 +320,9 @@ pub struct JobMeta {
     pub created_roots: Vec<PathBuf>,
     /// Emulator data folders this job may write into (spec D17).
     pub extra_roots: Vec<PathBuf>,
+    /// The library import this organise job carries out (library spec
+    /// D23), if any.
+    pub import: Option<crate::organize::ImportTag>,
 }
 
 /// One line of a job journal. Fields added after the first format are all
@@ -342,6 +345,9 @@ enum Line {
         /// Emulator data folders this job may write into (D17).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         extra_roots: Vec<PathBuf>,
+        /// The library import this job carries out (library spec D23).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        import: Option<crate::organize::ImportTag>,
     },
     Entry {
         target: PathBuf,
@@ -602,6 +608,7 @@ impl Writer {
             created_at: rfc3339_utc(SystemTime::now()),
             created_roots: meta.created_roots,
             extra_roots: writer.extra_roots.iter().map(|(_, c)| c.clone()).collect(),
+            import: meta.import,
         };
         writer.append(&header)?;
         Ok(writer)
@@ -1735,6 +1742,41 @@ pub fn job_header_roots(
         unreachable!("parse returns a header first")
     };
     Ok((created_roots, extra_roots))
+}
+
+/// The library import job `job` carries out (its journal header's
+/// `import`, library spec D23), undone or not; `None` for any other job.
+pub fn job_import(
+    data_dir: &Path,
+    job: &str,
+) -> Result<Option<crate::organize::ImportTag>, WriteError> {
+    if !valid_job_id(job) {
+        return Err(WriteError::Journal(format!("not a job id: {job}")));
+    }
+    let journal = journals(data_dir)?
+        .into_iter()
+        .find(|j| j.job == job)
+        .ok_or(WriteError::NothingToUndo)?;
+    let (header, _, _) = parse(&journal.path)?;
+    let Line::Header { import, .. } = header else {
+        unreachable!("parse returns a header first")
+    };
+    Ok(import)
+}
+
+/// The job whose journal header carries library import `import_id`
+/// (D23), newest first, undone or not; `None` when no journal does (the
+/// import stopped before its job began). Unreadable journals are skipped.
+pub fn job_for_import(data_dir: &Path, import_id: &str) -> Result<Option<String>, WriteError> {
+    for journal in journals(data_dir)? {
+        let Ok((Line::Header { import, .. }, _, _)) = parse(&journal.path) else {
+            continue;
+        };
+        if import.is_some_and(|t| t.import_id == import_id) {
+            return Ok(Some(journal.job));
+        }
+    }
+    Ok(None)
 }
 
 /// The targets job `job` journaled, in order, undone or not (the history

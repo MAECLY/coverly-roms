@@ -56,6 +56,29 @@ describe('FilterPanel', () => {
   });
 });
 
+describe('FilterPanel offline', () => {
+  afterEach(() => useFilterStore.getState().reset());
+
+  it('says why there are no art filters on a disconnected volume', () => {
+    render(
+      <I18nProvider locale="es">
+        <FilterPanel
+          view={{ ...view, offline: { volume: 'TinyExt', read_at: 1 } }}
+          facets={facets}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByText('Conecta TinyExt para ver y filtrar el arte.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('radiogroup', { name: 'Arte' }),
+    ).not.toBeInTheDocument();
+    // The other groups stay.
+    expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
+  });
+});
+
 describe('FilterPanel extensions', () => {
   afterEach(() => useFilterStore.getState().reset());
 

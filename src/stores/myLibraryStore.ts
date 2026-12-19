@@ -1,0 +1,116 @@
+/**
+ * The library itself, as Inicio shows it (library spec §7.2, §8): its
+ * roots and their state, the shelf, the last imports. Every change
+ * answers the whole home, which replaces the old one; only the latest
+ * load may change the state.
+ */
+import { create } from 'zustand';
+
+import { getBackend, type Backend } from '@/ipc/backend';
+import { toBackendError, type BackendError } from '@/ipc/errors';
+import type { LibraryHome } from '@/ipc/types';
+
+import { useLibraryStore } from './libraryStore';
+
+export type MyLibraryStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+interface MyLibraryState {
+  home: LibraryHome | null;
+  status: MyLibraryStatus;
+  /** Why the database could not be read (`library-corrupt`…), or the last
+   * refused change. */
+  error: BackendError | null;
+  /** System display names by id, for the shelf. */
+  systemNames: Readonly<Record<string, string>>;
+  load(): Promise<void>;
+  create(name: string, layout: string, roots: string[]): Promise<boolean>;
+  addRoot(path: string): Promise<boolean>;
+  removeRoot(id: string): Promise<boolean>;
+  locate(id: string, path: string): Promise<boolean>;
+  pick(id: string, path: string): Promise<boolean>;
+  /** Opens a root in the library screen. */
+  openRoot(id: string): Promise<void>;
+  restore(name: string): Promise<boolean>;
+  clearError(): void;
+}
+
+let seq = 0;
+
+const initial = {
+  home: null as LibraryHome | null,
+  status: 'idle' as MyLibraryStatus,
+  error: null as BackendError | null,
+  systemNames: {} as Readonly<Record<string, string>>,
+};
+
+export const useMyLibraryStore = create<MyLibraryState>()((set, get) => {
+  /** Runs a change that answers the home; a refusal stays in `error`
+   * while the last home is kept. */
+  async function change(
+    run: (b: Backend) => Promise<LibraryHome>,
+  ): Promise<boolean> {
+    const mine = (seq += 1);
+    try {
+      const home = await run(await getBackend());
+      if (mine !== seq) return true;
+      set({ home, status: 'ready', error: null });
+      return true;
+    } catch (e) {
+      if (mine === seq) set({ error: toBackendError(e) });
+      return false;
+    }
+  }
+
+  return {
+    ...initial,
+    async load() {
+      const mine = (seq += 1);
+      set({ status: get().home ? 'ready' : 'loading' });
+      try {
+        const backend = await getBackend();
+        const home = await backend.libraryHome();
+        if (mine !== seq) return;
+        set({ home, status: 'ready', error: null });
+        if (home.library && Object.keys(get().systemNames).length === 0) {
+          const systems = await backend.listSystems().catch(() => []);
+          set({
+            systemNames: Object.fromEntries(
+              (Array.isArray(systems) ? systems : []).map((s) => [
+                s.id,
+                s.name,
+              ]),
+            ),
+          });
+        }
+      } catch (e) {
+        if (mine !== seq) return;
+        set({ status: 'error', error: toBackendError(e), home: null });
+      }
+    },
+    async create(name, layout, roots) {
+      const ok = await change((b) => b.createLibrary(name, layout, roots));
+      if (ok) void get().load();
+      return ok;
+    },
+    addRoot: (path) => change((b) => b.addLibraryRoot(path)),
+    removeRoot: (id) => change((b) => b.removeLibraryRoot(id)),
+    locate: (id, path) => change((b) => b.locateLibraryRoot(id, path)),
+    pick: (id, path) => change((b) => b.pickLibraryRoot(id, path)),
+    async openRoot(id) {
+      const root = get().home?.roots.find((r) => r.id === id);
+      if (!root) return;
+      await useLibraryStore.getState().openRoot(id, root.path);
+    },
+    async restore(name) {
+      const ok = await change((b) => b.restoreLibraryBackup(name));
+      if (ok) void get().load();
+      return ok;
+    },
+    clearError: () => set({ error: null }),
+  };
+});
+
+export function resetMyLibraryStore(): void {
+  seq += 1;
+  useMyLibraryStore.setState(initial);
+}

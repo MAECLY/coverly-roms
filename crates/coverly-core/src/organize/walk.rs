@@ -146,6 +146,10 @@ pub struct WalkCandidate {
     pub mtime_ns: i64,
     /// A placeholder: identify by name only, never read.
     pub cloud_only: bool,
+    /// The system of the sorted folder it was found in, when the walk
+    /// descends into sorted folders (import from a device, library spec
+    /// D15): one more piece of evidence for that system.
+    pub folder_system: Option<String>,
 }
 
 /// Everything the walk found, each list sorted by path.
@@ -315,6 +319,7 @@ pub fn tree_now_without_fixed(dir: &Path) -> TreeSummary {
         return tree_now(dir);
     }
     let opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: Vec::new(),
         roms_root: None,
         art_dirs: &[],
@@ -333,6 +338,7 @@ pub fn tree_now_without_fixed(dir: &Path) -> TreeSummary {
 /// uses (no recent window): what a plan measured, measured again.
 pub fn tree_now(dir: &Path) -> TreeSummary {
     let opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: Vec::new(),
         roms_root: None,
         art_dirs: &[],
@@ -457,6 +463,10 @@ pub struct WalkOptions<'a> {
     /// Where addon verdicts are memoised (mods spec D10); `None` sniffs
     /// every time.
     pub cache: Option<&'a Cache>,
+    /// Walk into sorted system folders too (import from a device, library
+    /// spec D15): they are still listed in `sorted_folders`, and their
+    /// files become candidates with the folder's system as evidence.
+    pub descend_sorted: bool,
 }
 
 /// Walks `source` without following links or crossing volumes and sorts
@@ -627,7 +637,16 @@ pub fn walk(source: &Path, db: &SystemDb, opts: &WalkOptions) -> io::Result<Walk
             }
             if let Some(system) = db.resolve_folder_in(opts.profile, &name) {
                 sorted.push((entry.path().to_path_buf(), system.id.clone()));
-                return false;
+                if !opts.descend_sorted {
+                    return false;
+                }
+                // A folder-per-game system's child folders are games;
+                // descending would split them, so only plain folders are
+                // walked into.
+                if is_folder_per_game(&system.id) {
+                    return false;
+                }
+                return true;
             }
             // One listing serves the console probes and the batch 1 rule.
             let Some(listed) = list_dir(entry.path()) else {
@@ -809,6 +828,7 @@ pub fn walk(source: &Path, db: &SystemDb, opts: &WalkOptions) -> io::Result<Walk
                 && crate::consoles::xbox::is_xvd_file(path)
             {
                 out.candidates.push(WalkCandidate {
+                    folder_system: None,
                     path: path.to_path_buf(),
                     cloud_only,
                     ext,
@@ -834,6 +854,7 @@ pub fn walk(source: &Path, db: &SystemDb, opts: &WalkOptions) -> io::Result<Walk
         // item that stays (archives spec §3.2 rule 6).
         if db.is_rom_like_extension(&ext) || names_an_archive(&ext) || is_7z_volume(&name) {
             out.candidates.push(WalkCandidate {
+                folder_system: None,
                 path: path.to_path_buf(),
                 cloud_only: opts.probe.cloud_only(path, &meta),
                 ext,
@@ -874,6 +895,16 @@ pub fn walk(source: &Path, db: &SystemDb, opts: &WalkOptions) -> io::Result<Walk
             .into_iter()
             .map(|p| (p, LeftReason::PartialDownload)),
     );
+    if opts.descend_sorted {
+        // The closest sorted folder above each candidate names its system.
+        for c in &mut out.candidates {
+            c.folder_system = sorted
+                .iter()
+                .filter(|(dir, _)| c.path.starts_with(dir))
+                .max_by_key(|(dir, _)| dir.components().count())
+                .map(|(_, system)| system.clone());
+        }
+    }
     out.sorted_folders = sorted;
     console_folders.sort_by(|a, b| a.path.cmp(&b.path));
     out.folder_games = console_folders;
@@ -1678,6 +1709,7 @@ mod tests {
 
     fn tree_opts(probe: &dyn MetaProbe) -> WalkOptions<'_> {
         WalkOptions {
+            descend_sorted: false,
             skip_dirs: Vec::new(),
             roms_root: None,
             art_dirs: &[],

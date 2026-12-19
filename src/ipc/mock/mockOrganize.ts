@@ -153,6 +153,9 @@ export const MOCK_DOWNLOADS = '/Users/demo/Downloads/roms';
 export const MOCK_MIXED = '/Users/demo/Mixed';
 export const MOCK_SAMPLE = '/Users/demo/ROMs-Downloaded';
 export const MOCK_RETRO = '/Users/demo/Retro';
+/** A handheld's card, connected: what «Importar a la biblioteca» reads
+ * from a device (library spec §8.4). */
+export const MOCK_DEVICE = '/Volumes/ANBERNIC';
 export const MOCK_MODERN = '/Users/demo/Modern';
 export const MOCK_CURRENT = '/Users/demo/Current';
 /** Where the current pile goes unless `?mockSameVolume=1`: another drive. */
@@ -561,6 +564,38 @@ function adjustPile(p: AdjustPile): PileDef {
 }
 
 const PILES: readonly PileDef[] = [
+  {
+    // A device card's games, already identified (library spec §8.4).
+    path: MOCK_DEVICE,
+    junk: [],
+    files: [
+      {
+        name: 'Golden Sun (USA).gba',
+        size: 8_388_608,
+        ...hash('gba', 'Golden Sun (USA, Europe)', 'F57C4BF5'),
+      },
+      {
+        name: 'Metroid Fusion (USA).gba',
+        size: 8_388_608,
+        ...hash('gba', 'Metroid Fusion (USA)', '6C75479C'),
+      },
+      {
+        name: 'Super Metroid (USA).sfc',
+        size: 3_145_728,
+        ...hash('snes', 'Super Metroid (Japan, USA) (En,Ja)', 'D63ED5F8'),
+      },
+      {
+        name: 'Chrono Trigger (USA).sfc',
+        size: 4_194_304,
+        ...hash('snes', 'Chrono Trigger (USA)', '2D206BF7'),
+      },
+      {
+        name: 'Tetris (World).gb',
+        size: 32_768,
+        ...hash('gb', 'Tetris (World) (Rev 1)', '46DF91AD'),
+      },
+    ],
+  },
   {
     // The owner's real sample as the core plans it (docs/TRACKER.md, task
     // 35): the names mislead (`Tetris 2.zip` is the SNES game, `Tetris 2
