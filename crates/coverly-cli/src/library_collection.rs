@@ -356,10 +356,10 @@ fn list(dir: &Path, args: &ListArgs) -> Result<(), Failure> {
     let mut out = String::new();
     for (c, m) in &rows {
         let mut line = format!(
-            "{}  {}  {} games",
+            "{}  {}  {}",
             display_name(c),
             kind_text(c),
-            m.members.len()
+            games_text(m.members.len())
         );
         if !m.unknown.is_empty() {
             let _ = write!(
@@ -421,10 +421,10 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
         return print_stdout(&format!("{text}\n"));
     }
     let mut out = format!(
-        "{}  ({}, {} games)  [{}]\n",
+        "{}  ({}, {})  [{}]\n",
         display_name(&c),
         kind_text(&c),
-        m.members.len(),
+        games_text(m.members.len()),
         c.id
     );
     for id in &m.members {
@@ -523,10 +523,19 @@ fn members(dir: &Path, args: &MembersArgs, add: bool) -> Result<(), Failure> {
     let verb = if add { "added" } else { "removed" };
     let prep = if add { "to" } else { "from" };
     print_stdout(&format!(
-        "{verb} {} games {prep} {}; undo id {undo} (undo it in the app)\n",
-        ids.len(),
+        "{verb} {} {prep} {}; undo id {undo} (undo it in the app)\n",
+        games_text(ids.len()),
         display_name(&c)
     ))
+}
+
+/// «1 game», «3 games».
+fn games_text(n: usize) -> String {
+    if n == 1 {
+        "1 game".to_owned()
+    } else {
+        format!("{n} games")
+    }
 }
 
 fn rename(dir: &Path, args: &RenameArgs) -> Result<(), Failure> {
@@ -637,7 +646,7 @@ fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
     for w in &report.files {
         let _ = writeln!(out, "wrote {}", w.display());
     }
-    let _ = writeln!(out, "{} games exported", report.games);
+    let _ = writeln!(out, "{} exported", games_text(report.games));
     if report.skipped_offline > 0 {
         let _ = writeln!(
             out,
@@ -856,12 +865,17 @@ fn import(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         if c.has_members() && !ids.is_empty() {
             db.add_members(&target_id, &ids, now).map_err(failure)?;
         }
-        let _ = writeln!(
-            out,
-            "imported {} games into {}",
-            if c.has_members() { ids.len() } else { 0 },
-            display_name(&c)
-        );
+        if c.has_members() {
+            let _ = writeln!(
+                out,
+                "imported {} into {}",
+                games_text(ids.len()),
+                display_name(&c)
+            );
+        } else {
+            // A smart list brings its rule; its games follow the rule.
+            let _ = writeln!(out, "imported the rule of {}", display_name(&c));
+        }
         if off > 0 {
             let _ = writeln!(out, "  {off} left out because their drive is not connected");
         }

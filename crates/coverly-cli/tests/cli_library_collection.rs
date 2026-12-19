@@ -8,6 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use assert_cmd::Command;
+use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 use tempfile::TempDir;
 
@@ -217,7 +218,7 @@ fn remove_prints_undo_id() {
     let mut cmd = f.coll(&["remove", "A", "--location", &f.location, "--path", CHRONO]);
     cmd.assert()
         .success()
-        .stdout(contains("removed 1 games from A; undo id"));
+        .stdout(contains("removed 1 game from A; undo id"));
     assert_eq!(titles(&f.show_json("A")), vec!["Super Metroid (Japan)"]);
     // A game id works too, and an unknown path is refused.
     f.coll(&[
@@ -357,7 +358,7 @@ fn import_apply_skips_name_matches_without_flag() {
         ])
         .assert()
         .success()
-        .stdout(contains("imported 1 games into Favorites"));
+        .stdout(contains("imported 1 game into Favorites"));
     assert_eq!(
         titles(&f.show_json("@favorites")),
         vec!["Super Metroid (Japan)"]
@@ -372,7 +373,7 @@ fn import_apply_skips_name_matches_without_flag() {
         .assert()
         .success()
         .stdout(contains("will be imported as «RPG (2)»"))
-        .stdout(contains("imported 1 games into RPG (2)"));
+        .stdout(contains("imported 1 game into RPG (2)"));
 }
 
 #[test]
@@ -426,4 +427,29 @@ fn no_library_exit_2() {
         .assert()
         .code(2)
         .stderr(contains("no-library"));
+}
+
+#[test]
+fn import_smart_list_says_rule_imported() {
+    let f = Fx::new();
+    f.coll(&[
+        "create",
+        "Super Nintendo",
+        "--rule",
+        r#"{"v":1,"all":[{"field":"system","in":["snes"]}]}"#,
+    ])
+    .assert()
+    .success();
+    let out = f.base.join("out");
+    fs::create_dir_all(&out).unwrap();
+    f.coll(&["export", "Super Nintendo", "--format", "json", "--out"])
+        .arg(out.join("smart.json"))
+        .assert()
+        .success();
+    f.coll(&["import", "--format", "json", "--apply"])
+        .arg(out.join("smart.json"))
+        .assert()
+        .success()
+        .stdout(contains("imported the rule of Super Nintendo (2)"))
+        .stdout(contains("imported 0 games").not());
 }
