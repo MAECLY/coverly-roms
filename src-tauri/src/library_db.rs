@@ -468,6 +468,7 @@ impl AppState {
         match created {
             Ok(library) => {
                 log::info!("library «{}» created ({} roots)", library.name, roots.len());
+                self.bump_library_rev();
                 self.home_of(&mut db)
             }
             Err(e) => {
@@ -485,13 +486,19 @@ impl AppState {
         let (mut db, _) = self.require_library_db()?;
         let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
         db.add_root(&path, &self.forbidden_dirs(), &*self.resolver())?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     pub fn remove_library_root(&self, root_id: &str) -> Result<LibraryHomeView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         db.remove_root(root_id)?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     pub fn locate_library_root(
@@ -501,7 +508,10 @@ impl AppState {
     ) -> Result<LibraryHomeView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         db.locate_root(root_id, Path::new(path), &*self.resolver())?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     pub fn pick_library_root(
@@ -511,7 +521,10 @@ impl AppState {
     ) -> Result<LibraryHomeView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         db.pick_root(root_id, Path::new(path), &*self.resolver())?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     /// Opens root `root_id`: the whole library opens (library A.2 D27);
@@ -618,6 +631,15 @@ impl AppState {
             view.entries.len()
         );
         Ok(view)
+    }
+
+    /// The library's location rows (the monitor's cache); empty when
+    /// there is no library.
+    pub fn location_rows(&self) -> Result<Vec<coverly_core::library::LocationRow>, IpcError> {
+        match self.library_db()? {
+            Some(db) => Ok(db.location_rows()?),
+            None => Ok(Vec::new()),
+        }
     }
 
     /// Whether a fill gathers or applies, or an organise or duplicates
@@ -739,7 +761,10 @@ impl AppState {
     /// kept aside, never deleted).
     pub fn restore_library_backup(&self, name: &str) -> Result<LibraryHomeView, IpcError> {
         let mut db = LibraryDb::restore(self.library_dir(), name)?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     /// The import options of `req` (D13, D14, D23): the root, the

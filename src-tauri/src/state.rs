@@ -108,6 +108,9 @@ pub struct AppState {
     /// Wakes the location monitor when a write finds its drive gone
     /// (library A.2 §6.2); nothing until the monitor starts.
     nudge: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Bumped by every command that changes the library's locations, so
+    /// the monitor reads them again only then.
+    library_rev: AtomicU64,
     config_dir: PathBuf,
     prefs: Mutex<Prefs>,
     /// Folders, endpoints and test timings; the settings complete it.
@@ -444,6 +447,7 @@ impl AppState {
             latest: AtomicU64::new(0),
             session: Arc::new(Mutex::new(None)),
             nudge: Mutex::new(None),
+            library_rev: AtomicU64::new(0),
             config_dir,
             prefs: Mutex::new(Prefs { settings, report }),
             jobs: JobManager::default(),
@@ -984,6 +988,38 @@ impl AppState {
             None => Err(IpcError::LocationOffline {
                 volume: part.location.label.clone(),
             }),
+        }
+    }
+
+    /// The revision of the library's locations (see `library_rev`).
+    pub fn library_rev(&self) -> u64 {
+        self.library_rev.load(Ordering::SeqCst)
+    }
+
+    /// Marks the locations changed (added, removed, moved, restored).
+    pub(crate) fn bump_library_rev(&self) {
+        self.library_rev.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Marks the live part of location `id` gone (its drive went away):
+    /// writes to it refuse at once.
+    pub fn location_gone(&self, id: &str) {
+        let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(library) = slot.as_ref() {
+            for s in &library.slots {
+                if s.part.location.id.as_deref() == Some(id) && s.part.set_gone() {
+                    log::info!("location «{}» went offline", s.part.location.label);
+                }
+            }
+        }
+    }
+
+    /// The open library's generation and its locations as they are now.
+    pub fn open_locations(&self) -> (Option<u64>, Vec<crate::library::view::LocationView>) {
+        let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        match slot.as_ref() {
+            Some(l) => (Some(l.generation), l.location_views()),
+            None => (None, Vec::new()),
         }
     }
 
