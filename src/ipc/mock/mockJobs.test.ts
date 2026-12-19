@@ -271,7 +271,7 @@ describe('mock fill jobs', () => {
     );
     const audit = b.exports[0]!.text;
     expect(audit.split('\n')[0]).toBe(
-      'system,folder,rel_path,stem,size,modified,cover,screenshot,title',
+      'system,folder,rel_path,stem,size,modified,cover,screenshot,title,background,logo',
     );
     expect(audit.split('\n')).toHaveLength(view.entries.length + 2);
     const v = await planned(b, view.generation);
@@ -541,7 +541,7 @@ describe('mock fill sources', () => {
 });
 
 describe('mock art gallery (art slots)', () => {
-  it('lists, pages, keeps and undoes a logo on a layout without logos', async () => {
+  it('lists, pages, keeps and undoes an icon on a layout without icons', async () => {
     const { b, view } = await opened({ storage: new MemoryStorage() });
     await b.updateSettings({
       sources: {
@@ -554,25 +554,25 @@ describe('mock art gallery (art slots)', () => {
     });
     await b.setCredential('steamgriddb-api-key', 'sk');
     const e = view.entries[0]!;
-    expect(view.profile.media).not.toContain('logo');
+    expect(view.profile.media).not.toContain('icon');
     for (const m of ['cover', 'screenshot', 'title'] as const) {
       if (view.profile.media.includes(m)) continue;
       await expect(
         b.entryCandidates(view.generation, e.id, m),
       ).rejects.toMatchObject({ code: 'bad-request' });
     }
-    const logos = await b.entryCandidates(view.generation, e.id, 'logo');
-    expect(logos.length).toBeGreaterThan(5);
-    expect(logos[0]).toMatchObject({ source: 'steamgriddb', has_thumb: true });
-    const more = await b.entryCandidates(view.generation, e.id, 'logo', {
+    const icons = await b.entryCandidates(view.generation, e.id, 'icon');
+    expect(icons.length).toBeGreaterThan(5);
+    expect(icons[0]).toMatchObject({ source: 'steamgriddb', has_thumb: true });
+    const more = await b.entryCandidates(view.generation, e.id, 'icon', {
       page: 1,
     });
-    expect(more[0]!.index).toBe(logos.length);
+    expect(more[0]!.index).toBe(icons.length);
     await expect(
-      b.entryCandidates(view.generation, e.id, 'logo', { page: 4 }),
+      b.entryCandidates(view.generation, e.id, 'icon', { page: 4 }),
     ).rejects.toMatchObject({ code: 'bad-request' });
-    const [u] = await b.setEntryArt(view.generation, e.id, 'logo', 0);
-    expect(u!.art.logo).toBe('kept');
+    const [u] = await b.setEntryArt(view.generation, e.id, 'icon', 0);
+    expect(u!.art.icon).toBe('kept');
     const games = await b.sgdbGames(view.generation, e.id);
     expect(games.filter((g) => g.current)).toHaveLength(1);
     const picked = await b.setSgdbGame(view.generation, e.id, {
@@ -582,7 +582,7 @@ describe('mock art gallery (art slots)', () => {
     await expect(
       b.setSgdbGame(view.generation, e.id, { steam: '6a' }),
     ).rejects.toMatchObject({ code: 'bad-request' });
-    const [back] = await b.clearEntryChoice(view.generation, e.id, 'logo');
-    expect(back!.art.logo).toBeUndefined();
+    const [back] = await b.clearEntryChoice(view.generation, e.id, 'icon');
+    expect(back!.art.icon).toBeUndefined();
   });
 });
