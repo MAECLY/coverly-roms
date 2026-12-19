@@ -47,9 +47,9 @@
       "importReadOnly": "{name} es de solo lectura: las importaciones no pueden ir ahí.",
       "importNeedsVolume": "Conecta {name} para importar.",
       "importAmbiguous": "Elige cuál de las dos unidades de {name} usar para importar.",
-      "importNone": "Ninguna carpeta de la biblioteca puede recibir una importación ahora.",
-      "addRoot": "Añadir carpeta…",
-      "roots": "Carpetas",
+      "importNone": "Ninguna ubicación de la biblioteca puede recibir una importación ahora.",
+      "addRoot": "Añadir ubicación…",
+      "roots": "Ubicaciones",
       "main": "Principal",
       "offline": "No conectada",
       "missing": "No encontrada",
@@ -67,7 +67,7 @@
     },
     "create": {
       "title": "Crea tu biblioteca",
-      "body": "Una sola biblioteca en este ordenador, con sus carpetas aunque cambien de disco. Tus tarjetas y consolas serán destinos que podrás comparar con ella.",
+      "body": "Tu biblioteca es una sola. Tus juegos pueden estar guardados en varias ubicaciones, como esta carpeta o un disco externo, y Coverly los muestra juntos. Tus tarjetas y consolas serán destinos que podrás comparar con ella.",
       "action": "Crear biblioteca…",
       "suggest": "Sugerencia: {path}",
       "useSuggested": "Usar esta carpeta",
@@ -80,7 +80,7 @@
       "cancel": "Cancelar",
       "remove": "Quitar {name}",
       "rootInvalid": {
-        "nested": "Esa carpeta está dentro de otra carpeta de la biblioteca (o la contiene).",
+        "nested": "Esa carpeta está dentro de otra ubicación de la biblioteca (o la contiene).",
         "system-root": "Elige una carpeta, no el disco de arranque entero.",
         "home": "Elige una carpeta dentro de tu carpeta personal, no la carpeta personal entera.",
         "app-dir": "Esa carpeta es de Coverly (caché, datos o copias de seguridad) o las contiene.",
@@ -93,7 +93,7 @@
       "open": "Abrir",
       "soon": "Pronto podrás comparar y sincronizar cada dispositivo con tu biblioteca.",
       "none": "No hay ninguna tarjeta ni disco conectado.",
-      "holdsLibrary": "Tiene carpetas de tu biblioteca"
+      "holdsLibrary": "Tiene ubicaciones de tu biblioteca"
     },
     "other": {
       "heading": "Otras carpetas"
@@ -479,11 +479,14 @@
     "emptyHint": "Comprueba que has elegido la tarjeta SD o su carpeta de ROMs. Avisos: {n}.",
     "noMatch": "Ninguna ROM coincide con la búsqueda y los filtros.",
     "organizeLoose": "Organizar archivos sueltos…",
-    "offlineBanner": "{volume} no está conectado. Ves lo que había en la última lectura ({date}).",
+    "offlineBanner": "{volume} no está conectada. Ves lo que había en la última lectura ({date}).",
     "needsVolume": "Conecta {volume} para hacerlo.",
-    "offlineBannerMany": "{count} ubicaciones no están conectadas ({volumes}). Ves sus juegos como en la última lectura.",
+    "awayRead": "{volume} (leída el {date})",
+    "manageLocations": "Gestionar ubicaciones",
+    "offlineBannerMany": "{count} ubicaciones no están conectadas: {volumes}. Ves sus juegos como en la última lectura.",
     "awayEntry": "En {volume}, que no está conectada",
     "locations": "{count} ubicaciones",
+    "awayCount": "{away} sin conectar",
     "locationsAway": "{count} ubicaciones, {away} sin conectar",
     "needsVolumeArt": "Conecta {volume} para ver y filtrar el arte.",
     "root": "Carpeta de la biblioteca",
@@ -1144,6 +1147,9 @@
     "orphansOne": "1 complemento sin juego base"
   },
   "drawer": {
+    "location": "Ubicación",
+    "mainLocation": "(principal)",
+    "awayNote": "{volume} no está conectada. Conéctala para cambiar el arte o los extras de este juego, o para verlo en la carpeta.",
     "close": "Cerrar detalles",
     "art": "Arte",
     "file": "Archivo",
@@ -1230,6 +1236,7 @@
     "back": "Atrás",
     "close": "Cerrar",
     "scope": {
+      "oneLocation": "Se rellenará solo {location}: por ahora, cada trabajo cubre una ubicación.",
       "title": "Qué rellenar",
       "selection": "ROM seleccionada ({n})",
       "filter": "Filtro actual ({n} ROMs)",

@@ -2,6 +2,7 @@ import {
   CircleHelp,
   HardDrive,
   SearchX,
+  Star,
   Unplug,
   X,
   type LucideIcon,
@@ -102,7 +103,10 @@ export function RootList({
             </div>
             <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-2">
               {root.main && (
-                <Badge variant="primary">{t('start.library.main')}</Badge>
+                <Badge variant="primary">
+                  <Star aria-hidden className="fill-current" />
+                  {t('start.library.main')}
+                </Badge>
               )}
               {root.state === 'offline' && (
                 <Badge variant="tag">

@@ -94,7 +94,7 @@ describe('create library form', () => {
       await within(lib).findByRole('button', { name: 'Usar esta carpeta' }),
     );
     await userEvent.click(
-      within(lib).getByRole('button', { name: 'Añadir carpeta…' }),
+      within(lib).getByRole('button', { name: 'Añadir ubicación…' }),
     );
     const rows = within(lib).getAllByRole('listitem');
     expect(within(rows[0]!).getByText('Principal')).toBeInTheDocument();
@@ -114,13 +114,13 @@ describe('create library form', () => {
       await within(lib).findByRole('button', { name: 'Usar esta carpeta' }),
     );
     await userEvent.click(
-      within(lib).getByRole('button', { name: 'Añadir carpeta…' }),
+      within(lib).getByRole('button', { name: 'Añadir ubicación…' }),
     );
     await userEvent.click(
       within(lib).getByRole('button', { name: 'Crear biblioteca' }),
     );
     expect(await within(lib).findByRole('alert')).toHaveTextContent(
-      'Esa carpeta está dentro de otra carpeta de la biblioteca (o la contiene).',
+      'Esa carpeta está dentro de otra ubicación de la biblioteca (o la contiene).',
     );
   });
 
