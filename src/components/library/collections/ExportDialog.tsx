@@ -125,6 +125,13 @@ export function ExportDialog({
                   })}
                 </p>
               )}
+              {report.skipped_bad_path > 0 && (
+                <p className="m-0 text-cr-text-secondary">
+                  {t('export.badPath', {
+                    count: nf.format(report.skipped_bad_path),
+                  })}
+                </p>
+              )}
             </div>
           ) : (
             <>
