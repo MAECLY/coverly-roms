@@ -33,6 +33,7 @@ fn cand(source: &str, name: &str, regions: &[Region], url: &str) -> Candidate {
         votes: None,
         consensus: 1,
         origin: Some(format!("{source}:{url}")),
+        ..Default::default()
     }
 }
 

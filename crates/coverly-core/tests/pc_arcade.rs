@@ -996,6 +996,8 @@ fn typex_reads_no_byte() {
                 size: r.size,
                 file_name: &file_name,
                 rom_path: Some(&r.path),
+                ext_ids: &[],
+                max_assets: 5,
             })
             .unwrap_or_default();
         assert!(got.is_empty(), "{}", r.path.display());
@@ -1209,6 +1211,7 @@ fn organize_round_trip_keeps_cave3rd_and_type_x() {
     let report = apply_organize(
         &p,
         &ApplyEnv {
+            overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),

@@ -142,7 +142,19 @@
           "id": "embedded",
           "enabled": true
         }
-      ]
+      ],
+      "steamgriddb": {
+        "styles": {
+          "grids": [],
+          "heroes": [],
+          "logos": ["official"],
+          "icons": []
+        },
+        "animated": false,
+        "nsfw": false,
+        "humor": false,
+        "epilepsy": false
+      }
     },
     "network": {
       "concurrency": 4,
@@ -1460,11 +1472,23 @@
         "gamelist": false,
         "system_folder": "id",
         "slots": {
+          "background": {
+            "template": "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png",
+            "format": "png",
+            "max_width": 1920,
+            "max_height": 1080
+          },
           "cover": {
             "template": "{root}/downloaded_media/{system_id}/covers/{rel_dir}/{stem}.png",
             "format": "png",
             "max_width": null,
             "max_height": null
+          },
+          "logo": {
+            "template": "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png",
+            "format": "png",
+            "max_width": 800,
+            "max_height": 400
           },
           "screenshot": {
             "template": "{root}/downloaded_media/{system_id}/screenshots/{rel_dir}/{stem}.png",
@@ -1686,11 +1710,23 @@
         "gamelist": true,
         "system_folder": "id",
         "slots": {
+          "background": {
+            "template": "{system_dir}/images/{stem}-fanart.png",
+            "format": "png",
+            "max_width": 1920,
+            "max_height": 1080
+          },
           "cover": {
             "template": "{system_dir}/images/{stem}-image.png",
             "format": "png",
             "max_width": null,
             "max_height": null
+          },
+          "logo": {
+            "template": "{system_dir}/images/{stem}-marquee.png",
+            "format": "png",
+            "max_width": 800,
+            "max_height": 400
           },
           "screenshot": {
             "template": "{system_dir}/images/{stem}-screenshot.png",
@@ -1830,6 +1866,12 @@
             "max_width": null,
             "max_height": null
           },
+          "logo": {
+            "template": "{root}/thumbnails/{libretro}/Named_Logos/{libretro_stem}.png",
+            "format": "png",
+            "max_width": 800,
+            "max_height": 400
+          },
           "screenshot": {
             "template": "{root}/thumbnails/{libretro}/Named_Snaps/{libretro_stem}.png",
             "format": "png",
@@ -1860,11 +1902,41 @@
         },
         "game_folders": true,
         "slots": {
+          "background": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-background.png",
+            "format": "png",
+            "max_width": 1920,
+            "max_height": 1080
+          },
           "cover": {
             "template": "{system_dir}/{rel_dir}/.media/{stem}.png",
             "format": "png",
             "max_width": null,
             "max_height": null
+          },
+          "cover-square": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-square.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
+          "cover-wide": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-wide.png",
+            "format": "png",
+            "max_width": 920,
+            "max_height": 430
+          },
+          "icon": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-icon.png",
+            "format": "png",
+            "max_width": 256,
+            "max_height": 256
+          },
+          "logo": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-logo.png",
+            "format": "png",
+            "max_width": 800,
+            "max_height": 400
           },
           "screenshot": {
             "template": "{system_dir}/{rel_dir}/.media/{stem}-screenshot.png",
@@ -4387,6 +4459,46 @@
     "encoding": "cp437"
   },
   "extras_text_encodings": ["utf-8", "cp437", "latin-1"],
+  "art_marks_all": {
+    "cover": "present",
+    "screenshot": "missing",
+    "title": "unsupported",
+    "cover-wide": "present",
+    "cover-square": "missing",
+    "background": "missing",
+    "logo": "kept",
+    "icon": "present"
+  },
+  "art_marks_legacy": {
+    "cover": "present",
+    "screenshot": "unsupported",
+    "title": "unsupported"
+  },
+  "gallery_candidate": {
+    "index": 3,
+    "source": "steamgriddb",
+    "name": "Golden Sun",
+    "regions": [],
+    "kind": "title-exact",
+    "score": 95,
+    "confidence": 0.5,
+    "votes": { "up": 12, "down": 0 },
+    "origin": "game 5248 · grid 7001 · 800x310 custom",
+    "reason": null,
+    "has_thumb": true,
+    "style": "custom",
+    "size": [800, 310],
+    "animated": true,
+    "author": "Pixel Smith",
+    "language": "en"
+  },
+  "sgdb_game": {
+    "id": 5248,
+    "name": "Golden Sun",
+    "year": 2001,
+    "verified": true,
+    "current": true
+  },
   "library_home": {
     "library": {
       "id": "a1b2",

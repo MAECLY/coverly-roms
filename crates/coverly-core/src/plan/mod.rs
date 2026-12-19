@@ -311,6 +311,33 @@ impl Plan {
         self.recount();
     }
 
+    /// Replaces the action of every item the user pinned an image for
+    /// (art slots spec §6.4) by that image, sure and alone: a fill never
+    /// replaces a pinned choice. `pinned` gets the ROM's absolute path and
+    /// the item's media.
+    pub fn apply_pins(&mut self, pinned: impl Fn(&Path, Media) -> Option<Candidate>) {
+        let mut any = false;
+        for item in &mut self.items {
+            if item.target.as_os_str().is_empty() {
+                continue;
+            }
+            let rom = item.system_dir.join(&item.rel_path);
+            if let Some(chosen) = pinned(&rom, item.media) {
+                item.action = PlanAction::Auto {
+                    chosen,
+                    confidence: 1.0,
+                    alternatives: Vec::new(),
+                };
+                item.note = None;
+                item.reason = Some(PickReason::User);
+                any = true;
+            }
+        }
+        if any {
+            self.recount();
+        }
+    }
+
     fn recount(&mut self) {
         let mut totals = Counts::default();
         let mut per_system = BTreeMap::<String, Counts>::new();
@@ -479,6 +506,9 @@ fn choose(
             order.insert(0, release);
         }
     }
+    // A fill never picks an animated image on its own (art slots D12):
+    // they follow every static one, and one left first is never auto.
+    order.sort_by_key(|&i| cands[i].animated);
     let reason = explain(
         opts.strategy,
         ctx,
@@ -493,7 +523,7 @@ fn choose(
         .map(|&i| cands[i].clone())
         .collect();
     let c = confidence(&chosen);
-    if c >= opts.auto_threshold && note.is_none() {
+    if c >= opts.auto_threshold && note.is_none() && !chosen.animated {
         (
             PlanAction::Auto {
                 chosen,

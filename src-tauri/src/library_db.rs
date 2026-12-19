@@ -294,11 +294,11 @@ fn snapshot_view(
                 size: g.files.iter().map(|f| f.size).sum(),
                 mtime: primary.map_or(0, |f| f.mtime_ns / 1_000_000_000),
                 regions: parse_name(&g.title, false).regions,
-                art: ArtMarks {
-                    cover: ArtMark::Unsupported,
-                    screenshot: ArtMark::Unsupported,
-                    title: ArtMark::Unsupported,
-                },
+                art: ArtMarks::legacy(
+                    ArtMark::Unsupported,
+                    ArtMark::Unsupported,
+                    ArtMark::Unsupported,
+                ),
                 content: Default::default(),
             });
         }

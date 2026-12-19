@@ -410,7 +410,15 @@ export function generateLibrary(o: FixtureOptions): LibraryView {
         size: Math.round(65_536 * Math.pow(10_000, rand())),
         mtime: o.now - age,
         regions,
-        art: { cover: mark(0.62), screenshot: mark(0.45), title: mark(0.35) },
+        art: {
+          cover: mark(0.62),
+          screenshot: mark(0.45),
+          title: mark(0.35),
+          // ES-DE has marquees/ and fanart/ folders; none filled yet (no
+          // random draw, so the rest of the fixture stays as it was).
+          background: 'missing',
+          logo: 'missing',
+        },
       });
     }
     draft.sort(
@@ -435,7 +443,8 @@ export function generateLibrary(o: FixtureOptions): LibraryView {
     profile: {
       id: 'esde',
       name: 'ES-DE',
-      media: ['cover', 'screenshot', 'title'],
+      // Like the real ES-DE layout: marquees/ hold logos, fanart/ backgrounds.
+      media: ['cover', 'screenshot', 'title', 'background', 'logo'],
       detected: true,
       evidence: ['mock fixture'],
       fitted: false,

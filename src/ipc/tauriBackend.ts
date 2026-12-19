@@ -23,6 +23,7 @@ import type {
   AddStarted,
   ArtImage,
   CandidateView,
+  SgdbGameView,
   ChildArtReadView,
   ChildView,
   CatalogStatus,
@@ -182,8 +183,13 @@ export function createTauriBackend(): Backend {
       call<LibrarySettings>('set_library_settings', {
         ignoredDirs: s.ignored_dirs,
       }),
-    readArt: (generation, entryId, media) =>
-      image('read_art', { generation, entryId, media }),
+    readArt: (generation, entryId, media, still) =>
+      image('read_art', {
+        generation,
+        entryId,
+        media,
+        ...(still ? { still: true } : {}),
+      }),
     identifyEntry: (generation, entryId) =>
       call<IdentityView>('identify_entry', { generation, entryId }),
     revealEntry: (generation, entryId) =>
@@ -354,10 +360,44 @@ export function createTauriBackend(): Backend {
       listen<JobView>(JOB_CHANGED_EVENT, (e) => cb(e.payload)),
     onEntriesUpdated: (cb) =>
       listen<EntriesUpdated>(ENTRIES_UPDATED_EVENT, (e) => cb(e.payload)),
-    entryCandidates: (generation, entryId, media) =>
-      call<CandidateView[]>('entry_candidates', { generation, entryId, media }),
-    entryCandidateArt: (generation, entryId, media, candidate) =>
-      image('entry_candidate_art', { generation, entryId, media, candidate }),
+    entryCandidates: (generation, entryId, media, opts) =>
+      call<CandidateView[]>('entry_candidates', {
+        generation,
+        entryId,
+        media,
+        ...(opts ? { opts } : {}),
+      }),
+    entryCandidateArt: (
+      generation,
+      entryId,
+      media,
+      candidate,
+      thumb,
+      animated,
+    ) =>
+      image('entry_candidate_art', {
+        generation,
+        entryId,
+        media,
+        candidate,
+        ...(thumb ? { thumb } : {}),
+        ...(animated ? { animated } : {}),
+      }),
+    sgdbGames: (generation, entryId, query) =>
+      call<SgdbGameView[]>('sgdb_games', {
+        generation,
+        entryId,
+        query: query ?? null,
+      }),
+    setSgdbGame: (generation, entryId, game) =>
+      call<SgdbGameView | null>('set_sgdb_game', { generation, entryId, game }),
+    clearEntryChoice: (generation, entryId, media, forget) =>
+      call<EntryArtUpdate[]>('clear_entry_choice', {
+        generation,
+        entryId,
+        media,
+        ...(forget ? { forget } : {}),
+      }),
     setEntryArt: (generation, entryId, media, candidate) =>
       call<EntryArtUpdate[]>('set_entry_art', {
         generation,

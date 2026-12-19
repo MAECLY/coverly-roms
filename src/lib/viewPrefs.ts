@@ -6,7 +6,7 @@
  * whitelists; an unknown or broken value falls back to its default, so a
  * stale or hand-edited key can never break startup.
  */
-import { MEDIA, type Media } from '@/ipc/types';
+import { LEGACY_MEDIA, type LegacyMedia } from '@/ipc/types';
 
 export type ViewId =
   'covers' | 'details' | 'columns' | 'gallery' | 'mounts' | 'shelves';
@@ -52,6 +52,10 @@ export const GROUP_BY_IDS: readonly GroupBy[] = [
 
 export type Density = 'comfortable' | 'compact';
 export const DENSITY_IDS: readonly Density[] = ['comfortable', 'compact'];
+
+/** Details thumbnail shape (art slots D15). */
+export type ThumbShape = 'cover' | 'wide';
+export const THUMB_IDS: readonly ThumbShape[] = ['cover', 'wide'];
 
 export type DetailsColumnId =
   | 'thumb'
@@ -100,7 +104,7 @@ export interface ViewPrefs {
   /** Views that group (spec §B.5). */
   groupBy: GroupBy;
   /** Covers, Shelves, Gallery. */
-  art: Media;
+  art: LegacyMedia;
   /** Details: visible columns, in order, with widths. */
   columns: DetailsColumn[];
   /** Details rows. */
@@ -114,6 +118,8 @@ export interface ViewPrefs {
   /** Versión and Contenido were added to `columns` once (D19 b); never
    * again, so a user who removes them keeps them removed. */
   contentColumns: boolean;
+  /** Details: the thumbnail is the cover or the wide cover (D15). */
+  thumb: ThumbShape;
 }
 
 const DEFAULT_COLUMNS: readonly DetailsColumnId[] = [
@@ -137,6 +143,7 @@ export const DEFAULT_PREFS: ViewPrefs = Object.freeze({
   shelfAddons: 'behind',
   childSlots: true,
   contentColumns: false,
+  thumb: 'cover',
 }) as ViewPrefs;
 
 export const PREFS_KEY = 'coverly.views.v1';
@@ -202,7 +209,7 @@ export function sanitisePrefs(raw: unknown): ViewPrefs {
     view: pick(VIEW_IDS, r.view, DEFAULT_PREFS.view),
     coverSize: pick(COVER_SIZE_IDS, r.coverSize, DEFAULT_PREFS.coverSize),
     groupBy: pick(GROUP_BY_IDS, r.groupBy, DEFAULT_PREFS.groupBy),
-    art: pick(MEDIA, r.art, DEFAULT_PREFS.art),
+    art: pick(LEGACY_MEDIA, r.art, DEFAULT_PREFS.art),
     columns: sanitiseColumns(r.columns),
     density: pick(DENSITY_IDS, r.density, DEFAULT_PREFS.density),
     inspector:
@@ -220,6 +227,7 @@ export function sanitisePrefs(raw: unknown): ViewPrefs {
       typeof r.contentColumns === 'boolean'
         ? r.contentColumns
         : DEFAULT_PREFS.contentColumns,
+    thumb: pick(THUMB_IDS, r.thumb, DEFAULT_PREFS.thumb),
   };
 }
 

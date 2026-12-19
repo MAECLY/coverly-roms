@@ -37,12 +37,15 @@ const RAW_RENAMES: [(&str, &str); 2] = [
     ("NEC - PC-8001 - PC-8801", "NEC_-_PC-88"),
 ];
 
-/// The libretro folder of a media type.
-pub fn named_dir(media: Media) -> &'static str {
+/// The libretro folder of a media type; `None` when libretro has none
+/// (no request is made for it).
+pub fn named_dir(media: Media) -> Option<&'static str> {
     match media {
-        Media::Cover => "Named_Boxarts",
-        Media::Screenshot => "Named_Snaps",
-        Media::Title => "Named_Titles",
+        Media::Cover => Some("Named_Boxarts"),
+        Media::Screenshot => Some("Named_Snaps"),
+        Media::Title => Some("Named_Titles"),
+        Media::Logo => Some("Named_Logos"),
+        Media::CoverWide | Media::CoverSquare | Media::Background | Media::Icon => None,
     }
 }
 
@@ -176,6 +179,7 @@ struct Entry {
 }
 
 /// A parsed listing with a case-insensitive lookup by libretro key.
+#[derive(Default)]
 struct Index {
     entries: Vec<Entry>,
     by_key: HashMap<String, usize>,
@@ -295,22 +299,15 @@ impl<'a> LibretroSource<'a> {
     }
 
     fn index(&self, server: &str, media: Media) -> Result<Arc<Index>, SourceError> {
+        let Some(dir) = named_dir(media) else {
+            return Ok(Arc::new(Index::default()));
+        };
         let map_key = (server.to_string(), media);
         if let Some(i) = lock(&self.indexes).get(&map_key) {
             return i.clone().map_err(SourceError::Net);
         }
-        let url = format!(
-            "{}/{}/{}/",
-            self.cfg.base,
-            encode_segment(server),
-            named_dir(media)
-        );
-        let files = match self.listing(
-            NS_INDEX,
-            &format!("{server}/{}", named_dir(media)),
-            &url,
-            false,
-        ) {
+        let url = format!("{}/{}/{}/", self.cfg.base, encode_segment(server), dir);
+        let files = match self.listing(NS_INDEX, &format!("{server}/{dir}"), &url, false) {
             Ok(files) => files,
             Err(e) => {
                 let (result, keep) = remember::<Index>(Err(e));
@@ -420,7 +417,7 @@ impl<'a> LibretroSource<'a> {
         kind: MatchKind,
         score: u8,
     ) -> Candidate {
-        let dir = named_dir(media);
+        let dir = named_dir(media).unwrap_or_default();
         let file = encode_segment(&e.file);
         Candidate {
             source: SOURCE_ID.into(),
@@ -438,6 +435,7 @@ impl<'a> LibretroSource<'a> {
             votes: None,
             consensus: 0,
             origin: None,
+            ..Default::default()
         }
     }
 }
@@ -475,6 +473,9 @@ impl ArtSource for LibretroSource<'_> {
     }
 
     fn candidates(&self, q: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {
+        if named_dir(q.media).is_none() {
+            return Ok(Vec::new());
+        }
         let server = self.server_system(q.system)?;
         let mut out = self.matches(&server, q, q.system.libretro_also.is_empty())?;
         if out.is_empty() && !q.system.libretro_also.is_empty() {
@@ -509,6 +510,9 @@ impl ArtSource for LibretroSource<'_> {
     }
 
     fn has_name(&self, system: &System, media: Media, name: &str) -> Result<bool, SourceError> {
+        if named_dir(media).is_none() {
+            return Ok(false);
+        }
         let key = libretro_key(name);
         let server = self.server_system(system)?;
         if self.index(&server, media)?.by_key.contains_key(&key) {
@@ -594,6 +598,8 @@ mod tests {
                     size: 0,
                     file_name: stem,
                     rom_path: None,
+                    ext_ids: &[],
+                    max_assets: 5,
                 })
                 .unwrap();
             let has = src.has_name(nds, Media::Cover, stem).unwrap();

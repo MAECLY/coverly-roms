@@ -28,7 +28,13 @@ use crate::systems::{System, SystemDb};
 /// listing namespaces so lists built from older parsed names are not reused,
 /// and bumped for M6: votes became `Votes`, `origin` added, consensus counts
 /// other sources.
-const NS: &str = "candidates-3";
+/// Gathered candidate lists (4: candidates carry thumbnails, styles and
+/// sizes; art slots spec D24).
+/// Images listed per source and game in a fill (D22).
+pub const DEFAULT_MAX_ASSETS: usize = 5;
+
+pub const CANDIDATES_NS: &str = "candidates-4";
+const NS: &str = CANDIDATES_NS;
 
 /// Which ROMs get art: only those missing it, or every one (overwrite).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +127,10 @@ pub struct GatherOptions {
     pub refresh: bool,
     /// How long a cached candidate list stays fresh.
     pub ttl_secs: i64,
+    /// Most images per game from sources with many (SteamGridDB, D22).
+    pub max_assets: usize,
+    /// Exact ids per ROM (absolute path): the user's SteamGridDB game.
+    pub ext_ids: std::collections::BTreeMap<std::path::PathBuf, Vec<crate::sources::ExtId>>,
 }
 
 impl Default for GatherOptions {
@@ -132,6 +142,8 @@ impl Default for GatherOptions {
             consensus: false,
             refresh: false,
             ttl_secs: INDEX_TTL_SECS,
+            max_assets: DEFAULT_MAX_ASSETS,
+            ext_ids: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -359,7 +371,15 @@ fn source_candidates(
     cache: &Cache,
     opts: &GatherOptions,
 ) -> Result<(Vec<Candidate>, bool), SourceError> {
-    let key = cache_key(src.id(), system, media, identity, &t.rom.stem, opts);
+    let key = cache_key(
+        src.id(),
+        system,
+        media,
+        identity,
+        &t.rom.stem,
+        &t.rom.path,
+        opts,
+    );
     // The embedded source reads the ROM itself (its path, not its name,
     // decides), and costs a few local reads: never cached by name.
     let cacheable = src.id() != crate::sources::embedded::ID;
@@ -390,6 +410,8 @@ fn source_candidates(
             .and_then(|n| n.to_str())
             .unwrap_or(&t.rom.stem),
         rom_path: Some(&t.rom.path),
+        ext_ids: ext_ids_of(opts, &t.rom.path),
+        max_assets: opts.max_assets,
     };
     let mut found = src.candidates(&q)?;
     if opts.consensus {
@@ -411,6 +433,7 @@ fn cache_key(
     media: Media,
     identity: &Identity,
     stem: &str,
+    path: &std::path::Path,
     opts: &GatherOptions,
 ) -> String {
     // The stem is always part of it: a source also matches the file name
@@ -419,10 +442,26 @@ fn cache_key(
         Some(c) => format!("{c}|{stem}"),
         None => format!("{}|{stem}", identity.parsed.key),
     };
+    let pinned: Vec<String> = ext_ids_of(opts, path)
+        .iter()
+        .map(|e| format!("{:?}={}", e.kind, e.value))
+        .collect();
     format!(
-        "{src}\u{1f}{}\u{1f}{media:?}\u{1f}{who}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
-        system.id, identity.method, opts.fuzzy, opts.min_score, opts.max_candidates, opts.consensus
+        "{src}\u{1f}{}\u{1f}{media:?}\u{1f}{who}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        system.id,
+        identity.method,
+        opts.fuzzy,
+        opts.min_score,
+        opts.max_candidates,
+        opts.consensus,
+        opts.max_assets,
+        pinned.join(",")
     )
+}
+
+/// The exact ids `opts` holds for the ROM at `path` (none: empty).
+fn ext_ids_of<'a>(opts: &'a GatherOptions, path: &std::path::Path) -> &'a [crate::sources::ExtId] {
+    opts.ext_ids.get(path).map_or(&[], Vec::as_slice)
 }
 
 /// `consensus` = 1 + the number of the source's other media listings that
@@ -437,7 +476,7 @@ fn add_consensus(
 ) -> Result<(), SourceError> {
     for c in found.iter_mut() {
         let mut n: u8 = 1;
-        for other in Media::ALL.into_iter().filter(|&m| m != media) {
+        for other in Media::LEGACY.into_iter().filter(|&m| m != media) {
             match src.has_name(system, other, &c.name) {
                 Ok(true) => n = n.saturating_add(1),
                 Ok(false) => {}

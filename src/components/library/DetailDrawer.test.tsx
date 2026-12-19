@@ -20,7 +20,12 @@ import {
   MOCK_LIBRARIES,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
-import type { EntryView, LibraryView, Media } from '@/ipc/types';
+import {
+  MEDIA,
+  type EntryView,
+  type LibraryView,
+  type Media,
+} from '@/ipc/types';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewStore } from '@/stores/viewStore';
@@ -105,7 +110,10 @@ describe('Detail drawer', () => {
       (e) => e.art.cover === 'missing' && e.art.screenshot === 'present',
     )!;
     const drawer = show(entry);
-    expect(within(drawer).getByText('No cover')).toBeInTheDocument();
+    // The picker's mini mount of a missing slot is the dashed placeholder.
+    expect(
+      drawer.querySelector('[data-shape="cover"] .art-placeholder'),
+    ).not.toBeNull();
     expect(
       await within(drawer).findAllByRole('presentation', { hidden: true }),
     ).not.toHaveLength(0);
@@ -144,15 +152,18 @@ describe('Detail drawer', () => {
     const tabs = within(drawer).getAllByRole('tab');
     expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual([
       'Cover',
+      'Wide cover',
+      'Square cover',
+      'Background',
+      'Logo',
+      'Icon',
       'Screenshot',
       'Title screen',
     ]);
     const active = tabs.find(
       (t) => t.getAttribute('aria-selected') === 'true',
     )!;
-    const media = (['cover', 'screenshot', 'title'] as const)[
-      tabs.indexOf(active)
-    ]!;
+    const media = MEDIA[tabs.indexOf(active)]!;
     expect(
       within(drawer).getByRole('searchbox', { name: 'Title to search' }),
     ).toBeEnabled();
@@ -270,16 +281,16 @@ describe('Detail drawer', () => {
     const cover = within(drawer).getByRole('tab', { name: 'Cover' });
     act(() => cover.focus());
     expect(cover).toHaveAttribute('tabindex', '0');
-    await userEvent.keyboard('{ArrowRight}');
-    const shot = within(drawer).getByRole('tab', { name: 'Screenshot' });
-    expect(shot).toHaveFocus();
-    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{End}');
     const title = within(drawer).getByRole('tab', { name: 'Title screen' });
     expect(title).toHaveFocus();
-    expect(title).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{ArrowLeft}');
+    const shot = within(drawer).getByRole('tab', { name: 'Screenshot' });
+    expect(shot).toHaveFocus();
+    expect(shot).toHaveAttribute('aria-selected', 'true');
     expect(cover).toHaveAttribute('tabindex', '-1');
     await within(drawer).findByRole('group', { name: 'Candidates' });
-    expect(calls).toEqual(['title']);
+    expect(calls).toEqual(['screenshot']);
     await userEvent.keyboard('{Home}');
     expect(cover).toHaveFocus();
     expect(cover).toHaveAttribute('aria-selected', 'true');

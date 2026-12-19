@@ -129,6 +129,7 @@ fn cand(name: &str) -> Candidate {
         votes: None,
         consensus: 0,
         origin: None,
+        ..Default::default()
     }
 }
 
@@ -263,12 +264,36 @@ fn art_profile_moves_the_single_slot_and_overrides_format_and_size() {
 }
 
 #[test]
+fn a_square_single_slot_takes_the_layout_size_and_no_default_box() {
+    let base = common::profile("anbernic-stock");
+    let mut s = Settings::default();
+    s.art.single_slot_media = Media::CoverSquare;
+    // No size of its own: the layout's box (none), never 1024x1024.
+    let p = s.art_profile(&base);
+    let slot = p.slot(Media::CoverSquare).expect("the one slot");
+    assert_eq!(slot.max_size, base.slot(Media::Cover).unwrap().max_size);
+    // Ajustes › Arte size for the layout applies to that one slot.
+    s.art.max_size.insert(
+        "anbernic-stock".into(),
+        MaxSize {
+            width: 320,
+            height: 320,
+        },
+    );
+    let p = s.art_profile(&base);
+    assert_eq!(
+        p.slot(Media::CoverSquare).unwrap().max_size,
+        Some((320, 320))
+    );
+}
+
+#[test]
 fn multi_slot_layouts_keep_their_slots_and_retroarch_stays_png() {
     let mut s = Settings::default();
     s.art.single_slot_media = Media::Title;
     s.art.output_format = OutputFormat::Jpg;
     let esde = s.art_profile(&common::profile("esde"));
-    assert_eq!(esde.slots.len(), 3);
+    assert_eq!(esde.slots.len(), 5);
     assert!(esde.slot(Media::Cover).unwrap().template.ends_with(".jpg"));
     let ra = s.art_profile(&common::profile("retroarch"));
     assert!(ra.fixed_format);
@@ -527,4 +552,107 @@ fn switch_icons_and_the_fallback_only_count_while_the_catalogue_is_on() {
         7 * 24 * 60 * 60,
         "refresh_days in seconds"
     );
+}
+
+/// The library layout with the five new slots (as the built-ins have them
+/// from the art slots spec D17), PNG, no box of their own.
+fn library_with_new_slots() -> coverly_core::profiles::Profile {
+    let mut p = common::profile("coverly-library");
+    for (m, suffix) in [
+        (Media::CoverWide, "wide"),
+        (Media::CoverSquare, "square"),
+        (Media::Background, "background"),
+        (Media::Logo, "logo"),
+        (Media::Icon, "icon"),
+    ] {
+        p.slots.insert(
+            m,
+            coverly_core::profiles::MediaSlot {
+                template: format!("{{system_dir}}/{{rel_dir}}/.media/{{stem}}-{suffix}.png"),
+                format: ImageFormat::Png,
+                max_size: None,
+            },
+        );
+    }
+    p
+}
+
+#[test]
+fn art_profile_overrides_touch_only_legacy_slots() {
+    let mut s = Settings::default();
+    s.art.output_format = OutputFormat::Jpg;
+    s.art.max_size.insert(
+        "coverly-library".into(),
+        MaxSize {
+            width: 300,
+            height: 300,
+        },
+    );
+    let p = s.art_profile(&library_with_new_slots());
+    let cover = p.slot(Media::Cover).unwrap();
+    assert!(cover.template.ends_with(".jpg"), "{}", cover.template);
+    assert_eq!(cover.max_size, Some((300, 300)));
+    for m in [Media::Logo, Media::Icon] {
+        let slot = p.slot(m).unwrap();
+        assert_eq!(slot.format, ImageFormat::Png);
+        assert!(slot.template.ends_with(".png"), "{}", slot.template);
+        assert_eq!(slot.max_size, m.default_box());
+    }
+    let bg = p.slot(Media::Background).unwrap();
+    assert_eq!(bg.format, ImageFormat::Jpg);
+    assert!(bg.template.ends_with(".jpg"), "{}", bg.template);
+    assert_eq!(bg.max_size, Some((1920, 1080)));
+    assert_eq!(p.slot(Media::CoverWide).unwrap().max_size, Some((920, 430)));
+    // Idempotent.
+    assert_eq!(s.art_profile(&p), p);
+}
+
+#[test]
+fn fit_for_never_stretches_background_logo_icon() {
+    use coverly_core::image::Fit;
+    let mut s = Settings::default();
+    for m in Media::ALL {
+        assert_eq!(s.fit_for(m), Fit::Contain);
+    }
+    s.art.keep_aspect = false;
+    assert_eq!(s.fit_for(Media::Cover), Fit::Stretch);
+    assert_eq!(s.fit_for(Media::CoverWide), Fit::Stretch);
+    assert_eq!(s.fit_for(Media::CoverSquare), Fit::Stretch);
+    assert_eq!(s.fit_for(Media::Screenshot), Fit::Stretch);
+    for m in [Media::Background, Media::Logo, Media::Icon] {
+        assert_eq!(s.fit_for(m), Fit::Contain);
+    }
+}
+
+#[test]
+fn fill_settings_carry_sgdb() {
+    let mut s = Settings::default();
+    s.sources.steamgriddb.nsfw = true;
+    s.sources.steamgriddb.styles.heroes = vec!["material".into()];
+    assert_eq!(s.fill_settings().sgdb, s.sources.steamgriddb);
+}
+
+#[test]
+fn a_fill_plan_never_picks_an_animated_candidate() {
+    let lib = tempfile::TempDir::new().unwrap();
+    let animated = Candidate {
+        animated: true,
+        votes: Some(Votes { up: 99, down: 0 }),
+        ..cand("Final Fantasy (Europe)")
+    };
+    let still = cand("Final Fantasy (Europe) (Rev 1)");
+    let action = one_rom_action(
+        lib.path(),
+        vec![animated.clone(), still],
+        &PlanOptions::default(),
+    );
+    match action {
+        PlanAction::Auto { chosen, .. } | PlanAction::Review { chosen, .. } => {
+            assert!(!chosen.animated, "{chosen:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+    // Only an animated image: never auto.
+    let action = one_rom_action(lib.path(), vec![animated], &PlanOptions::default());
+    assert!(!matches!(action, PlanAction::Auto { .. }), "{action:?}");
 }

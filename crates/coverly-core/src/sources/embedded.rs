@@ -131,6 +131,7 @@ impl ArtSource for EmbeddedSource {
                 votes: None,
                 consensus: 0,
                 origin,
+                ..Default::default()
             });
         }
         Ok(out)

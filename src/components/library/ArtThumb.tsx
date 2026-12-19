@@ -1,7 +1,7 @@
 import { useArtUrl } from '@/hooks/useArtUrl';
 import { switchTitleIdOf, useCatalogIconUrl } from '@/hooks/useCatalogIconUrl';
 import { useT } from '@/i18n/useT';
-import type { EntryView, Media } from '@/ipc/types';
+import { LEGACY_MEDIA, type EntryView, type Media } from '@/ipc/types';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -28,7 +28,15 @@ export function ArtThumb({
   // An offline root reads no art (D20): «unsupported» there would wrongly
   // blame the layout, so the slot stays blank (the banner says why).
   const offline = useLibraryStore((s) => Boolean(s.view?.offline));
-  const url = useArtUrl(generation, entry.id, media, mark === 'present');
+  const url = useArtUrl(
+    generation,
+    entry.id,
+    media,
+    mark === 'present' || mark === 'kept',
+    // Thumbnails never move: a kept (maybe animated) image shows its
+    // first frame. Library art is never animated.
+    mark === 'kept',
+  );
   const iconsOn = useSettingsStore((s) => {
     const sw = s.settings?.catalogs.switch;
     return !!sw && sw.enabled && sw.icons;
@@ -57,10 +65,17 @@ export function ArtThumb({
       className={`art-thumb art-placeholder ${className}`}
       aria-hidden="true"
     >
-      {mark === 'present' || (offline && mark === 'unsupported')
+      {mark === 'present' ||
+      mark === 'kept' ||
+      (offline && mark === 'unsupported')
         ? ''
         : (placeholder ??
-          t(mark === 'missing' ? `art.none.${media}` : 'art.mark.unsupported'))}
+          t(
+            mark === 'missing' &&
+              (LEGACY_MEDIA as readonly Media[]).includes(media)
+              ? `art.none.${media}`
+              : 'art.mark.unsupported',
+          ))}
     </div>
   );
 }

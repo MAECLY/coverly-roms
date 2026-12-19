@@ -141,11 +141,7 @@ fn is_default_naming(n: &FolderNaming) -> bool {
 }
 
 pub fn media_key(m: Media) -> &'static str {
-    match m {
-        Media::Cover => "cover",
-        Media::Screenshot => "screenshot",
-        Media::Title => "title",
-    }
+    m.key()
 }
 
 fn media_of(key: &str) -> Option<Media> {

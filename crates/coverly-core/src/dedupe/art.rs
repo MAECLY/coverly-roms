@@ -115,6 +115,8 @@ pub fn libretro_cached_url(
         size: 0,
         file_name: name,
         rom_path: None,
+        ext_ids: &[],
+        max_assets: 5,
     };
     let candidates = source.candidates(&query).ok()?;
     candidates

@@ -9,6 +9,7 @@ import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import {
   MEDIA,
+  type Media,
   type OutputFormat,
   type OverwriteSetting,
   type ProfileInfo,
@@ -121,6 +122,14 @@ function SizeRow({ info }: { info: ProfileInfo }) {
   );
 }
 
+/** Types a single-slot layout can take (art slots §8.5). */
+const SINGLE_SLOT_MEDIA: readonly Media[] = [
+  'cover',
+  'cover-square',
+  'screenshot',
+  'title',
+];
+
 export function ArtSection() {
   const t = useT();
   const art = useSettingsStore((s) => s.settings!.art);
@@ -172,6 +181,7 @@ export function ArtSection() {
             </div>
           );
         })}
+        <p className={hintText}>{t('settings.art.mediaHint')}</p>
         {mediaError && (
           <p id="art-media-error" role="alert" className={errorText}>
             {mediaError}
@@ -187,15 +197,25 @@ export function ArtSection() {
           name="single-slot"
           className="max-w-xs"
           value={art.single_slot_media}
-          onChange={(e) =>
+          onChange={(e) => {
+            const m = e.target.value as Media;
+            // A single-slot type the fill does not ask for yet is turned on
+            // with it, in one patch.
             void update({
               art: {
-                single_slot_media: e.target.value as (typeof MEDIA)[number],
+                single_slot_media: m,
+                ...(art.media.includes(m)
+                  ? {}
+                  : {
+                      media: MEDIA.filter(
+                        (x) => x === m || art.media.includes(x),
+                      ),
+                    }),
               },
-            })
-          }
+            });
+          }}
         >
-          {MEDIA.map((m) => (
+          {SINGLE_SLOT_MEDIA.map((m) => (
             <option key={m} value={m}>
               {t(`art.media.${m}`)}
             </option>

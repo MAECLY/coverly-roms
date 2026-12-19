@@ -211,7 +211,8 @@
       "height": "Alto",
       "noLimit": "Sin límite",
       "maxWidth": "{profile}: ancho máximo",
-      "maxHeight": "{profile}: alto máximo"
+      "maxHeight": "{profile}: alto máximo",
+      "mediaHint": "Solo se escriben en los diseños que tienen carpeta para ese tipo; en los demás, Coverly guarda tu elección y la muestra en la ficha."
     },
     "matching": {
       "strategy": "Cómo se elige el arte",
@@ -376,7 +377,8 @@
       "region": "región, país, idioma",
       "switchCatalog": "titledb, nombres, Nintendo Switch, title ID, nlib",
       "symlinks": "symlink, alias, acceso directo",
-      "trash": "papelera, borrar, eliminar, trash"
+      "trash": "papelera, borrar, eliminar, trash",
+      "nsfw": "nsfw, adultos, desnudos, maduro"
     },
     "credits": {
       "intro": "Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada uno, su licencia y el crédito que piden.",
@@ -397,6 +399,29 @@
       "noLicense": "Sin licencia declarada",
       "notices": "Ver licencias de terceros",
       "noContent": "Coverly no incluye ROMs, BIOS, claves ni arte de juegos."
+    },
+    "sgdb": {
+      "title": "SteamGridDB",
+      "keyLink": "Clave en Integraciones",
+      "styles": "Estilos preferidos",
+      "stylesHint": "El orden es la preferencia. Los demás estilos se siguen mostrando, después.",
+      "family": {
+        "grids": "Portadas",
+        "heroes": "Fondos",
+        "logos": "Logos",
+        "icons": "Iconos"
+      },
+      "animated": "Incluir imágenes animadas",
+      "animatedHint": "Hasta 24 MB cada una. Al escribirlas en la carpeta de un frontend se usa el primer fotograma.",
+      "content": "Contenido",
+      "nsfw": "Mostrar contenido para adultos",
+      "humor": "Mostrar imágenes de humor",
+      "epilepsy": "Mostrar imágenes que pueden provocar crisis epilépticas",
+      "contentHint": "Desactivado, las imágenes que SteamGridDB marca así no se piden ni se muestran.",
+      "add": "Añadir {style}",
+      "remove": "Quitar {style}",
+      "up": "Subir {style}",
+      "down": "Bajar {style}"
     }
   },
   "about": {
@@ -474,18 +499,35 @@
     "status": "{media}: {state}",
     "media": {
       "cover": "Portada",
+      "cover-wide": "Portada ancha",
+      "cover-square": "Portada cuadrada",
+      "background": "Fondo",
+      "logo": "Logo",
+      "icon": "Icono",
       "screenshot": "Captura",
       "title": "Pantalla de título"
     },
     "mark": {
       "present": "presente",
       "missing": "falta",
-      "unsupported": "no admitida por este formato"
+      "unsupported": "no admitida por este formato",
+      "kept": "guardada en Coverly"
     },
     "none": {
       "cover": "Sin portada",
       "screenshot": "Sin captura",
       "title": "Sin pantalla de título"
+    },
+    "style": {
+      "alternate": "Alternativa",
+      "blurred": "Desenfocada",
+      "white_logo": "Logo blanco",
+      "material": "Minimalista",
+      "no_logo": "Sin logo",
+      "official": "Oficial",
+      "white": "Blanco",
+      "black": "Negro",
+      "custom": "Personal"
     }
   },
   "errors": {
@@ -587,7 +629,11 @@
     "systems": "Sistemas",
     "date": "Fecha",
     "all": "Todo",
-    "allGames": "Todos los juegos"
+    "allGames": "Todos los juegos",
+    "thumb": {
+      "cover": "Portada",
+      "wide": "Portada ancha"
+    }
   },
   "date": {
     "week": "Esta semana",
@@ -1131,13 +1177,40 @@
     "mediaUpdated": "{media} actualizada. Puedes deshacerlo desde Trabajos.",
     "nextSlot": "Ahora: {next}.",
     "mediaRemoved": "{media} quitada. Puedes deshacerlo desde Trabajos.",
+    "removeKept": "Coverly deja de guardar esta imagen. No se puede deshacer, pero puedes volver a elegirla en la galería.",
     "replaceShort": "La imagen actual se guarda como copia y Deshacer la recupera.",
     "replace": "Reemplazar",
     "cancel": "Cancelar",
     "inUse": "En uso",
     "showCandidates": "Ver otras imágenes",
     "backToCandidates": "Volver a las candidatas",
-    "slotUnsupported": "No va en este formato"
+    "slotUnsupported": "No va en este formato",
+    "gallery": {
+      "notThisGame": "No es este juego",
+      "loadMore": "Cargar más",
+      "animated": "Animada",
+      "empty": "SteamGridDB no tiene {media} de este juego.",
+      "noFolder": "Este diseño ({layout}) no tiene carpeta para {media}. Coverly guarda tu elección y la muestra aquí.",
+      "firstFrame": "Las imágenes animadas se guardan en la carpeta del frontend como su primer fotograma.",
+      "idField": "ID de SteamGridDB, o steam:ID o enlace de la tienda de Steam",
+      "idUse": "Usar ID",
+      "idInvalid": "Escribe el ID de SteamGridDB (solo el número). Para un juego de Steam, escribe steam: y su ID (steam:620) o pega el enlace de su página en la tienda.",
+      "games": "Juegos en SteamGridDB",
+      "gamesSearch": "Buscar otro título",
+      "gamesNone": "SteamGridDB no encuentra ese título.",
+      "current": "Actual",
+      "verified": "Verificado",
+      "gameSet": "Ahora las imágenes son de «{name}».",
+      "allStyles": "Todos los estilos",
+      "style": "Estilo",
+      "byAuthor": "por {author}",
+      "votes": "{count} votos",
+      "kept": "Guardada en Coverly",
+      "noKey": "Añade tu clave de SteamGridDB en Integraciones para ver logos, fondos e iconos.",
+      "offline": "No hay conexión con SteamGridDB. Prueba de nuevo más tarde.",
+      "size": "{w} × {h}",
+      "keptShort": "guardada"
+    }
   },
   "fill": {
     "title": "Rellenar arte que falta",

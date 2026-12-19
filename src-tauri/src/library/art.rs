@@ -18,12 +18,7 @@ use crate::error::IpcError;
 pub const MAX_ART_BYTES: u64 = 20 * 1024 * 1024;
 
 pub(crate) fn media_name(media: Media) -> String {
-    match media {
-        Media::Cover => "cover",
-        Media::Screenshot => "screenshot",
-        Media::Title => "title",
-    }
-    .to_string()
+    media.key().to_string()
 }
 
 fn entry(session: &Session, id: u32) -> Result<&SessionEntry, IpcError> {

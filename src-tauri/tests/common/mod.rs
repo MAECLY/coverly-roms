@@ -91,3 +91,28 @@ pub fn fast(st: &coverly_roms_lib::state::AppState) {
         .unwrap();
     assert!(out.errors.is_empty(), "{:?}", out.errors);
 }
+
+/// Every path under `root` (relative, `/`-separated), sorted.
+pub fn tree_names(root: &Path) -> Vec<String> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+        let Ok(rd) = fs::read_dir(dir) else {
+            return;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            out.push(
+                p.strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+            if p.is_dir() {
+                walk(root, &p, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, root, &mut out);
+    out.sort();
+    out
+}

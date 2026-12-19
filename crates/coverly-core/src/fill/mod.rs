@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
+use crate::art::choices::{
+    animated_limits, keep_animated, keep_bytes, sniff_animated, ArtChoice, ArtChoices,
+    CHOICES_FILE, MAX_ANIMATED_BYTES,
+};
 use crate::art::SystemArt;
 use crate::cache::Cache;
 use crate::credentials::SourceKeys;
@@ -102,6 +106,11 @@ pub struct FillSettings {
     /// a different job data folder (D27 backup location, `--data-dir`)
     /// never hides manual matches.
     pub overrides_dir: Option<PathBuf>,
+    /// What SteamGridDB is asked for (styles, animated, content filters).
+    pub sgdb: crate::settings::SgdbSettings,
+    /// Most images listed per source and game (5 for fills, 50 for the
+    /// gallery, D22).
+    pub max_assets: usize,
 }
 
 impl Default for FillSettings {
@@ -124,6 +133,8 @@ impl Default for FillSettings {
             sources: plan.sources,
             index_ttl_secs: INDEX_TTL_SECS,
             overrides_dir: None,
+            sgdb: crate::settings::SgdbSettings::default(),
+            max_assets: crate::gather::DEFAULT_MAX_ASSETS,
         }
     }
 }
@@ -311,17 +322,63 @@ fn spec_for(
     Ok(OutputSpec::for_slot(slot, fit, quality))
 }
 
+/// The output of a new media the layout lacks (D26): PNG in its default
+/// box, never stretched.
+fn kept_spec(media: Media) -> Option<OutputSpec> {
+    (!media.is_legacy()).then(|| OutputSpec {
+        format: crate::profiles::ImageFormat::Png,
+        max_size: media.default_box(),
+        fit: Fit::Contain,
+        jpeg_quality: 90,
+    })
+}
+
+/// The largest side of a gallery thumbnail, in pixels.
+pub const THUMB_MAX: u32 = 512;
+
+/// A pinned choice as the candidate a plan writes.
+fn pinned_candidate(c: &ArtChoice, media: Media, name: &str) -> Candidate {
+    Candidate {
+        source: c.source.clone(),
+        media,
+        name: name.to_string(),
+        url: c.url.clone(),
+        kind: crate::sources::MatchKind::Canonical,
+        score: 100,
+        style: c.style.clone(),
+        size: c.size,
+        animated: c.animated,
+        author: c.author.clone(),
+        asset_id: c.asset_id,
+        origin: Some("pinned".into()),
+        ..Candidate::default()
+    }
+}
+
 impl FillEnv<'_> {
     /// The sources of this job; `refresh` ignores cached listings and
     /// `ttl_secs` is how long a libretro index stays fresh.
     pub fn sources(&self, refresh: bool, ttl_secs: i64) -> Sources<'_> {
+        self.sources_with(refresh, ttl_secs, &crate::settings::SgdbSettings::default())
+    }
+
+    /// [`FillEnv::sources`] with the SteamGridDB settings (styles,
+    /// animated, content filters) of the user (art slots spec D25).
+    pub fn sources_with(
+        &self,
+        refresh: bool,
+        ttl_secs: i64,
+        sgdb: &crate::settings::SgdbSettings,
+    ) -> Sources<'_> {
         let mut sg = SgdbConfig {
             base: self.endpoints.steamgriddb.clone(),
             ..SgdbConfig::default()
-        };
+        }
+        .with_settings(sgdb);
         if refresh {
             sg.search_ttl_secs = 0;
             sg.grids_ttl_secs = 0;
+            sg.stable_ttl_secs = 0;
         }
         Sources {
             libretro: self.libretro(refresh, ttl_secs),
@@ -396,13 +453,31 @@ impl FillEnv<'_> {
             },
         )
         .with_overrides(&overrides);
-        let all = self.sources(settings.refresh, settings.index_ttl_secs);
+        let choices = ArtChoices::read(&overrides_dir.join(CHOICES_FILE));
+        let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
+        all.steamgriddb.set_languages(&settings.languages);
         let (sources, skipped) = all.enabled(&settings.sources);
+        // The user's SteamGridDB game (D8) skips the search.
+        let ext_ids = targets
+            .iter()
+            .filter_map(|t| {
+                let g = choices.get(&t.rom.path)?.sgdb_game.as_ref()?;
+                Some((
+                    t.rom.path.clone(),
+                    vec![crate::sources::ExtId {
+                        kind: crate::sources::ExtIdKind::SteamGridDb,
+                        value: g.id.to_string(),
+                    }],
+                ))
+            })
+            .collect();
         let gopts = GatherOptions {
             consensus: settings.strategy == StrategyKind::Popularity,
             refresh: settings.refresh,
             fuzzy: settings.fuzzy,
             ttl_secs: settings.index_ttl_secs,
+            ext_ids,
+            max_assets: settings.max_assets.max(1),
             ..GatherOptions::default()
         };
         let gathered = gather(
@@ -431,6 +506,13 @@ impl FillEnv<'_> {
             },
         );
         plan.warnings.splice(0..0, skipped);
+        if !choices.is_empty() {
+            plan.apply_pins(|rom, media| {
+                let c = choices.slot(rom, media)?;
+                let stem = rom.file_stem().map(|s| s.to_string_lossy().into_owned());
+                Some(pinned_candidate(c, media, &stem.unwrap_or_default()))
+            });
+        }
         plan
     }
 
@@ -486,7 +568,8 @@ impl FillEnv<'_> {
         settings: &FillSettings,
     ) -> Result<Vec<Candidate>, ArtError> {
         let q = clean_query(query)?;
-        let all = self.sources(settings.refresh, settings.index_ttl_secs);
+        let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
+        all.steamgriddb.set_languages(&settings.languages);
         let (sources, _) = all.enabled(&settings.sources);
         if sources.is_empty() {
             return Ok(Vec::new());
@@ -506,6 +589,8 @@ impl FillEnv<'_> {
             size: 0,
             file_name: &q,
             rom_path: None,
+            ext_ids: &[],
+            max_assets: 5,
         };
         let mut found = Vec::new();
         for source in &sources {
@@ -581,21 +666,182 @@ impl FillEnv<'_> {
         profile: &Profile,
         c: &Candidate,
     ) -> Result<ProcessedImage, ArtError> {
-        let spec = spec_for(profile, c.media, Fit::Contain, 90)?;
+        let spec = match spec_for(profile, c.media, Fit::Contain, 90) {
+            Ok(spec) => spec,
+            // A new media the layout lacks previews in its default box (D26).
+            Err(ArtError::NoSlot) => kept_spec(c.media).ok_or(ArtError::NoSlot)?,
+            Err(e) => return Err(e),
+        };
+        self.processed(c, &spec)
+    }
+
+    /// The bytes of `c` (through the art store) processed for `spec`.
+    fn processed(&self, c: &Candidate, spec: &OutputSpec) -> Result<ProcessedImage, ArtError> {
+        let (bytes, cached) = self.raw(c)?;
+        let limits = if c.animated {
+            animated_limits(&ImageLimits::default())
+        } else {
+            ImageLimits::default()
+        };
+        let img = process_image(&bytes, spec, &limits)?;
+        if !cached {
+            let _ = ArtStore::new(self.cache_dir, self.cache).put(&c.url, &bytes);
+        }
+        Ok(img)
+    }
+
+    /// The source's bytes of `c` (from the art cache when there), and
+    /// whether they came from it.
+    fn raw(&self, c: &Candidate) -> Result<(Vec<u8>, bool), ArtError> {
         let all = self.sources(false, INDEX_TTL_SECS);
         let src = all
             .by_id(&c.source)
             .ok_or_else(|| ArtError::UnknownSource(c.source.clone()))?;
         let store = ArtStore::new(self.cache_dir, self.cache);
-        let (bytes, cached) = match store.get(&c.url) {
+        Ok(match store.get(&c.url) {
             Some(bytes) => (bytes, true),
             None => (src.fetch(c)?, false),
-        };
-        let img = process_image(&bytes, &spec, &ImageLimits::default())?;
-        if !cached {
-            let _ = store.put(&c.url, &bytes);
+        })
+    }
+
+    /// The original bytes of an animated candidate, as the source serves
+    /// them, for the gallery to play on hover; `None` when `c` is not
+    /// animated or its bytes are not an animated WebP, APNG or GIF within
+    /// [`MAX_ANIMATED_BYTES`] (the caller falls back to the still).
+    pub fn animated_original(&self, c: &Candidate) -> Result<Option<Vec<u8>>, ArtError> {
+        if !c.animated {
+            return Ok(None);
         }
-        Ok(img)
+        let (bytes, cached) = self.raw(c)?;
+        if bytes.len() > MAX_ANIMATED_BYTES || sniff_animated(&bytes).is_none() {
+            return Ok(None);
+        }
+        if !cached {
+            let _ = ArtStore::new(self.cache_dir, self.cache).put(&c.url, &bytes);
+        }
+        Ok(Some(bytes))
+    }
+
+    /// A gallery thumbnail of `c` (PNG within [`THUMB_MAX`] square): the
+    /// source's thumbnail when it has one, else the full image.
+    pub fn thumb_image(&self, c: &Candidate) -> Result<ProcessedImage, ArtError> {
+        let spec = OutputSpec {
+            format: crate::profiles::ImageFormat::Png,
+            max_size: Some((THUMB_MAX, THUMB_MAX)),
+            fit: Fit::Contain,
+            jpeg_quality: 90,
+        };
+        if let Some(thumb) = c.thumb_url.as_deref() {
+            let small = Candidate {
+                url: thumb.to_string(),
+                animated: false,
+                ..c.clone()
+            };
+            if let Ok(img) = self.processed(&small, &spec) {
+                return Ok(img);
+            }
+        }
+        self.processed(c, &spec)
+    }
+
+    /// Keeps `c` in the choice store (`choices_dir`, D26): the processed
+    /// PNG in the media's default box, returned as the choice to pin.
+    pub fn keep_candidate(&self, choices_dir: &Path, c: &Candidate) -> Result<ArtChoice, ArtError> {
+        let spec = kept_spec(c.media).unwrap_or(OutputSpec {
+            format: crate::profiles::ImageFormat::Png,
+            max_size: None,
+            fit: Fit::Contain,
+            jpeg_quality: 90,
+        });
+        // An animated pick keeps its original (and a first-frame still for
+        // frontends and reduced motion); anything else is kept as a PNG.
+        let animated = if c.animated {
+            let (bytes, _) = self.raw(c)?;
+            sniff_animated(&bytes).and_then(|_| keep_animated(choices_dir, &bytes).ok())
+        } else {
+            None
+        };
+        let (sha1, ext) = match animated {
+            Some(kept) => kept,
+            None => {
+                let img = self.processed(c, &spec)?;
+                let sha1 = keep_bytes(choices_dir, &img.bytes, "png")
+                    .map_err(|e| ArtError::Source(e.to_string()))?;
+                (sha1, "png".to_string())
+            }
+        };
+        Ok(ArtChoice {
+            source: c.source.clone(),
+            asset_id: c.asset_id,
+            url: c.url.clone(),
+            style: c.style.clone(),
+            size: c.size,
+            animated: c.animated,
+            author: c.author.clone(),
+            sha1: Some(sha1),
+            ext: Some(ext),
+            chosen_at: crate::time::now_unix(),
+            previous: None,
+            job: None,
+        })
+    }
+
+    /// The SteamGridDB source of this env with the user's settings, or
+    /// `None` without a usable key (no request is ever made then).
+    fn sgdb(&self, sgdb: &crate::settings::SgdbSettings) -> Option<SteamGridDbSource<'_>> {
+        let key = self
+            .keys
+            .steamgriddb
+            .clone()
+            .filter(|k| !k.expose().is_empty())?;
+        let cfg = SgdbConfig {
+            base: self.endpoints.steamgriddb.clone(),
+            ..SgdbConfig::default()
+        }
+        .with_settings(sgdb);
+        Some(SteamGridDbSource::new(
+            self.http,
+            self.cache,
+            Some(key),
+            cfg,
+        ))
+    }
+
+    /// One more page («Cargar más», D22) or one style of SteamGridDB images
+    /// of `game` for `media`; empty without a key.
+    pub fn sgdb_page(
+        &self,
+        sgdb: &crate::settings::SgdbSettings,
+        game: u64,
+        media: Media,
+        page: u8,
+        style: Option<&str>,
+    ) -> Result<Vec<Candidate>, ArtError> {
+        let Some(src) = self.sgdb(sgdb) else {
+            return Ok(Vec::new());
+        };
+        Ok(src.page(game, media, page, style)?)
+    }
+
+    /// SteamGridDB games for a title («No es este juego»); empty without
+    /// a key.
+    pub fn sgdb_games(&self, term: &str) -> Result<Vec<steamgriddb::SgdbGame>, ArtError> {
+        let Some(src) = self.sgdb(&crate::settings::SgdbSettings::default()) else {
+            return Ok(Vec::new());
+        };
+        Ok(src.games(&clean_query(term)?)?)
+    }
+
+    /// The SteamGridDB game behind an exact id; `None` without a key or
+    /// when SteamGridDB does not know it.
+    pub fn sgdb_resolve(
+        &self,
+        id: &crate::sources::ExtId,
+    ) -> Result<Option<steamgriddb::SgdbGame>, ArtError> {
+        let Some(src) = self.sgdb(&crate::settings::SgdbSettings::default()) else {
+            return Ok(None);
+        };
+        Ok(src.resolve(id)?)
     }
 
     /// Found candidate `c` re-encoded for a child's art slot (D11, «Buscar

@@ -85,6 +85,8 @@ fn cover_query<'a>(
         size: 0,
         file_name: stem,
         rom_path: None,
+        ext_ids: &[],
+        max_assets: 5,
     }
 }
 
@@ -567,9 +569,596 @@ fn a_long_grids_list_is_capped_before_it_is_cached() {
     gba_query_run(&w, Some("k")).unwrap();
     let cached: Vec<serde_json::Value> = w
         .cache
-        .get_json("sgdb-grids-2", &format!("{}{path}", w.cfg.base))
+        .get_json("sgdb-assets-1", &format!("{}{path}", w.cfg.base))
         .unwrap()
         .expect("the grids are cached")
         .value;
     assert_eq!(cached.len(), coverly_core::sources::steamgriddb::MAX_GRIDS);
+}
+
+// --- Art slots (tanda 1): every family, styles, filters, animated ---
+
+use coverly_core::sources::steamgriddb::{
+    assets_path, assets_path_typed, games_path, SgdbFamily, SgdbTarget,
+};
+use coverly_core::sources::{ExtId, ExtIdKind};
+
+fn query_for<'a>(
+    system: &'a coverly_core::systems::System,
+    rom: &'a coverly_core::identify::names::ParsedName,
+    stem: &'a str,
+    media: Media,
+    ext_ids: &'a [ExtId],
+) -> ArtQuery<'a> {
+    ArtQuery {
+        media,
+        ext_ids,
+        max_assets: 50,
+        ..cover_query(system, rom, stem)
+    }
+}
+
+fn g(id: u64) -> SgdbTarget {
+    SgdbTarget::Game(id)
+}
+
+/// Golden Sun (game 5248) with every family served for `cfg`.
+fn serve_families(w: &World, cfg: &SgdbConfig) {
+    for (fam, media, file) in [
+        (SgdbFamily::Grids, Media::CoverWide, "grids-wide.json"),
+        (SgdbFamily::Grids, Media::CoverSquare, "grids-square.json"),
+        (SgdbFamily::Heroes, Media::Background, "heroes.json"),
+        (SgdbFamily::Logos, Media::Logo, "logos.json"),
+        (SgdbFamily::Icons, Media::Icon, "icons.json"),
+    ] {
+        w.server.serve_json(
+            &format!("/sgdb{}", assets_path(fam, &g(5248), media, cfg, 0, None)),
+            &fixture(file),
+        );
+    }
+}
+
+fn run_media(w: &World, cfg: &SgdbConfig, media: Media) -> Vec<Candidate> {
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), cfg.clone());
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun (USA)", false);
+    src.candidates(&query_for(
+        db.get("gba").unwrap(),
+        &rom,
+        "Golden Sun (USA)",
+        media,
+        &[],
+    ))
+    .unwrap()
+}
+
+#[test]
+fn cover_path_string_is_unchanged_at_defaults() {
+    let d = SgdbConfig::default();
+    assert_eq!(
+        assets_path(SgdbFamily::Grids, &g(5248), Media::Cover, &d, 0, None),
+        "/grids/game/5248?dimensions=600x900,342x482&types=static&nsfw=false&humor=false&epilepsy=false"
+    );
+    assert_eq!(
+        grids_path(5248, &d),
+        assets_path(SgdbFamily::Grids, &g(5248), Media::Cover, &d, 0, None)
+    );
+}
+
+#[test]
+fn each_media_asks_its_family() {
+    let d = SgdbConfig::default();
+    let path = |m: Media| {
+        let fam = m.sgdb_family().unwrap();
+        assets_path(fam, &g(1), m, &d, 0, None)
+    };
+    assert!(path(Media::CoverWide).starts_with("/grids/game/1?dimensions=920x430,460x215&"));
+    assert!(path(Media::CoverSquare).starts_with("/grids/game/1?dimensions=1024x1024,512x512&"));
+    let hero = path(Media::Background);
+    assert!(
+        hero.starts_with("/heroes/game/1?") && !hero.contains("dimensions"),
+        "{hero}"
+    );
+    assert!(path(Media::Logo).starts_with("/logos/game/1?mimes=image/png,image/webp&"));
+    let icon = path(Media::Icon);
+    assert!(
+        icon.starts_with("/icons/game/1?dimensions=256,512,128&mimes=image/png&"),
+        "{icon}"
+    );
+    assert_eq!(Media::Screenshot.sgdb_family(), None);
+    assert_eq!(Media::Title.sgdb_family(), None);
+    // Screenshot and title make no request.
+    let w = world();
+    assert!(run_media(&w, &w.cfg, Media::Screenshot).is_empty());
+    assert!(run_media(&w, &w.cfg, Media::Title).is_empty());
+    assert!(w.server.requests().is_empty());
+    // A platform target and a page.
+    let steam = SgdbTarget::Platform {
+        platform: "steam",
+        id: "620".into(),
+    };
+    let p = assets_path(
+        SgdbFamily::Heroes,
+        &steam,
+        Media::Background,
+        &d,
+        1,
+        Some("blurred"),
+    );
+    assert!(p.starts_with("/heroes/steam/620?styles=blurred&"), "{p}");
+    assert!(p.ends_with("&page=1"), "{p}");
+}
+
+#[test]
+fn filters_are_sent_as_false_or_any_and_rechecked() {
+    let on = SgdbConfig {
+        nsfw: true,
+        ..SgdbConfig::default()
+    };
+    let p = assets_path(SgdbFamily::Logos, &g(1), Media::Logo, &on, 0, None);
+    assert!(p.contains("nsfw=any") && p.contains("humor=false"), "{p}");
+    // The answer flags a humor logo while humor is off: dropped anyway.
+    let w = world();
+    serve_families(&w, &w.cfg);
+    let logos = run_media(&w, &w.cfg, Media::Logo);
+    assert!(logos.iter().all(|c| c.asset_id != Some(7003)), "{logos:?}");
+    let with_humor = SgdbConfig {
+        humor: true,
+        ..w.cfg.clone()
+    };
+    serve_families(&w, &with_humor);
+    let logos = run_media(&w, &with_humor, Media::Logo);
+    assert!(logos.iter().any(|c| c.asset_id == Some(7003)));
+}
+
+#[test]
+fn animated_only_when_on() {
+    let d = SgdbConfig::default();
+    let stat = assets_path_typed(SgdbFamily::Grids, &g(1), Media::Cover, &d, 0, None, false);
+    assert!(stat.contains("types=static"));
+    let anim = assets_path_typed(SgdbFamily::Grids, &g(1), Media::Cover, &d, 0, None, true);
+    assert!(anim.contains("types=animated"));
+    let w = world();
+    serve_families(&w, &w.cfg);
+    run_media(&w, &w.cfg, Media::Logo);
+    assert!(
+        w.server
+            .requests()
+            .iter()
+            .all(|r| !r.path.contains("types=animated")),
+        "off: never asked"
+    );
+    let on = SgdbConfig {
+        animated: true,
+        ..w.cfg.clone()
+    };
+    serve_families(&w, &on);
+    w.server.serve_json(
+        &format!(
+            "/sgdb{}",
+            assets_path_typed(SgdbFamily::Logos, &g(5248), Media::Logo, &on, 0, None, true)
+        ),
+        r#"{"success":true,"data":[{"id":7100,"style":"official","mime":"image/webp","url":"{{BASE}}/cdn/logo/7100.webp","upvotes":50,"downvotes":0}]}"#,
+    );
+    // A fill never picks an animated image, so it never asks for one:
+    // only the gallery's page does (review: no doubled traffic per ROM).
+    let logos = run_media(&w, &on, Media::Logo);
+    assert!(logos.iter().all(|c| !c.animated), "{logos:?}");
+    assert!(
+        w.server
+            .requests()
+            .iter()
+            .all(|r| !r.path.contains("types=animated")),
+        "fills never ask for animated images"
+    );
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), on.clone());
+    let page = src.page(5248, Media::Logo, 0, None).unwrap();
+    let anim: Vec<&Candidate> = page.iter().filter(|c| c.animated).collect();
+    assert_eq!(anim.len(), 1);
+    assert_eq!(anim[0].asset_id, Some(7100));
+    // Listed with the rest by rank in the gallery.
+    assert!(page.iter().any(|c| !c.animated));
+}
+
+#[test]
+fn styles_rank_never_filter() {
+    let w = world();
+    serve_families(&w, &w.cfg);
+    // Default logo preference: official first although custom has more votes.
+    let logos = run_media(&w, &w.cfg, Media::Logo);
+    let styles: Vec<&str> = logos.iter().filter_map(|c| c.style.as_deref()).collect();
+    assert_eq!(styles[0], "official");
+    assert!(styles.contains(&"custom"), "never filtered: {styles:?}");
+    // Among official, English before Japanese (languages, then en).
+    assert_eq!(logos[0].asset_id, Some(7002));
+    assert_eq!(logos[1].asset_id, Some(7004));
+    // No preference: votes decide.
+    let mut none = w.cfg.clone();
+    none.styles.logos.clear();
+    serve_families(&w, &none);
+    let logos = run_media(&w, &none, Media::Logo);
+    assert_eq!(logos[0].asset_id, Some(7001));
+}
+
+#[test]
+fn icons_never_ask_for_ico_and_drop_it() {
+    let w = world();
+    serve_families(&w, &w.cfg);
+    let icons = run_media(&w, &w.cfg, Media::Icon);
+    assert_eq!(
+        icons.iter().map(|c| c.asset_id).collect::<Vec<_>>(),
+        [Some(5001)]
+    );
+    assert!(w
+        .server
+        .requests()
+        .iter()
+        .all(|r| !r.path.contains("microsoft")));
+}
+
+#[test]
+fn hostile_answers_are_dropped() {
+    let w = world();
+    w.server.serve_json(
+        &format!(
+            "/sgdb{}",
+            assets_path(SgdbFamily::Logos, &g(5248), Media::Logo, &w.cfg, 0, None)
+        ),
+        &fixture("hostile.json"),
+    );
+    let logos = run_media(&w, &w.cfg, Media::Logo);
+    assert_eq!(
+        logos.iter().map(|c| c.asset_id).collect::<Vec<_>>(),
+        [Some(5)],
+        "wrong host, wrong thumb host, bidi and wrong MIME are dropped"
+    );
+    // 10 000 items: capped, no panic.
+    let items: Vec<String> = (1..=10_000)
+        .map(|i| {
+            format!(r#"{{"id":{i},"url":"{{{{BASE}}}}/cdn/hero/{i}.png","mime":"image/png"}}"#)
+        })
+        .collect();
+    w.server.serve_json(
+        &format!(
+            "/sgdb{}",
+            assets_path(
+                SgdbFamily::Heroes,
+                &g(5248),
+                Media::Background,
+                &w.cfg,
+                0,
+                None
+            )
+        ),
+        &format!(r#"{{"success":true,"data":[{}]}}"#, items.join(",")),
+    );
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), w.cfg.clone());
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun (USA)", false);
+    let r = src.candidates(&query_for(
+        db.get("gba").unwrap(),
+        &rom,
+        "Golden Sun (USA)",
+        Media::Background,
+        &[],
+    ));
+    // Either capped to 50, or refused as oversized: never more, never a panic.
+    if let Ok(c) = r {
+        assert!(c.len() <= 50);
+    }
+}
+
+#[test]
+fn cache_keys_differ_per_filter_and_page() {
+    let d = SgdbConfig::default();
+    let a = assets_path(SgdbFamily::Logos, &g(1), Media::Logo, &d, 0, None);
+    let b = assets_path(SgdbFamily::Logos, &g(1), Media::Logo, &d, 1, None);
+    let c = assets_path(
+        SgdbFamily::Logos,
+        &g(1),
+        Media::Logo,
+        &SgdbConfig {
+            epilepsy: true,
+            ..SgdbConfig::default()
+        },
+        0,
+        None,
+    );
+    let e = assets_path(SgdbFamily::Logos, &g(1), Media::Logo, &d, 0, Some("white"));
+    let all = [&a, &b, &c, &e];
+    for (i, x) in all.iter().enumerate() {
+        for y in &all[i + 1..] {
+            assert_ne!(x, y);
+        }
+    }
+}
+
+#[test]
+fn old_sgdb_grids_2_entries_are_not_read() {
+    let w = world();
+    let path = grids_path(5248, &w.cfg);
+    // A stale answer under the old namespace with a different grid.
+    w.cache
+        .put_json(
+            "sgdb-grids-2",
+            &format!("{}{path}", w.cfg.base),
+            &serde_json::json!([{"id": 1, "url": "x", "mime": "image/png"}]),
+            None,
+        )
+        .unwrap();
+    let c = gba_query_run(&w, Some("k")).unwrap();
+    assert!(c.iter().all(|c| c.asset_id != Some(1)));
+    assert_eq!(w.server.hits(&format!("/sgdb{path}")), 1);
+}
+
+#[test]
+fn candidates_carry_thumb_style_size_author_language() {
+    let w = world();
+    serve_families(&w, &w.cfg);
+    let logos = run_media(&w, &w.cfg, Media::Logo);
+    let custom = logos.iter().find(|c| c.asset_id == Some(7001)).unwrap();
+    assert_eq!(custom.media, Media::Logo);
+    assert_eq!(custom.style.as_deref(), Some("custom"));
+    assert_eq!(custom.size, Some((800, 310)));
+    assert_eq!(custom.author.as_deref(), Some("Pixel Smith"));
+    assert_eq!(custom.language.as_deref(), Some("en"));
+    assert!(custom
+        .thumb_url
+        .as_deref()
+        .unwrap()
+        .ends_with("/cdn/logo_thumb/7001.png"));
+    let json = serde_json::to_string(&logos).unwrap();
+    assert!(!json.contains("steam64") && !json.contains("7656119"));
+    assert!(!json.contains("avatar") && !json.contains("avatars.example"));
+    let wide = run_media(&w, &w.cfg, Media::CoverWide);
+    assert_eq!(wide[0].size, Some((920, 430)));
+    let square = run_media(&w, &w.cfg, Media::CoverSquare);
+    assert_eq!(square[0].media, Media::CoverSquare);
+    let heroes = run_media(&w, &w.cfg, Media::Background);
+    assert_eq!(heroes.len(), 2);
+}
+
+// --- Tie-break, exact ids, paging and the game list (Task 6) ---
+
+fn search_json(games: &[(u64, &str, bool, Option<i64>)]) -> String {
+    let items: Vec<String> = games
+        .iter()
+        .map(|(id, name, verified, date)| {
+            let date = date.map_or("null".to_string(), |d| d.to_string());
+            format!(r#"{{"id":{id},"name":"{name}","verified":{verified},"release_date":{date}}}"#)
+        })
+        .collect();
+    format!(r#"{{"success":true,"data":[{}]}}"#, items.join(","))
+}
+
+/// 1994-06-01 and 2019-06-01 (UTC).
+const Y1994: i64 = 770_428_800;
+const Y2019: i64 = 1_559_347_200;
+
+fn first_game(w: &World, stem: &str) -> String {
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), w.cfg.clone());
+    let db = SystemDb::builtin();
+    let rom = parse_name(stem, false);
+    let c = src
+        .candidates(&query_for(
+            db.get("snes").unwrap(),
+            &rom,
+            stem,
+            Media::Logo,
+            &[],
+        ))
+        .unwrap();
+    c[0].origin.clone().unwrap()
+}
+
+fn serve_logo(w: &World, game: u64) {
+    w.server.serve_json(
+        &format!(
+            "/sgdb{}",
+            assets_path(SgdbFamily::Logos, &g(game), Media::Logo, &w.cfg, 0, None)
+        ),
+        &format!(
+            r#"{{"success":true,"data":[{{"id":{game}0,"style":"official","mime":"image/png","url":"{{{{BASE}}}}/cdn/logo/{game}.png"}}]}}"#
+        ),
+    );
+}
+
+#[test]
+fn tie_break_prefers_verified_then_matching_year_then_earliest_then_id() {
+    let w = world();
+    w.server.serve_json(
+        &format!("/sgdb{}", search_path("Lantern Harbor")),
+        &search_json(&[
+            (31, "Lantern Harbor", false, Some(Y1994)),
+            (32, "Lantern Harbor", true, Some(Y2019)),
+            (33, "Lantern Harbor", true, Some(Y1994)),
+        ]),
+    );
+    for id in [31, 32, 33] {
+        serve_logo(&w, id);
+    }
+    assert!(first_game(&w, "Lantern Harbor (1994)").starts_with("game 33 "));
+    assert!(
+        first_game(&w, "Lantern Harbor").starts_with("game 33 "),
+        "earliest"
+    );
+    w.server.serve_json(
+        &format!("/sgdb{}", search_path("Tide Pool")),
+        &search_json(&[(42, "Tide Pool", true, None), (41, "Tide Pool", true, None)]),
+    );
+    for id in [41, 42] {
+        serve_logo(&w, id);
+    }
+    assert!(
+        first_game(&w, "Tide Pool").starts_with("game 41 "),
+        "lowest id"
+    );
+}
+
+#[test]
+fn missing_release_date_falls_back_to_the_next_key() {
+    let w = world();
+    w.server.serve_json(
+        &format!("/sgdb{}", search_path("Quiet Reef")),
+        &search_json(&[
+            (52, "Quiet Reef", true, None),
+            (53, "Quiet Reef", true, Some(Y2019)),
+        ]),
+    );
+    for id in [52, 53] {
+        serve_logo(&w, id);
+    }
+    assert!(
+        first_game(&w, "Quiet Reef (1994)").starts_with("game 53 "),
+        "known date first"
+    );
+}
+
+#[test]
+fn exact_sgdb_id_skips_the_search() {
+    let w = world();
+    serve_logo(&w, 777);
+    let ids = [ExtId {
+        kind: ExtIdKind::SteamGridDb,
+        value: "777".into(),
+    }];
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), w.cfg.clone());
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun (USA)", false);
+    let c = src
+        .candidates(&query_for(
+            db.get("gba").unwrap(),
+            &rom,
+            "Golden Sun (USA)",
+            Media::Logo,
+            &ids,
+        ))
+        .unwrap();
+    assert_eq!(c[0].asset_id, Some(7770));
+    assert_eq!(c[0].kind, MatchKind::Canonical);
+    assert!(w
+        .server
+        .requests()
+        .iter()
+        .all(|r| !r.path.contains("/search/")));
+}
+
+#[test]
+fn steam_id_uses_games_steam_path() {
+    let w = world();
+    w.server.serve_json(
+        &format!("/sgdb{}", games_path("steam", "620")),
+        r#"{"success":true,"data":{"id":888,"name":"Portal Two","verified":true}}"#,
+    );
+    serve_logo(&w, 888);
+    let ids = [ExtId {
+        kind: ExtIdKind::Steam,
+        value: "620".into(),
+    }];
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), w.cfg.clone());
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun (USA)", false);
+    let q = query_for(
+        db.get("gba").unwrap(),
+        &rom,
+        "Golden Sun (USA)",
+        Media::Logo,
+        &ids,
+    );
+    let c = src.candidates(&q).unwrap();
+    assert_eq!(c[0].name, "Portal Two");
+    src.candidates(&q).unwrap();
+    assert_eq!(
+        w.server
+            .hits(&format!("/sgdb{}", games_path("steam", "620"))),
+        1,
+        "cached"
+    );
+    let r = src.resolve(&ids[0]).unwrap().unwrap();
+    assert_eq!((r.id, r.verified), (888, true));
+}
+
+#[test]
+fn eshop_is_built_but_never_sent() {
+    assert_eq!(
+        games_path("eshop", "0100000000010000"),
+        "/games/eshop/0100000000010000"
+    );
+    let w = world();
+    serve_families(&w, &w.cfg);
+    let ids = [ExtId {
+        kind: ExtIdKind::Eshop,
+        value: "0100000000010000".into(),
+    }];
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), w.cfg.clone());
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun (USA)", false);
+    src.candidates(&query_for(
+        db.get("gba").unwrap(),
+        &rom,
+        "Golden Sun (USA)",
+        Media::Logo,
+        &ids,
+    ))
+    .unwrap();
+    let reqs = w.server.requests();
+    assert!(reqs.iter().all(|r| !r.path.contains("eshop")));
+    assert!(
+        reqs.iter().any(|r| r.path.contains("/search/")),
+        "falls back to the name"
+    );
+}
+
+#[test]
+fn pages_are_capped_at_four_and_page_one_asks_page_param() {
+    let w = world();
+    let p1 = assets_path(SgdbFamily::Logos, &g(5248), Media::Logo, &w.cfg, 1, None);
+    assert!(p1.contains("&page=1"));
+    w.server
+        .serve_json(&format!("/sgdb{p1}"), &fixture("logos.json"));
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), w.cfg.clone());
+    let page = src.page(5248, Media::Logo, 1, None).unwrap();
+    assert!(!page.is_empty());
+    assert!(src.page(5248, Media::Logo, 4, None).is_err());
+    assert!(src
+        .page(5248, Media::Screenshot, 1, None)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn old_sgdb_search_2_entries_are_not_read() {
+    let w = world();
+    let key = format!("{}{}", w.cfg.base, search_path("golden sun"));
+    w.cache
+        .put_json(
+            "sgdb-search-2",
+            &key,
+            &serde_json::json!([{"id": 9, "name": "Golden Sun"}]),
+            None,
+        )
+        .unwrap();
+    gba_query_run(&w, Some("k")).unwrap();
+    assert_eq!(
+        w.server
+            .hits(&format!("/sgdb{}", search_path("Golden Sun"))),
+        1
+    );
+}
+
+#[test]
+fn games_lists_verified_first() {
+    let w = world();
+    w.server.serve_json(
+        &format!("/sgdb{}", search_path("Lantern Harbor")),
+        &search_json(&[
+            (31, "Lantern Harbor", false, Some(Y1994)),
+            (32, "Lantern Harbor", true, Some(Y2019)),
+        ]),
+    );
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), w.cfg.clone());
+    let games = src.games("Lantern Harbor").unwrap();
+    assert_eq!(games[0].id, 32);
+    assert_eq!(games[0].year, Some(2019));
+    assert_eq!(games[1].year, Some(1994));
 }

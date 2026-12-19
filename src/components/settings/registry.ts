@@ -198,6 +198,36 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     hint: 'settings.art.media',
   },
   {
+    id: 'setting-art-media-cover-wide',
+    section: 'art',
+    label: 'art.media.cover-wide',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-cover-square',
+    section: 'art',
+    label: 'art.media.cover-square',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-background',
+    section: 'art',
+    label: 'art.media.background',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-logo',
+    section: 'art',
+    label: 'art.media.logo',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-icon',
+    section: 'art',
+    label: 'art.media.icon',
+    hint: 'settings.art.media',
+  },
+  {
     id: 'setting-art-media-screenshot',
     section: 'art',
     label: 'art.media.screenshot',
@@ -304,6 +334,40 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     id: 'setting-matching-match-method',
     section: 'matching',
     label: 'settings.matching.method',
+  },
+  // Fuentes › SteamGridDB (art slots §8.5)
+  ...(['grids', 'heroes', 'logos', 'icons'] as const).map(
+    (f): SettingEntry => ({
+      id: `setting-sgdb-styles-${f}`,
+      section: 'sources',
+      label: `settings.sgdb.family.${f}`,
+      hint: 'settings.sgdb.styles',
+    }),
+  ),
+  {
+    id: 'setting-sgdb-animated',
+    section: 'sources',
+    label: 'settings.sgdb.animated',
+    hint: 'settings.sgdb.animatedHint',
+  },
+  {
+    id: 'setting-sgdb-nsfw',
+    section: 'sources',
+    label: 'settings.sgdb.nsfw',
+    hint: 'settings.sgdb.contentHint',
+    keywords: 'settings.keywords.nsfw',
+  },
+  {
+    id: 'setting-sgdb-humor',
+    section: 'sources',
+    label: 'settings.sgdb.humor',
+    hint: 'settings.sgdb.contentHint',
+  },
+  {
+    id: 'setting-sgdb-epilepsy',
+    section: 'sources',
+    label: 'settings.sgdb.epilepsy',
+    hint: 'settings.sgdb.contentHint',
   },
   {
     id: 'setting-matching-max-hash-mb',

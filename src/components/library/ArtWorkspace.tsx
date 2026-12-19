@@ -8,8 +8,6 @@ import {
   type ReactNode,
 } from 'react';
 
-import { CandidateImage } from '@/components/fill/CandidateImage';
-import { CandidateMeta } from '@/components/fill/CandidateMeta';
 import { Alert } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -21,7 +19,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SlotMark, type SlotState } from '@/components/ui/slot-mark';
@@ -31,7 +28,9 @@ import { useT } from '@/i18n/useT';
 import { getBackend, type Backend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import {
+  LEGACY_MEDIA,
   MEDIA,
+  type ArtMark,
   type CandidateView,
   type EntryArtUpdate,
   type EntryView,
@@ -46,9 +45,21 @@ import {
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { artMark } from '@/lib/artMarks';
 import { cn } from '@/lib/utils';
 
+import {
+  ArtGallery,
+  GallerySkeleton,
+  SgdbKeyNotice,
+  sgdbFamily,
+} from './ArtGallery';
 import { ArtThumb } from './ArtThumb';
+
+/** SteamGridDB pages a slot can show: the first and three more (D22). */
+const MAX_PAGES = 4;
+
+const isLegacy = (m: Media) => (LEGACY_MEDIA as readonly Media[]).includes(m);
 
 /** Quiet time before an automatic candidate lookup: browsing the library or
  * the slots with the arrow keys does not fire one request per step. */
@@ -63,6 +74,8 @@ interface Lookup {
   kind: ListKind;
   query: string;
   delay: number;
+  /** One SteamGridDB style only (the chips). */
+  style: string | null;
 }
 
 interface Listing {
@@ -70,7 +83,11 @@ interface Listing {
   media: Media;
   kind: ListKind;
   query: string;
+  style: string | null;
   items: CandidateView[];
+  /** SteamGridDB pages loaded so far; `done` once one came back empty. */
+  pages: number;
+  done: boolean;
 }
 
 /** A title to start a search from: the identified title, else the file
@@ -82,10 +99,11 @@ function searchTitle(state: IdentityState | undefined, name: string): string {
   return name.replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || name;
 }
 
-const SLOT_STATE: Record<'present' | 'missing' | 'unsupported', SlotState> = {
+const SLOT_STATE: Record<ArtMark, SlotState> = {
   present: 'filled',
   missing: 'missing',
   unsupported: 'unsupported',
+  kept: 'filled',
 };
 
 /**
@@ -112,18 +130,38 @@ export function ArtWorkspace({
   const overwrite = useSettingsStore(
     (s) => s.settings?.art.overwrite ?? 'never',
   );
+  const artMedia = useSettingsStore(
+    (s) => s.settings?.art.media ?? (LEGACY_MEDIA as readonly Media[]),
+  );
+  const sourceOrder = useSettingsStore((s) => s.settings?.sources.order);
+  const sgdbEnabled =
+    sourceOrder?.some((e) => e.id === 'steamgriddb' && e.enabled) ?? false;
+  const [sgdbKey, setSgdbKey] = useState<boolean | null>(null);
   const identity = useIdentityStore(
     (s) => s.byKey[identityKey(view.generation, entry.id)],
   );
   const busy = isRunning(job);
   const writable = view.profile.media;
   const canWrite = (m: Media) => writable.includes(m);
+  /** A new type the layout has no folder for: Coverly keeps it (D26). */
+  const isKept = (m: Media) => !canWrite(m) && !isLegacy(m);
+  const actionable = (m: Media) => canWrite(m) || isKept(m);
+  const markOf = (m: Media): ArtMark => artMark(entry, m);
+  const hasArt = (m: Media) => {
+    const mark = markOf(m);
+    return mark === 'present' || mark === 'kept';
+  };
+  const sgdbReady = sgdbEnabled && sgdbKey === true;
 
   const seq = useRef(0);
   const [active, setActive] = useState<Media | null>(() =>
     initialMedia !== null && writable.includes(initialMedia)
       ? initialMedia
-      : (writable.find((m) => entry.art[m] === 'missing') ??
+      : // Only a type that is on in Ajustes › Arte opens (and loads) on
+        // its own: a layout's logo or fanart folder alone asks nothing.
+        (writable.find(
+          (m) => artMedia.includes(m) && entry.art[m] === 'missing',
+        ) ??
         writable[0] ??
         null),
   );
@@ -138,6 +176,7 @@ export function ArtWorkspace({
           kind: 'entry',
           query: '',
           delay: AUTO_LOAD_DELAY_MS,
+          style: null,
         }
       : null,
   );
@@ -153,6 +192,24 @@ export function ArtWorkspace({
   const [writing, setWriting] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<BackendError | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const focusAt = useRef<number | null>(null);
+
+  // Whether SteamGridDB has its key (Integrations); unknown reads as no.
+  useEffect(() => {
+    let alive = true;
+    void getBackend()
+      .then((b) => b.sourcesInfo())
+      .then(
+        (list) =>
+          alive &&
+          setSgdbKey(list.some((i) => i.id === 'steamgriddb' && i.ready)),
+        () => alive && setSgdbKey(false),
+      );
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const query = typed ?? searchTitle(identity, entry.name);
   // A lookup waits while a fill job runs and goes out once it ends.
@@ -178,7 +235,12 @@ export function ArtWorkspace({
           const b = await getBackend();
           const items =
             lookup.kind === 'entry'
-              ? await b.entryCandidates(view.generation, entry.id, lookup.media)
+              ? await b.entryCandidates(
+                  view.generation,
+                  entry.id,
+                  lookup.media,
+                  lookup.style === null ? undefined : { style: lookup.style },
+                )
               : await b.searchEntryArt(
                   view.generation,
                   entry.id,
@@ -191,7 +253,10 @@ export function ArtWorkspace({
             media: lookup.media,
             kind: lookup.kind,
             query: lookup.query,
+            style: lookup.style,
             items,
+            pages: 1,
+            done: false,
           });
         } catch (e) {
           if (live) setError(toBackendError(e));
@@ -229,17 +294,29 @@ export function ArtWorkspace({
     if (applied) candidateRefs.current.get(applied.index)?.focus();
   }, [applied]);
 
+  // «Cargar más»: the focus goes to the first new tile.
+  useEffect(() => {
+    const at = focusAt.current;
+    if (at === null) return;
+    const el = candidateRefs.current.get(at);
+    if (el) {
+      focusAt.current = null;
+      el.focus();
+    }
+  });
+
   function startLookup(
     media: Media,
     kind: ListKind,
     q: string,
     delay: number,
+    style: string | null = null,
   ): void {
     seq.current += 1;
     setListing(null);
     setPending(null);
     setError(null);
-    setLookup({ seq: seq.current, media, kind, query: q, delay });
+    setLookup({ seq: seq.current, media, kind, query: q, delay, style });
   }
 
   /** Opens a slot and starts its lookup (held back while a job runs). */
@@ -252,14 +329,16 @@ export function ArtWorkspace({
   }
 
   function activate(m: Media) {
-    if (!canWrite(m) || m === activeRef.current) return;
+    if (!actionable(m) || m === activeRef.current) return;
     setStatus(null);
     goTo(m);
   }
 
-  /** The next writable slot still missing its image after `from`, if any. */
+  /** The next writable slot still missing its image after `from`, if any:
+   * only among the types Ajustes asks for, so applying a cover never opens
+   * a type nobody turned on. */
   function nextMissing(from: Media): Media | undefined {
-    const order = MEDIA.filter(canWrite);
+    const order = MEDIA.filter((m) => canWrite(m) && artMedia.includes(m));
     const at = order.indexOf(from);
     return [...order.slice(at + 1), ...order.slice(0, at)].find(
       (m) => entry.art[m] === 'missing',
@@ -309,9 +388,10 @@ export function ArtWorkspace({
 
   async function apply(c: CandidateView, from: Listing) {
     setPending(null);
-    const wasEmpty = entry.art[from.media] === 'missing';
-    const done =
-      from.kind === 'search'
+    const wasEmpty = markOf(from.media) === 'missing';
+    const done = isKept(from.media)
+      ? `${t('drawer.gallery.kept')}.`
+      : from.kind === 'search'
         ? t('drawer.searchUpdated', { name: c.name })
         : t('drawer.mediaUpdated', { media: mediaName(from.media) });
     const ok = await attempt(
@@ -350,7 +430,7 @@ export function ArtWorkspace({
    * to replace (with a backup). An empty slot fills at once. */
   function pick(c: CandidateView, from: Listing) {
     if (busy || writing) return;
-    if (entry.art[from.media] === 'present' && overwrite !== 'backup') {
+    if (markOf(from.media) === 'present' && overwrite !== 'backup') {
       setPending(c.index);
     } else {
       void apply(c, from);
@@ -390,17 +470,55 @@ export function ArtWorkspace({
     const media = active;
     setConfirmRemove(false);
     const ok = await attempt(
-      (b) => b.removeEntryArt(view.generation, entry.id, media),
+      (b) =>
+        // «Quitar» removes: an older choice never comes back in its place.
+        markOf(media) === 'kept'
+          ? b.clearEntryChoice(view.generation, entry.id, media, true)
+          : b.removeEntryArt(view.generation, entry.id, media),
       t('drawer.mediaRemoved', { media: mediaName(media) }),
     );
     if (ok) setApplied(null);
   }
 
-  const activeIndex = active ? MEDIA.indexOf(active) : -1;
+  async function loadMore(from: Listing) {
+    if (loadingMore || from.done || from.pages >= MAX_PAGES) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const b = await getBackend();
+      const more = await b.entryCandidates(
+        view.generation,
+        entry.id,
+        from.media,
+        {
+          page: from.pages,
+          ...(from.style === null ? {} : { style: from.style }),
+        },
+      );
+      if (seq.current !== from.seq) return;
+      if (more[0]) focusAt.current = more[0].index;
+      setListing({
+        ...from,
+        items: [...from.items, ...more],
+        pages: from.pages + 1,
+        done: more.length === 0,
+      });
+    } catch (e) {
+      setError(toBackendError(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   const shown = listing && listing.media === active ? listing : null;
 
   let body: ReactNode = null;
   if (active) {
+    const newType = !isLegacy(active);
+    const keyNotice =
+      newType && sgdbFamily(active) !== null && !sgdbReady ? (
+        <SgdbKeyNotice id={`${uid}-sgdb-key`} />
+      ) : null;
     if (loading) {
       body = (
         <>
@@ -408,11 +526,7 @@ export function ArtWorkspace({
             <Spinner size="sm" decorative />
             {t('drawer.loadingCandidates')}
           </p>
-          <div className="art-ws__grid" aria-hidden="true">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="art-ws__skeleton" />
-            ))}
-          </div>
+          <GallerySkeleton media={active} />
         </>
       );
     } else if (shown) {
@@ -420,15 +534,21 @@ export function ArtWorkspace({
         shown.kind === 'search'
           ? t('drawer.searchResults')
           : t('drawer.candidates');
+      const sgdbGroup =
+        shown.kind === 'entry' && sgdbReady && sgdbFamily(shown.media) !== null;
       body =
-        shown.items.length === 0 ? (
-          <p className="art-ws__note">
-            {shown.kind === 'search'
-              ? t('drawer.searchNone')
-              : t('drawer.noCandidates')}
-          </p>
+        shown.items.length === 0 && !sgdbGroup ? (
+          <>
+            {keyNotice}
+            <p className="art-ws__note">
+              {shown.kind === 'search'
+                ? t('drawer.searchNone')
+                : t('drawer.noCandidates')}
+            </p>
+          </>
         ) : (
           <>
+            {keyNotice}
             <div className="art-ws__listhead">
               <span className="art-ws__caption">{label}</span>
               {shown.kind === 'search' && (
@@ -445,121 +565,85 @@ export function ArtWorkspace({
                 </Button>
               )}
             </div>
-            <div role="group" aria-label={label} className="art-ws__grid">
-              {shown.items.map((c) => {
-                const isPending = pending === c.index;
-                const inUse =
-                  entry.art[shown.media] === 'present' &&
-                  applied?.seq === shown.seq &&
-                  applied.index === c.index;
-                return (
-                  <div
-                    key={c.index}
-                    className="art-ws__cell"
-                    data-pending={isPending || undefined}
-                  >
-                    <button
-                      ref={(el) => {
-                        if (el) candidateRefs.current.set(c.index, el);
-                        else candidateRefs.current.delete(c.index);
-                      }}
-                      type="button"
-                      className="candidate art-ws__candidate"
-                      aria-pressed={
-                        entry.art[shown.media] === 'present'
-                          ? isPending
-                          : undefined
-                      }
-                      disabled={busy || writing}
-                      onClick={() => pick(c, shown)}
-                    >
-                      <span
-                        className="art-ws__pic"
-                        data-wide={shown.media !== 'cover' || undefined}
-                      >
-                        <CandidateImage
-                          source={{
-                            kind: shown.kind,
-                            generation: view.generation,
-                            entryId: entry.id,
-                            media: shown.media,
-                            candidate: c.index,
-                          }}
-                          label={c.name}
-                          className={
-                            shown.media === 'cover' ? '' : 'art-thumb--wide'
-                          }
-                        />
-                      </span>
-                      <span className="art-ws__info">
-                        <span className="art-ws__name" title={c.name}>
-                          {c.name}
-                        </span>
-                        <CandidateMeta c={c} position={c.index + 1} compact />
-                        {inUse && (
-                          <Badge variant="success">{t('drawer.inUse')}</Badge>
-                        )}
-                      </span>
-                    </button>
-                    {isPending && (
-                      <div
-                        className="art-ws__confirm"
-                        role="group"
-                        aria-label={t('drawer.replaceConfirm', {
-                          name: c.name,
-                        })}
-                      >
-                        <p>{t('drawer.replaceShort')}</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          <Button
-                            ref={replaceRef}
-                            variant="primary"
-                            size="sm"
-                            onKeyDown={onConfirmKey}
-                            onClick={() => void apply(c, shown)}
-                          >
-                            {t('drawer.replace')}
-                          </Button>
-                          <Button
-                            size="sm"
-                            onKeyDown={onConfirmKey}
-                            onClick={cancelPending}
-                          >
-                            {t('drawer.cancel')}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            <ArtGallery
+              label={label}
+              kind={shown.kind}
+              generation={view.generation}
+              entryId={entry.id}
+              media={shown.media}
+              items={shown.items}
+              order={(sourceOrder ?? []).map((o) => o.id)}
+              tiles={{
+                pending,
+                inUse:
+                  applied?.seq === shown.seq && hasArt(shown.media)
+                    ? applied.index
+                    : null,
+                pressed: hasArt(shown.media),
+                kept: isKept(shown.media),
+                disabled: busy || writing,
+                candidateRef: (index, el) => {
+                  if (el) candidateRefs.current.set(index, el);
+                  else candidateRefs.current.delete(index);
+                },
+                replaceRef,
+                onPick: (c) => pick(c, shown),
+                onConfirm: (c) => void apply(c, shown),
+                onCancel: cancelPending,
+                onConfirmKey: onConfirmKey,
+              }}
+              sgdb={
+                shown.kind === 'entry'
+                  ? {
+                      ready: sgdbReady,
+                      style: shown.style,
+                      canLoadMore: !shown.done && shown.pages < MAX_PAGES,
+                      loadingMore,
+                      onStyle: (s) => {
+                        if (s === shown.style) return;
+                        startLookup(shown.media, 'entry', '', 0, s);
+                      },
+                      onLoadMore: () => void loadMore(shown),
+                      onGame: (g) => {
+                        startLookup(shown.media, 'entry', '', 0);
+                        setStatus(
+                          t('drawer.gallery.gameSet', { name: g.name }),
+                        );
+                      },
+                    }
+                  : null
+              }
+            />
           </>
         );
     } else {
       body = (
-        <Button
-          size="sm"
-          className="justify-self-start"
-          disabled={busy}
-          onClick={() => startLookup(active, 'entry', '', 0)}
-        >
-          {t('drawer.showCandidates')}
-        </Button>
+        <>
+          {keyNotice}
+          <Button
+            size="sm"
+            className="justify-self-start"
+            disabled={busy}
+            onClick={() => startLookup(active, 'entry', '', 0)}
+          >
+            {t('drawer.showCandidates')}
+          </Button>
+        </>
       );
     }
   }
 
   const panelClass = 'art-ws__panel';
-  const edge =
-    activeIndex === 0
-      ? 'start'
-      : activeIndex === MEDIA.length - 1
-        ? 'end'
-        : undefined;
+  const activeKept = active !== null && isKept(active);
+  const offline =
+    error?.code === 'network' && /steamgriddb/i.test(error.detail ?? '');
 
   return (
-    <section aria-label={t('drawer.art')} className="art-ws">
+    <section
+      aria-label={t('drawer.art')}
+      className="art-ws"
+      data-panel-section="art"
+    >
       <Tabs
         value={active ?? ''}
         onValueChange={(v) => activate(v as Media)}
@@ -567,12 +651,20 @@ export function ArtWorkspace({
       >
         <TabsList
           aria-label={t('drawer.art')}
-          className="grid grid-cols-3 gap-1 data-[orientation=horizontal]:items-stretch data-[orientation=horizontal]:gap-1 data-[orientation=horizontal]:border-b-0"
+          className="grid grid-cols-4 gap-1 data-[orientation=horizontal]:items-stretch data-[orientation=horizontal]:gap-1 data-[orientation=horizontal]:border-b-0"
         >
           {MEDIA.map((m) => {
-            const mark = entry.art[m];
-            const actionable = canWrite(m);
-            const shownMark = actionable ? mark : 'unsupported';
+            const mark = markOf(m);
+            const open = actionable(m);
+            // A legacy type the layout lacks stays unsupported; a new one is
+            // kept in Coverly (D26) and reads as such once it has an image.
+            const shownMark: ArtMark = canWrite(m)
+              ? mark
+              : mark === 'kept'
+                ? 'kept'
+                : isKept(m)
+                  ? 'missing'
+                  : 'unsupported';
             const stateId = `${uid}-state-${m}`;
             return (
               <TabsTrigger
@@ -585,21 +677,28 @@ export function ArtWorkspace({
                 data-mark={shownMark}
                 aria-label={mediaName(m)}
                 aria-describedby={stateId}
-                disabled={!actionable}
+                disabled={!open}
                 className={cn(
-                  'grid h-auto min-w-0 content-start justify-items-stretch gap-0.5 whitespace-normal rounded-lg border border-transparent px-1.5 pb-2 pt-1.5 text-left font-normal text-cr-text after:hidden',
+                  'grid h-auto min-w-0 content-start justify-items-stretch gap-0.5 whitespace-normal rounded-lg border border-transparent px-1 pb-1.5 pt-1.5 text-left font-normal text-cr-text after:hidden',
                   'hover:bg-cr-hover disabled:text-cr-text disabled:opacity-50',
-                  'data-[state=active]:z-[1] data-[state=active]:border-[color:var(--ws-edge)] data-[state=active]:border-b-[color:var(--ws-tint)] data-[state=active]:bg-[var(--ws-tint)]',
+                  'data-[state=active]:border-[color:var(--ws-edge)] data-[state=active]:bg-[var(--ws-tint)]',
                 )}
               >
-                <span className="art-ws__thumb">
-                  <ArtThumb
-                    generation={view.generation}
-                    entry={entry}
-                    media={m}
-                  />
+                <span className="art-ws__mount" aria-hidden="true">
+                  <span
+                    className="art-ws__thumb art-ws__shape"
+                    data-shape={m}
+                    data-mark={shownMark}
+                  >
+                    <ArtThumb
+                      generation={view.generation}
+                      entry={entry}
+                      media={m}
+                      placeholder=""
+                    />
+                  </span>
                 </span>
-                <span className="mt-1 text-ui font-semibold leading-tight [overflow-wrap:anywhere]">
+                <span className="mt-1 hyphens-auto text-caption font-semibold leading-tight [overflow-wrap:break-word]">
                   {mediaName(m)}
                 </span>
                 <span
@@ -607,9 +706,11 @@ export function ArtWorkspace({
                   className="flex items-center gap-1.5 text-caption leading-tight text-cr-text-secondary"
                 >
                   <SlotMark state={SLOT_STATE[shownMark]} size={11} />
-                  {actionable
-                    ? t(`art.mark.${mark}`)
-                    : t('drawer.slotUnsupported')}
+                  {shownMark === 'unsupported'
+                    ? t('drawer.slotUnsupported')
+                    : shownMark === 'kept'
+                      ? t('drawer.gallery.keptShort')
+                      : t(`art.mark.${shownMark}`)}
                 </span>
               </TabsTrigger>
             );
@@ -621,14 +722,14 @@ export function ArtWorkspace({
             <p className="art-ws__note">{t('art.mark.unsupported')}</p>
           </div>
         ) : (
-          <TabsContent value={active} className={panelClass} data-edge={edge}>
+          <TabsContent value={active} className={panelClass}>
             <div className="art-ws__head">
               <h3 className="art-ws__title">{mediaName(active)}</h3>
               <div className="flex flex-wrap gap-1.5">
                 <Button
                   ref={fileRef}
                   size="sm"
-                  disabled={busy || writing}
+                  disabled={busy || writing || activeKept}
                   onClick={() => void fromFile(active)}
                 >
                   {t('drawer.fromFile')}
@@ -636,7 +737,7 @@ export function ArtWorkspace({
                 <Button
                   ref={removeRef}
                   size="sm"
-                  disabled={busy || writing || entry.art[active] !== 'present'}
+                  disabled={busy || writing || !hasArt(active)}
                   onClick={() => setConfirmRemove(true)}
                 >
                   {t('drawer.remove')}
@@ -644,8 +745,17 @@ export function ArtWorkspace({
               </div>
             </div>
 
+            {activeKept && (
+              <p className="art-ws__note">
+                {t('drawer.gallery.noFolder', {
+                  layout: view.profile.name,
+                  media: mediaName(active).toLocaleLowerCase(),
+                })}
+              </p>
+            )}
+
             <form
-              className="flex gap-1.5"
+              className={cn('flex gap-1.5', activeKept && 'hidden')}
               role="search"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -680,7 +790,9 @@ export function ArtWorkspace({
             </p>
             {error && (
               <Alert variant="danger">
-                {t(errorKey(error.code), { detail: error.detail ?? '' })}
+                {offline
+                  ? t('drawer.gallery.offline')
+                  : t(errorKey(error.code), { detail: error.detail ?? '' })}
               </Alert>
             )}
             {body}
@@ -705,7 +817,9 @@ export function ArtWorkspace({
             <AlertDialogTitle>{t('drawer.removeTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
               {active ? `${mediaName(active)}. ` : ''}
-              {t('drawer.replaceShort')}
+              {active && markOf(active) === 'kept'
+                ? t('drawer.removeKept')
+                : t('drawer.replaceShort')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

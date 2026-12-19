@@ -789,3 +789,215 @@ fn hash_only_never_matches_by_name_when_identification_fails() {
         assert!(item.candidates[&Media::Cover].is_empty(), "{item:?}");
     }
 }
+
+/// A source whose only listing with the name is the logo one.
+struct LogoOnly;
+
+impl ArtSource for LogoOnly {
+    fn id(&self) -> &str {
+        "logo-only"
+    }
+    fn candidates(
+        &self,
+        q: &coverly_core::sources::ArtQuery,
+    ) -> Result<Vec<coverly_core::sources::Candidate>, coverly_core::sources::SourceError> {
+        Ok(vec![coverly_core::sources::Candidate {
+            source: "logo-only".into(),
+            media: q.media,
+            name: "Golden Sun (USA, Europe)".into(),
+            url: "https://example.invalid/a.png".into(),
+            fallback_url: None,
+            regions: vec![],
+            kind: MatchKind::Canonical,
+            score: 100,
+            votes: None,
+            consensus: 0,
+            ..Default::default()
+        }])
+    }
+    fn has_name(
+        &self,
+        _: &coverly_core::systems::System,
+        media: Media,
+        _: &str,
+    ) -> Result<bool, coverly_core::sources::SourceError> {
+        Ok(media == Media::Logo)
+    }
+    fn fetch(
+        &self,
+        _: &coverly_core::sources::Candidate,
+    ) -> Result<Vec<u8>, coverly_core::sources::SourceError> {
+        Ok(vec![])
+    }
+}
+
+#[test]
+fn consensus_counts_only_legacy_listings() {
+    let (lib, e) = (library(), env());
+    let s = server();
+    let db = SystemDb::builtin();
+    let profile = common::profile("anbernic-stock");
+    let scan = scan_library(lib.path(), &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &[Media::Cover]);
+    let targets = select_targets(
+        &art,
+        &TargetFilter {
+            systems: vec!["GBA".into()],
+            media: vec![Media::Cover],
+            scope: Scope::Missing,
+        },
+    );
+    let dats = DatStore::new(&e.http, &e.cache, s.base());
+    let id = Identifier::new(&e.cache, &dats, IdentifyOptions::default());
+    let src = LogoOnly;
+    let sources: Vec<&dyn ArtSource> = vec![&src];
+    let opts = GatherOptions {
+        consensus: true,
+        ..GatherOptions::default()
+    };
+    let g = gather(
+        &targets,
+        &db,
+        &sources,
+        &id,
+        &e.cache,
+        &opts,
+        &NoProgress,
+        &AtomicBool::new(false),
+    );
+    let c = &g.items[0].candidates[&Media::Cover][0];
+    assert_eq!(c.consensus, 1);
+}
+
+/// A source that counts how often it is asked.
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl ArtSource for Counting {
+    fn id(&self) -> &str {
+        "counting"
+    }
+    fn candidates(
+        &self,
+        q: &coverly_core::sources::ArtQuery,
+    ) -> Result<Vec<coverly_core::sources::Candidate>, coverly_core::sources::SourceError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(vec![coverly_core::sources::Candidate {
+            source: "counting".into(),
+            media: q.media,
+            name: format!("n{}", q.max_assets),
+            url: "https://example.invalid/a.png".into(),
+            fallback_url: None,
+            regions: vec![],
+            kind: MatchKind::Canonical,
+            score: 100,
+            votes: None,
+            consensus: 0,
+            ..Default::default()
+        }])
+    }
+    fn has_name(
+        &self,
+        _: &coverly_core::systems::System,
+        _: Media,
+        _: &str,
+    ) -> Result<bool, coverly_core::sources::SourceError> {
+        Ok(false)
+    }
+    fn fetch(
+        &self,
+        _: &coverly_core::sources::Candidate,
+    ) -> Result<Vec<u8>, coverly_core::sources::SourceError> {
+        Ok(vec![])
+    }
+}
+
+#[test]
+fn gather_key_includes_max_assets_and_pinned_game() {
+    use coverly_core::sources::{ExtId, ExtIdKind};
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (lib, e) = (library(), env());
+    let s = server();
+    let db = SystemDb::builtin();
+    let profile = common::profile("anbernic-stock");
+    let scan = scan_library(lib.path(), &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &[Media::Cover]);
+    let targets: Vec<_> = select_targets(
+        &art,
+        &TargetFilter {
+            systems: vec!["GBA".into()],
+            media: vec![Media::Cover],
+            scope: Scope::Missing,
+        },
+    )
+    .into_iter()
+    .take(1)
+    .collect();
+    let dats = DatStore::new(&e.http, &e.cache, s.base());
+    let id = Identifier::new(&e.cache, &dats, IdentifyOptions::default());
+    let src = Counting(AtomicUsize::new(0));
+    let sources: Vec<&dyn ArtSource> = vec![&src];
+    let run = |opts: &GatherOptions| {
+        gather(
+            &targets,
+            &db,
+            &sources,
+            &id,
+            &e.cache,
+            opts,
+            &NoProgress,
+            &AtomicBool::new(false),
+        )
+    };
+    let base = GatherOptions::default();
+    assert_eq!(base.max_assets, 5);
+    run(&base);
+    run(&base);
+    assert_eq!(
+        src.0.load(Ordering::SeqCst),
+        1,
+        "equal options share the entry"
+    );
+    let more = GatherOptions {
+        max_assets: 50,
+        ..GatherOptions::default()
+    };
+    let g = run(&more);
+    assert_eq!(src.0.load(Ordering::SeqCst), 2, "max_assets is in the key");
+    assert_eq!(g.items[0].candidates[&Media::Cover][0].name, "n50");
+    let mut pinned = BTreeMap::new();
+    pinned.insert(
+        targets[0].rom.path.clone(),
+        vec![ExtId {
+            kind: ExtIdKind::SteamGridDb,
+            value: "5248".into(),
+        }],
+    );
+    let with_pin = GatherOptions {
+        ext_ids: pinned,
+        ..GatherOptions::default()
+    };
+    run(&with_pin);
+    assert_eq!(
+        src.0.load(Ordering::SeqCst),
+        3,
+        "a pinned game is in the key"
+    );
+    run(&with_pin);
+    assert_eq!(src.0.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn old_candidates_3_entries_are_not_read() {
+    // A list cached under the old namespace is never read: the shape grew.
+    let e = env();
+    e.cache
+        .put_json("candidates-3", "anything", &vec!["x"], None)
+        .unwrap();
+    assert!(e
+        .cache
+        .get_json::<Vec<String>>("candidates-4", "anything")
+        .unwrap()
+        .is_none());
+    assert_eq!(coverly_core::gather::CANDIDATES_NS, "candidates-4");
+}

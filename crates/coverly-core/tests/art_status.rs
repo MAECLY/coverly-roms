@@ -515,4 +515,41 @@ mod child_slots {
         // file is not an image at all.
         assert_eq!(orphan_names(ds), ["Stray-icon.png"]);
     }
+
+    #[test]
+    fn game_icon_and_child_icon_never_mix() {
+        // The game's own icon slot (`<stem>-icon`) and a DLC's child icon
+        // (`<childstem>-icon`) share one naming rule: each is read only as
+        // its owner's art, neither is an orphan.
+        use coverly_core::art::ArtState;
+        let lib = tempfile::TempDir::new().unwrap();
+        let root = lib.path();
+        let g = "Game";
+        put(
+            root,
+            &format!("ROMS/3DS/{g}/{g}.cia"),
+            &ct::cia(BASE, true, false).head_bytes(),
+        );
+        put(
+            root,
+            &format!("ROMS/3DS/{g}/DLC/Pack.cia"),
+            &ct::cia(DLC, true, false).head_bytes(),
+        );
+        put(root, &format!("ROMS/3DS/{g}/.media/{g}-icon.png"), b"png");
+        put(
+            root,
+            &format!("ROMS/3DS/{g}/DLC/.media/Pack-icon.png"),
+            b"png",
+        );
+        let art = resolve(root, "coverly-library", &Media::ALL);
+        let ds = system(&art, "3DS");
+        assert_eq!(ds.roms.len(), 1, "{:?}", ds.roms);
+        assert_eq!(ds.roms[0].rom.children.len(), 1);
+        match &ds.roms[0].art[&Media::Icon] {
+            ArtState::Present { path } => assert!(path.ends_with("Game-icon.png"), "{path:?}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(ds.roms[0].art[&Media::Logo], ArtState::Missing);
+        assert!(orphan_names(ds).is_empty(), "{:?}", ds.orphans);
+    }
 }

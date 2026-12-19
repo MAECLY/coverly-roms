@@ -24,8 +24,10 @@ import { csvText } from '@/lib/csv';
 import type { Backend } from '../backend';
 import { BackendError } from '../errors';
 import {
+  LEGACY_MEDIA,
   MEDIA,
   REGIONS,
+  type SgdbGameView,
   type ActionKind,
   type ArtImage,
   type ArtMark,
@@ -51,6 +53,14 @@ import {
   type Region,
   type StrategyKind,
 } from '../types';
+import {
+  MOCK_STYLES,
+  mockGameId,
+  mockSgdbAssets,
+  mockSgdbGames,
+  mockShapeImage,
+  readMockSgdb,
+} from './mockGallery';
 import { labelSvg } from './svg';
 
 export const MOCK_PAUSE_DETAIL =
@@ -62,9 +72,23 @@ const FAIL_KINDS: readonly ItemErrorKind[] = [
   'name-invalid',
 ];
 
+/** A stable number per media: the legacy three keep the seeds they had
+ * before the art slots, so every mock outcome stays the same. */
+const MEDIA_SEEDS: readonly Media[] = [
+  'cover',
+  'screenshot',
+  'title',
+  'cover-wide',
+  'cover-square',
+  'background',
+  'logo',
+  'icon',
+];
+const mediaSeed = (media: Media) => MEDIA_SEEDS.indexOf(media);
+
 /** auto (7 in 10), review (2 in 10) or none, per entry and media. */
 export function mockClass(id: number, media: Media): ActionKind {
-  const k = (id + MEDIA.indexOf(media)) % 10;
+  const k = (id + mediaSeed(media)) % 10;
   return k < 7 ? 'auto' : k < 9 ? 'review' : 'none';
 }
 
@@ -159,7 +183,7 @@ function candidatesFor(
 ) {
   const t = mockTitle(e.name);
   const action = mockClass(e.id, media);
-  const variant = (e.id + MEDIA.indexOf(media)) % 10 === 8;
+  const variant = (e.id + mediaSeed(media)) % 10 === 8;
   const candidates: CandidateView[] =
     action === 'auto'
       ? [
@@ -258,6 +282,8 @@ export interface MockJobsHost {
   ): void;
   /** An organise apply runs: fills refuse to start (Rust's manual guard). */
   organizing?(): boolean;
+  /** «Incluir imágenes animadas» is on (Fuentes › SteamGridDB). */
+  sgdbAnimated?(): boolean;
 }
 
 export interface MockJobsOptions {
@@ -291,6 +317,9 @@ type JobsApi = Pick<
   | 'entrySearchArt'
   | 'setEntryArtFromSearch'
   | 'clearIdentityOverride'
+  | 'sgdbGames'
+  | 'setSgdbGame'
+  | 'clearEntryChoice'
 > & {
   readonly exports: MockExport[];
   /** A fill job an update must wait for (Rust `job_blocks_update`). */
@@ -358,7 +387,14 @@ export function createMockJobs(
     id: number;
     media: Media;
     candidates: CandidateView[];
+    /** Listed against a slot the layout lacks (D26): kept, never written. */
+    kept?: boolean;
+    pages?: number;
   } | null = null;
+  /** The SteamGridDB game the user picked, by ROM. */
+  const sgdbPicks = new Map<string, SgdbGameView>();
+  /** The pins of each ROM and slot (only whether one exists, for undo). */
+  const pins = new Map<string, number>();
   let searches: {
     generation: number;
     id: number;
@@ -473,7 +509,7 @@ export function createMockJobs(
     mark: ArtMark,
   ): EntryArtUpdate | null {
     if (!art) return null;
-    journal.changes.push({ id, media, before: art[media] });
+    journal.changes.push({ id, media, before: art[media] ?? 'unsupported' });
     const update = { id, art: { ...art, [media]: mark } };
     if (host.current()?.generation === generation) host.patch([update]);
     return update;
@@ -903,35 +939,102 @@ export function createMockJobs(
     onJobProgress: (cb) => listen(progress, cb),
     onJobChanged: (cb) => listen(changed, cb),
     onEntriesUpdated: (cb) => listen(updated, cb),
-    async entryCandidates(generation, id, media) {
+    async entryCandidates(generation, id, media, opts) {
       notRunning();
       const e = entry(generation, id);
-      if (!library(generation).profile.media.includes(media)) {
+      const view = library(generation);
+      const kept = !view.profile.media.includes(media);
+      if (kept && (LEGACY_MEDIA as readonly Media[]).includes(media)) {
         throw new BackendError(
           'bad-request',
           'this layout cannot store that media',
         );
       }
+      if (
+        opts?.style !== undefined &&
+        !Object.values(MOCK_STYLES).some((l) => l.includes(opts.style!))
+      ) {
+        throw new BackendError(
+          'bad-request',
+          `unknown style \`${opts.style}\``,
+        );
+      }
+      const scenario = readMockSgdb();
+      const sgdbOn = host.sgdbReady() && scenario !== 'no-key';
+      if (sgdbOn && scenario === 'offline') {
+        throw new BackendError('network', 'steamgriddb: offline');
+      }
+      const game = sgdbPicks.get(romKey(generation, id))?.id ?? mockGameId(e);
+      const animated = host.sgdbAnimated?.() ?? false;
+      const page = opts?.page ?? 0;
+      if (page > 0) {
+        if (page > 3) throw new BackendError('bad-request', 'no more pages');
+        const listed = picked(generation, id, media);
+        const more =
+          sgdbOn && scenario !== 'empty'
+            ? mockSgdbAssets(
+                e,
+                media,
+                page,
+                opts?.style,
+                listed.length,
+                false,
+                game,
+              )
+            : [];
+        picks!.candidates = [...listed, ...more];
+        picks!.pages = Math.max(picks!.pages ?? 1, page + 1);
+        await host.tick();
+        return more.map((c) => ({ ...c }));
+      }
       const t = mockTitle(e.name);
-      const candidates = [
-        cand(0, `${t} (USA)`, ['usa'], 'canonical', 100),
-        cand(1, `${t} (Europe)`, ['europe'], 'title-exact', 95),
-        cand(2, `${t} (Japan)`, ['japan'], 'fuzzy', 80),
-        // SteamGridDB has covers only (D35); listed after libretro.
-        ...(media === 'cover' && host.sgdbReady() ? grids(e) : []),
-      ].map((c, index) => ({ ...c, index }));
+      const legacy = (LEGACY_MEDIA as readonly Media[]).includes(media);
+      const libretro =
+        legacy || media === 'logo'
+          ? [
+              cand(0, `${t} (USA)`, ['usa'], 'canonical', 100),
+              cand(1, `${t} (Europe)`, ['europe'], 'title-exact', 95),
+              ...(legacy
+                ? [cand(2, `${t} (Japan)`, ['japan'], 'fuzzy', 80)]
+                : []),
+            ]
+          : [];
+      const sgdb =
+        !sgdbOn || scenario === 'empty'
+          ? []
+          : media === 'cover' && opts?.style === undefined
+            ? grids(e)
+            : legacy && media !== 'cover'
+              ? []
+              : mockSgdbAssets(e, media, 0, opts?.style, 0, animated, game);
+      // SteamGridDB comes first for the new types (it is their source).
+      const ordered = legacy ? [...libretro, ...sgdb] : [...sgdb, ...libretro];
+      const candidates = ordered.map((c, index) => ({ ...c, index }));
       // Like Rust: the plan's reason on index 0 (canonical beat a title match).
-      candidates[0]!.reason = { why: 'better-match' };
-      picks = { generation, id, media, candidates };
+      if (candidates[0]) candidates[0].reason = { why: 'better-match' };
+      picks = { generation, id, media, candidates, kept, pages: 1 };
       await host.tick();
       return candidates.map((c) => ({ ...c }));
     },
-    async entryCandidateArt(generation, id, media, candidate) {
+    async entryCandidateArt(generation, id, media, candidate, thumb, animated) {
       entry(generation, id);
       const c = picked(generation, id, media)[candidate];
       if (!c)
         throw new BackendError('bad-request', `no candidate ${candidate}`);
-      return svgImage(c.name, media, (id * 31 + candidate * 97) % 360);
+      const hue = (id * 31 + candidate * 97) % 360;
+      if (
+        (LEGACY_MEDIA as readonly Media[]).includes(media) &&
+        c.source !== 'steamgriddb'
+      ) {
+        return svgImage(c.name, media, hue);
+      }
+      const label = c.style ? `${c.name} · ${c.style}` : c.name;
+      return mockShapeImage(
+        label,
+        media,
+        hue,
+        !thumb && animated === true && c.animated === true,
+      );
     },
     async setEntryArt(generation, id, media, candidate) {
       notRunning();
@@ -940,10 +1043,90 @@ export function createMockJobs(
       if (!picked(generation, id, media)[candidate]) {
         throw new BackendError('bad-request', `no candidate ${candidate}`);
       }
+      const key = `${romKey(generation, id)}|${media}`;
+      pins.set(key, (pins.get(key) ?? 0) + 1);
+      const art = entry(generation, id).art;
+      if (picks?.kept) {
+        // Kept in Coverly (D26): no journal, nothing written in the library.
+        const update = { id, art: { ...art, [media]: 'kept' as const } };
+        if (host.current()?.generation === generation) host.patch([update]);
+        await host.tick();
+        return [update];
+      }
       const journal = newJournal(view.root);
       journal.complete = true;
-      const art = entry(generation, id).art;
       return merged([write(journal, generation, art, id, media, 'present')]);
+    },
+    async sgdbGames(generation, id, query) {
+      notRunning();
+      const e = entry(generation, id);
+      if (!host.sgdbReady() || readMockSgdb() === 'no-key') return [];
+      if (readMockSgdb() === 'offline') {
+        throw new BackendError('network', 'steamgriddb: offline');
+      }
+      const current =
+        sgdbPicks.get(romKey(generation, id))?.id ?? mockGameId(e);
+      await host.tick();
+      return mockSgdbGames(e, query, current);
+    },
+    async setSgdbGame(generation, id, game) {
+      notRunning();
+      const e = entry(generation, id);
+      const key = romKey(generation, id);
+      if (game === null) {
+        sgdbPicks.delete(key);
+        return null;
+      }
+      let picked: SgdbGameView | undefined;
+      if ('steam' in game) {
+        if (!/^\d{1,10}$/.test(game.steam)) {
+          throw new BackendError(
+            'bad-request',
+            'a Steam app id is 1 to 10 digits',
+          );
+        }
+        picked = {
+          id: 700000 + Number(game.steam.slice(-5)),
+          name: `${mockTitle(e.name)} (Steam ${game.steam})`,
+          year: 2012,
+          verified: true,
+          current: true,
+        };
+      } else {
+        picked = mockSgdbGames(e, undefined, game.id).find(
+          (g) => g.id === game.id,
+        ) ?? {
+          id: game.id,
+          name: mockTitle(e.name),
+          year: null,
+          verified: false,
+          current: true,
+        };
+      }
+      const stored = { ...picked, current: true };
+      sgdbPicks.set(key, stored);
+      await host.tick();
+      return stored;
+    },
+    async clearEntryChoice(generation, id, media, forget) {
+      notRunning();
+      const key = `${romKey(generation, id)}|${media}`;
+      const n = forget ? 0 : (pins.get(key) ?? 0);
+      const art = entry(generation, id).art;
+      let next = { ...art };
+      if (n <= 1) {
+        pins.delete(key);
+        // The last pin of a kept slot goes: nothing is kept any more.
+        if (art[media] === 'kept') {
+          const { [media]: _gone, ...rest } = next;
+          next = rest as typeof art;
+        }
+      } else {
+        pins.set(key, n - 1);
+      }
+      const update = { id, art: next };
+      if (host.current()?.generation === generation) host.patch([update]);
+      return [update];
     },
     manualIdentity(generation, id) {
       return manual.get(romKey(generation, id)) ?? null;
@@ -1037,7 +1220,7 @@ export function createMockJobs(
               e.name,
               e.size,
               iso(e.mtime),
-              ...media.map((m) => e.art[m]),
+              ...media.map((m) => e.art[m] ?? 'unsupported'),
             ];
           }),
         ];

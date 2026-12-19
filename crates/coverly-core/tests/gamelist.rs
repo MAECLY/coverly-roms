@@ -468,3 +468,56 @@ fn remove_games_takes_the_entry_and_its_line_only() {
         "<gameList><game><path>./b.gb</path></game></gameList>"
     );
 }
+
+#[test]
+fn marquee_and_fanart_tags_only_when_written() {
+    let game = GameArt {
+        rom: "./Zelda.sfc".into(),
+        name: "Zelda".into(),
+        art: vec![
+            (Media::Cover, "./images/Zelda-image.png".into()),
+            (Media::Logo, "./images/Zelda-marquee.png".into()),
+        ],
+    };
+    let out = merge(None, &[game], false, &no).unwrap().unwrap();
+    assert!(
+        out.contains("<image>./images/Zelda-image.png</image>"),
+        "{out}"
+    );
+    assert!(
+        out.contains("<marquee>./images/Zelda-marquee.png</marquee>"),
+        "{out}"
+    );
+    assert!(!out.contains("<fanart>"), "{out}");
+
+    // A fanart another tool wrote is kept when no background is written,
+    // and a background adds its own tag.
+    let existing = "<gameList><game><path>./A.sfc</path><fanart>./images/other-fanart.png</fanart></game></gameList>";
+    let game = GameArt {
+        rom: "./A.sfc".into(),
+        name: "A".into(),
+        art: vec![(Media::Logo, "./images/A-marquee.png".into())],
+    };
+    let out = merge(Some(existing), &[game], false, &yes)
+        .unwrap()
+        .unwrap();
+    assert!(
+        out.contains("<fanart>./images/other-fanart.png</fanart>"),
+        "{out}"
+    );
+    assert!(
+        out.contains("<marquee>./images/A-marquee.png</marquee>"),
+        "{out}"
+    );
+    let game = GameArt {
+        rom: "./B.sfc".into(),
+        name: "B".into(),
+        art: vec![(Media::Background, "./images/B-fanart.png".into())],
+    };
+    let out = merge(None, &[game], false, &no).unwrap().unwrap();
+    assert!(
+        out.contains("<fanart>./images/B-fanart.png</fanart>"),
+        "{out}"
+    );
+    assert!(!out.contains("<marquee>"), "{out}");
+}

@@ -19,6 +19,7 @@ import type {
   RecentLibrary,
   ScanProgress,
 } from '../types';
+import { LEGACY_MEDIA } from '../types';
 import {
   addonDetails,
   addonViewsHuge,
@@ -66,6 +67,7 @@ import {
   readMockUpdateScenario,
   type MockUpdateScenario,
 } from './mockUpdates';
+import { mockShapeImage } from './mockGallery';
 import { escapeXml } from './svg';
 import { RETROARCH_SYSTEMS } from '../../lib/emulators';
 
@@ -273,6 +275,21 @@ const png = (template: string) => ({
   format: 'png' as const,
   max_width: null,
   max_height: null,
+});
+
+/** A new slot's own box (`Media::default_box`, art slots spec D3). */
+const BOXES = {
+  'cover-wide': [920, 430],
+  'cover-square': [1024, 1024],
+  background: [1920, 1080],
+  logo: [800, 400],
+  icon: [256, 256],
+} as const;
+const boxed = (media: keyof typeof BOXES, template: string) => ({
+  template,
+  format: 'png' as const,
+  max_width: BOXES[media][0],
+  max_height: BOXES[media][1],
 });
 
 /** `SYSTEM_FOLDERS` of `profiles/builtin.rs`: the folder each frontend
@@ -566,6 +583,14 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         title: png(
           '{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png',
         ),
+        logo: boxed(
+          'logo',
+          '{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png',
+        ),
+        background: boxed(
+          'background',
+          '{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png',
+        ),
       },
     },
     builtin: true,
@@ -588,6 +613,11 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         cover: png('{system_dir}/images/{stem}-image.png'),
         screenshot: png('{system_dir}/images/{stem}-screenshot.png'),
         title: png('{system_dir}/images/{stem}-titleshot.png'),
+        logo: boxed('logo', '{system_dir}/images/{stem}-marquee.png'),
+        background: boxed(
+          'background',
+          '{system_dir}/images/{stem}-fanart.png',
+        ),
       },
     },
     builtin: true,
@@ -613,6 +643,10 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         title: png(
           '{root}/thumbnails/{libretro}/Named_Titles/{libretro_stem}.png',
         ),
+        logo: boxed(
+          'logo',
+          '{root}/thumbnails/{libretro}/Named_Logos/{libretro_stem}.png',
+        ),
       },
     },
     builtin: true,
@@ -632,6 +666,20 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         cover: png('{system_dir}/{rel_dir}/.media/{stem}.png'),
         screenshot: png('{system_dir}/{rel_dir}/.media/{stem}-screenshot.png'),
         title: png('{system_dir}/{rel_dir}/.media/{stem}-title.png'),
+        'cover-wide': boxed(
+          'cover-wide',
+          '{system_dir}/{rel_dir}/.media/{stem}-wide.png',
+        ),
+        'cover-square': boxed(
+          'cover-square',
+          '{system_dir}/{rel_dir}/.media/{stem}-square.png',
+        ),
+        background: boxed(
+          'background',
+          '{system_dir}/{rel_dir}/.media/{stem}-background.png',
+        ),
+        logo: boxed('logo', '{system_dir}/{rel_dir}/.media/{stem}-logo.png'),
+        icon: boxed('icon', '{system_dir}/{rel_dir}/.media/{stem}-icon.png'),
       },
     },
     builtin: true,
@@ -694,6 +742,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       sgdbReady: () => settings.isSourceReady('steamgriddb'),
       sgdbRefused: () => settings.isSourceRefused('steamgriddb'),
       sgdbMissing: () => settings.isSourceMissingKey('steamgriddb'),
+      sgdbAnimated: () => settings.current().sources.steamgriddb.animated,
       noteTroubles: (troubles, answered) =>
         settings.noteTroubles(troubles, answered),
       organizing: () => organize.isApplying() || dedupe.isDedupeApplying(),
@@ -1027,10 +1076,21 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         throw new BackendError('bad-request', `${first.field} is not valid`);
       return { ignored_dirs: out.settings.library.ignored_dirs };
     },
-    async readArt(gen, id, media) {
+    async readArt(gen, id, media, still) {
       const e = entryOf(gen, id);
-      if (e.art[media] !== 'present') {
+      const mark = e.art[media];
+      if (mark !== 'present' && mark !== 'kept') {
         throw new BackendError('art-missing', media);
+      }
+      if (!(LEGACY_MEDIA as readonly Media[]).includes(media)) {
+        return mockShapeImage(
+          e.name,
+          media,
+          (e.id * 47) % 360,
+          !still &&
+            settings.current().sources.steamgriddb.animated &&
+            mark === 'kept',
+        );
       }
       return {
         bytes: new TextEncoder().encode(mockArtSvg(e, media)),

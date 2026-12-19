@@ -573,11 +573,7 @@ mod tests {
             size: 1_048_576,
             mtime: 1_700_000_000,
             regions: vec![Region::Usa],
-            art: ArtMarks {
-                cover: ArtMark::Present,
-                screenshot: ArtMark::Unsupported,
-                title: ArtMark::Unsupported,
-            },
+            art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
             content: GameContent::default(),
         };
         assert_eq!(

@@ -825,3 +825,30 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Evidencia de la revisión:** `make check` (Rust 4071 pasan, 0 fallan; 209 archivos, 2832 tests); CLI contra `/Volumes/TinyExt/Roms` y `/Volumes/TinyExt/ROMs-Downloaded` solo lectura (listados con tamaño, mtime e inodo idénticos antes y después); en copias `cp -RXp` bajo `target/lib-verify`: una segunda importación mientras otra copia se rechaza, una importación matada con `kill -9` queda `paused` con su trabajo, y los orígenes de las copias no cambian; 0 archivos `._*`.
 - **Capturas finales:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-a/final/`.
 - **Pendiente de Miguel:** Q1–Q6 de la spec y las líneas NEEDS-OWNER del PR; probar en Windows real.
+
+### 2026-12-18 — Bloque 3.1, tanda 1: huecos de arte nuevos y SteamGridDB completo ([PR #68](https://github.com/MAECLY/coverly-roms/pull/68))
+
+- **Qué entra:**
+  - cinco huecos nuevos en `Media` (portada ancha, portada cuadrada, fondo, logo e icono), cada uno con su límite; apagados por defecto en Ajustes › Arte;
+  - SteamGridDB completo: `/grids` vertical, ancho y cuadrado, `/heroes`, `/logos` e `/icons`, estilos preferidos, animadas con su propio límite (24 MB), filtros de adultos, humor y epilepsia, desempate por `verified` y fecha, y búsqueda por id exacto (`/{tipo}/steam/{appid}`) cuando se conoce;
+  - galería en la ficha con una pestaña por forma, «No es este juego», «Cargar más» y estilos; logo sobre el fondo en la cabecera; portada ancha en Detalles;
+  - la elección sobrevive a reescaneos y a Organizar (`art-choices.json` en los datos de la app);
+  - ES-DE escribe `marquees/` y `fanart/`; Batocera y Knulli `-marquee` y `-fanart`; RetroArch `Named_Logos/`; los demás perfiles no cambian.
+- **Correcciones de la revisión (mismo PR):**
+  - el hover de una animada pide los bytes originales y se mueve de verdad;
+  - una id de Steam solo se acepta como `steam:620` o enlace de la tienda; un número suelto es siempre de SteamGridDB;
+  - escribir con «Buscar por título» olvida la elección fijada, y deshacer una escritura de la galería quita su elección;
+  - Organizar y su deshacer leen y mueven las elecciones y las identidades manuales en la carpeta de datos de la app, no en la de copias (con ubicación de copias propia se perdían);
+  - «Cargar más» ya no bloquea las miniaturas ni las elecciones mientras espera a la red; cada cambio de `art-choices.json` va de uno en uno y elegir el juego de SteamGridDB toma el turno de escritura;
+  - los rellenos ya no piden animadas (nunca las eligen): solo la galería;
+  - las animadas se decodifican con su límite de 24 MB al escribir o previsualizar;
+  - el hueco único de una portátil toma el tamaño del diseño aunque sea la portada cuadrada;
+  - Ajustes: «Mostrar contenido para adultos», «Mostrar imágenes de humor», «Mostrar imágenes que pueden provocar crisis epilépticas», y la pista dice que desactivado las oculta;
+  - las fichas de libretro y ScreenScraper muestran nombre, región y puntuación;
+  - «Quitar» en un hueco guardado en Coverly lo quita de verdad, con su propio texto, en vez de traer una elección anterior;
+  - la ficha solo abre sola un tipo activo en Ajustes › Arte (un logo vacío de ES-DE ya no carga SteamGridDB al abrir);
+  - el aviso del primer fotograma está conectado y se quitaron las claves de texto sin uso;
+  - el mock de ES-DE tiene sus huecos de logo y fondo.
+- **Evidencia:** `make check` (Rust 4153 pasan, 0 fallan; Vitest 212 archivos, 2875 tests); `impeccable detect` sin hallazgos. Datos reales en solo lectura: `coverly organize /Volumes/TinyExt/Roms --dry-run --offline` con la caché y los datos en `target/`; listado de `/Volumes/TinyExt/Roms` (1543 entradas, mtime y tamaño) idéntico antes y después. Sobre una copia `cp -RXp` en `target/realcheck`: Organizar a ES-DE, deshacer, `audit` con logo, fondo e icono y simulación de `fill --media logo,background`; 0 archivos `._*`. `~/Documents/ROMS` no existe en este equipo. Sin clave de SteamGridDB en el llavero: las llamadas reales siguen con las respuestas grabadas.
+- **Capturas finales:** `/private/tmp/claude-501/s/115731894289/scratchpad/art-slots/final/` (galería de logo y de fondo y Ajustes › Fuentes; es/en, claro/oscuro, 1440×900 y 900×700).
+- **Pendiente de Miguel:** las preguntas del PR (términos de SteamGridDB, tipos nuevos apagados por defecto, plataforma `eshop`, `splash/` de muOS, recorte de los heroes).

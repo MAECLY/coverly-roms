@@ -17,11 +17,11 @@ import { MOCK_ADDONS } from '@/ipc/mock/addonViewsFixture';
 import { FIXTURE_NOW, generateLibrary } from '@/ipc/mock/fixture';
 import { createMockBackend, MOCK_LIBRARIES } from '@/ipc/mock/mockBackend';
 import {
-  MEDIA,
+  LEGACY_MEDIA,
   REGIONS,
   type EntryView,
   type LibraryView,
-  type Media,
+  type LegacyMedia as Media,
 } from '@/ipc/types';
 import { clearArtCache } from '@/lib/artCache';
 import { buildGames } from '@/lib/games';
@@ -57,7 +57,7 @@ function Harness({
   const { ordered: entries, sections } = groupEntries(input, groupBy, {
     systems: big.systems,
     regionOrder: REGIONS,
-    artMedia: MEDIA,
+    artMedia: LEGACY_MEDIA,
   });
   return (
     <I18nProvider locale="en">
@@ -204,6 +204,16 @@ describe('GalleryView', () => {
     expect(
       screen.getByRole('img', { name: `${entry.name}, No screenshot` }),
     ).toBeInTheDocument();
+  });
+
+  it('tabs_stay_the_legacy_three', () => {
+    const entry = big.entries[0]!;
+    render(<Harness entries={[entry]} initial={entry.id} />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Cover',
+      'Screenshot',
+      'Title screen',
+    ]);
   });
 
   it('moves with ←/→ and ignores ↑/↓', async () => {

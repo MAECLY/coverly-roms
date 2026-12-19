@@ -105,6 +105,7 @@ fn apply(plan: &OrganizePlan, data: &Path) -> OrganizeReport {
     apply_organize(
         plan,
         &ApplyEnv {
+            overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),

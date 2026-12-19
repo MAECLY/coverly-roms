@@ -16,6 +16,9 @@ import {
   CREDENTIAL_KEYS,
   EXTRAS_CATEGORIES,
   KEY_CHECKS,
+  MEDIA,
+  type ArtMarks,
+  type SgdbGameView,
   type AddFinishedEventWire,
   type AddPlanView,
   type AddProgressEvent,
@@ -332,6 +335,29 @@ const CANDIDATE_KEYS = [
   'origin',
   'reason',
 ] as const;
+/** Art slots D22: optional, left out by Rust when empty. */
+const CANDIDATE_GALLERY_KEYS = [
+  'has_thumb',
+  'style',
+  'size',
+  'animated',
+  'author',
+  'language',
+] as const;
+const CANDIDATE_ALL_KEYS = [
+  ...CANDIDATE_KEYS,
+  ...CANDIDATE_GALLERY_KEYS,
+] as const;
+const ART_MARK_KEYS = ['cover', 'screenshot', 'title'] as const;
+const ART_MARK_ALL_KEYS = [
+  ...ART_MARK_KEYS,
+  'cover-wide',
+  'cover-square',
+  'background',
+  'logo',
+  'icon',
+] as const;
+const SGDB_GAME_KEYS = ['id', 'name', 'year', 'verified', 'current'] as const;
 const JOB_PROGRESS_KEYS = ['job', 'phase', 'done', 'total', 'label'] as const;
 const UPDATED_KEYS = ['generation', 'entries'] as const;
 const UNDO_KEYS = ['job', 'removed', 'restored', 'kept', 'entries'] as const;
@@ -804,8 +830,30 @@ const checks: [string, readonly string[], object][] = [
   ],
   [
     'CandidateView',
-    CANDIDATE_KEYS satisfies AllKeys<CandidateView, typeof CANDIDATE_KEYS>,
+    CANDIDATE_KEYS satisfies AllKeys<
+      Omit<CandidateView, (typeof CANDIDATE_GALLERY_KEYS)[number]>,
+      typeof CANDIDATE_KEYS
+    >,
     sample.job_item.candidates[0]!,
+  ],
+  [
+    'CandidateView (gallery)',
+    CANDIDATE_ALL_KEYS satisfies AllKeys<
+      CandidateView,
+      typeof CANDIDATE_ALL_KEYS
+    >,
+    sample.gallery_candidate,
+  ],
+  [
+    'ArtMarks (every slot)',
+    ART_MARK_ALL_KEYS satisfies AllKeys<ArtMarks, typeof ART_MARK_ALL_KEYS>,
+    sample.art_marks_all,
+  ],
+  ['ArtMarks (legacy)', ART_MARK_KEYS, sample.art_marks_legacy],
+  [
+    'SgdbGameView',
+    SGDB_GAME_KEYS satisfies AllKeys<SgdbGameView, typeof SGDB_GAME_KEYS>,
+    sample.sgdb_game,
   ],
   [
     'JobProgressEvent',
@@ -2698,5 +2746,14 @@ describe('extras contract (part D)', () => {
     expect(new Set(cases.flatMap((c) => c.refused ?? []))).toEqual(
       new Set(['empty', 'too-long', 'too-many']),
     );
+  });
+});
+
+describe('art slots requests', () => {
+  it('candidate options, game picks and the eight media', () => {
+    expect(requests.candidate_opts).toEqual({ page: 1, style: 'white' });
+    expect(requests.sgdb_game_pick_id).toEqual({ id: 5248 });
+    expect(requests.sgdb_game_pick_steam).toEqual({ steam: '620' });
+    expect(requests.art_media).toEqual([...MEDIA]);
   });
 });

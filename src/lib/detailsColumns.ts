@@ -228,6 +228,26 @@ export function widthOf(col: DetailsColumn): number {
   return col.width ?? COLUMN_DEFS[col.id].defaultWidth;
 }
 
+/** The thumb column's width when the user never dragged it: a wide cover
+ * needs room (art slots D15). */
+export function thumbWidth(thumb: 'cover' | 'wide', density: Density): number {
+  if (thumb === 'cover') return COLUMN_DEFS.thumb.defaultWidth;
+  return density === 'compact' ? 52 : 72;
+}
+
+/** Columns as drawn: the thumb follows the thumbnail shape unless resized. */
+export function withThumbWidth(
+  cols: readonly DetailsColumn[],
+  thumb: 'cover' | 'wide',
+  density: Density,
+): DetailsColumn[] {
+  return cols.map((c) =>
+    c.id === 'thumb' && c.width === undefined && thumb === 'wide'
+      ? { ...c, width: thumbWidth(thumb, density) }
+      : c,
+  );
+}
+
 /** CSS `grid-template-columns`: fixed widths, the name takes what is left. */
 export function gridTemplate(cols: readonly DetailsColumn[]): string {
   return cols

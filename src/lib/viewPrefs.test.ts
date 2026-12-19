@@ -49,6 +49,7 @@ describe('view prefs', () => {
       shelfAddons: 'behind',
       childSlots: true,
       contentColumns: false,
+      thumb: 'cover',
     });
   });
 
@@ -232,5 +233,19 @@ describe('view prefs', () => {
     expect(readPrefsFile(bad).last).toEqual(DEFAULT_PREFS);
     expect(() => writePrefsFile(bad, readPrefsFile(bad))).not.toThrow();
     expect(() => writePrefsFile(undefined, readPrefsFile(bad))).not.toThrow();
+  });
+});
+
+describe('art pref with the art slots', () => {
+  it('thumb_pref_sanitises_unknown_to_cover', () => {
+    expect(sanitisePrefs({ thumb: 'wide' }).thumb).toBe('wide');
+    expect(sanitisePrefs({ thumb: 'cover-wide' }).thumb).toBe('cover');
+    expect(sanitisePrefs({}).thumb).toBe('cover');
+  });
+
+  it('art_pref_accepts_only_legacy_media', () => {
+    expect(sanitisePrefs({ art: 'logo' }).art).toBe('cover');
+    expect(sanitisePrefs({ art: 'cover-wide' }).art).toBe('cover');
+    expect(sanitisePrefs({ art: 'title' }).art).toBe('title');
   });
 });

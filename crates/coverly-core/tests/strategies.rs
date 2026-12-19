@@ -18,6 +18,7 @@ fn c(source: &str, name: &str, regions: &[Region], kind: MatchKind, score: u8) -
         votes: None,
         consensus: 0,
         origin: None,
+        ..Default::default()
     }
 }
 

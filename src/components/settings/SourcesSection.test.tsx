@@ -222,3 +222,66 @@ describe('sources: the order only', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('sources: the SteamGridDB group (art slots §8.5)', () => {
+  it('sgdb_styles_reorder_and_patch_the_list', async () => {
+    const panel = await open();
+    const covers = within(panel).getByRole('group', { name: 'Covers' });
+    await userEvent.click(
+      within(covers).getByRole('button', { name: 'Add Minimal' }),
+    );
+    await userEvent.click(
+      within(covers).getByRole('button', { name: 'Add Alternate' }),
+    );
+    await waitFor(async () =>
+      expect((await saved()).sources.steamgriddb.styles.grids).toEqual([
+        'material',
+        'alternate',
+      ]),
+    );
+    await userEvent.click(
+      within(covers).getByRole('button', { name: 'Move Alternate up' }),
+    );
+    await waitFor(async () =>
+      expect((await saved()).sources.steamgriddb.styles.grids).toEqual([
+        'alternate',
+        'material',
+      ]),
+    );
+    await userEvent.click(
+      within(covers).getByRole('button', { name: 'Remove Minimal' }),
+    );
+    await waitFor(async () =>
+      expect((await saved()).sources.steamgriddb.styles.grids).toEqual([
+        'alternate',
+      ]),
+    );
+  });
+
+  it('animated_and_three_filters_off_by_default_and_patch', async () => {
+    const panel = await open();
+    for (const name of [
+      'Include animated images',
+      'Show adult content',
+      'Show humor images',
+      'Show images that may cause seizures',
+    ]) {
+      expect(within(panel).getByRole('switch', { name })).not.toBeChecked();
+    }
+    await userEvent.click(
+      within(panel).getByRole('switch', { name: 'Include animated images' }),
+    );
+    await userEvent.click(
+      within(panel).getByRole('switch', { name: 'Show humor images' }),
+    );
+    await waitFor(async () => {
+      const s = (await saved()).sources.steamgriddb;
+      expect([s.animated, s.humor, s.nsfw, s.epilepsy]).toEqual([
+        true,
+        true,
+        false,
+        false,
+      ]);
+    });
+  });
+});

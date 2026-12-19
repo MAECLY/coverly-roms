@@ -49,6 +49,13 @@ pub struct AuditArgs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub(crate) enum MediaArg {
     Cover,
+    #[value(name = "cover-wide")]
+    CoverWide,
+    #[value(name = "cover-square")]
+    CoverSquare,
+    Background,
+    Logo,
+    Icon,
     Screenshot,
     Title,
 }
@@ -57,6 +64,11 @@ impl From<MediaArg> for Media {
     fn from(m: MediaArg) -> Media {
         match m {
             MediaArg::Cover => Media::Cover,
+            MediaArg::CoverWide => Media::CoverWide,
+            MediaArg::CoverSquare => Media::CoverSquare,
+            MediaArg::Background => Media::Background,
+            MediaArg::Logo => Media::Logo,
+            MediaArg::Icon => Media::Icon,
             MediaArg::Screenshot => Media::Screenshot,
             MediaArg::Title => Media::Title,
         }

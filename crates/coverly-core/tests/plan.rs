@@ -44,6 +44,7 @@ fn cand(name: &str, kind: MatchKind, score: u8) -> Candidate {
         votes: None,
         consensus: 0,
         origin: None,
+        ..Default::default()
     }
 }
 

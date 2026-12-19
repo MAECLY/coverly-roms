@@ -323,6 +323,11 @@ pub struct JobMeta {
     /// The library import this organise job carries out (library spec
     /// D23), if any.
     pub import: Option<crate::organize::ImportTag>,
+    /// Where the manual identities and art choices the job rekeys live,
+    /// when not in the job data folder (the app keeps them in its own
+    /// data folder, apart from a custom backup location): undo puts them
+    /// back there. `None` = the job data folder.
+    pub overrides_dir: Option<PathBuf>,
 }
 
 /// One line of a job journal. Fields added after the first format are all
@@ -348,6 +353,10 @@ enum Line {
         /// The library import this job carries out (library spec D23).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         import: Option<crate::organize::ImportTag>,
+        /// Where the identities and art choices the job rekeyed live,
+        /// when not in the job data folder.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        overrides_dir: Option<PathBuf>,
     },
     Entry {
         target: PathBuf,
@@ -396,6 +405,12 @@ enum Op {
     },
     /// A manual-override entry keyed by `from` was rekeyed to `to`.
     OverrideMoved {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    /// The art choices keyed by `from` were rekeyed to `to` (art slots
+    /// spec §6.4). Not readable by v0.5.x.
+    ChoiceMoved {
         from: PathBuf,
         to: PathBuf,
     },
@@ -603,6 +618,7 @@ impl Writer {
             created_roots: meta.created_roots,
             extra_roots: writer.extra_roots.iter().map(|(_, c)| c.clone()).collect(),
             import: meta.import,
+            overrides_dir: meta.overrides_dir,
         };
         writer.append(&header)?;
         Ok(writer)
@@ -908,6 +924,28 @@ impl Writer {
             ErrorKind::DirectoryNotEmpty => WriteError::NotEmpty(dir.clone()),
             _ => map_io(e, &dir),
         })?;
+        self.changes += 1;
+        Ok(())
+    }
+
+    /// Journals that the art choices keyed by `from` are about to be
+    /// rekeyed to `to`, so undo puts them back.
+    pub fn record_choice_moved(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.append_entry(
+            to.to_path_buf(),
+            Op::ChoiceMoved {
+                from: from.to_path_buf(),
+                to: to.to_path_buf(),
+            },
+            None,
+            None,
+            item,
+        )?;
         self.changes += 1;
         Ok(())
     }
@@ -1991,6 +2029,7 @@ fn undo_journal(
         source_root,
         created_roots,
         extra_roots,
+        overrides_dir,
         ..
     } = header
     else {
@@ -2041,10 +2080,11 @@ fn undo_journal(
         root: &root,
         source_root: &source_root,
         extra_roots: &extra_roots,
-        data_dir,
+        overrides_dir: overrides_dir.as_deref().unwrap_or(data_dir),
         job: &journal.job,
         counter: 0,
         overrides: Vec::new(),
+        choices: Vec::new(),
         lost_archives: Default::default(),
         lost_items: Default::default(),
         settled_temps: Default::default(),
@@ -2130,6 +2170,7 @@ fn undo_journal(
                 | Op::DirCreated
                 | Op::DirMoved { .. }
                 | Op::OverrideMoved { .. }
+                | Op::ChoiceMoved { .. }
                 | Op::Extracted { .. }
                 | Op::RolledBack { .. }
                 | Op::ArchiveTrash { .. }
@@ -2143,6 +2184,7 @@ fn undo_journal(
         }
     }
     undo_organize::restore_overrides(&mut ctx)?;
+    undo_organize::restore_choices(&mut ctx)?;
     // Target folders apply created before the job began (D19): last, once
     // everything the job put in them is gone.
     undo_organize::remove_created_roots(&ctx, &created_roots, &mut report);

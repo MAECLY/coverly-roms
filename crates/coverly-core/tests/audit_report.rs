@@ -29,13 +29,14 @@ fn fixture() -> tempfile::TempDir {
     lib
 }
 
+/// The audit with the CLI default media (`cover,screenshot,title`).
 fn report(root: &Path) -> AuditReport {
     build_report(
         root,
         &profile("anbernic-stock"),
         &SystemDb::builtin(),
         &ScanOptions::default(),
-        &Media::ALL,
+        &Media::LEGACY,
     )
 }
 
@@ -82,7 +83,7 @@ fn report_totals() {
     assert_eq!(totals.missing.get(&Media::Cover), Some(&3));
     assert_eq!(totals.complete, 1, "only Zelda has every supported media");
     assert_eq!(totals.orphans, 1, "Old Game.png");
-    assert_eq!(report.media, Media::ALL.to_vec());
+    assert_eq!(report.media, Media::LEGACY.to_vec());
 }
 
 #[test]

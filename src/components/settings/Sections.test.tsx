@@ -8,6 +8,7 @@ import { setBackend } from '@/ipc/backend';
 import { BackendError } from '@/ipc/errors';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
+import { MEDIA } from '@/ipc/types';
 import { DEFAULT_REGION_ORDER } from '@/lib/fill';
 import { resetLibraryStore } from '@/stores/libraryStore';
 import {
@@ -127,6 +128,43 @@ describe('settings sections', () => {
     await userEvent.clear(height);
     await userEvent.tab();
     expect((await saved()).art.max_size['onion']).toBeUndefined();
+  });
+
+  it('eight_media_checkboxes_in_d1_order_with_hint', async () => {
+    const panel = await open('art');
+    const group = within(panel).getByRole('group', {
+      name: 'Art to fill',
+    });
+    expect(
+      within(group)
+        .getAllByRole('checkbox')
+        .map((c) => c.getAttribute('id')),
+    ).toEqual(MEDIA.map((m) => `setting-art-media-${m}`));
+    expect(
+      within(group).getByText(
+        'Only written to layouts with a folder for that type; for the others, Coverly keeps your choice and shows it in the game panel.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('choosing_cover_square_as_single_slot_also_activates_it', async () => {
+    await open('art');
+    const select = screen.getByRole('combobox', {
+      name: 'Image for single-slot layouts',
+    });
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => (o as HTMLOptionElement).value),
+    ).toEqual(['cover', 'cover-square', 'screenshot', 'title']);
+    const spy = vi.spyOn(backend, 'updateSettings');
+    await userEvent.selectOptions(select, 'cover-square');
+    expect(spy).toHaveBeenCalledWith({
+      art: {
+        single_slot_media: 'cover-square',
+        media: ['cover', 'cover-square', 'screenshot', 'title'],
+      },
+    });
   });
 
   it('art: a size that is not a number is refused and a reset empties the row', async () => {

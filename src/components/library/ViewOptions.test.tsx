@@ -10,11 +10,18 @@ import { useViewStore } from '@/stores/viewStore';
 import { ViewOptions } from './ViewOptions';
 
 type Control =
-  'size' | 'density' | 'art' | 'group' | 'sort' | 'columns' | 'inspector';
+  | 'size'
+  | 'density'
+  | 'thumb'
+  | 'art'
+  | 'group'
+  | 'sort'
+  | 'columns'
+  | 'inspector';
 
 const EXPECTED: Record<ViewId, Control[]> = {
   covers: ['size', 'art', 'group', 'sort', 'inspector'],
-  details: ['density', 'group', 'columns', 'inspector'],
+  details: ['density', 'thumb', 'group', 'columns', 'inspector'],
   columns: ['sort'],
   gallery: ['group', 'sort'],
   mounts: ['group', 'sort', 'inspector'],
@@ -40,6 +47,7 @@ function present(dialog: HTMLElement): Control[] {
   if (q.queryByRole('slider', { name: 'Size' })) found.push('size');
   if (q.queryByRole('radiogroup', { name: 'Row density' }))
     found.push('density');
+  if (q.queryByRole('radiogroup', { name: 'Thumbnail' })) found.push('thumb');
   if (q.queryByRole('radiogroup', { name: 'Art shown' })) found.push('art');
   if (q.queryByRole('combobox', { name: 'Group by' })) found.push('group');
   if (q.queryByRole('combobox', { name: 'Sort by' })) found.push('sort');
@@ -73,6 +81,14 @@ describe('ViewOptions', () => {
     const { user, dialog } = await open('details');
     await user.click(within(dialog).getByRole('radio', { name: 'Compact' }));
     expect(useViewStore.getState().prefs.density).toBe('compact');
+  });
+
+  it('details_offers_thumbnail_radio', async () => {
+    const { user, dialog } = await open('details');
+    const group = within(dialog).getByRole('radiogroup', { name: 'Thumbnail' });
+    expect(within(group).getByRole('radio', { name: 'Cover' })).toBeChecked();
+    await user.click(within(group).getByRole('radio', { name: 'Wide cover' }));
+    expect(useViewStore.getState().prefs.thumb).toBe('wide');
   });
 
   it('sets the art shown', async () => {

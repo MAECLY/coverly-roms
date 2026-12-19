@@ -10,6 +10,8 @@ const STATE: Record<ArtMark, SlotState> = {
   present: 'filled',
   missing: 'missing',
   unsupported: 'unsupported',
+  // Coverly holds the image: shown as present (D20).
+  kept: 'filled',
 };
 
 export function ArtStatusIcon({

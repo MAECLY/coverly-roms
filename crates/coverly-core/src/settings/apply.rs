@@ -9,7 +9,7 @@ use crate::image::Fit;
 use crate::jobs::ApplyOptions;
 use crate::matching::{default_region_order, parse_region_order};
 use crate::net::{NetConfig, ProxyMode};
-use crate::profiles::{ImageFormat, Profile};
+use crate::profiles::{ImageFormat, Media, Profile};
 use crate::scan::ScanOptions;
 use crate::write::OverwritePolicy;
 
@@ -77,6 +77,7 @@ impl Settings {
                 .map(|e| e.id.clone())
                 .collect(),
             index_ttl_secs: i64::from(self.network.index_refresh_hours) * 3600,
+            sgdb: self.sources.steamgriddb.clone(),
             ..FillSettings::default()
         }
     }
@@ -85,9 +86,30 @@ impl Settings {
     /// layout holds `single_slot_media`; the output format (unless the
     /// layout fixes it) and the per-profile max size override the slots.
     /// Idempotent.
+    /// `base` plus, for one of the new media the layout lacks, the
+    /// `coverly-library` slot of that media (D26): used only to list and
+    /// preview candidates, never to write (a choice for it is kept in the
+    /// choice store instead).
+    pub fn kept_profile(&self, base: &Profile, media: Media) -> Profile {
+        let mut p = base.clone();
+        if media.is_legacy() || p.slots.contains_key(&media) {
+            return p;
+        }
+        let library = crate::profiles::builtin_profiles()
+            .into_iter()
+            .find(|b| b.id == crate::profiles::LIBRARY_PROFILE_ID);
+        if let Some(slot) = library.and_then(|l| l.slots.get(&media).cloned()) {
+            p.slots.insert(media, slot);
+        }
+        p
+    }
+
     pub fn art_profile(&self, base: &Profile) -> Profile {
         let mut p = base.clone();
-        if p.slots.len() == 1 {
+        // A handheld's one slot is the layout's cover box, whatever media
+        // it shows (cover or square cover).
+        let single = p.slots.len() == 1;
+        if single {
             let slot = p.slots.drain().next().map(|(_, slot)| slot);
             if let Some(slot) = slot {
                 p.slots.insert(self.art.single_slot_media, slot);
@@ -99,13 +121,29 @@ impl Settings {
             (false, OutputFormat::Jpg) => Some(ImageFormat::Jpg),
         };
         let size = self.art.max_size.get(&p.id).map(|m| (m.width, m.height));
-        for slot in p.slots.values_mut() {
-            if let Some(f) = format {
-                slot.format = f;
-                slot.template = with_extension(&slot.template, f);
+        for (media, slot) in p.slots.iter_mut() {
+            // Logos and icons carry transparency: always PNG (D7).
+            let f = if media.needs_alpha() {
+                Some(ImageFormat::Png)
+            } else {
+                format
+            };
+            if let Some(f) = f {
+                if !(p.fixed_format && f != slot.format) {
+                    slot.format = f;
+                    slot.template = with_extension(&slot.template, f);
+                }
             }
-            if size.is_some() {
-                slot.max_size = size;
+            // The per-profile size is a cover box: only the legacy three
+            // and a handheld's one slot take it; the new slots keep their
+            // own (D3, D7). That one slot keeps the layout's box (none =
+            // the image's size), never a default one.
+            if media.is_legacy() || single {
+                if size.is_some() {
+                    slot.max_size = size;
+                }
+            } else if slot.max_size.is_none() {
+                slot.max_size = media.default_box();
             }
         }
         p
@@ -117,6 +155,15 @@ impl Settings {
             Fit::Contain
         } else {
             Fit::Stretch
+        }
+    }
+
+    /// How images of `media` fit the slot box: backgrounds, logos and icons
+    /// are never stretched (D7), the rest follow "keep aspect".
+    pub fn fit_for(&self, media: Media) -> Fit {
+        match media {
+            Media::Background | Media::Logo | Media::Icon => Fit::Contain,
+            _ => self.fit(),
         }
     }
 

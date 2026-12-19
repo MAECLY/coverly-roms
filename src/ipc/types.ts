@@ -10,15 +10,52 @@ import type { BackendError, ErrorCode } from './errors';
 
 export * from './dedupeTypes';
 
-export type Media = 'cover' | 'screenshot' | 'title';
-export const MEDIA: readonly Media[] = ['cover', 'screenshot', 'title'];
+/** Art slots; the serde names of `profiles::Media` (a wire contract). */
+export type Media =
+  | 'cover'
+  | 'cover-wide'
+  | 'cover-square'
+  | 'background'
+  | 'logo'
+  | 'icon'
+  | 'screenshot'
+  | 'title';
+/** Every slot in display order (art slots spec D1): the panel, Ajustes,
+ * the profile editor and the art cache use it. */
+export const MEDIA: readonly Media[] = [
+  'cover',
+  'cover-wide',
+  'cover-square',
+  'background',
+  'logo',
+  'icon',
+  'screenshot',
+  'title',
+];
+/** The three slots the views know (Galería, Estanterías, filters, Huecos
+ * de arte): those views look exactly as before the art slots (D27). */
+export type LegacyMedia = 'cover' | 'screenshot' | 'title';
+export const LEGACY_MEDIA: readonly LegacyMedia[] = [
+  'cover',
+  'screenshot',
+  'title',
+];
 
-export type ArtMark = 'present' | 'missing' | 'unsupported';
+/** `kept`: Coverly holds a chosen image for a slot the layout has no
+ * folder for (D20). */
+export type ArtMark = 'present' | 'missing' | 'unsupported' | 'kept';
 
+/** The legacy three always; a new slot only when the layout has it or
+ * Coverly keeps a choice for it (read them with `artMark`). */
 export interface ArtMarks {
   cover: ArtMark;
   screenshot: ArtMark;
   title: ArtMark;
+  'cover-wide'?: ArtMark;
+  'cover-square'?: ArtMark;
+  background?: ArtMark;
+  logo?: ArtMark;
+  icon?: ArtMark;
 }
 
 export type Region =
@@ -494,6 +531,39 @@ export interface CandidateView {
   origin: string | null;
   /** Why it was chosen: only on index 0 of a plan item. */
   reason: PickReason | null;
+  /** The source has a small preview (`entryCandidateArt(…, thumb)`). The
+   * gallery fields below are left out when empty. */
+  has_thumb?: boolean;
+  /** SteamGridDB style (`official`, `blurred`…). */
+  style?: string;
+  /** `[width, height]` the source reports. */
+  size?: [number, number];
+  animated?: boolean;
+  /** The uploader's display name (SteamGridDB). */
+  author?: string;
+  /** ISO 639-1 language of a logo. */
+  language?: string;
+}
+
+/** Options of `entryCandidates` (art slots D22). */
+export interface CandidateOpts {
+  /** 1–3: one more SteamGridDB page; only the new candidates come back. */
+  page?: number;
+  /** One SteamGridDB style only. */
+  style?: string;
+}
+
+/** The game the user says a ROM is («No es este juego»). */
+export type SgdbGamePick = { id: number } | { steam: string };
+
+/** A SteamGridDB game as the gallery lists it. */
+export interface SgdbGameView {
+  id: number;
+  name: string;
+  year: number | null;
+  verified: boolean;
+  /** The game the images come from now. */
+  current: boolean;
 }
 
 export interface Votes {
@@ -681,6 +751,30 @@ export interface SourceEntry {
   enabled: boolean;
 }
 
+/** SteamGridDB style names per asset family (art slots spec D13). */
+export const SGDB_STYLES = {
+  grids: ['alternate', 'blurred', 'white_logo', 'material', 'no_logo'],
+  heroes: ['alternate', 'blurred', 'material'],
+  logos: ['official', 'white', 'black', 'custom'],
+  icons: ['official', 'custom'],
+} as const;
+export type SgdbFamily = keyof typeof SGDB_STYLES;
+
+/** What SteamGridDB is asked for (`sources.steamgriddb`, spec D25). */
+export interface SgdbSettings {
+  /** Preferred first; a preference, never a filter. */
+  styles: {
+    grids: string[];
+    heroes: string[];
+    logos: string[];
+    icons: string[];
+  };
+  animated: boolean;
+  nsfw: boolean;
+  humor: boolean;
+  epilepsy: boolean;
+}
+
 export interface Settings {
   version: number;
   general: {
@@ -720,7 +814,7 @@ export interface Settings {
     match_method: MatchMethod;
     max_hash_mb: number;
   };
-  sources: { order: SourceEntry[] };
+  sources: { order: SourceEntry[]; steamgriddb: SgdbSettings };
   network: {
     concurrency: number;
     timeout_secs: number;

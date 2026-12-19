@@ -693,7 +693,14 @@ impl Ctx<'_, '_> {
                     }
                 },
             };
-            let img = match process_image(&bytes, &spec, &self.opts.image_limits) {
+            // An animated pick downloads up to its own cap (D12): its first
+            // frame decodes within that cap, not the still one.
+            let limits = if c.animated {
+                crate::art::choices::animated_limits(&self.opts.image_limits)
+            } else {
+                self.opts.image_limits
+            };
+            let img = match process_image(&bytes, &spec, &limits) {
                 Ok(img) => img,
                 Err(e) => {
                     last = (ItemErrorKind::Decode, decode_message(c, &e));

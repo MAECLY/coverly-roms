@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::model::{MaxSize, RecentLibrary, Settings, SourceEntry, SETTINGS_VERSION};
 use super::validate::FieldErrorCode;
 use crate::profiles::custom::ProfileRename;
+use crate::profiles::Media;
 
 pub const SETTINGS_FILE: &str = "settings.json";
 /// The M3 file holding ignored folders and recents (migrated once).
@@ -338,6 +339,10 @@ fn parse_tolerant(text: &str, known: &[String], renames: &[ProfileRename]) -> Op
                     }
                 }
                 note(&mut fixed, "organize.folder_names");
+            } else if e.field.starts_with("sources.steamgriddb.") {
+                // One bad style list: only that list goes.
+                reset_path(&mut settings, &e.field);
+                note(&mut fixed, &e.field);
             } else if e.field.starts_with("catalogs.") {
                 // Catalogue settings are one level deeper: only the leaf.
                 reset_path(&mut settings, &e.field);
@@ -387,6 +392,16 @@ fn keep_good_entries(group: &str, field: &str, value: &Value) -> (Value, bool) {
             let good: Vec<Value> = items
                 .iter()
                 .filter(|v| serde_json::from_value::<RecentLibrary>((*v).clone()).is_ok())
+                .cloned()
+                .collect();
+            let dropped = good.len() != items.len();
+            (Value::Array(good), dropped)
+        }
+        ("art", "media", Value::Array(items)) => {
+            // A name this version does not know (a newer slot) goes alone.
+            let good: Vec<Value> = items
+                .iter()
+                .filter(|v| serde_json::from_value::<Media>((*v).clone()).is_ok())
                 .cloned()
                 .collect();
             let dropped = good.len() != items.len();

@@ -735,3 +735,429 @@ fn a_manual_pick_writes_to_the_rom_name_and_undo_removes_it() {
     undo_last(w.data.path()).unwrap();
     assert!(!w.img(RUSH).exists());
 }
+
+#[test]
+fn saved_legacy_media_never_writes_new_slots() {
+    // An ES-DE card with a logo folder in the layout, libretro listing a
+    // logo for the game, and saved settings that only ask for the legacy
+    // three: the plan never holds a logo item.
+    let lib = TempDir::new().unwrap();
+    let r = lib.path();
+    common::write(r, &format!("ROMs/gba/{SUN}.gba"), "golden-sun-bytes");
+    let w = world();
+    w.server
+        .serve_libretro_index(GBA, "Named_Logos", &["Golden Sun (USA, Europe).png"]);
+    let mut profile = common::profile("esde");
+    profile.slots.insert(
+        Media::Logo,
+        coverly_core::profiles::MediaSlot {
+            template: "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png".into(),
+            format: coverly_core::profiles::ImageFormat::Png,
+            max_size: Media::Logo.default_box(),
+        },
+    );
+    let settings = coverly_core::settings::Settings::default();
+    let fill = FillSettings {
+        sources: vec!["libretro".into()],
+        ..settings.fill_settings()
+    };
+    assert_eq!(fill.media, Media::LEGACY.to_vec());
+    let db = SystemDb::builtin();
+    let scan = scan_library(r, &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &Media::ALL);
+    let plan = w.env().plan(
+        r,
+        &profile,
+        &db,
+        &art,
+        &fill,
+        &NoProgress,
+        &AtomicBool::new(false),
+    );
+    assert!(!plan.items.is_empty());
+    assert!(plan.items.iter().all(|i| i.media != Media::Logo));
+}
+
+// --- Art slots: pinned choices and slots the layout lacks (Task 10) ---
+
+use coverly_core::art::choices::{ArtChoice, ArtChoices, CHOICES_FILE};
+use coverly_core::gather::Scope;
+use coverly_core::matching::PickReason;
+use coverly_core::sources::Candidate;
+
+fn plan_with(w: &World, media: &[Media], scope: Scope, profile_id: &str) -> Plan {
+    let profile = common::profile(profile_id);
+    let db = SystemDb::builtin();
+    let scan = scan_library(w.lib.path(), &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &Media::ALL);
+    w.env().plan(
+        w.lib.path(),
+        &profile,
+        &db,
+        &art,
+        &FillSettings {
+            media: media.to_vec(),
+            scope,
+            ..FillSettings::default()
+        },
+        &NoProgress,
+        &AtomicBool::new(false),
+    )
+}
+
+fn sun_rom(w: &World) -> PathBuf {
+    w.lib.path().join(format!("ROMS/GBA/{SUN}.gba"))
+}
+
+/// Pins the Japanese cover (not the one the plan picks) for Golden Sun.
+fn pin_japan(w: &World) -> String {
+    let p = w.plan();
+    let item = &p.items[at(&p, SUN)];
+    let PlanAction::Auto { alternatives, .. } = &item.action else {
+        panic!("{:?}", item.action)
+    };
+    let japan = alternatives
+        .iter()
+        .find(|c| c.name.contains("Japan"))
+        .expect("the Japanese cover is an alternative")
+        .clone();
+    let path = w.data.path().join(CHOICES_FILE);
+    let mut c = ArtChoices::load_for_update(&path);
+    c.pin(
+        &sun_rom(w),
+        Media::Cover,
+        ArtChoice {
+            source: japan.source.clone(),
+            url: japan.url.clone(),
+            chosen_at: 1,
+            ..ArtChoice::default()
+        },
+    );
+    c.save(&path).unwrap();
+    japan.url
+}
+
+#[test]
+fn pinned_choice_wins_in_scope_all() {
+    let w = world();
+    let url = pin_japan(&w);
+    let p = plan_with(&w, &[Media::Cover], Scope::All, "anbernic-stock");
+    let item = &p.items[at(&p, SUN)];
+    let PlanAction::Auto {
+        chosen,
+        confidence,
+        alternatives,
+    } = &item.action
+    else {
+        panic!("{:?}", item.action)
+    };
+    assert_eq!(chosen.url, url);
+    assert_eq!(*confidence, 1.0);
+    assert!(alternatives.is_empty());
+    assert_eq!(item.reason, Some(PickReason::User));
+    // The plan writes it.
+    let report = w
+        .env()
+        .apply(
+            &p,
+            &common::profile("anbernic-stock"),
+            &ApplyOptions::default(),
+            &NoProgress,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert!(report
+        .items
+        .iter()
+        .any(|i| matches!(&i.status, ItemStatus::Filled { name, .. } if name == SUN)));
+    let (wd, _) = probe_dimensions(&fs::read(w.img(SUN)).unwrap()).unwrap();
+    assert!(wd <= 250);
+}
+
+#[test]
+fn pinned_choice_does_not_overwrite_in_scope_missing() {
+    let w = world();
+    pin_japan(&w);
+    common::write(w.lib.path(), &format!("ROMS/GBA/Imgs/{SUN}.png"), "mine");
+    let p = plan_with(&w, &[Media::Cover], Scope::Missing, "anbernic-stock");
+    assert!(
+        p.items.iter().all(|i| i.stem != SUN),
+        "existing art is kept"
+    );
+    assert_eq!(fs::read_to_string(w.img(SUN)).unwrap(), "mine");
+}
+
+#[test]
+fn kept_choice_for_a_missing_slot_writes_nothing() {
+    let w = world();
+    let path = w.data.path().join(CHOICES_FILE);
+    let mut c = ArtChoices::default();
+    c.pin(
+        &sun_rom(&w),
+        Media::Logo,
+        ArtChoice {
+            source: "libretro".into(),
+            url: w.server.url("/logo.png"),
+            sha1: Some("0123456789abcdef0123456789abcdef01234567".into()),
+            ext: Some("png".into()),
+            chosen_at: 1,
+            ..ArtChoice::default()
+        },
+    );
+    c.save(&path).unwrap();
+    let before = common::tree(w.lib.path());
+    let p = plan_with(
+        &w,
+        &[Media::Cover, Media::Logo],
+        Scope::All,
+        "anbernic-stock",
+    );
+    assert!(p.items.iter().all(|i| i.media != Media::Logo));
+    w.env()
+        .apply(
+            &p,
+            &common::profile("anbernic-stock"),
+            &ApplyOptions::default(),
+            &NoProgress,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    let after = common::tree(w.lib.path());
+    assert!(
+        after.keys().all(|k| !k.join("/").contains("logo")),
+        "{:?}",
+        after.keys()
+    );
+    assert!(after.len() >= before.len());
+}
+
+fn logo_candidate(w: &World, thumb: Option<String>) -> Candidate {
+    w.server.mock(
+        "/art/logo.png",
+        coverly_core::net::testing::MockResponse::ok(png_bytes(1600, 800))
+            .header("Content-Type", "image/png"),
+    );
+    Candidate {
+        source: "libretro".into(),
+        media: Media::Logo,
+        name: SUN.into(),
+        url: w.server.url("/art/logo.png"),
+        thumb_url: thumb,
+        ..Candidate::default()
+    }
+}
+
+#[test]
+fn preview_without_a_slot_uses_the_default_box() {
+    let w = world();
+    let c = logo_candidate(&w, None);
+    let img = w
+        .env()
+        .candidate_image(&common::profile("anbernic-stock"), &c)
+        .unwrap();
+    assert!(
+        img.width <= 800 && img.height <= 400,
+        "{}x{}",
+        img.width,
+        img.height
+    );
+    assert_eq!(&img.bytes[..8], b"\x89PNG\r\n\x1a\n");
+    // A legacy media the layout lacks is still refused.
+    let shot = Candidate {
+        media: Media::Screenshot,
+        ..c
+    };
+    assert!(matches!(
+        w.env()
+            .candidate_image(&common::profile("anbernic-stock"), &shot),
+        Err(ArtError::NoSlot)
+    ));
+}
+
+#[test]
+fn kept_profile_plan_never_creates_the_virtual_path() {
+    let w = world();
+    w.server
+        .serve_libretro_index(GBA, "Named_Logos", &["Golden Sun (USA, Europe).png"]);
+    w.server.serve_libretro_image(
+        GBA,
+        "Named_Logos",
+        "Golden Sun (USA, Europe).png",
+        png_bytes(800, 300),
+    );
+    let settings = coverly_core::settings::Settings::default();
+    let base = common::profile("anbernic-stock");
+    let kept = settings.kept_profile(&base, Media::Logo);
+    assert!(kept.slots.contains_key(&Media::Logo));
+    assert_eq!(
+        settings.kept_profile(&base, Media::Screenshot).slots.len(),
+        base.slots.len(),
+        "legacy media get no virtual slot"
+    );
+    let before = common::tree(w.lib.path());
+    let db = SystemDb::builtin();
+    let scan = scan_library(w.lib.path(), &kept, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &kept, &db, &[Media::Logo]);
+    let p = w.env().plan(
+        w.lib.path(),
+        &kept,
+        &db,
+        &art,
+        &FillSettings {
+            media: vec![Media::Logo],
+            ..FillSettings::default()
+        },
+        &NoProgress,
+        &AtomicBool::new(false),
+    );
+    let item = p
+        .items
+        .iter()
+        .find(|i| i.stem == SUN && i.media == Media::Logo)
+        .expect("listed against the virtual slot");
+    assert!(item.target.to_string_lossy().contains(".media"));
+    assert!(!item.target.exists());
+    assert_eq!(common::tree(w.lib.path()), before);
+}
+
+#[test]
+fn thumb_falls_back_to_the_full_image() {
+    let w = world();
+    let c = logo_candidate(&w, Some(w.server.url("/art/missing-thumb.png")));
+    let img = w.env().thumb_image(&c).unwrap();
+    assert!(img.width <= 512 && img.height <= 512);
+    assert_eq!(w.server.hits("/art/logo.png"), 1);
+    // A working thumbnail is used instead of the full image.
+    w.server.mock(
+        "/art/thumb.png",
+        coverly_core::net::testing::MockResponse::ok(png_bytes(64, 32))
+            .header("Content-Type", "image/png"),
+    );
+    let c2 = Candidate {
+        url: w.server.url("/art/other.png"),
+        thumb_url: Some(w.server.url("/art/thumb.png")),
+        ..c
+    };
+    let img = w.env().thumb_image(&c2).unwrap();
+    assert_eq!((img.width, img.height), (64, 32));
+    assert_eq!(w.server.hits("/art/other.png"), 0);
+}
+
+/// A two-frame 6×4 GIF: red, then blue.
+fn animated_gif() -> Vec<u8> {
+    use image::codecs::gif::GifEncoder;
+    use image::{Delay, Frame, Rgba, RgbaImage};
+    let mut out = Vec::new();
+    {
+        let mut enc = GifEncoder::new(&mut out);
+        for px in [Rgba([255, 0, 0, 255]), Rgba([0, 0, 255, 255])] {
+            enc.encode_frame(Frame::from_parts(
+                RgbaImage::from_pixel(6, 4, px),
+                0,
+                0,
+                Delay::from_numer_denom_ms(100, 1),
+            ))
+            .unwrap();
+        }
+    }
+    out
+}
+
+fn animated_candidate(w: &World, media: Media) -> Candidate {
+    w.server.mock(
+        "/art/moving.gif",
+        coverly_core::net::testing::MockResponse::ok(animated_gif())
+            .header("Content-Type", "image/gif"),
+    );
+    Candidate {
+        source: "libretro".into(),
+        media,
+        name: SUN.into(),
+        url: w.server.url("/art/moving.gif"),
+        animated: true,
+        ..Candidate::default()
+    }
+}
+
+#[test]
+fn keeping_an_animated_pick_keeps_the_original_and_a_still() {
+    let w = world();
+    let dir = w.data.path().join(coverly_core::art::choices::CHOICES_DIR);
+    let kept = w
+        .env()
+        .keep_candidate(&dir, &animated_candidate(&w, Media::Background))
+        .unwrap();
+    assert_eq!(kept.ext.as_deref(), Some("gif"));
+    assert!(kept.animated);
+    let sha1 = kept.sha1.unwrap();
+    assert_eq!(
+        fs::read(dir.join(format!("{sha1}.gif"))).unwrap(),
+        animated_gif()
+    );
+    assert!(dir.join(format!("{sha1}.still.png")).is_file());
+}
+
+#[test]
+fn layout_gets_the_still() {
+    let w = world();
+    let profile = common::profile("anbernic-stock");
+    let system_dir = w.lib.path().join("ROMS/GBA");
+    let rel = std::path::PathBuf::from(format!("{RUSH}.gba"));
+    let rom = coverly_core::fill::RomRef {
+        system_id: "gba",
+        folder: "GBA",
+        system_dir: &system_dir,
+        rel_path: &rel,
+        stem: RUSH,
+    };
+    let c = animated_candidate(&w, Media::Cover);
+    let report = w
+        .env()
+        .apply_candidate(
+            w.lib.path(),
+            &profile,
+            &rom,
+            Media::Cover,
+            &w.img(RUSH),
+            &c,
+            &ManualOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(report.filled, 1, "{report:?}");
+    let written = fs::read(w.img(RUSH)).unwrap();
+    assert_eq!(
+        image::guess_format(&written).unwrap(),
+        image::ImageFormat::Png,
+        "a frontend folder gets a still"
+    );
+    assert_eq!(
+        coverly_core::art::choices::sniff_animated(&written),
+        None,
+        "never the animation"
+    );
+}
+
+#[test]
+fn the_gallery_gets_an_animated_original_as_served() {
+    let w = world();
+    let c = animated_candidate(&w, Media::Logo);
+    // The hover preview plays: the original bytes, not a re-encoded still.
+    let moving = w.env().animated_original(&c).unwrap().expect("animated");
+    assert_eq!(moving, animated_gif());
+    // A still candidate (or bytes that do not move) gets none.
+    let still = Candidate {
+        animated: false,
+        ..c.clone()
+    };
+    assert!(w.env().animated_original(&still).unwrap().is_none());
+    w.server.mock(
+        "/art/flat.png",
+        coverly_core::net::testing::MockResponse::ok(coverly_core::net::testing::png_bytes(8, 8))
+            .header("Content-Type", "image/png"),
+    );
+    let flat = Candidate {
+        url: w.server.url("/art/flat.png"),
+        ..c
+    };
+    assert!(w.env().animated_original(&flat).unwrap().is_none());
+}

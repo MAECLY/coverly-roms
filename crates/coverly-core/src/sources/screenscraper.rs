@@ -37,8 +37,18 @@ const MAX_NAME_CHARS: usize = 200;
 const MAX_THREADS: u64 = 6;
 // Keys carry the base, the system and the request parameters (never a
 // credential), so another server or ROM never reuses an answer.
-const NS_GAME: &str = "ss-game-1";
-const MEDIA_TYPES: [&str; 4] = ["box-2D", "flyer", "ss", "sstitle"];
+// 2: the game keeps wheels, fanart and steamgrid media (art slots D6).
+const NS_GAME: &str = "ss-game-2";
+const MEDIA_TYPES: [&str; 8] = [
+    "box-2D",
+    "flyer",
+    "ss",
+    "sstitle",
+    "wheel-hd",
+    "wheel",
+    "fanart",
+    "steamgrid",
+];
 /// Bodies `mediaJeu.php` sends instead of an image.
 const NO_IMAGE_BODIES: [&[u8]; 4] = [b"NOMEDIA", b"CRCOK", b"MD5OK", b"SHA1OK"];
 /// Query values: everything but unreserved characters is percent-encoded.
@@ -66,13 +76,25 @@ impl Default for SsConfig {
 }
 
 /// The ScreenScraper media type for a Coverly media: arcade covers, and
-/// those of the arcade family (Type X), are flyers.
-pub fn media_type(media: Media, arcade: bool) -> &'static str {
+/// those of the arcade family (Type X), are flyers. `None` for a media
+/// ScreenScraper is not asked for (no request is made).
+pub fn media_type(media: Media, arcade: bool) -> Option<&'static str> {
+    media_types(media, arcade).first().copied()
+}
+
+/// Every ScreenScraper media type for a Coverly media, preferred first:
+/// the first one the game has is used (a logo is `wheel-hd`, else
+/// `wheel`). Empty when ScreenScraper is not asked for it.
+pub fn media_types(media: Media, arcade: bool) -> &'static [&'static str] {
     match media {
-        Media::Cover if arcade => "flyer",
-        Media::Cover => "box-2D",
-        Media::Screenshot => "ss",
-        Media::Title => "sstitle",
+        Media::Cover if arcade => &["flyer"],
+        Media::Cover => &["box-2D"],
+        Media::Screenshot => &["ss"],
+        Media::Title => &["sstitle"],
+        Media::Logo => &["wheel-hd", "wheel"],
+        Media::Background => &["fanart"],
+        Media::CoverWide => &["steamgrid"],
+        Media::CoverSquare | Media::Icon => &[],
     }
 }
 
@@ -593,22 +615,31 @@ impl ArtSource for ScreenScraperSource<'_> {
                 system: q.system.name.clone(),
             });
         };
+        // Arcade-family systems that are not `arcade` (Type X) keep their
+        // covers as flyers too (spec 2026-10-26-pc-arcade P11).
+        let types = media_types(
+            q.media,
+            q.system.arcade || q.system.family == Family::Arcade,
+        );
+        if types.is_empty() {
+            return Ok(Vec::new());
+        }
         let Some((game, kind, score)) = self.game(sid, q)? else {
             return Ok(Vec::new());
         };
         let Some(name) = game.name().map(str::to_string) else {
             return Ok(Vec::new());
         };
-        // Arcade-family systems that are not `arcade` (Type X) keep their
-        // covers as flyers too (spec 2026-10-26-pc-arcade P11).
-        let wanted = media_type(
-            q.media,
-            q.system.arcade || q.system.family == Family::Arcade,
-        );
         // A media without a region (`media=<type>`) or with a code Coverly
         // has no region for (`ss`, `cus`...) is region-agnostic: no region,
         // so it ranks after every region of the user's order, and it is
         // listed after the media that have one.
+        let Some(wanted) = types
+            .iter()
+            .find(|t| game.medias.iter().any(|(m, _)| m == *t))
+        else {
+            return Ok(Vec::new());
+        };
         let (mut out, agnostic): (Vec<Candidate>, Vec<Candidate>) = game
             .medias
             .iter()
@@ -631,6 +662,7 @@ impl ArtSource for ScreenScraperSource<'_> {
                     votes: None,
                     consensus: 0,
                     origin: Some(format!("jeu {}", game.id)),
+                    ..Default::default()
                 }
             })
             .partition(|c| !c.regions.is_empty());

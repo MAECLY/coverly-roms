@@ -28,6 +28,7 @@ use super::{
     remove_apple_doubles, rename_noclobber, CopyStage, Fingerprint, Line, Op, UndoReport, Via,
     WriteError,
 };
+use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
 
 /// How deep an emptied folder is searched for leftovers before it counts
@@ -40,13 +41,17 @@ pub(super) struct Ctx<'a> {
     pub source_root: &'a Path,
     /// Emulator data folders the job could write into (header, D17).
     pub extra_roots: &'a [PathBuf],
-    pub data_dir: &'a Path,
+    /// Where the rekeyed identities and art choices live (the job data
+    /// folder unless the journal header names another).
+    pub overrides_dir: &'a Path,
     pub job: &'a str,
     /// Temp file counter of the copies back across volumes.
     pub counter: u32,
     /// Rekeyed manual identities (`from`, `to`), restored once every file
     /// had its chance to go back (see [`restore_overrides`]).
     pub overrides: Vec<(PathBuf, PathBuf)>,
+    /// Art choices rekeyed by the job, put back like `overrides`.
+    pub choices: Vec<(PathBuf, PathBuf)>,
     /// Archives that could not be brought back, and their plan items:
     /// what was extracted from them stays.
     pub lost_archives: HashSet<PathBuf>,
@@ -65,6 +70,7 @@ pub(super) fn is_organize_op(op: &Op) -> bool {
             | Op::DirCreated
             | Op::DirMoved { .. }
             | Op::OverrideMoved { .. }
+            | Op::ChoiceMoved { .. }
             | Op::Extracted { .. }
             | Op::RolledBack { .. }
             | Op::ArchiveTrash { .. }
@@ -87,6 +93,10 @@ pub(super) fn undo_entry(
     match op {
         Op::OverrideMoved { from, to } => {
             ctx.overrides.push((from, to));
+            Ok(())
+        }
+        Op::ChoiceMoved { from, to } => {
+            ctx.choices.push((from, to));
             Ok(())
         }
         Op::DirCreated => {
@@ -830,7 +840,7 @@ fn remove_created_root(ctx: &Ctx<'_>, dir: &Path, report: &mut UndoReport) {
 /// own it has by now.
 pub(super) fn restore_overrides(ctx: &mut Ctx<'_>) -> Result<(), WriteError> {
     let pending = std::mem::take(&mut ctx.overrides);
-    let path = ctx.data_dir.join(OVERRIDES_FILE);
+    let path = ctx.overrides_dir.join(OVERRIDES_FILE);
     if pending.is_empty() || fs::symlink_metadata(&path).is_err() {
         return Ok(());
     }
@@ -856,6 +866,29 @@ pub(super) fn restore_overrides(ctx: &mut Ctx<'_>) -> Result<(), WriteError> {
         return Ok(());
     }
     overrides.save(&path).map_err(|e| map_io(e, &path))
+}
+
+/// Puts the art choices the job rekeyed back under `from`, with the same
+/// rules as [`restore_overrides`].
+pub(super) fn restore_choices(ctx: &mut Ctx<'_>) -> Result<(), WriteError> {
+    let pending = std::mem::take(&mut ctx.choices);
+    let path = ctx.overrides_dir.join(CHOICES_FILE);
+    if pending.is_empty() || fs::symlink_metadata(&path).is_err() {
+        return Ok(());
+    }
+    let mut choices = ArtChoices::load_for_update(&path);
+    let mut changed = false;
+    for (from, to) in pending {
+        match fs::symlink_metadata(&to) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            _ => continue,
+        }
+        changed |= choices.rekey(&to, &from);
+    }
+    if !changed {
+        return Ok(());
+    }
+    choices.save(&path).map_err(|e| map_io(e, &path))
 }
 
 #[cfg(test)]

@@ -59,24 +59,29 @@ export function CandidateMeta({
   c,
   position,
   compact = false,
+  hideSource = false,
 }: {
   c: CandidateView;
   position: number;
   compact?: boolean;
+  /** The list already names the source once per group (art gallery). */
+  hideSource?: boolean;
 }) {
   const t = useT();
   const source = sourceName(t, c.source);
   const why = c.reason ? reasonText(t, c.reason) : '';
   return (
     <>
-      <Badge
-        variant="tag"
-        mono
-        className="block max-w-full justify-self-start truncate leading-5"
-        data-source={isKnownSource(c.source) ? c.source : 'other'}
-      >
-        {source}
-      </Badge>
+      {!hideSource && (
+        <Badge
+          variant="tag"
+          mono
+          className="block max-w-full justify-self-start truncate leading-5"
+          data-source={isKnownSource(c.source) ? c.source : 'other'}
+        >
+          {source}
+        </Badge>
+      )}
       <span className="hint">
         {t(compact ? 'review.metaShort' : 'review.meta', {
           key: position,

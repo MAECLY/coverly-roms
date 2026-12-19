@@ -13,6 +13,8 @@ import {
   ensureContentColumns,
   fitWidth,
   gridMinWidth,
+  thumbWidth,
+  withThumbWidth,
   gridTemplate,
   moveColumn,
   resizeColumn,
@@ -220,5 +222,22 @@ describe('Versión and Contenido cells (addon views §8.4)', () => {
   it('sorts by Versión and Contenido', () => {
     expect(COLUMN_DEFS.version.sortKey).toBe('version');
     expect(COLUMN_DEFS.content.sortKey).toBe('content');
+  });
+});
+
+describe('wide thumbnails (art slots D15)', () => {
+  it('thumb_column_width_follows_the_shape', () => {
+    expect(thumbWidth('cover', 'comfortable')).toBe(
+      COLUMN_DEFS.thumb.defaultWidth,
+    );
+    expect(thumbWidth('wide', 'comfortable')).toBe(72);
+    expect(thumbWidth('wide', 'compact')).toBe(52);
+    expect(withThumbWidth([{ id: 'thumb' }], 'wide', 'compact')).toEqual([
+      { id: 'thumb', width: 52 },
+    ]);
+    // A width the user dragged stays.
+    expect(
+      withThumbWidth([{ id: 'thumb', width: 90 }], 'wide', 'compact'),
+    ).toEqual([{ id: 'thumb', width: 90 }]);
   });
 });

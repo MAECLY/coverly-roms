@@ -882,6 +882,7 @@ mod apply {
             apply_organize(
                 &plan,
                 &ApplyEnv {
+                    overrides_dir: None,
                     data_dir: self.data.path(),
                     progress: &|_| {},
                     cancel: &AtomicBool::new(false),
@@ -982,6 +983,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                overrides_dir: None,
                 data_dir: data.path(),
                 progress: &|_| {},
                 cancel: &AtomicBool::new(false),
@@ -1093,6 +1095,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                overrides_dir: None,
                 data_dir: fx.data.path(),
                 progress: &|_| {},
                 cancel: &AtomicBool::new(false),
@@ -1206,6 +1209,7 @@ mod apply {
         let plan = fx.plan();
         assert!(item(&plan, "z theme.pkg").moves_in(), "{plan:#?}");
         let env = ApplyEnv {
+            overrides_dir: None,
             data_dir: fx.data.path(),
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
@@ -1264,6 +1268,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                overrides_dir: None,
                 data_dir: fx.data.path(),
                 progress: &|_| {},
                 cancel: &AtomicBool::new(false),

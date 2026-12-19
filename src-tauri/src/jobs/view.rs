@@ -148,6 +148,22 @@ pub struct CandidateView {
     /// Why it was chosen: only on the chosen image (index 0) of a plan
     /// item; `None` for alternatives and search results.
     pub reason: Option<PickReason>,
+    /// The source has a small preview (`entry_candidate_art` with
+    /// `thumb`); left out when false, like every gallery field below.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_thumb: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// `[width, height]` the source reports.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u32, u32)>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub animated: bool,
+    /// The uploader's display name (SteamGridDB).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -262,6 +278,12 @@ pub fn candidate_view(index: usize, c: &Candidate, reason: Option<PickReason>) -
         votes: c.votes,
         origin: c.origin.clone(),
         reason,
+        has_thumb: c.thumb_url.is_some(),
+        style: c.style.clone(),
+        size: c.size,
+        animated: c.animated,
+        author: c.author.clone(),
+        language: c.language.clone(),
     }
 }
 

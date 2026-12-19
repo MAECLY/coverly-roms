@@ -35,7 +35,9 @@ import {
   resizeColumn,
   versionCell,
   widthOf,
+  withThumbWidth,
 } from '@/lib/detailsColumns';
+import { artMark } from '@/lib/artMarks';
 import { formatDate, formatSize } from '@/lib/format';
 import type { Game } from '@/lib/games';
 import { relativeDir } from '@/lib/grouping';
@@ -52,6 +54,7 @@ import { useReducedMotion } from '@/lib/useReducedMotion';
 import { cn } from '@/lib/utils';
 import { displayVersion } from '@/lib/versions';
 import type {
+  ThumbShape,
   DetailsColumn,
   DetailsColumnId,
   ViewPrefs,
@@ -93,6 +96,45 @@ interface CellContext {
   generation: number;
   /** The game an entry stands for, when the view has games. */
   gameOf(e: EntryView): Game | null;
+  /** The thumbnail shape (View options › Thumbnail). */
+  thumb: ThumbShape;
+}
+
+/** The Details thumbnail: the cover, or with «Wide cover» the wide cover,
+ * else the cover centred in the wide box, else the empty mount (D15). */
+function DetailsThumb({
+  generation,
+  entry,
+  thumb,
+}: {
+  generation: number;
+  entry: EntryView;
+  thumb: ThumbShape;
+}) {
+  if (thumb === 'cover') {
+    return (
+      <ArtThumb
+        generation={generation}
+        entry={entry}
+        media="cover"
+        className="details-thumb"
+        placeholder=""
+      />
+    );
+  }
+  const wide = artMark(entry, 'cover-wide');
+  const media = wide === 'present' || wide === 'kept' ? 'cover-wide' : 'cover';
+  return (
+    <span className="details-thumb-wide" data-media={media}>
+      <ArtThumb
+        generation={generation}
+        entry={entry}
+        media={media}
+        className="details-thumb"
+        placeholder=""
+      />
+    </span>
+  );
 }
 
 function regionText(e: EntryView, t: CellContext['t']): string {
@@ -106,13 +148,7 @@ const CELLS: Readonly<
   Record<DetailsColumnId, (e: EntryView, ctx: CellContext) => ReactNode>
 > = {
   thumb: (e, ctx) => (
-    <ArtThumb
-      generation={ctx.generation}
-      entry={e}
-      media="cover"
-      className="details-thumb"
-      placeholder=""
-    />
+    <DetailsThumb generation={ctx.generation} entry={e} thumb={ctx.thumb} />
   ),
   name: (e) => e.name,
   version: (e, ctx) => {
@@ -245,12 +281,10 @@ function contentRowCell(
           />
         );
       return own ? (
-        <ArtThumb
+        <DetailsThumb
           generation={ctx.generation}
           entry={own}
-          media="cover"
-          className="details-thumb"
-          placeholder=""
+          thumb={ctx.thumb}
         />
       ) : null;
     case 'name':
@@ -758,12 +792,15 @@ export function DetailsView({
     systems,
     generation,
     gameOf: (e) => games?.get(e.id) ?? null,
+    thumb: prefs.thumb,
   };
   // A phone-width window keeps the name, its version and the art (§8.4).
   const narrow = size.width > 0 && size.width < NARROW_PX;
-  const shown = narrow
-    ? columns.filter((c) => !NARROW_HIDDEN.has(c.id))
-    : columns;
+  const shown = withThumbWidth(
+    narrow ? columns.filter((c) => !NARROW_HIDDEN.has(c.id)) : columns,
+    prefs.thumb,
+    prefs.density,
+  );
   const gridStyle = {
     '--details-cols': gridTemplate(shown),
     '--details-min-width': `${gridMinWidth(shown)}px`,

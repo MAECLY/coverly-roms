@@ -50,7 +50,13 @@ describe('fixture generator', () => {
       expect(present / 12_000).toBeGreaterThan(0.2);
       expect(present / 12_000).toBeLessThan(0.8);
     }
-    expect(view.profile.media).toEqual(['cover', 'screenshot', 'title']);
+    expect(view.profile.media).toEqual([
+      'cover',
+      'screenshot',
+      'title',
+      'background',
+      'logo',
+    ]);
   });
 
   it('spreads modification dates and includes recent ones', () => {

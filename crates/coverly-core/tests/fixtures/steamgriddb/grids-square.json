@@ -1,0 +1,22 @@
+{
+  "success": true,
+  "page": 0,
+  "total": 1,
+  "limit": 50,
+  "data": [
+    {
+      "id": 3001,
+      "score": 2,
+      "style": "material",
+      "width": 1024,
+      "height": 1024,
+      "nsfw": false,
+      "humor": false,
+      "epilepsy": false,
+      "mime": "image/webp",
+      "url": "{{BASE}}/cdn/grid/3001.webp",
+      "upvotes": 2,
+      "downvotes": 0
+    }
+  ]
+}

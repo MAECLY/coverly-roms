@@ -21,7 +21,12 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useElementSize } from '@/hooks/useElementSize';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import { MEDIA, type ArtMark, type EntryView, type Media } from '@/ipc/types';
+import {
+  LEGACY_MEDIA,
+  type ArtMark,
+  type EntryView,
+  type LegacyMedia as Media,
+} from '@/ipc/types';
 import {
   filmCaption,
   speaksContent,
@@ -58,10 +63,11 @@ const SLOT_STATE: Record<ArtMark, SlotState> = {
   present: 'filled',
   missing: 'missing',
   unsupported: 'unsupported',
+  kept: 'filled',
 };
 
 function isMedia(value: string): value is Media {
-  return (MEDIA as readonly string[]).includes(value);
+  return (LEGACY_MEDIA as readonly string[]).includes(value);
 }
 
 /** The large art of `entry`, or its empty slot. Only asked for when `load`. */
@@ -438,7 +444,7 @@ export function GalleryView({
         className="gallery__stage"
       >
         <TabsList aria-label={t('layouts.art')} className="gallery__tabs">
-          {MEDIA.map((m) => (
+          {LEGACY_MEDIA.map((m) => (
             <TabsTrigger key={m} value={m}>
               {t(`art.media.${m}`)}
             </TabsTrigger>
@@ -596,7 +602,7 @@ export function GalleryView({
             </p>
             {game && <ContentFacts game={game} />}
             <ul className="gallery__slots">
-              {MEDIA.map((m) => {
+              {LEGACY_MEDIA.map((m) => {
                 const mark = shown.art[m];
                 return (
                   <li key={m} className="gallery__slot" data-media={m}>

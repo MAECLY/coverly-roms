@@ -572,9 +572,10 @@ Tareas:
     - tmdb2 de Sony, porque pide una clave del firmware;
     - las herramientas de fPKG;
     - LaunchBox, que no tiene términos.
+  - Avance en PR #68: el hueco `Media::Background` con su límite, los heroes de SteamGridDB, el fanart de ScreenScraper, `fanart` en ES-DE y Batocera, y el fondo en la ficha. Falta lo demás.
   - Tareas: hueco `Media::Background` con su propio límite de tamaño; leer lo incrustado; pedirlo a SteamGridDB y ScreenScraper; proveedores nuevos (TheGamesDB, Steam); escribirlo en cada frontend (`fanart` en ES-DE, `background` en Pegasus…); fondo en Detalles y Galería, columna «Fondo» en Huecos de arte y filtro «sin fondo».
   - Comprobar antes: los términos de SteamGridDB, la cobertura real con una muestra de unos 20 juegos y el tamaño de `pic1` en PS4.
-- [ ] **SteamGridDB completo** (petición de Miguel, 2026-11-01). Hoy Coverly solo pide portadas verticales estáticas (`/grids/game/{id}`, 600×900 y 342×482) y su modelo de arte solo tiene tres huecos: portada, captura y pantalla de título (`Media` en `profiles/mod.rs`). El plugin de Decky ofrece cinco tipos y la API v2 tiene más variantes:
+- [x] **SteamGridDB completo** (petición de Miguel, 2026-11-01). Hecho en PR #68: portada ancha y cuadrada, fondo, logo e icono, estilos, animadas y filtros en Ajustes, galería en la ficha, logo sobre el fondo y portada ancha en Detalles. La parte de guardarlo por juego en la biblioteca sigue en el bloque 3, y la clave propia para Coverly, pendiente. Hoy Coverly solo pide portadas verticales estáticas (`/grids/game/{id}`, 600×900 y 342×482) y su modelo de arte solo tiene tres huecos: portada, captura y pantalla de título (`Media` en `profiles/mod.rs`). El plugin de Decky ofrece cinco tipos y la API v2 tiene más variantes:
 
   | Tipo en Decky    | Endpoint de la API v2                                                                                                              | Variantes que ofrece la API (comprobar al empezar)                                      | Hueco en Coverly                                                 |
   | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -612,15 +613,15 @@ Detalle con archivo y línea: [`docs/02-research/source-capabilities.md`](docs/0
 
 Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, por valor:
 
-- [ ] Ampliar `Media` con los huecos del §4.1, cada uno con su propio límite de tamaño.
+- [ ] Ampliar `Media` con los huecos del §4.1, cada uno con su propio límite de tamaño. En PR #68 llegaron 5 de los 14 (portada ancha y cuadrada, fondo, logo e icono); faltan marquesina, trasera, lomo, caja 3D, soporte y bezel.
 - [x] **ScreenScraper, fallo:** `parse_game` descarta los medios sin región o con región desconocida (`screenscraper.rs`), y por eso nunca llegan el fanart, el steamgrid, el vídeo ni la marquesina. Corregirlo antes que nada de ScreenScraper. Hecho en PR #35 (`8f05b86`).
-- [ ] Hueco logo, en este orden:
+- [ ] Hueco logo, en este orden. Los pasos 1 a 3 están hechos en PR #68; faltan IGDB y lo local de GDK y ERA:
   1. `Named_Logos` de libretro, gratis y sin clave;
   2. `wheel-hd` y `wheel` de ScreenScraper;
   3. `/logos` de SteamGridDB, en el idioma del usuario;
   4. logos de IGDB con transparencia;
   5. GDK y ERA locales.
-- [ ] SteamGridDB completo (ver arriba).
+- [x] SteamGridDB completo (ver arriba). Hecho en PR #68.
   - Desempatar por `release_date` y `verified`.
   - Mostrar en Ajustes los filtros NSFW, humor y epilepsia.
   - Las animadas, con su propio límite de tamaño.

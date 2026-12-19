@@ -202,3 +202,15 @@ describe('integrations', () => {
     ).toBe(false);
   });
 });
+
+describe('art slots in the settings search', () => {
+  it('settings_search_finds_logo_fondo_animadas_nsfw', () => {
+    const ids = (q: string, l: 'es' | 'en') =>
+      searchSettings(q, l).map((e) => e.id);
+    expect(ids('logo', 'es')).toContain('setting-art-media-logo');
+    expect(ids('fondo', 'es')).toContain('setting-art-media-background');
+    expect(ids('animadas', 'es')).toContain('setting-sgdb-animated');
+    expect(ids('nsfw', 'es')).toContain('setting-sgdb-nsfw');
+    expect(ids('nsfw', 'en')).toContain('setting-sgdb-nsfw');
+  });
+});

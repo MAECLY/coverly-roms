@@ -66,6 +66,8 @@ fn real_m6_steamgriddb_key_finds_voted_covers() {
                 size: 0,
                 file_name: title,
                 rom_path: None,
+                ext_ids: &[],
+                max_assets: 5,
             })
             .unwrap();
         eprintln!(
@@ -116,9 +118,69 @@ fn real_m6_screenscraper_dev_credentials_find_box_art() {
             size: 0,
             file_name: "Sonic The Hedgehog (USA, Europe).md",
             rom_path: None,
+            ext_ids: &[],
+            max_assets: 5,
         })
         .unwrap();
     eprintln!("{} covers; threads {}", c.len(), src.threads());
     assert!(!c.is_empty());
     assert!(c.iter().all(|c| !c.url.contains("devpassword")));
+}
+
+#[test]
+#[ignore = "real SteamGridDB; needs COVERLY_SGDB_KEY"]
+fn every_family_has_variants() {
+    // Art slots spec §4.1: one request per family for three known games;
+    // prints counts and styles only, never the key.
+    let keys = SourceKeys::from_env(|n| std::env::var(n).ok());
+    let Some(key) = keys.steamgriddb else {
+        eprintln!("skipped: COVERLY_SGDB_KEY is not set");
+        return;
+    };
+    let http = http();
+    let cache = Cache::in_memory().unwrap();
+    let mut cfg = SgdbConfig::default();
+    cfg.styles.logos.clear();
+    let src = SteamGridDbSource::new(&http, &cache, Some(key), cfg);
+    let db = SystemDb::builtin();
+    for (system, title) in [
+        ("snes", "Super Mario World (USA)"),
+        ("gba", "Golden Sun (USA, Europe)"),
+        ("psx", "Crash Bandicoot (USA)"),
+    ] {
+        let rom = parse_name(title, false);
+        for media in [
+            Media::CoverWide,
+            Media::CoverSquare,
+            Media::Background,
+            Media::Logo,
+            Media::Icon,
+        ] {
+            let c = src
+                .candidates(&ArtQuery {
+                    system: db.get(system).unwrap(),
+                    media,
+                    canonical: None,
+                    rom: &rom,
+                    stem: title,
+                    by_name: true,
+                    fuzzy: true,
+                    min_score: 65,
+                    max_candidates: 5,
+                    hash: None,
+                    size: 0,
+                    file_name: title,
+                    rom_path: None,
+                    ext_ids: &[],
+                    max_assets: 50,
+                })
+                .unwrap();
+            let styles: std::collections::BTreeSet<&str> =
+                c.iter().filter_map(|c| c.style.as_deref()).collect();
+            eprintln!("{title} {media:?}: {} images, styles {styles:?}", c.len());
+            assert!(c
+                .iter()
+                .all(|c| c.media == media && c.url.starts_with("https://")));
+        }
+    }
 }

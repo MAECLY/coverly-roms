@@ -6,12 +6,7 @@ use crate::profiles::Media;
 
 /// The serialised name of a media, e.g. `cover`.
 pub(crate) fn media_name(media: Media) -> String {
-    match media {
-        Media::Cover => "cover",
-        Media::Screenshot => "screenshot",
-        Media::Title => "title",
-    }
-    .to_string()
+    media.key().to_string()
 }
 
 pub(crate) fn write_row<W: Write>(w: &mut W, fields: &[String]) -> io::Result<()> {

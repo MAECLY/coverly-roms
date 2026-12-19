@@ -30,3 +30,24 @@ describe('dropping art urls', () => {
     expect(peekArtUrl(artKey(view.generation, c!.id, 'cover'))).not.toBeNull();
   });
 });
+
+describe('dropping art urls of every slot', () => {
+  afterEach(() => {
+    clearArtCache();
+    setBackend(null);
+  });
+
+  it('dropArtUrls forgets all eight', async () => {
+    const b = createMockBackend({ delayMs: 0, now: FIXTURE_NOW });
+    setBackend(b);
+    const view = await b.openLibrary(MOCK_LIBRARIES[1].path);
+    const e = view.entries[0]!;
+    // A kept logo (the layout has no logo folder) is served like any art.
+    const [cand] = await b.entryCandidates(view.generation, e.id, 'logo');
+    await b.setEntryArt(view.generation, e.id, 'logo', cand!.index);
+    await loadArtUrl(view.generation, e.id, 'logo');
+    expect(peekArtUrl(artKey(view.generation, e.id, 'logo'))).not.toBeNull();
+    dropArtUrls(view.generation, [e.id]);
+    expect(peekArtUrl(artKey(view.generation, e.id, 'logo'))).toBeNull();
+  });
+});

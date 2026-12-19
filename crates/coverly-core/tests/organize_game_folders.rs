@@ -1374,6 +1374,7 @@ fn apply_in(plan: &OrganizePlan, data: &Path) -> OrganizeReport {
     apply_organize(
         plan,
         &ApplyEnv {
+            overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
@@ -1994,6 +1995,7 @@ fn a_pause_mid_apply_is_finished_by_resume_and_undone_whole() {
     let resumed = resume_organize(
         &job,
         &ApplyEnv {
+            overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
