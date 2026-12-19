@@ -23,7 +23,8 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 pub use roots::{
-    location_label, validate_name, ForbiddenDirs, Library, LocationRow, RootState, RootStatus,
+    location_label, validate_name, ForbiddenDirs, Library, LocationRow, PathCheck, RootState,
+    RootStatus,
 };
 pub use schema::SCHEMA_VERSION;
 

@@ -81,6 +81,20 @@ pub struct LocationRow {
     pub label: Option<String>,
 }
 
+/// What «Actualizar ruta» checked for a new folder (A.2 D48): how many
+/// sampled snapshot files are there with the same size, whether that is
+/// enough (≥ 80 %, or nothing to compare), and the drive it is on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PathCheck {
+    pub found: usize,
+    pub sampled: usize,
+    pub accepted: bool,
+    pub old_path: PathBuf,
+    pub new_path: PathBuf,
+    pub same_volume: bool,
+    pub volume_label: Option<String>,
+}
+
 /// The name a person knows a location by (A.2 §9.6 `{volume}`): its
 /// volume label, else the volume folder of its last path (`TinyExt` for
 /// `/Volumes/TinyExt/Arcade`, `CARD` for `/media/user/CARD/ROMS`, `E:` on
@@ -490,6 +504,52 @@ impl LibraryDb {
         self.relocate(id, path, &ForbiddenDirs::default(), r)
     }
 
+    /// The validation shared by [`Self::relocate`] and
+    /// [`Self::check_location_path`] (D6, A.2 D48): the folder rules, the
+    /// nesting rule against the other locations and the 80 % sample.
+    fn path_check(
+        &self,
+        id: &str,
+        path: &Path,
+        forbidden: &ForbiddenDirs,
+        r: &dyn VolumeResolver,
+    ) -> Result<(PathCheck, Checked), LibraryDbError> {
+        let row = self.root_row(id)?;
+        let others = self.other_root_paths(Some(id), r)?;
+        let checked = check_folder(path, &others, forbidden, r)?;
+        let (found, sampled) = self.sample_counts(id, &checked.real)?;
+        let check = PathCheck {
+            found,
+            sampled,
+            accepted: sampled == 0 || found * 100 >= sampled * LOCATE_PERCENT,
+            old_path: row.last_path,
+            new_path: checked.real.clone(),
+            same_volume: row.volume_id == checked.identity.id,
+            volume_label: checked.identity.label.clone(),
+        };
+        Ok((check, checked))
+    }
+
+    /// «Actualizar ruta», step one (A.2 D48): what Coverly would check
+    /// before pointing location `id` at `path`, without writing anything.
+    /// `LocationOnline` while the location is connected; `RootInvalid` as
+    /// [`Self::update_location_path`].
+    pub fn check_location_path(
+        &self,
+        id: &str,
+        path: &Path,
+        forbidden: &ForbiddenDirs,
+        r: &dyn VolumeResolver,
+    ) -> Result<PathCheck, LibraryDbError> {
+        let now = self.resolve_root(id, r)?;
+        if now.state == RootState::Online {
+            return Err(LibraryDbError::LocationOnline {
+                path: now.path.unwrap_or(now.last_path),
+            });
+        }
+        self.path_check(id, path, forbidden, r).map(|(c, _)| c)
+    }
+
     /// Points location `id` at `path` when it holds its games (D6), in one
     /// update of its volume, relative path, last path and label.
     fn relocate(
@@ -499,11 +559,8 @@ impl LibraryDb {
         forbidden: &ForbiddenDirs,
         r: &dyn VolumeResolver,
     ) -> Result<RootStatus, LibraryDbError> {
-        let _row = self.root_row(id)?;
-        let others = self.other_root_paths(Some(id), r)?;
-        let checked = check_folder(path, &others, forbidden, r)?;
-        let (found, total) = self.sample_counts(id, &checked.real)?;
-        if total > 0 && found * 100 < total * LOCATE_PERCENT {
+        let (check, checked) = self.path_check(id, path, forbidden, r)?;
+        if !check.accepted {
             return Err(LibraryDbError::RootMismatch);
         }
         self.backup_daily()?;
