@@ -175,8 +175,8 @@ fn detaching_a_disk_image_pauses_the_fill_at_once() {
         .unwrap();
     let id = wait_for(&rec, JobState::Planned).id;
 
-    /// When the detach began, when `hdiutil` returned, when the monitor
-    /// marked the drive gone.
+    // When the detach began, when `hdiutil` returned, when the monitor
+    // marked the drive gone.
     let marks: Arc<Mutex<Vec<Instant>>> = Arc::default();
     let hook = {
         let volume = volume.clone();
