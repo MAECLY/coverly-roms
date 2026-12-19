@@ -21,6 +21,8 @@ import {
 import { resetNavStore, useNavStore } from '@/stores/navStore';
 import { resetSettingsStore } from '@/stores/settingsStore';
 import { viewOffline } from '@/lib/locations';
+import { useSelectionStore } from '@/stores/selectionStore';
+import { useViewStore } from '@/stores/viewStore';
 
 let backend: MockBackend;
 
@@ -56,14 +58,17 @@ describe('the library screen of a library root', () => {
     await openRoot(MOCK_LIBRARY_HOME);
     expect(
       await screen.findByText(
-        /^TinyExt no está conectado\. Ves lo que había en la última lectura \(.+\)\.$/,
+        /^TinyExt no está conectada\. Ves lo que había en la última lectura \(.+\)\.$/,
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 1, name: 'Mi biblioteca' }),
     ).toBeInTheDocument();
+    // The count, and the drives away as their own chip (never truncated).
+    expect(screen.getByText('2 ubicaciones')).toBeInTheDocument();
+    expect(screen.getByText('1 sin conectar')).toBeInTheDocument();
     expect(
-      screen.getByText('2 ubicaciones, 1 sin conectar'),
+      screen.getByTitle('2 ubicaciones, 1 sin conectar'),
     ).toBeInTheDocument();
   });
 
@@ -117,6 +122,25 @@ describe('the library screen of a library root', () => {
         before,
       ),
     );
+  });
+
+  it('an_away_games_panel_names_its_drive_and_is_read_only', async () => {
+    await openRoot(MOCK_LIBRARY_HOME);
+    const view = useLibraryStore.getState().view!;
+    const away = view.entries.find((e) => e.location === 1)!;
+    act(() => {
+      useSelectionStore.getState().select(away.id);
+      useViewStore.getState().openDrawer();
+    });
+    const drawer = await screen.findByRole('complementary');
+    expect(drawer).toHaveTextContent(
+      'TinyExt no está conectada. Conéctala para cambiar el arte',
+    );
+    expect(drawer).toHaveTextContent('Ubicación');
+    expect(
+      screen.getByRole('button', { name: /Mostrar en|Abrir en|Finder/ }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Identificar' })).toBeDisabled();
   });
 
   it('import_in_actions_menu', async () => {
