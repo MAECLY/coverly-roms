@@ -1736,6 +1736,21 @@ pub fn job_import(
     Ok(import)
 }
 
+/// The job whose journal header carries library import `import_id`
+/// (D23), newest first, undone or not; `None` when no journal does (the
+/// import stopped before its job began). Unreadable journals are skipped.
+pub fn job_for_import(data_dir: &Path, import_id: &str) -> Result<Option<String>, WriteError> {
+    for journal in journals(data_dir)? {
+        let Ok((Line::Header { import, .. }, _, _)) = parse(&journal.path) else {
+            continue;
+        };
+        if import.is_some_and(|t| t.import_id == import_id) {
+            return Ok(Some(journal.job));
+        }
+    }
+    Ok(None)
+}
+
 /// The targets job `job` journaled, in order, undone or not (the history
 /// names an Extras job after the game folder its targets sit in).
 pub fn job_targets(data_dir: &Path, job: &str) -> Result<Vec<PathBuf>, WriteError> {

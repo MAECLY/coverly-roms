@@ -393,7 +393,7 @@ fn db_with_root() -> (TempDir, LibraryDb, String) {
 #[test]
 fn claim_refuses_second_applying() {
     let (_tmp, mut db, root) = db_with_root();
-    let first = db
+    let (first, _lease) = db
         .claim_import(&root, Path::new("/src"), None, ImportMode::Copy, 10)
         .unwrap();
     assert_eq!(first.status, ImportStatus::Applying);
@@ -410,7 +410,7 @@ fn claim_refuses_second_applying() {
 #[test]
 fn mark_undone_by_job() {
     let (_tmp, mut db, root) = db_with_root();
-    let row = db
+    let (row, _lease) = db
         .claim_import(
             &root,
             Path::new("/src"),
@@ -439,6 +439,121 @@ fn mark_undone_by_job() {
     assert_eq!(r.counts.as_ref().unwrap().copied, 3);
     assert_eq!(r.job_id.as_deref(), Some("20261218T100000Z-1a2b-0001"));
     assert_eq!(r.mode, ImportMode::Copy);
+}
+
+/// The database dir of [`db_with_root`].
+fn db_dir(tmp: &TempDir) -> PathBuf {
+    tmp.path().canonicalize().unwrap().join("db")
+}
+
+#[test]
+fn settle_leaves_a_live_import_of_another_process_alone() {
+    // Two connections to one file: the CLI applying (holding its lease)
+    // and the app opening Inicio, which settles.
+    let (tmp, mut cli, root) = db_with_root();
+    let (row, lease) = cli
+        .claim_import(&root, Path::new("/src"), None, ImportMode::Copy, 10)
+        .unwrap();
+    let mut app = LibraryDb::open_existing(&db_dir(&tmp)).unwrap().unwrap();
+    assert_eq!(app.settle_interrupted(&|_, _| None).unwrap(), 0);
+    assert_eq!(app.import(&row.id).unwrap().status, ImportStatus::Applying);
+    // So a second import is still refused, from either side.
+    assert!(matches!(
+        app.claim_import(&root, Path::new("/src2"), None, ImportMode::Copy, 11),
+        Err(LibraryDbError::ImportRunning)
+    ));
+    // The CLI records its end, then lets go: the app sees `done`.
+    cli.set_import_job(&row.id, "20261218T100000Z-1a2b-0001")
+        .unwrap();
+    cli.finish_import(&row.id, ImportStatus::Done, &ImportCounts::default(), 12)
+        .unwrap();
+    drop(lease);
+    assert_eq!(app.settle_interrupted(&|_, _| None).unwrap(), 0);
+    assert_eq!(app.import(&row.id).unwrap().status, ImportStatus::Done);
+    assert!(!db_dir(&tmp)
+        .join("imports")
+        .join(format!("{}.lock", row.id))
+        .exists());
+}
+
+#[test]
+fn settle_pauses_a_crashed_import_with_a_resumable_job() {
+    let (tmp, mut db, root) = db_with_root();
+    let (row, lease) = db
+        .claim_import(&root, Path::new("/src"), None, ImportMode::Copy, 10)
+        .unwrap();
+    // The process dies mid-apply: its lock goes, the row stays
+    // `applying` with no job id (it was never written).
+    drop(lease);
+    let job = "20261218T100000Z-1a2b-0002";
+    let seen = std::cell::RefCell::new(Vec::new());
+    let settled = db
+        .settle_interrupted(&|import, j| {
+            seen.borrow_mut()
+                .push((import.to_string(), j.map(String::from)));
+            Some(job.to_string())
+        })
+        .unwrap();
+    assert_eq!(settled, 1);
+    assert_eq!(seen.into_inner(), vec![(row.id.clone(), None)]);
+    let after = db.import(&row.id).unwrap();
+    assert_eq!(after.status, ImportStatus::Paused);
+    assert_eq!(after.job_id.as_deref(), Some(job));
+    assert!(!db_dir(&tmp)
+        .join("imports")
+        .join(format!("{}.lock", row.id))
+        .exists());
+    // No longer `applying`: a new import may start.
+    db.claim_import(&root, Path::new("/src2"), None, ImportMode::Copy, 11)
+        .unwrap();
+}
+
+#[test]
+fn settle_fails_a_crashed_import_without_a_job() {
+    let (_tmp, mut db, root) = db_with_root();
+    let (row, lease) = db
+        .claim_import(&root, Path::new("/src"), None, ImportMode::Copy, 10)
+        .unwrap();
+    drop(lease);
+    assert_eq!(db.settle_interrupted(&|_, _| None).unwrap(), 1);
+    let after = db.import(&row.id).unwrap();
+    assert_eq!(after.status, ImportStatus::Failed);
+    assert_eq!(after.job_id, None);
+}
+
+#[test]
+fn reclaim_resumes_a_paused_import_unless_another_applies() {
+    let (_tmp, mut db, root) = db_with_root();
+    let (paused, lease) = db
+        .claim_import(&root, Path::new("/src"), None, ImportMode::Copy, 10)
+        .unwrap();
+    db.finish_import(
+        &paused.id,
+        ImportStatus::Paused,
+        &ImportCounts::default(),
+        11,
+    )
+    .unwrap();
+    drop(lease);
+    let (other, other_lease) = db
+        .claim_import(&root, Path::new("/src2"), None, ImportMode::Copy, 12)
+        .unwrap();
+    assert!(matches!(
+        db.reclaim_import(&paused.id),
+        Err(LibraryDbError::ImportRunning)
+    ));
+    assert_eq!(db.import(&paused.id).unwrap().status, ImportStatus::Paused);
+    db.finish_import(&other.id, ImportStatus::Done, &ImportCounts::default(), 13)
+        .unwrap();
+    drop(other_lease);
+    let lease = db.reclaim_import(&paused.id).unwrap();
+    assert_eq!(
+        db.import(&paused.id).unwrap().status,
+        ImportStatus::Applying
+    );
+    // Held again: a settle leaves it alone.
+    assert_eq!(db.settle_interrupted(&|_, _| None).unwrap(), 0);
+    drop(lease);
 }
 
 #[test]

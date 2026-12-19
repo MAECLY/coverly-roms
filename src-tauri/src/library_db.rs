@@ -174,6 +174,9 @@ pub(crate) struct ImportHook {
     pub root_id: String,
     pub layout: Profile,
     pub scan: ScanOptions,
+    /// Held until the hook is dropped, after [`ImportHook::finish`]: while
+    /// it is, no process settles the import (§9).
+    pub _lease: Option<coverly_core::library::import::ImportLease>,
 }
 
 impl ImportHook {
@@ -380,19 +383,12 @@ impl AppState {
     }
 
     /// Imports left `applying` by a process that stopped become `paused`
-    /// or `failed` (§9), unless this app is applying one now.
+    /// or `failed` (§9). A live import (this app's or a CLI's) holds its
+    /// lease and is left alone.
     fn settle_imports(&self, db: &mut LibraryDb) {
-        let applying = self
-            .organize_job()
-            .is_some_and(|j| j.state == crate::organize::view::OrganizeJobState::Applying);
-        if applying {
-            return;
-        }
         let data_dir = self.fill_config().data_dir.clone();
-        let jobs = coverly_core::write::list_jobs(&data_dir).unwrap_or_default();
-        let resumable = |job: &str| {
-            jobs.iter()
-                .any(|j| j.job == job && !j.undone && !j.complete)
+        let resumable = |import: &str, job: Option<&str>| {
+            coverly_core::library::import::resumable_job(&data_dir, import, job)
         };
         if let Err(e) = db.settle_interrupted(&resumable) {
             log::warn!("cannot settle interrupted imports: {e}");
@@ -652,16 +648,27 @@ impl AppState {
         let (mut db, library) = self.require_library_db()?;
         let layout = self.library_layout(&library)?;
         let volume = coverly_core::volumes::volume_identity(source).map(|v| v.id);
-        let row = db.claim_import(root_id, source, volume.as_deref(), mode, now_unix())?;
+        self.settle_imports(&mut db);
+        let (row, lease) = db.claim_import(root_id, source, volume.as_deref(), mode, now_unix())?;
         let tag = coverly_core::organize::ImportTag {
             library_id: library.id,
             import_id: row.id.clone(),
         };
-        Ok((tag, self.import_hook(row.id, root_id.to_string(), layout)))
+        Ok((
+            tag,
+            self.import_hook(row.id, root_id.to_string(), layout, Some(lease)),
+        ))
     }
 
-    fn import_hook(&self, import_id: String, root_id: String, layout: Profile) -> ImportHook {
+    fn import_hook(
+        &self,
+        import_id: String,
+        root_id: String,
+        layout: Profile,
+        lease: Option<coverly_core::library::import::ImportLease>,
+    ) -> ImportHook {
         ImportHook {
+            _lease: lease,
             library_dir: self.library_dir().to_path_buf(),
             resolver: self.resolver(),
             import_id,
@@ -671,18 +678,38 @@ impl AppState {
         }
     }
 
-    /// The hook of a resumed import job (its plan carries the tag).
+    /// The hook of a resumed import job (its plan carries the tag): the
+    /// import goes back to `applying` under a new lease, refused with
+    /// `ImportRunning` while another import of the library applies. Any
+    /// other problem (no library, another library's tag) resumes the job
+    /// without recording it, as before.
     pub(crate) fn resume_hook(
         &self,
         tag: &coverly_core::organize::ImportTag,
-    ) -> Option<ImportHook> {
-        let (db, library) = self.require_library_db().ok()?;
+    ) -> Result<Option<ImportHook>, IpcError> {
+        let Ok((mut db, library)) = self.require_library_db() else {
+            return Ok(None);
+        };
         if library.id != tag.library_id {
-            return None;
+            return Ok(None);
         }
-        let row = db.import(&tag.import_id).ok()?;
-        let layout = self.library_layout(&library).ok()?;
-        Some(self.import_hook(row.id, row.root_id?, layout))
+        let Ok(row) = db.import(&tag.import_id) else {
+            return Ok(None);
+        };
+        let (Some(root_id), Ok(layout)) = (row.root_id.clone(), self.library_layout(&library))
+        else {
+            return Ok(None);
+        };
+        self.settle_imports(&mut db);
+        let lease = match db.reclaim_import(&row.id) {
+            Ok(lease) => lease,
+            Err(LibraryDbError::ImportRunning) => return Err(LibraryDbError::ImportRunning.into()),
+            Err(e) => {
+                log::warn!("import {}: resume not recorded: {e}", row.id);
+                return Ok(None);
+            }
+        };
+        Ok(Some(self.import_hook(row.id, root_id, layout, Some(lease))))
     }
 
     /// After undoing organise jobs: each that was an import is marked

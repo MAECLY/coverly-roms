@@ -116,6 +116,88 @@ pub struct ImportRow {
     pub undone_at: Option<i64>,
 }
 
+/// Held by the process applying an import (§9): an OS lock on
+/// `<library>/imports/<id>.lock`. The OS lets go of it when the process
+/// ends, however it ends, so another process (the app, the CLI) can tell
+/// a live import from one a crash left `applying`. Dropping the lease
+/// releases the lock and removes the file.
+#[derive(Debug)]
+pub struct ImportLease {
+    file: Option<std::fs::File>,
+    path: PathBuf,
+}
+
+impl ImportLease {
+    fn path_for(library_dir: &Path, import_id: &str) -> PathBuf {
+        library_dir
+            .join("imports")
+            .join(format!("{import_id}.lock"))
+    }
+
+    /// Takes the lock of import `import_id`; held by nobody else since
+    /// the id is new.
+    fn take(library_dir: &Path, import_id: &str) -> Result<ImportLease, LibraryDbError> {
+        let path = Self::path_for(library_dir, import_id);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(ImportLease {
+                file: Some(file),
+                path,
+            }),
+            Err(std::fs::TryLockError::WouldBlock) => Err(LibraryDbError::ImportRunning),
+            Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+        }
+    }
+
+    /// Whether a live process holds the lease of import `import_id`. A
+    /// missing lock file (a crash before it was made, an older build)
+    /// means no.
+    pub fn held(library_dir: &Path, import_id: &str) -> bool {
+        let path = Self::path_for(library_dir, import_id);
+        let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) else {
+            return false;
+        };
+        matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    }
+
+    /// Removes the lock file of a settled import (its lock is free).
+    fn remove_stale(library_dir: &Path, import_id: &str) {
+        let _ = std::fs::remove_file(Self::path_for(library_dir, import_id));
+    }
+}
+
+impl Drop for ImportLease {
+    fn drop(&mut self) {
+        // Close (and so unlock) before removing: Windows refuses to
+        // remove an open file.
+        drop(self.file.take());
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// The job an interrupted import can still be resumed with, if any:
+/// `job` when the row knows it, else the journal whose header carries the
+/// import (library spec D23); resumable when it is neither complete nor
+/// undone.
+pub fn resumable_job(data_dir: &Path, import_id: &str, job: Option<&str>) -> Option<String> {
+    let job = match job {
+        Some(job) => job.to_string(),
+        None => crate::write::job_for_import(data_dir, import_id).ok()??,
+    };
+    crate::write::list_jobs(data_dir)
+        .ok()?
+        .into_iter()
+        .any(|j| j.job == job && !j.undone && !j.complete)
+        .then_some(job)
+}
+
 /// The options of an import (D13–D16) over `base`, the options the caller
 /// built from the user's settings: the library's layout, flat, into
 /// `root_path`; copy or move as asked (never «move on one volume, copy
@@ -186,7 +268,9 @@ impl LibraryDb {
     /// Starts an import into root `root_id` (§9): refused with
     /// `ImportRunning` when another import of the library is applying,
     /// checked and recorded in one write transaction so the app and the
-    /// CLI never run two.
+    /// CLI never run two. The lease is taken before the row is written and
+    /// must be held until [`LibraryDb::finish_import`]: while it is held,
+    /// no process settles the row.
     pub fn claim_import(
         &mut self,
         root_id: &str,
@@ -194,8 +278,10 @@ impl LibraryDb {
         source_volume: Option<&str>,
         mode: ImportMode,
         now: i64,
-    ) -> Result<ImportRow, LibraryDbError> {
+    ) -> Result<(ImportRow, ImportLease), LibraryDbError> {
         self.backup_daily()?;
+        let id = new_id();
+        let lease = ImportLease::take(&self.dir, &id)?;
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -215,7 +301,6 @@ impl LibraryDb {
         if running > 0 {
             return Err(LibraryDbError::ImportRunning);
         }
-        let id = new_id();
         tx.execute(
             "INSERT INTO imports (id, library_id, root_id, source_path, source_volume, mode, status, started_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'applying', ?7)",
@@ -230,7 +315,39 @@ impl LibraryDb {
             ],
         )?;
         tx.commit()?;
-        self.import(&id)
+        Ok((self.import(&id)?, lease))
+    }
+
+    /// Takes a paused import up again for a resume (§9): back to
+    /// `applying` under a new lease, refused with `ImportRunning` when
+    /// another import of the library is applying.
+    pub fn reclaim_import(&mut self, import_id: &str) -> Result<ImportLease, LibraryDbError> {
+        let lease = ImportLease::take(&self.dir, import_id)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let library_id: String = tx
+            .query_row(
+                "SELECT library_id FROM imports WHERE id = ?1",
+                [import_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(LibraryDbError::NotFound)?;
+        let running: i64 = tx.query_row(
+            "SELECT count(*) FROM imports WHERE library_id = ?1 AND status = 'applying' AND id <> ?2",
+            params![library_id, import_id],
+            |r| r.get(0),
+        )?;
+        if running > 0 {
+            return Err(LibraryDbError::ImportRunning);
+        }
+        tx.execute(
+            "UPDATE imports SET status = 'applying' WHERE id = ?1",
+            [import_id],
+        )?;
+        tx.commit()?;
+        Ok(lease)
     }
 
     /// One import row.
@@ -313,13 +430,15 @@ impl LibraryDb {
         Ok(rows)
     }
 
-    /// Imports left `applying` by a process that stopped (§9): each
-    /// becomes `paused` when its job can still be resumed, else `failed`.
-    /// `resumable(job)` tells; an import without a job failed before its
-    /// first write. Call only when no import runs in this process.
+    /// Imports left `applying` by a process that stopped (§9): each whose
+    /// lease no live process holds becomes `paused` (with its job) when
+    /// `resumable(import, job)` names a job that can still be resumed,
+    /// else `failed`. Imports a live process (this one or another) is
+    /// applying are left alone, so the app and the CLI may both call this
+    /// at any time. Returns how many were settled.
     pub fn settle_interrupted(
         &mut self,
-        resumable: &dyn Fn(&str) -> bool,
+        resumable: &dyn Fn(&str, Option<&str>) -> Option<String>,
     ) -> Result<usize, LibraryDbError> {
         let stale: Vec<(String, Option<String>)> = {
             let mut stmt = self
@@ -330,16 +449,23 @@ impl LibraryDb {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             rows
         };
+        let mut settled = 0;
         for (id, job) in &stale {
-            let status = match job {
-                Some(job) if resumable(job) => ImportStatus::Paused,
-                _ => ImportStatus::Failed,
+            if ImportLease::held(&self.dir, id) {
+                continue;
+            }
+            let (status, job) = match resumable(id, job.as_deref()) {
+                Some(job) => (ImportStatus::Paused, Some(job)),
+                None => (ImportStatus::Failed, job.clone()),
             };
-            self.conn.execute(
-                "UPDATE imports SET status = ?2 WHERE id = ?1",
-                params![id, status.as_str()],
+            // Only while still `applying`: a writer that finished between
+            // the select and here keeps its own status.
+            settled += self.conn.execute(
+                "UPDATE imports SET status = ?2, job_id = ?3 WHERE id = ?1 AND status = 'applying'",
+                params![id, status.as_str(), job],
             )?;
+            ImportLease::remove_stale(&self.dir, id);
         }
-        Ok(stale.len())
+        Ok(settled)
     }
 }

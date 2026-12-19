@@ -2255,7 +2255,10 @@ impl AppState {
                 .limits
                 .external_tools,
         };
-        let hook = plan.import.as_ref().and_then(|tag| self.resume_hook(tag));
+        let hook = match plan.import.as_ref() {
+            Some(tag) => self.resume_hook(tag)?,
+            None => None,
+        };
         let in_library = plan.counts.in_library;
         let job = job.to_string();
         Ok(self.organize.spawn_apply(start, guard, events, move |env| {

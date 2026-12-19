@@ -587,14 +587,20 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
 
     let now = now_unix();
     let source_volume = coverly_core::volumes::volume_identity(&source).map(|v| v.id);
-    let row = db
+    std::fs::create_dir_all(&dirs.data).map_err(fail)?;
+    // An import a crash left `applying` would refuse this one forever;
+    // a live one (the app's, another CLI's) holds its lease and stays.
+    let resumable =
+        |import: &str, job: Option<&str>| import::resumable_job(&dirs.data, import, job);
+    db.settle_interrupted(&resumable).map_err(library_failure)?;
+    // Held until the import is recorded below (§9).
+    let (row, _lease) = db
         .claim_import(&root.id, &source, source_volume.as_deref(), mode, now)
         .map_err(library_failure)?;
     plan.import = Some(ImportTag {
         library_id: library.id.clone(),
         import_id: row.id.clone(),
     });
-    std::fs::create_dir_all(&dirs.data).map_err(fail)?;
     let trash = process_trash();
     let apply_env = ApplyEnv {
         data_dir: &dirs.data,
