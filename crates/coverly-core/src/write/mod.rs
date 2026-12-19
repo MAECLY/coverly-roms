@@ -393,6 +393,12 @@ enum Op {
         from: PathBuf,
         to: PathBuf,
     },
+    /// The art choices keyed by `from` were rekeyed to `to` (art slots
+    /// spec §6.4). Not readable by v0.5.x.
+    ChoiceMoved {
+        from: PathBuf,
+        to: PathBuf,
+    },
     /// `target` holds the entry `entry` of the archive `from` (absolute,
     /// inside the source root). Written twice, like a copied `Moved`: the
     /// intent (no `fp`) before the entry is decoded to the job temp file
@@ -901,6 +907,28 @@ impl Writer {
             ErrorKind::DirectoryNotEmpty => WriteError::NotEmpty(dir.clone()),
             _ => map_io(e, &dir),
         })?;
+        self.changes += 1;
+        Ok(())
+    }
+
+    /// Journals that the art choices keyed by `from` are about to be
+    /// rekeyed to `to`, so undo puts them back.
+    pub fn record_choice_moved(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.append_entry(
+            to.to_path_buf(),
+            Op::ChoiceMoved {
+                from: from.to_path_buf(),
+                to: to.to_path_buf(),
+            },
+            None,
+            None,
+            item,
+        )?;
         self.changes += 1;
         Ok(())
     }
@@ -2003,6 +2031,7 @@ fn undo_journal(
         job: &journal.job,
         counter: 0,
         overrides: Vec::new(),
+        choices: Vec::new(),
         lost_archives: Default::default(),
         lost_items: Default::default(),
         settled_temps: Default::default(),
@@ -2088,6 +2117,7 @@ fn undo_journal(
                 | Op::DirCreated
                 | Op::DirMoved { .. }
                 | Op::OverrideMoved { .. }
+                | Op::ChoiceMoved { .. }
                 | Op::Extracted { .. }
                 | Op::RolledBack { .. }
                 | Op::ArchiveTrash { .. }
@@ -2101,6 +2131,7 @@ fn undo_journal(
         }
     }
     undo_organize::restore_overrides(&mut ctx)?;
+    undo_organize::restore_choices(&mut ctx)?;
     // Target folders apply created before the job began (D19): last, once
     // everything the job put in them is gone.
     undo_organize::remove_created_roots(&ctx, &created_roots, &mut report);

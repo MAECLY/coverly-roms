@@ -1223,6 +1223,45 @@ mod plans {
     }
 
     #[test]
+    fn a_pinned_logo_follows_the_rom_and_comes_back_on_undo() {
+        use coverly_core::art::choices::{ArtChoice, ArtChoices, CHOICES_FILE};
+        use coverly_core::profiles::Media;
+        let (_tmp, pile, data) = pile();
+        put(&pile.join("Advance.gba"), &fx::gba_tagged(1));
+        let world = World::new();
+        let plan = world.plan(&pile, offline());
+        let from = plan.source_root.join("Advance.gba");
+        let to = plan.target_root.join("ROMS/GBA/Advance.gba");
+        let path = data.join(CHOICES_FILE);
+        let mut c = ArtChoices::default();
+        c.pin(
+            &from,
+            Media::Logo,
+            ArtChoice {
+                source: "steamgriddb".into(),
+                url: "https://cdn2.steamgriddb.com/logo/1.png".into(),
+                chosen_at: 1,
+                ..ArtChoice::default()
+            },
+        );
+        c.save(&path).unwrap();
+
+        let report = apply(&plan, &data);
+        assert_eq!(report.moved, 1);
+        let c = ArtChoices::read(&path);
+        assert!(c.get(&from).is_none());
+        assert!(c.slot(&to, Media::Logo).is_some());
+        let job = report.job.unwrap();
+        let journal = fs::read_to_string(data.join("jobs").join(format!("{job}.jsonl"))).unwrap();
+        assert!(journal.contains("\"choice-moved\""));
+
+        undo_job(&data, &job).unwrap();
+        let c = ArtChoices::read(&path);
+        assert!(c.slot(&from, Media::Logo).is_some());
+        assert!(c.get(&to).is_none());
+    }
+
+    #[test]
     fn resume_of_a_job_without_a_plan_fails() {
         let (_tmp, _pile, data) = pile();
         let env = ApplyEnv {

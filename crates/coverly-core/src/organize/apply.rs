@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{open_archive_with, FoundTool, Limits, ToolsOnDemand};
+use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::dedupe::apply::{trash_file, TrashStep};
 use crate::disc::sheets::SheetKind;
 use crate::extras::index::{read_index, IndexRead};
@@ -1508,6 +1509,9 @@ struct Run<'a> {
     overrides_path: PathBuf,
     /// The manual identities as the run started; `None` without any.
     overrides: Option<Overrides>,
+    choices_path: PathBuf,
+    /// The art choices as the run started; `None` without any.
+    choices: Option<ArtChoices>,
     /// The journal's transfers before this run (resume only).
     records: Vec<TransferRecord>,
     /// Items whose primary file a previous run already transferred, with
@@ -1541,6 +1545,8 @@ impl<'a> Run<'a> {
     ) -> Self {
         let overrides_path = env.data_dir.join(OVERRIDES_FILE);
         let overrides = Some(Overrides::read(&overrides_path)).filter(|o| !o.is_empty());
+        let choices_path = env.data_dir.join(CHOICES_FILE);
+        let choices = Some(ArtChoices::read(&choices_path)).filter(|c| !c.is_empty());
         Run {
             plan,
             env,
@@ -1549,6 +1555,8 @@ impl<'a> Run<'a> {
             index: DirIndex::new(),
             overrides_path,
             overrides,
+            choices_path,
+            choices,
             records,
             started: HashMap::new(),
             at: (0, 0),
@@ -1823,6 +1831,7 @@ impl<'a> Run<'a> {
         if self.plan.mode == TransferMode::Move {
             for (from, to) in sources.iter().zip(&targets) {
                 self.rekey_override(item.id, from, to);
+                self.rekey_choice(item.id, from, to);
             }
         }
         if let Some(pause) = self.move_companions(item, &mut targets) {
@@ -2153,6 +2162,7 @@ impl<'a> Run<'a> {
                 .collect();
             for (from, to) in sources.iter().zip(targets.clone()) {
                 self.rekey_override(item.id, from, &to);
+                self.rekey_choice(item.id, from, &to);
             }
         }
         if let Some(pause) = self.move_companions(item, &mut targets) {
@@ -2901,6 +2911,21 @@ impl<'a> Run<'a> {
         current.remove(from);
         current.set(to, identity);
         let _ = current.save(&self.overrides_path);
+    }
+
+    /// The art choices keyed by `from` move to `to`, like
+    /// [`Run::rekey_override`].
+    fn rekey_choice(&mut self, id: usize, from: &Path, to: &Path) {
+        if from == to || !self.choices.as_ref().is_some_and(|c| c.get(from).is_some()) {
+            return;
+        }
+        if self.writer.record_choice_moved(from, to, Some(id)).is_err() {
+            return;
+        }
+        let mut current = ArtChoices::load_for_update(&self.choices_path);
+        if current.rekey(from, to) {
+            let _ = current.save(&self.choices_path);
+        }
     }
 }
 
