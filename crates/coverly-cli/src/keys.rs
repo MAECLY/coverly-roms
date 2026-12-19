@@ -14,8 +14,8 @@ use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use coverly_core::credentials::{
-    CredentialError, CredentialKey, CredentialStore, SourceKeys, SGDB_KEY_ENV, SS_PASSWORD_ENV,
-    SS_USER_ENV,
+    CredentialError, CredentialKey, CredentialStore, SourceKeys, IGDB_CLIENT_ID_ENV,
+    IGDB_CLIENT_SECRET_ENV, SGDB_KEY_ENV, SS_PASSWORD_ENV, SS_USER_ENV,
 };
 
 pub const NO_KEYCHAIN_ENV: &str = "COVERLY_NO_KEYCHAIN";
@@ -94,6 +94,9 @@ pub struct KeyPlan {
     pub steamgriddb: bool,
     /// ScreenScraper is enabled for this run (and this build has it).
     pub screenscraper: bool,
+    /// IGDB's Twitch app is wanted for this run (a sheet refresh with IGDB
+    /// on, or its connection test).
+    pub igdb: bool,
     /// No `--…-url` override points an enabled keyed source elsewhere.
     pub default_endpoints: bool,
 }
@@ -130,6 +133,11 @@ pub fn resolve_keys(
     if plan.screenscraper && is_empty(&env(SS_USER_ENV)) && is_empty(&env(SS_PASSWORD_ENV)) {
         wanted.push((SS_USER_ENV, CredentialKey::ScreenscraperUser));
         wanted.push((SS_PASSWORD_ENV, CredentialKey::ScreenscraperPassword));
+    }
+    // Same for IGDB's pair: the saved secret only goes with the saved id.
+    if plan.igdb && is_empty(&env(IGDB_CLIENT_ID_ENV)) && is_empty(&env(IGDB_CLIENT_SECRET_ENV)) {
+        wanted.push((IGDB_CLIENT_ID_ENV, CredentialKey::IgdbClientId));
+        wanted.push((IGDB_CLIENT_SECRET_ENV, CredentialKey::IgdbClientSecret));
     }
 
     let mut saved: BTreeMap<&str, String> = BTreeMap::new();
@@ -182,6 +190,8 @@ mod tests {
     const ALL: KeyPlan = KeyPlan {
         steamgriddb: true,
         screenscraper: true,
+        // The art sources these tests count reads for; IGDB has its own.
+        igdb: false,
         default_endpoints: true,
     };
 
@@ -262,6 +272,25 @@ mod tests {
     }
 
     #[test]
+    fn igdb_pair_is_read_only_when_wanted_and_never_mixed() {
+        let store = saved();
+        store.set(CredentialKey::IgdbClientId, "id-saved").unwrap();
+        store
+            .set(CredentialKey::IgdbClientSecret, "secret-saved")
+            .unwrap();
+        let (keys, _) = resolve(no_env, Some(&store), ALL);
+        assert_eq!(keys.igdb, None);
+        let plan = KeyPlan { igdb: true, ..ALL };
+        let (keys, _) = resolve(no_env, Some(&store), plan);
+        let (id, secret) = keys.igdb.unwrap();
+        assert_eq!((id.expose(), secret.expose()), ("id-saved", "secret-saved"));
+        // Half a pair in the environment: no pair at all.
+        let env = |n: &str| (n == IGDB_CLIENT_ID_ENV).then(|| "from-env".to_string());
+        let (keys, _) = resolve(env, Some(&store), plan);
+        assert_eq!(keys.igdb, None);
+    }
+
+    #[test]
     fn saved_keys_never_go_to_a_custom_endpoint() {
         let store = saved();
         let plan = KeyPlan {
@@ -282,6 +311,7 @@ mod tests {
         let plan = KeyPlan {
             steamgriddb: false,
             screenscraper: false,
+            igdb: false,
             default_endpoints: true,
         };
         let (keys, notes) = resolve(no_env, Some(&store), plan);

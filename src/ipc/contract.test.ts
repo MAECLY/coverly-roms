@@ -2390,6 +2390,7 @@ describe('integrations contract', () => {
       'screenscraper',
       'switch-catalog',
       'updates',
+      'igdb',
     ]);
     for (const v of mine) {
       for (const k of Object.keys(v))

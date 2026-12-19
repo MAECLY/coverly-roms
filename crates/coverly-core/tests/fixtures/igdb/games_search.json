@@ -1,0 +1,43 @@
+[
+  {
+    "id": 1121,
+    "name": "Golden Sun",
+    "platforms": [24],
+    "summary": "An ancient evil stirs as Isaac and his friends set out to stop the lighting of the elemental lighthouses.",
+    "first_release_date": 996624000,
+    "total_rating": 84.62,
+    "genres": [
+      { "id": 12, "name": "Role-playing (RPG)" },
+      { "id": 31, "name": "Adventure" }
+    ],
+    "franchises": [{ "id": 588, "name": "Golden Sun" }],
+    "involved_companies": [
+      {
+        "id": 1,
+        "developer": true,
+        "publisher": false,
+        "company": { "id": 822, "name": "Camelot Software Planning" }
+      },
+      {
+        "id": 2,
+        "developer": false,
+        "publisher": true,
+        "company": { "id": 70, "name": "Nintendo" }
+      }
+    ],
+    "age_ratings": [
+      {
+        "id": 9,
+        "organization": { "id": 1, "name": "ESRB" },
+        "rating_category": { "id": 3, "rating": "E" }
+      },
+      {
+        "id": 10,
+        "organization": { "id": 2, "name": "PEGI" },
+        "rating_category": { "id": 14, "rating": "7" }
+      }
+    ]
+  },
+  { "id": 2000, "name": "Golden Sun", "platforms": [20] },
+  { "id": 3000, "name": "Golden Sun: The Lost Age", "platforms": [24] }
+]

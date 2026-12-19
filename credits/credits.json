@@ -72,6 +72,28 @@
       "sources": ["screenscraper"]
     },
     {
+      "id": "igdb",
+      "group": "art-sources",
+      "name": "IGDB",
+      "url": "https://api-docs.igdb.com/",
+      "use": {
+        "es": "Datos de la ficha (resumen, fechas, géneros, valoración) e ids de Steam, solo si lo activas y con tu propia app de Twitch. Se muestran en vivo y no se guardan.",
+        "en": "Sheet data (summary, dates, genres, rating) and Steam ids, only if you turn it on and with your own Twitch app. Shown live and never saved."
+      },
+      "license": {
+        "name": {
+          "es": "Gratis para uso no comercial (acuerdo de Twitch Developer Services)",
+          "en": "Free for non-commercial use (Twitch Developer Services Agreement)"
+        }
+      },
+      "credit": {
+        "es": "Datos de juegos de IGDB.com (https://www.igdb.com/).",
+        "en": "Game data from IGDB.com (https://www.igdb.com/)."
+      },
+      "required": true,
+      "endpoints": ["https://api.igdb.com/", "https://id.twitch.tv/oauth2/"]
+    },
+    {
       "id": "embedded-art",
       "group": "art-sources",
       "name": {

@@ -55,7 +55,9 @@
   "credential_keys": [
     "steamgriddb-api-key",
     "screenscraper-user",
-    "screenscraper-password"
+    "screenscraper-password",
+    "igdb-client-id",
+    "igdb-client-secret"
   ],
   "preview_example": {
     "system_folder": "SFC",

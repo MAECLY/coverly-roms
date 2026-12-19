@@ -68,6 +68,7 @@ pub enum Input {
 pub enum TestKind {
     Steamgriddb,
     Screenscraper,
+    Igdb,
 }
 
 /// One credential field of a working integration (a keychain entry).
@@ -132,6 +133,7 @@ impl Integration {
         }
         match self.id.as_str() {
             "switch-catalog" => s.catalogs.switch.enabled,
+            "igdb" => s.sources.metadata.igdb,
             _ => true,
         }
     }
@@ -173,7 +175,13 @@ pub fn for_source(source: &str) -> Option<&'static Integration> {
 
 /// The feature ids an integration may power (spec D3): what the notices
 /// and the card's «what it unlocks» line key on.
-pub const POWERS: &[&str] = &["fill", "organize-identify", "organize-names", "updates"];
+pub const POWERS: &[&str] = &[
+    "fill",
+    "organize-identify",
+    "organize-names",
+    "updates",
+    "sheet",
+];
 
 /// What is wrong with the registry against the credits and the network
 /// endpoints. Empty when all is well.
@@ -517,11 +525,11 @@ mod tests {
     #[test]
     fn planned_entries_carry_no_fields_and_no_test() {
         let (mut i, c) = shipped();
-        let igdb = i.iter().position(|e| e.id == "igdb").unwrap();
-        i[igdb].test = Some(TestKind::Steamgriddb);
+        let ra = i.iter().position(|e| e.id == "retroachievements").unwrap();
+        i[ra].test = Some(TestKind::Steamgriddb);
         assert!(problems(&i, &c, ENDPOINTS)
             .iter()
-            .any(|m| m.starts_with("igdb:") && m.contains("planned")));
+            .any(|m| m.starts_with("retroachievements:") && m.contains("planned")));
     }
 
     #[test]
@@ -683,7 +691,11 @@ mod tests {
     #[test]
     fn get_finds_entries_by_id() {
         assert_eq!(get("screenscraper").map(|e| e.kind), Some(Kind::Account));
-        assert_eq!(get("igdb").map(|e| e.status), Some(Status::Planned));
+        assert_eq!(get("igdb").map(|e| e.status), Some(Status::Working));
+        assert_eq!(
+            get("retroachievements").map(|e| e.status),
+            Some(Status::Planned)
+        );
         assert!(get("nope").is_none());
         assert!(working().all(|e| e.status == Status::Working));
     }

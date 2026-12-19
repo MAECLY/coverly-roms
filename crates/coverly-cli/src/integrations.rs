@@ -582,12 +582,20 @@ fn run_test(
         TestKind::Steamgriddb => KeyPlan {
             steamgriddb: true,
             screenscraper: false,
+            igdb: false,
             default_endpoints: steamgriddb_url.is_none(),
         },
         TestKind::Screenscraper => KeyPlan {
             steamgriddb: false,
             screenscraper: dev.is_some(),
+            igdb: false,
             default_endpoints: screenscraper_url.is_none(),
+        },
+        TestKind::Igdb => KeyPlan {
+            steamgriddb: false,
+            screenscraper: false,
+            igdb: true,
+            default_endpoints: true,
         },
     };
     let keychain = cli_store();
@@ -616,6 +624,21 @@ fn run_test(
                 let c = check_account(&http, &ss, dev, keys.screenscraper_user.as_ref());
                 (c.verdict, c.quota)
             }
+        },
+        // A token request only, never a game query.
+        TestKind::Igdb => match (&keys.igdb, coverly_core::cache::Cache::in_memory()) {
+            (Some((id, secret)), Ok(cache)) => (
+                coverly_core::metadata::igdb::IgdbSource::new(
+                    &http,
+                    &cache,
+                    id.clone(),
+                    secret.clone(),
+                )
+                .check(),
+                None,
+            ),
+            (None, _) => (KeyCheck::Missing, None),
+            (_, Err(_)) => (KeyCheck::Unavailable, None),
         },
     };
     let out = if as_json {
@@ -805,7 +828,16 @@ mod tests {
             Ok(Some("sk".into()))
         );
         assert_eq!(forget_keys(&store, "updates").unwrap_err().code, 2);
-        assert_eq!(forget_keys(&store, "igdb").unwrap_err().code, 2);
+        assert_eq!(
+            forget_keys(&store, "retroachievements").unwrap_err().code,
+            2
+        );
+        // IGDB is a working entry since tanda B: both of its fields go.
+        store.set(CredentialKey::IgdbClientId, "id").unwrap();
+        store.set(CredentialKey::IgdbClientSecret, "sec").unwrap();
+        forget_keys(&store, "igdb").unwrap();
+        assert_eq!(store.get(CredentialKey::IgdbClientId), Ok(None));
+        assert_eq!(store.get(CredentialKey::IgdbClientSecret), Ok(None));
     }
 
     fn settings_with_secrets() -> Settings {
@@ -839,9 +871,10 @@ mod tests {
         assert!(text.contains("switch-catalog  off\n"), "{text}");
         assert!(text.contains("\nupdates  "), "{text}");
         assert!(
-            text.contains("coming later: IGDB, RetroAchievements"),
+            text.contains("igdb  off  client-id: not set, secret: not set\n"),
             "{text}"
         );
+        assert!(text.contains("coming later: RetroAchievements"), "{text}");
         for secret in ["sk-saved", "me-saved", "proxy-pass", "proxy.example"] {
             assert!(!text.contains(secret), "{secret} in {text}");
         }
@@ -878,7 +911,11 @@ mod tests {
             ss["fields"][1],
             json!({ "key": "screenscraper-password", "set": false })
         );
-        assert!(v["planned"].as_array().unwrap().contains(&json!("igdb")));
+        assert!(!v["planned"].as_array().unwrap().contains(&json!("igdb")));
+        assert!(v["planned"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("retroachievements")));
         let text = v.to_string();
         for secret in ["sk-saved", "me-saved", "proxy-pass"] {
             assert!(!text.contains(secret), "{secret} in {text}");

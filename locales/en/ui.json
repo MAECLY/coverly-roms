@@ -2067,7 +2067,8 @@
     "stateLine": {
       "off": {
         "fill": "Turn it on to use it when filling covers.",
-        "organize": "Turn it on to use its names when organising."
+        "organize": "Turn it on to use its names when organising.",
+        "sheet": "Turn it on in Sources to use it in game sheets."
       },
       "missing": {
         "api-key": "The API key is missing.",
@@ -2164,7 +2165,11 @@
         "keywords": "updates, version, channel, github, latest.json"
       },
       "igdb": {
-        "use": "Art, metadata and external IDs"
+        "use": "Summary, dates, genres, rating and Steam ids for game sheets, with your own Twitch app.",
+        "unlocks": "Sheet data the local databases do not have. Shown live and never saved in your library.",
+        "steps": "Create a «Confidential» app in the Twitch developer console (it asks for two-step verification) and paste its Client ID and Client Secret here. Free for non-commercial use.",
+        "privacy": "The game's title, its platform and, when known, its IGDB or Steam ids are sent with your Client ID and a temporary token over HTTPS. The Client Secret only goes to Twitch to ask for that token. Never paths or files.",
+        "keywords": "twitch, client id, client secret, metadata, sheet, summary, rating"
       },
       "retroachievements": {
         "use": "Achievements per game"

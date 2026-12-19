@@ -660,6 +660,8 @@ function stateLine({
         return t('integrations.stateLine.off.fill');
       if (entry.powers.includes('organize-names'))
         return t('integrations.stateLine.off.organize');
+      if (entry.powers.includes('sheet'))
+        return t('integrations.stateLine.off.sheet');
       return null;
     case 'unavailable':
       return t('integrations.ssUnavailable');

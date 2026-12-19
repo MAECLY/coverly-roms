@@ -110,7 +110,7 @@ describe('IntegrationLink', () => {
       wrap(
         <>
           <IntegrationLink id="nope" />
-          <IntegrationLink id="igdb" />
+          <IntegrationLink id="retroachievements" />
         </>,
       ),
     );

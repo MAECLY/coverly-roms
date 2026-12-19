@@ -941,7 +941,12 @@ export interface Settings {
     match_method: MatchMethod;
     max_hash_mb: number;
   };
-  sources: { order: SourceEntry[]; steamgriddb: SgdbSettings };
+  sources: {
+    order: SourceEntry[];
+    steamgriddb: SgdbSettings;
+    /** Sheet sources (tanda B): IGDB off until turned on. */
+    metadata: { igdb: boolean; screenscraper_text: boolean };
+  };
   network: {
     concurrency: number;
     timeout_secs: number;
@@ -1071,11 +1076,17 @@ export type CatalogStatus =
   | { state: 'remove-failed' };
 
 export type CredentialKey =
-  'steamgriddb-api-key' | 'screenscraper-user' | 'screenscraper-password';
+  | 'steamgriddb-api-key'
+  | 'screenscraper-user'
+  | 'screenscraper-password'
+  | 'igdb-client-id'
+  | 'igdb-client-secret';
 export const CREDENTIAL_KEYS: readonly CredentialKey[] = [
   'steamgriddb-api-key',
   'screenscraper-user',
   'screenscraper-password',
+  'igdb-client-id',
+  'igdb-client-secret',
 ];
 
 /** What "Test key" found (never the key itself). */

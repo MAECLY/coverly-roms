@@ -157,7 +157,8 @@
         "nsfw": false,
         "humor": false,
         "epilepsy": false
-      }
+      },
+      "metadata": { "igdb": false, "screenscraper_text": true }
     },
     "network": {
       "concurrency": 4,
@@ -555,7 +556,9 @@
     "set": {
       "steamgriddb-api-key": true,
       "screenscraper-user": false,
-      "screenscraper-password": false
+      "screenscraper-password": false,
+      "igdb-client-id": false,
+      "igdb-client-secret": false
     }
   },
   "profile_info": {

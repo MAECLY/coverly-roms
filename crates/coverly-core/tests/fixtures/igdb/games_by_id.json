@@ -1,0 +1,11 @@
+[
+  {
+    "id": 1121,
+    "name": "Golden Sun",
+    "platforms": [24],
+    "external_games": [
+      { "id": 70001, "external_game_source": 1, "uid": "400000" },
+      { "id": 70002, "external_game_source": 5, "uid": "gog-1" }
+    ]
+  }
+]

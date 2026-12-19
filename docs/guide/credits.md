@@ -18,6 +18,10 @@ Coverly builds on the work of these projects. Here is what it uses from each, it
 
   > Data and media from ScreenScraper (screenscraper.fr), CC BY-NC-SA 4.0.
 
+- [IGDB](https://api-docs.igdb.com/). Sheet data (summary, dates, genres, rating) and Steam ids, only if you turn it on and with your own Twitch app. Shown live and never saved. Licence: Free for non-commercial use (Twitch Developer Services Agreement).
+
+  > Game data from IGDB.com (https://www.igdb.com/).
+
 - Art inside the games. Icons and art inside the game files themselves (SMDH, NACP, ICON0…), read locally. Licence: © each game's owners.
 - Nintendo eShop icons. Switch game icons, only if you turn them on; kept in your local cache and never redistributed. Licence: © Nintendo.
 

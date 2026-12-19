@@ -2067,7 +2067,8 @@
     "stateLine": {
       "off": {
         "fill": "Actívalo para usarlo al rellenar portadas.",
-        "organize": "Actívalo para usar sus nombres al organizar."
+        "organize": "Actívalo para usar sus nombres al organizar.",
+        "sheet": "Actívalo en Fuentes para usarlo en las fichas de juego."
       },
       "missing": {
         "api-key": "Falta la clave de API.",
@@ -2164,7 +2165,11 @@
         "keywords": "actualizaciones, versión, canal, github, latest.json"
       },
       "igdb": {
-        "use": "Arte, metadatos e IDs externos"
+        "use": "Resumen, fechas, géneros, valoración e ids de Steam para las fichas de juego, con tu propia app de Twitch.",
+        "unlocks": "Datos de ficha de juegos que las bases locales no traen. Se muestran en vivo y no se guardan en tu biblioteca.",
+        "steps": "Crea una app «Confidential» en la consola de desarrolladores de Twitch (pide la verificación en dos pasos) y pega aquí su Client ID y su Client Secret. Gratis para uso no comercial.",
+        "privacy": "Se envían el título del juego, su plataforma y, si los tiene, sus ids de IGDB o de Steam, con tu Client ID y un token temporal por HTTPS. El Client Secret solo va a Twitch para pedir ese token. Nunca rutas ni archivos.",
+        "keywords": "twitch, client id, client secret, metadatos, ficha, resumen, valoración"
       },
       "retroachievements": {
         "use": "Logros por juego"

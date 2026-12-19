@@ -176,7 +176,7 @@ describe('integrations', () => {
   it.each(['es', 'en'] as const)(
     'finds the coming-later list by a planned name (%s)',
     (l) => {
-      expect(ids('igdb', l)[0]).toBe('integrations-planned');
+      expect(ids('retroachievements', l)[0]).toBe('integrations-planned');
       expect(ids('retroachievements', l)).toContain('integrations-planned');
     },
   );

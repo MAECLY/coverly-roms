@@ -178,3 +178,18 @@ pub enum SourceNote {
     Offline,
     Error,
 }
+
+impl SourceNote {
+    /// The note a failed source leaves: «sin conexión» for a transport
+    /// failure, «error» for anything else (a refused key, a rate limit, a
+    /// bad answer).
+    pub fn of_error(e: &crate::sources::SourceError) -> SourceNote {
+        use crate::net::NetError;
+        match e {
+            crate::sources::SourceError::Net(NetError::Offline(_) | NetError::Timeout) => {
+                SourceNote::Offline
+            }
+            _ => SourceNote::Error,
+        }
+    }
+}
