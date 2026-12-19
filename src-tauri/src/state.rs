@@ -1122,15 +1122,44 @@ impl AppState {
     }
 
     /// Marks the live part of location `id` gone (its drive went away):
-    /// writes to it refuse at once.
+    /// writes to it refuse at once, and a running fill, organise or
+    /// duplicates apply on it pauses before its next item (A.2 D56).
     pub fn location_gone(&self, id: &str) {
-        let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(library) = slot.as_ref() {
-            for s in &library.slots {
-                if s.part.location.id.as_deref() == Some(id) && s.part.set_gone() {
-                    log::info!("location «{}» went offline", s.part.location.label);
+        let mut roots = Vec::new();
+        {
+            let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(library) = slot.as_ref() {
+                for s in &library.slots {
+                    if s.part.location.id.as_deref() != Some(id) {
+                        continue;
+                    }
+                    if s.part.set_gone() {
+                        log::info!("location «{}» went offline", s.part.location.label);
+                    }
+                    match s.part.any_session() {
+                        Some(x) => {
+                            roots.push((s.part.location.label.clone(), x.root.clone()));
+                            if x.root_canon != x.root {
+                                roots.push((s.part.location.label.clone(), x.root_canon.clone()));
+                            }
+                        }
+                        None => roots
+                            .push((s.part.location.label.clone(), s.part.location.path.clone())),
+                    }
                 }
             }
+        }
+        let mut paused = None;
+        for (label, root) in roots {
+            let fill = self.jobs.location_lost(Some(id), &root);
+            let organise = self.organize.location_lost(&root);
+            let dedupe = self.dedupe.location_lost(&root);
+            if fill || organise || dedupe {
+                paused = Some(label);
+            }
+        }
+        if let Some(label) = paused {
+            log::info!("paused job on {label}");
         }
     }
 
@@ -2882,6 +2911,7 @@ impl AppState {
             job: None,
             target_root: plan.target_root.display().to_string(),
             layout: plan.layout.clone(),
+            roots: vec![plan.source_root.clone(), plan.target_root.clone()],
             data_dir: cfg.data_dir.clone(),
             overrides_dir: cfg.overrides_dir.clone(),
             external_tools,
@@ -2921,6 +2951,7 @@ impl AppState {
             job: Some(job.to_string()),
             target_root: plan.target_root.display().to_string(),
             layout: plan.layout.clone(),
+            roots: vec![plan.source_root.clone(), plan.target_root.clone()],
             data_dir: cfg.data_dir.clone(),
             overrides_dir: cfg.overrides_dir.clone(),
             external_tools: OrganizeOptions::from_settings(&cfg.settings, None)

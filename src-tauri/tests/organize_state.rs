@@ -1624,3 +1624,46 @@ fn a_child_row_previews_its_package_icon_by_plan_and_item_id() {
     ));
     assert_eq!(tree(pile.path()), before);
 }
+
+#[test]
+fn import_into_a_location_pauses_when_it_leaves() {
+    // A library whose main location receives an import; the location's
+    // drive leaves after the first item (library A.2 D56).
+    let config = TempDir::new().unwrap();
+    let disk = TempDir::new().unwrap();
+    let main = disk.path().canonicalize().unwrap().join("ROMS");
+    fs::create_dir_all(&main).unwrap();
+    let st = state(&config);
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[main.display().to_string()],
+    )
+    .unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let main_id = view.locations[0].id.clone().unwrap();
+    let pile = gba_pile();
+    let req = OrganizeRequest {
+        source: pile.path().display().to_string(),
+        offline: Some(true),
+        import: Some(coverly_roms_lib::library_db::ImportRequest {
+            root_id: main_id.clone(),
+        }),
+        ..OrganizeRequest::default()
+    };
+    let plan = st
+        .organize_plan(&req, &[], Arc::new(Recorder::default()))
+        .unwrap();
+    let (events, entered, release) = ApplyRecorder::holding();
+    st.organize_apply(plan.plan_id, &[], None, events.clone())
+        .unwrap();
+    entered.recv_timeout(Duration::from_secs(10)).unwrap();
+    st.location_gone(&main_id);
+    release.send(()).unwrap();
+    let end = events.wait_end();
+    assert_eq!(end.state, OrganizeJobState::Paused, "{end:?}");
+    let report = end.report.unwrap();
+    assert_eq!(report.copied + report.moved, 1, "{report:?}");
+    assert_eq!(report.resumable_items.len(), 2, "{report:?}");
+    assert!(end.job.is_some(), "a journal to resume");
+}

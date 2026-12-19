@@ -311,7 +311,212 @@ fn eventually(mut cond: impl FnMut() -> bool) {
     }
 }
 
-#[allow(dead_code)]
-fn unused() {
-    eventually(|| true);
+// ── The proactive pause (A.2 D56) ─────────────────────────────────────
+
+use coverly_core::progress::Phase as P;
+use coverly_roms_lib::jobs::view::JobProgressEvent;
+use coverly_roms_lib::jobs::JobEvents;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+/// When to call `trigger`: the first progress event of `phase` after
+/// `after` parts wrote (or, for gather, after `after` gathers ended).
+struct Hook {
+    rec: Recorder,
+    phase: P,
+    after: usize,
+    seen: AtomicUsize,
+    fired: AtomicBool,
+    trigger: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Hook {
+    fn new(phase: P, after: usize, trigger: impl FnOnce() + Send + 'static) -> Arc<Hook> {
+        Arc::new(Hook {
+            rec: Recorder::default(),
+            phase,
+            after,
+            seen: AtomicUsize::new(0),
+            fired: AtomicBool::new(false),
+            trigger: Mutex::new(Some(Box::new(trigger))),
+        })
+    }
+}
+
+impl JobEvents for Hook {
+    fn progress(&self, event: JobProgressEvent) {
+        if event.phase == self.phase
+            && self.seen.load(Ordering::SeqCst) >= self.after
+            && !self.fired.swap(true, Ordering::SeqCst)
+        {
+            if let Some(t) = self.trigger.lock().unwrap().take() {
+                t();
+            }
+        }
+        self.rec.progress(event);
+    }
+    fn changed(&self, view: JobView) {
+        self.rec.changed(view);
+    }
+    fn written(&self, generation: u64, ids: Vec<u32>) {
+        if self.phase == P::Apply {
+            self.seen.fetch_add(1, Ordering::SeqCst);
+        }
+        self.rec.written(generation, ids);
+    }
+    fn gathered(
+        &self,
+        _: &[coverly_core::sources::SourceTrouble],
+        _: &std::collections::BTreeSet<String>,
+    ) {
+        if self.phase == P::Gather {
+            self.seen.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+fn serial(st: &AppState) {
+    let out = st
+        .update_settings(&serde_json::json!({"network": {"concurrency": 1}}))
+        .unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+}
+
+#[test]
+fn drive_leaving_mid_apply_pauses_before_next_item() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    serial(&st);
+    let tiny_id = view.locations[1].id.clone().unwrap();
+    let rec = Arc::new(Recorder::default());
+    let id = start(&st, &view, None, &rec);
+    // The drive leaves as TinyExt's part begins; its folder is still
+    // readable, so only the monitor's word stops the writes.
+    let hook = {
+        let st = Arc::clone(&st);
+        Hook::new(P::Apply, 1, move || st.location_gone(&tiny_id))
+    };
+    st.run_fill(id, hook.clone()).unwrap();
+    let paused = wait_for(&hook.rec, JobState::Paused);
+    let why = paused.paused.unwrap();
+    assert_eq!(why.kind, PauseKind::Volume);
+    assert_eq!(why.location.unwrap().label, "TinyExt");
+    assert!(!pngs(&f.main()).is_empty());
+    assert!(pngs(&f.tiny()).len() <= 1, "{:?}", pngs(&f.tiny()));
+}
+
+#[test]
+fn drive_leaving_during_gather_pauses_the_gather() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let tiny_id = view.locations[1].id.clone().unwrap();
+    let hook = {
+        let st = Arc::clone(&st);
+        Hook::new(P::Gather, 1, move || st.location_gone(&tiny_id))
+    };
+    st.start_fill(view.generation, &request(None), hook.clone())
+        .unwrap();
+    let paused = wait_for(&hook.rec, JobState::Paused);
+    let why = paused.paused.unwrap();
+    assert_eq!((why.phase, why.kind), (Phase::Gather, PauseKind::Volume));
+    assert_eq!(why.location.unwrap().label, "TinyExt");
+    // «Continuar sin TinyExt»: the plan of the main location is ready.
+    st.skip_fill_location(paused.id, hook.clone()).unwrap();
+    let planned = wait_for(&hook.rec, JobState::Planned);
+    assert_eq!(planned.locations[1].state, PartStateView::Skipped);
+}
+
+#[test]
+fn pending_part_is_not_paused_early() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    serial(&st);
+    let tiny_id = view.locations[1].id.clone().unwrap();
+    let rec = Arc::new(Recorder::default());
+    let id = start(&st, &view, None, &rec);
+    // TinyExt leaves while the main location's part applies.
+    let hook = {
+        let st = Arc::clone(&st);
+        Hook::new(P::Apply, 0, move || st.location_gone(&tiny_id))
+    };
+    st.run_fill(id, hook.clone()).unwrap();
+    let paused = wait_for(&hook.rec, JobState::Paused);
+    let states: Vec<PartStateView> = paused.locations.iter().map(|l| l.state).collect();
+    assert_eq!(states, [PartStateView::Done, PartStateView::Paused]);
+    assert_eq!(
+        paused.paused.unwrap().location.unwrap().label,
+        "TinyExt",
+        "paused when its turn came"
+    );
+    assert!(pngs(&f.tiny()).is_empty());
+}
+
+#[test]
+fn unmount_pauses_a_running_fill() {
+    use coverly_core::volumes::watch::testing::FakeWatcher;
+    use coverly_roms_lib::locations::LocationMonitor;
+    let f = fx();
+    let (st, view) = opened(&f);
+    serial(&st);
+    let watcher = FakeWatcher::new();
+    let wake = watcher.handle();
+    let monitor = LocationMonitor::start(Arc::clone(&st), Box::new(watcher), Arc::new(|_| {}));
+    eventually(|| monitor.db_opens() >= 1);
+    let rec = Arc::new(Recorder::default());
+    let id = start(&st, &view, None, &rec);
+    // As TinyExt's part begins, the card is unplugged: the monitor sees it
+    // (the hook waits for that) and the part pauses before its first item.
+    let hook = {
+        let st = Arc::clone(&st);
+        let resolver = Arc::clone(&f.resolver);
+        let card = f.card();
+        let generation = view.generation;
+        Hook::new(P::Apply, 1, move || {
+            resolver.unmount(&card);
+            wake.wake();
+            eventually(|| {
+                st.open_library(generation)
+                    .map(|l| l.slots[1].part.is_gone())
+                    .unwrap_or(true)
+            });
+            std::thread::sleep(Duration::from_millis(50));
+        })
+    };
+    st.run_fill(id, hook.clone()).unwrap();
+    let paused = wait_for(&hook.rec, JobState::Paused);
+    let why = paused.paused.unwrap();
+    assert_eq!(why.kind, PauseKind::Volume);
+    assert_eq!(why.location.unwrap().label, "TinyExt");
+    assert!(pngs(&f.tiny()).is_empty(), "{:?}", pngs(&f.tiny()));
+    monitor.stop();
+}
+
+#[test]
+fn location_lost_matches_by_component_not_prefix() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let seen: Arc<Mutex<Vec<bool>>> = Arc::default();
+    // While the main location's part gathers: `<base>/ROM` is a prefix of
+    // its path but not a parent folder; `<base>/ROMS` is the location.
+    let hook = {
+        let st = Arc::clone(&st);
+        let seen = Arc::clone(&seen);
+        let (prefix, other, parent) = (f.base.join("ROM"), f.base.join("TinyEx"), f.main());
+        Hook::new(P::Gather, 0, move || {
+            let jobs = st.jobs();
+            let a = jobs.location_lost(None, &prefix);
+            let b = jobs.location_lost(None, &other);
+            let c = jobs.location_lost(None, &parent);
+            seen.lock().unwrap().extend([a, b, c]);
+        })
+    };
+    st.start_fill(view.generation, &request(None), hook.clone())
+        .unwrap();
+    let paused = wait_for(&hook.rec, JobState::Paused);
+    assert_eq!(*seen.lock().unwrap(), [false, false, true]);
+    // The one that matched is the main location's own part.
+    assert_eq!(
+        paused.paused.unwrap().location.unwrap().label,
+        view.locations[0].label
+    );
 }

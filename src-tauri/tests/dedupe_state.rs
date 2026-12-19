@@ -653,3 +653,44 @@ fn undo_of_a_quarantined_job_restores_the_library_byte_for_byte() {
     st.organize_undo(&job, false).unwrap();
     assert_eq!(snapshot(lib.path()), before);
 }
+
+#[test]
+fn duplicates_apply_pauses_when_its_location_leaves() {
+    // The duplicates of a library location; its drive leaves during the
+    // first group: the second group waits (library A.2 D56).
+    let config = TempDir::new().unwrap();
+    let base = config.path().canonicalize().unwrap();
+    let (trash, entered, release) = GatedTrash::new(base.join("trash"));
+    let st = AppState::new(
+        base.join("config"),
+        FillConfig::new(base.join("cache"), base.join("data")),
+    )
+    .with_trash(trash);
+    let lib = two_pairs();
+    let root = lib.path().canonicalize().unwrap();
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[root.display().to_string()],
+    )
+    .unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let id = view.locations[0].id.clone().unwrap();
+    let req = DedupeRequest {
+        quarantine: Some(coverly_core::dedupe::QuarantineChoice::Trash),
+        ..request()
+    };
+    let plan = st
+        .dedupe_plan(&root, &req, Arc::new(Recorder::default()))
+        .unwrap();
+    assert_eq!(plan.plan.groups.len(), 2);
+    let (events, done) = Recorder::waiting();
+    st.dedupe_apply(plan.plan_id, events).unwrap();
+    entered.recv_timeout(Duration::from_secs(30)).unwrap();
+    st.location_gone(&id);
+    release.send(()).unwrap();
+    let ended = done.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert_eq!(ended.state, DedupeJobState::Paused, "{ended:?}");
+    assert!(ended.job.is_some(), "a journal to resume");
+    assert_eq!(snapshot(&root).len(), 3, "one extra set aside");
+}

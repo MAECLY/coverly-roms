@@ -293,3 +293,20 @@ impl Looper {
         });
     }
 }
+
+/// `paths` as given (made absolute) and canonical, for a component-wise
+/// "is it inside this drive" test that survives `/var` → `/private/var`
+/// style links (library A.2 D56).
+pub fn path_forms(paths: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for p in paths {
+        let abs = std::path::absolute(p).unwrap_or_else(|_| p.clone());
+        if let Ok(canon) = std::fs::canonicalize(p) {
+            if canon != abs {
+                out.push(canon);
+            }
+        }
+        out.push(abs);
+    }
+    out
+}
