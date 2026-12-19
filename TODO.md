@@ -38,6 +38,7 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 7. [Agradecimientos y créditos](#7-agradecimientos-y-créditos)
 8. [Integraciones (cuentas, claves y servicios)](#8-integraciones-cuentas-claves-y-servicios)
 9. [Rediseño del panel derecho (ficha del juego) con varios diseños](#9-rediseño-del-panel-derecho-ficha-del-juego-con-varios-diseños)
+10. [Una biblioteca en varios equipos de la red](#10-una-biblioteca-en-varios-equipos-de-la-red)
 
 ## Fallos conocidos
 
@@ -1034,3 +1035,70 @@ El panel derecho (`DetailDrawer`) ya tiene mucha información y va a tener más.
 - [ ] **H. Secciones a medida + barra de comandos:** mostrar, ocultar y reordenar (también con botones Subir/Bajar) con «Restablecer»; barra de comandos del panel (⌘K) con acciones y secciones.
 - [ ] Arreglos que valen para cualquier diseño: no mostrar «.» ni «0 B» en juegos que son carpetas (Type X), y abrir el taller de arte al elegir un hueco en vez de tenerlo siempre abierto.
 - [ ] Revisar diseños y secciones al terminar 3 y 3.1 (los datos cambian), y otra vez con 4, 5 y 6.
+
+
+## 10. Una biblioteca en varios equipos de la red
+
+> **Pedido y definido por Miguel el 2026-12-19.** No se empieza hasta que Miguel lo diga. **Dependencias:** necesita «Exportar / importar la biblioteca y su base de datos» (§3, la misma pieza que usan el cambio de principal y la adopción), el id estable de cada juego (§3, D12), y para la fase 2, mover juegos entre ubicaciones (§3.2). Lo completa el bloque 4: una consola conectada a cualquier equipo enlazado es un dispositivo de la biblioteca. Investigación con fuentes (Steam, RomM, Plex, Jellyfin, Roon, Kodi, Calibre, Lightroom, Playnite, LaunchBox, Syncthing, SQLite): [`docs/02-research/multi-computer-library.md`](docs/02-research/multi-computer-library.md).
+
+Una persona con varios equipos en casa (Mac, Windows, Linux) gestiona **una sola biblioteca** por la red. Un Coverly es el **equipo principal** y guarda la base de datos; los demás son **equipos enlazados**: ven y gestionan la misma biblioteca y sus discos pasan a ser ubicaciones (una por disco, §3.2). Todo dentro de la red de casa, sin nube ni puertos abiertos a internet.
+
+**Por qué un principal y no sincronizar:** nadie comparte el archivo de la base de datos entre equipos (Calibre y Lightroom lo prohíben, Playnite y LaunchBox no lo soportan, y SQLite recomienda dejarla en un equipo y que los demás le pidan los cambios). Sincronizar dos bibliotecas en las dos direcciones crea conflictos difíciles de explicar; el modelo que funciona es el de Roon, Plex o RomM: uno guarda, los demás piden.
+
+**Nombres:** «Equipo principal / Main computer», «Equipo enlazado / Linked computer», «Ubicación de {equipo}», «Adoptar biblioteca / Adopt library», «Enlazar un equipo», «Puede cambiar la biblioteca / Solo ver». Nunca «servidor», «núcleo» ni «maestro».
+
+### Fase 1: una biblioteca en varios equipos
+
+- [ ] Identidad de cada instalación (par de claves). Anuncio en la red local (mDNS) y «Conectar por dirección» como alternativa.
+- [ ] Enlazar con un código de un solo uso que caduca a los 5 minutos y un intercambio seguro de claves (PAKE), con un número de verificación a la vista. Solo el principal muestra el código. Lista de equipos enlazados, permisos y «Desenlazar».
+- [ ] Conexión cifrada con certificados fijados al enlazar. Puerto fijo por defecto y configurable. Reglas de cortafuegos en los instaladores (Windows: solo redes privadas), las claves de red local de macOS 15+ y el aviso de mDNS en Linux.
+- [ ] Equipo enlazado = cliente del principal: ve la biblioteca entera desde una copia local de solo lectura con cambios en vivo, y manda las órdenes al principal. Un aviso arriba: «Biblioteca de {equipo} · conectada».
+- [ ] Ubicaciones remotas: la clave pasa a ser (equipo, UUID del volumen). «Equipo apagado» y «disco desconectado» son estados distintos, los dos en gris y en solo lectura.
+- [ ] Trabajos remotos: rellenar arte, organizar y verificar se planean desde cualquier equipo y corren en el que tiene el disco, con progreso, pausa al momento, sin reanudar solos y con deshacer (las reglas de PR #70 y #72).
+- [ ] Principal apagado: los equipos enlazados ven la biblioteca en solo lectura, con «La biblioteca está en {equipo}, que está apagado. Puedes mirar, pero no cambiar nada.»
+- [ ] Cambiar el principal desde Ajustes › Equipos › «Hacer principal a este equipo»: comprobar (los dos encendidos, misma versión, sin trabajos), congelar el viejo y hacer copia completa sin claves, pasarla y verificarla, anunciar el nuevo con una época nueva, archivar la base de datos vieja sin abrirla. «Volver a hacer principal a {anterior}» mientras no haya cambios nuevos.
+- [ ] Principal roto: «El equipo principal no volverá» en un enlazado, desde una copia de seguridad (o la copia local, confirmando y mostrando de cuándo es), con época nueva. Si el viejo vuelve, ve uno más nuevo, deja de hacer de principal y ofrece adoptar lo que tenga de más.
+- [ ] El principal manda su última copia de seguridad a cada equipo enlazado (sin claves, mostrando cuánto ocupa).
+- [ ] La misma versión de Coverly en todos los equipos; si no coincide, se dice cuál actualizar.
+- [ ] Las claves y licencias de consola (`prod.keys`, `title.keys`, `.rap`, zRIF, `.tik`, `keys.txt`…) nunca viajan por la red; las cuentas y claves de API (SteamGridDB, ScreenScraper…) se quedan en el principal y no se copian a los enlazados.
+
+### Fase 2
+
+- [ ] Adoptar la biblioteca de otro equipo, una sola vez:
+  - vista previa antes de nada: juegos nuevos, juegos que ya están (con dónde está cada copia) y conflictos;
+  - el mismo juego se reconoce por su contenido (hash, serial o title ID), nunca por el nombre; el mismo juego en dos equipos es un juego con dos copias, no un duplicado que borrar; los ids de la otra biblioteca se guardan como alias;
+  - lo editado a mano gana a lo descargado; si los dos lo editaron, gana el principal y el otro valor queda en el historial, con una pantalla de revisión antes de aplicar;
+  - colecciones: se juntan por nombre; una inteligente con otras reglas entra como «{nombre} ({equipo})»;
+  - estado del jugador: jugado si lo está en cualquiera, el mayor tiempo de juego, y la valoración del principal si difiere;
+  - los archivos no se mueven: los discos del otro equipo pasan a ser ubicaciones;
+  - copia de seguridad antes y «Deshacer adopción», que deja la otra biblioteca intacta (solo se leyó).
+- [ ] Copiar o mover juegos entre equipos (amplía mover entre ubicaciones de §3.2): espacio comprobado antes, cada archivo verificado por hash, se puede reanudar y deshacer.
+- [ ] Coverly en segundo plano para compartir los discos de un equipo sin abrir la app, con un icono visible mientras está activo.
+- [ ] La pantalla «Almacenamiento» (§3.2) agrupa las ubicaciones por equipo.
+
+### Más adelante
+
+- [ ] Una consola o SD conectada a cualquier equipo enlazado aparece como dispositivo de la biblioteca y se sincroniza desde cualquiera (bloque 4).
+- [ ] Encender por red (Wake-on-LAN) el equipo que tiene un disco que hace falta.
+- [ ] Cambios pequeños sin el principal (favoritos, colecciones), en cola hasta que vuelva.
+- [ ] Transporte QUIC para copias más rápidas.
+
+### Decisiones de Miguel (2026-12-19, todas las opciones por defecto)
+
+1. Con el principal apagado, los demás solo miran: no se cambia nada.
+2. Solo el principal enlaza equipos nuevos, que empiezan en «Solo ver»; Miguel les da «Puede cambiar la biblioteca».
+3. Un equipo con «Puede cambiar» puede borrar o mover archivos de otro equipo, siempre a la papelera de ese equipo, registrado y con deshacer.
+4. Claves y licencias dentro de la carpeta de un juego que se mueve entre equipos: se saltan y se avisa; nunca viajan por la red. Revisión legal pendiente, junto a la del §2.
+5. Coverly en segundo plano al iniciar sesión: apagado; se propone al enlazar.
+6. Ascender un enlazado con su copia local si el principal murió: sí, solo confirmando y mostrando de cuándo es; mejor una copia de seguridad real si existe.
+7. El principal manda su última copia de seguridad a los enlazados, sin claves.
+8. Al adoptar: lo manual gana; si los dos son manuales, gana el principal y el otro queda en el historial, con revisión antes.
+9. Dos bibliotecas separadas en la misma red: se permiten, pero primero se ofrece «Unirse» o «Adoptar».
+10. No se escucha en redes que Windows marca como públicas; se explica cómo marcarla como privada.
+11. Enlazar con código de un solo uso e intercambio seguro de claves, con número de verificación a la vista.
+12. Móviles y tabletas como cliente: fuera de este item; el protocolo lleva versión para poder añadirlos.
+13. Puerto fijo por defecto y configurable.
+
+### Orden
+
+1. Exportar e importar la biblioteca (§3). 2. Identidad y enlazar. 3. Cliente de solo lectura. 4. Ubicaciones remotas. 5. Trabajos remotos. 6. Cambiar el principal y recuperarse de uno roto. 7. Fase 2: adoptar, mover entre equipos (después de §3.2), segundo plano. 8. Bloque 4 en equipos enlazados y Wake-on-LAN.
