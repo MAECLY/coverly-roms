@@ -160,39 +160,6 @@ impl GameIdKind {
             _ => digits(t).then(|| t.to_string()),
         }
     }
-
-    /// The provider's public game page for a validated id; `None` for
-    /// kinds without one (§6.4: never a download page).
-    pub fn page_url(self, id: &str) -> Option<String> {
-        let id = self.validate(id)?;
-        Some(match self {
-            GameIdKind::Screenscraper => {
-                format!("https://www.screenscraper.fr/gameinfos.php?gameid={id}")
-            }
-            GameIdKind::Steamgriddb => format!("https://www.steamgriddb.com/game/{id}"),
-            GameIdKind::Igdb => format!("https://www.igdb.com/g/{}", base36(&id)?),
-            GameIdKind::Wikidata => format!("https://www.wikidata.org/wiki/{id}"),
-            GameIdKind::Steam => format!("https://store.steampowered.com/app/{id}"),
-            GameIdKind::Retroachievements => format!("https://retroachievements.org/game/{id}"),
-            GameIdKind::Store => return None,
-        })
-    }
-}
-
-/// IGDB's short game links are `/g/<id in base 36>`.
-fn base36(id: &str) -> Option<String> {
-    let mut n: u64 = id.parse().ok()?;
-    if n == 0 {
-        return Some("0".into());
-    }
-    let mut out = Vec::new();
-    while n > 0 {
-        let d = u8::try_from(n % 36).ok()?;
-        out.push(if d < 10 { b'0' + d } else { b'a' + d - 10 });
-        n /= 36;
-    }
-    out.reverse();
-    String::from_utf8(out).ok()
 }
 
 impl fmt::Display for GameIdKind {
