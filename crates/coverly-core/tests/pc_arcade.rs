@@ -1211,6 +1211,7 @@ fn organize_round_trip_keeps_cave3rd_and_type_x() {
     let report = apply_organize(
         &p,
         &ApplyEnv {
+            overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),

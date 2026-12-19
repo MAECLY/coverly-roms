@@ -903,6 +903,7 @@ mod apply_phases {
         progress: &(dyn Fn(OrganizeProgress) + Sync),
     ) -> OrganizeReport {
         let env = ApplyEnv {
+            overrides_dir: None,
             data_dir: &env.data,
             progress,
             cancel: &AtomicBool::new(false),
@@ -1804,6 +1805,7 @@ mod apply_phases {
         let result = apply_organize(
             &plan_of(&env, vec![item], TransferMode::Move),
             &ApplyEnv {
+                overrides_dir: None,
                 data_dir: &env.data,
                 progress: &|_| {},
                 cancel: &AtomicBool::new(false),

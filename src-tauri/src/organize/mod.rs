@@ -225,6 +225,7 @@ impl OrganizeManager {
             target_root: start.target_root,
             layout: start.layout,
             data_dir: start.data_dir,
+            overrides_dir: start.overrides_dir,
             external_tools: start.external_tools,
             cancel: AtomicBool::new(false),
             data: Mutex::new(ApplyData {
@@ -253,6 +254,9 @@ impl OrganizeManager {
                 // otherwise they are found on first need.
                 let no_tools: &[FoundTool] = &[];
                 let env = ApplyEnv {
+                    // Identities and art choices live in the app data
+                    // folder, never under a custom backup location.
+                    overrides_dir: Some(&job.overrides_dir),
                     data_dir: &job.data_dir,
                     progress: &progress,
                     cancel: &job.cancel,
@@ -294,6 +298,8 @@ pub struct ApplyStart {
     pub layout: String,
     /// Journals and saved plans (the job's settings snapshot).
     pub data_dir: PathBuf,
+    /// The app data folder: manual identities and art choices.
+    pub overrides_dir: PathBuf,
     /// `organize.external_tools` is on: extractions may run 7-Zip or unrar.
     pub external_tools: bool,
 }
@@ -304,6 +310,7 @@ pub struct ApplyJob {
     target_root: String,
     layout: String,
     data_dir: PathBuf,
+    overrides_dir: PathBuf,
     external_tools: bool,
     cancel: AtomicBool,
     data: Mutex<ApplyData>,

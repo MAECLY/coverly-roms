@@ -70,6 +70,7 @@ fn apply_with(plan: &OrganizePlan, data: &Path, cancel: &AtomicBool) -> Organize
     apply_organize(
         plan,
         &ApplyEnv {
+            overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
             cancel,

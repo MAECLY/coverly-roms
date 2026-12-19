@@ -165,6 +165,10 @@ pub struct ApplyEnv<'a> {
     /// The external tools extractions may use; `None` finds them on first
     /// need (never inside the source or target roots).
     pub tools: Option<&'a [FoundTool]>,
+    /// Where the manual identities and art choices to rekey live; `None`
+    /// = `data_dir` (the CLI keeps them there; the app in its own data
+    /// folder, apart from a custom backup location).
+    pub overrides_dir: Option<&'a Path>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -374,6 +378,7 @@ pub fn apply_organize(plan: &OrganizePlan, env: &ApplyEnv) -> Result<OrganizeRep
                 created_roots: created.clone(),
                 extra_roots: plan.emulator_roots.iter().map(|r| r.path.clone()).collect(),
                 import: plan.import.clone(),
+                overrides_dir: env.overrides_dir.map(Path::to_path_buf),
             },
         )
         .map_err(ApplyError::from)
@@ -1544,9 +1549,10 @@ impl<'a> Run<'a> {
         resumed: bool,
         records: Vec<TransferRecord>,
     ) -> Self {
-        let overrides_path = env.data_dir.join(OVERRIDES_FILE);
+        let dir = env.overrides_dir.unwrap_or(env.data_dir);
+        let overrides_path = dir.join(OVERRIDES_FILE);
         let overrides = Some(Overrides::read(&overrides_path)).filter(|o| !o.is_empty());
-        let choices_path = env.data_dir.join(CHOICES_FILE);
+        let choices_path = dir.join(CHOICES_FILE);
         let choices = Some(ArtChoices::read(&choices_path)).filter(|c| !c.is_empty());
         Run {
             plan,

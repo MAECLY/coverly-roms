@@ -323,6 +323,11 @@ pub struct JobMeta {
     /// The library import this organise job carries out (library spec
     /// D23), if any.
     pub import: Option<crate::organize::ImportTag>,
+    /// Where the manual identities and art choices the job rekeys live,
+    /// when not in the job data folder (the app keeps them in its own
+    /// data folder, apart from a custom backup location): undo puts them
+    /// back there. `None` = the job data folder.
+    pub overrides_dir: Option<PathBuf>,
 }
 
 /// One line of a job journal. Fields added after the first format are all
@@ -348,6 +353,10 @@ enum Line {
         /// The library import this job carries out (library spec D23).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         import: Option<crate::organize::ImportTag>,
+        /// Where the identities and art choices the job rekeyed live,
+        /// when not in the job data folder.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        overrides_dir: Option<PathBuf>,
     },
     Entry {
         target: PathBuf,
@@ -609,6 +618,7 @@ impl Writer {
             created_roots: meta.created_roots,
             extra_roots: writer.extra_roots.iter().map(|(_, c)| c.clone()).collect(),
             import: meta.import,
+            overrides_dir: meta.overrides_dir,
         };
         writer.append(&header)?;
         Ok(writer)
@@ -2019,6 +2029,7 @@ fn undo_journal(
         source_root,
         created_roots,
         extra_roots,
+        overrides_dir,
         ..
     } = header
     else {
@@ -2069,7 +2080,7 @@ fn undo_journal(
         root: &root,
         source_root: &source_root,
         extra_roots: &extra_roots,
-        data_dir,
+        overrides_dir: overrides_dir.as_deref().unwrap_or(data_dir),
         job: &journal.job,
         counter: 0,
         overrides: Vec::new(),

@@ -41,7 +41,9 @@ pub(super) struct Ctx<'a> {
     pub source_root: &'a Path,
     /// Emulator data folders the job could write into (header, D17).
     pub extra_roots: &'a [PathBuf],
-    pub data_dir: &'a Path,
+    /// Where the rekeyed identities and art choices live (the job data
+    /// folder unless the journal header names another).
+    pub overrides_dir: &'a Path,
     pub job: &'a str,
     /// Temp file counter of the copies back across volumes.
     pub counter: u32,
@@ -838,7 +840,7 @@ fn remove_created_root(ctx: &Ctx<'_>, dir: &Path, report: &mut UndoReport) {
 /// own it has by now.
 pub(super) fn restore_overrides(ctx: &mut Ctx<'_>) -> Result<(), WriteError> {
     let pending = std::mem::take(&mut ctx.overrides);
-    let path = ctx.data_dir.join(OVERRIDES_FILE);
+    let path = ctx.overrides_dir.join(OVERRIDES_FILE);
     if pending.is_empty() || fs::symlink_metadata(&path).is_err() {
         return Ok(());
     }
@@ -870,7 +872,7 @@ pub(super) fn restore_overrides(ctx: &mut Ctx<'_>) -> Result<(), WriteError> {
 /// rules as [`restore_overrides`].
 pub(super) fn restore_choices(ctx: &mut Ctx<'_>) -> Result<(), WriteError> {
     let pending = std::mem::take(&mut ctx.choices);
-    let path = ctx.data_dir.join(CHOICES_FILE);
+    let path = ctx.overrides_dir.join(CHOICES_FILE);
     if pending.is_empty() || fs::symlink_metadata(&path).is_err() {
         return Ok(());
     }

@@ -1185,6 +1185,7 @@ fn apply_in(plan: &OrganizePlan, data: &Path) -> coverly_core::organize::Organiz
     apply_organize(
         plan,
         &ApplyEnv {
+            overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),

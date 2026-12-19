@@ -562,6 +562,7 @@ mod plans {
         cancel: &AtomicBool,
     ) -> Result<OrganizeReport, ApplyError> {
         let env = ApplyEnv {
+            overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
             cancel,
@@ -577,6 +578,7 @@ mod plans {
 
     fn resume(job: &str, data: &Path) -> OrganizeReport {
         let env = ApplyEnv {
+            overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
@@ -1182,6 +1184,7 @@ mod plans {
         let listings = twin_listings();
         let seen: std::sync::Mutex<Vec<OrganizeProgress>> = std::sync::Mutex::new(Vec::new());
         let env = ApplyEnv {
+            overrides_dir: None,
             data_dir: &data,
             progress: &|p| seen.lock().unwrap().push(p),
             cancel: &AtomicBool::new(false),
@@ -1262,9 +1265,55 @@ mod plans {
     }
 
     #[test]
+    fn choices_in_their_own_folder_follow_the_rom_apart_from_the_backups() {
+        // The app keeps identities and art choices in its data folder, and
+        // journals in a custom backup location: both must be honoured.
+        use coverly_core::art::choices::{ArtChoice, ArtChoices, CHOICES_FILE};
+        use coverly_core::profiles::Media;
+        let (_tmp, pile, data) = pile();
+        let app = data.parent().unwrap().join("app-data");
+        fs::create_dir_all(&app).unwrap();
+        put(&pile.join("Advance.gba"), &fx::gba_tagged(1));
+        let world = World::new();
+        let plan = world.plan(&pile, offline());
+        let from = plan.source_root.join("Advance.gba");
+        let to = plan.target_root.join("ROMS/GBA/Advance.gba");
+        let path = app.join(CHOICES_FILE);
+        let mut c = ArtChoices::default();
+        c.pin(
+            &from,
+            Media::Logo,
+            ArtChoice {
+                source: "steamgriddb".into(),
+                url: "https://cdn2.steamgriddb.com/logo/1.png".into(),
+                chosen_at: 1,
+                ..ArtChoice::default()
+            },
+        );
+        c.save(&path).unwrap();
+        let env = ApplyEnv {
+            overrides_dir: Some(&app),
+            data_dir: &data,
+            progress: &|_| {},
+            cancel: &AtomicBool::new(false),
+            trash: &FakeTrash::unavailable("no-trash"),
+            tools: Some(&[]),
+        };
+        let report = apply_organize(&plan, &env).unwrap();
+        assert_eq!(report.moved, 1);
+        assert!(ArtChoices::read(&path).slot(&to, Media::Logo).is_some());
+        assert!(!data.join(CHOICES_FILE).exists(), "never in the backups");
+        undo_job(&data, &report.job.unwrap()).unwrap();
+        let c = ArtChoices::read(&path);
+        assert!(c.slot(&from, Media::Logo).is_some(), "undo finds them");
+        assert!(c.get(&to).is_none());
+    }
+
+    #[test]
     fn resume_of_a_job_without_a_plan_fails() {
         let (_tmp, _pile, data) = pile();
         let env = ApplyEnv {
+            overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
@@ -1362,6 +1411,7 @@ mod set_aside {
 
     fn apply_with(plan: &OrganizePlan, data: &Path, trash: &dyn TrashBackend) -> OrganizeReport {
         let env = ApplyEnv {
+            overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
@@ -1653,6 +1703,7 @@ mod set_aside {
         let job = report.job.clone().unwrap();
 
         let env = ApplyEnv {
+            overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
@@ -1747,6 +1798,7 @@ mod set_aside_companion_resume {
         let plan = plan_organize(&pile, &opts, &env, &|_| {}, &AtomicBool::new(false)).unwrap();
         let trash = FakeTrash::unavailable("no-trash");
         let apply_env = ApplyEnv {
+            overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
