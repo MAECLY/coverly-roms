@@ -60,6 +60,16 @@ const LIBRARY_ID = 'lib-mock-1';
 const MAIN_ID = 'root-main';
 const ARCADE_ID = 'root-arcade';
 
+/** A small stable hash (FNV-1a) for mock game ids. */
+export function mockHash(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
 /** `?mockLibrary=`, else `two-roots`. */
 export function readMockLibrary(): MockLibraryScenario {
   try {
@@ -589,6 +599,18 @@ export function createMockLibraryDb(
         })),
       );
       locations.push({ ...rootLocation(r, snap.entries.length), index });
+    });
+    // Like Rust (tanda 3.3 §7.1): every entry carries its library game
+    // id and when the library first saw it.
+    const rootIds = parts.map((r) => r.id);
+    view.entries = view.entries.map((e) => {
+      const key = `${rootIds[e.location ?? 0] ?? MAIN_ID}:${e.rel_path}`;
+      const h = mockHash(key);
+      return {
+        ...e,
+        game_id: `g-${h.toString(36)}`,
+        added: host.now - (h % 120) * 86_400 - (h % 3_600),
+      };
     });
     merged = {
       ...view,

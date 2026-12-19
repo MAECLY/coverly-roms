@@ -5,6 +5,7 @@
 import type { Backend } from '../backend';
 import { dropIsNotALibrary } from '../dropTarget';
 import { BackendError } from '../errors';
+import { createMockCollections } from './mockCollections';
 import { MOCK_DOWNLOADS } from './mockOrganize';
 import type {
   CandidateView,
@@ -941,6 +942,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     opts.library ?? readMockLibrary(),
   );
 
+  const collections = createMockCollections({
+    view: () => (current?.library ? current : null),
+  });
+
   /** Like Rust's `resolve_drop` (library A.2 D52): a dropped-files import
    * reads the first folder of the drop and counts the rest. Names that
    * are not paths come from the downloads pile. */
@@ -1438,6 +1443,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     emitDragOver: extras.emitDragOver,
     extrasRevealed: extras.extrasRevealed,
     extrasOpened: extras.extrasOpened,
+    // Tanda 3.3: collections and the Vitrina (`?mockCollections=`).
+    ...collections,
+    pickFile: (extensions) =>
+      Promise.resolve(
+        opts.folder ??
+          `/Users/demo/Desktop/content_favorites.${extensions?.[0] ?? 'lpl'}`,
+      ),
     pickFolder: () =>
       Promise.resolve(opts.folder ?? readMockPick() ?? MOCK_LIBRARIES[0].path),
     onFolderDrop(cb) {

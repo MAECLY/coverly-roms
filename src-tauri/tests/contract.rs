@@ -3612,7 +3612,10 @@ fn collections_samples() -> Value {
         rule: Some(json!({"v": 1, "all": [
             {"field": "system", "in": ["snes"]},
             {"field": "art", "in": ["missing-cover"]},
-            {"field": "favorite", "in": [true], "not": false}
+            {"field": "favorite", "is": true},
+            {"field": "region", "in": ["japan"], "not": true},
+            {"field": "year", "from": 1990, "to": 1999},
+            {"field": "players", "atLeast": 2}
         ]})),
         rule_unreadable: false,
         pinned: false,

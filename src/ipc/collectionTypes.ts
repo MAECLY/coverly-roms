@@ -1,0 +1,221 @@
+/**
+ * Collections and the Vitrina on the wire (tanda 3.3 spec §7.1). Rust
+ * keeps collections by stable game id; the webview counts members and
+ * evaluates smart rules over its own entries, so no view carries counts.
+ */
+
+import type { Region } from './types';
+
+export type CollectionKind = 'manual' | 'smart' | 'system';
+export type SystemCollectionKey = 'favorites' | 'hidden';
+export type CollectionSortField =
+  'name' | 'system' | 'year' | 'added' | 'manual';
+export type SortDirection = 'asc' | 'desc';
+
+export interface CollectionSort {
+  field: CollectionSortField;
+  dir: SortDirection;
+}
+
+export const COLLECTION_ICONS = [
+  'folder',
+  'star',
+  'heart',
+  'gamepad-2',
+  'trophy',
+  'clock',
+  'bookmark',
+  'flag',
+] as const;
+export type CollectionIcon = (typeof COLLECTION_ICONS)[number];
+
+export const COLLECTION_COLORS = [
+  'chart-1',
+  'chart-2',
+  'chart-3',
+  'chart-4',
+  'chart-5',
+] as const;
+export type CollectionColor = (typeof COLLECTION_COLORS)[number];
+
+/** The art values a rule takes (the art filter's, except `all`). */
+export const RULE_ART_VALUES = [
+  'missing-any',
+  'missing-cover',
+  'missing-screenshot',
+  'missing-title',
+  'complete',
+] as const;
+export type RuleArtValue = (typeof RULE_ART_VALUES)[number];
+
+export type RuleListField =
+  'system' | 'genre' | 'region' | 'language' | 'location' | 'art' | 'ext';
+
+export const RULE_FIELDS = [
+  'system',
+  'genre',
+  'region',
+  'language',
+  'year',
+  'location',
+  'players',
+  'art',
+  'ext',
+  'favorite',
+] as const;
+export type RuleField = (typeof RULE_FIELDS)[number];
+
+/** One condition: AND across clauses, OR among a clause's values. */
+export type RuleClause =
+  | { field: RuleListField; in: string[]; not?: boolean }
+  | { field: 'year'; from?: number; to?: number; not?: boolean }
+  | { field: 'players'; atLeast: number; not?: boolean }
+  | { field: 'favorite'; is: boolean };
+
+export interface CollectionRule {
+  v: 1;
+  all: RuleClause[];
+}
+
+export interface CollectionView {
+  id: string;
+  kind: CollectionKind;
+  system_key?: SystemCollectionKey;
+  /** `''` for the system ones (the interface names them). */
+  name: string;
+  icon?: string;
+  color?: string;
+  cover_game_id?: string;
+  sort: CollectionSort;
+  /** A smart collection's rule; absent (with `rule_unreadable`) when a
+   * newer Coverly wrote it. */
+  rule?: CollectionRule;
+  rule_unreadable?: true;
+  pinned: boolean;
+  position: number;
+  /** Manual and system collections, in order. */
+  members?: string[];
+}
+
+export type BuiltinShelfKey = 'recent' | 'favorites' | 'missing-cover';
+
+export interface ShelfView {
+  /** `recent`, `favorites`, `missing-cover` or `c:<collection id>`. */
+  key: string;
+  collection_id?: string;
+  sort: CollectionSort;
+  position: number;
+}
+
+export interface CollectionsView {
+  collections: CollectionView[];
+  shelves: ShelfView[];
+}
+
+export interface CollectionChange {
+  view: CollectionsView;
+  /** `0` when nothing changed. */
+  undo: number;
+}
+
+export interface GameFactsView {
+  genres?: string[];
+  year?: number;
+  players?: number;
+  languages?: string[];
+}
+
+export type ImportMatchMethod = 'id' | 'hash' | 'path' | 'name';
+
+export interface ImportItemView {
+  label: string;
+  path?: string;
+  game_id?: string;
+  method?: ImportMatchMethod;
+  ticked: boolean;
+  title?: string;
+}
+
+export interface ImportListView {
+  /** As the file names it (`''` for favourites). */
+  name: string;
+  /** The name a new collection takes; absent for favourites. */
+  final_name?: string;
+  system_key?: SystemCollectionKey;
+  smart: boolean;
+  items: ImportItemView[];
+  skipped: number;
+}
+
+export interface ImportPreviewView {
+  token: string;
+  collections: ImportListView[];
+  skipped: number;
+}
+
+export interface ImportTarget {
+  index: number;
+  /** An existing manual (or system) collection to add to. */
+  into?: string;
+  /** Game ids the person unticked (name matches unless ticked). */
+  exclude: string[];
+}
+
+export type CollectionExportFormat = 'json' | 'esde' | 'retroarch';
+export const COLLECTION_EXPORT_FORMATS: readonly CollectionExportFormat[] = [
+  'json',
+  'esde',
+  'retroarch',
+];
+export type CollectionImportFormat =
+  'json' | 'esde' | 'retroarch' | 'retroarch-favorites' | 'esde-favorites';
+export const COLLECTION_IMPORT_FORMATS: readonly CollectionImportFormat[] = [
+  'json',
+  'esde',
+  'retroarch',
+  'retroarch-favorites',
+  'esde-favorites',
+];
+
+export interface ExportReportView {
+  files: string[];
+  games: number;
+  skipped_offline: number;
+  skipped_no_folder: number;
+}
+
+export interface ShelfInput {
+  key: string;
+  collection_id?: string;
+  sort: CollectionSort;
+}
+
+/** A change to a collection: absent leaves a field, `null` clears it. */
+export interface CollectionPatch {
+  name?: string;
+  icon?: string | null;
+  color?: string | null;
+  cover_game_id?: string | null;
+  rule?: CollectionRule;
+  sort?: CollectionSort;
+  pinned?: boolean;
+}
+
+/** What a rule reads of one game (K4). */
+export interface RuleSubject {
+  system_id: string;
+  regions: readonly Region[] | readonly string[];
+  languages: readonly string[];
+  genres: readonly string[];
+  year?: number;
+  location_id: string;
+  players_max?: number;
+  /** `null` when unknown (an offline location). */
+  art: {
+    cover_missing: boolean;
+    screenshot_missing: boolean;
+    title_missing: boolean;
+  } | null;
+  ext: string;
+  favorite: boolean;
+}

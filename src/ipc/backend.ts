@@ -93,6 +93,19 @@ import type {
   StructureHome,
   StructureUndo,
 } from './types';
+import type {
+  CollectionChange,
+  CollectionPatch,
+  CollectionRule,
+  CollectionsView,
+  CollectionExportFormat,
+  ExportReportView,
+  GameFactsView,
+  CollectionImportFormat,
+  ImportPreviewView,
+  ImportTarget,
+  ShelfInput,
+} from './collectionTypes';
 
 export interface Backend {
   readonly kind: 'tauri' | 'mock';
@@ -267,6 +280,51 @@ export interface Backend {
     slot: ChildMedia,
   ): Promise<ArtImage>;
   pickFolder(): Promise<string | null>;
+  /** One file, or `null` when the person cancels. */
+  pickFile(extensions?: readonly string[]): Promise<string | null>;
+  // Collections and the Vitrina (tanda 3.3 §7.1): kept by game id; the
+  // webview counts members and evaluates smart rules itself.
+  libraryCollections(): Promise<CollectionsView>;
+  libraryGameFacts(): Promise<Record<string, GameFactsView>>;
+  createCollection(req: {
+    name: string;
+    kind: 'manual' | 'smart';
+    rule?: CollectionRule;
+    icon?: string;
+    color?: string;
+    games?: string[];
+  }): Promise<CollectionChange>;
+  updateCollection(
+    id: string,
+    patch: CollectionPatch,
+  ): Promise<CollectionChange>;
+  deleteCollection(id: string): Promise<CollectionChange>;
+  /** Refused with `location-offline` for a game whose drive is away. */
+  setCollectionMembers(
+    id: string,
+    add: string[],
+    remove: string[],
+  ): Promise<CollectionChange>;
+  orderCollection(id: string, games: string[]): Promise<CollectionChange>;
+  orderCollections(ids: string[]): Promise<CollectionChange>;
+  convertCollection(id: string, games: string[]): Promise<CollectionChange>;
+  setShowcaseShelves(shelves: ShelfInput[]): Promise<CollectionChange>;
+  undoCollectionChange(undo: number): Promise<CollectionsView>;
+  exportCollections(
+    ids: string[],
+    format: CollectionExportFormat,
+    dest: string,
+    options?: { rom_path?: string },
+  ): Promise<ExportReportView>;
+  previewCollectionImport(
+    path: string,
+    format: CollectionImportFormat,
+  ): Promise<ImportPreviewView>;
+  applyCollectionImport(
+    token: string,
+    targets: ImportTarget[],
+  ): Promise<CollectionChange>;
+  locationCollectionCount(id: string): Promise<number>;
   /**
    * A folder dropped from the OS, to open as a library, with where it
    * landed (CSS pixels). Drops over the Extras section or while a dialog
