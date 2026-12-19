@@ -533,6 +533,7 @@ fn scan(dir: &Path, args: &ScanArgs) -> Result<(), Failure> {
                 inserted,
                 updated,
                 missing,
+                ..
             } => format!(
                 "{}: {} games ({inserted} new, {updated} seen, {missing} gone)",
                 shown.display(),

@@ -128,6 +128,29 @@ impl ScannedGame {
     pub fn bytes(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
     }
+
+    /// `(size, mtime_ns)` of the primary file: the file at the game's own
+    /// path, else (a folder game) its largest file.
+    fn primary_stamp(&self) -> Option<(u64, i64)> {
+        self.files
+            .iter()
+            .find(|f| f.rel_path == self.rel_path)
+            .or_else(|| {
+                self.files.iter().max_by(|a, b| {
+                    a.size
+                        .cmp(&b.size)
+                        .then_with(|| b.rel_path.cmp(&a.rel_path))
+                })
+            })
+            .map(|f| (f.size, f.mtime_ns))
+    }
+}
+
+/// The key of the fourth match (§6.6): same system, same primary size and
+/// mtime. Empty files and unknown mtimes never match.
+fn stamp_key(system_id: &str, stamp: Option<(u64, i64)>) -> Option<(String, u64, i64)> {
+    let (size, mtime) = stamp?;
+    (size > 0 && mtime != 0).then(|| (system_id.to_string(), size, mtime))
 }
 
 /// Every game of one root.
@@ -143,13 +166,24 @@ pub struct ScannedRoot {
     pub unread: Vec<String>,
 }
 
+/// A game that kept its id while its primary path changed (a rename or a
+/// move inside the location, tanda B B3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MovedGame {
+    pub game_id: String,
+    pub from: String,
+    pub to: String,
+}
+
 /// What [`sync`] did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum SyncOutcome {
     Synced {
         inserted: usize,
         updated: usize,
         missing: usize,
+        /// Games whose primary path changed, with their id kept.
+        moved: Vec<MovedGame>,
     },
     /// The scan could not read the root: nothing changed.
     Skipped,
@@ -477,6 +511,42 @@ pub fn sync(
         }
         matched.push(hit);
     }
+    // Fourth match (tanda B §6.6): a row whose path is gone, of the same
+    // system, whose primary file has the same size and mtime, when that
+    // key is unique among both the free rows and the unmatched games.
+    {
+        let stamps = primary_stamps(&tx, root_id, &rows)?;
+        let mut free_rows: HashMap<(String, u64, i64), Vec<usize>> = HashMap::new();
+        for (i, r) in rows.iter().enumerate() {
+            if seen.contains(&i)
+                || scanned_paths.contains(r.rel_path.as_str())
+                || scanned.under_unread(&r.rel_path)
+            {
+                continue;
+            }
+            if let Some(key) = stamp_key(&r.system_id, stamps[i]) {
+                free_rows.entry(key).or_default().push(i);
+            }
+        }
+        let mut open_games: HashMap<(String, u64, i64), Vec<usize>> = HashMap::new();
+        for (g, game) in scanned.games.iter().enumerate() {
+            if matched[g].is_some() {
+                continue;
+            }
+            if let Some(key) = stamp_key(&game.system_id, game.primary_stamp()) {
+                open_games.entry(key).or_default().push(g);
+            }
+        }
+        for (key, games) in &open_games {
+            let (&[g], Some(&[i])) = (games.as_slice(), free_rows.get(key).map(Vec::as_slice))
+            else {
+                continue;
+            };
+            seen.insert(i);
+            matched[g] = Some(i);
+        }
+    }
+    let mut moved: Vec<MovedGame> = Vec::new();
     // Rows that move to a new path: park them on a unique temporary path
     // so the UNIQUE (root_id, rel_path) constraint never trips mid-sync.
     for (game, hit) in scanned.games.iter().zip(&matched) {
@@ -493,6 +563,13 @@ pub fn sync(
         let id = match hit {
             Some(i) => {
                 let row = &rows[*i];
+                if row.rel_path != game.rel_path {
+                    moved.push(MovedGame {
+                        game_id: row.id.clone(),
+                        from: row.rel_path.clone(),
+                        to: game.rel_path.clone(),
+                    });
+                }
                 tx.execute(
                     "UPDATE games SET system_id = ?2, title = ?3, rel_path = ?4, kind = ?5,
                         region = COALESCE(?6, region), version = COALESCE(?7, version),
@@ -607,11 +684,58 @@ pub fn sync(
         params![root_id, games, bytes, now],
     )?;
     tx.commit()?;
+    moved.sort_by(|a, b| a.to.cmp(&b.to));
     Ok(SyncOutcome::Synced {
         inserted,
         updated,
         missing,
+        moved,
     })
+}
+
+/// `(size, mtime_ns)` of each row's primary file, by row index: the file
+/// at the game's path, else its largest file (folder games).
+fn primary_stamps(
+    tx: &rusqlite::Transaction<'_>,
+    root_id: &str,
+    rows: &[GameRow],
+) -> Result<Vec<Option<(u64, i64)>>, LibraryDbError> {
+    let index: HashMap<&str, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.id.as_str(), i))
+        .collect();
+    let mut out: Vec<Option<(u64, i64, bool, String)>> = vec![None; rows.len()];
+    let mut stmt =
+        tx.prepare("SELECT game_id, rel_path, size, mtime_ns FROM files WHERE root_id = ?1")?;
+    let files = stmt.query_map([root_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, i64>(3)?,
+        ))
+    })?;
+    for f in files {
+        let (game_id, rel_path, size, mtime) = f?;
+        let Some(&i) = index.get(game_id.as_str()) else {
+            continue;
+        };
+        let size = u64::try_from(size).unwrap_or(0);
+        let own = rel_path == rows[i].rel_path;
+        let better = match &out[i] {
+            None => true,
+            Some((_, _, true, _)) => false,
+            Some((s, _, false, p)) => own || size > *s || (size == *s && rel_path < *p),
+        };
+        if better {
+            out[i] = Some((size, mtime, own, rel_path));
+        }
+    }
+    Ok(out
+        .into_iter()
+        .map(|o| o.map(|(s, m, _, _)| (s, m)))
+        .collect())
 }
 
 /// The one way a scan reaches the snapshot (library A.2 D36): re-resolves
