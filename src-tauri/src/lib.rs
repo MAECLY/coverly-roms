@@ -122,6 +122,7 @@ pub fn run() {
             ipc::add_library_location,
             ipc::remove_library_location,
             ipc::update_location_path,
+            ipc::check_location_path,
             ipc::default_fresh_location,
             ipc::library_backups,
             ipc::restore_library_backup,

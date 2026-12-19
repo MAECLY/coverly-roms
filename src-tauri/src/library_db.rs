@@ -108,6 +108,19 @@ pub struct StructureHomeView {
     pub job: String,
 }
 
+/// What «Actualizar ruta» checked for a new folder (A.2 D48), paths as
+/// strings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PathCheckView {
+    pub found: usize,
+    pub sampled: usize,
+    pub accepted: bool,
+    pub old_path: String,
+    pub new_path: String,
+    pub same_volume: bool,
+    pub volume_label: Option<String>,
+}
+
 /// What «Deshacer las carpetas creadas» did (library A.2 D51): empty
 /// system folders removed, and folders left because they hold files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -725,6 +738,25 @@ impl AppState {
     /// «Actualizar ruta» (A.2 D37): an offline or missing location now
     /// lives at `path`; refused for a connected one and for a folder that
     /// does not hold its files.
+    /// «Actualizar ruta», step one (A.2 D48): what Coverly would check
+    /// before pointing location `id` at `path`; nothing is written.
+    /// `location-online` while it is connected; `root-invalid` as the
+    /// update.
+    pub fn check_location_path(&self, id: &str, path: &str) -> Result<PathCheckView, IpcError> {
+        let (db, _) = self.require_library_db()?;
+        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        let c = db.check_location_path(id, &path, &self.forbidden_dirs(), &*self.resolver())?;
+        Ok(PathCheckView {
+            found: c.found,
+            sampled: c.sampled,
+            accepted: c.accepted,
+            old_path: c.old_path.display().to_string(),
+            new_path: c.new_path.display().to_string(),
+            same_volume: c.same_volume,
+            volume_label: c.volume_label,
+        })
+    }
+
     pub fn update_location_path(&self, id: &str, path: &str) -> Result<LibraryHomeView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;

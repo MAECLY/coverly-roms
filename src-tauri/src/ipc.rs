@@ -314,6 +314,16 @@ pub async fn update_location_path(
     blocking(move || app.state::<AppState>().update_location_path(&id, &path)).await
 }
 
+/// What «Actualizar ruta» would check for `path` (nothing written).
+#[tauri::command]
+pub async fn check_location_path(
+    app: AppHandle,
+    id: String,
+    path: String,
+) -> Result<crate::library_db::PathCheckView, IpcError> {
+    blocking(move || app.state::<AppState>().check_location_path(&id, &path)).await
+}
+
 /// Where «Empiezo de cero» proposes the library (never looked at).
 #[tauri::command]
 pub fn default_fresh_location(state: State<'_, AppState>) -> String {
@@ -1215,15 +1225,41 @@ pub async fn export_audit(
     format: ExportFormat,
 ) -> Result<Option<String>, IpcError> {
     blocking(move || {
-        let name = format!("coverly-audit.{}", ext(format));
+        let state = app.state::<AppState>();
+        // The location it reads names the file (library A.2 D58).
+        let library = state.open_library(generation)?.library.is_some();
+        let (_, label) = state.audit_location(generation)?;
+        let name = if library {
+            format!("coverly-audit-{}.{}", file_safe(&label), ext(format))
+        } else {
+            format!("coverly-audit.{}", ext(format))
+        };
         let Some(path) = save_path(&app, &name, format)? else {
             return Ok(None);
         };
-        app.state::<AppState>()
-            .export_audit(generation, format, &path)?;
+        state.export_audit(generation, format, &path)?;
         Ok(Some(shown_name(&path)))
     })
     .await
+}
+
+/// `label` as a file name part: path separators and characters Windows
+/// refuses become `-` (never sliced: works on any character).
+fn file_safe(label: &str) -> String {
+    let cleaned: String = label
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "location".into()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 #[tauri::command]

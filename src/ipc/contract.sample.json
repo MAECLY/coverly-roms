@@ -404,6 +404,16 @@
       "label": "TinyExt"
     }
   },
+  "path_check": {
+    "found": 197,
+    "sampled": 200,
+    "accepted": true,
+    "old_path": "/Volumes/TinyExt/Arcade",
+    "new_path": "/Volumes/TinyExt 1/Arcade",
+    "same_volume": false,
+    "volume_label": "NO NAME"
+  },
+  "structure_undo": { "removed": 2, "kept": 1 },
   "error": {
     "code": "not-found",
     "detail": "/Volumes/SD"
@@ -2167,7 +2177,8 @@
         }
       ]
     },
-    "plan_id": 3
+    "plan_id": 3,
+    "drop_rest": { "count": 1, "folder": "/Users/me/Desktop/More" }
   },
   "organize_progress": {
     "done": 1,

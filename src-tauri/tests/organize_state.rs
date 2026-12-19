@@ -1667,3 +1667,93 @@ fn import_into_a_location_pauses_when_it_leaves() {
     assert_eq!(report.resumable_items.len(), 2, "{report:?}");
     assert!(end.job.is_some(), "a journal to resume");
 }
+
+// ── An OS drop on an empty system imports those files (A.2 D52) ─────────
+
+fn drop_token(st: &AppState, paths: Vec<std::path::PathBuf>) -> u64 {
+    st.extras_drop(
+        paths,
+        coverly_roms_lib::library::extras::DropPosition { x: 0.0, y: 0.0 },
+    )
+    .token
+}
+
+fn sources(plan: &coverly_roms_lib::organize::view::OrganizePlanView) -> Vec<String> {
+    let mut out: Vec<String> = plan
+        .plan
+        .items
+        .iter()
+        .flat_map(|i| i.sources.iter())
+        .map(|p| p.display().to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn drop_token_imports_only_the_dropped_files() {
+    let config = TempDir::new().unwrap();
+    let st = state(&config);
+    let pile = TempDir::new().unwrap();
+    let dir = pile.path().canonicalize().unwrap();
+    write_old(
+        &dir,
+        "a.cue",
+        b"FILE \"a.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n",
+    );
+    write_old(&dir, "a.bin", &[0u8; 4096]);
+    write_old(&dir, "z.gba", &fixtures::gba_tagged(b'Z'));
+    write_old(&dir, "other.gba", &fixtures::gba_tagged(b'O'));
+    let token = drop_token(&st, vec![dir.join("a.cue"), dir.join("z.gba")]);
+    let req = OrganizeRequest {
+        offline: Some(true),
+        drop: Some(token),
+        ..OrganizeRequest::default()
+    };
+    let plan = st
+        .organize_plan(&req, &[], Arc::new(Recorder::default()))
+        .unwrap();
+    let got = sources(&plan);
+    assert!(got.contains(&"z.gba".to_string()), "{got:?}");
+    assert!(got.contains(&"a.cue".to_string()), "{got:?}");
+    assert!(got.contains(&"a.bin".to_string()), "the companion: {got:?}");
+    assert!(!got.contains(&"other.gba".to_string()), "{got:?}");
+    assert!(plan.drop_rest.is_none());
+    // A re-plan of the same drop (with decisions) uses the same files.
+    let again = st
+        .organize_plan(&req, &[], Arc::new(Recorder::default()))
+        .unwrap();
+    assert_eq!(sources(&again), got);
+    // A token never recorded is refused.
+    let unknown = OrganizeRequest {
+        drop: Some(token + 1000),
+        ..req
+    };
+    assert!(matches!(
+        st.organize_plan(&unknown, &[], Arc::new(Recorder::default())),
+        Err(IpcError::BadRequest(_))
+    ));
+}
+
+#[test]
+fn drop_from_two_folders_uses_the_first_and_counts_the_rest() {
+    let config = TempDir::new().unwrap();
+    let st = state(&config);
+    let pile = TempDir::new().unwrap();
+    let dir = pile.path().canonicalize().unwrap();
+    write_old(&dir, "one/a.gba", &fixtures::gba_tagged(b'A'));
+    write_old(&dir, "two/b.gba", &fixtures::gba_tagged(b'B'));
+    let token = drop_token(&st, vec![dir.join("one/a.gba"), dir.join("two/b.gba")]);
+    let req = OrganizeRequest {
+        offline: Some(true),
+        drop: Some(token),
+        ..OrganizeRequest::default()
+    };
+    let plan = st
+        .organize_plan(&req, &[], Arc::new(Recorder::default()))
+        .unwrap();
+    assert_eq!(sources(&plan), ["a.gba"]);
+    let rest = plan.drop_rest.unwrap();
+    assert_eq!(rest.count, 1);
+    assert_eq!(std::path::Path::new(&rest.folder), dir.join("two"));
+}

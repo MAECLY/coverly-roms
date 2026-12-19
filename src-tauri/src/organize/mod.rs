@@ -58,6 +58,8 @@ pub struct StoredPlan {
     /// reuse it without reading a file.
     pub survey: Arc<Survey>,
     pub plan: OrganizePlan,
+    /// A drop import's files left out (other folders).
+    pub drop_rest: Option<view::DropRestView>,
 }
 
 #[derive(Default)]
@@ -162,6 +164,17 @@ impl OrganizeManager {
                     && p.online == online
             })
             .map(|(_, p)| Arc::clone(&p.survey))
+    }
+
+    /// The kept plan made from drop `token` (a re-plan with decisions
+    /// sends the same request again; the token was used by the first).
+    pub fn plan_of_drop(&self, token: u64) -> Option<Arc<StoredPlan>> {
+        self.lock()
+            .plans
+            .iter()
+            .rev()
+            .find(|(_, p)| p.request.drop == Some(token))
+            .map(|(_, p)| Arc::clone(p))
     }
 
     /// The kept plans' pile and target, and the current apply's target

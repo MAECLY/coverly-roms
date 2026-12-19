@@ -614,3 +614,68 @@ fn undo_structure_refuses_other_kinds() {
         Err(IpcError::BadRequest(_))
     ));
 }
+
+// ── «Actualizar ruta»: the check (A.2 D48) and the audit (D58) ──────────
+
+#[test]
+fn check_path_reports_sample_and_volume() {
+    let f = Fx::new();
+    let (st, view, away) = with_tiny_away(&f);
+    let id = view.locations[2].id.clone().unwrap();
+    // The card came back reformatted: another volume, same files.
+    f.resolver.mount(&away, "uuid:NEW");
+    let before = st.library_home().unwrap();
+    let check = st
+        .check_location_path(&id, &away.join("Arcade").display().to_string())
+        .unwrap();
+    assert!(check.accepted, "{check:?}");
+    assert_eq!(check.found, check.sampled);
+    assert!(!check.same_volume);
+    assert_eq!(check.volume_label.as_deref(), Some("away"));
+    assert!(check.old_path.ends_with("Arcade"));
+    assert_eq!(st.library_home().unwrap(), before, "nothing written");
+    // A connected location is refused with the reason.
+    let main = view.locations[0].id.clone().unwrap();
+    assert!(matches!(
+        st.check_location_path(&main, &away.display().to_string()),
+        Err(IpcError::LocationOnline { .. })
+    ));
+}
+
+#[test]
+fn export_audit_uses_a_connected_location_when_the_first_is_offline() {
+    let f = Fx::new();
+    let tiny = f.base.join("TinyExt");
+    write(
+        &tiny,
+        "Arcade/GBA/Delta (USA).gba",
+        &fixtures::gba_tagged(4),
+    );
+    write(&f.main(), "GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    f.resolver.mount(&tiny, "uuid:TINY");
+    let st = f.state();
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[tiny.join("Arcade").display().to_string()],
+    )
+    .unwrap();
+    st.add_library_root(&f.main().display().to_string())
+        .unwrap();
+    st.open_my_library(&mut |_| {}).unwrap();
+    f.resolver.unmount(&tiny);
+    fs::rename(&tiny, f.base.join("away")).unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    assert_eq!(view.locations[0].state, RootState::Offline);
+    let dest = f.base.join("audit.csv");
+    let label = st
+        .export_audit(
+            view.generation,
+            coverly_roms_lib::jobs::view::ExportFormat::Csv,
+            &dest,
+        )
+        .unwrap();
+    assert_eq!(label, view.locations[1].label);
+    let csv = fs::read_to_string(&dest).unwrap();
+    assert!(csv.contains("Alpha"), "{csv}");
+}

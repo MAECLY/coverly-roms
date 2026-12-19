@@ -9,7 +9,7 @@ use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use coverly_core::art::children::{ChildMedia, ChildOrigin, SkipWhy};
 use coverly_core::art::choices::{ArtChoice, CHOICES_DIR};
@@ -79,7 +79,8 @@ use crate::library::view::{
 };
 use crate::library::{open_session_scan, OpenRequest, Session};
 use crate::organize::view::{
-    FolderProbeView, OrganizeJobView, OrganizePlanView, OrganizeRequest, OrganizeUndoView,
+    DropRestView, FolderProbeView, OrganizeJobView, OrganizePlanView, OrganizeRequest,
+    OrganizeUndoView,
 };
 use crate::organize::{ApplyStart, OrganizeEvents, OrganizeManager, StoredPlan, Throttle};
 use crate::prefs::{SettingsUpdateView, SettingsView};
@@ -1652,8 +1653,8 @@ impl AppState {
         generation: u64,
         format: ExportFormat,
         dest: &Path,
-    ) -> Result<(), IpcError> {
-        let session = self.session(generation)?;
+    ) -> Result<String, IpcError> {
+        let (session, label) = self.audit_location(generation)?;
         let media: Vec<Media> = Media::ALL
             .into_iter()
             .filter(|m| session.profile.slot(*m).is_some())
@@ -1670,7 +1671,30 @@ impl AppState {
             ExportFormat::Json => {
                 serde_json::to_writer_pretty(w, &report).map_err(io::Error::other)
             }
-        })
+        })?;
+        Ok(label)
+    }
+
+    /// Where the audit export reads (library A.2 D58): the main location
+    /// when it is connected, else the first connected one; with its name.
+    /// Folder mode: the open folder.
+    pub fn audit_location(&self, generation: u64) -> Result<(Arc<Session>, String), IpcError> {
+        let library = self.open_library(generation)?;
+        let main = library.slots.iter().find(|s| s.part.location.main);
+        main.into_iter()
+            .chain(library.slots.iter())
+            .find_map(|s| {
+                s.part
+                    .session()
+                    .filter(|x| x.root.is_dir())
+                    .map(|x| (Arc::clone(x), s.part.location.label.clone()))
+            })
+            .ok_or_else(|| match library.slots.first() {
+                Some(s) if library.library.is_some() => IpcError::LocationOffline {
+                    volume: s.part.location.label.clone(),
+                },
+                _ => IpcError::NoLibrary,
+            })
     }
 
     /// Writes the item outcomes of job `job` to `dest`.
@@ -2700,7 +2724,10 @@ impl AppState {
         events: Arc<dyn OrganizeEvents>,
     ) -> Result<OrganizePlanView, IpcError> {
         let cfg = self.fill_config();
+        let (req, only, drop_rest) = self.resolve_drop(req)?;
+        let req = &req;
         let (source, mut opts) = Self::organize_options(&cfg.settings, req)?;
+        opts.only = only;
         existing_folder(&source)?;
         let profiles: Vec<Profile> = all_profiles(&self.custom_profiles())
             .into_iter()
@@ -2830,12 +2857,63 @@ impl AppState {
                 online,
                 survey,
                 plan,
+                drop_rest: drop_rest.clone(),
             },
         );
         Ok(OrganizePlanView {
             plan_id,
             plan: stored.plan.clone(),
+            drop_rest,
         })
+    }
+
+    /// A drop import's request (library A.2 D52): the dropped files of
+    /// `req.drop` grouped by folder; the first folder is the source and
+    /// only its files are planned; the others are counted. A re-plan of
+    /// the same drop reuses the kept plan's files (a token is used once).
+    #[allow(clippy::type_complexity)]
+    fn resolve_drop(
+        &self,
+        req: &OrganizeRequest,
+    ) -> Result<(OrganizeRequest, Option<Vec<PathBuf>>, Option<DropRestView>), IpcError> {
+        let Some(token) = req.drop else {
+            return Ok((req.clone(), None, None));
+        };
+        if let Some(kept) = self.organize.plan_of_drop(token) {
+            let req = OrganizeRequest {
+                source: kept.source.display().to_string(),
+                ..req.clone()
+            };
+            return Ok((req, kept.opts.only.clone(), kept.drop_rest.clone()));
+        }
+        let paths = lock(&self.drops)
+            .take(token, Instant::now())
+            .ok_or_else(|| IpcError::BadRequest("the dropped files are gone".into()))?;
+        let mut groups: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+        for p in paths {
+            let p = std::path::absolute(&p).map_err(|e| IpcError::Io(e.to_string()))?;
+            let Some(parent) = p.parent().map(Path::to_path_buf) else {
+                continue;
+            };
+            match groups.iter_mut().find(|(d, _)| *d == parent) {
+                Some((_, files)) => files.push(p),
+                None => groups.push((parent, vec![p])),
+            }
+        }
+        let mut groups = groups.into_iter();
+        let (source, only) = groups
+            .next()
+            .ok_or_else(|| IpcError::BadRequest("nothing was dropped".into()))?;
+        let rest: Vec<(PathBuf, Vec<PathBuf>)> = groups.collect();
+        let drop_rest = rest.first().map(|(folder, _)| DropRestView {
+            count: rest.iter().map(|(_, f)| f.len()).sum(),
+            folder: folder.display().to_string(),
+        });
+        let req = OrganizeRequest {
+            source: source.display().to_string(),
+            ..req.clone()
+        };
+        Ok((req, Some(only), drop_rest))
     }
 
     /// Cancels plan `plan_id` while its survey runs; a no-op otherwise.
@@ -3892,6 +3970,7 @@ mod tests {
                 opts: OrganizeOptions::default(),
                 layout: builtin_profiles().remove(0),
                 online: false,
+                drop_rest: None,
                 survey: Arc::new(Survey {
                     source_root: source.to_path_buf(),
                     target_root: target.to_path_buf(),
