@@ -264,6 +264,30 @@ fn art_profile_moves_the_single_slot_and_overrides_format_and_size() {
 }
 
 #[test]
+fn a_square_single_slot_takes_the_layout_size_and_no_default_box() {
+    let base = common::profile("anbernic-stock");
+    let mut s = Settings::default();
+    s.art.single_slot_media = Media::CoverSquare;
+    // No size of its own: the layout's box (none), never 1024x1024.
+    let p = s.art_profile(&base);
+    let slot = p.slot(Media::CoverSquare).expect("the one slot");
+    assert_eq!(slot.max_size, base.slot(Media::Cover).unwrap().max_size);
+    // Ajustes › Arte size for the layout applies to that one slot.
+    s.art.max_size.insert(
+        "anbernic-stock".into(),
+        MaxSize {
+            width: 320,
+            height: 320,
+        },
+    );
+    let p = s.art_profile(&base);
+    assert_eq!(
+        p.slot(Media::CoverSquare).unwrap().max_size,
+        Some((320, 320))
+    );
+}
+
+#[test]
 fn multi_slot_layouts_keep_their_slots_and_retroarch_stays_png() {
     let mut s = Settings::default();
     s.art.single_slot_media = Media::Title;

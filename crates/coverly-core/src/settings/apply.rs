@@ -106,7 +106,10 @@ impl Settings {
 
     pub fn art_profile(&self, base: &Profile) -> Profile {
         let mut p = base.clone();
-        if p.slots.len() == 1 {
+        // A handheld's one slot is the layout's cover box, whatever media
+        // it shows (cover or square cover).
+        let single = p.slots.len() == 1;
+        if single {
             let slot = p.slots.drain().next().map(|(_, slot)| slot);
             if let Some(slot) = slot {
                 p.slots.insert(self.art.single_slot_media, slot);
@@ -132,8 +135,10 @@ impl Settings {
                 }
             }
             // The per-profile size is a cover box: only the legacy three
-            // take it; the new slots keep their own (D3, D7).
-            if media.is_legacy() {
+            // and a handheld's one slot take it; the new slots keep their
+            // own (D3, D7). That one slot keeps the layout's box (none =
+            // the image's size), never a default one.
+            if media.is_legacy() || single {
                 if size.is_some() {
                     slot.max_size = size;
                 }
