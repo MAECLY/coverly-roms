@@ -218,19 +218,14 @@ export function LibraryScreen() {
   const closeSheet = () => {
     const id = sheetEntry?.id;
     closeFullSheet();
-    // Back to the game's tile (or the view) once the view is reachable.
-    requestAnimationFrame(() => {
-      const tile =
-        id === undefined
-          ? null
-          : document.querySelector<HTMLElement>(
-              `.library-content [data-entry-id="${id}"]`,
-            );
-      (
-        tile ??
-        document.querySelector<HTMLElement>('.library-content [data-view-root]')
-      )?.focus();
-    });
+    // Back to the game in the view once the view is reachable again (the
+    // view root holds the focus; the selection marks the game).
+    if (id !== undefined) select(id);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>('.library-content [data-view-root]')
+        ?.focus(),
+    );
   };
   const onOpen = (id: number) => {
     setWorkspaceMedia(null);
