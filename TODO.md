@@ -437,10 +437,10 @@ Investigación de 32 programas (gestores de ROMs, frontends, lanzadores, Steam, 
 Tanda A.2 (justo después de la A, antes de cualquier release):
 
 - [ ] Ubicaciones en lugar de raíces en la interfaz: una principal por defecto y «Añadir ubicación» opcional.
-- [ ] Vista unida de todas las ubicaciones, con filtro y agrupación por ubicación; quitar el selector de raíz (una sesión y unos trabajos que abarcan la biblioteca, no una sola raíz).
-- [ ] Detectar en vivo que un disco se conecta o se desconecta: pasar sus juegos a gris y solo lectura, pausar o cancelar sin perder nada los trabajos que lo usaban, y reactivarlos al reconectar.
-- [ ] «Actualizar ruta» para una ubicación que no aparece por UUID.
-- [ ] Guía de primer uso con los dos caminos («Ya tengo juegos» / «Empiezo de cero»).
+- [ ] Vista unida de todas las ubicaciones, con filtro y agrupación por ubicación; quitar el selector de raíz (una sesión y unos trabajos que abarcan la biblioteca, no una sola raíz). Parcial en #70: vista unida sin selector, relleno y deshacer por ubicación; faltan el filtro y la agrupación por ubicación, el relleno de varias ubicaciones en un trabajo, y duplicados y organizar por ubicación.
+- [ ] Detectar en vivo que un disco se conecta o se desconecta: pasar sus juegos a gris y solo lectura, pausar o cancelar sin perder nada los trabajos que lo usaban, y reactivarlos al reconectar. Parcial en #70: el monitor, los juegos en gris y la relectura al reconectar; una escritura no empieza en un disco que ya no está; falta pausar los trabajos en curso.
+- [ ] «Actualizar ruta» para una ubicación que no aparece por UUID. Backend en #70; falta la interfaz.
+- [ ] Guía de primer uso con los dos caminos («Ya tengo juegos» / «Empiezo de cero»). Comandos en #70 (probar carpeta, crear estructura con deshacer); faltan las pantallas.
 
 ### Qué suele tener una biblioteca para considerarse como tal
 
