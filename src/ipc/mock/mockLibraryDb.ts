@@ -2,7 +2,9 @@
  * The library database of the mock backend (library spec §7.2): one
  * library with roots in every state, imports recorded through the mock
  * organise, and a corrupt database to restore. `?mockLibrary=none |
- * two-roots | corrupt` picks the scenario (default `two-roots`).
+ * two-roots | all-offline | corrupt` picks the scenario (default
+ * `two-roots`); `all-offline` disconnects the main root too, so nothing
+ * can take an import.
  */
 import type { Backend } from '../backend';
 import { BackendError } from '../errors';
@@ -21,10 +23,12 @@ import type {
 import { generateLibrary } from './fixture';
 import { MOCK_DEVICE } from './mockOrganize';
 
-export type MockLibraryScenario = 'none' | 'two-roots' | 'corrupt';
+export type MockLibraryScenario =
+  'none' | 'two-roots' | 'all-offline' | 'corrupt';
 export const MOCK_LIBRARY_SCENARIOS: readonly MockLibraryScenario[] = [
   'none',
   'two-roots',
+  'all-offline',
   'corrupt',
 ];
 
@@ -220,6 +224,10 @@ export function createMockLibraryDb(
     });
   }
   if (scenario === 'two-roots') seedTwoRoots();
+  if (scenario === 'all-offline') {
+    seedTwoRoots();
+    roots = roots.map((r) => ({ ...r, state: 'offline', writable: false }));
+  }
 
   function home(): LibraryHome {
     if (corrupt) {
