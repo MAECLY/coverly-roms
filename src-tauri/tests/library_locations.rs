@@ -320,3 +320,52 @@ fn refresh_after_a_newer_open_is_stale() {
     );
     assert!(st.open_library(newer.generation).is_ok());
 }
+
+fn set_cover(st: &AppState, f: &Fx, generation: u64, id: u32) {
+    let file = f.base.join("pick.png");
+    fs::write(&file, png_bytes(300, 300)).unwrap();
+    st.set_entry_art_from_file(generation, id, Media::Cover, &file)
+        .unwrap();
+}
+
+#[test]
+fn undo_last_undoes_the_newest_write_on_its_own_location() {
+    let f = Fx::new();
+    let (st, view, two) = two_locations(&f);
+    set_cover(&st, &f, view.generation, 0);
+    set_cover(&st, &f, view.generation, 1);
+    assert_eq!(pngs(&two).len(), 1);
+    let undone = st.undo_last_job(view.generation).unwrap();
+    assert_eq!(undone.removed, 1);
+    assert!(pngs(&two).is_empty(), "the newest, on Two, is undone");
+    assert_eq!(pngs(&f.main()).len(), 1, "the older one stays");
+}
+
+#[test]
+fn undo_last_refuses_the_newest_offline_never_an_older_one() {
+    let f = Fx::new();
+    let (st, view, two) = two_locations(&f);
+    set_cover(&st, &f, view.generation, 0);
+    set_cover(&st, &f, view.generation, 1);
+    fs::rename(&two, f.base.join("pulled")).unwrap();
+    assert!(matches!(
+        st.undo_last_job(view.generation),
+        Err(IpcError::LocationOffline { .. })
+    ));
+    assert_eq!(pngs(&f.main()).len(), 1, "the older write is untouched");
+}
+
+#[test]
+fn a_fill_of_games_on_two_locations_is_refused_for_now() {
+    let f = Fx::new();
+    let (st, view, _) = two_locations(&f);
+    let rec = Arc::new(common::fill::Recorder::default());
+    assert!(matches!(
+        st.start_fill(
+            view.generation,
+            &common::fill::request(Some(vec![0, 1])),
+            rec
+        ),
+        Err(IpcError::BadRequest(_))
+    ));
+}

@@ -8,6 +8,7 @@
 
 pub mod view;
 
+use coverly_core::write::JournalTag;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -119,6 +120,11 @@ struct Job {
     /// The open library's generation the job belongs to.
     generation: u64,
     session: Arc<Session>,
+    /// Where the session's entries start in the open library (its first
+    /// global id): plan items answer with global ids.
+    offset: u32,
+    /// The journal tag of the job's writes (library A.2 D31).
+    tag: JournalTag,
     /// The settings snapshot the job started with (data folder, network,
     /// output): the dry run, the run and every resume share it.
     cfg: Arc<FillConfig>,
@@ -368,6 +374,7 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         .map(|i| {
                             rom_path(&job.session, &i.folder, &i.rel_path)
                                 .and_then(|p| index.get(&p).copied())
+                                .map(|local| local + job.offset)
                         })
                         .collect();
                     d.decisions.clear();
@@ -408,6 +415,7 @@ fn spawn_apply(
                     include_review: false,
                     concurrency: cfg.net.concurrency.clamp(1, 6),
                     resume_job: resumed.as_ref().map(|(_, journal)| journal.clone()),
+                    tag: job.tag.clone(),
                     ..cfg.settings.apply_options(&root)
                 };
                 let sink = Bridge::new(&job, events.as_ref());
@@ -473,6 +481,14 @@ fn spawn_apply(
         }
         events.changed(view);
     });
+}
+
+/// Where a fill job's session sits in the open library and how its
+/// journal is tagged.
+#[derive(Clone, Debug, Default)]
+pub struct JobScope {
+    pub offset: u32,
+    pub tag: JournalTag,
 }
 
 /// The one fill job of the app.
@@ -587,6 +603,21 @@ impl JobManager {
         req: &FillRequest,
         events: Arc<dyn JobEvents>,
     ) -> Result<JobView, IpcError> {
+        self.start_in(generation, JobScope::default(), cfg, session, req, events)
+    }
+
+    /// [`Self::start`] on one location of the open library: `scope` says
+    /// where its entries start and how its journal is tagged;
+    /// `req.entry_ids`, if any, are the session's own ids.
+    pub fn start_in(
+        &self,
+        generation: u64,
+        scope: JobScope,
+        cfg: Arc<FillConfig>,
+        session: Arc<Session>,
+        req: &FillRequest,
+        events: Arc<dyn JobEvents>,
+    ) -> Result<JobView, IpcError> {
         let settings = settings_for(&session, req, &cfg)?;
         let job = {
             let mut slot = lock(&self.current);
@@ -597,6 +628,8 @@ impl JobManager {
                 id: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
                 generation,
                 session,
+                offset: scope.offset,
+                tag: scope.tag,
                 cfg,
                 entry_filter: req.entry_ids.clone(),
                 settings,

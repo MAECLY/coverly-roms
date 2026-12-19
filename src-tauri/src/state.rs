@@ -54,7 +54,8 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
-    later_jobs, list_jobs, undo_job, undo_jobs_in_order_with, JobKind, OverwritePolicy,
+    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_in_order_with,
+    JobKind, JournalTag, LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
@@ -62,7 +63,7 @@ use crate::jobs::view::{
     candidate_view, candidate_views, candidates_of, CandidateView, ExportFormat, FillRequest,
     JobHistoryView, JobState, JobView, UndoView,
 };
-use crate::jobs::{with_env, FillConfig, JobEvents, JobManager, ManualWrite};
+use crate::jobs::{with_env, FillConfig, JobEvents, JobManager, JobScope, ManualWrite};
 use crate::library::art::{inside_root, media_name, MAX_ART_BYTES};
 use crate::library::details::GameDetailsView;
 use crate::library::identify::IdentityView;
@@ -222,6 +223,33 @@ pub(crate) fn item_error(kind: ItemErrorKind, message: &str) -> IpcError {
         ItemErrorKind::VolumeGone => IpcError::VolumeGone(m),
         ItemErrorKind::Io => IpcError::Io(m),
     }
+}
+
+/// The reports of a group's journals as one (counts and paths summed).
+fn merged_undo(reports: Vec<coverly_core::write::UndoReport>) -> coverly_core::write::UndoReport {
+    let mut it = reports.into_iter();
+    let Some(mut first) = it.next() else {
+        return coverly_core::write::UndoReport {
+            job: String::new(),
+            removed: Vec::new(),
+            restored: Vec::new(),
+            skipped_modified: Vec::new(),
+            skipped_occupied: Vec::new(),
+            dirs_removed: Vec::new(),
+            dirs_kept: Vec::new(),
+            archive_lost: Vec::new(),
+        };
+    };
+    for r in it {
+        first.removed.extend(r.removed);
+        first.restored.extend(r.restored);
+        first.skipped_modified.extend(r.skipped_modified);
+        first.skipped_occupied.extend(r.skipped_occupied);
+        first.dirs_removed.extend(r.dirs_removed);
+        first.dirs_kept.extend(r.dirs_kept);
+        first.archive_lost.extend(r.archive_lost);
+    }
+    first
 }
 
 fn absolute_root(session: &Session) -> Result<PathBuf, IpcError> {
@@ -758,10 +786,66 @@ impl AppState {
         req: &FillRequest,
         events: Arc<dyn JobEvents>,
     ) -> Result<JobView, IpcError> {
-        let session = self.session(generation)?;
+        let library = self.open_library(generation)?;
+        // One location per job for now (library A.2 Task 12 runs a job
+        // across locations): the chosen games' location, else the first
+        // connected one, main first.
+        let (k, local_ids) = match &req.entry_ids {
+            Some(ids) => match library.group_ids(ids).as_slice() {
+                [] => return Err(IpcError::BadRequest("no game was chosen".into())),
+                [(k, local, _)] => (*k, Some(local.clone())),
+                _ => {
+                    return Err(IpcError::BadRequest(
+                        "choose games from one location at a time".into(),
+                    ))
+                }
+            },
+            None => {
+                let k = library
+                    .slots
+                    .iter()
+                    .position(|s| s.part.session().is_some())
+                    .ok_or_else(|| IpcError::LocationOffline {
+                        volume: library
+                            .slots
+                            .first()
+                            .map(|s| s.part.location.label.clone())
+                            .unwrap_or_default(),
+                    })?;
+                (k, None)
+            }
+        };
+        let slot = &library.slots[k];
+        let offline = || IpcError::LocationOffline {
+            volume: slot.part.location.label.clone(),
+        };
+        let session = Arc::clone(slot.part.session().ok_or_else(offline)?);
+        if !session.root.is_dir() {
+            slot.part.set_gone();
+            return Err(offline());
+        }
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
-        let view = self.jobs.start(generation, cfg, session, req, events)?;
+        let location = library.library.as_ref().and_then(|l| {
+            slot.part.location.id.as_ref().map(|root_id| LocationTag {
+                library_id: l.id.clone(),
+                root_id: root_id.clone(),
+            })
+        });
+        let scope = JobScope {
+            offset: slot.offset,
+            tag: JournalTag {
+                group: Some(new_group_id()),
+                location,
+            },
+        };
+        let req = FillRequest {
+            entry_ids: local_ids,
+            ..req.clone()
+        };
+        let view = self
+            .jobs
+            .start_in(generation, scope, cfg, session, &req, events)?;
         log::info!("fill job {} started", view.id);
         Ok(view)
     }
@@ -781,29 +865,101 @@ impl AppState {
             return Err(IpcError::JobRunning);
         }
         let _writing = self.jobs.begin_manual()?;
-        let session = self.session(generation)?;
-        let root = std::path::absolute(&session.root).map_err(|e| IpcError::Io(e.to_string()))?;
+        let library = self.open_library(generation)?;
         let data_dir = self.fill_config().data_dir.clone();
+        // Where each location's files are: a journal belongs to this
+        // library by its tag, or (untagged, tanda A) by its root.
+        let roots: Vec<Option<PathBuf>> = library
+            .slots
+            .iter()
+            .map(|s| {
+                let path = s
+                    .part
+                    .any_session()
+                    .map_or_else(|| s.part.location.path.clone(), |x| x.root.clone());
+                std::path::absolute(path).ok()
+            })
+            .collect();
+        let slot_of = |j: &coverly_core::write::JobSummary| -> Option<usize> {
+            if let (Some(tag), Some(lib)) = (&j.location, &library.library) {
+                if tag.library_id == lib.id {
+                    return library
+                        .slots
+                        .iter()
+                        .position(|s| s.part.location.id.as_deref() == Some(tag.root_id.as_str()));
+                }
+                return None;
+            }
+            roots
+                .iter()
+                .position(|r| r.as_deref() == Some(j.root.as_path()))
+        };
         // Fill jobs only: an organise job moves the ROMs themselves and is
         // undone from the organise screen, which checks later jobs.
         let job = list_jobs(&data_dir)?
             .into_iter()
-            .find(|j| !j.undone && j.root == root && j.kind == JobKind::Fill)
+            .find(|j| !j.undone && j.kind == JobKind::Fill && slot_of(j).is_some())
             .ok_or(IpcError::NothingToUndo)?;
-        let report = undo_job(&data_dir, &job.job)?;
-        // A gallery pick written by that job goes with it (its previous
-        // pin, if any, comes back).
-        let cfg = self.fill_config();
-        if let Err(e) = self.update_choices_if(&cfg, |c| c.unpin_job(&job.job)) {
-            log::warn!("art choice of the undone job not taken back: {e}");
+        // Every location of the group must be connected now, at the path
+        // and on the drive its journal names (A.2 D31, R3): the newest
+        // job is refused whole, never an older one undone instead.
+        let members = group_members(&data_dir, &job.job)?;
+        for m in &members {
+            let Some(k) = slot_of(m) else {
+                return Err(IpcError::NothingToUndo);
+            };
+            let part = &library.slots[k].part;
+            let offline = || IpcError::LocationOffline {
+                volume: part.location.label.clone(),
+            };
+            let live = part.session().ok_or_else(offline)?;
+            let here = std::path::absolute(&live.root).ok();
+            if !m.root.is_dir() {
+                part.set_gone();
+                return Err(offline());
+            }
+            if here.as_deref() != Some(m.root.as_path()) {
+                return Err(IpcError::LocationMoved {
+                    volume: part.location.label.clone(),
+                    path: live.root.display().to_string(),
+                });
+            }
+            if let Some(want) = &part.location.volume_id {
+                let id = self.resolver().identity(&m.root).map(|i| i.id);
+                if id.as_deref() != Some(want.as_str()) {
+                    return Err(offline());
+                }
+            }
         }
-        let paths: Vec<PathBuf> = report
-            .removed
-            .iter()
-            .chain(&report.restored)
-            .cloned()
-            .collect();
-        let ids = ids_for_art_paths(&session, &paths);
+        let reports = undo_group(&data_dir, &job.job)?;
+        // A gallery pick written by those jobs goes with them (its
+        // previous pin, if any, comes back).
+        let cfg = self.fill_config();
+        for m in &members {
+            if let Err(e) = self.update_choices_if(&cfg, |c| c.unpin_job(&m.job)) {
+                log::warn!("art choice of the undone job not taken back: {e}");
+            }
+        }
+        let mut ids = Vec::new();
+        for (m, report) in members.iter().zip(&reports) {
+            let Some(k) = slot_of(m) else { continue };
+            let slot = &library.slots[k];
+            let Some(session) = slot.part.any_session() else {
+                continue;
+            };
+            let paths: Vec<PathBuf> = report
+                .removed
+                .iter()
+                .chain(&report.restored)
+                .cloned()
+                .collect();
+            ids.extend(
+                ids_for_art_paths(session, &paths)
+                    .into_iter()
+                    .map(|l| slot.global(l)),
+            );
+        }
+        let report = merged_undo(reports);
         // The undo is done; a library reopened meanwhile only loses the refresh.
         let entries = self
             .refresh_entries(generation, &ids, &SystemDb::builtin())
