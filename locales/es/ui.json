@@ -53,7 +53,6 @@
       "main": "Principal",
       "offline": "No conectada",
       "missing": "No encontrada",
-      "locate": "Localizar…",
       "ambiguous": "Hay dos discos iguales: elige cuál",
       "shelfMore": "+{n} sistemas",
       "spine": "{system}: {n} juegos",
@@ -500,7 +499,8 @@
     "filter": {
       "location": "Ubicación"
     },
-    "locationOffline": "No conectada"
+    "locationOffline": "No conectada",
+    "updatePath": "Actualizar ruta…"
   },
   "footer": {
     "version": "Versión {version}",
@@ -2527,5 +2527,21 @@
     "next": "Archivo siguiente",
     "truncated": "El archivo es largo: solo se muestra el principio.",
     "zoomLevel": "{n} %"
+  },
+  "updatePath": {
+    "title": "Actualizar la ruta de {label}",
+    "before": "Antes",
+    "after": "Nueva",
+    "pickAgain": "Elegir otra carpeta…",
+    "checked": "Lo que Coverly ha comprobado",
+    "checking": "Comprobando…",
+    "sampleOk": "{found} de {sampled} archivos de muestra están ahí, con el mismo tamaño.",
+    "sampleLow": "Solo {found} de {sampled} archivos de muestra están ahí: no parece la misma carpeta.",
+    "sampleNone": "Esta ubicación no tenía juegos leídos: no hay nada que comparar.",
+    "sameVolume": "El mismo disco: {label}.",
+    "otherVolume": "Otro disco: {label}. Es normal si lo formateaste o lo copiaste a otro.",
+    "noUndo": "No se puede deshacer desde aquí. Coverly guarda una copia de la biblioteca cada día.",
+    "confirm": "Actualizar ruta",
+    "cancel": "Cancelar"
   }
 }

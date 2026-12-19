@@ -22,6 +22,7 @@ import { LibraryShelf } from './LibraryShelf';
 import { CreateLibraryForm } from './CreateLibraryForm';
 import { importBlocked, importRoot, shortPath } from './home';
 import { RootList } from './RootList';
+import { UpdatePathDialog } from './UpdatePathDialog';
 
 export interface LibraryBlockProps {
   /** Opens the library, filtered to one system when given (`null` is
@@ -74,6 +75,11 @@ export function LibraryBlock({
   const heading = t('start.library.heading');
   /** The create form, open with these folders; null: the invitation. */
   const [form, setForm] = useState<string[] | null>(null);
+  /** «Actualizar ruta» of this location with this folder (A.2 D48). */
+  const [updating, setUpdating] = useState<{
+    root: LibraryRoot;
+    path: string;
+  } | null>(null);
 
   /** Asks for a folder with the native picker, then runs `then`. */
   async function withFolder(then: (path: string) => Promise<unknown>) {
@@ -202,8 +208,8 @@ export function LibraryBlock({
         <RootList
           roots={home.roots}
           busy={opening}
-          onLocate={(root) =>
-            void withFolder((path) => store().locate(root.id, path))
+          onUpdatePath={(root) =>
+            void withFolder(async (path) => setUpdating({ root, path }))
           }
           onPick={(root, path) => void store().pick(root.id, path)}
           onRemove={(root) => void store().removeRoot(root.id)}
@@ -244,12 +250,42 @@ export function LibraryBlock({
           variant="ghost"
           className="ml-auto"
           disabled={opening}
-          onClick={() => void withFolder((path) => store().addRoot(path))}
+          onClick={() =>
+            void withFolder(async (path) => {
+              if (await store().addLocation(path)) return;
+              // The folder is an offline location's (A.2 D49): offer its
+              // path update with that folder instead of a second copy.
+              const refused = store().error;
+              if (refused?.code !== 'location-matches') return;
+              const root = store().home?.roots.find(
+                (r) =>
+                  r.state !== 'online' &&
+                  (r.label ?? r.path) === refused.detail,
+              );
+              if (!root) return;
+              store().clearError();
+              setUpdating({ root, path });
+            })
+          }
         >
           <FolderPlus aria-hidden />
           {t('start.library.addRoot')}
         </Button>
       </div>
+      {updating && (
+        <UpdatePathDialog
+          open
+          location={{
+            id: updating.root.id,
+            label: updating.root.label ?? updating.root.path,
+            path: updating.root.path,
+          }}
+          initialPath={updating.path}
+          onOpenChange={(open) => {
+            if (!open) setUpdating(null);
+          }}
+        />
+      )}
     </Surface>
   );
 }

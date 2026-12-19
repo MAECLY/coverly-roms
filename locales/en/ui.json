@@ -53,7 +53,6 @@
       "main": "Main",
       "offline": "Not connected",
       "missing": "Not found",
-      "locate": "Locate…",
       "ambiguous": "Two identical drives: pick one",
       "shelfMore": "+{n} systems",
       "spine": "{system}: {n} games",
@@ -500,7 +499,8 @@
     "filter": {
       "location": "Location"
     },
-    "locationOffline": "Not connected"
+    "locationOffline": "Not connected",
+    "updatePath": "Update path…"
   },
   "footer": {
     "version": "Version {version}",
@@ -2527,5 +2527,21 @@
     "next": "Next file",
     "truncated": "The file is long: only its start is shown.",
     "zoomLevel": "{n}%"
+  },
+  "updatePath": {
+    "title": "Update the path of {label}",
+    "before": "Before",
+    "after": "New",
+    "pickAgain": "Choose another folder…",
+    "checked": "What Coverly checked",
+    "checking": "Checking…",
+    "sampleOk": "{found} of {sampled} sample files are there, with the same size.",
+    "sampleLow": "Only {found} of {sampled} sample files are there: it doesn't look like the same folder.",
+    "sampleNone": "This location had no games read: there is nothing to compare.",
+    "sameVolume": "The same drive: {label}.",
+    "otherVolume": "Another drive: {label}. That's expected if you formatted it or copied it to another one.",
+    "noUndo": "This can't be undone from here. Coverly keeps a copy of the library every day.",
+    "confirm": "Update path",
+    "cancel": "Cancel"
   }
 }

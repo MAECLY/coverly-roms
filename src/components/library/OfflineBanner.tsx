@@ -1,11 +1,14 @@
 import { Unplug } from 'lucide-react';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
+
+import { UpdatePathDialog } from '@/components/start/UpdatePathDialog';
 
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { LocationView } from '@/ipc/types';
 import { formatDateTime } from '@/lib/format';
+import { getBackend } from '@/ipc/backend';
 import { useLibraryStore } from '@/stores/libraryStore';
 
 /**
@@ -19,8 +22,20 @@ export function OfflineBanner({ away }: { away: readonly LocationView[] }) {
   const t = useT();
   const close = useLibraryStore((s) => s.close);
   const locale = useContext(LocaleContext);
+  const [picked, setPicked] = useState<string | null>(null);
   const [first] = away;
   if (!first) return null;
+  // One away location of a library: its path can be updated from here
+  // (a drive that came back under another name, A.2 D49).
+  const one = away.length === 1 && first.id !== null ? first : null;
+  async function updatePath() {
+    try {
+      const path = await (await getBackend()).pickFolder();
+      if (path) setPicked(path);
+    } catch {
+      // No folder: nothing to check.
+    }
+  }
   const date = (l: LocationView) =>
     l.read_at && l.read_at > 0 ? formatDateTime(l.read_at, locale) : '—';
   return (
@@ -47,6 +62,16 @@ export function OfflineBanner({ away }: { away: readonly LocationView[] }) {
                 .join(', '),
             })}
       </p>
+      {one && (
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto shrink-0 p-0 text-cr-text"
+          onClick={() => void updatePath()}
+        >
+          {t('library.updatePath')}
+        </Button>
+      )}
       <Button
         variant="link"
         size="sm"
@@ -55,6 +80,16 @@ export function OfflineBanner({ away }: { away: readonly LocationView[] }) {
       >
         {t('library.manageLocations')}
       </Button>
+      {one && picked !== null && (
+        <UpdatePathDialog
+          open
+          location={{ id: one.id!, label: one.label, path: one.path }}
+          initialPath={picked}
+          onOpenChange={(open) => {
+            if (!open) setPicked(null);
+          }}
+        />
+      )}
     </div>
   );
 }

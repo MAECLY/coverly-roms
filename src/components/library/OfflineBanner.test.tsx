@@ -26,7 +26,7 @@ describe('OfflineBanner', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      /^TinyExt isn't connected\. You're seeing what was there at the last read \(.*2025.*\)\.Manage locations$/,
+      /^TinyExt isn't connected\. You're seeing what was there at the last read \(.*2025.*\)\.Update path…Manage locations$/,
     );
   });
 
@@ -39,6 +39,17 @@ describe('OfflineBanner', () => {
     expect(screen.getByRole('status')).toHaveTextContent('(—)');
   });
 
+  it('one_away_location_offers_update_path', () => {
+    render(
+      <I18nProvider locale="es">
+        <OfflineBanner away={[loc('TinyExt', 1)]} />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Actualizar ruta…' }),
+    ).toBeInTheDocument();
+  });
+
   it('names every drive when several are away', () => {
     render(
       <I18nProvider locale="es">
@@ -47,6 +58,12 @@ describe('OfflineBanner', () => {
     );
     expect(screen.getByRole('status')).toHaveTextContent(
       /^2 ubicaciones no están conectadas: TinyExt \(leída el .+\), SD \(leída el .+\)\. Ves sus juegos como en la última lectura\.Gestionar ubicaciones$/,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Actualizar ruta…' }),
+    ).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Gestionar ubicaciones$/,
     );
   });
 });
