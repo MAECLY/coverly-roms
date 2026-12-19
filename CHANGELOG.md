@@ -50,10 +50,24 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   and the NSFW, humour and epilepsy filters. Animated art you pick is kept
   as is for the app, and only its first frame goes into a frontend's
   folders. It never plays with reduced motion.
+- **Backgrounds: whole or cropped to 16:9.** Settings › Art › Backgrounds
+  keeps them whole (as before) or crops their centre to 16:9, in the game
+  panel and in what is written to background folders. The downloaded
+  original is never changed.
+- **muOS backgrounds.** The muOS layout now has a background slot, its
+  catalogue's `splash/` folder.
 
 ### Changed
 
 - «Recent libraries» is now «Recent folders», under «Other folders».
+- SteamGridDB images keep SteamGridDB's own order: its API currently sends
+  no votes, so tiles no longer show «0 votes», and animated images no
+  longer try to load a video as their thumbnail.
+
+### Fixed
+
+- With «Keep the aspect ratio» off, logos and icons were stretched when a
+  fill wrote them; they now always keep their shape.
 
 ## [0.5.2] - 2026-11-15
 
