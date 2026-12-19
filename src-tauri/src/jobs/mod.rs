@@ -125,6 +125,9 @@ struct Job {
     offset: u32,
     /// The journal tag of the job's writes (library A.2 D31).
     tag: JournalTag,
+    /// The location's name and drive when the job started.
+    label: String,
+    volume_id: Option<String>,
     /// The settings snapshot the job started with (data folder, network,
     /// output): the dry run, the run and every resume share it.
     cfg: Arc<FillConfig>,
@@ -489,6 +492,22 @@ fn spawn_apply(
 pub struct JobScope {
     pub offset: u32,
     pub tag: JournalTag,
+    /// The location's name (errors name the drive to connect).
+    pub label: String,
+    /// The location's volume identity when the job started: a run or a
+    /// resume refuses another drive at the same path.
+    pub volume_id: Option<String>,
+}
+
+/// Where a fill job writes: checked again before it runs or resumes
+/// (library A.2: a drive may have gone or been swapped meanwhile).
+#[derive(Clone, Debug)]
+pub struct JobPlace {
+    pub root: std::path::PathBuf,
+    pub label: String,
+    pub volume_id: Option<String>,
+    /// The location id, when the job runs on a library location.
+    pub location_id: Option<String>,
 }
 
 /// The one fill job of the app.
@@ -630,6 +649,8 @@ impl JobManager {
                 session,
                 offset: scope.offset,
                 tag: scope.tag,
+                label: scope.label,
+                volume_id: scope.volume_id,
                 cfg,
                 entry_filter: req.entry_ids.clone(),
                 settings,
@@ -719,6 +740,17 @@ impl JobManager {
             }
         }
         Ok(job.view())
+    }
+
+    /// Where job `job` writes (see [`JobPlace`]).
+    pub fn place(&self, job: u64) -> Result<JobPlace, IpcError> {
+        let job = self.job(job)?;
+        Ok(JobPlace {
+            root: job.session.root.clone(),
+            label: job.label.clone(),
+            volume_id: job.volume_id.clone(),
+            location_id: job.tag.location.as_ref().map(|l| l.root_id.clone()),
+        })
     }
 
     /// Applies the decided plan on a worker thread, with the settings

@@ -23,7 +23,8 @@ use coverly_core::credentials::{
     SourceKeys,
 };
 use coverly_core::fill::{
-    read_children_art, remove_art, write_child_image, write_local_image, FillSettings, RomRef,
+    read_children_art, remove_art, write_child_image, write_local_image, FillSettings,
+    ManualOptions, RomRef,
 };
 use coverly_core::gather::Scope;
 use coverly_core::identify::dat::DatStore;
@@ -798,11 +799,7 @@ impl AppState {
             Some(ids) => match library.group_ids(ids).as_slice() {
                 [] => return Err(IpcError::BadRequest("no game was chosen".into())),
                 [(k, local, _)] => (*k, Some(local.clone())),
-                _ => {
-                    return Err(IpcError::BadRequest(
-                        "choose games from one location at a time".into(),
-                    ))
-                }
+                _ => return Err(IpcError::MixedLocations),
             },
             None => {
                 let k = library
@@ -842,6 +839,8 @@ impl AppState {
                 group: Some(new_group_id()),
                 location,
             },
+            label: slot.part.location.label.clone(),
+            volume_id: slot.part.location.volume_id.clone(),
         };
         let req = FillRequest {
             entry_ids: local_ids,
@@ -852,6 +851,60 @@ impl AppState {
             .start_in(generation, scope, cfg, session, &req, events)?;
         log::info!("fill job {} started", view.id);
         Ok(view)
+    }
+
+    /// Checks that fill job `job` can still write where it started: its
+    /// folder is there, its location is not marked gone, and the drive
+    /// mounted there is the one the job started on (a swapped drive at
+    /// the same letter or mount path answers `location-offline`).
+    fn check_job_place(&self, job: u64) -> Result<(), IpcError> {
+        let place = self.jobs.place(job)?;
+        let offline = || IpcError::LocationOffline {
+            volume: place.label.clone(),
+        };
+        if let Some(id) = &place.location_id {
+            let library = lock(&self.session).clone();
+            let gone = library.as_ref().is_some_and(|l| {
+                l.slots
+                    .iter()
+                    .any(|s| s.part.location.id.as_ref() == Some(id) && s.part.session().is_none())
+            });
+            if gone {
+                return Err(offline());
+            }
+        }
+        if !place.root.is_dir() {
+            self.location_dir_gone(place.location_id.as_deref());
+            return Err(offline());
+        }
+        if let Some(want) = &place.volume_id {
+            let now = self.resolver().identity(&place.root).map(|i| i.id);
+            if now.as_deref() != Some(want.as_str()) {
+                return Err(offline());
+            }
+        }
+        Ok(())
+    }
+
+    /// A location's folder vanished under a job: its part is marked gone
+    /// and the monitor looks again.
+    fn location_dir_gone(&self, id: Option<&str>) {
+        if let Some(id) = id {
+            self.location_gone(id);
+            self.nudge_monitor();
+        }
+    }
+
+    /// Applies planned fill job `job` once its location is checked.
+    pub fn run_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
+        self.check_job_place(job)?;
+        self.jobs.run(job, events)
+    }
+
+    /// Resumes paused fill job `job` once its location is checked.
+    pub fn resume_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
+        self.check_job_place(job)?;
+        self.jobs.resume(job, events)
     }
 
     /// Undoes the newest not-undone journal of the open library
@@ -918,8 +971,13 @@ impl AppState {
             };
             let live = part.session().ok_or_else(offline)?;
             let here = std::path::absolute(&live.root).ok();
-            if !m.root.is_dir() {
-                part.set_gone();
+            // The live root decides whether the drive is here: a drive
+            // back at another mount path (`/Volumes/X 1`) is connected,
+            // so it is never marked gone for the journal's old path.
+            if !live.root.is_dir() {
+                if part.set_gone() {
+                    self.nudge_monitor();
+                }
                 return Err(offline());
             }
             if here.as_deref() != Some(m.root.as_path()) {
@@ -1023,10 +1081,48 @@ impl AppState {
         }
     }
 
+    /// Wakes the location monitor (a write found a drive gone): it
+    /// resolves the locations again and tells the webview.
+    pub(crate) fn nudge_monitor(&self) {
+        if let Some(nudge) = lock(&self.nudge).clone() {
+            nudge();
+        }
+    }
+
     /// Wakes the location monitor with `nudge` when a write finds its
     /// location's drive gone.
     pub fn set_monitor_nudge(&self, nudge: Arc<dyn Fn() + Send + Sync>) {
         *lock(&self.nudge) = Some(nudge);
+    }
+
+    /// The journal tag of a manual write on global entry `id` (library
+    /// A.2 D31): its library and location, so undo finds the journal by
+    /// location even after the drive's path changed. Untagged in folder
+    /// mode.
+    pub(crate) fn entry_tag(&self, generation: u64, id: u32) -> JournalTag {
+        let Ok(library) = self.open_library(generation) else {
+            return JournalTag::default();
+        };
+        let location = library.library.as_ref().and_then(|l| {
+            let (k, _) = library.slot_of(id)?;
+            let root_id = library.slots[k].part.location.id.clone()?;
+            Some(LocationTag {
+                library_id: l.id.clone(),
+                root_id,
+            })
+        });
+        JournalTag {
+            group: None,
+            location,
+        }
+    }
+
+    /// The manual write options of entry `id` (output, history, tag).
+    fn manual_options_for(&self, cfg: &FillConfig, generation: u64, id: u32) -> ManualOptions {
+        ManualOptions {
+            tag: self.entry_tag(generation, id),
+            ..cfg.settings.manual_options()
+        }
     }
 
     /// [`Self::entry_session`] for a write: the location's folder is
@@ -1044,9 +1140,7 @@ impl AppState {
                 let part = &library.slots[k].part;
                 if part.set_gone() {
                     log::info!("location «{}» gone during a write", part.location.label);
-                    if let Some(nudge) = lock(&self.nudge).clone() {
-                        nudge();
-                    }
+                    self.nudge_monitor();
                 }
                 return Err(IpcError::LocationOffline {
                     volume: part.location.label.clone(),
@@ -1356,6 +1450,7 @@ impl AppState {
             // A failed or paused change leaves no job (like a local image).
             discard_empty: true,
             resume_job: None,
+            tag: self.entry_tag(generation, id),
             ..cfg.settings.apply_options(&absolute_root(&session)?)
         };
         let report = with_env(&cfg, |env| {
@@ -1428,7 +1523,7 @@ impl AppState {
             &target,
             &bytes,
             &cfg.data_dir,
-            &cfg.settings.manual_options(),
+            &self.manual_options_for(&cfg, generation, id),
         )?;
         self.forget_choice(&cfg, &entry.rom.path, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
@@ -1452,7 +1547,7 @@ impl AppState {
             &absolute_root(&session)?,
             &path,
             &cfg.data_dir,
-            &cfg.settings.manual_options(),
+            &self.manual_options_for(&cfg, generation, id),
         )?;
         self.forget_choice(&cfg, &session.entries[local as usize].rom.path, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
@@ -1832,8 +1927,12 @@ impl AppState {
             }
         }
         let paths: Vec<&Path> = inside.iter().map(|(_, p)| *p).collect();
-        let (job, report) =
-            read_children_art(&root, &paths, &cfg.data_dir, &cfg.settings.manual_options())?;
+        let (job, report) = read_children_art(
+            &root,
+            &paths,
+            &cfg.data_dir,
+            &self.manual_options_for(&cfg, generation, id),
+        )?;
         // Nothing written and a write refused: the library cannot be
         // written (children without art in the clear do not hide that).
         if report.written.is_empty()
@@ -2235,7 +2334,7 @@ impl AppState {
             rel_path,
             stem: &entry.rom.stem,
         };
-        let history = cfg.settings.manual_options();
+        let history = self.manual_options_for(&cfg, generation, id);
         let report = with_env(&cfg, |env| {
             env.apply_candidate(&root, &session.profile, &rom, media, &target, &c, &history)
                 .map_err(IpcError::from)
@@ -2291,7 +2390,7 @@ impl AppState {
             &png,
             origin,
             &cfg.data_dir,
-            &cfg.settings.manual_options(),
+            &self.manual_options_for(&cfg, generation, id),
         )?;
         let shown = || child.path.display().to_string();
         match why {

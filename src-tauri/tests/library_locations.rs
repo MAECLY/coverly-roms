@@ -366,7 +366,7 @@ fn a_fill_of_games_on_two_locations_is_refused_for_now() {
             &common::fill::request(Some(vec![0, 1])),
             rec
         ),
-        Err(IpcError::BadRequest(_))
+        Err(IpcError::MixedLocations)
     ));
 }
 
@@ -499,4 +499,49 @@ fn adding_a_folder_that_matches_an_offline_location_is_location_matches() {
 fn the_fresh_location_ends_with_roms() {
     let f = Fx::new();
     assert!(f.state().default_fresh_location().ends_with("ROMs"));
+}
+
+#[test]
+fn undo_after_a_drive_came_back_at_another_path_is_location_moved() {
+    let f = Fx::new();
+    let tiny = f.base.join("TinyExt");
+    write(&f.main(), "GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    write(
+        &tiny,
+        "Arcade/GBA/Delta (USA).gba",
+        &fixtures::gba_tagged(4),
+    );
+    f.resolver.mount(&tiny, "uuid:TINY");
+    let st = f.state();
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[f.main().display().to_string()],
+    )
+    .unwrap();
+    st.add_library_root(&tiny.join("Arcade").display().to_string())
+        .unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let delta = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    set_cover(&st, &f, view.generation, delta);
+    // Unplugged, then back as `TinyExt 1`.
+    f.resolver.unmount(&tiny);
+    let card = f.base.join("TinyExt 1");
+    fs::rename(&tiny, &card).unwrap();
+    f.resolver.mount(&card, "uuid:TINY");
+    let id = view.locations[1].id.clone().unwrap();
+    let next = st
+        .refresh_location(view.generation, &id, &mut |_| {})
+        .unwrap();
+    let undone = st.undo_last_job(next.generation);
+    assert!(
+        matches!(undone, Err(IpcError::LocationMoved { .. })),
+        "{undone:?}"
+    );
+    let library = st.open_library(next.generation).unwrap();
+    assert!(
+        !library.slots[1].part.is_gone(),
+        "a connected drive is never marked gone for an old path"
+    );
+    assert_eq!(pngs(&card).len(), 1, "nothing was undone");
 }

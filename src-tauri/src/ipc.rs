@@ -950,7 +950,7 @@ pub fn decide_fill(
 /// Applies a planned job (progress and the result arrive as events).
 #[tauri::command]
 pub fn run_fill(app: AppHandle, state: State<'_, AppState>, job: u64) -> Result<JobView, IpcError> {
-    state.jobs().run(job, job_events(&app))
+    state.run_fill(job, job_events(&app))
 }
 
 /// Continues a paused job into the same journal.
@@ -960,7 +960,7 @@ pub fn resume_fill(
     state: State<'_, AppState>,
     job: u64,
 ) -> Result<JobView, IpcError> {
-    state.jobs().resume(job, job_events(&app))
+    state.resume_fill(job, job_events(&app))
 }
 
 /// Stops a running job or ends a planned or paused one.

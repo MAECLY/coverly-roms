@@ -183,3 +183,26 @@ fn undo_only_touches_the_open_library() {
     assert!(cover.exists());
     assert!(!st.job_history().unwrap()[0].undone);
 }
+
+#[test]
+fn a_planned_job_whose_folder_went_away_does_not_run() {
+    let w = fill_world();
+    let (st, ev, generation) = opened(&w, (*w.cfg).clone());
+    let id = st
+        .start_fill(generation, &request(None), ev.clone())
+        .unwrap()
+        .id;
+    wait_for(&ev.rec, JobState::Planned);
+    let away = w.dirs.path().join("away");
+    std::fs::rename(w.lib.path(), &away).unwrap();
+    let refused = st.run_fill(id, ev.clone());
+    std::fs::rename(&away, w.lib.path()).unwrap();
+    assert!(
+        matches!(refused, Err(IpcError::LocationOffline { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(st.jobs().current().unwrap().state, JobState::Planned);
+    // Back where it was, the same job runs.
+    st.run_fill(id, ev.clone()).unwrap();
+    wait_for(&ev.rec, JobState::Done);
+}
