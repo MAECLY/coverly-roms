@@ -4,6 +4,7 @@ import { useT } from '@/i18n/useT';
 import { LEGACY_MEDIA, type EntryView, type Media } from '@/ipc/types';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { entryOffline } from '@/lib/locations';
 
 export function ArtThumb({
   generation,
@@ -27,7 +28,9 @@ export function ArtThumb({
   const mark = entry.art[media];
   // An offline root reads no art (D20): «unsupported» there would wrongly
   // blame the layout, so the slot stays blank (the banner says why).
-  const offline = useLibraryStore((s) => Boolean(s.view?.offline));
+  const offline = useLibraryStore((s) =>
+    s.view ? entryOffline(s.view, entry) : false,
+  );
   const url = useArtUrl(
     generation,
     entry.id,

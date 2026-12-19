@@ -21,6 +21,7 @@ import {
   type Facets,
 } from '@/lib/filters';
 import { useFilterStore } from '@/stores/filterStore';
+import { viewOffline } from '@/lib/locations';
 
 const MB = 1024 * 1024;
 const toMb = (bytes: number | null) =>
@@ -149,6 +150,7 @@ export function FilterPanel({
   view: LibraryView;
   facets: Facets;
 }) {
+  const offline = viewOffline(view);
   const t = useT();
   const uid = useId();
   const locale = useContext(LocaleContext);
@@ -187,11 +189,11 @@ export function FilterPanel({
         noValidate
       >
         <Group legend={t('filters.art')} legendId={`${uid}-art`}>
-          {view.offline ? (
+          {offline ? (
             // No art is read from a disconnected volume (D20): nothing to
             // filter by, and the reason instead of empty choices.
             <p className="m-0 max-w-48 pl-2 text-caption text-cr-text-secondary">
-              {t('library.needsVolumeArt', { volume: view.offline.volume })}
+              {t('library.needsVolumeArt', { volume: offline.volume })}
             </p>
           ) : (
             <RadioGroup

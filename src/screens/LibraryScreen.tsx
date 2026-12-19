@@ -52,6 +52,7 @@ import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
 import { useVisibleEntries } from '@/stores/useVisibleEntries';
 import { useViewStore } from '@/stores/viewStore';
+import { viewOffline } from '@/lib/locations';
 
 export function LibraryScreen() {
   const t = useT();
@@ -197,6 +198,7 @@ export function LibraryScreen() {
   }, [closeDrawer, overlay]);
 
   if (!view) return null;
+  const offline = viewOffline(view);
 
   // Entry ids are indexes into `view.entries`.
   const selected =
@@ -299,15 +301,20 @@ export function LibraryScreen() {
 
   /** «Importar…» (library spec §8.5): a folder into this root. */
   async function importHere() {
-    const ref = view?.library_root;
-    if (!view || !ref) return;
+    const library = view?.library;
+    const main = view?.locations.find((l) => l.main) ?? view?.locations[0];
+    if (!view || !library || !main?.id) return;
     const path = await (await getBackend()).pickFolder().catch(() => null);
     if (!path) return;
     useNavStore.getState().openOrganize(path, {
       layout: view.profile.id,
       mode: 'copy',
       locked: true,
-      import: { rootId: ref.id, libraryName: ref.name, rootPath: view.root },
+      import: {
+        rootId: main.id,
+        libraryName: library.name,
+        rootPath: main.path,
+      },
     });
   }
 
@@ -341,7 +348,7 @@ export function LibraryScreen() {
           now={now}
         />
         <main className="library-main">
-          {view.offline && <OfflineBanner offline={view.offline} />}
+          {offline && <OfflineBanner offline={offline} />}
           <UpdateBanner />
           {/* «Mostrar juegos que» above the views (D14, Q5); the orphans
               list is add-ons, not games, so it has no chips. */}
@@ -355,7 +362,7 @@ export function LibraryScreen() {
           <div
             ref={contentRef}
             className="library-content"
-            data-offline={view.offline ? '' : undefined}
+            data-offline={offline ? '' : undefined}
           >
             {content}
           </div>

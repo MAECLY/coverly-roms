@@ -31,6 +31,7 @@ use crate::library::extras::{
     ExtrasAddEvents, ExtrasCache, ExtrasUndone, ExtrasWriteView, ExtrasWritten, ListedExtras,
     Picker, BACKGROUND_BYTES, BACKGROUND_FILES,
 };
+use crate::library::open::OpenLibrary;
 use crate::library::refresh::refresh_entries;
 use crate::library::view::FolderCountsView;
 use crate::library::Session;
@@ -496,7 +497,7 @@ struct AddWork {
     skipped: Vec<ExtrasNote>,
     trash: Arc<dyn TrashBackend>,
     extras: Arc<Mutex<ExtrasCache>>,
-    session: Arc<Mutex<Option<Arc<Session>>>>,
+    session: Arc<Mutex<Option<Arc<OpenLibrary>>>>,
     opts: ScanOptions,
     events: Arc<dyn ExtrasAddEvents>,
 }
@@ -603,7 +604,7 @@ impl AddWork {
 /// session `slot` (part D D22): the `library-entries-updated` payload for
 /// entry `id`, or `None` once another library is open.
 fn refresh_counts_in(
-    slot: &Mutex<Option<Arc<Session>>>,
+    slot: &Mutex<Option<Arc<OpenLibrary>>>,
     opts: &ScanOptions,
     generation: u64,
     id: u32,
@@ -612,8 +613,16 @@ fn refresh_counts_in(
     let counts = recount_fixed(dir, opts);
     let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
     let current = Arc::clone(slot.as_ref().filter(|s| s.generation == generation)?);
-    let (mut next, mut entries) = refresh_entries(&current, &[id], &SystemDb::builtin());
-    next.entries.get_mut(id as usize)?.rom.fixed_counts = Some(counts);
+    current.slot_of(id)?;
+    let (next, mut entries) = current.refreshed(&[id], |session, local| {
+        let (mut next, updates) = refresh_entries(session, local, &SystemDb::builtin());
+        for &l in local {
+            if let Some(e) = next.entries.get_mut(l as usize) {
+                e.rom.fixed_counts = Some(counts);
+            }
+        }
+        (next, updates)
+    });
     for e in &mut entries {
         e.addons = Some(FolderCountsView::from(counts));
     }

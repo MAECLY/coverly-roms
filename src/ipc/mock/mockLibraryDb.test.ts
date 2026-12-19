@@ -8,6 +8,7 @@ import {
   MOCK_LIBRARY_ARCADE,
   MOCK_LIBRARY_HOME,
 } from './mockBackend';
+import { viewOffline } from '@/lib/locations';
 
 const NOW = 1_766_052_000;
 
@@ -67,8 +68,9 @@ describe('mock library database', () => {
     const arcade = home.roots.find((r) => r.path === MOCK_LIBRARY_ARCADE)!;
     expect(arcade.state).toBe('offline');
     const view = await b.openLibraryRoot(arcade.id);
-    expect(view.offline?.volume).toBe('TinyExt');
-    expect(view.library_root?.name).toBe('Mi biblioteca');
+    expect(viewOffline(view)?.volume).toBe('TinyExt');
+    expect(view.library?.name).toBe('Mi biblioteca');
+    expect(view.locations[0]!.state).toBe('offline');
     expect(view.entries.every((e) => e.art.cover === 'unsupported')).toBe(true);
     const err = await rejection(b.readArt(view.generation, 0, 'cover'));
     expect(err.code).toBe('no-library');
@@ -79,7 +81,7 @@ describe('mock library database', () => {
     const home = await b.libraryHome();
     const main = home.roots.find((r) => r.main)!;
     const view = await b.openLibraryRoot(main.id);
-    expect(view.offline).toBeUndefined();
+    expect(viewOffline(view)).toBeNull();
     expect(view.root).toBe(MOCK_LIBRARY_HOME);
     expect(view.entries.length).toBe(main.games);
     expect(home.systems[0]!.games).toBeGreaterThanOrEqual(

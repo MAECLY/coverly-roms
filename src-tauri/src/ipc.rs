@@ -232,6 +232,20 @@ pub async fn open_library_root(app: AppHandle, root_id: String) -> Result<Librar
     .await
 }
 
+/// Opens the whole library as one view (library A.2 D27): online
+/// locations scanned (emitting `library-scan-progress`), the others
+/// from their snapshot.
+#[tauri::command]
+pub async fn open_my_library(app: AppHandle) -> Result<LibraryView, IpcError> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        state.open_my_library(&mut |event| {
+            let _ = app.emit(SCAN_PROGRESS_EVENT, event);
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn library_backups(app: AppHandle) -> Result<Vec<BackupView>, IpcError> {
     blocking(move || app.state::<AppState>().library_backups()).await

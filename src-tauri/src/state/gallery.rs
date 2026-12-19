@@ -97,7 +97,7 @@ pub(super) fn choice_of(c: &Candidate) -> ArtChoice {
 }
 
 /// Marks every slot the layout lacks but the user kept an image for.
-pub(super) fn overlay_kept(marks: &mut ArtMarks, choices: &ArtChoices, rom: &Path) {
+pub(crate) fn overlay_kept(marks: &mut ArtMarks, choices: &ArtChoices, rom: &Path) {
     let Some(g) = choices.get(rom) else {
         return;
     };
@@ -157,7 +157,7 @@ impl AppState {
     }
 
     /// The user's art choices (empty when none or unreadable).
-    pub(super) fn read_choices(&self) -> ArtChoices {
+    pub(crate) fn read_choices(&self) -> ArtChoices {
         ArtChoices::read(&Self::choices_path(&self.fill_config()))
     }
 

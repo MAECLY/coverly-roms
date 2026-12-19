@@ -84,6 +84,7 @@ pub fn run() {
             ipc::locate_library_root,
             ipc::pick_library_root,
             ipc::open_library_root,
+            ipc::open_my_library,
             ipc::library_backups,
             ipc::restore_library_backup,
             ipc::library_settings,

@@ -18,6 +18,7 @@
  */
 import type { ArtMarks, EntryView, LibraryView, SystemView } from '../types';
 import type { MockSortedFolder } from './sampleFixture';
+import { folderLocation } from '@/lib/locations';
 
 export const MOCK_PCARCADE = '/Users/demo/PcArcade';
 export const MOCK_PCARCADE_PILE = '/Users/demo/PcArcadePile';
@@ -125,6 +126,7 @@ export function pcArcadeLibrary(generation: number, now: number): LibraryView {
     warnings: [],
     scan_ms: 0,
     loose_files: 0,
+    locations: [folderLocation(MOCK_PCARCADE, 'PcArcade', entries.length)],
   };
 }
 

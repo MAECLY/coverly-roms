@@ -16,6 +16,7 @@ import type {
   LibraryHome,
   LibraryRoot,
   LibraryView,
+  LocationView,
   OrganizeJobView,
   OrganizeRequest,
   RootInvalidWhy,
@@ -360,8 +361,25 @@ export function createMockLibraryDb(
       warnings: [],
       scan_ms: 0,
       loose_files: 0,
-      library_root: { id: r.id, name: library!.name },
-      offline: { volume: r.label ?? 'TinyExt', read_at: r.last_scan_at ?? 0 },
+      library: { id: library!.id, name: library!.name },
+      locations: [rootLocation(r, ARCADE_SNAPSHOT.length)],
+    };
+  }
+
+  /** A root as the one location of a view (the merged view of every
+   * location comes with `open_my_library`). */
+  function rootLocation(r: LibraryRoot, games: number): LocationView {
+    return {
+      index: 0,
+      id: r.id,
+      label: r.label ?? r.path.split('/').pop() ?? r.path,
+      path: r.path,
+      main: r.main,
+      state: r.state,
+      read_at: r.state === 'online' ? null : (r.last_scan_at ?? 0),
+      games,
+      loose_files: 0,
+      writable: r.state === 'online' && r.writable,
     };
   }
 
@@ -439,7 +457,16 @@ export function createMockLibraryDb(
       if (r.state === 'offline') return snapshotView(r, host.closeSession());
       const view = await host.open(r.path);
       roots = roots.map((x) => (x.id === id ? { ...x, last_scan_at: now } : x));
-      return { ...view, library_root: { id: r.id, name: library!.name } };
+      return {
+        ...view,
+        library: { id: library!.id, name: library!.name },
+        locations: [
+          {
+            ...rootLocation(r, view.entries.length),
+            loose_files: view.loose_files,
+          },
+        ],
+      };
     },
     libraryBackups: () => Promise.resolve(backups.map((b) => ({ ...b }))),
     async restoreLibraryBackup(name) {

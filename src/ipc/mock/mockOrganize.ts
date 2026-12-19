@@ -148,6 +148,7 @@ import {
 } from './modsFixture';
 import type { MockExport } from './mockJobs';
 import { MOCK_SAMPLE_SORTED, type MockSortedFolder } from './sampleFixture';
+import { folderLocation } from '@/lib/locations';
 
 export const MOCK_DOWNLOADS = '/Users/demo/Downloads/roms';
 export const MOCK_MIXED = '/Users/demo/Mixed';
@@ -3234,6 +3235,14 @@ export function createMockOrganize(
       warnings: [],
       scan_ms: 0,
       loose_files: looseCount(t.root),
+      locations: [
+        folderLocation(
+          t.root,
+          t.root.split('/').filter(Boolean).pop() ?? t.root,
+          entries.length,
+          looseCount(t.root),
+        ),
+      ],
     };
   }
 

@@ -116,6 +116,8 @@ pub fn with_env<T>(
 
 struct Job {
     id: u64,
+    /// The open library's generation the job belongs to.
+    generation: u64,
     session: Arc<Session>,
     /// The settings snapshot the job started with (data folder, network,
     /// output): the dry run, the run and every resume share it.
@@ -176,7 +178,7 @@ impl Job {
         let d = lock(&self.data);
         JobView {
             id: self.id,
-            generation: self.session.generation,
+            generation: self.generation,
             state: d.state,
             progress: d.progress.clone(),
             paused: d.paused.clone(),
@@ -454,7 +456,7 @@ fn spawn_apply(
             }
         }
         if !touched.is_empty() {
-            events.written(job.session.generation, touched);
+            events.written(job.generation, touched);
         }
         let view = job.view();
         if let Some(t) = &view.result {
@@ -579,6 +581,7 @@ impl JobManager {
     /// job gathers or applies; a stopped job is replaced.
     pub fn start(
         &self,
+        generation: u64,
         cfg: Arc<FillConfig>,
         session: Arc<Session>,
         req: &FillRequest,
@@ -592,6 +595,7 @@ impl JobManager {
             }
             let job = Arc::new(Job {
                 id: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
+                generation,
                 session,
                 cfg,
                 entry_filter: req.entry_ids.clone(),

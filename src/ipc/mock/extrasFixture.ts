@@ -26,6 +26,7 @@ import type {
   Provenance,
   SystemView,
 } from '../types';
+import { folderLocation } from '@/lib/locations';
 
 export const MOCK_EXTRAS = '/Users/demo/Extras';
 
@@ -312,5 +313,6 @@ export function extrasLibrary(
     warnings: [],
     scan_ms: 0,
     loose_files: 0,
+    locations: [folderLocation(MOCK_EXTRAS, 'Extras', entries.length)],
   };
 }

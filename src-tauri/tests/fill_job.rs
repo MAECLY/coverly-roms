@@ -31,7 +31,7 @@ fn planned(
     ids: Option<Vec<u32>>,
 ) -> u64 {
     let v = jobs
-        .start(w.cfg.clone(), session(w), &request(ids), rec.clone())
+        .start(7, w.cfg.clone(), session(w), &request(ids), rec.clone())
         .unwrap();
     assert_eq!(v.state, JobState::Gathering);
     wait_for(rec, JobState::Planned).id
@@ -212,7 +212,7 @@ fn resume_after_a_rate_limit_finishes_the_same_journal() {
         },
         ..(*w.cfg).clone()
     });
-    jobs.start(serial, session(&w), &request(None), rec.clone())
+    jobs.start(7, serial, session(&w), &request(None), rec.clone())
         .unwrap();
     let id = wait_for(&rec, JobState::Planned).id;
     w.server.mock(
@@ -258,10 +258,10 @@ fn a_second_job_is_refused_while_one_runs() {
     });
     let s = session(&w);
     let first = jobs
-        .start(slow.clone(), s.clone(), &request(None), rec.clone())
+        .start(7, slow.clone(), s.clone(), &request(None), rec.clone())
         .unwrap();
     assert_eq!(
-        jobs.start(slow, s.clone(), &request(None), rec.clone()),
+        jobs.start(7, slow, s.clone(), &request(None), rec.clone()),
         Err(IpcError::JobRunning)
     );
     assert!(jobs.busy());
@@ -269,7 +269,7 @@ fn a_second_job_is_refused_while_one_runs() {
     assert_eq!(wait_for(&rec, JobState::Cancelled).id, first.id);
     assert!(!jobs.busy());
     // A stopped job is replaced; its id is then stale.
-    jobs.start(w.cfg.clone(), s, &request(None), rec.clone())
+    jobs.start(7, w.cfg.clone(), s, &request(None), rec.clone())
         .unwrap();
     assert_eq!(jobs.cancel(first.id), Err(IpcError::StaleJob));
     wait_for(&rec, JobState::Planned);
@@ -305,13 +305,13 @@ fn bad_requests_are_refused_before_any_work() {
     let mut screenshots = request(None);
     screenshots.media = vec![Media::Screenshot];
     assert!(matches!(
-        jobs.start(w.cfg.clone(), session(&w), &screenshots, rec.clone()),
+        jobs.start(7, w.cfg.clone(), session(&w), &screenshots, rec.clone()),
         Err(IpcError::BadRequest(_))
     ));
     let mut mars = request(None);
     mars.regions = vec!["mars".into()];
     assert!(matches!(
-        jobs.start(w.cfg.clone(), session(&w), &mars, rec.clone()),
+        jobs.start(7, w.cfg.clone(), session(&w), &mars, rec.clone()),
         Err(IpcError::BadRequest(_))
     ));
     assert_eq!(jobs.current(), None);
@@ -361,7 +361,7 @@ fn a_panicking_worker_fails_the_job_instead_of_leaving_it_busy() {
     let w = fill_world();
     let jobs = JobManager::default();
     let ev = Arc::new(Panicking(Recorder::default()));
-    jobs.start(w.cfg.clone(), session(&w), &request(None), ev.clone())
+    jobs.start(7, w.cfg.clone(), session(&w), &request(None), ev.clone())
         .unwrap();
     let failed = wait_for(&ev.0, JobState::Failed);
     assert!(failed.error.is_some());

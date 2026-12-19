@@ -9,6 +9,7 @@ import {
 
 import { resetLibraryStore, useLibraryStore } from './libraryStore';
 import { resetMyLibraryStore, useMyLibraryStore } from './myLibraryStore';
+import { viewOffline } from '@/lib/locations';
 
 const NOW = 1_766_052_000;
 
@@ -78,6 +79,6 @@ describe('my library store', () => {
     await useMyLibraryStore.getState().openRoot(arcade.id);
     const lib = useLibraryStore.getState();
     expect(lib.status).toBe('ready');
-    expect(lib.view?.offline?.volume).toBe('TinyExt');
+    expect(viewOffline(lib.view)?.volume).toBe('TinyExt');
   });
 });

@@ -66,6 +66,7 @@ use crate::jobs::{with_env, FillConfig, JobEvents, JobManager, ManualWrite};
 use crate::library::art::{inside_root, media_name, MAX_ART_BYTES};
 use crate::library::details::GameDetailsView;
 use crate::library::identify::IdentityView;
+use crate::library::open::{folder_location, OpenLibrary, Part};
 use crate::library::refresh::{ids_for_art_paths, refresh_entries, subset_scan, EntryArtUpdate};
 use crate::library::view::{
     ChildArtReadView, ChildSkipView, LibrarySettingsView, LibraryView, RecentView,
@@ -102,7 +103,7 @@ pub struct AppState {
     latest: AtomicU64,
     /// Shared with a background Extras add, which refreshes the entry's
     /// counts when it ends (part D D13).
-    session: Arc<Mutex<Option<Arc<Session>>>>,
+    session: Arc<Mutex<Option<Arc<OpenLibrary>>>>,
     config_dir: PathBuf,
     prefs: Mutex<Prefs>,
     /// Folders, endpoints and test timings; the settings complete it.
@@ -334,7 +335,7 @@ fn check_organize_data_dir(cfg: &FillConfig, roots: &[&Path]) -> Result<(), IpcE
 
 mod catalog;
 mod extras;
-mod gallery;
+pub(crate) mod gallery;
 
 use gallery::{
     append_candidates, check_style, choice_of, overlay_kept, replace_sgdb, sgdb_game_of,
@@ -460,13 +461,6 @@ impl AppState {
     /// The platform cache and data folders (never the job data folder).
     pub(crate) fn base_dirs(&self) -> (&Path, &Path) {
         (&self.base.cache_dir, &self.base.data_dir)
-    }
-
-    /// Drops the open library (an offline root shows its snapshot: every
-    /// file call then answers `no-library`).
-    pub(crate) fn close_session(&self) {
-        let mut slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        *slot = None;
     }
 
     /// Asks `list` for a title's newest version instead of nobody (tests).
@@ -696,24 +690,36 @@ impl AppState {
         self.latest.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    /// Makes `session` the open library unless a newer open began.
-    pub fn install(&self, session: Session) -> Result<(), IpcError> {
+    /// Makes `library` the open library unless a newer open began.
+    pub fn install(&self, library: OpenLibrary) -> Result<(), IpcError> {
         let mut slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.latest.load(Ordering::SeqCst) != session.generation {
+        if self.latest.load(Ordering::SeqCst) != library.generation {
             return Err(IpcError::Superseded);
         }
-        *slot = Some(Arc::new(session));
+        *slot = Some(Arc::new(library));
         Ok(())
     }
 
     /// The open library, if it is `generation`.
-    pub fn session(&self, generation: u64) -> Result<Arc<Session>, IpcError> {
+    pub fn open_library(&self, generation: u64) -> Result<Arc<OpenLibrary>, IpcError> {
         let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         match slot.as_ref() {
             None => Err(IpcError::NoLibrary),
             Some(s) if s.generation != generation => Err(IpcError::StaleLibrary),
             Some(s) => Ok(Arc::clone(s)),
         }
+    }
+
+    /// The live session of the open library's first location, if it is
+    /// `generation` (folder mode: the whole library).
+    pub fn session(&self, generation: u64) -> Result<Arc<Session>, IpcError> {
+        let library = self.open_library(generation)?;
+        library
+            .slots
+            .first()
+            .and_then(|s| s.part.session())
+            .cloned()
+            .ok_or(IpcError::NoLibrary)
     }
 
     /// The one fill job of the app.
@@ -731,7 +737,7 @@ impl AppState {
         let session = self.session(generation)?;
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
-        let view = self.jobs.start(cfg, session, req, events)?;
+        let view = self.jobs.start(generation, cfg, session, req, events)?;
         log::info!("fill job {} started", view.id);
         Ok(view)
     }
@@ -1356,11 +1362,17 @@ impl AppState {
             Some(s) if s.generation != generation => return Err(IpcError::StaleLibrary),
             Some(s) => Arc::clone(s),
         };
-        let (next, mut updates) = refresh_entries(&current, ids, systems);
+        let (next, mut updates) = current.refreshed(ids, |session, local| {
+            refresh_entries(session, local, systems)
+        });
         let choices = self.read_choices();
         for u in &mut updates {
-            if let Some(e) = next.entries.get(u.id as usize) {
-                overlay_kept(&mut u.art, &choices, &e.rom.path);
+            let path = next.slot_of(u.id).and_then(|(k, local)| {
+                let session = next.slots[k].part.any_session()?;
+                Some(session.entries.get(local as usize)?.rom.path.clone())
+            });
+            if let Some(path) = path {
+                overlay_kept(&mut u.art, &choices, &path);
             }
         }
         *slot = Some(Arc::new(next));
@@ -1422,7 +1434,9 @@ impl AppState {
             }
         }
         let profile = session.profile.clone();
-        self.install(session)?;
+        let part = Part::live(folder_location(path), session, view, true);
+        let (library, view) = OpenLibrary::build(generation, None, vec![Arc::new(part)]);
+        self.install(library)?;
         log::info!(
             "library opened: {} ({} ROMs)",
             view.name,
@@ -2618,13 +2632,14 @@ impl AppState {
         // The open library's profile when it is this library (what its
         // screen shows), else picked as opening it would.
         let open = lock(&self.session).clone();
+        let open = open.and_then(|lib| {
+            lib.slots
+                .iter()
+                .find_map(|s| s.part.session().cloned())
+                .filter(|s| std::path::absolute(&s.root).ok() == Some(root.clone()))
+        });
         let profile = match open {
-            Some(s)
-                if req.profile.is_none()
-                    && std::path::absolute(&s.root).ok() == Some(root.clone()) =>
-            {
-                s.profile.clone()
-            }
+            Some(s) if req.profile.is_none() => s.profile.clone(),
             _ => crate::library::library_profile(
                 &root,
                 req.profile.as_deref(),
@@ -2968,9 +2983,11 @@ impl AppState {
         }
         let mut folders = self.dedupe.known_folders();
         folders.extend(self.organize.known_folders());
-        if let Some(s) = lock(&self.session).as_ref() {
-            folders.push(s.root.clone());
-            folders.push(s.root_canon.clone());
+        if let Some(lib) = lock(&self.session).as_ref() {
+            for s in lib.slots.iter().filter_map(|s| s.part.session()) {
+                folders.push(s.root.clone());
+                folders.push(s.root_canon.clone());
+            }
         }
         if !folders
             .iter()

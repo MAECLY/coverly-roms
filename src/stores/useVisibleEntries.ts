@@ -28,6 +28,7 @@ import { useFilterStore } from './filterStore';
 import { isRunning, useJobStore } from './jobStore';
 import { useLibraryStore } from './libraryStore';
 import { useViewStore } from './viewStore';
+import { viewOffline } from '@/lib/locations';
 
 export interface VisibleEntries {
   /** The representative entry of each game in `visibleGames`, in the
@@ -72,7 +73,7 @@ export function useVisibleEntries(): VisibleEntries {
   const stored = useDeferredValue(useFilterStore((s) => s.filters));
   // An offline root has no art to read (D20): its art filter is off, so
   // one left on from a connected root never empties the snapshot.
-  const offline = Boolean(view?.offline);
+  const offline = Boolean(viewOffline(view));
   const filters = useMemo(
     () =>
       offline && stored.art !== 'all'

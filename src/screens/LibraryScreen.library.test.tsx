@@ -20,6 +20,7 @@ import {
 } from '@/stores/myLibraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
 import { resetSettingsStore } from '@/stores/settingsStore';
+import { viewOffline } from '@/lib/locations';
 
 let backend: MockBackend;
 
@@ -89,7 +90,9 @@ describe('the library screen of a library root', () => {
     expect(options).toEqual(['Macintosh HD', 'TinyExt (No conectada)']);
     await userEvent.selectOptions(switcher, 'TinyExt (No conectada)');
     await waitFor(() =>
-      expect(useLibraryStore.getState().view?.offline?.volume).toBe('TinyExt'),
+      expect(viewOffline(useLibraryStore.getState().view)?.volume).toBe(
+        'TinyExt',
+      ),
     );
   });
 

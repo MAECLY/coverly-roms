@@ -12,7 +12,7 @@ use coverly_core::identify::names::parse_name;
 use coverly_core::library::import::{ImportCounts, ImportMode, ImportRow, ImportStatus};
 use coverly_core::library::snapshot::{self, ScannedRoot, SyncOutcome};
 use coverly_core::library::{
-    ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
+    location_label, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
 };
 use coverly_core::organize::{ApplyError, OrganizeReport};
 use coverly_core::profiles::custom::{all_profiles, find_profile, ProfileFile};
@@ -24,10 +24,13 @@ use coverly_core::volumes::VolumeResolver;
 use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
+use crate::library::open::{LocationRef, OpenLibrary, Part};
 use crate::library::view::{
-    ArtMark, ArtMarks, EntryView, LibraryRootRef, LibraryView, OfflineInfo, ProfileView,
-    ScanProgressEvent, SystemView,
+    ArtMark, ArtMarks, EntryView, LibraryRootRef, LibraryView, ProfileView, ScanProgressEvent,
+    SystemView, WarningView,
 };
+use crate::library::{open_session_scan, OpenRequest};
+use crate::state::gallery::overlay_kept;
 use crate::state::AppState;
 
 /// The library folder inside the platform data dir (D1).
@@ -239,15 +242,10 @@ fn rescan_root(
     Ok(outcome)
 }
 
-/// The offline view of a root (D20): the snapshot as a [`LibraryView`]
-/// with no art (every mark `unsupported`) and no session behind it.
-fn snapshot_view(
-    generation: u64,
-    library: &Library,
-    root: &RootStatus,
-    layout: &Profile,
-    scanned: &ScannedRoot,
-) -> LibraryView {
+/// A snapshot part's own view (D20, library A.2 §10.1): the location's
+/// games from the database with no art (every mark `unsupported`).
+/// Systems and ids are part-local; the merge offsets them.
+fn snapshot_part_view(generation: u64, layout: &Profile, scanned: &ScannedRoot) -> LibraryView {
     let db = SystemDb::builtin();
     let mut by_system: BTreeMap<&str, Vec<&snapshot::ScannedGame>> = BTreeMap::new();
     for g in &scanned.games {
@@ -272,6 +270,7 @@ fn snapshot_view(
                 .map(|s| s.name.clone())
                 .unwrap_or_else(|| system_id.to_string()),
             roms: u32::try_from(games.len()).unwrap_or(u32::MAX),
+            location_dirs: None,
         });
         for g in games {
             let primary = g.files.iter().find(|f| f.rel_path == g.rel_path);
@@ -299,19 +298,15 @@ fn snapshot_view(
                     ArtMark::Unsupported,
                     ArtMark::Unsupported,
                 ),
+                location: 0,
                 content: Default::default(),
             });
         }
     }
-    let shown = root.last_path.display().to_string();
     LibraryView {
         generation,
-        root: shown.clone(),
-        name: root
-            .last_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or(shown),
+        root: String::new(),
+        name: String::new(),
         profile: ProfileView {
             id: layout.id.clone(),
             name: layout.name.clone(),
@@ -327,20 +322,19 @@ fn snapshot_view(
         scan_ms: 0,
         loose_files: 0,
         revision_defaults: BTreeMap::new(),
-        library_root: Some(LibraryRootRef {
-            id: root.id.clone(),
-            name: library.name.clone(),
-        }),
-        offline: Some(OfflineInfo {
-            volume: root.label.clone().unwrap_or_else(|| {
-                root.last_path
-                    .components()
-                    .nth(2)
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            }),
-            read_at: root.last_scan_at.unwrap_or(0),
-        }),
+        library: None,
+        locations: Vec::new(),
+    }
+}
+
+/// How a location of the library appears in the open library.
+fn location_ref(root: &RootStatus) -> LocationRef {
+    LocationRef {
+        id: Some(root.id.clone()),
+        label: location_label(root),
+        path: root.path.clone().unwrap_or_else(|| root.last_path.clone()),
+        main: root.main,
+        volume_id: Some(root.volume_id.clone()),
     }
 }
 
@@ -520,39 +514,110 @@ impl AppState {
         self.home_of(&mut db)
     }
 
-    /// Opens root `root_id`: online, as «Abrir carpeta» opens a folder
-    /// (then its snapshot is synced from that same scan); offline, from
-    /// its snapshot (D20).
+    /// Opens root `root_id`: the whole library opens (library A.2 D27);
+    /// kept for the tanda A webview until it calls `open_my_library`.
     pub fn open_library_root(
         &self,
-        root_id: &str,
+        _root_id: &str,
+        emit: &mut dyn FnMut(ScanProgressEvent),
+    ) -> Result<LibraryView, IpcError> {
+        self.open_my_library(emit)
+    }
+
+    /// Opens the library as one merged view (library A.2 D27–D29): each
+    /// online location is scanned (its snapshot synced from that scan,
+    /// re-checked first), each offline, missing or ambiguous one comes
+    /// from its snapshot. A location whose scan fails shows its snapshot
+    /// with a warning. Never remembered as a recent folder.
+    pub fn open_my_library(
+        &self,
         emit: &mut dyn FnMut(ScanProgressEvent),
     ) -> Result<LibraryView, IpcError> {
         let (mut db, library) = self.require_library_db()?;
         let layout = self.library_layout(&library)?;
-        let root = db.resolve_root(root_id, &*self.resolver())?;
-        match (root.state, &root.path) {
-            (RootState::Online, Some(path)) => {
-                let (mut view, scan, profile) =
-                    self.open_scanned(path, Some(&layout.id), &SystemDb::builtin(), emit)?;
-                self.sync_from_scan(&mut db, &root, path, &scan, &profile);
-                view.library_root = Some(LibraryRootRef {
-                    id: root.id.clone(),
-                    name: library.name.clone(),
-                });
-                Ok(view)
+        self.settle_imports(&mut db);
+        let generation = self.begin_open();
+        emit(ScanProgressEvent {
+            generation,
+            done: 0,
+            total: 0,
+            folder: String::new(),
+            roms: 0,
+        });
+        let settings = self.settings();
+        let custom = self.custom_profiles();
+        let resolver = self.resolver();
+        let systems = SystemDb::builtin();
+        let choices = self.read_choices();
+        let roots = db.refresh_roots(&*resolver)?;
+        let mut parts = Vec::with_capacity(roots.len());
+        for root in &roots {
+            let location = location_ref(root);
+            if let (RootState::Online, Some(path)) = (root.state, &root.path) {
+                let opened = open_session_scan(
+                    &OpenRequest {
+                        path,
+                        profile_id: Some(&layout.id),
+                        scan: &settings.scan_options(),
+                        generation,
+                        custom: &custom,
+                        default_profile: None,
+                        settings: Some(&settings),
+                    },
+                    &systems,
+                    &mut |p| emit(ScanProgressEvent::new(generation, p)),
+                );
+                match opened {
+                    Ok((session, mut view, scan)) => {
+                        if !choices.is_empty() {
+                            for (v, e) in view.entries.iter_mut().zip(&session.entries) {
+                                overlay_kept(&mut v.art, &choices, &e.rom.path);
+                            }
+                        }
+                        self.sync_from_scan(&mut db, root, path, &scan, &session.profile);
+                        parts.push(Arc::new(Part::live(location, session, view, true)));
+                        continue;
+                    }
+                    Err(e) => {
+                        log::warn!("location {}: not read ({e}); showing its snapshot", root.id);
+                        let scanned = snapshot::load(&db, &root.id)?;
+                        let mut view = snapshot_part_view(generation, &layout, &scanned);
+                        view.warnings.push(WarningView {
+                            path: path.display().to_string(),
+                            message: format!("this location could not be read: {e}"),
+                        });
+                        parts.push(Arc::new(Part::snapshot(
+                            location,
+                            RootState::Offline,
+                            root.last_scan_at.unwrap_or(0),
+                            view,
+                        )));
+                        continue;
+                    }
+                }
             }
-            (RootState::Ambiguous, _) => Err(IpcError::RootAmbiguous),
-            (RootState::Missing, _) => Err(IpcError::RootMissing),
-            _ => {
-                let generation = self.begin_open();
-                self.close_session();
-                let scanned = snapshot::load(&db, &root.id)?;
-                Ok(snapshot_view(
-                    generation, &library, &root, &layout, &scanned,
-                ))
-            }
+            let scanned = snapshot::load(&db, &root.id)?;
+            let view = snapshot_part_view(generation, &layout, &scanned);
+            parts.push(Arc::new(Part::snapshot(
+                location,
+                root.state,
+                root.last_scan_at.unwrap_or(0),
+                view,
+            )));
         }
+        let library_ref = LibraryRootRef {
+            id: library.id.clone(),
+            name: library.name.clone(),
+        };
+        let (open, view) = OpenLibrary::build(generation, Some(library_ref), parts);
+        self.install(open)?;
+        log::info!(
+            "library «{}» opened: {} locations, {} games",
+            library.name,
+            view.locations.len(),
+            view.entries.len()
+        );
+        Ok(view)
     }
 
     fn sync_from_scan(
@@ -572,8 +637,7 @@ impl AppState {
             path.to_path_buf()
         };
         let scanned = ScannedRoot::from_scan(scan, path, &roms);
-        let result = snapshot::sync(db, &root.id, &scanned, now_unix())
-            .and_then(|_| db.touch_root(&root.id, path, root.label.as_deref()));
+        let result = snapshot::sync_checked(db, root, &scanned, &*self.resolver(), now_unix());
         if let Err(e) = result {
             log::warn!("root {}: snapshot not saved: {e}", root.id);
         }

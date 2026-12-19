@@ -252,7 +252,9 @@ fn library_home_reports_corrupt_and_open_folder_still_works() {
         .open(lib.path(), None, &SystemDb::builtin(), &mut |_| {})
         .unwrap();
     assert!(!view.entries.is_empty());
-    assert!(view.library_root.is_none() && view.offline.is_none());
+    assert!(view.library.is_none());
+    assert_eq!(view.locations.len(), 1);
+    assert_eq!(view.locations[0].id, None);
 }
 
 #[test]
@@ -265,10 +267,11 @@ fn online_root_opens_and_syncs_its_snapshot() {
     let root_id = st.library_home().unwrap().roots[0].id.clone();
     let view = st.open_library_root(&root_id, &mut |_| {}).unwrap();
     assert_eq!(view.entries.len(), 2);
-    let reference = view.library_root.clone().unwrap();
-    assert_eq!(reference.id, root_id);
+    let reference = view.library.clone().unwrap();
     assert_eq!(reference.name, "Mi biblioteca");
-    assert!(view.offline.is_none());
+    assert_eq!(view.locations.len(), 1);
+    assert_eq!(view.locations[0].id.as_deref(), Some(root_id.as_str()));
+    assert_eq!(view.locations[0].state, RootState::Online);
     let home = st.library_home().unwrap();
     assert_eq!(home.roots[0].games, 2);
     assert_eq!(home.systems.len(), 2);
@@ -295,23 +298,28 @@ fn offline_root_opens_snapshot() {
     let row = home.roots.iter().find(|r| r.id == arcade).unwrap();
     assert_eq!(row.state, RootState::Offline);
     assert!(!row.writable);
+    // The whole library opens: the Arcade location from its snapshot.
     let view = st.open_library_root(&arcade, &mut |_| {}).unwrap();
-    let offline = view.offline.clone().unwrap();
-    assert!(offline.read_at > 0);
-    assert_eq!(view.entries.len(), 2);
-    assert!(view
+    let k = view
+        .locations
+        .iter()
+        .position(|l| l.id.as_deref() == Some(arcade.as_str()))
+        .unwrap();
+    let loc = &view.locations[k];
+    assert_eq!(loc.state, RootState::Offline);
+    assert!(loc.read_at.is_some_and(|t| t > 0));
+    assert!(!loc.writable);
+    let games: Vec<_> = view
         .entries
         .iter()
-        .all(|e| e.art.cover == ArtMark::Unsupported));
+        .filter(|e| usize::from(e.location) == k)
+        .collect();
+    assert_eq!(games.len(), 2);
+    assert!(games.iter().all(|e| e.art.cover == ArtMark::Unsupported));
     assert_eq!(view.systems.len(), 1);
-    // No session: file calls answer no-library.
-    assert_eq!(
-        st.session(view.generation).unwrap_err(),
-        IpcError::NoLibrary
-    );
     let json = serde_json::to_value(&view).unwrap();
-    assert!(json["offline"]["read_at"].is_i64());
-    assert!(json["library_root"]["id"].is_string());
+    assert_eq!(json["locations"][k]["state"], "offline");
+    assert!(json["library"]["id"].is_string());
 }
 
 #[test]

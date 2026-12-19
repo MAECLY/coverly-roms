@@ -209,6 +209,9 @@ export interface EntryView {
   mtime: number;
   regions: Region[];
   art: ArtMarks;
+  /** Index in `LibraryView.locations`. Rust always sends it; webview
+   * fixtures of a folder may leave it out (read as 0). */
+  location?: number;
   // Game content (addon views D2): every field is left out when empty, so
   // a plain retro entry has none of them. Rust decides every ordering.
   /** Updates and DLC in the game's folder, newest version first (Rust
@@ -251,6 +254,9 @@ export interface SystemView {
   system_id: string | null;
   name: string;
   roms: number;
+  /** The system's folder per location, only when it differs between
+   * locations; `dir` is the first location's. */
+  location_dirs?: LocationDir[];
 }
 
 export interface ProfileView {
@@ -284,21 +290,50 @@ export interface LibraryView {
   /** The revision chosen per version group in this library (D7): version
    * group → `rel_path`. Left out when none was chosen. */
   revision_defaults?: Record<string, string>;
-  /** The library root this view shows (library spec §7.2); absent for a
-   * folder opened with «Abrir carpeta». */
-  library_root?: LibraryRootRef;
-  /** Set when the root's volume is not connected: the view is its
-   * snapshot, no file can be read and art is not shown (D20). */
-  offline?: OfflineInfo;
+  /** The library this view shows (library A.2); absent for a folder
+   * opened with «Abrir carpeta». */
+  library?: LibraryRootRef;
+  /** Every location of the view, main first (one in folder mode). */
+  locations: LocationView[];
 }
 
-/** Which library root a `LibraryView` shows. */
+/** Which library a `LibraryView` shows. */
 export interface LibraryRootRef {
+  /** The library id. */
   id: string;
   /** The library's name. */
   name: string;
 }
 
+/** One location of the open library (library A.2 §10.1). */
+export interface LocationView {
+  /** Index in `LibraryView.locations`; entries carry it. */
+  index: number;
+  /** The location id; `null` in folder mode. */
+  id: string | null;
+  /** The drive's (or folder's) name a person knows it by. */
+  label: string;
+  /** Where it is now, or where it was last seen. */
+  path: string;
+  /** The main location: new games go there. */
+  main: boolean;
+  state: RootState;
+  /** Unix seconds of the last scan (snapshot locations). */
+  read_at: number | null;
+  games: number;
+  loose_files: number;
+  /** Online and not read-only: imports may target it. */
+  writable: boolean;
+}
+
+/** One location's folder of a merged system. */
+export interface LocationDir {
+  location: number;
+  dir: string;
+}
+
+/** A snapshot location as the webview shows it (derived, not on the
+ * wire): the volume to connect and when it was read. */
 export interface OfflineInfo {
   /** The volume to connect. */
   volume: string;

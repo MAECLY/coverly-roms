@@ -31,6 +31,7 @@ import { useViewStore } from '@/stores/viewStore';
 import { Tip } from './Tip';
 import { ViewOptions } from './ViewOptions';
 import { ViewSwitcher } from './ViewSwitcher';
+import { viewOffline } from '@/lib/locations';
 
 export function Toolbar({
   view,
@@ -66,7 +67,7 @@ export function Toolbar({
   const toggleFilters = useViewStore((s) => s.toggleFilters);
   const close = useLibraryStore((s) => s.close);
   const job = useJobStore((s) => s.job);
-  const offline = view.offline ?? null;
+  const offline = viewOffline(view);
   // Offline, the art filter is off (D20): it does not count.
   const active = activeFilterCount(
     offline ? { ...filters, art: 'all' } : filters,
@@ -83,7 +84,9 @@ export function Toolbar({
     ? t('library.needsVolume', { volume: offline.volume })
     : null;
   // The roots of the library this root belongs to (its id is the root's).
-  const rootId = view.library_root?.id;
+  const rootId = view.library
+    ? (view.locations[0]?.id ?? undefined)
+    : undefined;
   const roots =
     rootId && home?.roots.some((r) => r.id === rootId) ? home.roots : [];
   const jobsLabel = running
@@ -109,7 +112,7 @@ export function Toolbar({
       </Tip>
       <div className="toolbar-title">
         <h1 className="toolbar-name truncate" title={view.root}>
-          {view.library_root?.name ?? view.name}
+          {view.library?.name ?? view.name}
         </h1>
         {roots.length > 1 && onSwitchRoot ? (
           <NativeSelect
@@ -127,7 +130,9 @@ export function Toolbar({
           </NativeSelect>
         ) : (
           <span className="truncate text-caption text-cr-text-secondary">
-            {view.library_root ? view.name : view.profile.name}
+            {view.library
+              ? (view.locations[0]?.label ?? view.name)
+              : view.profile.name}
           </span>
         )}
       </div>
@@ -178,7 +183,7 @@ export function Toolbar({
       <ViewSwitcher />
       <ViewOptions />
       <span className="toolbar-spacer" />
-      {view.library_root && onImport && (
+      {view.library && onImport && (
         <Tip content={needsVolume ?? t('library.import')}>
           <Button
             variant="outline"
