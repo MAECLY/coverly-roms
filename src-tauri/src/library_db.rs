@@ -776,17 +776,10 @@ impl AppState {
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
             .unwrap_or_default();
-        let docs = std::env::var_os("XDG_DOCUMENTS_DIR")
-            .map(PathBuf::from)
-            .filter(|_| cfg!(target_os = "linux"))
-            .unwrap_or_else(|| {
-                if cfg!(target_os = "linux") {
-                    home.clone()
-                } else {
-                    home.join("Documents")
-                }
-            });
-        docs.join("ROMs").display().to_string()
+        let xdg = std::env::var_os("XDG_DOCUMENTS_DIR").map(PathBuf::from);
+        fresh_location(&home, xdg, cfg!(target_os = "linux"))
+            .display()
+            .to_string()
     }
 
     /// Undoes the «Empiezo de cero» structure job `job` (library A.2
@@ -1152,5 +1145,48 @@ fn remove_database(dir: &Path) {
         format!("{}-shm", coverly_core::library::LIBRARY_FILE),
     ] {
         let _ = std::fs::remove_file(dir.join(name));
+    }
+}
+
+/// `<Documents>/ROMs` (capital R, lowercase s: Miguel, 2026-12-19): the
+/// home's `Documents`, or on Linux `$XDG_DOCUMENTS_DIR` when set. Only a
+/// path; nothing is read.
+fn fresh_location(home: &Path, xdg_documents: Option<PathBuf>, linux: bool) -> PathBuf {
+    let docs = xdg_documents
+        .filter(|d| linux && d.is_absolute())
+        .unwrap_or_else(|| home.join("Documents"));
+    docs.join("ROMs")
+}
+
+#[cfg(test)]
+mod fresh_location_tests {
+    use super::fresh_location;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn macos_and_windows_propose_documents_roms() {
+        let got = fresh_location(Path::new("/Users/ana"), None, false);
+        assert_eq!(got, PathBuf::from("/Users/ana/Documents/ROMs"));
+    }
+
+    #[test]
+    fn linux_uses_the_xdg_documents_folder() {
+        // Absolute on the host running the test (a `/data/Docs` is not
+        // absolute on Windows).
+        let docs = std::env::temp_dir().join("Docs");
+        let got = fresh_location(Path::new("/home/ana"), Some(docs.clone()), true);
+        assert_eq!(got, docs.join("ROMs"));
+    }
+
+    #[test]
+    fn linux_without_xdg_still_proposes_documents_roms() {
+        let got = fresh_location(Path::new("/home/ana"), None, true);
+        assert_eq!(got, PathBuf::from("/home/ana/Documents/ROMs"));
+    }
+
+    #[test]
+    fn the_folder_is_spelled_roms_with_a_lowercase_s() {
+        let got = fresh_location(Path::new("/Users/ana"), None, false);
+        assert_eq!(got.file_name().and_then(|n| n.to_str()), Some("ROMs"));
     }
 }

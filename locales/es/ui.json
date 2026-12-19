@@ -651,6 +651,8 @@
     }
   },
   "sidebar": {
+    "moreShort": "Más",
+    "more": "Más vistas",
     "label": "Vistas",
     "expand": "Desplegar {name}",
     "collapse": "Plegar {name}"
@@ -1396,7 +1398,7 @@
     "historyLocations": "{n} ubicaciones",
     "skipLocation": "Continuar sin {volume}",
     "resumeNeeds": "Conecta {volume} para continuar.",
-    "resumeMoved": "{volume} se conectó en otra ruta. Este trabajo empezó en la ruta anterior y no puede seguir en la nueva: elige «Continuar sin {volume}» o cancélalo. Lo que ya se escribió se puede deshacer desde el historial.",
+    "resumeMoved": "{volume} se conectó en otra ruta, pero no se ha podido comprobar que sea el mismo disco con los mismos archivos, así que el trabajo no sigue allí. Elige «Continuar sin {volume}» o cancélalo. Lo que ya se escribió se puede deshacer desde el historial.",
     "partState": {
       "pending": "Pendiente",
       "done": "Hecho",
@@ -2629,10 +2631,10 @@
       "handheld": "Portátiles",
       "computer": "Ordenadores",
       "arcade": "Arcade",
-      "engine": "Motores de juego"
+      "engine": "Motores y consolas de fantasía"
     },
     "familyHint": {
-      "engine": "Doom, TIC-80 y otros juegos que traen su propio motor"
+      "engine": "Doom, ScummVM, PICO-8, TIC-80 y otros juegos que traen su propio motor o consola virtual"
     },
     "done": {
       "title": "Listo: tu biblioteca está en {path}.",
