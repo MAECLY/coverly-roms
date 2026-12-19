@@ -296,7 +296,15 @@ fn import_runs_once() {
     );
     let r = root(&w);
     assert_eq!(
-        import_choices_once(&mut w.db, &w.lib, &w.data, &choices, &[r.clone()], 5).unwrap(),
+        import_choices_once(
+            &mut w.db,
+            &w.lib,
+            &w.data,
+            &choices,
+            std::slice::from_ref(&r),
+            5
+        )
+        .unwrap(),
         1
     );
     assert_eq!(
