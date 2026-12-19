@@ -369,3 +369,134 @@ fn a_fill_of_games_on_two_locations_is_refused_for_now() {
         Err(IpcError::BadRequest(_))
     ));
 }
+
+fn tree_of(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        for e in fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            out.push(p.strip_prefix(base).unwrap().display().to_string());
+            if p.is_dir() {
+                walk(base, &p, out);
+            }
+        }
+    }
+    walk(root, root, &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn probe_reads_without_writing() {
+    let f = Fx::new();
+    write(&f.main(), "GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    write(&f.main(), "GBA/Beta (USA).gba", &fixtures::gba_tagged(2));
+    write(&f.main(), "GB/Gamma (USA).gb", &fixtures::gb_tagged(0, 3));
+    let before = tree_of(&f.base);
+    let st = f.state();
+    let probe = st
+        .probe_library_folder(&f.main().display().to_string())
+        .unwrap();
+    assert_eq!(probe.games, 3);
+    assert_eq!(probe.systems[0].id, "gba");
+    assert_eq!(probe.systems[0].games, 2);
+    assert_eq!(tree_of(&f.base), before, "nothing written, no database");
+}
+
+#[test]
+fn structure_creates_the_library_and_undoes() {
+    let f = Fx::new();
+    let st = f.state();
+    let fresh = f.base.join("Fresh");
+    let made = st
+        .create_library_structure(
+            "Mi biblioteca",
+            "coverly-library",
+            &fresh.display().to_string(),
+            &["snes".to_string(), "gba".to_string()],
+        )
+        .unwrap();
+    assert!(made.home.library.is_some());
+    assert!(fresh.join("SFC").is_dir());
+    assert!(fresh.join("GBA").is_dir());
+    coverly_core::write::undo_job(&f.base.join("data"), &made.job).unwrap();
+    assert!(!fresh.join("SFC").exists());
+    assert!(fresh.is_dir(), "the location folder stays");
+}
+
+#[test]
+fn structure_refuses_a_folder_with_files() {
+    let f = Fx::new();
+    write(&f.main(), "notes.txt", b"mine");
+    let st = f.state();
+    assert_eq!(
+        st.create_library_structure(
+            "Mi biblioteca",
+            "coverly-library",
+            &f.main().display().to_string(),
+            &["snes".to_string()],
+        )
+        .unwrap_err(),
+        IpcError::StructureExists
+    );
+}
+
+#[test]
+fn structure_is_taken_back_when_a_library_exists() {
+    let f = Fx::new();
+    let (st, _, _) = two_locations(&f);
+    let fresh = f.base.join("Fresh");
+    assert_eq!(
+        st.create_library_structure(
+            "Otra",
+            "coverly-library",
+            &fresh.display().to_string(),
+            &["snes".to_string()],
+        )
+        .unwrap_err(),
+        IpcError::LibraryExists
+    );
+    assert!(!fresh.join("SFC").exists());
+}
+
+#[test]
+fn update_path_on_a_connected_location_is_location_online() {
+    let f = Fx::new();
+    let (st, view, two) = two_locations(&f);
+    let id = view.locations[1].id.clone().unwrap();
+    assert!(matches!(
+        st.update_location_path(&id, &two.display().to_string()),
+        Err(IpcError::LocationOnline { .. })
+    ));
+}
+
+#[test]
+fn update_path_moves_an_offline_location() {
+    let f = Fx::new();
+    let (st, view, away) = with_tiny_away(&f);
+    let id = view.locations[2].id.clone().unwrap();
+    let home = st
+        .update_location_path(&id, &away.join("Arcade").display().to_string())
+        .unwrap();
+    let row = home.roots.iter().find(|r| r.id == id).unwrap();
+    assert_eq!(row.state, RootState::Online);
+}
+
+#[test]
+fn adding_a_folder_that_matches_an_offline_location_is_location_matches() {
+    let f = Fx::new();
+    let (st, view, away) = with_tiny_away(&f);
+    let err = st
+        .add_library_location(&away.join("Arcade").display().to_string())
+        .unwrap_err();
+    assert!(
+        matches!(&err, IpcError::LocationMatches { id, .. } if Some(id) == view.locations[2].id.as_ref()),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn the_fresh_location_ends_with_roms() {
+    let f = Fx::new();
+    assert!(f.state().default_fresh_location().ends_with("ROMs"));
+}

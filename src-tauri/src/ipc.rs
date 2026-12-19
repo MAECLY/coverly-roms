@@ -263,6 +263,63 @@ pub async fn refresh_location(
     .await
 }
 
+/// Reads a folder for the onboarding, before anything is created.
+#[tauri::command]
+pub async fn probe_library_folder(
+    app: AppHandle,
+    path: String,
+) -> Result<crate::library_db::ProbeView, IpcError> {
+    blocking(move || app.state::<AppState>().probe_library_folder(&path)).await
+}
+
+/// Creates the system folders and the library on a new location.
+#[tauri::command]
+pub async fn create_library_structure(
+    app: AppHandle,
+    name: String,
+    layout: String,
+    location: String,
+    systems: Vec<String>,
+) -> Result<crate::library_db::StructureHomeView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .create_library_structure(&name, &layout, &location, &systems)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn add_library_location(
+    app: AppHandle,
+    path: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().add_library_location(&path)).await
+}
+
+#[tauri::command]
+pub async fn remove_library_location(
+    app: AppHandle,
+    id: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().remove_library_location(&id)).await
+}
+
+/// «Actualizar ruta» for an offline or missing location.
+#[tauri::command]
+pub async fn update_location_path(
+    app: AppHandle,
+    id: String,
+    path: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().update_location_path(&id, &path)).await
+}
+
+/// Where «Empiezo de cero» proposes the library (never looked at).
+#[tauri::command]
+pub fn default_fresh_location(state: State<'_, AppState>) -> String {
+    state.default_fresh_location()
+}
+
 #[tauri::command]
 pub async fn library_backups(app: AppHandle) -> Result<Vec<BackupView>, IpcError> {
     blocking(move || app.state::<AppState>().library_backups()).await
