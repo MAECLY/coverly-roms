@@ -816,4 +816,12 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - `impeccable detect` sin hallazgos;
   - prueba manual de solo lectura sobre una copia `cp -RXp` en `target/library-a-sample` (create, scan, status, simulación de import con «ya en la biblioteca») con 0 archivos `._*`; carpeta borrada después.
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-a/` (es/en, claro/oscuro, 1440×900 y 900×700).
+- **Correcciones de la revisión (mismo PR):**
+  - cada importación en curso guarda un candado del sistema (`<biblioteca>/imports/<id>.lock`) desde antes de escribir su fila hasta registrar el final; la app y la CLI solo cierran las filas `applying` cuyo candado nadie tiene, así una importación viva de la CLI ya no se marca como fallida ni deja empezar otra;
+  - una importación que se cae a medias queda `paused` con su trabajo (lo encuentra por la cabecera del diario) y se puede reanudar; reanudar vuelve a `applying` con candado nuevo;
+  - la CLI cierra las importaciones caídas antes de reclamar una nueva;
+  - la sincronización de la instantánea busca por clave en vez de recorrer filas (era cúbico);
+  - sin conexión: sin filtros ni marcas de arte, con el motivo; «Importar…» de Inicio y de «Dispositivos» dice por qué está desactivado; la barra a 900 px conserva el nombre y el selector de carpeta.
+- **Evidencia de la revisión:** `make check` (Rust 4071 pasan, 0 fallan; 209 archivos, 2832 tests); CLI contra `/Volumes/TinyExt/Roms` y `/Volumes/TinyExt/ROMs-Downloaded` solo lectura (listados con tamaño, mtime e inodo idénticos antes y después); en copias `cp -RXp` bajo `target/lib-verify`: una segunda importación mientras otra copia se rechaza, una importación matada con `kill -9` queda `paused` con su trabajo, y los orígenes de las copias no cambian; 0 archivos `._*`.
+- **Capturas finales:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-a/final/`.
 - **Pendiente de Miguel:** Q1–Q6 de la spec y las líneas NEEDS-OWNER del PR; probar en Windows real.
