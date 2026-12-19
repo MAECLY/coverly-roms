@@ -2629,10 +2629,10 @@
       "handheld": "Handhelds",
       "computer": "Computers",
       "arcade": "Arcade",
-      "engine": "Game engines"
+      "engine": "Engines and fantasy consoles"
     },
     "familyHint": {
-      "engine": "Doom, TIC-80 and other games that bring their own engine"
+      "engine": "Doom, ScummVM, PICO-8, TIC-80 and other games that bring their own engine or virtual console"
     },
     "done": {
       "title": "Done: your library is in {path}.",

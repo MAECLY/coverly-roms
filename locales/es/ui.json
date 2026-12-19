@@ -2629,10 +2629,10 @@
       "handheld": "Portátiles",
       "computer": "Ordenadores",
       "arcade": "Arcade",
-      "engine": "Motores de juego"
+      "engine": "Motores y consolas de fantasía"
     },
     "familyHint": {
-      "engine": "Doom, TIC-80 y otros juegos que traen su propio motor"
+      "engine": "Doom, ScummVM, PICO-8, TIC-80 y otros juegos que traen su propio motor o consola virtual"
     },
     "done": {
       "title": "Listo: tu biblioteca está en {path}.",
