@@ -272,8 +272,12 @@
     },
     "paused": {
       "phase": "apply",
-      "kind": "rate-limit",
-      "detail": "rate limited by thumbnails.libretro.com (HTTP 429)"
+      "kind": "volume",
+      "detail": "the location's drive was disconnected: /Volumes/TinyExt/Arcade",
+      "location": {
+        "id": "loc-tiny",
+        "label": "TinyExt"
+      }
     },
     "plan": {
       "totals": {
@@ -289,11 +293,31 @@
           "none": 1
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "offline": [
+        {
+          "id": "loc-card",
+          "label": "CARD",
+          "entries": 12
+        }
+      ]
     },
     "decided": 1,
     "skipped": 0,
-    "journal": "20261016T050401Z-1bfb-0000",
+    "journals": ["20261016T050401Z-1bfb-0000", "20261016T050409Z-1bfc-0000"],
+    "locations": [
+      {
+        "id": "loc-main",
+        "label": "Macintosh HD",
+        "state": "done"
+      },
+      {
+        "id": "loc-tiny",
+        "label": "TinyExt",
+        "state": "paused"
+      }
+    ],
+    "locations_written": ["loc-main"],
     "result": {
       "filled": 2,
       "replaced": 0,

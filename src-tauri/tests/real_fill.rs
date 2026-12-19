@@ -181,7 +181,7 @@ fn fills_a_copy_auto_only_and_undo_restores_it() {
         result.skipped,
         result.no_art,
         result.failed,
-        done.journal
+        done.journals
     );
     let after = tree(&copy);
     let written: Vec<&PathBuf> = after.keys().filter(|p| !before.contains_key(*p)).collect();

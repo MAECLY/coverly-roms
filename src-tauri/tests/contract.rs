@@ -15,9 +15,9 @@ use coverly_core::write::OverwritePolicy;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::view::{
     ActionKind, CandidateView, DecisionIn, EntriesUpdatedEvent, ExportFormat, FillRequest,
-    ItemFilter, ItemOutcomeView, JobHistoryView, JobItemView, JobProgressEvent, JobProgressView,
-    JobState, JobTotalsView, JobView, OutcomeKind, PauseView, PlanSummaryView, SystemCountsView,
-    UndoView,
+    ItemFilter, ItemOutcomeView, JobHistoryView, JobItemView, JobLocationView, JobProgressEvent,
+    JobProgressView, JobState, JobTotalsView, JobView, OfflineView, OutcomeKind, PartStateView,
+    PauseLocationView, PauseView, PlanSummaryView, SystemCountsView, UndoView,
 };
 use coverly_roms_lib::library::identify::IdentityView;
 use coverly_roms_lib::library::refresh::EntryArtUpdate;
@@ -141,17 +141,24 @@ fn rust_serialises_the_shared_sample() {
             progress: Some(JobProgressView { phase: Phase::Apply, done: 2, total: 5, label: "Zelda (USA)".into() }),
             paused: Some(PauseView {
                 phase: Phase::Apply,
-                kind: PauseKind::RateLimit,
-                detail: "rate limited by thumbnails.libretro.com (HTTP 429)".into(),
+                kind: PauseKind::Volume,
+                detail: "the location's drive was disconnected: /Volumes/TinyExt/Arcade".into(),
+                location: Some(PauseLocationView { id: "loc-tiny".into(), label: "TinyExt".into() }),
             }),
             plan: Some(PlanSummaryView {
                 totals: Counts { auto: 3, review: 1, none: 1 },
                 per_system: vec![SystemCountsView { folder: "SFC".into(), auto: 3, review: 1, none: 1 }],
                 warnings: vec![],
+                offline: vec![OfflineView { id: "loc-card".into(), label: "CARD".into(), entries: 12 }],
             }),
             decided: 1,
             skipped: 0,
-            journal: Some("20261016T050401Z-1bfb-0000".into()),
+            journals: vec!["20261016T050401Z-1bfb-0000".into(), "20261016T050409Z-1bfc-0000".into()],
+            locations: vec![
+                JobLocationView { id: Some("loc-main".into()), label: "Macintosh HD".into(), state: PartStateView::Done },
+                JobLocationView { id: Some("loc-tiny".into()), label: "TinyExt".into(), state: PartStateView::Paused },
+            ],
+            locations_written: vec!["loc-main".into()],
             result: Some(JobTotalsView { filled: 2, replaced: 0, skipped: 2, no_art: 0, failed: 1 }),
             error: None,
         },

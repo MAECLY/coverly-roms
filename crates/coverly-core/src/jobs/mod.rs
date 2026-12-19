@@ -589,7 +589,8 @@ impl JobReport {
         self.recount();
     }
 
-    fn recount(&mut self) {
+    /// Counts the items again (after items were added or replaced).
+    pub fn recount(&mut self) {
         let (mut filled, mut replaced, mut skipped, mut no_art, mut failed) = (0, 0, 0, 0, 0);
         for item in &self.items {
             match &item.status {
