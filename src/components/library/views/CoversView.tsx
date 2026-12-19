@@ -1,3 +1,4 @@
+import { useSelectionStore } from '@/stores/selectionStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useMemo, type MouseEvent } from 'react';
 
@@ -41,6 +42,8 @@ export function CoversView({
   onPreview,
   content,
 }: ViewProps) {
+  // Multiple selection (tanda 3.3 K17).
+  const multi = useSelectionStore((st) => st.selected);
   const t = useT();
   const [ref, size, element] = useElementSize<HTMLDivElement>();
   const stop = prefs.coverSize;
@@ -199,7 +202,7 @@ export function CoversView({
                     generation={generation}
                     art={prefs.art}
                     size={stop}
-                    selected={entry.id === selectedId}
+                    selected={entry.id === selectedId || multi.has(entry.id)}
                     game={game}
                     contentLine={contentLine}
                     isNew={

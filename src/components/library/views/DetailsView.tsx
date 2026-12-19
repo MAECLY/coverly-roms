@@ -1,3 +1,4 @@
+import { useSelectionStore } from '@/stores/selectionStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from 'lucide-react';
 import {
@@ -433,6 +434,8 @@ export function DetailsView({
   onSort,
   content,
 }: DetailsViewProps) {
+  // Multiple selection (tanda 3.3 K17).
+  const multi = useSelectionStore((st) => st.selected);
   const t = useT();
   const away = useAwayByLocation();
   const locale = useContext(LocaleContext);
@@ -974,7 +977,7 @@ export function DetailsView({
                   role="row"
                   {...place}
                   aria-expanded={row.expandable ? row.expanded : undefined}
-                  aria-selected={e.id === selectedEntry}
+                  aria-selected={e.id === selectedEntry || multi.has(e.id)}
                   tabIndex={tabIndex}
                   data-entry-id={e.id}
                   data-row-key={row.key}

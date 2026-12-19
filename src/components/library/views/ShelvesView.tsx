@@ -1,3 +1,4 @@
+import { useSelectionStore } from '@/stores/selectionStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   useCallback,
@@ -122,6 +123,8 @@ function Shelf({
   addons,
   fan,
 }: ShelfProps) {
+  // Multiple selection (tanda 3.3 K17).
+  const multi = useSelectionStore((st) => st.selected);
   const t = useT();
   const locale = useContext(LocaleContext);
   const contentLine = content?.line === true;
@@ -278,7 +281,7 @@ function Shelf({
                 generation={generation}
                 art={art}
                 size={size}
-                selected={entry.id === selectedId}
+                selected={entry.id === selectedId || multi.has(entry.id)}
                 systemMark={systemMark}
                 colIndex={item.index + 1}
                 style={at}

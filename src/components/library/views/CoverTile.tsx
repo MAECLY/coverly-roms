@@ -38,6 +38,8 @@ import { ArtStatusIcon } from '../ArtStatusIcon';
 import { ArtThumb } from '../ArtThumb';
 import { AwayBadge } from '../AwayBadge';
 import { useAwayLabel } from '../useAway';
+import { FavoriteStar } from '../collections/FavoriteStar';
+import { useCollectionMarks } from '../collections/marks';
 import { ChildThumb } from '../game/ChildThumb';
 
 /**
@@ -137,6 +139,10 @@ export function CoverTile({
   // A game on a disconnected drive (library A.2 §9.1): greyed, with the
   // drive named for screen readers.
   const away = useAwayLabel(entry);
+  // Collections (tanda 3.3): the star, and «Oculto» when shown anyway.
+  const marks = useCollectionMarks();
+  const favorite = marks?.isFavorite(entry.id) ?? false;
+  const hidden = marks?.isHidden(entry.id) ?? false;
   // The library flag alone: every tile of a row keeps the row's height,
   // with or without a game behind it.
   const metrics = coverMetrics(size, contentLine);
@@ -222,6 +228,12 @@ export function CoverTile({
             size={20}
             title={systemName}
           />
+        </span>
+      )}
+      {marks && <FavoriteStar entry={entry} variant="tile" />}
+      {hidden && (
+        <span className="cover-tile__hidden">
+          {t('collections.hiddenMark')}
         </span>
       )}
       <span className="cover-tile__marks">
@@ -314,6 +326,8 @@ export function CoverTile({
       aria-colindex={colIndex}
       data-entry-id={entry.id}
       data-away={away === null ? undefined : ''}
+      data-favorite={favorite ? '' : undefined}
+      data-hidden={hidden ? '' : undefined}
       className={`cover-tile cover-tile--${size}`}
       style={
         {

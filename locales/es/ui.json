@@ -2880,7 +2880,8 @@
       "chart-3": "Verde",
       "chart-4": "Azul",
       "chart-5": "Naranja"
-    }
+    },
+    "newNamed": "Nueva colección «{name}»"
   },
   "rules": {
     "title": "Los juegos que cumplan todas estas condiciones:",

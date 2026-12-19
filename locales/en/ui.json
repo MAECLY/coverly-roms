@@ -2811,8 +2811,8 @@
     "import": "Import…",
     "delete": "Delete",
     "convertNote": "Keeps today's {count} games as a regular collection; the rules are removed.",
-    "deleted": "Deleted «{name}»",
-    "created": "Created «{name}»",
+    "deleted": "Deleted “{name}”",
+    "created": "Created “{name}”",
     "undo": "Undo",
     "undone": "Change undone",
     "added": "Added {count} games to {name}",
@@ -2880,7 +2880,8 @@
       "chart-3": "Green",
       "chart-4": "Blue",
       "chart-5": "Orange"
-    }
+    },
+    "newNamed": "New collection “{name}”"
   },
   "rules": {
     "title": "Games that meet all of these conditions:",
@@ -2977,7 +2978,7 @@
       "path": "by path",
       "name": "by name: check it"
     },
-    "renamed": "Will be imported as «{name}» because that name exists",
+    "renamed": "Will be imported as “{name}” because that name exists",
     "into": "Add to",
     "intoNew": "A new collection",
     "apply": "Import",
