@@ -8,6 +8,7 @@ import {
 import { useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { Alert } from '@/components/ui/alert';
+import { Tip } from '@/components/library/Tip';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
@@ -19,7 +20,7 @@ import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 import { LibraryShelf } from './LibraryShelf';
 import { CreateLibraryForm } from './CreateLibraryForm';
-import { importRoot, shortPath } from './home';
+import { importBlocked, importRoot, shortPath } from './home';
 import { RootList } from './RootList';
 
 export interface LibraryBlockProps {
@@ -128,7 +129,6 @@ export function LibraryBlock({
           <Button
             variant="primary"
             disabled={opening}
-            aria-expanded={false}
             onClick={() => setForm([])}
           >
             <LibraryBig aria-hidden />
@@ -163,6 +163,8 @@ export function LibraryBlock({
     .filter((s): s is number => s !== null && s > 0);
   const lastScan = scans.length > 0 ? Math.max(...scans) : null;
   const target = importRoot(home);
+  const blocked = importBlocked(home);
+  const blockedReason = t(`start.library.${blocked.key}`, blocked.values);
   const canOpen = home.roots.some((r) => r.state !== 'missing');
 
   return (
@@ -216,14 +218,28 @@ export function LibraryBlock({
         >
           {t('start.library.open')}
         </Button>
-        <Button
-          variant="outline"
-          disabled={opening || !target}
-          onClick={() => target && onImport(target)}
-        >
-          <Import aria-hidden />
-          {t('start.library.import')}
-        </Button>
+        {target ? (
+          <Button
+            variant="outline"
+            disabled={opening}
+            onClick={() => onImport(target)}
+          >
+            <Import aria-hidden />
+            {t('start.library.import')}
+          </Button>
+        ) : (
+          // Focusable and with its reason, like the library toolbar (D20).
+          <Tip content={blockedReason}>
+            <Button
+              variant="outline"
+              aria-disabled
+              className="aria-disabled:text-cr-text-disabled"
+            >
+              <Import aria-hidden />
+              {t('start.library.import')}
+            </Button>
+          </Tip>
+        )}
         <Button
           variant="ghost"
           className="ml-auto"

@@ -23,6 +23,29 @@ export function importRoot(home: LibraryHome): LibraryRoot | null {
   return home.roots.find((r) => r.main && ok(r)) ?? home.roots.find(ok) ?? null;
 }
 
+/** Why no root can take an import (`importRoot` gave none), as an i18n
+ * key under `start.library` and its values: a read-only folder, a drive
+ * to connect (the main root's first), or two identical drives to pick. */
+export function importBlocked(home: LibraryHome): {
+  key:
+    'importReadOnly' | 'importNeedsVolume' | 'importAmbiguous' | 'importNone';
+  values: { name: string };
+} {
+  const roots = [...home.roots].sort((a, b) => Number(b.main) - Number(a.main));
+  const name = (r: LibraryRoot) => r.label ?? folderName(r.path);
+  const readOnly = roots.find((r) => r.state === 'online' && !r.writable);
+  if (readOnly)
+    return { key: 'importReadOnly', values: { name: name(readOnly) } };
+  const ambiguous = roots.find((r) => r.state === 'ambiguous');
+  if (ambiguous)
+    return { key: 'importAmbiguous', values: { name: name(ambiguous) } };
+  const away = roots.find(
+    (r) => r.state === 'offline' || r.state === 'missing',
+  );
+  if (away) return { key: 'importNeedsVolume', values: { name: name(away) } };
+  return { key: 'importNone', values: { name: '' } };
+}
+
 /** Whether `path` is `dir` or inside it. */
 function within(path: string, dir: string): boolean {
   const base = dir.replace(/\/+$/, '');

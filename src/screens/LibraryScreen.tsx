@@ -352,7 +352,11 @@ export function LibraryScreen() {
             />
           )}
           {filtersOpen && <FilterPanel view={view} facets={facets} />}
-          <div ref={contentRef} className="library-content">
+          <div
+            ref={contentRef}
+            className="library-content"
+            data-offline={view.offline ? '' : undefined}
+          >
             {content}
           </div>
         </main>

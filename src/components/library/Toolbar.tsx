@@ -66,7 +66,11 @@ export function Toolbar({
   const toggleFilters = useViewStore((s) => s.toggleFilters);
   const close = useLibraryStore((s) => s.close);
   const job = useJobStore((s) => s.job);
-  const active = activeFilterCount(filters);
+  const offline = view.offline ?? null;
+  // Offline, the art filter is off (D20): it does not count.
+  const active = activeFilterCount(
+    offline ? { ...filters, art: 'all' } : filters,
+  );
   const dupCount = useDedupeStore((s) => s.counts[view.root] ?? 0);
   const dupLabel =
     dupCount > 0
@@ -74,7 +78,6 @@ export function Toolbar({
       : t('dedupe.entry.find');
   const running = isRunning(job);
   const home = useMyLibraryStore((s) => s.home);
-  const offline = view.offline ?? null;
   // Actions that need the files wait for the drive (D20).
   const needsVolume = offline
     ? t('library.needsVolume', { volume: offline.volume })

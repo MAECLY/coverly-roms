@@ -44,6 +44,10 @@
       "neverScanned": "Not read yet",
       "open": "Open library",
       "import": "Import…",
+      "importReadOnly": "{name} is read-only: imports can't go there.",
+      "importNeedsVolume": "Connect {name} to import.",
+      "importAmbiguous": "Pick which of the two {name} drives to use before importing.",
+      "importNone": "No library folder can take an import right now.",
       "addRoot": "Add folder…",
       "roots": "Folders",
       "main": "Main",
@@ -452,6 +456,7 @@
     "organizeLoose": "Organise loose files…",
     "offlineBanner": "{volume} isn't connected. You're seeing what was there at the last read ({date}).",
     "needsVolume": "Connect {volume} to do this.",
+    "needsVolumeArt": "Connect {volume} to see and filter art.",
     "root": "Library folder",
     "import": "Import…"
   },

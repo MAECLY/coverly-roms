@@ -2043,6 +2043,14 @@ time {
   min-height: 0;
 }
 
+/* An offline root's snapshot reads no art (library spec D20): every mark is
+   «unsupported», which would say the layout cannot store it. The struck
+   slots are hidden there (the banner and the filter panel say why). */
+.library-content[data-offline] [data-mark='unsupported'],
+.library-content[data-offline] svg[data-state='unsupported'] {
+  visibility: hidden;
+}
+
 .toolbar-title {
   display: flex;
   flex-direction: column;
