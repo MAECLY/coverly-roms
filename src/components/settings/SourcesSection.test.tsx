@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -285,3 +292,64 @@ describe('sources: the SteamGridDB group (art slots §8.5)', () => {
     });
   });
 });
+
+describe('sources: game sheets (tanda B §8.5)', () => {
+  const group = async () => {
+    const panel = await open();
+    return within(panel).getByRole('region', { name: 'Game sheets' });
+  };
+
+  it('igdb_off_by_default_and_needs_both_keys', async () => {
+    let g = await group();
+    const igdb = within(g).getByRole('switch', { name: 'IGDB' });
+    expect(igdb).not.toBeChecked();
+    expect(igdb).toBeDisabled();
+    expect(
+      within(g).getByText(/Needs the Client ID and the Client Secret/),
+    ).toBeInTheDocument();
+    // One key is not enough.
+    await backend.setCredential('igdb-client-id', 'id-123');
+    cleanupAndReset();
+    g = await group();
+    expect(within(g).getByRole('switch', { name: 'IGDB' })).toBeDisabled();
+    await backend.setCredential('igdb-client-secret', 'secret-456');
+    cleanupAndReset();
+    g = await group();
+    const on = within(g).getByRole('switch', { name: 'IGDB' });
+    await waitFor(() => expect(on).toBeEnabled());
+    await userEvent.setup().click(on);
+    await waitFor(async () =>
+      expect((await saved()).sources.metadata.igdb).toBe(true),
+    );
+  });
+
+  it('secret_never_rendered_back: keys live in Integrations only', async () => {
+    await backend.setCredential('igdb-client-secret', 'secret-456');
+    const g = await group();
+    expect(g.textContent).not.toContain('secret-456');
+    expect(g.querySelector('input')).toBeNull();
+    expect(
+      within(g).getByRole('button', {
+        name: 'Client ID and Client Secret in Integrations',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('ScreenScraper texts follow their switch', async () => {
+    const g = await group();
+    const ss = within(g).getByRole('switch', {
+      name: 'Synopses, dates and ratings',
+    });
+    expect(ss).toBeChecked();
+    await userEvent.setup().click(ss);
+    await waitFor(async () =>
+      expect((await saved()).sources.metadata.screenscraper_text).toBe(false),
+    );
+  });
+});
+
+function cleanupAndReset() {
+  cleanup();
+  resetSettingsStore();
+  resetNavStore();
+}

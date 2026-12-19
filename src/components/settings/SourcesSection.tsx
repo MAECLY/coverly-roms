@@ -17,6 +17,7 @@ import { errorText, hintText, useFieldError } from './Field';
 import { IntegrationLink } from './IntegrationLink';
 import { ReorderAnnouncer, useReorderAnnouncer } from './ReorderAnnouncer';
 import { SgdbGroup } from './SgdbGroup';
+import { SheetSourcesGroup } from './SheetSourcesGroup';
 
 /**
  * «Fuentes» (integrations D7): the order the fill asks the sources in and
@@ -174,6 +175,7 @@ export function SourcesSection() {
         )}
       </div>
       <SgdbGroup />
+      <SheetSourcesGroup />
     </>
   );
 }

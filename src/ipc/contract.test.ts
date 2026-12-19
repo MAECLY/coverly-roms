@@ -364,6 +364,7 @@ const CANDIDATE_GALLERY_KEYS = [
   'animated',
   'author',
   'language',
+  'asset_id',
 ] as const;
 const CANDIDATE_ALL_KEYS = [
   ...CANDIDATE_KEYS,
@@ -2856,6 +2857,7 @@ describe('game sheet (tanda B §7.2)', () => {
     expect(sheet.kept_art[0]).toEqual({
       slot: 'logo',
       source: 'steamgriddb',
+      asset_id: 7001,
       author: 'lantern',
       size: [1600, 600],
       chosen_at: 1766100100,

@@ -5,6 +5,8 @@
  * read. Rust stays the authority: these only spare a round trip.
  */
 import type {
+  CandidateView,
+  KeptArtView,
   FieldId,
   FieldValueView,
   GameIdKind,
@@ -272,4 +274,21 @@ export function sourceBehind(
   f: SheetFieldView,
 ): { source: SheetSource; value: FieldValueView } | null {
   return f.alternatives.find((a) => a.source !== 'user') ?? null;
+}
+
+/** The candidate the library kept for the slot: the same SteamGridDB
+ * asset when both name one; else the same source with the same author and
+ * size (a kept choice from another source names no candidate). */
+export function isChosen(
+  c: CandidateView,
+  chosen: Pick<KeptArtView, 'source' | 'author' | 'size' | 'asset_id'> | null,
+): boolean {
+  if (!chosen || c.source !== chosen.source) return false;
+  if (chosen.asset_id !== undefined && c.asset_id !== undefined)
+    return chosen.asset_id === c.asset_id;
+  if (!chosen.author && !chosen.size) return false;
+  if (chosen.author && c.author !== chosen.author) return false;
+  if (chosen.size)
+    return c.size?.[0] === chosen.size[0] && c.size[1] === chosen.size[1];
+  return true;
 }

@@ -71,6 +71,9 @@ pub struct ExtIdView {
 pub struct KeptArtView {
     pub slot: Media,
     pub source: String,
+    /// SteamGridDB asset id: the gallery marks the very candidate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -156,6 +159,7 @@ pub fn sheet_data(
                 slot: a.slot,
                 stored: a.sha1.is_some(),
                 source: a.source,
+                asset_id: a.asset_id,
                 author: a.author,
                 size: a.size,
                 chosen_at: a.chosen_at,

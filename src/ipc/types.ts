@@ -259,6 +259,8 @@ export interface ExtIdView {
 export interface KeptArtView {
   slot: Media;
   source: string;
+  /** SteamGridDB asset id: marks the very candidate in the gallery. */
+  asset_id?: number;
   author?: string;
   /** `[width, height]`. */
   size?: [number, number];
@@ -768,6 +770,8 @@ export interface CandidateView {
   author?: string;
   /** ISO 639-1 language of a logo. */
   language?: string;
+  /** SteamGridDB asset id (the gallery's «Elegida», tanda B). */
+  asset_id?: number;
 }
 
 /** Options of `entryCandidates` (art slots D22). */

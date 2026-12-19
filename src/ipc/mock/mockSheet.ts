@@ -7,6 +7,7 @@
  */
 import { BackendError } from '@/ipc/errors';
 import type {
+  CandidateView,
   EntryView,
   ExtIdView,
   FieldId,
@@ -460,6 +461,21 @@ export function createMockSheet(
       return Promise.resolve();
     },
     /** The kept slots of a game, for the mock's art reads. */
+    /** A gallery pick, kept by the library (Rust `keep_pick`). */
+    keep(e: EntryView, media: Media, c: CandidateView) {
+      const s = stored(e);
+      s.kept = s.kept.filter((k) => k.slot !== media);
+      s.kept.push({
+        slot: media,
+        source: c.source,
+        ...(c.asset_id !== undefined ? { asset_id: c.asset_id } : {}),
+        ...(c.author ? { author: c.author } : {}),
+        ...(c.size ? { size: c.size } : {}),
+        chosen_at: deps.now,
+        animated: c.animated === true,
+        stored: true,
+      });
+    },
     keptOf(e: EntryView): Media[] {
       return stored(e)
         .kept.filter((k) => k.stored)

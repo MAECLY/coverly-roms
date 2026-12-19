@@ -427,6 +427,17 @@
       "remove": "Remove {style}",
       "up": "Move {style} up",
       "down": "Move {style} down"
+    },
+    "sheetSources": {
+      "title": "Game sheets",
+      "local": "GameTDB and libretro: data Coverly already has on your computer.",
+      "screenscraperLabel": "Synopses, dates and ratings",
+      "screenscraper": "From ScreenScraper, with your account.",
+      "igdb": "IGDB",
+      "igdbNote": "Free for non-commercial use with your Twitch account. IGDB data is shown but not saved.",
+      "igdbNeedsKeys": "Needs the Client ID and the Client Secret.",
+      "igdbKeys": "Client ID and Client Secret in Integrations",
+      "igdbCredit": "About IGDB"
     }
   },
   "about": {
@@ -2752,5 +2763,9 @@
     },
     "editArtSlot": "Edit art: {slot}",
     "dialogLabel": "Sheet of {title}"
+  },
+  "gallery": {
+    "chosen": "Chosen",
+    "keptInLibrary": "Kept in the library"
   }
 }

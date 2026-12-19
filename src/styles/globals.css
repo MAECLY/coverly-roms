@@ -6474,3 +6474,15 @@ time {
     border-top: 0;
   }
 }
+
+/* Gallery (tanda B §8.4): the image the library kept for the slot. */
+.art-gal__tile[data-chosen],
+.art-ws__candidate[data-chosen] {
+  border-color: var(--cr-primary);
+  box-shadow: 0 0 0 1px var(--cr-primary);
+}
+
+.art-ws__keptnote {
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-caption);
+}

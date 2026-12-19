@@ -189,6 +189,7 @@ fn rust_serialises_the_shared_sample() {
                 animated: false,
                 author: None,
                 language: None,
+                asset_id: None,
             }],
             replaces_existing: false,
             decision: Some(Decision::Pick { candidate: 0 }),
@@ -270,6 +271,7 @@ fn rust_serialises_the_shared_sample() {
             animated: true,
             author: Some("Pixel Smith".into()),
             language: Some("en".into()),
+            asset_id: Some(7001),
         },
         "sgdb_game": coverly_roms_lib::state::SgdbGameView { id: 5248, name: "Golden Sun".into(), year: Some(2001), verified: true, current: true },
         "pick_reasons": [PickReason::Only, PickReason::Consensus { count: 3, next: 1 }, PickReason::SourceOrder { source: "libretro".into() }, PickReason::EmbeddedFirst, PickReason::Region { rom: true }, PickReason::User],
@@ -3487,6 +3489,7 @@ fn game_sheet_views_match_the_shared_sample() {
         kept_art: vec![KeptArtView {
             slot: Media::Logo,
             source: "steamgriddb".into(),
+            asset_id: Some(7001),
             author: Some("lantern".into()),
             size: Some((1600, 600)),
             chosen_at: Some(1_766_100_100),

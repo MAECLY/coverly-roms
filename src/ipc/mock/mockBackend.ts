@@ -755,6 +755,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       noteTroubles: (troubles, answered) =>
         settings.noteTroubles(troubles, answered),
       organizing: () => organize.isApplying() || dedupe.isDedupeApplying(),
+      artPicked: (generation, id, media, c) =>
+        sheet.keep(entryOf(generation, id), media, c),
       locationOnline: (id) => {
         const state = libraryDb.locationState(id);
         return state === undefined || state === 'online';

@@ -427,6 +427,17 @@
       "remove": "Quitar {style}",
       "up": "Subir {style}",
       "down": "Bajar {style}"
+    },
+    "sheetSources": {
+      "title": "Fichas de juego",
+      "local": "GameTDB y libretro: datos que Coverly ya tiene en tu equipo.",
+      "screenscraperLabel": "Sinopsis, fechas y clasificaciones",
+      "screenscraper": "De ScreenScraper, con tu cuenta.",
+      "igdb": "IGDB",
+      "igdbNote": "Gratis para uso no comercial con tu cuenta de Twitch. Los datos de IGDB se muestran pero no se guardan.",
+      "igdbNeedsKeys": "Necesita el Client ID y el Client Secret.",
+      "igdbKeys": "Client ID y Client Secret en Integraciones",
+      "igdbCredit": "Acerca de IGDB"
     }
   },
   "about": {
@@ -2752,5 +2763,9 @@
     },
     "editArtSlot": "Editar arte: {slot}",
     "dialogLabel": "Ficha de {title}"
+  },
+  "gallery": {
+    "chosen": "Elegida",
+    "keptInLibrary": "Guardada en la biblioteca"
   }
 }

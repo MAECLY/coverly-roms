@@ -45,6 +45,7 @@ import {
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useSheetStore } from '@/stores/sheetStore';
 import { artMark } from '@/lib/artMarks';
 import { cn } from '@/lib/utils';
 
@@ -147,6 +148,13 @@ export function ArtWorkspace({
   const isKept = (m: Media) => !canWrite(m) && !isLegacy(m);
   const actionable = (m: Media) => canWrite(m) || isKept(m);
   const markOf = (m: Media): ArtMark => artMark(entry, m);
+  // What the library keeps per slot (tanda B §8.4), from the open sheet.
+  const keptArt = useSheetStore((st) =>
+    st.key === `${view.generation}:${entry.id}`
+      ? st.sheet?.kept_art
+      : undefined,
+  );
+  const keptOf = (m: Media) => keptArt?.find((k) => k.slot === m) ?? null;
   const hasArt = (m: Media) => {
     const mark = markOf(m);
     return mark === 'present' || mark === 'kept';
@@ -375,6 +383,10 @@ export function ArtWorkspace({
       if (!updates) return false;
       applyArtUpdates(view.generation, updates);
       setStatus(done);
+      // The sheet's kept art (and the gallery's «Elegida») follows.
+      const sheet = useSheetStore.getState();
+      if (sheet.key === `${view.generation}:${entry.id}`)
+        void sheet.load(view.generation, entry.id);
       return true;
     } catch (e) {
       setError(toBackendError(e));
@@ -551,6 +563,12 @@ export function ArtWorkspace({
             {keyNotice}
             <div className="art-ws__listhead">
               <span className="art-ws__caption">{label}</span>
+              {keptOf(shown.media)?.stored &&
+                markOf(shown.media) === 'kept' && (
+                  <span className="art-ws__keptnote">
+                    {t('gallery.keptInLibrary')}
+                  </span>
+                )}
               {shown.kind === 'search' && (
                 <Button
                   variant="link"
@@ -581,6 +599,7 @@ export function ArtWorkspace({
                     : null,
                 pressed: hasArt(shown.media),
                 kept: isKept(shown.media),
+                chosen: keptOf(shown.media),
                 disabled: busy || writing,
                 candidateRef: (index, el) => {
                   if (el) candidateRefs.current.set(index, el);
