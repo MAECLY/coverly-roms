@@ -363,27 +363,45 @@ impl Job {
     }
 }
 
-/// Core progress → job state + throttled events.
+/// Core progress → job state + throttled events. A job over several
+/// locations shows one progress (D53): each part's count is offset by
+/// what the parts before it counted (`base`), and the total adds what the
+/// parts after it are expected to count (`rest`).
 struct Bridge<'a> {
     job: &'a Job,
     events: &'a dyn JobEvents,
     last: Mutex<Option<Instant>>,
+    base: usize,
+    rest: usize,
+    /// The core's total for this part, once it started.
+    seen: AtomicU64,
 }
 
 impl<'a> Bridge<'a> {
-    fn new(job: &'a Job, events: &'a dyn JobEvents) -> Bridge<'a> {
+    fn spanning(job: &'a Job, events: &'a dyn JobEvents, base: usize, rest: usize) -> Bridge<'a> {
         Bridge {
             job,
             events,
             last: Mutex::new(None),
+            base,
+            rest,
+            seen: AtomicU64::new(0),
         }
+    }
+
+    /// The core's total for this part (0 when it never started).
+    fn counted(&self) -> usize {
+        self.seen.load(Ordering::SeqCst) as usize
     }
 }
 
 impl ProgressSink for Bridge<'_> {
     fn event(&self, e: ProgressEvent) {
         let (phase, done, total, label) = match e {
-            ProgressEvent::Started { phase, total } => (phase, 0, total, String::new()),
+            ProgressEvent::Started { phase, total } => {
+                self.seen.store(total as u64, Ordering::SeqCst);
+                (phase, 0, total, String::new())
+            }
             ProgressEvent::Item {
                 phase,
                 done,
@@ -392,6 +410,8 @@ impl ProgressSink for Bridge<'_> {
             } => (phase, done, total, label),
             ProgressEvent::Warning(_) | ProgressEvent::Finished { .. } => return,
         };
+        let edge = done == 0 || done + 1 >= total;
+        let (done, total) = (self.base + done, self.base + total + self.rest);
         lock(&self.job.data).progress = Some(JobProgressView {
             phase,
             done,
@@ -399,9 +419,7 @@ impl ProgressSink for Bridge<'_> {
             label: label.clone(),
         });
         let mut last = lock(&self.last);
-        let due = done == 0
-            || done + 1 >= total
-            || last.is_none_or(|t| t.elapsed() >= Duration::from_millis(50));
+        let due = edge || last.is_none_or(|t| t.elapsed() >= Duration::from_millis(50));
         if due {
             *last = Some(Instant::now());
             drop(last);
@@ -414,6 +432,26 @@ impl ProgressSink for Bridge<'_> {
             });
         }
     }
+}
+
+/// How many items a part's gather is expected to count before it starts:
+/// one per chosen game (the core counts the games missing art, at most
+/// that).
+fn gather_weight(p: &JobPart) -> usize {
+    match &p.spec.entry_ids {
+        Some(ids) => ids.len(),
+        None => p.spec.session.entries.len(),
+    }
+}
+
+/// How many items a part's apply writes: its decided `auto` items.
+fn apply_weight(p: &JobPart) -> usize {
+    p.decided_plan().map_or(0, |plan| {
+        plan.items
+            .iter()
+            .filter(|i| matches!(i.action, PlanAction::Auto { .. }))
+            .count()
+    })
 }
 
 /// The job's fill settings: the snapshot's matching and sources, with the
@@ -503,25 +541,41 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
         let ended = guarded(|| {
             with_env(&job.cfg, |env| {
                 let db = SystemDb::builtin();
-                let (from, n) = {
+                let (from, n, mut base) = {
                     let d = lock(&job.data);
-                    (d.cursor, d.parts.len())
+                    // Parts gathered before a pause count as gathered.
+                    let before = d.parts[..d.cursor.min(d.parts.len())]
+                        .iter()
+                        .filter(|p| p.state != PartState::Skipped)
+                        .map(gather_weight)
+                        .sum::<usize>();
+                    (d.cursor, d.parts.len(), before)
                 };
                 for k in from..n {
-                    let (spec, settings, lost) = {
+                    let (spec, settings, lost, rest) = {
                         let mut guard = lock(&job.data);
                         let d = &mut *guard;
-                        let p = &mut d.parts[k];
-                        if matches!(p.state, PartState::Skipped | PartState::Done) {
+                        if matches!(d.parts[k].state, PartState::Skipped | PartState::Done) {
                             continue;
                         }
+                        let rest = d.parts[k + 1..]
+                            .iter()
+                            .filter(|p| !matches!(p.state, PartState::Skipped | PartState::Done))
+                            .map(gather_weight)
+                            .sum::<usize>();
+                        let p = &mut d.parts[k];
                         p.plan = None;
                         p.decisions.clear();
                         p.report = None;
                         p.entry_ids.clear();
                         p.state = PartState::Pending;
                         d.cursor = k;
-                        (p.spec.clone(), p.settings.clone(), Arc::clone(&p.lost))
+                        (
+                            p.spec.clone(),
+                            p.settings.clone(),
+                            Arc::clone(&p.lost),
+                            rest,
+                        )
                     };
                     let session = &spec.session;
                     let ids: Vec<u32> = match &spec.entry_ids {
@@ -533,7 +587,7 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                     add_folder_peers(session, &wanted, &mut art);
                     let root = std::path::absolute(&session.root)
                         .map_err(|e| IpcError::Io(e.to_string()))?;
-                    let sink = Bridge::new(&job, events.as_ref());
+                    let sink = Bridge::spanning(&job, events.as_ref(), base, rest);
                     let plan = env.plan(
                         &root,
                         &session.profile,
@@ -543,6 +597,7 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         &sink,
                         &job.halt,
                     );
+                    base += sink.counted();
                     if job.cancel.load(Ordering::SeqCst) {
                         return Ok(Gathered::Cancelled);
                     }
@@ -625,7 +680,7 @@ enum Applied {
 fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
     std::thread::spawn(move || {
         let ended = loop {
-            let (k, place, todo, resumed, spec, lost) = {
+            let (k, place, todo, resumed, spec, lost, base, rest) = {
                 let mut d = lock(&job.data);
                 let k = d.cursor;
                 let Some(p) = d.parts.get(k) else {
@@ -651,6 +706,17 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                     },
                     _ => (plan, None),
                 };
+                // One progress over every part (D53): the parts before it
+                // and this part's items already written count as done.
+                let live = |q: &&JobPart| q.state != PartState::Skipped;
+                let before: usize = d.parts[..k].iter().filter(live).map(apply_weight).sum();
+                let rest: usize = d.parts[k + 1..].iter().filter(live).map(apply_weight).sum();
+                let here = apply_weight(p);
+                let left = todo
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.action, PlanAction::Auto { .. }))
+                    .count();
                 (
                     k,
                     p.place(),
@@ -658,6 +724,8 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                     resumed,
                     p.spec.clone(),
                     Arc::clone(&p.lost),
+                    before + here.saturating_sub(left),
+                    rest,
                 )
             };
             if let Some(check) = &job.check {
@@ -692,7 +760,7 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         volume_lost: Some(Arc::clone(&lost)),
                         ..cfg.settings.apply_options(&root)
                     };
-                    let sink = Bridge::new(&job, events.as_ref());
+                    let sink = Bridge::spanning(&job, events.as_ref(), base, rest);
                     env.apply(&todo, &spec.session.profile, &opts, &sink, &job.cancel)
                         .map_err(IpcError::from)
                 })
@@ -1109,13 +1177,17 @@ impl JobManager {
         Ok(job.view())
     }
 
-    /// Where job `job` writes next (the part at its cursor; see
-    /// [`JobPlace`]).
+    /// Where job `job` writes next: the first part at or after its cursor
+    /// that is neither done nor left out (see [`JobPlace`]).
     pub fn place(&self, job: u64) -> Result<JobPlace, IpcError> {
         let job = self.job(job)?;
         let d = lock(&job.data);
-        let k = d.cursor.min(d.parts.len().saturating_sub(1));
-        d.parts.get(k).map(JobPart::place).ok_or(IpcError::NoJob)
+        d.parts
+            .iter()
+            .skip(d.cursor)
+            .find(|p| !matches!(p.state, PartState::Done | PartState::Skipped))
+            .map(JobPart::place)
+            .ok_or(IpcError::NoJob)
     }
 
     /// Where every part not done or skipped yet writes: `(part, place)`.

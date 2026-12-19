@@ -216,7 +216,14 @@ impl Looper {
                 });
             }
             if *now != RootState::Online {
-                state.location_gone(id);
+                // Jobs pause when the drive leaves, not on every check
+                // while it stays away (another drive may be mounted at
+                // the same path meanwhile).
+                if before == Some(RootState::Online) {
+                    state.location_gone(id);
+                } else {
+                    state.mark_location_gone(id);
+                }
             }
         }
         self.states

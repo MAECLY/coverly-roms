@@ -917,6 +917,24 @@ impl AppState {
                 }
             }
             if !place.root.is_dir() {
+                // The drive is back at another mount path (`/Volumes/X 1`):
+                // the location is connected, but the part's journal keeps
+                // the old path, so it cannot resume there (it can go on
+                // without it, D54).
+                if let (Some(id), Some(l)) = (&place.location_id, &library) {
+                    let moved = l.slots.iter().find_map(|s| {
+                        (s.part.location.id.as_ref() == Some(id))
+                            .then(|| s.part.session())
+                            .flatten()
+                            .filter(|live| live.root != place.root && live.root.is_dir())
+                    });
+                    if let Some(live) = moved {
+                        return Err(IpcError::LocationMoved {
+                            volume: place.label.clone(),
+                            path: live.root.display().to_string(),
+                        });
+                    }
+                }
                 // The folder vanished under the job: its part is marked
                 // gone and the monitor looks again.
                 if let (Some(id), Some(l)) = (&place.location_id, &library) {
@@ -947,10 +965,14 @@ impl AppState {
         (self.place_check())(&place)
     }
 
-    /// Applies planned fill job `job` once its first location is checked
-    /// (each later one is checked when its turn comes).
+    /// Applies planned fill job `job`. A job on one place is refused when
+    /// that place is not there (nothing else could run); a job on several
+    /// locations runs, and each part is checked when its turn comes, so a
+    /// missing drive pauses on its part with «Continuar sin {disco}».
     pub fn run_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
-        self.check_job_place(job)?;
+        if self.jobs.places(job)?.len() <= 1 {
+            self.check_job_place(job)?;
+        }
         self.jobs.run(job, events)
     }
 
@@ -1125,31 +1147,10 @@ impl AppState {
     /// Marks the live part of location `id` gone (its drive went away):
     /// writes to it refuse at once, and a running fill, organise or
     /// duplicates apply on it pauses before its next item (A.2 D56).
+    /// Called when the drive leaves; a location that stays away is only
+    /// marked ([`Self::mark_location_gone`]).
     pub fn location_gone(&self, id: &str) {
-        let mut roots = Vec::new();
-        {
-            let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(library) = slot.as_ref() {
-                for s in &library.slots {
-                    if s.part.location.id.as_deref() != Some(id) {
-                        continue;
-                    }
-                    if s.part.set_gone() {
-                        log::info!("location «{}» went offline", s.part.location.label);
-                    }
-                    match s.part.any_session() {
-                        Some(x) => {
-                            roots.push((s.part.location.label.clone(), x.root.clone()));
-                            if x.root_canon != x.root {
-                                roots.push((s.part.location.label.clone(), x.root_canon.clone()));
-                            }
-                        }
-                        None => roots
-                            .push((s.part.location.label.clone(), s.part.location.path.clone())),
-                    }
-                }
-            }
-        }
+        let roots = self.mark_gone_roots(id);
         let mut paused = None;
         for (label, root) in roots {
             let fill = self.jobs.location_lost(Some(id), &root);
@@ -1162,6 +1163,39 @@ impl AppState {
         if let Some(label) = paused {
             log::info!("paused job on {label}");
         }
+    }
+
+    /// Marks the live part of location `id` gone without pausing any job:
+    /// for a location that was already away. Pausing on every check would
+    /// pause, again and again, a job on another drive mounted at the same
+    /// path (the case «Actualizar ruta» is for).
+    pub fn mark_location_gone(&self, id: &str) {
+        self.mark_gone_roots(id);
+    }
+
+    /// Marks location `id`'s part gone; the roots it was connected at in
+    /// this session, by label. A location never connected in this session
+    /// has none: nothing of the app can be writing there.
+    fn mark_gone_roots(&self, id: &str) -> Vec<(String, PathBuf)> {
+        let mut roots = Vec::new();
+        let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(library) = slot.as_ref() {
+            for s in &library.slots {
+                if s.part.location.id.as_deref() != Some(id) {
+                    continue;
+                }
+                if s.part.set_gone() {
+                    log::info!("location «{}» went offline", s.part.location.label);
+                }
+                if let Some(x) = s.part.any_session() {
+                    roots.push((s.part.location.label.clone(), x.root.clone()));
+                    if x.root_canon != x.root {
+                        roots.push((s.part.location.label.clone(), x.root_canon.clone()));
+                    }
+                }
+            }
+        }
+        roots
     }
 
     /// The open library's generation and its locations as they are now.

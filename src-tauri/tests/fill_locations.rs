@@ -544,3 +544,113 @@ fn history_rows_carry_group_and_location() {
     want.sort();
     assert_eq!(labels, want);
 }
+
+#[test]
+fn gather_pause_on_the_first_part_then_continue_without_it_runs() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let main_id = view.locations[0].id.clone().unwrap();
+    // The main location's drive leaves while it is gathered.
+    let hook = {
+        let st = Arc::clone(&st);
+        Hook::new(P::Gather, 0, move || st.location_gone(&main_id))
+    };
+    st.start_fill(view.generation, &request(None), hook.clone())
+        .unwrap();
+    let paused = wait_for(&hook.rec, JobState::Paused);
+    assert_eq!(
+        paused.paused.unwrap().location.unwrap().label,
+        view.locations[0].label
+    );
+    // «Continuar sin»: TinyExt is gathered, then the job runs on it alone.
+    st.skip_fill_location(paused.id, hook.clone()).unwrap();
+    let planned = wait_for(&hook.rec, JobState::Planned);
+    assert_eq!(planned.locations[0].state, PartStateView::Skipped);
+    st.run_fill(planned.id, hook.clone()).unwrap();
+    let done = wait_for(&hook.rec, JobState::Done);
+    let states: Vec<PartStateView> = done.locations.iter().map(|l| l.state).collect();
+    assert_eq!(states, [PartStateView::Skipped, PartStateView::Done]);
+    assert!(pngs(&f.main()).is_empty(), "{:?}", pngs(&f.main()));
+    assert!(!pngs(&f.tiny()).is_empty());
+}
+
+#[test]
+fn first_part_gone_after_the_plan_pauses_on_it_instead_of_refusing() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let rec = Arc::new(Recorder::default());
+    let id = start(&st, &view, None, &rec);
+    let main_id = view.locations[0].id.clone().unwrap();
+    st.location_gone(&main_id);
+    // Several locations: the run starts and pauses on the missing one.
+    st.run_fill(id, rec.clone()).unwrap();
+    let paused = wait_for(&rec, JobState::Paused);
+    let why = paused.paused.unwrap();
+    assert_eq!((why.phase, why.kind), (Phase::Apply, PauseKind::Volume));
+    assert_eq!(why.location.unwrap().label, view.locations[0].label);
+    st.skip_fill_location(id, rec.clone()).unwrap();
+    wait_for(&rec, JobState::Done);
+    assert!(pngs(&f.main()).is_empty());
+    assert!(!pngs(&f.tiny()).is_empty());
+}
+
+#[test]
+fn one_progress_across_locations() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    serial(&st);
+    let (rec, done) = run_to(&st, &view, JobState::Done);
+    assert_eq!(done.journals.len(), 2);
+    let events = rec.progress.lock().unwrap().clone();
+    for phase in [Phase::Gather, Phase::Apply] {
+        let ours: Vec<_> = events.iter().filter(|e| e.phase == phase).collect();
+        assert!(!ours.is_empty(), "{phase:?}");
+        for w in ours.windows(2) {
+            assert!(
+                w[1].done >= w[0].done,
+                "{phase:?} went back: {} then {}",
+                w[0].done,
+                w[1].done
+            );
+        }
+        // Both parts count: the last event is past the first part's own
+        // count (4 games each).
+        assert!(ours.last().unwrap().done >= 4, "{phase:?}: {ours:?}");
+    }
+    let apply: Vec<_> = events.iter().filter(|e| e.phase == Phase::Apply).collect();
+    let total = apply[0].total;
+    assert!(apply.iter().all(|e| e.total == total), "{apply:?}");
+}
+
+#[test]
+fn resume_on_a_drive_back_at_another_path_explains_it() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (rec, id, away) = paused_at_tiny(&f, &st, &view);
+    // The drive comes back, mounted at `TinyExt 1`.
+    fs::rename(&away, f.tiny()).unwrap();
+    let moved = f.base.join("TinyExt 1");
+    f.resolver.unmount(&f.card());
+    fs::rename(f.card(), &moved).unwrap();
+    f.resolver.mount(&moved, "uuid:TINY");
+    let tiny_id = view.locations[1].id.clone().unwrap();
+    let refreshed = st
+        .refresh_location(view.generation, &tiny_id, &mut |_| {})
+        .unwrap();
+    assert!(
+        refreshed.locations[1]
+            .path
+            .starts_with(&moved.display().to_string()),
+        "{:?}",
+        refreshed.locations[1]
+    );
+    match st.resume_fill(id, rec.clone()) {
+        Err(IpcError::LocationMoved { volume, path }) => {
+            assert_eq!(volume, "TinyExt");
+            assert!(path.contains("TinyExt 1"), "{path}");
+        }
+        other => panic!("expected location-moved, got {other:?}"),
+    }
+    assert_eq!(st.jobs().current().unwrap().state, JobState::Paused);
+    assert!(pngs(&moved).is_empty());
+}
