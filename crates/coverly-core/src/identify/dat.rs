@@ -292,7 +292,7 @@ fn parse_game(body: &[(Tok, usize)]) -> Result<DatGame, DatError> {
                     }
                     "esrb_rating" | "pegi_rating" | "cero_rating" => {
                         let org = k.split('_').next().unwrap_or_default();
-                        if let Some(r) = clean_text(v, 17).filter(|r| r.chars().count() <= 16) {
+                        if let Some(r) = clean_text(v, 64).filter(|r| r.chars().count() <= 16) {
                             meta.ratings.push((org.to_string(), r));
                         }
                     }

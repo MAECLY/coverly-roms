@@ -384,6 +384,7 @@ fn bios_by_dat_isbios_and_arcade_bios_sets() {
             cloneof: None,
             region: None,
             is_bios: true,
+            meta: Default::default(),
         },
     );
     let sufami = coverly_core::identify::dat::parse_clrmamepro(
@@ -401,6 +402,7 @@ fn bios_by_dat_isbios_and_arcade_bios_sets() {
             cloneof: None,
             region: None,
             is_bios: false,
+            meta: Default::default(),
         },
     );
     let set = units_from_scan(&scan, &SystemDb::builtin(), &opts, &listing());
