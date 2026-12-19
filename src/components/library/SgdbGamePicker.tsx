@@ -9,13 +9,16 @@ import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import type { SgdbGamePick, SgdbGameView } from '@/ipc/types';
 
-/** A SteamGridDB game id, or a Steam app id given as a store link
- * (`store.steampowered.com/app/620`); null when it is neither. */
+/** A SteamGridDB game id (a bare number), or a Steam app id given as a
+ * store link (`store.steampowered.com/app/620`) or as `steam:620`; null
+ * when it is neither. A bare number is never read as a Steam id. */
 // eslint-disable-next-line react-refresh/only-export-components -- tested on its own
 export function parseGameId(raw: string): SgdbGamePick | null {
   const v = raw.trim();
   const steam = /steampowered\.com\/app\/(\d{1,10})(?:\D|$)/.exec(v);
   if (steam) return { steam: steam[1]! };
+  const prefixed = /^steam:\s*(\d{1,10})$/i.exec(v);
+  if (prefixed) return { steam: prefixed[1]! };
   if (/^\d{1,10}$/.test(v)) {
     const id = Number(v);
     return id > 0 ? { id } : null;

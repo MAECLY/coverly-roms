@@ -262,16 +262,18 @@ describe('sources: the SteamGridDB group (art slots §8.5)', () => {
     const panel = await open();
     for (const name of [
       'Include animated images',
-      'Adult content',
-      'Humor',
-      'May cause seizures',
+      'Show adult content',
+      'Show humor images',
+      'Show images that may cause seizures',
     ]) {
       expect(within(panel).getByRole('switch', { name })).not.toBeChecked();
     }
     await userEvent.click(
       within(panel).getByRole('switch', { name: 'Include animated images' }),
     );
-    await userEvent.click(within(panel).getByRole('switch', { name: 'Humor' }));
+    await userEvent.click(
+      within(panel).getByRole('switch', { name: 'Show humor images' }),
+    );
     await waitFor(async () => {
       const s = (await saved()).sources.steamgriddb;
       expect([s.animated, s.humor, s.nsfw, s.epilepsy]).toEqual([

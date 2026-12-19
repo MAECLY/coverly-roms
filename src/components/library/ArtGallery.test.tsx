@@ -284,10 +284,10 @@ describe('Art gallery', () => {
   it('kept_slot_shows_the_no_folder_note_with_layout_name', async () => {
     const view = await setup();
     const drawer = show(view.entries[0]!);
-    await openType(drawer, 'Logo');
+    await openType(drawer, 'Icon');
     expect(
       within(drawer).getByText(
-        `This layout (${view.profile.name}) has no folder for logo. Coverly keeps it and shows it here.`,
+        `This layout (${view.profile.name}) has no folder for icon. Coverly keeps your choice and shows it here.`,
       ),
     ).toBeInTheDocument();
     expect(
@@ -295,18 +295,18 @@ describe('Art gallery', () => {
     ).toBeDisabled();
   });
 
-  it('keeping_a_logo_marks_the_slot_kept_without_a_journal', async () => {
+  it('keeping_an_icon_marks_the_slot_kept_without_a_journal', async () => {
     const view = await setup();
     const entry = view.entries[0]!;
     const drawer = show(entry);
-    const group = await openType(drawer, 'Logo');
+    const group = await openType(drawer, 'Icon');
     const sgdb = await within(group).findByRole('region', {
       name: 'SteamGridDB',
     });
     const [first] = within(sgdb).getAllByRole('button', { name: /, Official/ });
     await userEvent.click(first!);
     await waitFor(() =>
-      expect(useLibraryStore.getState().view!.entries[entry.id]!.art.logo).toBe(
+      expect(useLibraryStore.getState().view!.entries[entry.id]!.art.icon).toBe(
         'kept',
       ),
     );
@@ -343,6 +343,90 @@ describe('Art gallery', () => {
     await new Promise((r) => setTimeout(r, 20));
     // Reduced motion: only the still is ever asked for.
     expect(calls.every((c) => c.thumb === true)).toBe(true);
+  });
+
+  it('hover_plays_the_animated_original_and_the_folder_gets_its_first_frame', async () => {
+    const view = await setup();
+    const current = (await backend.getSettings()).settings;
+    await backend.updateSettings({
+      sources: {
+        steamgriddb: { ...current.sources.steamgriddb, animated: true },
+      },
+    });
+    const moving: boolean[] = [];
+    const original = backend.entryCandidateArt.bind(backend);
+    backend.entryCandidateArt = (g, id, media, candidate, thumb, animated) => {
+      if (animated) moving.push(true);
+      return original(g, id, media, candidate, thumb, animated);
+    };
+    const drawer = show(view.entries[0]!);
+    // ES-DE has a fanart/ folder: an animated pick goes there as a still.
+    const group = await openType(drawer, 'Background');
+    const sgdb = await within(group).findByRole('region', {
+      name: 'SteamGridDB',
+    });
+    expect(
+      within(sgdb).getByText(
+        'Animated images go into the frontend folder as their first frame.',
+      ),
+    ).toBeInTheDocument();
+    const tile = (await within(sgdb).findByText('Animated')).closest('button')!;
+    act(() => tile.focus());
+    await waitFor(() => expect(moving.length).toBeGreaterThan(0));
+  });
+
+  it('tiles_without_sgdb_details_show_name_region_and_score', async () => {
+    const view = await setup();
+    const drawer = show(view.entries[0]!);
+    const group = await openType(drawer, 'Logo');
+    const libretro = await within(group).findByRole('region', {
+      name: 'libretro-thumbnails',
+    });
+    const tiles = within(libretro).getAllByRole('button');
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) {
+      expect(tile.querySelector('.art-gal__name')?.textContent).toBeTruthy();
+      expect(tile.textContent).toMatch(/\d+%|—/);
+    }
+  });
+
+  it('removing_a_kept_image_forgets_it_instead_of_restoring_an_older_one', async () => {
+    const view = await setup();
+    const entry = view.entries[0]!;
+    const drawer = show(entry);
+    const group = await openType(drawer, 'Icon');
+    const sgdb = await within(group).findByRole('region', {
+      name: 'SteamGridDB',
+    });
+    const picks = within(sgdb).getAllByRole('button', { name: /, Official/ });
+    await userEvent.click(picks[0]!);
+    await waitFor(() =>
+      expect(useLibraryStore.getState().view!.entries[entry.id]!.art.icon).toBe(
+        'kept',
+      ),
+    );
+    const forget: (boolean | undefined)[] = [];
+    const original = backend.clearEntryChoice.bind(backend);
+    backend.clearEntryChoice = (g, id, media, f) => {
+      forget.push(f);
+      return original(g, id, media, f);
+    };
+    await userEvent.click(
+      within(drawer).getByRole('button', { name: 'Remove' }),
+    );
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByText(/Coverly stops keeping this image/),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Remove image' }),
+    );
+    await waitFor(() => expect(forget).toEqual([true]));
+    await waitFor(() =>
+      expect(
+        useLibraryStore.getState().view!.entries[entry.id]!.art.icon,
+      ).not.toBe('kept'),
+    );
   });
 
   it('no_key_shows_the_integration_notice_and_requests_nothing', async () => {
@@ -403,12 +487,14 @@ describe('Art gallery', () => {
       name: 'Games on SteamGridDB',
     });
     expect(await within(list).findAllByRole('listitem')).not.toHaveLength(0);
-    const field = within(list).getByLabelText('SteamGridDB or Steam ID');
+    const field = within(list).getByLabelText(
+      'SteamGridDB ID, or steam:ID or Steam store link',
+    );
     await userEvent.type(field, 'abc');
     await userEvent.click(within(list).getByRole('button', { name: 'Use ID' }));
     expect(
       within(list).getByText(
-        'Type a number: the SteamGridDB ID or the Steam one.',
+        'Type the SteamGridDB ID (just the number). For a Steam game, type steam: and its ID (steam:620) or paste its store page link.',
       ),
     ).toBeInTheDocument();
     await userEvent.clear(field);
@@ -428,6 +514,10 @@ describe('Art gallery', () => {
     ).toEqual({
       steam: '620',
     });
+    // A Steam app id only with its prefix: 620 alone is SteamGridDB's 620.
+    expect(parseGameId('steam:620')).toEqual({ steam: '620' });
+    expect(parseGameId('STEAM: 620')).toEqual({ steam: '620' });
+    expect(parseGameId('620')).toEqual({ id: 620 });
     expect(parseGameId('0')).toBeNull();
     expect(parseGameId('12a')).toBeNull();
   });

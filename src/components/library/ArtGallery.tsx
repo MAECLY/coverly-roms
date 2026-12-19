@@ -191,6 +191,8 @@ function TilePic({
           entryId,
           media,
           c.index,
+          undefined,
+          true,
         );
         const url = URL.createObjectURL(
           new Blob([img.bytes], { type: img.mime }),
@@ -240,6 +242,8 @@ export interface GalleryTiles {
   inUse: number | null;
   /** The slot has art: tiles are toggle buttons (`aria-pressed`). */
   pressed: boolean;
+  /** The layout has no folder for the slot: a pick is kept in Coverly. */
+  kept: boolean;
   disabled: boolean;
   candidateRef: (index: number, el: HTMLButtonElement | null) => void;
   replaceRef: Ref<HTMLButtonElement>;
@@ -314,6 +318,16 @@ export function ArtGallery({
         </span>
         <CandidateMeta c={c} position={c.index + 1} compact hideSource />
         {c.style && <span className="hint">{styleName(t, c.style)}</span>}
+        {inUse && <Badge variant="success">{t('drawer.inUse')}</Badge>}
+      </span>
+    ) : !c.style && !c.size && !c.author ? (
+      // A source without SteamGridDB's details (libretro, ScreenScraper):
+      // its name, region and score tell two tiles apart, like the rows.
+      <span className="art-gal__meta">
+        <span className="art-gal__name" title={c.name}>
+          {c.name}
+        </span>
+        <CandidateMeta c={c} position={c.index + 1} compact hideSource />
         {inUse && <Badge variant="success">{t('drawer.inUse')}</Badge>}
       </span>
     ) : (
@@ -481,6 +495,9 @@ export function ArtGallery({
                   </button>
                 ))}
               </div>
+            )}
+            {!tiles.kept && list.some((c) => c.animated) && (
+              <p className="art-ws__note">{t('drawer.gallery.firstFrame')}</p>
             )}
             {list.length === 0 ? (
               <p className="art-ws__note">

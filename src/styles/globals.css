@@ -4171,6 +4171,15 @@ time {
   font-weight: 600;
 }
 
+.art-gal__name {
+  overflow: hidden;
+  flex-basis: 100%;
+  color: var(--cr-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .art-gal__author {
   overflow: hidden;
   max-width: 100%;
