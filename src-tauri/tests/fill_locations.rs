@@ -673,6 +673,32 @@ fn resume_on_a_drive_back_at_another_path_rebinds_and_finishes() {
 }
 
 #[test]
+fn resume_rebinds_when_another_drive_with_the_same_label_took_the_old_path() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (rec, id, away) = paused_at_tiny(&f, &st, &view);
+    let moved = remount_moved(&f, &st, &view, Some(&away), "uuid:TINY");
+    // Another card labelled TinyExt, with the same folder layout, is
+    // mounted at the old path (`/Volumes/TinyExt`); the job's own card is
+    // at `TinyExt 1`.
+    fs::create_dir_all(f.tiny().join("GBA")).unwrap();
+    f.resolver.mount(&f.card(), "uuid:OTHER");
+    st.resume_fill(id, rec.clone()).unwrap();
+    let done = wait_for(&rec, JobState::Done);
+    let states: Vec<PartStateView> = done.locations.iter().map(|l| l.state).collect();
+    assert_eq!(states, [PartStateView::Done, PartStateView::Done]);
+    assert!(!pngs(&moved).is_empty(), "written on the job's own card");
+    assert!(
+        pngs(&f.tiny()).is_empty(),
+        "nothing written on the other card"
+    );
+    let generation = st.open_my_library(&mut |_| {}).unwrap().generation;
+    st.undo_last_job(generation).unwrap();
+    assert!(pngs(&moved).is_empty(), "{:?}", pngs(&moved));
+    assert!(pngs(&f.tiny()).is_empty());
+}
+
+#[test]
 fn resume_mid_part_rebases_its_journal_and_undo_follows() {
     let f = fx();
     let (st, view) = opened(&f);

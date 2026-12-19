@@ -916,24 +916,31 @@ impl AppState {
                     return Err(offline());
                 }
             }
-            if !place.root.is_dir() {
-                // The drive is back at another mount path (`/Volumes/X 1`):
-                // the location is connected, but the part's journal keeps
-                // the old path, so it cannot resume there (it can go on
-                // without it, D54).
-                if let (Some(id), Some(l)) = (&place.location_id, &library) {
-                    let moved = l.slots.iter().find_map(|s| {
+            // The drive is back at another mount path (`/Volumes/X 1`):
+            // the location is connected (the library matched it by its
+            // volume UUID there), but the part's journal keeps the old
+            // path, so it answers `location-moved` and the resume checks
+            // whether it can be rebound there (A.2 §29).
+            let moved = || {
+                let (Some(id), Some(l)) = (&place.location_id, &library) else {
+                    return None;
+                };
+                l.slots
+                    .iter()
+                    .find_map(|s| {
                         (s.part.location.id.as_ref() == Some(id))
                             .then(|| s.part.session())
                             .flatten()
                             .filter(|live| live.root != place.root && live.root.is_dir())
-                    });
-                    if let Some(live) = moved {
-                        return Err(IpcError::LocationMoved {
-                            volume: place.label.clone(),
-                            path: live.root.display().to_string(),
-                        });
-                    }
+                    })
+                    .map(|live| IpcError::LocationMoved {
+                        volume: place.label.clone(),
+                        path: live.root.display().to_string(),
+                    })
+            };
+            if !place.root.is_dir() {
+                if let Some(e) = moved() {
+                    return Err(e);
                 }
                 // The folder vanished under the job: its part is marked
                 // gone and the monitor looks again.
@@ -952,7 +959,10 @@ impl AppState {
             if let Some(want) = &place.volume_id {
                 let now = resolver.identity(&place.root).map(|i| i.id);
                 if now.as_deref() != Some(want.as_str()) {
-                    return Err(offline());
+                    // Another drive sits at the old path (two drives with
+                    // one label): the job's own drive may be live at
+                    // another mount path.
+                    return Err(moved().unwrap_or_else(offline));
                 }
             }
             Ok(())
