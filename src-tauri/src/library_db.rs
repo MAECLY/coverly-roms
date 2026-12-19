@@ -253,14 +253,15 @@ fn rescan_root(
     scan: &ScanOptions,
     resolver: &dyn VolumeResolver,
 ) -> Result<SyncOutcome, LibraryDbError> {
-    let root = db.resolve_root(root_id, resolver)?;
+    // An offline location is never synced: that would mark its games
+    // missing (library A.2 §5.4).
+    let root = db.require_online(root_id, resolver)?;
     let Some(path) = root.path.as_deref() else {
         return Ok(SyncOutcome::Skipped);
     };
     let scanned = snapshot::scan_root(path, layout, &SystemDb::builtin(), scan);
-    let outcome = snapshot::sync(db, root_id, &scanned, now_unix())?;
-    db.touch_root(root_id, path, root.label.as_deref())?;
-    Ok(outcome)
+    // Re-checked after the scan: a drive unplugged mid-scan marks nothing.
+    snapshot::sync_checked(db, &root, &scanned, resolver, now_unix())
 }
 
 /// A snapshot part's own view (D20, library A.2 §10.1): the location's

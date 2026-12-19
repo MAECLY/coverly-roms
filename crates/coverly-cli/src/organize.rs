@@ -88,6 +88,10 @@ pub struct OrganizeArgs {
         ]
     )]
     resume: Option<String>,
+    /// The library database folder a resumed import is recorded in
+    /// (default: the app's).
+    #[arg(long, value_name = "DIR", requires = "resume")]
+    library_dir: Option<PathBuf>,
     /// What to do with pile copies of games the library already holds, or
     /// that the pile holds twice: set them aside in `<source>/_Duplicados`
     /// (or the Trash, when the duplicates action setting says so), only
@@ -989,7 +993,17 @@ fn resume(
             source.display()
         )));
     }
-    let report = resume_organize(job, env).map_err(|e| apply_failure(e, None))?;
+    // A library import goes back to `applying` and is recorded when the
+    // resume ends, as the app does (library A.2).
+    let recorder = match plan.import.as_ref() {
+        Some(tag) => crate::library::resumed_import(args.library_dir.as_deref(), tag)?,
+        None => None,
+    };
+    let outcome = resume_organize(job, env);
+    if let Some(r) = recorder {
+        r.finish(&outcome, plan.counts.in_library);
+    }
+    let report = outcome.map_err(|e| apply_failure(e, None))?;
     let opts = OrganizeOptions::from_settings(settings, Some(&plan.layout));
     finish(args, Mode::Resume, &plan, &report, db, &opts)
 }
