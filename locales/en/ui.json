@@ -2718,7 +2718,9 @@
       "store": "Microsoft Store",
       "open": "Open on {site}",
       "invalid": "That id is not in {site}'s format",
-      "none": "No id"
+      "none": "No id",
+      "edit": "Edit the {site} id",
+      "value": "{site} id"
     },
     "serial": "Serial",
     "titleId": "Title ID",
@@ -2736,6 +2738,19 @@
     "playersMin": "Minimum",
     "playersMax": "Maximum",
     "seriesName": "Name",
-    "ageShort": "Age"
+    "ageShort": "Age",
+    "facts": "Details",
+    "addRating": "Add a rating",
+    "ratingOrg": "Organisation",
+    "ratingValue": "Rating",
+    "addIn": "Add {field}",
+    "otherDescriptions": "In other languages",
+    "artState": {
+      "kept": "Kept in the library",
+      "present": "In the folder",
+      "none": "No image"
+    },
+    "editArtSlot": "Edit art: {slot}",
+    "dialogLabel": "Sheet of {title}"
   }
 }

@@ -203,6 +203,18 @@ function seed(e: EntryView, scenario: MockSheetScenario, now: number): Stored {
     },
     { kind: 'steamgriddb', source: 'user', value: String(5200 + e.id) },
   );
+  // Every other game keeps a background too: the full sheet's hero, with
+  // the drive connected or not.
+  if (e.id % 2 === 0)
+    stored.kept.push({
+      slot: 'background',
+      source: 'steamgriddb',
+      author: 'tideline',
+      size: [1920, 620],
+      chosen_at: now - 7200,
+      animated: false,
+      stored: true,
+    });
   stored.kept.push({
     slot: 'logo',
     source: 'steamgriddb',

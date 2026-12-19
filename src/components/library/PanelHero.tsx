@@ -1,18 +1,15 @@
-import { useState, type CSSProperties } from 'react';
-
 import { useArtUrl } from '@/hooks/useArtUrl';
 import type { EntryView } from '@/ipc/types';
 import { artMark } from '@/lib/artMarks';
 import { useReducedMotion } from '@/lib/useReducedMotion';
 import { useSettingsStore } from '@/stores/settingsStore';
 
+import { HeroImage } from './HeroImage';
+
 const shown = (entry: EntryView, media: 'background' | 'logo') => {
   const m = artMark(entry, media);
   return m === 'present' || m === 'kept';
 };
-
-/** The tallest band «Enteros» gives a background (taller images letterbox). */
-const TALLEST = 16 / 9;
 
 /**
  * The panel header band (art slots D21): the game's background with its
@@ -56,43 +53,14 @@ export function PanelHero({
     hasBackground && hasLogo,
     still,
   );
-  // The loaded background's width / height, for the whole-image band.
-  const [ratio, setRatio] = useState<number | null>(null);
   if (!hasBackground) return null;
-  const style =
-    !crop && ratio
-      ? ({ '--hero-ratio': Math.max(ratio, TALLEST) } as CSSProperties)
-      : undefined;
   return (
-    <div
-      className="drawer-hero"
-      aria-hidden="true"
-      data-panel-section="hero"
-      data-motion={still ? 'still' : 'play'}
-      data-fit={crop ? 'crop-16x9' : 'contain'}
-      style={style}
-      data-logo={hasLogo || undefined}
-    >
-      {background && (
-        <img
-          className="drawer-hero__bg"
-          src={background}
-          alt=""
-          draggable={false}
-          onLoad={(e) => {
-            const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-            setRatio(w > 0 && h > 0 ? w / h : null);
-          }}
-        />
-      )}
-      {hasLogo && logo && (
-        <img
-          className="drawer-hero__logo"
-          src={logo}
-          alt=""
-          draggable={false}
-        />
-      )}
-    </div>
+    <HeroImage
+      background={background}
+      logo={logo}
+      hasLogo={hasLogo}
+      crop={crop}
+      still={still}
+    />
   );
 }

@@ -23,8 +23,11 @@ export function SheetField({
   busy,
   onSave,
   onRevert,
+  fold = true,
 }: {
   field: SheetFieldView;
+  /** A long description folds behind «Mostrar más» (the panel). */
+  fold?: boolean;
   editable: boolean;
   busy: boolean;
   onSave(value: FieldValueView): Promise<boolean>;
@@ -45,6 +48,7 @@ export function SheetField({
   const label = labelOf(field);
   const behind = field.edited ? sourceBehind(field) : null;
   const long =
+    fold &&
     field.field === 'description' &&
     field.value?.kind === 'text' &&
     field.value.text.length > 220;
@@ -109,19 +113,32 @@ export function SheetField({
           <OriginBadge field={field} />
           {editable && (
             <>
-              <Tip content={t('sheet.edit', { field: label })}>
+              {field.value === null && !field.edited ? (
                 <Button
                   ref={pencil}
                   variant="ghost"
-                  size="icon-sm"
-                  className="sheet-row__action"
-                  aria-label={t('sheet.edit', { field: label })}
+                  size="sm"
+                  aria-label={t('sheet.addIn', { field: label })}
                   disabled={busy}
                   onClick={() => setEditing(true)}
                 >
-                  <Pencil aria-hidden />
+                  {t('sheet.add')}
                 </Button>
-              </Tip>
+              ) : (
+                <Tip content={t('sheet.edit', { field: label })}>
+                  <Button
+                    ref={pencil}
+                    variant="ghost"
+                    size="icon-sm"
+                    className="sheet-row__action"
+                    aria-label={t('sheet.edit', { field: label })}
+                    disabled={busy}
+                    onClick={() => setEditing(true)}
+                  >
+                    <Pencil aria-hidden />
+                  </Button>
+                </Tip>
+              )}
               {field.edited && (
                 <Tip content={revertLabel}>
                   <Button

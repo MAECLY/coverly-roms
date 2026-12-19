@@ -2718,7 +2718,9 @@
       "store": "Microsoft Store",
       "open": "Abrir en {site}",
       "invalid": "Ese id no tiene el formato de {site}",
-      "none": "Sin id"
+      "none": "Sin id",
+      "edit": "Editar el id de {site}",
+      "value": "Id de {site}"
     },
     "serial": "Serial",
     "titleId": "Title ID",
@@ -2736,6 +2738,19 @@
     "playersMin": "Mínimo",
     "playersMax": "Máximo",
     "seriesName": "Nombre",
-    "ageShort": "Edad"
+    "ageShort": "Edad",
+    "facts": "Datos",
+    "addRating": "Añadir clasificación",
+    "ratingOrg": "Organización",
+    "ratingValue": "Clasificación",
+    "addIn": "Añadir {field}",
+    "otherDescriptions": "En otros idiomas",
+    "artState": {
+      "kept": "Guardada en la biblioteca",
+      "present": "En la carpeta",
+      "none": "Sin imagen"
+    },
+    "editArtSlot": "Editar arte: {slot}",
+    "dialogLabel": "Ficha de {title}"
   }
 }

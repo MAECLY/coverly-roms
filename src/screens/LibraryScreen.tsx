@@ -12,6 +12,7 @@ import { JobsPanel } from '@/components/fill/JobsPanel';
 import { ReviewQueue } from '@/components/fill/ReviewQueue';
 import { ContentFilters } from '@/components/library/ContentFilters';
 import { DetailDrawer } from '@/components/library/DetailDrawer';
+import { GameSheet } from '@/components/library/sheet/GameSheet';
 import { FilterPanel } from '@/components/library/FilterPanel';
 import { OfflineBanner } from '@/components/library/OfflineBanner';
 import { OrphansList } from '@/components/library/OrphansList';
@@ -76,6 +77,8 @@ export function LibraryScreen() {
   const prefs = useViewStore((s) => s.prefs);
   const filtersOpen = useViewStore((s) => s.filtersOpen);
   const drawerOpen = useViewStore((s) => s.drawerOpen);
+  const fullSheet = useViewStore((s) => s.fullSheet);
+  const closeFullSheet = useViewStore((s) => s.closeFullSheet);
   const sort = useViewStore((s) => s.sort);
   const toggleSort = useViewStore((s) => s.toggleSort);
   const openDrawer = useViewStore((s) => s.openDrawer);
@@ -207,6 +210,28 @@ export function LibraryScreen() {
   // Docked, the inspector follows the selection; otherwise Enter opens it.
   const docked = inspectorDocked(prefs);
 
+  // The full sheet (tanda B §8.3), for a game of this library.
+  const sheetEntry =
+    fullSheet && fullSheet.generation === view.generation
+      ? (view.entries[fullSheet.id] ?? null)
+      : null;
+  const closeSheet = () => {
+    const id = sheetEntry?.id;
+    closeFullSheet();
+    // Back to the game's tile (or the view) once the view is reachable.
+    requestAnimationFrame(() => {
+      const tile =
+        id === undefined
+          ? null
+          : document.querySelector<HTMLElement>(
+              `.library-content [data-entry-id="${id}"]`,
+            );
+      (
+        tile ??
+        document.querySelector<HTMLElement>('.library-content [data-view-root]')
+      )?.focus();
+    });
+  };
   const onOpen = (id: number) => {
     setWorkspaceMedia(null);
     select(id);
@@ -417,9 +442,21 @@ export function LibraryScreen() {
             ref={contentRef}
             className="library-content"
             data-offline={offline ? '' : undefined}
+            // Under the full sheet the view is out of reach (tanda B §8.3).
+            aria-hidden={sheetEntry ? true : undefined}
+            inert={sheetEntry ? true : undefined}
           >
             {content}
           </div>
+          {sheetEntry && (
+            <GameSheet
+              key={`${view.generation}:${sheetEntry.id}`}
+              view={view}
+              entry={sheetEntry}
+              onClose={closeSheet}
+              onEditArt={(media) => onOpenArt(sheetEntry.id, media)}
+            />
+          )}
         </main>
         {(docked || drawerOpen) && selected && (
           <DetailDrawer

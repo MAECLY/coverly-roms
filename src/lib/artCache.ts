@@ -147,3 +147,15 @@ export function dropChildArtUrls(generation: number, id: number): void {
   for (const key of [...missing])
     if (key.startsWith(prefix)) missing.delete(key);
 }
+
+/** The image the library keeps for a slot (tanda B), connected or not. */
+export function loadKeptArtUrl(
+  generation: number,
+  id: number,
+  media: Media,
+): Promise<string> {
+  return loadUrl(`kept:${artKey(generation, id, media)}`, async () => {
+    const image = await (await getBackend()).readKeptArt(generation, id, media);
+    return new Blob([image.bytes], { type: image.mime });
+  });
+}
