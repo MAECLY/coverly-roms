@@ -292,13 +292,16 @@ pub fn clean_query(q: &str) -> Result<String, ArtError> {
 }
 
 /// Output and history settings of the drawer's manual writes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ManualOptions {
     pub fit: Fit,
     pub jpeg_quality: u8,
     pub keep_jobs: usize,
     /// Days organise journals are kept beyond `keep_jobs`.
     pub keep_organize_days: u32,
+    /// The library location the write lands in (library A.2): undo finds
+    /// the journal by it even after the drive's path changed.
+    pub tag: crate::write::JournalTag,
 }
 
 impl Default for ManualOptions {
@@ -308,6 +311,7 @@ impl Default for ManualOptions {
             jpeg_quality: 90,
             keep_jobs: KEEP_JOBS,
             keep_organize_days: KEEP_ORGANIZE_DAYS,
+            tag: Default::default(),
         }
     }
 }
@@ -653,6 +657,7 @@ impl FillEnv<'_> {
             discard_empty: true,
             keep_jobs: history.keep_jobs,
             keep_organize_days: history.keep_organize_days,
+            tag: history.tag.clone(),
             ..ApplyOptions::default()
         };
         self.apply(&plan, profile, &opts, &NoProgress, &AtomicBool::new(false))
@@ -887,7 +892,14 @@ pub fn write_child_image(
     data_dir: &Path,
     opts: &ManualOptions,
 ) -> Result<(Option<String>, Option<crate::art::children::SkipWhy>), WriteError> {
-    let mut writer = Writer::begin(root, data_dir)?;
+    let mut writer = Writer::begin_with(
+        root,
+        data_dir,
+        crate::write::JobMeta {
+            tag: opts.tag.clone(),
+            ..Default::default()
+        },
+    )?;
     let outcome = crate::art::children::write_child_slot(child, media, png, origin, &mut writer);
     settle(close(writer, data_dir, opts), outcome)
 }
@@ -915,7 +927,14 @@ pub fn write_local_image(
     let spec = spec_for(profile, media, opts.fit, opts.jpeg_quality)?;
     let img = process_image(bytes, &spec, &ImageLimits::default())?;
     precheck(root, target)?;
-    let mut writer = Writer::begin(root, data_dir)?;
+    let mut writer = Writer::begin_with(
+        root,
+        data_dir,
+        crate::write::JobMeta {
+            tag: opts.tag.clone(),
+            ..Default::default()
+        },
+    )?;
     let outcome = writer.write(target, &img.bytes, OverwritePolicy::Backup);
     if profile.gamelist
         && !rom.system_dir.as_os_str().is_empty()
@@ -948,7 +967,14 @@ pub fn remove_art(
     opts: &ManualOptions,
 ) -> Result<(Option<String>, RemoveOutcome), WriteError> {
     ensure_within(root, target)?;
-    let mut writer = Writer::begin(root, data_dir)?;
+    let mut writer = Writer::begin_with(
+        root,
+        data_dir,
+        crate::write::JobMeta {
+            tag: opts.tag.clone(),
+            ..Default::default()
+        },
+    )?;
     let outcome = writer.remove(target);
     settle(close(writer, data_dir, opts), outcome)
 }
@@ -963,7 +989,14 @@ pub fn read_children_art(
     data_dir: &Path,
     opts: &ManualOptions,
 ) -> Result<(Option<String>, crate::art::children::ChildArtReport), WriteError> {
-    let mut writer = Writer::begin(root, data_dir)?;
+    let mut writer = Writer::begin_with(
+        root,
+        data_dir,
+        crate::write::JobMeta {
+            tag: opts.tag.clone(),
+            ..Default::default()
+        },
+    )?;
     let outcome = crate::art::children::read_child_art(children, &mut writer);
     settle(close(writer, data_dir, opts), outcome)
 }
