@@ -288,6 +288,21 @@ fn rescan_root(
     snapshot::sync_checked(db, &root, &scanned, resolver, now_unix())
 }
 
+/// Marks `kept` every slot of a snapshot part's games the library keeps
+/// an image for (tanda B B17): an offline game still shows its art.
+fn mark_kept(db: &LibraryDb, root_id: &str, view: &mut LibraryView) {
+    for entry in &mut view.entries {
+        let Ok(Some(game)) = db.game_by_location_path(root_id, &entry.rel_path) else {
+            continue;
+        };
+        for art in db.chosen_art(&game.id).unwrap_or_default() {
+            if art.sha1.is_some() {
+                entry.art.set_library_kept(art.slot);
+            }
+        }
+    }
+}
+
 /// A snapshot part's own view (D20, library A.2 §10.1): the location's
 /// games from the database with no art (every mark `unsupported`).
 /// Systems and ids are part-local; the merge offsets them.
@@ -646,6 +661,7 @@ impl AppState {
                         log::warn!("location {}: not read ({e}); showing its snapshot", root.id);
                         let scanned = snapshot::load(&db, &root.id)?;
                         let mut view = snapshot_part_view(generation, &layout, &scanned);
+                        mark_kept(&db, &root.id, &mut view);
                         view.warnings.push(WarningView {
                             path: path.display().to_string(),
                             message: format!("this location could not be read: {e}"),
@@ -661,7 +677,8 @@ impl AppState {
                 }
             }
             let scanned = snapshot::load(&db, &root.id)?;
-            let view = snapshot_part_view(generation, &layout, &scanned);
+            let mut view = snapshot_part_view(generation, &layout, &scanned);
+            mark_kept(&db, &root.id, &mut view);
             parts.push(Arc::new(Part::snapshot(
                 location,
                 root.state,

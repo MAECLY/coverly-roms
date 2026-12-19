@@ -516,6 +516,23 @@ pub async fn revert_game_ext_id(
     .await
 }
 
+/// The image the library keeps for `media` of a game, connected or not
+/// (tanda B B17): raw bytes, like `read_entry_art`.
+#[tauri::command]
+pub async fn read_kept_art(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    media: Media,
+) -> Result<tauri::ipc::Response, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .read_kept_art(generation, entry_id, media)
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
 /// A game's `Extras/` by entry id, with the revision later handles name
 /// (part D D4, D22): read off the UI thread, never written.
 #[tauri::command]

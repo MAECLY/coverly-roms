@@ -220,6 +220,7 @@ impl AppState {
         self.update_choices(&cfg, |c| {
             c.unpin(&rom, media);
         })?;
+        self.rekeep_pick(generation, id, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -234,6 +235,7 @@ impl AppState {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let rom = session.entries[local as usize].rom.path.clone();
         self.update_choices_if(&cfg, |c| c.clear(&rom, media))?;
+        self.unkeep_pick(generation, id, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 

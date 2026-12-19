@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use coverly_core::art::choices::SgdbGameRef;
+use coverly_core::art::choices::{kept_path, CHOICES_DIR};
 use coverly_core::cache::Cache;
 use coverly_core::catalog::{TitleNames, CATALOG_FILE};
 use coverly_core::dedupe::art::OfflineHttp;
@@ -18,6 +19,7 @@ use coverly_core::identify::hash::HashOutcome;
 use coverly_core::identify::names::parse_name;
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::identify::{Identifier, IdentifyOptions};
+use coverly_core::library::art_store::{self, ArtStoreError, KeptArt};
 use coverly_core::library::LibraryDb;
 use coverly_core::metadata::gather::{
     gather_offline, gather_online, store_gathered, GameKeys, GatherEnv, Gathered,
@@ -30,6 +32,7 @@ use coverly_core::metadata::{
     validate, FieldId, FieldRow, FieldValue, GameIdKind, GameRow, ResolvePrefs, SourceId,
 };
 use coverly_core::net::{PoliteHttp, UreqHttp};
+use coverly_core::profiles::Media;
 use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::systems::SystemDb;
 use serde::Serialize;
@@ -607,6 +610,165 @@ impl AppState {
         if let Err(e) = result {
             log::warn!("game {}: SteamGridDB id not saved: {e}", game.id);
         }
+    }
+}
+
+/// Per-game art in the library (tanda B B13, B17): every pick on a game
+/// of «Mi biblioteca» is also kept in the library's own store, so the
+/// sheet and an offline game still show it.
+impl AppState {
+    /// `art-store-full` before a pick when the entry is a library game and
+    /// the store is at its cap (nothing is written then).
+    pub(crate) fn art_store_room(&self, generation: u64, id: u32) -> Result<(), IpcError> {
+        let Ok((_, _)) = self.editable_game(generation, id) else {
+            return Ok(());
+        };
+        if art_store::store_used(self.library_dir()) >= self.art_store_cap {
+            return Err(IpcError::ArtStoreFull);
+        }
+        Ok(())
+    }
+
+    /// Keeps the image now chosen for `media` of entry `id` in the library
+    /// store and records it as the game's choice. `source` names where it
+    /// came from when no pin says it (`upload` for a file from disk, the
+    /// source of a searched image). Failures are logged: the pick stands.
+    pub(crate) fn keep_pick(&self, generation: u64, id: u32, media: Media, source: Option<&str>) {
+        let Ok((mut db, game)) = self.editable_game(generation, id) else {
+            return;
+        };
+        let Ok((session, local)) = self.entry_session(generation, id) else {
+            return;
+        };
+        let rom = session.entries[local as usize].rom.path.clone();
+        let cfg = self.fill_config();
+        let choices = self.read_choices();
+        let choice = source
+            .is_none()
+            .then(|| choices.get(&rom).and_then(|g| g.slots.get(&media)).cloned())
+            .flatten();
+        // The kept original (a slot the layout lacks, an animated image),
+        // else the file the layout holds now.
+        let kept = choice.as_ref().and_then(|c| {
+            let (sha1, ext) = (c.sha1.as_deref()?, c.ext.as_deref()?);
+            let path = kept_path(&cfg.overrides_dir.join(CHOICES_DIR), sha1, ext)?;
+            Some((path, ext.to_string()))
+        });
+        let file = kept.or_else(|| {
+            let path = crate::state::art_target(&session, local, media).ok()?;
+            let ext = path.extension()?.to_string_lossy().to_lowercase();
+            Some((path, ext))
+        });
+        let Some((path, ext)) = file else {
+            return;
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            log::warn!(
+                "game {}: the chosen {} could not be read",
+                game.id,
+                media.key()
+            );
+            return;
+        };
+        let ext = if ext == "jpeg" {
+            "jpg".to_string()
+        } else {
+            ext
+        };
+        let sha1 =
+            match art_store::keep_capped(self.library_dir(), &bytes, &ext, self.art_store_cap) {
+                Ok(sha1) => Some(sha1),
+                Err(ArtStoreError::Full) => {
+                    log::warn!("game {}: the library's art store is full", game.id);
+                    None
+                }
+                Err(e) => {
+                    log::warn!("game {}: chosen {} not kept: {e}", game.id, media.key());
+                    return;
+                }
+            };
+        let now = now_unix();
+        let source = match (&choice, source) {
+            (Some(c), None) => c.source.clone(),
+            (_, Some(s)) => s.to_string(),
+            (None, None) => "upload".to_string(),
+        };
+        let art = KeptArt {
+            slot: media,
+            ext: sha1.as_ref().map(|_| ext.clone()),
+            sha1,
+            source,
+            url: choice
+                .as_ref()
+                .map(|c| c.url.clone())
+                .filter(|u| !u.is_empty()),
+            asset_id: choice.as_ref().and_then(|c| c.asset_id),
+            author: choice.as_ref().and_then(|c| c.author.clone()),
+            style: choice.as_ref().and_then(|c| c.style.clone()),
+            size: coverly_core::image::probe_dimensions(&bytes)
+                .or_else(|| choice.as_ref().and_then(|c| c.size)),
+            animated: choice.as_ref().is_some_and(|c| c.animated),
+            chosen_at: Some(now),
+        };
+        if let Err(e) = db.choose_art(&game.id, &art, now) {
+            log::warn!("game {}: chosen {} not recorded: {e}", game.id, media.key());
+        }
+    }
+
+    /// «Quitar»: the game has no chosen image for `media` any more.
+    pub(crate) fn unkeep_pick(&self, generation: u64, id: u32, media: Media) {
+        let Ok((mut db, game)) = self.editable_game(generation, id) else {
+            return;
+        };
+        if let Err(e) = db.unchoose_art(&game.id, media) {
+            log::warn!(
+                "game {}: chosen {} not forgotten: {e}",
+                game.id,
+                media.key()
+            );
+        }
+    }
+
+    /// After «Deshacer» on a slot: the pin before it becomes the game's
+    /// choice again, or none.
+    pub(crate) fn rekeep_pick(&self, generation: u64, id: u32, media: Media) {
+        let Ok((session, local)) = self.entry_session(generation, id) else {
+            return;
+        };
+        let rom = session.entries[local as usize].rom.path.clone();
+        let pinned = self
+            .read_choices()
+            .get(&rom)
+            .is_some_and(|g| g.slots.contains_key(&media));
+        if pinned {
+            self.keep_pick(generation, id, media, None);
+        } else {
+            self.unkeep_pick(generation, id, media);
+        }
+    }
+
+    /// The image the library keeps for `media` of entry `id`, connected or
+    /// not (an offline game's kept art, B17).
+    pub fn read_kept_art(
+        &self,
+        generation: u64,
+        id: u32,
+        media: Media,
+    ) -> Result<Vec<u8>, IpcError> {
+        let open = self.open_library(generation)?;
+        let r = game_ref(&open, id)?;
+        let missing = || IpcError::NotFound(format!("no kept {}", media.key()));
+        let (db, game) = self.game_row(&r)?.ok_or_else(missing)?;
+        let art = db
+            .chosen_art(&game.id)?
+            .into_iter()
+            .find(|a| a.slot == media)
+            .ok_or_else(missing)?;
+        let (Some(sha1), Some(ext)) = (art.sha1.as_deref(), art.ext.as_deref()) else {
+            return Err(missing());
+        };
+        let path = art_store::path_of(self.library_dir(), sha1, ext).ok_or_else(missing)?;
+        std::fs::read(path).map_err(|_| missing())
     }
 }
 

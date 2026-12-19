@@ -139,6 +139,7 @@ pub fn run() {
             ipc::set_game_ext_id,
             ipc::revert_game_ext_id,
             ipc::open_ext_id,
+            ipc::read_kept_art,
             ipc::extras_list,
             ipc::extras_rename,
             ipc::extras_move,

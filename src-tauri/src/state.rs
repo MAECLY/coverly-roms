@@ -126,6 +126,8 @@ pub struct AppState {
     /// process, so two writers never drop each other's pin (nor sweep a
     /// kept image the other just stored).
     choices_lock: Mutex<()>,
+    /// Size cap of the library's own art store (tanda B B13).
+    pub(crate) art_store_cap: u64,
     searches: Mutex<Option<EntrySearch>>,
     credentials: Arc<dyn CredentialStore>,
     /// The source keys last read from `credentials`, so drawing thumbnails
@@ -265,7 +267,7 @@ fn absolute_root(session: &Session) -> Result<PathBuf, IpcError> {
 }
 
 /// Where the profile stores `media` for entry `id`.
-fn art_target(session: &Session, id: u32, media: Media) -> Result<PathBuf, IpcError> {
+pub(crate) fn art_target(session: &Session, id: u32, media: Media) -> Result<PathBuf, IpcError> {
     let entry = &session.entries[id as usize];
     let sys = &session.systems[entry.system as usize];
     let db = SystemDb::builtin();
@@ -458,6 +460,7 @@ impl AppState {
             jobs: JobManager::default(),
             picks: Mutex::new(None),
             choices_lock: Mutex::new(()),
+            art_store_cap: coverly_core::library::art_store::MAX_ART_STORE,
             searches: Mutex::new(None),
             credentials: Arc::new(MemoryStore::default()),
             keys: Mutex::new(KeyCache::default()),
@@ -502,6 +505,12 @@ impl AppState {
     /// The platform cache and data folders (never the job data folder).
     pub(crate) fn base_dirs(&self) -> (&Path, &Path) {
         (&self.base.cache_dir, &self.base.data_dir)
+    }
+
+    /// Caps the library's art store at `bytes` instead of 2 GiB (tests).
+    pub fn with_art_store_cap(mut self, bytes: u64) -> AppState {
+        self.art_store_cap = bytes;
+        self
     }
 
     /// Asks `list` for a title's newest version instead of nobody (tests).
@@ -1546,6 +1555,7 @@ impl AppState {
         candidate: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        self.art_store_room(generation, id)?;
         let mut plan = self.picked(generation, id, media)?;
         let kept = self.picked_kept(generation, id, media);
         let chosen = plan
@@ -1563,6 +1573,7 @@ impl AppState {
                 Ok(env.keep_candidate(&cfg.overrides_dir.join(CHOICES_DIR), &chosen)?)
             })?;
             self.update_choices(&cfg, |c| c.pin(&rom, media, choice))?;
+            self.keep_pick(generation, id, media, None);
             return self.refresh_entries(generation, &[id], &SystemDb::builtin());
         }
         plan.decide(&BTreeMap::from([(
@@ -1608,6 +1619,7 @@ impl AppState {
         if let Err(e) = self.update_choices(&cfg, |c| c.pin(&rom, media, choice)) {
             log::warn!("art choice not remembered: {e}");
         }
+        self.keep_pick(generation, id, media, None);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -1628,6 +1640,7 @@ impl AppState {
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let target = art_target(&session, local, media)?;
+        self.art_store_room(generation, id)?;
         let bytes = read_capped(file)?;
         let entry = &session.entries[local as usize];
         let sys = &session.systems[entry.system as usize];
@@ -1654,6 +1667,7 @@ impl AppState {
             &self.manual_options_for(&cfg, generation, id),
         )?;
         self.forget_choice(&cfg, &entry.rom.path, media);
+        self.keep_pick(generation, id, media, Some("upload"));
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -1678,6 +1692,7 @@ impl AppState {
             &self.manual_options_for(&cfg, generation, id),
         )?;
         self.forget_choice(&cfg, &session.entries[local as usize].rom.path, media);
+        self.unkeep_pick(generation, id, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -2497,6 +2512,7 @@ impl AppState {
         candidate: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        self.art_store_room(generation, id)?;
         let c = self.searched(generation, id, media, candidate)?;
         let target = art_target(&session, local, media)?;
         let root = absolute_root(&session)?;
@@ -2531,6 +2547,7 @@ impl AppState {
         // Another image is in the slot now: an older gallery pin must not
         // bring its image back on a later replacing fill.
         self.forget_choice(&cfg, &entry.rom.path, media);
+        self.keep_pick(generation, id, media, Some(&c.source));
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 

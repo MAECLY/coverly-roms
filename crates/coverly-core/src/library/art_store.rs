@@ -66,6 +66,11 @@ pub fn keep(library_dir: &Path, bytes: &[u8], ext: &str) -> Result<String, ArtSt
     keep_capped(library_dir, bytes, ext, MAX_ART_STORE)
 }
 
+/// Bytes the store of `library_dir` holds now.
+pub fn store_used(library_dir: &Path) -> u64 {
+    used(&library_dir.join(ART_DIR))
+}
+
 /// Bytes the store holds now.
 fn used(store: &Path) -> u64 {
     let Ok(shards) = fs::read_dir(store) else {

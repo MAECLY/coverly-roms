@@ -15,14 +15,15 @@ use coverly_core::fill::Endpoints;
 use coverly_core::identify::dat::parse_clrmamepro;
 use coverly_core::identify::sniff::fixtures;
 use coverly_core::metadata::{FieldId, FieldValue, GameIdKind, SourceId};
-use coverly_core::net::testing::MockServer;
+use coverly_core::net::testing::{png_bytes, MockServer};
 use coverly_core::net::NetConfig;
+use coverly_core::profiles::Media;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::FillConfig;
 use coverly_roms_lib::library::sheet::{GameSheetView, ReadonlyReason};
-use coverly_roms_lib::library::view::LibraryView;
+use coverly_roms_lib::library::view::{ArtMark, LibraryView};
 use coverly_roms_lib::state::{AppState, SgdbGamePick};
 use serde_json::json;
 use tempfile::TempDir;
@@ -470,4 +471,134 @@ fn steamgriddb_ext_id_sets_choice() {
     let choices = fs::read_to_string(f.base.join("data/art-choices.json")).unwrap();
     assert!(!choices.contains("5248"), "{choices}");
     assert!(f.server.requests().is_empty());
+}
+
+// --- Per-game art kept by the library (Task 16) ---
+
+/// A library on `ROMS` (Alpha) and `TinyExt/Arcade` (Delta), opened.
+fn two_locations(f: &Fx, st: &AppState) -> (LibraryView, PathBuf) {
+    let tiny = f.base.join("TinyExt");
+    write(&f.main(), "GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    write(
+        &tiny,
+        "Arcade/GBA/Delta (USA).gba",
+        &fixtures::gba_tagged(4),
+    );
+    f.resolver.mount(&tiny, "uuid:TINY");
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[f.main().display().to_string()],
+    )
+    .unwrap();
+    st.add_library_root(&tiny.join("Arcade").display().to_string())
+        .unwrap();
+    (st.open_my_library(&mut |_| {}).unwrap(), tiny)
+}
+
+fn pick_file(f: &Fx) -> PathBuf {
+    let file = f.base.join("pick.png");
+    fs::write(&file, png_bytes(300, 400)).unwrap();
+    file
+}
+
+#[test]
+fn chosen_art_survives_rename_and_rescan() {
+    let f = Fx::new();
+    let (st, view) = gamecube_library(&f);
+    st.set_entry_art_from_file(view.generation, 0, Media::Cover, &pick_file(&f))
+        .unwrap();
+    let sheet = st.game_sheet(view.generation, 0, 1).unwrap();
+    assert_eq!(sheet.kept_art.len(), 1);
+    assert_eq!(sheet.kept_art[0].slot, Media::Cover);
+    assert_eq!(sheet.kept_art[0].source, "upload");
+    assert_eq!(sheet.kept_art[0].size, Some((300, 400)));
+    assert!(sheet.kept_art[0].stored);
+    fs::rename(
+        f.main().join("GC/Test Game (USA).iso"),
+        f.main().join("GC/Renamed Game (USA).iso"),
+    )
+    .unwrap();
+    let location = view.locations[0].id.clone().unwrap();
+    let view = st
+        .refresh_location(view.generation, &location, &mut |_| {})
+        .unwrap();
+    let sheet = st.game_sheet(view.generation, 0, 2).unwrap();
+    assert_eq!(sheet.kept_art.len(), 1, "kept across the rename");
+    assert!(sheet.kept_art[0].stored);
+    // «Quitar» forgets it.
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    st.set_entry_art_from_file(view.generation, 0, Media::Cover, &pick_file(&f))
+        .unwrap();
+    st.remove_entry_art(view.generation, 0, Media::Cover)
+        .unwrap();
+    assert!(st
+        .game_sheet(view.generation, 0, 3)
+        .unwrap()
+        .kept_art
+        .is_empty());
+}
+
+#[test]
+fn offline_game_shows_kept_marks() {
+    let f = Fx::new();
+    let st = f.state();
+    let (view, tiny) = two_locations(&f, &st);
+    let delta = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    st.set_entry_art_from_file(view.generation, delta, Media::Cover, &pick_file(&f))
+        .unwrap();
+    f.resolver.unmount(&tiny);
+    fs::rename(&tiny, f.base.join("away")).unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let delta = view.entries.iter().find(|e| e.location == 1).unwrap();
+    assert_eq!(delta.art.cover, ArtMark::Kept);
+    assert_eq!(delta.art.screenshot, ArtMark::Unsupported);
+}
+
+#[test]
+fn read_kept_art_returns_bytes_for_offline_game() {
+    let f = Fx::new();
+    let st = f.state();
+    let (view, tiny) = two_locations(&f, &st);
+    let delta = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    st.set_entry_art_from_file(view.generation, delta, Media::Cover, &pick_file(&f))
+        .unwrap();
+    f.resolver.unmount(&tiny);
+    fs::rename(&tiny, f.base.join("away")).unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let delta = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    let bytes = st
+        .read_kept_art(view.generation, delta, Media::Cover)
+        .unwrap();
+    assert_eq!(
+        coverly_core::image::probe_dimensions(&bytes),
+        Some((300, 400))
+    );
+    assert!(matches!(
+        st.read_kept_art(view.generation, delta, Media::Logo),
+        Err(IpcError::NotFound(_))
+    ));
+}
+
+#[test]
+fn art_store_full_is_reported() {
+    let f = Fx::new();
+    let st = f.state().with_art_store_cap(0);
+    let (view, _) = two_locations(&f, &st);
+    assert_eq!(
+        st.set_entry_art_from_file(view.generation, 0, Media::Cover, &pick_file(&f))
+            .unwrap_err(),
+        IpcError::ArtStoreFull
+    );
+    let entry = view.entries.iter().find(|e| e.id == 0).unwrap();
+    assert!(!f
+        .main()
+        .join(&entry.rel_path)
+        .with_extension("png")
+        .exists());
+    assert!(st
+        .game_sheet(view.generation, 0, 1)
+        .unwrap()
+        .kept_art
+        .is_empty());
 }
