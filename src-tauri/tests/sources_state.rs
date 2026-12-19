@@ -220,3 +220,82 @@ fn sources_info_needs_come_from_the_integrations_registry() {
     );
     assert!(!ss.ready, "no account stored");
 }
+
+// --- IGDB with the person's own Twitch app (tanda B Task 17) ---
+
+fn igdb_state(server: &MockServer, store: Arc<MemoryStore>) -> (AppState, tempfile::TempDir) {
+    let (st, dir) = state(server, store);
+    let st = st.with_igdb_config(coverly_core::metadata::igdb::IgdbConfig {
+        base: server.url("/v4"),
+        token_url: server.url("/oauth2/token"),
+        ..Default::default()
+    });
+    (st, dir)
+}
+
+#[test]
+fn igdb_keys_round_trip_in_memory_store() {
+    let server = MockServer::start();
+    let store = Arc::new(MemoryStore::default());
+    let (st, _d) = igdb_state(&server, store.clone());
+    st.set_credential("igdb-client-id", "client-ABC").unwrap();
+    st.set_credential("igdb-client-secret", "secret-XYZ")
+        .unwrap();
+    assert_eq!(
+        store.get(CredentialKey::IgdbClientId).unwrap().unwrap(),
+        "client-ABC"
+    );
+    let status = serde_json::to_string(&st.credential_status()).unwrap();
+    assert!(status.contains("igdb-client-id"));
+    assert!(!status.contains("client-ABC") && !status.contains("secret-XYZ"));
+    st.clear_credential("igdb-client-secret").unwrap();
+    assert!(store
+        .get(CredentialKey::IgdbClientSecret)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn igdb_info_off_by_default() {
+    let server = MockServer::start();
+    let (st, _d) = igdb_state(&server, Arc::new(MemoryStore::default()));
+    assert!(!st.settings().sources.metadata.igdb);
+    // IGDB is a sheet source, never one of the art sources.
+    assert!(st.sources_info().iter().all(|s| s.id != "igdb"));
+    assert_eq!(st.test_source_key("igdb").unwrap(), KeyCheck::Missing);
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn test_igdb_key_uses_token_endpoint_only() {
+    let server = MockServer::start();
+    let (st, _d) = igdb_state(&server, Arc::new(MemoryStore::default()));
+    st.set_credential("igdb-client-id", "client-ABC").unwrap();
+    st.set_credential("igdb-client-secret", "secret-XYZ")
+        .unwrap();
+    server.serve_json(
+        "/oauth2/token",
+        r#"{"access_token":"tok-123","expires_in":5000000,"token_type":"bearer"}"#,
+    );
+    assert_eq!(st.test_source_key("igdb").unwrap(), KeyCheck::Ok);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].path, "/oauth2/token");
+    assert_eq!(requests[0].method, "POST");
+}
+
+#[test]
+fn secret_never_in_ipc_errors() {
+    let server = MockServer::start();
+    let (st, _d) = igdb_state(&server, Arc::new(MemoryStore::default()));
+    st.set_credential("igdb-client-id", "client-ABC").unwrap();
+    st.set_credential("igdb-client-secret", "secret-XYZ")
+        .unwrap();
+    server.mock("/oauth2/token", MockResponse::status(400));
+    let check = st.test_source_key("igdb").unwrap();
+    assert_eq!(check, KeyCheck::Invalid);
+    let json = serde_json::to_string(&check).unwrap();
+    assert!(!json.contains("secret-XYZ") && !json.contains("client-ABC"));
+    let err = st.test_source_key("nope").unwrap_err();
+    assert!(!format!("{err:?}").contains("secret-XYZ"));
+}

@@ -468,11 +468,12 @@ impl AppState {
             _ => None,
         };
         let igdb = match (&cfg.keys.igdb, cfg.settings.sources.metadata.igdb) {
-            (Some((client, secret)), true) => Some(IgdbSource::new(
+            (Some((client, secret)), true) => Some(IgdbSource::with_config(
                 &http,
                 &cache,
                 client.clone(),
                 secret.clone(),
+                self.igdb_config.clone(),
             )),
             _ => None,
         };

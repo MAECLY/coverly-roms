@@ -105,11 +105,12 @@ impl AppState {
             // A token request only (tanda B B10), never a game query.
             "igdb" => match (&cfg.keys.igdb, coverly_core::cache::Cache::in_memory()) {
                 (Some((id, secret)), Ok(cache)) => (
-                    coverly_core::metadata::igdb::IgdbSource::new(
+                    coverly_core::metadata::igdb::IgdbSource::with_config(
                         &http,
                         &cache,
                         id.clone(),
                         secret.clone(),
+                        self.igdb_config.clone(),
                     )
                     .check(),
                     None,

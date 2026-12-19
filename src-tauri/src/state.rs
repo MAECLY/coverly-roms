@@ -128,6 +128,8 @@ pub struct AppState {
     choices_lock: Mutex<()>,
     /// Size cap of the library's own art store (tanda B B13).
     pub(crate) art_store_cap: u64,
+    /// Where IGDB and its token are asked (tests point them elsewhere).
+    pub(crate) igdb_config: coverly_core::metadata::igdb::IgdbConfig,
     searches: Mutex<Option<EntrySearch>>,
     credentials: Arc<dyn CredentialStore>,
     /// The source keys last read from `credentials`, so drawing thumbnails
@@ -461,6 +463,7 @@ impl AppState {
             picks: Mutex::new(None),
             choices_lock: Mutex::new(()),
             art_store_cap: coverly_core::library::art_store::MAX_ART_STORE,
+            igdb_config: coverly_core::metadata::igdb::IgdbConfig::default(),
             searches: Mutex::new(None),
             credentials: Arc::new(MemoryStore::default()),
             keys: Mutex::new(KeyCache::default()),
@@ -505,6 +508,15 @@ impl AppState {
     /// The platform cache and data folders (never the job data folder).
     pub(crate) fn base_dirs(&self) -> (&Path, &Path) {
         (&self.base.cache_dir, &self.base.data_dir)
+    }
+
+    /// Asks IGDB and its token at `config` instead of the real hosts (tests).
+    pub fn with_igdb_config(
+        mut self,
+        config: coverly_core::metadata::igdb::IgdbConfig,
+    ) -> AppState {
+        self.igdb_config = config;
+        self
     }
 
     /// Caps the library's art store at `bytes` instead of 2 GiB (tests).
