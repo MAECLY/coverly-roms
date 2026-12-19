@@ -501,7 +501,13 @@ fn adding_a_folder_that_matches_an_offline_location_is_location_matches() {
 #[test]
 fn the_fresh_location_ends_with_roms() {
     let f = Fx::new();
-    assert!(f.state().default_fresh_location().ends_with("ROMs"));
+    let got = f.state().default_fresh_location();
+    // Exactly `Documents/ROMs` (capital R, lowercase s), compared by
+    // component so `ROMS` or `MyROMs` do not pass.
+    assert!(
+        std::path::Path::new(&got).ends_with(std::path::Path::new("Documents").join("ROMs")),
+        "{got}"
+    );
 }
 
 #[test]
