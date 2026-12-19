@@ -667,7 +667,7 @@ Onboarding «Ya tengo juegos» → summary → create → open library; onboardi
 |---|---|---|
 | R1 | The routing refactor touches ~45 commands; one missed `session.entries[id]` would index the wrong part | The old `Session` slot type disappears, so the compiler finds every call site; tests per part (first, last, folder mode) for each command family. |
 | R2 | Global ids built in many view builders | One `globalize` helper per view type, unit-tested; ids never leave a part unconverted (a debug assertion checks ranges). |
-| R3 | Journals store absolute paths: a drive back at another mount point cannot resume or undo in place | Detected and refused with `location-moved` (clear text); macOS and Linux usually remount at the same path. Rebasing journals is a follow-up (Q11), not done in A.2 because it touches the undo core. |
+| R3 | Journals store absolute paths: a drive back at another mount point cannot resume or undo in place | Detected and refused with `location-moved` (clear text); macOS and Linux usually remount at the same path. Rebasing journals is a follow-up (Q11), not done in A.2 because it touches the undo core. **Done for paused fill jobs in Part 3 (§29).** |
 | R4 | Event sources miss a change | The 5 s poll and the focus check (D35). |
 | R5 | A refresh while a paused job holds old sessions | Paused jobs keep their own `Arc<Session>`s and are addressed by job id; the refresh is queued while gathering or applying (D29). Tested. |
 | R6 | Dedupe parts change a large screen | Groups keep their shape plus `location`; the screen's selection logic is per group id, which stays unique. |
@@ -1015,3 +1015,7 @@ Rebind (only after 1–5), holding the job's lock, the job paused or planned:
 | R23 | Crash during the journal rewrite | Atomic rename: the old journal or the new one, never half. Memory is changed after the file. |
 | R24 | A string field that is not a path starts with the old root | Only absolute paths under the old root are rewritten; the journal's non-path strings are ids, dates, archive entry names and temp names, none absolute. |
 | R25 | The job resumes while a rebind runs | The rebind holds the job's lock and requires it paused or planned with no manual write running. |
+
+## 30. A missing folder at «Aplicar» on one location (owner answer, 2026-12-19)
+
+Unchanged by decision: a fill planned on **one** location is refused with `location-offline` when its folder is missing as «Aplicar» is pressed (`run_fill` checks the only place first; there is nothing else to run, so no pause and no «Continuar sin {disco}»); a fill on **several** locations starts and pauses on the part whose folder is missing when its turn comes (D54). Documented in [`docs/04-architecture/desktop-app.md`](../../04-architecture/desktop-app.md). A one-location job whose drive came back at another mount point is rebound at «Aplicar» the same way as at «Reanudar» (§29).
