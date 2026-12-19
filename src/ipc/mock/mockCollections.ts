@@ -84,6 +84,8 @@ export function createMockCollections(
   let nextId = 1;
   let nextUndo = 1;
   const undo = new Map<number, State>();
+  /** Files a mock export wrote (an existing one is never replaced). */
+  const written = new Set<string>();
   const previews = new Map<
     string,
     { at: number; preview: ImportPreviewView }
@@ -472,12 +474,31 @@ export function createMockCollections(
           else games += 1;
         }
       }
+      // Like Rust: a file already written is kept; the export takes the
+      // first free «name (n).ext».
+      let renamed = 0;
+      const out = [...new Set(files)].map((f) => {
+        if (!written.has(f)) {
+          written.add(f);
+          return f;
+        }
+        renamed += 1;
+        const dot = f.lastIndexOf('.');
+        let n = 2;
+        let next = `${f.slice(0, dot)} (${n})${f.slice(dot)}`;
+        while (written.has(next)) {
+          n += 1;
+          next = `${f.slice(0, dot)} (${n})${f.slice(dot)}`;
+        }
+        written.add(next);
+        return next;
+      });
       return {
-        files: [...new Set(files)],
+        files: out,
         games,
         skipped_offline: offline,
         skipped_no_folder: 0,
-        renamed: 0,
+        renamed,
       };
     },
     async previewCollectionImport(path, format) {
