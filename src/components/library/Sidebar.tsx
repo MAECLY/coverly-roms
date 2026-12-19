@@ -68,7 +68,9 @@ function useTabRoom(deps: readonly unknown[]) {
       const widths: Record<string, number> = {};
       let more = 0;
       for (const el of Array.from(m.children) as HTMLElement[]) {
-        const w = Math.ceil(el.getBoundingClientRect().width);
+        // `scrollWidth` (whole pixels, rounded): one more keeps a label
+        // that measures 60.5 from being cut by half a pixel.
+        const w = el.scrollWidth > 0 ? el.scrollWidth + 1 : 0;
         if (el.dataset.tabMeasure) widths[el.dataset.tabMeasure] = w;
         else if (el.dataset.moreMeasure !== undefined) more = w;
       }

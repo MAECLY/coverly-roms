@@ -176,19 +176,21 @@ describe('Sidebar locations (library A.2 D46)', () => {
       all: 34,
     };
     function room(row: number) {
+      // Labels report their natural width as `scrollWidth`; the row its
+      // box. A width of 0 (jsdom, a uniform layout stub) means unmeasured.
+      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(
+        function (this: HTMLElement) {
+          const d = this.dataset;
+          if (d.tabMeasure !== undefined) return (label[d.tabMeasure] ?? 0) - 1;
+          if (d.moreMeasure !== undefined) return 55;
+          return 0;
+        },
+      );
       vi.spyOn(
         HTMLElement.prototype,
         'getBoundingClientRect',
       ).mockImplementation(function (this: HTMLElement) {
-        const d = this.dataset;
-        const width =
-          d.tabMeasure !== undefined
-            ? (label[d.tabMeasure] ?? 0)
-            : d.moreMeasure !== undefined
-              ? 56
-              : d.tabRow !== undefined
-                ? row
-                : 0;
+        const width = this.dataset.tabRow !== undefined ? row : 0;
         return {
           width,
           height: 32,
