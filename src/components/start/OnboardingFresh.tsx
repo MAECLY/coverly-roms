@@ -218,9 +218,27 @@ export function OnboardingFresh({
                 className="w-56 pl-8"
               />
             </div>
-            <Button type="button" variant="ghost" onClick={chooseVisible}>
-              {t('onboard.fresh.all')}
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={visible.length === 0}
+              onClick={chooseVisible}
+            >
+              {query.trim()
+                ? t('onboard.fresh.allVisible', {
+                    n: n.format(visible.length),
+                  })
+                : t('onboard.fresh.all')}
             </Button>
+            {picked.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setPicked([])}
+              >
+                {t('onboard.fresh.none')}
+              </Button>
+            )}
           </div>
         </div>
         <div className="flex max-h-[18rem] flex-col gap-3 overflow-auto rounded-md border border-cr-border px-4 py-3">
@@ -231,12 +249,20 @@ export function OnboardingFresh({
               aria-labelledby={`${id}-${family}`}
               className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4"
             >
-              <p
-                id={`${id}-${family}`}
-                className="m-0 pt-0.5 text-caption font-semibold text-cr-text-secondary"
-              >
-                {t(`onboard.family.${family}`)}
-              </p>
+              <div className="flex flex-col gap-0.5 pt-0.5">
+                <p
+                  id={`${id}-${family}`}
+                  className="m-0 text-caption font-semibold text-cr-text-secondary"
+                >
+                  {t(`onboard.family.${family}`)}
+                </p>
+                {family === 'engine' && (
+                  // «Motores» is jargon: a hint with games people know.
+                  <p className="m-0 text-caption text-cr-text-secondary">
+                    {t('onboard.familyHint.engine')}
+                  </p>
+                )}
+              </div>
               <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1.5 p-0">
                 {list.map((s) => (
                   <li key={s.id} className="flex items-center gap-1.5">

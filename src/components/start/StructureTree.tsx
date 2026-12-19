@@ -18,12 +18,12 @@ export interface StructureTreeProps {
 export function StructureTree({ picked, systems }: StructureTreeProps) {
   const t = useT();
   const id = useId();
-  const { modern, retro, retroExt } = treeSystems(picked, systems);
+  const { modern, modernExt, retro, retroExt } = treeSystems(picked, systems);
   const game = t('onboard.fresh.tree.game');
   const rows: [depth: number, path: string, note?: string][] = [
     [0, `${modern}/`],
     [1, `${game}/`, t('onboard.fresh.tree.folder')],
-    [2, `${game}.pkg`, t('onboard.fresh.tree.base')],
+    [2, `${game}.${modernExt}`, t('onboard.fresh.tree.base')],
     [2, 'Updates/', t('onboard.fresh.tree.updates')],
     [2, 'DLC/', t('onboard.fresh.tree.dlc')],
     [2, 'Mods/  Cheats/', t('onboard.fresh.tree.mods')],

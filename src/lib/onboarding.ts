@@ -57,16 +57,27 @@ export const GAME_FOLDER_SYSTEMS: ReadonlySet<string> = new Set([
 export function treeSystems(
   picked: readonly string[],
   all: readonly SystemInfo[],
-): { modern: string; retro: string; retroExt: string } {
+): { modern: string; modernExt: string; retro: string; retroExt: string } {
   const name = (id: string) => all.find((s) => s.id === id)?.name ?? id;
   const modern = picked.find((id) => GAME_FOLDER_SYSTEMS.has(id)) ?? 'ps4';
   const retro = picked.find((id) => !GAME_FOLDER_SYSTEMS.has(id)) ?? 'snes';
   return {
     modern: name(modern),
+    modernExt: MODERN_EXT[modern] ?? 'pkg',
     retro: name(retro),
     retroExt: RETRO_EXT[retro] ?? 'zip',
   };
 }
+
+/** A typical file extension of a game-folder system's base game. */
+const MODERN_EXT: Readonly<Record<string, string>> = {
+  ps3: 'pkg',
+  ps4: 'pkg',
+  ps5: 'pkg',
+  psvita: 'vpk',
+  switch: 'nsp',
+  wiiu: 'wua',
+};
 
 /** A typical file extension of a retro system's game, for the tree. */
 const RETRO_EXT: Readonly<Record<string, string>> = {

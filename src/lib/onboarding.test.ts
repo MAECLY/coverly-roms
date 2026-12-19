@@ -29,6 +29,7 @@ describe('onboarding helpers', () => {
   it('tree_defaults_to_ps4_and_snes', () => {
     expect(treeSystems([], ALL)).toEqual({
       modern: 'PlayStation 4',
+      modernExt: 'pkg',
       retro: 'Super Nintendo',
       retroExt: 'sfc',
     });
@@ -37,6 +38,7 @@ describe('onboarding helpers', () => {
   it('tree_uses_the_first_picked_of_each_kind', () => {
     expect(treeSystems(['megadrive', 'switch', 'snes'], ALL)).toEqual({
       modern: 'Nintendo Switch',
+      modernExt: 'nsp',
       retro: 'Mega Drive',
       retroExt: 'md',
     });
