@@ -73,8 +73,10 @@ import type {
   UpdateProgress,
   Volume,
   LocationsEvent,
+  PathCheck,
   ProbeView,
   StructureHome,
+  StructureUndo,
 } from './types';
 
 export const SCAN_PROGRESS_EVENT = 'library-scan-progress';
@@ -198,6 +200,10 @@ export function createTauriBackend(): Backend {
       call<LibraryHome>('add_library_location', { path }),
     updateLocationPath: (id, path) =>
       call<LibraryHome>('update_location_path', { id, path }),
+    checkLocationPath: (id, path) =>
+      call<PathCheck>('check_location_path', { id, path }),
+    undoLibraryStructure: (job) =>
+      call<StructureUndo>('undo_library_structure', { job }),
     defaultFreshLocation: () => call<string>('default_fresh_location'),
     libraryBackups: () => call<LibraryBackup[]>('library_backups'),
     restoreLibraryBackup: (name) =>
@@ -372,6 +378,7 @@ export function createTauriBackend(): Backend {
       call<JobView>('decide_fill', { job, decisions }),
     runFill: (job) => call<JobView>('run_fill', { job }),
     resumeFill: (job) => call<JobView>('resume_fill', { job }),
+    skipFillLocation: (job) => call<JobView>('skip_fill_location', { job }),
     cancelFill: (job) => call<JobView>('cancel_fill', { job }),
     candidateArt: (job, index, candidate) =>
       image('candidate_art', { job, index, candidate }),

@@ -178,6 +178,7 @@ fn plan_of(env: &Env, mut items: Vec<OrganizeItem>, mode: TransferMode) -> Organ
 fn apply(env: &Env, plan: &OrganizePlan, trash: &dyn TrashBackend) -> OrganizeReport {
     let progress = |_| {};
     let aenv = ApplyEnv {
+        volume_lost: None,
         tag: Default::default(),
         overrides_dir: None,
         data_dir: &env.data,

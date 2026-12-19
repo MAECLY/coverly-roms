@@ -43,6 +43,9 @@ interface JobStore {
   decide(decisions: DecisionIn[]): Promise<boolean>;
   run(): Promise<boolean>;
   resume(): Promise<boolean>;
+  /** «Continuar sin {disco}» (library A.2 D54): the paused location's
+   * part is left undone and the job goes on with the next ones. */
+  skipLocation(): Promise<boolean>;
   cancel(): Promise<boolean>;
   undoLast(generation: number): Promise<boolean>;
   loadHistory(): Promise<void>;
@@ -78,7 +81,26 @@ export const useJobStore = create<JobStore>()((set, get) => {
   }
   function onChanged(view: JobView) {
     events += 1;
+    const before = get().job;
     accept(view);
+    if (
+      view.state === 'done' &&
+      before?.id === view.id &&
+      before.state !== 'done'
+    )
+      refreshWritten(view);
+  }
+  /** A job that ran on an older generation (the view was refreshed while
+   * it was paused) wrote art the open view has not seen: its locations
+   * are read again (library A.2 R16, F10). */
+  function refreshWritten(view: JobView) {
+    const lib = useLibraryStore.getState();
+    const open = lib.view;
+    if (!open?.library || open.generation === view.generation) return;
+    for (const id of view.locations_written) {
+      const loc = open.locations.find((l) => l.id === id);
+      if (loc?.state === 'online') void lib.refreshLocation(id);
+    }
   }
   function jobId(job: JobView | null): number {
     if (!job) throw new BackendError('no-job');
@@ -160,6 +182,7 @@ export const useJobStore = create<JobStore>()((set, get) => {
     decide: (decisions) => act((b, job) => b.decideFill(jobId(job), decisions)),
     run: () => act((b, job) => b.runFill(jobId(job))),
     resume: () => act((b, job) => b.resumeFill(jobId(job))),
+    skipLocation: () => act((b, job) => b.skipFillLocation(jobId(job))),
     cancel: () => act((b, job) => b.cancelFill(jobId(job))),
     async undoLast(generation) {
       set({ pending: true, error: null });

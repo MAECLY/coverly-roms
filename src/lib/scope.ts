@@ -16,7 +16,11 @@ export type Scope =
   | { kind: 'all' }
   | { kind: 'orphans' }
   | { kind: 'system'; system: number }
-  | { kind: 'folder'; path: string }
+  /** A folder subtree; `location` pins it to one library location (the
+   * same folder on two drives is two folders, library A.2 F21). */
+  | { kind: 'folder'; path: string; location?: number }
+  /** One library location (library A.2 D46). */
+  | { kind: 'location'; location: number }
   | { kind: 'date'; bucket: DateBucket };
 
 const DAY = 86_400;
@@ -38,11 +42,15 @@ export function inScope(e: EntryView, scope: Scope, now: number): boolean {
     case 'system':
       return e.system === scope.system;
     case 'folder':
+      if (scope.location !== undefined && (e.location ?? 0) !== scope.location)
+        return false;
       return (
         scope.path === '' ||
         e.dir === scope.path ||
         e.dir.startsWith(`${scope.path}/`)
       );
+    case 'location':
+      return (e.location ?? 0) === scope.location;
     case 'date':
       return dateBucket(e.mtime, now) === scope.bucket;
   }

@@ -8,7 +8,7 @@ import { create } from 'zustand';
 
 import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
-import type { LibraryHome } from '@/ipc/types';
+import type { LibraryHome, PathCheck, StructureUndo } from '@/ipc/types';
 
 import { useLibraryStore } from './libraryStore';
 
@@ -24,9 +24,26 @@ interface MyLibraryState {
   systemNames: Readonly<Record<string, string>>;
   load(): Promise<void>;
   create(name: string, layout: string, roots: string[]): Promise<boolean>;
+  /** «Empiezo de cero» (A.2 D51): the system folders, then the library;
+   * answers the structure job to undo, null when refused (in `error`). */
+  createFresh(
+    name: string,
+    layout: string,
+    location: string,
+    systems: string[],
+  ): Promise<string | null>;
+  /** «Deshacer las carpetas creadas»: empty folders go, the rest stay. */
+  undoStructure(job: string): Promise<StructureUndo | null>;
   addRoot(path: string): Promise<boolean>;
   removeRoot(id: string): Promise<boolean>;
-  locate(id: string, path: string): Promise<boolean>;
+  /** What «Actualizar ruta» would check at `path` (throws its refusal;
+   * nothing is written, library A.2 D48). */
+  checkPath(id: string, path: string): Promise<PathCheck>;
+  /** Points location `id` at `path` (after the check). */
+  updatePath(id: string, path: string): Promise<boolean>;
+  /** «Añadir ubicación…»: `location-matches` stays in `error` with the
+   * offline location's name when the folder is one already known. */
+  addLocation(path: string): Promise<boolean>;
   pick(id: string, path: string): Promise<boolean>;
   /** Opens a root in the library screen. */
   openRoot(id: string): Promise<void>;
@@ -92,9 +109,37 @@ export const useMyLibraryStore = create<MyLibraryState>()((set, get) => {
       if (ok) void get().load();
       return ok;
     },
+    async createFresh(name, layout, location, systems) {
+      let job: string | null = null;
+      const ok = await change(async (b) => {
+        const made = await b.createLibraryStructure(
+          name,
+          layout,
+          location,
+          systems,
+        );
+        job = made.job;
+        return made.home;
+      });
+      if (ok) void get().load();
+      return ok ? job : null;
+    },
+    async undoStructure(job) {
+      try {
+        const undone = await (await getBackend()).undoLibraryStructure(job);
+        set({ error: null });
+        return undone;
+      } catch (e) {
+        set({ error: toBackendError(e) });
+        return null;
+      }
+    },
     addRoot: (path) => change((b) => b.addLibraryRoot(path)),
     removeRoot: (id) => change((b) => b.removeLibraryRoot(id)),
-    locate: (id, path) => change((b) => b.locateLibraryRoot(id, path)),
+    checkPath: async (id, path) =>
+      (await getBackend()).checkLocationPath(id, path),
+    updatePath: (id, path) => change((b) => b.updateLocationPath(id, path)),
+    addLocation: (path) => change((b) => b.addLibraryLocation(path)),
     pick: (id, path) => change((b) => b.pickLibraryRoot(id, path)),
     async openRoot(id) {
       const root = get().home?.roots.find((r) => r.id === id);

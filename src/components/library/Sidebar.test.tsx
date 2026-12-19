@@ -7,6 +7,7 @@ import { addonViewsLibrary } from '@/ipc/mock/addonViewsFixture';
 import { generateLibrary } from '@/ipc/mock/fixture';
 import { buildGames } from '@/lib/games';
 import { useViewStore } from '@/stores/viewStore';
+import { twoLocationView } from '@/test/twoLocations';
 
 import { Sidebar } from './Sidebar';
 
@@ -94,3 +95,73 @@ describe('Sidebar', () => {
 function escape(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+describe('Sidebar locations (library A.2 D46)', () => {
+  afterEach(() => useViewStore.getState().reset());
+  const two = twoLocationView();
+  const twoGames = buildGames(two.entries, {});
+
+  it('zero_game_systems_listed_in_library_mode_only', async () => {
+    // An empty JAGUAR/ folder, as «Empiezo de cero» leaves it (A.2 D52).
+    const empty = {
+      ...two.systems[0]!,
+      index: two.systems.length,
+      folder: 'JAGUAR',
+      name: 'Atari Jaguar',
+      system_id: 'jaguar',
+      roms: 0,
+    };
+    const lib = { ...two, systems: [...two.systems, empty] };
+    const { unmount } = sidebar('es', lib, twoGames);
+    await userEvent.click(screen.getByRole('tab', { name: 'Sistemas' }));
+    const row = screen.getByRole('button', { name: /^Atari Jaguar/ });
+    expect(row).toHaveTextContent('0');
+    expect(row.className).toContain('text-cr-text-secondary');
+    unmount();
+    // A plain folder is not a library: nothing to fill there.
+    const { library: _l, ...folder } = lib;
+    sidebar('es', folder, twoGames);
+    await userEvent.click(screen.getByRole('tab', { name: 'Sistemas' }));
+    expect(screen.queryByRole('button', { name: /^Atari Jaguar/ })).toBeNull();
+  });
+
+  it('locations_tab_only_with_two_locations', () => {
+    const { unmount } = sidebar('es');
+    expect(screen.queryByRole('tab', { name: 'Ubicaciones' })).toBeNull();
+    unmount();
+    sidebar('es', two, twoGames);
+    expect(screen.getByRole('tab', { name: 'Ubicaciones' })).toBeVisible();
+  });
+
+  it('offline_location_row_is_muted_with_unplug_and_label', async () => {
+    sidebar('es', two, twoGames);
+    await userEvent.click(screen.getByRole('tab', { name: 'Ubicaciones' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Ubicaciones' });
+    const tiny = within(panel).getByRole('button', { name: /^TinyExt/ });
+    expect(tiny).toHaveTextContent('No conectada');
+    expect(tiny).toHaveAttribute(
+      'aria-description',
+      'En TinyExt, que no está conectada',
+    );
+    expect(tiny.className).toContain('text-cr-text-secondary');
+    const main = within(panel).getByRole('button', { name: /^Macintosh HD/ });
+    expect(main).not.toHaveAttribute('aria-description');
+    await userEvent.click(tiny);
+    expect(useViewStore.getState().scope).toEqual({
+      kind: 'location',
+      location: 1,
+    });
+  });
+
+  it('folders start with the locations as first level', async () => {
+    sidebar('es', two, twoGames);
+    await userEvent.click(screen.getByRole('tab', { name: 'Carpetas' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Carpetas' });
+    expect(
+      within(panel).getByRole('button', { name: /^Macintosh HD/ }),
+    ).toBeVisible();
+    expect(
+      within(panel).getByRole('button', { name: /^TinyExt/ }),
+    ).toBeVisible();
+  });
+});

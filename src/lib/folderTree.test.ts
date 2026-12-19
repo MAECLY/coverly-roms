@@ -130,3 +130,30 @@ describe('game nodes (addon views §8.5)', () => {
     expect(revs[0]).toMatchObject({ kind: 'revision', isDefault: true });
   });
 });
+
+describe('buildFolderTree by location (library A.2 F21)', () => {
+  it('locations_are_the_first_level_with_two_locations', () => {
+    const tree = buildFolderTree(
+      [
+        { dir: 'PS4/Game', location: 0 },
+        { dir: 'PS4/Game', location: 1 },
+        { dir: 'GBA', location: 1 },
+      ],
+      { byLocation: true, labels: ['Macintosh HD', 'TinyExt'] },
+    );
+    expect(tree.count).toBe(3);
+    expect(
+      tree.children.map((c) => [c.name, c.count, c.isLocation, c.key]),
+    ).toEqual([
+      ['Macintosh HD', 1, true, '0:'],
+      ['TinyExt', 2, true, '1:'],
+    ]);
+    const tiny = tree.children[1]!;
+    expect(tiny.children.map((c) => [c.path, c.key, c.location])).toEqual([
+      ['GBA', '1:GBA', 1],
+      ['PS4', '1:PS4', 1],
+    ]);
+    // The same folder on both drives is two nodes.
+    expect(tree.children[0]!.children[0]!.children[0]!.key).toBe('0:PS4/Game');
+  });
+});

@@ -882,6 +882,7 @@ mod apply {
             apply_organize(
                 &plan,
                 &ApplyEnv {
+                    volume_lost: None,
                     tag: Default::default(),
                     overrides_dir: None,
                     data_dir: self.data.path(),
@@ -984,6 +985,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                volume_lost: None,
                 tag: Default::default(),
                 overrides_dir: None,
                 data_dir: data.path(),
@@ -1097,6 +1099,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                volume_lost: None,
                 tag: Default::default(),
                 overrides_dir: None,
                 data_dir: fx.data.path(),
@@ -1213,6 +1216,7 @@ mod apply {
         let plan = fx.plan();
         assert!(item(&plan, "z theme.pkg").moves_in(), "{plan:#?}");
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: fx.data.path(),
@@ -1273,6 +1277,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                volume_lost: None,
                 tag: Default::default(),
                 overrides_dir: None,
                 data_dir: fx.data.path(),

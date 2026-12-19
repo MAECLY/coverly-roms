@@ -673,6 +673,7 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
     });
     let trash = process_trash();
     let apply_env = ApplyEnv {
+        volume_lost: None,
         tag: coverly_core::write::JournalTag {
             group: None,
             location: Some(coverly_core::write::LocationTag {

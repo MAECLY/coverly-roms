@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   ChevronLeft,
   Copy,
   FileText,
@@ -10,14 +11,21 @@ import {
   SlidersHorizontal,
   Unplug,
 } from 'lucide-react';
-import type { RefObject } from 'react';
+import { useContext, useMemo, type RefObject } from 'react';
 
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Kbd } from '@/components/ui/kbd';
 import { Spinner } from '@/components/ui/spinner';
+import { LocaleContext } from '@/i18n/core';
 import { useT, type TFunction } from '@/i18n/useT';
 import type { LibraryView } from '@/ipc/types';
 import { activeFilterCount } from '@/lib/filters';
@@ -30,7 +38,7 @@ import { useViewStore } from '@/stores/viewStore';
 import { Tip } from './Tip';
 import { ViewOptions } from './ViewOptions';
 import { ViewSwitcher } from './ViewSwitcher';
-import { looseFilesRoot, viewOffline } from '@/lib/locations';
+import { looseFilesLocations, viewOffline } from '@/lib/locations';
 
 export function Toolbar({
   view,
@@ -49,14 +57,18 @@ export function Toolbar({
   onFill(): void;
   onJobs(): void;
   onReports(): void;
-  /** Sorts the ROMs lying outside any system folder (spec §4.5). */
-  onOrganizeLoose(): void;
+  /** Sorts the ROMs lying outside any system folder (spec §4.5), from
+   * `root`: a location with loose files (library A.2 D58). */
+  onOrganizeLoose(root: string): void;
   /** Opens the duplicates screen for this library (spec §4). */
   onDuplicates(): void;
   /** Imports a folder into this library root (library spec §8.5). */
   onImport?(): void;
 }) {
   const t = useT();
+  const locale = useContext(LocaleContext);
+  const n = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const loose = looseFilesLocations(view);
   const awayCount = view.library
     ? view.locations.filter((l) => l.state !== 'online').length
     : 0;
@@ -188,13 +200,46 @@ export function Toolbar({
           </Button>
         </Tip>
       )}
-      {looseFilesRoot(view) !== null && (
+      {loose.length === 1 && (
         <Tip content={t('library.organizeLoose')}>
-          <Button variant="outline" onClick={onOrganizeLoose}>
+          <Button
+            variant="outline"
+            onClick={() => onOrganizeLoose(loose[0]!.path)}
+          >
             <FolderTree aria-hidden className="toolbar-icon" />
             <span className="toolbar-label">{t('library.organizeLoose')}</span>
           </Button>
         </Tip>
+      )}
+      {loose.length >= 2 && (
+        // One entry per connected location with loose files (A.2 D58).
+        <DropdownMenu>
+          <Tip content={t('library.organizeLoose')}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline">
+                <FolderTree aria-hidden className="toolbar-icon" />
+                <span className="toolbar-label">
+                  {t('library.organizeLoose')}
+                </span>
+                <ChevronDown aria-hidden className="toolbar-icon" />
+              </Button>
+            </DropdownMenuTrigger>
+          </Tip>
+          <DropdownMenuContent align="end">
+            {loose.map((l) => (
+              <DropdownMenuItem
+                key={l.path}
+                onSelect={() => onOrganizeLoose(l.path)}
+                className="justify-between gap-6"
+              >
+                <span>{t('organize.looseIn', { location: l.label })}</span>
+                <span className="tabular-nums text-cr-text-secondary">
+                  {t('organize.looseInCount', { n: n.format(l.count) })}
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       <Tip content={needsVolume ?? dupLabel}>
         <Button

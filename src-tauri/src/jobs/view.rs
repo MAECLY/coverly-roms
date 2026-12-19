@@ -54,6 +54,42 @@ pub struct PauseView {
     pub phase: Phase,
     pub kind: PauseKind,
     pub detail: String,
+    /// The library location whose drive is not there (a `volume` pause of
+    /// a location, library A.2 D54).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<PauseLocationView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PauseLocationView {
+    pub id: String,
+    pub label: String,
+}
+
+/// A part of a fill job (one location) and where it stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct JobLocationView {
+    /// The library location id; `None` in folder mode.
+    pub id: Option<String>,
+    pub label: String,
+    pub state: PartStateView,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PartStateView {
+    Pending,
+    Done,
+    Paused,
+    Skipped,
+}
+
+/// A location left out of the plan because it is not connected.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OfflineView {
+    pub id: String,
+    pub label: String,
+    pub entries: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -69,6 +105,8 @@ pub struct PlanSummaryView {
     pub totals: Counts,
     pub per_system: Vec<SystemCountsView>,
     pub warnings: Vec<String>,
+    /// Locations not planned because they are not connected (A.2 D53).
+    pub offline: Vec<OfflineView>,
 }
 
 impl PlanSummaryView {
@@ -86,7 +124,44 @@ impl PlanSummaryView {
                 })
                 .collect(),
             warnings: plan.warnings.clone(),
+            offline: Vec::new(),
         }
+    }
+
+    /// The parts' plans as one: totals summed, systems merged by folder
+    /// name in first-seen order, warnings one after another.
+    pub fn merge(parts: &[&Plan], offline: &[crate::jobs::OfflineSkip]) -> PlanSummaryView {
+        let mut out = PlanSummaryView {
+            totals: Counts::default(),
+            per_system: Vec::new(),
+            warnings: Vec::new(),
+            offline: offline
+                .iter()
+                .map(|o| OfflineView {
+                    id: o.id.clone(),
+                    label: o.label.clone(),
+                    entries: o.entries,
+                })
+                .collect(),
+        };
+        for plan in parts {
+            let one = PlanSummaryView::of(plan);
+            out.totals.auto += one.totals.auto;
+            out.totals.review += one.totals.review;
+            out.totals.none += one.totals.none;
+            for sys in one.per_system {
+                match out.per_system.iter_mut().find(|s| s.folder == sys.folder) {
+                    Some(s) => {
+                        s.auto += sys.auto;
+                        s.review += sys.review;
+                        s.none += sys.none;
+                    }
+                    None => out.per_system.push(sys),
+                }
+            }
+            out.warnings.extend(one.warnings);
+        }
+        out
     }
 }
 
@@ -109,6 +184,26 @@ impl JobTotalsView {
             failed: r.failed,
         }
     }
+
+    /// The parts' totals added up.
+    pub fn sum(parts: &[JobTotalsView]) -> JobTotalsView {
+        parts.iter().fold(
+            JobTotalsView {
+                filled: 0,
+                replaced: 0,
+                skipped: 0,
+                no_art: 0,
+                failed: 0,
+            },
+            |a, b| JobTotalsView {
+                filled: a.filled + b.filled,
+                replaced: a.replaced + b.replaced,
+                skipped: a.skipped + b.skipped,
+                no_art: a.no_art + b.no_art,
+                failed: a.failed + b.failed,
+            },
+        )
+    }
 }
 
 /// The current job, as the webview sees it.
@@ -125,8 +220,13 @@ pub struct JobView {
     pub decided: usize,
     /// Review items decided as skip: decided, but not written.
     pub skipped: usize,
-    /// The journal id, once something was written.
-    pub journal: Option<String>,
+    /// The journal of each part that wrote (one per location).
+    pub journals: Vec<String>,
+    /// The job's parts, one per location, in order.
+    pub locations: Vec<JobLocationView>,
+    /// Locations the job wrote art to (the webview refreshes them when
+    /// the job ends and its library was reopened meanwhile).
+    pub locations_written: Vec<String>,
     pub result: Option<JobTotalsView>,
     pub error: Option<String>,
 }
@@ -409,12 +509,30 @@ pub struct JobHistoryView {
     /// part D P-1); absent for every other kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
+    /// The job group (one fill across locations writes one journal per
+    /// location under one group, library A.2 D55).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The library location the journal wrote to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<HistoryLocationView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HistoryLocationView {
+    pub id: String,
+    pub label: String,
 }
 
 impl From<JobSummary> for JobHistoryView {
     fn from(s: JobSummary) -> Self {
         JobHistoryView {
             game: None,
+            group: s.group.clone(),
+            location: s.location.as_ref().map(|l| HistoryLocationView {
+                id: l.root_id.clone(),
+                label: String::new(),
+            }),
             job: s.job,
             root: s.root.display().to_string(),
             created_at: s.created_at,

@@ -53,7 +53,6 @@
       "main": "Main",
       "offline": "Not connected",
       "missing": "Not found",
-      "locate": "Locate…",
       "ambiguous": "Two identical drives: pick one",
       "shelfMore": "+{n} systems",
       "spine": "{system}: {n} games",
@@ -496,7 +495,20 @@
     "locationsAway": "{count} locations, {away} not connected",
     "needsVolumeArt": "Connect {volume} to see and filter art.",
     "root": "Library folder",
-    "import": "Import…"
+    "import": "Import…",
+    "filter": {
+      "location": "Location"
+    },
+    "locationOffline": "Not connected",
+    "updatePath": "Update path…",
+    "updatePathOf": "Update path of {volume}…",
+    "emptySystem": {
+      "title": "No {system} games yet",
+      "libraryTitle": "No games in your library yet",
+      "body": "Drag your files here or use “Import…”. They're copied into your library; the originals stay as they are.",
+      "drop": "Drop to import",
+      "import": "Import…"
+    }
   },
   "footer": {
     "version": "Version {version}",
@@ -626,7 +638,6 @@
     "location-online": "That location is already connected; its path doesn't need updating.",
     "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
     "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
-    "mixed-locations": "Choose games from one location at a time.",
     "structure-exists": "That folder already has files. Pick an empty one or use “I already have games”.",
     "unknown": "Unexpected error: {detail}",
     "field": {
@@ -653,7 +664,9 @@
     "thumb": {
       "cover": "Cover",
       "wide": "Wide cover"
-    }
+    },
+    "locations": "Locations",
+    "allLocations": "All"
   },
   "date": {
     "week": "This week",
@@ -1046,7 +1059,8 @@
       "missingOther": "Other art missing",
       "complete": "Complete",
       "root": "{system} (root)",
-      "noRegion": "No region"
+      "noRegion": "No region",
+      "location": "Location"
     },
     "groupCount": "{group}, {n} games",
     "sortBy": "Sort by",
@@ -1242,7 +1256,6 @@
     "back": "Back",
     "close": "Close",
     "scope": {
-      "oneLocation": "Only {location} will be filled: for now, each job covers one location.",
       "title": "What to fill",
       "selection": "Selected ROM ({n})",
       "filter": "Current filter ({n} ROMs)",
@@ -1298,7 +1311,8 @@
     "pause": {
       "rate-limit": "Paused: the art server is limiting requests. Wait a few minutes and resume.",
       "offline": "Paused: no connection to the art server. Resume when you are back online.",
-      "volume": "Paused: the SD card is full, read-only or was removed. Fix it and resume."
+      "volume": "Paused: the SD card is full, read-only or was removed. Fix it and resume.",
+      "location": "Paused: {volume} was disconnected. Connect it to continue."
     },
     "title": "Jobs",
     "current": "Current job",
@@ -1366,7 +1380,8 @@
       "fill": "Covers",
       "organize": "Organisation",
       "dedupe": "Duplicates",
-      "extras": "Extras"
+      "extras": "Extras",
+      "structure": "Library structure"
     },
     "extrasOf": "Extras of {game}",
     "extrasUndo": {
@@ -1377,7 +1392,19 @@
     },
     "dedupeUndo": {
       "label": "Undo the duplicates of {date}"
-    }
+    },
+    "historyLocations": "{n} locations",
+    "skipLocation": "Continue without {volume}",
+    "resumeNeeds": "Connect {volume} to continue.",
+    "resumeMoved": "{volume} came back at another path. This job started on the old path and can't continue on the new one: choose “Continue without {volume}” or cancel it. What was already written can be undone from the history.",
+    "partState": {
+      "pending": "Pending",
+      "done": "Done",
+      "paused": "Paused",
+      "skipped": "Not done"
+    },
+    "locationsTitle": "{kind} on {n} locations",
+    "offlineNotPlanned": "{n} games on {volume} aren't included: it isn't connected."
   },
   "review": {
     "title": "Review doubtful matches",
@@ -1913,7 +1940,10 @@
       "moveNote": "Files will be moved from {source}. You can undo it from the history.",
       "inLibrary": "Already in the library: not copied",
       "undo": "Undo import"
-    }
+    },
+    "dropMore": "Import {n} more from {folder}: those files were in another folder and aren't part of this import.",
+    "looseIn": "Organise loose files in {location}",
+    "looseInCount": "{n} loose"
   },
   "gameFolder": {
     "updates": "Updates",
@@ -2520,5 +2550,96 @@
     "next": "Next file",
     "truncated": "The file is long: only its start is shown.",
     "zoomLevel": "{n}%"
+  },
+  "updatePath": {
+    "title": "Update the path of {label}",
+    "before": "Before",
+    "after": "New",
+    "pickAgain": "Choose another folder…",
+    "checked": "What Coverly checked",
+    "checking": "Checking…",
+    "sampleOk": "{found} of {sampled} sample files are there, with the same size.",
+    "sampleLow": "Only {found} of {sampled} sample files are there: it doesn't look like the same folder.",
+    "sampleNone": "This location had no games read: there is nothing to compare.",
+    "sameVolume": "The same drive: {label}.",
+    "otherVolume": "Another drive: {label}. That's expected if you formatted it or copied it to another one.",
+    "sameVolumeUnnamed": "The same drive (it has no name).",
+    "otherVolumeUnnamed": "Another drive, with no name. That's expected if you formatted it or copied it to another one.",
+    "noUndo": "This can't be undone from here. Coverly keeps a copy of the library every day.",
+    "confirm": "Update path",
+    "cancel": "Cancel"
+  },
+  "onboard": {
+    "title": "Create your library",
+    "tourTitle": "First-run guide",
+    "explain": {
+      "mac": "You have one library. Your games can be stored in several locations: a folder on your Mac, an external drive… and you see them all together here.",
+      "pc": "You have one library. Your games can be stored in several locations: a folder on your PC, an external drive… and you see them all together here.",
+      "other": "You have one library. Your games can be stored in several locations: a folder on your computer, an external drive… and you see them all together here."
+    },
+    "choice": "How to start",
+    "have": {
+      "title": "I already have games",
+      "body": "Pick the folder they're in. Coverly reads it where it is, without moving anything.",
+      "tourBody": "Add another folder or a drive as a location. Coverly reads it where it is, without moving anything."
+    },
+    "fresh": {
+      "title": "I'm starting from scratch",
+      "body": "Coverly creates your games folder with a folder per system and explains what goes in each.",
+      "tourBody": "See how Coverly lays out each game inside its system.",
+      "where": "Where to keep your games",
+      "change": "Change…",
+      "exists": "That folder already has files. Use it as “I already have games”?",
+      "systems": "Which systems you have",
+      "all": "Select all",
+      "allVisible": "Choose the {n} shown",
+      "none": "Clear all",
+      "search": "Search systems…",
+      "chosen": "Systems chosen: {n}",
+      "treeTitle": "How each game is organised",
+      "tree": {
+        "game": "Game name",
+        "folder": "one folder per game",
+        "base": "the base game",
+        "updates": "updates",
+        "dlc": "downloadable content",
+        "mods": "mods, patches and cheats",
+        "extras": "soundtrack, manuals, art",
+        "saves": "saves",
+        "retro": "retro games sit loose in their system"
+      },
+      "submit": "Create library and folders"
+    },
+    "step": "Step {n} of {total}",
+    "continue": "Continue",
+    "back": "Back",
+    "notNow": "Not now",
+    "closeTour": "Close the guide",
+    "reopen": "See the first-run guide",
+    "pick": "Choose folder…",
+    "useSuggested": "Use {path}",
+    "probing": "Reading {path}…",
+    "summary": {
+      "mainNote": "This folder becomes your main location. Nothing is moved when the library is created.",
+      "touch": "Coverly only writes here when you ask: covers and artwork next to each game, and the files you import. It never deletes or moves your games on its own.",
+      "empty": "There are no games in this folder yet. You can create it anyway and add them later."
+    },
+    "family": {
+      "console": "Consoles",
+      "handheld": "Handhelds",
+      "computer": "Computers",
+      "arcade": "Arcade",
+      "engine": "Game engines"
+    },
+    "familyHint": {
+      "engine": "Doom, TIC-80 and other games that bring their own engine"
+    },
+    "done": {
+      "title": "Done: your library is in {path}.",
+      "more": "If it ever runs out of space, add an external drive from Home › Locations › “Add location…”. Everything still shows as one library.",
+      "undo": "Undo the folders created",
+      "undone": "{n} empty folders were removed.",
+      "kept": "{n} already had files and stayed."
+    }
   }
 }

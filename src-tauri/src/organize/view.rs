@@ -82,6 +82,10 @@ pub struct OrganizeRequest {
     /// target, flat, game folders and duplicates above are then ignored
     /// and derived from the library; `mode` is copy unless it says move.
     pub import: Option<crate::library_db::ImportRequest>,
+    /// The files of an OS drop on an empty system (library A.2 D52): the
+    /// token `extras://drop` named. `source` is then their folder and only
+    /// they (with their companions) are planned.
+    pub drop: Option<u64>,
 }
 
 /// A dry run kept by the backend under `plan_id`: the webview only sends
@@ -90,6 +94,17 @@ pub struct OrganizeRequest {
 pub struct OrganizePlanView {
     pub plan_id: u64,
     pub plan: OrganizePlan,
+    /// Dropped files in other folders, left for another import (A.2 D52).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_rest: Option<DropRestView>,
+}
+
+/// «Importa {n} más desde {carpeta}»: the dropped files under another
+/// folder than the one imported.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DropRestView {
+    pub count: usize,
+    pub folder: String,
 }
 
 /// Planning or apply progress of plan `plan_id` (at most every 100 ms;

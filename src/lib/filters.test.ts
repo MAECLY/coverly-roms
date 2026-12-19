@@ -297,3 +297,29 @@ describe('content filters (D14)', () => {
     expect(activeFilterCount(content({ dlc: true, demos: true }))).toBe(0);
   });
 });
+
+describe('location facet (library A.2 D46)', () => {
+  it('location_facet_filters_and_counts', () => {
+    const list = [
+      e(0, { location: 0 }),
+      e(1, { location: 1 }),
+      e(2, { location: 1, system: 1 }),
+      e(3),
+    ];
+    const keys = buildSearchKeys(list);
+    const only1 = f({ locations: [1] });
+    expect(applyFilters(list, keys, only1).map((x) => x.id)).toEqual([1, 2]);
+    // The facet ignores its own filter; others still apply.
+    const facets = computeFacets(
+      list,
+      keys,
+      f({ locations: [1], systems: [0] }),
+    );
+    expect([...facets.locations]).toEqual([
+      [0, 2],
+      [1, 1],
+    ]);
+    expect(activeFilterCount(only1)).toBe(1);
+    expect(activeFilterCount(EMPTY_FILTERS)).toBe(0);
+  });
+});

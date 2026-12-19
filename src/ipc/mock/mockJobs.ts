@@ -39,11 +39,13 @@ import {
   type EntryView,
   type ItemErrorKind,
   type JobItemView,
+  type JobPartState,
   type JobProgressEvent,
   type JobTotals,
   type JobView,
   type LibraryView,
   type Media,
+  type OfflineLocation,
   type OrganizeUndoReport,
   type Phase,
   type PickReason,
@@ -284,6 +286,10 @@ export interface MockJobsHost {
   organizing?(): boolean;
   /** «Incluir imágenes animadas» is on (Fuentes › SteamGridDB). */
   sgdbAnimated?(): boolean;
+  /** Library location `id` is connected now (absent: always). A part
+   * checks it before it starts and between items, like Rust's monitor
+   * (library A.2 D56). */
+  locationOnline?(id: string): boolean;
 }
 
 export interface MockJobsOptions {
@@ -299,6 +305,7 @@ type JobsApi = Pick<
   | 'decideFill'
   | 'runFill'
   | 'resumeFill'
+  | 'skipFillLocation'
   | 'cancelFill'
   | 'candidateArt'
   | 'undoLastJob'
@@ -352,17 +359,36 @@ interface Journal {
   undone: boolean;
   complete: boolean;
   changes: { id: number; media: Media; before: ArtMark }[];
+  /** Every journal of one fill across locations shares it (A.2 D55). */
+  group: string | null;
+  location: { id: string; label: string } | null;
+}
+
+/** One location of a fill job (library A.2 D53), like Rust's `JobPart`. */
+interface Part {
+  /** Index in the view's `locations`. */
+  location: number;
+  id: string | null;
+  label: string;
+  root: string;
+  state: JobPartState;
+  journal: Journal | null;
 }
 
 interface Job {
   view: JobView;
   items: JobItemView[];
-  root: string;
   /** The job's own view of its entries' marks (its session, like Rust). */
   marks: Map<number, ArtMarks>;
   cancel: boolean;
   pausedOnce: boolean;
-  journal: Journal | null;
+  parts: Part[];
+  /** Part index of each item. */
+  partOf: number[];
+  /** The part running, paused or next to run. */
+  cursor: number;
+  offline: OfflineLocation[];
+  group: string;
   /** Said once per job, like Rust's source-wide errors. */
   warnings: string[];
   /** The same refusals as data (Rust's `PlanSummary.troubles`). */
@@ -423,6 +449,15 @@ export function createMockJobs(
     ...j.view,
     decided: j.items.filter((i) => i.decision !== null).length,
     skipped: j.items.filter((i) => i.decision?.choice === 'skip').length,
+    journals: j.parts.flatMap((p) => (p.journal ? [p.journal.job] : [])),
+    locations: j.parts.map((p) => ({
+      id: p.id,
+      label: p.label,
+      state: p.state,
+    })),
+    locations_written: j.parts.flatMap((p) =>
+      p.id !== null && p.journal && p.journal.changes.length > 0 ? [p.id] : [],
+    ),
   });
   const emitChanged = (j: Job) => {
     const v = snapshot(j);
@@ -461,7 +496,11 @@ export function createMockJobs(
   function notRunning() {
     if (running()) throw new BackendError('job-running');
   }
-  function newJournal(root: string): Journal {
+  function newJournal(
+    root: string,
+    group: string | null = null,
+    location: { id: string; label: string } | null = null,
+  ): Journal {
     const n = journals.length + 1;
     const j: Journal = {
       job: `mock-${String(n).padStart(4, '0')}`,
@@ -470,6 +509,8 @@ export function createMockJobs(
       undone: false,
       complete: false,
       changes: [],
+      group,
+      location,
     };
     journals.push(j);
     return j;
@@ -543,6 +584,7 @@ export function createMockJobs(
       totals,
       per_system,
       warnings: [...warnings],
+      offline: [],
       // Rust leaves the field out when no source refused.
       ...(troubles.length > 0 && { troubles: troubles.map((t) => ({ ...t })) }),
     };
@@ -573,10 +615,27 @@ export function createMockJobs(
     }
     await host.tick();
     j.view.progress = null;
-    j.view.plan = summary(j.items, j.warnings, j.troubles);
+    j.view.plan = {
+      ...summary(j.items, j.warnings, j.troubles),
+      offline: j.offline.map((o) => ({ ...o })),
+    };
     j.view.state = j.cancel ? 'cancelled' : 'planned';
     if (!j.cancel) host.noteTroubles?.(j.troubles, j.answered);
     emitChanged(j);
+  }
+
+  /** Part `p`'s drive is connected (folder mode: always). */
+  const partOnline = (p: Part) =>
+    p.id === null || (host.locationOnline?.(p.id) ?? true);
+  /** Pauses `j` on part `p`: its drive left (A.2 D56). */
+  function pauseOnDrive(j: Job, p: Part, phase: Phase) {
+    p.state = 'paused';
+    j.view.paused = {
+      phase,
+      kind: 'volume',
+      detail: `the location's drive was disconnected: ${p.root}`,
+      ...(p.id !== null && { location: { id: p.id, label: p.label } }),
+    };
   }
 
   async function apply(j: Job) {
@@ -596,65 +655,94 @@ export function createMockJobs(
       }
     }
     const work = todo.filter(wanted);
-    if (work.length > 0) j.journal ??= newJournal(j.root);
     const step = Math.max(10, Math.ceil(work.length / 40));
     const updates: (EntryArtUpdate | null)[] = [];
     let ran = 0;
-    for (const [n, i] of work.entries()) {
-      if (j.cancel) break;
-      if (
-        opts.pauseAfter !== null &&
-        !j.pausedOnce &&
-        ran === opts.pauseAfter
-      ) {
-        j.pausedOnce = true;
-        j.view.paused = {
-          phase: 'apply',
-          kind: 'rate-limit',
-          detail: MOCK_PAUSE_DETAIL,
-        };
+    let n = 0;
+    // Like Rust: the parts in order from the cursor; a part's drive is
+    // checked before it starts and between its items.
+    parts: for (; j.cursor < j.parts.length; j.cursor += 1) {
+      const p = j.parts[j.cursor]!;
+      if (p.state === 'skipped' || p.state === 'done') continue;
+      if (!partOnline(p)) {
+        pauseOnDrive(j, p, 'apply');
         break;
       }
-      if (n % step === 0) {
-        emitProgress(j, 'apply', n, work.length, i.name);
-        await host.tick();
-      }
-      ran += 1;
-      const fail =
-        i.action === 'auto' && i.decision === null && i.entry_id !== null
-          ? mockFailure(i.entry_id)
-          : null;
-      if (fail) {
+      p.state = 'pending';
+      const mine = work.filter((i) => j.partOf[i.index] === j.cursor);
+      if (mine.length > 0)
+        p.journal ??= newJournal(
+          p.root,
+          j.parts.length > 1 ? j.group : null,
+          p.id !== null ? { id: p.id, label: p.label } : null,
+        );
+      for (const i of mine) {
+        if (j.cancel) break parts;
+        if (!partOnline(p)) {
+          pauseOnDrive(j, p, 'apply');
+          break parts;
+        }
+        if (
+          opts.pauseAfter !== null &&
+          !j.pausedOnce &&
+          ran === opts.pauseAfter
+        ) {
+          j.pausedOnce = true;
+          p.state = 'paused';
+          j.view.paused = {
+            phase: 'apply',
+            kind: 'rate-limit',
+            detail: MOCK_PAUSE_DETAIL,
+          };
+          break parts;
+        }
+        if (n % step === 0) {
+          emitProgress(j, 'apply', n, work.length, i.name);
+          await host.tick();
+          if (!partOnline(p)) {
+            pauseOnDrive(j, p, 'apply');
+            break parts;
+          }
+        }
+        n += 1;
+        ran += 1;
+        const fail =
+          i.action === 'auto' && i.decision === null && i.entry_id !== null
+            ? mockFailure(i.entry_id)
+            : null;
+        if (fail) {
+          i.outcome = {
+            status: 'failed',
+            error: fail,
+            message: `mock ${fail}: ${i.name}`,
+          };
+          continue;
+        }
+        if (i.entry_id === null || !p.journal) continue;
+        const update = write(
+          p.journal,
+          j.view.generation,
+          j.marks.get(i.entry_id),
+          i.entry_id,
+          i.media,
+          'present',
+        );
+        if (update) j.marks.set(update.id, update.art);
+        updates.push(update);
         i.outcome = {
-          status: 'failed',
-          error: fail,
-          message: `mock ${fail}: ${i.name}`,
+          status: i.replaces_existing ? 'replaced' : 'filled',
+          error: null,
+          message: null,
         };
-        continue;
       }
-      if (i.entry_id === null || !j.journal) continue;
-      const update = write(
-        j.journal,
-        j.view.generation,
-        j.marks.get(i.entry_id),
-        i.entry_id,
-        i.media,
-        'present',
-      );
-      if (update) j.marks.set(update.id, update.art);
-      updates.push(update);
-      i.outcome = {
-        status: i.replaces_existing ? 'replaced' : 'filled',
-        error: null,
-        message: null,
-      };
+      if (j.cancel) break;
+      p.state = 'done';
+      if (p.journal) p.journal.complete = true;
     }
     for (const i of work) {
       i.outcome ??= { status: 'not-attempted', error: null, message: null };
     }
     await host.tick();
-    if (j.journal && !j.view.paused) j.journal.complete = true;
-    j.view.journal = j.journal?.job ?? null;
     j.view.result = totals(j.items);
     j.view.progress = null;
     j.view.state = j.cancel ? 'cancelled' : j.view.paused ? 'paused' : 'done';
@@ -740,6 +828,62 @@ export function createMockJobs(
       const ids = [
         ...new Set(request.entry_ids ?? view.entries.map((e) => e.id)),
       ].sort((a, b) => a - b);
+      // Like Rust (A.2 D53): one part per connected location with chosen
+      // games, in location order; an offline one is left out and named.
+      const locations =
+        view.locations.length > 0
+          ? view.locations
+          : [
+              {
+                index: 0,
+                id: null,
+                label: view.name,
+                path: view.root,
+                main: true,
+                state: 'online' as const,
+                read_at: null,
+                games: view.entries.length,
+                loose_files: 0,
+                writable: true,
+              },
+            ];
+      const chosen = new Map<number, number>();
+      for (const id of ids) {
+        const e = view.entries[id];
+        if (!e) continue;
+        const k = e.location ?? 0;
+        chosen.set(k, (chosen.get(k) ?? 0) + 1);
+      }
+      const parts: Part[] = [];
+      const partAt = new Map<number, number>();
+      const offline: OfflineLocation[] = [];
+      for (const l of locations) {
+        const count = chosen.get(l.index) ?? 0;
+        if (count === 0) continue;
+        const on =
+          l.id === null ||
+          (host.locationOnline?.(l.id) ?? l.state === 'online');
+        if (on && l.state !== 'missing' && l.state !== 'ambiguous') {
+          partAt.set(l.index, parts.length);
+          parts.push({
+            location: l.index,
+            id: l.id,
+            label: l.label,
+            root: l.path,
+            state: 'pending',
+            journal: null,
+          });
+        } else if (l.id !== null) {
+          offline.push({ id: l.id, label: l.label, entries: count });
+        }
+      }
+      if (parts.length === 0) {
+        throw new BackendError(
+          'location-offline',
+          offline[0]?.label ?? view.name,
+        );
+      }
+      const partOf: number[] = [];
       const items: JobItemView[] = [];
       const marks = new Map<number, ArtMarks>();
       // Like Rust's per-job snapshot of settings and keys.
@@ -754,12 +898,15 @@ export function createMockJobs(
       for (const id of ids) {
         const e = view.entries[id];
         if (!e) continue;
+        const part = partAt.get(e.location ?? 0);
+        if (part === undefined) continue;
         marks.set(e.id, e.art);
         for (const m of media) {
           const mark = e.art[m];
           const replace = request.overwrite === 'backup' && mark === 'present';
           if (mark !== 'missing' && !replace) continue;
           const c = candidatesFor(e, m, request.strategy, sgdb);
+          partOf.push(part);
           items.push({
             index: items.length,
             entry_id: e.id,
@@ -788,16 +935,21 @@ export function createMockJobs(
           plan: null,
           decided: 0,
           skipped: 0,
-          journal: null,
+          journals: [],
+          locations: [],
+          locations_written: [],
           result: null,
           error: null,
         },
         items,
-        root: view.root,
         marks,
         cancel: false,
         pausedOnce: false,
-        journal: null,
+        parts,
+        partOf,
+        cursor: 0,
+        offline,
+        group: `group-${seq + 1}`,
         warnings,
         troubles,
         answered: sgdb ? ['steamgriddb'] : [],
@@ -865,7 +1017,42 @@ export function createMockJobs(
       if (j.view.state !== 'paused') {
         throw new BackendError('bad-request', 'the job is not paused');
       }
+      // Like Rust: a part paused because its drive left resumes only once
+      // it is back (the webview gates «Reanudar», A.2 D56).
+      const p = j.parts[j.cursor];
+      if (p && j.view.paused?.kind === 'volume' && !partOnline(p)) {
+        throw new BackendError('location-offline', p.label);
+      }
+      if (p?.state === 'paused') p.state = 'pending';
       j.view.paused = null;
+      j.view.state = 'applying';
+      void apply(j);
+      return snapshot(j);
+    },
+    async skipFillLocation(id) {
+      const j = current(id);
+      const p = j.parts[j.cursor];
+      if (
+        j.view.state !== 'paused' ||
+        j.view.paused?.kind !== 'volume' ||
+        !j.view.paused.location ||
+        !p
+      ) {
+        throw new BackendError(
+          'bad-request',
+          'only a job paused on a drive can go on without it',
+        );
+      }
+      // «Continuar sin {disco}»: its items stay not attempted.
+      p.state = 'skipped';
+      j.cursor += 1;
+      j.view.paused = null;
+      if (j.parts.slice(j.cursor).every((x) => x.state !== 'pending')) {
+        j.view.state = 'done';
+        j.view.result = totals(j.items);
+        emitChanged(j);
+        return snapshot(j);
+      }
       j.view.state = 'applying';
       void apply(j);
       return snapshot(j);
@@ -896,15 +1083,28 @@ export function createMockJobs(
       // Like Rust: a paused job resumes into its journal; only this library's journals.
       if (job?.view.state === 'paused') throw new BackendError('job-running');
       const view = library(generation);
+      const roots = new Set([view.root, ...view.locations.map((l) => l.path)]);
       const journal = [...journals]
         .reverse()
-        .find((j) => !j.undone && j.root === view.root);
+        .find((j) => !j.undone && roots.has(j.root));
       if (!journal) throw new BackendError('nothing-to-undo');
-      const { removed, restored, updates } = revert(journal);
+      // Like Rust: the last job is every journal of its group (A.2 D55).
+      const group = journal.group
+        ? journals.filter((j) => j.group === journal.group && !j.undone)
+        : [journal];
+      let removed = 0;
+      let restored = 0;
+      const updates: (EntryArtUpdate | null)[] = [];
+      for (const g of [...group].reverse()) {
+        const r = revert(g);
+        removed += r.removed.length;
+        restored += r.restored.length;
+        updates.push(...r.updates);
+      }
       return {
         job: journal.job,
-        removed: removed.length,
-        restored: restored.length,
+        removed,
+        restored,
         kept: 0,
         entries: merged(updates),
       };
@@ -934,6 +1134,8 @@ export function createMockJobs(
           undone: j.undone,
           kind: 'fill' as const,
           undoable: true,
+          ...(j.group !== null && { group: j.group }),
+          ...(j.location !== null && { location: { ...j.location } }),
         })),
       ),
     onJobProgress: (cb) => listen(progress, cb),

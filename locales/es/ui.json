@@ -53,7 +53,6 @@
       "main": "Principal",
       "offline": "No conectada",
       "missing": "No encontrada",
-      "locate": "Localizar…",
       "ambiguous": "Hay dos discos iguales: elige cuál",
       "shelfMore": "+{n} sistemas",
       "spine": "{system}: {n} juegos",
@@ -496,7 +495,20 @@
     "locationsAway": "{count} ubicaciones, {away} sin conectar",
     "needsVolumeArt": "Conecta {volume} para ver y filtrar el arte.",
     "root": "Carpeta de la biblioteca",
-    "import": "Importar…"
+    "import": "Importar…",
+    "filter": {
+      "location": "Ubicación"
+    },
+    "locationOffline": "No conectada",
+    "updatePath": "Actualizar ruta…",
+    "updatePathOf": "Actualizar ruta de {volume}…",
+    "emptySystem": {
+      "title": "Todavía no hay juegos de {system}",
+      "libraryTitle": "Todavía no hay juegos en tu biblioteca",
+      "body": "Arrastra aquí tus archivos o usa «Importar…». Se copian a tu biblioteca; los originales no se tocan.",
+      "drop": "Suelta para importar",
+      "import": "Importar…"
+    }
   },
   "footer": {
     "version": "Versión {version}",
@@ -626,7 +638,6 @@
     "location-online": "Esa ubicación ya está conectada; no hace falta actualizar su ruta.",
     "location-mismatch": "Esa carpeta no parece la de antes: faltan la mayoría de sus juegos.",
     "location-matches": "Esta carpeta parece {detail}. ¿Actualizar su ruta en vez de añadirla?",
-    "mixed-locations": "Elige juegos de una sola ubicación cada vez.",
     "structure-exists": "Esa carpeta ya tiene archivos. Elige una vacía o usa «Ya tengo juegos».",
     "unknown": "Error inesperado: {detail}",
     "field": {
@@ -653,7 +664,9 @@
     "thumb": {
       "cover": "Portada",
       "wide": "Portada ancha"
-    }
+    },
+    "locations": "Ubicaciones",
+    "allLocations": "Todas"
   },
   "date": {
     "week": "Esta semana",
@@ -1046,7 +1059,8 @@
       "missingOther": "Falta otro arte",
       "complete": "Completo",
       "root": "{system} (raíz)",
-      "noRegion": "Sin región"
+      "noRegion": "Sin región",
+      "location": "Ubicación"
     },
     "groupCount": "{group}, {n} juegos",
     "sortBy": "Ordenar por",
@@ -1242,7 +1256,6 @@
     "back": "Atrás",
     "close": "Cerrar",
     "scope": {
-      "oneLocation": "Se rellenará solo {location}: por ahora, cada trabajo cubre una ubicación.",
       "title": "Qué rellenar",
       "selection": "ROM seleccionada ({n})",
       "filter": "Filtro actual ({n} ROMs)",
@@ -1298,7 +1311,8 @@
     "pause": {
       "rate-limit": "En pausa: el servidor de arte está limitando las peticiones. Espera unos minutos y reanuda.",
       "offline": "En pausa: no hay conexión con el servidor de arte. Reanuda cuando vuelvas a tener conexión.",
-      "volume": "En pausa: la tarjeta SD está llena, en solo lectura o se ha extraído. Corrígelo y reanuda."
+      "volume": "En pausa: la tarjeta SD está llena, en solo lectura o se ha extraído. Corrígelo y reanuda.",
+      "location": "En pausa: {volume} se ha desconectado. Conéctalo para continuar."
     },
     "title": "Trabajos",
     "current": "Trabajo actual",
@@ -1366,7 +1380,8 @@
       "fill": "Portadas",
       "organize": "Organización",
       "dedupe": "Duplicados",
-      "extras": "Extras"
+      "extras": "Extras",
+      "structure": "Estructura de la biblioteca"
     },
     "extrasOf": "Extras de {game}",
     "extrasUndo": {
@@ -1377,7 +1392,19 @@
     },
     "dedupeUndo": {
       "label": "Deshacer los duplicados del {date}"
-    }
+    },
+    "historyLocations": "{n} ubicaciones",
+    "skipLocation": "Continuar sin {volume}",
+    "resumeNeeds": "Conecta {volume} para continuar.",
+    "resumeMoved": "{volume} se conectó en otra ruta. Este trabajo empezó en la ruta anterior y no puede seguir en la nueva: elige «Continuar sin {volume}» o cancélalo. Lo que ya se escribió se puede deshacer desde el historial.",
+    "partState": {
+      "pending": "Pendiente",
+      "done": "Hecho",
+      "paused": "En pausa",
+      "skipped": "Sin hacer"
+    },
+    "locationsTitle": "{kind} en {n} ubicaciones",
+    "offlineNotPlanned": "{n} juegos de {volume} no se incluyen: no está conectado."
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -1913,7 +1940,10 @@
       "moveNote": "Los archivos se moverán desde {source}. Podrás deshacerlo desde el historial.",
       "inLibrary": "Ya en la biblioteca: no se copian",
       "undo": "Deshacer importación"
-    }
+    },
+    "dropMore": "Importa {n} más desde {folder}: esos archivos estaban en otra carpeta y no entran en esta importación.",
+    "looseIn": "Organizar sueltos en {location}",
+    "looseInCount": "{n} sueltos"
   },
   "gameFolder": {
     "updates": "Actualizaciones",
@@ -2520,5 +2550,96 @@
     "next": "Archivo siguiente",
     "truncated": "El archivo es largo: solo se muestra el principio.",
     "zoomLevel": "{n} %"
+  },
+  "updatePath": {
+    "title": "Actualizar la ruta de {label}",
+    "before": "Antes",
+    "after": "Nueva",
+    "pickAgain": "Elegir otra carpeta…",
+    "checked": "Lo que Coverly ha comprobado",
+    "checking": "Comprobando…",
+    "sampleOk": "{found} de {sampled} archivos de muestra están ahí, con el mismo tamaño.",
+    "sampleLow": "Solo {found} de {sampled} archivos de muestra están ahí: no parece la misma carpeta.",
+    "sampleNone": "Esta ubicación no tenía juegos leídos: no hay nada que comparar.",
+    "sameVolume": "El mismo disco: {label}.",
+    "otherVolume": "Otro disco: {label}. Es normal si lo formateaste o lo copiaste a otro.",
+    "sameVolumeUnnamed": "El mismo disco (no tiene nombre).",
+    "otherVolumeUnnamed": "Otro disco, sin nombre. Es normal si lo formateaste o lo copiaste a otro.",
+    "noUndo": "No se puede deshacer desde aquí. Coverly guarda una copia de la biblioteca cada día.",
+    "confirm": "Actualizar ruta",
+    "cancel": "Cancelar"
+  },
+  "onboard": {
+    "title": "Crea tu biblioteca",
+    "tourTitle": "Guía de primer uso",
+    "explain": {
+      "mac": "Tu biblioteca es una sola. Tus juegos pueden estar guardados en varias ubicaciones: una carpeta del Mac, un disco externo… y aquí los ves todos juntos.",
+      "pc": "Tu biblioteca es una sola. Tus juegos pueden estar guardados en varias ubicaciones: una carpeta del PC, un disco externo… y aquí los ves todos juntos.",
+      "other": "Tu biblioteca es una sola. Tus juegos pueden estar guardados en varias ubicaciones: una carpeta del ordenador, un disco externo… y aquí los ves todos juntos."
+    },
+    "choice": "Cómo empezar",
+    "have": {
+      "title": "Ya tengo juegos",
+      "body": "Elige la carpeta donde están. Coverly la lee donde está, sin mover nada.",
+      "tourBody": "Añade otra carpeta o un disco como ubicación. Coverly la lee donde está, sin mover nada."
+    },
+    "fresh": {
+      "title": "Empiezo de cero",
+      "body": "Coverly crea tu carpeta de juegos con una carpeta por sistema y te explica qué va en cada una.",
+      "tourBody": "Mira cómo organiza Coverly cada juego dentro de su sistema.",
+      "where": "Dónde guardar tus juegos",
+      "change": "Cambiar…",
+      "exists": "Esa carpeta ya tiene archivos. ¿La usamos como «Ya tengo juegos»?",
+      "systems": "Qué sistemas tienes",
+      "all": "Elegir todos",
+      "allVisible": "Elegir los {n} visibles",
+      "none": "Quitar todos",
+      "search": "Buscar sistema…",
+      "chosen": "Sistemas elegidos: {n}",
+      "treeTitle": "Así se organiza cada juego",
+      "tree": {
+        "game": "Nombre del juego",
+        "folder": "una carpeta por juego",
+        "base": "el juego base",
+        "updates": "actualizaciones",
+        "dlc": "contenido descargable",
+        "mods": "mods, parches y trucos",
+        "extras": "banda sonora, manuales, arte",
+        "saves": "partidas",
+        "retro": "los juegos retro van sueltos en su sistema"
+      },
+      "submit": "Crear biblioteca y carpetas"
+    },
+    "step": "Paso {n} de {total}",
+    "continue": "Continuar",
+    "back": "Atrás",
+    "notNow": "Ahora no",
+    "closeTour": "Cerrar la guía",
+    "reopen": "Ver la guía de primer uso",
+    "pick": "Elegir carpeta…",
+    "useSuggested": "Usar {path}",
+    "probing": "Leyendo {path}…",
+    "summary": {
+      "mainNote": "Esta carpeta será tu ubicación principal. No se mueve nada al crear la biblioteca.",
+      "touch": "Coverly solo escribe aquí cuando tú lo pides: las portadas y el arte junto a cada juego, y los archivos que importes. No borra ni mueve tus juegos por su cuenta.",
+      "empty": "No hay juegos en esta carpeta todavía. Puedes crearla igual y añadirlos después."
+    },
+    "family": {
+      "console": "Consolas",
+      "handheld": "Portátiles",
+      "computer": "Ordenadores",
+      "arcade": "Arcade",
+      "engine": "Motores de juego"
+    },
+    "familyHint": {
+      "engine": "Doom, TIC-80 y otros juegos que traen su propio motor"
+    },
+    "done": {
+      "title": "Listo: tu biblioteca está en {path}.",
+      "more": "Si un día no te cabe, añade un disco externo desde Inicio › Ubicaciones › «Añadir ubicación…». Todo se seguirá viendo como una sola biblioteca.",
+      "undo": "Deshacer las carpetas creadas",
+      "undone": "Se han quitado {n} carpetas vacías.",
+      "kept": "{n} ya tenían archivos y se han quedado."
+    }
   }
 }

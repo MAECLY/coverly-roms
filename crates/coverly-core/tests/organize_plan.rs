@@ -3205,6 +3205,7 @@ fn mame_chd_folder_moves_with_its_set() {
     assert_eq!(comp.target, folder.join("sfiii").join("sfiii.chd"));
 
     let env = ApplyEnv {
+        volume_lost: None,
         tag: Default::default(),
         overrides_dir: None,
         data_dir: data.path(),

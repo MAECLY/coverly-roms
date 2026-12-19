@@ -9,7 +9,7 @@ use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use coverly_core::art::children::{ChildMedia, ChildOrigin, SkipWhy};
 use coverly_core::art::choices::{ArtChoice, CHOICES_DIR};
@@ -64,7 +64,10 @@ use crate::jobs::view::{
     candidate_view, candidate_views, candidates_of, CandidateView, ExportFormat, FillRequest,
     JobHistoryView, JobState, JobView, UndoView,
 };
-use crate::jobs::{with_env, FillConfig, JobEvents, JobManager, JobScope, ManualWrite};
+use crate::jobs::{
+    with_env, FillConfig, JobEvents, JobManager, JobPlace, ManualWrite, OfflineSkip, PartSpec,
+    PlaceCheck,
+};
 use crate::library::art::{inside_root, media_name, MAX_ART_BYTES};
 use crate::library::details::GameDetailsView;
 use crate::library::identify::IdentityView;
@@ -76,7 +79,8 @@ use crate::library::view::{
 };
 use crate::library::{open_session_scan, OpenRequest, Session};
 use crate::organize::view::{
-    FolderProbeView, OrganizeJobView, OrganizePlanView, OrganizeRequest, OrganizeUndoView,
+    DropRestView, FolderProbeView, OrganizeJobView, OrganizePlanView, OrganizeRequest,
+    OrganizeUndoView,
 };
 use crate::organize::{ApplyStart, OrganizeEvents, OrganizeManager, StoredPlan, Throttle};
 use crate::prefs::{SettingsUpdateView, SettingsView};
@@ -784,7 +788,11 @@ impl AppState {
         &self.jobs
     }
 
-    /// Starts the dry run of a fill on the open library `generation`.
+    /// Starts the dry run of a fill on the open library `generation`: one
+    /// job across every connected location holding the chosen games (all
+    /// of them for `None`), one part per location, in location order,
+    /// under one journal group (library A.2 D53). Locations that are not
+    /// connected are left out and named in the plan.
     pub fn start_fill(
         &self,
         generation: u64,
@@ -792,119 +800,196 @@ impl AppState {
         events: Arc<dyn JobEvents>,
     ) -> Result<JobView, IpcError> {
         let library = self.open_library(generation)?;
-        // One location per job for now (library A.2 Task 12 runs a job
-        // across locations): the chosen games' location, else the first
-        // connected one, main first.
-        let (k, local_ids) = match &req.entry_ids {
-            Some(ids) => match library.group_ids(ids).as_slice() {
-                [] => return Err(IpcError::BadRequest("no game was chosen".into())),
-                [(k, local, _)] => (*k, Some(local.clone())),
-                _ => return Err(IpcError::MixedLocations),
-            },
-            None => {
-                let k = library
-                    .slots
-                    .iter()
-                    .position(|s| s.part.session().is_some())
-                    .ok_or_else(|| IpcError::LocationOffline {
-                        volume: library
-                            .slots
-                            .first()
-                            .map(|s| s.part.location.label.clone())
-                            .unwrap_or_default(),
-                    })?;
-                (k, None)
+        let chosen: Vec<(usize, Option<Vec<u32>>)> = match &req.entry_ids {
+            Some(ids) => {
+                let groups = library.group_ids(ids);
+                if groups.is_empty() {
+                    return Err(IpcError::BadRequest("no game was chosen".into()));
+                }
+                let mut groups: Vec<(usize, Option<Vec<u32>>)> = groups
+                    .into_iter()
+                    .map(|(k, local, _)| (k, Some(local)))
+                    .collect();
+                groups.sort_by_key(|(k, _)| *k);
+                groups
             }
+            None => (0..library.slots.len()).map(|k| (k, None)).collect(),
         };
-        let slot = &library.slots[k];
-        let offline = || IpcError::LocationOffline {
-            volume: slot.part.location.label.clone(),
-        };
-        let session = Arc::clone(slot.part.session().ok_or_else(offline)?);
-        if !session.root.is_dir() {
-            slot.part.set_gone();
-            return Err(offline());
-        }
         let cfg = self.fill_config();
-        check_data_dir(&cfg, &session)?;
-        let location = library.library.as_ref().and_then(|l| {
-            slot.part.location.id.as_ref().map(|root_id| LocationTag {
-                library_id: l.id.clone(),
-                root_id: root_id.clone(),
-            })
-        });
-        let scope = JobScope {
-            offset: slot.offset,
-            tag: JournalTag {
-                group: Some(new_group_id()),
-                location,
-            },
-            label: slot.part.location.label.clone(),
-            volume_id: slot.part.location.volume_id.clone(),
-        };
-        let req = FillRequest {
-            entry_ids: local_ids,
-            ..req.clone()
-        };
-        let view = self
-            .jobs
-            .start_in(generation, scope, cfg, session, &req, events)?;
+        let group = new_group_id();
+        let mut parts = Vec::new();
+        let mut offline = Vec::new();
+        for (k, local_ids) in chosen {
+            let slot = &library.slots[k];
+            let entries = local_ids
+                .as_ref()
+                .map_or(slot.len as usize, |ids| ids.len());
+            let live = slot
+                .part
+                .session()
+                .filter(|s| {
+                    let here = s.root.is_dir();
+                    if !here {
+                        slot.part.set_gone();
+                    }
+                    here
+                })
+                .cloned();
+            let Some(session) = live else {
+                if entries > 0 {
+                    offline.push(OfflineSkip {
+                        id: slot.part.location.id.clone().unwrap_or_default(),
+                        label: slot.part.location.label.clone(),
+                        entries,
+                    });
+                }
+                continue;
+            };
+            if entries == 0 {
+                continue;
+            }
+            check_data_dir(&cfg, &session)?;
+            let location = library.library.as_ref().and_then(|l| {
+                slot.part.location.id.as_ref().map(|root_id| LocationTag {
+                    library_id: l.id.clone(),
+                    root_id: root_id.clone(),
+                })
+            });
+            parts.push(PartSpec {
+                session,
+                offset: slot.offset,
+                tag: JournalTag {
+                    group: Some(group.clone()),
+                    location,
+                },
+                label: slot.part.location.label.clone(),
+                volume_id: slot.part.location.volume_id.clone(),
+                location_id: slot.part.location.id.clone(),
+                entry_ids: local_ids,
+            });
+        }
+        if parts.is_empty() {
+            let volume = offline
+                .first()
+                .map(|o| o.label.clone())
+                .or_else(|| library.slots.first().map(|s| s.part.location.label.clone()))
+                .unwrap_or_default();
+            return Err(IpcError::LocationOffline { volume });
+        }
+        let view = self.jobs.start_parts(
+            generation,
+            cfg,
+            parts,
+            offline,
+            Some(self.place_check()),
+            req,
+            events,
+        )?;
         log::info!("fill job {} started", view.id);
         Ok(view)
     }
 
-    /// Checks that fill job `job` can still write where it started: its
-    /// folder is there, its location is not marked gone, and the drive
-    /// mounted there is the one the job started on (a swapped drive at
-    /// the same letter or mount path answers `location-offline`).
+    /// The check a fill job runs before each part starts (and the run and
+    /// resume commands before they spawn it): the part's folder is there,
+    /// its location is not marked gone, and the drive mounted there is the
+    /// one the job started on (a swapped drive at the same letter or mount
+    /// path answers `location-offline`).
+    pub(crate) fn place_check(&self) -> PlaceCheck {
+        let session = Arc::clone(&self.session);
+        let resolver = self.resolver();
+        let nudge = lock(&self.nudge).clone();
+        Arc::new(move |place: &JobPlace| {
+            let offline = || IpcError::LocationOffline {
+                volume: place.label.clone(),
+            };
+            let library = session
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if let Some(id) = &place.location_id {
+                let gone = library.as_ref().is_some_and(|l| {
+                    l.slots.iter().any(|s| {
+                        s.part.location.id.as_ref() == Some(id) && s.part.session().is_none()
+                    })
+                });
+                if gone {
+                    return Err(offline());
+                }
+            }
+            if !place.root.is_dir() {
+                // The drive is back at another mount path (`/Volumes/X 1`):
+                // the location is connected, but the part's journal keeps
+                // the old path, so it cannot resume there (it can go on
+                // without it, D54).
+                if let (Some(id), Some(l)) = (&place.location_id, &library) {
+                    let moved = l.slots.iter().find_map(|s| {
+                        (s.part.location.id.as_ref() == Some(id))
+                            .then(|| s.part.session())
+                            .flatten()
+                            .filter(|live| live.root != place.root && live.root.is_dir())
+                    });
+                    if let Some(live) = moved {
+                        return Err(IpcError::LocationMoved {
+                            volume: place.label.clone(),
+                            path: live.root.display().to_string(),
+                        });
+                    }
+                }
+                // The folder vanished under the job: its part is marked
+                // gone and the monitor looks again.
+                if let (Some(id), Some(l)) = (&place.location_id, &library) {
+                    for s in &l.slots {
+                        if s.part.location.id.as_ref() == Some(id) && s.part.set_gone() {
+                            log::info!("location «{}» went offline", s.part.location.label);
+                        }
+                    }
+                    if let Some(nudge) = &nudge {
+                        nudge();
+                    }
+                }
+                return Err(offline());
+            }
+            if let Some(want) = &place.volume_id {
+                let now = resolver.identity(&place.root).map(|i| i.id);
+                if now.as_deref() != Some(want.as_str()) {
+                    return Err(offline());
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Checks fill job `job`'s next part (see [`Self::place_check`]).
     fn check_job_place(&self, job: u64) -> Result<(), IpcError> {
         let place = self.jobs.place(job)?;
-        let offline = || IpcError::LocationOffline {
-            volume: place.label.clone(),
-        };
-        if let Some(id) = &place.location_id {
-            let library = lock(&self.session).clone();
-            let gone = library.as_ref().is_some_and(|l| {
-                l.slots
-                    .iter()
-                    .any(|s| s.part.location.id.as_ref() == Some(id) && s.part.session().is_none())
-            });
-            if gone {
-                return Err(offline());
-            }
-        }
-        if !place.root.is_dir() {
-            self.location_dir_gone(place.location_id.as_deref());
-            return Err(offline());
-        }
-        if let Some(want) = &place.volume_id {
-            let now = self.resolver().identity(&place.root).map(|i| i.id);
-            if now.as_deref() != Some(want.as_str()) {
-                return Err(offline());
-            }
-        }
-        Ok(())
+        (self.place_check())(&place)
     }
 
-    /// A location's folder vanished under a job: its part is marked gone
-    /// and the monitor looks again.
-    fn location_dir_gone(&self, id: Option<&str>) {
-        if let Some(id) = id {
-            self.location_gone(id);
-            self.nudge_monitor();
-        }
-    }
-
-    /// Applies planned fill job `job` once its location is checked.
+    /// Applies planned fill job `job`. A job on one place is refused when
+    /// that place is not there (nothing else could run); a job on several
+    /// locations runs, and each part is checked when its turn comes, so a
+    /// missing drive pauses on its part with «Continuar sin {disco}».
     pub fn run_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
-        self.check_job_place(job)?;
+        if self.jobs.places(job)?.len() <= 1 {
+            self.check_job_place(job)?;
+        }
         self.jobs.run(job, events)
     }
 
-    /// Resumes paused fill job `job` once its location is checked.
+    /// Resumes paused fill job `job` once its paused location is checked.
     pub fn resume_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
         self.check_job_place(job)?;
         self.jobs.resume(job, events)
+    }
+
+    /// «Continuar sin {disco}» (A.2 D54): fill job `job`, paused because
+    /// a location's drive is not there, goes on with the other locations.
+    pub fn skip_fill_location(
+        &self,
+        job: u64,
+        events: Arc<dyn JobEvents>,
+    ) -> Result<JobView, IpcError> {
+        self.jobs.skip_location(job, events)
     }
 
     /// Undoes the newest not-undone journal of the open library
@@ -1060,16 +1145,57 @@ impl AppState {
     }
 
     /// Marks the live part of location `id` gone (its drive went away):
-    /// writes to it refuse at once.
+    /// writes to it refuse at once, and a running fill, organise or
+    /// duplicates apply on it pauses before its next item (A.2 D56).
+    /// Called when the drive leaves; a location that stays away is only
+    /// marked ([`Self::mark_location_gone`]).
     pub fn location_gone(&self, id: &str) {
+        let roots = self.mark_gone_roots(id);
+        let mut paused = None;
+        for (label, root) in roots {
+            let fill = self.jobs.location_lost(Some(id), &root);
+            let organise = self.organize.location_lost(&root);
+            let dedupe = self.dedupe.location_lost(&root);
+            if fill || organise || dedupe {
+                paused = Some(label);
+            }
+        }
+        if let Some(label) = paused {
+            log::info!("paused job on {label}");
+        }
+    }
+
+    /// Marks the live part of location `id` gone without pausing any job:
+    /// for a location that was already away. Pausing on every check would
+    /// pause, again and again, a job on another drive mounted at the same
+    /// path (the case «Actualizar ruta» is for).
+    pub fn mark_location_gone(&self, id: &str) {
+        self.mark_gone_roots(id);
+    }
+
+    /// Marks location `id`'s part gone; the roots it was connected at in
+    /// this session, by label. A location never connected in this session
+    /// has none: nothing of the app can be writing there.
+    fn mark_gone_roots(&self, id: &str) -> Vec<(String, PathBuf)> {
+        let mut roots = Vec::new();
         let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(library) = slot.as_ref() {
             for s in &library.slots {
-                if s.part.location.id.as_deref() == Some(id) && s.part.set_gone() {
+                if s.part.location.id.as_deref() != Some(id) {
+                    continue;
+                }
+                if s.part.set_gone() {
                     log::info!("location «{}» went offline", s.part.location.label);
+                }
+                if let Some(x) = s.part.any_session() {
+                    roots.push((s.part.location.label.clone(), x.root.clone()));
+                    if x.root_canon != x.root {
+                        roots.push((s.part.location.label.clone(), x.root_canon.clone()));
+                    }
                 }
             }
         }
+        roots
     }
 
     /// The open library's generation and its locations as they are now.
@@ -1561,8 +1687,8 @@ impl AppState {
         generation: u64,
         format: ExportFormat,
         dest: &Path,
-    ) -> Result<(), IpcError> {
-        let session = self.session(generation)?;
+    ) -> Result<String, IpcError> {
+        let (session, label) = self.audit_location(generation)?;
         let media: Vec<Media> = Media::ALL
             .into_iter()
             .filter(|m| session.profile.slot(*m).is_some())
@@ -1579,7 +1705,30 @@ impl AppState {
             ExportFormat::Json => {
                 serde_json::to_writer_pretty(w, &report).map_err(io::Error::other)
             }
-        })
+        })?;
+        Ok(label)
+    }
+
+    /// Where the audit export reads (library A.2 D58): the main location
+    /// when it is connected, else the first connected one; with its name.
+    /// Folder mode: the open folder.
+    pub fn audit_location(&self, generation: u64) -> Result<(Arc<Session>, String), IpcError> {
+        let library = self.open_library(generation)?;
+        let main = library.slots.iter().find(|s| s.part.location.main);
+        main.into_iter()
+            .chain(library.slots.iter())
+            .find_map(|s| {
+                s.part
+                    .session()
+                    .filter(|x| x.root.is_dir())
+                    .map(|x| (Arc::clone(x), s.part.location.label.clone()))
+            })
+            .ok_or_else(|| match library.slots.first() {
+                Some(s) if library.library.is_some() => IpcError::LocationOffline {
+                    volume: s.part.location.label.clone(),
+                },
+                _ => IpcError::NoLibrary,
+            })
     }
 
     /// Writes the item outcomes of job `job` to `dest`.
@@ -1602,6 +1751,7 @@ impl AppState {
     /// folder it wrote in (its root is the library, part D P-1).
     pub fn job_history(&self) -> Result<Vec<JobHistoryView>, IpcError> {
         let data_dir = self.fill_config().data_dir.clone();
+        let labels = self.location_labels();
         Ok(list_jobs(&data_dir)?
             .into_iter()
             .map(|s| {
@@ -1609,12 +1759,38 @@ impl AppState {
                     .then(|| coverly_core::write::job_targets(&data_dir, &s.job).ok())
                     .flatten()
                     .and_then(|targets| crate::library::extras::job_game(&s.root, &targets));
-                JobHistoryView {
+                let mut view = JobHistoryView {
                     game,
                     ..JobHistoryView::from(s)
+                };
+                if let Some(l) = view.location.as_mut() {
+                    l.label = labels.get(&l.id).cloned().unwrap_or_default();
                 }
+                view
             })
             .collect())
+    }
+
+    /// The name of every location of the library by id: the open
+    /// library's, else the database's (for the history, A.2 D55).
+    fn location_labels(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        if let Some(l) = lock(&self.session).clone() {
+            for s in &l.slots {
+                if let Some(id) = &s.part.location.id {
+                    out.insert(id.clone(), s.part.location.label.clone());
+                }
+            }
+        }
+        if let Ok(Some(db)) = self.open_library_db() {
+            if let Ok(roots) = db.roots(&*self.resolver()) {
+                for r in roots {
+                    out.entry(r.id.clone())
+                        .or_insert_with(|| coverly_core::library::location_label(&r));
+                }
+            }
+        }
+        out
     }
 
     /// Lists entry `id`'s `Extras/` (blocking; part D D4, D22): never
@@ -2582,7 +2758,10 @@ impl AppState {
         events: Arc<dyn OrganizeEvents>,
     ) -> Result<OrganizePlanView, IpcError> {
         let cfg = self.fill_config();
+        let (req, only, drop_rest) = self.resolve_drop(req)?;
+        let req = &req;
         let (source, mut opts) = Self::organize_options(&cfg.settings, req)?;
+        opts.only = only;
         existing_folder(&source)?;
         let profiles: Vec<Profile> = all_profiles(&self.custom_profiles())
             .into_iter()
@@ -2712,12 +2891,63 @@ impl AppState {
                 online,
                 survey,
                 plan,
+                drop_rest: drop_rest.clone(),
             },
         );
         Ok(OrganizePlanView {
             plan_id,
             plan: stored.plan.clone(),
+            drop_rest,
         })
+    }
+
+    /// A drop import's request (library A.2 D52): the dropped files of
+    /// `req.drop` grouped by folder; the first folder is the source and
+    /// only its files are planned; the others are counted. A re-plan of
+    /// the same drop reuses the kept plan's files (a token is used once).
+    #[allow(clippy::type_complexity)]
+    fn resolve_drop(
+        &self,
+        req: &OrganizeRequest,
+    ) -> Result<(OrganizeRequest, Option<Vec<PathBuf>>, Option<DropRestView>), IpcError> {
+        let Some(token) = req.drop else {
+            return Ok((req.clone(), None, None));
+        };
+        if let Some(kept) = self.organize.plan_of_drop(token) {
+            let req = OrganizeRequest {
+                source: kept.source.display().to_string(),
+                ..req.clone()
+            };
+            return Ok((req, kept.opts.only.clone(), kept.drop_rest.clone()));
+        }
+        let paths = lock(&self.drops)
+            .take(token, Instant::now())
+            .ok_or_else(|| IpcError::BadRequest("the dropped files are gone".into()))?;
+        let mut groups: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+        for p in paths {
+            let p = std::path::absolute(&p).map_err(|e| IpcError::Io(e.to_string()))?;
+            let Some(parent) = p.parent().map(Path::to_path_buf) else {
+                continue;
+            };
+            match groups.iter_mut().find(|(d, _)| *d == parent) {
+                Some((_, files)) => files.push(p),
+                None => groups.push((parent, vec![p])),
+            }
+        }
+        let mut groups = groups.into_iter();
+        let (source, only) = groups
+            .next()
+            .ok_or_else(|| IpcError::BadRequest("nothing was dropped".into()))?;
+        let rest: Vec<(PathBuf, Vec<PathBuf>)> = groups.collect();
+        let drop_rest = rest.first().map(|(folder, _)| DropRestView {
+            count: rest.iter().map(|(_, f)| f.len()).sum(),
+            folder: folder.display().to_string(),
+        });
+        let req = OrganizeRequest {
+            source: source.display().to_string(),
+            ..req.clone()
+        };
+        Ok((req, Some(only), drop_rest))
     }
 
     /// Cancels plan `plan_id` while its survey runs; a no-op otherwise.
@@ -2820,6 +3050,7 @@ impl AppState {
             job: None,
             target_root: plan.target_root.display().to_string(),
             layout: plan.layout.clone(),
+            roots: vec![plan.source_root.clone(), plan.target_root.clone()],
             data_dir: cfg.data_dir.clone(),
             overrides_dir: cfg.overrides_dir.clone(),
             external_tools,
@@ -2859,6 +3090,7 @@ impl AppState {
             job: Some(job.to_string()),
             target_root: plan.target_root.display().to_string(),
             layout: plan.layout.clone(),
+            roots: vec![plan.source_root.clone(), plan.target_root.clone()],
             data_dir: cfg.data_dir.clone(),
             overrides_dir: cfg.overrides_dir.clone(),
             external_tools: OrganizeOptions::from_settings(&cfg.settings, None)
@@ -3772,6 +4004,7 @@ mod tests {
                 opts: OrganizeOptions::default(),
                 layout: builtin_profiles().remove(0),
                 online: false,
+                drop_rest: None,
                 survey: Arc::new(Survey {
                     source_root: source.to_path_buf(),
                     target_root: target.to_path_buf(),

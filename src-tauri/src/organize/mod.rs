@@ -58,6 +58,8 @@ pub struct StoredPlan {
     /// reuse it without reading a file.
     pub survey: Arc<Survey>,
     pub plan: OrganizePlan,
+    /// A drop import's files left out (other folders).
+    pub drop_rest: Option<view::DropRestView>,
 }
 
 #[derive(Default)]
@@ -164,6 +166,17 @@ impl OrganizeManager {
             .map(|(_, p)| Arc::clone(&p.survey))
     }
 
+    /// The kept plan made from drop `token` (a re-plan with decisions
+    /// sends the same request again; the token was used by the first).
+    pub fn plan_of_drop(&self, token: u64) -> Option<Arc<StoredPlan>> {
+        self.lock()
+            .plans
+            .iter()
+            .rev()
+            .find(|(_, p)| p.request.drop == Some(token))
+            .map(|(_, p)| Arc::clone(p))
+    }
+
     /// The kept plans' pile and target, and the current apply's target
     /// (what `reveal_path` may show from the Organise proposal).
     pub fn known_folders(&self) -> Vec<PathBuf> {
@@ -206,6 +219,24 @@ impl OrganizeManager {
         }
     }
 
+    /// The running apply's source or target is inside `root` (component-
+    /// wise): it stops before its next item, paused as volume gone
+    /// (library A.2 D56). True when it was flagged.
+    pub fn location_lost(&self, root: &Path) -> bool {
+        let Some(job) = self.lock().apply.clone() else {
+            return false;
+        };
+        if job.view().state != OrganizeJobState::Applying {
+            return false;
+        }
+        let gone = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+        let hit = job.roots.iter().any(|r| r.starts_with(&gone));
+        if hit {
+            job.volume_lost.store(true, Ordering::SeqCst);
+        }
+        hit
+    }
+
     /// Runs `apply` on a worker thread holding `guard` (fills and other
     /// writes are refused until it ends) as the current apply. Progress
     /// goes to `events` (throttled) and the end as `changed`; a panic ends
@@ -227,7 +258,9 @@ impl OrganizeManager {
             data_dir: start.data_dir,
             overrides_dir: start.overrides_dir,
             external_tools: start.external_tools,
+            roots: crate::locations::path_forms(&start.roots),
             cancel: AtomicBool::new(false),
+            volume_lost: AtomicBool::new(false),
             data: Mutex::new(ApplyData {
                 job: start.job,
                 state: OrganizeJobState::Applying,
@@ -254,6 +287,7 @@ impl OrganizeManager {
                 // otherwise they are found on first need.
                 let no_tools: &[FoundTool] = &[];
                 let env = ApplyEnv {
+                    volume_lost: Some(&job.volume_lost),
                     tag: Default::default(),
                     // Identities and art choices live in the app data
                     // folder, never under a custom backup location.
@@ -303,6 +337,9 @@ pub struct ApplyStart {
     pub overrides_dir: PathBuf,
     /// `organize.external_tools` is on: extractions may run 7-Zip or unrar.
     pub external_tools: bool,
+    /// The plan's source and target roots: a drive leaving under one of
+    /// them pauses the apply (library A.2 D56).
+    pub roots: Vec<PathBuf>,
 }
 
 /// One apply (or resume) of an organise plan.
@@ -313,7 +350,9 @@ pub struct ApplyJob {
     data_dir: PathBuf,
     overrides_dir: PathBuf,
     external_tools: bool,
+    roots: Vec<PathBuf>,
     cancel: AtomicBool,
+    volume_lost: AtomicBool,
     data: Mutex<ApplyData>,
 }
 

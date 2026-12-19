@@ -338,8 +338,26 @@ impl DedupeManager {
         lock(&self.inner).apply.as_ref().map(|j| j.view())
     }
 
-    /// Asks the running apply to stop between groups; a no-op when none
-    /// runs.
+    /// The running apply's root or quarantine is inside `root`
+    /// (component-wise): it stops before its next group, paused as volume
+    /// gone (library A.2 D56). True when it was flagged.
+    pub fn location_lost(&self, root: &std::path::Path) -> bool {
+        let Some(job) = lock(&self.inner).apply.clone() else {
+            return false;
+        };
+        if job.view().state != DedupeJobState::Applying {
+            return false;
+        }
+        let gone = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+        let hit = job.roots.iter().any(|r| r.starts_with(&gone));
+        if hit {
+            job.volume_lost.store(true, Ordering::SeqCst);
+        }
+        hit
+    }
+
+    /// Asks the running apply to stop before its next group (a no-op
+    /// when none runs).
     pub fn cancel_apply(&self) {
         if let Some(job) = &lock(&self.inner).apply {
             if job.view().state == DedupeJobState::Applying {
@@ -362,12 +380,21 @@ impl DedupeManager {
     where
         F: FnOnce(&DedupeApplyEnv) -> Result<DedupeReport, ApplyError> + Send + 'static,
     {
+        let roots = {
+            let mut roots = vec![PathBuf::from(&start.root)];
+            if !start.trash {
+                roots.push(PathBuf::from(&start.quarantine));
+            }
+            crate::locations::path_forms(&roots)
+        };
         let job = Arc::new(ApplyJob {
             plan_id: start.plan_id,
             root: start.root,
             quarantine: start.quarantine,
             trash: start.trash,
             cancel: AtomicBool::new(false),
+            volume_lost: AtomicBool::new(false),
+            roots,
             data: Mutex::new(ApplyData {
                 job: start.job,
                 state: DedupeJobState::Applying,
@@ -397,6 +424,7 @@ impl DedupeManager {
                     throttle.send(event);
                 };
                 let env = DedupeApplyEnv {
+                    volume_lost: Some(&job.volume_lost),
                     tag: Default::default(),
                     data_dir: &data_dir,
                     trash: backend.as_ref(),
@@ -470,6 +498,11 @@ struct ApplyJob {
     quarantine: String,
     trash: bool,
     cancel: AtomicBool,
+    /// Set when the drive of the root or the quarantine left (A.2 D56).
+    volume_lost: AtomicBool,
+    /// The root and (unless the copies go to the Trash) the quarantine,
+    /// as given and canonical.
+    roots: Vec<PathBuf>,
     data: Mutex<ApplyData>,
 }
 

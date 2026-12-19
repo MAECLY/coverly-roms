@@ -33,6 +33,7 @@ import { MiniPlayer } from '@/components/media/MiniPlayer';
 import { ReportsPanel } from '@/components/reports/ReportsPanel';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { EmptySystem } from '@/components/library/EmptySystem';
 import { UpdateBanner } from '@/components/update/UpdateBanner';
 import { useViewShortcuts } from '@/hooks/useViewShortcuts';
 import { useT } from '@/i18n/useT';
@@ -51,12 +52,7 @@ import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
 import { useVisibleEntries } from '@/stores/useVisibleEntries';
 import { useViewStore } from '@/stores/viewStore';
-import {
-  awayLocations,
-  duplicatesRoot,
-  looseFilesRoot,
-  viewOffline,
-} from '@/lib/locations';
+import { awayLocations, duplicatesRoot, viewOffline } from '@/lib/locations';
 
 export function LibraryScreen() {
   const t = useT();
@@ -254,8 +250,26 @@ export function LibraryScreen() {
     onOpen,
   };
 
+  // A library's system with no games yet, or no games at all (A.2 D52).
+  const scopedSystem =
+    scope.kind === 'system'
+      ? view.systems.find((s) => s.index === scope.system)
+      : undefined;
+  const emptySystem =
+    scopedSystem && scopedSystem.roms === 0 ? scopedSystem : undefined;
+
   let content: ReactNode;
-  if (view.entries.length === 0) {
+  if (view.library && (view.entries.length === 0 || emptySystem)) {
+    content = (
+      <EmptySystem
+        system={emptySystem}
+        enabled={overlay === 'none' && !drawerOpen && previewId === null}
+        onImport={() => void importHere()}
+        onDrop={importDrop}
+        blocked={importBlockedReason()}
+      />
+    );
+  } else if (view.entries.length === 0) {
     content = (
       <EmptyState
         className="h-full justify-center"
@@ -323,6 +337,39 @@ export function LibraryScreen() {
     });
   }
 
+  /** Why nothing dropped can be imported now: no location is connected
+   * (the main one's drive is named). `undefined` when one can take it. */
+  function importBlockedReason(): string | undefined {
+    if (!view?.library) return undefined;
+    if (view.locations.some((l) => l.id && l.state === 'online'))
+      return undefined;
+    const away = view.locations.find((l) => l.main) ?? view.locations[0];
+    return away
+      ? t('start.library.importNeedsVolume', { name: away.label })
+      : t('start.library.importNone');
+  }
+
+  /** Files dropped on an empty system: imported by copy into the main
+   * location (the first connected one when it is away). */
+  function importDrop(token: number) {
+    const library = view?.library;
+    const into =
+      view?.locations.find((l) => l.main && l.state === 'online') ??
+      view?.locations.find((l) => l.state === 'online');
+    if (!view || !library || !into?.id) return;
+    useNavStore.getState().openOrganize(`drop:${token}`, {
+      layout: view.profile.id,
+      mode: 'copy',
+      locked: true,
+      import: {
+        rootId: into.id,
+        libraryName: library.name,
+        rootPath: into.path,
+      },
+      drop: token,
+    });
+  }
+
   return (
     <div className="library-shell">
       <Toolbar
@@ -337,9 +384,7 @@ export function LibraryScreen() {
           if (root !== null) useNavStore.getState().openDuplicates(root);
         }}
         onImport={() => void importHere()}
-        onOrganizeLoose={() => {
-          const root = looseFilesRoot(view);
-          if (root === null) return;
+        onOrganizeLoose={(root) => {
           useNavStore.getState().openOrganize(root, {
             layout: view.profile.id,
             mode: 'move',

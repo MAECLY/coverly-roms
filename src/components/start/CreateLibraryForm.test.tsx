@@ -11,6 +11,7 @@ import {
   MOCK_LIBRARY_HOME,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
+import { setOnboardingSkipped } from '@/lib/onboarding';
 import { resetLibraryStore } from '@/stores/libraryStore';
 import { resetMyLibraryStore } from '@/stores/myLibraryStore';
 import { resetNavStore } from '@/stores/navStore';
@@ -39,8 +40,13 @@ describe('create library form', () => {
     resetMyLibraryStore();
     resetSettingsStore();
     resetNavStore();
+    // Tanda A's invitation is what «Ahora no» leaves (A.2 D50).
+    setOnboardingSkipped(true);
   });
-  afterEach(() => setBackend(null));
+  afterEach(() => {
+    setBackend(null);
+    setOnboardingSkipped(false);
+  });
 
   it('invitation_with_suggestion', async () => {
     const lib = await block();

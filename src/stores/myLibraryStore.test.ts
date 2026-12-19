@@ -84,3 +84,46 @@ describe('my library store', () => {
     expect(viewOffline(lib.view)).toBeNull();
   });
 });
+
+describe('my library store: «Actualizar ruta» (A.2 D48)', () => {
+  beforeEach(() => {
+    resetMyLibraryStore();
+    resetLibraryStore();
+  });
+  afterEach(() => setBackend(null));
+
+  it('checks a path without changing anything, then updates it', async () => {
+    use('two-roots');
+    await useMyLibraryStore.getState().load();
+    const s = useMyLibraryStore.getState();
+    const got = await s.checkPath('root-arcade', '/Volumes/NO NAME/Arcade');
+    expect(got.accepted).toBe(true);
+    expect(
+      useMyLibraryStore
+        .getState()
+        .home?.roots.find((r) => r.id === 'root-arcade')?.state,
+    ).toBe('offline');
+    expect(await s.updatePath('root-arcade', '/Volumes/NO NAME/Arcade')).toBe(
+      true,
+    );
+    const moved = useMyLibraryStore
+      .getState()
+      .home?.roots.find((r) => r.id === 'root-arcade');
+    expect(moved).toMatchObject({
+      path: '/Volumes/NO NAME/Arcade',
+      state: 'online',
+    });
+  });
+
+  it('a known offline folder added again is location-matches', async () => {
+    use('two-roots');
+    await useMyLibraryStore.getState().load();
+    expect(
+      await useMyLibraryStore.getState().addLocation(MOCK_LIBRARY_ARCADE),
+    ).toBe(false);
+    expect(useMyLibraryStore.getState().error).toMatchObject({
+      code: 'location-matches',
+      detail: 'TinyExt',
+    });
+  });
+});

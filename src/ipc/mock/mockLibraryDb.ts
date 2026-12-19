@@ -2,9 +2,11 @@
  * The library database of the mock backend (library spec §7.2): one
  * library with roots in every state, imports recorded through the mock
  * organise, and a corrupt database to restore. `?mockLibrary=none |
- * two-roots | all-offline | corrupt` picks the scenario (default
- * `two-roots`); `all-offline` disconnects the main root too, so nothing
- * can take an import.
+ * two-roots | two-locations | fresh | all-offline | corrupt` picks the
+ * scenario (default `two-roots`); `all-offline` disconnects the main root
+ * too, so nothing can take an import; `two-locations` has TinyExt
+ * connected (a fill spans both, library A.2 D53); `fresh` is a library
+ * just made with «Empiezo de cero»: system folders and no game (D52).
  */
 import type { Backend } from '../backend';
 import { BackendError } from '../errors';
@@ -19,20 +21,31 @@ import type {
   LocationView,
   LocationsEvent,
   OrganizeJobView,
+  PathCheck,
+  RootState,
+  StructureUndo,
+  SystemView,
   OrganizeRequest,
   RootInvalidWhy,
 } from '../types';
-import { generateLibrary } from './fixture';
+import { FIXTURE_SYSTEMS, generateLibrary } from './fixture';
 import { MOCK_DEVICE } from './mockOrganize';
 
 export type MockLibraryScenario =
-  'none' | 'two-roots' | 'all-offline' | 'corrupt';
+  'none' | 'two-roots' | 'two-locations' | 'fresh' | 'all-offline' | 'corrupt';
 export const MOCK_LIBRARY_SCENARIOS: readonly MockLibraryScenario[] = [
   'none',
   'two-roots',
+  'two-locations',
+  'fresh',
   'all-offline',
   'corrupt',
 ];
+
+/** Where «Empiezo de cero» proposes the library in the mock. */
+export const MOCK_FRESH_LOCATION = '/Users/me/Documents/ROMs';
+/** The system folders of the `fresh` scenario (no game in them). */
+export const MOCK_FRESH_SYSTEMS = ['snes', 'gba', 'ps4'] as const;
 
 /** The main root: the owner's library on the startup disk. */
 export const MOCK_LIBRARY_HOME = '/Users/demo/Documents/ROMS';
@@ -66,6 +79,11 @@ export interface MockLibraryHost {
   open(path: string): Promise<LibraryView>;
   /** Drops the open library and answers the new generation. */
   closeSession(): number;
+  /** Installs `view` as the open library (the merged view of every
+   * location, like Rust's session). */
+  install?(view: LibraryView): void;
+  /** The connected locations changed (the open library's view follows). */
+  locationsChanged?(generation: number, locations: LocationView[]): void;
 }
 
 export type MockLibraryApi = Pick<
@@ -84,6 +102,8 @@ export type MockLibraryApi = Pick<
   | 'createLibraryStructure'
   | 'addLibraryLocation'
   | 'updateLocationPath'
+  | 'checkLocationPath'
+  | 'undoLibraryStructure'
   | 'defaultFreshLocation'
   | 'libraryBackups'
   | 'restoreLibraryBackup'
@@ -104,6 +124,17 @@ export type MockLibraryApi = Pick<
    * screenshots: `window.__coverlyMock.setLocation`), announced like
    * the backend's monitor. */
   setLocation(label: string, state: 'online' | 'offline'): void;
+  /** Whether location `id` is connected now (jobs check it between
+   * items, like Rust's monitor). */
+  locationState(id: string): RootState | undefined;
+  /** Structure jobs written by «Empiezo de cero», for the history. */
+  structureJobs(): {
+    job: string;
+    root: string;
+    created_at: number;
+    entries: number;
+    undone: boolean;
+  }[];
 };
 
 interface Row {
@@ -145,6 +176,24 @@ const ZERO_COUNTS: ImportCounts = {
   skipped: 0,
   failed: 0,
 };
+
+/** The coverly-library folder of system `id` in the mock. */
+function folderOf(id: string): string {
+  return (
+    FIXTURE_SYSTEMS.find((s) => s.id === id)?.folder ??
+    { ps4: 'PS4', snes: 'SFC', gba: 'GBA' }[id] ??
+    id.toUpperCase()
+  );
+}
+
+/** The system a coverly-library folder holds in the mock. */
+function systemOf(folder: string): { id: string; name: string } {
+  const f = FIXTURE_SYSTEMS.find((s) => s.folder === folder);
+  if (f) return { id: f.id, name: f.name };
+  if (folder === 'PS4') return { id: 'ps4', name: 'PlayStation 4' };
+  if (folder === 'SFC') return { id: 'snes', name: 'Super Nintendo' };
+  return { id: folder.toLowerCase(), name: folder };
+}
 
 /** Path `p` is `root` or inside it. */
 const within = (p: string, root: string) =>
@@ -237,7 +286,46 @@ export function createMockLibraryDb(
       },
     });
   }
+  /** System folders made by «Empiezo de cero» (or the `fresh` seed),
+   * by root id: listed with no game (A.2 D52). */
+  const emptyFolders = new Map<string, string[]>();
+  /** «Empiezo de cero» jobs, for the history and their undo. */
+  const structures: {
+    job: string;
+    root: string;
+    rootId: string;
+    created_at: number;
+    folders: string[];
+    undone: boolean;
+  }[] = [];
   if (scenario === 'two-roots') seedTwoRoots();
+  if (scenario === 'two-locations') {
+    seedTwoRoots();
+    roots = roots.map((r) =>
+      r.id === ARCADE_ID ? { ...r, state: 'online', writable: true } : r,
+    );
+  }
+  if (scenario === 'fresh') {
+    library = {
+      id: LIBRARY_ID,
+      name: 'Mi biblioteca',
+      layout: 'coverly-library',
+    };
+    roots = [
+      {
+        id: MAIN_ID,
+        label: 'Macintosh HD',
+        path: MOCK_FRESH_LOCATION,
+        state: 'online',
+        main: true,
+        games: 0,
+        bytes: 0,
+        last_scan_at: now - 60,
+        writable: true,
+      },
+    ];
+    emptyFolders.set(MAIN_ID, MOCK_FRESH_SYSTEMS.map(folderOf));
+  }
   if (scenario === 'all-offline') {
     seedTwoRoots();
     roots = roots.map((r) => ({ ...r, state: 'offline', writable: false }));
@@ -365,8 +453,10 @@ export function createMockLibraryDb(
         size: g.size,
         mtime: (r.last_scan_at ?? now) - day,
         regions: [],
+        // A connected location's games can take a cover (a fill across
+        // locations writes there); an offline one shows what was read.
         art: {
-          cover: 'unsupported',
+          cover: r.state === 'online' ? 'missing' : 'unsupported',
           screenshot: 'unsupported',
           title: 'unsupported',
         },
@@ -396,6 +486,44 @@ export function createMockLibraryDb(
     };
   }
 
+  /** An empty location made by «Empiezo de cero»: its system folders,
+   * no game (A.2 D52). */
+  function emptyView(r: LibraryRoot, generation: number): LibraryView {
+    const folders = emptyFolders.get(r.id) ?? [];
+    const systems: SystemView[] = folders.map((folder, index) => {
+      const sys = systemOf(folder);
+      return {
+        index,
+        folder,
+        dir: folder,
+        system_id: sys.id,
+        name: sys.name,
+        roms: 0,
+      };
+    });
+    return {
+      generation,
+      root: r.path,
+      name: r.path.split('/').pop() ?? r.path,
+      profile: {
+        id: library!.layout,
+        name: 'Coverly library',
+        media: ['cover', 'screenshot', 'title'],
+        detected: false,
+        evidence: [],
+        fitted: false,
+        gamelist: false,
+      },
+      systems,
+      entries: [],
+      warnings: [],
+      scan_ms: 0,
+      loose_files: 0,
+      library: { id: library!.id, name: library!.name },
+      locations: [rootLocation(r, 0)],
+    };
+  }
+
   /** The view last opened with `openMyLibrary`, for live events. */
   let merged: LibraryView | null = null;
   const locationListeners = new Set<(e: LocationsEvent) => void>();
@@ -407,7 +535,9 @@ export function createMockLibraryDb(
     const ordered = [...roots].sort((a, b) => Number(b.main) - Number(a.main));
     const first = ordered.find((r) => r.state === 'online');
     let view: LibraryView;
-    if (first) {
+    if (first && emptyFolders.has(first.id)) {
+      view = emptyView(first, host.closeSession());
+    } else if (first) {
       const opened = await host.open(first.path);
       view = {
         ...opened,
@@ -466,6 +596,7 @@ export function createMockLibraryDb(
       library: { id: lib.id, name: lib.name },
       locations,
     };
+    host.install?.(merged);
     return merged;
   }
 
@@ -481,7 +612,10 @@ export function createMockLibraryDb(
         ? { ...l, state, writable: state === 'online' && l.writable }
         : l,
     );
-    if (merged) merged = { ...merged, locations };
+    if (merged) {
+      merged = { ...merged, locations };
+      host.locationsChanged?.(merged.generation, locations);
+    }
     const event: LocationsEvent = {
       generation: merged?.generation ?? null,
       locations,
@@ -492,6 +626,55 @@ export function createMockLibraryDb(
 
   return {
     setLocation,
+    locationState: (id) => roots.find((r) => r.id === id)?.state,
+    structureJobs: () =>
+      structures.map((x) => ({
+        job: x.job,
+        root: x.root,
+        created_at: x.created_at,
+        entries: x.folders.length,
+        undone: x.undone,
+      })),
+    async checkLocationPath(id, path): Promise<PathCheck> {
+      await Promise.resolve();
+      requireLibrary();
+      const r = root(id);
+      if (r.state === 'online')
+        throw new BackendError('location-online', r.path);
+      if (!path.startsWith('/')) invalid('not-a-folder');
+      // Like Rust: the last snapshot's games looked for at the new folder.
+      // The mock finds them when the folder keeps the location's name.
+      const name = r.path.split('/').pop() ?? '';
+      const sampled = r.id === ARCADE_ID ? ARCADE_SNAPSHOT.length : r.games;
+      const found = path.split('/').pop() === name ? sampled : 0;
+      const drive = path.startsWith('/Volumes/')
+        ? (path.split('/')[2] ?? null)
+        : 'Macintosh HD';
+      return {
+        found,
+        sampled,
+        accepted: sampled === 0 || found * 100 >= sampled * 80,
+        old_path: r.path,
+        new_path: path,
+        same_volume: drive === (r.label ?? null),
+        volume_label: drive,
+      };
+    },
+    async undoLibraryStructure(job): Promise<StructureUndo> {
+      await Promise.resolve();
+      const x = structures.find((s) => s.job === job && !s.undone);
+      if (!x)
+        throw new BackendError(
+          'bad-request',
+          `${job} is not a structure job to undo`,
+        );
+      x.undone = true;
+      // Folders the mock filled since (an import) are kept.
+      const r = roots.find((y) => y.id === x.rootId);
+      const kept = r && r.games > 0 ? 1 : 0;
+      emptyFolders.delete(x.rootId);
+      return { removed: x.folders.length - kept, kept };
+    },
     openMyLibrary: openMy,
     async refreshLocation(generation, id) {
       if (!merged || merged.generation !== generation)
@@ -516,9 +699,30 @@ export function createMockLibraryDb(
         systems: known ? fixtureShelf.map((x) => ({ ...x })) : [],
       };
     },
-    async createLibraryStructure(name, layout, location) {
+    async createLibraryStructure(name, layout, location, systems) {
+      // Like Rust: a folder with files is refused (the mock's own
+      // library folder is the one with files).
+      if (
+        within(location, MOCK_LIBRARY_HOME) ||
+        within(MOCK_LIBRARY_HOME, location)
+      )
+        throw new BackendError('structure-exists', location);
       const made = await this.createLibrary(name, layout, [location]);
-      return { home: made, job: 'structure-mock-1' };
+      const main = roots.find((r) => r.main)!;
+      const folders = [...new Set(systems.map(folderOf))].sort((a, b) =>
+        a.localeCompare(b),
+      );
+      emptyFolders.set(main.id, folders);
+      const job = `structure-mock-${structures.length + 1}`;
+      structures.push({
+        job,
+        root: location,
+        rootId: main.id,
+        created_at: now + structures.length + 1,
+        folders,
+        undone: false,
+      });
+      return { home: made, job };
     },
     async addLibraryLocation(path) {
       const match = roots.find(

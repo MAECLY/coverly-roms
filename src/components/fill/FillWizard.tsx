@@ -372,20 +372,6 @@ export function FillWizard({
         )}
       </ChoiceGroup>
     );
-    // One location per job for now (library A.2): «toda la biblioteca»
-    // fills the first connected location, main first; say which.
-    const online = view.locations.filter((l) => l.state === 'online');
-    const filled = online.find((l) => l.main) ?? online[0];
-    if (scope === 'library' && view.locations.length > 1 && filled) {
-      body = (
-        <>
-          {body}
-          <p className="mt-3 text-caption text-cr-text-secondary">
-            {t('fill.scope.oneLocation', { location: filled.label })}
-          </p>
-        </>
-      );
-    }
   } else if (step === 'media') {
     body = (
       <fieldset className="m-0 grid min-w-0 gap-2.5 border-0 p-0">
@@ -611,6 +597,26 @@ export function FillWizard({
     }
     if (!job.plan) return null;
     const { totals, per_system } = job.plan;
+    // Locations whose drive is away are left out, and said so (D53).
+    const offline = (job.plan.offline ?? []).map((o) => (
+      <p key={o.id} className="m-0 text-ui text-cr-text-secondary">
+        {t('jobs.offlineNotPlanned', {
+          n: n.format(o.entries),
+          volume: o.label,
+        })}
+      </p>
+    ));
+    const locations =
+      job.locations.length >= 2 ? (
+        <p className="m-0 text-ui text-cr-text-secondary">
+          {t('jobs.locationsTitle', {
+            kind: t('jobs.kind.fill'),
+            n: n.format(job.locations.length),
+          })}
+          {': '}
+          {job.locations.map((l) => l.label).join(', ')}
+        </p>
+      ) : null;
     // Sources that refused the gather change what it found (D28).
     const notices = noticesFromTroubles(job.plan.troubles).map((notice) => (
       <IntegrationNotice
@@ -622,6 +628,7 @@ export function FillWizard({
       return (
         <>
           {notices}
+          {offline}
           <p>{t('fill.nothingToDo')}</p>
         </>
       );
@@ -629,6 +636,8 @@ export function FillWizard({
     return (
       <>
         {notices}
+        {locations}
+        {offline}
         <p className="hint">{t('fill.summaryHint')}</p>
         <table className="summary-table">
           <caption className="sr-only">{t('fill.summary')}</caption>

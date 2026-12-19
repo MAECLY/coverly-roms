@@ -87,6 +87,12 @@
     "offline": false,
     "import": { "root_id": "6f1c" }
   },
+  "organize_request_drop": {
+    "source": "",
+    "mode": "copy",
+    "import": { "root_id": "6f1c" },
+    "drop": 7
+  },
   "organize_decisions": [
     {
       "item": 1,

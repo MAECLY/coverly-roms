@@ -3,7 +3,13 @@
  * sections. Groups come first; inside a group the incoming (sorted) order is
  * kept. Sections are index ranges into the reordered list, never copies.
  */
-import type { EntryView, Media, Region, SystemView } from '@/ipc/types';
+import type {
+  EntryView,
+  LocationView,
+  Media,
+  Region,
+  SystemView,
+} from '@/ipc/types';
 
 import type { GroupBy } from './viewPrefs';
 
@@ -16,6 +22,8 @@ export interface Section {
   labelKey?: string;
   /** Set when the section belongs to one system (system, folder). */
   systemId?: string | null;
+  /** Set when the section is one library location (library A.2 D47). */
+  locationIndex?: number;
   start: number;
   count: number;
 }
@@ -29,6 +37,8 @@ export interface GroupContext {
   artMedia: readonly Media[];
   /** Art groups frozen while a fill runs, by entry id (spec §B.1). */
   frozenArt?: ReadonlyMap<number, ArtGroup> | null;
+  /** The view's locations (group by location; main first). */
+  locations?: readonly LocationView[];
 }
 
 export interface Grouped {
@@ -142,7 +152,9 @@ export function groupEntries(
       case 'folder': {
         const hit = systemAt.get(e.system);
         const rel = relativeDir(e.dir, hit?.system);
-        const key = `folder:${e.system}:${rel}`;
+        // The location is part of the key: the same folder on two drives
+        // is two folders (library A.2 F21).
+        const key = `folder:${e.location ?? 0}:${e.system}:${rel}`;
         b = bucketFor(key, () => {
           const name = hit?.system.name ?? String(e.system);
           return {
@@ -155,10 +167,26 @@ export function groupEntries(
                     systemId: hit?.system.system_id ?? null,
                   }
                 : { key, label: rel, systemId: hit?.system.system_id ?? null },
-            rank: hit ? hit.pos : unknownRank + e.system,
+            rank:
+              (hit ? hit.pos : unknownRank + e.system) * 1024 +
+              (e.location ?? 0),
             sub: rel,
           };
         });
+        break;
+      }
+      case 'location': {
+        const index = e.location ?? 0;
+        const loc = ctx.locations?.find((l) => l.index === index);
+        b = bucketFor(`location:${index}`, () => ({
+          section: {
+            key: `location:${index}`,
+            label: loc?.label ?? String(index),
+            locationIndex: index,
+          },
+          rank: index,
+          sub: '',
+        }));
         break;
       }
       case 'region': {

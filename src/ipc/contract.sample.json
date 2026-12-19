@@ -272,8 +272,12 @@
     },
     "paused": {
       "phase": "apply",
-      "kind": "rate-limit",
-      "detail": "rate limited by thumbnails.libretro.com (HTTP 429)"
+      "kind": "volume",
+      "detail": "the location's drive was disconnected: /Volumes/TinyExt/Arcade",
+      "location": {
+        "id": "loc-tiny",
+        "label": "TinyExt"
+      }
     },
     "plan": {
       "totals": {
@@ -289,11 +293,31 @@
           "none": 1
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "offline": [
+        {
+          "id": "loc-card",
+          "label": "CARD",
+          "entries": 12
+        }
+      ]
     },
     "decided": 1,
     "skipped": 0,
-    "journal": "20261016T050401Z-1bfb-0000",
+    "journals": ["20261016T050401Z-1bfb-0000", "20261016T050409Z-1bfc-0000"],
+    "locations": [
+      {
+        "id": "loc-main",
+        "label": "Macintosh HD",
+        "state": "done"
+      },
+      {
+        "id": "loc-tiny",
+        "label": "TinyExt",
+        "state": "paused"
+      }
+    ],
+    "locations_written": ["loc-main"],
     "result": {
       "filled": 2,
       "replaced": 0,
@@ -373,8 +397,23 @@
     "complete": true,
     "undone": false,
     "kind": "fill",
-    "undoable": true
+    "undoable": true,
+    "group": "20261016T050400Z-9f2a",
+    "location": {
+      "id": "loc-tiny",
+      "label": "TinyExt"
+    }
   },
+  "path_check": {
+    "found": 197,
+    "sampled": 200,
+    "accepted": true,
+    "old_path": "/Volumes/TinyExt/Arcade",
+    "new_path": "/Volumes/TinyExt 1/Arcade",
+    "same_volume": false,
+    "volume_label": "NO NAME"
+  },
+  "structure_undo": { "removed": 2, "kept": 1 },
   "error": {
     "code": "not-found",
     "detail": "/Volumes/SD"
@@ -2138,7 +2177,8 @@
         }
       ]
     },
-    "plan_id": 3
+    "plan_id": 3,
+    "drop_rest": { "count": 1, "folder": "/Users/me/Desktop/More" }
   },
   "organize_progress": {
     "done": 1,

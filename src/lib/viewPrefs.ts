@@ -40,7 +40,14 @@ export type CoverSize = 'xs' | 's' | 'm' | 'l' | 'xl';
 export const COVER_SIZE_IDS: readonly CoverSize[] = ['xs', 's', 'm', 'l', 'xl'];
 
 export type GroupBy =
-  'none' | 'system' | 'folder' | 'region' | 'art' | 'letter';
+  | 'none'
+  | 'system'
+  | 'folder'
+  | 'region'
+  | 'art'
+  | 'letter'
+  /** Only offered with two or more locations (library A.2 D47). */
+  | 'location';
 export const GROUP_BY_IDS: readonly GroupBy[] = [
   'none',
   'system',
@@ -48,6 +55,7 @@ export const GROUP_BY_IDS: readonly GroupBy[] = [
   'region',
   'art',
   'letter',
+  'location',
 ];
 
 export type Density = 'comfortable' | 'compact';

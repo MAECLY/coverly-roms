@@ -28,7 +28,7 @@ import { useFilterStore } from './filterStore';
 import { isRunning, useJobStore } from './jobStore';
 import { useLibraryStore } from './libraryStore';
 import { useViewStore } from './viewStore';
-import { viewOffline } from '@/lib/locations';
+import { multiLocation, viewOffline } from '@/lib/locations';
 
 export interface VisibleEntries {
   /** The representative entry of each game in `visibleGames`, in the
@@ -84,7 +84,12 @@ export function useVisibleEntries(): VisibleEntries {
   const storedScope = useViewStore((s) => s.scope);
   const setScope = useViewStore((s) => s.setScope);
   const sort = useViewStore((s) => s.sort);
-  const groupBy = useViewStore((s) => s.prefs.groupBy);
+  const storedGroupBy = useViewStore((s) => s.prefs.groupBy);
+  // «Ubicación» needs two locations; otherwise it reads as no grouping.
+  const groupBy =
+    storedGroupBy === 'location' && !multiLocation(view)
+      ? 'none'
+      : storedGroupBy;
   const running = useJobStore((s) => isRunning(s.job));
   const [now] = useState(() => Math.floor(Date.now() / 1000));
   const entries = view?.entries ?? NO_ENTRIES;
@@ -162,6 +167,7 @@ export function useVisibleEntries(): VisibleEntries {
   const frozenArt = freeze ? (frozen?.map ?? null) : null;
 
   const systems = view?.systems;
+  const locations = view?.locations;
   const grouped = useMemo(
     () =>
       groupEntries(sorted, groupBy, {
@@ -169,8 +175,9 @@ export function useVisibleEntries(): VisibleEntries {
         regionOrder: REGIONS,
         artMedia: artMedia ?? [],
         frozenArt,
+        locations: locations ?? [],
       }),
-    [sorted, groupBy, systems, artMedia, frozenArt],
+    [sorted, groupBy, systems, artMedia, frozenArt, locations],
   );
   const visibleGames = useMemo(
     () => grouped.ordered.map((e) => byEntry.get(e.id)!),

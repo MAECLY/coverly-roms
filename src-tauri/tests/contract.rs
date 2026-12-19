@@ -15,9 +15,9 @@ use coverly_core::write::OverwritePolicy;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::view::{
     ActionKind, CandidateView, DecisionIn, EntriesUpdatedEvent, ExportFormat, FillRequest,
-    ItemFilter, ItemOutcomeView, JobHistoryView, JobItemView, JobProgressEvent, JobProgressView,
-    JobState, JobTotalsView, JobView, OutcomeKind, PauseView, PlanSummaryView, SystemCountsView,
-    UndoView,
+    HistoryLocationView, ItemFilter, ItemOutcomeView, JobHistoryView, JobItemView, JobLocationView,
+    JobProgressEvent, JobProgressView, JobState, JobTotalsView, JobView, OfflineView, OutcomeKind,
+    PartStateView, PauseLocationView, PauseView, PlanSummaryView, SystemCountsView, UndoView,
 };
 use coverly_roms_lib::library::identify::IdentityView;
 use coverly_roms_lib::library::refresh::EntryArtUpdate;
@@ -141,17 +141,24 @@ fn rust_serialises_the_shared_sample() {
             progress: Some(JobProgressView { phase: Phase::Apply, done: 2, total: 5, label: "Zelda (USA)".into() }),
             paused: Some(PauseView {
                 phase: Phase::Apply,
-                kind: PauseKind::RateLimit,
-                detail: "rate limited by thumbnails.libretro.com (HTTP 429)".into(),
+                kind: PauseKind::Volume,
+                detail: "the location's drive was disconnected: /Volumes/TinyExt/Arcade".into(),
+                location: Some(PauseLocationView { id: "loc-tiny".into(), label: "TinyExt".into() }),
             }),
             plan: Some(PlanSummaryView {
                 totals: Counts { auto: 3, review: 1, none: 1 },
                 per_system: vec![SystemCountsView { folder: "SFC".into(), auto: 3, review: 1, none: 1 }],
                 warnings: vec![],
+                offline: vec![OfflineView { id: "loc-card".into(), label: "CARD".into(), entries: 12 }],
             }),
             decided: 1,
             skipped: 0,
-            journal: Some("20261016T050401Z-1bfb-0000".into()),
+            journals: vec!["20261016T050401Z-1bfb-0000".into(), "20261016T050409Z-1bfc-0000".into()],
+            locations: vec![
+                JobLocationView { id: Some("loc-main".into()), label: "Macintosh HD".into(), state: PartStateView::Done },
+                JobLocationView { id: Some("loc-tiny".into()), label: "TinyExt".into(), state: PartStateView::Paused },
+            ],
+            locations_written: vec!["loc-main".into()],
             result: Some(JobTotalsView { filled: 2, replaced: 0, skipped: 2, no_art: 0, failed: 1 }),
             error: None,
         },
@@ -211,7 +218,19 @@ fn rust_serialises_the_shared_sample() {
             kind: coverly_core::write::JobKind::Fill,
             undoable: true,
             game: None,
+            group: Some("20261016T050400Z-9f2a".into()),
+            location: Some(HistoryLocationView { id: "loc-tiny".into(), label: "TinyExt".into() }),
         },
+        "path_check": coverly_roms_lib::library_db::PathCheckView {
+            found: 197,
+            sampled: 200,
+            accepted: true,
+            old_path: "/Volumes/TinyExt/Arcade".into(),
+            new_path: "/Volumes/TinyExt 1/Arcade".into(),
+            same_volume: false,
+            volume_label: Some("NO NAME".into()),
+        },
+        "structure_undo": coverly_roms_lib::library_db::StructureUndoView { removed: 2, kept: 1 },
         "error": IpcError::NotFound("/Volumes/SD".into()),
         "item_error_kinds": ALL_ITEM_ERROR_KINDS,
         "source_info": SourceInfoView { id: "steamgriddb".into(), built: true, needs: vec![CredentialKey::SteamgriddbApiKey], ready: false },
@@ -757,7 +776,7 @@ fn organise_views_match_the_shared_sample() {
             broad_root: false,
             truncated: false,
         },
-        "organize_plan_view": OrganizePlanView { plan_id: 3, plan: organize_plan_sample() },
+        "organize_plan_view": OrganizePlanView { plan_id: 3, plan: organize_plan_sample(), drop_rest: Some(coverly_roms_lib::organize::view::DropRestView { count: 1, folder: "/Users/me/Desktop/More".into() }) },
         "organize_progress": progress,
         "organize_job": OrganizeJobView {
             job: Some(job.into()),
@@ -837,6 +856,8 @@ fn organise_views_match_the_shared_sample() {
                 kind: JobKind::Fill,
                 undoable: true,
                 game: None,
+                group: None,
+                location: None,
             }],
         },
         "organize_errors": [
@@ -2720,6 +2741,8 @@ fn extras_views_match_the_shared_sample() {
         kind: JobKind::Extras,
         undoable: true,
         game: Some("Resistance (USA)".into()),
+        group: None,
+        location: None,
     };
     let actual = json!({
         "extras_view": view,
@@ -3336,4 +3359,10 @@ fn rust_reads_the_shared_import_request() {
         import.mode,
         Some(coverly_core::organize::TransferMode::Copy)
     );
+    assert_eq!(import.drop, None);
+    // A drop on an empty system (library A.2 D52) names its drop token.
+    let drop: OrganizeRequest =
+        serde_json::from_value(req["organize_request_drop"].clone()).unwrap();
+    assert_eq!(drop.drop, Some(7));
+    assert_eq!(drop.import.unwrap().root_id, "6f1c");
 }

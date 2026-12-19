@@ -17,6 +17,10 @@ import { useFilterStore } from '@/stores/filterStore';
 import { useJobStore } from '@/stores/jobStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
+import {
+  resetMyLibraryStore,
+  useMyLibraryStore,
+} from '@/stores/myLibraryStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { resetSettingsStore, useSettingsStore } from '@/stores/settingsStore';
 import { stubLayout } from '@/test/layout';
@@ -664,5 +668,89 @@ describe('Fill wizard', () => {
       within(dialog).getByRole('button', { name: 'Siguiente' }),
     ).toBeInTheDocument();
     expect(within(dialog).getByText('Qué rellenar')).toBeInTheDocument();
+  });
+});
+
+describe('Fill wizard across locations (library A.2 D53)', () => {
+  let restore: () => void;
+  beforeEach(() => {
+    restore = stubLayout(1280, 800);
+  });
+  afterEach(() => {
+    restore();
+    setBackend(null);
+  });
+
+  async function library(scenario: 'two-roots' | 'two-locations') {
+    setBackend(
+      createMockBackend({
+        delayMs: 0,
+        now: FIXTURE_NOW,
+        pauseAfter: null,
+        library: scenario,
+      }),
+    );
+    resetLibraryStore();
+    resetMyLibraryStore();
+    useJobStore.getState().reset();
+    render(
+      <I18nProvider locale="es">
+        <App />
+      </I18nProvider>,
+    );
+    await useMyLibraryStore.getState().load();
+    const main = useMyLibraryStore.getState().home!.roots[0]!;
+    await useMyLibraryStore.getState().openRoot(main.id);
+    await waitFor(() =>
+      expect(useLibraryStore.getState().status).toBe('ready'),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Rellenar arte que falta' }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Rellenar arte que falta',
+    });
+    return dialog;
+  }
+
+  async function preview(dialog: HTMLElement) {
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: /Toda la biblioteca/ }),
+    );
+    for (let i = 0; i < 3; i += 1)
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Siguiente' }),
+      );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Vista previa (simulación)' }),
+    );
+  }
+
+  it('no_one_location_note', async () => {
+    const dialog = await library('two-locations');
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: /Toda la biblioteca/ }),
+    );
+    expect(within(dialog).queryByText(/cada trabajo cubre/)).toBeNull();
+  });
+
+  it('plan_lists_offline_locations', async () => {
+    const dialog = await library('two-roots');
+    await preview(dialog);
+    expect(
+      await within(dialog).findByText(
+        /^\d+ juegos de TinyExt no se incluyen: no está conectado\.$/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('plan_names_both_locations_when_both_are_connected', async () => {
+    const dialog = await library('two-locations');
+    await preview(dialog);
+    expect(
+      await within(dialog).findByText(
+        'Portadas en 2 ubicaciones: Macintosh HD, TinyExt',
+      ),
+    ).toBeInTheDocument();
   });
 });

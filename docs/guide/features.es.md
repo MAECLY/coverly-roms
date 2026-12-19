@@ -118,6 +118,24 @@ debajo de su juego, y también se encuentra el mismo juego guardado dos veces
 con un mismo title ID, quedándose la versión más nueva. Cada trabajo se puede
 deshacer y nada se borra.
 
+**Una biblioteca en todos tus discos.** Tu biblioteca puede guardar juegos en
+varios sitios: una carpeta de este ordenador, un disco externo, una tarjeta.
+Coverly los enseña juntos, y puedes filtrar o agrupar los juegos por ubicación.
+Los juegos de un disco sin conectar siguen a la vista, en gris, con el nombre
+del disco. Si un disco vuelve con otro nombre, **Actualizar ruta…** comprueba
+una muestra de los archivos de la carpeta nueva antes de cambiar nada. Rellenar
+arte trabaja en todas las ubicaciones conectadas en un solo trabajo, y un solo
+deshacer lo revierte entero. Si desconectas un disco mientras el trabajo
+escribe, se pausa al momento y dice qué disco es; conéctalo y reanuda, o sigue
+sin él. Nunca se reanuda solo.
+
+**Primer uso.** Si aún no hay biblioteca, una guía corta ofrece dos caminos:
+«Ya tengo juegos» lee la carpeta que elijas y enseña lo que ha encontrado;
+«Empiezo de cero» crea las carpetas de los sistemas que elijas y enseña cómo se
+organiza la carpeta de un juego. Las carpetas creadas se pueden quitar desde el
+último paso. La guía nunca dice dónde conseguir juegos. «Ahora no» la cierra;
+«Ver la guía de primer uso» en Inicio la vuelve a abrir.
+
 **Explorar la biblioteca.** Vistas por carpeta, sistema, fecha y lista plana;
 filtros por imágenes que faltan, sistema, extensión y región; búsqueda; y una
 ficha de detalle donde cambias a mano la imagen de cada hueco o buscas por

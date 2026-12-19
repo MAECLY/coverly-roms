@@ -237,3 +237,21 @@ fn a_superseded_open_does_not_install() {
     assert!(st.open_library(first.generation).is_err());
     assert_eq!(st.open_library(second.generation).unwrap().slots.len(), 1);
 }
+
+#[test]
+fn empty_system_folders_are_listed() {
+    // «Empiezo de cero» made SFC/ and nothing is in it yet (A.2 D52).
+    let f = Fx::new();
+    write(&f.main(), "GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    fs::create_dir_all(f.main().join("SFC")).unwrap();
+    let st = f.state();
+    f.library(&st, &[]);
+    let view = open(&st);
+    let sfc = view
+        .systems
+        .iter()
+        .find(|s| s.folder == "SFC")
+        .unwrap_or_else(|| panic!("no SFC in {:?}", view.systems));
+    assert_eq!(sfc.roms, 0);
+    assert_eq!(sfc.system_id.as_deref(), Some("snes"));
+}

@@ -223,14 +223,14 @@ fn resume_after_a_rate_limit_finishes_the_same_journal() {
     let paused = wait_for(&rec, JobState::Paused);
     let why = paused.paused.clone().unwrap();
     assert_eq!((why.phase, why.kind), (Phase::Apply, PauseKind::RateLimit));
-    let journal = paused.journal.clone().unwrap();
+    let journal = paused.journals[0].clone();
     w.server.mock(
         ADVENTURE_USA,
         MockResponse::ok(b"<html>oops</html>".to_vec()),
     );
     jobs.resume(id, rec.clone()).unwrap();
     let done = wait_for(&rec, JobState::Done);
-    assert_eq!(done.journal, Some(journal));
+    assert_eq!(done.journals, vec![journal]);
     assert_eq!(done.result.unwrap().filled, 2);
     assert_eq!(list_jobs(&w.cfg.data_dir).unwrap().len(), 1);
     assert_eq!(undo_last(&w.cfg.data_dir).unwrap().removed.len(), 2);
@@ -381,4 +381,71 @@ fn cancelling_a_planned_job_ends_it() {
         jobs.run(id, rec.clone()),
         Err(IpcError::BadRequest(_))
     ));
+}
+
+// ── A job as location parts (library A.2 D53/D54) ─────────────────────
+
+#[test]
+fn one_part_view_has_one_journal_in_journals() {
+    let w = fill_world();
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let id = planned(&w, &jobs, &rec, None);
+    jobs.run(id, rec.clone()).unwrap();
+    let done = wait_for(&rec, JobState::Done);
+    assert_eq!(done.journals.len(), 1);
+    assert_eq!(done.locations.len(), 1);
+    assert!(done.plan.unwrap().offline.is_empty());
+}
+
+#[test]
+fn two_parts_on_one_session_have_global_item_indices() {
+    use coverly_roms_lib::jobs::PartSpec;
+    let w = fill_world();
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let s = session(&w);
+    let part = |ids: Vec<u32>, label: &str| PartSpec {
+        session: Arc::clone(&s),
+        offset: 0,
+        tag: Default::default(),
+        label: label.into(),
+        volume_id: None,
+        location_id: None,
+        entry_ids: Some(ids),
+    };
+    jobs.start_parts(
+        7,
+        w.cfg.clone(),
+        vec![part(vec![0, 1], "A"), part(vec![2, 3], "B")],
+        Vec::new(),
+        None,
+        &request(None),
+        rec.clone(),
+    )
+    .unwrap();
+    let id = wait_for(&rec, JobState::Planned).id;
+    let all = jobs.items(id, ItemFilter::All).unwrap();
+    let indices: Vec<u32> = all.iter().map(|i| i.index).collect();
+    assert_eq!(indices, (0..all.len() as u32).collect::<Vec<_>>());
+    let ids: Vec<Option<u32>> = all.iter().map(|i| i.entry_id).collect();
+    assert_eq!(ids, vec![Some(0), Some(1), Some(2), Some(3)]);
+    // The review item is in the second part: deciding it by its global
+    // index writes it.
+    let review = jobs.items(id, ItemFilter::Review).unwrap();
+    assert_eq!(review[0].entry_id, Some(3));
+    jobs.decide(
+        id,
+        &[DecisionIn {
+            index: review[0].index,
+            decision: Decision::Pick { candidate: 0 },
+        }],
+    )
+    .unwrap();
+    jobs.run(id, rec.clone()).unwrap();
+    let done = wait_for(&rec, JobState::Done);
+    assert!(cover(&w, "004 Gldn Rsh").exists());
+    assert_eq!(done.locations.len(), 2);
+    assert_eq!(done.result.unwrap().filled, 3);
+    let plan = done.plan.unwrap();
+    assert_eq!(plan.per_system.len(), 1, "one GBA row for both parts");
+    assert_eq!(plan.totals.auto + plan.totals.review, 4);
 }

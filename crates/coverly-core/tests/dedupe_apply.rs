@@ -331,6 +331,7 @@ mod run {
         DedupeDecisions, DedupeEnv, DedupeError, DedupeItemStatus, DedupeOptions, DedupePlan,
         DedupeReport, DedupeSkip, DestLimit, DupGroup, GroupAction, KeepReason, QuarantineChoice,
     };
+    use coverly_core::jobs::ItemErrorKind;
     use coverly_core::organize::apply::ApplyError;
     use coverly_core::organize::target::set_fat32_override;
     use coverly_core::profiles::{builtin_profiles, Profile};
@@ -426,6 +427,7 @@ mod run {
             progress: &'a (dyn Fn(usize, usize) + Sync),
         ) -> DedupeApplyEnv<'a> {
             DedupeApplyEnv {
+                volume_lost: None,
                 tag: Default::default(),
                 data_dir: &self.data,
                 trash,
@@ -1022,6 +1024,32 @@ mod run {
         let again = card.resume(&job);
         assert!(!mario.exists());
         assert_eq!(again.job.as_deref(), Some(job.as_str()));
+        assert!(again.resumable.is_empty());
+    }
+
+    #[test]
+    fn volume_lost_pauses_between_groups() {
+        let card = Card::new();
+        let (tetris, mario) = two_groups(&card);
+        let plan = card.plan();
+        let trash = card.trash();
+        let lost = AtomicBool::new(false);
+        let lose_on_first = |_: usize, _: usize| lost.store(true, Ordering::SeqCst);
+        let env = DedupeApplyEnv {
+            volume_lost: Some(&lost),
+            ..card.env(&trash, &lose_on_first)
+        };
+        let report = apply_dedupe(&plan, &DedupeDecisions::default(), &env).unwrap();
+        assert!(!tetris.exists(), "the first group finished");
+        assert!(mario.is_file());
+        assert_eq!(report.paused, Some(ItemErrorKind::VolumeGone), "{report:?}");
+        let sfc = group(&plan, "snes");
+        assert_eq!(report.resumable, [(sfc.id, 1 - sfc.keeper)]);
+        let job = report.job.unwrap();
+
+        let again = card.resume(&job);
+        assert!(!mario.exists());
+        assert!(again.paused.is_none());
         assert!(again.resumable.is_empty());
     }
 

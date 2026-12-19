@@ -314,6 +314,16 @@ pub async fn update_location_path(
     blocking(move || app.state::<AppState>().update_location_path(&id, &path)).await
 }
 
+/// What «Actualizar ruta» would check for `path` (nothing written).
+#[tauri::command]
+pub async fn check_location_path(
+    app: AppHandle,
+    id: String,
+    path: String,
+) -> Result<crate::library_db::PathCheckView, IpcError> {
+    blocking(move || app.state::<AppState>().check_location_path(&id, &path)).await
+}
+
 /// Where «Empiezo de cero» proposes the library (never looked at).
 #[tauri::command]
 pub fn default_fresh_location(state: State<'_, AppState>) -> String {
@@ -963,6 +973,27 @@ pub fn resume_fill(
     state.resume_fill(job, job_events(&app))
 }
 
+/// «Deshacer las carpetas creadas»: undoes the «Empiezo de cero» structure
+/// job (only its empty folders go; library A.2 D51).
+#[tauri::command]
+pub async fn undo_library_structure(
+    app: AppHandle,
+    job: String,
+) -> Result<crate::library_db::StructureUndoView, IpcError> {
+    blocking(move || app.state::<AppState>().undo_library_structure(&job)).await
+}
+
+/// «Continuar sin {disco}»: a job paused on a missing drive goes on with
+/// its other locations (library A.2 D54).
+#[tauri::command]
+pub fn skip_fill_location(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    job: u64,
+) -> Result<JobView, IpcError> {
+    state.skip_fill_location(job, job_events(&app))
+}
+
 /// Stops a running job or ends a planned or paused one.
 #[tauri::command]
 pub fn cancel_fill(state: State<'_, AppState>, job: u64) -> Result<JobView, IpcError> {
@@ -1194,15 +1225,41 @@ pub async fn export_audit(
     format: ExportFormat,
 ) -> Result<Option<String>, IpcError> {
     blocking(move || {
-        let name = format!("coverly-audit.{}", ext(format));
+        let state = app.state::<AppState>();
+        // The location it reads names the file (library A.2 D58).
+        let library = state.open_library(generation)?.library.is_some();
+        let (_, label) = state.audit_location(generation)?;
+        let name = if library {
+            format!("coverly-audit-{}.{}", file_safe(&label), ext(format))
+        } else {
+            format!("coverly-audit.{}", ext(format))
+        };
         let Some(path) = save_path(&app, &name, format)? else {
             return Ok(None);
         };
-        app.state::<AppState>()
-            .export_audit(generation, format, &path)?;
+        state.export_audit(generation, format, &path)?;
         Ok(Some(shown_name(&path)))
     })
     .await
+}
+
+/// `label` as a file name part: path separators and characters Windows
+/// refuses become `-` (never sliced: works on any character).
+fn file_safe(label: &str) -> String {
+    let cleaned: String = label
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "location".into()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 #[tauri::command]

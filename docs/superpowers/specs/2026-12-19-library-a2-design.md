@@ -771,3 +771,210 @@ Every file, type and function named in §3 and §19 was checked against `main` a
 | F22 | Per-part fill settings and the review's candidate image need the part's fitted profile. | §5.4 |
 
 Checked and kept: the research §5 recommendation (one library, merged view, star main location, offline greyed with the drive's name, never purge, UUID + relative path, «Actualizar ruta» whole, onboarding's two paths, no download sites) and the TODO decision of 2026-12-18 are each covered by a decision (D24–D45); §3.2 items stay non-goals.
+
+---
+
+# Part 2 — finishing tanda A.2 (branch `feat/library-a2b`, 2026-12-19)
+
+> Status: **Implemented in PR #72.** Branch `feat/library-a2b` (worktree `../coverly-roms-library-a2b`) from `main` at `b8319397` (PR #70 merged). Plan: [`../plans/2026-12-19-library-a2b.md`](../plans/2026-12-19-library-a2b.md).
+> Covers the A.2 tasks PR #70 left open (`TODO.md` «Tanda A.2», tasks 2, 4 and 5): location filter and grouping, «Actualizar ruta» in the interface, the first-run screens, one fill job across every connected location, and pausing a job the moment its drive leaves. §3.2 «Almacenamiento» (storage screen, sizes, moving between locations, choosing the main location, duplicates between locations) stays out.
+
+## 22. What PR #70 left, read in the code
+
+| Area | `main` at `b8319397` | Part 2 changes |
+|---|---|---|
+| Fill (`src-tauri/src/jobs/mod.rs`, `state.rs::start_fill`) | `Job` holds **one** `Arc<Session>`, one `offset`, one `JournalTag`; `start_fill` picks the chosen games' location or «the first connected one, main first», and answers `IpcError::MixedLocations` for a selection spanning two | `Job` holds `parts: Vec<JobPart>`, one per connected location, run in sequence under one `group` (D30 made real) |
+| Wizard (`FillWizard.tsx`) | `fill.scope.oneLocation` note («Se rellenará solo {location}…») | Note removed; the plan step names the locations left out because they are not connected |
+| Undo (`state.rs::undo_last_job`) | Already group-aware: `group_members` + per-member location checks + `undo_group` | Unchanged; tests extended to a two-part job |
+| Monitor (`locations.rs`) | A location that leaves → `AppState::location_gone(id)` → `Part::set_gone()`; a running fill pauses only when the core's per-item `Ctx::volume_gone()` stat fails | `location_gone` also tells the fill, organise and duplicates managers, which stop the run **before the next item** (D56) |
+| Core pauses | Fill `Ctx::volume_gone` (stat per item, `PauseKind::Volume`); organise between items checks `cancel`, per item the roots (`ItemErrorKind::VolumeGone`); dedupe between groups checks `cancel` | A `volume_lost` flag read at those same points |
+| «Actualizar ruta» | Core `LibraryDb::update_location_path`, IPC `update_location_path`, backend `updateLocationPath`; the webview still calls tanda A's `locateLibraryRoot` from `RootList` «Localizar…», only for `missing` | A read-only check (`check_location_path`), a dialog, both entry points (Inicio, offline banner) for `offline` and `missing` |
+| Onboarding | IPC `probe_library_folder`, `create_library_structure`, `default_fresh_location`; core `library::structure::create_structure` (journal `JobKind::Structure`); the webview shows tanda A's invitation + `CreateLibraryForm` | The two-path screens; an undo command for the structure job; `structure` rows in the history |
+| Empty systems | `Sidebar` hides systems with no games; no empty state; organise has core `OrganizeOptions.only` but the app's `OrganizeRequest` has no drop field | Empty system folders listed; «Arrastra aquí tus archivos» empty state; a dropped-files import through the existing drop tokens |
+| Grouping / filter | `GroupBy` = none/system/folder/region/art/letter; `Filters` has no location; `Scope` has no location; the `folder:` key and `buildFolderTree` ignore the location (F21 still open) | `GroupBy 'location'`, a «Ubicación» facet, a «Ubicaciones» sidebar tab, folder keys per location |
+| Other library-wide actions | «Organizar sueltos» and «Duplicados» open on one connected location (`looseFilesRoot`, `duplicatesRoot`); `export_audit` uses `AppState::session(generation)`, i.e. the **first** slot, and fails with `no-library` when that one is offline | Loose files: a menu per location (cheap, done). Export audit: the main or first connected location, named in the file name (cheap, done). Duplicates across locations in one plan (§5.6): **not cheap, listed** |
+
+## 23. Decisions (Part 2)
+
+| # | Decision | Why |
+|---|---|---|
+| D46 | **Location filter and grouping follow the existing patterns, shown only when the view has two or more locations.** (a) A «Ubicaciones» sidebar tab next to Carpetas/Sistemas/Fecha/Todo: «Todas» plus one row per location with its count; scope `{ kind: 'location', location: number }`. (b) A «Ubicación» facet in the filter panel (`Filters.locations: number[]`, empty = any) with counts, combinable with the other facets. (c) «Ubicación» in «Agrupar por» (`GroupBy 'location'`), sections keyed `location:{index}`, in location order (main first). Offline locations: row and section header greyed (the offline-entry treatment: muted text), the `Unplug` glyph, and «No conectada» as its own item; the drive name is the label. Counts are games (the sidebar's existing rule: representative entries). | Same three controls a person already uses for systems; nothing new to learn; folder mode and one-location libraries look exactly as today. |
+| D47 | **Folder identity includes the location** (closes F21): the `folder` group key becomes `folder:{location}:{system}:{rel}`; with two or more locations, the Carpetas tree's first level is the locations (`buildFolderTree` gets the entry's location), and `Scope { kind: 'folder' }` gains `location?: number`. | Two locations' `PS4/Game` were one section and one tree node. |
+| D48 | **«Actualizar ruta» checks before it changes anything.** A new read-only core call, `LibraryDb::check_location_path(id, path, forbidden, r) -> Result<PathCheck, LibraryDbError>`, runs the same validation as `relocate` (`check_folder` with the real `ForbiddenDirs`, nesting, the 80 % sample) and writes nothing; `relocate` is refactored to use it. `PathCheck { found, sampled, accepted, old_path, new_path, same_volume, volume_label }`. The dialog shows the sample («197 de 200 archivos de muestra están ahí») and the drive («El mismo disco: TinyExt» / «Otro disco: {label}. Es normal si lo formateaste o lo copiaste a otro.»), then «Actualizar ruta» (disabled with the reason when `accepted` is false). Refused while connected: the entry point is not offered on an `online` location and the backend answers `location-online { path }`, shown as text. | The person sees what Coverly will check before it decides; one decision rule in one place. |
+| D49 | **«Actualizar ruta» has no one-step undo** (Q9 default): the dialog says «No se puede deshacer desde aquí. Coverly guarda una copia de la biblioteca cada día.» Entry points: the location row in Inicio (states `offline` and `missing`, replacing «Localizar…»), the offline banner when exactly one location is away, and the `location-matches` answer of «Añadir ubicación…» (opens the dialog with that folder already chosen). After the update, if the library view is open, the webview calls `refresh_location` for it. | Q9; every place where a person learns a drive is missing leads to the fix. |
+| D50 | **Onboarding = the two-path screens in Inicio's library block** (D38: no modal). Steps: *Elegir* (radio pair, «Continuar»), then path A (*Elegir carpeta* → read with progress → *Resumen* with name and «Crear biblioteca»), or path B (*Dónde y qué sistemas* with the per-game tree → «Crear biblioteca y carpetas»), then *Listo* pointing at «Añadir ubicación…». «Paso {n} de 3» as text. **Skippable**: «Ahora no» shows tanda A's short invitation instead, remembered in the webview's `localStorage` (`coverly.onboarding.v1 = "skipped"`); a «Ver la guía de primer uso» link in Inicio brings the screens back. With a library already there, the guide opens in **tour mode**: the same explanation and tree, «Ya tengo juegos» leads to «Añadir ubicación…» and «Empiezo de cero» shows the tree only (one library per computer, tanda A D4). | Never blocks anyone; nothing written to settings; reachable again as the brief asks. |
+| D51 | **«Empiezo de cero» lists systems by family** (Consolas, Portátiles, Ordenadores, Arcade, Motores, from `SystemInfo.family`) with a search field; nothing preselected; «Elegir todos» selects every visible system (Q7). The tree («Así se organiza cada juego») is built in the webview from fixed rows (base, Updates, DLC, Mods/Cheats, Extras, Saves, and one loose retro example) using the first picked game-folder system and the first picked retro system (PS4 and SNES when none). No note file (Q8). After creation, *Listo* offers «Deshacer las carpetas creadas» (new IPC `undo_library_structure(job)` → removes the empty system folders only; the library and its main folder stay) and the history shows `structure` rows with that same undo, never «Reanudar». | The system database has families, not makers (Q17). The tree explains a shape, so it uses the systems' display names; the real folder names are the ones `create_structure` writes, shown afterwards in the library. Undo keeps the D40 rule: only empty folders go. |
+| D52 | **Empty systems and the drop.** In a library view, system folders with no games are listed in «Sistemas» with count 0 (muted). The body shows `EmptySystem` when the scope is a system with no games, and `EmptyLibrary` (same component, library wording) when the library has no games. Copy: «Todavía no hay juegos de {system}» / «Arrastra aquí tus archivos o usa «Importar…». Se copian a tu biblioteca; los originales no se tocan.» While empty states are shown, an OS drop (already recorded by `lib.rs` into `DropTokens`, event `extras://drop`) starts an **import**: `organize_plan` with `request.drop = token` and `request.import = { location }` (the location holding the system folder; the main one for an empty library); the backend takes the paths from the token, sets `source` to their common parent and `only` to the paths (companions included by the core), and the organise screen opens on the review in copy mode. Paths under different parents: the first parent is used and the review says «Importa {n} más desde {carpeta}» (spec §12). | D42 delivered on the existing tokens and the existing import review. |
+| D53 | **One fill job spans every connected location** (D30, D32 made real). `FillRequest.entry_ids` (global) is partitioned by slot (`OpenLibrary::group_ids`); `None` takes every slot. Slots whose part is a snapshot or gone become `skipped_offline { location_id, label, entries }` and are never planned. Each remaining slot becomes a `JobPart` with its own `Arc<Session>`, offset, `JournalTag { group: same, location: its own }`, label, volume id, root and `FillSettings` (`settings_for` per part; a part whose layout stores none of the chosen media is skipped with a plan warning; all parts unusable → `bad-request` as today). No live part → `location-offline { volume: first offline label }`. **`IpcError::MixedLocations` is removed** (no caller is left; nothing released). | One job, one progress, one review, one summary for the person; one root per journal for the disk. |
+| D54 | **Gather, review, run, pause, resume, skip and cancel across parts.** Gather runs parts in order; each part's plan items get a global index `item_base + local`; review commands (`items`, `decide`, `candidate_image`) route by that index; `PlanSummaryView` sums totals and merges `per_system` by folder name. Run: one worker thread walks parts from `cursor`; before a part starts, the app's place check (today's `check_job_place`, now per part) runs; failure pauses the job as `Volume` naming that location before anything is written. A part that pauses stops the job (`paused.location = { id, label }`). Resume: the paused part's journal continues with its resumable items, then the pending parts; a gather pause re-gathers from the paused part. **«Continuar sin {disco}»** (`skip_fill_location(job)`, only on a `Volume` pause of a library location) marks that part skipped (its journal stays as written: incomplete, undoable) and continues with the next part; on the last part the job ends `done`. Cancel: as today. `JobView.journal` becomes `journals: string[]` (one per part that wrote); `JobView.locations: { id, label, state }[]` (`pending` / `done` / `paused` / `skipped`); `plan.offline: { id, label, entries }[]`; `result` is the sum. `written` events carry global ids of the job's generation; `JobView.locations_written: string[]` lets the webview call `refresh_location` for each when the job ends and its generation is no longer the open one (F10). The job report export concatenates the parts' items in global order. | Every behaviour a single-location job had stays, per part; the person sees one job. |
+| D55 | **Undo of a multi-location fill is the existing group undo**: all parts share one `group`, so «Deshacer el último trabajo» undoes every part's journal newest first and refuses as a whole when one of their drives is out or moved (D31, already implemented). The history folds the rows of one `group` into one («Relleno de arte», «{n} ubicaciones», entries summed); `JobHistoryView` gains `group?` and `location?: { id, label }`. | Undo is whole or not at all, as the person saw the job. |
+| D56 | **Proactive pause.** When the monitor marks a location gone (`AppState::location_gone(id)`), the app also calls `jobs.location_lost(id, root)`, `organize.location_lost(root)` and `dedupe.location_lost(root)`. Each sets a `volume_lost` flag on a **running** job that touches it: the fill part now gathering or applying on that location; an organise apply whose source or target is inside `root` (component-wise); a duplicates apply whose root or quarantine is inside `root`. The cores read the flag where they already check `cancel`/the volume: fill `Ctx::volume_gone()` (new `ApplyOptions.volume_lost: Option<Arc<AtomicBool>>`), organise between items (new `ApplyEnv.volume_lost: Option<&AtomicBool>` → `pause(ItemErrorKind::VolumeGone)`), duplicates between groups (new `DedupeApplyEnv.volume_lost: Option<&AtomicBool>` → `pause_all(…, VolumeGone)`). Fill gather (network and hashing) is halted through a per-job `halt` flag passed to `FillEnv::plan` as its cancel: `cancel()` sets `cancel` and `halt`, `location_lost` sets `halt` and the part's `lost`; when the gather returns, `cancel` → `cancelled`, `lost` → `paused { phase: gather, kind: volume, location }`. A **pending** part on the lost location is not paused early: its pre-start check (D54) pauses it when its turn comes. | The person sees the pause when the drive leaves, not one item (or one minute of downloads) later; journals stay correct because the pause is the cores' own. |
+| D57 | **«Reanudar» after a reconnect is manual** (Q10). In the jobs panel, a `Volume` pause with a location shows «En pausa: {disco} se ha desconectado. Conéctalo para continuar.»; «Reanudar» is disabled with the reason («Conecta {disco} para continuar») while that location's state in the open view is not `online`, and enabled once the reconnect refresh (`refresh_location`, already allowed while a job is paused) shows it online. The backend's checks (`check_job_place`) stay the backstop. «Continuar sin {disco}» and «Cancelar» are always available. | Q10; the button tells the truth about when it can work. |
+| D58 | **Other library-wide actions.** «Organizar sueltos»: with two or more connected locations holding loose files, the toolbar button opens a menu listing them with counts (`organize.looseIn`); one → opens directly (today). «Exportar auditoría»: uses the main location when connected, else the first connected one (today: the first slot, which fails when it is offline), and the suggested file name includes the location label. **Not built, listed**: duplicates in one plan across locations (§5.6: `StoredDedupe` parts, group-id encoding, per-part quarantine; a change to a large screen), and an audit export that merges every location (needs a CSV column decision, Q15). | «If cheap» per the brief: the two cheap ones are done; the expensive one stays visible. |
+
+## 24. UI (Part 2)
+
+Design rules are §9.1 (impeccable Operate mode + frontend-design, no new tokens, Archivo only for the library name and the onboarding heading, Atkinson Hyperlegible Next elsewhere, Mono for paths and figures, buckram only for primary/focus/selection/main star, manila only for drive states, no card grids, no modal for onboarding). Every screen is checked in es/en, light/dark, 1440 × 900 and 900 × 700.
+
+### 24.1 Library view: location tab, facet and grouping
+
+```
+┌ Sidebar ──────────────────┐┌ Grouped by «Ubicación» ─────────────────────────────────────────┐
+│ Carpetas Sistemas Fecha   ││ ★ Macintosh HD   ~/Documents/ROMS                   4 120 juegos │
+│ Ubicaciones Todo          ││   [cover][cover][cover][cover]…                                  │
+│ ─────────────────────     ││ ⏏ TinyExt   /Volumes/TinyExt/Arcade   No conectada    692 juegos │  (muted)
+│ Todas            4 812    ││   [grey ][grey ][grey ]…                                         │
+│ ★ Macintosh HD   4 120    │└──────────────────────────────────────────────────────────────────┘
+│ ⏏ TinyExt          692    │  Filter panel: «Ubicación»  [ ] Macintosh HD 4 120  [ ] TinyExt 692 · No conectada
+│   No conectada            │
+└───────────────────────────┘
+```
+
+At 900 px the five tabs keep `truncate`; the tab list wraps to two rows only when the labels do not fit (Ubicaciones is the longest). The tab, the facet and the «Ubicación» group option are absent in folder mode and with one location.
+
+### 24.2 «Actualizar ruta» dialog (AlertDialog: it is a confirmation, not onboarding)
+
+```
+│ Actualizar la ruta de TinyExt                                                      │
+│ Antes: /Volumes/TinyExt/Arcade                                                    │
+│ Nueva: /Volumes/TinyExt 1/Arcade                         [Elegir otra carpeta…]    │
+│                                                                                    │
+│ Lo que Coverly ha comprobado                                                       │
+│  ✓ 197 de 200 archivos de muestra están ahí, con el mismo tamaño.                  │
+│  ✓ El mismo disco: TinyExt.            (or) ! Otro disco: NO NAME. Es normal si…   │
+│                                                                                    │
+│ No se puede deshacer desde aquí. Coverly guarda una copia de la biblioteca cada día.│
+│                                                     [Cancelar]  [Actualizar ruta]  │
+```
+
+Below 80 %: the first line is «Solo 12 de 200 archivos de muestra están ahí: no parece la misma carpeta.» with the warning glyph, and «Actualizar ruta» is disabled with that reason in its tooltip. While checking: «Comprobando…» with `aria-busy`. Paths in mono, figures tabular.
+
+### 24.3 Onboarding
+
+Step 1 (*Elegir*), path A summary, path B and *Listo* follow the sketches of §9.4 with these changes: the two choices are a radio group (`role=radiogroup`, arrow keys move, Space selects), «Continuar» is disabled until one is chosen, and «Ahora no» is a link under the block. Systems in path B are grouped by family (D51):
+
+```
+│ Qué sistemas tienes                        [Buscar sistema…]   [Elegir todos]   │
+│ Consolas      [ ] NES  [ ] SNES  [ ] N64  [ ] PlayStation  [ ] PS4 …           │
+│ Portátiles    [ ] Game Boy  [ ] GBA  [ ] PSP  [ ] Switch …                     │
+│ Ordenadores   …          Arcade   …          Motores   …                        │
+│ 3 sistemas elegidos                                                             │
+```
+
+*Listo* for path B adds «Deshacer las carpetas creadas» (ghost button) and, after it, «Se han quitado {n} carpetas vacías{kept, select, 0 {} other {; {kept} tenían archivos y se han dejado}}.» Focus moves to each step's heading (`tabIndex=-1`); the probe progress is `aria-live="polite"`; every control has a visible label; the order is heading → explanation → choices → primary → secondary.
+
+### 24.4 Empty system
+
+As §9.5; the drop area takes the existing focus-ring style and «Suelta para importar» while a drag is over the window (`onDragEnter`/`onDragLeave` on the empty state; the OS drop itself arrives through the token event).
+
+### 24.5 Jobs panel
+
+```
+│ Relleno de arte — 2 ubicaciones                                               │
+│ Macintosh HD   Hecho                                                          │
+│ TinyExt        En pausa                                                       │
+│ ┌ En pausa: TinyExt se ha desconectado. Conéctalo para continuar. ─────────┐  │
+│ │ [Cancelar]  [Continuar sin TinyExt]  [Reanudar] (disabled: Conecta…)      │  │
+│ └───────────────────────────────────────────────────────────────────────────┘  │
+```
+
+The per-location list appears only for jobs with two or more parts. The plan step lists `plan.offline` as «{n} juegos de {disco} no se incluyen: no está conectado.» (`jobs.offlineNotPlanned`).
+
+### 24.6 Copy (new keys; es / en)
+
+| Key | es | en |
+|---|---|---|
+| `views.locations` | Ubicaciones | Locations |
+| `views.allLocations` | Todas | All |
+| `library.group.location` | Ubicación | Location |
+| `library.filter.location` | Ubicación | Location |
+| `library.locationOffline` | No conectada | Not connected |
+| `library.updatePath` | Actualizar ruta… | Update path… |
+| `updatePath.title` | Actualizar la ruta de {label} | Update the path of {label} |
+| `updatePath.before` | Antes | Before |
+| `updatePath.after` | Nueva | New |
+| `updatePath.pickAgain` | Elegir otra carpeta… | Choose another folder… |
+| `updatePath.checked` | Lo que Coverly ha comprobado | What Coverly checked |
+| `updatePath.checking` | Comprobando… | Checking… |
+| `updatePath.sampleOk` | {found} de {sampled} archivos de muestra están ahí, con el mismo tamaño. | {found} of {sampled} sample files are there, with the same size. |
+| `updatePath.sampleLow` | Solo {found} de {sampled} archivos de muestra están ahí: no parece la misma carpeta. | Only {found} of {sampled} sample files are there: it doesn't look like the same folder. |
+| `updatePath.sampleNone` | Esta ubicación no tenía juegos leídos: no hay nada que comparar. | This location had no games read: there is nothing to compare. |
+| `updatePath.sameVolume` | El mismo disco: {label}. | The same drive: {label}. |
+| `updatePath.otherVolume` | Otro disco: {label}. Es normal si lo formateaste o lo copiaste a otro. | Another drive: {label}. That's expected if you formatted it or copied it to another one. |
+| `updatePath.noUndo` | No se puede deshacer desde aquí. Coverly guarda una copia de la biblioteca cada día. | This can't be undone from here. Coverly keeps a copy of the library every day. |
+| `updatePath.confirm` | Actualizar ruta | Update path |
+| `onboard.*` | as §9.6 | as §9.6 |
+| `onboard.skip` | Ahora no | Not now |
+| `onboard.reopen` | Ver la guía de primer uso | See the first-run guide |
+| `onboard.tourHave` | Añade la carpeta como otra ubicación con «Añadir ubicación…». | Add the folder as another location with “Add location…”. |
+| `onboard.probing` | Leyendo {path}… | Reading {path}… |
+| `onboard.fresh.chosen` | {count, plural, one {# sistema elegido} other {# sistemas elegidos}} | {count, plural, one {# system chosen} other {# systems chosen}} |
+| `onboard.family.{console,handheld,computer,arcade,engine}` | Consolas / Portátiles / Ordenadores / Arcade / Motores | Consoles / Handhelds / Computers / Arcade / Engines |
+| `onboard.done.undo` | Deshacer las carpetas creadas | Undo the created folders |
+| `onboard.done.undone` | Se han quitado {removed} carpetas vacías. | {removed} empty folders were removed. |
+| `onboard.done.kept` | {kept} tenían archivos y se han dejado. | {kept} had files and were left. |
+| `library.empty.title` / `.body` / `.drop` / `.libraryTitle` | as §9.6; `libraryTitle`: Todavía no hay juegos en tu biblioteca | as §9.6; `libraryTitle`: No games in your library yet |
+| `organize.dropMore` | Importa {n} más desde {folder} | Import {n} more from {folder} |
+| `jobs.pause.location` / `jobs.skipLocation` / `jobs.offlineNotPlanned` / `jobs.history.locations` / `jobs.history.structure` | as §9.6 | as §9.6 |
+| `jobs.resumeNeeds` | Conecta {volume} para continuar. | Connect {volume} to continue. |
+| `jobs.partState.{pending,done,paused,skipped}` | Pendiente / Hecho / En pausa / Sin hacer | Pending / Done / Paused / Not done |
+| `jobs.locationsTitle` | {kind} — {n} ubicaciones | {kind} — {n} locations |
+
+Removed: `fill.scope.oneLocation`, `errors.mixed-locations` (and `mixed-locations` in `ERROR_CODES`), `start.library.locate`. A Vitest copy test asserts no onboarding, empty-state or dialog string contains `http`, `www.` or a domain (D43).
+
+## 25. Interfaces (Part 2)
+
+| Layer | Item | Shape |
+|---|---|---|
+| Core `library::roots` | `LibraryDb::check_location_path(&self, id: &str, path: &Path, forbidden: &ForbiddenDirs, r: &dyn VolumeResolver) -> Result<PathCheck, LibraryDbError>` | `pub struct PathCheck { pub found: usize, pub sampled: usize, pub accepted: bool, pub old_path: PathBuf, pub new_path: PathBuf, pub same_volume: bool, pub volume_label: Option<String> }`; `LocationOnline` on an online location; `RootInvalid` as `relocate` |
+| Core `jobs` | `ApplyOptions.volume_lost: Option<Arc<AtomicBool>>` (default `None`) | read first in `Ctx::volume_gone()` |
+| Core `organize::apply` | `ApplyEnv.volume_lost: Option<&'a AtomicBool>` | between items, after the `cancel` check |
+| Core `dedupe::apply` | `DedupeApplyEnv.volume_lost: Option<&'a AtomicBool>` | between groups, after the `cancel` check |
+| App IPC | `check_location_path(id, path) -> PathCheckView` | `{ found, sampled, accepted, old_path, new_path, same_volume, volume_label }` |
+| App IPC | `undo_library_structure(job) -> StructureUndoView` | `{ removed: number, kept: number }`; `bad-request` when the journal is not a `structure` job |
+| App IPC | `skip_fill_location(job) -> JobView` | `bad-request` unless paused on a library location's volume |
+| App IPC | `organize_plan` request | `OrganizeRequest.drop?: number` |
+| Wire `JobView` | `journals: string[]` (replaces `journal`), `locations: JobLocationView[]`, `locations_written: string[]`; `PauseView.location?: { id, label }`; `PlanSummaryView.offline: { id, label, entries }[]` | |
+| Wire `JobHistoryView` | `group?: string`, `location?: { id, label }`; `JobKind` gains `'structure'` | |
+| Webview | `Scope` `{ kind: 'location'; location: number }`; `{ kind: 'folder'; path; location?: number }`; `Filters.locations: number[]`; `GroupBy` `'location'` | |
+
+## 26. Risks (Part 2)
+
+| # | Risk | Mitigation |
+|---|---|---|
+| R13 | The fill job refactor (one session → parts) breaks single-location behaviour (folder mode, resume into a journal, decisions) | Every existing `src-tauri/tests/fill_job.rs`/`fill_state.rs` test keeps passing unchanged (folder mode = one part); new tests only add. |
+| R14 | Review item indices shift when an earlier part re-gathers after a gather pause | Decisions are kept per part; a re-gather of part *k* clears only part *k*'s decisions and later parts' bases are recomputed; review is only allowed in `planned`, after every part gathered. |
+| R15 | The proactive flag pauses a job on the wrong drive (a path prefix that is not a parent: `/Volumes/Tiny` vs `/Volumes/TinyExt`) | Component-wise `Path::starts_with`, tested with those two names. |
+| R16 | A paused job and a reconnect refresh: the job holds old sessions and an old generation | Jobs keep their own `Arc<Session>`s (R5); `locations_written` refreshes at the end (F10); resume checks the current part by location id. |
+| R17 | Onboarding «Empiezo de cero» on macOS triggers the Documents privacy prompt before a deliberate action | Only `default_fresh_location` (string, no stat) before the button (D41); the probe of an existing folder only after «Usar como "Ya tengo juegos"». |
+| R18 | A drop on the library window meant for Extras starts an import, or the reverse | The import listener is active only while an empty state is mounted and the Extras panel is closed; a token is used once (`DropTokens::take`). |
+| R19 | Five sidebar tabs at 900 × 700 | Tabs truncate (existing classes); the Ubicaciones tab exists only with ≥ 2 locations; checked in screenshots at 900 px es/en. |
+| R20 | `MixedLocations` removal leaves a caller in the webview | `git grep mixed-locations` is empty after the change; the copy parity test catches the removed key. |
+
+## 27. Owner questions (Part 2, implemented with the safe default)
+
+- **Q13.** The first-run guide once a library exists (tour mode): show the screens without creating anything, «Ya tengo juegos» → «Añadir ubicación…». Default: **yes, tour mode** (D50).
+- **Q14.** «Ahora no» on the onboarding: remembered in the webview (`localStorage`) or shown again at every start? Default: **remembered**, with «Ver la guía de primer uso» to bring it back (D50).
+- **Q15.** An audit export of every location in one file: an extra `location` column in the CSV (changes the format) or one file per location? Default: **not built**; the export uses the main or first connected location and says which in the file name (D58).
+- **Q16.** Duplicates across all connected locations in one plan (§5.6): build now or with §3.2? Default: **later**; today it opens on the main or first connected location.
+- **Q17.** «Empiezo de cero» groups systems by family (console, handheld…) because the system database has no maker field. Default: **by family** (D51).
+- Q7–Q12 keep their defaults (§16).
+
+## 28. Self-review and adversarial pass against the code (Part 2)
+
+Checked at `b8319397`: `Job { session, offset, tag, label, volume_id }`, `JobManager::start_in`, `JobScope`, `JobPlace`, `JobManager::place`, `spawn_gather`/`spawn_apply`, `pause_view`, `settings_for`, `add_folder_peers` (`src-tauri/src/jobs/mod.rs`); `AppState::start_fill` with `IpcError::MixedLocations` and the «first connected» rule, `check_job_place`, `location_dir_gone`, `undo_last_job` with `group_members` and `undo_group`, `location_gone`, `open_locations`, `nudge_monitor`, `export_audit` via `AppState::session` (first slot), `writes_running` excluding paused jobs (`state.rs`, `library_db.rs`); `OpenLibrary::{build, slot_of, group_ids, refreshed, slot_of_root, location_views}`, `Part::{session, any_session, set_gone, is_gone}` (`library/open.rs`); `Looper::{check, reconcile, announce}` (`locations.rs`); core `apply_plan`, `Ctx::{halted, pause, volume_gone, pause_gone}`, `ApplyOptions` (`jobs/mod.rs`), `FillEnv::{plan, apply}` (`fill/mod.rs`), organise `ApplyEnv` and its item loop (`cancel` → `Skipped::Cancelled`, `Step::Pause` → `pause`), `roots_state`, dedupe `DedupeApplyEnv`, its group loop and `pause_all(…, VolumeGone)`, `LibraryDb::{relocate, sample_counts, update_location_path, find_matching_location, add_location, location_rows, resolve_rows, require_online}`, `structure::{create_structure, is_empty_or_absent}`, `write::{JournalTag, LocationTag, JobKind::Structure, group_members, undo_group, undo_group_with, new_group_id}`, `OrganizeOptions.only` / `WalkOptions.only`, `DropTokens::{record, take}`, `EXTRAS_DROP_EVENT`; webview `GroupBy`, `Filters`, `Scope`, `buildFolderTree`, `groupEntries` (`folder:${system}:${rel}`), `Sidebar` hiding zero-count systems, `RootList` «Localizar…» only for `missing`, `myLibraryStore.locate` → `locateLibraryRoot`, `OfflineBanner`, `FillWizard` `fill.scope.oneLocation`, `JobsPanel` history (non-fill rows get organise resume/undo: a `structure` row would wrongly offer them), `looseFilesRoot`/`duplicatesRoot`, `libraryStore.refreshLocation` on `library-locations`, mock `__coverlyMock.setLocation`.
+
+Findings fixed above:
+
+| # | Finding | Fixed in |
+|---|---|---|
+| F23 | `structure` journals would show «Reanudar» and the organise undo in the history (the panel treats every non-fill kind as organise). | D51, §25 (`JobKind 'structure'`, `undo_library_structure`) |
+| F24 | The webview's «Localizar…» still calls tanda A's `locate_library_root` (default forbidden dirs, no online refusal) and only for `missing`. | D48, D49 |
+| F25 | After a reconnect the part stays gone until `refresh_location`; enabling «Reanudar» on the raw `library-locations` event would resume into a refusal. | D57 (enabled from the refreshed view's state) |
+| F26 | Halting the gather with the job's `cancel` flag would end the job `cancelled`, not paused. | D56 (separate `halt` flag) |
+| F27 | `export_audit` fails with `no-library` when the first location is offline even if another is connected. | D58 |
+| F28 | Empty system folders are hidden, so the per-system empty state could never be reached. | D52 |
+| F29 | Pausing a whole job when a drive of a *pending* part leaves would stop work on a connected drive for nothing. | D56 (pending parts pause at their start) |
+| F30 | `Scope { kind: 'folder' }` without a location would keep merging two locations' folders after D47. | D47 |
+
+Scope: §3.2 items stay non-goals; no schema or settings migration; no new crate or npm package.

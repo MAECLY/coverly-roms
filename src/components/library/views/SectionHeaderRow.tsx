@@ -5,12 +5,15 @@ import {
   type ReactNode,
 } from 'react';
 
+import { Star, Unplug } from 'lucide-react';
+
 import { SystemIcon } from '@/components/system/SystemIcon';
 import { useSystemNote } from '@/hooks/useSystemNote';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { sectionLabel, type Section } from '@/lib/grouping';
 import { cn } from '@/lib/utils';
+import { useLibraryStore } from '@/stores/libraryStore';
 
 /** Every view draws its section header rows this tall (spec §B.7). */
 export const SECTION_ROW_H = 32;
@@ -51,7 +54,19 @@ export function SectionHeaderRow({
   // §9.1): «Sin emulador» or «Solo en PC; no funciona en portátiles ARM»,
   // a fact about the world, so no box and no warning colour.
   const kind = useSystemNote(section.systemId);
-  const note = kind ? t(`systems.${kind}`) : null;
+  // A location section (library A.2 §24.1): star for the main one, its
+  // path, and «No conectada» with the whole header muted when away.
+  const location = useLibraryStore((s) =>
+    section.locationIndex === undefined
+      ? undefined
+      : s.view?.locations[section.locationIndex],
+  );
+  const away = location !== undefined && location.state !== 'online';
+  const note = kind
+    ? t(`systems.${kind}`)
+    : away
+      ? t('library.locationOffline')
+      : null;
   // Heard with a comma where the eye gets the hidden dot: «Taito Type X,
   // Solo en PC…», never «Taito Type X Solo en PC» run together.
   return (
@@ -61,7 +76,11 @@ export function SectionHeaderRow({
       aria-level={tree ? 1 : undefined}
       aria-setsize={tree?.setsize}
       aria-posinset={tree?.posinset}
-      className={cn('section-row', sticky && 'section-row--sticky')}
+      className={cn(
+        'section-row',
+        sticky && 'section-row--sticky',
+        away && 'section-row--away',
+      )}
       style={style}
     >
       <div
@@ -76,6 +95,15 @@ export function SectionHeaderRow({
         {section.systemId !== undefined && (
           <SystemIcon systemId={section.systemId} size={20} />
         )}
+        {location &&
+          (away ? (
+            <Unplug aria-hidden className="section-row__loc-icon" />
+          ) : location.main ? (
+            <Star
+              aria-hidden
+              className="section-row__loc-icon section-row__loc-icon--main"
+            />
+          ) : null)}
         {/* The note rides in the name's ellipsis run: a narrow shelf cuts
             the note («· Sin emulador», «· Solo en PC…») first, never the name down to nothing. */}
         <span className="section-row__name">
@@ -90,6 +118,11 @@ export function SectionHeaderRow({
             </>
           )}
         </span>
+        {location && (
+          <span className="section-row__path" title={location.path}>
+            {location.path}
+          </span>
+        )}
         <span className="section-row__count">{count}</span>
         {children}
       </div>

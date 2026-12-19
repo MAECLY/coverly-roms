@@ -21,6 +21,7 @@ use coverly_core::scan::{LibraryScan, ScanOptions};
 use coverly_core::settings::Settings;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::VolumeResolver;
+use coverly_core::write::{list_jobs, JobKind};
 use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
@@ -105,6 +106,27 @@ pub struct ProbeView {
 pub struct StructureHomeView {
     pub home: LibraryHomeView,
     pub job: String,
+}
+
+/// What «Actualizar ruta» checked for a new folder (A.2 D48), paths as
+/// strings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PathCheckView {
+    pub found: usize,
+    pub sampled: usize,
+    pub accepted: bool,
+    pub old_path: String,
+    pub new_path: String,
+    pub same_volume: bool,
+    pub volume_label: Option<String>,
+}
+
+/// What «Deshacer las carpetas creadas» did (library A.2 D51): empty
+/// system folders removed, and folders left because they hold files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct StructureUndoView {
+    pub removed: usize,
+    pub kept: usize,
 }
 
 /// One import, for the list in Inicio.
@@ -364,6 +386,11 @@ fn location_ref(root: &RootStatus) -> LocationRef {
 impl AppState {
     fn library_db(&self) -> Result<Option<LibraryDb>, IpcError> {
         Ok(LibraryDb::open_existing(self.library_dir())?)
+    }
+
+    /// The library database, if one was created (never creates it).
+    pub(crate) fn open_library_db(&self) -> Result<Option<LibraryDb>, IpcError> {
+        self.library_db()
     }
 
     fn require_library_db(&self) -> Result<(LibraryDb, Library), IpcError> {
@@ -708,6 +735,25 @@ impl AppState {
         self.remove_library_root(id)
     }
 
+    /// «Actualizar ruta», step one (A.2 D48): what Coverly would check
+    /// before pointing location `id` at `path`; nothing is written.
+    /// `location-online` while it is connected; `root-invalid` as the
+    /// update.
+    pub fn check_location_path(&self, id: &str, path: &str) -> Result<PathCheckView, IpcError> {
+        let (db, _) = self.require_library_db()?;
+        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        let c = db.check_location_path(id, &path, &self.forbidden_dirs(), &*self.resolver())?;
+        Ok(PathCheckView {
+            found: c.found,
+            sampled: c.sampled,
+            accepted: c.accepted,
+            old_path: c.old_path.display().to_string(),
+            new_path: c.new_path.display().to_string(),
+            same_volume: c.same_volume,
+            volume_label: c.volume_label,
+        })
+    }
+
     /// «Actualizar ruta» (A.2 D37): an offline or missing location now
     /// lives at `path`; refused for a connected one and for a folder that
     /// does not hold its files.
@@ -741,6 +787,24 @@ impl AppState {
                 }
             });
         docs.join("ROMs").display().to_string()
+    }
+
+    /// Undoes the «Empiezo de cero» structure job `job` (library A.2
+    /// D51): its empty system folders go; a folder that holds files stays
+    /// (counted in `kept`); the library and its main folder stay.
+    /// `bad-request` for any other journal or one already undone.
+    pub fn undo_library_structure(&self, job: &str) -> Result<StructureUndoView, IpcError> {
+        let data_dir = self.fill_config().data_dir.clone();
+        list_jobs(&data_dir)?
+            .into_iter()
+            .find(|j| j.job == job && j.kind == JobKind::Structure && !j.undone)
+            .ok_or_else(|| IpcError::BadRequest(format!("{job} is not a structure job to undo")))?;
+        let _writing = self.jobs().begin_manual()?;
+        let report = coverly_core::write::undo_job(&data_dir, job)?;
+        Ok(StructureUndoView {
+            removed: report.dirs_removed.len(),
+            kept: report.dirs_kept.len(),
+        })
     }
 
     /// «Empiezo de cero» (A.2 D40): creates the system folders of

@@ -730,7 +730,9 @@ describe('Jobs panel readout', () => {
     plan: null,
     decided: 0,
     skipped: 0,
-    journal: null,
+    journals: [],
+    locations: [],
+    locations_written: [],
     result: null,
     error: null,
   };

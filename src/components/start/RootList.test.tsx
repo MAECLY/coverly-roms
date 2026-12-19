@@ -23,7 +23,7 @@ function root(over: Partial<LibraryRoot>): LibraryRoot {
 }
 
 function list(roots: LibraryRoot[]) {
-  const on = { onLocate: vi.fn(), onPick: vi.fn(), onRemove: vi.fn() };
+  const on = { onUpdatePath: vi.fn(), onPick: vi.fn(), onRemove: vi.fn() };
   render(
     <I18nProvider locale="es">
       <TooltipProvider>
@@ -53,13 +53,37 @@ describe('RootList', () => {
     expect(within(row).getByText('692 juegos')).toBeInTheDocument();
   });
 
-  it('missing_root_offers_locate', async () => {
-    const on = list([root({ state: 'missing', path: '/Volumes/Old/ROMS' })]);
+  it('offline_and_missing_offer_update_path', async () => {
+    const on = list([
+      root({ id: 'gone', state: 'missing', path: '/Volumes/Old/ROMS' }),
+      root({
+        id: 'away',
+        label: 'TinyExt',
+        path: '/Volumes/TinyExt/Arcade',
+        state: 'offline',
+      }),
+    ]);
     expect(screen.getByText('No encontrada')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Localizar…' }));
-    expect(on.onLocate).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'r1' }),
+    expect(screen.queryByRole('button', { name: /Localizar/ })).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actualizar ruta… ROMS' }),
     );
+    expect(on.onUpdatePath).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'gone' }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actualizar ruta… TinyExt' }),
+    );
+    expect(on.onUpdatePath).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'away' }),
+    );
+  });
+
+  it('online_offers_none', () => {
+    list([root({ state: 'online' })]);
+    expect(
+      screen.queryByRole('button', { name: /Actualizar ruta/ }),
+    ).toBeNull();
   });
 
   it('ambiguous_root_offers_both_paths', async () => {

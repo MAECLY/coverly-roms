@@ -30,6 +30,36 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   with a chip that names the drive. Its panel says which drive to connect
   and keeps its actions off until then. The panel also shows each game's
   location and path.
+- **Filter and group by location.** The library has a «Locations» tab, a
+  location filter and a «Location» grouping; each group names the location,
+  its path and how many games it holds, and an offline one names its drive.
+- **One fill across every location.** Filling art runs on every connected
+  location in one job, one location after another, and one undo reverts it
+  all. The plan names the games left out because their drive is away. The
+  jobs panel shows how far each location got, and the history shows one row
+  per job with its locations.
+- **A job pauses the moment its drive leaves.** Unplug a drive while a job
+  writes to it and the job pauses before its next file, naming the drive.
+  Resume once the drive is back, or carry on without it; it never resumes on
+  its own. A job across several locations shows one progress bar from start
+  to end. If the drive comes back at another path, the jobs panel says the
+  job can't continue there and offers to carry on without it.
+- **Update path…** for a location that moved: Coverly checks a sample of the
+  files in the new folder, and whether it is the same drive, before it
+  changes anything. Below 80 % of the sample it will not save and says why.
+- **First-run guide.** With no library yet, Inicio offers «I already have
+  games» (read a folder and see what it holds) or «I'm starting from scratch»
+  (create the folders for the systems you pick, with a picture of how a game's
+  folder is laid out, and undo them from the last step). «Not now» is
+  remembered; «See the first-run guide» brings it back as a tour. The summary
+  says what Coverly will and won't write in the folder, and the per-game
+  picture uses the picked system's file type.
+- An empty library or system offers «Import…» and takes files dropped on the
+  window as an import. With every drive away it says which one to connect
+  instead.
+- «Organise loose files» lists the locations that have loose files when there
+  is more than one. The audit export names the location it read in the file
+  name.
 - `coverly library location list|add|remove|update-path`, and `--location`
   on `create`, `scan` and `import`. `add-root` and `--root` still work.
   `coverly organize --resume` of a paused import records it in the library.

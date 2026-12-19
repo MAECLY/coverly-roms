@@ -70,6 +70,7 @@ fn apply_with(plan: &OrganizePlan, data: &Path, cancel: &AtomicBool) -> Organize
     apply_organize(
         plan,
         &ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
@@ -101,6 +102,7 @@ fn organize_apply_writes_tag() {
     apply_organize(
         &plan,
         &ApplyEnv {
+            volume_lost: None,
             tag: tag.clone(),
             overrides_dir: None,
             data_dir: &data,

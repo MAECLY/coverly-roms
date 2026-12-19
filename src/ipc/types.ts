@@ -350,6 +350,30 @@ export interface StructureHome {
   job: string;
 }
 
+/** What «Deshacer las carpetas creadas» did: empty folders removed,
+ * folders with files kept (library A.2 D51). */
+export interface StructureUndo {
+  removed: number;
+  kept: number;
+}
+
+/** What «Actualizar ruta» checks before pointing a location at a new
+ * folder (library A.2 D48); nothing is written. */
+export interface PathCheck {
+  /** Games of the last snapshot found at the new folder. */
+  found: number;
+  /** Games of the snapshot looked for. */
+  sampled: number;
+  /** Enough of them are there (or the snapshot was empty). */
+  accepted: boolean;
+  old_path: string;
+  new_path: string;
+  /** The new folder is on the drive the location was on. */
+  same_volume: boolean;
+  /** The new folder's drive name, when it has one. */
+  volume_label: string | null;
+}
+
 /** One location's folder of a merged system. */
 export interface LocationDir {
   location: number;
@@ -529,6 +553,9 @@ export interface PauseView {
   phase: Phase;
   kind: PauseKind;
   detail: string;
+  /** The library location whose drive left (a `volume` pause of a fill
+   * across locations, library A.2 D56). */
+  location?: { id: string; label: string };
 }
 
 export interface PlanCounts {
@@ -548,6 +575,27 @@ export interface PlanSummary {
   /** The sources that refused the gather and why (Rust leaves the field
    * out when none did): notices link them to their integration card. */
   troubles?: SourceTrouble[];
+  /** Locations not connected when the job started: their chosen games
+   * were left out (library A.2 D53). Empty for one location. */
+  offline: OfflineLocation[];
+}
+
+/** A location a fill left out because its drive was not connected. */
+export interface OfflineLocation {
+  id: string;
+  label: string;
+  entries: number;
+}
+
+/** How far a fill job got on one of its locations. */
+export type JobPartState = 'pending' | 'done' | 'paused' | 'skipped';
+
+/** One location of a fill job (library A.2 D53), in run order. */
+export interface JobLocationView {
+  /** `null` in folder mode. */
+  id: string | null;
+  label: string;
+  state: JobPartState;
 }
 
 export interface JobTotals {
@@ -568,7 +616,13 @@ export interface JobView {
   decided: number;
   /** Review items decided as skip: decided, but not written. */
   skipped: number;
-  journal: string | null;
+  /** One journal per location written, in run order (library A.2 D55):
+   * every journal of one job shares a group. */
+  journals: string[];
+  /** The job's locations, in run order. */
+  locations: JobLocationView[];
+  /** Ids of the locations the job wrote to (their views go stale). */
+  locations_written: string[];
   result: JobTotals | null;
   error: string | null;
 }
@@ -742,11 +796,22 @@ export interface JobHistoryItem {
   /** The game folder an Extras job wrote in (its root is the library);
    * absent for other jobs. */
   game?: string;
+  /** The job group: every journal of one fill across locations shares
+   * it (library A.2 D55). */
+  group?: string;
+  /** The library location the journal wrote to. */
+  location?: { id: string; label: string };
 }
 
 /** What a job did: fill art, organise a pile, set duplicates aside or
  * change a game's Extras/ (part D D10). */
-export type JobKind = 'fill' | 'organize' | 'dedupe' | 'extras';
+export type JobKind =
+  | 'fill'
+  | 'organize'
+  | 'dedupe'
+  | 'extras'
+  /** «Empiezo de cero»: the system folders made (library A.2 D51). */
+  | 'structure';
 
 export type ExportFormat = 'csv' | 'json';
 
@@ -1973,6 +2038,10 @@ export interface OrganizeRequest {
    * ignores `layout`, `target`, `flat`, `game_folders` and `duplicates`
    * and takes them from the library; `mode` is copy unless it says move. */
   import?: { root_id: string } | null;
+  /** The files of an OS drop on an empty system (library A.2 D52): the
+   * token of the `extras://drop` event. Only they (and their companions)
+   * are planned; `source` is ignored. */
+  drop?: number | null;
 }
 
 /** The user's answer for one plan item. */
@@ -2001,6 +2070,14 @@ export interface FolderProbe {
 export interface OrganizePlanView {
   plan_id: number;
   plan: OrganizePlan;
+  /** Dropped files under another folder, left for another import. */
+  drop_rest?: DropRest;
+}
+
+/** «Importa {n} más desde {carpeta}» (library A.2 D52). */
+export interface DropRest {
+  count: number;
+  folder: string;
 }
 
 export type OrganizePhase =
@@ -2217,6 +2294,7 @@ export type OrganizePlanWire = Omit<
 export interface OrganizePlanViewWire {
   plan_id: number;
   plan: OrganizePlanWire;
+  drop_rest?: DropRest;
 }
 
 export type OrganizeReportWire = WithOptional<

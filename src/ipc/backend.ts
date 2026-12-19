@@ -84,8 +84,10 @@ import type {
   UpdateTrigger,
   Volume,
   LocationsEvent,
+  PathCheck,
   ProbeView,
   StructureHome,
+  StructureUndo,
 } from './types';
 
 export interface Backend {
@@ -141,6 +143,11 @@ export interface Backend {
   addLibraryLocation(path: string): Promise<LibraryHome>;
   /** «Actualizar ruta» of an offline or missing location. */
   updateLocationPath(id: string, path: string): Promise<LibraryHome>;
+  /** What «Actualizar ruta» would check for `path` (nothing written;
+   * `location-online` while the location is connected). */
+  checkLocationPath(id: string, path: string): Promise<PathCheck>;
+  /** «Deshacer las carpetas creadas» of structure job `job`. */
+  undoLibraryStructure(job: string): Promise<StructureUndo>;
   /** Where «Empiezo de cero» proposes the library (never looked at). */
   defaultFreshLocation(): Promise<string>;
   libraryBackups(): Promise<LibraryBackup[]>;
@@ -351,6 +358,9 @@ export interface Backend {
   decideFill(job: number, decisions: DecisionIn[]): Promise<JobView>;
   runFill(job: number): Promise<JobView>;
   resumeFill(job: number): Promise<JobView>;
+  /** «Continuar sin {disco}»: leaves the paused location and goes on
+   * with the others (library A.2 D56). */
+  skipFillLocation(job: number): Promise<JobView>;
   cancelFill(job: number): Promise<JobView>;
   candidateArt(
     job: number,
@@ -660,7 +670,20 @@ async function createBackend(): Promise<Backend> {
   const { createMockBackend, readMockExtract } =
     await import('./mock/mockBackend');
   // `?mockExtract=fast|slow|<MB/s>`: how fast organise extracts (default 25 MB/s).
-  const mock = createMockBackend({ extractRate: readMockExtract() });
+  // `?mockPauseAfter=none|<n>`: when the fill pauses on its rate limit
+  // (default after 25 covers; `none` never, for long E2E runs).
+  const pauseParam =
+    typeof window === 'undefined'
+      ? null
+      : new URLSearchParams(window.location.search).get('mockPauseAfter');
+  const mock = createMockBackend({
+    extractRate: readMockExtract(),
+    ...(pauseParam === 'none'
+      ? { pauseAfter: null }
+      : pauseParam && Number.isFinite(Number(pauseParam))
+        ? { pauseAfter: Number(pauseParam) }
+        : {}),
+  });
   // The browser check changes a pile between scans from the console:
   // `mockOrganizeTouch('/Users/demo/Mixed', { add: 2, remove: 1 })`.
   // The duplicates screen's states from the console:

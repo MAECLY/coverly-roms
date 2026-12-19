@@ -21,7 +21,8 @@ import { folderName, shortPath } from './home';
 
 export interface RootListProps {
   roots: readonly LibraryRoot[];
-  onLocate(root: LibraryRoot): void;
+  /** «Actualizar ruta…» of a location not connected or not found. */
+  onUpdatePath(root: LibraryRoot): void;
   onPick(root: LibraryRoot, path: string): void;
   onRemove(root: LibraryRoot): void;
   /** A change is running: buttons wait. */
@@ -43,7 +44,7 @@ const ICONS: Record<RootState, LucideIcon> = {
  */
 export function RootList({
   roots,
-  onLocate,
+  onUpdatePath,
   onPick,
   onRemove,
   busy = false,
@@ -115,20 +116,23 @@ export function RootList({
                 </Badge>
               )}
               {root.state === 'missing' && (
-                <>
-                  <Badge variant="tag">
-                    <SearchX aria-hidden />
-                    {t('start.library.missing')}
-                  </Badge>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => onLocate(root)}
-                  >
-                    {t('start.library.locate')}
-                  </Button>
-                </>
+                <Badge variant="tag">
+                  <SearchX aria-hidden />
+                  {t('start.library.missing')}
+                </Badge>
+              )}
+              {away && (
+                // A moved drive or a renamed folder (A.2 D49): pick its
+                // new folder, Coverly checks it before anything changes.
+                <Button
+                  variant="link"
+                  size="sm"
+                  disabled={busy}
+                  aria-label={`${t('library.updatePath')} ${name}`}
+                  onClick={() => onUpdatePath(root)}
+                >
+                  {t('library.updatePath')}
+                </Button>
               )}
               {root.state === 'ambiguous' && (
                 <div className="flex min-w-0 flex-col gap-1">

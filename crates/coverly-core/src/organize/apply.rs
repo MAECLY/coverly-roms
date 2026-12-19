@@ -172,6 +172,10 @@ pub struct ApplyEnv<'a> {
     /// The job group and library location the journal is tagged with
     /// (library A.2 D45); ignored when resuming.
     pub tag: crate::write::JournalTag,
+    /// Set by the app when a drive of the source or target left (A.2
+    /// D56): checked between items, after `cancel`, and pauses as
+    /// `VolumeGone`.
+    pub volume_lost: Option<&'a AtomicBool>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -1595,6 +1599,14 @@ impl<'a> Run<'a> {
                     };
                     record_outcome(&mut report, rest.id, status, Vec::new());
                 }
+                break;
+            }
+            if self
+                .env
+                .volume_lost
+                .is_some_and(|f| f.load(Ordering::SeqCst))
+            {
+                pause(&mut report, ItemErrorKind::VolumeGone, &pending[n..]);
                 break;
             }
             if last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
