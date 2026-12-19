@@ -479,6 +479,10 @@ impl AppState {
             )),
             _ => None,
         };
+        if igdb.is_none() {
+            // Off or without keys: nothing of IGDB stays stored (B10).
+            coverly_core::metadata::igdb::forget_cached(&cache);
+        }
         let catalog = self.local_catalog();
         let env = GatherEnv {
             http: &http,

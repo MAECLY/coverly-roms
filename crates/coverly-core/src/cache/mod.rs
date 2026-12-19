@@ -354,6 +354,21 @@ impl Cache {
         Ok(())
     }
 
+    /// Deletes the rows of `ns` fetched before `before` (every row of `ns`
+    /// with `None`); how many went.
+    pub fn purge_kv(&self, ns: &str, before: Option<i64>) -> Result<usize, CacheError> {
+        let n = match before {
+            Some(t) => self.conn().execute(
+                "DELETE FROM kv WHERE ns = ?1 AND fetched_at < ?2",
+                params![ns, t],
+            )?,
+            None => self
+                .conn()
+                .execute("DELETE FROM kv WHERE ns = ?1", params![ns])?,
+        };
+        Ok(n)
+    }
+
     /// Marks `(ns, key)` as fetched now (an HTTP 304 revalidation).
     pub fn touch_json(&self, ns: &str, key: &str) -> Result<(), CacheError> {
         self.conn().execute(
@@ -960,6 +975,9 @@ fn is_unusable_database(err: &CacheError) -> bool {
 }
 
 /// Applies pragmas and migrations; fails on a database it cannot use.
+/// The `kv` namespaces with a storage limit, and that limit in seconds.
+const SHORT_LIVED: &[(&str, i64)] = &[(crate::metadata::igdb::NS, crate::metadata::igdb::TTL_SECS)];
+
 fn prepare(conn: Connection) -> Result<Connection, CacheError> {
     conn.busy_timeout(BUSY_TIMEOUT)?;
     let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -970,6 +988,15 @@ fn prepare(conn: Connection) -> Result<Connection, CacheError> {
     }
     // Touch a table so a garbage file fails here, not on first use.
     conn.query_row("SELECT count(*) FROM kv", [], |r| r.get::<_, i64>(0))?;
+    // Answers a source's terms allow keeping a short while only (IGDB, a
+    // day): gone once expired, whether or not the source is asked again.
+    for (ns, ttl) in SHORT_LIVED {
+        // Best effort: a read-only or busy file still opens.
+        let _ = conn.execute(
+            "DELETE FROM kv WHERE ns = ?1 AND fetched_at < ?2",
+            params![ns, now_unix() - ttl],
+        );
+    }
     Ok(conn)
 }
 

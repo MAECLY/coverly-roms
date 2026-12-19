@@ -317,6 +317,9 @@ impl AppState {
         }
         self.forget_keys();
         self.integration_book().forget(id);
+        for f in &entry.fields {
+            self.forget_igdb_answers_of(f.key);
+        }
         if let Some(e) = first_error {
             return Err(e.into());
         }

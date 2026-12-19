@@ -181,6 +181,11 @@ involved_companies.developer,involved_companies.publisher,involved_companies.com
 age_ratings.organization.name,age_ratings.rating_category.rating,\
 external_games.category,external_games.external_game_source,external_games.uid";
 
+/// Drops every stored IGDB answer (IGDB turned off or its keys removed).
+pub fn forget_cached(cache: &Cache) {
+    let _ = cache.purge_kv(NS, None);
+}
+
 impl<'a> IgdbSource<'a> {
     pub fn new(
         http: &'a dyn Http,
@@ -350,6 +355,10 @@ impl<'a> IgdbSource<'a> {
     /// token and retries once with a new one.
     fn query(&self, endpoint: &str, body: &str) -> Result<Vec<Value>, SourceError> {
         let key = format!("{}/{endpoint}|{body}", self.cfg.base);
+        // Nothing older than the limit stays stored (B10), not only unread.
+        let _ = self
+            .cache
+            .purge_kv(NS, Some(crate::time::now_unix() - self.cfg.ttl_secs));
         if let Ok(Some(hit)) = self.cache.get_json::<Vec<Value>>(NS, &key) {
             if crate::time::now_unix() - hit.fetched_at < self.cfg.ttl_secs {
                 return Ok(hit.value);

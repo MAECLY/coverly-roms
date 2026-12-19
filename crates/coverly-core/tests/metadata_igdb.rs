@@ -410,3 +410,96 @@ mod corrected_ids {
         assert!(g.live.is_empty());
     }
 }
+
+mod stored_answers {
+    use super::*;
+
+    fn rows(cache: &Cache) -> usize {
+        // Every IGDB answer still on disk, read or not.
+        let mut n = 0;
+        for key in ["a", "b"] {
+            if cache
+                .get_json::<serde_json::Value>(coverly_core::metadata::igdb::NS, key)
+                .unwrap()
+                .is_some()
+            {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn expired_answers_are_deleted_not_just_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cache.sqlite3");
+        {
+            let cache = Cache::open(&path).unwrap();
+            cache
+                .put_json(
+                    coverly_core::metadata::igdb::NS,
+                    "a",
+                    &serde_json::json!([1]),
+                    None,
+                )
+                .unwrap();
+            cache
+                .put_json(
+                    coverly_core::metadata::igdb::NS,
+                    "b",
+                    &serde_json::json!([2]),
+                    None,
+                )
+                .unwrap();
+            cache
+                .put_json("other", "a", &serde_json::json!([3]), None)
+                .unwrap();
+        }
+        // Age «a» past the limit straight in the file.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "UPDATE kv SET fetched_at = fetched_at - ?1 - 10 WHERE ns = 'igdb' AND key = 'a'",
+            [coverly_core::metadata::igdb::TTL_SECS],
+        )
+        .unwrap();
+        drop(conn);
+        let cache = Cache::open(&path).unwrap();
+        assert_eq!(rows(&cache), 1, "the expired answer is gone on open");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM kv WHERE ns = 'igdb'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 1);
+        coverly_core::metadata::igdb::forget_cached(&cache);
+        assert_eq!(rows(&cache), 0, "turned off: every answer gone");
+        assert!(cache
+            .get_json::<serde_json::Value>("other", "a")
+            .unwrap()
+            .is_some());
+    }
+
+    #[test]
+    fn a_query_deletes_expired_answers_first() {
+        let w = w();
+        w.server.mock("/oauth2/token", json("token.json"));
+        w.server.mock("/v4/games", json("games_search.json"));
+        let cfg = IgdbConfig {
+            ttl_secs: -1,
+            ..w.cfg.clone()
+        };
+        w.cache
+            .put_json(
+                coverly_core::metadata::igdb::NS,
+                "a",
+                &serde_json::json!([1]),
+                None,
+            )
+            .unwrap();
+        let src =
+            IgdbSource::with_config(&w.http, &w.cache, Secret::new(ID), Secret::new(SECRET), cfg);
+        src.find(&gba(), "Golden Sun", &[]).unwrap();
+        assert_eq!(rows(&w.cache), 0);
+    }
+}

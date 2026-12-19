@@ -521,6 +521,10 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
             }
             _ => None,
         };
+        if igdb.is_none() {
+            // Off or without keys: nothing of IGDB stays stored (B10).
+            coverly_core::metadata::igdb::forget_cached(&cache);
+        }
         let env = GatherEnv {
             http: &http,
             cache: &cache,

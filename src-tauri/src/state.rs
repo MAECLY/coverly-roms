@@ -681,6 +681,9 @@ impl AppState {
                 p.report = LoadReport::default();
                 drop(p);
                 self.catalog_settings_changed(&before, &next);
+                if before.sources.metadata.igdb && !next.sources.metadata.igdb {
+                    self.forget_igdb_answers();
+                }
                 Ok(SettingsUpdateView {
                     settings: next,
                     errors: Vec::new(),
@@ -2281,6 +2284,24 @@ impl AppState {
         std::fs::create_dir_all(dir).map_err(|e| IpcError::Io(e.to_string()))?;
         Cache::open(&dir.join(CACHE_FILE)).map_err(|e| IpcError::Io(e.to_string()))
     }
+
+    /// Drops the stored IGDB answers (IGDB turned off or a key of it
+    /// removed): its terms allow keeping them only while in use (B10).
+    pub(crate) fn forget_igdb_answers(&self) {
+        if let Ok(cache) = self.cache() {
+            coverly_core::metadata::igdb::forget_cached(&cache);
+        }
+    }
+
+    /// [`AppState::forget_igdb_answers`] when `key` is one of IGDB's.
+    pub(crate) fn forget_igdb_answers_of(&self, key: CredentialKey) {
+        if matches!(
+            key,
+            CredentialKey::IgdbClientId | CredentialKey::IgdbClientSecret
+        ) {
+            self.forget_igdb_answers();
+        }
+    }
 }
 
 /// Profiles, credentials and "Search by title".
@@ -2427,6 +2448,9 @@ impl AppState {
         let stored = store_secret(self.credentials.as_ref(), key, value);
         self.forget_keys();
         self.forget_health_of(key);
+        if value.is_empty() {
+            self.forget_igdb_answers_of(key);
+        }
         stored?;
         log::info!("credential set: {}", key.account());
         Ok(self.credential_status())
@@ -2440,6 +2464,7 @@ impl AppState {
         let cleared = self.credentials.clear(key);
         self.forget_keys();
         self.forget_health_of(key);
+        self.forget_igdb_answers_of(key);
         cleared?;
         log::info!("credential cleared: {}", key.account());
         Ok(self.credential_status())

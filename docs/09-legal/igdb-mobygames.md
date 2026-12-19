@@ -16,7 +16,7 @@ The Twitch Developer Services Agreement (https://legal.twitch.com/legal/develope
 Decision for Coverly ROMs (free, open source, non-commercial):
 
 - IGDB is an **optional** source, **off by default**, used only with the person's own Client ID and Secret, kept in the system keychain. The access token is kept in memory only.
-- IGDB values are **shown, never stored** in the library: they live in the disposable cache for at most 24 hours. Only the IGDB game id is stored, so the person can see and correct which IGDB game it is.
+- IGDB values are **shown, never stored** in the library: they live in the disposable cache for at most 24 hours: expired answers are deleted (when the cache opens and before every IGDB request), and every IGDB answer is deleted when IGDB is turned off or one of its keys is removed. Only the IGDB game id is stored, so the person can see and correct which IGDB game it is.
 - Requests stay under 4 per second and 4 open at once.
 - The sheet labels every IGDB value «De IGDB, en vivo: no se guarda», and the credits name IGDB with a link.
 
