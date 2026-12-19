@@ -639,6 +639,10 @@
     "location-mismatch": "Esa carpeta no parece la de antes: faltan la mayoría de sus juegos.",
     "location-matches": "Esta carpeta parece {detail}. ¿Actualizar su ruta en vez de añadirla?",
     "structure-exists": "Esa carpeta ya tiene archivos. Elige una vacía o usa «Ya tengo juegos».",
+    "bad-field": "Ese valor no encaja en este campo.",
+    "bad-ext-id": "Ese identificador no tiene el formato correcto.",
+    "no-game-id": "Este juego aún no está en tu biblioteca.",
+    "art-store-full": "El almacén de imágenes de la biblioteca está lleno. Quita algunas imágenes guardadas y vuelve a intentarlo.",
     "unknown": "Error inesperado: {detail}",
     "field": {
       "range": "Usa un valor entre {min} y {max}.",

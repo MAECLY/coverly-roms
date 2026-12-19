@@ -78,7 +78,7 @@ impl AppState {
     }
 
     /// The catalogue of `data_dir`, opened (and created) on first use.
-    fn switch_catalog(&self, data_dir: &Path) -> Result<Arc<SwitchCatalog>, IpcError> {
+    pub(crate) fn switch_catalog(&self, data_dir: &Path) -> Result<Arc<SwitchCatalog>, IpcError> {
         let mut handle = lock(&self.catalog);
         if let Some((dir, catalog)) = handle.as_ref() {
             if dir == data_dir {

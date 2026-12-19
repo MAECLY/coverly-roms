@@ -8,6 +8,7 @@ pub mod gather;
 pub mod igdb;
 pub mod libretro_meta;
 pub mod resolve;
+pub mod sheet;
 pub mod source;
 pub mod store;
 pub mod titledb;

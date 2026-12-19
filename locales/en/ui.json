@@ -639,6 +639,10 @@
     "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
     "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
     "structure-exists": "That folder already has files. Pick an empty one or use “I already have games”.",
+    "bad-field": "That value doesn't fit this field.",
+    "bad-ext-id": "That id doesn't have the right format.",
+    "no-game-id": "This game isn't in your library yet.",
+    "art-store-full": "The library's image store is full. Remove some kept images and try again.",
     "unknown": "Unexpected error: {detail}",
     "field": {
       "range": "Use a value from {min} to {max}.",

@@ -343,5 +343,13 @@
     "icon",
     "screenshot",
     "title"
+  ],
+  "sheet_field_values": [
+    { "kind": "text", "text": "Lantern Harbor" },
+    { "kind": "list", "items": ["Tidal Studio"] },
+    { "kind": "date", "date": "2003-11" },
+    { "kind": "players", "min": 1, "max": 4 },
+    { "kind": "score", "score": 81 },
+    { "kind": "series", "name": "Harbor", "number": "2" }
   ]
 }

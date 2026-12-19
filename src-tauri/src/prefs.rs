@@ -102,6 +102,43 @@ pub fn link_url(id: LinkId) -> &'static str {
     }
 }
 
+/// The public game page of external id `value` of `kind` (tanda B §6.4):
+/// game pages only, never a download. The id is validated again here; a
+/// kind with no page (`store`) or a bad id is `bad-ext-id`.
+pub fn ext_id_url(kind: &str, value: &str) -> Result<String, IpcError> {
+    use coverly_core::metadata::GameIdKind as K;
+    let bad = || IpcError::BadExtId(kind.chars().take(40).collect());
+    let k = K::parse(kind).ok_or_else(bad)?;
+    let id = k.validate(value).ok_or_else(bad)?;
+    Ok(match k {
+        K::Screenscraper => format!("https://www.screenscraper.fr/gameinfos.php?gameid={id}"),
+        K::Steamgriddb => format!("https://www.steamgriddb.com/game/{id}"),
+        K::Igdb => {
+            // IGDB's short game links name the id in base 36.
+            let n: u64 = id.parse().map_err(|_| bad())?;
+            format!("https://www.igdb.com/g/{}", base36(n))
+        }
+        K::Wikidata => format!("https://www.wikidata.org/wiki/{id}"),
+        K::Steam => format!("https://store.steampowered.com/app/{id}/"),
+        K::Retroachievements => format!("https://retroachievements.org/game/{id}"),
+        K::Store => return Err(bad()),
+    })
+}
+
+fn base36(mut n: u64) -> String {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    loop {
+        out.push(DIGITS[(n % 36) as usize]);
+        n /= 36;
+        if n == 0 {
+            break;
+        }
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
 /// The link `which` of credit entry `id`, from the compiled-in
 /// `credits/credits.json` (adjustments D27): the webview names an id,
 /// never a URL. An unknown id, or an entry without that link (emulator

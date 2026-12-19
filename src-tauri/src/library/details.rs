@@ -158,7 +158,11 @@ fn region_view(code: &str) -> Option<RegionVerdictView> {
 /// The console verdict of the file or folder at `path`: never a key file
 /// (refused by name, before anything is opened), never outside the
 /// library; Organizar's memo first, else the budgeted readers.
-fn read_console(session: &Session, path: &Path, cache: Option<&Cache>) -> Option<ConsoleId> {
+pub(crate) fn read_console(
+    session: &Session,
+    path: &Path,
+    cache: Option<&Cache>,
+) -> Option<ConsoleId> {
     let name = path.file_name()?.to_string_lossy();
     if is_key_material(&name) {
         return None;
