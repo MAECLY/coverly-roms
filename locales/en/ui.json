@@ -651,6 +651,8 @@
     }
   },
   "sidebar": {
+    "moreShort": "More",
+    "more": "More views",
     "label": "Views",
     "expand": "Expand {name}",
     "collapse": "Collapse {name}"

@@ -1,5 +1,12 @@
-import { ChevronRight, Star, Unplug } from 'lucide-react';
-import { useContext, useMemo, useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight, Star, Unplug } from 'lucide-react';
+import {
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,12 +16,19 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import { SystemIcon } from '@/components/system/SystemIcon';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LocaleContext } from '@/i18n/core';
 
 import { useT } from '@/i18n/useT';
-import { cn } from '@/lib/utils';
+import { cn, focusRing } from '@/lib/utils';
 import type { LibraryView } from '@/ipc/types';
+import { fitTabs } from '@/lib/fitTabs';
 import { buildFolderTree, type FolderNode } from '@/lib/folderTree';
 import { multiLocation } from '@/lib/locations';
 import type { Game } from '@/lib/games';
@@ -28,6 +42,58 @@ import {
 import { useViewStore } from '@/stores/viewStore';
 
 type Tab = 'folders' | 'systems' | 'date' | 'locations' | 'all';
+
+/** The trigger's own classes, shared by the tab and its hidden measure. */
+const TAB_CLASS = 'shrink-0 justify-center px-1 text-caption';
+
+/**
+ * The room of the tab row and each label's natural width, read from a
+ * hidden copy of the labels (they never truncate) and kept current with a
+ * ResizeObserver: a window resize, the language or the location tab
+ * coming or going.
+ */
+function useTabRoom(deps: readonly unknown[]) {
+  const row = useRef<HTMLDivElement>(null);
+  const measures = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({
+    available: 0,
+    more: 0,
+    widths: {} as Record<string, number>,
+  });
+  useLayoutEffect(() => {
+    const read = () => {
+      const r = row.current;
+      const m = measures.current;
+      if (!r || !m) return;
+      const widths: Record<string, number> = {};
+      let more = 0;
+      for (const el of Array.from(m.children) as HTMLElement[]) {
+        const w = Math.ceil(el.getBoundingClientRect().width);
+        if (el.dataset.tabMeasure) widths[el.dataset.tabMeasure] = w;
+        else if (el.dataset.moreMeasure !== undefined) more = w;
+      }
+      const cs = getComputedStyle(r);
+      const pad =
+        (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const available = Math.floor(r.getBoundingClientRect().width - pad);
+      setRoom((now) =>
+        now.available === available &&
+        now.more === more &&
+        JSON.stringify(now.widths) === JSON.stringify(widths)
+          ? now
+          : { available, more, widths },
+      );
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(read);
+    if (row.current) observer.observe(row.current);
+    if (measures.current) observer.observe(measures.current);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return { row, measures, room };
+}
 const TABS: readonly Tab[] = ['folders', 'systems', 'date', 'locations', 'all'];
 
 function tabOf(scope: Scope): Tab {
@@ -88,6 +154,16 @@ export function Sidebar({
   const multi = multiLocation(view);
   const tabs = multi ? TABS : TABS.filter((x) => x !== 'locations');
   const shownTab = !multi && tab === 'locations' ? 'all' : tab;
+  // One row of tabs (A.2 follow-up): those that do not fit go under
+  // «Más», the open one always stays in the row.
+  const { row, measures, room } = useTabRoom([locale, tabs.length]);
+  const fit = fitTabs(
+    tabs,
+    tabs.map((id) => room.widths[id] ?? 0),
+    room.available,
+    room.more,
+    shownTab,
+  );
   // Each game by its representative (default) file.
   const entries = useMemo(() => games.map((g) => g.entry), [games]);
   const treeOpts = useMemo(
@@ -335,20 +411,74 @@ export function Sidebar({
         onValueChange={(v) => activate(v as Tab)}
         className="min-h-0 flex-1 gap-0"
       >
-        <TabsList
-          aria-label={t('sidebar.label')}
-          className="flex flex-wrap justify-between px-2 data-[orientation=horizontal]:gap-0"
+        <div
+          ref={row}
+          data-tab-row=""
+          className="relative flex min-w-0 items-end border-b border-cr-border px-1"
         >
-          {tabs.map((id) => (
-            <TabsTrigger
-              key={id}
-              value={id}
-              className="min-w-0 justify-center px-1.5 text-caption data-[orientation=horizontal]:after:inset-x-1"
+          <TabsList
+            aria-label={t('sidebar.label')}
+            className="min-w-0 flex-nowrap border-b-0 data-[orientation=horizontal]:gap-0 data-[orientation=horizontal]:border-b-0"
+          >
+            {fit.shown.map((id) => (
+              <TabsTrigger
+                key={id}
+                value={id}
+                className={cn(
+                  TAB_CLASS,
+                  'data-[orientation=horizontal]:after:inset-x-0.5',
+                )}
+              >
+                {t(`views.${id}`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {fit.more.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={t('sidebar.more')}
+                className={cn(
+                  'ml-auto inline-flex h-control shrink-0 items-center gap-0.5 rounded-sm px-1.5 text-caption font-medium text-cr-text-secondary',
+                  'transition-colors duration-fast ease-standard hover:text-cr-text',
+                  focusRing,
+                  'focus-visible:outline-offset-0',
+                )}
+              >
+                {t('sidebar.moreShort')}
+                <ChevronDown aria-hidden className="size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {fit.more.map((id) => (
+                  <DropdownMenuItem key={id} onSelect={() => activate(id)}>
+                    {t(`views.${id}`)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <div
+            ref={measures}
+            aria-hidden
+            className="pointer-events-none invisible absolute left-0 top-0 flex whitespace-nowrap font-medium"
+          >
+            {tabs.map((id) => (
+              <span
+                key={id}
+                data-tab-measure={id}
+                className={cn(TAB_CLASS, 'inline-flex')}
+              >
+                {t(`views.${id}`)}
+              </span>
+            ))}
+            <span
+              data-more-measure=""
+              className="inline-flex shrink-0 items-center gap-0.5 px-1.5 text-caption"
             >
-              <span className="truncate">{t(`views.${id}`)}</span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
+              {t('sidebar.moreShort')}
+              <span className="size-3.5" />
+            </span>
+          </div>
+        </div>
         {tabs.map((id) => (
           <TabsContent
             key={id}

@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { addonViewsLibrary } from '@/ipc/mock/addonViewsFixture';
@@ -163,5 +163,83 @@ describe('Sidebar locations (library A.2 D46)', () => {
     expect(
       within(panel).getByRole('button', { name: /^TinyExt/ }),
     ).toBeVisible();
+  });
+
+  describe('tabs on one row', () => {
+    // Spanish label widths at 12px and the row's room (jsdom has no
+    // layout: the sidebar reads them from these measures).
+    const label: Record<string, number> = {
+      folders: 58,
+      systems: 58,
+      date: 40,
+      locations: 76,
+      all: 34,
+    };
+    function room(row: number) {
+      vi.spyOn(
+        HTMLElement.prototype,
+        'getBoundingClientRect',
+      ).mockImplementation(function (this: HTMLElement) {
+        const d = this.dataset;
+        const width =
+          d.tabMeasure !== undefined
+            ? (label[d.tabMeasure] ?? 0)
+            : d.moreMeasure !== undefined
+              ? 56
+              : d.tabRow !== undefined
+                ? row
+                : 0;
+        return {
+          width,
+          height: 32,
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: width,
+          bottom: 32,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    }
+    afterEach(() => vi.restoreAllMocks());
+
+    it('shows_every_tab_when_the_row_has_room', () => {
+      room(400);
+      sidebar('es', two, twoGames);
+      expect(screen.getAllByRole('tab').map((x) => x.textContent)).toEqual([
+        'Carpetas',
+        'Sistemas',
+        'Fecha',
+        'Ubicaciones',
+        'Todo',
+      ]);
+      expect(screen.queryByRole('button', { name: /^Más/ })).toBeNull();
+    });
+
+    it('puts_the_tabs_that_do_not_fit_under_more_and_keeps_the_active_one', async () => {
+      room(232);
+      sidebar('es', two, twoGames);
+      expect(screen.getAllByRole('tab').map((x) => x.textContent)).toEqual([
+        'Carpetas',
+        'Sistemas',
+        'Todo',
+      ]);
+      expect(screen.getByRole('tab', { name: 'Todo' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Más vistas' }));
+      const items = screen.getAllByRole('menuitem').map((x) => x.textContent);
+      expect(items).toEqual(['Fecha', 'Ubicaciones']);
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: 'Ubicaciones' }),
+      );
+      const tab = screen.getByRole('tab', { name: 'Ubicaciones' });
+      expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(
+        screen.getByRole('tabpanel', { name: 'Ubicaciones' }),
+      ).toBeVisible();
+    });
   });
 });
