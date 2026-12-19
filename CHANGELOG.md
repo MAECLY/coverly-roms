@@ -10,6 +10,22 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **One view of the whole library.** Opening the library now shows the games
+  of every location together, with no folder switcher. The header says how
+  many locations there are and how many are not connected. Games on a
+  disconnected drive stay in view from their last read, greyed. A banner names
+  the drives that are away.
+- **Drives are followed live.** Unplugging a drive greys its games within
+  seconds. Plugging it back in reads that location again, and the selection
+  stays on the same game. A write never starts on a drive that has gone; it
+  stops with a message that names the drive.
+- Filling art and undoing work per location. Every job records its location
+  in the journal, so an undo goes back to the right drive. An undo is refused,
+  with a clear message, while a drive it needs is away or mounted at another
+  path.
+- Organise reports twins inside the pile you are sorting as «already in the
+  source», not «already in the library».
+
 - **Your library.** Inicio is now the home of one library on this computer:
   its folders (on this disk or on external drives), a shelf of its systems
   with how many games each holds, and the state of every folder (connected,

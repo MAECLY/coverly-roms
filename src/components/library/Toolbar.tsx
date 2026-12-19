@@ -102,7 +102,10 @@ export function Toolbar({
         <h1 className="toolbar-name truncate" title={view.root}>
           {view.library?.name ?? view.name}
         </h1>
-        <span className="truncate text-caption text-cr-text-secondary">
+        <span
+          className="truncate text-caption text-cr-text-secondary"
+          title={view.library ? locationSummary(t, view) : undefined}
+        >
           {view.library ? locationSummary(t, view) : view.profile.name}
         </span>
       </div>
