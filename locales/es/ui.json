@@ -1091,7 +1091,8 @@
       "complete": "Completo",
       "root": "{system} (raíz)",
       "noRegion": "Sin región",
-      "location": "Ubicación"
+      "location": "Ubicación",
+      "collection": "Colección"
     },
     "groupCount": "{group}, {n} juegos",
     "sortBy": "Ordenar por",

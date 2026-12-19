@@ -1,4 +1,9 @@
-import { useSelectionStore } from '@/stores/selectionStore';
+import {
+  anchorIndex,
+  entryDomId,
+  firstIndexOf,
+  useSelectionStore,
+} from '@/stores/selectionStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   useCallback,
@@ -99,6 +104,8 @@ interface ShelfProps {
   addons: ShelfAddons;
   /** Edges fan out on hover and selection (no reduced motion). */
   fan: boolean;
+  /** id → first index in `entries` (a game may sit on two shelves). */
+  indexOf: ReadonlyMap<number, number>;
 }
 
 /** One shelf: the shelf-rule header with its "See all", over a strip of
@@ -122,6 +129,7 @@ function Shelf({
   content,
   addons,
   fan,
+  indexOf,
 }: ShelfProps) {
   // Multiple selection (tanda 3.3 K17).
   const multi = useSelectionStore((st) => st.selected);
@@ -270,7 +278,8 @@ function Shelf({
                 </div>
               );
             }
-            const entry = entries[section.start + item.index];
+            const index = section.start + item.index;
+            const entry = entries[index];
             if (!entry) return null;
             const game = byEntry?.get(entry.id);
             return (
@@ -282,6 +291,8 @@ function Shelf({
                 art={art}
                 size={size}
                 selected={entry.id === selectedId || multi.has(entry.id)}
+                domId={entryDomId(entry.id, index, indexOf)}
+                index={index}
                 systemMark={systemMark}
                 colIndex={item.index + 1}
                 style={at}
@@ -354,12 +365,11 @@ export function ShelvesView({
     [entries, byEntry],
   );
   const pageShelves = Math.max(1, Math.floor(size.height / shelfH));
-  const indexOf = useMemo(
-    () => new Map(entries.map((e, i) => [e.id, i])),
-    [entries],
-  );
-  const selectedIndex =
-    selectedId === null ? -1 : (indexOf.get(selectedId) ?? -1);
+  // A game may sit on two shelves (group by collection, K12): the
+  // keyboard's copy is the active one.
+  const indexOf = useMemo(() => firstIndexOf(entries), [entries]);
+  const activeIndex = useSelectionStore((st) => st.activeIndex);
+  const selectedIndex = anchorIndex(entries, selectedId, indexOf, activeIndex);
   const activeShelf =
     selectedIndex < 0 ? -1 : shelfOfIndex(sections, selectedIndex);
   const activePos =
@@ -446,7 +456,10 @@ export function ShelvesView({
   function selectEntry(index: number) {
     const entry = entries[index];
     setSeeAll(null);
-    if (entry) onSelect(entry.id);
+    if (entry) {
+      onSelect(entry.id);
+      useSelectionStore.getState().setActiveIndex(index);
+    }
   }
 
   /** ↑/↓ (and Page keys): onto shelf `to`, at the cell whose left edge is
@@ -456,7 +469,11 @@ export function ShelvesView({
     const target = sections[to];
     if (!target) return;
     const current = document.getElementById(
-      seeAllShelf !== null ? seeAllId(seeAllShelf) : `entry-${selectedId}`,
+      seeAllShelf !== null
+        ? seeAllId(seeAllShelf)
+        : selectedId === null
+          ? ''
+          : entryDomId(selectedId, selectedIndex, indexOf),
     );
     const shelfEl = element.current?.querySelector(
       `[data-shelf-index="${to}"]`,
@@ -482,6 +499,8 @@ export function ShelvesView({
       if (id !== null) {
         setSeeAll(null);
         onSelect(id);
+        const at = hit?.getAttribute('data-entry-index');
+        if (at != null) useSelectionStore.getState().setActiveIndex(Number(at));
         return;
       }
     }
@@ -589,7 +608,7 @@ export function ShelvesView({
     seeAllShelf !== null
       ? seeAllId(seeAllShelf)
       : activeVisible && selectedId !== null
-        ? `entry-${selectedId}`
+        ? entryDomId(selectedId, selectedIndex, indexOf)
         : undefined;
 
   const labelId = `${baseId}-addons`;
@@ -676,6 +695,7 @@ export function ShelvesView({
                 content={content}
                 addons={addons}
                 fan={!reduced}
+                indexOf={indexOf}
               />
             );
           })}

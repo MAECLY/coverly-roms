@@ -15,6 +15,7 @@ import type {
   CollectionView,
 } from '@/ipc/collectionTypes';
 import { errorKey, toBackendError } from '@/ipc/errors';
+import { collectionName } from '@/lib/collectionName';
 import type { Game } from '@/lib/games';
 import {
   gameIdsOf,
@@ -25,15 +26,7 @@ import {
 
 export const COLLECTION_TOAST_MS = 10_000;
 
-/** The interface name of collection `c` (system ones are named here). */
-export function collectionName(
-  c: Pick<CollectionView, 'name' | 'system_key'>,
-  t: (key: string) => string,
-): string {
-  if (c.system_key === 'favorites') return t('collections.favorites');
-  if (c.system_key === 'hidden') return t('collections.hidden');
-  return c.name;
-}
+export { collectionName };
 
 export interface CollectionActions {
   /** Adds `games` (their representative revision) to collection `id`. */

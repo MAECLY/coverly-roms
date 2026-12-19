@@ -12,7 +12,13 @@ export type SortKey =
   | 'version'
   /** Details' Contenido column: how much a game holds (updates, DLC,
    *  other revisions, demos). */
-  | 'content';
+  | 'content'
+  /** When the library first saw the game (tanda 3.3). */
+  | 'added'
+  /** The sheet's year; unknown years stay last both ways. */
+  | 'year'
+  /** A manual collection's own order (its scope only). */
+  | 'manual';
 export interface Sort {
   key: SortKey;
   dir: 'asc' | 'desc';
@@ -27,11 +33,20 @@ const collator = new Intl.Collator(undefined, {
 /** A sorted copy; ties keep library (scan) order. `contentOf` counts
  *  what a game holds for Contenido (its games know its other revisions
  *  and demos); without it, the entry's updates and DLC. */
+export interface SortOptions {
+  /** The sheet year of an entry, when known. */
+  yearOf?: (e: EntryView) => number | undefined;
+  /** Position in the open manual collection (entry id → rank); entries
+   * not in it go last in library order. */
+  manualOrder?: ReadonlyMap<number, number>;
+}
+
 export function sortEntries(
   entries: readonly EntryView[],
   sort: Sort,
   systemNames: readonly string[],
   contentOf: (e: EntryView) => number = (e) => e.children?.length ?? 0,
+  opts: SortOptions = {},
 ): EntryView[] {
   if (sort.key === 'library') {
     return sort.dir === 'asc' ? [...entries] : [...entries].reverse();
@@ -45,6 +60,20 @@ export function sortEntries(
         (ka === undefined ? 1 : 0) - (kb === undefined ? 1 : 0) ||
         sign * compareVersions(ka, kb) ||
         collator.compare(a.name, b.name) ||
+        a.id - b.id,
+    );
+    return keyed.map(([e]) => e);
+  }
+  if (sort.key === 'year' || sort.key === 'manual') {
+    // Unknown values stay last in both directions.
+    const rank = (e: EntryView): number | undefined =>
+      sort.key === 'year' ? opts.yearOf?.(e) : opts.manualOrder?.get(e.id);
+    const keyed = entries.map((e) => [e, rank(e)] as const);
+    keyed.sort(
+      ([a, ka], [b, kb]) =>
+        (ka === undefined ? 1 : 0) - (kb === undefined ? 1 : 0) ||
+        (ka !== undefined && kb !== undefined ? sign * (ka - kb) : 0) ||
+        (sort.key === 'year' ? collator.compare(a.name, b.name) : 0) ||
         a.id - b.id,
     );
     return keyed.map(([e]) => e);
@@ -64,6 +93,11 @@ export function sortEntries(
         return a.size - b.size;
       case 'content':
         return contentOf(a) - contentOf(b);
+      case 'added':
+        return (a.added ?? 0) - (b.added ?? 0);
+      case 'year':
+      case 'manual':
+        return 0;
       case 'mtime':
       case 'library':
       case 'version':

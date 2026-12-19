@@ -221,3 +221,78 @@ describe('the panel star (K18)', () => {
     );
   });
 });
+
+describe('group by collection and «Mostrar ocultos» (K12, K7)', () => {
+  beforeEach(() => {
+    backend = createMockBackend({ delayMs: 0, now: FIXTURE_NOW });
+    setBackend(backend);
+    resetLibraryStore();
+    resetMyLibraryStore();
+    resetSettingsStore();
+    resetNavStore();
+    useSelectionStore.getState().select(null);
+    unstub = stubLayout(1200, 800);
+  });
+  afterEach(() => {
+    unstub();
+    act(() => {
+      useViewStore.getState().setPrefs({ groupBy: 'none', view: 'covers' });
+      useCollectionsStore.getState().reset();
+    });
+    resetNavStore();
+    setBackend(null);
+  });
+
+  it('entry_in_two_sections_navigates_and_selects', async () => {
+    await openLibrary();
+    // Put one Favorito in RPG pendientes too.
+    const fav = useCollectionsStore
+      .getState()
+      .collections.find((c) => c.system_key === 'favorites')!.members![0]!;
+    await act(async () => {
+      const change = await backend.setCollectionMembers('c-rpg', [fav], []);
+      useCollectionsStore.getState().applyChange(change);
+    });
+    for (const view of ['covers', 'details', 'shelves'] as const) {
+      act(() =>
+        useViewStore.getState().setPrefs({ groupBy: 'collection', view }),
+      );
+      const entryId = useLibraryStore
+        .getState()
+        .view!.entries.find((e) => e.game_id === fav)!.id;
+      const copies = await waitFor(() => {
+        const found = [
+          ...document.querySelectorAll<HTMLElement>(
+            `[data-entry-id="${entryId}"]`,
+          ),
+        ];
+        expect(found.length).toBe(2);
+        return found;
+      });
+      expect(copies[0]!.id).not.toBe(copies[1]!.id);
+      fireEvent.click(copies[1]!);
+      expect(useSelectionStore.getState().selectedId).toBe(entryId);
+      const root = document.querySelector<HTMLElement>('[data-view-root]')!;
+      if (view !== 'details')
+        expect(root.getAttribute('aria-activedescendant')).toBe(copies[1]!.id);
+      else expect(copies[1]).toHaveAttribute('aria-selected', 'true');
+    }
+  });
+
+  it('show_hidden_switch_is_session_only', async () => {
+    await openLibrary();
+    const total = () =>
+      document.querySelectorAll('[role=gridcell][data-hidden]').length;
+    expect(total()).toBe(0);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Opciones de vista' }),
+    );
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Mostrar ocultos' }),
+    );
+    expect(useCollectionsStore.getState().showHidden).toBe(true);
+    // A new library session starts with hidden games hidden again.
+    act(() => useCollectionsStore.getState().reset());
+    expect(useCollectionsStore.getState().showHidden).toBe(false);
+  });
+});

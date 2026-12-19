@@ -215,6 +215,9 @@ export function buildTreeModel(
   const rows: TreeRow[] = [];
   const headerRows: number[] = [];
   const gameLevel = headers ? 2 : 1;
+  // A game can sit in two sections (group by collection, K12): later
+  // copies get the index in their keys so every row key stays unique.
+  const seen = new Set<number>();
   sections.forEach((section, sectionIndex) => {
     let parent = -1;
     if (headers) {
@@ -239,9 +242,11 @@ export function buildTreeModel(
       const open = content.length > 0 && expanded.has(entry.id);
       const at = rows.length;
       gameRow[i] = at;
+      const copy = seen.has(entry.id) ? `@${i}` : '';
+      seen.add(entry.id);
       rows.push({
         kind: 'game',
-        key: `g:${entry.id}`,
+        key: `g:${entry.id}${copy}`,
         index: i,
         id: entry.id,
         game,
@@ -256,7 +261,7 @@ export function buildTreeModel(
       content.forEach((row, n) => {
         rows.push({
           ...row,
-          key: contentKey(row, entry.id),
+          key: `${contentKey(row, entry.id)}${copy}`,
           level: gameLevel + 1,
           setsize: content.length,
           posinset: n + 1,

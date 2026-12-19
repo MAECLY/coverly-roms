@@ -1,4 +1,9 @@
-import { useSelectionStore } from '@/stores/selectionStore';
+import {
+  anchorIndex,
+  entryDomId,
+  firstIndexOf,
+  useSelectionStore,
+} from '@/stores/selectionStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useMemo, type MouseEvent } from 'react';
 
@@ -63,12 +68,11 @@ export function CoversView({
     [sections, entries.length, columns, withHeaders],
   );
   const { rows, rowOfIndex, headerRows } = model;
-  const indexOf = useMemo(
-    () => new Map(entries.map((e, i) => [e.id, i])),
-    [entries],
-  );
-  const selectedIndex =
-    selectedId === null ? -1 : (indexOf.get(selectedId) ?? -1);
+  // A game may sit in two sections (group by collection, K12): the
+  // keyboard's copy is the active one.
+  const indexOf = useMemo(() => firstIndexOf(entries), [entries]);
+  const activeIndex = useSelectionStore((st) => st.activeIndex);
+  const selectedIndex = anchorIndex(entries, selectedId, indexOf, activeIndex);
   const activeRow = selectedIndex < 0 ? -1 : (rowOfIndex[selectedIndex] ?? -1);
   const rangeExtractor = useActiveRange(
     activeRow,
@@ -148,7 +152,7 @@ export function CoversView({
       aria-activedescendant={
         selectedIndex < 0 || selectedId === null
           ? undefined
-          : `entry-${selectedId}`
+          : entryDomId(selectedId, selectedIndex, indexOf)
       }
       tabIndex={0}
       className="cover-grid"
@@ -192,8 +196,9 @@ export function CoversView({
                 paddingLeft: GAP,
               }}
             >
-              {entries.slice(row.start, row.end).map((entry) => {
+              {entries.slice(row.start, row.end).map((entry, k) => {
                 const game = content?.byEntry.get(entry.id);
+                const index = row.start + k;
                 return (
                   <CoverTile
                     key={entry.id}
@@ -203,6 +208,8 @@ export function CoversView({
                     art={prefs.art}
                     size={stop}
                     selected={entry.id === selectedId || multi.has(entry.id)}
+                    domId={entryDomId(entry.id, index, indexOf)}
+                    index={index}
                     game={game}
                     contentLine={contentLine}
                     isNew={

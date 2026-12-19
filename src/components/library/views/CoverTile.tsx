@@ -74,6 +74,11 @@ export interface CoverTileProps {
    * icons beside it; `fan` spreads the edges on hover and selection
    * (off under reduced motion, D17). */
   shelf?: { mode: ShelfAddons; fan: boolean } | undefined;
+  /** The DOM id when the game sits in two sections (K12); `entry-<id>`
+   * otherwise. */
+  domId?: string | undefined;
+  /** Its index in the view's entries, for a click on a second copy. */
+  index?: number | undefined;
 }
 
 /** Mono 11px: the advance of one character, in px (§8.2 chip). */
@@ -133,6 +138,8 @@ export function CoverTile({
   contentLine = false,
   isNew = false,
   shelf,
+  domId,
+  index,
 }: CoverTileProps): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
@@ -320,11 +327,12 @@ export function CoverTile({
   }
   return (
     <div
-      id={`entry-${entry.id}`}
+      id={domId ?? `entry-${entry.id}`}
       role="gridcell"
       aria-selected={selected}
       aria-colindex={colIndex}
       data-entry-id={entry.id}
+      data-entry-index={index}
       data-away={away === null ? undefined : ''}
       data-favorite={favorite ? '' : undefined}
       data-hidden={hidden ? '' : undefined}

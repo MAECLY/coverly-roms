@@ -47,7 +47,9 @@ export type GroupBy =
   | 'art'
   | 'letter'
   /** Only offered with two or more locations (library A.2 D47). */
-  | 'location';
+  | 'location'
+  /** Library mode: a game under each of its collections (tanda 3.3 K12). */
+  | 'collection';
 export const GROUP_BY_IDS: readonly GroupBy[] = [
   'none',
   'system',
@@ -56,6 +58,7 @@ export const GROUP_BY_IDS: readonly GroupBy[] = [
   'art',
   'letter',
   'location',
+  'collection',
 ];
 
 export type Density = 'comfortable' | 'compact';

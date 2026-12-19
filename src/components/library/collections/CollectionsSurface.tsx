@@ -118,6 +118,10 @@ export function CollectionsSurface({
   }
 
   function onClickCapture(ev: MouseEvent<HTMLDivElement>) {
+    // Which copy was clicked, when a game sits in two sections (K12).
+    const at = (ev.target as Element).closest?.('[data-entry-index]');
+    const raw = at?.getAttribute('data-entry-index');
+    if (raw != null) useSelectionStore.getState().setActiveIndex(Number(raw));
     if (!library || !multi) return;
     const toggle = ev.metaKey || ev.ctrlKey;
     if (!toggle && !ev.shiftKey) return;

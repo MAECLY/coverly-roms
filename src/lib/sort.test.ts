@@ -102,3 +102,51 @@ describe('sortEntries by Versión and Contenido (addon views §8.4)', () => {
     ).toEqual([2, 3, 1, 0]);
   });
 });
+
+describe('collection sorts (tanda 3.3)', () => {
+  it('sorts_by_added_year_manual', () => {
+    const a = { ...e(0, 'a', 0, 1, 1), added: 300 } as EntryView;
+    const b = { ...e(1, 'b', 0, 1, 1), added: 100 } as EntryView;
+    const c = { ...e(2, 'c', 0, 1, 1), added: 200 } as EntryView;
+    expect(
+      ids(sortEntries([a, b, c], { key: 'added', dir: 'desc' }, names)),
+    ).toEqual([0, 2, 1]);
+    const years = new Map([
+      [0, 1995],
+      [2, 1990],
+    ]);
+    const yearOf = (x: EntryView) => years.get(x.id);
+    // Unknown years stay last both ways.
+    expect(
+      ids(
+        sortEntries([a, b, c], { key: 'year', dir: 'asc' }, names, undefined, {
+          yearOf,
+        }),
+      ),
+    ).toEqual([2, 0, 1]);
+    expect(
+      ids(
+        sortEntries([a, b, c], { key: 'year', dir: 'desc' }, names, undefined, {
+          yearOf,
+        }),
+      ),
+    ).toEqual([0, 2, 1]);
+    const manualOrder = new Map([
+      [2, 0],
+      [0, 1],
+    ]);
+    expect(
+      ids(
+        sortEntries(
+          [a, b, c],
+          { key: 'manual', dir: 'asc' },
+          names,
+          undefined,
+          {
+            manualOrder,
+          },
+        ),
+      ),
+    ).toEqual([2, 0, 1]);
+  });
+});

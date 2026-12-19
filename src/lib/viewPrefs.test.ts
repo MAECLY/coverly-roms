@@ -249,3 +249,10 @@ describe('art pref with the art slots', () => {
     expect(sanitisePrefs({ art: 'title' }).art).toBe('title');
   });
 });
+
+describe('collection prefs (tanda 3.3)', () => {
+  it('sanitise_accepts_collection_grouping', () => {
+    expect(sanitisePrefs({ groupBy: 'collection' }).groupBy).toBe('collection');
+    expect(sanitisePrefs({ groupBy: 'collections' }).groupBy).toBe('none');
+  });
+});
