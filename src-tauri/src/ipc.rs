@@ -963,6 +963,17 @@ pub fn resume_fill(
     state.resume_fill(job, job_events(&app))
 }
 
+/// «Continuar sin {disco}»: a job paused on a missing drive goes on with
+/// its other locations (library A.2 D54).
+#[tauri::command]
+pub fn skip_fill_location(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    job: u64,
+) -> Result<JobView, IpcError> {
+    state.skip_fill_location(job, job_events(&app))
+}
+
 /// Stops a running job or ends a planned or paused one.
 #[tauri::command]
 pub fn cancel_fill(state: State<'_, AppState>, job: u64) -> Result<JobView, IpcError> {

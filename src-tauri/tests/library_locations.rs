@@ -357,18 +357,20 @@ fn undo_last_refuses_the_newest_offline_never_an_older_one() {
 }
 
 #[test]
-fn a_fill_of_games_on_two_locations_is_refused_for_now() {
+fn a_fill_of_games_on_two_locations_is_one_job() {
     let f = Fx::new();
     let (st, view, _) = two_locations(&f);
     let rec = Arc::new(common::fill::Recorder::default());
-    assert!(matches!(
-        st.start_fill(
+    let v = st
+        .start_fill(
             view.generation,
             &common::fill::request(Some(vec![0, 1])),
-            rec
-        ),
-        Err(IpcError::MixedLocations)
-    ));
+            rec,
+        )
+        .unwrap();
+    assert_eq!(v.locations.len(), 2, "one part per location");
+    assert_eq!(v.locations[0].label, view.locations[0].label);
+    assert_eq!(v.locations[1].label, view.locations[1].label);
 }
 
 fn tree_of(root: &Path) -> Vec<String> {

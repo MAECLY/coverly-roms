@@ -176,10 +176,6 @@ pub enum IpcError {
     /// «Empiezo de cero» on a folder that already has files (A.2 D41).
     #[error("that folder already has files")]
     StructureExists,
-    /// A fill over games from more than one location (one location per
-    /// job for now, library A.2).
-    #[error("choose games from one location at a time")]
-    MixedLocations,
 }
 
 /// A library backup named by `library-corrupt`.

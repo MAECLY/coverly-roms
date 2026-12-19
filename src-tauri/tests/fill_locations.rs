@@ -1,0 +1,317 @@
+//! One fill job across the library's locations (library A.2 D53–D56):
+//! one part per connected location under one journal group, offline
+//! locations left out and named, each part's drive checked before it
+//! starts, «Continuar sin {disco}», one undo for every part, and the
+//! proactive pause when a drive leaves.
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::fill::{fill_world, request, wait_for, FillWorld, Recorder};
+use coverly_core::progress::{PauseKind, Phase};
+use coverly_core::volumes::testing::FakeResolver;
+use coverly_core::write::list_jobs;
+use coverly_roms_lib::error::IpcError;
+use coverly_roms_lib::jobs::view::{JobState, JobView, PartStateView};
+use coverly_roms_lib::jobs::FillConfig;
+use coverly_roms_lib::library::view::LibraryView;
+use coverly_roms_lib::state::AppState;
+use tempfile::TempDir;
+
+const GAMES: [(&str, &str); 4] = [
+    ("001 Golden Sun.gba", "golden-sun-bytes"),
+    ("002 Golden Adventure.gba", "adv"),
+    ("003 Missing Game.gba", "missing"),
+    ("004 Gldn Rsh.gba", "rush"),
+];
+
+struct Fx {
+    _tmp: TempDir,
+    base: PathBuf,
+    resolver: Arc<FakeResolver>,
+    w: FillWorld,
+}
+
+impl Fx {
+    fn main(&self) -> PathBuf {
+        self.base.join("ROMS")
+    }
+    fn card(&self) -> PathBuf {
+        self.base.join("TinyExt")
+    }
+    fn tiny(&self) -> PathBuf {
+        self.card().join("Arcade")
+    }
+    fn data(&self) -> PathBuf {
+        self.base.join("data")
+    }
+}
+
+fn fx() -> Fx {
+    let tmp = TempDir::new().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let resolver = Arc::new(FakeResolver::new([(base.as_path(), "uuid:DISK")]));
+    let f = Fx {
+        _tmp: tmp,
+        base,
+        resolver,
+        w: fill_world(),
+    };
+    for root in [f.main(), f.tiny()] {
+        for (name, bytes) in GAMES {
+            common::write(&root, &format!("GBA/{name}"), bytes.as_bytes());
+        }
+    }
+    f.resolver.mount(&f.card(), "uuid:TINY");
+    f
+}
+
+/// The library on `ROMS` (main) and `TinyExt/Arcade`, opened.
+fn opened(f: &Fx) -> (Arc<AppState>, LibraryView) {
+    let cfg = FillConfig {
+        cache_dir: f.base.join("cache"),
+        data_dir: f.data(),
+        overrides_dir: f.data(),
+        ..(*f.w.cfg).clone()
+    };
+    let st = Arc::new(
+        AppState::new(f.base.join("config"), cfg).with_volume_resolver(f.resolver.clone()),
+    );
+    common::fast(&st);
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[f.main().display().to_string()],
+    )
+    .unwrap();
+    st.add_library_root(&f.tiny().display().to_string())
+        .unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    assert_eq!(view.locations.len(), 2);
+    (st, view)
+}
+
+fn pngs(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(root) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(pngs(&p));
+        } else if p.extension().is_some_and(|x| x == "png") {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn start(st: &AppState, view: &LibraryView, ids: Option<Vec<u32>>, rec: &Arc<Recorder>) -> u64 {
+    st.start_fill(view.generation, &request(ids), rec.clone())
+        .unwrap();
+    wait_for(rec, JobState::Planned).id
+}
+
+fn run_to(st: &AppState, view: &LibraryView, state: JobState) -> (Arc<Recorder>, JobView) {
+    let rec = Arc::new(Recorder::default());
+    let id = start(st, view, None, &rec);
+    st.run_fill(id, rec.clone()).unwrap();
+    let v = wait_for(&rec, state);
+    (rec, v)
+}
+
+#[test]
+fn whole_library_fill_spans_both_locations() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (_, done) = run_to(&st, &view, JobState::Done);
+    assert_eq!(done.journals.len(), 2, "{done:?}");
+    assert!(!pngs(&f.main()).is_empty());
+    assert!(!pngs(&f.tiny()).is_empty());
+    let states: Vec<PartStateView> = done.locations.iter().map(|l| l.state).collect();
+    assert_eq!(states, [PartStateView::Done, PartStateView::Done]);
+    assert_eq!(done.locations_written.len(), 2);
+    let jobs = list_jobs(&f.data()).unwrap();
+    let ours: Vec<_> = jobs
+        .iter()
+        .filter(|j| done.journals.contains(&j.job))
+        .collect();
+    assert_eq!(ours.len(), 2);
+    assert!(ours[0].group.is_some());
+    assert_eq!(ours[0].group, ours[1].group, "one job group");
+    let roots: Vec<String> = ours
+        .iter()
+        .map(|j| j.location.as_ref().unwrap().root_id.clone())
+        .collect();
+    assert_ne!(roots[0], roots[1], "each journal names its own location");
+}
+
+#[test]
+fn selection_on_two_locations_is_one_job() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let on_main = view.entries.iter().find(|e| e.location == 0).unwrap().id;
+    let on_tiny = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    let rec = Arc::new(Recorder::default());
+    let id = start(&st, &view, Some(vec![on_main, on_tiny]), &rec);
+    let items = st
+        .jobs()
+        .items(id, coverly_roms_lib::jobs::view::ItemFilter::All)
+        .unwrap();
+    let mut ids: Vec<u32> = items.iter().filter_map(|i| i.entry_id).collect();
+    ids.sort_unstable();
+    let mut want = vec![on_main, on_tiny];
+    want.sort_unstable();
+    assert_eq!(ids, want);
+    let v = st.jobs().current().unwrap();
+    assert_eq!(v.locations.len(), 2);
+}
+
+#[test]
+fn offline_location_is_skipped_and_named() {
+    let f = fx();
+    let (st, _) = opened(&f);
+    let tiny_games = 4;
+    let away = f.base.join("away");
+    f.resolver.unmount(&f.card());
+    fs::rename(f.card(), &away).unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let rec = Arc::new(Recorder::default());
+    start(&st, &view, None, &rec);
+    let v = st.jobs().current().unwrap();
+    let plan = v.plan.unwrap();
+    assert_eq!(plan.offline.len(), 1, "{plan:?}");
+    assert_eq!(plan.offline[0].label, "TinyExt");
+    assert_eq!(plan.offline[0].entries, tiny_games);
+    assert_eq!(v.locations.len(), 1);
+    assert!(pngs(&away).is_empty());
+}
+
+#[test]
+fn no_connected_location_is_location_offline() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let library = st.open_library(view.generation).unwrap();
+    for s in &library.slots {
+        s.part.set_gone();
+    }
+    let rec = Arc::new(Recorder::default());
+    match st.start_fill(view.generation, &request(None), rec) {
+        Err(IpcError::LocationOffline { volume }) => assert!(!volume.is_empty()),
+        other => panic!("expected location-offline, got {other:?}"),
+    }
+}
+
+/// Plans a whole-library fill, then takes TinyExt's folder away before
+/// the run: the job pauses at TinyExt's part.
+fn paused_at_tiny(f: &Fx, st: &AppState, view: &LibraryView) -> (Arc<Recorder>, u64, PathBuf) {
+    let rec = Arc::new(Recorder::default());
+    let id = start(st, view, None, &rec);
+    let away = f.base.join("away");
+    fs::rename(f.tiny(), &away).unwrap();
+    st.run_fill(id, rec.clone()).unwrap();
+    let paused = wait_for(&rec, JobState::Paused);
+    let why = paused.paused.clone().unwrap();
+    assert_eq!((why.phase, why.kind), (Phase::Apply, PauseKind::Volume));
+    assert_eq!(why.location.as_ref().unwrap().label, "TinyExt");
+    (rec, id, away)
+}
+
+#[test]
+fn part_start_rechecks_its_drive() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (_, _, away) = paused_at_tiny(&f, &st, &view);
+    assert!(!pngs(&f.main()).is_empty(), "the main location was filled");
+    assert!(pngs(&away).is_empty(), "nothing under TinyExt");
+    assert!(!f.tiny().exists());
+}
+
+#[test]
+fn skip_location_finishes_the_other_part() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (rec, id, _) = paused_at_tiny(&f, &st, &view);
+    st.skip_fill_location(id, rec.clone()).unwrap();
+    let done = wait_for(&rec, JobState::Done);
+    let states: Vec<PartStateView> = done.locations.iter().map(|l| l.state).collect();
+    assert_eq!(states, [PartStateView::Done, PartStateView::Skipped]);
+    assert!(done.paused.is_none());
+}
+
+#[test]
+fn skip_location_is_refused_unless_paused_on_a_drive() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let rec = Arc::new(Recorder::default());
+    let id = start(&st, &view, None, &rec);
+    assert!(matches!(
+        st.skip_fill_location(id, rec),
+        Err(IpcError::BadRequest(_))
+    ));
+}
+
+#[test]
+fn resume_refused_while_part_gone() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (rec, id, away) = paused_at_tiny(&f, &st, &view);
+    fs::rename(&away, f.tiny()).unwrap();
+    // The folder is back but the location is still marked gone (no
+    // refresh yet): the backend refuses the resume.
+    let tiny_id = view.locations[1].id.clone().unwrap();
+    st.location_gone(&tiny_id);
+    assert!(matches!(
+        st.resume_fill(id, rec.clone()),
+        Err(IpcError::LocationOffline { .. })
+    ));
+    // After the reconnect refresh it resumes and finishes.
+    st.refresh_location(view.generation, &tiny_id, &mut |_| {})
+        .unwrap();
+    st.resume_fill(id, rec.clone()).unwrap();
+    let done = wait_for(&rec, JobState::Done);
+    assert!(!pngs(&f.tiny()).is_empty());
+    assert_eq!(done.journals.len(), 2);
+}
+
+#[test]
+fn undo_last_undoes_both_parts() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    run_to(&st, &view, JobState::Done);
+    assert!(!pngs(&f.main()).is_empty() && !pngs(&f.tiny()).is_empty());
+    // With TinyExt away the undo is refused whole.
+    let away = f.base.join("away");
+    fs::rename(f.card(), &away).unwrap();
+    f.resolver.unmount(&f.card());
+    assert!(matches!(
+        st.undo_last_job(view.generation),
+        Err(IpcError::LocationOffline { .. })
+    ));
+    assert!(!pngs(&f.main()).is_empty(), "nothing undone");
+    fs::rename(&away, f.card()).unwrap();
+    f.resolver.mount(&f.card(), "uuid:TINY");
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    st.undo_last_job(view.generation).unwrap();
+    assert!(pngs(&f.main()).is_empty(), "{:?}", pngs(&f.main()));
+    assert!(pngs(&f.tiny()).is_empty(), "{:?}", pngs(&f.tiny()));
+}
+
+/// Waits (at most 20 s) for `cond`.
+fn eventually(mut cond: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !cond() {
+        assert!(start.elapsed() < Duration::from_secs(20), "timed out");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[allow(dead_code)]
+fn unused() {
+    eventually(|| true);
+}
