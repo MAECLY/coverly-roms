@@ -59,6 +59,9 @@ pub struct FillConfig {
     /// Where manual identities live: the app's own data dir, so moving the
     /// backup location never forgets them (D32).
     pub overrides_dir: PathBuf,
+    /// The library whose uploads and picks without URL fill pins too
+    /// (tanda 3.3 §12.2); `None` outside the app (tests).
+    pub library_dir: Option<PathBuf>,
     /// Source credentials read when the job started (never re-read by
     /// workers; redacted in `Debug`).
     pub keys: SourceKeys,
@@ -70,6 +73,7 @@ impl FillConfig {
         FillConfig {
             cache_dir,
             overrides_dir: data_dir.clone(),
+            library_dir: None,
             data_dir,
             endpoints: Endpoints::default(),
             net: NetConfig::default(),
@@ -487,6 +491,7 @@ fn settings_for(
         strategy: req.strategy,
         regions,
         overrides_dir: Some(cfg.overrides_dir.clone()),
+        library_dir: cfg.library_dir.clone(),
         ..base
     })
 }

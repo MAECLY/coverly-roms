@@ -732,6 +732,7 @@ impl AppState {
                 ..s.net_config()
             },
             overrides_dir: self.base.overrides_dir.clone(),
+            library_dir: Some(self.library_dir.clone()),
             settings: s,
             keys: self.source_keys(),
         })

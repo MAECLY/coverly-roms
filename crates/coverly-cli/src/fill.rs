@@ -112,6 +112,10 @@ pub struct FillArgs {
     /// the backup location setting, else the app data folder).
     #[arg(long, value_name = "DIR")]
     data_dir: Option<PathBuf>,
+    /// The library whose uploads and picks without a link are pinned too
+    /// (default: the app's library; with --data-dir, `<DIR>/library`).
+    #[arg(long, value_name = "DIR")]
+    library_dir: Option<PathBuf>,
     #[arg(long, hide = true)]
     libretro_url: Option<String>,
     #[arg(long, hide = true)]
@@ -358,12 +362,19 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
         Some(_) => None,
         None => AppDirs::resolve(None, None).map(|d| d.data),
     };
+    // The library's own pins (tanda 3.3 §12.2): read only when it exists.
+    let library_dir = match (&args.library_dir, &args.data_dir) {
+        (Some(dir), _) => Some(dir.clone()),
+        (None, Some(data)) => Some(data.join("library")),
+        (None, None) => crate::library::library_dir(None).ok(),
+    };
     let settings = FillSettings {
         systems: args.system.clone(),
         media: media.clone(),
         scope: args.scope.into(),
         refresh: args.refresh,
         overrides_dir,
+        library_dir,
         ..fill
     };
     let cancel = AtomicBool::new(false);

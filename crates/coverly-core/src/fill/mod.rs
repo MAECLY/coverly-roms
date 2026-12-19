@@ -111,6 +111,9 @@ pub struct FillSettings {
     /// Most images listed per source and game (5 for fills, 50 for the
     /// gallery, D22).
     pub max_assets: usize,
+    /// The library whose uploads and picks without URL are pinned too
+    /// (tanda 3.3 §12.2); `None` = only `art-choices.json`.
+    pub library_dir: Option<PathBuf>,
 }
 
 impl Default for FillSettings {
@@ -135,6 +138,7 @@ impl Default for FillSettings {
             overrides_dir: None,
             sgdb: crate::settings::SgdbSettings::default(),
             max_assets: crate::gather::DEFAULT_MAX_ASSETS,
+            library_dir: None,
         }
     }
 }
@@ -199,6 +203,8 @@ pub struct Sources<'e> {
     steamgriddb: SteamGridDbSource<'e>,
     sgdb_has_key: bool,
     screenscraper: Option<ScreenScraperSource<'e>>,
+    /// The library's kept art (never asked for candidates).
+    library: Option<crate::sources::library::LibraryArtSource>,
 }
 
 impl Sources<'_> {
@@ -209,6 +215,9 @@ impl Sources<'_> {
             steamgriddb::SOURCE_ID => Some(&self.steamgriddb),
             screenscraper::SOURCE_ID => self.screenscraper.as_ref().map(|s| s as &dyn ArtSource),
             embedded::ID => Some(&self.embedded),
+            crate::sources::library::LIBRARY_SOURCE_ID => {
+                self.library.as_ref().map(|s| s as &dyn ArtSource)
+            }
             _ => None,
         }
     }
@@ -224,7 +233,8 @@ impl Sources<'_> {
                 continue;
             }
             seen.push(id);
-            let usable = id != steamgriddb::SOURCE_ID || self.sgdb_has_key;
+            let usable = (id != steamgriddb::SOURCE_ID || self.sgdb_has_key)
+                && id != crate::sources::library::LIBRARY_SOURCE_ID;
             match self.by_id(id).filter(|_| usable) {
                 Some(s) => on.push(s),
                 None => warnings.push(match id.as_str() {
@@ -247,6 +257,7 @@ impl Sources<'_> {
             steamgriddb::SOURCE_ID,
             screenscraper::SOURCE_ID,
             embedded::ID,
+            crate::sources::library::LIBRARY_SOURCE_ID,
         ]
         .iter()
         .filter_map(|id| self.by_id(id))
@@ -343,6 +354,30 @@ fn kept_spec(media: Media) -> Option<OutputSpec> {
 /// The largest side of a gallery thumbnail, in pixels.
 pub const THUMB_MAX: u32 = 512;
 
+/// A library pin as the candidate a plan writes (`library:` URL).
+fn library_candidate(
+    art: &crate::library::art_store::KeptArt,
+    media: Media,
+    name: &str,
+) -> Option<Candidate> {
+    let url = crate::sources::library::library_url(art.sha1.as_deref()?, art.ext.as_deref()?);
+    Some(Candidate {
+        source: crate::sources::library::LIBRARY_SOURCE_ID.into(),
+        media,
+        name: name.to_string(),
+        url,
+        kind: crate::sources::MatchKind::Canonical,
+        score: 100,
+        style: art.style.clone(),
+        size: art.size,
+        animated: art.animated,
+        author: art.author.clone(),
+        asset_id: art.asset_id,
+        origin: Some("pinned".into()),
+        ..Candidate::default()
+    })
+}
+
 /// A pinned choice as the candidate a plan writes.
 fn pinned_candidate(c: &ArtChoice, media: Media, name: &str) -> Candidate {
     Candidate {
@@ -397,6 +432,7 @@ impl FillEnv<'_> {
                 sg,
             ),
             sgdb_has_key: self.keys.steamgriddb.is_some(),
+            library: None,
             screenscraper: self.keys.screenscraper_dev.clone().map(|dev| {
                 let cfg = SsConfig {
                     base: self.endpoints.screenscraper.clone(),
@@ -513,12 +549,30 @@ impl FillEnv<'_> {
             },
         );
         plan.warnings.splice(0..0, skipped);
-        if !choices.is_empty() {
+        // The library's uploads and picks without URL (§12.2): a slot the
+        // JSON does not pin, or pins with an older choice.
+        let library = settings.library_dir.as_deref().map(|dir| {
+            crate::library::pins::LibraryPins::load(dir, root, &crate::volumes::OsVolumeResolver)
+        });
+        let library = library.filter(|l| !l.is_empty());
+        if !choices.is_empty() || library.is_some() {
             plan.apply_pins(|rom, media| {
-                let c = choices.slot(rom, media)?;
                 let stem = rom.file_stem().map(|s| s.to_string_lossy().into_owned());
-                Some(pinned_candidate(c, media, &stem.unwrap_or_default()))
+                let stem = stem.unwrap_or_default();
+                let json = choices.slot(rom, media);
+                let kept = library.as_ref().and_then(|l| l.pin(rom, media));
+                match (json, kept) {
+                    (Some(j), Some(k)) if k.chosen_at.unwrap_or_default() > j.chosen_at => {
+                        library_candidate(k, media, &stem)
+                    }
+                    (Some(j), _) => Some(pinned_candidate(j, media, &stem)),
+                    (None, Some(k)) => library_candidate(k, media, &stem),
+                    (None, None) => None,
+                }
             });
+        }
+        if library.is_some() {
+            plan.library_dir = settings.library_dir.clone();
         }
         plan
     }
@@ -538,7 +592,11 @@ impl FillEnv<'_> {
         progress: &dyn ProgressSink,
         cancel: &AtomicBool,
     ) -> Result<JobReport, WriteError> {
-        let all = self.sources(false, INDEX_TTL_SECS);
+        let mut all = self.sources(false, INDEX_TTL_SECS);
+        all.library = plan
+            .library_dir
+            .clone()
+            .map(crate::sources::library::LibraryArtSource::new);
         let sources = all.all();
         let store = ArtStore::new(self.cache_dir, self.cache);
         let report = apply_plan(
