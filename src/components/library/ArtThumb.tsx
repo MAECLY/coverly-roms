@@ -2,6 +2,7 @@ import { useArtUrl } from '@/hooks/useArtUrl';
 import { switchTitleIdOf, useCatalogIconUrl } from '@/hooks/useCatalogIconUrl';
 import { useT } from '@/i18n/useT';
 import type { EntryView, Media } from '@/ipc/types';
+import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 export function ArtThumb({
@@ -24,6 +25,9 @@ export function ArtThumb({
 }) {
   const t = useT();
   const mark = entry.art[media];
+  // An offline root reads no art (D20): «unsupported» there would wrongly
+  // blame the layout, so the slot stays blank (the banner says why).
+  const offline = useLibraryStore((s) => Boolean(s.view?.offline));
   const url = useArtUrl(generation, entry.id, media, mark === 'present');
   const iconsOn = useSettingsStore((s) => {
     const sw = s.settings?.catalogs.switch;
@@ -53,7 +57,7 @@ export function ArtThumb({
       className={`art-thumb art-placeholder ${className}`}
       aria-hidden="true"
     >
-      {mark === 'present'
+      {mark === 'present' || (offline && mark === 'unsupported')
         ? ''
         : (placeholder ??
           t(mark === 'missing' ? `art.none.${media}` : 'art.mark.unsupported'))}
