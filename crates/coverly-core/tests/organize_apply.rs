@@ -562,6 +562,7 @@ mod plans {
         cancel: &AtomicBool,
     ) -> Result<OrganizeReport, ApplyError> {
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
@@ -578,6 +579,7 @@ mod plans {
 
     fn resume(job: &str, data: &Path) -> OrganizeReport {
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
@@ -1184,6 +1186,7 @@ mod plans {
         let listings = twin_listings();
         let seen: std::sync::Mutex<Vec<OrganizeProgress>> = std::sync::Mutex::new(Vec::new());
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: &data,
             progress: &|p| seen.lock().unwrap().push(p),
@@ -1292,6 +1295,7 @@ mod plans {
         );
         c.save(&path).unwrap();
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: Some(&app),
             data_dir: &data,
             progress: &|_| {},
@@ -1313,6 +1317,7 @@ mod plans {
     fn resume_of_a_job_without_a_plan_fails() {
         let (_tmp, _pile, data) = pile();
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},
@@ -1411,6 +1416,7 @@ mod set_aside {
 
     fn apply_with(plan: &OrganizePlan, data: &Path, trash: &dyn TrashBackend) -> OrganizeReport {
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
@@ -1703,6 +1709,7 @@ mod set_aside {
         let job = report.job.clone().unwrap();
 
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},
@@ -1798,6 +1805,7 @@ mod set_aside_companion_resume {
         let plan = plan_organize(&pile, &opts, &env, &|_| {}, &AtomicBool::new(false)).unwrap();
         let trash = FakeTrash::unavailable("no-trash");
         let apply_env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: &data,
             progress: &|_| {},

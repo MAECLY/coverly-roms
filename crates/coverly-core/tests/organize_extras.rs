@@ -882,6 +882,7 @@ mod apply {
             apply_organize(
                 &plan,
                 &ApplyEnv {
+                    tag: Default::default(),
                     overrides_dir: None,
                     data_dir: self.data.path(),
                     progress: &|_| {},
@@ -983,6 +984,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                tag: Default::default(),
                 overrides_dir: None,
                 data_dir: data.path(),
                 progress: &|_| {},
@@ -1095,6 +1097,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                tag: Default::default(),
                 overrides_dir: None,
                 data_dir: fx.data.path(),
                 progress: &|_| {},
@@ -1129,6 +1132,7 @@ mod apply {
         let trash = FakeTrash::unavailable("no-trash");
         let game = fx.game();
         let ctx = ExtrasCtx {
+            tag: Default::default(),
             library_root: &fx.lib,
             game_dir: &game,
             data_dir: fx.data.path(),
@@ -1209,6 +1213,7 @@ mod apply {
         let plan = fx.plan();
         assert!(item(&plan, "z theme.pkg").moves_in(), "{plan:#?}");
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: fx.data.path(),
             progress: &|_| {},
@@ -1268,6 +1273,7 @@ mod apply {
         let report = apply_organize(
             &plan,
             &ApplyEnv {
+                tag: Default::default(),
                 overrides_dir: None,
                 data_dir: fx.data.path(),
                 progress: &|_| {},

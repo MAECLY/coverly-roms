@@ -118,6 +118,7 @@ impl Card {
     ) -> DedupeReport {
         let cancel = AtomicBool::new(false);
         let env = DedupeApplyEnv {
+            tag: Default::default(),
             data_dir: &self.data,
             trash,
             cache: &self.cache,
@@ -596,6 +597,7 @@ fn resume_of_an_undone_job_is_refused_and_moves_nothing() {
     let cancel = AtomicBool::new(false);
     let trash = card.trash();
     let env = DedupeApplyEnv {
+        tag: Default::default(),
         data_dir: &card.data,
         trash: &trash,
         cache: &card.cache,

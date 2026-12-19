@@ -84,6 +84,7 @@ impl AppState {
             game,
         } = self.extras_target(generation, id, rev, &session)?;
         let ctx = ExtrasCtx {
+            tag: Default::default(),
             library_root: &root,
             game_dir: &game,
             data_dir: &cfg.data_dir,
@@ -509,6 +510,7 @@ impl AddWork {
     ) -> Result<ExtrasWriteView, IpcError> {
         let t = &self.target;
         let ctx = ExtrasCtx {
+            tag: Default::default(),
             library_root: &t.root,
             game_dir: &t.game,
             data_dir: &self.data_dir,

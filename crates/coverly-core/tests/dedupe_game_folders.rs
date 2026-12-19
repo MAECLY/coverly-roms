@@ -126,6 +126,7 @@ impl Card {
         let trash = FakeTrash::new(self.tmp.path().join("trash"));
         let cancel = AtomicBool::new(false);
         let env = DedupeApplyEnv {
+            tag: Default::default(),
             data_dir: &self.data,
             trash: &trash,
             cache: &self.cache,

@@ -603,6 +603,7 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
     });
     let trash = process_trash();
     let apply_env = ApplyEnv {
+        tag: Default::default(),
         overrides_dir: None,
         data_dir: &dirs.data,
         progress: &|_| {},

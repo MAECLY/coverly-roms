@@ -555,6 +555,7 @@ fn applying_a_batocera_plan_writes_the_sibling_and_dlc_paths() {
     let report = apply_organize(
         &p,
         &ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data.path(),
             progress: &|_| {},

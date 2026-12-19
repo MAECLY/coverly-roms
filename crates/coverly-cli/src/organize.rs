@@ -820,6 +820,7 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
     let tools = (!opts.limits.external_tools).then_some(no_tools);
     if let Some(job) = &args.resume {
         let env = ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: &dirs.data,
             progress: &progress,
@@ -957,6 +958,7 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
         ))
     })?;
     let env = ApplyEnv {
+        tag: Default::default(),
         overrides_dir: None,
         data_dir: &dirs.data,
         progress: &progress,

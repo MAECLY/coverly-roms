@@ -629,6 +629,7 @@ fn a_single_disc_with_tracks_is_not_grouped() {
 fn apply(d: &Dirs, plan: &OrganizePlan, trash: &FakeTrash) -> String {
     let progress = |_| {};
     let env = ApplyEnv {
+        tag: Default::default(),
         overrides_dir: None,
         data_dir: &d.data,
         progress: &progress,

@@ -401,6 +401,7 @@ fn a_ps3_disc_zip_is_extracted_on_apply() {
     let report = apply_organize(
         &p,
         &ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data.path(),
             progress: &|_| {},
@@ -720,6 +721,7 @@ fn a_zipped_ps4_game_already_in_the_library_is_not_extracted_again() {
     let (_pile, target, p) = plan_one(&world, "Bloodborne.zip", &files);
     let data = TempDir::new().unwrap();
     let env = ApplyEnv {
+        tag: Default::default(),
         overrides_dir: None,
         data_dir: data.path(),
         progress: &|_| {},
@@ -846,6 +848,7 @@ fn a_pile_folder_twin_is_set_aside_whole_and_undo_restores_it() {
         let report = apply_organize(
             &p,
             &ApplyEnv {
+                tag: Default::default(),
                 overrides_dir: None,
                 data_dir: data.path(),
                 progress: &|_| {},

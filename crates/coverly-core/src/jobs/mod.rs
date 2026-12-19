@@ -113,6 +113,9 @@ pub struct ApplyOptions {
     pub cache_max_bytes: Option<u64>,
     /// Delete AppleDouble junk in the folders the job wrote to.
     pub clean_apple_double: bool,
+    /// The job group and library location a new journal is tagged with
+    /// (library A.2 D45); ignored when resuming (the header stays).
+    pub tag: crate::write::JournalTag,
 }
 
 impl Default for ApplyOptions {
@@ -131,6 +134,7 @@ impl Default for ApplyOptions {
             keep_organize_days: crate::write::KEEP_ORGANIZE_DAYS,
             cache_max_bytes: None,
             clean_apple_double: false,
+            tag: crate::write::JournalTag::default(),
         }
     }
 }
@@ -335,7 +339,14 @@ pub fn apply_plan(
     } else if !todo.is_empty() {
         let started = match &opts.resume_job {
             Some(job) => Writer::resume(&plan.root, data_dir, job)?,
-            None => Writer::begin(&plan.root, data_dir)?,
+            None => Writer::begin_with(
+                &plan.root,
+                data_dir,
+                crate::write::JobMeta {
+                    tag: opts.tag.clone(),
+                    ..crate::write::JobMeta::default()
+                },
+            )?,
         };
         let writer = Mutex::new(started);
         report.job_id = Some(lock(&writer).job_id().to_string());

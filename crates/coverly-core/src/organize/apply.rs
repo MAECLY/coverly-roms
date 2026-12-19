@@ -169,6 +169,9 @@ pub struct ApplyEnv<'a> {
     /// = `data_dir` (the CLI keeps them there; the app in its own data
     /// folder, apart from a custom backup location).
     pub overrides_dir: Option<&'a Path>,
+    /// The job group and library location the journal is tagged with
+    /// (library A.2 D45); ignored when resuming.
+    pub tag: crate::write::JournalTag,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -379,7 +382,7 @@ pub fn apply_organize(plan: &OrganizePlan, env: &ApplyEnv) -> Result<OrganizeRep
                 extra_roots: plan.emulator_roots.iter().map(|r| r.path.clone()).collect(),
                 import: plan.import.clone(),
                 overrides_dir: env.overrides_dir.map(Path::to_path_buf),
-                tag: crate::write::JournalTag::default(),
+                tag: env.tag.clone(),
             },
         )
         .map_err(ApplyError::from)
