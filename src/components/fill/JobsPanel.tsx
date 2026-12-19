@@ -769,8 +769,9 @@ export function JobsPanel({
           {error && (
             <Alert variant="danger">
               {error.code === 'location-moved' && job?.state === 'paused'
-                ? // The drive came back at another path: this job's
-                  // journal keeps the old one, so it cannot resume there.
+                ? // The drive came back at another path and the backend
+                  // could not confirm it is the same drive with the same
+                  // files, so the job was not moved there (A.2 §29).
                   t('jobs.resumeMoved', { volume: error.detail ?? '' })
                 : t(errorKey(error.code), { detail: error.detail ?? '' })}
             </Alert>
