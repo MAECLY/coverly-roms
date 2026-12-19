@@ -70,7 +70,7 @@ describe('my library store', () => {
     expect(useMyLibraryStore.getState().home?.library).not.toBeNull();
   });
 
-  it('opens an offline root from its snapshot', async () => {
+  it('opens the whole library with the offline location from its snapshot', async () => {
     use('two-roots');
     await useMyLibraryStore.getState().load();
     const arcade = useMyLibraryStore
@@ -79,6 +79,8 @@ describe('my library store', () => {
     await useMyLibraryStore.getState().openRoot(arcade.id);
     const lib = useLibraryStore.getState();
     expect(lib.status).toBe('ready');
-    expect(viewOffline(lib.view)?.volume).toBe('TinyExt');
+    expect(lib.view?.library?.name).toBe('Mi biblioteca');
+    expect(lib.view?.locations[1]?.state).toBe('offline');
+    expect(viewOffline(lib.view)).toBeNull();
   });
 });

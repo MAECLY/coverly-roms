@@ -3,19 +3,25 @@ import { useContext } from 'react';
 
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import type { OfflineInfo } from '@/ipc/types';
+import type { LocationView } from '@/ipc/types';
 import { formatDateTime } from '@/lib/format';
 
 /**
- * A library root whose volume is not connected (library spec D20, §8.5):
- * what shows is the last read, and which drive brings the files back.
+ * Locations whose drive is not connected (library A.2 §9.6): their games
+ * stay in the view as the last read, greyed, and the banner says which
+ * drive brings the files back. Announced politely when it changes.
  */
-export function OfflineBanner({ offline }: { offline: OfflineInfo }) {
+export function OfflineBanner({ away }: { away: readonly LocationView[] }) {
   const t = useT();
   const locale = useContext(LocaleContext);
+  const [first] = away;
+  if (!first) return null;
+  const date = (l: LocationView) =>
+    l.read_at && l.read_at > 0 ? formatDateTime(l.read_at, locale) : '—';
   return (
     <div
       role="status"
+      aria-live="polite"
       className="flex items-start gap-2.5 border-b border-cr-border bg-cr-manila/25 px-4 py-2.5 text-ui text-cr-text"
     >
       <Unplug
@@ -23,11 +29,15 @@ export function OfflineBanner({ offline }: { offline: OfflineInfo }) {
         className="mt-0.5 size-4 shrink-0 text-cr-manila-text"
       />
       <p className="m-0">
-        {t('library.offlineBanner', {
-          volume: offline.volume,
-          date:
-            offline.read_at > 0 ? formatDateTime(offline.read_at, locale) : '—',
-        })}
+        {away.length === 1
+          ? t('library.offlineBanner', {
+              volume: first.label,
+              date: date(first),
+            })
+          : t('library.offlineBannerMany', {
+              count: away.length,
+              volumes: away.map((l) => l.label).join(', '),
+            })}
       </p>
     </div>
   );

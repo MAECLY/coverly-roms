@@ -5,13 +5,24 @@ import { I18nProvider } from '@/i18n/I18nProvider';
 
 import { OfflineBanner } from './OfflineBanner';
 
+const loc = (label: string, read_at: number, index = 1) => ({
+  index,
+  id: `r${index}`,
+  label,
+  path: `/Volumes/${label}`,
+  main: false,
+  state: 'offline' as const,
+  read_at,
+  games: 3,
+  loose_files: 0,
+  writable: false,
+});
+
 describe('OfflineBanner', () => {
   it('names the volume and the last read', () => {
     render(
       <I18nProvider locale="en">
-        <OfflineBanner
-          offline={{ volume: 'TinyExt', read_at: 1_766_052_000 }}
-        />
+        <OfflineBanner away={[loc('TinyExt', 1_766_052_000)]} />
       </I18nProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -22,9 +33,20 @@ describe('OfflineBanner', () => {
   it('says so when it was never read', () => {
     render(
       <I18nProvider locale="es">
-        <OfflineBanner offline={{ volume: 'SD', read_at: 0 }} />
+        <OfflineBanner away={[loc('SD', 0)]} />
       </I18nProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent('(—)');
+  });
+
+  it('names every drive when several are away', () => {
+    render(
+      <I18nProvider locale="es">
+        <OfflineBanner away={[loc('TinyExt', 1, 1), loc('SD', 1, 2)]} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '2 ubicaciones no están conectadas (TinyExt, SD). Ves sus juegos como en la última lectura.',
+    );
   });
 });

@@ -16,16 +16,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Kbd } from '@/components/ui/kbd';
-import { NativeSelect } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { useT, type TFunction } from '@/i18n/useT';
-import type { LibraryRoot, LibraryView } from '@/ipc/types';
+import type { LibraryView } from '@/ipc/types';
 import { activeFilterCount } from '@/lib/filters';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
-import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
@@ -43,7 +41,6 @@ export function Toolbar({
   onOrganizeLoose,
   onDuplicates,
   onImport,
-  onSwitchRoot,
 }: {
   view: LibraryView;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -57,8 +54,6 @@ export function Toolbar({
   onDuplicates(): void;
   /** Imports a folder into this library root (library spec §8.5). */
   onImport?(): void;
-  /** Opens another root of the library. */
-  onSwitchRoot?(rootId: string): void;
 }) {
   const t = useT();
   const filters = useFilterStore((s) => s.filters);
@@ -78,17 +73,10 @@ export function Toolbar({
       ? t('dedupe.entry.count', { count: dupCount })
       : t('dedupe.entry.find');
   const running = isRunning(job);
-  const home = useMyLibraryStore((s) => s.home);
   // Actions that need the files wait for the drive (D20).
   const needsVolume = offline
     ? t('library.needsVolume', { volume: offline.volume })
     : null;
-  // The roots of the library this root belongs to (its id is the root's).
-  const rootId = view.library
-    ? (view.locations[0]?.id ?? undefined)
-    : undefined;
-  const roots =
-    rootId && home?.roots.some((r) => r.id === rootId) ? home.roots : [];
   const jobsLabel = running
     ? t('toolbar.jobsRunning')
     : job?.state === 'paused'
@@ -114,27 +102,9 @@ export function Toolbar({
         <h1 className="toolbar-name truncate" title={view.root}>
           {view.library?.name ?? view.name}
         </h1>
-        {roots.length > 1 && onSwitchRoot ? (
-          <NativeSelect
-            size="sm"
-            aria-label={t('library.root')}
-            className="max-w-[16rem]"
-            value={rootId}
-            onChange={(e) => onSwitchRoot(e.target.value)}
-          >
-            {roots.map((r) => (
-              <option key={r.id} value={r.id} disabled={r.state === 'missing'}>
-                {rootOption(t, r)}
-              </option>
-            ))}
-          </NativeSelect>
-        ) : (
-          <span className="truncate text-caption text-cr-text-secondary">
-            {view.library
-              ? (view.locations[0]?.label ?? view.name)
-              : view.profile.name}
-          </span>
-        )}
+        <span className="truncate text-caption text-cr-text-secondary">
+          {view.library ? locationSummary(t, view) : view.profile.name}
+        </span>
       </div>
       <div className="toolbar-search relative shrink-0">
         <Search
@@ -264,10 +234,12 @@ export function Toolbar({
   );
 }
 
-/** A root in the switcher: its name, and its state when not connected. */
-function rootOption(t: TFunction, r: LibraryRoot): string {
-  const name = r.label ?? r.path.split('/').filter(Boolean).pop() ?? r.path;
-  if (r.state === 'offline') return `${name} (${t('start.library.offline')})`;
-  if (r.state === 'missing') return `${name} (${t('start.library.missing')})`;
-  return name;
+/** «2 ubicaciones», and how many are not connected (library A.2 §9.1). */
+function locationSummary(t: TFunction, view: LibraryView): string {
+  const n = view.locations.length;
+  const away = view.locations.filter((l) => l.state !== 'online').length;
+  if (n === 1) return view.locations[0]!.label;
+  return away > 0
+    ? t('library.locationsAway', { count: n, away })
+    : t('library.locations', { count: n });
 }

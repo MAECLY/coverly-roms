@@ -2085,6 +2085,21 @@ time {
   display: none;
 }
 
+/* A game whose location's drive is not connected (library A.2 §9.1):
+   greyed, still selectable; no motion when it goes grey. Its art marks
+   would only say «unsupported», so they are hidden like an offline root's. */
+.cover-tile[data-away] .cover-tile__art {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.cover-tile[data-away] .cover-tile__name,
+.cover-tile[data-away] .cover-tile__info {
+  color: var(--cr-text-secondary);
+}
+.cover-tile[data-away] .cover-tile__marks {
+  display: none;
+}
+
 .toolbar-title {
   display: flex;
   flex-direction: column;

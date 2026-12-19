@@ -52,8 +52,8 @@ describe('the library screen of a library root', () => {
     setBackend(null);
   });
 
-  it('offline_banner_with_volume_and_date', async () => {
-    await openRoot(MOCK_LIBRARY_ARCADE);
+  it('offline_banner_names_the_location_away', async () => {
+    await openRoot(MOCK_LIBRARY_HOME);
     expect(
       await screen.findByText(
         /^TinyExt no está conectado\. Ves lo que había en la última lectura \(.+\)\.$/,
@@ -62,9 +62,18 @@ describe('the library screen of a library root', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Mi biblioteca' }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText('2 ubicaciones, 1 sin conectar'),
+    ).toBeInTheDocument();
   });
 
-  it('file_actions_disabled_with_needs_volume_tooltip', async () => {
+  it('file_actions_disabled_when_every_location_is_away', async () => {
+    backend = createMockBackend({
+      delayMs: 0,
+      now: FIXTURE_NOW,
+      library: 'all-offline',
+    });
+    setBackend(backend);
     await openRoot(MOCK_LIBRARY_ARCADE);
     const fill = await screen.findByRole('button', {
       name: 'Rellenar arte que falta',
@@ -72,26 +81,40 @@ describe('the library screen of a library root', () => {
     expect(fill).toHaveAttribute('aria-disabled', 'true');
     act(() => fill.focus());
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'Conecta TinyExt para hacerlo.',
+      'Conecta Macintosh HD para hacerlo.',
     );
     await userEvent.click(fill);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('root_switcher_lists_roots_with_states', async () => {
+  it('no_root_switcher_and_games_of_both_locations', async () => {
     await openRoot(MOCK_LIBRARY_HOME);
-    const switcher = await screen.findByRole('combobox', {
-      name: 'Carpeta de la biblioteca',
-    });
-    const options = Array.from(
-      switcher.querySelectorAll('option'),
-      (o) => o.textContent,
-    );
-    expect(options).toEqual(['Macintosh HD', 'TinyExt (No conectada)']);
-    await userEvent.selectOptions(switcher, 'TinyExt (No conectada)');
+    expect(
+      screen.queryByRole('combobox', { name: 'Carpeta de la biblioteca' }),
+    ).toBeNull();
+    const view = useLibraryStore.getState().view!;
+    expect(view.locations.map((l) => l.label)).toEqual([
+      'Macintosh HD',
+      'TinyExt',
+    ]);
+    expect(view.entries.some((e) => e.location === 1)).toBe(true);
+    expect(viewOffline(view)).toBeNull();
+  });
+
+  it('a_drive_coming_back_is_read_again', async () => {
+    await openRoot(MOCK_LIBRARY_HOME);
+    const before = useLibraryStore.getState().view!.generation;
+    const mock = (
+      window as unknown as {
+        __coverlyMock: {
+          setLocation(l: string, s: 'online' | 'offline'): void;
+        };
+      }
+    ).__coverlyMock;
+    act(() => mock.setLocation('TinyExt', 'online'));
     await waitFor(() =>
-      expect(viewOffline(useLibraryStore.getState().view)?.volume).toBe(
-        'TinyExt',
+      expect(useLibraryStore.getState().view!.generation).toBeGreaterThan(
+        before,
       ),
     );
   });

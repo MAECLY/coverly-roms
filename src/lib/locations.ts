@@ -43,6 +43,14 @@ export function entryOffline(view: LibraryView, entry: EntryView): boolean {
   return loc !== undefined && loc.state !== 'online';
 }
 
+/** The locations of a library that are not connected now, in order. */
+export function awayLocations(
+  view: LibraryView | null | undefined,
+): LocationView[] {
+  if (!view?.library) return [];
+  return view.locations.filter((l) => l.state !== 'online');
+}
+
 /** The view as a whole offline snapshot: every location of a library is
  * disconnected. The volume named is the first location's. */
 export function viewOffline(

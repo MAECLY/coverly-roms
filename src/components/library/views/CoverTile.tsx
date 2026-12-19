@@ -37,6 +37,7 @@ import type { CoverSize, ShelfAddons } from '@/lib/viewPrefs';
 import { ArtStatusIcon } from '../ArtStatusIcon';
 import { ArtThumb } from '../ArtThumb';
 import { ChildThumb } from '../game/ChildThumb';
+import { useLibraryStore } from '@/stores/libraryStore';
 
 /**
  * Where a tile names its system (spec §A.6):
@@ -132,6 +133,12 @@ export function CoverTile({
 }: CoverTileProps): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
+  // A game on a disconnected drive (library A.2 §9.1): greyed, with the
+  // drive named for screen readers.
+  const away = useLibraryStore((s) => {
+    const loc = s.view?.locations[entry.location ?? 0];
+    return loc && loc.state !== 'online' ? loc.label : null;
+  });
   // The library flag alone: every tile of a row keeps the row's height,
   // with or without a game behind it.
   const metrics = coverMetrics(size, contentLine);
@@ -308,6 +315,7 @@ export function CoverTile({
       aria-selected={selected}
       aria-colindex={colIndex}
       data-entry-id={entry.id}
+      data-away={away === null ? undefined : ''}
       className={`cover-tile cover-tile--${size}`}
       style={
         {
@@ -329,6 +337,11 @@ export function CoverTile({
           // the system badge and the art marks.
           <span className="sr-only">{entry.name}</span>
         )
+      )}
+      {away !== null && (
+        <span className="sr-only">
+          {t('library.awayEntry', { volume: away })}
+        </span>
       )}
       {artBox}
       {metrics.nameLines > 0 && (
