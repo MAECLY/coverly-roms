@@ -5885,3 +5885,21 @@ time {
   gap: 0.375rem;
   min-width: 0;
 }
+/* Narrow windows: «2 ubic…» stays, and the away chip shrinks to its
+   number (the phrase stays for screen readers and in the title). */
+.toolbar-away__narrow {
+  display: none;
+}
+@media (max-width: 1180px) {
+  .toolbar-away__wide {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .toolbar-away__narrow {
+    display: inline;
+  }
+}

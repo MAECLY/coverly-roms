@@ -110,13 +110,20 @@ export function Toolbar({
           className="toolbar-subtitle text-caption text-cr-text-secondary"
           title={view.library ? locationSummary(t, view) : undefined}
         >
-          <span className="truncate">
+          <span className="toolbar-subtitle__count truncate">
             {view.library ? locationCount(t, view) : view.profile.name}
           </span>
           {awayCount > 0 && (
             <span className="away-badge shrink-0">
               <Unplug aria-hidden className="away-badge__icon" />
-              {t('library.awayCount', { away: awayCount })}
+              <span className="toolbar-away__wide">
+                {t('library.awayCount', { away: awayCount })}
+              </span>
+              {/* Narrow windows: the number alone, the phrase in the title
+                  and for screen readers. */}
+              <span aria-hidden className="toolbar-away__narrow tabular-nums">
+                {awayCount}
+              </span>
             </span>
           )}
         </span>
