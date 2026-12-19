@@ -8,6 +8,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Unplug,
 } from 'lucide-react';
 import type { RefObject } from 'react';
 
@@ -29,7 +30,7 @@ import { useViewStore } from '@/stores/viewStore';
 import { Tip } from './Tip';
 import { ViewOptions } from './ViewOptions';
 import { ViewSwitcher } from './ViewSwitcher';
-import { viewOffline } from '@/lib/locations';
+import { looseFilesRoot, viewOffline } from '@/lib/locations';
 
 export function Toolbar({
   view,
@@ -56,6 +57,9 @@ export function Toolbar({
   onImport?(): void;
 }) {
   const t = useT();
+  const awayCount = view.library
+    ? view.locations.filter((l) => l.state !== 'online').length
+    : 0;
   const filters = useFilterStore((s) => s.filters);
   const setQuery = useFilterStore((s) => s.setQuery);
   const filtersOpen = useViewStore((s) => s.filtersOpen);
@@ -103,10 +107,18 @@ export function Toolbar({
           {view.library?.name ?? view.name}
         </h1>
         <span
-          className="truncate text-caption text-cr-text-secondary"
+          className="toolbar-subtitle text-caption text-cr-text-secondary"
           title={view.library ? locationSummary(t, view) : undefined}
         >
-          {view.library ? locationSummary(t, view) : view.profile.name}
+          <span className="truncate">
+            {view.library ? locationCount(t, view) : view.profile.name}
+          </span>
+          {awayCount > 0 && (
+            <span className="away-badge shrink-0">
+              <Unplug aria-hidden className="away-badge__icon" />
+              {t('library.awayCount', { away: awayCount })}
+            </span>
+          )}
         </span>
       </div>
       <div className="toolbar-search relative shrink-0">
@@ -169,7 +181,7 @@ export function Toolbar({
           </Button>
         </Tip>
       )}
-      {view.loose_files > 0 && !offline && (
+      {looseFilesRoot(view) !== null && (
         <Tip content={t('library.organizeLoose')}>
           <Button variant="outline" onClick={onOrganizeLoose}>
             <FolderTree aria-hidden className="toolbar-icon" />
@@ -235,6 +247,13 @@ export function Toolbar({
       />
     </header>
   );
+}
+
+/** «2 ubicaciones» (or the one location's name). */
+function locationCount(t: TFunction, view: LibraryView): string {
+  const n = view.locations.length;
+  if (n === 1) return view.locations[0]!.label;
+  return t('library.locations', { count: n });
 }
 
 /** «2 ubicaciones», and how many are not connected (library A.2 §9.1). */

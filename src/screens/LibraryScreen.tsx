@@ -51,7 +51,12 @@ import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
 import { useVisibleEntries } from '@/stores/useVisibleEntries';
 import { useViewStore } from '@/stores/viewStore';
-import { awayLocations, viewOffline } from '@/lib/locations';
+import {
+  awayLocations,
+  duplicatesRoot,
+  looseFilesRoot,
+  viewOffline,
+} from '@/lib/locations';
 
 export function LibraryScreen() {
   const t = useT();
@@ -327,16 +332,21 @@ export function LibraryScreen() {
         onFill={() => setOverlay('wizard')}
         onJobs={() => setOverlay('jobs')}
         onReports={() => setOverlay('reports')}
-        onDuplicates={() => useNavStore.getState().openDuplicates(view.root)}
+        onDuplicates={() => {
+          const root = duplicatesRoot(view);
+          if (root !== null) useNavStore.getState().openDuplicates(root);
+        }}
         onImport={() => void importHere()}
-        onOrganizeLoose={() =>
-          useNavStore.getState().openOrganize(view.root, {
+        onOrganizeLoose={() => {
+          const root = looseFilesRoot(view);
+          if (root === null) return;
+          useNavStore.getState().openOrganize(root, {
             layout: view.profile.id,
             mode: 'move',
             locked: true,
             flat: view.profile.fitted,
-          })
-        }
+          });
+        }}
       />
       <div className="library-body">
         <Sidebar

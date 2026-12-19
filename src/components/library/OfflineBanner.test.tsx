@@ -26,7 +26,7 @@ describe('OfflineBanner', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      /^TinyExt isn't connected\. You're seeing what was there at the last read \(.*2025.*\)\.$/,
+      /^TinyExt isn't connected\. You're seeing what was there at the last read \(.*2025.*\)\.Manage locations$/,
     );
   });
 
@@ -46,7 +46,7 @@ describe('OfflineBanner', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      '2 ubicaciones no están conectadas (TinyExt, SD). Ves sus juegos como en la última lectura.',
+      /^2 ubicaciones no están conectadas: TinyExt \(leída el .+\), SD \(leída el .+\)\. Ves sus juegos como en la última lectura\.Gestionar ubicaciones$/,
     );
   });
 });

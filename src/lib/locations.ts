@@ -61,3 +61,34 @@ export function viewOffline(
   const first = view.locations[0]!;
   return { volume: first.label, read_at: first.read_at ?? 0 };
 }
+
+/**
+ * Where «Organizar archivos sueltos» works: the first connected location
+ * holding loose files (library A.2: loose files are counted per
+ * location), or the folder itself in folder mode. `null` when none.
+ */
+export function looseFilesRoot(
+  view: LibraryView | null | undefined,
+): string | null {
+  if (!view) return null;
+  if (!view.library) return view.loose_files > 0 ? view.root : null;
+  const at = view.locations.find(
+    (l) => l.state === 'online' && l.loose_files > 0,
+  );
+  return at ? at.path : null;
+}
+
+/**
+ * Where «Duplicados» looks: the main location when it is connected, else
+ * the first connected one (duplicates across locations come later); the
+ * folder itself in folder mode. `null` when no location is connected.
+ */
+export function duplicatesRoot(
+  view: LibraryView | null | undefined,
+): string | null {
+  if (!view) return null;
+  if (!view.library) return view.root;
+  const online = view.locations.filter((l) => l.state === 'online');
+  const at = online.find((l) => l.main) ?? online[0];
+  return at ? at.path : null;
+}
