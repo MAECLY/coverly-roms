@@ -303,3 +303,34 @@ fn still_is_first_frame_png() {
     // Kept once: a second keep is a no-op.
     assert_eq!(keep_animated(dir.path(), &gif).unwrap().0, sha1);
 }
+
+#[test]
+fn undoing_a_job_takes_back_only_its_pins() {
+    let d = tmp();
+    let r = rom(&d);
+    let mut c = ArtChoices::default();
+    c.pin(&r, Media::Cover, choice(1));
+    c.pin(
+        &r,
+        Media::Cover,
+        ArtChoice {
+            job: Some("job-b".into()),
+            ..choice(2)
+        },
+    );
+    c.pin(
+        &r,
+        Media::Logo,
+        ArtChoice {
+            job: Some("job-a".into()),
+            ..choice(3)
+        },
+    );
+    assert!(!c.unpin_job("job-z"), "no pin of that job");
+    assert!(c.unpin_job("job-b"));
+    // The previous pin is back; the other job's pin stays.
+    assert_eq!(c.slot(&r, Media::Cover).unwrap().asset_id, Some(1));
+    assert_eq!(c.slot(&r, Media::Logo).unwrap().asset_id, Some(3));
+    assert!(c.unpin_job("job-a"));
+    assert!(c.slot(&r, Media::Logo).is_none());
+}

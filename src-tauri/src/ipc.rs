@@ -968,9 +968,18 @@ pub async fn entry_candidate_art(
     media: Media,
     candidate: u32,
     thumb: Option<bool>,
+    animated: Option<bool>,
 ) -> Result<tauri::ipc::Response, IpcError> {
     blocking(move || {
-        app.state::<AppState>()
+        let state = app.state::<AppState>();
+        // `animated`: the original bytes of an animated candidate, for
+        // the gallery to play on hover (a still otherwise).
+        if animated.unwrap_or(false) {
+            return state
+                .entry_candidate_moving(generation, entry_id, media, candidate)
+                .map(tauri::ipc::Response::new);
+        }
+        state
             .entry_candidate_art(
                 generation,
                 entry_id,

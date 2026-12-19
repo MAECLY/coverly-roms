@@ -63,6 +63,10 @@ pub struct ArtChoice {
     /// One level, for «Deshacer».
     #[serde(default)]
     pub previous: Option<Box<ArtChoice>>,
+    /// The journal that wrote this pick into the layout, when one did:
+    /// undoing that job takes the pin back too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
 }
 
 /// What the user chose for one ROM.
@@ -245,6 +249,30 @@ impl ArtChoices {
         Some(removed)
     }
 
+    /// Takes back every pin written by journal `job` (that job was
+    /// undone), restoring each one's previous pin; `true` when any was.
+    pub fn unpin_job(&mut self, job: &str) -> bool {
+        let mut changed = false;
+        for g in self.entries.values_mut() {
+            let medias: Vec<Media> = g
+                .slots
+                .iter()
+                .filter(|(_, c)| c.job.as_deref() == Some(job))
+                .map(|(m, _)| *m)
+                .collect();
+            for media in medias {
+                if let Some(mut removed) = g.slots.remove(&media) {
+                    if let Some(prev) = removed.previous.take() {
+                        g.slots.insert(media, *prev);
+                    }
+                    changed = true;
+                }
+            }
+        }
+        self.entries.retain(|_, g| !g.is_empty());
+        changed
+    }
+
     /// Forgets the pin of a slot and its previous one (another image was
     /// written there by hand or the art was removed).
     pub fn clear(&mut self, rom: &Path, media: Media) -> bool {
@@ -320,6 +348,9 @@ fn sanitise(c: &mut ArtChoice) {
         .author
         .as_deref()
         .and_then(|s| crate::sources::clean_text(s, 64));
+    if c.job.as_deref().is_some_and(|j| j.len() > 64) {
+        c.job = None;
+    }
     if let Some(p) = c.previous.as_deref_mut() {
         p.previous = None;
         sanitise(p);
@@ -377,6 +408,15 @@ pub fn keep_bytes_capped(
 
 /// Largest animated original kept (art slots D12).
 pub const MAX_ANIMATED_BYTES: usize = 24 * 1024 * 1024;
+/// `base` with its input cap raised to [`MAX_ANIMATED_BYTES`], the size an
+/// animated SteamGridDB download may reach (D12).
+pub fn animated_limits(base: &crate::image::ImageLimits) -> crate::image::ImageLimits {
+    crate::image::ImageLimits {
+        max_input_bytes: base.max_input_bytes.max(MAX_ANIMATED_BYTES),
+        ..*base
+    }
+}
+
 /// Largest width or height of a kept animated image.
 const MAX_ANIMATED_SIDE: u32 = 8192;
 
@@ -457,10 +497,7 @@ pub fn keep_animated(dir: &Path, bytes: &[u8]) -> Result<(String, String), Choic
             fit: crate::image::Fit::Contain,
             jpeg_quality: 90,
         },
-        &crate::image::ImageLimits {
-            max_input_bytes: MAX_ANIMATED_BYTES,
-            ..crate::image::ImageLimits::default()
-        },
+        &animated_limits(&crate::image::ImageLimits::default()),
     )
     .map_err(|_| ChoiceError::NotAnimated)?;
     let sha1 = keep_bytes(dir, bytes, kind.ext())?;

@@ -10,7 +10,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use crate::art::choices::{
-    keep_animated, keep_bytes, sniff_animated, ArtChoice, ArtChoices, CHOICES_FILE,
+    animated_limits, keep_animated, keep_bytes, sniff_animated, ArtChoice, ArtChoices,
+    CHOICES_FILE, MAX_ANIMATED_BYTES,
 };
 use crate::art::SystemArt;
 use crate::cache::Cache;
@@ -677,7 +678,12 @@ impl FillEnv<'_> {
     /// The bytes of `c` (through the art store) processed for `spec`.
     fn processed(&self, c: &Candidate, spec: &OutputSpec) -> Result<ProcessedImage, ArtError> {
         let (bytes, cached) = self.raw(c)?;
-        let img = process_image(&bytes, spec, &ImageLimits::default())?;
+        let limits = if c.animated {
+            animated_limits(&ImageLimits::default())
+        } else {
+            ImageLimits::default()
+        };
+        let img = process_image(&bytes, spec, &limits)?;
         if !cached {
             let _ = ArtStore::new(self.cache_dir, self.cache).put(&c.url, &bytes);
         }
@@ -696,6 +702,24 @@ impl FillEnv<'_> {
             Some(bytes) => (bytes, true),
             None => (src.fetch(c)?, false),
         })
+    }
+
+    /// The original bytes of an animated candidate, as the source serves
+    /// them, for the gallery to play on hover; `None` when `c` is not
+    /// animated or its bytes are not an animated WebP, APNG or GIF within
+    /// [`MAX_ANIMATED_BYTES`] (the caller falls back to the still).
+    pub fn animated_original(&self, c: &Candidate) -> Result<Option<Vec<u8>>, ArtError> {
+        if !c.animated {
+            return Ok(None);
+        }
+        let (bytes, cached) = self.raw(c)?;
+        if bytes.len() > MAX_ANIMATED_BYTES || sniff_animated(&bytes).is_none() {
+            return Ok(None);
+        }
+        if !cached {
+            let _ = ArtStore::new(self.cache_dir, self.cache).put(&c.url, &bytes);
+        }
+        Ok(Some(bytes))
     }
 
     /// A gallery thumbnail of `c` (PNG within [`THUMB_MAX`] square): the
@@ -758,6 +782,7 @@ impl FillEnv<'_> {
             ext: Some(ext),
             chosen_at: crate::time::now_unix(),
             previous: None,
+            job: None,
         })
     }
 

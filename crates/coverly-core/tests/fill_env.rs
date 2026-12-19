@@ -1136,3 +1136,28 @@ fn layout_gets_the_still() {
         "never the animation"
     );
 }
+
+#[test]
+fn the_gallery_gets_an_animated_original_as_served() {
+    let w = world();
+    let c = animated_candidate(&w, Media::Logo);
+    // The hover preview plays: the original bytes, not a re-encoded still.
+    let moving = w.env().animated_original(&c).unwrap().expect("animated");
+    assert_eq!(moving, animated_gif());
+    // A still candidate (or bytes that do not move) gets none.
+    let still = Candidate {
+        animated: false,
+        ..c.clone()
+    };
+    assert!(w.env().animated_original(&still).unwrap().is_none());
+    w.server.mock(
+        "/art/flat.png",
+        coverly_core::net::testing::MockResponse::ok(coverly_core::net::testing::png_bytes(8, 8))
+            .header("Content-Type", "image/png"),
+    );
+    let flat = Candidate {
+        url: w.server.url("/art/flat.png"),
+        ..c
+    };
+    assert!(w.env().animated_original(&flat).unwrap().is_none());
+}
