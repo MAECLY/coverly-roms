@@ -2,8 +2,8 @@
 //! library database holds each game's chosen art; `art-choices.json`
 //! stays a path-keyed mirror that fill and the CLI read. After every
 //! snapshot sync of a location the two are reconciled: moved games take
-//! their pins and identities along, the database's choices are mirrored,
-//! and pins only the mirror has (made by the CLI, or before tanda B) are
+//! their pins and identities along, the database's choices fill can use
+//! are mirrored (see `mirror_of`), and pins only the mirror has (made by the CLI, or before tanda B) are
 //! taken into the database. Pins of missing games are never deleted.
 
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use rusqlite::params;
 use super::art_store::{self, KeptArt};
 use super::snapshot::MovedGame;
 use super::{LibraryDb, LibraryDbError, RootStatus};
-use crate::art::choices::{keep_bytes, kept_path, ArtChoice, ArtChoices, CHOICES_DIR};
+use crate::art::choices::{kept_path, ArtChoice, ArtChoices, CHOICES_DIR};
 use crate::identify::overrides::Overrides;
 use crate::metadata::GameIdKind;
 
@@ -52,13 +52,21 @@ fn under(root: &Path, rel: &str) -> Option<PathBuf> {
     (plain && !rel.as_os_str().is_empty()).then(|| root.join(rel))
 }
 
-/// The mirror's form of a database choice; its bytes are copied into the
-/// mirror's own kept folder when the type allows (else the URL alone).
-fn mirror_of(art: &KeptArt, library_dir: &Path, data_dir: &Path) -> ArtChoice {
-    let mut choice = ArtChoice {
+/// The mirror's form of a database choice, when fill can use it: a choice
+/// of a fill source (`settings::KNOWN_SOURCES`) with its URL. An upload, a
+/// title-search pick without URL or a scan stays in the database only:
+/// fill could not fetch it again. The pin never carries kept bytes: the
+/// mirror's kept marks are fill's own (a slot the layout lacks), never a
+/// copy of the library's store.
+fn mirror_of(art: &KeptArt) -> Option<ArtChoice> {
+    let url = art.url.clone().filter(|u| !u.is_empty())?;
+    if !crate::settings::KNOWN_SOURCES.contains(&art.source.as_str()) {
+        return None;
+    }
+    Some(ArtChoice {
         source: art.source.clone(),
         asset_id: art.asset_id,
-        url: art.url.clone().unwrap_or_default(),
+        url,
         style: art.style.clone(),
         size: art.size,
         animated: art.animated,
@@ -68,17 +76,7 @@ fn mirror_of(art: &KeptArt, library_dir: &Path, data_dir: &Path) -> ArtChoice {
         chosen_at: art.chosen_at.unwrap_or_default(),
         previous: None,
         job: None,
-    };
-    if let (Some(sha1), Some(ext)) = (&art.sha1, &art.ext) {
-        let bytes = art_store::path_of(library_dir, sha1, ext).and_then(|p| std::fs::read(p).ok());
-        if let Some(bytes) = bytes {
-            if let Ok(kept) = keep_bytes(&data_dir.join(CHOICES_DIR), &bytes, ext) {
-                choice.sha1 = Some(kept);
-                choice.ext = Some(ext.clone());
-            }
-        }
-    }
-    choice
+    })
 }
 
 /// The database's form of a mirror pin; its kept bytes are copied into
@@ -157,8 +155,11 @@ fn sync_game(
         let differs = choices
             .slot(rom, art.slot)
             .is_none_or(|pin| !same(pin, &art));
-        if differs {
-            choices.pin(rom, art.slot, mirror_of(&art, library_dir, data_dir));
+        if !differs {
+            continue;
+        }
+        if let Some(pin) = mirror_of(&art) {
+            choices.pin(rom, art.slot, pin);
             report.mirrored += 1;
         }
     }

@@ -715,7 +715,9 @@ impl AppState {
             size: coverly_core::image::probe_dimensions(&bytes)
                 .or_else(|| choice.as_ref().and_then(|c| c.size)),
             animated: choice.as_ref().is_some_and(|c| c.animated),
-            chosen_at: Some(now),
+            // The pin's own time, so the reconcile sees the same image and
+            // leaves the pin (and its job) as it is.
+            chosen_at: Some(choice.as_ref().map_or(now, |c| c.chosen_at)),
         };
         if let Err(e) = db.choose_art(&game.id, &art, now) {
             log::warn!("game {}: chosen {} not recorded: {e}", game.id, media.key());

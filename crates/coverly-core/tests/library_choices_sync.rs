@@ -148,50 +148,102 @@ fn moved_game_rekeys_mirror_and_overrides() {
     assert_eq!(rep.rekeyed, 0);
 }
 
+fn reconcile(
+    w: &mut W,
+    choices: &mut ArtChoices,
+    now: i64,
+) -> coverly_core::library::choices_sync::ReconcileReport {
+    let mut overrides = Overrides::default();
+    let r = root(w);
+    reconcile_choices(
+        &mut w.db,
+        &w.lib,
+        &w.data,
+        choices,
+        &mut overrides,
+        &r,
+        &[],
+        now,
+    )
+    .unwrap()
+}
+
 #[test]
 fn db_choice_is_mirrored_under_current_path() {
     let mut w = w();
     let sha1 = coverly_core::library::art_store::keep(&w.lib, &png(9), "png").unwrap();
-    let mut art = KeptArt::stored(Media::Background, &sha1, "png", "upload");
+    let mut art = KeptArt::stored(Media::Background, &sha1, "png", "steamgriddb");
+    art.url = Some("https://cdn.example/hero.png".into());
+    art.asset_id = Some(42);
     art.chosen_at = Some(4);
     w.db.choose_art("g1", &art, 4).unwrap();
     let mut choices = ArtChoices::default();
-    let mut overrides = Overrides::default();
-    let r = root(&w);
-    let rep = reconcile_choices(
-        &mut w.db,
-        &w.lib,
-        &w.data,
-        &mut choices,
-        &mut overrides,
-        &r,
-        &[],
-        10,
-    )
-    .unwrap();
+    let rep = reconcile(&mut w, &mut choices, 10);
     assert_eq!(rep.mirrored, 1);
     let pin = choices
         .slot(&rom(&w, "GBA/Golden Sun (USA).gba"), Media::Background)
         .unwrap();
-    assert_eq!(pin.sha1.as_deref(), Some(sha1.as_str()));
-    assert!(w
+    assert_eq!(pin.url, "https://cdn.example/hero.png");
+    assert_eq!(pin.chosen_at, 4);
+    // Never a kept mark copied from the library's store: the layout may
+    // hold the slot, and fill keeps its own originals.
+    assert_eq!(pin.sha1, None);
+    assert!(!w
         .data
         .join(CHOICES_DIR)
         .join(format!("{sha1}.png"))
-        .is_file());
+        .exists());
     // A second pass changes nothing.
-    let rep = reconcile_choices(
-        &mut w.db,
-        &w.lib,
-        &w.data,
-        &mut choices,
-        &mut overrides,
-        &r,
-        &[],
-        11,
-    )
-    .unwrap();
+    let rep = reconcile(&mut w, &mut choices, 11);
     assert_eq!((rep.mirrored, rep.imported), (0, 0));
+}
+
+#[test]
+fn choices_fill_cannot_fetch_are_not_mirrored() {
+    let mut w = w();
+    let sha1 = coverly_core::library::art_store::keep(&w.lib, &png(9), "png").unwrap();
+    // An upload, and a title-search pick recorded without its URL.
+    let mut upload = KeptArt::stored(Media::Background, &sha1, "png", "upload");
+    upload.chosen_at = Some(4);
+    w.db.choose_art("g1", &upload, 4).unwrap();
+    let mut searched = KeptArt::stored(Media::Cover, &sha1, "png", "libretro");
+    searched.chosen_at = Some(4);
+    w.db.choose_art("g1", &searched, 4).unwrap();
+    let mut choices = ArtChoices::default();
+    let rep = reconcile(&mut w, &mut choices, 10);
+    assert_eq!(rep.mirrored, 0);
+    assert!(choices.get(&rom(&w, "GBA/Golden Sun (USA).gba")).is_none());
+    // Both stay the game's choices in the database.
+    assert_eq!(w.db.chosen_art("g1").unwrap().len(), 2);
+}
+
+#[test]
+fn a_pin_recorded_with_its_own_time_keeps_its_job() {
+    let mut w = w();
+    let rom_path = rom(&w, "GBA/Golden Sun (USA).gba");
+    let mut choices = ArtChoices::default();
+    choices.pin(
+        &rom_path,
+        Media::Logo,
+        ArtChoice {
+            job: Some("job-1".into()),
+            ..pin("u1", 7)
+        },
+    );
+    // What «keep» records for that pin: the same image, the pin's time.
+    let mut art = KeptArt::stored(Media::Logo, "", "png", "steamgriddb");
+    art.sha1 = None;
+    art.ext = None;
+    art.url = Some("u1".into());
+    art.asset_id = Some(7);
+    art.chosen_at = Some(7);
+    w.db.choose_art("g1", &art, 30).unwrap();
+    let rep = reconcile(&mut w, &mut choices, 31);
+    assert_eq!((rep.mirrored, rep.imported), (0, 0));
+    assert_eq!(
+        choices.slot(&rom_path, Media::Logo).unwrap().job.as_deref(),
+        Some("job-1")
+    );
 }
 
 #[test]
