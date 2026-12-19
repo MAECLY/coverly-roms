@@ -25,6 +25,15 @@ export function shelfHeight(size: CoverSize, content = false): number {
   return HEADER_H + metrics(size, content).tileH + 2 * GAP;
 }
 
+/** An empty Vitrina shelf's strip: one line of text (and a drop target),
+ *  not a tile's height, so the shelves below stay in view. */
+export const EMPTY_SHELF_STRIP_H = 48;
+
+/** An empty Vitrina shelf: its header, then the one-line strip. */
+export function emptyShelfHeight(): number {
+  return HEADER_H + EMPTY_SHELF_STRIP_H;
+}
+
 /** At most this many DLC edges peek out behind a box; the last one then
  *  carries «+n» (§8.7). */
 export const SHELF_EDGES_MAX = 3;

@@ -41,7 +41,9 @@ import { hasFreshChild } from '@/lib/games';
 import { groupEntries, sectionLabel, type Section } from '@/lib/grouping';
 import { nearestByLeft } from '@/lib/keyboardNav';
 import {
+  EMPTY_SHELF_STRIP_H,
   SHELF_LIMIT,
+  emptyShelfHeight,
   seeAllTarget,
   shelfBoxWidth,
   shelfDlc,
@@ -257,7 +259,12 @@ function Shelf({
         // Chromium (WebView2) makes a scroller with no focusable child a
         // Tab stop; the grid owns focus, so the strip never takes it.
         tabIndex={-1}
-        style={{ height: metrics.tileH + 2 * GAP }}
+        style={{
+          height:
+            cells === 0 && extras
+              ? EMPTY_SHELF_STRIP_H
+              : metrics.tileH + 2 * GAP,
+        }}
         onScroll={(ev) => onScrolled(section.key, ev.currentTarget.scrollLeft)}
       >
         {cells === 0 && extras && (
@@ -385,6 +392,9 @@ export function ShelvesView({
 
   const [ref, size, element] = useElementSize<HTMLDivElement>();
   const shelfH = shelfHeight(stop, contentLine);
+  // An empty Vitrina shelf folds to one line (its text and drop target).
+  const heightOf = (i: number) =>
+    shelfExtras && sections[i]?.count === 0 ? emptyShelfHeight() : shelfH;
   // The «Complementos» choice shows only when some box has DLC.
   const byEntry = content?.byEntry;
   const anyDlc = useMemo(
@@ -425,14 +435,14 @@ export function ShelvesView({
   const rangeExtractor = useActiveRange(cursorShelf, null);
   const getItemKey = useCallback(
     (i: number) =>
-      `${sections[i]?.key ?? i}:${stop}:${contentLine ? 'c' : ''}:${addons}`,
+      `${sections[i]?.key ?? i}:${stop}:${contentLine ? 'c' : ''}:${addons}:${sections[i]?.count === 0 ? 'e' : ''}`,
     [sections, stop, contentLine, addons],
   );
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual is not memoisable by the React Compiler
   const virtualizer = useVirtualizer({
     count: sections.length,
     getScrollElement: () => element.current,
-    estimateSize: () => shelfH,
+    estimateSize: heightOf,
     overscan: 1,
     getItemKey,
     rangeExtractor,
@@ -738,7 +748,7 @@ export function ShelvesView({
                 onScrolled={onScrolled}
                 style={{
                   transform: `translateY(${item.start}px)`,
-                  height: shelfH,
+                  height: heightOf(item.index),
                 }}
                 content={content}
                 addons={addons}

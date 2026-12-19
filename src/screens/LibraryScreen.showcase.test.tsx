@@ -104,6 +104,35 @@ describe('the Vitrina (tanda 3.3 §9.7)', () => {
     ).toHaveLength(3);
   });
 
+  it('empty_shelf_folds_to_one_line', async () => {
+    const grid = await openShowcase();
+    const fav = useCollectionsStore
+      .getState()
+      .collections.find((c) => c.system_key === 'favorites')!.id;
+    act(() =>
+      useCollectionsStore.setState((s) => ({
+        collections: s.collections.map((c) =>
+          c.id === fav ? { ...c, members: [] } : c,
+        ),
+      })),
+    );
+    const favShelf = await waitFor(() => {
+      const el = grid.querySelector<HTMLElement>(
+        `[data-shelf-key="collection:${fav}"]`,
+      );
+      expect(el).toHaveTextContent(
+        'Marca un juego con la estrella para verlo aquí',
+      );
+      return el!;
+    });
+    const recent = grid.querySelector<HTMLElement>(
+      '[data-shelf-key="recent"]',
+    )!;
+    // Header (32) plus one line (48), not a full tile row.
+    expect(favShelf.style.height).toBe('80px');
+    expect(parseFloat(recent.style.height)).toBeGreaterThan(80);
+  });
+
   it('hero_only_with_background', async () => {
     await openShowcase();
     expect(document.querySelector('.showcase-hero')).toBeNull();
