@@ -11,6 +11,7 @@
 //! most once a day (D3).
 
 pub mod art_store;
+pub mod choices_sync;
 pub mod import;
 pub mod roots;
 mod schema;
