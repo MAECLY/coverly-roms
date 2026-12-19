@@ -5,7 +5,9 @@
 pub mod fields;
 pub mod resolve;
 pub mod source;
+pub mod store;
 
 pub use fields::{validate, FieldError, FieldId, FieldValue, PartialDate, AGE_RATING_ORGS};
 pub use resolve::{resolve, ResolvePrefs, ResolvedField};
 pub use source::{FieldRow, GameIdKind, SourceId, SourceNote};
+pub use store::{ExtIdRow, GameRow, SheetState};
