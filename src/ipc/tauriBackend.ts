@@ -23,6 +23,7 @@ import type {
   AddStarted,
   ArtImage,
   CandidateView,
+  SgdbGameView,
   ChildArtReadView,
   ChildView,
   CatalogStatus,
@@ -337,10 +338,35 @@ export function createTauriBackend(): Backend {
       listen<JobView>(JOB_CHANGED_EVENT, (e) => cb(e.payload)),
     onEntriesUpdated: (cb) =>
       listen<EntriesUpdated>(ENTRIES_UPDATED_EVENT, (e) => cb(e.payload)),
-    entryCandidates: (generation, entryId, media) =>
-      call<CandidateView[]>('entry_candidates', { generation, entryId, media }),
-    entryCandidateArt: (generation, entryId, media, candidate) =>
-      image('entry_candidate_art', { generation, entryId, media, candidate }),
+    entryCandidates: (generation, entryId, media, opts) =>
+      call<CandidateView[]>('entry_candidates', {
+        generation,
+        entryId,
+        media,
+        ...(opts ? { opts } : {}),
+      }),
+    entryCandidateArt: (generation, entryId, media, candidate, thumb) =>
+      image('entry_candidate_art', {
+        generation,
+        entryId,
+        media,
+        candidate,
+        ...(thumb ? { thumb } : {}),
+      }),
+    sgdbGames: (generation, entryId, query) =>
+      call<SgdbGameView[]>('sgdb_games', {
+        generation,
+        entryId,
+        query: query ?? null,
+      }),
+    setSgdbGame: (generation, entryId, game) =>
+      call<SgdbGameView | null>('set_sgdb_game', { generation, entryId, game }),
+    clearEntryChoice: (generation, entryId, media) =>
+      call<EntryArtUpdate[]>('clear_entry_choice', {
+        generation,
+        entryId,
+        media,
+      }),
     setEntryArt: (generation, entryId, media, candidate) =>
       call<EntryArtUpdate[]>('set_entry_art', {
         generation,

@@ -151,7 +151,8 @@
       "height": "Height",
       "noLimit": "No limit",
       "maxWidth": "{profile}: maximum width",
-      "maxHeight": "{profile}: maximum height"
+      "maxHeight": "{profile}: maximum height",
+      "mediaHint": "Only written to layouts with a folder for that type; for the others, Coverly keeps your choice and shows it in the game panel."
     },
     "matching": {
       "strategy": "How the art is picked",
@@ -337,6 +338,29 @@
       "noLicense": "No declared licence",
       "notices": "View third-party licences",
       "noContent": "Coverly ships no ROMs, BIOS files, keys or game art."
+    },
+    "sgdb": {
+      "title": "SteamGridDB",
+      "keyLink": "Key in Integrations",
+      "styles": "Preferred styles",
+      "stylesHint": "The order is the preference. Other styles still show, after these.",
+      "family": {
+        "grids": "Covers",
+        "heroes": "Backgrounds",
+        "logos": "Logos",
+        "icons": "Icons"
+      },
+      "animated": "Include animated images",
+      "animatedHint": "Up to 24 MB each. Frontend folders get the first frame.",
+      "content": "Content",
+      "nsfw": "Adult content",
+      "humor": "Humor",
+      "epilepsy": "May cause seizures",
+      "contentHint": "Images marked like this are not requested or shown.",
+      "add": "Add {style}",
+      "remove": "Remove {style}",
+      "up": "Move {style} up",
+      "down": "Move {style} down"
     }
   },
   "about": {
@@ -427,6 +451,17 @@
       "cover": "No cover",
       "screenshot": "No screenshot",
       "title": "No title screen"
+    },
+    "style": {
+      "alternate": "Alternate",
+      "blurred": "Blurred",
+      "white_logo": "White logo",
+      "material": "Minimal",
+      "no_logo": "No logo",
+      "official": "Official",
+      "white": "White",
+      "black": "Black",
+      "custom": "Custom"
     }
   },
   "errors": {
@@ -515,7 +550,11 @@
     "systems": "Systems",
     "date": "Date",
     "all": "All",
-    "allGames": "All games"
+    "allGames": "All games",
+    "thumb": {
+      "cover": "Cover",
+      "wide": "Wide cover"
+    }
   },
   "date": {
     "week": "This week",
@@ -1065,7 +1104,41 @@
     "inUse": "In use",
     "showCandidates": "Show other images",
     "backToCandidates": "Back to candidates",
-    "slotUnsupported": "Not in this layout"
+    "slotUnsupported": "Not in this layout",
+    "gallery": {
+      "title": "Art gallery",
+      "types": "Image type",
+      "notThisGame": "Not this game",
+      "loadMore": "Load more",
+      "animated": "Animated",
+      "empty": "SteamGridDB has no {media} for this game.",
+      "noFolder": "This layout ({layout}) has no folder for {media}. Coverly keeps it and shows it here.",
+      "firstFrame": "The frontend folder gets the first frame.",
+      "idField": "SteamGridDB or Steam ID",
+      "idUse": "Use ID",
+      "idInvalid": "Type a number: the SteamGridDB ID or the Steam one.",
+      "games": "Games on SteamGridDB",
+      "gamesSearch": "Search another title",
+      "gamesNone": "SteamGridDB finds nothing with that title.",
+      "current": "Current",
+      "verified": "Verified",
+      "gameSet": "Images now come from “{name}”.",
+      "allStyles": "All styles",
+      "style": "Style",
+      "byAuthor": "by {author}",
+      "votes": "{count} votes",
+      "use": "Use this",
+      "keep": "Keep in Coverly",
+      "chosen": "Chosen",
+      "kept": "Kept in Coverly",
+      "noKey": "Add your SteamGridDB key in Integrations to see logos, backgrounds and icons.",
+      "openIntegrations": "Open Integrations",
+      "offline": "Can't reach SteamGridDB. Try again later.",
+      "count": "{count} images",
+      "undo": "Undo",
+      "size": "{w} × {h}"
+    },
+    "choiceUndone": "Choice undone"
   },
   "fill": {
     "title": "Fill missing art",

@@ -539,3 +539,50 @@ describe('mock fill sources', () => {
     ).toBe(true);
   });
 });
+
+describe('mock art gallery (art slots)', () => {
+  it('lists, pages, keeps and undoes a logo on a layout without logos', async () => {
+    const { b, view } = await opened({ storage: new MemoryStorage() });
+    await b.updateSettings({
+      sources: {
+        order: [
+          { id: 'libretro', enabled: true },
+          { id: 'steamgriddb', enabled: true },
+          { id: 'screenscraper', enabled: false },
+        ],
+      },
+    });
+    await b.setCredential('steamgriddb-api-key', 'sk');
+    const e = view.entries[0]!;
+    expect(view.profile.media).not.toContain('logo');
+    for (const m of ['cover', 'screenshot', 'title'] as const) {
+      if (view.profile.media.includes(m)) continue;
+      await expect(
+        b.entryCandidates(view.generation, e.id, m),
+      ).rejects.toMatchObject({ code: 'bad-request' });
+    }
+    const logos = await b.entryCandidates(view.generation, e.id, 'logo');
+    expect(logos.length).toBeGreaterThan(5);
+    expect(logos[0]).toMatchObject({ source: 'steamgriddb', has_thumb: true });
+    const more = await b.entryCandidates(view.generation, e.id, 'logo', {
+      page: 1,
+    });
+    expect(more[0]!.index).toBe(logos.length);
+    await expect(
+      b.entryCandidates(view.generation, e.id, 'logo', { page: 4 }),
+    ).rejects.toMatchObject({ code: 'bad-request' });
+    const [u] = await b.setEntryArt(view.generation, e.id, 'logo', 0);
+    expect(u!.art.logo).toBe('kept');
+    const games = await b.sgdbGames(view.generation, e.id);
+    expect(games.filter((g) => g.current)).toHaveLength(1);
+    const picked = await b.setSgdbGame(view.generation, e.id, {
+      steam: '620',
+    });
+    expect(picked?.current).toBe(true);
+    await expect(
+      b.setSgdbGame(view.generation, e.id, { steam: '6a' }),
+    ).rejects.toMatchObject({ code: 'bad-request' });
+    const [back] = await b.clearEntryChoice(view.generation, e.id, 'logo');
+    expect(back!.art.logo).toBeUndefined();
+  });
+});

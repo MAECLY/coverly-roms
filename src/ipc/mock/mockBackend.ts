@@ -19,6 +19,7 @@ import type {
   RecentLibrary,
   ScanProgress,
 } from '../types';
+import { LEGACY_MEDIA } from '../types';
 import {
   addonDetails,
   addonViewsHuge,
@@ -58,6 +59,7 @@ import {
   readMockUpdateScenario,
   type MockUpdateScenario,
 } from './mockUpdates';
+import { mockShapeImage } from './mockGallery';
 import { escapeXml } from './svg';
 import { RETROARCH_SYSTEMS } from '../../lib/emulators';
 
@@ -724,6 +726,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       sgdbReady: () => settings.isSourceReady('steamgriddb'),
       sgdbRefused: () => settings.isSourceRefused('steamgriddb'),
       sgdbMissing: () => settings.isSourceMissingKey('steamgriddb'),
+      sgdbAnimated: () => settings.current().sources.steamgriddb.animated,
       noteTroubles: (troubles, answered) =>
         settings.noteTroubles(troubles, answered),
       organizing: () => organize.isApplying() || dedupe.isDedupeApplying(),
@@ -1015,8 +1018,12 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
     async readArt(gen, id, media) {
       const e = entryOf(gen, id);
-      if (e.art[media] !== 'present') {
+      const mark = e.art[media];
+      if (mark !== 'present' && mark !== 'kept') {
         throw new BackendError('art-missing', media);
+      }
+      if (!(LEGACY_MEDIA as readonly Media[]).includes(media)) {
+        return mockShapeImage(e.name, media, (e.id * 47) % 360);
       }
       return {
         bytes: new TextEncoder().encode(mockArtSvg(e, media)),

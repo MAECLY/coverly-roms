@@ -151,7 +151,8 @@
       "height": "Alto",
       "noLimit": "Sin límite",
       "maxWidth": "{profile}: ancho máximo",
-      "maxHeight": "{profile}: alto máximo"
+      "maxHeight": "{profile}: alto máximo",
+      "mediaHint": "Solo se escriben en los diseños que tienen carpeta para ese tipo; en los demás, Coverly guarda tu elección y la muestra en la ficha."
     },
     "matching": {
       "strategy": "Cómo se elige el arte",
@@ -337,6 +338,29 @@
       "noLicense": "Sin licencia declarada",
       "notices": "Ver licencias de terceros",
       "noContent": "Coverly no incluye ROMs, BIOS, claves ni arte de juegos."
+    },
+    "sgdb": {
+      "title": "SteamGridDB",
+      "keyLink": "Clave en Integraciones",
+      "styles": "Estilos preferidos",
+      "stylesHint": "El orden es la preferencia. Los demás estilos se siguen mostrando, después.",
+      "family": {
+        "grids": "Portadas",
+        "heroes": "Fondos",
+        "logos": "Logos",
+        "icons": "Iconos"
+      },
+      "animated": "Incluir imágenes animadas",
+      "animatedHint": "Hasta 24 MB cada una. Al escribirlas en la carpeta de un frontend se usa el primer fotograma.",
+      "content": "Contenido",
+      "nsfw": "Contenido para adultos",
+      "humor": "Humor",
+      "epilepsy": "Puede provocar crisis epilépticas",
+      "contentHint": "Las imágenes marcadas así no se piden ni se muestran.",
+      "add": "Añadir {style}",
+      "remove": "Quitar {style}",
+      "up": "Subir {style}",
+      "down": "Bajar {style}"
     }
   },
   "about": {
@@ -427,6 +451,17 @@
       "cover": "Sin portada",
       "screenshot": "Sin captura",
       "title": "Sin pantalla de título"
+    },
+    "style": {
+      "alternate": "Alternativa",
+      "blurred": "Desenfocada",
+      "white_logo": "Logo blanco",
+      "material": "Minimalista",
+      "no_logo": "Sin logo",
+      "official": "Oficial",
+      "white": "Blanco",
+      "black": "Negro",
+      "custom": "Personal"
     }
   },
   "errors": {
@@ -515,7 +550,11 @@
     "systems": "Sistemas",
     "date": "Fecha",
     "all": "Todo",
-    "allGames": "Todos los juegos"
+    "allGames": "Todos los juegos",
+    "thumb": {
+      "cover": "Portada",
+      "wide": "Portada ancha"
+    }
   },
   "date": {
     "week": "Esta semana",
@@ -1065,7 +1104,41 @@
     "inUse": "En uso",
     "showCandidates": "Ver otras imágenes",
     "backToCandidates": "Volver a las candidatas",
-    "slotUnsupported": "No va en este formato"
+    "slotUnsupported": "No va en este formato",
+    "gallery": {
+      "title": "Galería de arte",
+      "types": "Tipo de imagen",
+      "notThisGame": "No es este juego",
+      "loadMore": "Cargar más",
+      "animated": "Animada",
+      "empty": "SteamGridDB no tiene {media} de este juego.",
+      "noFolder": "Este diseño ({layout}) no tiene carpeta para {media}. Coverly la guarda y la muestra aquí.",
+      "firstFrame": "En la carpeta del frontend se guarda el primer fotograma.",
+      "idField": "ID de SteamGridDB o de Steam",
+      "idUse": "Usar ID",
+      "idInvalid": "Escribe un número: el ID de SteamGridDB o el de Steam.",
+      "games": "Juegos en SteamGridDB",
+      "gamesSearch": "Buscar otro título",
+      "gamesNone": "SteamGridDB no encuentra ese título.",
+      "current": "Actual",
+      "verified": "Verificado",
+      "gameSet": "Ahora las imágenes son de «{name}».",
+      "allStyles": "Todos los estilos",
+      "style": "Estilo",
+      "byAuthor": "por {author}",
+      "votes": "{count} votos",
+      "use": "Usar esta",
+      "keep": "Guardar en Coverly",
+      "chosen": "Elegida",
+      "kept": "Guardada en Coverly",
+      "noKey": "Añade tu clave de SteamGridDB en Integraciones para ver logos, fondos e iconos.",
+      "openIntegrations": "Abrir Integraciones",
+      "offline": "No hay conexión con SteamGridDB. Prueba de nuevo más tarde.",
+      "count": "{count} imágenes",
+      "undo": "Deshacer",
+      "size": "{w} × {h}"
+    },
+    "choiceUndone": "Elección deshecha"
   },
   "fill": {
     "title": "Rellenar arte que falta",

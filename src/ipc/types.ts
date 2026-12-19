@@ -427,6 +427,39 @@ export interface CandidateView {
   origin: string | null;
   /** Why it was chosen: only on index 0 of a plan item. */
   reason: PickReason | null;
+  /** The source has a small preview (`entryCandidateArt(…, thumb)`). The
+   * gallery fields below are left out when empty. */
+  has_thumb?: boolean;
+  /** SteamGridDB style (`official`, `blurred`…). */
+  style?: string;
+  /** `[width, height]` the source reports. */
+  size?: [number, number];
+  animated?: boolean;
+  /** The uploader's display name (SteamGridDB). */
+  author?: string;
+  /** ISO 639-1 language of a logo. */
+  language?: string;
+}
+
+/** Options of `entryCandidates` (art slots D22). */
+export interface CandidateOpts {
+  /** 1–3: one more SteamGridDB page; only the new candidates come back. */
+  page?: number;
+  /** One SteamGridDB style only. */
+  style?: string;
+}
+
+/** The game the user says a ROM is («No es este juego»). */
+export type SgdbGamePick = { id: number } | { steam: string };
+
+/** A SteamGridDB game as the gallery lists it. */
+export interface SgdbGameView {
+  id: number;
+  name: string;
+  year: number | null;
+  verified: boolean;
+  /** The game the images come from now. */
+  current: boolean;
 }
 
 export interface Votes {

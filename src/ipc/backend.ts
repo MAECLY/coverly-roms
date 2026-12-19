@@ -12,7 +12,10 @@ import type {
   AddStarted,
   ArtImage,
   CategoryRef,
+  CandidateOpts,
   CandidateView,
+  SgdbGamePick,
+  SgdbGameView,
   ChildArtReadView,
   ChildMedia,
   ChildView,
@@ -300,17 +303,40 @@ export interface Backend {
   onJobProgress(cb: (e: JobProgressEvent) => void): Promise<() => void>;
   onJobChanged(cb: (v: JobView) => void): Promise<() => void>;
   onEntriesUpdated(cb: (e: EntriesUpdated) => void): Promise<() => void>;
+  /** Every candidate (page 0), or one more SteamGridDB page / one style
+   * (art slots D22). A new type the layout lacks is listed too (D26). */
   entryCandidates(
     generation: number,
     entryId: number,
     media: Media,
+    opts?: CandidateOpts,
   ): Promise<CandidateView[]>;
+  /** The candidate as it would be written, or its small preview. */
   entryCandidateArt(
     generation: number,
     entryId: number,
     media: Media,
     candidate: number,
+    thumb?: boolean,
   ): Promise<ArtImage>;
+  /** SteamGridDB games for a title (default: the entry's). */
+  sgdbGames(
+    generation: number,
+    entryId: number,
+    query?: string,
+  ): Promise<SgdbGameView[]>;
+  /** Records (or forgets, with null) the SteamGridDB game of an entry. */
+  setSgdbGame(
+    generation: number,
+    entryId: number,
+    game: SgdbGamePick | null,
+  ): Promise<SgdbGameView | null>;
+  /** Drops the pinned image of a slot and restores the one before it. */
+  clearEntryChoice(
+    generation: number,
+    entryId: number,
+    media: Media,
+  ): Promise<EntryArtUpdate[]>;
   setEntryArt(
     generation: number,
     entryId: number,

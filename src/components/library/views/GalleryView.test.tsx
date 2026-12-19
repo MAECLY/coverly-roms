@@ -206,6 +206,16 @@ describe('GalleryView', () => {
     ).toBeInTheDocument();
   });
 
+  it('tabs_stay_the_legacy_three', () => {
+    const entry = big.entries[0]!;
+    render(<Harness entries={[entry]} initial={entry.id} />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Cover',
+      'Screenshot',
+      'Title screen',
+    ]);
+  });
+
   it('moves with ←/→ and ignores ↑/↓', async () => {
     const user = userEvent.setup();
     const entries = big.entries.slice(0, 10);

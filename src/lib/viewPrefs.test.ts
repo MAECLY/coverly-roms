@@ -234,3 +234,11 @@ describe('view prefs', () => {
     expect(() => writePrefsFile(undefined, readPrefsFile(bad))).not.toThrow();
   });
 });
+
+describe('art pref with the art slots', () => {
+  it('art_pref_accepts_only_legacy_media', () => {
+    expect(sanitisePrefs({ art: 'logo' }).art).toBe('cover');
+    expect(sanitisePrefs({ art: 'cover-wide' }).art).toBe('cover');
+    expect(sanitisePrefs({ art: 'title' }).art).toBe('title');
+  });
+});
