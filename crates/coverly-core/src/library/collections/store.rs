@@ -341,6 +341,85 @@ fn restore(
     Ok(())
 }
 
+/// One undo row: what [`apply_undo`] needs.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct UndoStep {
+    op: String,
+    #[serde(default)]
+    collection_id: Option<String>,
+    #[serde(default)]
+    before: Option<String>,
+}
+
+fn undo_row(
+    conn: &rusqlite::Connection,
+    library_id: &str,
+    id: i64,
+) -> rusqlite::Result<Option<UndoStep>> {
+    conn.query_row(
+        "SELECT op, collection_id, before_json FROM collection_undo WHERE id = ?1 AND library_id = ?2",
+        params![id, library_id],
+        |r| {
+            Ok(UndoStep {
+                op: r.get(0)?,
+                collection_id: r.get(1)?,
+                before: r.get(2)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Puts back what `step` kept; returns the collection it touched.
+fn apply_undo(
+    tx: &Transaction<'_>,
+    library_id: &str,
+    step: &UndoStep,
+) -> Result<Option<String>, CollectionError> {
+    match (step.op.as_str(), step.before.as_deref()) {
+        ("create", _) => {
+            if let Some(id) = &step.collection_id {
+                tx.execute(
+                    "DELETE FROM collections WHERE id = ?1 AND kind <> 'system'",
+                    [id],
+                )?;
+            }
+        }
+        ("group", Some(json)) => {
+            let steps: Vec<UndoStep> = serde_json::from_str(json)?;
+            for s in steps.iter().rev() {
+                apply_undo(tx, library_id, s)?;
+            }
+        }
+        ("shelves", Some(json)) => {
+            let before: ShelvesBefore = serde_json::from_str(json)?;
+            tx.execute(
+                "UPDATE collections SET pinned = 0 WHERE library_id = ?1",
+                [library_id],
+            )?;
+            for id in &before.pinned {
+                tx.execute("UPDATE collections SET pinned = 1 WHERE id = ?1", [id])?;
+            }
+            write_shelves(tx, library_id, &before.shelves)?;
+        }
+        ("order-collections", Some(json)) => {
+            let positions: Vec<(String, i64)> = serde_json::from_str(json)?;
+            for (id, p) in positions {
+                tx.execute(
+                    "UPDATE collections SET position = ?2 WHERE id = ?1",
+                    params![id, p],
+                )?;
+            }
+        }
+        (_, Some(json)) => {
+            let (c, added) = read_snapshot(json)?;
+            restore(tx, library_id, &c, &added)?;
+        }
+        (_, None) => return Err(CollectionError::UndoExpired),
+    }
+    Ok(step.collection_id.clone())
+}
+
 impl LibraryDb {
     fn library_id(&self) -> Result<String, CollectionError> {
         self.library()?
@@ -720,62 +799,64 @@ impl LibraryDb {
     }
 
     /// Restores the state an undo row kept; returns the collection it
-    /// touched. The row is used once.
+    /// touched. The row is used once. A group row (one import of several
+    /// lists) undoes all of its steps, newest first, in one transaction.
     pub fn undo_collection(&mut self, undo: i64) -> Result<Option<String>, CollectionError> {
         let library_id = self.library_id()?;
-        let found: Option<(String, Option<String>, Option<String>)> = self
-            .conn
-            .query_row(
-                "SELECT op, collection_id, before_json FROM collection_undo WHERE id = ?1 AND library_id = ?2",
-                params![undo, library_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        let Some((op, collection_id, before)) = found else {
+        let Some(step) = undo_row(&self.conn, &library_id, undo)? else {
             return Err(CollectionError::UndoExpired);
         };
         self.backup_daily()?;
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        match (op.as_str(), before) {
-            ("create", _) => {
-                if let Some(id) = &collection_id {
-                    tx.execute(
-                        "DELETE FROM collections WHERE id = ?1 AND kind <> 'system'",
-                        [id],
-                    )?;
-                }
-            }
-            ("shelves", Some(json)) => {
-                let before: ShelvesBefore = serde_json::from_str(&json)?;
-                tx.execute(
-                    "UPDATE collections SET pinned = 0 WHERE library_id = ?1",
-                    [&library_id],
-                )?;
-                for id in &before.pinned {
-                    tx.execute("UPDATE collections SET pinned = 1 WHERE id = ?1", [id])?;
-                }
-                write_shelves(&tx, &library_id, &before.shelves)?;
-            }
-            ("order-collections", Some(json)) => {
-                let positions: Vec<(String, i64)> = serde_json::from_str(&json)?;
-                for (id, p) in positions {
-                    tx.execute(
-                        "UPDATE collections SET position = ?2 WHERE id = ?1",
-                        params![id, p],
-                    )?;
-                }
-            }
-            (_, Some(json)) => {
-                let (c, added) = read_snapshot(&json)?;
-                restore(&tx, &library_id, &c, &added)?;
-            }
-            (_, None) => return Err(CollectionError::UndoExpired),
-        }
+        let touched = apply_undo(&tx, &library_id, &step)?;
         tx.execute("DELETE FROM collection_undo WHERE id = ?1", [undo])?;
         tx.commit()?;
-        Ok(collection_id)
+        Ok(touched)
+    }
+
+    /// Folds undo row `next` into `group` (made a group row when it is a
+    /// plain one), so one undo takes back both; returns the group's id.
+    /// `group = None` returns `next` as it is.
+    pub fn merge_undo(&mut self, group: Option<i64>, next: i64) -> Result<i64, CollectionError> {
+        let Some(group) = group else {
+            return Ok(next);
+        };
+        if group == next {
+            return Ok(group);
+        }
+        let library_id = self.library_id()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let (Some(first), Some(second)) = (
+            undo_row(&tx, &library_id, group)?,
+            undo_row(&tx, &library_id, next)?,
+        ) else {
+            return Err(CollectionError::UndoExpired);
+        };
+        let mut steps = match first.op.as_str() {
+            "group" => {
+                serde_json::from_str::<Vec<UndoStep>>(first.before.as_deref().unwrap_or("[]"))?
+            }
+            _ => vec![first],
+        };
+        match second.op.as_str() {
+            "group" => steps.extend(serde_json::from_str::<Vec<UndoStep>>(
+                second.before.as_deref().unwrap_or("[]"),
+            )?),
+            _ => steps.push(second),
+        }
+        let collection_id = steps.last().and_then(|s| s.collection_id.clone());
+        tx.execute(
+            "UPDATE collection_undo SET op = 'group', collection_id = ?2, before_json = ?3
+             WHERE id = ?1",
+            params![group, collection_id, serde_json::to_string(&steps)?],
+        )?;
+        tx.execute("DELETE FROM collection_undo WHERE id = ?1", [next])?;
+        tx.commit()?;
+        Ok(group)
     }
 
     /// `rel_path → (game id, first seen)` of every game of location `root_id`.
