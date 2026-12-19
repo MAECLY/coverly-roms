@@ -24,29 +24,34 @@ export function PanelHero({
 }) {
   const hasBackground = shown(entry, 'background');
   const hasLogo = shown(entry, 'logo');
+  const animatedOn = useSettingsStore(
+    (s) => s.settings?.sources.steamgriddb.animated ?? false,
+  );
+  const reduce = useReducedMotion();
+  // An animated background moves only with animated art on and motion
+  // allowed; otherwise its first frame (D12).
+  const still = !animatedOn || reduce;
   const background = useArtUrl(
     generation,
     entry.id,
     'background',
     hasBackground,
+    still,
   );
   const logo = useArtUrl(
     generation,
     entry.id,
     'logo',
     hasBackground && hasLogo,
+    still,
   );
-  const animatedOn = useSettingsStore(
-    (s) => s.settings?.sources.steamgriddb.animated ?? false,
-  );
-  const reduce = useReducedMotion();
   if (!hasBackground) return null;
   return (
     <div
       className="drawer-hero"
       aria-hidden="true"
       data-panel-section="hero"
-      data-motion={animatedOn && !reduce ? 'play' : 'still'}
+      data-motion={still ? 'still' : 'play'}
       data-logo={hasLogo || undefined}
     >
       {background && (

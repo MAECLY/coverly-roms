@@ -102,6 +102,10 @@ pub enum ChoiceError {
     Full,
     #[error("not a kept image type: {0}")]
     BadExtension(String),
+    #[error("not an animated WebP, APNG or GIF")]
+    NotAnimated,
+    #[error("the animated image is too large")]
+    TooLarge,
     #[error(transparent)]
     Io(#[from] io::Error),
 }
@@ -369,4 +373,102 @@ pub fn keep_bytes_capped(
     fs::write(&tmp, bytes)?;
     fs::rename(&tmp, &path)?;
     Ok(sha1)
+}
+
+/// Largest animated original kept (art slots D12).
+pub const MAX_ANIMATED_BYTES: usize = 24 * 1024 * 1024;
+/// Largest width or height of a kept animated image.
+const MAX_ANIMATED_SIDE: u32 = 8192;
+
+/// The animated formats Coverly keeps as they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnimatedKind {
+    WebP,
+    Apng,
+    Gif,
+}
+
+impl AnimatedKind {
+    /// The kept file's extension.
+    pub fn ext(self) -> &'static str {
+        match self {
+            AnimatedKind::WebP => "webp",
+            AnimatedKind::Apng => "png",
+            AnimatedKind::Gif => "gif",
+        }
+    }
+}
+
+/// Whether `bytes` are an animated WebP, APNG or GIF, from their headers
+/// only; anything else (a still image, another format) is `None`.
+pub fn sniff_animated(bytes: &[u8]) -> Option<AnimatedKind> {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() >= 21 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        // VP8X carries an «animation» flag; an ANIM chunk follows it.
+        let flagged = &bytes[12..16] == b"VP8X" && bytes[20] & 0x02 != 0;
+        return flagged.then_some(AnimatedKind::WebP);
+    }
+    if bytes.starts_with(PNG) {
+        // Walk the chunks: an `acTL` before the first `IDAT` is an APNG.
+        let mut at = PNG.len();
+        while at + 8 <= bytes.len() {
+            let len = u32::from_be_bytes(bytes[at..at + 4].try_into().ok()?) as usize;
+            let kind = &bytes[at + 4..at + 8];
+            if kind == b"acTL" {
+                return Some(AnimatedKind::Apng);
+            }
+            if kind == b"IDAT" || kind == b"IEND" {
+                return None;
+            }
+            at = at.checked_add(12)?.checked_add(len)?;
+        }
+        return None;
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        // Two graphic control extensions or more: more than one frame.
+        let frames = bytes.windows(2).filter(|w| w == b"\x21\xf9").count();
+        return (frames >= 2).then_some(AnimatedKind::Gif);
+    }
+    None
+}
+
+/// The first-frame PNG kept beside an animated original.
+pub fn still_path(dir: &Path, sha1: &str) -> Option<PathBuf> {
+    is_sha1(sha1).then(|| dir.join(format!("{sha1}.still.png")))
+}
+
+/// Keeps an animated original (≤ [`MAX_ANIMATED_BYTES`], sides ≤ 8192)
+/// as `<sha1>.<ext>` and its first frame as `<sha1>.still.png`, the image
+/// frontends and reduced motion get. Returns the SHA-1 and the extension.
+pub fn keep_animated(dir: &Path, bytes: &[u8]) -> Result<(String, String), ChoiceError> {
+    let kind = sniff_animated(bytes).ok_or(ChoiceError::NotAnimated)?;
+    if bytes.len() > MAX_ANIMATED_BYTES {
+        return Err(ChoiceError::TooLarge);
+    }
+    let (w, h) = crate::image::probe_dimensions(bytes).ok_or(ChoiceError::NotAnimated)?;
+    if w == 0 || h == 0 || w > MAX_ANIMATED_SIDE || h > MAX_ANIMATED_SIDE {
+        return Err(ChoiceError::TooLarge);
+    }
+    let still = crate::image::process_image(
+        bytes,
+        &crate::image::OutputSpec {
+            format: crate::profiles::ImageFormat::Png,
+            max_size: None,
+            fit: crate::image::Fit::Contain,
+            jpeg_quality: 90,
+        },
+        &crate::image::ImageLimits {
+            max_input_bytes: MAX_ANIMATED_BYTES,
+            ..crate::image::ImageLimits::default()
+        },
+    )
+    .map_err(|_| ChoiceError::NotAnimated)?;
+    let sha1 = keep_bytes(dir, bytes, kind.ext())?;
+    let path = still_path(dir, &sha1).ok_or(ChoiceError::NotAnimated)?;
+    if !path.is_file() {
+        let tmp = dir.join(format!("{sha1}.still.png.tmp"));
+        fs::write(&tmp, &still.bytes)?;
+        fs::rename(&tmp, &path)?;
+    }
+    Ok((sha1, kind.ext().to_string()))
 }

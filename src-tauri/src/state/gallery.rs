@@ -7,7 +7,8 @@ use std::io::Read;
 use std::path::Path;
 
 use coverly_core::art::choices::{
-    kept_path, ArtChoice, ArtChoices, SgdbGameRef, CHOICES_DIR, CHOICES_FILE,
+    kept_path, still_path, ArtChoice, ArtChoices, SgdbGameRef, CHOICES_DIR, CHOICES_FILE,
+    MAX_ANIMATED_BYTES,
 };
 use coverly_core::plan::{confidence, NoneReason, PlanAction, PlanItem};
 use coverly_core::profiles::Media;
@@ -298,6 +299,18 @@ impl AppState {
         id: u32,
         media: Media,
     ) -> Result<Vec<u8>, IpcError> {
+        self.read_entry_art_with(generation, id, media, false)
+    }
+
+    /// [`Self::read_entry_art`]; with `still`, a kept animated image is
+    /// served as its first frame (reduced motion, animated art off).
+    pub fn read_entry_art_with(
+        &self,
+        generation: u64,
+        id: u32,
+        media: Media,
+        still: bool,
+    ) -> Result<Vec<u8>, IpcError> {
         let session = self.session(generation)?;
         match crate::library::art::read_art_bytes(&session, id, media) {
             Err(IpcError::ArtMissing(_)) => {}
@@ -318,26 +331,37 @@ impl AppState {
             return Err(missing());
         };
         let dir = cfg.overrides_dir.join(CHOICES_DIR);
+        if choice.animated {
+            if still {
+                let path = still_path(&dir, sha1).ok_or_else(missing)?;
+                if let Some(bytes) = read_kept(&dir, &path, MAX_ART_BYTES) {
+                    return Ok(bytes);
+                }
+            }
+            let path = kept_path(&dir, sha1, ext).ok_or_else(missing)?;
+            return read_kept(&dir, &path, MAX_ANIMATED_BYTES as u64).ok_or_else(missing);
+        }
         let path = kept_path(&dir, sha1, ext).ok_or_else(missing)?;
-        read_kept(&dir, &path).ok_or_else(missing)
+        read_kept(&dir, &path, MAX_ART_BYTES).ok_or_else(missing)
     }
 }
 
 /// A kept file, when its canonical path stays inside `dir` and it is a
-/// file of at most [`MAX_ART_BYTES`].
-fn read_kept(dir: &Path, path: &Path) -> Option<Vec<u8>> {
+/// file of at most `cap` bytes ([`MAX_ART_BYTES`], or 24 MB for a kept
+/// animated original).
+fn read_kept(dir: &Path, path: &Path, cap: u64) -> Option<Vec<u8>> {
     let canon_dir = fs::canonicalize(dir).ok()?;
     let canon = fs::canonicalize(path).ok()?;
     if !canon.starts_with(&canon_dir) {
         return None;
     }
     let meta = fs::metadata(&canon).ok()?;
-    if !meta.is_file() || meta.len() > MAX_ART_BYTES {
+    if !meta.is_file() || meta.len() > cap {
         return None;
     }
     let mut bytes = Vec::new();
     File::open(&canon)
-        .and_then(|f| f.take(MAX_ART_BYTES + 1).read_to_end(&mut bytes))
+        .and_then(|f| f.take(cap + 1).read_to_end(&mut bytes))
         .ok()?;
-    (bytes.len() as u64 <= MAX_ART_BYTES).then_some(bytes)
+    (bytes.len() as u64 <= cap).then_some(bytes)
 }

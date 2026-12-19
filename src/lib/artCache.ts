@@ -14,8 +14,13 @@ const inflight = new Map<string, Promise<string>>();
 /** Bumped by clearArtCache so loads started before a clear never land. */
 let epoch = 0;
 
-export function artKey(generation: number, id: number, media: Media): string {
-  return `${generation}:${id}:${media}`;
+export function artKey(
+  generation: number,
+  id: number,
+  media: Media,
+  still = false,
+): string {
+  return `${generation}:${id}:${media}${still ? ':still' : ''}`;
 }
 
 /** The cached URL (marking it recently used), or null. */
@@ -67,9 +72,12 @@ export function loadArtUrl(
   generation: number,
   id: number,
   media: Media,
+  still = false,
 ): Promise<string> {
-  return loadUrl(artKey(generation, id, media), async () => {
-    const image = await (await getBackend()).readArt(generation, id, media);
+  return loadUrl(artKey(generation, id, media, still), async () => {
+    const image = await (
+      await getBackend()
+    ).readArt(generation, id, media, still || undefined);
     return new Blob([image.bytes], { type: image.mime });
   });
 }
@@ -112,13 +120,15 @@ export function clearArtCache(): void {
 export function dropArtUrls(generation: number, ids: readonly number[]): void {
   for (const id of ids) {
     for (const media of MEDIA) {
-      const key = artKey(generation, id, media);
-      const url = urls.get(key);
-      if (url !== undefined) {
-        URL.revokeObjectURL(url);
-        urls.delete(key);
+      for (const still of [false, true]) {
+        const key = artKey(generation, id, media, still);
+        const url = urls.get(key);
+        if (url !== undefined) {
+          URL.revokeObjectURL(url);
+          urls.delete(key);
+        }
+        inflight.delete(key);
       }
-      inflight.delete(key);
     }
   }
 }

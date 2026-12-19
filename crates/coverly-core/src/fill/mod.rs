@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
-use crate::art::choices::{keep_bytes, ArtChoice, ArtChoices, CHOICES_FILE};
+use crate::art::choices::{
+    keep_animated, keep_bytes, sniff_animated, ArtChoice, ArtChoices, CHOICES_FILE,
+};
 use crate::art::SystemArt;
 use crate::cache::Cache;
 use crate::credentials::SourceKeys;
@@ -674,20 +676,26 @@ impl FillEnv<'_> {
 
     /// The bytes of `c` (through the art store) processed for `spec`.
     fn processed(&self, c: &Candidate, spec: &OutputSpec) -> Result<ProcessedImage, ArtError> {
+        let (bytes, cached) = self.raw(c)?;
+        let img = process_image(&bytes, spec, &ImageLimits::default())?;
+        if !cached {
+            let _ = ArtStore::new(self.cache_dir, self.cache).put(&c.url, &bytes);
+        }
+        Ok(img)
+    }
+
+    /// The source's bytes of `c` (from the art cache when there), and
+    /// whether they came from it.
+    fn raw(&self, c: &Candidate) -> Result<(Vec<u8>, bool), ArtError> {
         let all = self.sources(false, INDEX_TTL_SECS);
         let src = all
             .by_id(&c.source)
             .ok_or_else(|| ArtError::UnknownSource(c.source.clone()))?;
         let store = ArtStore::new(self.cache_dir, self.cache);
-        let (bytes, cached) = match store.get(&c.url) {
+        Ok(match store.get(&c.url) {
             Some(bytes) => (bytes, true),
             None => (src.fetch(c)?, false),
-        };
-        let img = process_image(&bytes, spec, &ImageLimits::default())?;
-        if !cached {
-            let _ = store.put(&c.url, &bytes);
-        }
-        Ok(img)
+        })
     }
 
     /// A gallery thumbnail of `c` (PNG within [`THUMB_MAX`] square): the
@@ -721,9 +729,23 @@ impl FillEnv<'_> {
             fit: Fit::Contain,
             jpeg_quality: 90,
         });
-        let img = self.processed(c, &spec)?;
-        let sha1 = keep_bytes(choices_dir, &img.bytes, "png")
-            .map_err(|e| ArtError::Source(e.to_string()))?;
+        // An animated pick keeps its original (and a first-frame still for
+        // frontends and reduced motion); anything else is kept as a PNG.
+        let animated = if c.animated {
+            let (bytes, _) = self.raw(c)?;
+            sniff_animated(&bytes).and_then(|_| keep_animated(choices_dir, &bytes).ok())
+        } else {
+            None
+        };
+        let (sha1, ext) = match animated {
+            Some(kept) => kept,
+            None => {
+                let img = self.processed(c, &spec)?;
+                let sha1 = keep_bytes(choices_dir, &img.bytes, "png")
+                    .map_err(|e| ArtError::Source(e.to_string()))?;
+                (sha1, "png".to_string())
+            }
+        };
         Ok(ArtChoice {
             source: c.source.clone(),
             asset_id: c.asset_id,
@@ -733,7 +755,7 @@ impl FillEnv<'_> {
             animated: c.animated,
             author: c.author.clone(),
             sha1: Some(sha1),
-            ext: Some("png".into()),
+            ext: Some(ext),
             chosen_at: crate::time::now_unix(),
             previous: None,
         })

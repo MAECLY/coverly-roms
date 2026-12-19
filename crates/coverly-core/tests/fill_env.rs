@@ -1042,3 +1042,97 @@ fn thumb_falls_back_to_the_full_image() {
     assert_eq!((img.width, img.height), (64, 32));
     assert_eq!(w.server.hits("/art/other.png"), 0);
 }
+
+/// A two-frame 6×4 GIF: red, then blue.
+fn animated_gif() -> Vec<u8> {
+    use image::codecs::gif::GifEncoder;
+    use image::{Delay, Frame, Rgba, RgbaImage};
+    let mut out = Vec::new();
+    {
+        let mut enc = GifEncoder::new(&mut out);
+        for px in [Rgba([255, 0, 0, 255]), Rgba([0, 0, 255, 255])] {
+            enc.encode_frame(Frame::from_parts(
+                RgbaImage::from_pixel(6, 4, px),
+                0,
+                0,
+                Delay::from_numer_denom_ms(100, 1),
+            ))
+            .unwrap();
+        }
+    }
+    out
+}
+
+fn animated_candidate(w: &World, media: Media) -> Candidate {
+    w.server.mock(
+        "/art/moving.gif",
+        coverly_core::net::testing::MockResponse::ok(animated_gif())
+            .header("Content-Type", "image/gif"),
+    );
+    Candidate {
+        source: "libretro".into(),
+        media,
+        name: SUN.into(),
+        url: w.server.url("/art/moving.gif"),
+        animated: true,
+        ..Candidate::default()
+    }
+}
+
+#[test]
+fn keeping_an_animated_pick_keeps_the_original_and_a_still() {
+    let w = world();
+    let dir = w.data.path().join(coverly_core::art::choices::CHOICES_DIR);
+    let kept = w
+        .env()
+        .keep_candidate(&dir, &animated_candidate(&w, Media::Background))
+        .unwrap();
+    assert_eq!(kept.ext.as_deref(), Some("gif"));
+    assert!(kept.animated);
+    let sha1 = kept.sha1.unwrap();
+    assert_eq!(
+        fs::read(dir.join(format!("{sha1}.gif"))).unwrap(),
+        animated_gif()
+    );
+    assert!(dir.join(format!("{sha1}.still.png")).is_file());
+}
+
+#[test]
+fn layout_gets_the_still() {
+    let w = world();
+    let profile = common::profile("anbernic-stock");
+    let system_dir = w.lib.path().join("ROMS/GBA");
+    let rel = std::path::PathBuf::from(format!("{RUSH}.gba"));
+    let rom = coverly_core::fill::RomRef {
+        system_id: "gba",
+        folder: "GBA",
+        system_dir: &system_dir,
+        rel_path: &rel,
+        stem: RUSH,
+    };
+    let c = animated_candidate(&w, Media::Cover);
+    let report = w
+        .env()
+        .apply_candidate(
+            w.lib.path(),
+            &profile,
+            &rom,
+            Media::Cover,
+            &w.img(RUSH),
+            &c,
+            &ManualOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(report.filled, 1, "{report:?}");
+    let written = fs::read(w.img(RUSH)).unwrap();
+    assert_eq!(
+        image::guess_format(&written).unwrap(),
+        image::ImageFormat::Png,
+        "a frontend folder gets a still"
+    );
+    assert_eq!(
+        coverly_core::art::choices::sniff_animated(&written),
+        None,
+        "never the animation"
+    );
+}

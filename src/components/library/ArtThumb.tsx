@@ -29,6 +29,9 @@ export function ArtThumb({
     entry.id,
     media,
     mark === 'present' || mark === 'kept',
+    // Thumbnails never move: a kept (maybe animated) image shows its
+    // first frame. Library art is never animated.
+    mark === 'kept',
   );
   const iconsOn = useSettingsStore((s) => {
     const sw = s.settings?.catalogs.switch;

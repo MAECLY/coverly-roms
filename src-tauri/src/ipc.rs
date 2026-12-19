@@ -196,10 +196,11 @@ pub async fn read_art(
     generation: u64,
     entry_id: u32,
     media: Media,
+    still: Option<bool>,
 ) -> Result<tauri::ipc::Response, IpcError> {
     blocking(move || {
         app.state::<AppState>()
-            .read_entry_art(generation, entry_id, media)
+            .read_entry_art_with(generation, entry_id, media, still.unwrap_or(false))
             .map(tauri::ipc::Response::new)
     })
     .await

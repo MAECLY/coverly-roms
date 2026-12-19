@@ -10,6 +10,7 @@ import { resetSettingsStore, useSettingsStore } from '@/stores/settingsStore';
 import { PanelHero } from './PanelHero';
 
 let reads: Media[] = [];
+let stills: (boolean | undefined)[] = [];
 
 function entry(art: Partial<ArtMarks>): EntryView {
   return {
@@ -45,11 +46,18 @@ const imgs = (c: HTMLElement) => [...c.querySelectorAll('img')];
 describe('PanelHero', () => {
   beforeEach(() => {
     reads = [];
+    stills = [];
     clearArtCache();
     resetSettingsStore();
     setBackend({
-      readArt: async (_g: number, _id: number, media: Media) => {
+      readArt: async (
+        _g: number,
+        _id: number,
+        media: Media,
+        still?: boolean,
+      ) => {
         reads.push(media);
+        stills.push(still);
         return { bytes: new Uint8Array([1]), mime: 'image/png' };
       },
     } as unknown as Backend);
@@ -138,5 +146,7 @@ describe('PanelHero', () => {
     );
     await vi.waitFor(() => expect(imgs(container)).toHaveLength(1));
     expect(reads).toEqual(['background']);
+    // Animated art is off by default: the first frame is asked for.
+    expect(stills).toEqual([true]);
   });
 });

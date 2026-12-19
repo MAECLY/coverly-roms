@@ -9,8 +9,10 @@ export function useArtUrl(
   id: number,
   media: Media,
   enabled: boolean,
+  /** A kept animated image as its first frame (art slots D12). */
+  still = false,
 ): string | null {
-  const key = artKey(generation, id, media);
+  const key = artKey(generation, id, media, still);
   const cached = enabled ? peekArtUrl(key) : null;
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -21,14 +23,14 @@ export function useArtUrl(
   useEffect(() => {
     if (!enabled || cached) return;
     let alive = true;
-    loadArtUrl(generation, id, media).then(
+    loadArtUrl(generation, id, media, still).then(
       (url) => alive && setLoaded({ key, url }),
       () => alive && setLoaded({ key, url: null }),
     );
     return () => {
       alive = false;
     };
-  }, [enabled, cached, evicted, key, generation, id, media]);
+  }, [enabled, cached, evicted, key, generation, id, media, still]);
   if (!enabled) return null;
   return cached;
 }

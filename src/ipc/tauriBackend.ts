@@ -166,8 +166,13 @@ export function createTauriBackend(): Backend {
       call<LibrarySettings>('set_library_settings', {
         ignoredDirs: s.ignored_dirs,
       }),
-    readArt: (generation, entryId, media) =>
-      image('read_art', { generation, entryId, media }),
+    readArt: (generation, entryId, media, still) =>
+      image('read_art', {
+        generation,
+        entryId,
+        media,
+        ...(still ? { still: true } : {}),
+      }),
     identifyEntry: (generation, entryId) =>
       call<IdentityView>('identify_entry', { generation, entryId }),
     revealEntry: (generation, entryId) =>

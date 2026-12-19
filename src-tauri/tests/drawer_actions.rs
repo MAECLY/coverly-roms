@@ -618,4 +618,52 @@ mod gallery {
             Err(IpcError::ArtMissing(_))
         ));
     }
+
+    #[test]
+    fn read_art_serves_kept_animated_up_to_24_mb_and_still_under_reduced_motion() {
+        let w = fill_world();
+        let (st, generation) = opened(&w);
+        let dir = w
+            .cfg
+            .overrides_dir
+            .join(coverly_core::art::choices::CHOICES_DIR);
+        fs::create_dir_all(&dir).unwrap();
+        // A 21 MB "animated" original: past the 20 MB still cap, under 24.
+        let sha1 = "0123456789abcdef0123456789abcdef01234567";
+        let mut big = b"GIF89a".to_vec();
+        big.resize(21 * 1024 * 1024, 0);
+        fs::write(dir.join(format!("{sha1}.gif")), &big).unwrap();
+        let still = png_bytes(8, 4);
+        fs::write(dir.join(format!("{sha1}.still.png")), &still).unwrap();
+        let rom = std::path::absolute(w.lib.path().join("ROMS/GBA/001 Golden Sun.gba")).unwrap();
+        let file = serde_json::json!({
+            "version": 1,
+            "entries": { rom.to_string_lossy(): { "slots": { "background": {
+                "source": "steamgriddb", "url": "https://x", "chosen_at": 1,
+                "animated": true, "sha1": sha1, "ext": "gif"
+            }}}}
+        });
+        fs::write(
+            w.cfg
+                .overrides_dir
+                .join(coverly_core::art::choices::CHOICES_FILE),
+            file.to_string(),
+        )
+        .unwrap();
+        let moving = st
+            .read_entry_art_with(generation, 0, Media::Background, false)
+            .unwrap();
+        assert_eq!(moving.len(), big.len());
+        let first = st
+            .read_entry_art_with(generation, 0, Media::Background, true)
+            .unwrap();
+        assert_eq!(first, still);
+        // Past 24 MB nothing is served.
+        big.resize(25 * 1024 * 1024, 0);
+        fs::write(dir.join(format!("{sha1}.gif")), &big).unwrap();
+        assert!(matches!(
+            st.read_entry_art_with(generation, 0, Media::Background, false),
+            Err(IpcError::ArtMissing(_))
+        ));
+    }
 }

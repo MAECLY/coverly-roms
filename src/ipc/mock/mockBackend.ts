@@ -1016,14 +1016,21 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         throw new BackendError('bad-request', `${first.field} is not valid`);
       return { ignored_dirs: out.settings.library.ignored_dirs };
     },
-    async readArt(gen, id, media) {
+    async readArt(gen, id, media, still) {
       const e = entryOf(gen, id);
       const mark = e.art[media];
       if (mark !== 'present' && mark !== 'kept') {
         throw new BackendError('art-missing', media);
       }
       if (!(LEGACY_MEDIA as readonly Media[]).includes(media)) {
-        return mockShapeImage(e.name, media, (e.id * 47) % 360);
+        return mockShapeImage(
+          e.name,
+          media,
+          (e.id * 47) % 360,
+          !still &&
+            settings.current().sources.steamgriddb.animated &&
+            mark === 'kept',
+        );
       }
       return {
         bytes: new TextEncoder().encode(mockArtSvg(e, media)),

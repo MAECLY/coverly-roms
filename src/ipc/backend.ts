@@ -95,7 +95,13 @@ export interface Backend {
   mountedVolumes(): Promise<Volume[]>;
   librarySettings(): Promise<LibrarySettings>;
   setLibrarySettings(s: LibrarySettings): Promise<LibrarySettings>;
-  readArt(generation: number, entryId: number, media: Media): Promise<ArtImage>;
+  /** `still`: a kept animated image as its first frame. */
+  readArt(
+    generation: number,
+    entryId: number,
+    media: Media,
+    still?: boolean,
+  ): Promise<ArtImage>;
   identifyEntry(generation: number, entryId: number): Promise<IdentityView>;
   revealEntry(generation: number, entryId: number): Promise<void>;
   /** The game panel's lazy, offline facts (part C D3). `request` comes
