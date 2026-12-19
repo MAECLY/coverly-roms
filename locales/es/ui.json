@@ -697,7 +697,8 @@
       "wide": "Portada ancha"
     },
     "locations": "Ubicaciones",
-    "allLocations": "Todas"
+    "allLocations": "Todas",
+    "collections": "Colecciones"
   },
   "date": {
     "week": "Esta semana",

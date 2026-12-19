@@ -18,10 +18,12 @@ import { useViewStore } from '@/stores/viewStore';
 
 import { entryIdOf } from '../views/types';
 import { AddToCollection } from './AddToCollection';
-import { CollectionDialog } from './CollectionDialog';
+import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { GameMenu, type MenuAnchor } from './GameMenu';
 import { SelectionBar } from './SelectionBar';
 import { useCollectionActions } from './useCollectionActions';
+import { usePointerDrag } from './usePointerDrag';
+import { useT } from '@/i18n/useT';
 
 export interface CollectionsSurfaceProps {
   view: LibraryView;
@@ -34,6 +36,11 @@ export interface CollectionsSurfaceProps {
   /** The view takes ⌘/Shift-click and ⌘A (Covers, Details, Estantes,
    * Vitrina); the others keep single selection (K17). */
   multi: boolean;
+  /** Dropping games on games reorders them (a manual collection sorted
+   * by hand, §9.4). */
+  onReorder?:
+    | ((ids: number[], target: { entryId: number; after: boolean }) => void)
+    | undefined;
   children: ReactNode;
 }
 
@@ -53,8 +60,10 @@ export function CollectionsSurface({
   collections,
   scope,
   multi,
+  onReorder,
   children,
 }: CollectionsSurfaceProps): JSX.Element {
+  const t = useT();
   const actions = useCollectionActions();
   const selected = useSelectionStore((s) => s.selected);
   const [menu, setMenu] = useState<{
@@ -62,7 +71,6 @@ export function CollectionsSurface({
     ids: readonly number[];
   } | null>(null);
   const [picker, setPicker] = useState<Picker | null>(null);
-  const [dialogGames, setDialogGames] = useState<readonly Game[] | null>(null);
   const library = view.library !== null && view.library !== undefined;
 
   const gamesOf = useCallback(
@@ -105,6 +113,22 @@ export function CollectionsSurface({
       : undefined;
 
   const selectedGames = useMemo(() => gamesOf(selected), [gamesOf, selected]);
+
+  // Drag games onto a sidebar collection (K19), or onto each other in a
+  // manual collection (§9.4).
+  const { onPointerDown, drag } = usePointerDrag({
+    enabled: library,
+    reorder: onReorder !== undefined,
+    ids: (id) => {
+      const sel = useSelectionStore.getState().selected;
+      return sel.has(id) && sel.size > 1 ? [...sel] : [id];
+    },
+    onDrop: (target, ids) => {
+      if (target.kind === 'collection')
+        void actions.add(target.id, gamesOf(ids));
+      else onReorder?.(ids, target);
+    },
+  });
   const ordered = useMemo(() => visible.map((e) => e.id), [visible]);
 
   function openMenuFor(id: number, anchor: MenuAnchor) {
@@ -191,8 +215,21 @@ export function CollectionsSurface({
         onMouseDownCapture={onMouseDownCapture}
         onContextMenu={onContextMenu}
         onKeyDownCapture={onKeyDownCapture}
+        onPointerDown={onPointerDown}
       >
         {children}
+        {drag && (
+          <div
+            aria-hidden
+            className="drag-label"
+            data-refused={drag.refused ? '' : undefined}
+            style={{ left: drag.x + 14, top: drag.y + 14 }}
+          >
+            {drag.count === 1
+              ? t('collections.countOne')
+              : t('collections.count', { count: drag.count })}
+          </div>
+        )}
         {library && (
           <>
             {multi && selected.size > 1 && (
@@ -253,14 +290,11 @@ export function CollectionsSurface({
               actions={actions}
               anchor={picker.anchor}
               onClose={() => setPicker(null)}
-              onNewCollection={() => setDialogGames(picker.games)}
-            />
-          )}
-          {dialogGames && (
-            <CollectionDialog
-              mode="create"
-              games={dialogGames}
-              onClose={() => setDialogGames(null)}
+              onNewCollection={() =>
+                useCollectionsUiStore
+                  .getState()
+                  .open({ kind: 'create', games: picker.games })
+              }
             />
           )}
         </>

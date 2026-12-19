@@ -39,9 +39,16 @@ import {
   type DateBucket,
   type Scope,
 } from '@/lib/scope';
+import type { CollectionView } from '@/ipc/collectionTypes';
+import type { Membership } from '@/stores/collectionsStore';
 import { useViewStore } from '@/stores/viewStore';
 
-type Tab = 'folders' | 'systems' | 'date' | 'locations' | 'all';
+import {
+  CollectionsTab,
+  PinnedCollections,
+} from './collections/CollectionsTab';
+
+type Tab = 'folders' | 'systems' | 'date' | 'locations' | 'collections' | 'all';
 
 /** The trigger's own classes, shared by the tab and its hidden measure. */
 const TAB_CLASS = 'shrink-0 justify-center px-1 text-caption';
@@ -96,7 +103,22 @@ function useTabRoom(deps: readonly unknown[]) {
   }, deps);
   return { row, measures, room };
 }
-const TABS: readonly Tab[] = ['folders', 'systems', 'date', 'locations', 'all'];
+const TABS: readonly Tab[] = [
+  'folders',
+  'systems',
+  'date',
+  'locations',
+  'collections',
+  'all',
+];
+
+/** The tabs a library shows: «Ubicaciones» with two locations (A.2
+ * D46), «Colecciones» in library mode (tanda 3.3). */
+function tabsFor(multi: boolean, collections: boolean): readonly Tab[] {
+  return TABS.filter(
+    (x) => (multi || x !== 'locations') && (collections || x !== 'collections'),
+  );
+}
 
 function tabOf(scope: Scope): Tab {
   switch (scope.kind) {
@@ -108,9 +130,10 @@ function tabOf(scope: Scope): Tab {
       return 'systems';
     case 'date':
       return 'date';
+    case 'collection':
+      return 'collections';
     case 'all':
     case 'orphans':
-    case 'collection':
     case 'recent':
       return 'all';
   }
@@ -139,8 +162,15 @@ export function Sidebar({
   games,
   orphans,
   now,
+  collections,
 }: {
   view: LibraryView;
+  /** Library mode (tanda 3.3): the collections and who is in them. */
+  collections?: {
+    list: readonly CollectionView[];
+    membership: Membership;
+    showHidden: boolean;
+  };
   /** Every game of the library that is not an orphan add-on. */
   games: readonly Game[];
   /** How many add-ons have no game in their folder (D13). */
@@ -156,8 +186,12 @@ export function Sidebar({
   const [tab, setTab] = useState<Tab>(() => tabOf(scope));
   // The location tab, facet and grouping need two locations (A.2 D46).
   const multi = multiLocation(view);
-  const tabs = multi ? TABS : TABS.filter((x) => x !== 'locations');
-  const shownTab = !multi && tab === 'locations' ? 'all' : tab;
+  const hasCollections = collections !== undefined;
+  const tabs = useMemo(
+    () => tabsFor(multi, hasCollections),
+    [multi, hasCollections],
+  );
+  const shownTab = tabs.includes(tab) ? tab : 'all';
   // One row of tabs (A.2 follow-up): those that do not fit go under
   // «Más», the open one always stays in the row.
   const { row, measures, room } = useTabRoom([locale, tabs.length]);
@@ -385,6 +419,16 @@ export function Sidebar({
         ));
       case 'folders':
         return tree.children.map((c) => folder(c, 0));
+      case 'collections':
+        return collections ? (
+          <CollectionsTab
+            collections={collections.list}
+            membership={collections.membership}
+            showHidden={collections.showHidden}
+            scope={scope}
+            onChoose={choose}
+          />
+        ) : null;
       case 'locations':
         return [
           <li key="all">
@@ -410,6 +454,15 @@ export function Sidebar({
 
   return (
     <nav className="sidebar" aria-label={t('sidebar.label')}>
+      {collections && (
+        <PinnedCollections
+          collections={collections.list}
+          membership={collections.membership}
+          showHidden={collections.showHidden}
+          scope={scope}
+          onChoose={choose}
+        />
+      )}
       <Tabs
         value={shownTab}
         onValueChange={(v) => activate(v as Tab)}

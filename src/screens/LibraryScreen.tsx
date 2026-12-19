@@ -56,6 +56,7 @@ import {
   useCollectionsStore,
   useCollectionsSync,
 } from '@/stores/collectionsStore';
+import { CollectionsDialogs } from '@/components/library/collections/CollectionsDialogs';
 import { CollectionsSurface } from '@/components/library/collections/CollectionsSurface';
 import { CollectionMarksContext } from '@/components/library/collections/marks';
 import { useMarks } from '@/components/library/collections/useMarks';
@@ -80,6 +81,7 @@ export function LibraryScreen() {
     membership,
   } = useVisibleEntries();
   const collections = useCollectionsStore((s) => s.collections);
+  const showHidden = useCollectionsStore((s) => s.showHidden);
   const marks = useMarks(view, byEntry, membership);
   useCollectionsSync(view);
   const scope = useViewStore((s) => s.scope);
@@ -432,6 +434,9 @@ export function LibraryScreen() {
             games={games}
             orphans={orphans.length}
             now={now}
+            {...(view.library
+              ? { collections: { list: collections, membership, showHidden } }
+              : {})}
           />
           <main className="library-main">
             {away.length > 0 && <OfflineBanner away={away} />}
@@ -504,6 +509,7 @@ export function LibraryScreen() {
             />
           )}
         </div>
+        {view.library && <CollectionsDialogs />}
       </CollectionMarksContext.Provider>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}

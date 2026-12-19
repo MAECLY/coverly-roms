@@ -6699,3 +6699,31 @@ time {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* Dragging games (K19): the label under the pointer and the rows. */
+.drag-label {
+  position: fixed;
+  z-index: 60;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-full);
+  background: var(--cr-surface-raised);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.16);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.drag-label[data-refused] {
+  color: var(--cr-text-secondary);
+}
+[data-collection-drop][data-drop-over='accepts'] {
+  border-radius: var(--cr-radius-md);
+  box-shadow: inset 0 0 0 2px var(--cr-accent);
+}
+[data-collection-drop][data-drop-over='refused'] {
+  cursor: no-drop;
+  opacity: 0.6;
+}
+[data-entry-id][data-drop-over='accepts'] {
+  box-shadow: inset 0 0 0 2px var(--cr-accent);
+}

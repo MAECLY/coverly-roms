@@ -697,7 +697,8 @@
       "wide": "Wide cover"
     },
     "locations": "Locations",
-    "allLocations": "All"
+    "allLocations": "All",
+    "collections": "Collections"
   },
   "date": {
     "week": "This week",

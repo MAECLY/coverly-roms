@@ -273,3 +273,26 @@ export function useCollectionsSync(view: LibraryView | null): void {
     }
   }, [library, generation, load, reset, reloadFacts]);
 }
+
+/** How many games collection `c` shows: hidden ones left out unless
+ * «Mostrar ocultos» (Ocultos always counts its own, §9.2). */
+export function collectionCount(
+  c: CollectionView,
+  m: Membership,
+  showHidden: boolean,
+): number {
+  const games = m.games.get(c.id) ?? [];
+  if (showHidden || c.system_key === 'hidden') return games.length;
+  return games.filter((g) => !m.hiddenEntries.has(g.entry.id)).length;
+}
+
+/** Sidebar order: Favoritos, Ocultos, then the rest by position. */
+export function orderedCollections(
+  collections: readonly CollectionView[],
+): CollectionView[] {
+  const rank = (c: CollectionView) =>
+    c.system_key === 'favorites' ? 0 : c.system_key === 'hidden' ? 1 : 2;
+  return [...collections].sort(
+    (a, b) => rank(a) - rank(b) || a.position - b.position,
+  );
+}

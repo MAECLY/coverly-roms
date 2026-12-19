@@ -7,7 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '@/App';
 import { Toaster } from '@/components/ui/toaster';
@@ -20,6 +20,7 @@ import {
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
 import { useCollectionsStore } from '@/stores/collectionsStore';
+import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
 import {
   resetMyLibraryStore,
@@ -294,5 +295,174 @@ describe('group by collection and «Mostrar ocultos» (K12, K7)', () => {
     // A new library session starts with hidden games hidden again.
     act(() => useCollectionsStore.getState().reset());
     expect(useCollectionsStore.getState().showHidden).toBe(false);
+  });
+});
+
+describe('collections sidebar (tanda 3.3 §9.2)', () => {
+  beforeEach(() => {
+    backend = createMockBackend({ delayMs: 0, now: FIXTURE_NOW });
+    setBackend(backend);
+    resetLibraryStore();
+    resetMyLibraryStore();
+    resetSettingsStore();
+    resetNavStore();
+    useSelectionStore.getState().select(null);
+    unstub = stubLayout(1200, 800);
+  });
+  afterEach(() => {
+    unstub();
+    act(() => {
+      useViewStore.getState().setScope({ kind: 'all' });
+      useCollectionsStore.getState().reset();
+      useCollectionsUiStore.setState({ dialog: null, gridOpen: false });
+    });
+    resetNavStore();
+    setBackend(null);
+  });
+
+  async function openTab() {
+    await openLibrary();
+    const nav = screen.getByRole('navigation', { name: 'Vistas' });
+    const tab = within(nav).queryByRole('tab', { name: 'Colecciones' });
+    if (tab) await userEvent.click(tab);
+    else {
+      await userEvent.click(
+        within(nav).getByRole('button', { name: 'Más vistas' }),
+      );
+      await userEvent.click(
+        await screen.findByRole('menuitem', { name: 'Colecciones' }),
+      );
+    }
+    return nav;
+  }
+
+  it('lists_system_then_own_collections_and_scopes_the_view', async () => {
+    const nav = await openTab();
+    const panel = within(nav).getByRole('tabpanel');
+    const names = within(panel)
+      .getAllByRole('button')
+      .map((b) => b.textContent ?? '');
+    const fav = names.findIndex((n) => n.startsWith('Favoritos'));
+    const hid = names.findIndex((n) => n.startsWith('Ocultos'));
+    const rpg = names.findIndex((n) => n.startsWith('RPG pendientes'));
+    expect(fav).toBeGreaterThanOrEqual(0);
+    expect(fav).toBeLessThan(hid);
+    expect(hid).toBeLessThan(rpg);
+    await userEvent.click(
+      within(panel).getByRole('button', { name: /^Favoritos/ }),
+    );
+    expect(useViewStore.getState().scope).toEqual({
+      kind: 'collection',
+      id: useCollectionsStore
+        .getState()
+        .collections.find((c) => c.system_key === 'favorites')!.id,
+    });
+    await waitFor(() =>
+      expect(screen.getAllByRole('gridcell')).toHaveLength(3),
+    );
+  });
+
+  it('pinned_collections_show_above_the_tabs', async () => {
+    await openLibrary();
+    const pinned = screen.getByRole('region', { name: 'Fijadas' });
+    expect(
+      within(pinned).getByRole('button', { name: /^RPG pendientes/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('row_menu_pins_and_offers_new_collection_dialog', async () => {
+    const nav = await openTab();
+    const panel = within(nav).getByRole('tabpanel');
+    await userEvent.click(
+      within(panel).getByRole('button', {
+        name: 'Acciones de Para la Anbernic',
+      }),
+    );
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Fijar' }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('region', { name: 'Fijadas' })).getByRole(
+          'button',
+          { name: /^Para la Anbernic/ },
+        ),
+      ).toBeInTheDocument(),
+    );
+    await userEvent.click(
+      within(panel).getByRole('button', { name: 'Nueva colección' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('drag_games_onto_a_collection_adds_them_and_smart_refuses', async () => {
+    const nav = await openTab();
+    const panel = within(nav).getByRole('tabpanel');
+    const tile = onlineTiles()[5]!;
+    const entryId = Number(tile.getAttribute('data-entry-id'));
+    const anbernic = panel.querySelector(
+      '[data-collection-drop="c-anbernic"]',
+    )!;
+    const smart = panel.querySelector(
+      '[data-collection-drop="c-snes-nocover"]',
+    )!;
+    expect(smart).toHaveAttribute('data-accepts', 'false');
+    const original = document.elementFromPoint;
+    const drop = async (target: Element) => {
+      document.elementFromPoint = () => target;
+      fireEvent.pointerDown(tile, { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(window, { clientX: 40, clientY: 40 });
+      fireEvent.pointerUp(window, { clientX: 40, clientY: 40 });
+    };
+    try {
+      const before = useCollectionsStore
+        .getState()
+        .collections.find((c) => c.id === 'c-snes-nocover')!;
+      await drop(smart.querySelector('button')!);
+      await drop(anbernic.querySelector('button')!);
+      const gid = useLibraryStore.getState().view!.entries[entryId]!.game_id!;
+      await waitFor(() =>
+        expect(
+          useCollectionsStore
+            .getState()
+            .collections.find((c) => c.id === 'c-anbernic')!.members,
+        ).toContain(gid),
+      );
+      expect(
+        useCollectionsStore
+          .getState()
+          .collections.find((c) => c.id === 'c-snes-nocover'),
+      ).toEqual(before);
+      expect(
+        await screen.findByText(/Añadido 1 juego a Para la Anbernic/),
+      ).toBeInTheDocument();
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
+
+  it('escape_cancels_a_drag', async () => {
+    const nav = await openTab();
+    const panel = within(nav).getByRole('tabpanel');
+    const tile = onlineTiles()[6]!;
+    const anbernic = panel.querySelector(
+      '[data-collection-drop="c-anbernic"]',
+    )!;
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => anbernic;
+    const spy = vi.spyOn(backend, 'setCollectionMembers');
+    try {
+      fireEvent.pointerDown(tile, { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(window, { clientX: 40, clientY: 40 });
+      expect(document.querySelector('.drag-label')).toHaveTextContent(
+        '1 juego',
+      );
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.pointerUp(window, { clientX: 40, clientY: 40 });
+      expect(document.querySelector('.drag-label')).toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      document.elementFromPoint = original;
+    }
   });
 });
