@@ -51,9 +51,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   as is for the app, and only its first frame goes into a frontend's
   folders. It never plays with reduced motion.
 - **Backgrounds: whole or cropped to 16:9.** Settings › Art › Backgrounds
-  keeps them whole (as before) or crops their centre to 16:9, in the game
-  panel and in what is written to background folders. The downloaded
-  original is never changed.
+  keeps them whole (the default) or crops their centre to 16:9. It applies
+  to the game panel's header, the gallery preview, fills, and backgrounds
+  you pick in the gallery. «Whole» now shows the entire image in the panel
+  (it was cut to a 3:1 band). The downloaded original is never changed.
 - **muOS backgrounds.** The muOS layout now has a background slot, its
   catalogue's `splash/` folder.
 
