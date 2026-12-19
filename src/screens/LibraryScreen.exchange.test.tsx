@@ -337,4 +337,37 @@ describe('removing a location (tanda 3.3 Q-K4)', () => {
       ).toBe(false),
     );
   });
+
+  it('removal_asks_when_the_count_fails', async () => {
+    renderApp();
+    await useMyLibraryStore.getState().load();
+    await act(async () => {
+      await useMyLibraryStore.getState().addLocation('/Volumes/Spare/ROMs');
+    });
+    vi.spyOn(backend, 'locationCollectionCount').mockRejectedValue(
+      new Error('database is locked'),
+    );
+    const remove = await screen.findAllByRole('button', {
+      name: /^Quitar de la biblioteca/,
+    });
+    await userEvent.click(remove.at(-1)!);
+    const alert = await screen.findByRole('alertdialog');
+    expect(alert).toHaveTextContent(
+      'Sus juegos saldrán de las colecciones en las que estén',
+    );
+    // Nothing is removed until the person says so.
+    expect(
+      useMyLibraryStore
+        .getState()
+        .home!.roots.some((r) => r.path === '/Volumes/Spare/ROMs'),
+    ).toBe(true);
+    await userEvent.click(
+      within(alert).getByRole('button', { name: 'Cancelar' }),
+    );
+    expect(
+      useMyLibraryStore
+        .getState()
+        .home!.roots.some((r) => r.path === '/Volumes/Spare/ROMs'),
+    ).toBe(true);
+  });
 });

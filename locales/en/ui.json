@@ -2852,6 +2852,7 @@
     "offline": "Connect {volume} to change its collections",
     "removeLocation": "Its games will leave {count} collections",
     "removeLocationOne": "Its games will leave 1 collection",
+    "removeLocationUnknown": "Its games will leave any collections they are in",
     "unreadableRule": "Rule from a newer version of Coverly",
     "groupNone": "No collection",
     "group": "Collection",

@@ -95,19 +95,22 @@ export function LibraryBlock({
   const [guide, setGuide] = useState<'kept' | 'tour' | null>(null);
   /** «Actualizar ruta» of this location with this folder (A.2 D48). */
   // Removing a location drops its games from collections (tanda 3.3
-  // Q-K4): when it would, say how many first.
+  // Q-K4): when it would, say how many first. When the count cannot be
+  // read, ask anyway (`count: null`): never remove without asking when
+  // collections might lose games.
   const [removing, setRemoving] = useState<{
     root: LibraryRoot;
-    count: number;
+    count: number | null;
   } | null>(null);
   async function askRemove(root: LibraryRoot) {
-    const count = await (
-      await getBackend()
-    )
-      .locationCollectionCount(root.id)
-      .catch(() => 0);
-    if (count > 0) setRemoving({ root, count });
-    else await store().removeRoot(root.id);
+    let count: number | null;
+    try {
+      count = await (await getBackend()).locationCollectionCount(root.id);
+    } catch {
+      count = null;
+    }
+    if (count === 0) await store().removeRoot(root.id);
+    else setRemoving({ root, count });
   }
   const [updating, setUpdating] = useState<{
     root: LibraryRoot;
@@ -366,11 +369,13 @@ export function LibraryBlock({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {removing &&
-                (removing.count === 1
-                  ? t('collections.removeLocationOne')
-                  : t('collections.removeLocation', {
-                      count: removing.count,
-                    }))}{' '}
+                (removing.count === null
+                  ? t('collections.removeLocationUnknown')
+                  : removing.count === 1
+                    ? t('collections.removeLocationOne')
+                    : t('collections.removeLocation', {
+                        count: removing.count,
+                      }))}{' '}
               {t('start.library.removeBody')}
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -2852,6 +2852,7 @@
     "offline": "Conecta {volume} para cambiar sus colecciones",
     "removeLocation": "Sus juegos saldrán de {count} colecciones",
     "removeLocationOne": "Sus juegos saldrán de 1 colección",
+    "removeLocationUnknown": "Sus juegos saldrán de las colecciones en las que estén",
     "unreadableRule": "Regla de una versión más nueva de Coverly",
     "groupNone": "Sin colección",
     "group": "Colección",
