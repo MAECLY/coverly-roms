@@ -1,0 +1,60 @@
+{
+  "header": { "APIversion": "2.0", "success": "true" },
+  "response": {
+    "ssuser": {
+      "id": "me",
+      "maxthreads": "1",
+      "requeststoday": "10",
+      "maxrequestsperday": "20000"
+    },
+    "jeu": {
+      "id": "3",
+      "noms": [
+        { "region": "wor", "text": "Golden Sun" },
+        { "region": "jp", "text": "Ougon no Taiyou: Hirakareshi Fuuin" }
+      ],
+      "systeme": { "id": "12", "text": "Game Boy Advance" },
+      "editeur": { "id": "3", "text": "Nintendo" },
+      "developpeur": { "id": "1188", "text": "Camelot" },
+      "joueurs": { "text": "1-2" },
+      "note": { "text": "16" },
+      "synopsis": [
+        {
+          "langue": "en",
+          "text": "An ancient evil stirs as Isaac and his friends set out to stop the lighting of the elemental lighthouses."
+        },
+        { "langue": "fr", "text": "Un mal ancien se réveille." }
+      ],
+      "classifications": [
+        { "type": "ESRB", "text": "E" },
+        { "type": "PEGI", "text": "7" },
+        { "type": "SS", "text": "3" }
+      ],
+      "dates": [
+        { "region": "us", "text": "2001-11-11" },
+        { "region": "eu", "text": "2002-02-22" },
+        { "region": "jp", "text": "2001-08-01" }
+      ],
+      "genres": [
+        {
+          "id": "7",
+          "principale": "1",
+          "parentid": "0",
+          "noms": [
+            { "langue": "en", "text": "Role Playing Game" },
+            { "langue": "fr", "text": "Jeu de rôle" }
+          ]
+        }
+      ],
+      "familles": [
+        { "id": "88", "noms": [{ "langue": "en", "text": "Golden Sun" }] }
+      ],
+      "rom": {
+        "romcrc": "ABCD1234",
+        "romregions": "us,eu",
+        "romlangues": "en,fr,de"
+      },
+      "medias": []
+    }
+  }
+}
