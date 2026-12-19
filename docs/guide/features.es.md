@@ -171,6 +171,31 @@ encima. El arte que eliges en la galería lo guarda la biblioteca, marcado como
 su ficha y su arte, en solo lectura. MobyGames no está incluido (ver [la nota
 legal](../09-legal/igdb-mobygames.md)).
 
+**Colecciones.** Agrupa los juegos como quieras. Una colección es una
+etiqueta, nunca una copia: un juego puede estar en todas las que quieras y sus
+archivos no se mueven. Añade juegos desde el menú de un juego, desde la barra
+de selección (⌘/Ctrl-clic o Mayús-clic en varios y «Añadir a colección…») o
+arrastrándolos a una colección del lateral. Todo se puede deshacer.
+**Favoritos** (la estrella de la portada o de la ficha) y **Ocultos** vienen
+con cada biblioteca; los ocultos salen de todas las vistas, la búsqueda y los
+recuentos hasta que activas «Mostrar ocultos» en Opciones de vista o abres
+Ocultos. Una **colección inteligente** es un filtro guardado: sistema, género,
+región, idioma, año, ubicación, jugadores, arte que falta o favorito, con «o»
+dentro de un campo y «no es», y el número de juegos en vivo mientras la
+editas. «Guardar este filtro como colección» convierte los filtros activos en
+una. Cada colección tiene su propio orden y las manuales se pueden ordenar a
+mano. Los juegos de un disco desconectado siguen en sus colecciones, en gris.
+Las colecciones se exportan en JSON de Coverly, como colección propia de ES-DE
+o como lista de RetroArch, y se importan con una vista previa que dice cómo se
+encontró cada juego. Los favoritos de RetroArch y ES-DE se pueden importar a
+Favoritos.
+
+**La Vitrina.** Una vista de toda la biblioteca en estantes: «Añadidos
+recientemente», «Favoritos», «Sin portada» y uno por cada colección fijada.
+Añade, quita y reordena estantes, cada uno con su orden. Cuando el juego más
+reciente del primer estante tiene fondo, abre la página con su logo encima.
+Fijar una colección la pone en el lateral y en la Vitrina.
+
 **Iconos de sistema.** Cada nombre de sistema en la app lleva su icono al lado:
 una silueta sencilla del hardware (del tema Monochrome de RetroArch,
 CC BY 4.0) o una etiqueta corta cuando no hay un dibujo neutro.

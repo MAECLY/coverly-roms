@@ -45,6 +45,14 @@ coverly library game edit --game GAME_ID --field developer --value "Estudio" # t
 coverly library game edit --game GAME_ID --field developer --revert          # vuelve a la fuente
 coverly library game ids --game GAME_ID --set wikidata=Q42                   # corrige un id externo
 coverly library game refresh --game GAME_ID --offline                        # vuelve a reunir con datos locales
+coverly library collection create "De bolsillo"               # una colección manual
+coverly library collection add "De bolsillo" --location ID --path "gb/Tetris (World).gb"
+coverly library collection add @favorites --game GAME_ID      # @favorites y @hidden vienen de serie
+coverly library collection create "SNES" --rule '{"v":1,"all":[{"field":"system","in":["snes"]}]}'
+coverly library collection show "De bolsillo"                 # sus juegos, en su orden
+coverly library collection export "De bolsillo" --format esde --out ~/Desktop --rom-path /userdata/roms
+coverly library collection import --format retroarch ~/Desktop/De\ bolsillo.lpl          # vista previa: no escribe nada
+coverly library collection import --format retroarch ~/Desktop/De\ bolsillo.lpl --apply  # la importa
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```

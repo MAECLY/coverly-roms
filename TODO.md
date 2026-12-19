@@ -719,21 +719,21 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
 
 Base:
 
-- [ ] Llevar el id estable del juego (`games.id`) a la interfaz, para que una colección no pierda juegos al volver a escanear, mover o cambiar de disco.
-- [ ] Colecciones manuales: crear, renombrar y borrar con deshacer; color o icono. Añadir desde el menú contextual, desde la selección múltiple («Añadir a colección…» con búsqueda y «Nueva colección…») y arrastrando al lateral.
-- [ ] Colecciones del sistema: **Favoritos** (estrella en la portada y en la ficha) y **Ocultos** (fuera de todas las vistas salvo con «Mostrar ocultos»). No se pueden borrar.
-- [ ] Colecciones inteligentes = un filtro guardado: sistema, género, región, idioma, año, ubicación, jugadores, arte que falta, favorito, estado del jugador (cuando exista). «Y» entre campos, «O» dentro de un campo y «no es», con el número de juegos en vivo mientras se edita. «Guardar este filtro como colección» desde la barra de filtros y «Convertir en manual».
-- [ ] Pestaña «Colecciones» en el lateral y una cuadrícula con todas las colecciones (mosaico de portadas o una portada elegida, número de juegos, icono en las inteligentes).
-- [ ] Agrupar por colección en las vistas que agrupan, con un grupo «Sin colección».
-- [ ] Orden propio por colección (nombre, sistema, año, añadido, última partida o manual); el orden manual, solo en las manuales.
+- [x] Llevar el id estable del juego (`games.id`) a la interfaz, para que una colección no pierda juegos al volver a escanear, mover o cambiar de disco. (PR #PRNUM)
+- [x] Colecciones manuales: crear, renombrar y borrar con deshacer; color o icono. Añadir desde el menú contextual, desde la selección múltiple («Añadir a colección…» con búsqueda y «Nueva colección…») y arrastrando al lateral. (PR #PRNUM)
+- [x] Colecciones del sistema: **Favoritos** (estrella en la portada y en la ficha) y **Ocultos** (fuera de todas las vistas salvo con «Mostrar ocultos»). No se pueden borrar. (PR #PRNUM)
+- [x] Colecciones inteligentes = un filtro guardado: sistema, género, región, idioma, año, ubicación, jugadores, arte que falta, favorito, estado del jugador (cuando exista). «Y» entre campos, «O» dentro de un campo y «no es», con el número de juegos en vivo mientras se edita. «Guardar este filtro como colección» desde la barra de filtros y «Convertir en manual». «Estado del jugador» espera a que exista. (PR #PRNUM)
+- [x] Pestaña «Colecciones» en el lateral y una cuadrícula con todas las colecciones (mosaico de portadas o una portada elegida, número de juegos, icono en las inteligentes). (PR #PRNUM)
+- [x] Agrupar por colección en las vistas que agrupan, con un grupo «Sin colección». (PR #PRNUM)
+- [x] Orden propio por colección (nombre, sistema, año, añadido, última partida o manual); el orden manual, solo en las manuales. «Última partida» espera al estado del jugador. (PR #PRNUM)
 
 Vitrina (vista general de la biblioteca):
 
-- [ ] Un modo de la biblioteca con estantes: «Añadidos recientemente», «Favoritos», «Sin portada» y uno por cada colección fijada; «Seguir jugando» cuando haya estado del jugador. Añadir, quitar y reordenar estantes, cada uno con su orden. Reutiliza la vista «Estantes» y el arte ancho, el fondo y el logo de la tanda B.
-- [ ] Fijar una colección en el lateral.
+- [x] Un modo de la biblioteca con estantes: «Añadidos recientemente», «Favoritos», «Sin portada» y uno por cada colección fijada; «Seguir jugando» cuando haya estado del jugador. Añadir, quitar y reordenar estantes, cada uno con su orden. Reutiliza la vista «Estantes» y el arte ancho, el fondo y el logo de la tanda B. «Seguir jugando» espera al estado del jugador. (PR #PRNUM)
+- [x] Fijar una colección en el lateral. (PR #PRNUM)
 - [ ] Carpetas de colecciones, de un solo nivel, solo para agruparlas.
-- [ ] Exportar e importar colecciones: JSON (por id y hash, avisando de lo que no encuentre) y, para frontends, colecciones propias de ES-DE y listas `.lpl` de RetroArch (enlaza con §6).
-- [ ] Importar favoritos de RetroArch y ES-DE a Favoritos, con vista previa y nunca solo.
+- [x] Exportar e importar colecciones: JSON (por id y hash, avisando de lo que no encuentre) y, para frontends, colecciones propias de ES-DE y listas `.lpl` de RetroArch (enlaza con §6). (PR #PRNUM)
+- [x] Importar favoritos de RetroArch y ES-DE a Favoritos, con vista previa y nunca solo. (PR #PRNUM)
 
 Más adelante:
 

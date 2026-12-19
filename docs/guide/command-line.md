@@ -43,6 +43,14 @@ coverly library game edit --game GAME_ID --field developer --value "Studio"   # 
 coverly library game edit --game GAME_ID --field developer --revert          # back to the source
 coverly library game ids --game GAME_ID --set wikidata=Q42                   # correct an external id
 coverly library game refresh --game GAME_ID --offline                        # gather again from local data
+coverly library collection create "Handheld"                  # a manual collection
+coverly library collection add "Handheld" --location ID --path "gb/Tetris (World).gb"
+coverly library collection add @favorites --game GAME_ID      # @favorites and @hidden are built in
+coverly library collection create "SNES" --rule '{"v":1,"all":[{"field":"system","in":["snes"]}]}'
+coverly library collection show "Handheld"                    # its games, in its order
+coverly library collection export "Handheld" --format esde --out ~/Desktop --rom-path /userdata/roms
+coverly library collection import --format retroarch ~/Desktop/Handheld.lpl           # preview: nothing is written
+coverly library collection import --format retroarch ~/Desktop/Handheld.lpl --apply   # import it
 coverly undo --list
 coverly undo                                  # undo the last job
 ```
