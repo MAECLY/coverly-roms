@@ -104,7 +104,8 @@ pub(crate) struct EditArgs {
 pub(crate) struct IdsArgs {
     #[command(flatten)]
     select: GameSelect,
-    /// KIND=VALUE (repeatable); an empty VALUE means «no id».
+    /// KIND=VALUE (repeatable); an empty VALUE means «no id» (not for
+    /// steamgriddb: revert it instead).
     #[arg(long = "set", value_name = "KIND=VALUE")]
     set: Vec<String>,
     /// Back to the sources' id of KIND (repeatable).
