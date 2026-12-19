@@ -222,6 +222,18 @@ impl LibraryGroup {
     }
 }
 
+/// How backgrounds fit their slot (Ajustes › Arte › Fondos).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BackgroundFit {
+    /// «Completos (encajar)»: the whole image, contained in the box.
+    #[default]
+    #[serde(rename = "contain")]
+    Contain,
+    /// «Recortar a 16:9»: the centre of the image at 16:9.
+    #[serde(rename = "crop-16x9")]
+    Crop16x9,
+}
+
 /// A box an image must fit in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaxSize {
@@ -241,6 +253,8 @@ pub struct ArtSettings {
     pub max_size: BTreeMap<String, MaxSize>,
     /// Off: images are stretched to exactly the box.
     pub keep_aspect: bool,
+    /// How backgrounds are shown and written (contain or a 16:9 crop).
+    pub backgrounds: BackgroundFit,
     /// 1–100.
     pub jpeg_quality: u8,
     pub overwrite: OverwriteSetting,
@@ -256,6 +270,7 @@ impl Default for ArtSettings {
             output_format: OutputFormat::Profile,
             max_size: BTreeMap::new(),
             keep_aspect: true,
+            backgrounds: BackgroundFit::Contain,
             jpeg_quality: 90,
             overwrite: OverwriteSetting::Never,
         }

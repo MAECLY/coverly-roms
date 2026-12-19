@@ -93,6 +93,9 @@ pub struct ApplyOptions {
     pub concurrency: usize,
     pub image_limits: ImageLimits,
     pub fit: Fit,
+    /// The fit of background slots (contain or a 16:9 crop); logos and
+    /// icons are always contained whatever `fit` says (D7).
+    pub background_fit: Fit,
     pub jpeg_quality: u8,
     /// How many alternatives are tried after the chosen candidate fails.
     pub max_alternatives: usize,
@@ -123,6 +126,7 @@ impl Default for ApplyOptions {
             concurrency: 4,
             image_limits: ImageLimits::default(),
             fit: Fit::Contain,
+            background_fit: Fit::Contain,
             jpeg_quality: 90,
             max_alternatives: 2,
             resume_job: None,
@@ -660,7 +664,8 @@ impl Ctx<'_, '_> {
                 format!("profile {} has no {:?} slot", self.profile.id, item.media),
             );
         };
-        let spec = OutputSpec::for_slot(slot, self.opts.fit, self.opts.jpeg_quality);
+        let fit = crate::image::fit_for_media(self.opts.fit, self.opts.background_fit, item.media);
+        let spec = OutputSpec::for_slot(slot, fit, self.opts.jpeg_quality);
         let mut last = (
             ItemErrorKind::NoArt,
             "no candidate could be fetched".to_string(),

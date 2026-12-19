@@ -204,6 +204,12 @@
         "ask": "Ask every time",
         "backup": "Replace it (with a backup)"
       },
+      "backgrounds": "Backgrounds",
+      "backgroundsHint": "How they show in the game panel and how they are written to background folders (fanart, splash). The original image is always kept whole.",
+      "backgroundFits": {
+        "contain": "Whole (fit)",
+        "crop-16x9": "Crop to 16:9"
+      },
       "maxSize": "Largest image per layout",
       "maxSizeHint": "Leave empty to use the layout's own limit.",
       "profile": "Layout",

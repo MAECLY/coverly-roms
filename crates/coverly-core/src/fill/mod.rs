@@ -295,6 +295,8 @@ pub fn clean_query(q: &str) -> Result<String, ArtError> {
 #[derive(Clone, Copy, Debug)]
 pub struct ManualOptions {
     pub fit: Fit,
+    /// The fit of background slots (contain or a 16:9 crop).
+    pub background_fit: Fit,
     pub jpeg_quality: u8,
     pub keep_jobs: usize,
     /// Days organise journals are kept beyond `keep_jobs`.
@@ -305,6 +307,7 @@ impl Default for ManualOptions {
     fn default() -> Self {
         ManualOptions {
             fit: Fit::Contain,
+            background_fit: Fit::Contain,
             jpeg_quality: 90,
             keep_jobs: KEEP_JOBS,
             keep_organize_days: KEEP_ORGANIZE_DAYS,
@@ -912,7 +915,8 @@ pub fn write_local_image(
     data_dir: &Path,
     opts: &ManualOptions,
 ) -> Result<(Option<String>, WriteOutcome), ArtError> {
-    let spec = spec_for(profile, media, opts.fit, opts.jpeg_quality)?;
+    let fit = crate::image::fit_for_media(opts.fit, opts.background_fit, media);
+    let spec = spec_for(profile, media, fit, opts.jpeg_quality)?;
     let img = process_image(bytes, &spec, &ImageLimits::default())?;
     precheck(root, target)?;
     let mut writer = Writer::begin(root, data_dir)?;

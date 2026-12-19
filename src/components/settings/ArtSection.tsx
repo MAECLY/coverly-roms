@@ -8,6 +8,7 @@ import { NativeSelect } from '@/components/ui/select';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import {
+  type BackgroundFit,
   MEDIA,
   type Media,
   type OutputFormat,
@@ -282,6 +283,40 @@ export function ArtSection() {
                 <RadioGroupItem id={rid} value={o} />
                 <Label htmlFor={rid} className="font-normal">
                   {t(`settings.art.overwrites.${o}`)}
+                </Label>
+              </div>
+            );
+          })}
+        </RadioGroup>
+      </fieldset>
+      <fieldset className="m-0 border-0 p-0">
+        <legend id="art-backgrounds-legend" className={legendClass}>
+          {t('settings.art.backgrounds')}
+        </legend>
+        <p
+          id="art-backgrounds-hint"
+          className={`${hintText} mb-1.5 max-w-[65ch]`}
+        >
+          {t('settings.art.backgroundsHint')}
+        </p>
+        <RadioGroup
+          name="backgrounds"
+          aria-labelledby="art-backgrounds-legend"
+          aria-describedby="art-backgrounds-hint"
+          value={art.backgrounds}
+          onValueChange={(b) =>
+            void update({ art: { backgrounds: b as BackgroundFit } })
+          }
+        >
+          {(
+            ['contain', 'crop-16x9'] as const satisfies readonly BackgroundFit[]
+          ).map((b) => {
+            const rid = settingId(`art.backgrounds.${b}`);
+            return (
+              <div key={b} className="flex items-center gap-2.5">
+                <RadioGroupItem id={rid} value={b} />
+                <Label htmlFor={rid} className="font-normal">
+                  {t(`settings.art.backgroundFits.${b}`)}
                 </Label>
               </div>
             );

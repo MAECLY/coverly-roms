@@ -104,6 +104,26 @@ describe('PanelHero', () => {
     );
   });
 
+  it('crop_setting_shows_the_band_at_16_9', () => {
+    const e = entry({ background: 'present' });
+    const a = render(<PanelHero generation={1} entry={e} />);
+    expect(a.container.querySelector('.drawer-hero')).not.toHaveAttribute(
+      'data-fit',
+    );
+    a.unmount();
+    useSettingsStore.setState({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        art: { ...DEFAULT_SETTINGS.art, backgrounds: 'crop-16x9' },
+      },
+    });
+    const b = render(<PanelHero generation={1} entry={e} />);
+    expect(b.container.querySelector('.drawer-hero')).toHaveAttribute(
+      'data-fit',
+      'crop-16x9',
+    );
+  });
+
   it('heading_order_unchanged', () => {
     const { container } = render(
       <PanelHero

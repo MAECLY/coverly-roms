@@ -2303,6 +2303,10 @@ time {
   background: color-mix(in srgb, var(--cr-text) 6%, var(--cr-surface));
 }
 
+.drawer-hero[data-fit='crop-16x9'] {
+  aspect-ratio: 16 / 9;
+}
+
 .drawer-hero__bg {
   display: block;
   width: 100%;

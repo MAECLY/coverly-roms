@@ -279,6 +279,18 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     label: 'settings.art.overwrites.backup',
     hint: 'settings.art.overwrite',
   },
+  {
+    id: 'setting-art-backgrounds-contain',
+    section: 'art',
+    label: 'settings.art.backgroundFits.contain',
+    hint: 'settings.art.backgrounds',
+  },
+  {
+    id: 'setting-art-backgrounds-crop-16x9',
+    section: 'art',
+    label: 'settings.art.backgroundFits.crop-16x9',
+    hint: 'settings.art.backgrounds',
+  },
   // Coincidencias
   {
     id: 'setting-matching-strategy-rom-region',

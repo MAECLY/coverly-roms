@@ -699,6 +699,8 @@ export type LanguageChoice = 'auto' | 'en' | 'es';
 export type ThemeChoice = 'system' | 'light' | 'dark';
 export type UpdateChannel = 'stable' | 'beta';
 export type OverwriteSetting = 'never' | 'ask' | 'backup';
+/** How backgrounds are shown and written (Ajustes › Arte › Fondos). */
+export type BackgroundFit = 'contain' | 'crop-16x9';
 export type OutputFormat = 'profile' | 'png' | 'jpg';
 export type ProxyChoice = 'system' | 'env' | 'manual';
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
@@ -800,6 +802,7 @@ export interface Settings {
     output_format: OutputFormat;
     max_size: Record<string, MaxSize>;
     keep_aspect: boolean;
+    backgrounds: BackgroundFit;
     jpeg_quality: number;
     overwrite: OverwriteSetting;
   };

@@ -10,8 +10,8 @@ const shown = (entry: EntryView, media: 'background' | 'logo') => {
 };
 
 /**
- * The panel header band (art slots D21): the game's background at 3:1 with
- * its logo bottom-left. Decorative (`aria-hidden`): the heading below stays
+ * The panel header band (art slots D21): the game's background at 3:1 (or
+ * 16:9 when backgrounds are cropped) with its logo bottom-left. Decorative (`aria-hidden`): the heading below stays
  * the first heading and screen readers hear nothing new. No background, no
  * band; a scrim only sits behind a logo.
  */
@@ -26,6 +26,11 @@ export function PanelHero({
   const hasLogo = shown(entry, 'logo');
   const animatedOn = useSettingsStore(
     (s) => s.settings?.sources.steamgriddb.animated ?? false,
+  );
+  // «Recortar a 16:9» shows the centre of the background at 16:9, like the
+  // file written to a 16:9 folder; the cached original stays whole.
+  const crop = useSettingsStore(
+    (s) => s.settings?.art.backgrounds === 'crop-16x9',
   );
   const reduce = useReducedMotion();
   // An animated background moves only with animated art on and motion
@@ -52,6 +57,7 @@ export function PanelHero({
       aria-hidden="true"
       data-panel-section="hero"
       data-motion={still ? 'still' : 'play'}
+      data-fit={crop ? 'crop-16x9' : undefined}
       data-logo={hasLogo || undefined}
     >
       {background && (

@@ -13,7 +13,9 @@ use crate::profiles::{ImageFormat, Media, Profile};
 use crate::scan::ScanOptions;
 use crate::write::OverwritePolicy;
 
-use super::model::{OutputFormat, OverwriteSetting, ProxyChoice, Settings, MAX_REVISION_ROOTS};
+use super::model::{
+    BackgroundFit, OutputFormat, OverwriteSetting, ProxyChoice, Settings, MAX_REVISION_ROOTS,
+};
 
 /// `template` with its image extension (any case: `.png`, `.JPG`,
 /// `.Jpeg`) set to `format`'s lowercase one.
@@ -158,13 +160,20 @@ impl Settings {
         }
     }
 
-    /// How images of `media` fit the slot box: backgrounds, logos and icons
-    /// are never stretched (D7), the rest follow "keep aspect".
-    pub fn fit_for(&self, media: Media) -> Fit {
-        match media {
-            Media::Background | Media::Logo | Media::Icon => Fit::Contain,
-            _ => self.fit(),
+    /// How backgrounds fit their slot: contained (default) or cropped to
+    /// 16:9 (art follow-ups, item 4). Never stretched (D7).
+    pub fn background_fit(&self) -> Fit {
+        match self.art.backgrounds {
+            BackgroundFit::Contain => Fit::Contain,
+            BackgroundFit::Crop16x9 => Fit::Crop { w: 16, h: 9 },
         }
+    }
+
+    /// How images of `media` fit the slot box: backgrounds follow
+    /// [`Self::background_fit`], logos and icons are never stretched (D7),
+    /// the rest follow "keep aspect".
+    pub fn fit_for(&self, media: Media) -> Fit {
+        crate::image::fit_for_media(self.fit(), self.background_fit(), media)
     }
 
     /// The overwrite policy inside a job (D25: `ask` is asked before the
@@ -199,6 +208,7 @@ impl Settings {
             overwrite: self.overwrite_policy(),
             concurrency: self.network.concurrency.clamp(1, 6) as usize,
             fit: self.fit(),
+            background_fit: self.background_fit(),
             jpeg_quality: self.art.jpeg_quality.clamp(1, 100),
             keep_jobs: self.safety.undo_depth.max(1) as usize,
             keep_organize_days: self.organize.keep_organize_journals_days.max(1),
@@ -213,6 +223,7 @@ impl Settings {
     pub fn manual_options(&self) -> ManualOptions {
         ManualOptions {
             fit: self.fit(),
+            background_fit: self.background_fit(),
             jpeg_quality: self.art.jpeg_quality.clamp(1, 100),
             keep_jobs: self.safety.undo_depth.max(1) as usize,
             keep_organize_days: self.organize.keep_organize_journals_days.max(1),

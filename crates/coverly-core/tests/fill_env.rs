@@ -1161,3 +1161,44 @@ fn the_gallery_gets_an_animated_original_as_served() {
     };
     assert!(w.env().animated_original(&flat).unwrap().is_none());
 }
+
+#[test]
+fn backgrounds_are_written_whole_or_cropped_to_16_9_and_logos_never_stretch() {
+    // Art follow-ups, item 4: «Fondos» decides what a background slot
+    // gets (the source image itself is never changed); with "keep aspect"
+    // off, logos still keep theirs (D7).
+    use coverly_core::image::Fit;
+    let w = world();
+    let profile = common::profile("esde");
+    let bg = w.lib.path().join("downloaded_media/gba/fanart/Sun.png");
+    let hero = png_bytes(1920, 620);
+    let whole = ManualOptions {
+        fit: Fit::Stretch,
+        ..ManualOptions::default()
+    };
+    let write = |media, target: &Path, bytes: &[u8], opts: &ManualOptions| {
+        write_local_image(
+            w.lib.path(),
+            &profile,
+            &no_rom(),
+            media,
+            target,
+            bytes,
+            w.data.path(),
+            opts,
+        )
+        .unwrap();
+        probe_dimensions(&fs::read(target).unwrap()).unwrap()
+    };
+    assert_eq!(write(Media::Background, &bg, &hero, &whole), (1920, 620));
+    let cropped = ManualOptions {
+        background_fit: Fit::Crop { w: 16, h: 9 },
+        ..whole
+    };
+    assert_eq!(write(Media::Background, &bg, &hero, &cropped), (1102, 620));
+    let logo = w.lib.path().join("downloaded_media/gba/marquees/Sun.png");
+    assert_eq!(
+        write(Media::Logo, &logo, &png_bytes(1600, 400), &cropped),
+        (800, 200)
+    );
+}

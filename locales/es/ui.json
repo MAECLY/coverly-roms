@@ -204,6 +204,12 @@
         "ask": "Preguntar cada vez",
         "backup": "Sustituirlo (con copia de seguridad)"
       },
+      "backgrounds": "Fondos",
+      "backgroundsHint": "Cómo se ven en la ficha y cómo se escriben en las carpetas de fondo (fanart, splash). La imagen original se guarda entera.",
+      "backgroundFits": {
+        "contain": "Completos (encajar)",
+        "crop-16x9": "Recortar a 16:9"
+      },
       "maxSize": "Imagen más grande por estructura",
       "maxSizeHint": "Déjalo vacío para usar el límite propio de la estructura.",
       "profile": "Estructura",

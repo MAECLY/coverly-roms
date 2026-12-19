@@ -125,3 +125,83 @@ fn output_spec_from_the_anbernic_slot() {
     let s = OutputSpec::for_slot(p.slot(Media::Cover).unwrap(), Fit::Contain, 90);
     assert_eq!((s.format, s.max_size), (ImageFormat::Png, Some((250, 360))));
 }
+
+#[test]
+fn crop_cuts_the_centre_to_the_ratio_then_fits_the_box() {
+    // A 3:1 hero (1920x620) cropped to 16:9 keeps the full height and the
+    // centre 1102 px; it is never upscaled to the 1920x1080 box.
+    let crop = Fit::Crop { w: 16, h: 9 };
+    let hero = OutputSpec {
+        format: ImageFormat::Png,
+        max_size: Some((1920, 1080)),
+        fit: crop,
+        jpeg_quality: 90,
+    };
+    let out = process_image(&png_bytes(1920, 620), &hero, &ImageLimits::default()).unwrap();
+    assert_eq!((out.width, out.height), (1102, 620));
+    // A 4K hero is cropped, then shrunk into the box.
+    let out = process_image(&png_bytes(3840, 1240), &hero, &ImageLimits::default()).unwrap();
+    assert_eq!((out.width, out.height), (1920, 1080));
+    // Taller than 16:9: the centre rows are kept.
+    let out = process_image(&png_bytes(1600, 1600), &hero, &ImageLimits::default()).unwrap();
+    assert_eq!((out.width, out.height), (1600, 900));
+    // Already 16:9: untouched; no box: only the crop.
+    let out = process_image(&png_bytes(1280, 720), &hero, &ImageLimits::default()).unwrap();
+    assert_eq!((out.width, out.height), (1280, 720));
+    let free = OutputSpec {
+        max_size: None,
+        ..hero
+    };
+    let out = process_image(&png_bytes(900, 300), &free, &ImageLimits::default()).unwrap();
+    assert_eq!((out.width, out.height), (533, 300));
+}
+
+#[test]
+fn crop_keeps_the_middle_of_the_image() {
+    // Left third red, middle green, right third blue: a 16:9 crop of a
+    // 3:1 image shows only green at its edges' middle.
+    use image::{ImageBuffer, Rgba};
+    let img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_fn(300, 100, |x, _| {
+        if x < 100 {
+            Rgba([255, 0, 0, 255])
+        } else if x < 200 {
+            Rgba([0, 255, 0, 255])
+        } else {
+            Rgba([0, 0, 255, 255])
+        }
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let out = process_image(
+        bytes.get_ref(),
+        &OutputSpec {
+            format: ImageFormat::Png,
+            max_size: None,
+            fit: Fit::Crop { w: 1, h: 1 },
+            jpeg_quality: 90,
+        },
+        &ImageLimits::default(),
+    )
+    .unwrap();
+    assert_eq!((out.width, out.height), (100, 100));
+    let back = image::load_from_memory(&out.bytes).unwrap().to_rgba8();
+    assert_eq!(back.get_pixel(0, 50), &Rgba([0, 255, 0, 255]));
+    assert_eq!(back.get_pixel(99, 50), &Rgba([0, 255, 0, 255]));
+}
+
+#[test]
+fn fit_for_media_follows_the_slot_kind() {
+    use coverly_core::image::fit_for_media;
+    let crop = Fit::Crop { w: 16, h: 9 };
+    assert_eq!(fit_for_media(Fit::Stretch, crop, Media::Background), crop);
+    assert_eq!(
+        fit_for_media(Fit::Stretch, Fit::Contain, Media::Background),
+        Fit::Contain
+    );
+    for m in [Media::Logo, Media::Icon] {
+        assert_eq!(fit_for_media(Fit::Stretch, crop, m), Fit::Contain);
+    }
+    for m in [Media::Cover, Media::CoverWide, Media::Screenshot] {
+        assert_eq!(fit_for_media(Fit::Stretch, crop, m), Fit::Stretch);
+    }
+}

@@ -110,6 +110,7 @@
       "output_format": "profile",
       "max_size": {},
       "keep_aspect": true,
+      "backgrounds": "contain",
       "jpeg_quality": 90,
       "overwrite": "never"
     },

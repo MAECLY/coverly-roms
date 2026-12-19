@@ -10,7 +10,7 @@ use ::image::imageops::FilterType;
 use ::image::{DynamicImage, ImageFormat as Codec, ImageReader, Limits, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-use crate::profiles::{ImageFormat, MediaSlot};
+use crate::profiles::{ImageFormat, Media, MediaSlot};
 
 /// Bounds applied to every downloaded image before and while decoding.
 #[derive(Clone, Copy, Debug)]
@@ -44,6 +44,44 @@ pub enum Fit {
     Pad { rgba: [u8; 4] },
     /// Resize to exactly the box, ignoring the aspect ratio ("keep aspect" off).
     Stretch,
+    /// Cut the centre of the image to the `w:h` ratio, then contain
+    /// («Recortar a 16:9» for backgrounds). The source image is untouched:
+    /// only what is written is cropped.
+    Crop { w: u32, h: u32 },
+}
+
+/// The fit of a slot of `media`: backgrounds take `background` (contain
+/// or a 16:9 crop), logos and icons are always contained (they carry
+/// transparency and must never be stretched, art slots spec D7), the rest
+/// follow `fit` ("keep aspect").
+pub fn fit_for_media(fit: Fit, background: Fit, media: Media) -> Fit {
+    match media {
+        Media::Background => background,
+        Media::Logo | Media::Icon => Fit::Contain,
+        _ => fit,
+    }
+}
+
+/// The centred `(x, y, width, height)` of a `w:h` crop of a `width` ×
+/// `height` image (the whole image when the ratio is degenerate).
+fn crop_rect(width: u32, height: u32, w: u32, h: u32) -> (u32, u32, u32, u32) {
+    if w == 0 || h == 0 {
+        return (0, 0, width, height);
+    }
+    let (iw, ih, rw, rh) = (
+        u64::from(width),
+        u64::from(height),
+        u64::from(w),
+        u64::from(h),
+    );
+    if iw * rh > ih * rw {
+        // Wider than the ratio: keep the full height.
+        let cw = (ih * rw / rh).clamp(1, iw) as u32;
+        ((width - cw) / 2, 0, cw, height)
+    } else {
+        let ch = (iw * rh / rw).clamp(1, ih) as u32;
+        (0, (height - ch) / 2, width, ch)
+    }
 }
 
 /// What the re-encoded image must look like.
@@ -148,6 +186,12 @@ pub fn process_image(
         },
         other => ImageError::Decode(other.to_string()),
     })?;
+    if let Fit::Crop { w, h } = spec.fit {
+        let (x, y, cw, ch) = crop_rect(img.width(), img.height(), w, h);
+        if (cw, ch) != (img.width(), img.height()) {
+            img = img.crop_imm(x, y, cw, ch);
+        }
+    }
     if let Some((mw, mh)) = spec.max_size {
         if mw == 0 || mh == 0 {
             return Err(ImageError::Encode(format!("empty target box {mw}x{mh}")));
