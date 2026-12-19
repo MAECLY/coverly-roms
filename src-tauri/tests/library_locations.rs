@@ -293,7 +293,8 @@ fn reconnect_at_a_new_mount_keeps_one_location() {
         .filter(|e| e.rel_path == "GBA/Delta (USA).gba")
         .count();
     assert_eq!(deltas, 1);
-    assert!(next.locations[2].path.ends_with("TinyExt 1/Arcade"));
+    // Compared as a path: Windows separates with `\\`.
+    assert!(Path::new(&next.locations[2].path).ends_with(Path::new("TinyExt 1").join("Arcade")));
 }
 
 #[test]
