@@ -444,6 +444,14 @@ Tanda A.2 (justo después de la A, antes de cualquier release):
 - [x] «Actualizar ruta» para una ubicación que no aparece por UUID. (Backend en #70; interfaz en PR #72: desde «Ubicaciones» en Inicio y desde el aviso del disco desconectado, comprueba una muestra de archivos y si es el mismo disco antes de cambiar nada; por debajo del 80 % no deja guardar y dice por qué.)
 - [x] Guía de primer uso con los dos caminos («Ya tengo juegos» / «Empiezo de cero»). (Comandos en #70; pantallas en PR #72: tres pasos, sistemas por familia con búsqueda, el árbol de la carpeta de un juego, «Deshacer las carpetas creadas», «Ahora no» recordado y «Ver la guía de primer uso» para volver a verla, en modo visita si ya hay biblioteca; un sistema vacío ofrece importar o arrastrar archivos. Nunca dice dónde conseguir juegos.)
 
+Seguimiento de A.2 (respuestas de Miguel del 2026-12-19, PR #74):
+
+- [x] «Reanudar» con un disco que vuelve en otro punto de montaje (`/Volumes/X` → `/Volumes/X 1`): comprueba sin escribir que es el mismo disco (UUID), una muestra de juegos en las mismas rutas relativas y una muestra de lo que el trabajo escribió con el mismo SHA-1; entonces reescribe el diario a la ruta nueva y sigue, y deshacer funciona allí. Si algo falla, nada cambia y sigue `location-moved`. (PR #74; probado con dos DMG y `hdiutil attach -mountpoint`. Solo rellenos: organizar y duplicados siguen igual.)
+- [x] Un relleno de una sola ubicación se niega si falta su carpeta; uno de varias se pausa en esa parte: sin cambios, documentado. (PR #74)
+- [x] Nombre del grupo de motores: investigados ES-DE, libretro, LaunchBox, Batocera, Knulli, RetroBat, muOS, Pegasus y Playnite ([`docs/02-research/engine-group-names.md`](docs/02-research/engine-group-names.md)); queda «Motores y consolas de fantasía», el que ya usaba el resto de la app. (PR #74)
+- [x] «Empiezo de cero» propone `Documentos/ROMs` (`Documents/ROMs`, con R mayúscula y s minúscula) en todos los sistemas; en Linux sin `$XDG_DOCUMENTS_DIR` era `~/ROMs`. (PR #74)
+- [x] Pestañas de la barra lateral en una fila a 1440 px (barra de 18rem desde 1280 px); más estrecho, las que no caben van a «Más» y la abierta siempre se queda en la fila. (PR #74)
+
 ### Qué suele tener una biblioteca para considerarse como tal
 
 Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingStarted/comparisonWithOtherSoftware.html), [LaunchBox](https://mundobytes.com/en/Organize-your-game-library-with-Launchbox-or-Playnite/), [RomM](https://github.com/rommapp/romm/) ([docs](https://docs.romm.app/4.9.2/)), ES-DE y Batocera. En común:
