@@ -477,6 +477,7 @@ export function createMockCollections(
         games,
         skipped_offline: offline,
         skipped_no_folder: 0,
+        renamed: 0,
       };
     },
     async previewCollectionImport(path, format) {

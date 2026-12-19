@@ -3728,6 +3728,7 @@ fn collections_samples() -> Value {
             games: 12,
             skipped_offline: 3,
             skipped_no_folder: 1,
+            renamed: 1,
         },
         "collection_errors": [
             IpcError::BadCollectionName,

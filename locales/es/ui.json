@@ -2971,6 +2971,7 @@
     "doneOne": "Exportado 1 juego",
     "skipped": "{skipped} sin exportar porque su disco no está conectado",
     "noFolder": "{count} sin exportar porque ES-DE no tiene carpeta para su sistema",
+    "renamed": "Ya había un archivo con ese nombre: se ha dejado como estaba y la exportación lleva un número.",
     "close": "Hecho",
     "romPathHint": {
       "esde": "Se escribe delante de cada ruta. Vacío: %ROMPATH%, la carpeta de ROMs de ES-DE.",

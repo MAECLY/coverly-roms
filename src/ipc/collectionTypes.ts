@@ -182,6 +182,8 @@ export interface ExportReportView {
   games: number;
   skipped_offline: number;
   skipped_no_folder: number;
+  /** Files written as «name (2).ext» because «name.ext» was there. */
+  renamed: number;
 }
 
 export interface ShelfInput {

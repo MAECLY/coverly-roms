@@ -2998,7 +2998,13 @@ describe('collections (tanda 3.3 §7.1)', () => {
     expect(preview.collections[0]!.final_name).toBe('RPG (2)');
     const report = sample.export_report as unknown as ExportReportView;
     expect(Object.keys(report).sort()).toEqual(
-      ['files', 'games', 'skipped_offline', 'skipped_no_folder'].sort(),
+      [
+        'files',
+        'games',
+        'skipped_offline',
+        'skipped_no_folder',
+        'renamed',
+      ].sort(),
     );
   });
 

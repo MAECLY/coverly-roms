@@ -113,6 +113,11 @@ export function ExportDialog({
                   })}
                 </p>
               )}
+              {report.renamed > 0 && (
+                <p className="m-0 text-cr-text-secondary">
+                  {t('export.renamed')}
+                </p>
+              )}
               {report.skipped_no_folder > 0 && (
                 <p className="m-0 text-cr-text-secondary">
                   {t('export.noFolder', {

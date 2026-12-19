@@ -157,6 +157,8 @@ pub struct ExportReportView {
     pub games: usize,
     pub skipped_offline: usize,
     pub skipped_no_folder: usize,
+    /// Files written as `name (n).ext` because `name.ext` was there.
+    pub renamed: usize,
 }
 
 impl From<ExportReport> for ExportReportView {
@@ -166,6 +168,7 @@ impl From<ExportReport> for ExportReportView {
             games: r.games,
             skipped_offline: r.skipped_offline,
             skipped_no_folder: r.skipped_no_folder,
+            renamed: r.renamed,
         }
     }
 }
@@ -537,7 +540,9 @@ impl AppState {
             &layout,
             &systems,
             &ResolvePrefs::default(),
-            false,
+            // Hidden is a view filter, not a membership change: an export
+            // (the JSON one is the backup) keeps hidden members.
+            true,
         )?;
         let locale = self.catalog_locale(&self.settings());
         let mut items = Vec::new();
@@ -573,6 +578,7 @@ impl AppState {
                 forbidden: &forbidden,
                 locations: &locations,
                 now: now_unix(),
+                overwrite: false,
             },
         )?;
         Ok(report.into())

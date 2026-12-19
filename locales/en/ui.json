@@ -2971,6 +2971,7 @@
     "doneOne": "Exported 1 game",
     "skipped": "{skipped} left out because their drive is not connected",
     "noFolder": "{count} left out because ES-DE has no folder for their system",
+    "renamed": "A file with that name was already there: it was left as it was and the export got a number.",
     "close": "Done",
     "romPathHint": {
       "esde": "Written before every path. Empty: %ROMPATH%, ES-DE's ROM folder.",
