@@ -1,0 +1,74 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 111580,
+      "score": 0,
+      "style": "custom",
+      "width": 512,
+      "height": 512,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/icon/7e12559901c64217bc473cdcd28d2e63.png",
+      "thumb": "https://cdn2.steamgriddb.com/icon_thumb/7e12559901c64217bc473cdcd28d2e63.png",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "SynergyPS3",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 2451,
+      "score": 0,
+      "style": "custom",
+      "width": 256,
+      "height": 256,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/icon/2dbf21633f03afcf882eaf10e4b5caca.png",
+      "thumb": "https://cdn2.steamgriddb.com/icon_thumb/2dbf21633f03afcf882eaf10e4b5caca.png",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Hexprian",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 43503,
+      "score": 0,
+      "style": "official",
+      "width": 256,
+      "height": 256,
+      "nsfw": false,
+      "humor": false,
+      "notes": "Easily Custom-Made Icon for Super Mario World (1990).",
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/icon/b0a5b62f84451f65fd79ef6c0c79738b.png",
+      "thumb": "https://cdn2.steamgriddb.com/icon_thumb/b0a5b62f84451f65fd79ef6c0c79738b.png",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Ezequiel223",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    }
+  ]
+}

@@ -538,6 +538,10 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         screenshot: png(
           '{root}/MUOS/info/catalogue/{system_id}/preview/{stem}.png',
         ),
+        background: boxed(
+          'background',
+          '{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png',
+        ),
       },
     },
     builtin: true,

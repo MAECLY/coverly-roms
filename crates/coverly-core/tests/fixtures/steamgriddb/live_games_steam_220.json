@@ -1,0 +1,20 @@
+{
+  "success": true,
+  "data": {
+    "id": 2254,
+    "name": "Half-Life 2",
+    "release_date": 1100592000,
+    "types": [
+      "steam",
+      "origin"
+    ],
+    "verified": true,
+    "external_platform_data": {
+      "steam": [
+        {
+          "id": "220"
+        }
+      ]
+    }
+  }
+}

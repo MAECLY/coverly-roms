@@ -12,7 +12,7 @@ override the detection, and build a custom profile for any other firmware.
 | `anbernic-stock` | Anbernic stock                       | `ROMS`      | cover in `<SYS>/Imgs/<stem>.png`                                                                              |
 | `garlicos`       | GarlicOS                             | `Roms`      | cover in `Imgs/`                                                                                              |
 | `onion`          | Onion OS                             | `Roms`      | cover in `Imgs/`                                                                                              |
-| `muos`           | muOS                                 | `ROMS`      | cover and screenshot in `MUOS/info/catalogue/<sys>/box` and `preview`                                         |
+| `muos`           | muOS                                 | `ROMS`      | cover, screenshot and background in `MUOS/info/catalogue/<sys>/box`, `preview` and `splash`                                       |
 | `minui`          | MinUI / NextUI                       | `Roms`      | cover in `.media/`                                                                                            |
 | `esde`           | ES-DE                                | `ROMs`      | cover, screenshot and title in `downloaded_media/<sys>/covers`, `screenshots` and `titlescreens`              |
 | `batocera`       | Batocera / Knulli / EmulationStation | `roms`      | cover, screenshot and title as `images/<stem>-image`, `-screenshot` and `-titleshot.png`, plus `gamelist.xml` |

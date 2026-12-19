@@ -130,6 +130,21 @@ describe('settings sections', () => {
     expect((await saved()).art.max_size['onion']).toBeUndefined();
   });
 
+  it('backgrounds_default_whole_and_can_be_cropped_to_16_9', async () => {
+    const panel = await open('art');
+    const group = within(panel).getByRole('radiogroup', {
+      name: 'Backgrounds',
+    });
+    expect(within(group).getByRole('radio', { name: 'Whole' })).toBeChecked();
+    expect(group).toHaveAccessibleDescription(
+      'Whole: the game panel shows the entire image and background folders (fanart, splash) get it uncropped. Cropped: both use its centre at 16:9. The original image is always kept whole.',
+    );
+    await userEvent.click(
+      within(group).getByRole('radio', { name: 'Cropped to 16:9 (centre)' }),
+    );
+    expect((await saved()).art.backgrounds).toBe('crop-16x9');
+  });
+
   it('eight_media_checkboxes_in_d1_order_with_hint', async () => {
     const panel = await open('art');
     const group = within(panel).getByRole('group', {

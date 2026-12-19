@@ -774,8 +774,9 @@ impl JobManager {
                 .map(|c| (*c).clone())
                 .ok_or_else(|| IpcError::BadRequest(format!("no candidate {candidate}")))?
         };
+        let opts = cfg.settings.manual_options();
         with_env(cfg, |env| {
-            Ok(env.candidate_image(&job.session.profile, &c)?.bytes)
+            Ok(env.candidate_image(&job.session.profile, &c, &opts)?.bytes)
         })
     }
 

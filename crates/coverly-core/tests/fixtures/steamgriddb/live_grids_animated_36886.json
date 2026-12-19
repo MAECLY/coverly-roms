@@ -1,0 +1,74 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 94046,
+      "score": 0,
+      "style": "alternate",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/1bb6ff4f6f52891ba537ccb13cab09af.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/1bb6ff4f6f52891ba537ccb13cab09af.webm",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Galaxy00",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 877378,
+      "score": 0,
+      "style": "alternate",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/webp",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/b324d2e5c5f0de4b8f09e97ed0d22ffb.webp",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/b324d2e5c5f0de4b8f09e97ed0d22ffb.webm",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Fishing Planet",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 877293,
+      "score": 0,
+      "style": "alternate",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/webp",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/8284c2a9820ee341a7c96a5cd1a68827.webp",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/8284c2a9820ee341a7c96a5cd1a68827.webm",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Fishing Planet",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    }
+  ]
+}

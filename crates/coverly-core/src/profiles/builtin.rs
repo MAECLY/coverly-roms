@@ -608,6 +608,12 @@ pub fn builtin_profiles() -> Vec<Profile> {
                         Media::Screenshot,
                         "{root}/MUOS/info/catalogue/{system_id}/preview/{stem}.png",
                     ),
+                    // muOS shows `splash/` full screen: the background slot
+                    // (art follow-ups, item 5).
+                    (
+                        Media::Background,
+                        "{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png",
+                    ),
                 ],
                 None,
             )
@@ -956,7 +962,10 @@ mod tests {
         for id in ["anbernic-stock", "garlicos", "onion", "minui"] {
             assert_eq!(keys(id), set(&[Media::Cover]), "{id}");
         }
-        assert_eq!(keys("muos"), set(&[Media::Cover, Media::Screenshot]));
+        assert_eq!(
+            keys("muos"),
+            set(&[Media::Cover, Media::Screenshot, Media::Background])
+        );
         let mut legacy_logo_bg = Media::LEGACY.to_vec();
         legacy_logo_bg.extend([Media::Logo, Media::Background]);
         assert_eq!(keys("esde"), set(&legacy_logo_bg));
@@ -1191,6 +1200,22 @@ mod tests {
             .unwrap()
             .template
             .contains("/preview/"));
+    }
+
+    #[test]
+    fn muos_background_is_the_catalogue_splash() {
+        // Miguel (art follow-ups, item 5): `splash/` holds the background.
+        // Flat like `box/` and `preview/` (muOS ignores subfolders there).
+        let p = profile("muos");
+        let slot = p.slot(Media::Background).unwrap();
+        assert_eq!(slot.max_size, Media::Background.default_box());
+        assert_eq!(
+            slot_path_in("muos", Media::Background, "Hacks"),
+            PathBuf::from("/sd/MUOS/info/catalogue/snes/splash/Zelda (USA).png")
+        );
+        for m in [Media::Title, Media::Logo, Media::Icon, Media::CoverWide] {
+            assert!(p.slot(m).is_none(), "{m:?}");
+        }
     }
 
     #[test]

@@ -243,14 +243,22 @@ fn a_steamgriddb_candidate_previews_without_the_key() {
     let none = SourceKeys::default();
     let img = w
         .env(&none)
-        .candidate_image(&common::profile("anbernic-stock"), &c)
+        .candidate_image(
+            &common::profile("anbernic-stock"),
+            &c,
+            &coverly_core::fill::ManualOptions::default(),
+        )
         .unwrap();
     assert!(!img.bytes.is_empty());
     let mut odd = c.clone();
     odd.source = "nope".into();
     assert!(matches!(
         w.env(&none)
-            .candidate_image(&common::profile("anbernic-stock"), &odd),
+            .candidate_image(
+                &common::profile("anbernic-stock"),
+                &odd,
+                &coverly_core::fill::ManualOptions::default(),
+            ),
         Err(ArtError::UnknownSource(s)) if s == "nope"
     ));
 }

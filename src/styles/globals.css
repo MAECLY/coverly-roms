@@ -2303,10 +2303,25 @@ time {
   background: color-mix(in srgb, var(--cr-text) 6%, var(--cr-surface));
 }
 
+/* «Enteros»: the band takes the image's own ratio (set once it loads,
+   never taller than 16:9) and the whole image shows, letterboxed on the
+   neutral backdrop when it is taller than that. */
+.drawer-hero[data-fit='contain'] {
+  aspect-ratio: var(--hero-ratio, 3);
+}
+
+.drawer-hero[data-fit='crop-16x9'] {
+  aspect-ratio: 16 / 9;
+}
+
 .drawer-hero__bg {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+}
+
+.drawer-hero[data-fit='crop-16x9'] .drawer-hero__bg {
   object-fit: cover;
 }
 

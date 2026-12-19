@@ -56,9 +56,11 @@ const MAX_AUTHOR_CHARS: usize = 64;
 // Keys carry the base and the request path (with the filters), so a
 // changed setting or server never reuses another answer. 3: games carry
 // `verified` and `release_date`; assets-1: every family, with thumbnails
-// and authors (art slots spec D24).
+// and authors (art slots spec D24); assets-2: each image keeps its place
+// in the answer (live check 2026-12-18: votes are always 0, so the API's
+// order is the only popularity left).
 const NS_SEARCH: &str = "sgdb-search-3";
-const NS_ASSETS: &str = "sgdb-assets-1";
+const NS_ASSETS: &str = "sgdb-assets-2";
 const NS_GAMES: &str = "sgdb-games-1";
 
 /// A SteamGridDB asset family (an API endpoint).
@@ -390,6 +392,10 @@ struct Grid {
     /// Asked with `types=animated` (set by Coverly, not the API).
     #[serde(default)]
     animated: bool,
+    /// Place in the API's answer (page × [`MAX_GRIDS`] + index; set by
+    /// Coverly): the tie-break after votes, which the live API sends as 0.
+    #[serde(default)]
+    pos: u32,
 }
 
 /// `author` as the API sends it (`{ name, steam64, avatar }`) or as the
@@ -405,6 +411,14 @@ fn author_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>,
 }
 
 impl Grid {
+    /// The votes a candidate shows: none when the answer has no vote at
+    /// all (live, 2026-12-18, every image says 0 up, 0 down, score 0), so
+    /// the gallery never prints «0 votes» on every tile.
+    fn shown_votes(&self) -> Option<Votes> {
+        let v = self.votes();
+        (v.up > 0 || v.down > 0).then_some(v)
+    }
+
     /// Up/down votes; an answer with only a net `score` reads as that.
     fn votes(&self) -> Votes {
         match (self.upvotes, self.downvotes, self.score) {
@@ -615,12 +629,19 @@ impl<'a> SteamGridDbSource<'a> {
         let Some(data) = self.get_data(&path)? else {
             return Ok(Vec::new());
         };
+        let first = u32::from(page) * (MAX_GRIDS as u32) * 4;
         let grids: Vec<Grid> = data
             .into_iter()
             .take(MAX_GRIDS * 4)
-            .filter_map(|v| serde_json::from_value::<Grid>(v).ok())
+            .enumerate()
+            .filter_map(|(i, v)| {
+                serde_json::from_value::<Grid>(v).ok().map(|g| Grid {
+                    animated,
+                    pos: first + i as u32,
+                    ..g
+                })
+            })
             .filter(|g| self.acceptable(family, g))
-            .map(|g| Grid { animated, ..g })
             .take(MAX_GRIDS)
             .collect();
         let _ = self.cache.put_json(NS_ASSETS, &key, &grids, None);
@@ -649,6 +670,19 @@ impl<'a> SteamGridDbSource<'a> {
         self.allowed_image_url(&g.url)
             && g.thumb.as_deref().is_none_or(|t| self.allowed_image_url(t))
             && family.mimes().contains(&g.mime.as_str())
+    }
+
+    /// A thumbnail the gallery can decode: on the allowed hosts and an
+    /// image file. Animated images come with a `.webm` thumbnail (live,
+    /// 2026-12-18), which is a video: dropped, so the original is used.
+    fn image_thumb(&self, t: &str) -> bool {
+        let path = t.split(['?', '#']).next().unwrap_or_default();
+        let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+        self.allowed_image_url(t)
+            && matches!(
+                ext.as_deref(),
+                Some("png" | "jpg" | "jpeg" | "webp" | "gif")
+            )
     }
 
     /// Image URLs only on steamgriddb.com over HTTPS, under a registered
@@ -710,10 +744,10 @@ impl<'a> SteamGridDbSource<'a> {
             regions: Vec::new(),
             kind,
             score,
-            votes: Some(g.votes()),
+            votes: g.shown_votes(),
             consensus: 0,
             origin: Some(origin.trim_end().to_string()),
-            thumb_url: g.thumb.clone().filter(|t| self.allowed_image_url(t)),
+            thumb_url: g.thumb.clone().filter(|t| self.image_thumb(t)),
             style,
             size: (g.width > 0 && g.height > 0).then_some((g.width, g.height)),
             animated: g.animated,
@@ -726,7 +760,8 @@ impl<'a> SteamGridDbSource<'a> {
     /// Images of one game in the slot's order (D11, D13): preferred
     /// styles first (in the user's order; others follow, never dropped),
     /// then net votes, the slot's preferred size, for logos the user's
-    /// languages (then English, then untagged), then id.
+    /// languages (then English, then untagged), static before animated,
+    /// then the API's own order, then id.
     fn rank(&self, family: SgdbFamily, media: Media, grids: &mut [Grid]) {
         let prefs = family.preferred(&self.cfg.styles);
         let style_rank = |g: &Grid| {
@@ -758,6 +793,7 @@ impl<'a> SteamGridDbSource<'a> {
                 .then(a.dimension_rank(media).cmp(&b.dimension_rank(media)))
                 .then(lang_rank(a).cmp(&lang_rank(b)))
                 .then(a.animated.cmp(&b.animated))
+                .then(a.pos.cmp(&b.pos))
                 .then(a.id.cmp(&b.id))
         });
     }

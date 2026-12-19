@@ -1,0 +1,47 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 36886,
+      "name": "Super Mario World",
+      "verified": true,
+      "types": [
+        "eshop"
+      ],
+      "release_date": 659145600
+    },
+    {
+      "id": 34527,
+      "name": "Super Mario World: Super Mario Advance 2",
+      "verified": true,
+      "types": [
+        "eshop"
+      ]
+    },
+    {
+      "id": 35346,
+      "name": "Super Mario World 2: Yoshi's Island",
+      "verified": true,
+      "types": [],
+      "release_date": 807580800
+    },
+    {
+      "id": 5342950,
+      "name": "Super Mario World: Call of Cthulhu",
+      "verified": true,
+      "types": []
+    },
+    {
+      "id": 5345262,
+      "name": "Super Mario World: The Secret of the 7 Golden Statues",
+      "verified": true,
+      "types": []
+    },
+    {
+      "id": 5345263,
+      "name": "Super Mario World: Return to Dinosaur Land",
+      "verified": true,
+      "types": []
+    }
+  ]
+}
