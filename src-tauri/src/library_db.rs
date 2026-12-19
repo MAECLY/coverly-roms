@@ -1171,12 +1171,11 @@ mod fresh_location_tests {
 
     #[test]
     fn linux_uses_the_xdg_documents_folder() {
-        let got = fresh_location(
-            Path::new("/home/ana"),
-            Some(PathBuf::from("/data/Docs")),
-            true,
-        );
-        assert_eq!(got, PathBuf::from("/data/Docs/ROMs"));
+        // Absolute on the host running the test (a `/data/Docs` is not
+        // absolute on Windows).
+        let docs = std::env::temp_dir().join("Docs");
+        let got = fresh_location(Path::new("/home/ana"), Some(docs.clone()), true);
+        assert_eq!(got, docs.join("ROMs"));
     }
 
     #[test]
