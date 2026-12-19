@@ -49,10 +49,13 @@ pub struct GameKeys {
     pub blocked_ids: Vec<GameIdKind>,
 }
 
+/// The ids a gather may use and the kinds the person blocked.
+pub type KnownIds = (Vec<(GameIdKind, String)>, Vec<GameIdKind>);
+
 /// The ids a gather may use from the stored rows: one per kind, the
 /// person's own value winning over any source's; a «no id» of the
 /// person's own blocks the kind (returned apart, its sources' ids dropped).
-pub fn known_ids(rows: &[super::store::ExtIdRow]) -> (Vec<(GameIdKind, String)>, Vec<GameIdKind>) {
+pub fn known_ids(rows: &[super::store::ExtIdRow]) -> KnownIds {
     let mut ids: Vec<(GameIdKind, String)> = Vec::new();
     let mut blocked = Vec::new();
     for r in rows.iter().filter(|r| r.source == SourceId::User) {

@@ -800,7 +800,7 @@ fn flat(g: &Gathered) -> Vec<FieldRow> {
 fn known_ids(
     db: &LibraryDb,
     game_id: &str,
-) -> Result<(Vec<(GameIdKind, String)>, Vec<GameIdKind>), IpcError> {
+) -> Result<coverly_core::metadata::gather::KnownIds, IpcError> {
     Ok(coverly_core::metadata::gather::known_ids(
         &db.ext_ids(game_id)?,
     ))
