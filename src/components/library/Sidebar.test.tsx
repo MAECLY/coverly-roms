@@ -101,6 +101,30 @@ describe('Sidebar locations (library A.2 D46)', () => {
   const two = twoLocationView();
   const twoGames = buildGames(two.entries, {});
 
+  it('zero_game_systems_listed_in_library_mode_only', async () => {
+    // An empty JAGUAR/ folder, as «Empiezo de cero» leaves it (A.2 D52).
+    const empty = {
+      ...two.systems[0]!,
+      index: two.systems.length,
+      folder: 'JAGUAR',
+      name: 'Atari Jaguar',
+      system_id: 'jaguar',
+      roms: 0,
+    };
+    const lib = { ...two, systems: [...two.systems, empty] };
+    const { unmount } = sidebar('es', lib, twoGames);
+    await userEvent.click(screen.getByRole('tab', { name: 'Sistemas' }));
+    const row = screen.getByRole('button', { name: /^Atari Jaguar/ });
+    expect(row).toHaveTextContent('0');
+    expect(row.className).toContain('text-cr-text-secondary');
+    unmount();
+    // A plain folder is not a library: nothing to fill there.
+    const { library: _l, ...folder } = lib;
+    sidebar('es', folder, twoGames);
+    await userEvent.click(screen.getByRole('tab', { name: 'Sistemas' }));
+    expect(screen.queryByRole('button', { name: /^Atari Jaguar/ })).toBeNull();
+  });
+
   it('locations_tab_only_with_two_locations', () => {
     const { unmount } = sidebar('es');
     expect(screen.queryByRole('tab', { name: 'Ubicaciones' })).toBeNull();

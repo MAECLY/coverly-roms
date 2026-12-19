@@ -500,7 +500,14 @@
       "location": "Ubicación"
     },
     "locationOffline": "No conectada",
-    "updatePath": "Actualizar ruta…"
+    "updatePath": "Actualizar ruta…",
+    "emptySystem": {
+      "title": "Todavía no hay juegos de {system}",
+      "libraryTitle": "Todavía no hay juegos en tu biblioteca",
+      "body": "Arrastra aquí tus archivos o usa «Importar…». Se copian a tu biblioteca; los originales no se tocan.",
+      "drop": "Suelta para importar",
+      "import": "Importar…"
+    }
   },
   "footer": {
     "version": "Versión {version}",
@@ -1920,7 +1927,8 @@
       "moveNote": "Los archivos se moverán desde {source}. Podrás deshacerlo desde el historial.",
       "inLibrary": "Ya en la biblioteca: no se copian",
       "undo": "Deshacer importación"
-    }
+    },
+    "dropMore": "Importa {n} más desde {folder}: esos archivos estaban en otra carpeta y no entran en esta importación."
   },
   "gameFolder": {
     "updates": "Actualizaciones",

@@ -197,6 +197,9 @@ export interface MockExtrasApi {
   ): Promise<() => void>;
   onExtrasProgress(cb: (e: AddProgressEvent) => void): Promise<() => void>;
   onExtrasAdded(cb: (e: AddFinishedEvent) => void): Promise<() => void>;
+  /** Like Rust's `DropTokens::take` for an import (library A.2 D52):
+   * the dropped names, once; null when unknown or expired. */
+  takeDropNames(token: number): string[] | null;
   /** Simulates an OS drop Rust recorded (`extras://drop`); answers its
    * token. `position` is in CSS pixels, as the backend hands it over. */
   emitDrop(drop: {
@@ -1602,6 +1605,13 @@ export function createMockExtras(
     onExtrasAdded: (cb) => listen(addedListeners, cb),
     emitDragOver(point) {
       overListeners.forEach((cb) => cb(point));
+    },
+    takeDropNames(token) {
+      try {
+        return takeDrop(token).map((i) => i.name);
+      } catch {
+        return null;
+      }
     },
     emitDrop({ names, position }) {
       const token = (dropSeq += 1);

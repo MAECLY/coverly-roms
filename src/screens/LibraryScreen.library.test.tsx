@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -9,6 +9,7 @@ import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import {
   createMockBackend,
   MOCK_DEVICE,
+  MOCK_FRESH_LOCATION,
   MOCK_LIBRARY_ARCADE,
   MOCK_LIBRARY_HOME,
   type MockBackend,
@@ -154,5 +155,119 @@ describe('the library screen of a library root', () => {
     expect(useNavStore.getState().organizeLaunch?.import?.rootId).toBe(
       'root-main',
     );
+  });
+});
+
+describe('empty systems and the drop (library A.2 D52)', () => {
+  beforeEach(() => {
+    backend = createMockBackend({
+      delayMs: 0,
+      now: FIXTURE_NOW,
+      library: 'fresh',
+    });
+    setBackend(backend);
+    resetLibraryStore();
+    resetMyLibraryStore();
+    resetSettingsStore();
+    resetNavStore();
+  });
+  afterEach(() => {
+    resetNavStore();
+    useViewStore.setState({ overlay: 'none' });
+    setBackend(null);
+  });
+
+  it('empty_library_offers_import_and_drop', async () => {
+    await openRoot(MOCK_FRESH_LOCATION);
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Todavía no hay juegos en tu biblioteca',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Arrastra aquí tus archivos o usa «Importar…». Se copian a tu biblioteca; los originales no se tocan.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('empty-system')).getByRole('button', {
+        name: 'Importar…',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('zero_game_systems_listed_in_library_mode_and_open_their_empty_state', async () => {
+    await openRoot(MOCK_FRESH_LOCATION);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Sistemas' }));
+    const snes = await screen.findByRole('button', { name: /Super Nintendo/ });
+    expect(snes).toHaveClass('text-cr-text-secondary');
+    expect(snes).toHaveTextContent('0');
+    await userEvent.click(snes);
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Todavía no hay juegos de Super Nintendo',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('drag_over_shows_drop_to_import', async () => {
+    await openRoot(MOCK_FRESH_LOCATION);
+    await screen.findByTestId('empty-system');
+    act(() => backend.emitDragOver({ x: 400, y: 300 }));
+    expect(screen.getByTestId('empty-system')).toHaveAttribute(
+      'data-over',
+      'true',
+    );
+    expect(screen.getAllByText('Suelta para importar').length).toBeGreaterThan(
+      0,
+    );
+    const empty = screen.getByTestId('empty-system');
+    expect(
+      within(empty).queryByRole('button', { name: 'Importar…' }),
+    ).toBeNull();
+    act(() => backend.emitDragOver(null));
+    expect(
+      within(empty).getByRole('button', { name: 'Importar…' }),
+    ).toBeInTheDocument();
+  });
+
+  it('drop_starts_import_in_copy_mode_into_the_main_location', async () => {
+    await openRoot(MOCK_FRESH_LOCATION);
+    await screen.findByTestId('empty-system');
+    let token = 0;
+    act(() => {
+      token = backend.emitDrop({
+        names: ['Wario Land 4 (USA).gba', '/Users/demo/Desktop/Otro.sfc'],
+        position: { x: 400, y: 300 },
+      });
+    });
+    await waitFor(() => expect(useNavStore.getState().screen).toBe('organize'));
+    const launch = useNavStore.getState().organizeLaunch!;
+    expect(launch).toMatchObject({
+      mode: 'copy',
+      locked: true,
+      drop: token,
+      import: { rootPath: MOCK_FRESH_LOCATION },
+    });
+    // The second folder of the drop is left for another import.
+    expect(
+      await screen.findByText(
+        'Importa 1 más desde /Users/demo/Desktop: esos archivos estaban en otra carpeta y no entran en esta importación.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('drop_ignored_while_a_panel_is_open', async () => {
+    await openRoot(MOCK_FRESH_LOCATION);
+    await screen.findByTestId('empty-system');
+    act(() => useViewStore.setState({ overlay: 'jobs' }));
+    act(() => {
+      backend.emitDrop({
+        names: ['Wario Land 4 (USA).gba'],
+        position: { x: 400, y: 300 },
+      });
+    });
+    expect(useNavStore.getState().screen).not.toBe('organize');
+    expect(useNavStore.getState().organizeLaunch).toBeNull();
   });
 });

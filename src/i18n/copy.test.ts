@@ -24,7 +24,7 @@ function at(catalog: Node, path: string): Node | undefined {
   return node;
 }
 
-const SECTIONS = ['onboard', 'library.empty', 'updatePath'];
+const SECTIONS = ['onboard', 'library.emptySystem', 'updatePath'];
 const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|org|net|io|xyz|to)\b)/i;
 
 describe('first-run copy', () => {

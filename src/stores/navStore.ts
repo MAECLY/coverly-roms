@@ -70,6 +70,9 @@ export interface OrganizeLaunch {
   /** An import into the library (library spec §8.4): the target root,
    * shown under the title with the library's name. */
   import?: { rootId: string; libraryName: string; rootPath: string };
+  /** Files dropped from the OS (library A.2 D52): the backend reads
+   * their folder from this token instead of the source. */
+  drop?: number;
 }
 
 export interface OpenSettingsOptions {

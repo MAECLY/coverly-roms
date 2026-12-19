@@ -275,8 +275,13 @@ export function Sidebar({
           </li>
         );
       case 'systems':
+        // A library lists its empty system folders too, muted (A.2 D52).
         return view.systems
-          .filter((s) => (systemTotals.get(s.index) ?? 0) > 0)
+          .filter(
+            (s) =>
+              (systemTotals.get(s.index) ?? 0) > 0 ||
+              (view.library != null && s.roms === 0),
+          )
           .map((s) => (
             <li key={s.index}>
               {scopeButton(
@@ -284,6 +289,7 @@ export function Sidebar({
                 s.name,
                 systemTotals.get(s.index) ?? 0,
                 <SystemIcon systemId={s.system_id} size={16} />,
+                s.roms === 0 ? { muted: true } : undefined,
               )}
             </li>
           ));

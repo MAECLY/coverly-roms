@@ -203,6 +203,7 @@ export function OrganizeScreen() {
   const undo = useOrganizeStore((s) => s.undo);
   const locked = useOrganizeStore((s) => s.locked);
   const importing = useOrganizeStore((s) => s.importing);
+  const dropRest = useOrganizeStore((s) => s.dropRest);
   const lastRefresh = useOrganizeStore((s) => s.lastRefresh);
   const refreshing = useOrganizeStore((s) => s.refreshing);
   const stamp = useOrganizeStore((s) => s.settingsStamp);
@@ -220,6 +221,9 @@ export function OrganizeScreen() {
   const [exportError, setExportError] = useState<BackendError | null>(null);
   /** The next plan may switch to the layout its target already has. */
   const followTarget = useRef(false);
+  /** A drop's folder is known once planned (the source is a key). */
+  const shownSource =
+    request?.drop != null ? (plan?.source_root ?? null) : source;
 
   // The launch options come with the source and are read once with it.
   useEffect(() => {
@@ -393,17 +397,17 @@ export function OrganizeScreen() {
         />
       </header>
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-6 py-6">
-        {source && (
+        {shownSource && (
           // The folder, and the one action that reads it again.
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p
               className="m-0 min-w-0 flex-1 truncate font-mono text-caption text-cr-text-secondary"
-              title={source}
+              title={shownSource}
             >
               {importing ? (
                 // From the source into the library root (spec §8.4).
                 <>
-                  {source}
+                  {shownSource}
                   <ArrowRight
                     aria-label={t('organize.target.label')}
                     className="mx-2 inline size-3.5 align-[-2px]"
@@ -411,7 +415,7 @@ export function OrganizeScreen() {
                   {importing.rootPath}
                 </>
               ) : (
-                source
+                shownSource
               )}
             </p>
             {canRefresh && (
@@ -453,6 +457,14 @@ export function OrganizeScreen() {
               </TooltipProvider>
             )}
           </div>
+        )}
+        {dropRest && (
+          <p className="m-0 text-ui text-cr-text-secondary">
+            {t('organize.dropMore', {
+              n: dropRest.count,
+              folder: dropRest.folder,
+            })}
+          </p>
         )}
         {status === 'planning' && (
           <div className="flex flex-wrap items-center gap-3">

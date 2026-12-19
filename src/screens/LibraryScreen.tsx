@@ -33,6 +33,7 @@ import { MiniPlayer } from '@/components/media/MiniPlayer';
 import { ReportsPanel } from '@/components/reports/ReportsPanel';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { EmptySystem } from '@/components/library/EmptySystem';
 import { UpdateBanner } from '@/components/update/UpdateBanner';
 import { useViewShortcuts } from '@/hooks/useViewShortcuts';
 import { useT } from '@/i18n/useT';
@@ -254,8 +255,25 @@ export function LibraryScreen() {
     onOpen,
   };
 
+  // A library's system with no games yet, or no games at all (A.2 D52).
+  const scopedSystem =
+    scope.kind === 'system'
+      ? view.systems.find((s) => s.index === scope.system)
+      : undefined;
+  const emptySystem =
+    scopedSystem && scopedSystem.roms === 0 ? scopedSystem : undefined;
+
   let content: ReactNode;
-  if (view.entries.length === 0) {
+  if (view.library && (view.entries.length === 0 || emptySystem)) {
+    content = (
+      <EmptySystem
+        system={emptySystem}
+        enabled={overlay === 'none' && !drawerOpen && previewId === null}
+        onImport={() => void importHere()}
+        onDrop={importDrop}
+      />
+    );
+  } else if (view.entries.length === 0) {
     content = (
       <EmptyState
         className="h-full justify-center"
@@ -320,6 +338,27 @@ export function LibraryScreen() {
         libraryName: library.name,
         rootPath: main.path,
       },
+    });
+  }
+
+  /** Files dropped on an empty system: imported by copy into the main
+   * location (the first connected one when it is away). */
+  function importDrop(token: number) {
+    const library = view?.library;
+    const into =
+      view?.locations.find((l) => l.main && l.state === 'online') ??
+      view?.locations.find((l) => l.state === 'online');
+    if (!view || !library || !into?.id) return;
+    useNavStore.getState().openOrganize(`drop:${token}`, {
+      layout: view.profile.id,
+      mode: 'copy',
+      locked: true,
+      import: {
+        rootId: into.id,
+        libraryName: library.name,
+        rootPath: into.path,
+      },
+      drop: token,
     });
   }
 

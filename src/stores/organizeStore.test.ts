@@ -53,6 +53,27 @@ describe('organise store', () => {
     setBackend(null);
   });
 
+  it('a_drop_plans_from_its_token_and_keeps_the_rest_note', async () => {
+    // Library A.2 D52: the folder comes from the drop, not the source.
+    const token = b.emitDrop({
+      names: ['Wario Land 4 (USA).gba', '/Users/demo/Desktop/Otro.sfc'],
+      position: { x: 0, y: 0 },
+    });
+    const spy = vi.spyOn(b, 'organizePlan');
+    await store().start(`drop:${token}`, { mode: 'copy', drop: token });
+    expect(spy.mock.calls[0]![0]).toMatchObject({ source: '', drop: token });
+    expect(store().status).toBe('ready');
+    expect(store().plan!.source_root).toBe('/Users/demo/Downloads/roms');
+    expect(store().dropRest).toEqual({
+      count: 1,
+      folder: '/Users/demo/Desktop',
+    });
+    // A re-plan of the same drop keeps its folder and its note.
+    await store().setOption({ mode: 'move' });
+    expect(store().plan!.source_root).toBe('/Users/demo/Downloads/roms');
+    expect(store().dropRest?.count).toBe(1);
+  });
+
   it('start → plan with progress → ready', async () => {
     const seen: string[] = [];
     let progressed = false;

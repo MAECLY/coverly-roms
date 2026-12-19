@@ -500,7 +500,14 @@
       "location": "Location"
     },
     "locationOffline": "Not connected",
-    "updatePath": "Update path…"
+    "updatePath": "Update path…",
+    "emptySystem": {
+      "title": "No {system} games yet",
+      "libraryTitle": "No games in your library yet",
+      "body": "Drag your files here or use “Import…”. They're copied into your library; the originals stay as they are.",
+      "drop": "Drop to import",
+      "import": "Import…"
+    }
   },
   "footer": {
     "version": "Version {version}",
@@ -1920,7 +1927,8 @@
       "moveNote": "Files will be moved from {source}. You can undo it from the history.",
       "inLibrary": "Already in the library: not copied",
       "undo": "Undo import"
-    }
+    },
+    "dropMore": "Import {n} more from {folder}: those files were in another folder and aren't part of this import."
   },
   "gameFolder": {
     "updates": "Updates",

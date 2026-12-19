@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
 import type {
+  DropRest,
   EmulatorChoice,
   LargeTransferDetail,
   OrganizeDecision,
@@ -66,6 +67,8 @@ interface OrganizeState {
    * default, and while copying the duplicates stay «already in the
    * library». */
   importing: NonNullable<OrganizeLaunch['import']> | null;
+  /** Dropped files under another folder, left out of this import. */
+  dropRest: DropRest | null;
   /** The change summary of the last refresh; cleared by any other edit. */
   lastRefresh: OrganizeRefresh | null;
   /** The plan in flight is a refresh (the button shows it is busy). */
@@ -140,6 +143,7 @@ const initial = {
   error: null,
   locked: false,
   importing: null as NonNullable<OrganizeLaunch['import']> | null,
+  dropRest: null as DropRest | null,
   lastRefresh: null,
   refreshing: false,
   settingsStamp: null as string | null,
@@ -265,6 +269,7 @@ export const useOrganizeStore = create<OrganizeState>()((set, get) => {
       progress: null,
       lastRefresh,
       refreshing: false,
+      dropRest: view.drop_rest ?? null,
     });
   }
 
@@ -492,7 +497,9 @@ export const useOrganizeStore = create<OrganizeState>()((set, get) => {
       applyPlan = null;
       ownJob = null;
       shownWith = null;
-      const request: OrganizeRequest = { source };
+      // A drop's folder comes from its token (the source is a key).
+      const request: OrganizeRequest =
+        launch?.drop != null ? { source: '', drop: launch.drop } : { source };
       if (launch?.layout != null) request.layout = launch.layout;
       if (launch?.mode != null) request.mode = launch.mode;
       if (launch?.flat != null) request.flat = launch.flat;

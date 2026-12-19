@@ -5,8 +5,11 @@
 import type { Backend } from '../backend';
 import { dropIsNotALibrary } from '../dropTarget';
 import { BackendError } from '../errors';
+import { MOCK_DOWNLOADS } from './mockOrganize';
 import type {
   CandidateView,
+  DropRest,
+  OrganizeRequest,
   ChildMedia,
   ChildView,
   EmulatorId,
@@ -78,6 +81,7 @@ export type { MockDedupeScenario } from './mockDedupe';
 export type { MockLibraryScenario } from './mockLibraryDb';
 export {
   MOCK_DEVICE,
+  MOCK_FRESH_LOCATION,
   MOCK_LIBRARY_ARCADE,
   MOCK_LIBRARY_HOME,
 } from './mockLibraryDb';
@@ -926,6 +930,39 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     opts.library ?? readMockLibrary(),
   );
 
+  /** Like Rust's `resolve_drop` (library A.2 D52): a dropped-files import
+   * reads the first folder of the drop and counts the rest. Names that
+   * are not paths come from the downloads pile. */
+  const dropsSeen = new Map<number, { source: string; rest?: DropRest }>();
+  function resolveDrop(request: OrganizeRequest): {
+    req: OrganizeRequest;
+    rest?: DropRest;
+  } {
+    if (request.drop == null) return { req: request };
+    let seen = dropsSeen.get(request.drop);
+    if (!seen) {
+      const names = extras.takeDropNames(request.drop);
+      if (!names || names.length === 0)
+        throw new BackendError('bad-request', 'the dropped files are gone');
+      const parent = (n: string) =>
+        n.startsWith('/') ? n.slice(0, n.lastIndexOf('/')) : MOCK_DOWNLOADS;
+      const folders = [...new Set(names.map(parent))];
+      const others = names.filter((n) => parent(n) !== folders[0]);
+      seen = {
+        source: folders[0]!,
+        ...(others.length > 0
+          ? { rest: { count: others.length, folder: folders[1]! } }
+          : {}),
+      };
+      dropsSeen.set(request.drop, seen);
+    }
+    const { drop: _drop, ...rest } = request;
+    return {
+      req: { ...rest, source: seen.source },
+      ...(seen.rest ? { rest: seen.rest } : {}),
+    };
+  }
+
   const self: MockBackend = {
     ...jobs,
     ...settings,
@@ -969,10 +1006,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     // Like Rust (library spec D23): an import plans with the library's
     // preset, and its apply claims the import first.
     async organizePlan(request, decisions) {
-      const req = libraryDb.importRequest(request);
+      const { req: dropped, rest } = resolveDrop(request);
+      const req = libraryDb.importRequest(dropped);
       const view = await organize.organizePlan(req, decisions);
-      libraryDb.notePlan(view.plan_id, request);
-      return view;
+      libraryDb.notePlan(view.plan_id, dropped);
+      return rest ? { ...view, drop_rest: rest } : view;
     },
     async organizeApply(planId, decisions, confirm) {
       libraryDb.claimImport(planId);
@@ -1131,6 +1169,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             mark === 'kept',
         );
       }
+
       return {
         bytes: new TextEncoder().encode(mockArtSvg(e, media)),
         mime: 'image/svg+xml',
@@ -1400,6 +1439,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       ...w.__coverlyMock,
       setLocation: (label: string, state: 'online' | 'offline') =>
         libraryDb.setLocation(label, state),
+      // OS drags and drops, as Rust reports them (library A.2 D52).
+      dragOver: (point: { x: number; y: number } | null) =>
+        extras.emitDragOver(point),
+      drop: (names: string[], position = { x: 400, y: 300 }) =>
+        extras.emitDrop({ names, position }),
     };
   }
   return self;
