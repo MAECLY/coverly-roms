@@ -477,9 +477,10 @@ pub struct WalkOptions<'a> {
 }
 
 /// `only` plus the companions of its files (A.2 D42): the files a `.cue`,
-/// `.gdi` or `.m3u` names, and the files beside each one whose name starts
-/// with its stem (split archive parts `Game.7z.002`, `Game.part2.rar`,
-/// `Game.r00`, tracks `Game (Track 2).bin`).
+/// `.gdi` or `.m3u` names, and the parts of the same set beside each one
+/// (split archives `Game.7z.002`, `Game.part2.rar`, `Game.r00`, tracks
+/// `Game (Track 2).bin`). Only those patterns on the full stem count:
+/// `Zelda.zip` never brings `Zelda II (USA).zip`.
 fn with_companions(only: &[PathBuf]) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = only.to_vec();
     for path in only {
@@ -489,9 +490,9 @@ fn with_companions(only: &[PathBuf]) -> Vec<PathBuf> {
         let Some(dir) = path.parent() else { continue };
         let name = path
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
+            .map(|n| n.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        let prefix = name.split('.').next().unwrap_or("").to_lowercase();
+        let (key, dropped_part) = part_key(&name);
         let ext = path
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
@@ -509,19 +510,59 @@ fn with_companions(only: &[PathBuf]) -> Vec<PathBuf> {
                 continue;
             }
             let n = entry.file_name().to_string_lossy().into_owned();
-            let lower = n.to_lowercase();
-            let same_stem = !prefix.is_empty()
-                && lower.starts_with(&prefix)
-                && lower[prefix.len()..]
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c == '.' || c == ' ' || c == '(' || c == '_');
-            if same_stem || named.iter().any(|m| m.eq_ignore_ascii_case(&n)) {
+            let (k, part) = part_key(&n.to_lowercase());
+            let same_set = !key.is_empty() && k == key && (part || dropped_part);
+            if same_set || named.iter().any(|m| m.eq_ignore_ascii_case(&n)) {
                 out.push(p);
             }
         }
     }
     out
+}
+
+/// The set a (lowercase) file name belongs to, and whether it is a part
+/// of a set: `game.7z.002`, `game.zip.001`, `game.rar.003` → `game.7z` …;
+/// `game.part2.rar` and `game.r00` → `game`; `game (track 2).bin` →
+/// `game`. Any other name is its own stem (`game.rar` → `game`), not a
+/// part.
+fn part_key(name: &str) -> (String, bool) {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    // `<archive>.NNN`: the set is the archive name.
+    if let Some((head, tail)) = name.rsplit_once('.') {
+        if tail.len() == 3 && digits(tail) {
+            let archive = head.rsplit_once('.').map(|(_, e)| e);
+            if matches!(archive, Some("7z" | "zip" | "rar")) {
+                return (head.to_string(), true);
+            }
+        }
+        // `<stem>.partN.rar`
+        if tail == "rar" {
+            if let Some((stem, part)) = head.rsplit_once('.') {
+                if part.strip_prefix("part").is_some_and(digits) {
+                    return (stem.to_string(), true);
+                }
+            }
+        }
+        // `<stem>.rNN`
+        if tail.len() == 3 && tail.starts_with('r') && digits(&tail[1..]) {
+            return (head.to_string(), true);
+        }
+        // `<stem> (Track N).<ext>`
+        if let Some(open) = head.rfind(" (track ") {
+            let inner = &head[open + " (track ".len()..];
+            if inner.strip_suffix(')').is_some_and(digits) {
+                return (head[..open].to_string(), true);
+            }
+        }
+        // `<stem>.rar` with `.rNN` parts: the stem; `<stem>.7z` with
+        // `.7z.NNN` parts: the archive name. Both are tried by callers
+        // through the dropped file's own key.
+        if matches!(tail, "7z" | "zip") {
+            return (name.to_string(), false);
+        }
+        return (head.to_string(), false);
+    }
+    (name.to_string(), false)
 }
 
 /// The file names a small `.cue` (`FILE "x.bin"`), `.gdi` (fifth field)
@@ -1807,6 +1848,29 @@ mod tests {
         assert_eq!(folder_per_game_suffix(".exe"), None);
         assert_eq!(folder_per_game_suffix("  .exe"), None);
         assert_eq!(folder_per_game_suffix("Game.v1.2"), None);
+    }
+
+    #[test]
+    fn part_keys_match_only_sets_on_the_full_stem() {
+        let same = |a: &str, b: &str| {
+            let (ka, pa) = part_key(&a.to_lowercase());
+            let (kb, pb) = part_key(&b.to_lowercase());
+            ka == kb && (pa || pb)
+        };
+        assert!(same("Game.7z.001", "Game.7z.002"));
+        assert!(same("Game.7z", "Game.7z.002"));
+        assert!(same("Game.part1.rar", "Game.part2.rar"));
+        assert!(same("Game.rar", "Game.r00"));
+        assert!(same("Game (Track 1).bin", "Game (Track 2).bin"));
+        assert!(same("Game (Track 1).bin", "Game.cue"));
+        assert!(!same("Zelda.zip", "Zelda II (USA).zip"));
+        assert!(!same("Zelda.zip", "Zelda (Japan).zip"));
+        assert!(!same(
+            "Super Mario Bros. 3 (USA).nes",
+            "Super Mario Bros. 2 (USA).nes"
+        ));
+        assert!(!same("Game.7z.001", "Other.7z.002"));
+        assert!(!same("Game.gb", "Game.gbc"), "two games, not a set");
     }
 
     #[test]

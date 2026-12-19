@@ -189,3 +189,29 @@ fn copy_with_only_leaves_source_identical() {
         .flatten()
         .all(|e| !e.file_name().to_string_lossy().starts_with("._")));
 }
+
+#[test]
+fn only_never_brings_games_that_share_a_prefix() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pile = tmp.path().join("Downloads");
+    let three = put(
+        &pile,
+        "Super Mario Bros. 3 (USA).gb",
+        &fx::gb_tagged(0x00, 70),
+    );
+    put(
+        &pile,
+        "Super Mario Bros. 2 (USA).gb",
+        &fx::gb_tagged(0x00, 71),
+    );
+    let zelda = put(&pile, "Zelda.gb", &fx::gb_tagged(0x00, 72));
+    put(&pile, "Zelda II (USA).gb", &fx::gb_tagged(0x00, 73));
+    put(&pile, "Zelda (Japan).gb", &fx::gb_tagged(0x00, 74));
+    let target = tmp.path().join("lib");
+    fs::create_dir_all(&target).unwrap();
+    let plan = plan_only(&pile, &target, vec![three, zelda]).unwrap();
+    assert_eq!(
+        mentioned(&plan),
+        ["Super Mario Bros. 3 (USA).gb", "Zelda.gb"]
+    );
+}
