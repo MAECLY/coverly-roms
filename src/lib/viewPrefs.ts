@@ -53,6 +53,10 @@ export const GROUP_BY_IDS: readonly GroupBy[] = [
 export type Density = 'comfortable' | 'compact';
 export const DENSITY_IDS: readonly Density[] = ['comfortable', 'compact'];
 
+/** Details thumbnail shape (art slots D15). */
+export type ThumbShape = 'cover' | 'wide';
+export const THUMB_IDS: readonly ThumbShape[] = ['cover', 'wide'];
+
 export type DetailsColumnId =
   | 'thumb'
   | 'name'
@@ -114,6 +118,8 @@ export interface ViewPrefs {
   /** Versión and Contenido were added to `columns` once (D19 b); never
    * again, so a user who removes them keeps them removed. */
   contentColumns: boolean;
+  /** Details: the thumbnail is the cover or the wide cover (D15). */
+  thumb: ThumbShape;
 }
 
 const DEFAULT_COLUMNS: readonly DetailsColumnId[] = [
@@ -137,6 +143,7 @@ export const DEFAULT_PREFS: ViewPrefs = Object.freeze({
   shelfAddons: 'behind',
   childSlots: true,
   contentColumns: false,
+  thumb: 'cover',
 }) as ViewPrefs;
 
 export const PREFS_KEY = 'coverly.views.v1';
@@ -220,6 +227,7 @@ export function sanitisePrefs(raw: unknown): ViewPrefs {
       typeof r.contentColumns === 'boolean'
         ? r.contentColumns
         : DEFAULT_PREFS.contentColumns,
+    thumb: pick(THUMB_IDS, r.thumb, DEFAULT_PREFS.thumb),
   };
 }
 

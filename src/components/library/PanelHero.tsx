@@ -1,29 +1,8 @@
-import { useEffect, useState } from 'react';
-
 import { useArtUrl } from '@/hooks/useArtUrl';
 import type { EntryView } from '@/ipc/types';
 import { artMark } from '@/lib/artMarks';
+import { useReducedMotion } from '@/lib/useReducedMotion';
 import { useSettingsStore } from '@/stores/settingsStore';
-
-const REDUCE = '(prefers-reduced-motion: reduce)';
-
-/** Whether the system asks for less motion (follows changes live). */
-function useReducedMotion(): boolean {
-  const [reduce, setReduce] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia(REDUCE).matches,
-  );
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia(REDUCE);
-    const on = () => setReduce(mq.matches);
-    mq.addEventListener?.('change', on);
-    return () => mq.removeEventListener?.('change', on);
-  }, []);
-  return reduce;
-}
 
 const shown = (entry: EntryView, media: 'background' | 'logo') => {
   const m = artMark(entry, media);

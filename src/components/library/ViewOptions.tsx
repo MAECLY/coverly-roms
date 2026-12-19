@@ -30,7 +30,9 @@ import {
   DETAILS_COLUMN_IDS,
   GROUP_BY_IDS,
   INSPECTOR_VIEWS,
+  THUMB_IDS,
   type Density,
+  type ThumbShape,
   type GroupBy,
   type ViewId,
 } from '@/lib/viewPrefs';
@@ -120,6 +122,7 @@ export function ViewOptions() {
   const ids = {
     size: `${id}-size`,
     density: `${id}-density`,
+    thumb: `${id}-thumb`,
     art: `${id}-art`,
     group: `${id}-group`,
     sort: `${id}-sort`,
@@ -207,6 +210,26 @@ export function ViewOptions() {
                     className="font-normal"
                   >
                     {t(DENSITY_LABEL[d])}
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+          </Section>
+        )}
+
+        {show.density && (
+          <Section label={t('layouts.column.thumb')} labelId={ids.thumb}>
+            <RadioGroup
+              aria-labelledby={ids.thumb}
+              orientation="horizontal"
+              value={prefs.thumb}
+              onValueChange={(v) => setPrefs({ thumb: v as ThumbShape })}
+            >
+              {THUMB_IDS.map((d) => (
+                <div key={d} className="flex items-center gap-2">
+                  <RadioGroupItem id={`${ids.thumb}-${d}`} value={d} />
+                  <Label htmlFor={`${ids.thumb}-${d}`} className="font-normal">
+                    {t(`views.thumb.${d}`)}
                   </Label>
                 </div>
               ))}

@@ -23,6 +23,7 @@ import {
   type SgdbGameView,
 } from '@/ipc/types';
 import { KNOWN_SOURCES } from '@/lib/settingsRules';
+import { useReducedMotion } from '@/lib/useReducedMotion';
 
 import { SgdbGamePicker } from './SgdbGamePicker';
 
@@ -96,11 +97,6 @@ function release(): void {
   inFlight -= 1;
   waiting.shift()?.();
 }
-
-const reducedMotion = () =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Whether `el` is (about to be) on screen; true at once without an
  * IntersectionObserver. */
@@ -295,7 +291,7 @@ export function ArtGallery({
 }) {
   const t = useT();
   const [hot, setHot] = useState<number | null>(null);
-  const [motion] = useState(() => !reducedMotion());
+  const motion = !useReducedMotion();
   const rows = isLegacy(media);
   const family = sgdbFamily(media);
   const sgdbShown = sgdb !== null && sgdb.ready && family !== null;

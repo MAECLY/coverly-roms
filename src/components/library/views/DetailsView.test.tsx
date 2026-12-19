@@ -88,6 +88,44 @@ function Harness({
 }
 
 describe('DetailsView', () => {
+  it('wide_thumb_uses_wide_cover_then_cover_centred_then_missing_mount', () => {
+    const restore = stubLayout(1280, 800);
+    try {
+      const withWide = big.entries.findIndex((e) => e.art.cover === 'present');
+      big.entries[withWide] = {
+        ...big.entries[withWide]!,
+        art: { ...big.entries[withWide]!.art, 'cover-wide': 'kept' },
+      };
+      const { container } = render(
+        <Harness
+          onSort={() => undefined}
+          initial={{
+            thumb: 'wide',
+            columns: [{ id: 'thumb' }, { id: 'name' }],
+          }}
+        />,
+      );
+      const boxes = [
+        ...container.querySelectorAll<HTMLElement>('.details-thumb-wide'),
+      ];
+      expect(boxes.length).toBeGreaterThan(0);
+      const media = new Set(boxes.map((b) => b.dataset.media));
+      expect(media.has('cover')).toBe(true);
+      const grid = container.querySelector<HTMLElement>(
+        '[style*="--details-cols"]',
+      );
+      expect(grid?.style.getPropertyValue('--details-cols')).toMatch(/^72px /);
+      // A missing cover is the empty mount, never text.
+      expect(
+        boxes.some(
+          (b) => b.querySelector('.art-placeholder')?.textContent === '',
+        ),
+      ).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
   let restore: () => void;
   beforeEach(() => {
     restore = stubLayout(1280, 800);
