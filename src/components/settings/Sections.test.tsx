@@ -135,14 +135,12 @@ describe('settings sections', () => {
     const group = within(panel).getByRole('radiogroup', {
       name: 'Backgrounds',
     });
-    expect(
-      within(group).getByRole('radio', { name: 'Whole (fit)' }),
-    ).toBeChecked();
+    expect(within(group).getByRole('radio', { name: 'Whole' })).toBeChecked();
     expect(group).toHaveAccessibleDescription(
-      'How they show in the game panel and how they are written to background folders (fanart, splash). The original image is always kept whole.',
+      'Whole: the game panel shows the entire image and background folders (fanart, splash) get it uncropped. Cropped: both use its centre at 16:9. The original image is always kept whole.',
     );
     await userEvent.click(
-      within(group).getByRole('radio', { name: 'Crop to 16:9' }),
+      within(group).getByRole('radio', { name: 'Cropped to 16:9 (centre)' }),
     );
     expect((await saved()).art.backgrounds).toBe('crop-16x9');
   });

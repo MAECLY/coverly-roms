@@ -205,10 +205,10 @@
         "backup": "Sustituirlo (con copia de seguridad)"
       },
       "backgrounds": "Fondos",
-      "backgroundsHint": "Cómo se ven en la ficha y cómo se escriben en las carpetas de fondo (fanart, splash). La imagen original se guarda entera.",
+      "backgroundsHint": "Enteros: la ficha muestra la imagen completa y las carpetas de fondo (fanart, splash) la reciben sin recortar. Recortados: ambas usan su centro a 16:9. La imagen original se guarda siempre entera.",
       "backgroundFits": {
-        "contain": "Completos (encajar)",
-        "crop-16x9": "Recortar a 16:9"
+        "contain": "Enteros",
+        "crop-16x9": "Recortados a 16:9 (centro)"
       },
       "maxSize": "Imagen más grande por estructura",
       "maxSizeHint": "Déjalo vacío para usar el límite propio de la estructura.",

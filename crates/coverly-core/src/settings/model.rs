@@ -225,11 +225,11 @@ impl LibraryGroup {
 /// How backgrounds fit their slot (Ajustes › Arte › Fondos).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BackgroundFit {
-    /// «Completos (encajar)»: the whole image, contained in the box.
+    /// «Enteros»: the whole image, contained in the box.
     #[default]
     #[serde(rename = "contain")]
     Contain,
-    /// «Recortar a 16:9»: the centre of the image at 16:9.
+    /// «Recortados a 16:9 (centro)»: the centre of the image at 16:9.
     #[serde(rename = "crop-16x9")]
     Crop16x9,
 }

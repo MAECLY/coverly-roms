@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setBackend, type Backend } from '@/ipc/backend';
@@ -107,8 +107,9 @@ describe('PanelHero', () => {
   it('crop_setting_shows_the_band_at_16_9', () => {
     const e = entry({ background: 'present' });
     const a = render(<PanelHero generation={1} entry={e} />);
-    expect(a.container.querySelector('.drawer-hero')).not.toHaveAttribute(
+    expect(a.container.querySelector('.drawer-hero')).toHaveAttribute(
       'data-fit',
+      'contain',
     );
     a.unmount();
     useSettingsStore.setState({
@@ -122,6 +123,26 @@ describe('PanelHero', () => {
       'data-fit',
       'crop-16x9',
     );
+  });
+
+  it('whole_setting_gives_the_band_the_image_ratio_up_to_16_9', async () => {
+    const shownAt = async (w: number, h: number) => {
+      const { container, findByRole, unmount } = render(
+        <PanelHero generation={1} entry={entry({ background: 'present' })} />,
+      );
+      const img = (await findByRole('presentation', {
+        hidden: true,
+      })) as HTMLImageElement;
+      Object.defineProperty(img, 'naturalWidth', { value: w });
+      Object.defineProperty(img, 'naturalHeight', { value: h });
+      fireEvent.load(img);
+      const band = container.querySelector<HTMLElement>('.drawer-hero')!;
+      const ratio = band.style.getPropertyValue('--hero-ratio');
+      unmount();
+      return Number(ratio);
+    };
+    expect(await shownAt(1920, 620)).toBeCloseTo(1920 / 620);
+    expect(await shownAt(1000, 1000)).toBeCloseTo(16 / 9);
   });
 
   it('heading_order_unchanged', () => {

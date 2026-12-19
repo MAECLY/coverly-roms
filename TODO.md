@@ -597,7 +597,7 @@ Tareas:
     - [x] Pruebas reales con su clave: todos los tipos, tamaños, estilos, animadas, filtros, desempate, búsqueda por nombre y por id de Steam. La API manda 0 votos en todo, así que se respeta su orden; las miniaturas de las animadas son vídeo y se descartan. El id de `eshop` no está documentado y ninguna forma probada responde: sigue sin enviarse.
     - [x] Términos: las dos cosas. Sigue apagado por defecto y con la clave del usuario, y la consulta para que Miguel la envíe está en [`docs/09-legal/steamgriddb-request.md`](docs/09-legal/steamgriddb-request.md).
     - [x] Los tipos nuevos siguen apagados por defecto en los rellenos (fijado por test).
-    - [x] Fondos: ajuste en Ajustes › Arte, «Completos (encajar)» (por defecto) o «Recortar a 16:9», en la ficha y en lo que se escribe; el original no se toca.
+    - [x] Fondos: ajuste en Ajustes › Arte, «Enteros» (por defecto) o «Recortados a 16:9 (centro)», en la ficha y en lo que se escribe; el original no se toca.
     - [x] muOS: `splash/` es su hueco de fondo.
     - [x] «Quitar» en una imagen que solo guarda Coverly sigue sin poder deshacerse, con el aviso del diálogo (aprobado por Miguel).
     - [x] Windows: lista de pruebas manuales en [`docs/07-build-and-release/windows-manual-tests.md`](docs/07-build-and-release/windows-manual-tests.md).

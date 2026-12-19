@@ -45,7 +45,7 @@ pub enum Fit {
     /// Resize to exactly the box, ignoring the aspect ratio ("keep aspect" off).
     Stretch,
     /// Cut the centre of the image to the `w:h` ratio, then contain
-    /// («Recortar a 16:9» for backgrounds). The source image is untouched:
+    /// («Recortados a 16:9» for backgrounds). The source image is untouched:
     /// only what is written is cropped.
     Crop { w: u32, h: u32 },
 }

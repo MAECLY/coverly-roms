@@ -1217,7 +1217,7 @@ fn backgrounds_are_written_whole_or_cropped_to_16_9_and_logos_never_stretch() {
 
 #[test]
 fn a_background_picked_in_the_gallery_follows_the_fondos_setting() {
-    // Art follow-ups, item 4: «Recortar a 16:9» applies to a background
+    // Art follow-ups, item 4: «Recortados a 16:9» applies to a background
     // chosen by hand too, and the preview shows the same crop.
     use coverly_core::image::Fit;
     let w = world();

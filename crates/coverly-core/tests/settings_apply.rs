@@ -660,7 +660,7 @@ fn a_fill_plan_never_picks_an_animated_candidate() {
 #[test]
 fn backgrounds_are_whole_by_default_and_can_be_cropped_to_16_9() {
     // Miguel (art follow-ups, item 4): «Fondos: completos (encajar)» by
-    // default, or «Recortar a 16:9»; only backgrounds change, and the
+    // default, or «Recortados a 16:9»; only backgrounds change, and the
     // jobs and the panel's manual writes get the same fit.
     use coverly_core::image::Fit;
     use coverly_core::settings::BackgroundFit;

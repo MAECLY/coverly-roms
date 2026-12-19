@@ -205,10 +205,10 @@
         "backup": "Replace it (with a backup)"
       },
       "backgrounds": "Backgrounds",
-      "backgroundsHint": "How they show in the game panel and how they are written to background folders (fanart, splash). The original image is always kept whole.",
+      "backgroundsHint": "Whole: the game panel shows the entire image and background folders (fanart, splash) get it uncropped. Cropped: both use its centre at 16:9. The original image is always kept whole.",
       "backgroundFits": {
-        "contain": "Whole (fit)",
-        "crop-16x9": "Crop to 16:9"
+        "contain": "Whole",
+        "crop-16x9": "Cropped to 16:9 (centre)"
       },
       "maxSize": "Largest image per layout",
       "maxSizeHint": "Leave empty to use the layout's own limit.",
