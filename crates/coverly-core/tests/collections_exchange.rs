@@ -297,7 +297,13 @@ fn write_refuses_location_dir() {
     let inside = f.card.join("R/SFC");
     std::fs::create_dir_all(&inside).unwrap();
     assert!(matches!(
-        write_atomic(&inside.join("x.cfg"), "x", &ForbiddenDirs::default(), &locs),
+        write_atomic(
+            &inside.join("x.cfg"),
+            "x",
+            &ForbiddenDirs::default(),
+            &locs,
+            false
+        ),
         Err(CollectionError::ForbiddenDir)
     ));
     let app = f.tmp.path().join("app");
@@ -307,18 +313,59 @@ fn write_refuses_location_dir() {
         app: vec![app.clone()],
     };
     assert!(matches!(
-        write_atomic(&app.join("x.cfg"), "x", &forbidden, &locs),
+        write_atomic(&app.join("x.cfg"), "x", &forbidden, &locs, false),
         Err(CollectionError::ForbiddenDir)
     ));
     let out = f.tmp.path().join("out");
     std::fs::create_dir_all(&out).unwrap();
-    write_atomic(&out.join("custom-A.cfg"), "line\n", &forbidden, &locs).unwrap();
+    write_atomic(
+        &out.join("custom-A.cfg"),
+        "line\n",
+        &forbidden,
+        &locs,
+        false,
+    )
+    .unwrap();
     assert_eq!(
         std::fs::read_to_string(out.join("custom-A.cfg")).unwrap(),
         "line\n"
     );
     // No temp file is left behind.
     assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+}
+
+#[test]
+fn write_never_replaces_an_existing_file() {
+    let f = fx();
+    let out = f.tmp.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let mine = out.join("custom-RPG.cfg");
+    std::fs::write(&mine, "the user's own list\n").unwrap();
+    let none = ForbiddenDirs::default();
+    let written = write_atomic(&mine, "new\n", &none, &[], false).unwrap();
+    assert_eq!(written.file_name().unwrap(), "custom-RPG (2).cfg");
+    assert_eq!(
+        std::fs::read_to_string(&mine).unwrap(),
+        "the user's own list\n"
+    );
+    let again = write_atomic(&mine, "newer\n", &none, &[], false).unwrap();
+    assert_eq!(again.file_name().unwrap(), "custom-RPG (3).cfg");
+    // A name without an extension, and non-ASCII text before the dot.
+    std::fs::write(out.join("Ñandú"), "x").unwrap();
+    let plain = write_atomic(&out.join("Ñandú"), "y", &none, &[], false).unwrap();
+    assert_eq!(plain.file_name().unwrap(), "Ñandú (2)");
+    std::fs::write(out.join("Pokémon RPG.lpl"), "x").unwrap();
+    let lpl = write_atomic(&out.join("Pokémon RPG.lpl"), "y", &none, &[], false).unwrap();
+    assert_eq!(lpl.file_name().unwrap(), "Pokémon RPG (2).lpl");
+    // Only an explicit overwrite replaces it.
+    let same = write_atomic(&mine, "forced\n", &none, &[], true).unwrap();
+    assert_eq!(same.file_name().unwrap(), "custom-RPG.cfg");
+    assert_eq!(std::fs::read_to_string(&mine).unwrap(), "forced\n");
+    assert!(!std::fs::read_dir(&out).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .contains("coverly-tmp")));
 }
 
 // ------------------------------------------------------------- readers

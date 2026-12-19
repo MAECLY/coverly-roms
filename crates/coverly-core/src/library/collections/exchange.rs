@@ -304,14 +304,27 @@ pub fn write_lpl(
     )
 }
 
+/// `name` with « (n)» before its extension: `custom-RPG.cfg` →
+/// `custom-RPG (2).cfg`. Splits at a char boundary (`rfind` of an ASCII
+/// dot), never at a fixed byte offset.
+fn numbered_name(name: &str, n: usize) -> String {
+    match name.rfind('.') {
+        Some(i) if i > 0 => format!("{} ({n}){}", &name[..i], &name[i..]),
+        _ => format!("{name} ({n})"),
+    }
+}
+
 /// Writes `text` to `dest` through a temp file and a rename. Refuses a
 /// destination inside a location (`locations`) or the app's folders.
+/// An existing file is never replaced unless `overwrite`: the text goes to
+/// the first free `name (n).ext` instead. Returns the path written.
 pub fn write_atomic(
     dest: &Path,
     text: &str,
     forbidden: &ForbiddenDirs,
     locations: &[PathBuf],
-) -> Result<(), CollectionError> {
+    overwrite: bool,
+) -> Result<PathBuf, CollectionError> {
     let parent = dest.parent().ok_or(CollectionError::ForbiddenDir)?;
     let real_parent = std::fs::canonicalize(parent)
         .map_err(|e| CollectionError::Db(crate::library::LibraryDbError::Io(e.to_string())))?;
@@ -329,6 +342,19 @@ pub fn write_atomic(
     let tmp = real_parent.join(format!(".{name}.coverly-tmp-{}", std::process::id()));
     let io =
         |e: std::io::Error| CollectionError::Db(crate::library::LibraryDbError::Io(e.to_string()));
+    let mut final_path = real_parent.join(&name);
+    if !overwrite {
+        let mut n = 2;
+        while final_path.symlink_metadata().is_ok() {
+            if n > 999 {
+                return Err(CollectionError::Db(crate::library::LibraryDbError::Io(
+                    format!("{name}: too many files with that name"),
+                )));
+            }
+            final_path = real_parent.join(numbered_name(&name, n));
+            n += 1;
+        }
+    }
     let result = (|| {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
@@ -337,12 +363,17 @@ pub fn write_atomic(
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, real_parent.join(&name))
+        if !overwrite && final_path.symlink_metadata().is_ok() {
+            // Appeared since the check: never replace it.
+            return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+        }
+        std::fs::rename(&tmp, &final_path)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    result.map_err(io)
+    result.map_err(io)?;
+    Ok(final_path)
 }
 
 // ---------------------------------------------------------------- import
@@ -1065,6 +1096,18 @@ pub struct ExportReport {
     pub games: usize,
     pub skipped_offline: usize,
     pub skipped_no_folder: usize,
+    /// Files written under a numbered name because one with the plain
+    /// name was already there (kept as it was).
+    pub renamed: usize,
+}
+
+impl ExportReport {
+    fn note(&mut self, asked: &Path, written: PathBuf) {
+        if asked.file_name() != written.file_name() {
+            self.renamed += 1;
+        }
+        self.files.push(written);
+    }
 }
 
 /// Where and how an export writes.
@@ -1084,6 +1127,9 @@ pub struct ExportTarget<'a> {
     /// Every location (now and last seen): never written into.
     pub locations: &'a [PathBuf],
     pub now: i64,
+    /// Replace files that exist; otherwise they are kept and the export
+    /// takes a free `name (n).ext`.
+    pub overwrite: bool,
 }
 
 /// A RetroArch playlist name for `name`: path characters removed.
@@ -1125,9 +1171,9 @@ pub fn export_files(
             } else {
                 t.dest.to_path_buf()
             };
-            write_atomic(&dest, &text, t.forbidden, t.locations)?;
+            let written = write_atomic(&dest, &text, t.forbidden, t.locations, t.overwrite)?;
             report.games = plain.iter().map(|(_, g)| g.len()).sum();
-            report.files.push(dest);
+            report.note(&dest, written);
         }
         ExportFormat::Esde => {
             for (_, name, games) in items {
@@ -1135,11 +1181,11 @@ pub fn export_files(
                 let (text, counts) =
                     write_esde(games, t.esde, t.systems, t.esde_overrides, t.rom_path);
                 let dest = target(file)?;
-                write_atomic(&dest, &text, t.forbidden, t.locations)?;
+                let written = write_atomic(&dest, &text, t.forbidden, t.locations, t.overwrite)?;
                 report.games += counts.games;
                 report.skipped_offline += counts.skipped_offline;
                 report.skipped_no_folder += counts.skipped_no_folder;
-                report.files.push(dest);
+                report.note(&dest, written);
             }
         }
         ExportFormat::Retroarch => {
@@ -1147,10 +1193,10 @@ pub fn export_files(
                 let file = lpl_file_name(name).ok_or(CollectionError::BadName)?;
                 let (text, counts) = write_lpl(games, t.systems, t.rom_path);
                 let dest = target(file)?;
-                write_atomic(&dest, &text, t.forbidden, t.locations)?;
+                let written = write_atomic(&dest, &text, t.forbidden, t.locations, t.overwrite)?;
                 report.games += counts.games;
                 report.skipped_offline += counts.skipped_offline;
-                report.files.push(dest);
+                report.note(&dest, written);
             }
         }
     }
