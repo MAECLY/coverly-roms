@@ -1004,11 +1004,13 @@ impl AppState {
                     .map(|c| (*c).clone())
             })
             .ok_or_else(|| IpcError::BadRequest(format!("no candidate {candidate}")))?;
-        with_env(&self.fill_config(), |env| {
+        let cfg = self.fill_config();
+        let opts = cfg.settings.manual_options();
+        with_env(&cfg, |env| {
             if thumb {
                 return Ok(env.thumb_image(&c)?.bytes);
             }
-            Ok(env.candidate_image(&session.profile, &c)?.bytes)
+            Ok(env.candidate_image(&session.profile, &c, &opts)?.bytes)
         })
     }
 
@@ -1919,8 +1921,10 @@ impl AppState {
     ) -> Result<Vec<u8>, IpcError> {
         let session = self.session(generation)?;
         let c = self.searched(generation, id, media, candidate)?;
-        with_env(&self.fill_config(), |env| {
-            Ok(env.candidate_image(&session.profile, &c)?.bytes)
+        let cfg = self.fill_config();
+        let opts = cfg.settings.manual_options();
+        with_env(&cfg, |env| {
+            Ok(env.candidate_image(&session.profile, &c, &opts)?.bytes)
         })
     }
 

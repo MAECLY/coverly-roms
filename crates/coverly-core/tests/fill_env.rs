@@ -226,10 +226,15 @@ fn candidate_image_is_re_encoded_for_the_slot_and_downloaded_once() {
         panic!()
     };
     let profile = common::profile("anbernic-stock");
-    let img = w.env().candidate_image(&profile, chosen).unwrap();
+    let img = w
+        .env()
+        .candidate_image(&profile, chosen, &ManualOptions::default())
+        .unwrap();
     assert!(img.width <= 250 && img.height <= 360);
     assert_eq!(&img.bytes[..8], b"\x89PNG\r\n\x1a\n");
-    w.env().candidate_image(&profile, chosen).unwrap();
+    w.env()
+        .candidate_image(&profile, chosen, &ManualOptions::default())
+        .unwrap();
     assert_eq!(
         w.server.hits(
             "/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Golden%20Sun%20(USA%2C%20Europe).png"
@@ -953,7 +958,11 @@ fn preview_without_a_slot_uses_the_default_box() {
     let c = logo_candidate(&w, None);
     let img = w
         .env()
-        .candidate_image(&common::profile("anbernic-stock"), &c)
+        .candidate_image(
+            &common::profile("anbernic-stock"),
+            &c,
+            &ManualOptions::default(),
+        )
         .unwrap();
     assert!(
         img.width <= 800 && img.height <= 400,
@@ -968,8 +977,11 @@ fn preview_without_a_slot_uses_the_default_box() {
         ..c
     };
     assert!(matches!(
-        w.env()
-            .candidate_image(&common::profile("anbernic-stock"), &shot),
+        w.env().candidate_image(
+            &common::profile("anbernic-stock"),
+            &shot,
+            &ManualOptions::default()
+        ),
         Err(ArtError::NoSlot)
     ));
 }
@@ -1201,4 +1213,63 @@ fn backgrounds_are_written_whole_or_cropped_to_16_9_and_logos_never_stretch() {
         write(Media::Logo, &logo, &png_bytes(1600, 400), &cropped),
         (800, 200)
     );
+}
+
+#[test]
+fn a_background_picked_in_the_gallery_follows_the_fondos_setting() {
+    // Art follow-ups, item 4: «Recortar a 16:9» applies to a background
+    // chosen by hand too, and the preview shows the same crop.
+    use coverly_core::image::Fit;
+    let w = world();
+    let profile = common::profile("esde");
+    w.server.mock(
+        "/art/hero.png",
+        coverly_core::net::testing::MockResponse::ok(png_bytes(1920, 620))
+            .header("Content-Type", "image/png"),
+    );
+    let hero = Candidate {
+        source: "libretro".into(),
+        media: Media::Background,
+        name: SUN.into(),
+        url: w.server.url("/art/hero.png"),
+        ..Candidate::default()
+    };
+    let system_dir = w.lib.path().join("ROMS/GBA");
+    let rel = PathBuf::from(format!("{SUN}.gba"));
+    let rom = coverly_core::fill::RomRef {
+        system_id: "gba",
+        folder: "GBA",
+        system_dir: &system_dir,
+        rel_path: &rel,
+        stem: SUN,
+    };
+    let target = w.lib.path().join("downloaded_media/gba/fanart/Sun.png");
+    let apply = |opts: &ManualOptions| {
+        let report = w
+            .env()
+            .apply_candidate(
+                w.lib.path(),
+                &profile,
+                &rom,
+                Media::Background,
+                &target,
+                &hero,
+                opts,
+            )
+            .unwrap();
+        assert_eq!(report.filled + report.replaced, 1, "{report:?}");
+        probe_dimensions(&fs::read(&target).unwrap()).unwrap()
+    };
+    assert_eq!(
+        apply(&ManualOptions::default()),
+        (1920, 620),
+        "whole by default"
+    );
+    let cropped = ManualOptions {
+        background_fit: Fit::Crop { w: 16, h: 9 },
+        ..ManualOptions::default()
+    };
+    assert_eq!(apply(&cropped), (1102, 620));
+    let preview = w.env().candidate_image(&profile, &hero, &cropped).unwrap();
+    assert_eq!(probe_dimensions(&preview.bytes).unwrap(), (1102, 620));
 }
