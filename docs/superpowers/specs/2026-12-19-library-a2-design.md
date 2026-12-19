@@ -776,7 +776,7 @@ Checked and kept: the research §5 recommendation (one library, merged view, sta
 
 # Part 2 — finishing tanda A.2 (branch `feat/library-a2b`, 2026-12-19)
 
-> Status: **Design, not implemented.** Branch `feat/library-a2b` (worktree `../coverly-roms-library-a2b`) from `main` at `b8319397` (PR #70 merged). Plan: [`../plans/2026-12-19-library-a2b.md`](../plans/2026-12-19-library-a2b.md).
+> Status: **Implemented in PR #72.** Branch `feat/library-a2b` (worktree `../coverly-roms-library-a2b`) from `main` at `b8319397` (PR #70 merged). Plan: [`../plans/2026-12-19-library-a2b.md`](../plans/2026-12-19-library-a2b.md).
 > Covers the A.2 tasks PR #70 left open (`TODO.md` «Tanda A.2», tasks 2, 4 and 5): location filter and grouping, «Actualizar ruta» in the interface, the first-run screens, one fill job across every connected location, and pausing a job the moment its drive leaves. §3.2 «Almacenamiento» (storage screen, sizes, moving between locations, choosing the main location, duplicates between locations) stays out.
 
 ## 22. What PR #70 left, read in the code

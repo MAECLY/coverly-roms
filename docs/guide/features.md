@@ -111,6 +111,23 @@ saves are never touched. Updates and DLC are listed under their game, and the
 same game stored twice under one title ID is found too, with the newer version
 kept. Every job can be undone, and nothing is deleted.
 
+**One library on every drive.** Your library can keep games in several
+places: a folder on this computer, an external drive, a card. Coverly shows
+them together, and you can filter or group the games by location. Games on a
+drive that is not connected stay in view, greyed, with the drive's name. If a
+drive comes back under another name, **Update path…** checks a sample of the
+files in the new folder before it changes anything. Filling art runs on every
+connected location in one job, and one undo reverts it all. If a drive is
+unplugged while the job writes, the job pauses at once and names the drive;
+connect it and resume, or carry on without it. It never resumes on its own.
+
+**First run.** With no library yet, a short guide offers two ways in: «I
+already have games» reads a folder you choose and shows what it found;
+«I'm starting from scratch» creates the folders for the systems you pick and shows
+how a game's folder is laid out. The folders it created can be removed again
+from the last step. The guide never tells you where to get games. «Not now»
+closes it; «See the first-run guide» on the start screen brings it back.
+
 **Browse the library.** Folder, system, date and flat views; filters for
 missing art, system, extension and region; search; and a detail panel where you
 can swap any slot's art by hand or search by title. Six ways to look at it, all
