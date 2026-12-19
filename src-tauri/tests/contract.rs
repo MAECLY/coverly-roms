@@ -555,6 +555,7 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
             bytes: 8_388_608,
             set_aside: 0,
             in_library: 0,
+            same_in_source: 0,
         },
         sorted_folders: vec![],
         deep_folders: vec![],

@@ -954,6 +954,35 @@ fn cli_organize_duplicates_flag() {
 }
 
 #[test]
+fn organize_report_words_same_in_source() {
+    let (p, data, cache) = (
+        TempDir::new().unwrap(),
+        TempDir::new().unwrap(),
+        TempDir::new().unwrap(),
+    );
+    let rom = fx::gb_tagged(0x00, 43);
+    write_old(&p.path().join("Game C (USA).gb"), &rom);
+    write_old(&p.path().join("Game C copy.gb"), &rom);
+    let out = coverly(
+        data.path(),
+        cache.path(),
+        &["organize", "--offline", "--duplicates", "report"],
+    )
+    .arg(p.path())
+    .assert()
+    .success()
+    .get_output()
+    .stdout
+    .clone();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("same as"), "{text}");
+    assert!(text.contains("also in this folder"), "{text}");
+    assert!(!text.contains("already in your library"), "{text}");
+    assert!(text.contains("Already in your library: 0"), "{text}");
+    assert!(text.contains("Repeated in this folder: 1"), "{text}");
+}
+
+#[test]
 fn cli_organize_sets_aside_and_undo_restores() {
     let (p, data, cache) = (
         pile_with_a_copy(),

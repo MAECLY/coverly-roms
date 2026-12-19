@@ -2711,6 +2711,49 @@ mod duplicates {
     }
 
     #[test]
+    fn pile_twin_is_same_in_source() {
+        let (_tmp, pile, card) = pile_and_card();
+        let rom = fx::gb_tagged(0x00, 31);
+        let a = pile.join("Tetris (World).gb");
+        let b = pile.join("Tetris copy.gb");
+        put(&a, &rom);
+        put(&b, &rom);
+        pin_mtime(&a, 1);
+        pin_mtime(&b, 2);
+        let world = World::new();
+        let plan = plan(&world, &pile, into(&card, OrganizeDedupeMode::Report));
+
+        // The oldest copy goes; the other is reported against it, as a
+        // file of this folder, never «already in your library».
+        assert_eq!(
+            left_reason(&plan, "Tetris copy.gb"),
+            Some(LeftReason::SameInSource {
+                path: PathBuf::from("Tetris (World).gb"),
+                relation: Relation::Exact,
+            })
+        );
+        assert_eq!(plan.counts.in_library, 0);
+        assert_eq!(plan.counts.same_in_source, 1);
+        let json = serde_json::to_value(&plan.counts).unwrap();
+        assert_eq!(json["same_in_source"], 1);
+    }
+
+    #[test]
+    fn old_plan_counts_without_same_in_source_load() {
+        let counts: coverly_core::organize::Counts = serde_json::from_str(
+            r#"{"roms":1,"systems":1,"auto":1,"review":0,"left":1,"junk":0,"other_files":0,"deep_folders":0,"bytes":10,"in_library":1}"#,
+        )
+        .unwrap();
+        assert_eq!(counts.in_library, 1);
+        assert_eq!(counts.same_in_source, 0);
+        let reason: LeftReason = serde_json::from_str(
+            r#"{"kind":"in-library","path":"ROMS/GB/T.gb","relation":"exact"}"#,
+        )
+        .unwrap();
+        assert!(matches!(reason, LeftReason::InLibrary { .. }));
+    }
+
+    #[test]
     fn off_mode_matches_old_behaviour_minus_shortest_name() {
         let (_tmp, pile, card) = pile_and_card();
         let rom = fx::gba_tagged(14);

@@ -197,6 +197,14 @@ pub enum LeftReason {
         path: PathBuf,
         relation: Relation,
     },
+    /// The same game as another file of the source, which is the copy
+    /// that goes (library A.2 D44): `path` is that copy, relative to the
+    /// source root. Not in the library: a pile copy only. Older builds
+    /// cannot read plans holding it.
+    SameInSource {
+        path: PathBuf,
+        relation: Relation,
+    },
     /// The same content already sits in the target folder.
     AlreadyPresent {
         at: PathBuf,
@@ -1101,6 +1109,10 @@ pub struct Counts {
     /// reported (left out of the JSON when 0).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub in_library: usize,
+    /// Pile copies of another file of the pile, reported (library A.2
+    /// D44; left out of the JSON when 0).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub same_in_source: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -4354,6 +4366,7 @@ pub fn plan_from_survey(
     let updates = note_updates(&mut items, &survey.entries);
     let mut counts = count(&items, &survey.walked);
     counts.in_library = dups.in_library;
+    counts.same_in_source = dups.same_in_source;
 
     let target_anchor = super::roots::anchor_of(&target_root, &super::roots::OsRootProbe);
     let mut plan = OrganizePlan {
@@ -4425,6 +4438,8 @@ struct DupStep {
     keepers: Vec<(usize, usize)>,
     /// Pile copies of games already in the library.
     in_library: usize,
+    /// Pile copies reported against another pile copy (D44).
+    same_in_source: usize,
 }
 
 /// Groups the pile items that move with each other and with the target's
@@ -4669,10 +4684,23 @@ fn duplicates_step(
                     },
                 );
             } else if (acts || (unconfirmed && has_library)) && m.relation != Relation::Version {
-                item.leave(LeftReason::InLibrary {
-                    path: keeper_path.clone(),
-                    relation: m.relation,
-                });
+                if keeper.unit.in_library {
+                    item.leave(LeftReason::InLibrary {
+                        path: keeper_path.clone(),
+                        relation: m.relation,
+                    });
+                } else {
+                    // The copy that goes is another file of the pile: it
+                    // is not in the library (D44, review F18).
+                    item.leave(LeftReason::SameInSource {
+                        path: keeper_path.clone(),
+                        relation: m.relation,
+                    });
+                    // Its path stays the pile copy's, relative to the
+                    // source: not pointed at where that copy lands.
+                    out.same_in_source += 1;
+                    continue;
+                }
             } else {
                 continue;
             }

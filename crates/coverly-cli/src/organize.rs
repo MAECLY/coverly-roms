@@ -1368,6 +1368,11 @@ fn left_reason_text(reason: &LeftReason, system: Option<&str>) -> String {
             slash(path),
             relation_text(*relation)
         ),
+        LeftReason::SameInSource { path, relation } => format!(
+            "same as {}, also in this folder ({})",
+            slash(path),
+            relation_text(*relation)
+        ),
         LeftReason::AlreadySorted { folder } => {
             format!("already in the {folder} system folder")
         }
@@ -2301,11 +2306,11 @@ pub(crate) fn render_table(
         c.review,
         left.len()
     );
-    if c.set_aside + c.in_library > 0 {
+    if c.set_aside + c.in_library + c.same_in_source > 0 {
         let _ = writeln!(
             out,
-            "Duplicates set aside: {} · Already in your library: {}",
-            c.set_aside, c.in_library
+            "Duplicates set aside: {} · Already in your library: {} · Repeated in this folder: {}",
+            c.set_aside, c.in_library, c.same_in_source
         );
     }
 
