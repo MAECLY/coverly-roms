@@ -349,11 +349,7 @@ describe('useVisibleEntries with collections (tanda 3.3)', () => {
       useLibraryStore.setState({
         view: {
           ...v,
-          library: {
-            id: 'lib',
-            name: 'Mi biblioteca',
-            layout: 'coverly-library',
-          },
+          library: { id: 'lib', name: 'Mi biblioteca' },
         },
       });
       useCollectionsStore.setState({
