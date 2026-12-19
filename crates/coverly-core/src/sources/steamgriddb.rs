@@ -983,8 +983,11 @@ impl ArtSource for SteamGridDbSource<'_> {
         };
         let mut out = Vec::new();
         for (game, kind, score) in self.games_of(q)? {
+            // Static only: a fill never picks an animated image, so asking
+            // for them here would only spend the user's allowance. The
+            // gallery asks for them through [`Self::page`].
             let mut grids =
-                self.page_assets(family, &SgdbTarget::Game(game.id), q.media, 0, None)?;
+                self.assets(family, &SgdbTarget::Game(game.id), q.media, 0, None, false)?;
             self.rank(family, q.media, &mut grids);
             out.extend(
                 grids

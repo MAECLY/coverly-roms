@@ -740,12 +740,24 @@ fn animated_only_when_on() {
         ),
         r#"{"success":true,"data":[{"id":7100,"style":"official","mime":"image/webp","url":"{{BASE}}/cdn/logo/7100.webp","upvotes":50,"downvotes":0}]}"#,
     );
+    // A fill never picks an animated image, so it never asks for one:
+    // only the gallery's page does (review: no doubled traffic per ROM).
     let logos = run_media(&w, &on, Media::Logo);
-    let anim: Vec<&Candidate> = logos.iter().filter(|c| c.animated).collect();
+    assert!(logos.iter().all(|c| !c.animated), "{logos:?}");
+    assert!(
+        w.server
+            .requests()
+            .iter()
+            .all(|r| !r.path.contains("types=animated")),
+        "fills never ask for animated images"
+    );
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), on.clone());
+    let page = src.page(5248, Media::Logo, 0, None).unwrap();
+    let anim: Vec<&Candidate> = page.iter().filter(|c| c.animated).collect();
     assert_eq!(anim.len(), 1);
     assert_eq!(anim[0].asset_id, Some(7100));
-    // Listed with the rest by rank; fills never pick it (plan tests).
-    assert!(logos.iter().any(|c| !c.animated));
+    // Listed with the rest by rank in the gallery.
+    assert!(page.iter().any(|c| !c.animated));
 }
 
 #[test]
