@@ -1136,7 +1136,8 @@
       "offline": "No hay conexión con SteamGridDB. Prueba de nuevo más tarde.",
       "count": "{count} imágenes",
       "undo": "Deshacer",
-      "size": "{w} × {h}"
+      "size": "{w} × {h}",
+      "keptShort": "guardada"
     },
     "choiceUndone": "Elección deshecha"
   },

@@ -1136,7 +1136,8 @@
       "offline": "Can't reach SteamGridDB. Try again later.",
       "count": "{count} images",
       "undo": "Undo",
-      "size": "{w} × {h}"
+      "size": "{w} × {h}",
+      "keptShort": "kept"
     },
     "choiceUndone": "Choice undone"
   },

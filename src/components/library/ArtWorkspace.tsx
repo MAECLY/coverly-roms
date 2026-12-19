@@ -704,7 +704,9 @@ export function ArtWorkspace({
                   <SlotMark state={SLOT_STATE[shownMark]} size={11} />
                   {shownMark === 'unsupported'
                     ? t('drawer.slotUnsupported')
-                    : t(`art.mark.${shownMark}`)}
+                    : shownMark === 'kept'
+                      ? t('drawer.gallery.keptShort')
+                      : t(`art.mark.${shownMark}`)}
                 </span>
               </TabsTrigger>
             );

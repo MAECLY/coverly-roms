@@ -2231,6 +2231,46 @@ time {
   background: var(--cr-surface);
 }
 
+/* The header band (art slots D21): the background bleeds to the panel's
+   edges at 3:1; the logo sits bottom-left over a scrim of the surface,
+   only when there is a logo. */
+.drawer-hero {
+  position: relative;
+  overflow: hidden;
+  margin: -1rem -1rem 0.75rem;
+  aspect-ratio: 3 / 1;
+  background: color-mix(in srgb, var(--cr-text) 6%, var(--cr-surface));
+}
+
+.drawer-hero__bg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.drawer-hero[data-logo]::after {
+  position: absolute;
+  inset: 60% 0 0;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--cr-surface) 55%, transparent)
+  );
+  content: '';
+}
+
+.drawer-hero__logo {
+  position: absolute;
+  z-index: 1;
+  bottom: 0.625rem;
+  left: 1rem;
+  max-width: 60%;
+  max-height: 56px;
+  object-fit: contain;
+  object-position: left bottom;
+}
+
 .drawer-header {
   display: flex;
   align-items: flex-start;

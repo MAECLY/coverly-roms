@@ -29,6 +29,7 @@ import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { ArtWorkspace } from './ArtWorkspace';
+import { PanelHero } from './PanelHero';
 import { DemoSection } from './game/DemoSection';
 import { DlcSection } from './game/DlcSection';
 import { ExtrasSection } from './game/ExtrasSection';
@@ -229,6 +230,7 @@ export function DetailDrawer({
       aria-labelledby="drawer-title"
       data-docked={docked ? 'true' : undefined}
     >
+      <PanelHero generation={view.generation} entry={entry} />
       <header className="drawer-header">
         <h2 id="drawer-title" className="drawer-title" title={entry.name}>
           {entry.name}
