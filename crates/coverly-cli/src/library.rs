@@ -77,6 +77,9 @@ enum LibraryCommand {
     /// Import a folder or a device into the library: copies unless --move
     /// (dry run unless --apply). Undo with `coverly undo --job JOB_ID`.
     Import(Box<ImportArgs>),
+    /// One game's sheet: show, edit, ids and refresh.
+    #[command(subcommand)]
+    Game(crate::library_game::GameCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -191,7 +194,7 @@ fn fail(e: impl std::fmt::Display) -> Failure {
 
 /// Exit codes: 2 for a refusal the user can fix by asking differently, 3
 /// for a root that is not there, 1 for the database itself.
-fn library_failure(e: LibraryDbError) -> Failure {
+pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
     let code = match &e {
         LibraryDbError::Exists
         | LibraryDbError::BadName
@@ -246,6 +249,13 @@ pub(crate) fn library_dir(flag: Option<&Path>) -> Result<PathBuf, Failure> {
     }
 }
 
+/// The library database, refused when there is no library yet.
+pub(crate) fn open_db(dir: &Path) -> Result<LibraryDb, Failure> {
+    let db = open_existing(dir)?;
+    require_library(&db)?;
+    Ok(db)
+}
+
 fn open_existing(dir: &Path) -> Result<LibraryDb, Failure> {
     LibraryDb::open_existing(dir)
         .map_err(library_failure)?
@@ -298,6 +308,7 @@ pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
         LibraryCommand::Location(LocationCommand::UpdatePath(a)) => update_path(&dir, a),
         LibraryCommand::Scan(a) => scan(&dir, a),
         LibraryCommand::Import(a) => import_cmd(&dir, a),
+        LibraryCommand::Game(c) => crate::library_game::run(&dir, c),
     }
 }
 
