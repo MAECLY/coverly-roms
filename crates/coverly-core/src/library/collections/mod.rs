@@ -3,6 +3,7 @@
 //! database by stable game id (K1), the Vitrina shelves, and the exchange
 //! with ES-DE and RetroArch.
 
+pub mod exchange;
 pub mod facts;
 pub mod model;
 pub mod rule;
