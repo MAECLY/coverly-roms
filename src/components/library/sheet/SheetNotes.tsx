@@ -9,6 +9,12 @@ import type { GameSheetView, SheetSource } from '@/ipc/types';
 import { formatRelative } from '@/lib/format';
 import { SOURCE_NAMES } from '@/lib/sheet';
 
+/** Sources that answer over the network only (no local copy). */
+const NETWORK_ONLY: ReadonlySet<SheetSource> = new Set<SheetSource>([
+  'screenscraper',
+  'igdb',
+]);
+
 /**
  * «Actualizar desde las fuentes» with when it last happened, and what each
  * source said then (spec §8.2): plain words in a list, no colour per
@@ -27,10 +33,14 @@ export function SheetNotes({
 }) {
   const t = useT();
   const locale = useContext(LocaleContext);
-  const notes = Object.entries(sheet.notes) as [
-    SheetSource,
-    NonNullable<GameSheetView['notes'][SheetSource]>,
-  ][];
+  // Before any refresh the sheet holds local data only: what a network
+  // source said (from an older state) would contradict that headline.
+  const notes = (
+    Object.entries(sheet.notes) as [
+      SheetSource,
+      NonNullable<GameSheetView['notes'][SheetSource]>,
+    ][]
+  ).filter(([source]) => sheet.refreshed_at || !NETWORK_ONLY.has(source));
   return (
     <div className="sheet-notes">
       <div className="sheet-notes__line">

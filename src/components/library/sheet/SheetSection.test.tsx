@@ -176,7 +176,10 @@ describe('SheetSection (tanda B §8.2)', () => {
     const user = userEvent.setup();
     const sec = section('en');
     await waitFor(() => expect(row(sec, 'developer')).toBeTruthy());
-    expect(within(sec).getByText('Local data only')).toBeInTheDocument();
+    // The mock game was refreshed an hour ago (its ScreenScraper rows
+    // come from that refresh).
+    expect(within(sec).getByText(/^Refreshed /)).toBeInTheDocument();
+    expect(within(sec).getByText('ScreenScraper: done')).toBeInTheDocument();
     await user.click(
       within(sec).getByRole('button', { name: /Refresh from sources/ }),
     );

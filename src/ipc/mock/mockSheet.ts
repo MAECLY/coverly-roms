@@ -232,6 +232,8 @@ function seed(e: EntryView, scenario: MockSheetScenario, now: number): Stored {
     screenscraper: 'ok',
     igdb: 'off',
   };
+  // ScreenScraper rows come from a refresh only (as in Rust).
+  stored.refreshed_at = stored.gathered_at;
   return stored;
 }
 
