@@ -376,12 +376,17 @@ fn ids(dir: &Path, args: &IdsArgs) -> Result<(), Failure> {
             .split_once('=')
             .ok_or_else(|| Failure::usage("--set takes KIND=VALUE"))?;
         let k = kind(k)?;
-        let value = match v.trim() {
-            "" => None,
-            raw => Some(k.validate(raw).ok_or_else(|| {
-                Failure::usage(format!("bad-ext-id: {raw} is not a {} id", k.as_str()))
-            })?),
-        };
+        let value =
+            match v.trim() {
+                // SteamGridDB has no «do not guess»: use --revert instead.
+                "" if k == GameIdKind::Steamgriddb => return Err(Failure::usage(
+                    "bad-ext-id: steamgriddb takes an id; use --revert steamgriddb for automatic",
+                )),
+                "" => None,
+                raw => Some(k.validate(raw).ok_or_else(|| {
+                    Failure::usage(format!("bad-ext-id: {raw} is not a {} id", k.as_str()))
+                })?),
+            };
         db.set_user_ext_id(&game.id, k, value, now)
             .map_err(super::library::library_failure)?;
     }

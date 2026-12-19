@@ -466,6 +466,13 @@ fn steamgriddb_ext_id_sets_choice() {
         .unwrap();
     let choices = fs::read_to_string(f.base.join("data/art-choices.json")).unwrap();
     assert!(choices.contains("5248"), "{choices}");
+    // No «do not guess» for SteamGridDB: refused, the pick stays.
+    assert!(matches!(
+        st.set_game_ext_id(view.generation, 0, "steamgriddb", None),
+        Err(IpcError::BadExtId(_))
+    ));
+    let choices = fs::read_to_string(f.base.join("data/art-choices.json")).unwrap();
+    assert!(choices.contains("5248"), "{choices}");
     st.revert_game_ext_id(view.generation, 0, "steamgriddb")
         .unwrap();
     let choices = fs::read_to_string(f.base.join("data/art-choices.json")).unwrap();

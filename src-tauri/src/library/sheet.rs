@@ -547,6 +547,12 @@ impl AppState {
     ) -> Result<GameSheetView, IpcError> {
         let kind = kind_of(kind)?;
         let value = ext_id_value(kind, value)?;
+        // The gallery has no «do not guess» for SteamGridDB: a «no id»
+        // would only send it back to automatic matching. Reverting does
+        // that honestly.
+        if value.is_none() && kind == GameIdKind::Steamgriddb {
+            return Err(IpcError::BadExtId(kind.as_str().to_string()));
+        }
         let (mut db, game) = self.editable_game(generation, id)?;
         db.set_user_ext_id(&game.id, kind, value.clone(), now_unix())?;
         drop(db);
