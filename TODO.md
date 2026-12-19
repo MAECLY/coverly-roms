@@ -439,14 +439,14 @@ Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingS
 
 ### Tareas
 
-- [ ] Investigar a fondo y escribir la spec: modelo de datos (biblioteca → juegos → archivos → arte / partidas), dónde vive la base de datos (la caché SQLite actual u otra), migración desde «bibliotecas recientes».
-- [ ] Crear biblioteca: nombre, carpetas raíz, perfil de organización interno (el formato «maestro» de la biblioteca, independiente del de cada dispositivo).
-- [ ] Importar a la biblioteca desde una carpeta o un dispositivo (copiar o mover, con deshacer), reutilizando Organizar y duplicados.
+- [x] Investigar a fondo y escribir la spec: modelo de datos (biblioteca → juegos → archivos → arte / partidas), dónde vive la base de datos (la caché SQLite actual u otra), migración desde «bibliotecas recientes». (PR #67)
+- [x] Crear biblioteca: nombre, carpetas raíz, perfil de organización interno (el formato «maestro» de la biblioteca, independiente del de cada dispositivo). (PR #67)
+- [x] Importar a la biblioteca desde una carpeta o un dispositivo (copiar o mover, con deshacer), reutilizando Organizar y duplicados. (PR #67)
 - [ ] Ficha de juego con metadatos editables y fuentes nuevas (IGDB, MobyGames) además de las de arte.
 - [ ] Arte por juego en la biblioteca: guardar todos los tipos disponibles (huecos nuevos de 3.1). Elegir cuál usar en cada uno desde una galería, como el plugin de SteamGridDB en Decky, y que la elección no se pierda al volver a escanear. En la ficha, fondo a pantalla completa con el logo encima, como en el dashboard de PS5 o Xbox.
 - [ ] Colecciones manuales, inteligentes y favoritos; etiquetas.
 - [ ] Estado del jugador y lectura de tiempo de juego donde exista.
-- [ ] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas.
+- [x] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas. (PR #67)
 - [ ] Exportar / importar la biblioteca y su base de datos.
 
 ### Lo que las fuentes ya ofrecen para la biblioteca (auditoría del 2026-11-01)

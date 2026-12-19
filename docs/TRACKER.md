@@ -799,3 +799,21 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - `latest.json` estable y `channel-beta` dan 0.5.2;
   - la CLI 0.5.1 ofrece la 0.5.2 y `update install --dry-run` la verifica (20.260.400 bytes);
   - release-channels y Landing redeploy en verde.
+
+### 2026-12-18 — Bloque 3, tanda A: la biblioteca ([PR #67](https://github.com/MAECLY/coverly-roms/pull/67))
+
+- **Qué entra:**
+  - base de datos propia `<datos de la app>/library/library.sqlite3`, aparte de la caché (ADR 0012), con copias diarias (se guardan las 7 más nuevas) y restauración;
+  - carpetas raíz que se reconocen por volumen aunque cambie el punto de montaje, con instantánea por carpeta e ids de juego estables;
+  - importar como Organizar con preajuste (copia por defecto);
+  - `coverly library`;
+  - Inicio nuevo («Mi biblioteca», «Dispositivos», «Otras carpetas»);
+  - carpeta sin conectar visible desde su última lectura.
+- **Evidencia:**
+  - `make check` (Rust: 4067 pasan, 0 fallan);
+  - `pnpm check-all` (208 archivos, 2828 tests);
+  - `scripts/dev/clippy-windows.sh` y `pnpm build` en verde;
+  - `impeccable detect` sin hallazgos;
+  - prueba manual de solo lectura sobre una copia `cp -RXp` en `target/library-a-sample` (create, scan, status, simulación de import con «ya en la biblioteca») con 0 archivos `._*`; carpeta borrada después.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-a/` (es/en, claro/oscuro, 1440×900 y 900×700).
+- **Pendiente de Miguel:** Q1–Q6 de la spec y las líneas NEEDS-OWNER del PR; probar en Windows real.
