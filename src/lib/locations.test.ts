@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LibraryView, LocationView, RootState } from '@/ipc/types';
 
-import { duplicatesRoot, looseFilesRoot } from './locations';
+import { duplicatesRoot, looseFilesLocations } from './locations';
 
 const loc = (
   index: number,
@@ -30,15 +30,27 @@ const library = (locations: LocationView[]): LibraryView =>
     locations,
   }) as unknown as LibraryView;
 
-describe('looseFilesRoot', () => {
+describe('looseFilesLocations', () => {
   it('opens the connected location that holds the loose files', () => {
     const v = library([loc(0, 'offline', 0, true), loc(1, 'online', 3)]);
-    expect(looseFilesRoot(v)).toBe('/L1');
+    expect(looseFilesLocations(v).map((l) => l.path)).toEqual(['/L1']);
   });
 
-  it('is null when only an away location has loose files', () => {
+  it('is empty when only an away location has loose files', () => {
     const v = library([loc(0, 'online', 0, true), loc(1, 'offline', 3)]);
-    expect(looseFilesRoot(v)).toBeNull();
+    expect(looseFilesLocations(v)).toEqual([]);
+  });
+
+  it('loose_files_locations_lists_connected_with_counts', () => {
+    const v = library([
+      loc(0, 'online', 2, true),
+      loc(1, 'offline', 9),
+      loc(2, 'online', 5),
+    ]);
+    expect(looseFilesLocations(v)).toEqual([
+      { path: '/L0', label: 'L0', count: 2 },
+      { path: '/L2', label: 'L2', count: 5 },
+    ]);
   });
 });
 

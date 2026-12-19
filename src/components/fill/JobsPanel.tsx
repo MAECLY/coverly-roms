@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { WorkReadout } from '@/components/progress/WorkReadout';
+import { Tip } from '@/components/library/Tip';
 import { LocaleContext } from '@/i18n/core';
 import { useRichT } from '@/i18n/rich';
 import { useT } from '@/i18n/useT';
@@ -42,7 +43,9 @@ import type {
   JobItemView,
   JobTotals,
   LibraryView,
+  StructureUndo,
 } from '@/ipc/types';
+import { foldHistory, type HistoryRow } from '@/lib/jobHistory';
 import { undoCounts } from '@/components/organize/undoCounts';
 import { useRate } from '@/hooks/useRate';
 import { etaKey, etaSeconds } from '@/lib/rate';
@@ -90,6 +93,7 @@ export function JobsPanel({
   const error = useJobStore((s) => s.error);
   const pending = useJobStore((s) => s.pending);
   const resume = useJobStore((s) => s.resume);
+  const skipLocation = useJobStore((s) => s.skipLocation);
   const cancel = useJobStore((s) => s.cancel);
   const undoLast = useJobStore((s) => s.undoLast);
   const loadHistory = useJobStore((s) => s.loadHistory);
@@ -115,6 +119,17 @@ export function JobsPanel({
     lost: string[];
     error: BackendError | null;
   } | null>(null);
+  /** «Deshacer las carpetas creadas» of a structure row, by job. */
+  const [structureUndone, setStructureUndone] = useState<
+    Record<string, StructureUndo>
+  >({});
+  const rows = useMemo(() => foldHistory(history), [history]);
+  /** A drive-left pause of a library location (A.2 D57): «Reanudar»
+   * waits until the refreshed view shows that location connected. */
+  const away = job?.paused?.kind === 'volume' ? job.paused.location : undefined;
+  const awayOnline =
+    away !== undefined &&
+    view.locations.some((l) => l.id === away.id && l.state === 'online');
   /** An organise undo moved ROMs: the open library rescans on close. */
   const moved = useRef(false);
   const running = isRunning(job);
@@ -250,6 +265,25 @@ export function JobsPanel({
       : t(`jobs.kind.${h.kind}`);
   }
 
+  /** Removes the empty system folders a «Empiezo de cero» made (D51). */
+  async function undoStructure(h: HistoryRow) {
+    setOrganizeBusy(true);
+    try {
+      const undone = await (await getBackend()).undoLibraryStructure(h.job);
+      setStructureUndone((m) => ({ ...m, [h.job]: undone }));
+      await loadHistory();
+    } catch (e) {
+      setOrganizeUndo({
+        job: h.job,
+        done: null,
+        lost: [],
+        error: toBackendError(e),
+      });
+    } finally {
+      setOrganizeBusy(false);
+    }
+  }
+
   /** The undo of a history row that is not a fill, as a label or a title. */
   function undoText(h: JobHistoryItem, part: 'label' | 'title') {
     const date = when(h.created_at);
@@ -317,6 +351,38 @@ export function JobsPanel({
                 {t('jobs.current')}
               </h3>
               <p className="m-0">{t(`jobs.state.${job.state}`)}</p>
+              {job.locations.length >= 2 && (
+                // Each location's part, in run order (A.2 §24.5).
+                <p className="m-0 text-ui font-semibold text-cr-text">
+                  {t('jobs.locationsTitle', {
+                    kind: t('jobs.kind.fill'),
+                    n: n.format(job.locations.length),
+                  })}
+                </p>
+              )}
+              {job.locations.length >= 2 && (
+                <dl
+                  aria-label={t('views.locations')}
+                  className="m-0 grid grid-cols-[minmax(0,max-content)_1fr] gap-x-6 gap-y-1 text-ui"
+                >
+                  {job.locations.map((l, i) => (
+                    <Fragment key={l.id ?? i}>
+                      <dt className="truncate font-semibold text-cr-text">
+                        {l.label}
+                      </dt>
+                      <dd
+                        className={
+                          l.state === 'paused'
+                            ? 'm-0 text-cr-warning'
+                            : 'm-0 text-cr-text-secondary'
+                        }
+                      >
+                        {t(`jobs.partState.${l.state}`)}
+                      </dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              )}
               {running && (
                 <div className="grid gap-2">
                   <WorkReadout
@@ -378,24 +444,63 @@ export function JobsPanel({
                       >
                         {t('jobs.cancel')}
                       </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() => void resume()}
-                      >
-                        {t('jobs.resume')}
-                      </Button>
+                      {away && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => void skipLocation()}
+                        >
+                          {t('jobs.skipLocation', { volume: away.label })}
+                        </Button>
+                      )}
+                      {away && !awayOnline ? (
+                        // Focusable, with its reason (D57); never resumed
+                        // on its own when the drive comes back.
+                        <Tip
+                          content={t('jobs.resumeNeeds', {
+                            volume: away.label,
+                          })}
+                        >
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            aria-disabled
+                            className="aria-disabled:opacity-60"
+                          >
+                            {t('jobs.resume')}
+                          </Button>
+                        </Tip>
+                      ) : (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => void resume()}
+                        >
+                          {t('jobs.resume')}
+                        </Button>
+                      )}
                     </>
                   }
                 >
-                  <AlertTitle>{t(`jobs.pause.${job.paused.kind}`)}</AlertTitle>
-                  <AlertDescription
-                    className="truncate"
-                    title={job.paused.detail}
-                  >
-                    {job.paused.detail}
-                  </AlertDescription>
+                  {away ? (
+                    <AlertTitle>
+                      {t('jobs.pause.location', { volume: away.label })}
+                    </AlertTitle>
+                  ) : (
+                    <>
+                      <AlertTitle>
+                        {t(`jobs.pause.${job.paused.kind}`)}
+                      </AlertTitle>
+                      <AlertDescription
+                        className="truncate"
+                        title={job.paused.detail}
+                      >
+                        {job.paused.detail}
+                      </AlertDescription>
+                    </>
+                  )}
                 </Alert>
               )}
               {job.error && (
@@ -526,13 +631,26 @@ export function JobsPanel({
             <h3 id="jobs-history" className={sectionTitle}>
               {t('jobs.history')}
             </h3>
-            {history.length === 0 ? (
+            {rows.length === 0 ? (
               <p className="hint">{t('jobs.noHistory')}</p>
             ) : (
               <ul className="history-list" aria-labelledby="jobs-history">
-                {history.map((h) => (
-                  <li key={h.job} className="items-center">
-                    <span>{kindLabel(h)}</span>
+                {rows.map((h) => (
+                  <li key={h.group ?? h.job} className="items-center">
+                    <span className="flex min-w-0 flex-col">
+                      <span>{kindLabel(h)}</span>
+                      {h.locations >= 2 ? (
+                        <span className="text-caption text-cr-text-secondary">
+                          {t('jobs.historyLocations', {
+                            n: n.format(h.locations),
+                          })}
+                        </span>
+                      ) : h.location && view.locations.length >= 2 ? (
+                        <span className="truncate text-caption text-cr-text-secondary">
+                          {h.location.label}
+                        </span>
+                      ) : null}
+                    </span>
                     <span>{when(h.created_at)}</span>
                     <span className="tabular-nums">
                       {h.entries === 1
@@ -543,7 +661,7 @@ export function JobsPanel({
                       <Badge variant="neutral">{t('jobs.undoneBadge')}</Badge>
                     ) : h.complete ? (
                       <Badge variant="success">{t('jobs.complete')}</Badge>
-                    ) : h.kind !== 'fill' ? (
+                    ) : h.kind !== 'fill' && h.kind !== 'structure' ? (
                       <Badge variant="warning">
                         {t('organize.interrupted')}
                       </Badge>
@@ -551,7 +669,29 @@ export function JobsPanel({
                       <Badge variant="warning">{t('jobs.incomplete')}</Badge>
                     )}
                     <span className="flex flex-wrap justify-end gap-1">
+                      {h.kind === 'structure' &&
+                        !h.undone &&
+                        h.undoable &&
+                        !structureUndone[h.job] && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={running || organizeBusy}
+                            onClick={() => void undoStructure(h)}
+                          >
+                            <Undo2 aria-hidden />
+                            {t('onboard.done.undo')}
+                          </Button>
+                        )}
+                      {structureUndone[h.job] && (
+                        <span className="text-caption text-cr-text-secondary">
+                          {t('onboard.done.undone', {
+                            n: n.format(structureUndone[h.job]!.removed),
+                          })}
+                        </span>
+                      )}
                       {h.kind !== 'fill' &&
+                        h.kind !== 'structure' &&
                         // An Extras change is undone or kept, never resumed.
                         h.kind !== 'extras' &&
                         !h.complete &&
@@ -566,55 +706,60 @@ export function JobsPanel({
                             {t('organize.resume')}
                           </Button>
                         )}
-                      {h.kind !== 'fill' && !h.undone && h.undoable && (
-                        <AlertDialog
-                          open={organizeConfirm === h.job}
-                          onOpenChange={(on) =>
-                            setOrganizeConfirm(on ? h.job : null)
-                          }
-                        >
-                          <AlertDialogTrigger asChild>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={running || organizeBusy}
-                              aria-label={undoText(h, 'label')}
-                            >
-                              <Undo2 aria-hidden />
-                              {t('organize.undo.action')}
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>
-                                {undoText(h, 'title')}
-                              </AlertDialogTitle>
-                              <AlertDialogDescription>
-                                {t('jobs.organizeUndo.confirm')}
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>
-                                {t('jobs.undoNo')}
-                              </AlertDialogCancel>
-                              <AlertDialogAction
-                                variant="destructive"
+                      {h.kind !== 'fill' &&
+                        h.kind !== 'structure' &&
+                        !h.undone &&
+                        h.undoable && (
+                          <AlertDialog
+                            open={organizeConfirm === h.job}
+                            onOpenChange={(on) =>
+                              setOrganizeConfirm(on ? h.job : null)
+                            }
+                          >
+                            <AlertDialogTrigger asChild>
+                              <Button
+                                variant="outline"
+                                size="sm"
                                 disabled={running || organizeBusy}
-                                onClick={() => void undoOrganize(h.job, false)}
+                                aria-label={undoText(h, 'label')}
                               >
-                                {h.entries > 0
-                                  ? t(
-                                      h.kind === 'dedupe'
-                                        ? 'dedupe.undo.action'
-                                        : 'organize.undo.actionCount',
-                                      { count: n.format(h.entries) },
-                                    )
-                                  : t('jobs.undoYes')}
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      )}
+                                <Undo2 aria-hidden />
+                                {t('organize.undo.action')}
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>
+                                  {undoText(h, 'title')}
+                                </AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  {t('jobs.organizeUndo.confirm')}
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>
+                                  {t('jobs.undoNo')}
+                                </AlertDialogCancel>
+                                <AlertDialogAction
+                                  variant="destructive"
+                                  disabled={running || organizeBusy}
+                                  onClick={() =>
+                                    void undoOrganize(h.job, false)
+                                  }
+                                >
+                                  {h.entries > 0
+                                    ? t(
+                                        h.kind === 'dedupe'
+                                          ? 'dedupe.undo.action'
+                                          : 'organize.undo.actionCount',
+                                        { count: n.format(h.entries) },
+                                      )
+                                    : t('jobs.undoYes')}
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        )}
                     </span>
                   </li>
                 ))}

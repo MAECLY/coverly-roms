@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 
-import { setBackend } from '@/ipc/backend';
+import { setBackend, type Backend } from '@/ipc/backend';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import { createMockBackend, MOCK_LIBRARIES } from '@/ipc/mock/mockBackend';
 import type { JobState, JobView } from '@/ipc/types';
 import { DEFAULT_REGION_ORDER } from '@/lib/fill';
+import { twoLocationView } from '@/test/twoLocations';
 
 import { blocksUpdate, useJobStore } from './jobStore';
 import { resetLibraryStore, useLibraryStore } from './libraryStore';
@@ -57,5 +58,53 @@ describe('blocksUpdate', () => {
       ] as const
     ).filter((st) => blocksUpdate(at(st)));
     expect(held).toEqual(['gathering', 'applying', 'paused']);
+  });
+});
+
+describe('job store across locations (library A.2)', () => {
+  afterEach(() => {
+    useJobStore.getState().reset();
+    resetLibraryStore();
+    setBackend(null);
+  });
+
+  it('stale_generation_refreshes_written_locations', async () => {
+    // A job that ran on generation 1 while the view was refreshed to 2
+    // (its drive came back): what it wrote is read again at its end.
+    let changed: ((v: JobView) => void) | null = null;
+    const off = () => Promise.resolve(() => undefined);
+    const fake = {
+      onJobProgress: off,
+      onEntriesUpdated: off,
+      onJobChanged: (cb: (v: JobView) => void) => {
+        changed = cb;
+        return Promise.resolve(() => undefined);
+      },
+      fillJob: () => Promise.resolve(null),
+    };
+    setBackend(fake as unknown as Backend);
+    const view = { ...twoLocationView({ tiny: 'online' }), generation: 2 };
+    const refreshLocation = vi.fn((_id: string) => Promise.resolve());
+    useLibraryStore.setState({ view, refreshLocation });
+    const release = await useJobStore.getState().connect();
+    const job = {
+      id: 9,
+      generation: 1,
+      state: 'applying',
+      locations_written: ['loc-main', 'loc-tiny'],
+    } as unknown as JobView;
+    changed!(job);
+    expect(refreshLocation).not.toHaveBeenCalled();
+    changed!({ ...job, state: 'done' });
+    expect(refreshLocation.mock.calls.map((c) => c[0])).toEqual([
+      'loc-main',
+      'loc-tiny',
+    ]);
+    // The same generation needs nothing.
+    refreshLocation.mockClear();
+    changed!({ ...job, id: 10, generation: 2, state: 'applying' });
+    changed!({ ...job, id: 10, generation: 2, state: 'done' });
+    expect(refreshLocation).not.toHaveBeenCalled();
+    release();
   });
 });

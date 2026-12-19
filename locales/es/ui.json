@@ -637,7 +637,6 @@
     "location-online": "Esa ubicación ya está conectada; no hace falta actualizar su ruta.",
     "location-mismatch": "Esa carpeta no parece la de antes: faltan la mayoría de sus juegos.",
     "location-matches": "Esta carpeta parece {detail}. ¿Actualizar su ruta en vez de añadirla?",
-    "mixed-locations": "Elige juegos de una sola ubicación cada vez.",
     "structure-exists": "Esa carpeta ya tiene archivos. Elige una vacía o usa «Ya tengo juegos».",
     "unknown": "Error inesperado: {detail}",
     "field": {
@@ -1256,7 +1255,6 @@
     "back": "Atrás",
     "close": "Cerrar",
     "scope": {
-      "oneLocation": "Se rellenará solo {location}: por ahora, cada trabajo cubre una ubicación.",
       "title": "Qué rellenar",
       "selection": "ROM seleccionada ({n})",
       "filter": "Filtro actual ({n} ROMs)",
@@ -1312,7 +1310,8 @@
     "pause": {
       "rate-limit": "En pausa: el servidor de arte está limitando las peticiones. Espera unos minutos y reanuda.",
       "offline": "En pausa: no hay conexión con el servidor de arte. Reanuda cuando vuelvas a tener conexión.",
-      "volume": "En pausa: la tarjeta SD está llena, en solo lectura o se ha extraído. Corrígelo y reanuda."
+      "volume": "En pausa: la tarjeta SD está llena, en solo lectura o se ha extraído. Corrígelo y reanuda.",
+      "location": "En pausa: {volume} se ha desconectado. Conéctalo para continuar."
     },
     "title": "Trabajos",
     "current": "Trabajo actual",
@@ -1380,7 +1379,8 @@
       "fill": "Portadas",
       "organize": "Organización",
       "dedupe": "Duplicados",
-      "extras": "Extras"
+      "extras": "Extras",
+      "structure": "Estructura de la biblioteca"
     },
     "extrasOf": "Extras de {game}",
     "extrasUndo": {
@@ -1391,7 +1391,18 @@
     },
     "dedupeUndo": {
       "label": "Deshacer los duplicados del {date}"
-    }
+    },
+    "historyLocations": "{n} ubicaciones",
+    "skipLocation": "Continuar sin {volume}",
+    "resumeNeeds": "Conecta {volume} para continuar.",
+    "partState": {
+      "pending": "Pendiente",
+      "done": "Hecho",
+      "paused": "En pausa",
+      "skipped": "Sin hacer"
+    },
+    "locationsTitle": "{kind} en {n} ubicaciones",
+    "offlineNotPlanned": "{n} juegos de {volume} no se incluyen: no está conectado."
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -1928,7 +1939,9 @@
       "inLibrary": "Ya en la biblioteca: no se copian",
       "undo": "Deshacer importación"
     },
-    "dropMore": "Importa {n} más desde {folder}: esos archivos estaban en otra carpeta y no entran en esta importación."
+    "dropMore": "Importa {n} más desde {folder}: esos archivos estaban en otra carpeta y no entran en esta importación.",
+    "looseIn": "Organizar sueltos en {location}",
+    "looseInCount": "{n} sueltos"
   },
   "gameFolder": {
     "updates": "Actualizaciones",

@@ -68,20 +68,30 @@ export function viewOffline(
   return { volume: first.label, read_at: first.read_at ?? 0 };
 }
 
+/** One place with loose files «Organizar sueltos» can start from. */
+export interface LooseFilesPlace {
+  path: string;
+  /** The location's label; the folder's path in folder mode. */
+  label: string;
+  count: number;
+}
+
 /**
- * Where «Organizar archivos sueltos» works: the first connected location
- * holding loose files (library A.2: loose files are counted per
- * location), or the folder itself in folder mode. `null` when none.
+ * Every connected location holding loose files, in location order
+ * (library A.2 D58): two or more make «Organizar sueltos» a menu. In
+ * folder mode, the folder itself when it has some.
  */
-export function looseFilesRoot(
+export function looseFilesLocations(
   view: LibraryView | null | undefined,
-): string | null {
-  if (!view) return null;
-  if (!view.library) return view.loose_files > 0 ? view.root : null;
-  const at = view.locations.find(
-    (l) => l.state === 'online' && l.loose_files > 0,
-  );
-  return at ? at.path : null;
+): LooseFilesPlace[] {
+  if (!view) return [];
+  if (!view.library)
+    return view.loose_files > 0
+      ? [{ path: view.root, label: view.root, count: view.loose_files }]
+      : [];
+  return view.locations
+    .filter((l) => l.state === 'online' && l.loose_files > 0)
+    .map((l) => ({ path: l.path, label: l.label, count: l.loose_files }));
 }
 
 /**

@@ -688,6 +688,7 @@ export function createMockJobs(
           ran === opts.pauseAfter
         ) {
           j.pausedOnce = true;
+          p.state = 'paused';
           j.view.paused = {
             phase: 'apply',
             kind: 'rate-limit',

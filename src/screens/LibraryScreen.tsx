@@ -52,12 +52,7 @@ import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
 import { useVisibleEntries } from '@/stores/useVisibleEntries';
 import { useViewStore } from '@/stores/viewStore';
-import {
-  awayLocations,
-  duplicatesRoot,
-  looseFilesRoot,
-  viewOffline,
-} from '@/lib/locations';
+import { awayLocations, duplicatesRoot, viewOffline } from '@/lib/locations';
 
 export function LibraryScreen() {
   const t = useT();
@@ -376,9 +371,7 @@ export function LibraryScreen() {
           if (root !== null) useNavStore.getState().openDuplicates(root);
         }}
         onImport={() => void importHere()}
-        onOrganizeLoose={() => {
-          const root = looseFilesRoot(view);
-          if (root === null) return;
+        onOrganizeLoose={(root) => {
           useNavStore.getState().openOrganize(root, {
             layout: view.profile.id,
             mode: 'move',

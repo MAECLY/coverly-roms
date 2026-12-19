@@ -670,7 +670,20 @@ async function createBackend(): Promise<Backend> {
   const { createMockBackend, readMockExtract } =
     await import('./mock/mockBackend');
   // `?mockExtract=fast|slow|<MB/s>`: how fast organise extracts (default 25 MB/s).
-  const mock = createMockBackend({ extractRate: readMockExtract() });
+  // `?mockPauseAfter=none|<n>`: when the fill pauses on its rate limit
+  // (default after 25 covers; `none` never, for long E2E runs).
+  const pauseParam =
+    typeof window === 'undefined'
+      ? null
+      : new URLSearchParams(window.location.search).get('mockPauseAfter');
+  const mock = createMockBackend({
+    extractRate: readMockExtract(),
+    ...(pauseParam === 'none'
+      ? { pauseAfter: null }
+      : pauseParam && Number.isFinite(Number(pauseParam))
+        ? { pauseAfter: Number(pauseParam) }
+        : {}),
+  });
   // The browser check changes a pile between scans from the console:
   // `mockOrganizeTouch('/Users/demo/Mixed', { add: 2, remove: 1 })`.
   // The duplicates screen's states from the console:

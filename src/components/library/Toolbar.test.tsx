@@ -11,6 +11,9 @@ import { useDedupeStore } from '@/stores/dedupeStore';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
 import { useNavStore } from '@/stores/navStore';
 import { stubLayout } from '@/test/layout';
+import { twoLocationView } from '@/test/twoLocations';
+
+import { Toolbar } from './Toolbar';
 
 async function library() {
   setBackend(
@@ -70,5 +73,43 @@ describe('Toolbar', () => {
     expect(
       await screen.findByRole('button', { name: 'Find duplicates' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('Toolbar across locations (library A.2 D58)', () => {
+  it('loose_files_menu_with_two_locations', async () => {
+    const base = twoLocationView({ tiny: 'online' });
+    const view = {
+      ...base,
+      locations: base.locations.map((l, i) => ({
+        ...l,
+        loose_files: i === 0 ? 2 : 5,
+      })),
+    };
+    const picked: string[] = [];
+    render(
+      <I18nProvider locale="es">
+        <Toolbar
+          view={view}
+          searchRef={{ current: null }}
+          onSettings={() => undefined}
+          onFill={() => undefined}
+          onJobs={() => undefined}
+          onReports={() => undefined}
+          onDuplicates={() => undefined}
+          onOrganizeLoose={(root) => picked.push(root)}
+        />
+      </I18nProvider>,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Organizar archivos sueltos…' }),
+    );
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual([
+      'Organizar sueltos en Macintosh HD2 sueltos',
+      'Organizar sueltos en TinyExt5 sueltos',
+    ]);
+    await userEvent.click(items[1]!);
+    expect(picked).toEqual([view.locations[1]!.path]);
   });
 });

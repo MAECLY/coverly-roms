@@ -637,7 +637,6 @@
     "location-online": "That location is already connected; its path doesn't need updating.",
     "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
     "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
-    "mixed-locations": "Choose games from one location at a time.",
     "structure-exists": "That folder already has files. Pick an empty one or use “I already have games”.",
     "unknown": "Unexpected error: {detail}",
     "field": {
@@ -1256,7 +1255,6 @@
     "back": "Back",
     "close": "Close",
     "scope": {
-      "oneLocation": "Only {location} will be filled: for now, each job covers one location.",
       "title": "What to fill",
       "selection": "Selected ROM ({n})",
       "filter": "Current filter ({n} ROMs)",
@@ -1312,7 +1310,8 @@
     "pause": {
       "rate-limit": "Paused: the art server is limiting requests. Wait a few minutes and resume.",
       "offline": "Paused: no connection to the art server. Resume when you are back online.",
-      "volume": "Paused: the SD card is full, read-only or was removed. Fix it and resume."
+      "volume": "Paused: the SD card is full, read-only or was removed. Fix it and resume.",
+      "location": "Paused: {volume} was disconnected. Connect it to continue."
     },
     "title": "Jobs",
     "current": "Current job",
@@ -1380,7 +1379,8 @@
       "fill": "Covers",
       "organize": "Organisation",
       "dedupe": "Duplicates",
-      "extras": "Extras"
+      "extras": "Extras",
+      "structure": "Library structure"
     },
     "extrasOf": "Extras of {game}",
     "extrasUndo": {
@@ -1391,7 +1391,18 @@
     },
     "dedupeUndo": {
       "label": "Undo the duplicates of {date}"
-    }
+    },
+    "historyLocations": "{n} locations",
+    "skipLocation": "Continue without {volume}",
+    "resumeNeeds": "Connect {volume} to continue.",
+    "partState": {
+      "pending": "Pending",
+      "done": "Done",
+      "paused": "Paused",
+      "skipped": "Not done"
+    },
+    "locationsTitle": "{kind} on {n} locations",
+    "offlineNotPlanned": "{n} games on {volume} aren't included: it isn't connected."
   },
   "review": {
     "title": "Review doubtful matches",
@@ -1928,7 +1939,9 @@
       "inLibrary": "Already in the library: not copied",
       "undo": "Undo import"
     },
-    "dropMore": "Import {n} more from {folder}: those files were in another folder and aren't part of this import."
+    "dropMore": "Import {n} more from {folder}: those files were in another folder and aren't part of this import.",
+    "looseIn": "Organise loose files in {location}",
+    "looseInCount": "{n} loose"
   },
   "gameFolder": {
     "updates": "Updates",
