@@ -41,8 +41,33 @@ pub struct GameKeys {
     /// The title parsed from the file name.
     pub file_title: String,
     pub regions: Vec<Region>,
-    /// Ids already known (stored or set by the user).
+    /// Ids already known, one per kind, the person's own first (see
+    /// [`known_ids`]).
     pub known_ids: Vec<(GameIdKind, String)>,
+    /// Kinds the person marked «no id»: the source of that kind is not
+    /// asked to guess (no hash or title search).
+    pub blocked_ids: Vec<GameIdKind>,
+}
+
+/// The ids a gather may use from the stored rows: one per kind, the
+/// person's own value winning over any source's; a «no id» of the
+/// person's own blocks the kind (returned apart, its sources' ids dropped).
+pub fn known_ids(rows: &[super::store::ExtIdRow]) -> (Vec<(GameIdKind, String)>, Vec<GameIdKind>) {
+    let mut ids: Vec<(GameIdKind, String)> = Vec::new();
+    let mut blocked = Vec::new();
+    for r in rows.iter().filter(|r| r.source == SourceId::User) {
+        match &r.value {
+            Some(v) => ids.push((r.kind, v.clone())),
+            None => blocked.push(r.kind),
+        }
+    }
+    for r in rows.iter().filter(|r| r.source != SourceId::User) {
+        let taken = ids.iter().any(|(k, _)| *k == r.kind) || blocked.contains(&r.kind);
+        if let (false, Some(v)) = (taken, &r.value) {
+            ids.push((r.kind, v.clone()));
+        }
+    }
+    (ids, blocked)
 }
 
 /// What a gather found: rows per source that answered (a source that
@@ -242,7 +267,10 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
     if let (Some(ss), Some(system)) = (env.screenscraper, system) {
         screenscraper(&mut g, ss, system, keys, now);
     }
-    if let (Some(igdb), Some(system)) = (env.igdb, system) {
+    if env.igdb.is_some() && keys.blocked_ids.contains(&GameIdKind::Igdb) {
+        // «No id» of the person's own: IGDB is not asked to guess.
+        g.notes.insert(SourceId::Igdb, SourceNote::NotFound);
+    } else if let (Some(igdb), Some(system)) = (env.igdb, system) {
         let title = g
             .by_source
             .iter()
@@ -255,7 +283,11 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
             .unwrap_or_else(|| keys.file_title.clone());
         let mut known = keys.known_ids.clone();
         for (_, ids) in &g.ext_ids {
-            known.extend(ids.iter().cloned());
+            known.extend(
+                ids.iter()
+                    .filter(|(k, _)| !keys.blocked_ids.contains(k))
+                    .cloned(),
+            );
         }
         match igdb.find(system, &title, &known) {
             Ok(Some(game)) => {
@@ -286,6 +318,12 @@ fn screenscraper(
             .insert(SourceId::Screenscraper, SourceNote::NotFound);
         return;
     };
+    if keys.blocked_ids.contains(&GameIdKind::Screenscraper) {
+        // «No id» of the person's own: no hash or name search.
+        g.notes
+            .insert(SourceId::Screenscraper, SourceNote::NotFound);
+        return;
+    }
     let gameid = keys
         .known_ids
         .iter()

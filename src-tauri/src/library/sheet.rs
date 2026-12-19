@@ -378,8 +378,9 @@ impl AppState {
                 .gathered_at
                 .is_none_or(|at| now.saturating_sub(at) > GATHER_TTL_SECS);
             let cache = self.cache()?;
-            let known = known_ids(&db, &game.id)?;
-            let keys = self.keys_of(session, *local, &cache, known);
+            let (known, blocked) = known_ids(&db, &game.id)?;
+            let mut keys = self.keys_of(session, *local, &cache, known);
+            keys.blocked_ids = blocked;
             serial = keys.serials.first().cloned();
             if keys.title_id.is_some() {
                 title_id = keys.title_id.clone();
@@ -442,8 +443,9 @@ impl AppState {
         let cfg = self.fill_config();
         let cache = self.cache()?;
         let systems = SystemDb::builtin();
-        let known = known_ids(&db, &game.id)?;
-        let keys = self.keys_of(&session, local, &cache, known);
+        let (known, blocked) = known_ids(&db, &game.id)?;
+        let mut keys = self.keys_of(&session, local, &cache, known);
+        keys.blocked_ids = blocked;
         let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
         let ss_on = cfg.settings.sources.metadata.screenscraper_text
             && cfg
@@ -781,10 +783,13 @@ fn flat(g: &Gathered) -> Vec<FieldRow> {
         .collect()
 }
 
-fn known_ids(db: &LibraryDb, game_id: &str) -> Result<Vec<(GameIdKind, String)>, IpcError> {
-    Ok(db
-        .ext_ids(game_id)?
-        .into_iter()
-        .filter_map(|r| r.value.map(|v| (r.kind, v)))
-        .collect())
+/// The ids a gather uses (the person's own first) and the kinds they
+/// marked «no id».
+fn known_ids(
+    db: &LibraryDb,
+    game_id: &str,
+) -> Result<(Vec<(GameIdKind, String)>, Vec<GameIdKind>), IpcError> {
+    Ok(coverly_core::metadata::gather::known_ids(
+        &db.ext_ids(game_id)?,
+    ))
 }

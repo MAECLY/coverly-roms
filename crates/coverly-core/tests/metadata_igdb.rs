@@ -300,3 +300,113 @@ fn keys_come_in_pairs() {
     let k = SourceKeys::from_store(&store).igdb.unwrap();
     assert_eq!((k.0.expose(), k.1.expose()), ("id", "sec"));
 }
+
+mod corrected_ids {
+    use super::*;
+    use coverly_core::metadata::gather::{gather_online, known_ids, GameKeys, GatherEnv};
+    use coverly_core::metadata::ExtIdRow;
+
+    fn row(kind: GameIdKind, source: SourceId, value: Option<&str>) -> ExtIdRow {
+        ExtIdRow {
+            kind,
+            source,
+            value: value.map(str::to_string),
+            updated_at: 1,
+        }
+    }
+
+    #[test]
+    fn the_persons_id_wins_and_no_id_blocks_the_kind() {
+        // Stored order is `kind, source`: a source's row sorts before `user`.
+        let rows = [
+            row(GameIdKind::Igdb, SourceId::Igdb, Some("111")),
+            row(GameIdKind::Igdb, SourceId::User, Some("222")),
+            row(
+                GameIdKind::Screenscraper,
+                SourceId::Screenscraper,
+                Some("9"),
+            ),
+            row(GameIdKind::Screenscraper, SourceId::User, None),
+            row(GameIdKind::Steam, SourceId::Igdb, Some("70")),
+        ];
+        let (ids, blocked) = known_ids(&rows);
+        assert_eq!(
+            ids,
+            vec![
+                (GameIdKind::Igdb, "222".to_string()),
+                (GameIdKind::Steam, "70".to_string()),
+            ]
+        );
+        assert_eq!(blocked, vec![GameIdKind::Screenscraper]);
+    }
+
+    fn gather(w: &W, rows: &[ExtIdRow]) -> coverly_core::metadata::gather::Gathered {
+        let systems = SystemDb::builtin();
+        let (known_ids, blocked_ids) = known_ids(rows);
+        let keys = GameKeys {
+            system_id: "gba".into(),
+            file_name: "Golden Sun (USA, Europe).gba".into(),
+            file_title: "Golden Sun".into(),
+            known_ids,
+            blocked_ids,
+            ..GameKeys::default()
+        };
+        let src = source(w);
+        let base = w.server.url("/db");
+        let env = GatherEnv {
+            http: &w.http,
+            cache: &w.cache,
+            systems: &systems,
+            catalog: None,
+            database_base: &base,
+            screenscraper: None,
+            igdb: Some(&src),
+            offline: false,
+        };
+        gather_online(&keys, &env, 5)
+    }
+
+    fn game_bodies(w: &W) -> Vec<String> {
+        w.server
+            .requests()
+            .iter()
+            .filter(|r| r.path == "/v4/games")
+            .map(|r| String::from_utf8(r.body.clone()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn refresh_asks_igdb_with_the_corrected_id() {
+        let w = w();
+        w.server.mock("/oauth2/token", json("token.json"));
+        w.server.mock("/v4/games", json("games_by_id.json"));
+        gather(
+            &w,
+            &[
+                row(GameIdKind::Igdb, SourceId::Igdb, Some("111")),
+                row(GameIdKind::Igdb, SourceId::User, Some("222")),
+            ],
+        );
+        let bodies = game_bodies(&w);
+        assert_eq!(bodies.len(), 1, "{bodies:?}");
+        assert!(bodies[0].contains("where id = 222;"), "{bodies:?}");
+    }
+
+    #[test]
+    fn no_id_of_the_persons_own_stops_the_title_search() {
+        let w = w();
+        w.server.mock("/oauth2/token", json("token.json"));
+        w.server.mock("/v4/games", json("games_search.json"));
+        let g = gather(
+            &w,
+            &[
+                row(GameIdKind::Igdb, SourceId::Igdb, Some("111")),
+                row(GameIdKind::Igdb, SourceId::User, None),
+            ],
+        );
+        assert!(game_bodies(&w).is_empty());
+        assert_eq!(count(&w, "/oauth2/token"), 0);
+        assert_eq!(g.notes[&SourceId::Igdb], SourceNote::NotFound);
+        assert!(g.live.is_empty());
+    }
+}

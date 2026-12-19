@@ -469,13 +469,12 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
     std::fs::create_dir_all(&cache_dir)?;
     let cache =
         Cache::open(&cache_dir.join(CACHE_FILE)).map_err(|e| fail(format!("cache: {e}")))?;
-    let known = db
-        .ext_ids(&game.id)
-        .map_err(super::library::library_failure)?
-        .into_iter()
-        .filter_map(|r| r.value.map(|v| (r.kind, v)))
-        .collect();
-    let keys = keys_of(&game, &root, known);
+    let (known, blocked) = coverly_core::metadata::gather::known_ids(
+        &db.ext_ids(&game.id)
+            .map_err(super::library::library_failure)?,
+    );
+    let mut keys = keys_of(&game, &root, known);
+    keys.blocked_ids = blocked;
     let systems = SystemDb::builtin();
     let now = now_unix();
     let gathered = if args.offline {
