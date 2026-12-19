@@ -51,42 +51,46 @@ export function OfflineBanner({ away }: { away: readonly LocationView[] }) {
         aria-hidden
         className="mt-0.5 size-4 shrink-0 text-cr-manila-text"
       />
-      <p className="m-0 min-w-0 flex-1">
-        {away.length === 1
-          ? t('library.offlineBanner', {
-              volume: first.label,
-              date: date(first),
-            })
-          : t('library.offlineBannerMany', {
-              count: away.length,
-              volumes: away
-                .map((l) =>
-                  t('library.awayRead', { volume: l.label, date: date(l) }),
-                )
-                .join(', '),
-            })}
-      </p>
-      {updatable.map((l) => (
+      {/* The text and its links wrap as one block: with several drives
+          away the links go to their own line instead of squeezing it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1">
+        <p className="m-0 min-w-[min(100%,28rem)] flex-1">
+          {away.length === 1
+            ? t('library.offlineBanner', {
+                volume: first.label,
+                date: date(first),
+              })
+            : t('library.offlineBannerMany', {
+                count: away.length,
+                volumes: away
+                  .map((l) =>
+                    t('library.awayRead', { volume: l.label, date: date(l) }),
+                  )
+                  .join(', '),
+              })}
+        </p>
+        {updatable.map((l) => (
+          <Button
+            key={l.id}
+            variant="link"
+            size="sm"
+            className="h-auto shrink-0 p-0 text-cr-text"
+            onClick={() => void updatePath(l)}
+          >
+            {away.length === 1
+              ? t('library.updatePath')
+              : t('library.updatePathOf', { volume: l.label })}
+          </Button>
+        ))}
         <Button
-          key={l.id}
           variant="link"
           size="sm"
           className="h-auto shrink-0 p-0 text-cr-text"
-          onClick={() => void updatePath(l)}
+          onClick={close}
         >
-          {away.length === 1
-            ? t('library.updatePath')
-            : t('library.updatePathOf', { volume: l.label })}
+          {t('library.manageLocations')}
         </Button>
-      ))}
-      <Button
-        variant="link"
-        size="sm"
-        className="h-auto shrink-0 p-0 text-cr-text"
-        onClick={close}
-      >
-        {t('library.manageLocations')}
-      </Button>
+      </div>
       {picked !== null && picked.location.id !== null && (
         <UpdatePathDialog
           open
