@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BackendError } from '../errors';
-import type { OrganizeJobView } from '../types';
+import type { LocationsEvent, OrganizeJobView } from '../types';
 import {
   createMockBackend,
   MOCK_DEVICE,
@@ -140,5 +140,37 @@ describe('mock library database', () => {
       }),
     );
     expect(err.code).toBe('source-inside-library');
+  });
+});
+
+describe('the merged library (library A.2)', () => {
+  it('opens every location in one view and plugs a drive back', async () => {
+    const b = backend('two-roots');
+    const view = await b.openMyLibrary();
+    expect(view.locations.map((l) => l.state)).toEqual(['online', 'offline']);
+    const away = view.entries.filter((e) => e.location === 1);
+    expect(away.length).toBeGreaterThan(0);
+    expect(away[0]!.id).toBeGreaterThanOrEqual(
+      view.entries.length - away.length,
+    );
+    const events: LocationsEvent[] = [];
+    await b.onLibraryLocations((e) => events.push(e));
+    (
+      window as unknown as {
+        __coverlyMock: { setLocation(l: string, s: string): void };
+      }
+    ).__coverlyMock.setLocation('TinyExt', 'online');
+    expect(events[0]?.changed[0]?.to).toBe('online');
+    const next = await b.refreshLocation(
+      view.generation,
+      view.locations[1]!.id!,
+    );
+    expect(next.generation).toBeGreaterThan(view.generation);
+  });
+
+  it('refuses to add a folder that is an offline location', async () => {
+    const b = backend('two-roots');
+    const err = await rejection(b.addLibraryLocation(MOCK_LIBRARY_ARCADE));
+    expect(err.code).toBe('location-matches');
   });
 });

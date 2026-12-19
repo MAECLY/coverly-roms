@@ -481,6 +481,10 @@
     "organizeLoose": "Organise loose files…",
     "offlineBanner": "{volume} isn't connected. You're seeing what was there at the last read ({date}).",
     "needsVolume": "Connect {volume} to do this.",
+    "offlineBannerMany": "{count} locations aren't connected ({volumes}). You're seeing their games as at the last read.",
+    "awayEntry": "On {volume}, which isn't connected",
+    "locations": "{count} locations",
+    "locationsAway": "{count} locations, {away} not connected",
     "needsVolumeArt": "Connect {volume} to see and filter art.",
     "root": "Library folder",
     "import": "Import…"
@@ -608,6 +612,12 @@
     "library-inside-source": "The library is inside that folder; pick a folder that doesn't contain it.",
     "root-read-only": "That library folder can't be written to.",
     "import-running": "An import into this library is already running.",
+    "location-offline": "{detail} isn't connected. Connect it and try again.",
+    "location-moved": "That drive is at another path now. Use “Update path” before going on.",
+    "location-online": "That location is already connected; its path doesn't need updating.",
+    "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
+    "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
+    "structure-exists": "That folder already has files. Pick an empty one or use “I already have games”.",
     "unknown": "Unexpected error: {detail}",
     "field": {
       "range": "Use a value from {min} to {max}.",

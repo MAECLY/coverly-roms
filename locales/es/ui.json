@@ -481,6 +481,10 @@
     "organizeLoose": "Organizar archivos sueltos…",
     "offlineBanner": "{volume} no está conectado. Ves lo que había en la última lectura ({date}).",
     "needsVolume": "Conecta {volume} para hacerlo.",
+    "offlineBannerMany": "{count} ubicaciones no están conectadas ({volumes}). Ves sus juegos como en la última lectura.",
+    "awayEntry": "En {volume}, que no está conectada",
+    "locations": "{count} ubicaciones",
+    "locationsAway": "{count} ubicaciones, {away} sin conectar",
     "needsVolumeArt": "Conecta {volume} para ver y filtrar el arte.",
     "root": "Carpeta de la biblioteca",
     "import": "Importar…"
@@ -608,6 +612,12 @@
     "library-inside-source": "La biblioteca está dentro de esa carpeta; elige una carpeta que no la contenga.",
     "root-read-only": "No se puede escribir en esa carpeta de la biblioteca.",
     "import-running": "Ya hay una importación en curso en esta biblioteca.",
+    "location-offline": "{detail} no está conectada. Conéctala y vuelve a intentarlo.",
+    "location-moved": "Esa unidad está ahora en otra ruta. Usa «Actualizar ruta» antes de seguir.",
+    "location-online": "Esa ubicación ya está conectada; no hace falta actualizar su ruta.",
+    "location-mismatch": "Esa carpeta no parece la de antes: faltan la mayoría de sus juegos.",
+    "location-matches": "Esta carpeta parece {detail}. ¿Actualizar su ruta en vez de añadirla?",
+    "structure-exists": "Esa carpeta ya tiene archivos. Elige una vacía o usa «Ya tengo juegos».",
     "unknown": "Error inesperado: {detail}",
     "field": {
       "range": "Usa un valor entre {min} y {max}.",

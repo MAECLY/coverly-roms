@@ -76,3 +76,23 @@ describe('backend errors', () => {
     expect(translate('es', errorKey(code))).not.toBe(errorKey(code));
   });
 });
+
+describe('location errors (library A.2)', () => {
+  it('name the drive from the struct detail', () => {
+    expect(
+      toBackendError({
+        code: 'location-offline',
+        detail: { volume: 'TinyExt' },
+      }).detail,
+    ).toBe('TinyExt');
+    expect(
+      toBackendError({
+        code: 'location-matches',
+        detail: { id: 'r2', label: 'TinyExt' },
+      }).detail,
+    ).toBe('TinyExt');
+    expect(toBackendError({ code: 'structure-exists' }).code).toBe(
+      'structure-exists',
+    );
+  });
+});

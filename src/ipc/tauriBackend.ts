@@ -72,9 +72,14 @@ import type {
   UpdateInstall,
   UpdateProgress,
   Volume,
+  LocationsEvent,
+  ProbeView,
+  StructureHome,
 } from './types';
 
 export const SCAN_PROGRESS_EVENT = 'library-scan-progress';
+/** Drives coming and going while the library is open (A.2 §6.2). */
+export const LOCATIONS_EVENT = 'library-locations';
 export const JOB_PROGRESS_EVENT = 'fill-job-progress';
 export const JOB_CHANGED_EVENT = 'fill-job-changed';
 export const ENTRIES_UPDATED_EVENT = 'library-entries-updated';
@@ -175,6 +180,25 @@ export function createTauriBackend(): Backend {
       call<LibraryHome>('pick_library_root', { rootId, path }),
     openLibraryRoot: (rootId) =>
       call<LibraryView>('open_library_root', { rootId }),
+    openMyLibrary: () => call<LibraryView>('open_my_library'),
+    refreshLocation: (generation, locationId) =>
+      call<LibraryView>('refresh_location', { generation, locationId }),
+    onLibraryLocations: (cb) =>
+      listen<LocationsEvent>(LOCATIONS_EVENT, (e) => cb(e.payload)),
+    probeLibraryFolder: (path) =>
+      call<ProbeView>('probe_library_folder', { path }),
+    createLibraryStructure: (name, layout, location, systems) =>
+      call<StructureHome>('create_library_structure', {
+        name,
+        layout,
+        location,
+        systems,
+      }),
+    addLibraryLocation: (path) =>
+      call<LibraryHome>('add_library_location', { path }),
+    updateLocationPath: (id, path) =>
+      call<LibraryHome>('update_location_path', { id, path }),
+    defaultFreshLocation: () => call<string>('default_fresh_location'),
     libraryBackups: () => call<LibraryBackup[]>('library_backups'),
     restoreLibraryBackup: (name) =>
       call<LibraryHome>('restore_library_backup', { name }),

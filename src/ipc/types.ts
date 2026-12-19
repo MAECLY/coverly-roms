@@ -326,6 +326,30 @@ export interface LocationView {
   writable: boolean;
 }
 
+/** Payload of `library-locations` (library A.2 §6.2): the open view's
+ * locations as they are now, and which ones changed. */
+export interface LocationsEvent {
+  generation: number | null;
+  locations: LocationView[];
+  changed: { id: string; from: RootState; to: RootState }[];
+}
+
+/** A folder read by the onboarding before the library exists. */
+export interface ProbeView {
+  path: string;
+  games: number;
+  /** Games per system, largest first. */
+  systems: { id: string; games: number }[];
+  /** The device layout it looks like, when not the library layout. */
+  device_profile?: string;
+}
+
+/** The library created with its system folders, and the undoable job. */
+export interface StructureHome {
+  home: LibraryHome;
+  job: string;
+}
+
 /** One location's folder of a merged system. */
 export interface LocationDir {
   location: number;

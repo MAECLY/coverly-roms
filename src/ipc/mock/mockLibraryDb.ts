@@ -17,6 +17,7 @@ import type {
   LibraryRoot,
   LibraryView,
   LocationView,
+  LocationsEvent,
   OrganizeJobView,
   OrganizeRequest,
   RootInvalidWhy,
@@ -76,6 +77,14 @@ export type MockLibraryApi = Pick<
   | 'locateLibraryRoot'
   | 'pickLibraryRoot'
   | 'openLibraryRoot'
+  | 'openMyLibrary'
+  | 'refreshLocation'
+  | 'onLibraryLocations'
+  | 'probeLibraryFolder'
+  | 'createLibraryStructure'
+  | 'addLibraryLocation'
+  | 'updateLocationPath'
+  | 'defaultFreshLocation'
   | 'libraryBackups'
   | 'restoreLibraryBackup'
 > & {
@@ -91,6 +100,10 @@ export type MockLibraryApi = Pick<
   applyEnded(view: OrganizeJobView): void;
   /** An organise job was undone: its import row follows. */
   undone(job: string): void;
+  /** Plugs or unplugs the location labelled `label` (E2E and
+   * screenshots: `window.__coverlyMock.setLocation`), announced like
+   * the backend's monitor. */
+  setLocation(label: string, state: 'online' | 'offline'): void;
 };
 
 interface Row {
@@ -383,7 +396,149 @@ export function createMockLibraryDb(
     };
   }
 
+  /** The view last opened with `openMyLibrary`, for live events. */
+  let merged: LibraryView | null = null;
+  const locationListeners = new Set<(e: LocationsEvent) => void>();
+
+  /** Like Rust's merge (A.2 D27): the connected locations scanned, the
+   * others from their snapshot; systems merged by id, ids offset. */
+  async function openMy(): Promise<LibraryView> {
+    const lib = requireLibrary();
+    const ordered = [...roots].sort((a, b) => Number(b.main) - Number(a.main));
+    const first = ordered.find((r) => r.state === 'online');
+    let view: LibraryView;
+    if (first) {
+      const opened = await host.open(first.path);
+      view = {
+        ...opened,
+        entries: opened.entries.map((e) => ({ ...e, location: 0 })),
+        locations: [],
+      };
+    } else {
+      view = {
+        ...snapshotView(ordered[0]!, host.closeSession()),
+        entries: [],
+        systems: [],
+      };
+    }
+    const locations: LocationView[] = [];
+    const parts = first
+      ? [first, ...ordered.filter((r) => r !== first)]
+      : ordered;
+    parts.forEach((r, index) => {
+      if (index === 0 && first) {
+        locations.push({
+          ...rootLocation(r, view.entries.length),
+          index,
+          loose_files: view.loose_files,
+        });
+        return;
+      }
+      const snap = snapshotView(r, view.generation);
+      const offset = view.entries.length;
+      const map = snap.systems.map((s) => {
+        const i = view.systems.findIndex(
+          (m) => m.system_id !== null && m.system_id === s.system_id,
+        );
+        if (i >= 0) {
+          view.systems[i] = {
+            ...view.systems[i]!,
+            roms: view.systems[i]!.roms + s.roms,
+          };
+          return i;
+        }
+        view.systems.push({ ...s, index: view.systems.length });
+        return view.systems.length - 1;
+      });
+      view.entries.push(
+        ...snap.entries.map((e) => ({
+          ...e,
+          id: e.id + offset,
+          system: map[e.system] ?? e.system,
+          location: index,
+        })),
+      );
+      locations.push({ ...rootLocation(r, snap.entries.length), index });
+    });
+    merged = {
+      ...view,
+      name: lib.name,
+      library: { id: lib.id, name: lib.name },
+      locations,
+    };
+    return merged;
+  }
+
+  function setLocation(label: string, state: 'online' | 'offline') {
+    const r = roots.find((x) => x.label === label);
+    if (!r || r.state === state) return;
+    const from = r.state;
+    roots = roots.map((x) =>
+      x.id === r.id ? { ...x, state, writable: state === 'online' } : x,
+    );
+    const locations = (merged?.locations ?? []).map((l) =>
+      l.id === r.id
+        ? { ...l, state, writable: state === 'online' && l.writable }
+        : l,
+    );
+    if (merged) merged = { ...merged, locations };
+    const event: LocationsEvent = {
+      generation: merged?.generation ?? null,
+      locations,
+      changed: [{ id: r.id, from, to: state }],
+    };
+    for (const cb of locationListeners) cb(event);
+  }
+
   return {
+    setLocation,
+    openMyLibrary: openMy,
+    async refreshLocation(generation, id) {
+      if (!merged || merged.generation !== generation)
+        throw new BackendError('stale-library');
+      const r = root(id);
+      if (r.state !== 'online')
+        throw new BackendError('location-offline', r.label ?? r.path);
+      return openMy();
+    },
+    onLibraryLocations(cb) {
+      locationListeners.add(cb);
+      return Promise.resolve(() => {
+        locationListeners.delete(cb);
+      });
+    },
+    async probeLibraryFolder(path) {
+      await Promise.resolve();
+      const known = within(path, MOCK_LIBRARY_HOME);
+      return {
+        path,
+        games: known ? fixtureShelf.reduce((n, x) => n + x.games, 0) : 0,
+        systems: known ? fixtureShelf.map((x) => ({ ...x })) : [],
+      };
+    },
+    async createLibraryStructure(name, layout, location) {
+      const made = await this.createLibrary(name, layout, [location]);
+      return { home: made, job: 'structure-mock-1' };
+    },
+    async addLibraryLocation(path) {
+      const match = roots.find(
+        (r) => r.state !== 'online' && within(path, r.path),
+      );
+      if (match)
+        throw new BackendError('location-matches', match.label ?? match.path);
+      return this.addLibraryRoot(path);
+    },
+    async updateLocationPath(id, path) {
+      requireLibrary();
+      const r = root(id);
+      if (r.state === 'online')
+        throw new BackendError('location-online', r.path);
+      roots = roots.map((x) =>
+        x.id === id ? { ...x, path, state: 'online', writable: true } : x,
+      );
+      return Promise.resolve().then(home);
+    },
+    defaultFreshLocation: () => Promise.resolve('/Users/me/Documents/ROMs'),
     libraryHome: () => Promise.resolve().then(home),
     async createLibrary(name, layout, paths) {
       if (corrupt) home();

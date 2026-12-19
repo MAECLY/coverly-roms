@@ -956,6 +956,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     locateLibraryRoot: libraryDb.locateLibraryRoot,
     pickLibraryRoot: libraryDb.pickLibraryRoot,
     openLibraryRoot: libraryDb.openLibraryRoot,
+    openMyLibrary: libraryDb.openMyLibrary,
+    refreshLocation: libraryDb.refreshLocation,
+    onLibraryLocations: libraryDb.onLibraryLocations,
+    probeLibraryFolder: libraryDb.probeLibraryFolder,
+    createLibraryStructure: libraryDb.createLibraryStructure,
+    addLibraryLocation: libraryDb.addLibraryLocation,
+    updateLocationPath: libraryDb.updateLocationPath,
+    defaultFreshLocation: libraryDb.defaultFreshLocation,
     libraryBackups: libraryDb.libraryBackups,
     restoreLibraryBackup: libraryDb.restoreLibraryBackup,
     async onEntriesUpdated(cb) {
@@ -1352,5 +1360,16 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
   };
   void organize.onOrganizeChanged((v) => libraryDb.applyEnded(v));
+  // E2E and screenshots plug and unplug drives like the monitor would.
+  if (typeof window !== 'undefined') {
+    const w = window as unknown as {
+      __coverlyMock?: Record<string, unknown>;
+    };
+    w.__coverlyMock = {
+      ...w.__coverlyMock,
+      setLocation: (label: string, state: 'online' | 'offline') =>
+        libraryDb.setLocation(label, state),
+    };
+  }
   return self;
 }
