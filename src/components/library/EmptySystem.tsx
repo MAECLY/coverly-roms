@@ -17,6 +17,9 @@ export interface EmptySystemProps {
   onDrop(token: number): void;
   /** Drops are taken only while nothing else (a panel) takes them. */
   enabled?: boolean;
+  /** Why no location can receive files now (every drive away): drops
+   * are not taken and the reason is shown instead. */
+  blocked?: string | undefined;
 }
 
 /** Whether a modal surface is open: it owns the drop then. */
@@ -37,12 +40,14 @@ export function EmptySystem({
   onImport,
   onDrop,
   enabled = true,
+  blocked,
 }: EmptySystemProps) {
   const t = useT();
   const [over, setOver] = useState(false);
-  const latest = useRef({ onDrop, enabled });
+  const takes = enabled && !blocked;
+  const latest = useRef({ onDrop, enabled: takes });
   useEffect(() => {
-    latest.current = { onDrop, enabled };
+    latest.current = { onDrop, enabled: takes };
   });
 
   // OS drags reach the webview through Rust (the extras drop events).
@@ -103,7 +108,11 @@ export function EmptySystem({
           </>
         }
         actions={
-          over ? (
+          blocked ? (
+            <p role="status" className="m-0 max-w-[48ch] text-ui text-cr-text">
+              {blocked}
+            </p>
+          ) : over ? (
             <p className="m-0 text-ui font-semibold text-cr-primary-subtle-fg">
               {t('library.emptySystem.drop')}
             </p>

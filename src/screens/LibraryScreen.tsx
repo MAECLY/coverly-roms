@@ -266,6 +266,7 @@ export function LibraryScreen() {
         enabled={overlay === 'none' && !drawerOpen && previewId === null}
         onImport={() => void importHere()}
         onDrop={importDrop}
+        blocked={importBlockedReason()}
       />
     );
   } else if (view.entries.length === 0) {
@@ -334,6 +335,18 @@ export function LibraryScreen() {
         rootPath: main.path,
       },
     });
+  }
+
+  /** Why nothing dropped can be imported now: no location is connected
+   * (the main one's drive is named). `undefined` when one can take it. */
+  function importBlockedReason(): string | undefined {
+    if (!view?.library) return undefined;
+    if (view.locations.some((l) => l.id && l.state === 'online'))
+      return undefined;
+    const away = view.locations.find((l) => l.main) ?? view.locations[0];
+    return away
+      ? t('start.library.importNeedsVolume', { name: away.label })
+      : t('start.library.importNone');
   }
 
   /** Files dropped on an empty system: imported by copy into the main
