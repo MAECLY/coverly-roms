@@ -31,7 +31,8 @@ pub struct Overrides {
     entries: BTreeMap<String, ManualIdentity>,
 }
 
-fn key(rom: &Path) -> String {
+/// The NFC absolute path a ROM is keyed by (shared with the art choices).
+pub fn rom_key(rom: &Path) -> String {
     let abs = std::path::absolute(rom).unwrap_or_else(|_| rom.to_path_buf());
     abs.to_string_lossy().nfc().collect()
 }
@@ -105,7 +106,7 @@ impl Overrides {
     }
 
     pub fn get(&self, rom: &Path) -> Option<&ManualIdentity> {
-        self.entries.get(&key(rom))
+        self.entries.get(&rom_key(rom))
     }
 
     /// Sets the identity of `rom`; `false` (nothing changed) for an empty
@@ -115,12 +116,12 @@ impl Overrides {
             return false;
         }
         id.name = id.name.trim().to_string();
-        self.entries.insert(key(rom), id);
+        self.entries.insert(rom_key(rom), id);
         true
     }
 
     pub fn remove(&mut self, rom: &Path) -> bool {
-        self.entries.remove(&key(rom)).is_some()
+        self.entries.remove(&rom_key(rom)).is_some()
     }
 
     pub fn len(&self) -> usize {
