@@ -182,6 +182,8 @@ export interface ExportReportView {
   games: number;
   skipped_offline: number;
   skipped_no_folder: number;
+  /** Left out because a path held a control character. */
+  skipped_bad_path: number;
   /** Files written as «name (2).ext» because «name.ext» was there. */
   renamed: number;
 }

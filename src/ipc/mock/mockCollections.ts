@@ -498,6 +498,7 @@ export function createMockCollections(
         games,
         skipped_offline: offline,
         skipped_no_folder: 0,
+        skipped_bad_path: 0,
         renamed,
       };
     },
