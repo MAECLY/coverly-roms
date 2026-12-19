@@ -15,9 +15,9 @@ use coverly_core::write::OverwritePolicy;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::view::{
     ActionKind, CandidateView, DecisionIn, EntriesUpdatedEvent, ExportFormat, FillRequest,
-    ItemFilter, ItemOutcomeView, JobHistoryView, JobItemView, JobLocationView, JobProgressEvent,
-    JobProgressView, JobState, JobTotalsView, JobView, OfflineView, OutcomeKind, PartStateView,
-    PauseLocationView, PauseView, PlanSummaryView, SystemCountsView, UndoView,
+    HistoryLocationView, ItemFilter, ItemOutcomeView, JobHistoryView, JobItemView, JobLocationView,
+    JobProgressEvent, JobProgressView, JobState, JobTotalsView, JobView, OfflineView, OutcomeKind,
+    PartStateView, PauseLocationView, PauseView, PlanSummaryView, SystemCountsView, UndoView,
 };
 use coverly_roms_lib::library::identify::IdentityView;
 use coverly_roms_lib::library::refresh::EntryArtUpdate;
@@ -218,6 +218,8 @@ fn rust_serialises_the_shared_sample() {
             kind: coverly_core::write::JobKind::Fill,
             undoable: true,
             game: None,
+            group: Some("20261016T050400Z-9f2a".into()),
+            location: Some(HistoryLocationView { id: "loc-tiny".into(), label: "TinyExt".into() }),
         },
         "error": IpcError::NotFound("/Volumes/SD".into()),
         "item_error_kinds": ALL_ITEM_ERROR_KINDS,
@@ -844,6 +846,8 @@ fn organise_views_match_the_shared_sample() {
                 kind: JobKind::Fill,
                 undoable: true,
                 game: None,
+                group: None,
+                location: None,
             }],
         },
         "organize_errors": [
@@ -2727,6 +2731,8 @@ fn extras_views_match_the_shared_sample() {
         kind: JobKind::Extras,
         undoable: true,
         game: Some("Resistance (USA)".into()),
+        group: None,
+        location: None,
     };
     let actual = json!({
         "extras_view": view,

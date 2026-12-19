@@ -397,7 +397,12 @@
     "complete": true,
     "undone": false,
     "kind": "fill",
-    "undoable": true
+    "undoable": true,
+    "group": "20261016T050400Z-9f2a",
+    "location": {
+      "id": "loc-tiny",
+      "label": "TinyExt"
+    }
   },
   "error": {
     "code": "not-found",
