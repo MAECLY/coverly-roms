@@ -1,0 +1,842 @@
+{
+  "_comment": "Shared conformance fixture for smart collection rules (tanda 3.3 spec K4). Read by crates/coverly-core/tests/collections_rule.rs and src/lib/collectionRule.test.ts. art null = unknown (an offline location seen from the CLI).",
+  "subjects": {
+    "ct": {
+      "system_id": "snes",
+      "regions": ["usa"],
+      "languages": ["en"],
+      "genres": ["RPG"],
+      "year": 1995,
+      "location_id": "L1",
+      "players_max": 1,
+      "art": {
+        "cover_missing": false,
+        "screenshot_missing": false,
+        "title_missing": false
+      },
+      "ext": "sfc",
+      "favorite": true
+    },
+    "smw": {
+      "system_id": "snes",
+      "regions": ["usa", "europe"],
+      "languages": ["en", "fr"],
+      "genres": ["Platform"],
+      "year": 1990,
+      "location_id": "L1",
+      "players_max": 2,
+      "art": {
+        "cover_missing": true,
+        "screenshot_missing": false,
+        "title_missing": false
+      },
+      "ext": "sfc",
+      "favorite": false
+    },
+    "ff6j": {
+      "system_id": "snes",
+      "regions": ["japan"],
+      "languages": ["ja"],
+      "genres": ["Acción", "RPG"],
+      "year": 1994,
+      "location_id": "L2",
+      "players_max": null,
+      "art": {
+        "cover_missing": false,
+        "screenshot_missing": true,
+        "title_missing": false
+      },
+      "ext": "SFC",
+      "favorite": false
+    },
+    "mzm": {
+      "system_id": "gba",
+      "regions": ["europe"],
+      "languages": [],
+      "genres": [],
+      "year": null,
+      "location_id": "L1",
+      "players_max": null,
+      "art": {
+        "cover_missing": true,
+        "screenshot_missing": true,
+        "title_missing": true
+      },
+      "ext": "gba",
+      "favorite": true
+    },
+    "pkmn": {
+      "system_id": "gba",
+      "regions": ["usa"],
+      "languages": ["en"],
+      "genres": ["rpg"],
+      "year": 2004,
+      "location_id": "L2",
+      "players_max": 4,
+      "art": {
+        "cover_missing": false,
+        "screenshot_missing": false,
+        "title_missing": true
+      },
+      "ext": "gba",
+      "favorite": false
+    },
+    "ff7": {
+      "system_id": "psx",
+      "regions": ["usa"],
+      "languages": ["en"],
+      "genres": ["RPG"],
+      "year": 1997,
+      "location_id": "L3",
+      "players_max": 1,
+      "art": null,
+      "ext": "m3u",
+      "favorite": false
+    },
+    "ctr": {
+      "system_id": "psx",
+      "regions": ["europe"],
+      "languages": ["en", "es"],
+      "genres": ["Racing"],
+      "year": 1999,
+      "location_id": "L3",
+      "players_max": 4,
+      "art": null,
+      "ext": "chd",
+      "favorite": true
+    },
+    "bare": {
+      "system_id": "psx",
+      "regions": [],
+      "languages": [],
+      "genres": [],
+      "year": null,
+      "location_id": "L1",
+      "players_max": null,
+      "art": {
+        "cover_missing": false,
+        "screenshot_missing": false,
+        "title_missing": false
+      },
+      "ext": "cue",
+      "favorite": false
+    }
+  },
+  "cases": [
+    {
+      "name": "empty_rule_matches_all",
+      "rule": {
+        "v": 1,
+        "all": []
+      },
+      "match": ["ct", "smw", "ff6j", "mzm", "pkmn", "ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "system_in",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "in": ["snes", "gba"]
+          }
+        ]
+      },
+      "match": ["ct", "smw", "ff6j", "mzm", "pkmn"],
+      "unknown": []
+    },
+    {
+      "name": "system_not",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "in": ["snes"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["mzm", "pkmn", "ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "genre_case_insensitive",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "genre",
+            "in": ["rpg"]
+          }
+        ]
+      },
+      "match": ["ct", "ff6j", "pkmn", "ff7"],
+      "unknown": []
+    },
+    {
+      "name": "genre_nfd_matches_nfc",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "genre",
+            "in": ["acción"]
+          }
+        ]
+      },
+      "match": ["ff6j"],
+      "unknown": []
+    },
+    {
+      "name": "genre_not_passes_missing",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "genre",
+            "in": ["RPG"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["smw", "mzm", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "region_any_of_values",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "region",
+            "in": ["europe"]
+          }
+        ]
+      },
+      "match": ["smw", "mzm", "ctr"],
+      "unknown": []
+    },
+    {
+      "name": "region_not",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "region",
+            "in": ["japan"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["ct", "smw", "mzm", "pkmn", "ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "language_in",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "language",
+            "in": ["es", "fr"]
+          }
+        ]
+      },
+      "match": ["smw", "ctr"],
+      "unknown": []
+    },
+    {
+      "name": "language_not",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "language",
+            "in": ["en"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["ff6j", "mzm", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "year_range",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "year",
+            "from": 1990,
+            "to": 1995
+          }
+        ]
+      },
+      "match": ["ct", "smw", "ff6j"],
+      "unknown": []
+    },
+    {
+      "name": "year_from_only",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "year",
+            "from": 1997
+          }
+        ]
+      },
+      "match": ["pkmn", "ff7", "ctr"],
+      "unknown": []
+    },
+    {
+      "name": "year_to_only",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "year",
+            "to": 1990
+          }
+        ]
+      },
+      "match": ["smw"],
+      "unknown": []
+    },
+    {
+      "name": "year_not",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "year",
+            "from": 1990,
+            "to": 1999,
+            "not": true
+          }
+        ]
+      },
+      "match": ["mzm", "pkmn", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "location_in",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "location",
+            "in": ["L2"]
+          }
+        ]
+      },
+      "match": ["ff6j", "pkmn"],
+      "unknown": []
+    },
+    {
+      "name": "location_not",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "location",
+            "in": ["L1", "L2"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["ff7", "ctr"],
+      "unknown": []
+    },
+    {
+      "name": "players_at_least",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "players",
+            "atLeast": 2
+          }
+        ]
+      },
+      "match": ["smw", "pkmn", "ctr"],
+      "unknown": []
+    },
+    {
+      "name": "players_not",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "players",
+            "atLeast": 2,
+            "not": true
+          }
+        ]
+      },
+      "match": ["ct", "ff6j", "mzm", "ff7", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "art_missing_cover",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["missing-cover"]
+          }
+        ]
+      },
+      "match": ["smw", "mzm"],
+      "unknown": ["ff7", "ctr"]
+    },
+    {
+      "name": "art_missing_any",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["missing-any"]
+          }
+        ]
+      },
+      "match": ["smw", "ff6j", "mzm", "pkmn"],
+      "unknown": ["ff7", "ctr"]
+    },
+    {
+      "name": "art_complete",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["complete"]
+          }
+        ]
+      },
+      "match": ["ct", "bare"],
+      "unknown": ["ff7", "ctr"]
+    },
+    {
+      "name": "art_not_missing_title",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["missing-title"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["ct", "smw", "ff6j", "bare"],
+      "unknown": ["ff7", "ctr"]
+    },
+    {
+      "name": "art_or_within",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["missing-title", "missing-screenshot"]
+          }
+        ]
+      },
+      "match": ["ff6j", "mzm", "pkmn"],
+      "unknown": ["ff7", "ctr"]
+    },
+    {
+      "name": "ext_case_insensitive",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "ext",
+            "in": ["sfc"]
+          }
+        ]
+      },
+      "match": ["ct", "smw", "ff6j"],
+      "unknown": []
+    },
+    {
+      "name": "ext_not",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "ext",
+            "in": ["sfc", "gba"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "favorite_true",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "favorite",
+            "is": true
+          }
+        ]
+      },
+      "match": ["ct", "mzm", "ctr"],
+      "unknown": []
+    },
+    {
+      "name": "favorite_false",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "favorite",
+            "is": false
+          }
+        ]
+      },
+      "match": ["smw", "ff6j", "pkmn", "ff7", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "two_clauses_and",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "in": ["snes", "gba"]
+          },
+          {
+            "field": "genre",
+            "in": ["RPG"]
+          }
+        ]
+      },
+      "match": ["ct", "ff6j", "pkmn"],
+      "unknown": []
+    },
+    {
+      "name": "and_with_art_unknown_but_other_fails",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "in": ["psx"]
+          },
+          {
+            "field": "genre",
+            "in": ["Racing"]
+          },
+          {
+            "field": "art",
+            "in": ["missing-cover"]
+          }
+        ]
+      },
+      "match": [],
+      "unknown": ["ctr"]
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown_field",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "mood",
+            "in": ["happy"]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "newer_version",
+      "rule": {
+        "v": 2,
+        "all": []
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "duplicate_field",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "in": ["snes"]
+          },
+          {
+            "field": "system",
+            "in": ["gba"]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "thirteen_clauses",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "in": ["x"]
+          },
+          {
+            "field": "genre",
+            "in": ["x"]
+          },
+          {
+            "field": "region",
+            "in": ["x"]
+          },
+          {
+            "field": "language",
+            "in": ["x"]
+          },
+          {
+            "field": "location",
+            "in": ["x"]
+          },
+          {
+            "field": "ext",
+            "in": ["x"]
+          },
+          {
+            "field": "system",
+            "in": ["x"]
+          },
+          {
+            "field": "genre",
+            "in": ["x"]
+          },
+          {
+            "field": "region",
+            "in": ["x"]
+          },
+          {
+            "field": "language",
+            "in": ["x"]
+          },
+          {
+            "field": "location",
+            "in": ["x"]
+          },
+          {
+            "field": "ext",
+            "in": ["x"]
+          },
+          {
+            "field": "favorite",
+            "is": true
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "sixty_five_values",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "in": [
+              "s0",
+              "s1",
+              "s2",
+              "s3",
+              "s4",
+              "s5",
+              "s6",
+              "s7",
+              "s8",
+              "s9",
+              "s10",
+              "s11",
+              "s12",
+              "s13",
+              "s14",
+              "s15",
+              "s16",
+              "s17",
+              "s18",
+              "s19",
+              "s20",
+              "s21",
+              "s22",
+              "s23",
+              "s24",
+              "s25",
+              "s26",
+              "s27",
+              "s28",
+              "s29",
+              "s30",
+              "s31",
+              "s32",
+              "s33",
+              "s34",
+              "s35",
+              "s36",
+              "s37",
+              "s38",
+              "s39",
+              "s40",
+              "s41",
+              "s42",
+              "s43",
+              "s44",
+              "s45",
+              "s46",
+              "s47",
+              "s48",
+              "s49",
+              "s50",
+              "s51",
+              "s52",
+              "s53",
+              "s54",
+              "s55",
+              "s56",
+              "s57",
+              "s58",
+              "s59",
+              "s60",
+              "s61",
+              "s62",
+              "s63",
+              "s64"
+            ]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "not_on_favorite",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "favorite",
+            "is": true,
+            "not": true
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "year_1969",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "year",
+            "from": 1969
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "empty_in",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "in": []
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "year_without_bounds",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "year"
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "players_zero",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "players",
+            "atLeast": 0
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "art_unknown_value",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["all"]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "wrong_shape",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "system",
+            "is": true
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "value_too_long",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "genre",
+            "in": [
+              "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            ]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "not_an_object",
+      "rule": [],
+      "error": "bad-rule"
+    }
+  ]
+}

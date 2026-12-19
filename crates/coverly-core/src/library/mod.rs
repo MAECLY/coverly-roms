@@ -12,6 +12,7 @@
 
 pub mod art_store;
 pub mod choices_sync;
+pub mod collections;
 pub mod import;
 pub mod roots;
 mod schema;
