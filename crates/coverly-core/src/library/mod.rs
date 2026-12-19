@@ -14,6 +14,7 @@ pub mod import;
 pub mod roots;
 mod schema;
 pub mod snapshot;
+pub mod structure;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
