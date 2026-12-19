@@ -1395,6 +1395,7 @@
     "historyLocations": "{n} locations",
     "skipLocation": "Continue without {volume}",
     "resumeNeeds": "Connect {volume} to continue.",
+    "resumeMoved": "{volume} came back at another path. This job started on the old path and can't continue on the new one: choose “Continue without {volume}” or cancel it. What was already written can be undone from the history.",
     "partState": {
       "pending": "Pending",
       "done": "Done",

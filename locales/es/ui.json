@@ -1395,6 +1395,7 @@
     "historyLocations": "{n} ubicaciones",
     "skipLocation": "Continuar sin {volume}",
     "resumeNeeds": "Conecta {volume} para continuar.",
+    "resumeMoved": "{volume} se conectó en otra ruta. Este trabajo empezó en la ruta anterior y no puede seguir en la nueva: elige «Continuar sin {volume}» o cancélalo. Lo que ya se escribió se puede deshacer desde el historial.",
     "partState": {
       "pending": "Pendiente",
       "done": "Hecho",

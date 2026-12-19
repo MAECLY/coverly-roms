@@ -768,7 +768,11 @@ export function JobsPanel({
           </section>
           {error && (
             <Alert variant="danger">
-              {t(errorKey(error.code), { detail: error.detail ?? '' })}
+              {error.code === 'location-moved' && job?.state === 'paused'
+                ? // The drive came back at another path: this job's
+                  // journal keeps the old one, so it cannot resume there.
+                  t('jobs.resumeMoved', { volume: error.detail ?? '' })
+                : t(errorKey(error.code), { detail: error.detail ?? '' })}
             </Alert>
           )}
           {organizeUndo?.done && (
