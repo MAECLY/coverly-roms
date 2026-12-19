@@ -196,18 +196,118 @@ fn rename_delete_and_system_refusals() {
         .assert()
         .code(2)
         .stderr(contains("system-collection"));
-    f.coll(&["delete", "@hidden"])
+    f.coll(&["delete", "@hidden", "--yes"])
         .assert()
         .code(2)
         .stderr(contains("system-collection"));
-    f.coll(&["delete", "nope"])
+    f.coll(&["delete", "nope", "--yes"])
         .assert()
         .code(2)
         .stderr(contains("unknown-collection"));
+    // Without a terminal, delete asks for --yes and deletes nothing.
     f.coll(&["delete", "B"])
         .assert()
+        .code(2)
+        .stderr(contains("--yes"));
+    assert!(f
+        .list_json()
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["name"] == "B"));
+    f.coll(&["delete", "B", "--yes"])
+        .assert()
         .success()
-        .stdout(contains("deleted B; undo id"));
+        .stdout(contains("deleted B; undo id"))
+        .stdout(contains("coverly library collection undo"));
+}
+
+/// The undo id a change printed («…; undo id N (…)»).
+fn undo_id(stdout: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stdout);
+    let after = text.split("undo id ").nth(1).expect("an undo id");
+    after
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+}
+
+#[test]
+fn undo_brings_back_a_deleted_collection() {
+    let f = Fx::new();
+    f.coll(&["create", "RPG"]).assert().success();
+    f.add("RPG", &[METROID, CHRONO]).assert().success();
+    let out = f.coll(&["delete", "RPG", "--yes"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let id = undo_id(&out.stdout);
+    assert!(f.coll(&["show", "RPG"]).output().unwrap().status.code() == Some(2));
+    f.coll(&["undo", &id])
+        .assert()
+        .success()
+        .stdout(contains("undone: RPG"));
+    // Its members are back (shown in its sort, by name).
+    assert_eq!(
+        titles(&f.show_json("RPG")),
+        vec!["Chrono Trigger (USA)", "Super Metroid (Japan)"]
+    );
+    // An undo id is used once.
+    f.coll(&["undo", &id])
+        .assert()
+        .code(2)
+        .stderr(contains("undo-expired"));
+    // A member change undoes too.
+    let out = f
+        .coll(&["remove", "RPG", "--location", &f.location, "--path", CHRONO])
+        .output()
+        .unwrap();
+    let id = undo_id(&out.stdout);
+    f.coll(&["undo", &id]).assert().success();
+    assert_eq!(
+        titles(&f.show_json("RPG")),
+        vec!["Chrono Trigger (USA)", "Super Metroid (Japan)"]
+    );
+}
+
+#[test]
+fn export_keeps_existing_files_and_hidden_members() {
+    let f = Fx::new();
+    f.coll(&["create", "RPG"]).assert().success();
+    f.add("RPG", &[CHRONO, METROID]).assert().success();
+    // Hidden is a view filter: the export still carries the game.
+    f.add("@hidden", &[METROID]).assert().success();
+    let out = f.base.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let mine = out.join("custom-RPG.cfg");
+    fs::write(&mine, "my own ES-DE list\n").unwrap();
+    f.coll(&["export", "RPG", "--format", "esde", "--out"])
+        .arg(&out)
+        .assert()
+        .success()
+        .stdout(contains("custom-RPG (2).cfg"))
+        .stdout(contains("1 file was already there and kept"))
+        .stdout(contains("2 games exported"));
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "my own ES-DE list\n");
+    let written = fs::read_to_string(out.join("custom-RPG (2).cfg")).unwrap();
+    assert!(written.contains("Super Metroid (Japan).sfc"), "{written}");
+    // A second JSON export keeps the first.
+    for _ in 0..2 {
+        f.coll(&["export", "RPG", "--format", "json", "--out"])
+            .arg(&out)
+            .assert()
+            .success();
+    }
+    assert!(out.join("coverly-collections.json").exists());
+    assert!(out.join("coverly-collections (2).json").exists());
+    // --force replaces.
+    f.coll(&["export", "RPG", "--format", "esde", "--force", "--out"])
+        .arg(&out)
+        .assert()
+        .success()
+        .stdout(contains("already there").not());
+    assert!(fs::read_to_string(&mine)
+        .unwrap()
+        .contains("Chrono Trigger"));
+    assert!(!out.join("custom-RPG (3).cfg").exists());
 }
 
 #[test]

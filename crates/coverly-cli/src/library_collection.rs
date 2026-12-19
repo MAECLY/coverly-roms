@@ -2,7 +2,8 @@
 //! create, add, remove, rename, delete, export and import the library's
 //! collections, smart ones included. Membership is by stable game id; a
 //! change to a game whose drive is not connected is refused (exit 2,
-//! `location-offline`). `import` is a preview unless `--apply`.
+//! `location-offline`). `import` is a preview unless `--apply`. Every
+//! change prints an undo id that `undo` takes back.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -42,8 +43,12 @@ pub(crate) enum CollectionCommand {
     Remove(MembersArgs),
     /// Rename a collection.
     Rename(RenameArgs),
-    /// Delete a collection (its games stay in the library).
-    Delete(OneArgs),
+    /// Delete a collection (its games stay in the library). Asks first;
+    /// --yes without a terminal.
+    Delete(DeleteArgs),
+    /// Take back a change by the undo id it printed (the newest 50 are
+    /// kept).
+    Undo(UndoArgs),
     /// Write collections as Coverly JSON, an ES-DE custom collection or a
     /// RetroArch playlist.
     Export(ExportArgs),
@@ -122,8 +127,17 @@ pub(crate) struct RenameArgs {
 }
 
 #[derive(Debug, Args)]
-pub(crate) struct OneArgs {
+pub(crate) struct DeleteArgs {
     collection: String,
+    /// Do not ask (needed without a terminal).
+    #[arg(long)]
+    yes: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct UndoArgs {
+    /// The undo id a change printed.
+    id: i64,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -147,6 +161,10 @@ pub(crate) struct ExportArgs {
     /// the location (RetroArch).
     #[arg(long, value_name = "PREFIX")]
     rom_path: Option<String>,
+    /// Replace files that are already there. Without it they are kept and
+    /// the export is written as «name (2).ext».
+    #[arg(long)]
+    force: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -305,6 +323,7 @@ pub(crate) fn run(dir: &Path, cmd: &CollectionCommand) -> Result<(), Failure> {
         CollectionCommand::Remove(a) => members(dir, a, false),
         CollectionCommand::Rename(a) => rename(dir, a),
         CollectionCommand::Delete(a) => delete(dir, a),
+        CollectionCommand::Undo(a) => undo(dir, a),
         CollectionCommand::Export(a) => export(dir, a),
         CollectionCommand::Import(a) => import(dir, a),
     }
@@ -523,7 +542,7 @@ fn members(dir: &Path, args: &MembersArgs, add: bool) -> Result<(), Failure> {
     let verb = if add { "added" } else { "removed" };
     let prep = if add { "to" } else { "from" };
     print_stdout(&format!(
-        "{verb} {} {prep} {}; undo id {undo} (undo it in the app)\n",
+        "{verb} {} {prep} {}; undo id {undo} (`coverly library collection undo {undo}`)\n",
         games_text(ids.len()),
         display_name(&c)
     ))
@@ -554,14 +573,52 @@ fn rename(dir: &Path, args: &RenameArgs) -> Result<(), Failure> {
     print_stdout(&format!("renamed to {}\n", c.name))
 }
 
-fn delete(dir: &Path, args: &OneArgs) -> Result<(), Failure> {
+fn delete(dir: &Path, args: &DeleteArgs) -> Result<(), Failure> {
+    use std::io::{BufRead as _, IsTerminal as _, Write as _};
     let (mut db, _) = open(dir)?;
     let c = collection(&db, &args.collection)?;
+    if c.kind == CollectionKind::System {
+        return Err(failure(CollectionError::SystemCollection));
+    }
+    let stdin = std::io::stdin();
+    if !args.yes && !stdin.is_terminal() {
+        return Err(Failure::usage(
+            "delete asks before deleting; pass --yes to delete without a terminal",
+        ));
+    }
+    if !args.yes {
+        eprint!(
+            "Delete the collection {}? Its games stay in the library. [y/N] ",
+            display_name(&c)
+        );
+        let _ = std::io::stderr().flush();
+        let mut answer = String::new();
+        stdin.lock().read_line(&mut answer).map_err(|e| Failure {
+            code: 1,
+            message: e.to_string(),
+        })?;
+        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            return print_stdout("nothing was deleted\n");
+        }
+    }
     let undo = db.delete_collection(&c.id, now_unix()).map_err(failure)?;
     print_stdout(&format!(
-        "deleted {}; undo id {undo} (undo it in the app)\n",
+        "deleted {}; undo id {undo} (`coverly library collection undo {undo}`)\n",
         display_name(&c)
     ))
+}
+
+fn undo(dir: &Path, args: &UndoArgs) -> Result<(), Failure> {
+    let (mut db, _) = open(dir)?;
+    let touched = db.undo_collection(args.id).map_err(failure)?;
+    let name = touched
+        .as_deref()
+        .and_then(|id| db.collection(id).ok())
+        .map(|c| display_name(&c));
+    match name {
+        Some(n) => print_stdout(&format!("undone: {n} is back as it was\n")),
+        None => print_stdout("undone\n"),
+    }
 }
 
 /// Folders an export may not write into: every location (now and last
@@ -602,7 +659,9 @@ fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
     let (forbidden, locations) = export_forbidden(dir, &eval.roots);
     let mut items = Vec::new();
     for c in &colls {
-        let m = eval.members(&db, c, false)?;
+        // Hidden is a view filter, not a membership change: an export (the
+        // JSON one is the backup) keeps hidden members.
+        let m = eval.members(&db, c, true)?;
         let games = db
             .export_games(&m.members, &eval.roots, &systems)
             .map_err(failure)?;
@@ -639,12 +698,24 @@ fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
             forbidden: &forbidden,
             locations: &locations,
             now: now_unix(),
+            overwrite: args.force,
         },
     )
     .map_err(failure)?;
     let mut out = String::new();
     for w in &report.files {
         let _ = writeln!(out, "wrote {}", w.display());
+    }
+    if report.renamed > 0 {
+        let _ = writeln!(
+            out,
+            "{} already there and kept; the export took a numbered name (--force replaces)",
+            if report.renamed == 1 {
+                "1 file was".to_string()
+            } else {
+                format!("{} files were", report.renamed)
+            }
+        );
     }
     let _ = writeln!(out, "{} exported", games_text(report.games));
     if report.skipped_offline > 0 {
