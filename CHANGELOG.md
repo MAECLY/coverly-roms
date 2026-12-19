@@ -41,7 +41,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - **A job pauses the moment its drive leaves.** Unplug a drive while a job
   writes to it and the job pauses before its next file, naming the drive.
   Resume once the drive is back, or carry on without it; it never resumes on
-  its own.
+  its own. A job across several locations shows one progress bar from start
+  to end. If the drive comes back at another path, the jobs panel says the
+  job can't continue there and offers to carry on without it.
 - **Update path…** for a location that moved: Coverly checks a sample of the
   files in the new folder, and whether it is the same drive, before it
   changes anything. Below 80 % of the sample it will not save and says why.
@@ -49,9 +51,12 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   games» (read a folder and see what it holds) or «I'm starting from scratch»
   (create the folders for the systems you pick, with a picture of how a game's
   folder is laid out, and undo them from the last step). «Not now» is
-  remembered; «See the first-run guide» brings it back as a tour.
+  remembered; «See the first-run guide» brings it back as a tour. The summary
+  says what Coverly will and won't write in the folder, and the per-game
+  picture uses the picked system's file type.
 - An empty library or system offers «Import…» and takes files dropped on the
-  window as an import.
+  window as an import. With every drive away it says which one to connect
+  instead.
 - «Organise loose files» lists the locations that have loose files when there
   is more than one. The audit export names the location it read in the file
   name.
