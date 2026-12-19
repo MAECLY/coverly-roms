@@ -1,0 +1,74 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 178510,
+      "score": 0,
+      "style": "alternate",
+      "width": 512,
+      "height": 512,
+      "nsfw": false,
+      "humor": false,
+      "notes": "Grid by u/lilbud2000",
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/b4c447665cda1feecc6f58815d47702d.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/b4c447665cda1feecc6f58815d47702d.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "samurainoodles",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 153698,
+      "score": 0,
+      "style": "alternate",
+      "width": 1024,
+      "height": 1024,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/3a8b781906eaa647a820ba901f9dad36.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/3a8b781906eaa647a820ba901f9dad36.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "xdyoshi7",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 150863,
+      "score": 0,
+      "style": "alternate",
+      "width": 1024,
+      "height": 1024,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/jpeg",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/3a39225a5d4cb43bfa4d009b98910ddb.jpg",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/3a39225a5d4cb43bfa4d009b98910ddb.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "iShade",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    }
+  ]
+}

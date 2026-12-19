@@ -1,0 +1,97 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 37294,
+      "score": 0,
+      "style": "official",
+      "width": 370,
+      "height": 142,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "ja",
+      "url": "https://cdn2.steamgriddb.com/logo/bc1b6963467946794d6acb1ca6facd17.png",
+      "thumb": "https://cdn2.steamgriddb.com/logo_thumb/bc1b6963467946794d6acb1ca6facd17.png",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Tomatov",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 165469,
+      "score": 0,
+      "style": "official",
+      "width": 736,
+      "height": 288,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "ar",
+      "url": "https://cdn2.steamgriddb.com/logo/820cbe60adca4251d68f2f6853e7b241.png",
+      "thumb": "https://cdn2.steamgriddb.com/logo_thumb/820cbe60adca4251d68f2f6853e7b241.png",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "kmre88",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 1610,
+      "score": 0,
+      "style": "official",
+      "width": 2500,
+      "height": 706,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/logo/a14ac55a4f27472c5d894ec1c3c743d2.png",
+      "thumb": "https://cdn2.steamgriddb.com/logo_thumb/a14ac55a4f27472c5d894ec1c3c743d2.png",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Jib",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 172751,
+      "score": 0,
+      "style": "official",
+      "width": 2335,
+      "height": 706,
+      "nsfw": false,
+      "humor": false,
+      "notes": "𝘯𝘰 ™",
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/logo/cef1e61a195766488025cdbabfeb930a.png",
+      "thumb": "https://cdn2.steamgriddb.com/logo_thumb/cef1e61a195766488025cdbabfeb930a.png",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "r_dsgnd",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 141541,
+      "score": 0,
+      "style": "alternate",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/2bf887cd37fa5ba4ce0ba9713013a4f7.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/2bf887cd37fa5ba4ce0ba9713013a4f7.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "scoobymcsnack",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 122055,
+      "score": 0,
+      "style": "alternate",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/0038c1adcc79bc78f93404fd9641e906.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/0038c1adcc79bc78f93404fd9641e906.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "DurradonXylles",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 545481,
+      "score": 0,
+      "style": "alternate",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/b1c7e6f67c425e690d5112cbf85a23fb.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/b1c7e6f67c425e690d5112cbf85a23fb.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Viator_",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 798467,
+      "score": 0,
+      "style": "material",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/9d6226a82f8adfd425583fa35847870d.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/9d6226a82f8adfd425583fa35847870d.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "r_dsgnd",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 798465,
+      "score": 0,
+      "style": "alternate",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": "𝘰𝘳𝘪𝘨𝘪𝘯𝘢𝘭 𝘨𝘳𝘪𝘥 𝘣𝘺 [𝘝𝘪𝘢𝘵𝘰𝘳_](https://www.steamgriddb.com/grid/545481)",
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/73ff3f5eb71a35071887d9964eb437a3.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/73ff3f5eb71a35071887d9964eb437a3.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "r_dsgnd",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 798464,
+      "score": 0,
+      "style": "white_logo",
+      "width": 600,
+      "height": 900,
+      "nsfw": false,
+      "humor": false,
+      "notes": "𝘰𝘳𝘪𝘨𝘪𝘯𝘢𝘭 𝘭𝘰𝘨𝘰𝘭𝘦𝘴𝘴 𝘨𝘳𝘪𝘥 𝘣𝘺 [𝘢𝘱𝘧𝘦𝘭𝘴𝘱𝘦𝘪𝘦𝘳](https://www.steamgriddb.com/grid/659217)",
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/2236d6a08026db9bdaafea8513a71cea.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/2236d6a08026db9bdaafea8513a71cea.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "r_dsgnd",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    }
+  ]
+}

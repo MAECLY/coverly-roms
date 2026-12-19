@@ -569,7 +569,7 @@ fn a_long_grids_list_is_capped_before_it_is_cached() {
     gba_query_run(&w, Some("k")).unwrap();
     let cached: Vec<serde_json::Value> = w
         .cache
-        .get_json("sgdb-assets-1", &format!("{}{path}", w.cfg.base))
+        .get_json("sgdb-assets-2", &format!("{}{path}", w.cfg.base))
         .unwrap()
         .expect("the grids are cached")
         .value;
@@ -1161,4 +1161,179 @@ fn games_lists_verified_first() {
     assert_eq!(games[0].id, 32);
     assert_eq!(games[0].year, Some(2019));
     assert_eq!(games[1].year, Some(1994));
+}
+
+// --- Live answers recorded on 2026-12-18 (art follow-ups, item 1) ---
+//
+// Trimmed copies of real v2 answers for Super Mario World (game 36886)
+// and Half-Life 2 (`/games/steam/220`). Scrubbed: no key or header was
+// ever in them, and uploaders' `steam64`/`avatar` are replaced.
+
+/// Super Mario World's search and every family served from the live
+/// fixtures for `cfg`.
+fn serve_live(w: &World, cfg: &SgdbConfig) {
+    w.server.serve_json(
+        &format!("/sgdb{}", search_path("Super Mario World")),
+        &fixture("live_search_super_mario_world.json"),
+    );
+    for (fam, media, file) in [
+        (SgdbFamily::Grids, Media::Cover, "live_grids_36886.json"),
+        (
+            SgdbFamily::Grids,
+            Media::CoverWide,
+            "live_grids_wide_36886.json",
+        ),
+        (
+            SgdbFamily::Grids,
+            Media::CoverSquare,
+            "live_grids_square_36886.json",
+        ),
+        (
+            SgdbFamily::Heroes,
+            Media::Background,
+            "live_heroes_36886.json",
+        ),
+        (SgdbFamily::Logos, Media::Logo, "live_logos_36886.json"),
+        (SgdbFamily::Icons, Media::Icon, "live_icons_36886.json"),
+    ] {
+        w.server.serve_json(
+            &format!("/sgdb{}", assets_path(fam, &g(36886), media, cfg, 0, None)),
+            &fixture(file),
+        );
+    }
+    w.server.serve_json(
+        &format!(
+            "/sgdb{}",
+            assets_path_typed(
+                SgdbFamily::Grids,
+                &g(36886),
+                Media::Cover,
+                cfg,
+                0,
+                None,
+                true
+            )
+        ),
+        &fixture("live_grids_animated_36886.json"),
+    );
+}
+
+fn live_media(w: &World, cfg: &SgdbConfig, media: Media) -> Vec<Candidate> {
+    let mut src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), cfg.clone());
+    src.set_languages(&["es".to_string()]);
+    let db = SystemDb::builtin();
+    let rom = parse_name("Super Mario World (USA)", false);
+    src.candidates(&query_for(
+        db.get("snes").unwrap(),
+        &rom,
+        "Super Mario World (USA)",
+        media,
+        &[],
+    ))
+    .unwrap()
+}
+
+#[test]
+fn live_grids_with_zero_votes_keep_the_api_order_and_show_no_votes() {
+    // Live, every image of every family came with `upvotes: 0`,
+    // `downvotes: 0`, `score: 0`: votes cannot rank, so the API's own
+    // order decides after style and size, and «0 votes» is never shown.
+    let w = world();
+    serve_live(&w, &w.cfg);
+    let c = live_media(&w, &w.cfg, Media::Cover);
+    let ids: Vec<u64> = c.iter().filter_map(|c| c.asset_id).collect();
+    assert_eq!(ids, [141541, 122055, 545481, 798467, 798465, 798464]);
+    assert!(c.iter().all(|c| c.votes.is_none()), "{c:?}");
+    assert!(c
+        .iter()
+        .all(|c| c.kind == MatchKind::TitleExact && c.name == "Super Mario World"));
+}
+
+#[test]
+fn live_answers_of_every_family_parse() {
+    let w = world();
+    serve_live(&w, &w.cfg);
+    for (media, n, size) in [
+        (Media::CoverWide, 3, (920, 430)),
+        (Media::CoverSquare, 3, (512, 512)),
+        (Media::Background, 3, (1920, 620)),
+    ] {
+        let c = live_media(&w, &w.cfg, media);
+        assert_eq!(c.len(), n, "{media:?}");
+        assert!(c.iter().all(|c| c.media == media
+            && c.url.starts_with("https://cdn2.steamgriddb.com/")
+            && c.thumb_url.is_some()
+            && c.author.is_some()));
+        assert!(c.iter().any(|c| c.size == Some(size)), "{media:?} {c:?}");
+    }
+    // Logos: «official» first (default style), then the user's language
+    // (es, none here), English, and other languages last.
+    let logos = live_media(&w, &w.cfg, Media::Logo);
+    let ids: Vec<u64> = logos.iter().filter_map(|c| c.asset_id).collect();
+    assert_eq!(ids, [1610, 172751, 37294, 165469]);
+    assert_eq!(logos[2].language.as_deref(), Some("ja"));
+    // Icons: 256 is the preferred size, 512 after it.
+    let icons = live_media(&w, &w.cfg, Media::Icon);
+    let sizes: Vec<u32> = icons.iter().filter_map(|c| c.size.map(|s| s.0)).collect();
+    assert_eq!(sizes, [256, 256, 512]);
+}
+
+#[test]
+fn live_animated_thumbnails_are_videos_and_are_never_used() {
+    // Animated grids come with a `.webm` thumbnail: it is not an image,
+    // so the gallery falls back to the original (never a wasted fetch).
+    let w = world();
+    let on = SgdbConfig {
+        animated: true,
+        ..w.cfg.clone()
+    };
+    serve_live(&w, &on);
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), on.clone());
+    let page = src.page(36886, Media::Cover, 0, None).unwrap();
+    let anim: Vec<&Candidate> = page.iter().filter(|c| c.animated).collect();
+    assert_eq!(anim.len(), 3);
+    assert!(anim.iter().all(|c| c.thumb_url.is_none()), "{anim:?}");
+    assert!(page
+        .iter()
+        .filter(|c| !c.animated)
+        .all(|c| c.thumb_url.as_deref().is_some_and(|t| t.ends_with(".jpg"))));
+}
+
+#[test]
+fn live_steam_lookup_reads_the_game() {
+    let w = world();
+    w.server.serve_json(
+        &format!("/sgdb{}", games_path("steam", "220")),
+        &fixture("live_games_steam_220.json"),
+    );
+    let src = SteamGridDbSource::new(&w.http, &w.cache, Some(Secret::new("k")), w.cfg.clone());
+    let r = src
+        .resolve(&ExtId {
+            kind: ExtIdKind::Steam,
+            value: "220".into(),
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (r.id, r.name.as_str(), r.year, r.verified),
+        (2254, "Half-Life 2", Some(2004), true)
+    );
+}
+
+#[test]
+fn old_sgdb_assets_1_entries_are_not_read() {
+    // assets-1 entries have no place in the answer: read again.
+    let w = world();
+    let path = grids_path(5248, &w.cfg);
+    w.cache
+        .put_json(
+            "sgdb-assets-1",
+            &format!("{}{path}", w.cfg.base),
+            &serde_json::json!([{"id": 1, "url": "x", "mime": "image/png"}]),
+            None,
+        )
+        .unwrap();
+    let c = gba_query_run(&w, Some("k")).unwrap();
+    assert!(c.iter().all(|c| c.asset_id != Some(1)));
+    assert_eq!(w.server.hits(&format!("/sgdb{path}")), 1);
 }

@@ -1,0 +1,74 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 142133,
+      "score": 0,
+      "style": "alternate",
+      "width": 460,
+      "height": 215,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/d60b6f1f6b6772254eb4f6547e00c9ae.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/d60b6f1f6b6772254eb4f6547e00c9ae.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "adol cristo",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 28393,
+      "score": 0,
+      "style": "alternate",
+      "width": 920,
+      "height": 430,
+      "nsfw": false,
+      "humor": false,
+      "notes": null,
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/a88683c2252becfbb7cc738556f86916.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/a88683c2252becfbb7cc738556f86916.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "TheSoldier",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    },
+    {
+      "id": 160826,
+      "score": 0,
+      "style": "alternate",
+      "width": 920,
+      "height": 430,
+      "nsfw": false,
+      "humor": false,
+      "notes": "Banner for widescreen rom hack",
+      "mime": "image/png",
+      "language": "en",
+      "url": "https://cdn2.steamgriddb.com/grid/6db06dd55981b47e2315a759cce84c9a.png",
+      "thumb": "https://cdn2.steamgriddb.com/thumb/6db06dd55981b47e2315a759cce84c9a.jpg",
+      "lock": false,
+      "epilepsy": false,
+      "upvotes": 0,
+      "downvotes": 0,
+      "author": {
+        "name": "Reckoner",
+        "steam64": "76561190000000000",
+        "avatar": "https://avatars.example/avatar.jpg"
+      }
+    }
+  ]
+}
