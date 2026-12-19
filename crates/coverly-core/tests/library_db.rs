@@ -24,7 +24,7 @@ fn listing(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn creates_schema_v1() {
+fn creates_current_schema() {
     let dir = tempfile::tempdir().unwrap();
     let db = LibraryDb::open(dir.path()).unwrap();
     let conn = db.conn();
@@ -32,7 +32,7 @@ fn creates_schema_v1() {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(version, SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 1);
+    assert_eq!(SCHEMA_VERSION, 2);
     for table in [
         "libraries",
         "roots",
@@ -82,18 +82,18 @@ fn newer_schema_is_refused() {
         let conn = raw(dir.path());
         conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
             .unwrap();
-        conn.pragma_update(None, "user_version", 2).unwrap();
+        conn.pragma_update(None, "user_version", 3).unwrap();
     }
     let path = LibraryDb::path_in(dir.path());
     let before = fs::read(&path).unwrap();
     let mtime = fs::metadata(&path).unwrap().modified().unwrap();
     let files = listing(dir.path());
     match LibraryDb::open(dir.path()) {
-        Err(LibraryDbError::Newer { found: 2 }) => {}
+        Err(LibraryDbError::Newer { found: 3 }) => {}
         other => panic!("expected Newer, got {:?}", other.map(|_| ())),
     }
     match LibraryDb::open_existing(dir.path()) {
-        Err(LibraryDbError::Newer { found: 2 }) => {}
+        Err(LibraryDbError::Newer { found: 3 }) => {}
         other => panic!("expected Newer, got {:?}", other.map(|_| ())),
     }
     assert_eq!(fs::read(&path).unwrap(), before);
@@ -153,7 +153,7 @@ fn migration_takes_a_backup_first() {
         .conn()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, SCHEMA_VERSION);
     assert_eq!(listing(&dir.path().join("backups")).len(), 1);
     assert_eq!(LibraryDb::backups(dir.path()).len(), 1);
 }
