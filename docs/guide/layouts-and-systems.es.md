@@ -13,7 +13,7 @@ firmware.
 | `anbernic-stock` | Anbernic de fábrica                  | `ROMS`          | portada en `<SIS>/Imgs/<nombre>.png`                                                                       |
 | `garlicos`       | GarlicOS                             | `Roms`          | portada en `Imgs/`                                                                                         |
 | `onion`          | Onion OS                             | `Roms`          | portada en `Imgs/`                                                                                         |
-| `muos`           | muOS                                 | `ROMS`          | portada y captura en `MUOS/info/catalogue/<sis>/box` y `preview`                                           |
+| `muos`           | muOS                                 | `ROMS`          | portada, captura y fondo en `MUOS/info/catalogue/<sis>/box`, `preview` y `splash`                                         |
 | `minui`          | MinUI / NextUI                       | `Roms`          | portada en `.media/`                                                                                       |
 | `esde`           | ES-DE                                | `ROMs`          | portada, captura y título en `downloaded_media/<sis>/covers`, `screenshots` y `titlescreens`               |
 | `batocera`       | Batocera / Knulli / EmulationStation | `roms`          | portada, captura y título como `images/<nombre>-image`, `-screenshot` y `-titleshot.png`, y `gamelist.xml` |

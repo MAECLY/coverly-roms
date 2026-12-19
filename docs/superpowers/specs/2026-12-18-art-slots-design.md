@@ -213,7 +213,7 @@ the app key the TODO mentions, would settle it.
 | ES-DE | `downloaded_media/<sys>/marquees/` | `…/fanart/` | · | · | · | [ES-DE user guide](https://gitlab.com/es-de/emulationstation-de/-/blob/master/USERGUIDE.md), `layouts.md` row 20 |
 | Batocera / Knulli | `images/<stem>-marquee.png`, `<marquee>` in `gamelist.xml` | `images/<stem>-fanart.png`, `<fanart>` | · | · | · | [batocera-emulationstation `Scraper.cpp`](https://github.com/batocera-linux/batocera-emulationstation/blob/master/es-app/src/scrapers/Scraper.cpp), `layouts.md` row 18, `skyscraper-output-config.md` rows 22 and 24 |
 | RetroArch | `thumbnails/<db>/Named_Logos/` | · | · | · | · | [libretro-thumbnails README](https://github.com/libretro-thumbnails/libretro-thumbnails), `layouts.md` row 24 |
-| muOS | · | `catalogue/<sys>/splash/` exists, but it is a launch splash, not a hero (D17, Q5) | · | · | · | [muOS artwork](https://muos.dev/help/artwork) |
+| muOS | · | `catalogue/<sys>/splash/` (mapped after Miguel's answer to Q5, §17) | · | · | · | [muOS artwork](https://muos.dev/help/artwork) |
 | Anbernic, GarlicOS, Onion, MinUI | one slot only (D16) | | | | | `builtin.rs` |
 | Coverly library | `.media/<stem>-logo.png` | `.media/<stem>-background.png` | `-wide.png` | `-square.png` | `-icon.png` | this spec (D17) |
 
@@ -815,7 +815,7 @@ so no credit changes beyond marking its terms as read in
 | Q2 | New types off by default in fills (D4)? | Off; the gallery works for every type. **Confirmed by Miguel**; pinned by `new_art_types_stay_off_in_fills_by_default`. |
 | Q3 | No SteamGridDB key is stored on this machine, so the real checks of §10 did not run. Can you run `tests/real_m6.rs` with your key, or store it in the app so the next run can? | Fixtures from the official OpenAPI file. **Answered:** Miguel's key ran the live checks on 2026-12-18 (§4.1, §17). |
 | Q4 | SteamGridDB's `eshop` platform: which id does it take (title id, nsuId)? | Path built and tested, never sent. **Checked live 2026-12-18:** undocumented and no form resolves; stays unsent (§4.1). |
-| Q5 | muOS `splash/` as Background? It is shown while a game launches, not behind the menu. | Not mapped. |
+| Q5 | muOS `splash/` as Background? It is shown while a game launches, not behind the menu. | Not mapped. **Answered yes:** muOS Background = `{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png`, flat like `box/` and `preview/`, default box; the other muOS slots are unchanged (§17). |
 | Q6 | Crop heroes from 3:1 to 16:9 for `fanart`? | No crop; contained (D9). |
 | Q7 | «Logo sobre el fondo en Detalles»: this spec reads «Detalles» as the game panel (the ficha), because the «Detalles» view is a list of 34 px rows. Right? | Panel header (D21); the Detalles view gets the wide thumbnail (D15). |
 | Q8 | The TODO's background task also asks for «fondo en Detalles y Galería». The Galería view is left as it is in this tanda (D27) so its tabs do not grow to eight. Add a «Fondo» tab to Galería now, or with the background task? | With the background task. |

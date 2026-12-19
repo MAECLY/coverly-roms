@@ -1134,6 +1134,12 @@
             "format": "png",
             "max_width": null,
             "max_height": null
+          },
+          "background": {
+            "template": "{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png",
+            "format": "png",
+            "max_width": 1920,
+            "max_height": 1080
           }
         }
       },
