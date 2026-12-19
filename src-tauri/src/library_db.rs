@@ -620,6 +620,87 @@ impl AppState {
         Ok(view)
     }
 
+    /// Whether a fill gathers or applies, or an organise or duplicates
+    /// apply runs: a refresh would swap the view under it.
+    fn writes_running(&self) -> bool {
+        use crate::dedupe::view::DedupeJobState;
+        use crate::organize::view::OrganizeJobState;
+        self.jobs().busy()
+            || self
+                .organize_job()
+                .is_some_and(|j| j.state == OrganizeJobState::Applying)
+            || self
+                .dedupe_job()
+                .is_some_and(|j| j.state == DedupeJobState::Applying)
+    }
+
+    /// Reads location `location_id` again after a reconnect (library A.2
+    /// D29): scanned outside the lock, then installed as a new generation
+    /// that reuses every other part. A newer open or refresh in between
+    /// makes this one `stale-library`.
+    pub fn refresh_location(
+        &self,
+        generation: u64,
+        location_id: &str,
+        emit: &mut dyn FnMut(ScanProgressEvent),
+    ) -> Result<LibraryView, IpcError> {
+        if self.writes_running() {
+            return Err(IpcError::JobRunning);
+        }
+        let current = self.open_library(generation)?;
+        let k = current
+            .slots
+            .iter()
+            .position(|s| s.part.location.id.as_deref() == Some(location_id))
+            .ok_or_else(|| IpcError::BadRequest("that location is not in this view".into()))?;
+        let (mut db, library) = self.require_library_db()?;
+        let layout = self.library_layout(&library)?;
+        let root = db.resolve_root(location_id, &*self.resolver())?;
+        let (RootState::Online, Some(path)) = (root.state, root.path.clone()) else {
+            return Err(IpcError::LocationOffline {
+                volume: location_label(&root),
+            });
+        };
+        let settings = self.settings();
+        let custom = self.custom_profiles();
+        let (session, mut view, scan) = open_session_scan(
+            &OpenRequest {
+                path: &path,
+                profile_id: Some(&layout.id),
+                scan: &settings.scan_options(),
+                generation,
+                custom: &custom,
+                default_profile: None,
+                settings: Some(&settings),
+            },
+            &SystemDb::builtin(),
+            &mut |p| emit(ScanProgressEvent::new(generation, p)),
+        )?;
+        let choices = self.read_choices();
+        if !choices.is_empty() {
+            for (v, e) in view.entries.iter_mut().zip(&session.entries) {
+                overlay_kept(&mut v.art, &choices, &e.rom.path);
+            }
+        }
+        self.sync_from_scan(&mut db, &root, &path, &scan, &session.profile);
+        let part = Arc::new(Part::live(location_ref(&root), session, view, true));
+        let parts: Vec<Arc<Part>> = current
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                if i == k {
+                    Arc::clone(&part)
+                } else {
+                    Arc::clone(&s.part)
+                }
+            })
+            .collect();
+        let view = self.install_refreshed(generation, current.library.clone(), parts)?;
+        log::info!("location «{}» read again", location_label(&root));
+        Ok(view)
+    }
+
     fn sync_from_scan(
         &self,
         db: &mut LibraryDb,

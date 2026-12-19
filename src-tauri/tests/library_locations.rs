@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use common::write;
 use coverly_core::identify::sniff::fixtures;
+use coverly_core::library::RootState;
 use coverly_core::net::testing::png_bytes;
 use coverly_core::profiles::Media;
 use coverly_core::volumes::testing::FakeResolver;
@@ -214,4 +215,108 @@ fn a_refresh_rebuilds_only_its_part() {
     let after = st.open_library(view.generation).unwrap();
     assert!(Arc::ptr_eq(&before.slots[0].part, &after.slots[0].part));
     assert!(!Arc::ptr_eq(&before.slots[1].part, &after.slots[1].part));
+}
+
+/// Main (Alpha), Two (Beta) and TinyExt/Arcade (Delta), with TinyExt
+/// read once and then unplugged; opened while it is away.
+fn with_tiny_away(f: &Fx) -> (AppState, LibraryView, PathBuf) {
+    let two = f.base.join("Two");
+    let tiny = f.base.join("TinyExt");
+    write(&f.main(), "GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    write(&two, "GBA/Beta (USA).gba", &fixtures::gba_tagged(2));
+    write(
+        &tiny,
+        "Arcade/GBA/Delta (USA).gba",
+        &fixtures::gba_tagged(4),
+    );
+    f.resolver.mount(&tiny, "uuid:TINY");
+    let st = f.state();
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[f.main().display().to_string()],
+    )
+    .unwrap();
+    st.add_library_root(&two.display().to_string()).unwrap();
+    st.add_library_root(&tiny.join("Arcade").display().to_string())
+        .unwrap();
+    st.open_my_library(&mut |_| {}).unwrap();
+    f.resolver.unmount(&tiny);
+    let away = f.base.join("away");
+    fs::rename(&tiny, &away).unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    assert_eq!(view.locations[2].state, RootState::Offline);
+    (st, view, away)
+}
+
+#[test]
+fn reconnect_refresh_reuses_other_parts() {
+    let f = Fx::new();
+    let (st, view, away) = with_tiny_away(&f);
+    let tiny = f.base.join("TinyExt");
+    fs::rename(&away, &tiny).unwrap();
+    f.resolver.mount(&tiny, "uuid:TINY");
+    let before = st.open_library(view.generation).unwrap();
+    let id = view.locations[2].id.clone().unwrap();
+    let next = st
+        .refresh_location(view.generation, &id, &mut |_| {})
+        .unwrap();
+    assert!(next.generation > view.generation);
+    assert_eq!(next.entries.len(), view.entries.len());
+    assert_eq!(next.locations[2].state, RootState::Online);
+    let after = st.open_library(next.generation).unwrap();
+    assert!(Arc::ptr_eq(&before.slots[0].part, &after.slots[0].part));
+    assert!(Arc::ptr_eq(&before.slots[1].part, &after.slots[1].part));
+    assert!(after.slots[2].part.session().is_some());
+    // The old generation is gone.
+    assert_eq!(
+        st.game_details(view.generation, 0, 1).unwrap_err(),
+        IpcError::StaleLibrary
+    );
+}
+
+#[test]
+fn reconnect_at_a_new_mount_keeps_one_location() {
+    let f = Fx::new();
+    let (st, view, away) = with_tiny_away(&f);
+    let card = f.base.join("TinyExt 1");
+    fs::rename(&away, &card).unwrap();
+    f.resolver.mount(&card, "uuid:TINY");
+    let id = view.locations[2].id.clone().unwrap();
+    let next = st
+        .refresh_location(view.generation, &id, &mut |_| {})
+        .unwrap();
+    assert_eq!(next.locations.len(), 3);
+    let deltas = next
+        .entries
+        .iter()
+        .filter(|e| e.rel_path == "GBA/Delta (USA).gba")
+        .count();
+    assert_eq!(deltas, 1);
+    assert!(next.locations[2].path.ends_with("TinyExt 1/Arcade"));
+}
+
+#[test]
+fn refresh_of_an_offline_location_is_location_offline() {
+    let f = Fx::new();
+    let (st, view, _) = with_tiny_away(&f);
+    let id = view.locations[2].id.clone().unwrap();
+    assert!(matches!(
+        st.refresh_location(view.generation, &id, &mut |_| {}),
+        Err(IpcError::LocationOffline { .. })
+    ));
+}
+
+#[test]
+fn refresh_after_a_newer_open_is_stale() {
+    let f = Fx::new();
+    let (st, view, _) = with_tiny_away(&f);
+    let newer = st.open_my_library(&mut |_| {}).unwrap();
+    let id = view.locations[1].id.clone().unwrap();
+    assert_eq!(
+        st.refresh_location(view.generation, &id, &mut |_| {})
+            .unwrap_err(),
+        IpcError::StaleLibrary
+    );
+    assert!(st.open_library(newer.generation).is_ok());
 }

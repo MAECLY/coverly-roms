@@ -69,7 +69,7 @@ use crate::library::identify::IdentityView;
 use crate::library::open::{folder_location, OpenLibrary, Part};
 use crate::library::refresh::{ids_for_art_paths, refresh_entries, subset_scan, EntryArtUpdate};
 use crate::library::view::{
-    ChildArtReadView, ChildSkipView, LibrarySettingsView, LibraryView, RecentView,
+    ChildArtReadView, ChildSkipView, LibraryRootRef, LibrarySettingsView, LibraryView, RecentView,
     ScanProgressEvent,
 };
 use crate::library::{open_session_scan, OpenRequest, Session};
@@ -702,6 +702,26 @@ impl AppState {
         }
         *slot = Some(Arc::new(library));
         Ok(())
+    }
+
+    /// Installs `parts` as the generation after `generation`, unless
+    /// another open or refresh began since (compare-and-swap under the
+    /// slot lock): the refreshed view.
+    pub(crate) fn install_refreshed(
+        &self,
+        generation: u64,
+        library: Option<LibraryRootRef>,
+        parts: Vec<Arc<Part>>,
+    ) -> Result<LibraryView, IpcError> {
+        let mut slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = slot.as_ref().is_some_and(|s| s.generation == generation);
+        if !same || self.latest.load(Ordering::SeqCst) != generation {
+            return Err(IpcError::StaleLibrary);
+        }
+        let next = self.begin_open();
+        let (open, view) = OpenLibrary::build(next, library, parts);
+        *slot = Some(Arc::new(open));
+        Ok(view)
     }
 
     /// The open library, if it is `generation`.

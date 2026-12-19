@@ -246,6 +246,23 @@ pub async fn open_my_library(app: AppHandle) -> Result<LibraryView, IpcError> {
     .await
 }
 
+/// Reads one location again after its drive came back (library A.2
+/// D29): a new generation that keeps every other location's part.
+#[tauri::command]
+pub async fn refresh_location(
+    app: AppHandle,
+    generation: u64,
+    location_id: String,
+) -> Result<LibraryView, IpcError> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        state.refresh_location(generation, &location_id, &mut |event| {
+            let _ = app.emit(SCAN_PROGRESS_EVENT, event);
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn library_backups(app: AppHandle) -> Result<Vec<BackupView>, IpcError> {
     blocking(move || app.state::<AppState>().library_backups()).await
