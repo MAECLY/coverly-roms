@@ -335,6 +335,40 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     section: 'matching',
     label: 'settings.matching.method',
   },
+  // Fuentes › SteamGridDB (art slots §8.5)
+  ...(['grids', 'heroes', 'logos', 'icons'] as const).map(
+    (f): SettingEntry => ({
+      id: `setting-sgdb-styles-${f}`,
+      section: 'sources',
+      label: `settings.sgdb.family.${f}`,
+      hint: 'settings.sgdb.styles',
+    }),
+  ),
+  {
+    id: 'setting-sgdb-animated',
+    section: 'sources',
+    label: 'settings.sgdb.animated',
+    hint: 'settings.sgdb.animatedHint',
+  },
+  {
+    id: 'setting-sgdb-nsfw',
+    section: 'sources',
+    label: 'settings.sgdb.nsfw',
+    hint: 'settings.sgdb.contentHint',
+    keywords: 'settings.keywords.nsfw',
+  },
+  {
+    id: 'setting-sgdb-humor',
+    section: 'sources',
+    label: 'settings.sgdb.humor',
+    hint: 'settings.sgdb.contentHint',
+  },
+  {
+    id: 'setting-sgdb-epilepsy',
+    section: 'sources',
+    label: 'settings.sgdb.epilepsy',
+    hint: 'settings.sgdb.contentHint',
+  },
   {
     id: 'setting-matching-max-hash-mb',
     section: 'matching',

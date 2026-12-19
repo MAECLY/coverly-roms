@@ -317,7 +317,8 @@
       "region": "región, país, idioma",
       "switchCatalog": "titledb, nombres, Nintendo Switch, title ID, nlib",
       "symlinks": "symlink, alias, acceso directo",
-      "trash": "papelera, borrar, eliminar, trash"
+      "trash": "papelera, borrar, eliminar, trash",
+      "nsfw": "nsfw, adultos, desnudos, maduro"
     },
     "credits": {
       "intro": "Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada uno, su licencia y el crédito que piden.",

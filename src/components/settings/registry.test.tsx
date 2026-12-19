@@ -137,9 +137,12 @@ describe('settings registry', () => {
 
   it('no longer has the Switch catalogue ids of the Sources tab', () => {
     expect(
+      SETTINGS_INDEX.filter((e) => e.id.startsWith('setting-sources-switch')),
+    ).toEqual([]);
+    // Fuentes only indexes its SteamGridDB group (art slots §8.5).
+    expect(
       SETTINGS_INDEX.filter(
-        (e) =>
-          e.id.startsWith('setting-sources-switch') || e.section === 'sources',
+        (e) => e.section === 'sources' && !e.id.startsWith('setting-sgdb-'),
       ),
     ).toEqual([]);
   });
