@@ -86,6 +86,24 @@ impl Settings {
     /// layout holds `single_slot_media`; the output format (unless the
     /// layout fixes it) and the per-profile max size override the slots.
     /// Idempotent.
+    /// `base` plus, for one of the new media the layout lacks, the
+    /// `coverly-library` slot of that media (D26): used only to list and
+    /// preview candidates, never to write (a choice for it is kept in the
+    /// choice store instead).
+    pub fn kept_profile(&self, base: &Profile, media: Media) -> Profile {
+        let mut p = base.clone();
+        if media.is_legacy() || p.slots.contains_key(&media) {
+            return p;
+        }
+        let library = crate::profiles::builtin_profiles()
+            .into_iter()
+            .find(|b| b.id == crate::profiles::LIBRARY_PROFILE_ID);
+        if let Some(slot) = library.and_then(|l| l.slots.get(&media).cloned()) {
+            p.slots.insert(media, slot);
+        }
+        p
+    }
+
     pub fn art_profile(&self, base: &Profile) -> Profile {
         let mut p = base.clone();
         if p.slots.len() == 1 {

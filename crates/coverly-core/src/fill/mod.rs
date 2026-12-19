@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
+use crate::art::choices::{keep_bytes, ArtChoice, ArtChoices, CHOICES_FILE};
 use crate::art::SystemArt;
 use crate::cache::Cache;
 use crate::credentials::SourceKeys;
@@ -314,6 +315,39 @@ fn spec_for(
     Ok(OutputSpec::for_slot(slot, fit, quality))
 }
 
+/// The output of a new media the layout lacks (D26): PNG in its default
+/// box, never stretched.
+fn kept_spec(media: Media) -> Option<OutputSpec> {
+    (!media.is_legacy()).then(|| OutputSpec {
+        format: crate::profiles::ImageFormat::Png,
+        max_size: media.default_box(),
+        fit: Fit::Contain,
+        jpeg_quality: 90,
+    })
+}
+
+/// The largest side of a gallery thumbnail, in pixels.
+pub const THUMB_MAX: u32 = 512;
+
+/// A pinned choice as the candidate a plan writes.
+fn pinned_candidate(c: &ArtChoice, media: Media, name: &str) -> Candidate {
+    Candidate {
+        source: c.source.clone(),
+        media,
+        name: name.to_string(),
+        url: c.url.clone(),
+        kind: crate::sources::MatchKind::Canonical,
+        score: 100,
+        style: c.style.clone(),
+        size: c.size,
+        animated: c.animated,
+        author: c.author.clone(),
+        asset_id: c.asset_id,
+        origin: Some("pinned".into()),
+        ..Candidate::default()
+    }
+}
+
 impl FillEnv<'_> {
     /// The sources of this job; `refresh` ignores cached listings and
     /// `ttl_secs` is how long a libretro index stays fresh.
@@ -412,14 +446,30 @@ impl FillEnv<'_> {
             },
         )
         .with_overrides(&overrides);
+        let choices = ArtChoices::read(&overrides_dir.join(CHOICES_FILE));
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
         let (sources, skipped) = all.enabled(&settings.sources);
+        // The user's SteamGridDB game (D8) skips the search.
+        let ext_ids = targets
+            .iter()
+            .filter_map(|t| {
+                let g = choices.get(&t.rom.path)?.sgdb_game.as_ref()?;
+                Some((
+                    t.rom.path.clone(),
+                    vec![crate::sources::ExtId {
+                        kind: crate::sources::ExtIdKind::SteamGridDb,
+                        value: g.id.to_string(),
+                    }],
+                ))
+            })
+            .collect();
         let gopts = GatherOptions {
             consensus: settings.strategy == StrategyKind::Popularity,
             refresh: settings.refresh,
             fuzzy: settings.fuzzy,
             ttl_secs: settings.index_ttl_secs,
+            ext_ids,
             ..GatherOptions::default()
         };
         let gathered = gather(
@@ -448,6 +498,13 @@ impl FillEnv<'_> {
             },
         );
         plan.warnings.splice(0..0, skipped);
+        if !choices.is_empty() {
+            plan.apply_pins(|rom, media| {
+                let c = choices.slot(rom, media)?;
+                let stem = rom.file_stem().map(|s| s.to_string_lossy().into_owned());
+                Some(pinned_candidate(c, media, &stem.unwrap_or_default()))
+            });
+        }
         plan
     }
 
@@ -601,7 +658,17 @@ impl FillEnv<'_> {
         profile: &Profile,
         c: &Candidate,
     ) -> Result<ProcessedImage, ArtError> {
-        let spec = spec_for(profile, c.media, Fit::Contain, 90)?;
+        let spec = match spec_for(profile, c.media, Fit::Contain, 90) {
+            Ok(spec) => spec,
+            // A new media the layout lacks previews in its default box (D26).
+            Err(ArtError::NoSlot) => kept_spec(c.media).ok_or(ArtError::NoSlot)?,
+            Err(e) => return Err(e),
+        };
+        self.processed(c, &spec)
+    }
+
+    /// The bytes of `c` (through the art store) processed for `spec`.
+    fn processed(&self, c: &Candidate, spec: &OutputSpec) -> Result<ProcessedImage, ArtError> {
         let all = self.sources(false, INDEX_TTL_SECS);
         let src = all
             .by_id(&c.source)
@@ -611,11 +678,60 @@ impl FillEnv<'_> {
             Some(bytes) => (bytes, true),
             None => (src.fetch(c)?, false),
         };
-        let img = process_image(&bytes, &spec, &ImageLimits::default())?;
+        let img = process_image(&bytes, spec, &ImageLimits::default())?;
         if !cached {
             let _ = store.put(&c.url, &bytes);
         }
         Ok(img)
+    }
+
+    /// A gallery thumbnail of `c` (PNG within [`THUMB_MAX`] square): the
+    /// source's thumbnail when it has one, else the full image.
+    pub fn thumb_image(&self, c: &Candidate) -> Result<ProcessedImage, ArtError> {
+        let spec = OutputSpec {
+            format: crate::profiles::ImageFormat::Png,
+            max_size: Some((THUMB_MAX, THUMB_MAX)),
+            fit: Fit::Contain,
+            jpeg_quality: 90,
+        };
+        if let Some(thumb) = c.thumb_url.as_deref() {
+            let small = Candidate {
+                url: thumb.to_string(),
+                animated: false,
+                ..c.clone()
+            };
+            if let Ok(img) = self.processed(&small, &spec) {
+                return Ok(img);
+            }
+        }
+        self.processed(c, &spec)
+    }
+
+    /// Keeps `c` in the choice store (`choices_dir`, D26): the processed
+    /// PNG in the media's default box, returned as the choice to pin.
+    pub fn keep_candidate(&self, choices_dir: &Path, c: &Candidate) -> Result<ArtChoice, ArtError> {
+        let spec = kept_spec(c.media).unwrap_or(OutputSpec {
+            format: crate::profiles::ImageFormat::Png,
+            max_size: None,
+            fit: Fit::Contain,
+            jpeg_quality: 90,
+        });
+        let img = self.processed(c, &spec)?;
+        let sha1 = keep_bytes(choices_dir, &img.bytes, "png")
+            .map_err(|e| ArtError::Source(e.to_string()))?;
+        Ok(ArtChoice {
+            source: c.source.clone(),
+            asset_id: c.asset_id,
+            url: c.url.clone(),
+            style: c.style.clone(),
+            size: c.size,
+            animated: c.animated,
+            author: c.author.clone(),
+            sha1: Some(sha1),
+            ext: Some("png".into()),
+            chosen_at: crate::time::now_unix(),
+            previous: None,
+        })
     }
 
     /// Found candidate `c` re-encoded for a child's art slot (D11, «Buscar
