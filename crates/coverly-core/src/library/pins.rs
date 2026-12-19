@@ -40,7 +40,9 @@ impl LibraryPins {
     /// The pins of the games under `root` (a location, a folder inside one,
     /// or a folder holding locations). Empty when there is no library at
     /// `library_dir`, when it cannot be read, or when `root` and the
-    /// locations do not overlap. Never writes.
+    /// locations do not overlap. Writes no pin or art; it opens the
+    /// library like every other command does, so a library from an older
+    /// build is migrated first (with its migration backup).
     pub fn load(library_dir: &Path, root: &Path, resolver: &dyn VolumeResolver) -> LibraryPins {
         Self::try_load(library_dir, root, resolver).unwrap_or_default()
     }
