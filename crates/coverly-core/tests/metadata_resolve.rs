@@ -164,3 +164,211 @@ fn ext_id_kinds_validate() {
     );
     assert_eq!(GameIdKind::ALL.len(), 7);
 }
+
+mod resolution {
+    use coverly_core::metadata::resolve::{pick_description, pick_release, priority};
+    use coverly_core::metadata::{
+        resolve, FieldId, FieldRow, FieldValue, PartialDate, ResolvePrefs, SourceId,
+    };
+
+    fn prefs(lang: &str, regions: &[&str]) -> ResolvePrefs {
+        ResolvePrefs {
+            ui_lang: lang.into(),
+            regions: regions.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    fn list(items: &[&str]) -> FieldValue {
+        FieldValue::List {
+            items: items.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    fn text(s: &str) -> FieldValue {
+        FieldValue::Text { text: s.into() }
+    }
+
+    fn row(field: FieldId, q: &str, source: SourceId, v: FieldValue) -> FieldRow {
+        FieldRow::new(field, q, source, v, 100)
+    }
+
+    #[test]
+    fn user_row_wins_over_every_source() {
+        let rows = vec![
+            row(
+                FieldId::Developer,
+                "",
+                SourceId::Gametdb,
+                list(&["Retro Studios"]),
+            ),
+            row(FieldId::Developer, "", SourceId::User, list(&["Retro"])),
+        ];
+        let out = resolve(&rows, &[], &prefs("es", &[]));
+        let dev = out.iter().find(|f| f.field == FieldId::Developer).unwrap();
+        assert_eq!(dev.value, Some(list(&["Retro"])));
+        assert_eq!(dev.origin, Some(SourceId::User));
+        assert!(dev.edited);
+        assert_eq!(
+            dev.alternatives,
+            vec![(SourceId::Gametdb, list(&["Retro Studios"]))]
+        );
+    }
+
+    #[test]
+    fn user_null_is_empty_by_choice() {
+        let rows = vec![
+            row(
+                FieldId::Publisher,
+                "",
+                SourceId::Gametdb,
+                list(&["Nintendo"]),
+            ),
+            FieldRow {
+                field: FieldId::Publisher,
+                qualifier: String::new(),
+                source: SourceId::User,
+                value: None,
+                fetched_at: 5,
+            },
+        ];
+        let out = resolve(&rows, &[], &prefs("es", &[]));
+        let p = out.iter().find(|f| f.field == FieldId::Publisher).unwrap();
+        assert_eq!(p.value, None);
+        assert_eq!(p.origin, Some(SourceId::User));
+        assert!(p.edited);
+        assert_eq!(p.fetched_at, Some(5));
+    }
+
+    #[test]
+    fn source_order_follows_spec() {
+        assert_eq!(
+            priority(FieldId::Developer),
+            &[
+                SourceId::Gametdb,
+                SourceId::Libretro,
+                SourceId::Screenscraper,
+                SourceId::Titledb,
+                SourceId::Igdb
+            ]
+        );
+        assert_eq!(priority(FieldId::Title)[0], SourceId::Nointro);
+        assert_eq!(
+            priority(FieldId::Rating),
+            &[SourceId::Screenscraper, SourceId::Igdb]
+        );
+        assert!(priority(FieldId::SortTitle).is_empty());
+    }
+
+    #[test]
+    fn priority_picks_first_source_with_a_value() {
+        let rows = vec![
+            row(FieldId::Genres, "", SourceId::Gametdb, list(&["Action"])),
+            row(FieldId::Genres, "", SourceId::Libretro, list(&["Shooter"])),
+        ];
+        let out = resolve(&rows, &[], &prefs("en", &[]));
+        let g = out.iter().find(|f| f.field == FieldId::Genres).unwrap();
+        assert_eq!(g.origin, Some(SourceId::Libretro));
+        assert!(!g.edited);
+        assert_eq!(g.fetched_at, Some(100));
+    }
+
+    #[test]
+    fn live_igdb_value_fills_only_gaps_and_is_marked_live() {
+        let live = vec![row(
+            FieldId::Genres,
+            "",
+            SourceId::Igdb,
+            list(&["Adventure"]),
+        )];
+        let out = resolve(&[], &live, &prefs("en", &[]));
+        let g = out.iter().find(|f| f.field == FieldId::Genres).unwrap();
+        assert_eq!(g.origin, Some(SourceId::Igdb));
+        assert!(g.live);
+
+        let rows = vec![row(
+            FieldId::Genres,
+            "",
+            SourceId::Libretro,
+            list(&["Shooter"]),
+        )];
+        let out = resolve(&rows, &live, &prefs("en", &[]));
+        let g = out.iter().find(|f| f.field == FieldId::Genres).unwrap();
+        assert_eq!(g.origin, Some(SourceId::Libretro));
+        assert!(!g.live);
+        assert_eq!(g.alternatives, vec![(SourceId::Igdb, list(&["Adventure"]))]);
+    }
+
+    #[test]
+    fn description_prefers_ui_language_then_english() {
+        let rows = vec![
+            row(
+                FieldId::Description,
+                "es",
+                SourceId::Screenscraper,
+                text("Hola"),
+            ),
+            row(FieldId::Description, "en", SourceId::Gametdb, text("Hello")),
+        ];
+        let out = resolve(&rows, &[], &prefs("es", &[]));
+        assert_eq!(
+            pick_description(&out, &prefs("es", &[])).as_deref(),
+            Some("es")
+        );
+        assert_eq!(
+            pick_description(&out, &prefs("fr", &[])).as_deref(),
+            Some("en")
+        );
+        let only_ja = vec![row(
+            FieldId::Description,
+            "ja",
+            SourceId::Screenscraper,
+            text("こんにちは"),
+        )];
+        let out = resolve(&only_ja, &[], &prefs("es", &[]));
+        assert_eq!(
+            pick_description(&out, &prefs("es", &[])).as_deref(),
+            Some("ja")
+        );
+        assert_eq!(pick_description(&[], &prefs("es", &[])), None);
+    }
+
+    #[test]
+    fn release_prefers_user_regions() {
+        let d = |s: &str| FieldValue::Date {
+            date: PartialDate::parse(s).unwrap(),
+        };
+        let rows = vec![
+            row(
+                FieldId::ReleaseDate,
+                "us",
+                SourceId::Screenscraper,
+                d("2002-11-17"),
+            ),
+            row(
+                FieldId::ReleaseDate,
+                "eu",
+                SourceId::Screenscraper,
+                d("2003-04-03"),
+            ),
+            row(
+                FieldId::ReleaseDate,
+                "jp",
+                SourceId::Screenscraper,
+                d("2003-02-28"),
+            ),
+        ];
+        let out = resolve(&rows, &[], &prefs("es", &["eu", "us"]));
+        assert_eq!(
+            pick_release(&out, &prefs("es", &["eu", "us"])).as_deref(),
+            Some("eu")
+        );
+        assert_eq!(pick_release(&out, &prefs("es", &[])).as_deref(), Some("us"));
+    }
+
+    #[test]
+    fn every_field_is_listed_even_when_empty() {
+        let out = resolve(&[], &[], &prefs("es", &[]));
+        assert_eq!(out.len(), FieldId::ALL.len());
+        assert!(out.iter().all(|f| f.value.is_none() && f.origin.is_none()));
+    }
+}

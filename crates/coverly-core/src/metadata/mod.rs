@@ -3,7 +3,9 @@
 //! person's own edits always on top (spec B1, B2).
 
 pub mod fields;
+pub mod resolve;
 pub mod source;
 
 pub use fields::{validate, FieldError, FieldId, FieldValue, PartialDate, AGE_RATING_ORGS};
+pub use resolve::{resolve, ResolvePrefs, ResolvedField};
 pub use source::{FieldRow, GameIdKind, SourceId, SourceNote};
