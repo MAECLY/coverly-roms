@@ -450,6 +450,8 @@ mod tests {
             kind: JobKind::Dedupe,
             source_root: None,
             undoable: true,
+            group: None,
+            location: None,
         });
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["kind"], "dedupe");

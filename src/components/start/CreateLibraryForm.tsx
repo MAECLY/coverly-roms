@@ -1,4 +1,4 @@
-import { FolderPlus, X } from 'lucide-react';
+import { FolderPlus, Star, X } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -142,7 +142,10 @@ export function CreateLibraryForm({
                   {shortPath(path)}
                 </span>
                 {i === 0 && (
-                  <Badge variant="primary">{t('start.library.main')}</Badge>
+                  <Badge variant="primary">
+                    <Star aria-hidden className="fill-current" />
+                    {t('start.library.main')}
+                  </Badge>
                 )}
                 <SimpleTooltip
                   content={t('start.create.remove', { name: folderName(path) })}

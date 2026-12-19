@@ -1,6 +1,8 @@
 //! `coverly library`: the one library that lives on this computer
-//! (library spec §7.3). `create`, `list`, `status`, `add-root`, `scan`
-//! and `import` (a dry run unless `--apply`; copies unless `--move`).
+//! (library spec §7.3). `create`, `list`, `status`, `location`
+//! (`list`, `add`, `remove`, `update-path`), `scan` and `import` (a dry
+//! run unless `--apply`; copies unless `--move`). A location is what
+//! tanda A called a root: `add-root` and `--root` stay as aliases.
 //! The database is the app's (`<platform data dir>/library`), so both see
 //! the same library; `--library-dir` points elsewhere (tests).
 
@@ -55,21 +57,56 @@ pub struct LibraryArgs {
 
 #[derive(Debug, Subcommand)]
 enum LibraryCommand {
-    /// Create the library with one or more root folders (nothing is
-    /// written into them).
+    /// Create the library with one or more locations (nothing is written
+    /// into them).
     Create(CreateArgs),
-    /// List the roots with their state (online, offline, missing,
+    /// List the locations with their state (online, offline, missing,
     /// ambiguous).
     List,
-    /// The library, its roots and the last imports.
+    /// The library, its locations and the last imports.
     Status(StatusArgs),
-    /// Add a root folder.
+    /// Manage the library's locations: list, add, remove, update-path.
+    #[command(subcommand, alias = "locations")]
+    Location(LocationCommand),
+    /// Add a location (alias of `location add`).
+    #[command(hide = true)]
     AddRoot(AddRootArgs),
-    /// Scan the online roots and save what they hold (read-only on disk).
+    /// Scan the online locations and save what they hold (read-only on
+    /// disk).
     Scan(ScanArgs),
     /// Import a folder or a device into the library: copies unless --move
     /// (dry run unless --apply). Undo with `coverly undo --job JOB_ID`.
     Import(Box<ImportArgs>),
+}
+
+#[derive(Debug, Subcommand)]
+enum LocationCommand {
+    /// List the locations with their state (same as `coverly library list`).
+    List,
+    /// Add a location: a folder that holds system folders, often on an
+    /// external drive. A folder holding an offline location's games is
+    /// refused: update that location's path instead.
+    Add(AddRootArgs),
+    /// Remove a location from the library (its files are not touched).
+    Remove(RemoveLocationArgs),
+    /// A location whose drive cannot be found by its identity now lives
+    /// at DIR: relocates the whole location in one step. Refused while the
+    /// location is connected, and for a folder without most of its games.
+    UpdatePath(UpdatePathArgs),
+}
+
+#[derive(Debug, Args)]
+struct RemoveLocationArgs {
+    /// The location id (see `coverly library list`).
+    id: String,
+}
+
+#[derive(Debug, Args)]
+struct UpdatePathArgs {
+    /// The location id (see `coverly library list`).
+    id: String,
+    /// Where its files are now.
+    dir: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -77,9 +114,9 @@ struct CreateArgs {
     /// The library's name.
     #[arg(long)]
     name: String,
-    /// A root folder: the folder that holds the system folders.
-    /// Repeatable; the first is the main root (the default import target).
-    #[arg(long = "root", value_name = "DIR", required = true)]
+    /// A location: the folder that holds the system folders. Repeatable;
+    /// the first is the main location (the default import target).
+    #[arg(long = "location", alias = "root", value_name = "DIR", required = true)]
     roots: Vec<PathBuf>,
     /// The master layout: `coverly-library`, or a custom profile with game
     /// folders.
@@ -102,8 +139,8 @@ struct AddRootArgs {
 
 #[derive(Debug, Args)]
 struct ScanArgs {
-    /// Only this root (see `coverly library status --json`).
-    #[arg(long, value_name = "ROOT_ID")]
+    /// Only this location (see `coverly library list`).
+    #[arg(long = "location", alias = "root", value_name = "LOCATION_ID")]
     root: Option<String>,
 }
 
@@ -118,8 +155,8 @@ enum DuplicatesArg {
 struct ImportArgs {
     /// The folder or device to import from.
     source: PathBuf,
-    /// The root to import into (default: the main root).
-    #[arg(long, value_name = "ROOT_ID")]
+    /// The location to import into (default: the main location).
+    #[arg(long = "location", alias = "root", value_name = "LOCATION_ID")]
     root: Option<String>,
     /// Move the files instead of copying them (undoable).
     #[arg(long = "move")]
@@ -163,8 +200,12 @@ fn library_failure(e: LibraryDbError) -> Failure {
         | LibraryDbError::RootMismatch
         | LibraryDbError::UnknownProfile(_)
         | LibraryDbError::SourceInsideLibrary
-        | LibraryDbError::LibraryInsideSource => 2,
-        LibraryDbError::RootMissing | LibraryDbError::RootAmbiguous => 3,
+        | LibraryDbError::LibraryInsideSource
+        | LibraryDbError::LocationOnline { .. }
+        | LibraryDbError::LocationMatches { .. } => 2,
+        LibraryDbError::RootMissing
+        | LibraryDbError::RootAmbiguous
+        | LibraryDbError::LocationOffline { .. } => 3,
         _ => 1,
     };
     let message = match &e {
@@ -174,6 +215,13 @@ fn library_failure(e: LibraryDbError) -> Failure {
         }
         LibraryDbError::LibraryInsideSource => {
             "the library is inside that folder; pick one that does not contain it".to_string()
+        }
+        LibraryDbError::LocationMatches { id, label } => format!(
+            "that folder holds the games of location {label} ({id}); update its path with \
+             `coverly library location update-path {id} <DIR>` instead of adding it"
+        ),
+        LibraryDbError::RootMismatch => {
+            "that folder does not hold most of the location's games".to_string()
         }
         LibraryDbError::Corrupt { newest_backup } => match newest_backup {
             Some(b) => format!(
@@ -244,6 +292,10 @@ pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
         LibraryCommand::List => list(&dir),
         LibraryCommand::Status(a) => status(&dir, a),
         LibraryCommand::AddRoot(a) => add_root(&dir, a),
+        LibraryCommand::Location(LocationCommand::List) => list(&dir),
+        LibraryCommand::Location(LocationCommand::Add(a)) => add_root(&dir, a),
+        LibraryCommand::Location(LocationCommand::Remove(a)) => remove_location(&dir, a),
+        LibraryCommand::Location(LocationCommand::UpdatePath(a)) => update_path(&dir, a),
         LibraryCommand::Scan(a) => scan(&dir, a),
         LibraryCommand::Import(a) => import_cmd(&dir, a),
     }
@@ -406,7 +458,25 @@ fn add_root(dir: &Path, args: &AddRootArgs) -> Result<(), Failure> {
     require_library(&db)?;
     let path = std::path::absolute(&args.dir)?;
     let root = db
-        .add_root(&path, &forbidden(dir), &OsVolumeResolver)
+        .add_location(&path, &forbidden(dir), &OsVolumeResolver)
+        .map_err(library_failure)?;
+    print_stdout(&roots_table(&[root]))
+}
+
+fn remove_location(dir: &Path, args: &RemoveLocationArgs) -> Result<(), Failure> {
+    let mut db = open_existing(dir)?;
+    require_library(&db)?;
+    db.remove_root(&args.id).map_err(library_failure)?;
+    let roots = db.roots(&OsVolumeResolver).map_err(library_failure)?;
+    print_stdout(&roots_table(&roots))
+}
+
+fn update_path(dir: &Path, args: &UpdatePathArgs) -> Result<(), Failure> {
+    let mut db = open_existing(dir)?;
+    require_library(&db)?;
+    let path = std::path::absolute(&args.dir)?;
+    let root = db
+        .update_location_path(&args.id, &path, &forbidden(dir), &OsVolumeResolver)
         .map_err(library_failure)?;
     print_stdout(&roots_table(&[root]))
 }
@@ -422,10 +492,10 @@ fn sync_root(
         return Ok(SyncOutcome::Skipped);
     };
     let scanned = snapshot::scan_root(path, layout, systems, &ScanOptions::default());
-    let outcome = snapshot::sync(db, &root.id, &scanned, now_unix()).map_err(library_failure)?;
-    db.touch_root(&root.id, path, root.label.as_deref())
-        .map_err(library_failure)?;
-    Ok(outcome)
+    // Re-checked after the scan: a drive unplugged mid-scan marks nothing
+    // missing (library A.2 D36).
+    snapshot::sync_checked(db, root, &scanned, &OsVolumeResolver, now_unix())
+        .map_err(library_failure)
 }
 
 fn layout_of(library: &Library) -> Result<Profile, Failure> {
@@ -603,6 +673,13 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
     });
     let trash = process_trash();
     let apply_env = ApplyEnv {
+        tag: coverly_core::write::JournalTag {
+            group: None,
+            location: Some(coverly_core::write::LocationTag {
+                library_id: library.id.clone(),
+                root_id: root.id.clone(),
+            }),
+        },
         overrides_dir: None,
         data_dir: &dirs.data,
         progress: &|_| {},
@@ -661,6 +738,105 @@ fn import_status(report: &OrganizeReport) -> ImportStatus {
         ImportStatus::Failed
     } else {
         ImportStatus::Done
+    }
+}
+
+/// A resumed import, back to `applying` under its lease until
+/// [`ResumedImport::finish`] records how it ended.
+pub(crate) struct ResumedImport {
+    db: LibraryDb,
+    library: Library,
+    import_id: String,
+    root_id: String,
+    _lease: coverly_core::library::import::ImportLease,
+}
+
+/// The import an organise `--resume` continues (its plan carries `tag`),
+/// reclaimed in the library database; `None` when there is no library,
+/// another library's tag or an unknown import (the job resumes without
+/// being recorded). Another import applying is refused.
+pub(crate) fn resumed_import(
+    flag: Option<&Path>,
+    tag: &ImportTag,
+) -> Result<Option<ResumedImport>, Failure> {
+    let Ok(dir) = library_dir(flag) else {
+        return Ok(None);
+    };
+    let Ok(Some(mut db)) = LibraryDb::open_existing(&dir) else {
+        return Ok(None);
+    };
+    let Ok(Some(library)) = db.library() else {
+        return Ok(None);
+    };
+    if library.id != tag.library_id {
+        return Ok(None);
+    }
+    let Ok(row) = db.import(&tag.import_id) else {
+        return Ok(None);
+    };
+    let Some(root_id) = row.root_id.clone() else {
+        return Ok(None);
+    };
+    let lease = match db.reclaim_import(&row.id) {
+        Ok(lease) => lease,
+        Err(LibraryDbError::ImportRunning) => {
+            return Err(Failure {
+                code: 2,
+                message: "another import of the library is running".into(),
+            })
+        }
+        Err(e) => {
+            eprintln!("note: the library will not record this resume: {e}");
+            return Ok(None);
+        }
+    };
+    Ok(Some(ResumedImport {
+        db,
+        library,
+        import_id: row.id,
+        root_id,
+        _lease: lease,
+    }))
+}
+
+impl ResumedImport {
+    /// Records the resume's outcome and syncs the location's snapshot
+    /// (best effort: a problem is a note, never a failed resume).
+    pub(crate) fn finish(
+        mut self,
+        outcome: &Result<OrganizeReport, coverly_core::organize::ApplyError>,
+        in_library: usize,
+    ) {
+        let result = (|| -> Result<(), Failure> {
+            let (status, counts) = match outcome {
+                Ok(report) => {
+                    if let Some(job) = &report.job {
+                        self.db
+                            .set_import_job(&self.import_id, job)
+                            .map_err(library_failure)?;
+                    }
+                    (
+                        import_status(report),
+                        ImportCounts::from_report(report, in_library),
+                    )
+                }
+                Err(_) => (ImportStatus::Failed, ImportCounts::default()),
+            };
+            self.db
+                .finish_import(&self.import_id, status, &counts, now_unix())
+                .map_err(library_failure)?;
+            let layout = layout_of(&self.library)?;
+            if let Ok(fresh) = self.db.resolve_root(&self.root_id, &OsVolumeResolver) {
+                sync_root(&mut self.db, &fresh, &layout, &SystemDb::builtin())?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            eprintln!(
+                "note: the library could not record the import: {}",
+                e.message
+            );
+        }
     }
 }
 

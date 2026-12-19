@@ -426,6 +426,7 @@ mod run {
             progress: &'a (dyn Fn(usize, usize) + Sync),
         ) -> DedupeApplyEnv<'a> {
             DedupeApplyEnv {
+                tag: Default::default(),
                 data_dir: &self.data,
                 trash,
                 cache: &self.cache,
@@ -554,6 +555,26 @@ mod run {
         assert_eq!(report.bytes_out, 32 * 1024);
         assert!(report.job.is_some());
         assert_eq!(list_jobs(&card.data).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn dedupe_apply_writes_tag() {
+        let card = Card::new();
+        tetris(&card);
+        let plan = card.plan();
+        let trash = card.trash();
+        let mut env = card.env(&trash, &|_, _| {});
+        env.tag = coverly_core::write::JournalTag {
+            group: Some("g".into()),
+            location: Some(coverly_core::write::LocationTag {
+                library_id: "L".into(),
+                root_id: "R".into(),
+            }),
+        };
+        apply_dedupe(&plan, &DedupeDecisions::default(), &env).unwrap();
+        let jobs = list_jobs(&card.data).unwrap();
+        assert_eq!(jobs[0].group.as_deref(), Some("g"));
+        assert_eq!(jobs[0].location.as_ref().unwrap().root_id, "R");
     }
 
     /// A Batocera card whose game list names both copies.

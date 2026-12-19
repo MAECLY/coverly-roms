@@ -188,6 +188,31 @@ fn fills_resizes_and_undo_removes() {
 }
 
 #[test]
+fn fill_apply_writes_tag() {
+    let w = world();
+    let tag = coverly_core::write::JournalTag {
+        group: Some("g".into()),
+        location: Some(coverly_core::write::LocationTag {
+            library_id: "L".into(),
+            root_id: "R".into(),
+        }),
+    };
+    apply(
+        &w,
+        &plan(&w),
+        &ApplyOptions {
+            concurrency: 1,
+            tag: tag.clone(),
+            ..ApplyOptions::default()
+        },
+        false,
+    );
+    let jobs = coverly_core::write::list_jobs(w.data.path()).unwrap();
+    assert_eq!(jobs[0].group, tag.group);
+    assert_eq!(jobs[0].location, tag.location);
+}
+
+#[test]
 fn bad_image_falls_back_to_next_candidate() {
     let w = world();
     let r = apply(&w, &plan(&w), &ApplyOptions::default(), false);

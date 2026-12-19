@@ -63,7 +63,24 @@ describe('FilterPanel offline', () => {
     render(
       <I18nProvider locale="es">
         <FilterPanel
-          view={{ ...view, offline: { volume: 'TinyExt', read_at: 1 } }}
+          view={{
+            ...view,
+            library: { id: 'lib', name: 'Mi biblioteca' },
+            locations: [
+              {
+                index: 0,
+                id: 'r1',
+                label: 'TinyExt',
+                path: '/Volumes/TinyExt/Arcade',
+                main: true,
+                state: 'offline',
+                read_at: 1,
+                games: view.entries.length,
+                loose_files: 0,
+                writable: false,
+              },
+            ],
+          }}
           facets={facets}
         />
       </I18nProvider>,

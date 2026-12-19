@@ -164,6 +164,9 @@ pub struct DedupeApplyEnv<'a> {
     pub progress: &'a (dyn Fn(usize, usize) + Sync),
     /// Checked between groups, never inside a set.
     pub cancel: &'a AtomicBool,
+    /// The job group and library location the journal is tagged with
+    /// (library A.2 D45); ignored when resuming.
+    pub tag: crate::write::JournalTag,
 }
 
 /// Applies `plan` with `decisions`: the extras of every acting group go to
@@ -200,6 +203,7 @@ pub fn apply_dedupe(
         JobMeta {
             kind: JobKind::Dedupe,
             source_root: layout.source_root.clone(),
+            tag: env.tag.clone(),
             ..JobMeta::default()
         },
     )?;

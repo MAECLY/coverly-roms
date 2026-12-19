@@ -24,6 +24,7 @@ import type {
   SystemView,
 } from '../types';
 import { mulberry32 } from './fixture';
+import { folderLocation } from '@/lib/locations';
 
 export const MOCK_ADDONS = '/Users/demo/Addons';
 export const MOCK_ADDONS_HUGE = '/Users/demo/AddonsHuge';
@@ -351,6 +352,7 @@ export function addonViewsLibrary(
     warnings: [],
     scan_ms: 0,
     loose_files: 0,
+    locations: [folderLocation(MOCK_ADDONS, 'Addons', entries.length)],
   };
 }
 
@@ -509,5 +511,6 @@ export function addonViewsHuge(
     warnings: [],
     scan_ms: 0,
     loose_files: 0,
+    locations: [folderLocation(MOCK_ADDONS_HUGE, 'AddonsHuge', entries.length)],
   };
 }

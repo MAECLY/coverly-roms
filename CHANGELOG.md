@@ -10,6 +10,30 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **One view of the whole library.** Opening the library now shows the games
+  of every location together, with no folder switcher. The header says how
+  many locations there are and how many are not connected. Games on a
+  disconnected drive stay in view from their last read, greyed. A banner names
+  the drives that are away.
+- **Drives are followed live.** Unplugging a drive greys its games within
+  seconds. Plugging it back in reads that location again, and the selection
+  stays on the same game. A write never starts on a drive that has gone; it
+  stops with a message that names the drive.
+- Filling art and undoing work per location. Every job records its location
+  in the journal, so an undo goes back to the right drive. An undo is refused,
+  with a clear message, while a drive it needs is away or mounted at another
+  path.
+- Organise reports twins inside the pile you are sorting as «already in the
+  source», not «already in the library».
+- **Locations.** Inicio calls the library's folders «Locations», with the
+  main one starred. Every view shows a game on a disconnected drive greyed,
+  with a chip that names the drive. Its panel says which drive to connect
+  and keeps its actions off until then. The panel also shows each game's
+  location and path.
+- `coverly library location list|add|remove|update-path`, and `--location`
+  on `create`, `scan` and `import`. `add-root` and `--root` still work.
+  `coverly organize --resume` of a paused import records it in the library.
+
 - **Your library.** Inicio is now the home of one library on this computer:
   its folders (on this disk or on external drives), a shelf of its systems
   with how many games each holds, and the state of every folder (connected,
@@ -57,6 +81,19 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   (it was cut to a 3:1 band). The downloaded original is never changed.
 - **muOS backgrounds.** The muOS layout now has a background slot, its
   catalogue's `splash/` folder.
+
+### Fixed
+
+- A drive that came back while a job ran no longer stays read-only until the
+  library is reopened.
+- Applying or resuming a fill checks that its drive is still there and is the
+  same drive. Another drive at the same letter or mount path is refused.
+- An undo after a drive came back at another mount path says so, and no
+  longer marks the connected drive as away.
+- Dropping a game into an import no longer brings games whose names start
+  the same way (`Zelda` brought `Zelda II`). Only split archive parts and
+  disc tracks come with it.
+- «Organise loose files» and «Duplicates» open on a connected location.
 
 ### Changed
 

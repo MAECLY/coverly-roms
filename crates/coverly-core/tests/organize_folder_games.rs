@@ -464,6 +464,7 @@ fn a_folder_changed_since_the_plan_is_skipped_at_apply() {
     let report = apply_organize(
         &p,
         &ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data.path(),
             progress: &|_| {},
@@ -492,6 +493,7 @@ fn apply_with(
     apply_organize(
         p,
         &ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
             progress,
@@ -511,6 +513,7 @@ fn resume(job: &str, data: &Path) -> OrganizeReport {
     resume_organize(
         job,
         &ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
             progress: &|_| {},

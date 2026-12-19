@@ -47,9 +47,9 @@
       "importReadOnly": "{name} is read-only: imports can't go there.",
       "importNeedsVolume": "Connect {name} to import.",
       "importAmbiguous": "Pick which of the two {name} drives to use before importing.",
-      "importNone": "No library folder can take an import right now.",
-      "addRoot": "Add folder…",
-      "roots": "Folders",
+      "importNone": "No library location can take an import right now.",
+      "addRoot": "Add location…",
+      "roots": "Locations",
       "main": "Main",
       "offline": "Not connected",
       "missing": "Not found",
@@ -67,7 +67,7 @@
     },
     "create": {
       "title": "Create your library",
-      "body": "One library on this computer, that keeps track of its folders even when drives change. Your cards and handhelds become destinations you can compare with it.",
+      "body": "Your library is just one. Your games can be stored in several locations, like this folder or an external drive, and Coverly shows them together. Your cards and handhelds become destinations you can compare with it.",
       "action": "Create library…",
       "suggest": "Suggestion: {path}",
       "useSuggested": "Use this folder",
@@ -80,7 +80,7 @@
       "cancel": "Cancel",
       "remove": "Remove {name}",
       "rootInvalid": {
-        "nested": "That folder is inside another library folder (or contains one).",
+        "nested": "That folder is inside another library location (or contains one).",
         "system-root": "Pick a folder, not the whole startup disk.",
         "home": "Pick a folder inside your home folder, not the whole home folder.",
         "app-dir": "That folder holds Coverly's own data (cache, data or backups), or is inside it.",
@@ -93,7 +93,7 @@
       "open": "Open",
       "soon": "Soon you'll be able to compare and sync each device with your library.",
       "none": "No card or drive is connected.",
-      "holdsLibrary": "Holds folders of your library"
+      "holdsLibrary": "Holds locations of your library"
     },
     "other": {
       "heading": "Other folders"
@@ -487,6 +487,13 @@
     "organizeLoose": "Organise loose files…",
     "offlineBanner": "{volume} isn't connected. You're seeing what was there at the last read ({date}).",
     "needsVolume": "Connect {volume} to do this.",
+    "awayRead": "{volume} (read {date})",
+    "manageLocations": "Manage locations",
+    "offlineBannerMany": "{count} locations aren't connected: {volumes}. You're seeing their games as at the last read.",
+    "awayEntry": "On {volume}, which isn't connected",
+    "locations": "{count} locations",
+    "awayCount": "{away} not connected",
+    "locationsAway": "{count} locations, {away} not connected",
     "needsVolumeArt": "Connect {volume} to see and filter art.",
     "root": "Library folder",
     "import": "Import…"
@@ -614,6 +621,13 @@
     "library-inside-source": "The library is inside that folder; pick a folder that doesn't contain it.",
     "root-read-only": "That library folder can't be written to.",
     "import-running": "An import into this library is already running.",
+    "location-offline": "{detail} isn't connected. Connect it and try again.",
+    "location-moved": "{detail} is connected at another path since this change was made, so it can't be undone from here. Your files are where they were.",
+    "location-online": "That location is already connected; its path doesn't need updating.",
+    "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
+    "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
+    "mixed-locations": "Choose games from one location at a time.",
+    "structure-exists": "That folder already has files. Pick an empty one or use “I already have games”.",
     "unknown": "Unexpected error: {detail}",
     "field": {
       "range": "Use a value from {min} to {max}.",
@@ -1139,6 +1153,9 @@
     "orphansOne": "1 add-on without its game"
   },
   "drawer": {
+    "location": "Location",
+    "mainLocation": "(main)",
+    "awayNote": "{volume} isn't connected. Connect it to change this game's art or extras, or to show it in its folder.",
     "close": "Close details",
     "art": "Art",
     "file": "File",
@@ -1225,6 +1242,7 @@
     "back": "Back",
     "close": "Close",
     "scope": {
+      "oneLocation": "Only {location} will be filled: for now, each job covers one location.",
       "title": "What to fill",
       "selection": "Selected ROM ({n})",
       "filter": "Current filter ({n} ROMs)",

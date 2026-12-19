@@ -12,7 +12,7 @@ use coverly_core::identify::names::parse_name;
 use coverly_core::library::import::{ImportCounts, ImportMode, ImportRow, ImportStatus};
 use coverly_core::library::snapshot::{self, ScannedRoot, SyncOutcome};
 use coverly_core::library::{
-    ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
+    location_label, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
 };
 use coverly_core::organize::{ApplyError, OrganizeReport};
 use coverly_core::profiles::custom::{all_profiles, find_profile, ProfileFile};
@@ -24,10 +24,13 @@ use coverly_core::volumes::VolumeResolver;
 use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
+use crate::library::open::{LocationRef, OpenLibrary, Part};
 use crate::library::view::{
-    ArtMark, ArtMarks, EntryView, LibraryRootRef, LibraryView, OfflineInfo, ProfileView,
-    ScanProgressEvent, SystemView,
+    ArtMark, ArtMarks, EntryView, LibraryRootRef, LibraryView, ProfileView, ScanProgressEvent,
+    SystemView, WarningView,
 };
+use crate::library::{open_session_scan, OpenRequest};
+use crate::state::gallery::overlay_kept;
 use crate::state::AppState;
 
 /// The library folder inside the platform data dir (D1).
@@ -81,6 +84,27 @@ pub struct RootView {
 pub struct ShelfSystem {
     pub id: String,
     pub games: u64,
+}
+
+/// A folder read by the onboarding before the library exists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ProbeView {
+    pub path: String,
+    pub games: u64,
+    /// Games per system, largest first.
+    pub systems: Vec<ShelfSystem>,
+    /// The device layout the folder looks like, when it is not the
+    /// library layout (the onboarding notes it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_profile: Option<String>,
+}
+
+/// A library created with its system folders: Inicio, and the structure
+/// job that History can undo.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StructureHomeView {
+    pub home: LibraryHomeView,
+    pub job: String,
 }
 
 /// One import, for the list in Inicio.
@@ -229,25 +253,21 @@ fn rescan_root(
     scan: &ScanOptions,
     resolver: &dyn VolumeResolver,
 ) -> Result<SyncOutcome, LibraryDbError> {
-    let root = db.resolve_root(root_id, resolver)?;
+    // An offline location is never synced: that would mark its games
+    // missing (library A.2 §5.4).
+    let root = db.require_online(root_id, resolver)?;
     let Some(path) = root.path.as_deref() else {
         return Ok(SyncOutcome::Skipped);
     };
     let scanned = snapshot::scan_root(path, layout, &SystemDb::builtin(), scan);
-    let outcome = snapshot::sync(db, root_id, &scanned, now_unix())?;
-    db.touch_root(root_id, path, root.label.as_deref())?;
-    Ok(outcome)
+    // Re-checked after the scan: a drive unplugged mid-scan marks nothing.
+    snapshot::sync_checked(db, &root, &scanned, resolver, now_unix())
 }
 
-/// The offline view of a root (D20): the snapshot as a [`LibraryView`]
-/// with no art (every mark `unsupported`) and no session behind it.
-fn snapshot_view(
-    generation: u64,
-    library: &Library,
-    root: &RootStatus,
-    layout: &Profile,
-    scanned: &ScannedRoot,
-) -> LibraryView {
+/// A snapshot part's own view (D20, library A.2 §10.1): the location's
+/// games from the database with no art (every mark `unsupported`).
+/// Systems and ids are part-local; the merge offsets them.
+fn snapshot_part_view(generation: u64, layout: &Profile, scanned: &ScannedRoot) -> LibraryView {
     let db = SystemDb::builtin();
     let mut by_system: BTreeMap<&str, Vec<&snapshot::ScannedGame>> = BTreeMap::new();
     for g in &scanned.games {
@@ -272,6 +292,7 @@ fn snapshot_view(
                 .map(|s| s.name.clone())
                 .unwrap_or_else(|| system_id.to_string()),
             roms: u32::try_from(games.len()).unwrap_or(u32::MAX),
+            location_dirs: None,
         });
         for g in games {
             let primary = g.files.iter().find(|f| f.rel_path == g.rel_path);
@@ -299,19 +320,15 @@ fn snapshot_view(
                     ArtMark::Unsupported,
                     ArtMark::Unsupported,
                 ),
+                location: 0,
                 content: Default::default(),
             });
         }
     }
-    let shown = root.last_path.display().to_string();
     LibraryView {
         generation,
-        root: shown.clone(),
-        name: root
-            .last_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or(shown),
+        root: String::new(),
+        name: String::new(),
         profile: ProfileView {
             id: layout.id.clone(),
             name: layout.name.clone(),
@@ -327,20 +344,19 @@ fn snapshot_view(
         scan_ms: 0,
         loose_files: 0,
         revision_defaults: BTreeMap::new(),
-        library_root: Some(LibraryRootRef {
-            id: root.id.clone(),
-            name: library.name.clone(),
-        }),
-        offline: Some(OfflineInfo {
-            volume: root.label.clone().unwrap_or_else(|| {
-                root.last_path
-                    .components()
-                    .nth(2)
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            }),
-            read_at: root.last_scan_at.unwrap_or(0),
-        }),
+        library: None,
+        locations: Vec::new(),
+    }
+}
+
+/// How a location of the library appears in the open library.
+fn location_ref(root: &RootStatus) -> LocationRef {
+    LocationRef {
+        id: Some(root.id.clone()),
+        label: location_label(root),
+        path: root.path.clone().unwrap_or_else(|| root.last_path.clone()),
+        main: root.main,
+        volume_id: Some(root.volume_id.clone()),
     }
 }
 
@@ -474,6 +490,7 @@ impl AppState {
         match created {
             Ok(library) => {
                 log::info!("library «{}» created ({} roots)", library.name, roots.len());
+                self.bump_library_rev();
                 self.home_of(&mut db)
             }
             Err(e) => {
@@ -491,13 +508,19 @@ impl AppState {
         let (mut db, _) = self.require_library_db()?;
         let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
         db.add_root(&path, &self.forbidden_dirs(), &*self.resolver())?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     pub fn remove_library_root(&self, root_id: &str) -> Result<LibraryHomeView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         db.remove_root(root_id)?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     pub fn locate_library_root(
@@ -507,7 +530,10 @@ impl AppState {
     ) -> Result<LibraryHomeView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         db.locate_root(root_id, Path::new(path), &*self.resolver())?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     pub fn pick_library_root(
@@ -517,42 +543,349 @@ impl AppState {
     ) -> Result<LibraryHomeView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         db.pick_root(root_id, Path::new(path), &*self.resolver())?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
-    /// Opens root `root_id`: online, as «Abrir carpeta» opens a folder
-    /// (then its snapshot is synced from that same scan); offline, from
-    /// its snapshot (D20).
+    /// Opens root `root_id`: the whole library opens (library A.2 D27);
+    /// kept for the tanda A webview until it calls `open_my_library`.
     pub fn open_library_root(
         &self,
-        root_id: &str,
+        _root_id: &str,
+        emit: &mut dyn FnMut(ScanProgressEvent),
+    ) -> Result<LibraryView, IpcError> {
+        self.open_my_library(emit)
+    }
+
+    /// Opens the library as one merged view (library A.2 D27–D29): each
+    /// online location is scanned (its snapshot synced from that scan,
+    /// re-checked first), each offline, missing or ambiguous one comes
+    /// from its snapshot. A location whose scan fails shows its snapshot
+    /// with a warning. Never remembered as a recent folder.
+    pub fn open_my_library(
+        &self,
         emit: &mut dyn FnMut(ScanProgressEvent),
     ) -> Result<LibraryView, IpcError> {
         let (mut db, library) = self.require_library_db()?;
         let layout = self.library_layout(&library)?;
-        let root = db.resolve_root(root_id, &*self.resolver())?;
-        match (root.state, &root.path) {
-            (RootState::Online, Some(path)) => {
-                let (mut view, scan, profile) =
-                    self.open_scanned(path, Some(&layout.id), &SystemDb::builtin(), emit)?;
-                self.sync_from_scan(&mut db, &root, path, &scan, &profile);
-                view.library_root = Some(LibraryRootRef {
-                    id: root.id.clone(),
-                    name: library.name.clone(),
-                });
-                Ok(view)
+        self.settle_imports(&mut db);
+        let generation = self.begin_open();
+        emit(ScanProgressEvent {
+            generation,
+            done: 0,
+            total: 0,
+            folder: String::new(),
+            roms: 0,
+        });
+        let settings = self.settings();
+        let custom = self.custom_profiles();
+        let resolver = self.resolver();
+        let systems = SystemDb::builtin();
+        let choices = self.read_choices();
+        let roots = db.refresh_roots(&*resolver)?;
+        let mut parts = Vec::with_capacity(roots.len());
+        for root in &roots {
+            let location = location_ref(root);
+            if let (RootState::Online, Some(path)) = (root.state, &root.path) {
+                let opened = open_session_scan(
+                    &OpenRequest {
+                        path,
+                        profile_id: Some(&layout.id),
+                        scan: &settings.scan_options(),
+                        generation,
+                        custom: &custom,
+                        default_profile: None,
+                        settings: Some(&settings),
+                    },
+                    &systems,
+                    &mut |p| emit(ScanProgressEvent::new(generation, p)),
+                );
+                match opened {
+                    Ok((session, mut view, scan)) => {
+                        if !choices.is_empty() {
+                            for (v, e) in view.entries.iter_mut().zip(&session.entries) {
+                                overlay_kept(&mut v.art, &choices, &e.rom.path);
+                            }
+                        }
+                        self.sync_from_scan(&mut db, root, path, &scan, &session.profile);
+                        parts.push(Arc::new(Part::live(location, session, view, true)));
+                        continue;
+                    }
+                    Err(e) => {
+                        log::warn!("location {}: not read ({e}); showing its snapshot", root.id);
+                        let scanned = snapshot::load(&db, &root.id)?;
+                        let mut view = snapshot_part_view(generation, &layout, &scanned);
+                        view.warnings.push(WarningView {
+                            path: path.display().to_string(),
+                            message: format!("this location could not be read: {e}"),
+                        });
+                        parts.push(Arc::new(Part::snapshot(
+                            location,
+                            RootState::Offline,
+                            root.last_scan_at.unwrap_or(0),
+                            view,
+                        )));
+                        continue;
+                    }
+                }
             }
-            (RootState::Ambiguous, _) => Err(IpcError::RootAmbiguous),
-            (RootState::Missing, _) => Err(IpcError::RootMissing),
-            _ => {
-                let generation = self.begin_open();
-                self.close_session();
-                let scanned = snapshot::load(&db, &root.id)?;
-                Ok(snapshot_view(
-                    generation, &library, &root, &layout, &scanned,
-                ))
+            let scanned = snapshot::load(&db, &root.id)?;
+            let view = snapshot_part_view(generation, &layout, &scanned);
+            parts.push(Arc::new(Part::snapshot(
+                location,
+                root.state,
+                root.last_scan_at.unwrap_or(0),
+                view,
+            )));
+        }
+        let library_ref = LibraryRootRef {
+            id: library.id.clone(),
+            name: library.name.clone(),
+        };
+        let (open, view) = OpenLibrary::build(generation, Some(library_ref), parts);
+        self.install(open)?;
+        log::info!(
+            "library «{}» opened: {} locations, {} games",
+            library.name,
+            view.locations.len(),
+            view.entries.len()
+        );
+        Ok(view)
+    }
+
+    /// A folder as the onboarding's «Ya tengo juegos» shows it before
+    /// anything is created (library A.2 §9.4): its games and systems read
+    /// with the library layout, and the device layout it looks like.
+    /// Read-only; never creates the database.
+    pub fn probe_library_folder(&self, path: &str) -> Result<ProbeView, IpcError> {
+        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        if !path.is_dir() {
+            return Err(IpcError::NotFound(path.display().to_string()));
+        }
+        let layout = find_profile(&self.custom_profiles(), LIBRARY_PROFILE_ID)
+            .ok_or_else(|| IpcError::UnknownProfile(LIBRARY_PROFILE_ID.into()))?;
+        let scanned = snapshot::scan_root(
+            &path,
+            &layout,
+            &SystemDb::builtin(),
+            &self.settings().scan_options(),
+        );
+        let mut per: BTreeMap<String, u64> = BTreeMap::new();
+        for g in &scanned.games {
+            *per.entry(g.system_id.clone()).or_default() += 1;
+        }
+        let mut systems: Vec<ShelfSystem> = per
+            .into_iter()
+            .map(|(id, games)| ShelfSystem { id, games })
+            .collect();
+        systems.sort_by(|a, b| b.games.cmp(&a.games).then_with(|| a.id.cmp(&b.id)));
+        let device_profile = coverly_core::profiles::detect(&path)
+            .into_iter()
+            .map(|d| d.profile_id)
+            .find(|id| id != LIBRARY_PROFILE_ID);
+        Ok(ProbeView {
+            path: path.display().to_string(),
+            games: scanned.games.len() as u64,
+            systems,
+            device_profile,
+        })
+    }
+
+    /// Adds a location (A.2 D36): a folder whose files match an offline
+    /// location is refused with `location-matches`, so the webview offers
+    /// «Actualizar ruta» instead of a second copy.
+    pub fn add_library_location(&self, path: &str) -> Result<LibraryHomeView, IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        db.add_location(&path, &self.forbidden_dirs(), &*self.resolver())?;
+        self.bump_library_rev();
+        self.home_of(&mut db)
+    }
+
+    pub fn remove_library_location(&self, id: &str) -> Result<LibraryHomeView, IpcError> {
+        self.remove_library_root(id)
+    }
+
+    /// «Actualizar ruta» (A.2 D37): an offline or missing location now
+    /// lives at `path`; refused for a connected one and for a folder that
+    /// does not hold its files.
+    pub fn update_location_path(&self, id: &str, path: &str) -> Result<LibraryHomeView, IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        db.update_location_path(id, &path, &self.forbidden_dirs(), &*self.resolver())
+            .map_err(|e| match e {
+                LibraryDbError::RootMismatch => IpcError::LocationMismatch,
+                e => e.into(),
+            })?;
+        self.bump_library_rev();
+        self.home_of(&mut db)
+    }
+
+    /// Where «Empiezo de cero» proposes the library (A.2 D41): the
+    /// Documents folder's `ROMs`, never looked at until the user creates.
+    pub fn default_fresh_location(&self) -> String {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        let docs = std::env::var_os("XDG_DOCUMENTS_DIR")
+            .map(PathBuf::from)
+            .filter(|_| cfg!(target_os = "linux"))
+            .unwrap_or_else(|| {
+                if cfg!(target_os = "linux") {
+                    home.clone()
+                } else {
+                    home.join("Documents")
+                }
+            });
+        docs.join("ROMs").display().to_string()
+    }
+
+    /// «Empiezo de cero» (A.2 D40): creates the system folders of
+    /// `systems` in an empty (or absent) `location` as an undoable
+    /// structure job, then the library on it. A refused library takes
+    /// the folders back.
+    pub fn create_library_structure(
+        &self,
+        name: &str,
+        layout: &str,
+        location: &str,
+        systems: &[String],
+    ) -> Result<StructureHomeView, IpcError> {
+        let path =
+            std::path::absolute(Path::new(location)).map_err(|e| IpcError::Io(e.to_string()))?;
+        if !coverly_core::library::structure::is_empty_or_absent(&path) {
+            return Err(IpcError::StructureExists);
+        }
+        if let Some(db) = self.library_db()? {
+            if db.library()?.is_some() {
+                return Err(IpcError::LibraryExists);
             }
         }
+        let profile = find_profile(&self.custom_profiles(), layout)
+            .ok_or_else(|| IpcError::UnknownProfile(layout.into()))?;
+        let data_dir = self.fill_config().data_dir.clone();
+        let report = coverly_core::library::structure::create_structure(
+            &path,
+            &profile,
+            systems,
+            &SystemDb::builtin(),
+            &data_dir,
+            &coverly_core::write::JournalTag::default(),
+        )
+        .map_err(|e| match e {
+            coverly_core::library::structure::StructureError::NotEmpty(_) => {
+                IpcError::StructureExists
+            }
+            coverly_core::library::structure::StructureError::UnknownSystem(s) => {
+                IpcError::BadRequest(format!("unknown system {s}"))
+            }
+            other => IpcError::Io(other.to_string()),
+        })?;
+        match self.create_library(name, layout, &[path.display().to_string()]) {
+            Ok(home) => Ok(StructureHomeView {
+                home,
+                job: report.job,
+            }),
+            Err(e) => {
+                if let Err(u) = coverly_core::write::undo_job(&data_dir, &report.job) {
+                    log::warn!("structure {} not taken back: {u}", report.job);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// The library's location rows (the monitor's cache); empty when
+    /// there is no library.
+    pub fn location_rows(&self) -> Result<Vec<coverly_core::library::LocationRow>, IpcError> {
+        match self.library_db()? {
+            Some(db) => Ok(db.location_rows()?),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Whether a fill gathers or applies, or an organise or duplicates
+    /// apply runs: a refresh would swap the view under it.
+    fn writes_running(&self) -> bool {
+        use crate::dedupe::view::DedupeJobState;
+        use crate::organize::view::OrganizeJobState;
+        self.jobs().busy()
+            || self
+                .organize_job()
+                .is_some_and(|j| j.state == OrganizeJobState::Applying)
+            || self
+                .dedupe_job()
+                .is_some_and(|j| j.state == DedupeJobState::Applying)
+    }
+
+    /// Reads location `location_id` again after a reconnect (library A.2
+    /// D29): scanned outside the lock, then installed as a new generation
+    /// that reuses every other part. A newer open or refresh in between
+    /// makes this one `stale-library`.
+    pub fn refresh_location(
+        &self,
+        generation: u64,
+        location_id: &str,
+        emit: &mut dyn FnMut(ScanProgressEvent),
+    ) -> Result<LibraryView, IpcError> {
+        if self.writes_running() {
+            return Err(IpcError::JobRunning);
+        }
+        let current = self.open_library(generation)?;
+        let k = current
+            .slots
+            .iter()
+            .position(|s| s.part.location.id.as_deref() == Some(location_id))
+            .ok_or_else(|| IpcError::BadRequest("that location is not in this view".into()))?;
+        let (mut db, library) = self.require_library_db()?;
+        let layout = self.library_layout(&library)?;
+        let root = db.resolve_root(location_id, &*self.resolver())?;
+        let (RootState::Online, Some(path)) = (root.state, root.path.clone()) else {
+            return Err(IpcError::LocationOffline {
+                volume: location_label(&root),
+            });
+        };
+        let settings = self.settings();
+        let custom = self.custom_profiles();
+        let (session, mut view, scan) = open_session_scan(
+            &OpenRequest {
+                path: &path,
+                profile_id: Some(&layout.id),
+                scan: &settings.scan_options(),
+                generation,
+                custom: &custom,
+                default_profile: None,
+                settings: Some(&settings),
+            },
+            &SystemDb::builtin(),
+            &mut |p| emit(ScanProgressEvent::new(generation, p)),
+        )?;
+        let choices = self.read_choices();
+        if !choices.is_empty() {
+            for (v, e) in view.entries.iter_mut().zip(&session.entries) {
+                overlay_kept(&mut v.art, &choices, &e.rom.path);
+            }
+        }
+        self.sync_from_scan(&mut db, &root, &path, &scan, &session.profile);
+        let part = Arc::new(Part::live(location_ref(&root), session, view, true));
+        let parts: Vec<Arc<Part>> = current
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                if i == k {
+                    Arc::clone(&part)
+                } else {
+                    Arc::clone(&s.part)
+                }
+            })
+            .collect();
+        let view = self.install_refreshed(generation, current.library.clone(), parts)?;
+        log::info!("location «{}» read again", location_label(&root));
+        Ok(view)
     }
 
     fn sync_from_scan(
@@ -572,8 +905,7 @@ impl AppState {
             path.to_path_buf()
         };
         let scanned = ScannedRoot::from_scan(scan, path, &roms);
-        let result = snapshot::sync(db, &root.id, &scanned, now_unix())
-            .and_then(|_| db.touch_root(&root.id, path, root.label.as_deref()));
+        let result = snapshot::sync_checked(db, root, &scanned, &*self.resolver(), now_unix());
         if let Err(e) = result {
             log::warn!("root {}: snapshot not saved: {e}", root.id);
         }
@@ -594,7 +926,10 @@ impl AppState {
     /// kept aside, never deleted).
     pub fn restore_library_backup(&self, name: &str) -> Result<LibraryHomeView, IpcError> {
         let mut db = LibraryDb::restore(self.library_dir(), name)?;
-        self.home_of(&mut db)
+        {
+            self.bump_library_rev();
+            self.home_of(&mut db)
+        }
     }
 
     /// The import options of `req` (D13, D14, D23): the root, the

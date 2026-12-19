@@ -391,7 +391,7 @@ describe('Start screen', () => {
       renderApp();
       const section = await screen.findByRole('region', { name: 'Devices' });
       expect(
-        await within(section).findByText('Holds folders of your library'),
+        await within(section).findByText('Holds locations of your library'),
       ).toBeInTheDocument();
       expect(
         within(section).queryByRole('button', { name: 'Import to library' }),

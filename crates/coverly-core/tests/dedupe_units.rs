@@ -1190,6 +1190,7 @@ fn folder_games_are_units_and_one_tree_is_set_aside() {
     let data = TempDir::new().unwrap();
     let trash = FakeTrash::new(data.path().join("trash"));
     let apply_env = DedupeApplyEnv {
+        tag: Default::default(),
         data_dir: data.path(),
         trash: &trash,
         cache: &cache,

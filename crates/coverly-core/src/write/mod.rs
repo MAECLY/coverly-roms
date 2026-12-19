@@ -285,6 +285,26 @@ pub enum JobKind {
     Organize,
     Dedupe,
     Extras,
+    /// The system folders of a new library location (library A.2 D40):
+    /// no entries, only `created_roots`. Older builds cannot read it and
+    /// refuse the journal whole.
+    Structure,
+}
+
+/// The library location a journal's root is (library A.2 D45).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocationTag {
+    pub library_id: String,
+    pub root_id: String,
+}
+
+/// Ties a journal to the user-visible job it is one location of, and to
+/// its library location (library A.2 D30, D45). Both optional: journals
+/// of «Abrir carpeta» carry neither.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JournalTag {
+    pub group: Option<String>,
+    pub location: Option<LocationTag>,
 }
 
 /// Enough of a file's state to tell, at undo time, whether it is still the
@@ -328,6 +348,8 @@ pub struct JobMeta {
     /// data folder, apart from a custom backup location): undo puts them
     /// back there. `None` = the job data folder.
     pub overrides_dir: Option<PathBuf>,
+    /// The job group and library location (library A.2).
+    pub tag: JournalTag,
 }
 
 /// One line of a job journal. Fields added after the first format are all
@@ -357,6 +379,12 @@ enum Line {
         /// when not in the job data folder.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         overrides_dir: Option<PathBuf>,
+        /// The user-visible job this journal is one location of (A.2 D30).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<String>,
+        /// The library location the root is (A.2 D45).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        location: Option<LocationTag>,
     },
     Entry {
         target: PathBuf,
@@ -508,6 +536,11 @@ pub struct ExtractedFile {
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
+/// A new job group id (library A.2 D30), shaped like a job id.
+pub fn new_group_id() -> String {
+    new_job_id()
+}
+
 fn new_job_id() -> String {
     format!(
         "{}-{:04x}-{:04x}",
@@ -619,6 +652,8 @@ impl Writer {
             extra_roots: writer.extra_roots.iter().map(|(_, c)| c.clone()).collect(),
             import: meta.import,
             overrides_dir: meta.overrides_dir,
+            group: meta.tag.group,
+            location: meta.tag.location,
         };
         writer.append(&header)?;
         Ok(writer)
@@ -1546,6 +1581,10 @@ pub struct JobSummary {
     /// False for a journal this build cannot undo (written by a newer
     /// Coverly, or unreadable).
     pub undoable: bool,
+    /// The user-visible job this journal is one location of (A.2 D30).
+    pub group: Option<String>,
+    /// The library location of the root (A.2 D45).
+    pub location: Option<LocationTag>,
 }
 
 /// A parsed journal file.
@@ -1943,6 +1982,8 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     source_root,
                     kind,
                     created_at,
+                    group,
+                    location,
                     ..
                 },
                 entries,
@@ -1957,6 +1998,8 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 kind,
                 source_root,
                 undoable: entries_undoable(&entries),
+                group,
+                location,
             },
             _ => JobSummary {
                 job: journal.job,
@@ -1968,6 +2011,8 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 kind: JobKind::default(),
                 source_root: None,
                 undoable: false,
+                group: None,
+                location: None,
             },
         };
         out.push(summary);
@@ -2030,6 +2075,7 @@ fn undo_journal(
         created_roots,
         extra_roots,
         overrides_dir,
+        kind,
         ..
     } = header
     else {
@@ -2041,15 +2087,16 @@ fn undo_journal(
     if let Some(why) = undo_refusal(&entries) {
         return Err(WriteError::Journal(why.to_string()));
     }
-    // An organise undo needs both volumes: with the card pulled every
+    // Every undo needs its root (A.2 D31): with the card pulled every
     // target would look gone and the job would be marked undone for
-    // nothing. Report it like a write to a missing volume (a pause).
+    // nothing. Report it like a write to a missing volume (a pause). An
+    // organise undo needs its source too (below).
     let organise = |pred: fn(&Op) -> bool| {
         entries
             .iter()
             .any(|e| matches!(e, Line::Entry { op, .. } if pred(op)))
     };
-    if organise(undo_organize::is_organize_op) && !root.is_dir() {
+    if !root.is_dir() {
         return Err(WriteError::Denied(root));
     }
     let takes_from_source = |op: &Op| {
@@ -2187,7 +2234,12 @@ fn undo_journal(
     undo_organize::restore_choices(&mut ctx)?;
     // Target folders apply created before the job began (D19): last, once
     // everything the job put in them is gone.
-    undo_organize::remove_created_roots(&ctx, &created_roots, &mut report);
+    undo_organize::remove_created_roots(
+        &ctx,
+        &created_roots,
+        kind == JobKind::Structure,
+        &mut report,
+    );
     let undone = journal
         .path
         .with_file_name(format!("{}.undone.jsonl", journal.job));
@@ -2248,6 +2300,50 @@ pub fn undo_jobs_in_order_with(
         .collect()
 }
 
+/// Every not-undone journal of `job`'s group, newest first; just `job`
+/// when it has no group (library A.2 D31). `NothingToUndo` when `job` is
+/// unknown or already undone.
+pub fn group_members(data_dir: &Path, job: &str) -> Result<Vec<JobSummary>, WriteError> {
+    if !valid_job_id(job) {
+        return Err(WriteError::NothingToUndo);
+    }
+    let jobs = list_jobs(data_dir)?;
+    let this = jobs
+        .iter()
+        .find(|j| j.job == job && !j.undone)
+        .ok_or(WriteError::NothingToUndo)?;
+    let Some(group) = this.group.clone() else {
+        return Ok(vec![this.clone()]);
+    };
+    Ok(jobs
+        .into_iter()
+        .filter(|j| !j.undone && j.group.as_deref() == Some(group.as_str()))
+        .collect())
+}
+
+/// Undoes `job`'s whole group (OS Trash for archives).
+pub fn undo_group(data_dir: &Path, job: &str) -> Result<Vec<UndoReport>, WriteError> {
+    undo_group_with(data_dir, job, &trash::OsTrash)
+}
+
+/// Undoes every journal of `job`'s group, newest first, after checking
+/// that every member's root is a folder: a group with a pulled drive is
+/// refused whole with `Denied(root)`, nothing touched (A.2 D31).
+pub fn undo_group_with(
+    data_dir: &Path,
+    job: &str,
+    trash: &dyn trash::TrashBackend,
+) -> Result<Vec<UndoReport>, WriteError> {
+    let members = group_members(data_dir, job)?;
+    if let Some(missing) = members.iter().find(|m| !m.root.is_dir()) {
+        return Err(WriteError::Denied(missing.root.clone()));
+    }
+    members
+        .iter()
+        .map(|m| undo_job_with(data_dir, &m.job, trash))
+        .collect()
+}
+
 /// Days an organise, duplicates or Extras journal is kept even beyond the
 /// newest `keep`.
 pub const KEEP_ORGANIZE_DAYS: u32 = 90;
@@ -2277,24 +2373,44 @@ pub fn prune_jobs_at(
         parse_compact_utc(job)
             .is_some_and(|at| now.duration_since(at).map_or(true, |age| age < max_age))
     };
-    let (mut fills, mut organises, mut dedupes, mut extras) = (0usize, 0usize, 0usize, 0usize);
+    // A group is one job (A.2 D31): kept or dropped whole, its age that
+    // of its newest member. Journals come newest first, so a group's
+    // first member decides for every later one.
+    let (mut fills, mut organises, mut dedupes, mut extras, mut structures) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut group_kept: HashMap<String, bool> = HashMap::new();
     for journal in journals(data_dir)? {
-        let kept = match header_kind(&journal.path) {
-            JobKind::Fill => {
-                fills += 1;
-                fills <= keep
-            }
-            JobKind::Organize => {
-                organises += 1;
-                organises <= keep || young(&journal.job)
-            }
-            JobKind::Dedupe => {
-                dedupes += 1;
-                dedupes <= keep || young(&journal.job)
-            }
-            JobKind::Extras => {
-                extras += 1;
-                extras <= keep || young(&journal.job)
+        let (kind, group) = header_kind_group(&journal.path);
+        let decided = group.as_ref().and_then(|g| group_kept.get(g).copied());
+        let kept = match decided {
+            Some(kept) => kept,
+            None => {
+                let kept = match kind {
+                    JobKind::Fill => {
+                        fills += 1;
+                        fills <= keep
+                    }
+                    JobKind::Organize => {
+                        organises += 1;
+                        organises <= keep || young(&journal.job)
+                    }
+                    JobKind::Dedupe => {
+                        dedupes += 1;
+                        dedupes <= keep || young(&journal.job)
+                    }
+                    JobKind::Extras => {
+                        extras += 1;
+                        extras <= keep || young(&journal.job)
+                    }
+                    JobKind::Structure => {
+                        structures += 1;
+                        structures <= keep || young(&journal.job)
+                    }
+                };
+                if let Some(g) = group {
+                    group_kept.insert(g, kept);
+                }
+                kept
             }
         };
         if kept || has_unresolved_trash(&journal.path) {
@@ -2323,22 +2439,23 @@ fn remove_if_present(
     }
 }
 
-/// The kind in a journal's header line; fill when it cannot be read.
-fn header_kind(path: &Path) -> JobKind {
+/// The kind and group in a journal's header line; fill and no group when
+/// it cannot be read.
+fn header_kind_group(path: &Path) -> (JobKind, Option<String>) {
     use std::io::{BufRead, BufReader, Read};
     let Ok(file) = File::open(path) else {
-        return JobKind::Fill;
+        return (JobKind::Fill, None);
     };
     let mut first = Vec::new();
     if BufReader::new(file.take(1 << 16))
         .read_until(b'\n', &mut first)
         .is_err()
     {
-        return JobKind::Fill;
+        return (JobKind::Fill, None);
     }
     match serde_json::from_slice::<Line>(&first) {
-        Ok(Line::Header { kind, .. }) => kind,
-        _ => JobKind::Fill,
+        Ok(Line::Header { kind, group, .. }) => (kind, group),
+        _ => (JobKind::Fill, None),
     }
 }
 

@@ -10,6 +10,7 @@ import type {
   ChildView,
   EntryArtUpdate,
   LibraryView,
+  LocationsEvent,
   RecentLibrary,
   ScanProgress,
 } from '@/ipc/types';
@@ -68,6 +69,23 @@ interface LibraryState {
    * that is no longer open is dropped. */
   setDefaultRevision(entryId: number): Promise<void>;
   close(): void;
+  /** A `library-locations` event: the view's locations as they are now;
+   * a location that came back is read again with `refreshLocation`. */
+  applyLocations(e: LocationsEvent): Promise<void>;
+  /** Reads location `id` again (a new generation); the selection stays
+   * on the same game, found by location and path. */
+  refreshLocation(id: string): Promise<void>;
+}
+
+let locationsBackend: Backend | null = null;
+
+/** Listens to drives coming and going, once per backend. */
+async function listenLocations(backend: Backend): Promise<void> {
+  if (locationsBackend === backend) return;
+  locationsBackend = backend;
+  await backend.onLibraryLocations((e) => {
+    void useLibraryStore.getState().applyLocations(e);
+  });
 }
 
 const NO_DEFAULTS: Readonly<Record<string, string>> = Object.freeze({});
@@ -105,8 +123,63 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
   open(path, profileId) {
     return get().openWithLoader(path, (b) => b.openLibrary(path, profileId));
   },
-  openRoot(rootId, path) {
-    return get().openWithLoader(path, (b) => b.openLibraryRoot(rootId));
+  openRoot(_rootId, path) {
+    // The whole library opens (library A.2 D27), whichever row was used.
+    return get().openWithLoader(path, async (b) => {
+      await listenLocations(b);
+      return b.openMyLibrary();
+    });
+  },
+  async applyLocations(e) {
+    const view = get().view;
+    if (!view || e.generation !== view.generation) return;
+    // A location coming back keeps how it was shown until it is read
+    // again: if the refresh is refused (a job runs), its games stay
+    // read-only, and the monitor announces it again later.
+    const back = new Set(
+      e.changed.filter((c) => c.to === 'online').map((c) => c.id),
+    );
+    const locations = e.locations.map((l) => {
+      if (l.id === null || !back.has(l.id)) return l;
+      const was = view.locations.find((v) => v.id === l.id);
+      return was ? { ...l, state: was.state, writable: was.writable } : l;
+    });
+    set({ view: { ...view, locations } });
+    for (const id of back) await get().refreshLocation(id);
+  },
+  async refreshLocation(id) {
+    const view = get().view;
+    if (!view) return;
+    const selected = useSelectionStore.getState().selectedId;
+    const was =
+      selected === null
+        ? null
+        : (view.entries.find((e) => e.id === selected) ?? null);
+    const wasLocation =
+      was === null ? null : (view.locations[was.location ?? 0]?.id ?? null);
+    try {
+      const backend = await getBackend();
+      const next = await backend.refreshLocation(view.generation, id);
+      if (get().view?.generation !== view.generation) return;
+      set({
+        view: next,
+        keys: buildSearchKeys(next.entries),
+        revisionDefaults: next.revision_defaults ?? NO_DEFAULTS,
+      });
+      if (was !== null) {
+        const same = next.entries.find(
+          (e) =>
+            e.rel_path === was.rel_path &&
+            (next.locations[e.location ?? 0]?.id ?? null) === wasLocation,
+        );
+        useSelectionStore.getState().select(same?.id ?? null);
+      }
+    } catch (e) {
+      // A job running or a newer open: the next event or open reads it.
+      const error = toBackendError(e);
+      if (error.code !== 'job-running' && error.code !== 'stale-library')
+        set({ error });
+    }
   },
   async openWithLoader(
     path: string,

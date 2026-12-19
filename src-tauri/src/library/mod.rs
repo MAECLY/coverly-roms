@@ -6,6 +6,7 @@ pub mod details;
 pub mod extras;
 pub mod extras_media;
 pub mod identify;
+pub mod open;
 pub mod refresh;
 pub mod view;
 
@@ -59,7 +60,6 @@ pub struct SessionEntry {
 /// The library currently open in the app.
 #[derive(Clone, Debug)]
 pub struct Session {
-    pub generation: u64,
     /// The folder as picked.
     pub root: PathBuf,
     /// `root` canonicalised: nothing outside it is ever read.
@@ -159,6 +159,7 @@ pub fn open_session_scan(
                 .map(|s| s.name.clone())
                 .unwrap_or_else(|| system_art.scan.folder_name.clone()),
             roms: system_art.roms.len() as u32,
+            location_dirs: None,
         });
         session_systems.push(SessionSystem {
             dir: system_art.scan.dir.clone(),
@@ -187,6 +188,7 @@ pub fn open_session_scan(
                 mtime: unix_secs(rom.modified),
                 regions: parse_name(rom.title_stem(), false).regions,
                 art: ArtMarks::from_states(&rom_art.art),
+                location: 0,
                 content: contents.next().unwrap_or_default(),
             });
             entries.push(SessionEntry {
@@ -227,11 +229,10 @@ pub fn open_session_scan(
             .and_then(|s| s.revision_defaults_of(root))
             .cloned()
             .unwrap_or_default(),
-        library_root: None,
-        offline: None,
+        library: None,
+        locations: Vec::new(),
     };
     let session = Session {
-        generation: req.generation,
         root: root.to_path_buf(),
         root_canon,
         profile: profile.clone(),
@@ -574,6 +575,7 @@ mod tests {
             mtime: 1_700_000_000,
             regions: vec![Region::Usa],
             art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
+            location: 0,
             content: GameContent::default(),
         };
         assert_eq!(
@@ -588,7 +590,8 @@ mod tests {
                 "size": 1_048_576,
                 "mtime": 1_700_000_000,
                 "regions": ["usa"],
-                "art": { "cover": "present", "screenshot": "unsupported", "title": "unsupported" }
+                "art": { "cover": "present", "screenshot": "unsupported", "title": "unsupported" },
+                "location": 0
             })
         );
         // A lone retro ROM gets no content field from the scan either: its

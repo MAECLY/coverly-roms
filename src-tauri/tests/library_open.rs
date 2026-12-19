@@ -23,7 +23,6 @@ fn opens_an_anbernic_sd_with_art_status() {
     assert_eq!(view.profile.media, vec![Media::Cover]);
     assert_eq!(view.entries.len(), 8);
     assert_eq!(session.entries.len(), 8);
-    assert_eq!(session.generation, 7);
     assert!(view
         .entries
         .iter()
@@ -310,7 +309,10 @@ fn a_game_folder_sends_its_content_with_the_library() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["art", "dir", "ext", "id", "mtime", "name", "regions", "rel_path", "size", "system"]
+        [
+            "art", "dir", "ext", "id", "location", "mtime", "name", "regions", "rel_path", "size",
+            "system"
+        ]
     );
     assert_eq!(
         view.revision_defaults

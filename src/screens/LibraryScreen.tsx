@@ -46,12 +46,17 @@ import { inspectorDocked, type ViewId } from '@/lib/viewPrefs';
 import { useFilterStore } from '@/stores/filterStore';
 import { useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
-import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
 import { useVisibleEntries } from '@/stores/useVisibleEntries';
 import { useViewStore } from '@/stores/viewStore';
+import {
+  awayLocations,
+  duplicatesRoot,
+  looseFilesRoot,
+  viewOffline,
+} from '@/lib/locations';
 
 export function LibraryScreen() {
   const t = useT();
@@ -197,6 +202,8 @@ export function LibraryScreen() {
   }, [closeDrawer, overlay]);
 
   if (!view) return null;
+  const offline = viewOffline(view);
+  const away = awayLocations(view);
 
   // Entry ids are indexes into `view.entries`.
   const selected =
@@ -299,15 +306,20 @@ export function LibraryScreen() {
 
   /** «Importar…» (library spec §8.5): a folder into this root. */
   async function importHere() {
-    const ref = view?.library_root;
-    if (!view || !ref) return;
+    const library = view?.library;
+    const main = view?.locations.find((l) => l.main) ?? view?.locations[0];
+    if (!view || !library || !main?.id) return;
     const path = await (await getBackend()).pickFolder().catch(() => null);
     if (!path) return;
     useNavStore.getState().openOrganize(path, {
       layout: view.profile.id,
       mode: 'copy',
       locked: true,
-      import: { rootId: ref.id, libraryName: ref.name, rootPath: view.root },
+      import: {
+        rootId: main.id,
+        libraryName: library.name,
+        rootPath: main.path,
+      },
     });
   }
 
@@ -320,17 +332,21 @@ export function LibraryScreen() {
         onFill={() => setOverlay('wizard')}
         onJobs={() => setOverlay('jobs')}
         onReports={() => setOverlay('reports')}
-        onDuplicates={() => useNavStore.getState().openDuplicates(view.root)}
+        onDuplicates={() => {
+          const root = duplicatesRoot(view);
+          if (root !== null) useNavStore.getState().openDuplicates(root);
+        }}
         onImport={() => void importHere()}
-        onSwitchRoot={(id) => void useMyLibraryStore.getState().openRoot(id)}
-        onOrganizeLoose={() =>
-          useNavStore.getState().openOrganize(view.root, {
+        onOrganizeLoose={() => {
+          const root = looseFilesRoot(view);
+          if (root === null) return;
+          useNavStore.getState().openOrganize(root, {
             layout: view.profile.id,
             mode: 'move',
             locked: true,
             flat: view.profile.fitted,
-          })
-        }
+          });
+        }}
       />
       <div className="library-body">
         <Sidebar
@@ -341,7 +357,7 @@ export function LibraryScreen() {
           now={now}
         />
         <main className="library-main">
-          {view.offline && <OfflineBanner offline={view.offline} />}
+          {away.length > 0 && <OfflineBanner away={away} />}
           <UpdateBanner />
           {/* «Mostrar juegos que» above the views (D14, Q5); the orphans
               list is add-ons, not games, so it has no chips. */}
@@ -355,7 +371,7 @@ export function LibraryScreen() {
           <div
             ref={contentRef}
             className="library-content"
-            data-offline={view.offline ? '' : undefined}
+            data-offline={offline ? '' : undefined}
           >
             {content}
           </div>

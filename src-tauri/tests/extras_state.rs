@@ -401,6 +401,7 @@ fn job_history_names_extras_jobs() {
     let trash = FakeTrash::new(trash_dir.path());
     let data = config.path().join("data");
     let ctx = ExtrasCtx {
+        tag: Default::default(),
         library_root: &root,
         game_dir: &game,
         data_dir: &data,

@@ -267,3 +267,66 @@ fn undo_marks_import_undone() {
     assert!(files(&f.root()).is_empty());
     assert_eq!(f.status()["imports"][0]["status"], "undone");
 }
+
+#[test]
+fn location_subcommands_list_add_and_refuse_update_path_when_connected() {
+    let f = Fx::new();
+    f.create();
+    let ext = f.base.join("Ext");
+    write_old(&ext.join("GBA/Game C.gba"), &fx::gba_tagged(3));
+    f.library(&["location", "add"])
+        .arg(&ext)
+        .assert()
+        .success()
+        .stdout(contains("online"));
+    let out = f.library(&["location", "list"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let listed = String::from_utf8_lossy(&out.stdout);
+    assert!(listed.contains("main"), "{listed}");
+    assert_eq!(f.status()["roots"].as_array().unwrap().len(), 2);
+    let id = f.status()["roots"][1]["id"].as_str().unwrap().to_string();
+    // A connected location keeps its path.
+    f.library(&["location", "update-path", &id])
+        .arg(&ext)
+        .assert()
+        .code(2)
+        .stderr(contains("already connected"));
+    f.library(&["location", "remove", &id]).assert().success();
+    assert_eq!(f.status()["roots"].as_array().unwrap().len(), 1);
+    // The tanda A spelling still works.
+    f.library(&["add-root"]).arg(&ext).assert().success();
+    assert_eq!(f.status()["roots"].as_array().unwrap().len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn organize_resume_of_an_import_records_it_in_the_library() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fx::new();
+    f.create();
+    let pile = pile(&f.base);
+    let set_mode = |mode| {
+        fs::set_permissions(f.root(), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set_mode(0o555);
+    let out = f.import(&["--apply"]).arg(&pile).output().unwrap();
+    set_mode(0o755);
+    assert!(!out.status.success(), "{out:?}");
+    let v = f.status();
+    assert_eq!(v["imports"][0]["status"], "paused", "{v}");
+    let job = v["imports"][0]["job"].as_str().unwrap().to_string();
+    let mut resume = common::coverly();
+    resume
+        .args(["organize", "--resume", &job, "--data-dir"])
+        .arg(f.base.join("data"))
+        .arg("--cache-dir")
+        .arg(f.base.join("cache"))
+        .arg("--library-dir")
+        .arg(f.db())
+        .arg(&pile)
+        .assert()
+        .success();
+    let v = f.status();
+    assert_eq!(v["imports"][0]["status"], "done", "{v}");
+    assert_eq!(v["roots"][0]["games"], 2, "the location is rescanned");
+}

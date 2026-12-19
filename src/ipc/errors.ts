@@ -67,6 +67,13 @@ export const ERROR_CODES = [
   'library-inside-source',
   'root-read-only',
   'import-running',
+  'location-offline',
+  'location-moved',
+  'location-online',
+  'location-mismatch',
+  'location-matches',
+  'structure-exists',
+  'mixed-locations',
   'unknown',
 ] as const;
 
@@ -79,12 +86,15 @@ export class BackendError extends Error {
   readonly largeTransfer: LargeTransferDetail | undefined;
   /** `library-corrupt` only: the newest backup, when there is one. */
   readonly backup: LibraryBackupRef | undefined;
+  /** `location-matches` only: the location whose path to update. */
+  readonly locationId: string | undefined;
 
   constructor(
     code: ErrorCode,
     detail?: string,
     largeTransfer?: LargeTransferDetail,
     backup?: LibraryBackupRef,
+    locationId?: string,
   ) {
     super(detail ? `${code}: ${detail}` : code);
     this.name = 'BackendError';
@@ -92,6 +102,7 @@ export class BackendError extends Error {
     this.detail = detail;
     this.largeTransfer = largeTransfer;
     this.backup = backup;
+    this.locationId = locationId;
   }
 }
 
@@ -168,6 +179,32 @@ export function toBackendError(e: unknown): BackendError {
           ? (detail as { why?: unknown }).why
           : detail;
       return new BackendError(code, typeof why === 'string' ? why : undefined);
+    }
+    if (
+      code === 'location-offline' ||
+      code === 'location-moved' ||
+      code === 'location-online' ||
+      code === 'location-matches'
+    ) {
+      // Struct variants (library A.2): the drive's name, or the path, is
+      // what the message names.
+      const d =
+        typeof detail === 'object' && detail !== null
+          ? (detail as {
+              volume?: unknown;
+              label?: unknown;
+              path?: unknown;
+              id?: unknown;
+            })
+          : {};
+      const shown = d.volume ?? d.label ?? d.path;
+      return new BackendError(
+        code,
+        typeof shown === 'string' ? shown : undefined,
+        undefined,
+        undefined,
+        typeof d.id === 'string' ? d.id : undefined,
+      );
     }
     if (isErrorCode(code)) {
       return new BackendError(

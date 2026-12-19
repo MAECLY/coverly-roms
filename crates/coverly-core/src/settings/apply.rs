@@ -227,6 +227,7 @@ impl Settings {
             jpeg_quality: self.art.jpeg_quality.clamp(1, 100),
             keep_jobs: self.safety.undo_depth.max(1) as usize,
             keep_organize_days: self.organize.keep_organize_journals_days.max(1),
+            tag: Default::default(),
         }
     }
 

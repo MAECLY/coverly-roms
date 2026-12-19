@@ -155,6 +155,31 @@ pub enum IpcError {
     RootReadOnly,
     #[error("another import is running")]
     ImportRunning,
+    /// An entry, job or undo on a location whose drive is not connected
+    /// (library A.2 D28, D31): `volume` names the drive to connect.
+    #[error("{volume} is not connected")]
+    LocationOffline { volume: String },
+    /// A paused job or an undo whose drive is back at another path
+    /// (library A.2 D32, R3).
+    #[error("{volume} is connected at another path ({path})")]
+    LocationMoved { volume: String, path: String },
+    /// «Actualizar ruta» on a location that is connected (A.2 D37).
+    #[error("that location is already connected at {path}")]
+    LocationOnline { path: String },
+    /// «Actualizar ruta» to a folder without most of the location's games.
+    #[error("that folder does not look like the location's folder")]
+    LocationMismatch,
+    /// «Añadir ubicación» on a folder that holds an offline location's
+    /// games: update its path instead (A.2 D37).
+    #[error("that folder looks like location {label}")]
+    LocationMatches { id: String, label: String },
+    /// «Empiezo de cero» on a folder that already has files (A.2 D41).
+    #[error("that folder already has files")]
+    StructureExists,
+    /// A fill over games from more than one location (one location per
+    /// job for now, library A.2).
+    #[error("choose games from one location at a time")]
+    MixedLocations,
 }
 
 /// A library backup named by `library-corrupt`.
@@ -192,6 +217,11 @@ impl From<coverly_core::library::LibraryDbError> for IpcError {
             L::RootReadOnly => IpcError::RootReadOnly,
             L::ImportRunning => IpcError::ImportRunning,
             L::NotFound => IpcError::BadRequest("unknown root, import or backup".into()),
+            L::LocationOnline { path } => IpcError::LocationOnline {
+                path: path.display().to_string(),
+            },
+            L::LocationOffline { label } => IpcError::LocationOffline { volume: label },
+            L::LocationMatches { id, label } => IpcError::LocationMatches { id, label },
             L::Io(m) => IpcError::Io(m),
         }
     }

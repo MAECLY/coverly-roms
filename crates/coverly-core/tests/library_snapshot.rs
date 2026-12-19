@@ -92,6 +92,7 @@ fn root(games: Vec<ScannedGame>) -> ScannedRoot {
     ScannedRoot {
         games,
         readable: true,
+        unread: Vec::new(),
     }
 }
 
@@ -317,6 +318,7 @@ fn unreadable_root_skips_sync() {
         &ScannedRoot {
             games: vec![],
             readable: false,
+            unread: Vec::new(),
         },
         200,
     )

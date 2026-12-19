@@ -95,6 +95,7 @@ impl Fx {
 
     fn ctx(&self) -> ExtrasCtx<'_> {
         ExtrasCtx {
+            tag: Default::default(),
             library_root: &self.root,
             game_dir: &self.game,
             data_dir: self.data.path(),
@@ -181,6 +182,24 @@ fn tagging_writes_the_index_once_and_undo_restores_no_index() {
     assert!(!fx.index_path().exists());
     let track = fx.extras().join("Soundtrack").join("01 Opening.flac");
     assert_eq!(std::fs::read(&track).unwrap(), TRACK);
+}
+
+#[test]
+fn extras_op_writes_tag() {
+    let fx = Fx::new();
+    let l = fx.listing();
+    let i = file_index(&l, "Soundtrack/01 Opening.flac");
+    let mut ctx = fx.ctx();
+    ctx.tag = coverly_core::write::JournalTag {
+        group: None,
+        location: Some(coverly_core::write::LocationTag {
+            library_id: "L".into(),
+            root_id: "R".into(),
+        }),
+    };
+    set_tags(&ctx, &l, i, &tags(&["x"])).unwrap();
+    let jobs = list_jobs(fx.data.path()).unwrap();
+    assert_eq!(jobs[0].location.as_ref().unwrap().library_id, "L");
 }
 
 #[test]
@@ -429,6 +448,7 @@ fn a_game_folder_outside_the_library_is_refused() {
     std::fs::create_dir_all(game.join("Extras")).unwrap();
     std::fs::write(game.join("Extras").join("a.png"), b"a").unwrap();
     let ctx = ExtrasCtx {
+        tag: Default::default(),
         game_dir: &game,
         ..fx.ctx()
     };
@@ -487,6 +507,7 @@ fn a_found_record_keeps_its_added_at_on_later_writes() {
         "2026-11-13T12:00:00Z"
     );
     let later = ExtrasCtx {
+        tag: Default::default(),
         now: noon() + Duration::from_secs(86_400),
         ..fx.ctx()
     };
@@ -1824,6 +1845,7 @@ fn free_space_counts_whole_clusters() {
     ]);
     coverly_core::organize::apply::set_cluster_size_override(Some(4096));
     let ctx = ExtrasCtx {
+        tag: Default::default(),
         available: |_| Some(2 * 4096),
         ..fx.ctx()
     };
@@ -1860,6 +1882,7 @@ fn not_enough_space_copies_nothing() {
     let (_d, src) = sources(&[("a.mp3", b"twelve bytes")]);
     coverly_core::organize::apply::set_cluster_size_override(Some(1));
     let ctx = ExtrasCtx {
+        tag: Default::default(),
         available: |_| Some(1),
         ..fx.ctx()
     };
@@ -1885,6 +1908,7 @@ fn not_enough_space_copies_nothing() {
     assert_eq!(fx.jobs(), 0);
     // Space that cannot be told does not block.
     let ctx = ExtrasCtx {
+        tag: Default::default(),
         available: |_| None,
         ..fx.ctx()
     };

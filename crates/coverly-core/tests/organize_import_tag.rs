@@ -70,6 +70,7 @@ fn apply_with(plan: &OrganizePlan, data: &Path, cancel: &AtomicBool) -> Organize
     apply_organize(
         plan,
         &ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
             progress: &|_| {},
@@ -79,6 +80,40 @@ fn apply_with(plan: &OrganizePlan, data: &Path, cancel: &AtomicBool) -> Organize
         },
     )
     .unwrap()
+}
+
+#[test]
+fn organize_apply_writes_tag() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pile = tmp.path().join("pile");
+    put(&pile, "Tetris (World).gb", &fx::gb_tagged(0x00, 41), 1);
+    let target = tmp.path().join("lib");
+    fs::create_dir_all(&target).unwrap();
+    let plan = plan_of(&pile, &target);
+    let data = tmp.path().join("data");
+    let tag = coverly_core::write::JournalTag {
+        group: Some("g".into()),
+        location: Some(coverly_core::write::LocationTag {
+            library_id: "L".into(),
+            root_id: "R".into(),
+        }),
+    };
+    apply_organize(
+        &plan,
+        &ApplyEnv {
+            tag: tag.clone(),
+            overrides_dir: None,
+            data_dir: &data,
+            progress: &|_| {},
+            cancel: &AtomicBool::new(false),
+            trash: &FakeTrash::unavailable("no-trash"),
+            tools: Some(&[]),
+        },
+    )
+    .unwrap();
+    let jobs = coverly_core::write::list_jobs(&data).unwrap();
+    assert_eq!(jobs[0].group, tag.group);
+    assert_eq!(jobs[0].location, tag.location);
 }
 
 #[test]

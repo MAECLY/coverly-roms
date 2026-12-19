@@ -115,6 +115,7 @@ impl Card {
     ) -> Result<DedupeReport, ApplyError> {
         let cancel = AtomicBool::new(cancel);
         let env = DedupeApplyEnv {
+            tag: Default::default(),
             data_dir: &self.data,
             trash,
             cache: &self.cache,
@@ -132,6 +133,7 @@ impl Card {
         let cancel = AtomicBool::new(false);
         let trash = self.trash();
         let env = DedupeApplyEnv {
+            tag: Default::default(),
             data_dir: &self.data,
             trash: &trash,
             cache: &self.cache,

@@ -1175,7 +1175,7 @@ fn the_request_picks_the_duplicates_step_over_the_setting() {
     assert!(reported.plan.items.iter().any(|i| matches!(
         &i.action,
         OrganizeAction::Left {
-            reason: LeftReason::InLibrary { .. }
+            reason: LeftReason::SameInSource { .. }
         }
     )));
 }

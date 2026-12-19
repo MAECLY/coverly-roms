@@ -46,6 +46,8 @@ import {
 import { cn } from '@/lib/utils';
 import { useViewStore } from '@/stores/viewStore';
 
+import { AwayName } from '../AwayBadge';
+import { awayOf, useAwayByLocation } from '../useAway';
 import { ArtThumb } from '../ArtThumb';
 import { ChildThumb } from '../game/ChildThumb';
 import type { ViewProps } from './types';
@@ -253,6 +255,7 @@ export function ColumnsView({
   content,
 }: ViewProps) {
   const t = useT();
+  const away = useAwayByLocation();
   const locale = useContext(LocaleContext);
   const scope = useViewStore((s) => s.scope);
   const baseId = useId();
@@ -763,11 +766,13 @@ export function ColumnsView({
               aria-selected={i === gameIndex}
               data-index={i}
               data-entry-id={entry.id}
+              data-away={awayOf(away, entry) === null ? undefined : ''}
               className="miller__row"
               style={style}
               title={entry.rel_path}
             >
               <span className="miller__name">{entry.name}</span>
+              <AwayName name={awayOf(away, entry)} />
               {rowSuffix(gameOf(entry.id), t).map((part) => (
                 <span
                   key={part.text}

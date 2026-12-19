@@ -84,6 +84,7 @@ fn rust_serialises_the_shared_sample() {
             system_id: Some("snes".into()),
             name: "Super Nintendo".into(),
             roms: 1,
+            location_dirs: None,
         }],
         entries: vec![EntryView {
             id: 0,
@@ -96,6 +97,7 @@ fn rust_serialises_the_shared_sample() {
             mtime: 1_700_000_000,
             regions: vec![Region::Usa],
             art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
+            location: 0,
             content: GameContent::default(),
         }],
         warnings: vec![WarningView {
@@ -109,8 +111,8 @@ fn rust_serialises_the_shared_sample() {
             "ROMS/SFC/Star Courier (USA) (Rev 1).sfc".to_string(),
         )]
         .into(),
-        library_root: None,
-        offline: None,
+        library: None,
+        locations: Vec::new(),
     };
     let actual = json!({
         "library_view": view,
@@ -555,6 +557,7 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
             bytes: 8_388_608,
             set_aside: 0,
             in_library: 0,
+            same_in_source: 0,
         },
         sorted_folders: vec![],
         deep_folders: vec![],
@@ -2382,6 +2385,7 @@ fn game_content_entries_match_the_shared_sample() {
         mtime: 1_700_000_000,
         regions: vec![],
         art: ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
+        location: 0,
         content,
     };
     let game = entry(
@@ -3164,7 +3168,7 @@ fn library_samples() -> Value {
     use coverly_core::library::import::{ImportCounts, ImportMode, ImportStatus};
     use coverly_core::library::RootState;
     use coverly_roms_lib::error::BackupRef;
-    use coverly_roms_lib::library::view::{LibraryRootRef, OfflineInfo};
+    use coverly_roms_lib::library::view::{LibraryRootRef, LocationDir, LocationView, SystemView};
     use coverly_roms_lib::library_db::{
         BackupView, ImportView, LibraryHomeView, LibraryRefView, RootView, ShelfSystem,
     };
@@ -3255,7 +3259,30 @@ fn library_samples() -> Value {
             bytes: 409_600,
         },
         "library_root_ref": LibraryRootRef { id: "9a2e".into(), name: "Mi biblioteca".into() },
-        "library_offline": OfflineInfo { volume: "TinyExt".into(), read_at: 1_765_900_000 },
+        "library_location": LocationView {
+            index: 1,
+            id: Some("9a2e".into()),
+            label: "TinyExt".into(),
+            path: "/Volumes/TinyExt/Arcade".into(),
+            main: false,
+            state: RootState::Offline,
+            read_at: Some(1_765_900_000),
+            games: 3,
+            loose_files: 0,
+            writable: false,
+        },
+        "library_system_merged": SystemView {
+            index: 0,
+            folder: "SFC".into(),
+            dir: "SFC".into(),
+            system_id: Some("snes".into()),
+            name: "Super Nintendo".into(),
+            roms: 4,
+            location_dirs: Some(vec![
+                LocationDir { location: 0, dir: "SFC".into() },
+                LocationDir { location: 1, dir: "snes".into() },
+            ]),
+        },
         "library_errors": [
             IpcError::LibraryCorrupt { backup: Some(BackupRef {
                 name: "library-20261218-101500.sqlite3".into(),

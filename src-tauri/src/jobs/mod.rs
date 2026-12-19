@@ -8,6 +8,7 @@
 
 pub mod view;
 
+use coverly_core::write::JournalTag;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -116,7 +117,17 @@ pub fn with_env<T>(
 
 struct Job {
     id: u64,
+    /// The open library's generation the job belongs to.
+    generation: u64,
     session: Arc<Session>,
+    /// Where the session's entries start in the open library (its first
+    /// global id): plan items answer with global ids.
+    offset: u32,
+    /// The journal tag of the job's writes (library A.2 D31).
+    tag: JournalTag,
+    /// The location's name and drive when the job started.
+    label: String,
+    volume_id: Option<String>,
     /// The settings snapshot the job started with (data folder, network,
     /// output): the dry run, the run and every resume share it.
     cfg: Arc<FillConfig>,
@@ -176,7 +187,7 @@ impl Job {
         let d = lock(&self.data);
         JobView {
             id: self.id,
-            generation: self.session.generation,
+            generation: self.generation,
             state: d.state,
             progress: d.progress.clone(),
             paused: d.paused.clone(),
@@ -366,6 +377,7 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         .map(|i| {
                             rom_path(&job.session, &i.folder, &i.rel_path)
                                 .and_then(|p| index.get(&p).copied())
+                                .map(|local| local + job.offset)
                         })
                         .collect();
                     d.decisions.clear();
@@ -406,6 +418,7 @@ fn spawn_apply(
                     include_review: false,
                     concurrency: cfg.net.concurrency.clamp(1, 6),
                     resume_job: resumed.as_ref().map(|(_, journal)| journal.clone()),
+                    tag: job.tag.clone(),
                     ..cfg.settings.apply_options(&root)
                 };
                 let sink = Bridge::new(&job, events.as_ref());
@@ -454,7 +467,7 @@ fn spawn_apply(
             }
         }
         if !touched.is_empty() {
-            events.written(job.session.generation, touched);
+            events.written(job.generation, touched);
         }
         let view = job.view();
         if let Some(t) = &view.result {
@@ -471,6 +484,30 @@ fn spawn_apply(
         }
         events.changed(view);
     });
+}
+
+/// Where a fill job's session sits in the open library and how its
+/// journal is tagged.
+#[derive(Clone, Debug, Default)]
+pub struct JobScope {
+    pub offset: u32,
+    pub tag: JournalTag,
+    /// The location's name (errors name the drive to connect).
+    pub label: String,
+    /// The location's volume identity when the job started: a run or a
+    /// resume refuses another drive at the same path.
+    pub volume_id: Option<String>,
+}
+
+/// Where a fill job writes: checked again before it runs or resumes
+/// (library A.2: a drive may have gone or been swapped meanwhile).
+#[derive(Clone, Debug)]
+pub struct JobPlace {
+    pub root: std::path::PathBuf,
+    pub label: String,
+    pub volume_id: Option<String>,
+    /// The location id, when the job runs on a library location.
+    pub location_id: Option<String>,
 }
 
 /// The one fill job of the app.
@@ -579,6 +616,22 @@ impl JobManager {
     /// job gathers or applies; a stopped job is replaced.
     pub fn start(
         &self,
+        generation: u64,
+        cfg: Arc<FillConfig>,
+        session: Arc<Session>,
+        req: &FillRequest,
+        events: Arc<dyn JobEvents>,
+    ) -> Result<JobView, IpcError> {
+        self.start_in(generation, JobScope::default(), cfg, session, req, events)
+    }
+
+    /// [`Self::start`] on one location of the open library: `scope` says
+    /// where its entries start and how its journal is tagged;
+    /// `req.entry_ids`, if any, are the session's own ids.
+    pub fn start_in(
+        &self,
+        generation: u64,
+        scope: JobScope,
         cfg: Arc<FillConfig>,
         session: Arc<Session>,
         req: &FillRequest,
@@ -592,7 +645,12 @@ impl JobManager {
             }
             let job = Arc::new(Job {
                 id: self.seq.fetch_add(1, Ordering::SeqCst) + 1,
+                generation,
                 session,
+                offset: scope.offset,
+                tag: scope.tag,
+                label: scope.label,
+                volume_id: scope.volume_id,
                 cfg,
                 entry_filter: req.entry_ids.clone(),
                 settings,
@@ -682,6 +740,17 @@ impl JobManager {
             }
         }
         Ok(job.view())
+    }
+
+    /// Where job `job` writes (see [`JobPlace`]).
+    pub fn place(&self, job: u64) -> Result<JobPlace, IpcError> {
+        let job = self.job(job)?;
+        Ok(JobPlace {
+            root: job.session.root.clone(),
+            label: job.label.clone(),
+            volume_id: job.volume_id.clone(),
+            location_id: job.tag.location.as_ref().map(|l| l.root_id.clone()),
+        })
     }
 
     /// Applies the decided plan on a worker thread, with the settings

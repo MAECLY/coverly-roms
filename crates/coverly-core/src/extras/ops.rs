@@ -134,6 +134,8 @@ pub struct ExtrasCtx<'a> {
     /// Bytes the user may still write on the volume holding a path:
     /// [`crate::organize::apply::user_available`] outside tests (D13).
     pub available: fn(&Path) -> Option<u64>,
+    /// The library location the journal is tagged with (library A.2 D45).
+    pub tag: crate::write::JournalTag,
 }
 
 /// A finished Extras job: its id (undo), notes and the new listing.
@@ -267,6 +269,7 @@ impl<'a> ExtrasJob<'a> {
             ctx.data_dir,
             JobMeta {
                 kind: JobKind::Extras,
+                tag: ctx.tag.clone(),
                 ..Default::default()
             },
         )?;

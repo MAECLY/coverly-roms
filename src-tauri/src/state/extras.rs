@@ -31,6 +31,7 @@ use crate::library::extras::{
     ExtrasAddEvents, ExtrasCache, ExtrasUndone, ExtrasWriteView, ExtrasWritten, ListedExtras,
     Picker, BACKGROUND_BYTES, BACKGROUND_FILES,
 };
+use crate::library::open::OpenLibrary;
 use crate::library::refresh::refresh_entries;
 use crate::library::view::FolderCountsView;
 use crate::library::Session;
@@ -76,14 +77,15 @@ impl AppState {
         if self.jobs.paused() {
             return Err(IpcError::JobRunning);
         }
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let Target {
             listed,
             dir,
             root,
             game,
-        } = self.extras_target(generation, id, rev, &session)?;
+        } = self.extras_target(generation, id, rev, &session, local)?;
         let ctx = ExtrasCtx {
+            tag: Default::default(),
             library_root: &root,
             game_dir: &game,
             data_dir: &cfg.data_dir,
@@ -98,7 +100,7 @@ impl AppState {
         }
         let stored = lock(&self.extras).store(generation, id, Some(dir.clone()), outcome.listing);
         let updated = self.refresh_counts(generation, id, &dir);
-        let system = &session.entries[id as usize].system_id;
+        let system = &session.entries[local as usize].system_id;
         Ok(ExtrasWritten {
             view: ExtrasWriteView {
                 job: outcome.job,
@@ -124,8 +126,8 @@ impl AppState {
         if self.jobs.paused() {
             return Err(IpcError::JobRunning);
         }
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let dir = game_dir(&session, id)?.ok_or(IpcError::NothingToUndo)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let dir = game_dir(&session, local)?.ok_or(IpcError::NothingToUndo)?;
         let root = absolute_root(&session)?;
         let game = absolute(&dir)?;
         let ours = list_jobs(&cfg.data_dir)?
@@ -139,7 +141,7 @@ impl AppState {
         }
         let report = undo_job_with(&cfg.data_dir, job, self.trash.as_ref())?;
         log::info!("undid extras job {job} for entry {id}");
-        let listing = self.relist(generation, &session, id)?;
+        let listing = self.relist(generation, &session, id, local)?;
         let updated = self.refresh_counts(generation, id, &dir);
         Ok(ExtrasUndone {
             job: report.job,
@@ -157,10 +159,11 @@ impl AppState {
         generation: u64,
         session: &Session,
         id: u32,
+        local: u32,
     ) -> Result<crate::library::extras::ExtrasView, IpcError> {
-        let (dir, listing) = read_listing(session, id)?;
+        let (dir, listing) = read_listing(session, local)?;
         let stored = lock(&self.extras).store(generation, id, dir, listing);
-        let system = &session.entries[id as usize].system_id;
+        let system = &session.entries[local as usize].system_id;
         Ok(view(id, system, &stored, false, self.trash.as_ref()))
     }
 
@@ -188,11 +191,16 @@ impl AppState {
         id: u32,
         rev: u64,
         session: &Session,
+        local: u32,
     ) -> Result<Target, IpcError> {
         let listed = lock(&self.extras).get(generation, id, rev)?;
         let Some(dir) = listed.game_dir.clone() else {
             return Err(IpcError::WriteDenied(
-                session.entries[id as usize].rom.path.display().to_string(),
+                session.entries[local as usize]
+                    .rom
+                    .path
+                    .display()
+                    .to_string(),
             ));
         };
         if matches!(listed.listing.index, IndexState::Newer { .. }) {
@@ -223,10 +231,14 @@ impl AppState {
     /// The game folder of entry `id`, for an add; an entry that is no
     /// game folder is refused before any dialog opens.
     fn add_entry(&self, generation: u64, id: u32) -> Result<Arc<Session>, IpcError> {
-        let session = self.known_entry(generation, id)?;
-        if game_dir(&session, id)?.is_none() {
+        let (session, local) = self.known_entry(generation, id)?;
+        if game_dir(&session, local)?.is_none() {
             return Err(IpcError::WriteDenied(
-                session.entries[id as usize].rom.path.display().to_string(),
+                session.entries[local as usize]
+                    .rom
+                    .path
+                    .display()
+                    .to_string(),
             ));
         }
         Ok(session)
@@ -245,7 +257,7 @@ impl AppState {
         let Some(paths) = picker.pick_files() else {
             return Ok(None);
         };
-        self.session(generation)?;
+        self.open_library(generation)?;
         Ok(Some(self.plan_paths(generation, id, &paths)))
     }
 
@@ -315,8 +327,8 @@ impl AppState {
                 category: c.category.clone(),
             });
         }
-        let (guard, session, cfg) = self.add_guard(generation, id)?;
-        let target = self.extras_target(generation, id, rev, &session)?;
+        let (guard, session, local, cfg) = self.add_guard(generation, id)?;
+        let target = self.extras_target(generation, id, rev, &session, local)?;
         let taken = lock(&self.adds)
             .take(plan, generation, id)
             .ok_or_else(no_plan)?;
@@ -335,7 +347,7 @@ impl AppState {
                 id,
                 add: plan,
                 plan: Some(taken),
-                system: session.entries[id as usize].system_id.clone(),
+                system: session.entries[local as usize].system_id.clone(),
                 target,
                 data_dir: cfg.data_dir.clone(),
                 sources,
@@ -364,8 +376,8 @@ impl AppState {
         category: CategoryRef,
         events: Arc<dyn ExtrasAddEvents>,
     ) -> Result<AddStarted, IpcError> {
-        let (guard, session, cfg) = self.add_guard(generation, id)?;
-        let target = self.extras_target(generation, id, rev, &session)?;
+        let (guard, session, local, cfg) = self.add_guard(generation, id)?;
+        let target = self.extras_target(generation, id, rev, &session, local)?;
         let paths = self.drop_paths(token)?;
         let (files, _, _) = expand_sources(&paths);
         let bytes = files
@@ -388,7 +400,7 @@ impl AppState {
                 id,
                 add,
                 plan: None,
-                system: session.entries[id as usize].system_id.clone(),
+                system: session.entries[local as usize].system_id.clone(),
                 target,
                 data_dir: cfg.data_dir.clone(),
                 sources,
@@ -416,15 +428,18 @@ impl AppState {
         &self,
         generation: u64,
         id: u32,
-    ) -> Result<(OwnedManualWrite, Arc<Session>, Arc<FillConfig>), IpcError> {
+    ) -> Result<(OwnedManualWrite, Arc<Session>, u32, Arc<FillConfig>), IpcError> {
         if self.jobs.paused() {
             return Err(IpcError::JobRunning);
         }
         let guard = self.jobs.begin_manual_owned()?;
-        let session = self.known_entry(generation, id)?;
+        if self.jobs.busy() {
+            return Err(IpcError::JobRunning);
+        }
+        let (session, local) = self.entry_for_write(generation, id)?;
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
-        Ok((guard, session, cfg))
+        Ok((guard, session, local, cfg))
     }
 
     fn start_add(
@@ -495,7 +510,7 @@ struct AddWork {
     skipped: Vec<ExtrasNote>,
     trash: Arc<dyn TrashBackend>,
     extras: Arc<Mutex<ExtrasCache>>,
-    session: Arc<Mutex<Option<Arc<Session>>>>,
+    session: Arc<Mutex<Option<Arc<OpenLibrary>>>>,
     opts: ScanOptions,
     events: Arc<dyn ExtrasAddEvents>,
 }
@@ -509,6 +524,7 @@ impl AddWork {
     ) -> Result<ExtrasWriteView, IpcError> {
         let t = &self.target;
         let ctx = ExtrasCtx {
+            tag: Default::default(),
             library_root: &t.root,
             game_dir: &t.game,
             data_dir: &self.data_dir,
@@ -601,7 +617,7 @@ impl AddWork {
 /// session `slot` (part D D22): the `library-entries-updated` payload for
 /// entry `id`, or `None` once another library is open.
 fn refresh_counts_in(
-    slot: &Mutex<Option<Arc<Session>>>,
+    slot: &Mutex<Option<Arc<OpenLibrary>>>,
     opts: &ScanOptions,
     generation: u64,
     id: u32,
@@ -610,8 +626,16 @@ fn refresh_counts_in(
     let counts = recount_fixed(dir, opts);
     let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
     let current = Arc::clone(slot.as_ref().filter(|s| s.generation == generation)?);
-    let (mut next, mut entries) = refresh_entries(&current, &[id], &SystemDb::builtin());
-    next.entries.get_mut(id as usize)?.rom.fixed_counts = Some(counts);
+    current.slot_of(id)?;
+    let (next, mut entries) = current.refreshed(&[id], |session, local| {
+        let (mut next, updates) = refresh_entries(session, local, &SystemDb::builtin());
+        for &l in local {
+            if let Some(e) = next.entries.get_mut(l as usize) {
+                e.rom.fixed_counts = Some(counts);
+            }
+        }
+        (next, updates)
+    });
     for e in &mut entries {
         e.addons = Some(FolderCountsView::from(counts));
     }

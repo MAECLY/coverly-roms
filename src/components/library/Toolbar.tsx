@@ -8,6 +8,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Unplug,
 } from 'lucide-react';
 import type { RefObject } from 'react';
 
@@ -16,21 +17,20 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Kbd } from '@/components/ui/kbd';
-import { NativeSelect } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { useT, type TFunction } from '@/i18n/useT';
-import type { LibraryRoot, LibraryView } from '@/ipc/types';
+import type { LibraryView } from '@/ipc/types';
 import { activeFilterCount } from '@/lib/filters';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
-import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
 import { ViewOptions } from './ViewOptions';
 import { ViewSwitcher } from './ViewSwitcher';
+import { looseFilesRoot, viewOffline } from '@/lib/locations';
 
 export function Toolbar({
   view,
@@ -42,7 +42,6 @@ export function Toolbar({
   onOrganizeLoose,
   onDuplicates,
   onImport,
-  onSwitchRoot,
 }: {
   view: LibraryView;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -56,17 +55,18 @@ export function Toolbar({
   onDuplicates(): void;
   /** Imports a folder into this library root (library spec §8.5). */
   onImport?(): void;
-  /** Opens another root of the library. */
-  onSwitchRoot?(rootId: string): void;
 }) {
   const t = useT();
+  const awayCount = view.library
+    ? view.locations.filter((l) => l.state !== 'online').length
+    : 0;
   const filters = useFilterStore((s) => s.filters);
   const setQuery = useFilterStore((s) => s.setQuery);
   const filtersOpen = useViewStore((s) => s.filtersOpen);
   const toggleFilters = useViewStore((s) => s.toggleFilters);
   const close = useLibraryStore((s) => s.close);
   const job = useJobStore((s) => s.job);
-  const offline = view.offline ?? null;
+  const offline = viewOffline(view);
   // Offline, the art filter is off (D20): it does not count.
   const active = activeFilterCount(
     offline ? { ...filters, art: 'all' } : filters,
@@ -77,15 +77,10 @@ export function Toolbar({
       ? t('dedupe.entry.count', { count: dupCount })
       : t('dedupe.entry.find');
   const running = isRunning(job);
-  const home = useMyLibraryStore((s) => s.home);
   // Actions that need the files wait for the drive (D20).
   const needsVolume = offline
     ? t('library.needsVolume', { volume: offline.volume })
     : null;
-  // The roots of the library this root belongs to (its id is the root's).
-  const rootId = view.library_root?.id;
-  const roots =
-    rootId && home?.roots.some((r) => r.id === rootId) ? home.roots : [];
   const jobsLabel = running
     ? t('toolbar.jobsRunning')
     : job?.state === 'paused'
@@ -109,27 +104,29 @@ export function Toolbar({
       </Tip>
       <div className="toolbar-title">
         <h1 className="toolbar-name truncate" title={view.root}>
-          {view.library_root?.name ?? view.name}
+          {view.library?.name ?? view.name}
         </h1>
-        {roots.length > 1 && onSwitchRoot ? (
-          <NativeSelect
-            size="sm"
-            aria-label={t('library.root')}
-            className="max-w-[16rem]"
-            value={rootId}
-            onChange={(e) => onSwitchRoot(e.target.value)}
-          >
-            {roots.map((r) => (
-              <option key={r.id} value={r.id} disabled={r.state === 'missing'}>
-                {rootOption(t, r)}
-              </option>
-            ))}
-          </NativeSelect>
-        ) : (
-          <span className="truncate text-caption text-cr-text-secondary">
-            {view.library_root ? view.name : view.profile.name}
+        <span
+          className="toolbar-subtitle text-caption text-cr-text-secondary"
+          title={view.library ? locationSummary(t, view) : undefined}
+        >
+          <span className="toolbar-subtitle__count truncate">
+            {view.library ? locationCount(t, view) : view.profile.name}
           </span>
-        )}
+          {awayCount > 0 && (
+            <span className="away-badge shrink-0">
+              <Unplug aria-hidden className="away-badge__icon" />
+              <span className="toolbar-away__wide">
+                {t('library.awayCount', { away: awayCount })}
+              </span>
+              {/* Narrow windows: the number alone, the phrase in the title
+                  and for screen readers. */}
+              <span aria-hidden className="toolbar-away__narrow tabular-nums">
+                {awayCount}
+              </span>
+            </span>
+          )}
+        </span>
       </div>
       <div className="toolbar-search relative shrink-0">
         <Search
@@ -178,7 +175,7 @@ export function Toolbar({
       <ViewSwitcher />
       <ViewOptions />
       <span className="toolbar-spacer" />
-      {view.library_root && onImport && (
+      {view.library && onImport && (
         <Tip content={needsVolume ?? t('library.import')}>
           <Button
             variant="outline"
@@ -191,7 +188,7 @@ export function Toolbar({
           </Button>
         </Tip>
       )}
-      {view.loose_files > 0 && !offline && (
+      {looseFilesRoot(view) !== null && (
         <Tip content={t('library.organizeLoose')}>
           <Button variant="outline" onClick={onOrganizeLoose}>
             <FolderTree aria-hidden className="toolbar-icon" />
@@ -259,10 +256,19 @@ export function Toolbar({
   );
 }
 
-/** A root in the switcher: its name, and its state when not connected. */
-function rootOption(t: TFunction, r: LibraryRoot): string {
-  const name = r.label ?? r.path.split('/').filter(Boolean).pop() ?? r.path;
-  if (r.state === 'offline') return `${name} (${t('start.library.offline')})`;
-  if (r.state === 'missing') return `${name} (${t('start.library.missing')})`;
-  return name;
+/** «2 ubicaciones» (or the one location's name). */
+function locationCount(t: TFunction, view: LibraryView): string {
+  const n = view.locations.length;
+  if (n === 1) return view.locations[0]!.label;
+  return t('library.locations', { count: n });
+}
+
+/** «2 ubicaciones», and how many are not connected (library A.2 §9.1). */
+function locationSummary(t: TFunction, view: LibraryView): string {
+  const n = view.locations.length;
+  const away = view.locations.filter((l) => l.state !== 'online').length;
+  if (n === 1) return view.locations[0]!.label;
+  return away > 0
+    ? t('library.locationsAway', { count: n, away })
+    : t('library.locations', { count: n });
 }

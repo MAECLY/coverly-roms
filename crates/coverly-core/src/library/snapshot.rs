@@ -13,12 +13,13 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::{new_id, LibraryDb, LibraryDbError};
+use super::{new_id, LibraryDb, LibraryDbError, RootState, RootStatus};
 use crate::cache::mtime_ns;
 use crate::game_folder::ChildRole;
 use crate::profiles::{fit_to_root, Profile};
 use crate::scan::{scan_library, LibraryScan, RomEntry, ScanOptions};
 use crate::systems::SystemDb;
+use crate::volumes::VolumeResolver;
 
 /// What a file is to its game (§5.1 strings).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -136,6 +137,10 @@ pub struct ScannedRoot {
     /// `false` when the scan could not read the root or its ROMs folder:
     /// such a scan is never synced (§5.5).
     pub readable: bool,
+    /// Folders the scan could not fully read (a warning on them or on a
+    /// file inside), relative to the root and `/`-separated: games under
+    /// them are never marked missing (library A.2 D36).
+    pub unread: Vec<String>,
 }
 
 /// What [`sync`] did.
@@ -282,7 +287,38 @@ impl ScannedRoot {
                 games.push(game_of(entry, system_id, root));
             }
         }
-        ScannedRoot { games, readable }
+        let mut unread: Vec<String> = scan
+            .warnings
+            .iter()
+            .filter(|w| w.path != roms_dir && w.path.starts_with(roms_dir))
+            .map(|w| {
+                // A file it could not read protects its folder.
+                let folder = if std::fs::symlink_metadata(&w.path).is_ok_and(|m| m.is_file()) {
+                    w.path.parent().unwrap_or(&w.path)
+                } else {
+                    &w.path
+                };
+                rel(folder, root)
+            })
+            .filter(|r| !r.is_empty())
+            .collect();
+        unread.sort();
+        unread.dedup();
+        ScannedRoot {
+            games,
+            readable,
+            unread,
+        }
+    }
+
+    /// Whether `rel_path` sits in a folder the scan could not read.
+    fn under_unread(&self, rel_path: &str) -> bool {
+        self.unread.iter().any(|u| {
+            rel_path == u
+                || rel_path
+                    .strip_prefix(u.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
     }
 
     /// Games per system, largest first (ties by id).
@@ -532,7 +568,7 @@ pub fn sync(
     }
     let mut missing = 0usize;
     for (i, row) in rows.iter().enumerate() {
-        if seen.contains(&i) || row.missing {
+        if seen.contains(&i) || row.missing || scanned.under_unread(&row.rel_path) {
             continue;
         }
         tx.execute(
@@ -550,7 +586,7 @@ pub fn sync(
                 Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
             })?
             .filter_map(Result::ok)
-            .filter(|(_, p)| !seen_files.contains(p))
+            .filter(|(_, p)| !seen_files.contains(p) && !scanned.under_unread(p))
             .map(|(id, _)| id)
             .collect();
         for id in stale {
@@ -576,6 +612,38 @@ pub fn sync(
         updated,
         missing,
     })
+}
+
+/// The one way a scan reaches the snapshot (library A.2 D36): re-resolves
+/// the location after the scan and syncs only when it is still online at
+/// the same path, on the same volume, and its folder is still there; else
+/// `Skipped`, nothing marked missing. Then records where it was seen.
+pub fn sync_checked(
+    db: &mut LibraryDb,
+    before: &RootStatus,
+    scanned: &ScannedRoot,
+    r: &dyn VolumeResolver,
+    now: i64,
+) -> Result<SyncOutcome, LibraryDbError> {
+    let Some(path) = before.path.as_deref() else {
+        return Ok(SyncOutcome::Skipped);
+    };
+    let after = db.resolve_root(&before.id, r)?;
+    let same_volume = r
+        .identity(path)
+        .is_some_and(|i| i.id == before.volume_id && i.id == after.volume_id);
+    let stable = after.state == RootState::Online
+        && after.path.as_deref() == Some(path)
+        && same_volume
+        && path.is_dir();
+    if !stable {
+        return Ok(SyncOutcome::Skipped);
+    }
+    let out = sync(db, &before.id, scanned, now)?;
+    if matches!(out, SyncOutcome::Synced { .. }) {
+        db.touch_root(&before.id, path, after.label.as_deref())?;
+    }
+    Ok(out)
 }
 
 /// The snapshot of root `root_id`: present games and files only, for the
@@ -629,6 +697,7 @@ pub fn load(db: &LibraryDb, root_id: &str) -> Result<ScannedRoot, LibraryDbError
     Ok(ScannedRoot {
         games,
         readable: true,
+        unread: Vec::new(),
     })
 }
 

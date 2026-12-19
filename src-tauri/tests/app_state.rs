@@ -1,11 +1,13 @@
 mod common;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use common::anbernic_tree;
 use coverly_core::systems::SystemDb;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::FillConfig;
+use coverly_roms_lib::library::open::{folder_location, OpenLibrary, Part};
 use coverly_roms_lib::library::view::ScanProgressEvent;
 use coverly_roms_lib::library::{open_session, OpenRequest};
 use coverly_roms_lib::state::AppState;
@@ -67,7 +69,7 @@ fn a_newer_open_supersedes_an_older_one() {
     let older = st.begin_open();
     let newer = st.begin_open();
     let scan = |generation| {
-        open_session(
+        let opened = open_session(
             &OpenRequest {
                 path: tree.path(),
                 profile_id: None,
@@ -80,12 +82,15 @@ fn a_newer_open_supersedes_an_older_one() {
             &SystemDb::builtin(),
             &mut |_| {},
         )
-        .unwrap()
-        .0
+        .unwrap();
+        let (session, view) = opened;
+        let part = Part::live(folder_location(tree.path()), session, view, true);
+        OpenLibrary::build(generation, None, vec![Arc::new(part)]).0
     };
     st.install(scan(newer)).unwrap();
     assert_eq!(st.install(scan(older)).unwrap_err(), IpcError::Superseded);
-    assert_eq!(st.session(newer).unwrap().generation, newer);
+    assert_eq!(st.open_library(newer).unwrap().generation, newer);
+    assert!(st.session(newer).is_ok());
 }
 
 #[test]

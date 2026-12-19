@@ -852,3 +852,26 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Evidencia:** `make check` (Rust 4153 pasan, 0 fallan; Vitest 212 archivos, 2875 tests); `impeccable detect` sin hallazgos. Datos reales en solo lectura: `coverly organize /Volumes/TinyExt/Roms --dry-run --offline` con la caché y los datos en `target/`; listado de `/Volumes/TinyExt/Roms` (1543 entradas, mtime y tamaño) idéntico antes y después. Sobre una copia `cp -RXp` en `target/realcheck`: Organizar a ES-DE, deshacer, `audit` con logo, fondo e icono y simulación de `fill --media logo,background`; 0 archivos `._*`. `~/Documents/ROMS` no existe en este equipo. Sin clave de SteamGridDB en el llavero: las llamadas reales siguen con las respuestas grabadas.
 - **Capturas finales:** `/private/tmp/claude-501/s/115731894289/scratchpad/art-slots/final/` (galería de logo y de fondo y Ajustes › Fuentes; es/en, claro/oscuro, 1440×900 y 900×700).
 - **Pendiente de Miguel:** las preguntas del PR (términos de SteamGridDB, tipos nuevos apagados por defecto, plataforma `eshop`, `splash/` de muOS, recorte de los heroes).
+
+### 2026-12-19 — Bloque 3, tanda A.2: ubicaciones, vista unida y discos en vivo ([PR #70](https://github.com/MAECLY/coverly-roms/pull/70))
+
+- **Qué entra:**
+  - la biblioteca se abre unida: todas las ubicaciones juntas, sin selector de carpeta; cada ubicación es una parte (en vivo o desde su instantánea) con ids globales;
+  - un monitor de montajes (kqueue en macOS, mountinfo en Linux, máscara de unidades en Windows) pasa a gris los juegos de un disco que se va y vuelve a leer la ubicación cuando regresa, reconocida por el UUID del volumen y sin duplicar juegos;
+  - los diarios guardan grupo y ubicación (relleno, organizar, duplicados, extras y cambios manuales); deshacer comprueba cada ubicación del grupo;
+  - «Ubicaciones» en Inicio con la principal marcada con estrella; la ficha muestra la ubicación y su ruta; los juegos de un disco desconectado llevan en todas las vistas una etiqueta con el nombre del disco y su ficha queda en solo lectura con el motivo;
+  - comandos de primer uso y de «Actualizar ruta» en el backend; CLI `coverly library location list|add|remove|update-path` con `add-root` y `--root` como alias.
+- **Correcciones de la revisión (mismo PR):**
+  - una relectura rechazada mientras corría un trabajo, o una parte marcada como desaparecida un instante, dejaba la ubicación en solo lectura hasta reabrir: el monitor compara la vista con los discos en cada vuelta y lo vuelve a avisar (cada 15 s como mucho), y la interfaz mantiene la ubicación desconectada hasta que la relectura sale bien;
+  - aplicar o continuar un relleno comprueba que la carpeta sigue ahí, que la parte no está desaparecida y que el disco es el mismo (otro disco con la misma letra se rechaza);
+  - deshacer decide «desconectado» por la ruta en vivo: un disco que vuelve en otra ruta responde `location-moved` y ya no se marca como desaparecido; el texto ya no manda a «Actualizar ruta»;
+  - un relleno con juegos de varias ubicaciones responde `mixed-locations` (traducido) y el asistente dice qué ubicación rellena «toda la biblioteca»;
+  - archivos sueltos y duplicados se abren en una ubicación conectada;
+  - las compañías de una importación por arrastre solo incluyen partes de archivos divididos y pistas del mismo juego (`Zelda.zip` ya no arrastra `Zelda II`);
+  - la sincronización de la importación (app) y el `scan` de la CLI pasan por `sync_checked`, y la app se niega a sincronizar una ubicación desconectada;
+  - `coverly organize --resume` de una importación la registra en la biblioteca; las importaciones de la CLI etiquetan su diario con la ubicación;
+  - la cabecera muestra los discos desconectados como etiqueta propia (a 900 px, solo el número); el aviso quita el `aria-live` redundante, da la fecha de cada disco y enlaza a «Gestionar ubicaciones»; «conectada» en femenino en todo el español;
+  - `location-matches` conserva el id de la ubicación.
+- **Evidencia:** `make check` en verde (Rust sin fallos; Vitest 2893 tests). Datos reales en solo lectura: `coverly library create/location list/scan/import` (simulación) y `update-path` sobre `/Volumes/TinyExt/Roms` y `/Volumes/TinyExt/ROMs-Downloaded` con la base de datos en `target/`; listados (ruta, tamaño, mtime, inodo) idénticos antes y después. Prueba de desconexión con un DMG APFS en `target/` (`hdiutil attach/detach`): importación copiando a la ubicación del DMG, la ubicación pasa a `offline` al expulsarlo y `scan` no la toca, vuelve `online` con el mismo id al montarlo, «Actualizar ruta» se rechaza conectada y mueve la ubicación entera desconectada; 0 archivos `._*`; carpetas de prueba borradas.
+- **Capturas finales:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-a2/final/` (es/en, claro/oscuro, 1440×900 y 900×700).
+- **Pendiente:** filtro y agrupación por «Ubicación», relleno de varias ubicaciones en un trabajo, duplicados entre ubicaciones, la interfaz de «Actualizar ruta» y las pantallas de primer uso (tareas 2, 4 y 5 de A.2 siguen abiertas). Probar en Windows real.

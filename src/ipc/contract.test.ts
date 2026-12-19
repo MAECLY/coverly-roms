@@ -117,6 +117,7 @@ import {
   type JobProgressEvent,
   type JobView,
   type LibraryView,
+  type LocationView,
   type FolderProbe,
   type OrganizeItemOutcome,
   type LeftReason,
@@ -175,8 +176,8 @@ const VIEW_KEYS = [
   'scan_ms',
   'loose_files',
   'revision_defaults',
-  'library_root',
-  'offline',
+  'library',
+  'locations',
 ] as const;
 const ENTRY_KEYS = [
   'id',
@@ -189,6 +190,7 @@ const ENTRY_KEYS = [
   'mtime',
   'regions',
   'art',
+  'location',
 ] as const;
 /** Addon views D2: optional, left out by Rust when empty. */
 const ENTRY_CONTENT_KEYS = [
@@ -262,6 +264,19 @@ const SYSTEM_KEYS = [
   'system_id',
   'name',
   'roms',
+  'location_dirs',
+] as const;
+const LOCATION_KEYS = [
+  'index',
+  'id',
+  'label',
+  'path',
+  'main',
+  'state',
+  'read_at',
+  'games',
+  'loose_files',
+  'writable',
 ] as const;
 const PROFILE_KEYS = [
   'id',
@@ -696,11 +711,10 @@ const checks: [string, readonly string[], object][] = [
   [
     'LibraryView',
     VIEW_KEYS satisfies AllKeys<LibraryView, typeof VIEW_KEYS>,
-    // A library root's fields are left out of a folder opened as such.
+    // The library is left out of a folder opened as such.
     {
       ...sample.library_view,
-      library_root: sample.library_root_ref,
-      offline: sample.library_offline,
+      library: sample.library_root_ref,
     },
   ],
   [
@@ -796,7 +810,12 @@ const checks: [string, readonly string[], object][] = [
   [
     'SystemView',
     SYSTEM_KEYS satisfies AllKeys<SystemView, typeof SYSTEM_KEYS>,
-    sample.library_view.systems[0]!,
+    sample.library_system_merged,
+  ],
+  [
+    'LocationView',
+    LOCATION_KEYS satisfies AllKeys<LocationView, typeof LOCATION_KEYS>,
+    sample.library_location,
   ],
   [
     'ProfileView',

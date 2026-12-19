@@ -36,6 +36,7 @@ fn run(root: &Path, probe: &dyn MetaProbe) -> Walked {
     let ignored = ["bios".to_string(), "saves".to_string()];
     let opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],
@@ -166,6 +167,7 @@ fn skip_dirs_and_roms_root() {
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: vec![tmp.path().join("Out")],
         roms_root: Some(tmp.path().join("ROMS")),
         art_dirs: &[],
@@ -198,6 +200,7 @@ fn an_unreadable_source_is_an_error() {
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],
@@ -234,6 +237,7 @@ fn opts_with<'a>(
 ) -> WalkOptions<'a> {
     WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs,
         roms_root,
         art_dirs: &[],
@@ -331,6 +335,7 @@ fn a_folder_the_target_layout_names_counts_as_sorted() {
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],
@@ -383,6 +388,7 @@ fn dragon_folder_in_downloads_is_still_walked() {
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],
@@ -477,6 +483,7 @@ fn folder_game_target_follows_the_layout() {
     let ignored: [String; 0] = [];
     let opts = WalkOptions {
         descend_sorted: false,
+        only: None,
         skip_dirs: vec![],
         roms_root: None,
         art_dirs: &[],

@@ -83,6 +83,9 @@ import type {
   UpdateProgress,
   UpdateTrigger,
   Volume,
+  LocationsEvent,
+  ProbeView,
+  StructureHome,
 } from './types';
 
 export interface Backend {
@@ -116,6 +119,30 @@ export interface Backend {
   /** Opens a root: scanned when connected, else its snapshot (the view
    * then carries `offline`). */
   openLibraryRoot(rootId: string): Promise<LibraryView>;
+  /** Opens the whole library as one view (library A.2 D27): connected
+   * locations scanned, the others from their snapshot. */
+  openMyLibrary(): Promise<LibraryView>;
+  /** Reads one location again after its drive came back: a new
+   * generation that keeps the other locations. */
+  refreshLocation(generation: number, locationId: string): Promise<LibraryView>;
+  /** Drives coming and going while the library is open. */
+  onLibraryLocations(cb: (e: LocationsEvent) => void): Promise<() => void>;
+  /** The onboarding's read of a folder; writes nothing. */
+  probeLibraryFolder(path: string): Promise<ProbeView>;
+  /** «Empiezo de cero»: system folders in an empty folder, then the
+   * library on it (`structure-exists` when the folder has files). */
+  createLibraryStructure(
+    name: string,
+    layout: string,
+    location: string,
+    systems: string[],
+  ): Promise<StructureHome>;
+  /** `location-matches` when the folder holds an offline location. */
+  addLibraryLocation(path: string): Promise<LibraryHome>;
+  /** «Actualizar ruta» of an offline or missing location. */
+  updateLocationPath(id: string, path: string): Promise<LibraryHome>;
+  /** Where «Empiezo de cero» proposes the library (never looked at). */
+  defaultFreshLocation(): Promise<string>;
   libraryBackups(): Promise<LibraryBackup[]>;
   /** Restores a backup; the current database is kept aside. */
   restoreLibraryBackup(name: string): Promise<LibraryHome>;

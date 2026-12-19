@@ -10,6 +10,7 @@ import type {
   SystemFamily,
   SystemView,
 } from '../types';
+import { folderLocation } from '@/lib/locations';
 
 /** 2026-10-03T00:13:20Z: the `now` of the unit tests. */
 export const FIXTURE_NOW = 1_791_000_000;
@@ -456,5 +457,12 @@ export function generateLibrary(o: FixtureOptions): LibraryView {
     warnings: [],
     scan_ms: 0,
     loose_files: 0,
+    locations: [
+      folderLocation(
+        o.root,
+        o.root.split('/').filter(Boolean).pop() ?? o.root,
+        entries.length,
+      ),
+    ],
   };
 }

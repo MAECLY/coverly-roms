@@ -232,6 +232,94 @@ pub async fn open_library_root(app: AppHandle, root_id: String) -> Result<Librar
     .await
 }
 
+/// Opens the whole library as one view (library A.2 D27): online
+/// locations scanned (emitting `library-scan-progress`), the others
+/// from their snapshot.
+#[tauri::command]
+pub async fn open_my_library(app: AppHandle) -> Result<LibraryView, IpcError> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        state.open_my_library(&mut |event| {
+            let _ = app.emit(SCAN_PROGRESS_EVENT, event);
+        })
+    })
+    .await
+}
+
+/// Reads one location again after its drive came back (library A.2
+/// D29): a new generation that keeps every other location's part.
+#[tauri::command]
+pub async fn refresh_location(
+    app: AppHandle,
+    generation: u64,
+    location_id: String,
+) -> Result<LibraryView, IpcError> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        state.refresh_location(generation, &location_id, &mut |event| {
+            let _ = app.emit(SCAN_PROGRESS_EVENT, event);
+        })
+    })
+    .await
+}
+
+/// Reads a folder for the onboarding, before anything is created.
+#[tauri::command]
+pub async fn probe_library_folder(
+    app: AppHandle,
+    path: String,
+) -> Result<crate::library_db::ProbeView, IpcError> {
+    blocking(move || app.state::<AppState>().probe_library_folder(&path)).await
+}
+
+/// Creates the system folders and the library on a new location.
+#[tauri::command]
+pub async fn create_library_structure(
+    app: AppHandle,
+    name: String,
+    layout: String,
+    location: String,
+    systems: Vec<String>,
+) -> Result<crate::library_db::StructureHomeView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .create_library_structure(&name, &layout, &location, &systems)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn add_library_location(
+    app: AppHandle,
+    path: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().add_library_location(&path)).await
+}
+
+#[tauri::command]
+pub async fn remove_library_location(
+    app: AppHandle,
+    id: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().remove_library_location(&id)).await
+}
+
+/// «Actualizar ruta» for an offline or missing location.
+#[tauri::command]
+pub async fn update_location_path(
+    app: AppHandle,
+    id: String,
+    path: String,
+) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().update_location_path(&id, &path)).await
+}
+
+/// Where «Empiezo de cero» proposes the library (never looked at).
+#[tauri::command]
+pub fn default_fresh_location(state: State<'_, AppState>) -> String {
+    state.default_fresh_location()
+}
+
 #[tauri::command]
 pub async fn library_backups(app: AppHandle) -> Result<Vec<BackupView>, IpcError> {
     blocking(move || app.state::<AppState>().library_backups()).await
@@ -763,8 +851,10 @@ pub async fn read_child_art_bytes(
     slot: coverly_core::art::children::ChildMedia,
 ) -> Result<tauri::ipc::Response, IpcError> {
     blocking(move || {
-        let session = app.state::<AppState>().session(generation)?;
-        crate::library::art::read_child_art_bytes(&session, entry_id, child_index, slot)
+        let (session, local) = app
+            .state::<AppState>()
+            .entry_session(generation, entry_id)?;
+        crate::library::art::read_child_art_bytes(&session, local, child_index, slot)
             .map(tauri::ipc::Response::new)
     })
     .await
@@ -778,8 +868,8 @@ pub fn reveal_entry(
     generation: u64,
     entry_id: u32,
 ) -> Result<(), IpcError> {
-    let session = state.session(generation)?;
-    let path = entry_path(&session, entry_id)?;
+    let (session, local) = state.entry_session(generation, entry_id)?;
+    let path = entry_path(&session, local)?;
     app.opener()
         .reveal_item_in_dir(path)
         .map_err(|e| IpcError::Io(e.to_string()))
@@ -860,7 +950,7 @@ pub fn decide_fill(
 /// Applies a planned job (progress and the result arrive as events).
 #[tauri::command]
 pub fn run_fill(app: AppHandle, state: State<'_, AppState>, job: u64) -> Result<JobView, IpcError> {
-    state.jobs().run(job, job_events(&app))
+    state.run_fill(job, job_events(&app))
 }
 
 /// Continues a paused job into the same journal.
@@ -870,7 +960,7 @@ pub fn resume_fill(
     state: State<'_, AppState>,
     job: u64,
 ) -> Result<JobView, IpcError> {
-    state.jobs().resume(job, job_events(&app))
+    state.resume_fill(job, job_events(&app))
 }
 
 /// Stops a running job or ends a planned or paused one.

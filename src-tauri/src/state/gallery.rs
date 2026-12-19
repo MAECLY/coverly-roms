@@ -97,7 +97,7 @@ pub(super) fn choice_of(c: &Candidate) -> ArtChoice {
 }
 
 /// Marks every slot the layout lacks but the user kept an image for.
-pub(super) fn overlay_kept(marks: &mut ArtMarks, choices: &ArtChoices, rom: &Path) {
+pub(crate) fn overlay_kept(marks: &mut ArtMarks, choices: &ArtChoices, rom: &Path) {
     let Some(g) = choices.get(rom) else {
         return;
     };
@@ -157,7 +157,7 @@ impl AppState {
     }
 
     /// The user's art choices (empty when none or unreadable).
-    pub(super) fn read_choices(&self) -> ArtChoices {
+    pub(crate) fn read_choices(&self) -> ArtChoices {
         ArtChoices::read(&Self::choices_path(&self.fill_config()))
     }
 
@@ -215,8 +215,8 @@ impl AppState {
         id: u32,
         media: Media,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let rom = session.entries[id as usize].rom.path.clone();
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let rom = session.entries[local as usize].rom.path.clone();
         self.update_choices(&cfg, |c| {
             c.unpin(&rom, media);
         })?;
@@ -231,8 +231,8 @@ impl AppState {
         id: u32,
         media: Media,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let rom = session.entries[id as usize].rom.path.clone();
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let rom = session.entries[local as usize].rom.path.clone();
         self.update_choices_if(&cfg, |c| c.clear(&rom, media))?;
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
@@ -245,8 +245,8 @@ impl AppState {
         id: u32,
         query: Option<String>,
     ) -> Result<Vec<SgdbGameView>, IpcError> {
-        let session = self.known_entry(generation, id)?;
-        let entry = &session.entries[id as usize];
+        let (session, local) = self.known_entry(generation, id)?;
+        let entry = &session.entries[local as usize];
         let term = query.unwrap_or_else(|| {
             coverly_core::identify::names::parse_name(entry.rom.title_stem(), false).title
         });
@@ -286,8 +286,8 @@ impl AppState {
         // A writer like any other: never beside an Organizar that rekeys
         // the same choices, nor a pick being pinned.
         let _writing = self.jobs.begin_manual()?;
-        let session = self.known_entry(generation, id)?;
-        let rom = session.entries[id as usize].rom.path.clone();
+        let (session, local) = self.known_entry(generation, id)?;
+        let rom = session.entries[local as usize].rom.path.clone();
         let cfg = self.fill_config();
         let Some(pick) = game else {
             self.update_choices(&cfg, |c| c.set_sgdb_game(&rom, None))?;
@@ -349,8 +349,8 @@ impl AppState {
         media: Media,
         still: bool,
     ) -> Result<Vec<u8>, IpcError> {
-        let session = self.session(generation)?;
-        match crate::library::art::read_art_bytes(&session, id, media) {
+        let (session, local) = self.entry_session(generation, id)?;
+        match crate::library::art::read_art_bytes(&session, local, media) {
             Err(IpcError::ArtMissing(_)) => {}
             other => return other,
         }

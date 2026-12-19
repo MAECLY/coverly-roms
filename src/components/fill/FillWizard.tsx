@@ -372,6 +372,20 @@ export function FillWizard({
         )}
       </ChoiceGroup>
     );
+    // One location per job for now (library A.2): «toda la biblioteca»
+    // fills the first connected location, main first; say which.
+    const online = view.locations.filter((l) => l.state === 'online');
+    const filled = online.find((l) => l.main) ?? online[0];
+    if (scope === 'library' && view.locations.length > 1 && filled) {
+      body = (
+        <>
+          {body}
+          <p className="mt-3 text-caption text-cr-text-secondary">
+            {t('fill.scope.oneLocation', { location: filled.label })}
+          </p>
+        </>
+      );
+    }
   } else if (step === 'media') {
     body = (
       <fieldset className="m-0 grid min-w-0 gap-2.5 border-0 p-0">

@@ -607,6 +607,7 @@ fn check_space_counts_a_same_volume_extraction() {
     let err = apply_organize(
         &p,
         &ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data.path(),
             progress: &|_| {},
@@ -640,6 +641,7 @@ fn check_space_still_skips_a_same_volume_rename() {
     let report = apply_organize(
         &p,
         &ApplyEnv {
+            tag: Default::default(),
             overrides_dir: None,
             data_dir: data.path(),
             progress: &|_| {},

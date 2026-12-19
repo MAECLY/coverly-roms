@@ -48,6 +48,8 @@ import { cn } from '@/lib/utils';
 import { displayVersion } from '@/lib/versions';
 import { useViewStore } from '@/stores/viewStore';
 
+import { AwayName } from '../AwayBadge';
+import { awayOf, useAwayByLocation } from '../useAway';
 import { ArtThumb } from '../ArtThumb';
 import { ChildThumb } from '../game/ChildThumb';
 import { entryIdOf, type ViewProps } from './types';
@@ -303,6 +305,7 @@ export function GalleryView({
   content,
 }: ViewProps) {
   const t = useT();
+  const away = useAwayByLocation();
   const locale = useContext(LocaleContext);
   const baseId = useId();
   const [media, setMedia] = useState<Media>(prefs.art);
@@ -549,9 +552,14 @@ export function GalleryView({
                   aria-label={label}
                   aria-describedby={section ? descId : undefined}
                   data-entry-id={entry.id}
+                  data-away={awayOf(away, entry) === null ? undefined : ''}
                   className="gallery__thumb"
                   title={entry.name}
                 >
+                  <AwayName
+                    name={awayOf(away, entry)}
+                    className="gallery__away"
+                  />
                   <ArtThumb
                     generation={generation}
                     entry={entry}

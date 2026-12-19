@@ -136,6 +136,8 @@ pub struct EntryView {
     /// Regions parsed from the name.
     pub regions: Vec<Region>,
     pub art: ArtMarks,
+    /// Index in [`LibraryView::locations`] (library A.2): 0 in folder mode.
+    pub location: u16,
     /// What the game holds and what it is to other entries (addon views
     /// D2): every field is left out when empty, so an ordinary retro entry
     /// keeps its shape.
@@ -285,6 +287,41 @@ pub struct SystemView {
     /// System display name, or the folder name when unknown.
     pub name: String,
     pub roms: u32,
+    /// The system's folder per location, sent only when it differs between
+    /// locations (library A.2 §10.1); `dir` is the first location's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location_dirs: Option<Vec<LocationDir>>,
+}
+
+/// One location's folder of a merged system.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LocationDir {
+    pub location: u16,
+    pub dir: String,
+}
+
+/// One location of the open library (library A.2 §10.1): where its games
+/// are, whether its drive is connected and how many games it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LocationView {
+    /// Index in [`LibraryView::locations`]; entries carry it.
+    pub index: u16,
+    /// The location id in the library database; `None` in folder mode.
+    pub id: Option<String>,
+    /// The drive's (or folder's) name a person knows it by.
+    pub label: String,
+    /// Where it is now, or where it was last seen.
+    pub path: String,
+    /// The main location (star): new games go there.
+    pub main: bool,
+    pub state: coverly_core::library::RootState,
+    /// Unix seconds of the last scan (snapshot locations).
+    pub read_at: Option<i64>,
+    pub games: u32,
+    /// ROM-like files outside any system folder (Organizar sueltos).
+    pub loose_files: u32,
+    /// Online and not read-only: imports may target it.
+    pub writable: bool,
 }
 
 /// The layout profile used.
@@ -335,30 +372,21 @@ pub struct LibraryView {
     /// member of its group any more.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub revision_defaults: BTreeMap<String, String>,
-    /// The library root this folder is (library spec §7.2); left out for
-    /// a folder opened with «Abrir carpeta».
+    /// The library (library A.2); left out for a folder opened with
+    /// «Abrir carpeta».
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub library_root: Option<LibraryRootRef>,
-    /// Set when the root's volume is not connected: the view comes from
-    /// the snapshot and no file can be read (D20).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub offline: Option<OfflineInfo>,
+    pub library: Option<LibraryRootRef>,
+    /// Every location of the view, main first (one in folder mode).
+    pub locations: Vec<LocationView>,
 }
 
-/// Which library root a [`LibraryView`] shows.
+/// Which library a [`LibraryView`] shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LibraryRootRef {
+    /// The library id.
     pub id: String,
     /// The library's name.
     pub name: String,
-}
-
-/// An offline root's snapshot: the volume to connect and when it was read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct OfflineInfo {
-    pub volume: String,
-    /// Unix seconds of the last scan (0 when never scanned).
-    pub read_at: i64,
 }
 
 /// Payload of the `library-scan-progress` event.

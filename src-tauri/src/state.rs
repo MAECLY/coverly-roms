@@ -23,7 +23,8 @@ use coverly_core::credentials::{
     SourceKeys,
 };
 use coverly_core::fill::{
-    read_children_art, remove_art, write_child_image, write_local_image, FillSettings, RomRef,
+    read_children_art, remove_art, write_child_image, write_local_image, FillSettings,
+    ManualOptions, RomRef,
 };
 use coverly_core::gather::Scope;
 use coverly_core::identify::dat::DatStore;
@@ -54,7 +55,8 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
-    later_jobs, list_jobs, undo_job, undo_jobs_in_order_with, JobKind, OverwritePolicy,
+    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_in_order_with,
+    JobKind, JournalTag, LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
@@ -62,13 +64,14 @@ use crate::jobs::view::{
     candidate_view, candidate_views, candidates_of, CandidateView, ExportFormat, FillRequest,
     JobHistoryView, JobState, JobView, UndoView,
 };
-use crate::jobs::{with_env, FillConfig, JobEvents, JobManager, ManualWrite};
+use crate::jobs::{with_env, FillConfig, JobEvents, JobManager, JobScope, ManualWrite};
 use crate::library::art::{inside_root, media_name, MAX_ART_BYTES};
 use crate::library::details::GameDetailsView;
 use crate::library::identify::IdentityView;
+use crate::library::open::{folder_location, OpenLibrary, Part};
 use crate::library::refresh::{ids_for_art_paths, refresh_entries, subset_scan, EntryArtUpdate};
 use crate::library::view::{
-    ChildArtReadView, ChildSkipView, LibrarySettingsView, LibraryView, RecentView,
+    ChildArtReadView, ChildSkipView, LibraryRootRef, LibrarySettingsView, LibraryView, RecentView,
     ScanProgressEvent,
 };
 use crate::library::{open_session_scan, OpenRequest, Session};
@@ -102,7 +105,13 @@ pub struct AppState {
     latest: AtomicU64,
     /// Shared with a background Extras add, which refreshes the entry's
     /// counts when it ends (part D D13).
-    session: Arc<Mutex<Option<Arc<Session>>>>,
+    session: Arc<Mutex<Option<Arc<OpenLibrary>>>>,
+    /// Wakes the location monitor when a write finds its drive gone
+    /// (library A.2 §6.2); nothing until the monitor starts.
+    nudge: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Bumped by every command that changes the library's locations, so
+    /// the monitor reads them again only then.
+    library_rev: AtomicU64,
     config_dir: PathBuf,
     prefs: Mutex<Prefs>,
     /// Folders, endpoints and test timings; the settings complete it.
@@ -220,6 +229,33 @@ pub(crate) fn item_error(kind: ItemErrorKind, message: &str) -> IpcError {
     }
 }
 
+/// The reports of a group's journals as one (counts and paths summed).
+fn merged_undo(reports: Vec<coverly_core::write::UndoReport>) -> coverly_core::write::UndoReport {
+    let mut it = reports.into_iter();
+    let Some(mut first) = it.next() else {
+        return coverly_core::write::UndoReport {
+            job: String::new(),
+            removed: Vec::new(),
+            restored: Vec::new(),
+            skipped_modified: Vec::new(),
+            skipped_occupied: Vec::new(),
+            dirs_removed: Vec::new(),
+            dirs_kept: Vec::new(),
+            archive_lost: Vec::new(),
+        };
+    };
+    for r in it {
+        first.removed.extend(r.removed);
+        first.restored.extend(r.restored);
+        first.skipped_modified.extend(r.skipped_modified);
+        first.skipped_occupied.extend(r.skipped_occupied);
+        first.dirs_removed.extend(r.dirs_removed);
+        first.dirs_kept.extend(r.dirs_kept);
+        first.archive_lost.extend(r.archive_lost);
+    }
+    first
+}
+
 fn absolute_root(session: &Session) -> Result<PathBuf, IpcError> {
     std::path::absolute(&session.root).map_err(|e| IpcError::Io(e.to_string()))
 }
@@ -334,7 +370,7 @@ fn check_organize_data_dir(cfg: &FillConfig, roots: &[&Path]) -> Result<(), IpcE
 
 mod catalog;
 mod extras;
-mod gallery;
+pub(crate) mod gallery;
 
 use gallery::{
     append_candidates, check_style, choice_of, overlay_kept, replace_sgdb, sgdb_game_of,
@@ -411,6 +447,8 @@ impl AppState {
         AppState {
             latest: AtomicU64::new(0),
             session: Arc::new(Mutex::new(None)),
+            nudge: Mutex::new(None),
+            library_rev: AtomicU64::new(0),
             config_dir,
             prefs: Mutex::new(Prefs { settings, report }),
             jobs: JobManager::default(),
@@ -460,13 +498,6 @@ impl AppState {
     /// The platform cache and data folders (never the job data folder).
     pub(crate) fn base_dirs(&self) -> (&Path, &Path) {
         (&self.base.cache_dir, &self.base.data_dir)
-    }
-
-    /// Drops the open library (an offline root shows its snapshot: every
-    /// file call then answers `no-library`).
-    pub(crate) fn close_session(&self) {
-        let mut slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        *slot = None;
     }
 
     /// Asks `list` for a title's newest version instead of nobody (tests).
@@ -696,24 +727,56 @@ impl AppState {
         self.latest.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    /// Makes `session` the open library unless a newer open began.
-    pub fn install(&self, session: Session) -> Result<(), IpcError> {
+    /// Makes `library` the open library unless a newer open began.
+    pub fn install(&self, library: OpenLibrary) -> Result<(), IpcError> {
         let mut slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.latest.load(Ordering::SeqCst) != session.generation {
+        if self.latest.load(Ordering::SeqCst) != library.generation {
             return Err(IpcError::Superseded);
         }
-        *slot = Some(Arc::new(session));
+        *slot = Some(Arc::new(library));
         Ok(())
     }
 
+    /// Installs `parts` as the generation after `generation`, unless
+    /// another open or refresh began since (compare-and-swap under the
+    /// slot lock): the refreshed view.
+    pub(crate) fn install_refreshed(
+        &self,
+        generation: u64,
+        library: Option<LibraryRootRef>,
+        parts: Vec<Arc<Part>>,
+    ) -> Result<LibraryView, IpcError> {
+        let mut slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = slot.as_ref().is_some_and(|s| s.generation == generation);
+        if !same || self.latest.load(Ordering::SeqCst) != generation {
+            return Err(IpcError::StaleLibrary);
+        }
+        let next = self.begin_open();
+        let (open, view) = OpenLibrary::build(next, library, parts);
+        *slot = Some(Arc::new(open));
+        Ok(view)
+    }
+
     /// The open library, if it is `generation`.
-    pub fn session(&self, generation: u64) -> Result<Arc<Session>, IpcError> {
+    pub fn open_library(&self, generation: u64) -> Result<Arc<OpenLibrary>, IpcError> {
         let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         match slot.as_ref() {
             None => Err(IpcError::NoLibrary),
             Some(s) if s.generation != generation => Err(IpcError::StaleLibrary),
             Some(s) => Ok(Arc::clone(s)),
         }
+    }
+
+    /// The live session of the open library's first location, if it is
+    /// `generation` (folder mode: the whole library).
+    pub fn session(&self, generation: u64) -> Result<Arc<Session>, IpcError> {
+        let library = self.open_library(generation)?;
+        library
+            .slots
+            .first()
+            .and_then(|s| s.part.session())
+            .cloned()
+            .ok_or(IpcError::NoLibrary)
     }
 
     /// The one fill job of the app.
@@ -728,12 +791,120 @@ impl AppState {
         req: &FillRequest,
         events: Arc<dyn JobEvents>,
     ) -> Result<JobView, IpcError> {
-        let session = self.session(generation)?;
+        let library = self.open_library(generation)?;
+        // One location per job for now (library A.2 Task 12 runs a job
+        // across locations): the chosen games' location, else the first
+        // connected one, main first.
+        let (k, local_ids) = match &req.entry_ids {
+            Some(ids) => match library.group_ids(ids).as_slice() {
+                [] => return Err(IpcError::BadRequest("no game was chosen".into())),
+                [(k, local, _)] => (*k, Some(local.clone())),
+                _ => return Err(IpcError::MixedLocations),
+            },
+            None => {
+                let k = library
+                    .slots
+                    .iter()
+                    .position(|s| s.part.session().is_some())
+                    .ok_or_else(|| IpcError::LocationOffline {
+                        volume: library
+                            .slots
+                            .first()
+                            .map(|s| s.part.location.label.clone())
+                            .unwrap_or_default(),
+                    })?;
+                (k, None)
+            }
+        };
+        let slot = &library.slots[k];
+        let offline = || IpcError::LocationOffline {
+            volume: slot.part.location.label.clone(),
+        };
+        let session = Arc::clone(slot.part.session().ok_or_else(offline)?);
+        if !session.root.is_dir() {
+            slot.part.set_gone();
+            return Err(offline());
+        }
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
-        let view = self.jobs.start(cfg, session, req, events)?;
+        let location = library.library.as_ref().and_then(|l| {
+            slot.part.location.id.as_ref().map(|root_id| LocationTag {
+                library_id: l.id.clone(),
+                root_id: root_id.clone(),
+            })
+        });
+        let scope = JobScope {
+            offset: slot.offset,
+            tag: JournalTag {
+                group: Some(new_group_id()),
+                location,
+            },
+            label: slot.part.location.label.clone(),
+            volume_id: slot.part.location.volume_id.clone(),
+        };
+        let req = FillRequest {
+            entry_ids: local_ids,
+            ..req.clone()
+        };
+        let view = self
+            .jobs
+            .start_in(generation, scope, cfg, session, &req, events)?;
         log::info!("fill job {} started", view.id);
         Ok(view)
+    }
+
+    /// Checks that fill job `job` can still write where it started: its
+    /// folder is there, its location is not marked gone, and the drive
+    /// mounted there is the one the job started on (a swapped drive at
+    /// the same letter or mount path answers `location-offline`).
+    fn check_job_place(&self, job: u64) -> Result<(), IpcError> {
+        let place = self.jobs.place(job)?;
+        let offline = || IpcError::LocationOffline {
+            volume: place.label.clone(),
+        };
+        if let Some(id) = &place.location_id {
+            let library = lock(&self.session).clone();
+            let gone = library.as_ref().is_some_and(|l| {
+                l.slots
+                    .iter()
+                    .any(|s| s.part.location.id.as_ref() == Some(id) && s.part.session().is_none())
+            });
+            if gone {
+                return Err(offline());
+            }
+        }
+        if !place.root.is_dir() {
+            self.location_dir_gone(place.location_id.as_deref());
+            return Err(offline());
+        }
+        if let Some(want) = &place.volume_id {
+            let now = self.resolver().identity(&place.root).map(|i| i.id);
+            if now.as_deref() != Some(want.as_str()) {
+                return Err(offline());
+            }
+        }
+        Ok(())
+    }
+
+    /// A location's folder vanished under a job: its part is marked gone
+    /// and the monitor looks again.
+    fn location_dir_gone(&self, id: Option<&str>) {
+        if let Some(id) = id {
+            self.location_gone(id);
+            self.nudge_monitor();
+        }
+    }
+
+    /// Applies planned fill job `job` once its location is checked.
+    pub fn run_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
+        self.check_job_place(job)?;
+        self.jobs.run(job, events)
+    }
+
+    /// Resumes paused fill job `job` once its location is checked.
+    pub fn resume_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
+        self.check_job_place(job)?;
+        self.jobs.resume(job, events)
     }
 
     /// Undoes the newest not-undone journal of the open library
@@ -751,29 +922,106 @@ impl AppState {
             return Err(IpcError::JobRunning);
         }
         let _writing = self.jobs.begin_manual()?;
-        let session = self.session(generation)?;
-        let root = std::path::absolute(&session.root).map_err(|e| IpcError::Io(e.to_string()))?;
+        let library = self.open_library(generation)?;
         let data_dir = self.fill_config().data_dir.clone();
+        // Where each location's files are: a journal belongs to this
+        // library by its tag, or (untagged, tanda A) by its root.
+        let roots: Vec<Option<PathBuf>> = library
+            .slots
+            .iter()
+            .map(|s| {
+                let path = s
+                    .part
+                    .any_session()
+                    .map_or_else(|| s.part.location.path.clone(), |x| x.root.clone());
+                std::path::absolute(path).ok()
+            })
+            .collect();
+        let slot_of = |j: &coverly_core::write::JobSummary| -> Option<usize> {
+            if let (Some(tag), Some(lib)) = (&j.location, &library.library) {
+                if tag.library_id == lib.id {
+                    return library
+                        .slots
+                        .iter()
+                        .position(|s| s.part.location.id.as_deref() == Some(tag.root_id.as_str()));
+                }
+                return None;
+            }
+            roots
+                .iter()
+                .position(|r| r.as_deref() == Some(j.root.as_path()))
+        };
         // Fill jobs only: an organise job moves the ROMs themselves and is
         // undone from the organise screen, which checks later jobs.
         let job = list_jobs(&data_dir)?
             .into_iter()
-            .find(|j| !j.undone && j.root == root && j.kind == JobKind::Fill)
+            .find(|j| !j.undone && j.kind == JobKind::Fill && slot_of(j).is_some())
             .ok_or(IpcError::NothingToUndo)?;
-        let report = undo_job(&data_dir, &job.job)?;
-        // A gallery pick written by that job goes with it (its previous
-        // pin, if any, comes back).
-        let cfg = self.fill_config();
-        if let Err(e) = self.update_choices_if(&cfg, |c| c.unpin_job(&job.job)) {
-            log::warn!("art choice of the undone job not taken back: {e}");
+        // Every location of the group must be connected now, at the path
+        // and on the drive its journal names (A.2 D31, R3): the newest
+        // job is refused whole, never an older one undone instead.
+        let members = group_members(&data_dir, &job.job)?;
+        for m in &members {
+            let Some(k) = slot_of(m) else {
+                return Err(IpcError::NothingToUndo);
+            };
+            let part = &library.slots[k].part;
+            let offline = || IpcError::LocationOffline {
+                volume: part.location.label.clone(),
+            };
+            let live = part.session().ok_or_else(offline)?;
+            let here = std::path::absolute(&live.root).ok();
+            // The live root decides whether the drive is here: a drive
+            // back at another mount path (`/Volumes/X 1`) is connected,
+            // so it is never marked gone for the journal's old path.
+            if !live.root.is_dir() {
+                if part.set_gone() {
+                    self.nudge_monitor();
+                }
+                return Err(offline());
+            }
+            if here.as_deref() != Some(m.root.as_path()) {
+                return Err(IpcError::LocationMoved {
+                    volume: part.location.label.clone(),
+                    path: live.root.display().to_string(),
+                });
+            }
+            if let Some(want) = &part.location.volume_id {
+                let id = self.resolver().identity(&m.root).map(|i| i.id);
+                if id.as_deref() != Some(want.as_str()) {
+                    return Err(offline());
+                }
+            }
         }
-        let paths: Vec<PathBuf> = report
-            .removed
-            .iter()
-            .chain(&report.restored)
-            .cloned()
-            .collect();
-        let ids = ids_for_art_paths(&session, &paths);
+        let reports = undo_group(&data_dir, &job.job)?;
+        // A gallery pick written by those jobs goes with them (its
+        // previous pin, if any, comes back).
+        let cfg = self.fill_config();
+        for m in &members {
+            if let Err(e) = self.update_choices_if(&cfg, |c| c.unpin_job(&m.job)) {
+                log::warn!("art choice of the undone job not taken back: {e}");
+            }
+        }
+        let mut ids = Vec::new();
+        for (m, report) in members.iter().zip(&reports) {
+            let Some(k) = slot_of(m) else { continue };
+            let slot = &library.slots[k];
+            let Some(session) = slot.part.any_session() else {
+                continue;
+            };
+            let paths: Vec<PathBuf> = report
+                .removed
+                .iter()
+                .chain(&report.restored)
+                .cloned()
+                .collect();
+            ids.extend(
+                ids_for_art_paths(session, &paths)
+                    .into_iter()
+                    .map(|l| slot.global(l)),
+            );
+        }
+        let report = merged_undo(reports);
         // The undo is done; a library reopened meanwhile only loses the refresh.
         let entries = self
             .refresh_entries(generation, &ids, &SystemDb::builtin())
@@ -781,16 +1029,134 @@ impl AppState {
         Ok(UndoView::new(&report, entries))
     }
 
-    /// The open session, if entry `id` exists and no job is writing.
-    fn known_entry(&self, generation: u64, id: u32) -> Result<Arc<Session>, IpcError> {
+    /// The live session holding global entry `id` of the open library
+    /// `generation` and the entry's id inside it (library A.2 D27). An
+    /// entry on a disconnected location answers `location-offline`.
+    pub(crate) fn entry_session(
+        &self,
+        generation: u64,
+        id: u32,
+    ) -> Result<(Arc<Session>, u32), IpcError> {
+        let library = self.open_library(generation)?;
+        let (k, local) = library.slot_of(id).ok_or(IpcError::UnknownEntry(id))?;
+        let part = &library.slots[k].part;
+        match part.session() {
+            Some(s) if s.entries.get(local as usize).is_some() => Ok((Arc::clone(s), local)),
+            Some(_) => Err(IpcError::UnknownEntry(id)),
+            None => Err(IpcError::LocationOffline {
+                volume: part.location.label.clone(),
+            }),
+        }
+    }
+
+    /// The revision of the library's locations (see `library_rev`).
+    pub fn library_rev(&self) -> u64 {
+        self.library_rev.load(Ordering::SeqCst)
+    }
+
+    /// Marks the locations changed (added, removed, moved, restored).
+    pub(crate) fn bump_library_rev(&self) {
+        self.library_rev.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Marks the live part of location `id` gone (its drive went away):
+    /// writes to it refuse at once.
+    pub fn location_gone(&self, id: &str) {
+        let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(library) = slot.as_ref() {
+            for s in &library.slots {
+                if s.part.location.id.as_deref() == Some(id) && s.part.set_gone() {
+                    log::info!("location «{}» went offline", s.part.location.label);
+                }
+            }
+        }
+    }
+
+    /// The open library's generation and its locations as they are now.
+    pub fn open_locations(&self) -> (Option<u64>, Vec<crate::library::view::LocationView>) {
+        let slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        match slot.as_ref() {
+            Some(l) => (Some(l.generation), l.location_views()),
+            None => (None, Vec::new()),
+        }
+    }
+
+    /// Wakes the location monitor (a write found a drive gone): it
+    /// resolves the locations again and tells the webview.
+    pub(crate) fn nudge_monitor(&self) {
+        if let Some(nudge) = lock(&self.nudge).clone() {
+            nudge();
+        }
+    }
+
+    /// Wakes the location monitor with `nudge` when a write finds its
+    /// location's drive gone.
+    pub fn set_monitor_nudge(&self, nudge: Arc<dyn Fn() + Send + Sync>) {
+        *lock(&self.nudge) = Some(nudge);
+    }
+
+    /// The journal tag of a manual write on global entry `id` (library
+    /// A.2 D31): its library and location, so undo finds the journal by
+    /// location even after the drive's path changed. Untagged in folder
+    /// mode.
+    pub(crate) fn entry_tag(&self, generation: u64, id: u32) -> JournalTag {
+        let Ok(library) = self.open_library(generation) else {
+            return JournalTag::default();
+        };
+        let location = library.library.as_ref().and_then(|l| {
+            let (k, _) = library.slot_of(id)?;
+            let root_id = library.slots[k].part.location.id.clone()?;
+            Some(LocationTag {
+                library_id: l.id.clone(),
+                root_id,
+            })
+        });
+        JournalTag {
+            group: None,
+            location,
+        }
+    }
+
+    /// The manual write options of entry `id` (output, history, tag).
+    fn manual_options_for(&self, cfg: &FillConfig, generation: u64, id: u32) -> ManualOptions {
+        ManualOptions {
+            tag: self.entry_tag(generation, id),
+            ..cfg.settings.manual_options()
+        }
+    }
+
+    /// [`Self::entry_session`] for a write: the location's folder is
+    /// checked first; a drive gone since the last look marks its part
+    /// gone, wakes the monitor and answers `location-offline`.
+    pub(crate) fn entry_for_write(
+        &self,
+        generation: u64,
+        id: u32,
+    ) -> Result<(Arc<Session>, u32), IpcError> {
+        let (session, local) = self.entry_session(generation, id)?;
+        if !session.root.is_dir() {
+            let library = self.open_library(generation)?;
+            if let Some((k, _)) = library.slot_of(id) {
+                let part = &library.slots[k].part;
+                if part.set_gone() {
+                    log::info!("location «{}» gone during a write", part.location.label);
+                    self.nudge_monitor();
+                }
+                return Err(IpcError::LocationOffline {
+                    volume: part.location.label.clone(),
+                });
+            }
+        }
+        Ok((session, local))
+    }
+
+    /// The session of entry `id` and its id there, if it exists and no
+    /// job is writing.
+    fn known_entry(&self, generation: u64, id: u32) -> Result<(Arc<Session>, u32), IpcError> {
         if self.jobs.busy() {
             return Err(IpcError::JobRunning);
         }
-        let session = self.session(generation)?;
-        if session.entries.get(id as usize).is_none() {
-            return Err(IpcError::UnknownEntry(id));
-        }
-        Ok(session)
+        self.entry_session(generation, id)
     }
 
     /// [`Self::known_entry`], marked as the one writer of the library
@@ -800,12 +1166,15 @@ impl AppState {
         &self,
         generation: u64,
         id: u32,
-    ) -> Result<(ManualWrite<'_>, Arc<Session>, Arc<FillConfig>), IpcError> {
+    ) -> Result<(ManualWrite<'_>, Arc<Session>, u32, Arc<FillConfig>), IpcError> {
         let writing = self.jobs.begin_manual()?;
-        let session = self.known_entry(generation, id)?;
+        if self.jobs.busy() {
+            return Err(IpcError::JobRunning);
+        }
+        let (session, local) = self.entry_for_write(generation, id)?;
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
-        Ok((writing, session, cfg))
+        Ok((writing, session, local, cfg))
     }
 
     fn picked(&self, generation: u64, id: u32, media: Media) -> Result<Plan, IpcError> {
@@ -832,7 +1201,7 @@ impl AppState {
         opts: Option<CandidateOpts>,
     ) -> Result<Vec<CandidateView>, IpcError> {
         let opts = opts.unwrap_or_default();
-        let session = self.known_entry(generation, id)?;
+        let (session, local) = self.known_entry(generation, id)?;
         let kept = session.profile.slot(media).is_none();
         if kept && media.is_legacy() {
             return Err(IpcError::BadRequest(
@@ -854,7 +1223,7 @@ impl AppState {
         let profile = cfg.settings.kept_profile(&session.profile, media);
         let mut plan = with_env(&cfg, |env| {
             let db = SystemDb::builtin();
-            let (scan, _) = subset_scan(&session, &[id]);
+            let (scan, _) = subset_scan(&session, &[local]);
             let art = resolve_art(&scan, &profile, &db, &[media]);
             let settings = FillSettings {
                 media: vec![media],
@@ -993,7 +1362,7 @@ impl AppState {
         candidate: u32,
         thumb: bool,
     ) -> Result<Vec<u8>, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let plan = self.picked(generation, id, media)?;
         let c = plan
             .items
@@ -1050,7 +1419,7 @@ impl AppState {
         media: Media,
         candidate: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let mut plan = self.picked(generation, id, media)?;
         let kept = self.picked_kept(generation, id, media);
         let chosen = plan
@@ -1062,7 +1431,7 @@ impl AppState {
                     .map(|c| (*c).clone())
             })
             .ok_or_else(|| IpcError::BadRequest(format!("no candidate {candidate}")))?;
-        let rom = session.entries[id as usize].rom.path.clone();
+        let rom = session.entries[local as usize].rom.path.clone();
         if kept {
             let choice = with_env(&cfg, |env| {
                 Ok(env.keep_candidate(&cfg.overrides_dir.join(CHOICES_DIR), &chosen)?)
@@ -1083,6 +1452,7 @@ impl AppState {
             // A failed or paused change leaves no job (like a local image).
             discard_empty: true,
             resume_job: None,
+            tag: self.entry_tag(generation, id),
             ..cfg.settings.apply_options(&absolute_root(&session)?)
         };
         let report = with_env(&cfg, |env| {
@@ -1130,10 +1500,10 @@ impl AppState {
         media: Media,
         file: &Path,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let target = art_target(&session, id, media)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let target = art_target(&session, local, media)?;
         let bytes = read_capped(file)?;
-        let entry = &session.entries[id as usize];
+        let entry = &session.entries[local as usize];
         let sys = &session.systems[entry.system as usize];
         let rel_path = entry
             .rom
@@ -1155,7 +1525,7 @@ impl AppState {
             &target,
             &bytes,
             &cfg.data_dir,
-            &cfg.settings.manual_options(),
+            &self.manual_options_for(&cfg, generation, id),
         )?;
         self.forget_choice(&cfg, &entry.rom.path, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
@@ -1168,8 +1538,8 @@ impl AppState {
         id: u32,
         media: Media,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let path = session.entries[id as usize]
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let path = session.entries[local as usize]
             .art
             .get(&media)
             .cloned()
@@ -1179,9 +1549,9 @@ impl AppState {
             &absolute_root(&session)?,
             &path,
             &cfg.data_dir,
-            &cfg.settings.manual_options(),
+            &self.manual_options_for(&cfg, generation, id),
         )?;
-        self.forget_choice(&cfg, &session.entries[id as usize].rom.path, media);
+        self.forget_choice(&cfg, &session.entries[local as usize].rom.path, media);
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
@@ -1255,9 +1625,9 @@ impl AppState {
         generation: u64,
         id: u32,
     ) -> Result<crate::library::extras::ExtrasView, IpcError> {
-        let session = self.session(generation)?;
-        let (game_dir, listing) = crate::library::extras::read_listing(&session, id)?;
-        let system = session.entries[id as usize].system_id.clone();
+        let (session, local) = self.entry_session(generation, id)?;
+        let (game_dir, listing) = crate::library::extras::read_listing(&session, local)?;
+        let system = session.entries[local as usize].system_id.clone();
         let listed = lock(&self.extras).store(generation, id, game_dir, listing);
         Ok(crate::library::extras::view(
             id,
@@ -1277,7 +1647,7 @@ impl AppState {
         rev: u64,
         index: u32,
     ) -> Result<crate::library::extras::ExtrasHandle, IpcError> {
-        self.session(generation)?;
+        self.open_library(generation)?;
         let listed = lock(&self.extras).get(generation, id, rev)?;
         crate::library::extras::handle(&listed, index)
     }
@@ -1294,7 +1664,7 @@ impl AppState {
         index: u32,
         scope: &tauri::scope::fs::Scope,
     ) -> Result<crate::library::extras_media::MediaView, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let handle = self.extras_handle(generation, id, rev, index)?;
         let (canon, view) =
             crate::library::extras_media::media_target(&handle, &session.root_canon)?;
@@ -1312,7 +1682,7 @@ impl AppState {
         rev: u64,
         index: u32,
     ) -> Result<crate::library::extras_media::TextView, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let handle = self.extras_handle(generation, id, rev, index)?;
         crate::library::extras_media::read_text(&handle, &session.root_canon)
     }
@@ -1326,7 +1696,7 @@ impl AppState {
         rev: u64,
         index: u32,
     ) -> Result<PathBuf, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let handle = self.extras_handle(generation, id, rev, index)?;
         crate::library::extras_media::open_target(&handle, &session.root_canon)
     }
@@ -1339,7 +1709,7 @@ impl AppState {
         rev: u64,
         index: u32,
     ) -> Result<PathBuf, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let handle = self.extras_handle(generation, id, rev, index)?;
         crate::library::extras_media::reveal_target(&handle, &session.root_canon)
     }
@@ -1358,11 +1728,17 @@ impl AppState {
             Some(s) if s.generation != generation => return Err(IpcError::StaleLibrary),
             Some(s) => Arc::clone(s),
         };
-        let (next, mut updates) = refresh_entries(&current, ids, systems);
+        let (next, mut updates) = current.refreshed(ids, |session, local| {
+            refresh_entries(session, local, systems)
+        });
         let choices = self.read_choices();
         for u in &mut updates {
-            if let Some(e) = next.entries.get(u.id as usize) {
-                overlay_kept(&mut u.art, &choices, &e.rom.path);
+            let path = next.slot_of(u.id).and_then(|(k, local)| {
+                let session = next.slots[k].part.any_session()?;
+                Some(session.entries.get(local as usize)?.rom.path.clone())
+            });
+            if let Some(path) = path {
+                overlay_kept(&mut u.art, &choices, &path);
             }
         }
         *slot = Some(Arc::new(next));
@@ -1424,7 +1800,9 @@ impl AppState {
             }
         }
         let profile = session.profile.clone();
-        self.install(session)?;
+        let part = Part::live(folder_location(path), session, view, true);
+        let (library, view) = OpenLibrary::build(generation, None, vec![Arc::new(part)]);
+        self.install(library)?;
         log::info!(
             "library opened: {} ({} ROMs)",
             view.name,
@@ -1497,12 +1875,12 @@ impl AppState {
         id: u32,
         request: u32,
     ) -> Result<GameDetailsView, IpcError> {
-        let session = self.session(generation)?;
+        let (session, local) = self.entry_session(generation, id)?;
         // The memo only saves reads: without it every header is read again.
         let cache = self.cache().ok();
         crate::library::details::game_details(
             &session,
-            id,
+            local,
             request,
             self.title_list.as_ref(),
             cache.as_ref(),
@@ -1517,8 +1895,8 @@ impl AppState {
         generation: u64,
         id: u32,
     ) -> Result<BTreeMap<String, String>, IpcError> {
-        let session = self.session(generation)?;
-        let (group, rel) = crate::library::revision_choice(&session, id)?;
+        let (session, local) = self.entry_session(generation, id)?;
+        let (group, rel) = crate::library::revision_choice(&session, local)?;
         let root = session.root.clone();
         let settings = self.edit(|s| {
             s.set_revision_default(&root, &group, &rel);
@@ -1536,9 +1914,9 @@ impl AppState {
     /// `WriteDenied` when nothing could be written and a write was refused
     /// (the read-only reason the panel shows).
     pub fn read_child_art(&self, generation: u64, id: u32) -> Result<ChildArtReadView, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let root = absolute_root(&session)?;
-        let entry = &session.entries[id as usize];
+        let entry = &session.entries[local as usize];
         let mut skipped = Vec::new();
         let mut inside: Vec<(u32, &Path)> = Vec::new();
         for (index, child) in entry.rom.children.iter().enumerate() {
@@ -1551,8 +1929,12 @@ impl AppState {
             }
         }
         let paths: Vec<&Path> = inside.iter().map(|(_, p)| *p).collect();
-        let (job, report) =
-            read_children_art(&root, &paths, &cfg.data_dir, &cfg.settings.manual_options())?;
+        let (job, report) = read_children_art(
+            &root,
+            &paths,
+            &cfg.data_dir,
+            &self.manual_options_for(&cfg, generation, id),
+        )?;
         // Nothing written and a write refused: the library cannot be
         // written (children without art in the clear do not hide that).
         if report.written.is_empty()
@@ -1576,7 +1958,7 @@ impl AppState {
             job,
             written: u32::try_from(report.written.len()).unwrap_or(u32::MAX),
             skipped,
-            children: crate::library::entry_children(&session, id)?,
+            children: crate::library::entry_children(&session, local)?,
         })
     }
 
@@ -1758,14 +2140,14 @@ impl AppState {
         id: u32,
         systems: &SystemDb,
     ) -> Result<IdentityView, IpcError> {
-        let session = self.session(generation)?;
+        let (session, local) = self.entry_session(generation, id)?;
         let cache = self.cache()?;
         let cfg = self.fill_config();
         let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
         let overrides = Overrides::read(&cfg.overrides_dir.join(OVERRIDES_FILE));
         crate::library::identify::identify_entry(
             &session,
-            id,
+            local,
             systems,
             &cache,
             &http,
@@ -1783,7 +2165,7 @@ impl AppState {
         media: Media,
         query: &str,
     ) -> Result<Vec<CandidateView>, IpcError> {
-        let session = self.known_entry(generation, id)?;
+        let (session, local) = self.known_entry(generation, id)?;
         if session.profile.slot(media).is_none() {
             return Err(IpcError::BadRequest(
                 "this layout cannot store that media".into(),
@@ -1792,7 +2174,7 @@ impl AppState {
         let cfg = self.fill_config();
         let db = SystemDb::builtin();
         let system = db
-            .get(&session.entries[id as usize].system_id)
+            .get(&session.entries[local as usize].system_id)
             .ok_or(IpcError::UnknownEntry(id))?;
         let settings = cfg.settings.fill_settings();
         let found = with_env(&cfg, |env| {
@@ -1825,8 +2207,8 @@ impl AppState {
         child_index: u32,
         query: &str,
     ) -> Result<Vec<CandidateView>, IpcError> {
-        let session = self.known_entry(generation, id)?;
-        let entry = &session.entries[id as usize];
+        let (session, local) = self.known_entry(generation, id)?;
+        let entry = &session.entries[local as usize];
         if entry.rom.children.get(child_index as usize).is_none() {
             return Err(IpcError::UnknownChild(child_index));
         }
@@ -1883,7 +2265,7 @@ impl AppState {
         child_index: u32,
         candidate: u32,
     ) -> Result<Vec<u8>, IpcError> {
-        self.session(generation)?;
+        self.open_library(generation)?;
         let c = self.searched_child(generation, id, child_index, candidate)?;
         with_env(&self.fill_config(), |env| Ok(env.child_candidate_png(&c)?))
     }
@@ -1919,7 +2301,7 @@ impl AppState {
         media: Media,
         candidate: u32,
     ) -> Result<Vec<u8>, IpcError> {
-        let session = self.session(generation)?;
+        let (session, _) = self.entry_session(generation, id)?;
         let c = self.searched(generation, id, media, candidate)?;
         let cfg = self.fill_config();
         let opts = cfg.settings.manual_options();
@@ -1938,11 +2320,11 @@ impl AppState {
         media: Media,
         candidate: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let c = self.searched(generation, id, media, candidate)?;
-        let target = art_target(&session, id, media)?;
+        let target = art_target(&session, local, media)?;
         let root = absolute_root(&session)?;
-        let entry = &session.entries[id as usize];
+        let entry = &session.entries[local as usize];
         let sys = &session.systems[entry.system as usize];
         let rel_path = entry
             .rom
@@ -1956,7 +2338,7 @@ impl AppState {
             rel_path,
             stem: &entry.rom.stem,
         };
-        let history = cfg.settings.manual_options();
+        let history = self.manual_options_for(&cfg, generation, id);
         let report = with_env(&cfg, |env| {
             env.apply_candidate(&root, &session.profile, &rom, media, &target, &c, &history)
                 .map_err(IpcError::from)
@@ -1992,8 +2374,8 @@ impl AppState {
         slot: ChildMedia,
         candidate: u32,
     ) -> Result<Vec<crate::library::view::ChildView>, IpcError> {
-        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
-        let child = session.entries[id as usize]
+        let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
+        let child = session.entries[local as usize]
             .rom
             .children
             .get(child_index as usize)
@@ -2012,7 +2394,7 @@ impl AppState {
             &png,
             origin,
             &cfg.data_dir,
-            &cfg.settings.manual_options(),
+            &self.manual_options_for(&cfg, generation, id),
         )?;
         let shown = || child.path.display().to_string();
         match why {
@@ -2024,15 +2406,15 @@ impl AppState {
                 return Err(IpcError::BadRequest(format!("{why:?}: {}", shown())));
             }
         }
-        crate::library::entry_children(&session, id)
+        crate::library::entry_children(&session, local)
     }
 
     /// "Forget manual match": entry `id` is identified as before again.
     pub fn clear_identity_override(&self, generation: u64, id: u32) -> Result<(), IpcError> {
-        let session = self.known_entry(generation, id)?;
+        let (session, local) = self.known_entry(generation, id)?;
         forget_manual(
             &self.fill_config().overrides_dir,
-            &session.entries[id as usize].rom.path,
+            &session.entries[local as usize].rom.path,
         )
         .map(|_| ())
         .map_err(|e| IpcError::Io(e.to_string()))
@@ -2622,13 +3004,14 @@ impl AppState {
         // The open library's profile when it is this library (what its
         // screen shows), else picked as opening it would.
         let open = lock(&self.session).clone();
+        let open = open.and_then(|lib| {
+            lib.slots
+                .iter()
+                .find_map(|s| s.part.session().cloned())
+                .filter(|s| std::path::absolute(&s.root).ok() == Some(root.clone()))
+        });
         let profile = match open {
-            Some(s)
-                if req.profile.is_none()
-                    && std::path::absolute(&s.root).ok() == Some(root.clone()) =>
-            {
-                s.profile.clone()
-            }
+            Some(s) if req.profile.is_none() => s.profile.clone(),
             _ => crate::library::library_profile(
                 &root,
                 req.profile.as_deref(),
@@ -2972,9 +3355,11 @@ impl AppState {
         }
         let mut folders = self.dedupe.known_folders();
         folders.extend(self.organize.known_folders());
-        if let Some(s) = lock(&self.session).as_ref() {
-            folders.push(s.root.clone());
-            folders.push(s.root_canon.clone());
+        if let Some(lib) = lock(&self.session).as_ref() {
+            for s in lib.slots.iter().filter_map(|s| s.part.session()) {
+                folders.push(s.root.clone());
+                folders.push(s.root_canon.clone());
+            }
         }
         if !folders
             .iter()

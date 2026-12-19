@@ -14,6 +14,7 @@ pub mod import;
 pub mod roots;
 mod schema;
 pub mod snapshot;
+pub mod structure;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -21,7 +22,9 @@ use std::time::Duration;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-pub use roots::{validate_name, ForbiddenDirs, Library, RootState, RootStatus};
+pub use roots::{
+    location_label, validate_name, ForbiddenDirs, Library, LocationRow, RootState, RootStatus,
+};
 pub use schema::SCHEMA_VERSION;
 
 /// How many rolling backups are kept (D3).
@@ -109,6 +112,17 @@ pub enum LibraryDbError {
     ImportRunning,
     #[error("not found")]
     NotFound,
+    /// «Actualizar ruta» on a location that is connected (A.2 D37).
+    #[error("that location is already connected at {}", .path.display())]
+    LocationOnline { path: std::path::PathBuf },
+    /// A location that is not online (offline, missing or ambiguous):
+    /// a cleanup or a write is refused (A.2 D36).
+    #[error("{label} is not connected")]
+    LocationOffline { label: String },
+    /// «Añadir ubicación» on a folder that holds an offline location's
+    /// games (A.2 D37): update that location's path instead.
+    #[error("that folder looks like location {label}")]
+    LocationMatches { id: String, label: String },
     #[error("library database: {0}")]
     Io(String),
 }

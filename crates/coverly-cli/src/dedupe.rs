@@ -461,6 +461,7 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         }
     };
     let env = DedupeApplyEnv {
+        tag: Default::default(),
         data_dir: &dirs.data,
         trash: &*trash,
         cache: &cache,
@@ -500,6 +501,7 @@ fn resume(
     let cancel = AtomicBool::new(false);
     let trash = process_trash();
     let env = DedupeApplyEnv {
+        tag: Default::default(),
         data_dir: &dirs.data,
         trash: &*trash,
         cache: &cache,

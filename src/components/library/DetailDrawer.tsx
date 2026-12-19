@@ -1,5 +1,5 @@
-import { FolderOpen, X } from 'lucide-react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { FolderOpen, Unplug, X } from 'lucide-react';
+import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 
 import { MiniPlayer } from '@/components/media/MiniPlayer';
 import { SystemLabel } from '@/components/system/SystemLabel';
@@ -167,6 +167,24 @@ function useGameDetails(
  * selection, so it never takes the focus from the view and Escape leaves it
  * in place. Its close button then undocks it (`onClose`).
  */
+/** The panel's actions, disabled at once while the game's drive is away
+ * (a fieldset disables every control inside it). */
+function ReadOnlyWhen({
+  away,
+  children,
+}: {
+  away: boolean;
+  children: ReactNode;
+}) {
+  return away ? (
+    <fieldset disabled className="contents">
+      {children}
+    </fieldset>
+  ) : (
+    <>{children}</>
+  );
+}
+
 export function DetailDrawer({
   view,
   entry,
@@ -196,6 +214,12 @@ export function DetailDrawer({
   const identify = useIdentityStore((s) => s.identify);
   const [revealError, setRevealError] = useState<BackendError | null>(null);
   const system = view.systems[entry.system];
+  // Where the game is (library A.2): its location, and whether that
+  // location's drive is connected. An away game is read-only.
+  const location = view.library
+    ? (view.locations[entry.location ?? 0] ?? null)
+    : null;
+  const away = location !== null && location.state !== 'online';
   const asideRef = useRef<HTMLElement>(null);
   usePanelSection(asideRef);
   const details = useGameDetails(view.generation, entry.id);
@@ -241,6 +265,7 @@ export function DetailDrawer({
             size="icon-sm"
             className="text-cr-text-secondary hover:text-cr-text"
             aria-label={t(revealLabelKey())}
+            disabled={away}
             onClick={() => void reveal()}
           >
             <FolderOpen aria-hidden />
@@ -265,74 +290,101 @@ export function DetailDrawer({
           })}
         </Alert>
       )}
+      {away && location && (
+        <p className="drawer-away" role="note">
+          <Unplug aria-hidden className="drawer-away__icon" />
+          <span>{t('drawer.awayNote', { volume: location.label })}</span>
+        </p>
+      )}
       <RegionLine
         systemName={system?.name ?? ''}
         nameHasRegion={entry.regions.length > 0}
         details={details}
       />
-      {game && hasVersionFacts(game, details) && (
-        <VersionSection
-          game={game}
-          details={details}
-          onShowElsewhere={showElsewhere}
+      <ReadOnlyWhen away={away}>
+        {game && hasVersionFacts(game, details) && (
+          <VersionSection
+            game={game}
+            details={details}
+            onShowElsewhere={showElsewhere}
+          />
+        )}
+        {game && game.revisions.length > 1 && (
+          <RevisionsSection game={game} onUse={setDefaultRevision} />
+        )}
+        {game && game.dlc.length > 0 && (
+          <DlcSection
+            generation={view.generation}
+            game={game}
+            systemId={system?.system_id}
+            fresh={fresh}
+            onChildren={(children) =>
+              applyChildren(view.generation, game.entry.id, children)
+            }
+          />
+        )}
+        {game && (
+          <DemoSection
+            generation={view.generation}
+            game={game}
+            entries={view.entries}
+            systemId={system?.system_id}
+            onSelect={selectEntry}
+          />
+        )}
+        <FixedFoldersSection entry={game?.entry ?? entry} />
+        {(game?.entry ?? entry).addons && (
+          <ExtrasSection
+            // Open bands and the focused row belong to one game.
+            key={`${view.generation}:${(game?.entry ?? entry).id}`}
+            generation={view.generation}
+            entry={game?.entry ?? entry}
+          />
+        )}
+        <ArtWorkspace
+          key={`${view.generation}:${entry.id}:${workspaceMedia ?? ''}`}
+          view={view}
+          entry={entry}
+          initialMedia={workspaceMedia}
         />
-      )}
-      {game && game.revisions.length > 1 && (
-        <RevisionsSection game={game} onUse={setDefaultRevision} />
-      )}
-      {game && game.dlc.length > 0 && (
-        <DlcSection
-          generation={view.generation}
-          game={game}
-          systemId={system?.system_id}
-          fresh={fresh}
-          onChildren={(children) =>
-            applyChildren(view.generation, game.entry.id, children)
-          }
-        />
-      )}
-      {game && (
-        <DemoSection
-          generation={view.generation}
-          game={game}
-          entries={view.entries}
-          systemId={system?.system_id}
-          onSelect={selectEntry}
-        />
-      )}
-      <FixedFoldersSection entry={game?.entry ?? entry} />
-      {(game?.entry ?? entry).addons && (
-        <ExtrasSection
-          // Open bands and the focused row belong to one game.
-          key={`${view.generation}:${(game?.entry ?? entry).id}`}
-          generation={view.generation}
-          entry={game?.entry ?? entry}
-        />
-      )}
-      <ArtWorkspace
-        key={`${view.generation}:${entry.id}:${workspaceMedia ?? ''}`}
-        view={view}
-        entry={entry}
-        initialMedia={workspaceMedia}
-      />
-      <section className="drawer-section drawer-section--quiet">
-        <h3 className="drawer-subtitle">{t('drawer.identity')}</h3>
-        <IdentityBlock
-          state={identity}
-          generation={view.generation}
-          entryId={entry.id}
-        />
-        <Button
-          size="sm"
-          disabled={identity?.status === 'loading'}
-          onClick={() => void identify(view.generation, entry.id)}
-        >
-          {t('drawer.identify')}
-        </Button>
-      </section>
+        <section className="drawer-section drawer-section--quiet">
+          <h3 className="drawer-subtitle">{t('drawer.identity')}</h3>
+          <IdentityBlock
+            state={identity}
+            generation={view.generation}
+            entryId={entry.id}
+          />
+          <Button
+            size="sm"
+            disabled={identity?.status === 'loading'}
+            onClick={() => void identify(view.generation, entry.id)}
+          >
+            {t('drawer.identify')}
+          </Button>
+        </section>
+      </ReadOnlyWhen>
       <section className="drawer-section drawer-section--quiet">
         <h3 className="drawer-subtitle">{t('drawer.file')}</h3>
         <dl className="drawer-facts drawer-facts--compact">
+          {location && (
+            <>
+              <dt>{t('drawer.location')}</dt>
+              <dd className="drawer-location">
+                <span>
+                  {location.label}
+                  {location.main && (
+                    <span className="text-cr-text-secondary">
+                      {' '}
+                      {t('drawer.mainLocation')}
+                    </span>
+                  )}
+                </span>
+                <span className="break-all text-cr-text-secondary">
+                  {location.path}
+                </span>
+              </dd>
+            </>
+          )}
           <dt>{t('drawer.path')}</dt>
           <dd className="break-all">{entry.rel_path}</dd>
           <dt>{t('columns.system')}</dt>

@@ -26,6 +26,7 @@
       {
         "id": 0,
         "system": 0,
+        "location": 0,
         "rel_path": "ROMS/SFC/Zelda (USA).sfc",
         "dir": "ROMS/SFC",
         "name": "Zelda (USA)",
@@ -50,7 +51,8 @@
     "loose_files": 3,
     "revision_defaults": {
       "snes:star courier (usa)": "ROMS/SFC/Star Courier (USA) (Rev 1).sfc"
-    }
+    },
+    "locations": []
   },
   "scan_progress": {
     "generation": 3,
@@ -3528,6 +3530,7 @@
     {
       "id": 10,
       "system": 1,
+      "location": 0,
       "rel_path": "switch/Tidewalker/Tidewalker (Rev 1) (v1.0.0).nsp",
       "dir": "switch/Tidewalker",
       "name": "Tidewalker (Rev 1) (v1.0.0)",
@@ -3587,6 +3590,7 @@
     {
       "id": 11,
       "system": 1,
+      "location": 0,
       "rel_path": "switch/Tidewalker (Update)/Updates/Tidewalker (v1.3.0).nsp",
       "dir": "switch/Tidewalker (Update)/Updates",
       "name": "Tidewalker (v1.3.0)",
@@ -3606,6 +3610,7 @@
     {
       "id": 12,
       "system": 1,
+      "location": 0,
       "rel_path": "switch/Tidewalker (Demo).nsp",
       "dir": "switch",
       "name": "Tidewalker (Demo)",
@@ -3626,6 +3631,7 @@
     {
       "id": 13,
       "system": 1,
+      "location": 0,
       "rel_path": "switch/Coral Drift",
       "dir": "switch",
       "name": "Coral Drift",
@@ -4594,9 +4600,29 @@
     "id": "9a2e",
     "name": "Mi biblioteca"
   },
-  "library_offline": {
+  "library_location": {
+    "index": 1,
+    "id": "9a2e",
+    "label": "TinyExt",
+    "path": "/Volumes/TinyExt/Arcade",
+    "main": false,
+    "state": "offline",
     "read_at": 1765900000,
-    "volume": "TinyExt"
+    "games": 3,
+    "loose_files": 0,
+    "writable": false
+  },
+  "library_system_merged": {
+    "index": 0,
+    "folder": "SFC",
+    "dir": "SFC",
+    "system_id": "snes",
+    "name": "Super Nintendo",
+    "roms": 4,
+    "location_dirs": [
+      { "location": 0, "dir": "SFC" },
+      { "location": 1, "dir": "snes" }
+    ]
   },
   "library_errors": [
     {

@@ -7,6 +7,7 @@ pub mod ipc;
 pub mod jobs;
 pub mod library;
 pub mod library_db;
+pub mod locations;
 pub mod logging;
 pub mod organize;
 pub mod prefs;
@@ -25,6 +26,15 @@ use tauri::{Emitter, Manager};
 /// webview its names, sizes and position: an Extras add copies only the
 /// paths recorded here, never a path the webview sends.
 fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if let tauri::WindowEvent::Focused(true) = event {
+        // Coming back to the app is when a drive was likely plugged in.
+        if let Some(m) = window.try_state::<Monitor>() {
+            if let Some(m) = m.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                m.wake();
+            }
+        }
+        return;
+    }
     if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
         let Some(state) = window.try_state::<state::AppState>() else {
             return;
@@ -37,6 +47,18 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             },
         );
         let _ = window.emit(ipc::EXTRAS_DROP_EVENT, dropped);
+    }
+}
+
+/// The location monitor, kept for the app's lifetime.
+struct Monitor(std::sync::Mutex<Option<locations::LocationMonitor>>);
+
+/// The app's managed state, for the monitor thread.
+struct AppHost(tauri::AppHandle);
+
+impl locations::StateHost for AppHost {
+    fn state(&self) -> &state::AppState {
+        self.0.state::<state::AppState>().inner()
     }
 }
 
@@ -54,6 +76,15 @@ pub fn run() {
             logging::init(&state.logs_dir(), state.settings().advanced.log_level);
             log::info!("Coverly ROMs {} started", env!("CARGO_PKG_VERSION"));
             app.manage(state);
+            let emitter = app.handle().clone();
+            let monitor = locations::LocationMonitor::start(
+                AppHost(app.handle().clone()),
+                coverly_core::volumes::watch::os_watcher(),
+                std::sync::Arc::new(move |event| {
+                    let _ = emitter.emit(locations::LOCATIONS_EVENT, event);
+                }),
+            );
+            app.manage(Monitor(std::sync::Mutex::new(Some(monitor))));
             // The key comes from crates/coverly-core/updater.pub, never from
             // tauri.conf.json (which only holds CONF_PUBKEY_MARKER).
             let updates = update::UpdateManager::new(
@@ -84,6 +115,14 @@ pub fn run() {
             ipc::locate_library_root,
             ipc::pick_library_root,
             ipc::open_library_root,
+            ipc::open_my_library,
+            ipc::refresh_location,
+            ipc::probe_library_folder,
+            ipc::create_library_structure,
+            ipc::add_library_location,
+            ipc::remove_library_location,
+            ipc::update_location_path,
+            ipc::default_fresh_location,
             ipc::library_backups,
             ipc::restore_library_backup,
             ipc::library_settings,
