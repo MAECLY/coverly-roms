@@ -40,8 +40,9 @@ fn v2_file_migrates_and_keeps_rows() {
     let version: i32 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
-    assert_eq!(SCHEMA_VERSION, 3);
+    // v3 files now go on to the current version; the v3 tables are there.
+    assert_eq!(version, SCHEMA_VERSION);
+    assert!(SCHEMA_VERSION >= 3);
     assert_eq!(count(conn, "SELECT count(*) FROM games"), 2);
     assert_eq!(count(conn, "SELECT count(*) FROM game_fields"), 1);
     for table in [
@@ -97,15 +98,16 @@ fn second_open_is_a_noop() {
 }
 
 #[test]
-fn v4_file_is_refused() {
+fn newer_file_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     {
         let conn = Connection::open(LibraryDb::path_in(dir.path())).unwrap();
         conn.execute_batch(SCHEMA_V2).unwrap();
-        conn.pragma_update(None, "user_version", 4).unwrap();
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
     }
     match LibraryDb::open(dir.path()) {
-        Err(LibraryDbError::Newer { found: 4 }) => {}
+        Err(LibraryDbError::Newer { found }) if found == SCHEMA_VERSION + 1 => {}
         other => panic!("expected Newer, got {:?}", other.map(|_| ())),
     }
 }
