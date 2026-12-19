@@ -25,6 +25,14 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   path.
 - Organise reports twins inside the pile you are sorting as «already in the
   source», not «already in the library».
+- **Locations.** Inicio calls the library's folders «Locations», with the
+  main one starred. Every view shows a game on a disconnected drive greyed,
+  with a chip that names the drive. Its panel says which drive to connect
+  and keeps its actions off until then. The panel also shows each game's
+  location and path.
+- `coverly library location list|add|remove|update-path`, and `--location`
+  on `create`, `scan` and `import`. `add-root` and `--root` still work.
+  `coverly organize --resume` of a paused import records it in the library.
 
 - **Your library.** Inicio is now the home of one library on this computer:
   its folders (on this disk or on external drives), a shelf of its systems
@@ -66,6 +74,19 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   and the NSFW, humour and epilepsy filters. Animated art you pick is kept
   as is for the app, and only its first frame goes into a frontend's
   folders. It never plays with reduced motion.
+
+### Fixed
+
+- A drive that came back while a job ran no longer stays read-only until the
+  library is reopened.
+- Applying or resuming a fill checks that its drive is still there and is the
+  same drive. Another drive at the same letter or mount path is refused.
+- An undo after a drive came back at another mount path says so, and no
+  longer marks the connected drive as away.
+- Dropping a game into an import no longer brings games whose names start
+  the same way (`Zelda` brought `Zelda II`). Only split archive parts and
+  disc tracks come with it.
+- «Organise loose files» and «Duplicates» open on a connected location.
 
 ### Changed
 
