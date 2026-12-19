@@ -62,7 +62,10 @@
       "restore": "Restore copy",
       "resume": "Continue import",
       "corruptNoBackup": "The library database can't be read. Nothing was deleted.",
-      "openRoot": "Open {name}"
+      "openRoot": "Open {name}",
+      "removeTitle": "Remove {name} from the library?",
+      "removeBody": "Its files are not touched.",
+      "removeConfirm": "Remove"
     },
     "create": {
       "title": "Create your library",
@@ -2967,7 +2970,9 @@
     "done": "Exported {count} games",
     "doneOne": "Exported 1 game",
     "skipped": "{skipped} left out because their drive is not connected",
-    "noFolder": "{count} left out because ES-DE has no folder for their system"
+    "noFolder": "{count} left out because ES-DE has no folder for their system",
+    "romPathHint": "Written before every path. Empty: each game's current folder.",
+    "close": "Done"
   },
   "import": {
     "title": "Import collections",
@@ -2995,6 +3000,7 @@
     "apply": "Import",
     "done": "Imported {count} games",
     "doneOne": "Imported 1 game",
-    "skipped": "{count} lines could not be read"
+    "skipped": "{count} lines could not be read",
+    "favoritesTitle": "Import favorites"
   }
 }

@@ -1,11 +1,14 @@
 import type { JSX } from 'react';
 
+import { useCollectionsStore } from '@/stores/collectionsStore';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 
 import type { LibraryView } from '@/ipc/types';
 import type { Game } from '@/lib/games';
 
 import { CollectionDialog } from './CollectionDialog';
+import { ExportDialog } from './ExportDialog';
+import { ImportDialog } from './ImportDialog';
 import { RuleEditor } from './RuleEditor';
 
 /** The one collection dialog open now, whoever opened it (§9). */
@@ -19,6 +22,7 @@ export function CollectionsDialogs({
 }): JSX.Element | null {
   const dialog = useCollectionsUiStore((s) => s.dialog);
   const close = useCollectionsUiStore((s) => s.close);
+  const collections = useCollectionsStore((s) => s.collections);
   if (!dialog) return null;
   switch (dialog.kind) {
     case 'create':
@@ -49,7 +53,15 @@ export function CollectionsDialogs({
           onClose={close}
         />
       );
-    default:
-      return null;
+    case 'export':
+      return <ExportDialog collections={dialog.collections} onClose={close} />;
+    case 'import':
+      return (
+        <ImportDialog
+          favorites={dialog.favorites === true}
+          collections={collections}
+          onClose={close}
+        />
+      );
   }
 }

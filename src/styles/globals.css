@@ -6991,3 +6991,43 @@ time {
   color: var(--cr-text-secondary);
   font-size: 0.875rem;
 }
+
+/* Import preview (K21): what matched, how, and what did not. */
+.import-list {
+  display: grid;
+  gap: 0.5rem;
+}
+.import-list__items {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.import-list__items--missing > li {
+  padding: 0.25rem 0.5rem;
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--cr-radius-sm);
+  cursor: pointer;
+}
+.import-item:hover {
+  background: var(--cr-hover);
+}
+.import-item__method {
+  font-size: 0.75rem;
+  color: var(--cr-text-secondary);
+}
+.import-item__method[data-method='name'] {
+  color: var(--cr-manila-text);
+}

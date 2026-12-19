@@ -62,7 +62,10 @@
       "restore": "Restaurar copia",
       "resume": "Continuar importación",
       "corruptNoBackup": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada.",
-      "openRoot": "Abrir {name}"
+      "openRoot": "Abrir {name}",
+      "removeTitle": "¿Quitar {name} de la biblioteca?",
+      "removeBody": "Sus archivos no se tocan.",
+      "removeConfirm": "Quitar"
     },
     "create": {
       "title": "Crea tu biblioteca",
@@ -2967,7 +2970,9 @@
     "done": "Exportados {count} juegos",
     "doneOne": "Exportado 1 juego",
     "skipped": "{skipped} sin exportar porque su disco no está conectado",
-    "noFolder": "{count} sin exportar porque ES-DE no tiene carpeta para su sistema"
+    "noFolder": "{count} sin exportar porque ES-DE no tiene carpeta para su sistema",
+    "romPathHint": "Se escribe delante de cada ruta. Vacío: la carpeta actual de cada juego.",
+    "close": "Hecho"
   },
   "import": {
     "title": "Importar colecciones",
@@ -2995,6 +3000,7 @@
     "apply": "Importar",
     "done": "Importados {count} juegos",
     "doneOne": "Importado 1 juego",
-    "skipped": "{count} líneas no se pudieron leer"
+    "skipped": "{count} líneas no se pudieron leer",
+    "favoritesTitle": "Importar favoritos"
   }
 }
