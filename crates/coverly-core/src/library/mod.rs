@@ -10,6 +10,7 @@
 //! it (D21), and backed up with `VACUUM INTO` before every migration and at
 //! most once a day (D3).
 
+pub mod art_store;
 pub mod import;
 pub mod roots;
 mod schema;
