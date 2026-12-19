@@ -1,0 +1,34 @@
+clrmamepro (
+	name "Nintendo - Super Nintendo Entertainment System"
+	description "Nintendo - Super Nintendo Entertainment System"
+)
+
+game (
+	comment "'96 Zenkoku Koukou Soccer Senshuken (Japan)"
+	developer "Magical Company"
+	rom ( crc 05FBB855 )
+)
+
+game (
+	comment "2020 Super Baseball (Japan)"
+	developer "Pallas"
+	rom ( crc E95A3DD7 )
+)
+
+game (
+	comment "3 Ninjas Kick Back (USA)"
+	developer "Malibu Games"
+	rom ( crc F2EE11F9 )
+)
+
+game (
+	comment "3-jigen Kakutou Ballz (Japan)"
+	developer "PF.Magic"
+	rom ( crc F0810694 )
+)
+
+game (
+	comment "3-jigen Kakutou Ballz (Japan) (Sample)"
+	developer "PF.Magic"
+	rom ( crc FFF8C139 )
+)

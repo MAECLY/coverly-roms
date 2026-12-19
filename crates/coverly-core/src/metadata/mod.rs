@@ -4,6 +4,7 @@
 
 pub mod fields;
 pub mod gametdb;
+pub mod libretro_meta;
 pub mod resolve;
 pub mod source;
 pub mod store;

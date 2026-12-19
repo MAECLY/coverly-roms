@@ -150,13 +150,13 @@ pub fn dat_sources(system: &System) -> Vec<String> {
 }
 
 #[derive(Debug, PartialEq)]
-enum Tok {
+pub(crate) enum Tok {
     Open,
     Close,
     Word(String),
 }
 
-fn tokenize(text: &str) -> Result<Vec<(Tok, usize)>, DatError> {
+pub(crate) fn tokenize(text: &str) -> Result<Vec<(Tok, usize)>, DatError> {
     let mut out = Vec::new();
     let mut chars = text.chars().peekable();
     let mut line = 1;
@@ -236,7 +236,7 @@ pub fn parse_clrmamepro(text: &str) -> Result<Vec<DatGame>, DatError> {
 }
 
 /// Index of the `)` closing the `(` at `open`.
-fn block_end(toks: &[(Tok, usize)], open: usize) -> Result<usize, DatError> {
+pub(crate) fn block_end(toks: &[(Tok, usize)], open: usize) -> Result<usize, DatError> {
     let mut depth = 0;
     for (j, (t, _)) in toks.iter().enumerate().skip(open) {
         match t {
@@ -343,7 +343,7 @@ fn parse_game(body: &[(Tok, usize)]) -> Result<DatGame, DatError> {
 /// A DAT CRC32 as eight upper-case hex digits: some `dat/` files (the
 /// clean-cpc-db Amstrad CPC file at libretro-database 2c93952f) drop the
 /// leading zero (`611E83F`), which would never match a computed CRC.
-fn crc_hex(v: &str) -> String {
+pub(crate) fn crc_hex(v: &str) -> String {
     let up = v.to_uppercase();
     if up.len() < 8 && !up.is_empty() && up.bytes().all(|b| b.is_ascii_hexdigit()) {
         format!("{up:0>8}")

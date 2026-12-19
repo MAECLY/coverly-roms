@@ -397,6 +397,46 @@ impl Cache {
         Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
     }
 
+    /// Replaces every row of the `metadat/` file `dat` in one transaction.
+    pub fn replace_metadat(
+        &self,
+        dat: &str,
+        rows: &[crate::metadata::libretro_meta::MetadatRow],
+    ) -> Result<(), CacheError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM metadat_rows WHERE dat = ?1", params![dat])?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT INTO metadat_rows (dat, crc32, serial, value) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for r in rows {
+                insert.execute(params![dat, r.crc32, r.serial, r.value])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Values of the `metadat/` file `dat` for this CRC32 (upper case).
+    pub fn metadat_by_crc(&self, dat: &str, crc32: &str) -> Result<Vec<String>, CacheError> {
+        self.metadat_query("crc32", dat, &crc32.to_uppercase())
+    }
+
+    /// Values of the `metadat/` file `dat` for this normalised serial.
+    pub fn metadat_by_serial(&self, dat: &str, serial: &str) -> Result<Vec<String>, CacheError> {
+        self.metadat_query("serial", dat, serial)
+    }
+
+    fn metadat_query(&self, column: &str, dat: &str, key: &str) -> Result<Vec<String>, CacheError> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT value FROM metadat_rows WHERE dat = ?1 AND {column} = ?2 ORDER BY rowid"
+        ))?;
+        let rows = stmt.query_map(params![dat, key], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     fn replace_dat_with<'a>(
         &self,
         dat: &str,
