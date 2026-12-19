@@ -962,6 +962,16 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
     - Un `.cfg` de ES-DE con `--into` da 6 coincidencias por nombre, que quedan sin marcar.
     - JSON: coincidencia por id.
   - Fallos hallados y arreglados: «1 games» y «imported 0 games» al importar una inteligente (`7be99b88`).
+- **Revisión (arreglos):**
+  - Exportar nunca sustituye un archivo que ya existe: escribe «nombre (2).ext» y lo dice; en la CLI, `--force` sustituye.
+  - Exportar conserva los juegos ocultos (ocultar es un filtro de vista).
+  - CLI: `coverly library collection undo <id>`; `delete` pregunta o pide `--yes`.
+  - El recuento del editor de reglas deja fuera los ocultos, como la colección guardada.
+  - Agrupar por colección cuenta una sola vez el juego que está en dos.
+  - Una importación que falla conserva su vista previa para reintentar; si falla a mitad, se deshace lo escrito; todas las listas de una importación comparten un solo deshacer.
+  - Un estante vacío de la Vitrina ocupa una línea.
+  - Si no se puede contar cuántas colecciones pierden juegos al quitar una ubicación, se pregunta igual.
+  - Renombrar y deshacer conservan la fecha en que cada juego entró en la colección.
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-3-3/`, en es/en, claro/oscuro, 1440×900 y 900×700: `01-sidebar-pinned-tab`, `02-selection-bar`, `03-picker`, `04-collections-grid`, `05-import-preview`, `06-manual-collection`, `07-export`, `08-export-report`, `09-smart-collection`, `10-rule-editor`, `11-hidden-shown`, `12-showcase-no-hero`. La crítica corrigió la pista de la carpeta de ES-DE y la cabecera de la cuadrícula a 900 px (`a2c91288`).
 - **Pendiente:**
   - Carpetas de colecciones (decisión 1).

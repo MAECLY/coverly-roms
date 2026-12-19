@@ -266,15 +266,17 @@ coverly library collection create NAME [--rule JSON | --rule-file FILE] [--icon 
 coverly library collection add COLLECTION (--game GAME_ID… | --location LOCATION_ID --path REL_PATH…)
 coverly library collection remove COLLECTION (same selectors)
 coverly library collection rename COLLECTION NEW_NAME
-coverly library collection delete COLLECTION
-coverly library collection export COLLECTION… --format json|esde|retroarch --out PATH [--rom-path PREFIX]
+coverly library collection delete COLLECTION [--yes]
+coverly library collection undo UNDO_ID
+coverly library collection export COLLECTION… --format json|esde|retroarch --out PATH [--rom-path PREFIX] [--force]
 coverly library collection import FILE --format json|esde|retroarch|retroarch-favorites|esde-favorites [--into COLLECTION] [--include-name-matches] [--apply]
 ```
 
 - `COLLECTION` is a name (case-insensitive) or an id; `@favorites` and `@hidden` name the system ones.
 - `list` prints name, kind, members (computed; smart via K4/K5 with «art: N unknown» when an art clause met offline games), pinned. `show` prints the members (title, system, location, game id) in the collection's sort. `--json` everywhere it lists.
 - `import` without `--apply` prints the preview (matched with method, unmatched) and exits 0 without writing; with `--apply` it writes; name-only matches are applied only with `--include-name-matches` (they start unticked in the app).
-- `delete` and `remove` print the undo id; there is no CLI undo (the app's «Deshacer» toast and `collection_undo` cover it; Q-K5).
+- `delete`, `add` and `remove` print the undo id, and `undo UNDO_ID` takes it back (revised after review: the id was otherwise unusable outside the app). `delete` asks on a terminal and needs `--yes` without one.
+- `export` never replaces an existing file: it writes `name (n).ext` and says so; `--force` replaces. Exports keep hidden members (hiding is a view filter).
 - Exit 2 for user errors (`no-library`, `unknown-collection`, `system-collection`, `bad-rule`, `location-offline`, `collection-exists`), as `library game`. `--library-dir` as every `library` subcommand.
 
 ## 8. Exchange formats
@@ -603,7 +605,7 @@ Folders of collections (decision 1); nested rules and limits; automatic collecti
 | Q-K2 | Allow changing the collections of a game whose drive is disconnected (only the DB changes)? | No, like the sheet (K8). |
 | Q-K3 | Pinning and «on the Vitrina» as one switch, or two? | One (K13). |
 | Q-K4 | When a location is removed, keep its games' memberships so they come back if it is re-added? | No: they leave (cascade), and the removal dialog says how many collections are affected. |
-| Q-K5 | A CLI `collection undo`? | No; undo is in the app toast. |
+| Q-K5 | A CLI `collection undo`? | Yes, by undo id (revised in review: the CLI printed an id nothing could use). |
 | Q-K6 | «Añadidos recientemente»: last 30 days, or the last N games whatever their date? | Last 30 days, newest first. |
 | Q-K7 | Show hidden games in the Ocultos collection only, or also offer «Mostrar ocultos» per view? | Both: Ocultos lists them; «Mostrar ocultos» shows them everywhere for the session. |
 | Q-K8 | Group by collection: a game under every collection it is in (duplicates) or only the first? | Under every one (K12). |

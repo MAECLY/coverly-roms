@@ -48,7 +48,9 @@ coverly library collection add "Handheld" --location ID --path "gb/Tetris (World
 coverly library collection add @favorites --game GAME_ID      # @favorites and @hidden are built in
 coverly library collection create "SNES" --rule '{"v":1,"all":[{"field":"system","in":["snes"]}]}'
 coverly library collection show "Handheld"                    # its games, in its order
-coverly library collection export "Handheld" --format esde --out ~/Desktop --rom-path /userdata/roms
+coverly library collection export "Handheld" --format esde --out ~/Desktop --rom-path /userdata/roms   # an existing file is kept; --force replaces it
+coverly library collection delete "Handheld" --yes            # asks first without --yes; prints an undo id
+coverly library collection undo 42                            # take back the change with that undo id
 coverly library collection import --format retroarch ~/Desktop/Handheld.lpl           # preview: nothing is written
 coverly library collection import --format retroarch ~/Desktop/Handheld.lpl --apply   # import it
 coverly undo --list

@@ -50,7 +50,9 @@ coverly library collection add "De bolsillo" --location ID --path "gb/Tetris (Wo
 coverly library collection add @favorites --game GAME_ID      # @favorites y @hidden vienen de serie
 coverly library collection create "SNES" --rule '{"v":1,"all":[{"field":"system","in":["snes"]}]}'
 coverly library collection show "De bolsillo"                 # sus juegos, en su orden
-coverly library collection export "De bolsillo" --format esde --out ~/Desktop --rom-path /userdata/roms
+coverly library collection export "De bolsillo" --format esde --out ~/Desktop --rom-path /userdata/roms   # un archivo que ya existe se conserva; --force lo sustituye
+coverly library collection delete "De bolsillo" --yes         # sin --yes pregunta antes; imprime un id para deshacer
+coverly library collection undo 42                            # deshace el cambio con ese id
 coverly library collection import --format retroarch ~/Desktop/De\ bolsillo.lpl          # vista previa: no escribe nada
 coverly library collection import --format retroarch ~/Desktop/De\ bolsillo.lpl --apply  # la importa
 coverly undo --list
