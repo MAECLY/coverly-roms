@@ -1982,7 +1982,7 @@
       "handheld": "Handhelds",
       "computer": "Computers",
       "arcade": "Arcade",
-      "engine": "Engines and fantasy consoles"
+      "engine": "Game engines"
     },
     "noEmulator": "No emulator",
     "pcOnly": "PC only; doesn't run on ARM handhelds",
@@ -2651,7 +2651,7 @@
       "handheld": "Handhelds",
       "computer": "Computers",
       "arcade": "Arcade",
-      "engine": "Engines and fantasy consoles"
+      "engine": "Game engines"
     },
     "familyHint": {
       "engine": "Doom, ScummVM, PICO-8, TIC-80 and other games that bring their own engine or virtual console"

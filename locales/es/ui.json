@@ -1982,7 +1982,7 @@
       "handheld": "Portátiles",
       "computer": "Ordenadores",
       "arcade": "Recreativas",
-      "engine": "Motores y consolas de fantasía"
+      "engine": "Motores de juego"
     },
     "noEmulator": "Sin emulador",
     "pcOnly": "Solo en PC; no funciona en portátiles ARM",
@@ -2651,7 +2651,7 @@
       "handheld": "Portátiles",
       "computer": "Ordenadores",
       "arcade": "Arcade",
-      "engine": "Motores y consolas de fantasía"
+      "engine": "Motores de juego"
     },
     "familyHint": {
       "engine": "Doom, ScummVM, PICO-8, TIC-80 y otros juegos que traen su propio motor o consola virtual"
