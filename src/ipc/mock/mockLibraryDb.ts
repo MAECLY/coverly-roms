@@ -123,7 +123,7 @@ export type MockLibraryApi = Pick<
   /** Plugs or unplugs the location labelled `label` (E2E and
    * screenshots: `window.__coverlyMock.setLocation`), announced like
    * the backend's monitor. */
-  setLocation(label: string, state: 'online' | 'offline'): void;
+  setLocation(label: string, state: 'online' | 'offline', path?: string): void;
   /** Whether location `id` is connected now (jobs check it between
    * items, like Rust's monitor). */
   locationState(id: string): RootState | undefined;
@@ -600,16 +600,30 @@ export function createMockLibraryDb(
     return merged;
   }
 
-  function setLocation(label: string, state: 'online' | 'offline') {
+  // `path`: the drive came back at another mount point (`/Volumes/X 1`),
+  // re-associated by its volume like Rust's monitor (A.2 §29).
+  function setLocation(
+    label: string,
+    state: 'online' | 'offline',
+    path?: string,
+  ) {
     const r = roots.find((x) => x.label === label);
     if (!r || r.state === state) return;
     const from = r.state;
+    const at = path ?? r.path;
     roots = roots.map((x) =>
-      x.id === r.id ? { ...x, state, writable: state === 'online' } : x,
+      x.id === r.id
+        ? { ...x, state, path: at, writable: state === 'online' }
+        : x,
     );
     const locations = (merged?.locations ?? []).map((l) =>
       l.id === r.id
-        ? { ...l, state, writable: state === 'online' && l.writable }
+        ? {
+            ...l,
+            state,
+            path: path ?? l.path,
+            writable: state === 'online' && l.writable,
+          }
         : l,
     );
     if (merged) {

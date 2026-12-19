@@ -1437,8 +1437,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     };
     w.__coverlyMock = {
       ...w.__coverlyMock,
-      setLocation: (label: string, state: 'online' | 'offline') =>
-        libraryDb.setLocation(label, state),
+      setLocation: (
+        label: string,
+        state: 'online' | 'offline',
+        path?: string,
+      ) => libraryDb.setLocation(label, state, path),
       // OS drags and drops, as Rust reports them (library A.2 D52).
       dragOver: (point: { x: number; y: number } | null) =>
         extras.emitDragOver(point),
