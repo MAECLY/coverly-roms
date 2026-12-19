@@ -66,24 +66,25 @@ Numbered after tanda A's D1–D23, so both tandas share one log.
 | D24 | **«Ubicación» / «Location» everywhere a person reads**: UI, IPC names and wire types, CLI, docs. Inside the database and core the table stays `roots` and the types `RootStatus`/`RootState`; no schema migration. The IPC commands and types are renamed (`add_library_location`, `LocationView`…) because nothing of tanda A was released (A.2 is «antes de cualquier release»); the CLI keeps the old names as hidden aliases because scripts may already use them. | One word for one idea (research §5.1); renaming a SQLite table buys nothing and costs a migration. |
 | D25 | **The main location is position 0**, shown with a star. A.2 does **not** add «Hacer principal»: choosing which location is main, and rules per system, belong to §3.2 («Ubicación principal (por defecto para lo nuevo) y reglas opcionales»). | Keeps the §3.2 boundary; tanda A's import already lets the user pick another location per import. |
 | D26 | **Creating a library asks for one folder**, which becomes the main location. More locations are added afterwards with «Añadir ubicación…» (Inicio, and the CLI's repeatable `--location`). | Miguel: «Creating a library asks for ONE folder by default»; most people have one. |
-| D27 | **The open library is an `OpenLibrary` of parts**, one per location, each either `Live { session, gone }` (the tanda A `Session`, unchanged inside) or `Snapshot` (an offline location's games from the database). Entries keep **one global id space**: part *k* owns the contiguous ids `[offset_k, offset_k + len_k)`, so every existing `(generation, id)` command keeps its signature and routes with one subtraction. «Abrir carpeta» is an `OpenLibrary` with one live part and no library. | The least invasive shape for ~45 commands, the stores and the contract: no command needs a location argument, and folder mode is the same code path. |
-| D28 | **A drive that disconnects while the library is open keeps its part's entries as they were** (the live scan, fresher than the snapshot) and sets the part's `gone` flag: every file command on those ids answers `location-offline` with the drive's name, and the webview greys them. Ids do not change, so nothing reloads. | «Pasar sus juegos a gris en el momento» without a reload that would lose the user's place, and without swapping in an older snapshot. |
-| D29 | **A drive that reconnects** is resolved by volume identity (D5) to **the same location id**; that location alone is rescanned and its snapshot synced, and a **new generation** of the open library is installed with the other parts reused (`Arc` clones). The webview reloads the view and keeps selection, scroll and the open drawer by **(location id, `rel_path`)**. While a job is gathering or applying, the refresh waits for it to end or pause. | Re-association by UUID is what guarantees no duplicate games (the snapshot matches by `(root_id, rel_path)`); the generation contract stays true (a new set of ids is a new generation). |
+| D27 | **The open library is an `OpenLibrary` of slots**, one per location, each holding an `Arc<Part>` that is either `Live { session, gone }` (the tanda A `Session`) or `Snapshot` (an offline location's games from the database). Entries keep **one global id space**: slot *k* owns the contiguous ids `[offset_k, offset_k + len_k)`, so every existing `(generation, id)` command keeps its signature and routes with one subtraction. The offset, the length and the local→merged system index map live in the **slot**, not in the part, so a part can be reused by a later generation whose offsets differ (D29). `Session.generation` is **removed**: the generation belongs to the `OpenLibrary` only, and a job records the generation it started with. «Abrir carpeta» is an `OpenLibrary` with one live slot and no library. | The least invasive shape for ~45 commands, the stores and the contract: no command needs a location argument, and folder mode is the same code path. A generation stored inside a reused `Session` would lie after a reconnect refresh (review F1). |
+| D28 | **A drive that disconnects while the library is open keeps its part's entries as they were** (the live scan, fresher than the snapshot) and sets the part's `gone` flag: every file command on those ids answers `location-offline` with the drive's name, and the webview greys them. Ids do not change, so nothing reloads. Between the unplug and the monitor's next check, a **write** command also stats the part's root first; a root that is not a folder sets `gone` there and then and wakes the monitor (review F13). | «Pasar sus juegos a gris en el momento» without a reload that would lose the user's place, and without swapping in an older snapshot; the stat closes the window before the monitor notices. |
+| D29 | **A drive that reconnects** is resolved by volume identity (D5) to **the same location id**; that location alone is rescanned and its snapshot synced, and a **new generation** of the open library is installed with the other parts reused (`Arc` clones, new offsets). The **webview drives the refresh**: on a `library-locations` event whose `changed` has a location going to `online`, it calls `refresh_location`; the backend never swaps the open library on its own. `refresh_location` scans outside the slot lock and installs with a compare-and-swap: only when the open library is still at the generation it was given and no other open began meanwhile, else `stale-library` (the webview asks again). While a job is gathering or applying it answers `job-running` and the webview retries when that job ends or pauses. The webview keeps selection, scroll and the open drawer by **(location id, `rel_path`)**. | Re-association by UUID is what guarantees no duplicate games (the snapshot matches by `(root_id, rel_path)`); the generation contract stays true (a new set of ids is a new generation); one place decides when the view changes (review F11). |
 | D30 | **Jobs that write are split per location under one user-visible job.** A fill and a duplicates job keep one id, one progress, one review and one result for the person, and run their location parts **in sequence**, each part with **its own journal** whose header carries the same `group` id. Organise is per location by nature (a source and a target folder) and stays a single part. | Every journal keeps exactly one root, so the core writer, the no-clobber rules, `volume_gone` pauses and undo stay untouched (ADR 0010); the person still sees one job. |
-| D31 | **Undo a grouped job as one**: «Deshacer el último trabajo» and the history's «Deshacer» undo every journal of the `group`, newest first. If any of them belongs to a location that is not connected, the undo is **refused as a whole** with the drive to connect (`location-offline`); nothing is half undone. | One action, one undo, as the person saw it; a stack never skips an entry silently. |
-| D32 | **A location going offline during a job pauses that job** (the existing `PauseKind::Volume` / `volume-gone` / `VolumeGone` pauses, which the cores already raise before touching an item on a vanished root) and the pause names the drive. Resume is enabled when the drive is back **at the same path**; «Continuar sin {disco}» (fill and duplicates) closes that part's journal as it is and goes on with the other locations; «Cancelar» keeps what was written, undoable. | «Pausar o cancelar sin perder nada»: nothing is retried against a missing drive and every written file stays in a journal. |
+| D31 | **Undo a grouped job as one**: «Deshacer el último trabajo» and the history's «Deshacer» undo every journal of the `group`, newest first. If any of them belongs to a location that is not connected, or whose root path now holds **another volume** (two cards both named `NO NAME`), the undo is **refused as a whole** with the drive to connect (`location-offline`); nothing is half undone. «Deshacer el último trabajo» takes the newest not-undone fill journal of **the whole library**, connected or not: when it is on a drive that is out, the undo is refused, never redirected to an older job on another location (review F4). The group logic lives in the core (`write::group_members`, `undo_group_with`), so `coverly undo --job` behaves the same; the core also refuses any journal (not only organise ones) whose root is not a folder (review F5). Pruning keeps or drops a group **whole** (review F6). | One action, one undo, as the person saw it; a stack never skips an entry silently; a fill undo against a missing root would otherwise find every file «already gone» and mark the job undone for nothing. |
+| D32 | **A location going offline during a job pauses that job** (the existing `PauseKind::Volume` / `volume-gone` / `VolumeGone` pauses, which the cores already raise before touching an item on a vanished root) and the pause names the drive. Before **each part starts**, its location is resolved again; one that is no longer online at the same path and volume pauses the job before anything is written (review F9). Resume is enabled when the drive is back **at the same path with the same volume identity**; «Continuar sin {disco}» (fill and duplicates) leaves that part's journal as it is (incomplete, still undoable) and goes on with the other locations; «Cancelar» keeps what was written, undoable. | «Pausar o cancelar sin perder nada»: nothing is retried against a missing drive, nothing is written to a different card that took the same mount point, and every written file stays in a journal. |
 | D33 | **Cross-location links are not made in A.2**: an update on one drive is not linked to its base on another, demos link within their location, and duplicates are found **within** each location. Finding the same game on two locations is §3.2's «Liberar espacio». | Each part's scan builds its links (`orphan_of`, `demo`, version groups) from its own files; merging them is a model change of its own. |
 | D34 | **Version groups and revision defaults are scoped per location.** In a library view a version group id is prefixed with the location's index (opaque to the webview) and `revision_defaults` uses the prefixed ids; the settings keep storing defaults per absolute root path as today. | Two locations may each hold `Zelda (Rev 1)`; they are different files and different choices. |
 | D35 | **Live detection = an OS wake-up plus a cheap poll.** macOS: `kqueue` `EVFILT_FS` (`VQ_MOUNT`, `VQ_UNMOUNT`, `VQ_DEAD`). Linux: `poll` on `/proc/self/mountinfo` for `POLLPRI`. Windows: the `GetLogicalDrives()` bit mask every second (no window message needed). Everywhere: a 5 s poll of `VolumeResolver::mounted()` and a check when the app window regains focus. A wake-up only means «look again»: the truth is always the resolver's answer, debounced 400 ms. | Event sources are fast but can be missed (sleep, a lost kevent); the poll makes correctness independent of them. Each check is a directory listing plus one `getattrlist`/`statfs`/`GetVolumeNameForVolumeMountPointW` per volume: microseconds. Only `libc` and `windows-sys`, already dependencies. |
-| D36 | **Nothing ever removes a game because its drive is missing.** The snapshot sync only runs after a successful scan of an online location **and** a re-check, after the scan, that the location still resolves to the same path and volume; otherwise it is skipped. Any cleanup that would mark or remove missing games goes through `LibraryDb::require_online(location)` and is refused with `location-offline` on an offline, missing or ambiguous location. A.2 adds no automatic cleanup at all. | Research §5.4 and P4: the products people complain about are the ones that purge entries while a drive is out (RetroArch, ES-DE, Plex, Jellyfin). |
-| D37 | **«Actualizar ruta» relocates a whole location** whose volume cannot be found (state `offline` or `missing`): the user picks the folder, Coverly accepts it when ≥ 80 % of a sample of up to 200 snapshot files are there with the same size (tanda A D6), and the location's volume id, relative path, last path and label change in one transaction. Every game follows, because games store paths relative to their location. Refused on an online location (`location-online`); the D10 checks apply with the real forbidden dirs. | Research §5.4 (digiKam «Update Path»), and Playnite's «one at a time» complaint. `locate_root` already does the work; A.2 exposes it for offline strong ids and fixes its forbidden dirs. |
+| D36 | **Nothing ever removes a game because its drive is missing.** The snapshot sync (which marks unseen games `missing_since`) runs only through one core entry point, `snapshot::sync_checked(db, before: &RootStatus, scanned, resolver, now)`, used by **all three** callers (the app's open, the app's rescan after an import/undo, and the CLI's `library scan`/`import`): it re-resolves the location after the scan and skips unless it is still `Online` at the same path and volume id. Games under a **system folder the scan could not fully read** (a scan warning on that folder or below it) are never marked missing by that sync (review F3). Any cleanup that would mark or remove missing games goes through `LibraryDb::require_online(id, resolver)` and is refused with `location-offline` on an offline, missing or ambiguous location. A.2 adds no automatic cleanup at all. | Research §5.4 and P4: the products people complain about are the ones that purge entries while a drive is out (RetroArch, ES-DE, Plex, Jellyfin). One entry point means the CLI cannot skip the guard. |
+| D37 | **«Actualizar ruta» relocates a whole location** whose volume cannot be found (state `offline` or `missing`): the user picks the folder, Coverly accepts it when ≥ 80 % of a sample of up to 200 snapshot files are there with the same size (tanda A D6), and the location's volume id, relative path, last path and label change in one transaction. Every game follows, because games store paths relative to their location. Refused on an online location (`location-online`); the D10 checks apply with the real forbidden dirs. The other direction is guarded too: «Añadir ubicación» first runs the same sample check against every offline or missing location and, on a match, answers `location-matches { id, label }` instead of adding, so the UI offers «Actualizar ruta de {label}» (a reformatted or cloned drive with a new UUID never becomes a second copy of every game; review F14). | Research §5.4 (digiKam «Update Path»), Playnite's «one at a time» complaint and its duplicated games. `locate_root` already does the work; A.2 exposes it for offline strong ids and fixes its forbidden dirs. |
 | D38 | **Onboarding lives in Inicio, in the library block's place, not in a modal.** It shows while no library exists; «Abrir carpeta» stays available under it, so it never blocks anyone. No «dismissed» flag is stored: creating the library ends it. | Impeccable Operate guidance (no modal as first thought, optional, real functionality instead of a tutorial); no settings migration. |
 | D39 | **«Ya tengo juegos» reads the folder before creating anything**: a read-only probe (`probe_library_folder`) scans it with the library layout and returns systems and game counts for the summary. Creating the library then writes only the database (tanda A D7). | The summary is the «aha»: «4 812 juegos en 61 sistemas» before committing. |
-| D40 | **«Empiezo de cero» creates the main location folder and one folder per system the user picks**, with the master layout's folder names, as one journaled job of a new kind `structure`. Undo removes those folders innermost first, **only when still empty**. Nothing is preselected and «Elegir todos» exists; no note file is written into the folders: what goes where is explained in the UI. | Every write is undoable; creating ~100 empty folders nobody asked for is clutter (Q7, Q8). The journal's `created_roots` machinery already removes created folders when empty. |
-| D41 | **The proposed main location for «Empiezo de cero»** is `<Documents>/ROMs` (macOS and Windows: the user's Documents folder; Linux: `$XDG_DOCUMENTS_DIR`, else `~/ROMs`), editable with «Cambiar…». If it already exists and holds files, the flow says so and offers to use it as «Ya tengo juegos». | Research §5.7; never silently mixes a new structure into a folder with content. |
-| D42 | **An empty system** in the library view shows an empty state, «Arrastra aquí tus archivos», with «Importar…». A drop starts the **import** (copy by default) with the dropped paths as an `only` list inside their common parent folder; the planner decides each file's system as always, and the review shows where each goes. | Reuses the import (copy, review, undo); a dropped file is never written straight into a folder unchecked. |
+| D40 | **«Empiezo de cero» creates the main location folder and one folder per system the user picks**, with the master layout's folder names. The system folders are one journaled job of a new kind `structure` (root = the location folder, `created_roots` = the system folders); undo removes them innermost first, **only when still empty**. The location folder itself is created first (`create_dir_all`) and is **not** in `created_roots`: undoing the structure never leaves the library pointing at a folder that is gone (review F16). Order: create the location folder → write the structure job → create the library; if the library cannot be created, the structure job is undone at once and the error shown. Nothing is preselected and «Elegir todos» exists; no note file is written into the folders: what goes where is explained in the UI. | Every write is undoable; creating ~100 empty folders nobody asked for is clutter (Q7, Q8). The journal's `created_roots` machinery already removes created folders when empty. |
+| D41 | **The proposed main location for «Empiezo de cero»** is `<Documents>/ROMs` (macOS and Windows: the user's Documents folder; Linux: `$XDG_DOCUMENTS_DIR`, else `~/ROMs`), editable with «Cambiar…». The path is only **shown** until the person presses the create button: nothing stats it before (on macOS a read of Documents raises the system's privacy prompt, which must follow a deliberate action; review F17). If at that moment it exists and holds files, the flow says so and offers to use it as «Ya tengo juegos». | Research §5.7; never silently mixes a new structure into a folder with content; no surprise permission prompt. |
+| D42 | **An empty system** in the library view shows an empty state, «Arrastra aquí tus archivos», with «Importar…». A drop is recorded by the window's native drop handler in the existing `DropTokens` (Extras D11); the webview sends only the **token**, and the backend starts the **import** (copy by default) with the dropped paths as an `only` list inside their common parent folder. `only` narrows the survey to those paths **plus their companions** (the files a `.cue`, `.gdi` or `.m3u` names, the other parts of a split archive), grouped as the survey always groups them; the planner decides each file's system as always, and the review shows where each goes (review F15). | Reuses the import (copy, review, undo); a dropped file is never written straight into a folder unchecked; the webview cannot name arbitrary paths; a dropped `.cue` brings its tracks. |
 | D43 | **Copy never names download sources.** Onboarding, empty states and help text speak of «tus archivos», «tus juegos», «tus copias»; no site, no «dónde conseguir ROMs», no emulator links. | Standing rule. |
-| D44 | **The follow-ups of tanda A**: `coverly organize --resume JOB` of a job whose plan carries an `ImportTag` reclaims the import under a lease, records its status and counts and syncs the target location's snapshot, as the app's resume hook does. The organise report gets `LeftReason::SameInSource { path, relation }` for a duplicate whose keeper is another file of the source, worded «igual que {path}, también en esta carpeta» / «same as {path}, also in this folder»; `InLibrary` stays for keepers that are really in the library. Older saved plans keep loading (new variant only). | Both reported after PR #67; the second was a wrong claim shown to the user. |
+| D44 | **The follow-ups of tanda A**: `coverly organize --resume JOB` of a job whose plan carries an `ImportTag` reclaims the import under a lease, records its status and counts and syncs the target location's snapshot (through `sync_checked`), as the app's resume hook does; the CLI's import and resume share one `record_import_outcome` helper. The organise report gets `LeftReason::SameInSource { path, relation }` for a duplicate whose keeper is another file of the source (`!keeper.unit.in_library` in `duplicates_step`), worded «igual que {path}, también en esta carpeta» / «same as {path}, also in this folder»; `InLibrary` stays for keepers that are really in the library. The counter is split the same way: `OrganizeCounts.same_in_source` is new and `in_library` counts only real library keepers, so «Ya en tu biblioteca: {n}» stops counting pile copies (review F18). Older saved plans keep loading (new variant and a `#[serde(default)]` counter only). | Both reported after PR #67; the second was a wrong claim shown to the user, in the row and in the totals. |
+| D45 | **Every journal the app writes into a library location is tagged** with `location` (fill parts, drawer art writes, Extras, organise and import, duplicates parts, structure) through two new `JobMeta` fields, `group` and `location`, carried by the apply options of each core (`ApplyOptions`, the organise and dedupe apply envs). Journals of «Abrir carpeta» have no tag (review F8). | Undo, history and pruning can tell a library's journals by tag instead of guessing by path; tanda A journals keep matching by path. |
 
 ## 5. The library-wide session and job model (the core risk)
 
@@ -98,13 +99,20 @@ pub struct OpenLibrary {
     pub generation: u64,
     /// None for «Abrir carpeta».
     pub library: Option<LibraryRef>,          // { id, name, layout }
-    pub parts: Vec<Part>,                      // in location order, main first
+    pub systems: Vec<MergedSystem>,            // merged by system_id (unknown folders by name)
+    pub slots: Vec<Slot>,                      // in location order, main first
+}
+
+/// Per generation: where a part's ids and systems sit in the merged view.
+pub struct Slot {
+    pub offset: u32,                           // first global entry id
+    pub len: u32,
+    pub system_map: Vec<u16>,                  // part-local system index → merged index
+    pub part: Arc<Part>,                       // reused across generations (D29)
 }
 
 pub struct Part {
-    pub location: LocationRef,                 // { index: u16, id: Option<String>, label, path, main }
-    pub offset: u32,                           // first global entry id
-    pub len: u32,
+    pub location: LocationRef,                 // { id: Option<String>, label, path, main, volume_id }
     pub kind: PartKind,
 }
 
@@ -112,23 +120,24 @@ pub enum PartKind {
     /// Scanned now. `gone` flips when the drive disconnects (D28).
     Live { session: Arc<Session>, gone: AtomicBool },
     /// Offline at open: the snapshot (D20), no files.
-    Snapshot { read_at: i64 },
+    Snapshot { read_at: i64, games: u32 },
 }
 ```
 
-- `AppState.session` becomes `Mutex<Option<Arc<OpenLibrary>>>`. `Session` keeps its fields; its `generation` is the open's generation.
+- `AppState.session` becomes `Mutex<Option<Arc<OpenLibrary>>>`. `Session` keeps its fields **except `generation`**, which moves to `OpenLibrary` (D27). The location's index in a view is its slot index; it is not stored in the reusable `Part`.
 - New routing helpers replace the direct indexing at every call site:
   - `fn part(&self, generation, id) -> Result<(Arc<OpenLibrary>, usize /*part*/, u32 /*local id*/), IpcError>` (`stale-library`, `no-library`, `bad-request` as today);
   - `fn live(&self, generation, id) -> Result<(Arc<Session>, u32), IpcError>`: answers `location-offline { volume }` for a `Snapshot` part or a `Live` part whose `gone` is set.
-  - `known_entry`, `writable_entry`, `absolute_root`, `art_target`, `inside_root`, `revealable` and the extras handles call `live` and keep their logic on the returned `Session` and local id.
-- Ids that leave the backend are global: anything built from a session (`EntryView.id`, `orphan_of`, `demo.full`, `JobView` items, `written` events, `EntryArtUpdate.id`, child views) is offset by `part.offset` at the boundary, in one place per view builder (`views::globalize(part, …)`), never in the core.
-- Copy-on-write: `OpenLibrary` is immutable behind its `Arc`. `refresh_entries` (art updates after a write) builds a new `OpenLibrary` with the **same generation**, the touched part's new `Session` and the other parts' `Arc`s; entry counts do not change in a refresh (asserted), so offsets hold.
+  - `fn live_for_write(&self, generation, id)`: `live`, plus a stat of the session's root; a root that is not a folder sets `gone`, wakes the monitor and answers `location-offline` (D28).
+  - `known_entry` and the read paths call `live`; `writable_entry`, `art_target`, `inside_root` and the extras write handles call `live_for_write`; `revealable` accepts the roots of every live, not gone part. All keep their logic on the returned `Session` and local id.
+- Ids that leave the backend are global: anything built from a session (`EntryView.id`, `orphan_of`, `demo.full`, `JobView` items, `written` events, `EntryArtUpdate.id`, child views) is offset by `slot.offset` at the boundary, and `EntryView.system` is mapped through `slot.system_map` (review F2), in one place per view builder (`views::globalize(slot, …)`), never in the core.
+- Copy-on-write: `OpenLibrary` is immutable behind its `Arc`. `refresh_entries` (art updates after a write) builds a new `OpenLibrary` with the **same generation**, the touched slot's new `Part` (new `Session`, same `gone` value) and the other slots unchanged; entry counts do not change in a refresh (asserted), so offsets hold.
 - Folder mode: one `Live` part, `location.id = None`, `library = None`; every behaviour of «Abrir carpeta» is unchanged.
 
 ### 5.3 Opening the library (`open_my_library`)
 
 1. Read the library and every location's state (`db.roots(resolver)`).
-2. For each **online** location in order: `open_session_scan(path, library layout)` with progress events that carry the location label («Leyendo TinyExt: PS4… 3 de 18 carpetas»); then the snapshot sync of §5.8. Online locations are opened **one after another** (one disk read at a time; two locations on one USB drive would only compete).
+2. For each **online** location in order: `open_session_scan(path, library layout)` with progress events that carry the location label («Leyendo TinyExt: PS4… 3 de 18 carpetas»); then the snapshot sync of §5.8. Online locations are opened **one after another** (one disk read at a time; two locations on one USB drive would only compete). Unlike `open_scanned`, this path installs nothing per location and remembers no recent folder; one generation is taken with `begin_open` before the first scan.
 3. For each **offline / missing / ambiguous** location: `snapshot::load` into a `Snapshot` part (tanda A's `snapshot_view`, now per part).
 4. Merge the parts into one `LibraryView` (§10.1): systems merged by `system_id` (unknown folders by folder name), entries concatenated in part order, each with its `location` index.
 5. Install with a new generation (`begin_open` / `install` as today).
@@ -154,26 +163,27 @@ struct JobPart {
 }
 ```
 
-- **Start**: `FillRequest.entry_ids` (global) is partitioned by part. Entries of offline parts are not planned; their count per location goes into `PlanSummaryView.offline` («{n} juegos de TinyExt no se incluyen: no está conectado»).
-- **Gather**: per part, sequentially, the existing gather on its `Session` (same `subset_scan`, `resolve_art`, sources). Items are concatenated; the review addresses items by global index and the job maps it to `(part, local)` through `items` ranges. If a part's drive goes offline while gathering, its items that failed to read are marked `location-offline` and are not run; the plan says so.
-- **Run**: parts in order. Each part calls `env.apply(&part.plan, &session.profile, ApplyOptions { root: absolute(session.root), resume_job, … })` exactly as today, so the part's journal has one root. The header gets `group = job.group` and `location = { library_id, root_id }`. Reports merge with the existing `merge_resumed` logic per part, then across parts into one `JobTotalsView`.
+- **Start**: `FillRequest.entry_ids` (global) is partitioned by slot. Entries of offline parts are not planned; their count per location goes into `PlanSummaryView.offline` («{n} juegos de TinyExt no se incluyen: no está conectado»). Each part gets its own `FillSettings` from `settings_for(part.session, req, cfg)` (profiles are fitted per location).
+- **Gather**: per part, sequentially, the existing gather on its `Session` (same `subset_scan`, `resolve_art`, sources). Items are concatenated; the review (`items`, `decide`, `candidate_art`) addresses items by global index and the job maps it to `(part, local)` through `items` ranges; `candidate_art` uses that part's profile. If a part's drive goes offline while gathering, its items that failed to read are marked `location-offline` and are not run; the plan says so.
+- **Run**: parts in order. Before a part starts, its location is resolved again (D32); then it calls `env.apply(&part.plan, &session.profile, ApplyOptions { root: absolute(session.root), resume_job, meta: { group, location }, … })` exactly as today, so the part's journal has one root. The header gets `group = job.group` and `location = { library_id, root_id }`. Reports merge with the existing `merge_resumed` logic per part, then across parts into one `JobTotalsView`.
 - **Pause**: a part that pauses (rate limit, offline network, volume) pauses the whole job; `PauseView` gains `location: Option<{ id, label }>` when the pause is a volume pause. Later parts stay `Pending`.
-- **Resume**: continues the paused part's journal (`resume_job`) and then the pending parts. Refused with `location-offline` while the paused part's drive is offline, and with `location-moved` when it is back at another path (the journal's root is absolute; D32, risk R3).
-- **Skip location** (`skip_fill_location(job, location_id)`): the paused part's remaining items become `NotAttempted` with reason `location-offline`, its journal is left as written (complete for undo purposes: the journal file lives in the job data folder, not on the drive, so closing it writes nothing to the location), and the job resumes with the next part.
+- **Resume**: continues the paused part's journal (`resume_job`) and then the pending parts. Refused with `location-offline` while the paused part's drive is offline **or its root path holds another volume**, and with `location-moved` when it is back at another path (the journal's root is absolute; D32, risk R3).
+- **Skip location** (`skip_fill_location(job, location_id)`): the paused part's remaining items become `NotAttempted` with reason `location-offline`, its journal is left as written (no `Done` line, so it lists as incomplete; undo handles it like any paused journal; the journal file lives in the job data folder, not on the drive, so leaving it writes nothing to the location), and the job resumes with the next part.
 - **Cancel**: as today, per part; every written file stays in its part's journal.
-- `JobView.journal` becomes `journals: Vec<String>` (one per part that wrote), keeping `journal` = the first for older webview code paths until the UI is migrated in the same PR.
+- **Written ids**: `events.written(job.generation, ids)` sends global ids of the generation the job started with. When that generation is no longer the open one (a reconnect refresh happened while the job was paused), the refresh answers `stale-library`; the job's view carries `locations_written: Vec<location id>` and, when the job ends, the webview calls `refresh_location` for each of them so the marks are never left stale (review F10).
+- `JobView.journal` becomes `journals: Vec<String>` (one per part that wrote). Nothing was released, so the old field is removed in the same PR (D24) and the webview reads `journals`.
 
 ### 5.5 Organise and import
 
 - Organise stays one location per run (D30). `LocationView.loose_files` counts each location's loose files; the toolbar's «Organizar {n} sueltos» opens Organizar for the location when only one has loose files, else a menu lists the locations with their counts. The Organise screen shows the location in its title («Organizar sueltos en TinyExt») and its `source`/`target` are that location's path, locked as today.
 - Import (D13–D23 unchanged): the target select lists **online, writable** locations, main first. When the main location is offline, the first writable online location is preselected with a manila note «{principal} no está conectada: se importará en {otra}.»; when none is writable, Import is disabled with the reason (research §5.4: never block everything because the main drive is out).
-- After an apply, a resume or an undo of an organise or import job, only the affected location is rescanned and synced, and a new generation is installed as in D29.
+- After an apply, a resume or an undo of an organise or import job, only the affected location is rescanned and synced (the import hook, through `sync_checked`), and the webview calls `refresh_location` for it on return to the library (D29), instead of reopening the whole library.
 - Organise's own volume pause (`volume-gone`) is unchanged; its import row becomes `paused` (tanda A §9).
 
 ### 5.6 Duplicates across locations
 
 - From the merged view, «Duplicados» opens a **library plan**: `dedupe_plan(target: Library | Folder { root })`. For `Library`, `plan_dedupe` runs per online location on that location's scan, with its own quarantine on its own volume (`<location>/_Duplicados`, or the user's custom quarantine), exactly as a single-root plan.
-- `StoredDedupe` becomes `parts: Vec<StoredDedupePart { location, root, opts, plan, … }>`; the view concatenates groups with global group ids and a `location` per group; keeper, skip-group, skip-system and reset decisions route to their part.
+- `StoredDedupe` becomes `parts: Vec<StoredDedupePart { location, root, opts, plan, … }>`; the view concatenates groups with global group ids and a `location` per group. A global group id is `(part_index << 40) | local_id` (asserted `local_id < 2^40`; stays below 2^53 for the webview). Keeper and skip-group decisions route to their part by id; skip-system applies to every part; `forced_keepers` (absolute paths) route by the part whose root contains them; regroup and reset run per part.
 - Apply runs parts in sequence, one journal each, sharing a `group`; pauses, resume, «Continuar sin {disco}» and cancel follow §5.4. Offline locations are listed under the plan as «No revisada: {disco} no está conectado».
 - Duplicates **between** locations are not detected (D33).
 
@@ -188,9 +198,20 @@ group: Option<String>,
 location: Option<LocationTag { library_id: String, root_id: String }>,
 ```
 
-`JobSummary` gains `group` and `location`. Rules:
+`JobMeta` gains the same two fields (D45). `JobSummary` gains `group` and `location`. New core helpers in `write` (shared by the app and the CLI):
 
-- **Undo last job** (fill only, as today): among not-undone fill journals whose `root` is the absolute path of an online part of the open library, take the newest; if it has a `group`, collect every not-undone journal of that group (any root). If any member's location is not online at its journal root, refuse with `location-offline { volume }` (or `location-moved` if the drive is back at another path). Else `undo_jobs_in_order` newest first, then refresh the touched entries of every affected part.
+```rust
+/// Every not-undone journal of `job`'s group (just `job` when it has none), newest first.
+pub fn group_members(data_dir: &Path, job: &str) -> Result<Vec<JobSummary>, WriteError>;
+/// Checks every member's root is a folder before touching anything, then undoes them newest first.
+pub fn undo_group_with(data_dir: &Path, job: &str, trash: &dyn TrashBackend) -> Result<Vec<UndoReport>, WriteError>;
+```
+
+`undo_journal` refuses **any** journal whose root is not a folder with `WriteError::Denied(root)` (today only organise journals are refused; a fill undo against a pulled card would find every file gone and mark the job undone for nothing; review F5). `prune_jobs_at` counts a group as **one** job of its kind and keeps or deletes all its journals together; `JobKind::Structure` is kept like organise (newest `keep` or younger than 90 days; review F6).
+
+Rules:
+
+- **Undo last job** (fill only, as today): among not-undone fill journals **of the library** (tagged with its `library_id`, or, for untagged tanda A journals, whose `root` is a location's current or last path), take the newest, wherever it is (review F4); if it is untagged and none of these match, fall back to the open folder's root (folder mode, as today). Collect its `group_members`. For each member with a `location` tag, resolve the location: not online, or online at the journal root but `resolver.identity(root)` is not the location's volume id → refuse with `location-offline { volume }`; online at another path → `location-moved`. Else `undo_group_with`, then refresh the touched entries of every affected live part.
 - **History**: rows of one `group` are folded into one row («Relleno de arte» with «2 ubicaciones» as a separate item, figures summed); each row names its location (label from the database by `location.root_id`, else the root path). «Deshacer» on a grouped row behaves like undo last for that group; organise and duplicates rows keep their screens' undo with the later-jobs check, now per group.
 - **Tanda A journals** have neither field: they are matched by `root` path exactly as before.
 - **Extras journals** keep their root = the location and their game folder (`job_game`) unchanged.
@@ -198,7 +219,14 @@ location: Option<LocationTag { library_id: String, root_id: String }>,
 
 ### 5.8 Snapshot sync, made safer (D36)
 
-`sync_from_scan` gains one guard: after the scan, `resolve_root(location)` must still be `Online` at **the same path and volume id** as before the scan, and the location folder must still be readable; else `SyncOutcome::Skipped` with a log line. Combined with tanda A's skip rules (unreadable ROMs folder, scan warning on the root), a drive pulled mid-scan never marks its games missing.
+A new core entry point replaces the three direct `snapshot::sync` calls (`library_db.rs` `sync_from_scan` and `rescan_root`, CLI `sync_root`):
+
+```rust
+pub fn sync_checked(db: &mut LibraryDb, before: &RootStatus, scanned: &ScannedRoot,
+                    r: &dyn VolumeResolver, now: i64) -> Result<SyncOutcome, LibraryDbError>;
+```
+
+After the scan, `resolve_root(location)` must still be `Online` at **the same path and volume id** as `before`, and the location folder must still be readable; else `SyncOutcome::Skipped` with a log line. `ScannedRoot` gains `unread: Vec<String>`: the location-relative folders the scan warned about (I/O on a system folder or below); `sync` never marks missing a game whose `rel_path` sits under one of them. Combined with tanda A's skip rules (unreadable ROMs folder, scan warning on the root), a drive pulled mid-scan, or a system folder that fails to list, never marks its games missing. `snapshot::sync` itself stays public for the tests and for `sync_checked`.
 
 ### 5.9 Every existing job, checked
 
@@ -219,6 +247,7 @@ location: Option<LocationTag { library_id: String, root_id: String }>,
 - **Database**: schema v1 unchanged; `roots` rows are the locations, position 0 is main. No backup or migration step runs.
 - **Settings**: none. Revision defaults stay keyed by absolute root path.
 - **Webview view prefs** (`coverly.views.v1`, keyed by library path): a library view uses the key `library:<id>`; on its first open, the prefs of the main location's path are copied to it once.
+- **Webview keys that assumed one root** (review F21): «Nuevo» (`coverly.seen.v1`, `byRoot`) is kept per **location path**, each entry's `rel_path` filed under its own location's path; the `folder` group key becomes `folder:{location}:{system}:{rel}` so two locations' `PS4/Game` folders are two sections; any map the stores key by `rel_path` alone is keyed by `(location, rel_path)`.
 - **Journals and imports** of tanda A: read as they are (§5.7).
 - **IPC**: renamed in one step (D24); the contract sample and the mock follow.
 
@@ -236,7 +265,7 @@ pub fn os_watcher() -> Box<dyn MountWatcher>;           // kqueue / mountinfo / 
 pub fn fingerprint(mounted: &[MountedVolume]) -> u64;   // mounts + ids, order-free
 ```
 
-- macOS: one `kqueue` with an `EVFILT_FS` filter (`VQ_MOUNT | VQ_UNMOUNT | VQ_DEAD | VQ_NOTRESP`; constants defined locally where `libc` lacks them).
+- macOS: one `kqueue` with an `EVFILT_FS` filter (`libc::EVFILT_FS` exists in the locked `libc 0.2.190`; the `VQ_*` flags do not and are defined locally from `sys/mount.h`: `VQ_NOTRESP = 0x0001`, `VQ_MOUNT = 0x0008`, `VQ_UNMOUNT = 0x0010`, `VQ_DEAD = 0x0020`). Any `EVFILT_FS` event is a wake; the flags are only logged.
 - Linux: `open("/proc/self/mountinfo")` and `poll(POLLPRI | POLLERR)`; re-read on each wake.
 - Windows: `GetLogicalDrives()` every second; a change of the bit mask is an event.
 - Tests use `testing::FakeWatcher` (wake on demand) with `FakeResolver::mount`/`unmount`.
@@ -245,20 +274,21 @@ pub fn fingerprint(mounted: &[MountedVolume]) -> u64;   // mounts + ids, order-f
 
 One thread started with the app:
 
-1. `watcher.wait(5 s)`; on any wake (event, timeout, or the window's focus event forwarded by `lib.rs`), debounce 400 ms.
+1. `watcher.wait(5 s)`; on any wake (event, timeout, the window's `Focused(true)` event forwarded by `lib.rs`, or a nudge from `live_for_write`), debounce 400 ms.
 2. Compute `fingerprint(resolver.mounted())`; if unchanged and this was a timeout, loop.
-3. If a library exists: `db.roots(resolver)` (opened per call, WAL) → each location's state.
-4. Compare with the last states. For each location that **left** `online`: set `gone` on its live part (D28), tell the fill, organise and duplicates managers (`location_gone(root)`: a running part on that root is expected to pause by itself on its next item; the manager makes sure the pause names the drive), and emit. For each location that **became** `online`: emit; the refresh of D29 runs when the webview asks or, if the library view is open, at once (queued behind a gathering or applying job).
+3. If a library exists: resolve each location from a **cached copy of the location rows** (`LibraryDb::root_rows` made public as `location_rows`), re-read only when the library changed (the app's library commands bump a `library_rev` counter) or the fingerprint changed. Opening the database runs `PRAGMA quick_check`, which reads the whole file: it must never run every 5 s (review F12).
+4. Compare with the last states. For each location that **left** `online`: set `gone` on its live part (D28), tell the fill, organise and duplicates managers (`location_gone(root)`: a running part on that root is expected to pause by itself on its next item; the manager makes sure the pause names the drive), and emit. For each location that **became** `online`: emit (the webview asks for the D29 refresh).
 5. Emit `library-locations` `{ generation, locations: LocationView[], changed: [{ id, from, to }] }`. Inicio and the library view update from it.
 
-The monitor never writes to a drive. Its database writes are tanda A's `touch_root` (last path and label of an online location).
+The monitor never writes to a drive. Its only database write is tanda A's `touch_root`, and only when a location resolved at a new path (`refresh_roots` semantics), never per tick. It never holds the session or job locks while it resolves volumes (a hung network mount or an empty Windows card reader may make `mounted()` slow; only the monitor thread waits). It stops with the app (a shutdown flag checked after each wake).
 
 ### 6.3 What the person sees
 
 | Moment | Library view | Inicio | Jobs |
 |---|---|---|---|
 | Drive pulled | its games greyed at once, banner «TinyExt se ha desconectado. Sus 692 juegos siguen aquí, en gris; conéctalo para cambiarlos.» (`aria-live="polite"`) | its location «No conectada» | a running job pauses: «En pausa: TinyExt se ha desconectado. Conéctalo para continuar.» with «Continuar sin TinyExt» and «Cancelar» |
-| Drive back, same path | banner «TinyExt conectado. Actualizando…», then gone; the view refreshes in place | «Conectada» | «Reanudar» enabled (never auto-resumed, Q10) |
+| Drive back, same path | banner «TinyExt conectado. Actualizando…», then gone; the view refreshes in place | «Conectada» | «Reanudar» enabled when the volume identity matches too (never auto-resumed, Q10) |
+| Another drive takes the same mount point (two cards named `NO NAME`) | the location stays «No conectada» (D5 checks the identity) | «No conectada» | resume and undo refused with `location-offline` |
 | Drive back, other mount point | as above (re-associated by UUID, D5) | as above | resume refused with `location-moved`; «Cancelar» keeps what was written |
 | A clone with the same UUID also mounted | location «Hay dos discos iguales: elige cuál» | «Elige cuál» | unchanged |
 
@@ -314,7 +344,7 @@ Reviewed against the generic defaults: no card grid for the two onboarding paths
 │ └──────────────────────────────────────────────────────────────────────────────────────┘ │
 ```
 
-«Añadir ubicación…» opens the native picker; the new location is read once and its systems join the shelf. At 900 × 700 the row puts state and actions under the path, as tanda A.
+«Añadir ubicación…» opens the native picker; the new location is read once and its systems join the shelf. When the picked folder matches an offline or missing location's snapshot (D37), nothing is added: the row of that location shows «Esta carpeta parece {label}. ¿Actualizar su ruta?» with «Actualizar ruta» and «Cancelar». At 900 × 700 the row puts state and actions under the path, as tanda A.
 
 ### 9.3 Library view (merged)
 
@@ -495,6 +525,8 @@ Keys follow `locales/{es,en}/ui.json` (nested; a key is a string or an object, n
 | `errors.location-online` | Esa ubicación ya está conectada en {path}. | That location is already connected at {path}. |
 | `errors.location-mismatch` | Esa carpeta no parece la de antes: faltan la mayoría de sus juegos. | That folder doesn't look like the one before: most of its games are missing. |
 | `errors.structure-exists` | Esa carpeta ya tiene archivos. | That folder already has files. |
+| `errors.location-matches` | Esta carpeta parece {label}. ¿Actualizar su ruta? | This folder looks like {label}. Update its path? |
+| `organize.counts.sameInSource` | Repetidos en esta carpeta: {count} | Repeated in this folder: {count} |
 
 ## 10. Interfaces
 
@@ -503,7 +535,9 @@ Keys follow `locales/{es,en}/ui.json` (nested; a key is a string or an object, n
 - `LibraryView` gains `library?: { id, name }` (replaces `library_root`) and `locations: LocationRef[]` (`index`, `id` or null in folder mode, `label`, `path`, `main`, `state`: `online` | `offline` | `missing` | `ambiguous`, `read_at`, `games`, `loose_files`, `writable`). `offline` (view-level) and `loose_files` (view-level) are removed; the view-level `root` stays for folder mode and is the main location's path in a library.
 - `EntryView` gains `location: number` (index into `locations`).
 - `SystemView` gains `location_dirs?: { location, dir }[]`, sent only when a merged system's folder differs between locations (`dir` = the first's); the webview's `relativeDir` uses the entry's own.
-- `JobView`: `journals: string[]`; `paused.location?: { id, label }`; `plan.offline?: { location, label, entries }[]`.
+- `EntryView.system` is the **merged** system index (D27, `slot.system_map`).
+- `JobView`: `journals: string[]` (replaces `journal`); `paused.location?: { id, label }`; `plan.offline?: { location, label, entries }[]`; `locations_written: string[]` (§5.4).
+- Organise: `OrganizeCounts.same_in_source: number`; `LeftReason` gains `{ kind: 'same-in-source', path, relation }` (D44).
 - `JobHistoryView`: `group?`, `location?: { id, label }`.
 - `DedupePlanView` groups gain `location`; `offline_locations` listed.
 - Event `library-locations`: `{ generation, locations: LocationView[], changed: { id, from, to }[] }`.
@@ -516,7 +550,7 @@ Keys follow `locales/{es,en}/ui.json` (nested; a key is a string or an object, n
 | `probe_library_folder` (new) | `path` | `{ path, games, systems: ShelfSystem[], device_profile? }` (read-only scan, D39) | `not-a-folder`, `unreadable`, `root-invalid { why }` |
 | `create_library` | `name`, `layout`, `location: string` (one, D26) | `LibraryHomeView` | as tanda A |
 | `create_library_structure` (new) | `name`, `layout`, `location`, `systems: string[]` | `LibraryHomeView` + `job` | `structure-exists`, `root-invalid`, `write-denied`, `library-exists` |
-| `add_library_location` (was `add_library_root`) | `path` | `LibraryHomeView` | as tanda A |
+| `add_library_location` (was `add_library_root`) | `path` | `LibraryHomeView` | as tanda A, + `location-matches { id, label }` (D37) |
 | `remove_library_location` | `locationId` | `LibraryHomeView` | `root-has-games` (unchanged rule) |
 | `update_location_path` (was `locate_library_root`) | `locationId`, `path` | `LibraryHomeView` | `location-mismatch`, `location-online`, `root-invalid` |
 | `pick_library_location` (was `pick_library_root`) | `locationId`, `path` | `LibraryHomeView` | as tanda A |
@@ -524,7 +558,7 @@ Keys follow `locales/{es,en}/ui.json` (nested; a key is a string or an object, n
 | `refresh_location` (new) | `generation`, `locationId` | `LibraryView` (new generation, D29) | `location-offline`, `stale-library`, `job-running` |
 | `skip_fill_location` / `skip_dedupe_location` (new) | `job`, `locationId` | `JobView` / `DedupeJobView` | `bad-request` (not paused on that location) |
 | `dedupe_plan` | `target: { library: true } \| { root }`, `req` | `DedupePlanView` | as today |
-| `organize_plan` | `request.only?: string[]` (D42; must be inside `source`) | as today | `bad-request` (path outside source) |
+| `organize_plan` | `request.drop?: number` (a `DropTokens` token, D42); the backend sets `source` to the dropped paths' common folder and `only` to the paths | as today | `bad-request` (unknown or expired token, paths on several volumes are split as in §12) |
 | every `(generation, id)` command | unchanged | unchanged | + `location-offline { volume }` |
 
 The shapes are pinned in `src/ipc/contract.sample.json`. The mock backend gets a library with two locations (`?mockLibrary=two-locations`, default; `none` shows onboarding; `fresh` an empty new library; `corrupt`) and a dev hook `window.__coverlyMock.setLocation(label, 'online' | 'offline')` that emits `library-locations`, for E2E of §6.3.
@@ -544,7 +578,9 @@ coverly organize SOURCE --resume JOB       # an import job now records into the 
 coverly undo --job JOB_ID                  # grouped journals: undoes the whole group (D31), refuses if a drive is out
 ```
 
-- `--root` stays a hidden alias of `--location`; `list`, `add-root` hidden aliases of `locations`, `add-location` (clap `alias`/`visible_alias = false`).
+- `--root` stays a hidden alias of `--location` (`#[arg(long = "location", alias = "root")]`); `list` and `add-root` are hidden aliases of `locations` and `add-location` (`#[command(alias = "…")]`; clap's `alias` is hidden, `visible_alias` would show it).
+- `coverly library add-location` prints «this folder looks like location {label}: run `coverly library update-path {id} DIR`» and exits 2 on `location-matches` (D37).
+- `coverly undo --job JOB` undoes the job's whole group through `undo_group_with`; when a library exists and a member is tagged, it also checks the location's volume identity and refuses as the app does (D31).
 - `locations` prints label, state, path, games, «main» and the last read date; offline locations print the drive to connect.
 - `update-path` prints the old and the new path and the sample figures («197 de 200 archivos encontrados»).
 - `--create-structure` refuses a non-empty existing folder (`structure-exists`), prints the job id for `coverly undo`.
@@ -571,10 +607,18 @@ coverly undo --job JOB_ID                  # grouped journals: undoes the whole 
 | A dropped file is outside the drop's common folder (several volumes) | One import per source folder, the first opened; the rest are listed «Importa {n} más desde {carpeta}». |
 | `update_location_path` on a weak-id location | Same flow as tanda A «Localizar…». |
 | Library database busy (CLI writing) | `library-busy` for writes; the monitor retries on its next tick. |
+| Another drive mounts at the location's old path (two cards `NO NAME`) | Location stays offline (identity differs, D5); jobs, resume and undo refuse it (D31, D32). |
+| A drive comes back with a new UUID (reformatted, cloned) and is added again | `add_library_location` matches it against the offline location's snapshot and answers `location-matches`; the UI offers «Actualizar ruta» (D37). No duplicate games. |
+| A system folder fails to list during a scan | Its games are not marked missing (`ScannedRoot.unread`, D36). |
+| Reconnect refresh while a fill job is paused | The refresh runs (the job keeps its own sessions); after resume, the job's writes refresh by location on its end (§5.4 «Written ids»). |
+| Undo last when the newest fill job is on an unplugged drive | Refused with `location-offline`; never undoes an older job instead (D31). |
+| Pruning while a group spans two journals | The group is kept or pruned whole (D31). |
 
 ## 13. Safety
 
-- **No game is ever lost to a missing drive** (D36): sync re-checks the location after the scan; cleanups refuse offline locations; A.2 adds no automatic removal. Tests pull the fake drive mid-scan and assert no `missing_since` was set.
+- **No game is ever lost to a missing drive** (D36): every sync goes through `sync_checked`, which re-checks the location after the scan and never marks games under an unread folder; cleanups refuse offline locations; A.2 adds no automatic removal. Tests pull the fake drive mid-scan and assert no `missing_since` was set.
+- **No write lands on the wrong card** (D31, D32): resume and undo compare the volume identity at the journal root with the location's, not only the path.
+- **No undo is ever marked done for nothing**: the core refuses any journal whose root is missing (D31).
 - **One root per journal** (D30): the writer, no-clobber, `ensure_within` and undo code are not touched; only two optional header fields are added.
 - **Undo is whole or not at all** for a group (D31).
 - **Copy never writes to the source** (tanda A D14) also for dropped files: `only` narrows the walk and never writes there; the byte-identical source test is extended to a drop import.
@@ -595,8 +639,12 @@ coverly undo --job JOB_ID                  # grouped journals: undoes the whole 
 - Fill across two locations: one job, two journals with one `group`, merged totals; review decision on an item of the second part lands there; offline part excluded with its count; unplug the second location mid-run (fake) → paused with location; «skip» finishes with the first part's writes intact; undo last undoes both journals; undo refused when one location is offline.
 - Duplicates across two locations: two sub-plans, quarantine per location, groups tagged; apply and undo per group.
 - Organise/import into a non-main location; main offline preselection rule; rescan only the affected location.
-- Journal header: `group`/`location` round-trip; older journals parse; `JobKind::Structure` undo removes empty folders, keeps non-empty ones.
-- Monitor: a fake unmount sets `gone` and emits; a fake remount emits and the refresh produces a new generation with the other parts' `Arc`s reused (pointer equality).
+- Journal header: `group`/`location` round-trip; older journals parse; `JobKind::Structure` undo removes empty folders, keeps non-empty ones and never the location folder.
+- Core undo and pruning: a fill journal whose root is gone is refused (`Denied`) and stays not undone; `undo_group_with` refuses the whole group when one root is gone and touches nothing; `prune_jobs_at` keeps both journals of a group or neither.
+- Sync safety: `sync_checked` skips when the location moved or vanished during the scan; games under an `unread` folder keep `missing_since = NULL`; the CLI `library scan` goes through it.
+- `add_library_location` on a folder that matches an offline location's sample → `location-matches`, no row added.
+- Identity: a fake resolver mounting another volume id at the location's path → resume and undo refused with `location-offline`.
+- Monitor: a fake unmount sets `gone` and emits; a fake remount emits and `refresh_location` produces a new generation with the other parts' `Arc`s reused (pointer equality) and new offsets; a refresh racing a full open answers `stale-library`; the monitor opens the database only on a fingerprint change (counted through a test hook).
 - Follow-ups: `coverly organize --resume` of an import job sets the row `done`, counts and snapshot; `SameInSource` produced when the keeper is a pile file, `InLibrary` when it is in the target; older plan JSON with `InLibrary` loads.
 - CLI: `locations`, aliases (`list`, `add-root`, `--root`), `update-path`, `--create-structure` + `coverly undo`, `status --json` shape pinned.
 - `src-tauri/tests/contract.rs` checks the updated contract sample.
@@ -626,6 +674,9 @@ Onboarding «Ya tengo juegos» → summary → create → open library; onboardi
 | R7 | Onboarding copy suggests sources | D43 and a copy test. |
 | R8 | Scanning several locations slows opening | Online locations are scanned in sequence with labelled progress; tanda A measured 176 ms for 7 473 entries cold; offline ones cost a database read. |
 | R9 | Concurrent CLI and app on the library | Unchanged from tanda A (WAL, leases); the monitor only reads and `touch_root`s. |
+| R10 | The monitor costs battery or blocks on a slow mount | Database opened only on change (quick_check is O(file)); resolution on its own thread with no app lock held (§6.2). |
+| R11 | A reformatted drive added twice duplicates every game | `location-matches` guard on add (D37). |
+| R12 | Webview code that keys by `rel_path` alone merges two locations' games | Keys audited and moved to `(location, rel_path)` (§5.10); Vitest with two locations holding the same `rel_path`. |
 
 ## 16. Owner questions (implemented with the safe default, listed in the PR)
 
@@ -651,11 +702,11 @@ Onboarding «Ya tengo juegos» → summary → create → open library; onboardi
 
 The implementation plan (`../plans/2026-12-19-library-a2.md`) splits these into TDD tasks.
 
-1. `docs: spec for library tanda A.2 (locations, merged view, live drives, onboarding)` (this file) and the Q2 resolution in the tanda A spec.
+1. `docs: spec for library tanda A.2 (locations, merged view, live drives, onboarding)` (this file) and the Q2 resolution in the tanda A spec; `docs: adversarial review of the A.2 spec and its implementation plan`.
 2. `feat(core): watch volume mounts with kqueue, mountinfo and the drive mask`
-3. `feat(core): update a location's path with forbidden dirs and refuse online locations`
-4. `feat(core): require online locations for cleanups and re-check before snapshot sync`
-5. `feat(core): group and location fields in journal headers`
+3. `feat(core): update a location's path with forbidden dirs and refuse online locations` (+ `location-matches` on add)
+4. `feat(core): require online locations for cleanups and re-check before snapshot sync` (`sync_checked`, `unread`)
+5. `feat(core): group and location fields in journal headers` (+ `group_members`, `undo_group_with`, refuse missing roots, prune groups whole)
 6. `feat(core): structure jobs that create a library's system folders with undo`
 7. `fix(organize): report duplicates inside the source as same-in-source`
 8. `feat(organize): restrict a survey to dropped paths with only`
@@ -689,3 +740,34 @@ The implementation plan (`../plans/2026-12-19-library-a2.md`) splits these into 
 - **Scope**: §3.2 items listed as non-goals, including «Hacer principal» (D25); art model untouched.
 - **Ambiguities resolved**: which jobs span (fill, duplicates) and which stay per location (organise, import, extras, drawer); undo of a group with an offline member (refused whole); what «Actualizar ruta» accepts (offline/missing, 80 %); what the onboarding writes (folders only, journaled); where dropped files go (import review, copy).
 - **Adversarial pass**: `locate_root` used default forbidden dirs (fixed by D37); a sync after a mid-scan unplug could mark games missing (D36 re-check); paused jobs vs reconnect refresh (D29, R5); version-group collisions across locations (D34); absolute journal roots after a remount (R3, Q11).
+
+## 21. Stage 2: adversarial review (2026-12-19)
+
+Every file, type and function named in §3 and §19 was checked against `main` at `859e05d1`. Confirmed as written: `Session { generation, root, root_canon, profile, systems, entries }`; 45 `generation: u64` IPC arguments and 26 direct `session.entries[…]` indexings; `open_library_root` + `snapshot_view` with no session offline; `locate_root` calling `check_folder` with `ForbiddenDirs::default()`; `Ctx::volume_gone` (fill), `PauseKind::Volume` (organise `pause_as`), `ItemErrorKind::VolumeGone` (dedupe); `LeftReason::InLibrary` set in `duplicates_step` for keepers that are pile files; the CLI `organize --resume` path (`resume_organize` then `finish`) never touching the library; `libc::EVFILT_FS` present, `VQ_*` absent; `src/lib/grouping.ts`, `ERROR_CODES`, `locales/{es,en}/ui.json`, `coverly.views.v1`, `?mockLibrary=`. Findings, all fixed above:
+
+| # | Finding | Fixed in |
+|---|---|---|
+| F1 | Reusing parts across generations (D29) while `Part` held its offset and `Session` held a generation: offsets shift after a rescan and the reused `Session.generation` would be stale. | D27, §5.2 (`Slot` holds offset, length, system map; `Session.generation` removed) |
+| F2 | Merged systems need entries' `system` index remapped; not specified. | §5.2, §10.1 |
+| F3 | The sync guard was only in the app's `sync_from_scan`; `rescan_root` (import/undo hook) and the CLI `sync_root` call `snapshot::sync` directly. A system folder that fails to list marked all its games missing. | D36, §5.8 (`sync_checked`, `unread`) |
+| F4 | «Undo last» skipped journals on offline locations and would undo an older job instead: out of order, the silent skip D31 itself forbids. | D31, §5.7 |
+| F5 | Core `undo_journal` only refuses a missing root for organise journals: a fill undo against a pulled card marks the job undone for nothing; the CLI has no app guard. Two cards with the same name mount at the same path: path checks alone would undo/resume against the wrong card. | D31, D32, §5.4, §5.7, §11 |
+| F6 | `prune_jobs_at` counts journals: it could delete one journal of a group, leaving a half-undoable job; `JobKind::Structure` needs a prune rule. | D31, §5.7 |
+| F7 | Group undo existed only in the app; `coverly undo --job` would undo one location of a group. | §5.7 (`group_members`, `undo_group_with`), §11 |
+| F8 | Only fill parts were said to carry `location`; drawer, Extras, organise, dedupe and structure journals did not. | D45 |
+| F9 | A part that starts minutes after the job (sequential parts) could start on a drive pulled meanwhile with no check before its first item's network work. | D32, §5.4 |
+| F10 | After a reconnect refresh, a resumed job's `written` ids belong to an old generation and are dropped: marks left stale. | §5.4 «Written ids», §10.1 |
+| F11 | «Refresh at once if the library view is open» needs the backend to know the webview's screen; concurrent refresh vs full open had no install rule. | D29 (webview-driven, compare-and-swap) |
+| F12 | The monitor would open the database every 5 s; `LibraryDb::open` runs `PRAGMA quick_check` (reads the whole file). | §6.2 (cached rows), R10 |
+| F13 | Up to 5 s (Windows without an event: up to the poll) between an unplug and `gone`: writes in that window hit I/O errors mid-way. | D28, §5.2 (`live_for_write`) |
+| F14 | A drive with a new UUID (reformatted, cloned) added again as a location duplicated every game: the Playnite failure the research warns about. | D37, §9.2, §10.2, §11 |
+| F15 | Drops sent webview path strings (the app already has native `DropTokens`); `only` without companions would import a `.cue` without its tracks. | D42, §10.2 |
+| F16 | Undoing the structure job removed the main location folder too, leaving the library pointing at nothing; the create order and rollback were not stated. | D40 |
+| F17 | Statting `~/Documents/ROMs` while showing the proposal raises the macOS privacy prompt before any deliberate action. | D41 |
+| F18 | The organise totals «Ya en tu biblioteca: {n}» also counted pile copies. | D44, §10.1 |
+| F19 | The clap alias wording was wrong (`visible_alias = false` does not exist). | §11 |
+| F20 | Dedupe group ids collide across parts; the encoding and the routing of skip-system, forced keepers and regroup were unstated. | §5.6 |
+| F21 | Webview keys by `rel_path` alone («Nuevo», folder sections) merge two locations' identical paths. | §5.10, R12 |
+| F22 | Per-part fill settings and the review's candidate image need the part's fitted profile. | §5.4 |
+
+Checked and kept: the research §5 recommendation (one library, merged view, star main location, offline greyed with the drive's name, never purge, UUID + relative path, «Actualizar ruta» whole, onboarding's two paths, no download sites) and the TODO decision of 2026-12-18 are each covered by a decision (D24–D45); §3.2 items stay non-goals.
