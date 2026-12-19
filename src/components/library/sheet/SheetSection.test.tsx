@@ -120,6 +120,11 @@ describe('SheetSection (tanda B §8.2)', () => {
     await user.clear(min);
     await user.type(min, '3{Escape}');
     expect(row(sec, 'players').textContent).toBe(before);
+    expect(
+      within(row(sec, 'players')).getByRole('button', {
+        name: 'Editar Jugadores',
+      }),
+    ).toHaveFocus();
   });
 
   it('refuses a value Rust would refuse, before sending it', async () => {

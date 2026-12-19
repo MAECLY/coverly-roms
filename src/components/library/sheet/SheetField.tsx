@@ -1,5 +1,5 @@
 import { Pencil, Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n/useT';
@@ -34,6 +34,13 @@ export function SheetField({
   const labelOf = useFieldLabel();
   const textOf = useFieldText();
   const [editing, setEditing] = useState(false);
+  const pencil = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  // Saving or cancelling hands the focus back to «Editar».
+  useEffect(() => {
+    if (wasEditing.current && !editing) pencil.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   const [open, setOpen] = useState(false);
   const label = labelOf(field);
   const behind = field.edited ? sourceBehind(field) : null;
@@ -104,6 +111,7 @@ export function SheetField({
             <>
               <Tip content={t('sheet.edit', { field: label })}>
                 <Button
+                  ref={pencil}
                   variant="ghost"
                   size="icon-sm"
                   className="sheet-row__action"
