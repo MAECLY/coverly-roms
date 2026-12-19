@@ -750,6 +750,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       noteTroubles: (troubles, answered) =>
         settings.noteTroubles(troubles, answered),
       organizing: () => organize.isApplying() || dedupe.isDedupeApplying(),
+      locationOnline: (id) => {
+        const state = libraryDb.locationState(id);
+        return state === undefined || state === 'online';
+      },
     },
     {
       pauseAfter: opts.pauseAfter === undefined ? 25 : opts.pauseAfter,
@@ -909,6 +913,15 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         current = null;
         return generation;
       },
+      // Like Rust's session: the open library is the merged view of every
+      // location, its states following the monitor.
+      install(view) {
+        if (view.generation === generation) current = view;
+      },
+      locationsChanged(gen, locations) {
+        if (current && current.generation === gen)
+          current = { ...current, locations };
+      },
     },
     opts.library ?? readMockLibrary(),
   );
@@ -927,6 +940,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ...organize.history(),
         ...dedupe.dedupeHistory(),
         ...extras.extrasHistory(),
+        ...libraryDb.structureJobs().map((x) => ({
+          job: x.job,
+          root: x.root,
+          created_at: new Date(x.created_at * 1000)
+            .toISOString()
+            .replace(/\.\d{3}Z$/, 'Z'),
+          entries: x.entries,
+          complete: true,
+          undone: x.undone,
+          kind: 'structure' as const,
+          undoable: true,
+        })),
       ];
       return all.sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
@@ -967,6 +992,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     createLibraryStructure: libraryDb.createLibraryStructure,
     addLibraryLocation: libraryDb.addLibraryLocation,
     updateLocationPath: libraryDb.updateLocationPath,
+    checkLocationPath: libraryDb.checkLocationPath,
+    undoLibraryStructure: libraryDb.undoLibraryStructure,
     defaultFreshLocation: libraryDb.defaultFreshLocation,
     libraryBackups: libraryDb.libraryBackups,
     restoreLibraryBackup: libraryDb.restoreLibraryBackup,

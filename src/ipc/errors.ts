@@ -73,7 +73,6 @@ export const ERROR_CODES = [
   'location-mismatch',
   'location-matches',
   'structure-exists',
-  'mixed-locations',
   'unknown',
 ] as const;
 

@@ -13,6 +13,8 @@ import {
   type LibraryBackup,
   type LibraryHome,
   type LibraryRoot,
+  type PathCheck,
+  type StructureUndo,
   CREDENTIAL_KEYS,
   EXTRAS_CATEGORIES,
   KEY_CHECKS,
@@ -319,7 +321,9 @@ const JOB_KEYS = [
   'plan',
   'decided',
   'skipped',
-  'journal',
+  'journals',
+  'locations',
+  'locations_written',
   'result',
   'error',
 ] as const;
@@ -386,6 +390,8 @@ const HISTORY_KEYS = [
   'kind',
   'undoable',
   'game',
+  'group',
+  'location',
 ] as const;
 const UPDATE_OFFER_KEYS = ['version', 'notes', 'date'] as const;
 const UPDATE_PROGRESS_KEYS = ['downloaded', 'total'] as const;
@@ -408,7 +414,17 @@ const PROBE_KEYS = [
   'broad_root',
   'truncated',
 ] as const;
-const PLAN_VIEW_KEYS = ['plan_id', 'plan'] as const;
+const PLAN_VIEW_KEYS = ['plan_id', 'plan', 'drop_rest'] as const;
+const PATH_CHECK_KEYS = [
+  'found',
+  'sampled',
+  'accepted',
+  'old_path',
+  'new_path',
+  'same_volume',
+  'volume_label',
+] as const;
+const STRUCTURE_UNDO_KEYS = ['removed', 'kept'] as const;
 const PLAN_KEYS = [
   'source_root',
   'target_root',
@@ -651,6 +667,7 @@ const ORGANIZE_REQUEST_KEYS = [
   'game_folders',
   'emulators',
   'import',
+  'drop',
 ] as const;
 const LIBRARY_HOME_KEYS = [
   'library',
@@ -895,8 +912,26 @@ const checks: [string, readonly string[], object][] = [
   [
     'JobHistoryItem',
     HISTORY_KEYS satisfies AllKeys<JobHistoryItem, typeof HISTORY_KEYS>,
-    // An Extras job names its game; other jobs leave `game` out.
-    sample.history_item_extras,
+    // An Extras job names its game; other jobs leave `game` out. A job
+    // of a library location names its group and location.
+    {
+      ...sample.history_item_extras,
+      group: sample.history_item.group,
+      location: sample.history_item.location,
+    },
+  ],
+  [
+    'PathCheck',
+    PATH_CHECK_KEYS satisfies AllKeys<PathCheck, typeof PATH_CHECK_KEYS>,
+    sample.path_check,
+  ],
+  [
+    'StructureUndo',
+    STRUCTURE_UNDO_KEYS satisfies AllKeys<
+      StructureUndo,
+      typeof STRUCTURE_UNDO_KEYS
+    >,
+    sample.structure_undo,
   ],
   [
     'UpdateOffer',
@@ -1163,6 +1198,7 @@ const checks: [string, readonly string[], object][] = [
     {
       ...requests.organize_request,
       import: requests.organize_request_import.import,
+      drop: requests.organize_request_drop.drop,
     },
   ],
   [
@@ -1284,7 +1320,20 @@ describe('wire contract', () => {
   });
 
   it('job payloads use the Rust spellings', () => {
-    expect(sample.job_view.paused.kind).toBe('rate-limit');
+    // A fill across locations paused because a drive left names it
+    // (library A.2 D56).
+    expect(sample.job_view.paused.kind).toBe('volume');
+    expect(sample.job_view.paused.location).toEqual({
+      id: 'loc-tiny',
+      label: 'TinyExt',
+    });
+    expect(sample.job_view.locations.map((l) => l.state)).toEqual([
+      'done',
+      'paused',
+    ]);
+    expect(sample.job_view.plan.offline).toEqual([
+      { id: 'loc-card', label: 'CARD', entries: 12 },
+    ]);
     expect(sample.job_item.decision).toEqual({ choice: 'pick', candidate: 0 });
     expect(sample.job_item.outcome.error).toBe('write-denied');
     expect(sample.item_error_kinds).toEqual([

@@ -12,7 +12,9 @@ import { viewOffline } from '@/lib/locations';
 
 const NOW = 1_766_052_000;
 
-function backend(library: 'none' | 'two-roots' | 'corrupt') {
+function backend(
+  library: 'none' | 'two-roots' | 'two-locations' | 'fresh' | 'corrupt',
+) {
   return createMockBackend({ delayMs: 0, now: NOW, storage: null, library });
 }
 
@@ -172,5 +174,82 @@ describe('the merged library (library A.2)', () => {
     const b = backend('two-roots');
     const err = await rejection(b.addLibraryLocation(MOCK_LIBRARY_ARCADE));
     expect(err.code).toBe('location-matches');
+  });
+});
+
+describe('mock library A.2 part 2', () => {
+  it('check_location_path_mock_accepts_and_refuses_online', async () => {
+    const b = backend('two-roots');
+    const ok = await b.checkLocationPath(
+      'root-arcade',
+      '/Volumes/NO NAME/Arcade',
+    );
+    expect(ok).toMatchObject({
+      accepted: true,
+      same_volume: false,
+      volume_label: 'NO NAME',
+      old_path: MOCK_LIBRARY_ARCADE,
+    });
+    const low = await b.checkLocationPath(
+      'root-arcade',
+      '/Volumes/TinyExt/Other',
+    );
+    expect(low).toMatchObject({ accepted: false, found: 0, same_volume: true });
+    const err = await rejection(
+      b.checkLocationPath('root-main', '/Users/demo/X'),
+    );
+    expect(err.code).toBe('location-online');
+    // Nothing changed.
+    const home = await b.libraryHome();
+    expect(home.roots.find((r) => r.id === 'root-arcade')?.state).toBe(
+      'offline',
+    );
+  });
+
+  it('fresh lists its empty system folders', async () => {
+    const b = createMockBackend({
+      delayMs: 0,
+      now: NOW,
+      storage: null,
+      library: 'fresh',
+    });
+    const view = await b.openMyLibrary();
+    expect(view.entries).toEqual([]);
+    expect(view.systems.map((s) => [s.folder, s.roms])).toEqual([
+      ['SFC', 0],
+      ['GBA', 0],
+      ['PS4', 0],
+    ]);
+  });
+
+  it('a structure job is in the history and undoes once', async () => {
+    const b = backend('none');
+    const made = await b.createLibraryStructure(
+      'Mi biblioteca',
+      'coverly-library',
+      '/Users/me/Documents/ROMs',
+      ['snes', 'ps4'],
+    );
+    const row = (await b.jobHistory()).find((h) => h.job === made.job);
+    expect(row).toMatchObject({ kind: 'structure', entries: 2, undone: false });
+    expect(await b.undoLibraryStructure(made.job)).toEqual({
+      removed: 2,
+      kept: 0,
+    });
+    const err = await rejection(b.undoLibraryStructure(made.job));
+    expect(err.code).toBe('bad-request');
+  });
+
+  it('a structure in the library folder with games is refused', async () => {
+    const b = backend('none');
+    const err = await rejection(
+      b.createLibraryStructure(
+        'Mi biblioteca',
+        'coverly-library',
+        MOCK_LIBRARY_HOME,
+        ['snes'],
+      ),
+    );
+    expect(err.code).toBe('structure-exists');
   });
 });

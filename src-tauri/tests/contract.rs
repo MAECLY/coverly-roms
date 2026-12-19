@@ -3359,4 +3359,10 @@ fn rust_reads_the_shared_import_request() {
         import.mode,
         Some(coverly_core::organize::TransferMode::Copy)
     );
+    assert_eq!(import.drop, None);
+    // A drop on an empty system (library A.2 D52) names its drop token.
+    let drop: OrganizeRequest =
+        serde_json::from_value(req["organize_request_drop"].clone()).unwrap();
+    assert_eq!(drop.drop, Some(7));
+    assert_eq!(drop.import.unwrap().root_id, "6f1c");
 }

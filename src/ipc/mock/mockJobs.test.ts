@@ -130,13 +130,13 @@ describe('mock fill jobs', () => {
       kind: 'rate-limit',
       detail: MOCK_PAUSE_DETAIL,
     });
-    expect(p.journal).not.toBeNull();
+    expect(p.journals).toHaveLength(1);
     await expect(b.undoLastJob(view.generation)).rejects.toMatchObject({
       code: 'job-running',
     });
     const done = next(b, 'done');
     await b.resumeFill(v.id);
-    expect((await done).journal).toBe(p.journal);
+    expect((await done).journals).toEqual(p.journals);
     expect(await b.jobHistory()).toHaveLength(1);
   });
 
@@ -584,5 +584,140 @@ describe('mock art gallery (art slots)', () => {
     ).rejects.toMatchObject({ code: 'bad-request' });
     const [back] = await b.clearEntryChoice(view.generation, e.id, 'icon');
     expect(back!.art.icon).toBeUndefined();
+  });
+});
+
+describe('mock fill jobs across locations (library A.2)', () => {
+  async function twoLocations() {
+    const b = createMockBackend({
+      delayMs: 0,
+      now: FIXTURE_NOW,
+      pauseAfter: null,
+      storage: null,
+      library: 'two-locations',
+    });
+    const view = await b.openMyLibrary();
+    return { b, view };
+  }
+  const tinyIds = (view: { entries: { id: number; location?: number }[] }) =>
+    view.entries.filter((e) => e.location === 1).map((e) => e.id);
+
+  it('two_location_fill_has_two_parts_and_journals', async () => {
+    const { b, view } = await twoLocations();
+    expect(view.locations.map((l) => l.label)).toEqual([
+      'Macintosh HD',
+      'TinyExt',
+    ]);
+    const mainId = view.entries.find(
+      (e) => e.location === 0 && e.art.cover === 'missing',
+    )!.id;
+    const ids = [mainId, ...tinyIds(view)];
+    const v = await planned(b, view.generation, { ...REQUEST, entry_ids: ids });
+    expect(v.locations.map((l) => [l.label, l.state])).toEqual([
+      ['Macintosh HD', 'pending'],
+      ['TinyExt', 'pending'],
+    ]);
+    expect(v.plan?.offline).toEqual([]);
+    const done = next(b, 'done');
+    await b.runFill(v.id);
+    const d = await done;
+    expect(d.locations.map((l) => l.state)).toEqual(['done', 'done']);
+    expect(d.journals).toHaveLength(2);
+    const history = await b.jobHistory();
+    const rows = history.filter((h) => d.journals.includes(h.job));
+    expect(new Set(rows.map((r) => r.group)).size).toBe(1);
+    expect(rows.map((r) => r.location?.label).sort()).toEqual([
+      'Macintosh HD',
+      'TinyExt',
+    ]);
+    // Undo last takes both parts back.
+    const undo = await b.undoLastJob(view.generation);
+    expect(undo.removed).toBeGreaterThanOrEqual(2);
+    expect((await b.jobHistory()).filter((h) => h.undone)).toHaveLength(2);
+  });
+
+  it('set_location_offline_pauses_with_location', async () => {
+    const { b, view } = await twoLocations();
+    const v = await planned(b, view.generation, {
+      ...REQUEST,
+      entry_ids: tinyIds(view),
+    });
+    const paused = next(b, 'paused');
+    const w = window as unknown as {
+      __coverlyMock: {
+        setLocation(l: string, s: 'online' | 'offline'): void;
+      };
+    };
+    w.__coverlyMock.setLocation('TinyExt', 'offline');
+    await b.runFill(v.id);
+    const p = await paused;
+    expect(p.paused).toMatchObject({
+      kind: 'volume',
+      location: { id: 'root-arcade', label: 'TinyExt' },
+    });
+    expect(p.locations[0]!.state).toBe('paused');
+    await expect(b.resumeFill(v.id)).rejects.toMatchObject({
+      code: 'location-offline',
+    });
+    w.__coverlyMock.setLocation('TinyExt', 'online');
+    const done = next(b, 'done');
+    await b.resumeFill(v.id);
+    expect((await done).locations[0]!.state).toBe('done');
+  });
+
+  it('skip_location_continues', async () => {
+    const { b, view } = await twoLocations();
+    const mainIds = view.entries
+      .filter((e) => e.location === 0 && e.art.cover === 'missing')
+      .slice(0, 5)
+      .map((e) => e.id);
+    const v = await planned(b, view.generation, {
+      ...REQUEST,
+      entry_ids: [...tinyIds(view), ...mainIds],
+    });
+    // A part on TinyExt pauses as it starts; the main one goes on.
+    const w = window as unknown as {
+      __coverlyMock: {
+        setLocation(l: string, s: 'online' | 'offline'): void;
+      };
+    };
+    const paused = next(b, 'paused');
+    await expect(b.skipFillLocation(v.id)).rejects.toMatchObject({
+      code: 'bad-request',
+    });
+    w.__coverlyMock.setLocation('TinyExt', 'offline');
+    await b.runFill(v.id);
+    await paused;
+    const done = next(b, 'done');
+    await b.skipFillLocation(v.id);
+    const d = await done;
+    expect(d.locations.map((l) => l.state)).toEqual(['done', 'skipped']);
+    expect(d.journals).toHaveLength(1);
+    w.__coverlyMock.setLocation('TinyExt', 'online');
+  });
+
+  it('an offline location is left out of the plan and named', async () => {
+    const b = createMockBackend({
+      delayMs: 0,
+      now: FIXTURE_NOW,
+      pauseAfter: null,
+      storage: null,
+      library: 'two-roots',
+    });
+    const view = await b.openMyLibrary();
+    const v = await planned(b, view.generation, {
+      ...REQUEST,
+      entry_ids: [
+        view.entries.find((e) => e.location === 0)!.id,
+        ...tinyIds(view),
+      ],
+    });
+    expect(v.plan?.offline).toEqual([
+      { id: 'root-arcade', label: 'TinyExt', entries: 3 },
+    ]);
+    expect(v.locations).toHaveLength(1);
+    await expect(
+      b.startFill(view.generation, { ...REQUEST, entry_ids: tinyIds(view) }),
+    ).rejects.toMatchObject({ code: 'location-offline', detail: 'TinyExt' });
   });
 });
