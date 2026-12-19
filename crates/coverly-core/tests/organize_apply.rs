@@ -471,7 +471,6 @@ mod plans {
     use coverly_core::cache::Cache;
     use coverly_core::identify::overrides::{remember_manual, Overrides, OVERRIDES_FILE};
     use coverly_core::identify::sniff::fixtures as fx;
-    #[cfg(unix)]
     use coverly_core::jobs::ItemErrorKind;
     use coverly_core::organize::apply::{last_apply_dir_reads, set_free_space_override};
     use coverly_core::organize::{
@@ -480,7 +479,6 @@ mod plans {
         OrganizePlan, OrganizeProgress, OrganizeReport, SkipReason, TransferMode,
     };
     use coverly_core::profiles::{builtin_profiles, Profile};
-    #[cfg(unix)]
     use coverly_core::progress::PauseKind;
     use coverly_core::systems::SystemDb;
     use coverly_core::write::trash::FakeTrash;
@@ -562,6 +560,7 @@ mod plans {
         cancel: &AtomicBool,
     ) -> Result<OrganizeReport, ApplyError> {
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
@@ -579,6 +578,7 @@ mod plans {
 
     fn resume(job: &str, data: &Path) -> OrganizeReport {
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
@@ -1172,6 +1172,51 @@ mod plans {
         assert_eq!(tree(&pile), set(&["A.gba", "B.gb", "C.gb", "D.gb"]));
     }
 
+    static LOST_AFTER_FIRST: AtomicBool = AtomicBool::new(false);
+
+    fn lose_on_first_rename(stage: CopyStage, _: &Path) -> Option<io::Error> {
+        if stage == CopyStage::Rename {
+            LOST_AFTER_FIRST.store(true, Ordering::SeqCst);
+        }
+        None
+    }
+
+    #[test]
+    fn volume_lost_pauses_between_items() {
+        let world = World::new();
+        let (_tmp, pile, data, plan) = three_gb(&world);
+        set_copy_fault(Some(lose_on_first_rename));
+        let env = ApplyEnv {
+            volume_lost: Some(&LOST_AFTER_FIRST),
+            tag: Default::default(),
+            overrides_dir: None,
+            data_dir: &data,
+            progress: &|_| {},
+            cancel: &AtomicBool::new(false),
+            trash: &FakeTrash::unavailable("no-trash"),
+            tools: Some(&[]),
+        };
+        let report = apply_organize(&plan, &env).unwrap();
+        set_copy_fault(None);
+        assert_eq!(report.moved, 1, "{report:?}");
+        assert_eq!(report.paused, Some(PauseKind::Volume), "{report:?}");
+        assert_eq!(report.pause_reason, Some(ItemErrorKind::VolumeGone));
+        let mut rest: Vec<usize> = ["B.gb", "C.gb", "D.gb"]
+            .iter()
+            .map(|n| id_of(&plan, n))
+            .collect();
+        rest.sort_unstable();
+        let mut resumable = report.resumable_items.clone();
+        resumable.sort_unstable();
+        assert_eq!(resumable, rest);
+        // The drive is back: resume finishes into the same journal.
+        let job = report.job.clone().unwrap();
+        let done = resume(&job, &data);
+        assert!(done.paused.is_none(), "{done:?}");
+        assert!(pile.join("ROMS/GBA/A.gba").exists());
+        assert!(!pile.join("B.gb").exists());
+    }
+
     #[test]
     fn apply_uses_a_directory_index() {
         let (_tmp, pile, data) = pile();
@@ -1186,6 +1231,7 @@ mod plans {
         let listings = twin_listings();
         let seen: std::sync::Mutex<Vec<OrganizeProgress>> = std::sync::Mutex::new(Vec::new());
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: &data,
@@ -1295,6 +1341,7 @@ mod plans {
         );
         c.save(&path).unwrap();
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: Some(&app),
             data_dir: &data,
@@ -1317,6 +1364,7 @@ mod plans {
     fn resume_of_a_job_without_a_plan_fails() {
         let (_tmp, _pile, data) = pile();
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: &data,
@@ -1416,6 +1464,7 @@ mod set_aside {
 
     fn apply_with(plan: &OrganizePlan, data: &Path, trash: &dyn TrashBackend) -> OrganizeReport {
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: data,
@@ -1709,6 +1758,7 @@ mod set_aside {
         let job = report.job.clone().unwrap();
 
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: &data,
@@ -1805,6 +1855,7 @@ mod set_aside_companion_resume {
         let plan = plan_organize(&pile, &opts, &env, &|_| {}, &AtomicBool::new(false)).unwrap();
         let trash = FakeTrash::unavailable("no-trash");
         let apply_env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: &data,

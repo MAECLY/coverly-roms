@@ -778,3 +778,83 @@ fn a_one_shot_apply_that_writes_nothing_leaves_no_job() {
     assert!(r.job_id.is_some());
     assert_eq!(list_jobs(w.data.path()).unwrap().len(), 1);
 }
+
+// ── The app told us the drive left (A.2 D56) ─────────────────────────
+
+fn wanted_items(p: &Plan) -> Vec<usize> {
+    p.items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| !matches!(i.action, PlanAction::None { .. }))
+        .map(|(n, _)| n)
+        .collect()
+}
+
+#[test]
+fn volume_lost_pauses_before_any_write() {
+    let w = world();
+    let p = plan(&w);
+    let flag = std::sync::Arc::new(AtomicBool::new(true));
+    let r = apply(
+        &w,
+        &p,
+        &ApplyOptions {
+            volume_lost: Some(flag),
+            ..ApplyOptions::default()
+        },
+        false,
+    );
+    assert_eq!(r.pause_kind, Some(PauseKind::Volume), "{r:?}");
+    assert!(
+        r.paused.as_deref().unwrap_or("").contains("disconnected"),
+        "{r:?}"
+    );
+    assert_eq!(r.resumable_items(), wanted_items(&p));
+    assert!(!img(&w, "001 Golden Sun").exists());
+    // The journal is there to resume into, with nothing written yet.
+    let jobs = list_jobs(w.data.path()).unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(Some(jobs[0].job.clone()), r.job_id);
+    assert_eq!(jobs[0].entries, 0, "{jobs:?}");
+}
+
+/// Sets the flag when the second apply item begins.
+struct LoseOnSecond(std::sync::Arc<AtomicBool>);
+
+impl coverly_core::progress::ProgressSink for LoseOnSecond {
+    fn event(&self, e: coverly_core::progress::ProgressEvent) {
+        if let coverly_core::progress::ProgressEvent::Item { done: 1, .. } = e {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+#[test]
+fn volume_lost_set_mid_run_stops_after_current_item() {
+    let w = world();
+    let p = plan(&w);
+    let flag = std::sync::Arc::new(AtomicBool::new(false));
+    let src = libretro(&w);
+    let sources: Vec<&dyn ArtSource> = vec![&src];
+    let store = ArtStore::new(w.cache_dir.path(), &w.cache);
+    let r = apply_plan(
+        &p,
+        &common::profile("anbernic-stock"),
+        &sources,
+        &store,
+        w.data.path(),
+        &ApplyOptions {
+            concurrency: 1,
+            volume_lost: Some(flag.clone()),
+            ..ApplyOptions::default()
+        },
+        &LoseOnSecond(flag),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(r.pause_kind, Some(PauseKind::Volume), "{r:?}");
+    let wanted = wanted_items(&p);
+    let attempted = wanted.len() - r.resumable_items().len();
+    assert_eq!(attempted, 1, "{r:?}");
+    assert_eq!(r.resumable_items(), wanted[1..].to_vec());
+}

@@ -72,6 +72,7 @@ fn apply_in(plan: &OrganizePlan, data: &Path) -> OrganizeReport {
     apply_organize(
         plan,
         &ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: data,

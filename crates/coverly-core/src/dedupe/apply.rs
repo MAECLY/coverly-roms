@@ -167,6 +167,10 @@ pub struct DedupeApplyEnv<'a> {
     /// The job group and library location the journal is tagged with
     /// (library A.2 D45); ignored when resuming.
     pub tag: crate::write::JournalTag,
+    /// Set by the app when the drive of the plan's root or quarantine left
+    /// (A.2 D56): checked between groups, after `cancel`; pauses as
+    /// `VolumeGone`.
+    pub volume_lost: Option<&'a AtomicBool>,
 }
 
 /// Applies `plan` with `decisions`: the extras of every acting group go to
@@ -811,6 +815,20 @@ impl<'a> Run<'a> {
                     });
                     report.resumable.push((group, member));
                 }
+                stopped = true;
+                break;
+            }
+            if self
+                .env
+                .volume_lost
+                .is_some_and(|f| f.load(Ordering::SeqCst))
+            {
+                pause_all(
+                    self.plan,
+                    &works[at..],
+                    &mut report,
+                    ItemErrorKind::VolumeGone,
+                );
                 stopped = true;
                 break;
             }

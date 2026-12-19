@@ -903,6 +903,7 @@ mod apply_phases {
         progress: &(dyn Fn(OrganizeProgress) + Sync),
     ) -> OrganizeReport {
         let env = ApplyEnv {
+            volume_lost: None,
             tag: Default::default(),
             overrides_dir: None,
             data_dir: &env.data,
@@ -1806,6 +1807,7 @@ mod apply_phases {
         let result = apply_organize(
             &plan_of(&env, vec![item], TransferMode::Move),
             &ApplyEnv {
+                volume_lost: None,
                 tag: Default::default(),
                 overrides_dir: None,
                 data_dir: &env.data,

@@ -201,6 +201,7 @@ fn apply_killed(
 ) -> OrganizeReport {
     let progress = |_| {};
     let aenv = ApplyEnv {
+        volume_lost: None,
         tag: Default::default(),
         overrides_dir: None,
         data_dir: &env.data,
@@ -228,6 +229,7 @@ fn resume_with(
     progress: &(dyn Fn(OrganizeProgress) + Sync),
 ) -> OrganizeReport {
     let aenv = ApplyEnv {
+        volume_lost: None,
         tag: Default::default(),
         overrides_dir: None,
         data_dir: &env.data,
@@ -799,6 +801,7 @@ fn resume_of_a_same_volume_extraction_checks_only_what_is_left() {
     set_cluster_size_override(Some(1));
     set_free_space_override(Some(|_| Some(FREE_LEFT.load(Ordering::Relaxed))));
     let aenv = ApplyEnv {
+        volume_lost: None,
         tag: Default::default(),
         overrides_dir: None,
         data_dir: &env.data,

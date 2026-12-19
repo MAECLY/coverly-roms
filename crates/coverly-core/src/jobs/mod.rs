@@ -119,6 +119,10 @@ pub struct ApplyOptions {
     /// The job group and library location a new journal is tagged with
     /// (library A.2 D45); ignored when resuming (the header stays).
     pub tag: crate::write::JournalTag,
+    /// Set by the app when the location's drive left (A.2 D56): the job
+    /// pauses as `Volume` before the next item, without waiting for a
+    /// failed write.
+    pub volume_lost: Option<std::sync::Arc<AtomicBool>>,
 }
 
 impl Default for ApplyOptions {
@@ -139,6 +143,7 @@ impl Default for ApplyOptions {
             cache_max_bytes: None,
             clean_apple_double: false,
             tag: crate::write::JournalTag::default(),
+            volume_lost: None,
         }
     }
 }
@@ -631,6 +636,21 @@ impl Ctx<'_, '_> {
     /// Pauses the job when the library root is gone or unreachable (an
     /// ejected volume, spec §10).
     fn volume_gone(&self) -> bool {
+        if self
+            .opts
+            .volume_lost
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::SeqCst))
+        {
+            self.pause(
+                format!(
+                    "the location's drive was disconnected: {}",
+                    self.root.display()
+                ),
+                PauseKind::Volume,
+            );
+            return true;
+        }
         match fs::metadata(self.root) {
             Ok(meta) if meta.is_dir() => false,
             Ok(_) => {

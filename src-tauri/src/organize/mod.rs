@@ -254,6 +254,7 @@ impl OrganizeManager {
                 // otherwise they are found on first need.
                 let no_tools: &[FoundTool] = &[];
                 let env = ApplyEnv {
+                    volume_lost: None,
                     tag: Default::default(),
                     // Identities and art choices live in the app data
                     // folder, never under a custom backup location.

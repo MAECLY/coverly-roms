@@ -397,6 +397,7 @@ impl DedupeManager {
                     throttle.send(event);
                 };
                 let env = DedupeApplyEnv {
+                    volume_lost: None,
                     tag: Default::default(),
                     data_dir: &data_dir,
                     trash: backend.as_ref(),
