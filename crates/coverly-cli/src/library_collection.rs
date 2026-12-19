@@ -11,8 +11,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand, ValueEnum};
 use coverly_core::library::collections::evaluate::{disk_art, members_of, EvalCtx, Membership};
 use coverly_core::library::collections::exchange::{
-    esde_file_name, read_import, write_atomic, write_esde, write_json, write_lpl, ImportFormat,
-    MatchMethod, MatchedItem,
+    export_files, read_import, ExportFormat, ExportTarget, ImportFormat, MatchMethod, MatchedItem,
 };
 use coverly_core::library::collections::{
     ArtFacts, Collection, CollectionError, CollectionKind, CollectionPatch, GameFacts,
@@ -598,97 +597,59 @@ fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
         let games = db
             .export_games(&m.members, &eval.roots, &systems)
             .map_err(failure)?;
-        items.push((c.clone(), games));
+        items.push((c.clone(), display_name(c), games));
     }
-    let out_is_dir = args.out.is_dir();
-    let several = colls.len() > 1;
-    let mut written: Vec<PathBuf> = Vec::new();
-    let (mut games_n, mut offline_n, mut no_folder_n) = (0usize, 0usize, 0usize);
-    let target = |default: String| -> Result<PathBuf, Failure> {
-        if out_is_dir {
-            Ok(args.out.join(default))
-        } else if several {
-            Err(Failure::usage(
-                "several collections need --out to be a folder",
-            ))
-        } else {
-            Ok(args.out.clone())
-        }
-    };
-    match args.format {
-        ExportFormatArg::Json => {
-            let text = write_json((&lib.id, &lib.name), &items, now_unix());
-            let dest = if out_is_dir {
-                args.out.join("coverly-collections.json")
-            } else {
-                args.out.clone()
-            };
-            write_atomic(&dest, &text, &forbidden, &locations).map_err(failure)?;
-            games_n = items.iter().map(|(_, g)| g.len()).sum();
-            written.push(dest);
-        }
-        ExportFormatArg::Esde => {
-            let cli = crate::settings::load_cli_settings();
-            let overrides = cli
-                .settings
-                .organize
-                .folder_names
-                .get("esde")
-                .cloned()
-                .unwrap_or_default();
-            for (c, games) in &items {
-                let name = esde_file_name(&display_name(c)).ok_or_else(|| Failure {
-                    code: 2,
-                    message: format!(
-                        "bad-collection-name: {} has no usable file name",
-                        display_name(c)
-                    ),
-                })?;
-                let (text, counts) = write_esde(
-                    games,
-                    &esde_profile(),
-                    &systems,
-                    &overrides,
-                    args.rom_path.as_deref(),
-                );
-                let dest = target(name)?;
-                write_atomic(&dest, &text, &forbidden, &locations).map_err(failure)?;
-                games_n += counts.games;
-                offline_n += counts.skipped_offline;
-                no_folder_n += counts.skipped_no_folder;
-                written.push(dest);
-            }
-        }
-        ExportFormatArg::Retroarch => {
-            for (c, games) in &items {
-                let clean: String = display_name(c)
-                    .chars()
-                    .filter(|ch| !"*\"/:<>?\\|".contains(*ch) && !ch.is_control())
-                    .collect();
-                let (text, counts) = write_lpl(games, &systems, args.rom_path.as_deref());
-                let dest = target(format!("{}.lpl", clean.trim()))?;
-                write_atomic(&dest, &text, &forbidden, &locations).map_err(failure)?;
-                games_n += counts.games;
-                offline_n += counts.skipped_offline;
-                written.push(dest);
-            }
-        }
+    if colls.len() > 1 && !args.out.is_dir() && !matches!(args.format, ExportFormatArg::Json) {
+        return Err(Failure::usage(
+            "several collections need --out to be a folder",
+        ));
     }
+    let cli = crate::settings::load_cli_settings();
+    let overrides = cli
+        .settings
+        .organize
+        .folder_names
+        .get("esde")
+        .cloned()
+        .unwrap_or_default();
+    let esde = esde_profile();
+    let report = export_files(
+        &items,
+        &ExportTarget {
+            format: match args.format {
+                ExportFormatArg::Json => ExportFormat::Json,
+                ExportFormatArg::Esde => ExportFormat::Esde,
+                ExportFormatArg::Retroarch => ExportFormat::Retroarch,
+            },
+            dest: &args.out,
+            rom_path: args.rom_path.as_deref(),
+            library: (&lib.id, &lib.name),
+            esde_overrides: &overrides,
+            esde: &esde,
+            systems: &systems,
+            forbidden: &forbidden,
+            locations: &locations,
+            now: now_unix(),
+        },
+    )
+    .map_err(failure)?;
     let mut out = String::new();
-    for w in &written {
+    for w in &report.files {
         let _ = writeln!(out, "wrote {}", w.display());
     }
-    let _ = writeln!(out, "{games_n} games exported");
-    if offline_n > 0 {
+    let _ = writeln!(out, "{} games exported", report.games);
+    if report.skipped_offline > 0 {
         let _ = writeln!(
             out,
-            "{offline_n} left out because their drive is not connected"
+            "{} left out because their drive is not connected",
+            report.skipped_offline
         );
     }
-    if no_folder_n > 0 {
+    if report.skipped_no_folder > 0 {
         let _ = writeln!(
             out,
-            "{no_folder_n} left out because ES-DE has no folder for their system"
+            "{} left out because ES-DE has no folder for their system",
+            report.skipped_no_folder
         );
     }
     print_stdout(&out)

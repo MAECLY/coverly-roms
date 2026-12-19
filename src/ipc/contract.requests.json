@@ -351,5 +351,54 @@
     { "kind": "players", "min": 1, "max": 4 },
     { "kind": "score", "score": 81 },
     { "kind": "series", "name": "Harbor", "number": "2" }
-  ]
+  ],
+  "collection_patch": {
+    "name": "RPG",
+    "icon": null,
+    "pinned": true,
+    "rule": {
+      "v": 1,
+      "all": [
+        {
+          "field": "genre",
+          "in": ["RPG"]
+        }
+      ]
+    },
+    "sort": {
+      "field": "manual",
+      "dir": "asc"
+    }
+  },
+  "showcase_shelves": [
+    {
+      "key": "recent",
+      "sort": {
+        "field": "added",
+        "dir": "desc"
+      }
+    },
+    {
+      "key": "c:c-rpg",
+      "collection_id": "c-rpg",
+      "sort": {
+        "field": "name",
+        "dir": "asc"
+      }
+    }
+  ],
+  "import_targets": [
+    {
+      "index": 0,
+      "exclude": ["g-2"]
+    },
+    {
+      "index": 1,
+      "into": "c-rpg",
+      "exclude": []
+    }
+  ],
+  "export_options": {
+    "rom_path": "/userdata/roms"
+  }
 }

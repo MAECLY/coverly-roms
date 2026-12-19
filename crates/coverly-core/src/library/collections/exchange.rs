@@ -723,6 +723,7 @@ fn read_gamelist_favorites(
     let mut items = Vec::new();
     let mut skipped = 0;
     let mut games = 0usize;
+    let mut rooted = false;
     loop {
         let ev = reader.read_event().map_err(|e| fmt_err(e.to_string()))?;
         match ev {
@@ -732,6 +733,12 @@ fn read_gamelist_favorites(
                     return Err(fmt_err("nested too deeply"));
                 }
                 let n = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                if stack.is_empty() {
+                    if !n.eq_ignore_ascii_case("gamelist") {
+                        return Err(fmt_err("not a gamelist.xml"));
+                    }
+                    rooted = true;
+                }
                 if stack.len() == 1 && n == "game" {
                     path.clear();
                     name.clear();
@@ -788,6 +795,9 @@ fn read_gamelist_favorites(
     }
     if !stack.is_empty() {
         return Err(fmt_err("unclosed element"));
+    }
+    if !rooted {
+        return Err(fmt_err("not a gamelist.xml"));
     }
     Ok(ImportedList {
         name: String::new(),
@@ -1026,4 +1036,123 @@ impl LibraryDb {
         }
         Err(CollectionError::Exists)
     }
+}
+
+/// What an export writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExportFormat {
+    Json,
+    Esde,
+    Retroarch,
+}
+
+impl ExportFormat {
+    pub fn parse(s: &str) -> Option<ExportFormat> {
+        match s {
+            "json" => Some(ExportFormat::Json),
+            "esde" => Some(ExportFormat::Esde),
+            "retroarch" => Some(ExportFormat::Retroarch),
+            _ => None,
+        }
+    }
+}
+
+/// The files an export wrote and what it left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ExportReport {
+    pub files: Vec<PathBuf>,
+    pub games: usize,
+    pub skipped_offline: usize,
+    pub skipped_no_folder: usize,
+}
+
+/// Where and how an export writes.
+pub struct ExportTarget<'a> {
+    pub format: ExportFormat,
+    /// A file for one collection (or any JSON export), or an existing
+    /// folder that takes the default file names.
+    pub dest: &'a Path,
+    pub rom_path: Option<&'a str>,
+    /// The library (id, name), for JSON.
+    pub library: (&'a str, &'a str),
+    /// ES-DE folder names the user changed (system id → folder).
+    pub esde_overrides: &'a BTreeMap<String, String>,
+    pub esde: &'a Profile,
+    pub systems: &'a SystemDb,
+    pub forbidden: &'a ForbiddenDirs,
+    /// Every location (now and last seen): never written into.
+    pub locations: &'a [PathBuf],
+    pub now: i64,
+}
+
+/// A RetroArch playlist name for `name`: path characters removed.
+pub fn lpl_file_name(name: &str) -> Option<String> {
+    let clean: String = name
+        .chars()
+        .filter(|c| !"*\"/:<>?\\|".contains(*c) && !c.is_control())
+        .collect();
+    let clean = clean.trim().trim_start_matches('.');
+    (!clean.is_empty()).then(|| format!("{clean}.lpl"))
+}
+
+/// Writes `items` (each collection with its games, in order, and the name
+/// its files take) as `t.format`, atomically, never inside a location.
+pub fn export_files(
+    items: &[(Collection, String, Vec<ExportGame>)],
+    t: &ExportTarget<'_>,
+) -> Result<ExportReport, CollectionError> {
+    let into_dir = t.dest.is_dir();
+    let mut report = ExportReport::default();
+    let target = |file: String| -> Result<PathBuf, CollectionError> {
+        if into_dir {
+            Ok(t.dest.join(file))
+        } else if items.len() > 1 {
+            Err(CollectionError::ForbiddenDir)
+        } else {
+            Ok(t.dest.to_path_buf())
+        }
+    };
+    match t.format {
+        ExportFormat::Json => {
+            let plain: Vec<(Collection, Vec<ExportGame>)> = items
+                .iter()
+                .map(|(c, _, g)| (c.clone(), g.clone()))
+                .collect();
+            let text = write_json(t.library, &plain, t.now);
+            let dest = if into_dir {
+                t.dest.join("coverly-collections.json")
+            } else {
+                t.dest.to_path_buf()
+            };
+            write_atomic(&dest, &text, t.forbidden, t.locations)?;
+            report.games = plain.iter().map(|(_, g)| g.len()).sum();
+            report.files.push(dest);
+        }
+        ExportFormat::Esde => {
+            for (_, name, games) in items {
+                let file = esde_file_name(name).ok_or(CollectionError::BadName)?;
+                let (text, counts) =
+                    write_esde(games, t.esde, t.systems, t.esde_overrides, t.rom_path);
+                let dest = target(file)?;
+                write_atomic(&dest, &text, t.forbidden, t.locations)?;
+                report.games += counts.games;
+                report.skipped_offline += counts.skipped_offline;
+                report.skipped_no_folder += counts.skipped_no_folder;
+                report.files.push(dest);
+            }
+        }
+        ExportFormat::Retroarch => {
+            for (_, name, games) in items {
+                let file = lpl_file_name(name).ok_or(CollectionError::BadName)?;
+                let (text, counts) = write_lpl(games, t.systems, t.rom_path);
+                let dest = target(file)?;
+                write_atomic(&dest, &text, t.forbidden, t.locations)?;
+                report.games += counts.games;
+                report.skipped_offline += counts.skipped_offline;
+                report.files.push(dest);
+            }
+        }
+    }
+    Ok(report)
 }

@@ -249,3 +249,42 @@ fn rel_of(path: &Path, root: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
+
+/// The members of each of `colls` (by collection id), reading the sheet
+/// facts and the disk's art only when a rule needs them.
+pub fn evaluate_all(
+    db: &LibraryDb,
+    colls: &[Collection],
+    roots: &[RootStatus],
+    layout: &Profile,
+    systems: &SystemDb,
+    prefs: &crate::metadata::ResolvePrefs,
+    include_hidden: bool,
+) -> Result<HashMap<String, Membership>, CollectionError> {
+    let rules: Vec<Rule> = colls
+        .iter()
+        .filter_map(|c| c.rule_json.as_deref())
+        .filter_map(|r| Rule::parse(r).ok())
+        .collect();
+    let facts = if rules.iter().any(Rule::uses_facts) {
+        db.game_facts(prefs)?
+    } else {
+        BTreeMap::new()
+    };
+    let art = if rules.iter().any(Rule::uses_art) {
+        disk_art(db, roots, layout, systems)?
+    } else {
+        HashMap::new()
+    };
+    let lookup = |g: &str| art.get(g).copied();
+    let ctx = EvalCtx {
+        roots,
+        facts: &facts,
+        art: &lookup,
+        include_hidden,
+    };
+    colls
+        .iter()
+        .map(|c| Ok((c.id.clone(), members_of(db, c, &ctx)?)))
+        .collect()
+}
