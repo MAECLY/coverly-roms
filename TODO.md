@@ -453,6 +453,7 @@ Seguimiento de A.2 (respuestas de Miguel del 2026-12-19, PR #74):
 - [x] Nombre del grupo de motores: investigados ES-DE, libretro, LaunchBox, Batocera, Knulli, RetroBat, muOS, Pegasus y Playnite ([`docs/02-research/engine-group-names.md`](docs/02-research/engine-group-names.md)); queda «Motores y consolas de fantasía», el que ya usaba el resto de la app. (PR #74)
 - [x] «Empiezo de cero» propone `Documentos/ROMs` (`Documents/ROMs`, con R mayúscula y s minúscula) en todos los sistemas; en Linux sin `$XDG_DOCUMENTS_DIR` era `~/ROMs`. (PR #74)
 - [x] Pestañas de la barra lateral en una fila a 1440 px (barra de 18rem desde 1280 px); más estrecho, las que no caben van a «Más» y la abierta siempre se queda en la fila. (PR #74)
+- [ ] Organizar y duplicados también se reenganchan a un disco que vuelve en otro punto de montaje, como ya hace el relleno desde PR #74; y deshacer un trabajo terminado después de que el disco se moviera.
 
 ### Qué suele tener una biblioteca para considerarse como tal
 
