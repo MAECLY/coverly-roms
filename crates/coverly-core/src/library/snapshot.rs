@@ -393,7 +393,27 @@ pub fn sync(
     let (mut inserted, mut updated) = (0usize, 0usize);
     let mut seen_files: HashSet<String> = HashSet::new();
 
-    // Pass 1: match every scanned game to a row.
+    // Pass 1: match every scanned game to a row. The fallbacks look rows
+    // up by key (row order kept, so the first free row wins as before)
+    // and test «path taken» against a set: linear in rows + games.
+    let scanned_paths: HashSet<&str> = scanned.games.iter().map(|g| g.rel_path.as_str()).collect();
+    let mut by_content: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut by_title: HashMap<(&str, &str, &str), Vec<usize>> = HashMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        if let Some(key) = r.content_key.as_deref() {
+            by_content.entry(key).or_default().push(i);
+        }
+        if let Some(title_id) = r.title_id.as_deref() {
+            by_title
+                .entry((r.system_id.as_str(), r.kind.as_str(), title_id))
+                .or_default()
+                .push(i);
+        }
+    }
+    let free = |i: usize, own: &str, seen: &HashSet<usize>| {
+        let path = rows[i].rel_path.as_str();
+        !seen.contains(&i) && (path == own || !scanned_paths.contains(path))
+    };
     let mut matched: Vec<Option<usize>> = Vec::with_capacity(scanned.games.len());
     for game in &scanned.games {
         let hit = by_path
@@ -402,21 +422,19 @@ pub fn sync(
             .filter(|i| !seen.contains(i));
         let hit = hit.or_else(|| {
             let key = game.content_key.as_deref()?;
-            rows.iter().enumerate().position(|(i, r)| {
-                !seen.contains(&i)
-                    && !scanned_path_taken(scanned, &r.rel_path, &game.rel_path)
-                    && r.content_key.as_deref() == Some(key)
-            })
+            by_content
+                .get(key)?
+                .iter()
+                .copied()
+                .find(|&i| free(i, &game.rel_path, &seen))
         });
         let hit = hit.or_else(|| {
             let title_id = game.title_id.as_deref()?;
-            rows.iter().enumerate().position(|(i, r)| {
-                !seen.contains(&i)
-                    && !scanned_path_taken(scanned, &r.rel_path, &game.rel_path)
-                    && r.system_id == game.system_id
-                    && r.kind == game.kind.as_str()
-                    && r.title_id.as_deref() == Some(title_id)
-            })
+            by_title
+                .get(&(game.system_id.as_str(), game.kind.as_str(), title_id))?
+                .iter()
+                .copied()
+                .find(|&i| free(i, &game.rel_path, &seen))
         });
         if let Some(i) = hit {
             seen.insert(i);
@@ -558,13 +576,6 @@ pub fn sync(
         updated,
         missing,
     })
-}
-
-/// Whether `row_path` (a stored row) is the primary path of a scanned
-/// game other than `own`: that row will be matched by its path, so it must
-/// not be taken by key.
-fn scanned_path_taken(scanned: &ScannedRoot, row_path: &str, own: &str) -> bool {
-    row_path != own && scanned.games.iter().any(|g| g.rel_path == row_path)
 }
 
 /// The snapshot of root `root_id`: present games and files only, for the
