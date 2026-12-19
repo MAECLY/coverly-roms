@@ -3,6 +3,7 @@
 //! person's own edits always on top (spec B1, B2).
 
 pub mod fields;
+pub mod gametdb;
 pub mod resolve;
 pub mod source;
 pub mod store;
