@@ -13,6 +13,7 @@ import { ReviewQueue } from '@/components/fill/ReviewQueue';
 import { ContentFilters } from '@/components/library/ContentFilters';
 import { DetailDrawer } from '@/components/library/DetailDrawer';
 import { FilterPanel } from '@/components/library/FilterPanel';
+import { OfflineBanner } from '@/components/library/OfflineBanner';
 import { OrphansList } from '@/components/library/OrphansList';
 import { Sidebar } from '@/components/library/Sidebar';
 import { StatusBar } from '@/components/library/StatusBar';
@@ -35,6 +36,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { UpdateBanner } from '@/components/update/UpdateBanner';
 import { useViewShortcuts } from '@/hooks/useViewShortcuts';
 import { useT } from '@/i18n/useT';
+import { getBackend } from '@/ipc/backend';
 import type { Media } from '@/ipc/types';
 import { hasContent as gamesHaveContent } from '@/lib/addonSummary';
 import { ensureContentColumns } from '@/lib/detailsColumns';
@@ -44,6 +46,7 @@ import { inspectorDocked, type ViewId } from '@/lib/viewPrefs';
 import { useFilterStore } from '@/stores/filterStore';
 import { useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
@@ -294,6 +297,20 @@ export function LibraryScreen() {
     );
   }
 
+  /** «Importar…» (library spec §8.5): a folder into this root. */
+  async function importHere() {
+    const ref = view?.library_root;
+    if (!view || !ref) return;
+    const path = await (await getBackend()).pickFolder().catch(() => null);
+    if (!path) return;
+    useNavStore.getState().openOrganize(path, {
+      layout: view.profile.id,
+      mode: 'copy',
+      locked: true,
+      import: { rootId: ref.id, libraryName: ref.name, rootPath: view.root },
+    });
+  }
+
   return (
     <div className="library-shell">
       <Toolbar
@@ -304,6 +321,8 @@ export function LibraryScreen() {
         onJobs={() => setOverlay('jobs')}
         onReports={() => setOverlay('reports')}
         onDuplicates={() => useNavStore.getState().openDuplicates(view.root)}
+        onImport={() => void importHere()}
+        onSwitchRoot={(id) => void useMyLibraryStore.getState().openRoot(id)}
         onOrganizeLoose={() =>
           useNavStore.getState().openOrganize(view.root, {
             layout: view.profile.id,
@@ -322,6 +341,7 @@ export function LibraryScreen() {
           now={now}
         />
         <main className="library-main">
+          {view.offline && <OfflineBanner offline={view.offline} />}
           <UpdateBanner />
           {/* «Mostrar juegos que» above the views (D14, Q5); the orphans
               list is add-ons, not games, so it has no chips. */}
@@ -332,7 +352,11 @@ export function LibraryScreen() {
             />
           )}
           {filtersOpen && <FilterPanel view={view} facets={facets} />}
-          <div ref={contentRef} className="library-content">
+          <div
+            ref={contentRef}
+            className="library-content"
+            data-offline={view.offline ? '' : undefined}
+          >
             {content}
           </div>
         </main>

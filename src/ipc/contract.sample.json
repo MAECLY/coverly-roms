@@ -4386,5 +4386,153 @@
     "truncated": false,
     "encoding": "cp437"
   },
-  "extras_text_encodings": ["utf-8", "cp437", "latin-1"]
+  "extras_text_encodings": ["utf-8", "cp437", "latin-1"],
+  "library_home": {
+    "library": {
+      "id": "a1b2",
+      "layout": "coverly-library",
+      "name": "Mi biblioteca"
+    },
+    "recent_imports": [
+      {
+        "counts": {
+          "copied": 41,
+          "failed": 0,
+          "in_library": 3,
+          "moved": 0,
+          "skipped": 1
+        },
+        "finished_at": 1766052160,
+        "id": "b7e1",
+        "job": "20261218T101500Z-1a2b-0001",
+        "mode": "copy",
+        "root_id": "6f1c",
+        "source": "/Volumes/ANBERNIC",
+        "started_at": 1766052100,
+        "status": "done"
+      }
+    ],
+    "roots": [
+      {
+        "bytes": 1250000000000,
+        "games": 7473,
+        "id": "6f1c",
+        "label": "Macintosh HD",
+        "last_scan_at": 1766052000,
+        "main": true,
+        "path": "/Users/me/Documents/ROMS",
+        "state": "online",
+        "writable": true
+      },
+      {
+        "bytes": 3000000,
+        "games": 3,
+        "id": "9a2e",
+        "label": "TinyExt",
+        "last_scan_at": 1765900000,
+        "main": false,
+        "path": "/Volumes/TinyExt/Arcade",
+        "state": "offline",
+        "writable": false
+      },
+      {
+        "bytes": 40000000,
+        "candidates": ["/Volumes/SD/ROMS", "/Volumes/SD 1/ROMS"],
+        "games": 12,
+        "id": "c3d4",
+        "label": "SD",
+        "last_scan_at": null,
+        "main": false,
+        "path": "/Volumes/SD/ROMS",
+        "state": "ambiguous",
+        "writable": false
+      }
+    ],
+    "systems": [
+      {
+        "games": 812,
+        "id": "ps4"
+      },
+      {
+        "games": 640,
+        "id": "snes"
+      }
+    ]
+  },
+  "library_home_empty": {
+    "library": null,
+    "recent_imports": [],
+    "roots": [],
+    "suggestion": "/Users/me/Documents/ROMS",
+    "systems": []
+  },
+  "library_backup": {
+    "bytes": 409600,
+    "created_at": 1766052900,
+    "name": "library-20261218-101500.sqlite3"
+  },
+  "library_root_ref": {
+    "id": "9a2e",
+    "name": "Mi biblioteca"
+  },
+  "library_offline": {
+    "read_at": 1765900000,
+    "volume": "TinyExt"
+  },
+  "library_errors": [
+    {
+      "code": "library-corrupt",
+      "detail": {
+        "backup": {
+          "created_at": 1766052900,
+          "name": "library-20261218-101500.sqlite3"
+        }
+      }
+    },
+    {
+      "code": "library-corrupt",
+      "detail": {
+        "backup": null
+      }
+    },
+    {
+      "code": "library-newer"
+    },
+    {
+      "code": "library-busy"
+    },
+    {
+      "code": "library-exists"
+    },
+    {
+      "code": "root-invalid",
+      "detail": {
+        "why": "nested"
+      }
+    },
+    {
+      "code": "root-has-games"
+    },
+    {
+      "code": "root-mismatch"
+    },
+    {
+      "code": "root-missing"
+    },
+    {
+      "code": "root-ambiguous"
+    },
+    {
+      "code": "source-inside-library"
+    },
+    {
+      "code": "library-inside-source"
+    },
+    {
+      "code": "root-read-only"
+    },
+    {
+      "code": "import-running"
+    }
+  ]
 }

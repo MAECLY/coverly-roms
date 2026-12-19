@@ -70,7 +70,7 @@ use crate::library::view::{
     ChildArtReadView, ChildSkipView, LibrarySettingsView, LibraryView, RecentView,
     ScanProgressEvent,
 };
-use crate::library::{open_session, OpenRequest, Session};
+use crate::library::{open_session_scan, OpenRequest, Session};
 use crate::organize::view::{
     FolderProbeView, OrganizeJobView, OrganizePlanView, OrganizeRequest, OrganizeUndoView,
 };
@@ -149,6 +149,11 @@ pub struct AppState {
     drops: Mutex<crate::library::extras::DropTokens>,
     /// Add plans for the add dialog and the running adds (part D D13).
     adds: Arc<Mutex<crate::library::extras::AddPlans>>,
+    /// The library database folder: `<platform data dir>/library`, never
+    /// the job data folder (library spec D1).
+    library_dir: PathBuf,
+    /// Finds the volumes a library root may be on (tests use a fake one).
+    resolver: Arc<dyn coverly_core::volumes::VolumeResolver>,
 }
 
 /// A snapshot of the stored keys, dropped when a credential is saved or
@@ -389,7 +394,6 @@ impl AppState {
             session: Arc::new(Mutex::new(None)),
             config_dir,
             prefs: Mutex::new(Prefs { settings, report }),
-            base,
             jobs: JobManager::default(),
             picks: Mutex::new(None),
             searches: Mutex::new(None),
@@ -409,7 +413,40 @@ impl AppState {
             extras: Arc::new(Mutex::new(Default::default())),
             drops: Mutex::new(Default::default()),
             adds: Arc::new(Mutex::new(Default::default())),
+            library_dir: base.data_dir.join(crate::library_db::LIBRARY_DIR),
+            resolver: Arc::new(coverly_core::volumes::OsVolumeResolver),
+            base,
         }
+    }
+
+    /// Looks for library roots with `resolver` instead of the OS (tests).
+    pub fn with_volume_resolver(
+        mut self,
+        resolver: Arc<dyn coverly_core::volumes::VolumeResolver>,
+    ) -> AppState {
+        self.resolver = resolver;
+        self
+    }
+
+    /// The library database folder (library spec D1).
+    pub fn library_dir(&self) -> &Path {
+        &self.library_dir
+    }
+
+    pub(crate) fn resolver(&self) -> Arc<dyn coverly_core::volumes::VolumeResolver> {
+        Arc::clone(&self.resolver)
+    }
+
+    /// The platform cache and data folders (never the job data folder).
+    pub(crate) fn base_dirs(&self) -> (&Path, &Path) {
+        (&self.base.cache_dir, &self.base.data_dir)
+    }
+
+    /// Drops the open library (an offline root shows its snapshot: every
+    /// file call then answers `no-library`).
+    pub(crate) fn close_session(&self) {
+        let mut slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        *slot = None;
     }
 
     /// Asks `list` for a title's newest version instead of nobody (tests).
@@ -1127,6 +1164,19 @@ impl AppState {
         systems: &SystemDb,
         emit: &mut dyn FnMut(ScanProgressEvent),
     ) -> Result<LibraryView, IpcError> {
+        self.open_scanned(path, profile_id, systems, emit)
+            .map(|(view, _, _)| view)
+    }
+
+    /// [`Self::open`], also handing back its scan and the profile it used
+    /// (a library root's snapshot is synced from them).
+    pub(crate) fn open_scanned(
+        &self,
+        path: &Path,
+        profile_id: Option<&str>,
+        systems: &SystemDb,
+        emit: &mut dyn FnMut(ScanProgressEvent),
+    ) -> Result<(LibraryView, coverly_core::scan::LibraryScan, Profile), IpcError> {
         let settings = self.settings();
         let custom = self.custom_profiles();
         let generation = self.begin_open();
@@ -1139,7 +1189,7 @@ impl AppState {
             folder: String::new(),
             roms: 0,
         });
-        let (session, view) = open_session(
+        let (session, view, scan) = open_session_scan(
             &OpenRequest {
                 path,
                 profile_id,
@@ -1152,6 +1202,7 @@ impl AppState {
             systems,
             &mut |p| emit(ScanProgressEvent::new(generation, p)),
         )?;
+        let profile = session.profile.clone();
         self.install(session)?;
         log::info!(
             "library opened: {} ({} ROMs)",
@@ -1175,7 +1226,7 @@ impl AppState {
                 log::warn!("cannot save settings in {}: {e}", self.config_dir.display());
             }
         }
-        Ok(view)
+        Ok((view, scan, profile))
     }
 
     /// Applies `edit` to the settings and saves them.
@@ -1925,24 +1976,37 @@ impl AppState {
         let cfg = self.fill_config();
         let (source, mut opts) = Self::organize_options(&cfg.settings, req)?;
         existing_folder(&source)?;
-        if let Some(target) = &opts.target {
-            existing_folder(target)?;
-        }
         let profiles: Vec<Profile> = all_profiles(&self.custom_profiles())
             .into_iter()
             .map(|(p, _)| p)
             .collect();
-        let layout = profiles
-            .iter()
-            .find(|p| p.id == opts.layout)
-            .cloned()
-            .ok_or_else(|| IpcError::UnknownProfile(opts.layout.clone()))?;
-        // Resolved for the layout this run uses (game folders spec D1):
-        // the request, else the user's override, else the profile's own.
-        opts.game_folders = Some(
-            req.game_folders
-                .unwrap_or_else(|| layout.uses_game_folders(&cfg.settings.organize)),
-        );
+        let layout = match &req.import {
+            // An import (library spec D23): everything but the source,
+            // names, emulators and offline comes from the library.
+            Some(import) => {
+                let (import_opts, layout) = self.import_options(import, &source, opts, req.mode)?;
+                opts = import_opts;
+                layout
+            }
+            None => {
+                let layout = profiles
+                    .iter()
+                    .find(|p| p.id == opts.layout)
+                    .cloned()
+                    .ok_or_else(|| IpcError::UnknownProfile(opts.layout.clone()))?;
+                // Resolved for the layout this run uses (game folders spec
+                // D1): the request, else the user's override, else the
+                // profile's own.
+                opts.game_folders = Some(
+                    req.game_folders
+                        .unwrap_or_else(|| layout.uses_game_folders(&cfg.settings.organize)),
+                );
+                layout
+            }
+        };
+        if let Some(target) = &opts.target {
+            existing_folder(target)?;
+        }
         let db = SystemDb::builtin();
         fs::create_dir_all(&cfg.cache_dir).map_err(|e| IpcError::Io(e.to_string()))?;
         let cache = Cache::open(&cfg.cache_dir.join(CACHE_FILE))
@@ -2114,12 +2178,30 @@ impl AppState {
         events: Arc<dyn OrganizeEvents>,
     ) -> Result<OrganizeJobView, IpcError> {
         let cfg = self.fill_config();
-        let plan = self.decided_plan(plan_id, decisions, &cfg)?;
+        let mut plan = self.decided_plan(plan_id, decisions, &cfg)?;
         coverly_core::organize::gate(&plan, confirm)?;
-        let external_tools = self.organize.get(plan_id)?.opts.limits.external_tools;
+        let stored = self.organize.get(plan_id)?;
+        let external_tools = stored.opts.limits.external_tools;
         check_organize_data_dir(&cfg, &[&plan.source_root, &plan.target_root])?;
         let guard = self.organize_guard()?;
         fs::create_dir_all(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
+        // An import claims its row last, once nothing else can refuse it
+        // (library spec §9): the tag goes into the journal header.
+        let hook = match &stored.request.import {
+            Some(import) => {
+                let mode = match stored.opts.mode {
+                    Some(coverly_core::organize::TransferMode::Move) => {
+                        coverly_core::library::import::ImportMode::Move
+                    }
+                    _ => coverly_core::library::import::ImportMode::Copy,
+                };
+                let (tag, hook) = self.claim_import(&import.root_id, &plan.source_root, mode)?;
+                plan.import = Some(tag);
+                Some(hook)
+            }
+            None => None,
+        };
+        let in_library = plan.counts.in_library;
         self.organize.forget_all();
         log::info!(
             "organise plan {plan_id}: applying {} items",
@@ -2133,9 +2215,13 @@ impl AppState {
             data_dir: cfg.data_dir.clone(),
             external_tools,
         };
-        Ok(self
-            .organize
-            .spawn_apply(start, guard, events, move |env| apply_organize(&plan, env)))
+        Ok(self.organize.spawn_apply(start, guard, events, move |env| {
+            let outcome = apply_organize(&plan, env);
+            if let Some(hook) = &hook {
+                hook.finish(&outcome, in_library);
+            }
+            outcome
+        }))
     }
 
     /// Continues the paused or interrupted organise job `job` from the
@@ -2169,10 +2255,19 @@ impl AppState {
                 .limits
                 .external_tools,
         };
+        let hook = match plan.import.as_ref() {
+            Some(tag) => self.resume_hook(tag)?,
+            None => None,
+        };
+        let in_library = plan.counts.in_library;
         let job = job.to_string();
-        Ok(self
-            .organize
-            .spawn_apply(start, guard, events, move |env| resume_organize(&job, env)))
+        Ok(self.organize.spawn_apply(start, guard, events, move |env| {
+            let outcome = resume_organize(&job, env);
+            if let Some(hook) = &hook {
+                hook.finish(&outcome, in_library);
+            }
+            outcome
+        }))
     }
 
     /// Stops the running apply before its next item (a no-op otherwise).
@@ -2217,6 +2312,7 @@ impl AppState {
         self.organize.forget_all();
         self.dedupe.forget_all();
         log::info!("undid organise job {job} ({} jobs)", report.len());
+        self.note_undone(&ids);
         Ok(OrganizeUndoView {
             report,
             later_jobs: later.into_iter().map(JobHistoryView::from).collect(),
@@ -3028,6 +3124,7 @@ mod tests {
     fn keep_organize_plan(st: &AppState, source: &Path, target: &Path) -> u64 {
         use coverly_core::organize::{Counts as OrganizeCounts, NameMode, Survey, TransferMode};
         let plan = OrganizePlan {
+            import: None,
             source_root: source.to_path_buf(),
             target_root: target.to_path_buf(),
             roms_dir: target.join("ROMS"),

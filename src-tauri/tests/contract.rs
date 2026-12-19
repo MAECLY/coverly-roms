@@ -113,6 +113,8 @@ fn rust_serialises_the_shared_sample() {
             "ROMS/SFC/Star Courier (USA) (Rev 1).sfc".to_string(),
         )]
         .into(),
+        library_root: None,
+        offline: None,
     };
     let actual = json!({
         "library_view": view,
@@ -484,6 +486,7 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
         },
     );
     OrganizePlan {
+        import: None,
         source_root: "/Users/me/ROMs-Downloaded".into(),
         target_root: "/Users/me/ROMs-Downloaded".into(),
         roms_dir: "/Users/me/ROMs-Downloaded/ROMS".into(),
@@ -3111,4 +3114,158 @@ fn extras_tag_cases_match_rust() {
         want.as_object_mut().unwrap().remove("input");
         assert_eq!(got, want, "tags {input:?}");
     }
+}
+
+/// The library views (library spec §7.2): Inicio's home, a root, an
+/// import, a backup, the offline fields of a library view and the new
+/// error codes.
+fn library_samples() -> Value {
+    use coverly_core::library::import::{ImportCounts, ImportMode, ImportStatus};
+    use coverly_core::library::RootState;
+    use coverly_roms_lib::error::BackupRef;
+    use coverly_roms_lib::library::view::{LibraryRootRef, OfflineInfo};
+    use coverly_roms_lib::library_db::{
+        BackupView, ImportView, LibraryHomeView, LibraryRefView, RootView, ShelfSystem,
+    };
+
+    let online = RootView {
+        id: "6f1c".into(),
+        label: Some("Macintosh HD".into()),
+        path: "/Users/me/Documents/ROMS".into(),
+        state: RootState::Online,
+        main: true,
+        games: 7473,
+        bytes: 1_250_000_000_000,
+        last_scan_at: Some(1_766_052_000),
+        candidates: Vec::new(),
+        writable: true,
+    };
+    let offline = RootView {
+        id: "9a2e".into(),
+        label: Some("TinyExt".into()),
+        path: "/Volumes/TinyExt/Arcade".into(),
+        state: RootState::Offline,
+        main: false,
+        games: 3,
+        bytes: 3_000_000,
+        last_scan_at: Some(1_765_900_000),
+        candidates: Vec::new(),
+        writable: false,
+    };
+    let ambiguous = RootView {
+        id: "c3d4".into(),
+        label: Some("SD".into()),
+        path: "/Volumes/SD/ROMS".into(),
+        state: RootState::Ambiguous,
+        main: false,
+        games: 12,
+        bytes: 40_000_000,
+        last_scan_at: None,
+        candidates: vec!["/Volumes/SD/ROMS".into(), "/Volumes/SD 1/ROMS".into()],
+        writable: false,
+    };
+    let import = ImportView {
+        id: "b7e1".into(),
+        mode: ImportMode::Copy,
+        status: ImportStatus::Done,
+        job: Some("20261218T101500Z-1a2b-0001".into()),
+        root_id: Some("6f1c".into()),
+        source: "/Volumes/ANBERNIC".into(),
+        counts: Some(ImportCounts {
+            copied: 41,
+            moved: 0,
+            in_library: 3,
+            skipped: 1,
+            failed: 0,
+        }),
+        started_at: 1_766_052_100,
+        finished_at: Some(1_766_052_160),
+    };
+    let home = LibraryHomeView {
+        library: Some(LibraryRefView {
+            id: "a1b2".into(),
+            name: "Mi biblioteca".into(),
+            layout: "coverly-library".into(),
+        }),
+        roots: vec![online, offline, ambiguous],
+        systems: vec![
+            ShelfSystem {
+                id: "ps4".into(),
+                games: 812,
+            },
+            ShelfSystem {
+                id: "snes".into(),
+                games: 640,
+            },
+        ],
+        recent_imports: vec![import],
+        suggestion: None,
+    };
+    let empty = LibraryHomeView {
+        suggestion: Some("/Users/me/Documents/ROMS".into()),
+        ..LibraryHomeView::default()
+    };
+    json!({
+        "library_home": home,
+        "library_home_empty": empty,
+        "library_backup": BackupView {
+            name: "library-20261218-101500.sqlite3".into(),
+            created_at: 1_766_052_900,
+            bytes: 409_600,
+        },
+        "library_root_ref": LibraryRootRef { id: "9a2e".into(), name: "Mi biblioteca".into() },
+        "library_offline": OfflineInfo { volume: "TinyExt".into(), read_at: 1_765_900_000 },
+        "library_errors": [
+            IpcError::LibraryCorrupt { backup: Some(BackupRef {
+                name: "library-20261218-101500.sqlite3".into(),
+                created_at: 1_766_052_900,
+            }) },
+            IpcError::LibraryCorrupt { backup: None },
+            IpcError::LibraryNewer,
+            IpcError::LibraryBusy,
+            IpcError::LibraryExists,
+            IpcError::RootInvalid { why: "nested".into() },
+            IpcError::RootHasGames,
+            IpcError::RootMismatch,
+            IpcError::RootMissing,
+            IpcError::RootAmbiguous,
+            IpcError::SourceInsideLibrary,
+            IpcError::LibraryInsideSource,
+            IpcError::RootReadOnly,
+            IpcError::ImportRunning,
+        ],
+    })
+}
+
+#[test]
+fn library_views_match_the_shared_sample() {
+    let actual = library_samples();
+    if std::env::var_os("COVERLY_PRINT_SAMPLE").is_some() {
+        println!("{}", serde_json::to_string_pretty(&actual).unwrap());
+    }
+    let expected: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
+    for (key, value) in actual.as_object().unwrap() {
+        assert_eq!(
+            value,
+            &expected[key.as_str()],
+            "sample `{key}`:\n{}",
+            serde_json::to_string_pretty(value).unwrap()
+        );
+    }
+}
+
+#[test]
+fn rust_reads_the_shared_import_request() {
+    use coverly_roms_lib::organize::view::OrganizeRequest;
+    let req: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
+    let import: OrganizeRequest =
+        serde_json::from_value(req["organize_request_import"].clone()).unwrap();
+    assert_eq!(import.source, "/Volumes/ANBERNIC");
+    assert_eq!(import.import.unwrap().root_id, "6f1c");
+    assert_eq!(
+        import.mode,
+        Some(coverly_core::organize::TransferMode::Copy)
+    );
 }

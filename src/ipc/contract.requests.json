@@ -81,6 +81,12 @@
   "organize_request_bare": {
     "source": "/Users/me/ROMs-Downloaded"
   },
+  "organize_request_import": {
+    "source": "/Volumes/ANBERNIC",
+    "mode": "copy",
+    "offline": false,
+    "import": { "root_id": "6f1c" }
+  },
   "organize_decisions": [
     {
       "item": 1,

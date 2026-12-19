@@ -2043,6 +2043,18 @@ time {
   min-height: 0;
 }
 
+/* An offline root's snapshot reads no art (library spec D20): every mark is
+   «unsupported», which would say the layout cannot store it. The struck
+   slots are hidden there (the banner and the filter panel say why). */
+.library-content[data-offline] [data-mark='unsupported'],
+.library-content[data-offline] svg[data-state='unsupported'] {
+  visibility: hidden;
+}
+
+.library-content[data-offline] .cover-tile__marks {
+  display: none;
+}
+
 .toolbar-title {
   display: flex;
   flex-direction: column;
@@ -2173,8 +2185,27 @@ time {
 /* Near the minimum width the search box gives up some room so the library
    name keeps a readable stretch (after the 1480px block, which it narrows). */
 @media (max-width: 1040px) {
+  .toolbar {
+    gap: 0.25rem;
+  }
+
   .toolbar-search {
-    width: 9rem;
+    width: 6.5rem;
+  }
+
+  /* A library root adds «Importar…» and the root switcher: the name and
+     the switcher keep 5.5rem instead of collapsing to a sliver. */
+  .toolbar-title {
+    min-width: 5.5rem;
+  }
+
+  /* The «/» hint gives its room back to the placeholder. */
+  .toolbar-search-kbd {
+    display: none;
+  }
+
+  .toolbar-search input {
+    padding-right: 0.5rem;
   }
 }
 
@@ -5243,5 +5274,15 @@ time {
 
   .media-viewer__checker {
     box-shadow: 0 0 0 1px CanvasText;
+  }
+}
+
+/* Inicio (library spec §8.2): 32 px gutters, 24 px at the minimum window. */
+@media (max-width: 960px) {
+  .start-main {
+    padding: 2rem 1.5rem;
+  }
+  .start-library-card {
+    padding: 1.25rem;
   }
 }

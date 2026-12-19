@@ -42,8 +42,8 @@ use crate::organize::apply::{cluster_size, large_transfer, user_available};
 use crate::organize::discsets::{self, HeaderDisc, SetEvidence};
 use crate::organize::evidence::Combined;
 use crate::organize::evidence::{
-    identify_candidate, DatCatalogue, Facts, Identification, LadderEnv, OnlineLookup, Thresholds,
-    Verdict, MAX_DAT_DOWNLOADS,
+    identify_candidate_in, DatCatalogue, Facts, Identification, LadderEnv, OnlineLookup,
+    Thresholds, Verdict, MAX_DAT_DOWNLOADS,
 };
 use crate::organize::inspect::{
     inspect_file_with, inspect_set_primary, is_metadata_entry, ArchiveGame, ArchiveIssue,
@@ -882,6 +882,10 @@ pub struct OrganizeOptions {
     /// Emulator data folders the run may write into (CLI only, D16):
     /// absolute.
     pub emulator_data: BTreeMap<EmulatorId, PathBuf>,
+    /// Walk into the source's sorted system folders (library spec D15):
+    /// set only by the library's import preset, so a device's games are
+    /// imported; plain Organise leaves sorted folders alone.
+    pub descend_sorted: bool,
 }
 
 impl Default for OrganizeOptions {
@@ -907,6 +911,7 @@ impl Default for OrganizeOptions {
             game_folders: None,
             emulators: BTreeMap::new(),
             emulator_data: BTreeMap::new(),
+            descend_sorted: false,
         }
     }
 }
@@ -1124,6 +1129,14 @@ pub enum PlanWarning {
     LargeTransfer { bytes: u64, items: usize },
 }
 
+/// Marks a plan as an import into the library (library spec D23): apply
+/// writes it into the journal header so an undo can update the library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportTag {
+    pub library_id: String,
+    pub import_id: String,
+}
+
 /// A dry run: what would move where, and why.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OrganizePlan {
@@ -1185,6 +1198,10 @@ pub struct OrganizePlan {
     /// empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emulator_roots: Vec<super::translate_plan::EmulatorRoot>,
+    /// Set when the plan imports into the library (D23); older plans have
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<ImportTag>,
 }
 
 /// One future plan item as the survey found it.
@@ -1518,13 +1535,26 @@ pub fn survey(
     let roms_root =
         (roms_dir != source_abs && is_within(&roms_dir, &source_abs)).then(|| roms_dir.clone());
     let ignored = ScanOptions::default().ignored_dirs;
+    // A device's art folders are never games, whatever its layout (D15).
+    let art_dirs: Vec<String> = if opts.descend_sorted {
+        let mut all: Vec<String> = crate::profiles::builtin_art_dir_names().to_vec();
+        for d in &profile.art_dir_names {
+            if !all.iter().any(|a| a.eq_ignore_ascii_case(d)) {
+                all.push(d.clone());
+            }
+        }
+        all
+    } else {
+        profile.art_dir_names.clone()
+    };
     let mut walked = walk(
         &source_abs,
         env.db,
         &WalkOptions {
+            descend_sorted: opts.descend_sorted,
             skip_dirs,
             roms_root,
-            art_dirs: &profile.art_dir_names,
+            art_dirs: &art_dirs,
             ignored_dirs: &ignored,
             now: env.now,
             recent: Duration::from_secs(opts.recent_secs),
@@ -1585,6 +1615,7 @@ pub fn survey(
     // game took it, until the plan's link pass places it (mods spec D7):
     // a mod folder as one folder, an MSU-1 set as one set (D10).
     let tree_opts = WalkOptions {
+        descend_sorted: false,
         skip_dirs: Vec::new(),
         roms_root: None,
         art_dirs: &[],
@@ -2725,6 +2756,7 @@ fn library_header(
         return Some(None);
     }
     let candidate = WalkCandidate {
+        folder_system: None,
         path: path.to_path_buf(),
         ext: extension(path),
         size: meta.len(),
@@ -3537,12 +3569,13 @@ fn identify_one(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    identify_candidate(
+    identify_candidate_in(
         &candidate.path,
         &name,
         candidate.size,
         facts,
         candidate.cloud_only,
+        candidate.folder_system.as_deref(),
         ladder,
     )
 }
@@ -4364,6 +4397,7 @@ pub fn plan_from_survey(
         target_anchor,
         translated: translated.views,
         emulator_roots: translated.roots,
+        import: None,
     };
     // Informational: the gate runs on the decided plan at apply time; a
     // folder game extraction under the threshold is asked then, with no
@@ -5587,6 +5621,7 @@ mod tests {
     fn facts_of_an_older_version_are_discarded() {
         let cache = Cache::in_memory().unwrap();
         let c = WalkCandidate {
+            folder_system: None,
             path: PathBuf::from("/pile/Game.zip"),
             ext: "zip".into(),
             size: 10,
@@ -5616,6 +5651,7 @@ mod tests {
     fn the_memoised_console_verdict_is_read_back() {
         let cache = Cache::in_memory().unwrap();
         let c = WalkCandidate {
+            folder_system: None,
             path: PathBuf::from("/lib/ROMS/3DS/Game.3ds"),
             ext: "3ds".into(),
             size: 10,

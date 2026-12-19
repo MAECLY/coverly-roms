@@ -28,20 +28,22 @@ describe('App start screen', () => {
     clearMocks();
   });
 
-  it('shows the wordmark and the tagline', () => {
+  // Inicio is the library's home (library spec §8.1): the wordmark sits
+  // small in the header and «Mi biblioteca» takes the hero's place.
+  it('shows the wordmark and my library', () => {
     renderApp();
     expect(
       screen.getByRole('heading', { level: 1, name: 'Coverly ROMs' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Find and add the missing cover art in your ROMs'),
+      screen.getByRole('heading', { level: 2, name: 'My library' }),
     ).toBeInTheDocument();
   });
 
-  it('shows the tagline in Spanish', () => {
+  it('shows my library in Spanish', () => {
     renderApp('es');
     expect(
-      screen.getByText('Encuentra y añade las portadas que faltan en tus ROMs'),
+      screen.getByRole('heading', { level: 2, name: 'Mi biblioteca' }),
     ).toBeInTheDocument();
   });
 

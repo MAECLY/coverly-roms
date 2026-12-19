@@ -1,6 +1,9 @@
 /** Backend failures: the Rust `IpcError` wire shape, localised by code. */
 
-import type { LargeTransferDetail } from './types';
+import type { LargeTransferDetail, LibraryBackup } from './types';
+
+/** The newest backup a `library-corrupt` error offers to restore. */
+export type LibraryBackupRef = Pick<LibraryBackup, 'name' | 'created_at'>;
 
 export const ERROR_CODES = [
   'not-found',
@@ -51,6 +54,19 @@ export const ERROR_CODES = [
   'extras-changed',
   'extras-newer',
   'extras-refused',
+  'library-corrupt',
+  'library-newer',
+  'library-busy',
+  'library-exists',
+  'root-invalid',
+  'root-has-games',
+  'root-mismatch',
+  'root-missing',
+  'root-ambiguous',
+  'source-inside-library',
+  'library-inside-source',
+  'root-read-only',
+  'import-running',
   'unknown',
 ] as const;
 
@@ -61,17 +77,21 @@ export class BackendError extends Error {
   readonly detail: string | undefined;
   /** `large-transfer` only: what the decided plan would write (spec D23). */
   readonly largeTransfer: LargeTransferDetail | undefined;
+  /** `library-corrupt` only: the newest backup, when there is one. */
+  readonly backup: LibraryBackupRef | undefined;
 
   constructor(
     code: ErrorCode,
     detail?: string,
     largeTransfer?: LargeTransferDetail,
+    backup?: LibraryBackupRef,
   ) {
     super(detail ? `${code}: ${detail}` : code);
     this.name = 'BackendError';
     this.code = code;
     this.detail = detail;
     this.largeTransfer = largeTransfer;
+    this.backup = backup;
   }
 }
 
@@ -118,7 +138,30 @@ export function toBackendError(e: unknown): BackendError {
           : undefined,
       );
     }
-    if (code === 'extras-refused') {
+    if (code === 'library-corrupt') {
+      // A struct variant: the backup «Restaurar copia» offers.
+      const backup =
+        typeof detail === 'object' && detail !== null
+          ? (detail as { backup?: unknown }).backup
+          : undefined;
+      const ok =
+        typeof backup === 'object' &&
+        backup !== null &&
+        typeof (backup as LibraryBackupRef).name === 'string' &&
+        typeof (backup as LibraryBackupRef).created_at === 'number';
+      return new BackendError(
+        code,
+        undefined,
+        undefined,
+        ok
+          ? {
+              name: (backup as LibraryBackupRef).name,
+              created_at: (backup as LibraryBackupRef).created_at,
+            }
+          : undefined,
+      );
+    }
+    if (code === 'extras-refused' || code === 'root-invalid') {
       // A struct variant: the kebab reason the UI renders (part D D20).
       const why =
         typeof detail === 'object' && detail !== null

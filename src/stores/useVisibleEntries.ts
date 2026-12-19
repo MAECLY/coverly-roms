@@ -69,7 +69,17 @@ export function useVisibleEntries(): VisibleEntries {
   const view = useLibraryStore((s) => s.view);
   const keys = useLibraryStore((s) => s.keys);
   const revisionDefaults = useLibraryStore((s) => s.revisionDefaults);
-  const filters = useDeferredValue(useFilterStore((s) => s.filters));
+  const stored = useDeferredValue(useFilterStore((s) => s.filters));
+  // An offline root has no art to read (D20): its art filter is off, so
+  // one left on from a connected root never empties the snapshot.
+  const offline = Boolean(view?.offline);
+  const filters = useMemo(
+    () =>
+      offline && stored.art !== 'all'
+        ? { ...stored, art: 'all' as const }
+        : stored,
+    [offline, stored],
+  );
   const storedScope = useViewStore((s) => s.scope);
   const setScope = useViewStore((s) => s.setScope);
   const sort = useViewStore((s) => s.sort);

@@ -24,11 +24,12 @@ describe('mock backend', () => {
     expect(recents.find((r) => r.path === MOCK_EJECTED)?.available).toBe(false);
   });
 
-  it('lists one connected drive that opens as a library', async () => {
+  it('lists a drive that opens as a library and a device to import', async () => {
     const b = backend();
     const drives = await b.mountedVolumes();
     expect(drives).toEqual([
       { path: '/mock/Small library', name: 'Small library' },
+      { path: '/Volumes/ANBERNIC', name: 'ANBERNIC' },
     ]);
     const view = await b.openLibrary(drives[0]!.path);
     expect(view.name).toBe('Small library');

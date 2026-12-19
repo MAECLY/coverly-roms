@@ -14,16 +14,14 @@
   "start": {
     "openFolder": "Open folder…",
     "dropHint": "Or drop a folder or SD card here.",
-    "recent": "Recent libraries",
-    "noRecent": "No recent libraries yet.",
+    "recent": "Recent folders",
+    "noRecent": "No recent folders yet.",
     "notConnected": "Not connected",
     "forget": "Forget {name}",
     "roms": "{n} ROMs",
     "scanningStart": "Reading the folder…",
     "romsFound": "{n} ROMs found",
     "progressLabel": "Scan progress",
-    "volumes": "Connected drives",
-    "noVolumes": "No drives or SD cards found.",
     "openVolume": "Open {name}",
     "suggestSystemFolders": "Looks like a folder organised by system",
     "organizeOffer": {
@@ -37,6 +35,68 @@
     },
     "progress": {
       "folders": "Folder {done} of {total}"
+    },
+    "library": {
+      "heading": "My library",
+      "games": "{n} games",
+      "systems": "{n} systems",
+      "scanned": "Read {when}",
+      "neverScanned": "Not read yet",
+      "open": "Open library",
+      "import": "Import…",
+      "importReadOnly": "{name} is read-only: imports can't go there.",
+      "importNeedsVolume": "Connect {name} to import.",
+      "importAmbiguous": "Pick which of the two {name} drives to use before importing.",
+      "importNone": "No library folder can take an import right now.",
+      "addRoot": "Add folder…",
+      "roots": "Folders",
+      "main": "Main",
+      "offline": "Not connected",
+      "missing": "Not found",
+      "locate": "Locate…",
+      "ambiguous": "Two identical drives: pick one",
+      "shelfMore": "+{n} systems",
+      "spine": "{system}: {n} games",
+      "shelf": "Systems in the library",
+      "pick": "Use this one",
+      "remove": "Remove from library",
+      "restore": "Restore copy",
+      "resume": "Continue import",
+      "corruptNoBackup": "The library database can't be read. Nothing was deleted.",
+      "openRoot": "Open {name}"
+    },
+    "create": {
+      "title": "Create your library",
+      "body": "One library on this computer, that keeps track of its folders even when drives change. Your cards and handhelds become destinations you can compare with it.",
+      "action": "Create library…",
+      "suggest": "Suggestion: {path}",
+      "useSuggested": "Use this folder",
+      "name": "Name",
+      "defaultName": "My library",
+      "layout": "Structure",
+      "layoutMaster": "Coverly master structure",
+      "deviceLayout": "This folder follows the {profile} layout. The library reads it with its master structure; to reorder it, use Organise.",
+      "submit": "Create library",
+      "cancel": "Cancel",
+      "remove": "Remove {name}",
+      "rootInvalid": {
+        "nested": "That folder is inside another library folder (or contains one).",
+        "system-root": "Pick a folder, not the whole startup disk.",
+        "home": "Pick a folder inside your home folder, not the whole home folder.",
+        "app-dir": "That folder holds Coverly's own data (cache, data or backups), or is inside it.",
+        "not-a-folder": "That isn't a folder."
+      }
+    },
+    "devices": {
+      "heading": "Devices",
+      "import": "Import to library",
+      "open": "Open",
+      "soon": "Soon you'll be able to compare and sync each device with your library.",
+      "none": "No card or drive is connected.",
+      "holdsLibrary": "Holds folders of your library"
+    },
+    "other": {
+      "heading": "Other folders"
     }
   },
   "settings": {
@@ -393,7 +453,12 @@
     "empty": "No ROMs found in this folder.",
     "emptyHint": "Check that you picked the SD card or its ROMs folder. Warnings: {n}.",
     "noMatch": "No ROMs match the search and filters.",
-    "organizeLoose": "Organise loose files…"
+    "organizeLoose": "Organise loose files…",
+    "offlineBanner": "{volume} isn't connected. You're seeing what was there at the last read ({date}).",
+    "needsVolume": "Connect {volume} to do this.",
+    "needsVolumeArt": "Connect {volume} to see and filter art.",
+    "root": "Library folder",
+    "import": "Import…"
   },
   "footer": {
     "version": "Version {version}",
@@ -488,6 +553,19 @@
     "extras-changed": "The extras changed outside the app; the list has been updated.",
     "extras-newer": "extras.json comes from a newer version of Coverly; here it is view-only.",
     "extras-refused": "This change to the extras could not be made.",
+    "library-corrupt": "The library database can't be read. Nothing was deleted; you can restore the copy from {date}.",
+    "library-newer": "This library was made by a newer Coverly. Update the app to open it.",
+    "library-busy": "Another Coverly process is using the library. Try again in a few seconds.",
+    "library-exists": "You already have a library.",
+    "root-invalid": "That folder can't be part of the library.",
+    "root-has-games": "Only a folder with no games can be removed.",
+    "root-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
+    "root-missing": "That library folder can't be found. Use “Locate…”.",
+    "root-ambiguous": "Two identical drives are connected. Pick which one in Home.",
+    "source-inside-library": "That's already part of the library.",
+    "library-inside-source": "The library is inside that folder; pick a folder that doesn't contain it.",
+    "root-read-only": "That library folder can't be written to.",
+    "import-running": "An import into this library is already running.",
     "unknown": "Unexpected error: {detail}",
     "field": {
       "range": "Use a value from {min} to {max}.",
@@ -1729,6 +1807,15 @@
         "olderUpdate": "{emulator} only uses the newest update",
         "configExists": "A settings file with that name already exists; Coverly does not merge it"
       }
+    },
+    "import": {
+      "title": "Import to {library}",
+      "how": "How to import",
+      "copy": "Copy: the source stays as it is",
+      "move": "Move: files leave the source",
+      "moveNote": "Files will be moved from {source}. You can undo it from the history.",
+      "inLibrary": "Already in the library: not copied",
+      "undo": "Undo import"
     }
   },
   "gameFolder": {

@@ -8,6 +8,32 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Your library.** Inicio is now the home of one library on this computer:
+  its folders (on this disk or on external drives), a shelf of its systems
+  with how many games each holds, and the state of every folder (connected,
+  not connected, not found, or on two identical drives). Create it from
+  Inicio, with a suggested folder; nothing is written into its folders.
+- **Folders on unplugged drives stay visible.** A folder whose drive is not
+  connected opens from its last read, with a banner that names the drive;
+  actions that need the files wait until it is back.
+- **Import into the library.** Pick a folder, or a card or drive from the new
+  «Devices» list, and Organise opens as an import: it copies by default
+  (the source is left as it is), skips games already in the library, and can
+  move instead. Undo it like any organise job.
+- **`coverly library`** for the terminal: `create`, `list`, `status`,
+  `add-root`, `scan` and `import` (copies unless `--move`; dry run unless
+  `--apply`).
+- The library lives in its own database in the app data folder, with a daily
+  copy (the newest 7 are kept); «Clear cache» never touches it. A damaged
+  database is never rebuilt on its own: Inicio offers to restore the last
+  copy.
+
+### Changed
+
+- «Recent libraries» is now «Recent folders», under «Other folders».
+
 ## [0.5.2] - 2026-11-15
 
 ### Fixed

@@ -14,16 +14,14 @@
   "start": {
     "openFolder": "Abrir carpeta…",
     "dropHint": "O suelta aquí una carpeta o tarjeta SD.",
-    "recent": "Bibliotecas recientes",
-    "noRecent": "Todavía no hay bibliotecas recientes.",
+    "recent": "Carpetas recientes",
+    "noRecent": "Todavía no hay carpetas recientes.",
     "notConnected": "No conectada",
     "forget": "Olvidar {name}",
     "roms": "{n} ROMs",
     "scanningStart": "Leyendo la carpeta…",
     "romsFound": "{n} ROMs encontradas",
     "progressLabel": "Progreso del escaneo",
-    "volumes": "Unidades conectadas",
-    "noVolumes": "No se encontraron unidades ni tarjetas SD.",
     "openVolume": "Abrir {name}",
     "suggestSystemFolders": "Parece una carpeta organizada por sistema",
     "organizeOffer": {
@@ -37,6 +35,68 @@
     },
     "progress": {
       "folders": "Carpeta {done} de {total}"
+    },
+    "library": {
+      "heading": "Mi biblioteca",
+      "games": "{n} juegos",
+      "systems": "{n} sistemas",
+      "scanned": "Leída {when}",
+      "neverScanned": "Sin leer todavía",
+      "open": "Abrir biblioteca",
+      "import": "Importar…",
+      "importReadOnly": "{name} es de solo lectura: las importaciones no pueden ir ahí.",
+      "importNeedsVolume": "Conecta {name} para importar.",
+      "importAmbiguous": "Elige cuál de las dos unidades de {name} usar para importar.",
+      "importNone": "Ninguna carpeta de la biblioteca puede recibir una importación ahora.",
+      "addRoot": "Añadir carpeta…",
+      "roots": "Carpetas",
+      "main": "Principal",
+      "offline": "No conectada",
+      "missing": "No encontrada",
+      "locate": "Localizar…",
+      "ambiguous": "Hay dos discos iguales: elige cuál",
+      "shelfMore": "+{n} sistemas",
+      "spine": "{system}: {n} juegos",
+      "shelf": "Sistemas de la biblioteca",
+      "pick": "Usar esta",
+      "remove": "Quitar de la biblioteca",
+      "restore": "Restaurar copia",
+      "resume": "Continuar importación",
+      "corruptNoBackup": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada.",
+      "openRoot": "Abrir {name}"
+    },
+    "create": {
+      "title": "Crea tu biblioteca",
+      "body": "Una sola biblioteca en este ordenador, con sus carpetas aunque cambien de disco. Tus tarjetas y consolas serán destinos que podrás comparar con ella.",
+      "action": "Crear biblioteca…",
+      "suggest": "Sugerencia: {path}",
+      "useSuggested": "Usar esta carpeta",
+      "name": "Nombre",
+      "defaultName": "Mi biblioteca",
+      "layout": "Estructura",
+      "layoutMaster": "Estructura maestra de Coverly",
+      "deviceLayout": "Esta carpeta sigue el formato de {profile}. La biblioteca la leerá con su estructura maestra; para reordenarla, usa Organizar.",
+      "submit": "Crear biblioteca",
+      "cancel": "Cancelar",
+      "remove": "Quitar {name}",
+      "rootInvalid": {
+        "nested": "Esa carpeta está dentro de otra carpeta de la biblioteca (o la contiene).",
+        "system-root": "Elige una carpeta, no el disco de arranque entero.",
+        "home": "Elige una carpeta dentro de tu carpeta personal, no la carpeta personal entera.",
+        "app-dir": "Esa carpeta es de Coverly (caché, datos o copias de seguridad) o las contiene.",
+        "not-a-folder": "Eso no es una carpeta."
+      }
+    },
+    "devices": {
+      "heading": "Dispositivos",
+      "import": "Importar a la biblioteca",
+      "open": "Abrir",
+      "soon": "Pronto podrás comparar y sincronizar cada dispositivo con tu biblioteca.",
+      "none": "No hay ninguna tarjeta ni disco conectado.",
+      "holdsLibrary": "Tiene carpetas de tu biblioteca"
+    },
+    "other": {
+      "heading": "Otras carpetas"
     }
   },
   "settings": {
@@ -393,7 +453,12 @@
     "empty": "No se han encontrado ROMs en esta carpeta.",
     "emptyHint": "Comprueba que has elegido la tarjeta SD o su carpeta de ROMs. Avisos: {n}.",
     "noMatch": "Ninguna ROM coincide con la búsqueda y los filtros.",
-    "organizeLoose": "Organizar archivos sueltos…"
+    "organizeLoose": "Organizar archivos sueltos…",
+    "offlineBanner": "{volume} no está conectado. Ves lo que había en la última lectura ({date}).",
+    "needsVolume": "Conecta {volume} para hacerlo.",
+    "needsVolumeArt": "Conecta {volume} para ver y filtrar el arte.",
+    "root": "Carpeta de la biblioteca",
+    "import": "Importar…"
   },
   "footer": {
     "version": "Versión {version}",
@@ -488,6 +553,19 @@
     "extras-changed": "Los extras cambiaron fuera de la app; se ha actualizado la lista.",
     "extras-newer": "extras.json es de una versión más nueva de Coverly; aquí solo se puede ver.",
     "extras-refused": "No se ha podido hacer este cambio en los extras.",
+    "library-corrupt": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada; puedes restaurar la copia del {date}.",
+    "library-newer": "La biblioteca se creó con una versión más nueva de Coverly. Actualiza la app para abrirla.",
+    "library-busy": "La biblioteca está ocupada por otro proceso de Coverly. Inténtalo en unos segundos.",
+    "library-exists": "Ya tienes una biblioteca.",
+    "root-invalid": "Esa carpeta no puede ser parte de la biblioteca.",
+    "root-has-games": "Solo se puede quitar una carpeta sin juegos.",
+    "root-mismatch": "Esa carpeta no parece la de antes: faltan la mayoría de sus juegos.",
+    "root-missing": "No se encuentra esa carpeta de la biblioteca. Usa «Localizar…».",
+    "root-ambiguous": "Hay dos discos iguales conectados. Elige cuál usar en Inicio.",
+    "source-inside-library": "Eso ya es parte de la biblioteca.",
+    "library-inside-source": "La biblioteca está dentro de esa carpeta; elige una carpeta que no la contenga.",
+    "root-read-only": "No se puede escribir en esa carpeta de la biblioteca.",
+    "import-running": "Ya hay una importación en curso en esta biblioteca.",
     "unknown": "Error inesperado: {detail}",
     "field": {
       "range": "Usa un valor entre {min} y {max}.",
@@ -1729,6 +1807,15 @@
         "olderUpdate": "{emulator} solo usa la actualización más nueva",
         "configExists": "Ya hay un archivo de ajustes con ese nombre; Coverly no lo mezcla"
       }
+    },
+    "import": {
+      "title": "Importar a {library}",
+      "how": "Cómo importar",
+      "copy": "Copiar: el origen no se toca",
+      "move": "Mover: los archivos salen del origen",
+      "moveNote": "Los archivos se moverán desde {source}. Podrás deshacerlo desde el historial.",
+      "inLibrary": "Ya en la biblioteca: no se copian",
+      "undo": "Deshacer importación"
     }
   },
   "gameFolder": {

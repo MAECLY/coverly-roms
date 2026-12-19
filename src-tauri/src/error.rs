@@ -125,6 +125,76 @@ pub enum IpcError {
         huge: Vec<coverly_core::organize::apply::HugeItem>,
         rest: u64,
     },
+    /// The library database cannot be read; it is left as it is (library
+    /// spec D2). `backup` is the newest copy «Restaurar copia» offers.
+    #[error("the library database cannot be read")]
+    LibraryCorrupt { backup: Option<BackupRef> },
+    #[error("the library database was written by a newer Coverly")]
+    LibraryNewer,
+    #[error("the library database is busy")]
+    LibraryBusy,
+    #[error("a library already exists")]
+    LibraryExists,
+    /// A folder that cannot be a root; `why` is the kebab-case reason
+    /// (`nested`, `system-root`, `home`, `app-dir`, `not-a-folder`).
+    #[error("not a valid library folder: {why}")]
+    RootInvalid { why: String },
+    #[error("the root still holds games")]
+    RootHasGames,
+    #[error("that folder does not hold this root's games")]
+    RootMismatch,
+    #[error("the root is not connected or was not found")]
+    RootMissing,
+    #[error("two connected volumes hold this root")]
+    RootAmbiguous,
+    #[error("that folder is already part of the library")]
+    SourceInsideLibrary,
+    #[error("the library is inside that folder")]
+    LibraryInsideSource,
+    #[error("the root is read-only")]
+    RootReadOnly,
+    #[error("another import is running")]
+    ImportRunning,
+}
+
+/// A library backup named by `library-corrupt`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupRef {
+    pub name: String,
+    /// Unix seconds.
+    pub created_at: i64,
+}
+
+impl From<coverly_core::library::LibraryDbError> for IpcError {
+    fn from(e: coverly_core::library::LibraryDbError) -> Self {
+        use coverly_core::library::LibraryDbError as L;
+        match e {
+            L::Corrupt { newest_backup } => IpcError::LibraryCorrupt {
+                backup: newest_backup.map(|b| BackupRef {
+                    name: b.name,
+                    created_at: b.created_at,
+                }),
+            },
+            L::Newer { .. } => IpcError::LibraryNewer,
+            L::Busy => IpcError::LibraryBusy,
+            L::Exists => IpcError::LibraryExists,
+            L::BadName => IpcError::BadRequest("the library name is empty or too long".into()),
+            L::RootInvalid(why) => IpcError::RootInvalid {
+                why: why.as_str().into(),
+            },
+            L::RootHasGames => IpcError::RootHasGames,
+            L::RootMismatch => IpcError::RootMismatch,
+            L::RootMissing => IpcError::RootMissing,
+            L::RootAmbiguous => IpcError::RootAmbiguous,
+            L::UnknownProfile(id) => IpcError::UnknownProfile(id),
+            L::SourceInsideLibrary => IpcError::SourceInsideLibrary,
+            L::LibraryInsideSource => IpcError::LibraryInsideSource,
+            L::RootReadOnly => IpcError::RootReadOnly,
+            L::ImportRunning => IpcError::ImportRunning,
+            L::NotFound => IpcError::BadRequest("unknown root, import or backup".into()),
+            L::Io(m) => IpcError::Io(m),
+        }
+    }
 }
 
 impl From<coverly_core::organize::LargeTransfer> for IpcError {

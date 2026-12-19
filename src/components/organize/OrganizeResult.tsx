@@ -52,6 +52,8 @@ interface Props {
   /** Items of `plan` answered «No» before this apply (adjustments D16),
    * with the overlays that followed them: listed as not confirmed. */
   declined?: readonly number[];
+  /** An import into the library: undo says «Deshacer importación». */
+  importing?: boolean;
   onOpen(): void;
   onUndo(includeLater: boolean): void;
   onResume(): void;
@@ -106,6 +108,7 @@ export function OrganizeResult({
   undo,
   error,
   declined = [],
+  importing = false,
   onOpen,
   onUndo,
   onResume,
@@ -152,8 +155,9 @@ export function OrganizeResult({
   // (a save added to a game folder after the run, game folders spec §8.3).
   const dirsKept = (undo?.report ?? []).flatMap((r) => r.dirs_kept ?? []);
   // A verb plus the exact count when it is known (brand §7).
-  const undoLabel =
-    placed > 0
+  const undoLabel = importing
+    ? t('organize.import.undo')
+    : placed > 0
       ? t('organize.undo.actionCount', { count: placed })
       : t('organize.undo.action');
   const nameOf = (o: OrganizeItemOutcome) => {

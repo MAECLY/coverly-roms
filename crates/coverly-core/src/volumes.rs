@@ -140,6 +140,279 @@ pub fn volume_uuid(path: &Path) -> Option<String> {
     Some(os_volume_uuid(&mount).unwrap_or_else(|| format!("path:{}", mount.display())))
 }
 
+/// The identity of the volume holding a library root (library spec §5.3,
+/// D5, D6): `uuid:<UUID>` on macOS and Linux (the same OS call as
+/// [`volume_uuid`]), `guid:\\?\Volume{…}\` on Windows, and `path:<mount>`
+/// marked `weak` when the OS gives neither.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VolumeIdentity {
+    pub id: String,
+    pub weak: bool,
+    /// Where the volume is mounted now (`/Volumes/Card`, `E:\`).
+    pub mount: PathBuf,
+    /// The volume's name, for display only.
+    pub label: Option<String>,
+}
+
+/// [`VolumeIdentity`] of the volume holding `path`; `None` only when `path`
+/// cannot be resolved. [`volume_uuid`] is unchanged: its strings are cache
+/// keys.
+pub fn volume_identity(path: &Path) -> Option<VolumeIdentity> {
+    let real = std::fs::canonicalize(path).ok()?;
+    os_volume_identity(&real)
+}
+
+#[cfg(not(windows))]
+fn os_volume_identity(real: &Path) -> Option<VolumeIdentity> {
+    let mount = mount_point(real);
+    let label = if cfg!(target_os = "macos") && !mount.starts_with("/Volumes") {
+        // The boot disk and its data volume (`/`, `/Users`…): the name
+        // Finder shows, from the `/Volumes` entry that resolves to `/`.
+        boot_volume_name().or_else(|| mount_label(&mount))
+    } else {
+        mount_label(&mount)
+    };
+    Some(match os_volume_uuid(&mount) {
+        Some(uuid) => VolumeIdentity {
+            id: format!("uuid:{uuid}"),
+            weak: false,
+            mount,
+            label,
+        },
+        None => VolumeIdentity {
+            id: format!("path:{}", mount.display()),
+            weak: true,
+            mount,
+            label,
+        },
+    })
+}
+
+#[cfg(windows)]
+fn os_volume_identity(real: &Path) -> Option<VolumeIdentity> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW,
+    };
+    let wide: Vec<u16> = real.as_os_str().encode_wide().chain([0]).collect();
+    let mut root = [0u16; 1024];
+    // SAFETY: `wide` is NUL-terminated and `root` is writable for its length.
+    let ok = unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) };
+    let mount = if ok != 0 {
+        let end = root.iter().position(|&c| c == 0).unwrap_or(root.len());
+        PathBuf::from(std::ffi::OsString::from_wide(&root[..end]))
+    } else {
+        mount_point(real)
+    };
+    let mount_wide: Vec<u16> = mount.as_os_str().encode_wide().chain([0]).collect();
+    let mut name = [0u16; 64];
+    // SAFETY: `mount_wide` ends with a NUL and a backslash (GetVolumePathNameW
+    // returns it so); `name` is 64 wide characters, more than the 50 needed.
+    let ok = unsafe {
+        GetVolumeNameForVolumeMountPointW(mount_wide.as_ptr(), name.as_mut_ptr(), name.len() as u32)
+    };
+    let mut label_buf = [0u16; 261];
+    // SAFETY: only the label buffer is requested; every other out pointer is null.
+    let has_label = unsafe {
+        GetVolumeInformationW(
+            mount_wide.as_ptr(),
+            label_buf.as_mut_ptr(),
+            label_buf.len() as u32,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0;
+    let label = if has_label {
+        let end = label_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(label_buf.len());
+        let text = String::from_utf16_lossy(&label_buf[..end]);
+        (!text.is_empty()).then_some(text)
+    } else {
+        None
+    }
+    .or_else(|| mount_label(&mount));
+    let guid = if ok != 0 { format_guid(&name) } else { None };
+    Some(match guid {
+        Some(id) => VolumeIdentity {
+            id,
+            weak: false,
+            mount,
+            label,
+        },
+        None => VolumeIdentity {
+            id: format!("path:{}", mount.display()),
+            weak: true,
+            mount,
+            label,
+        },
+    })
+}
+
+/// The name of the `/Volumes` entry that is the boot disk (`Macintosh HD`).
+#[cfg(not(windows))]
+fn boot_volume_name() -> Option<String> {
+    let root = std::fs::canonicalize("/").ok()?;
+    std::fs::read_dir("/Volumes")
+        .ok()?
+        .flatten()
+        .find(|e| std::fs::canonicalize(e.path()).is_ok_and(|p| p == root))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+}
+
+/// The display name of a mount: its last component (`/Volumes/Card` →
+/// `Card`, `E:\` → `E:`); `None` for `/`.
+fn mount_label(mount: &Path) -> Option<String> {
+    match mount.file_name() {
+        Some(name) => Some(name.to_string_lossy().into_owned()),
+        None => {
+            let text = mount.to_string_lossy();
+            let trimmed = text.trim_end_matches(['\\', '/']);
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        }
+    }
+}
+
+/// `guid:<volume name>` from the NUL-terminated UTF-16 buffer
+/// `GetVolumeNameForVolumeMountPointW` fills (`\\?\Volume{…}\`); `None`
+/// when it is empty. Pure, so it is tested on every OS.
+pub fn format_guid(volume_name: &[u16]) -> Option<String> {
+    let end = volume_name
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(volume_name.len());
+    if end == 0 {
+        return None;
+    }
+    Some(format!(
+        "guid:{}",
+        String::from_utf16_lossy(&volume_name[..end])
+    ))
+}
+
+/// A volume mounted now, with its identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MountedVolume {
+    pub mount: PathBuf,
+    pub identity: VolumeIdentity,
+}
+
+/// Where library roots are looked for (D5): the OS, or a fake in tests.
+pub trait VolumeResolver: Send + Sync {
+    /// Every volume a root may live on now.
+    fn mounted(&self) -> Vec<MountedVolume>;
+    /// The identity of the volume holding `path`.
+    fn identity(&self, path: &Path) -> Option<VolumeIdentity>;
+}
+
+/// [`VolumeResolver`] over the real file systems.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OsVolumeResolver;
+
+impl VolumeResolver for OsVolumeResolver {
+    fn mounted(&self) -> Vec<MountedVolume> {
+        let mut paths: Vec<PathBuf> = Vec::new();
+        #[cfg(windows)]
+        {
+            paths.extend(
+                (b'A'..=b'Z')
+                    .map(|c| PathBuf::from(format!("{}:\\", c as char)))
+                    .filter(|d| d.is_dir()),
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            paths.extend(mounted_volumes().into_iter().map(|v| PathBuf::from(v.path)));
+            if let Some(home) = std::env::var_os("HOME") {
+                paths.push(PathBuf::from(home));
+            }
+        }
+        let mut out: Vec<MountedVolume> = Vec::new();
+        for path in paths {
+            let Some(identity) = volume_identity(&path) else {
+                continue;
+            };
+            if out.iter().any(|m| m.mount == identity.mount) {
+                continue;
+            }
+            out.push(MountedVolume {
+                mount: identity.mount.clone(),
+                identity,
+            });
+        }
+        out
+    }
+
+    fn identity(&self, path: &Path) -> Option<VolumeIdentity> {
+        volume_identity(path)
+    }
+}
+
+/// A [`VolumeResolver`] with made-up volumes, for tests of root resolution.
+#[cfg(any(test, feature = "test-util"))]
+pub mod testing {
+    use super::{mount_label, MountedVolume, VolumeIdentity, VolumeResolver};
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    /// Volumes given by `(mount, id)`; `path:` ids are weak. `identity`
+    /// answers with the volume whose mount is the longest prefix of the path
+    /// (no file system access).
+    #[derive(Debug, Default)]
+    pub struct FakeResolver {
+        pub volumes: Mutex<Vec<MountedVolume>>,
+    }
+
+    impl FakeResolver {
+        pub fn new<P: AsRef<Path>>(volumes: impl IntoIterator<Item = (P, &'static str)>) -> Self {
+            let fake = FakeResolver::default();
+            for (mount, id) in volumes {
+                fake.mount(mount.as_ref(), id);
+            }
+            fake
+        }
+
+        /// Mounts a volume `id` at `mount` (a volume may be mounted twice:
+        /// a cloned card).
+        pub fn mount(&self, mount: &Path, id: &str) {
+            let mount = mount.to_path_buf();
+            self.volumes.lock().unwrap().push(MountedVolume {
+                mount: mount.clone(),
+                identity: VolumeIdentity {
+                    id: id.to_string(),
+                    weak: id.starts_with("path:"),
+                    label: mount_label(&mount),
+                    mount,
+                },
+            });
+        }
+
+        /// Unplugs every volume mounted at `mount`.
+        pub fn unmount(&self, mount: &Path) {
+            self.volumes.lock().unwrap().retain(|v| v.mount != mount);
+        }
+    }
+
+    impl VolumeResolver for FakeResolver {
+        fn mounted(&self) -> Vec<MountedVolume> {
+            self.volumes.lock().unwrap().clone()
+        }
+
+        fn identity(&self, path: &Path) -> Option<VolumeIdentity> {
+            let volumes = self.volumes.lock().unwrap();
+            volumes
+                .iter()
+                .filter(|v| path.starts_with(&v.mount))
+                .max_by_key(|v| v.mount.components().count())
+                .map(|v| v.identity.clone())
+        }
+    }
+}
+
 /// The top folder of the file system holding `real` (a canonical path).
 #[cfg(unix)]
 fn mount_point(real: &Path) -> PathBuf {
@@ -266,5 +539,58 @@ mod tests {
         let id = volume_uuid(Path::new("/")).unwrap();
         assert!(!id.starts_with("path:"), "{id}");
         assert_eq!(id.len(), 36, "{id}");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn identity_of_temp_dir_is_strong_on_unix() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = volume_identity(dir.path()).unwrap();
+        assert!(id.id.starts_with("uuid:"), "{}", id.id);
+        assert!(!id.weak);
+        let real = dir.path().canonicalize().unwrap();
+        assert!(real.starts_with(&id.mount), "{real:?} {:?}", id.mount);
+    }
+
+    #[test]
+    fn identity_matches_volume_uuid() {
+        let dir = tempfile::tempdir().unwrap();
+        let uuid = volume_uuid(dir.path()).unwrap();
+        let id = volume_identity(dir.path()).unwrap();
+        // Windows names a volume by its GUID path, which is strong even
+        // when `volume_uuid` (the file system serial) has nothing.
+        if id.id.starts_with("guid:") {
+            assert!(!id.weak, "{}", id.id);
+        } else if uuid.starts_with("path:") {
+            assert!(id.weak);
+        } else {
+            assert_eq!(id.id, format!("uuid:{uuid}"));
+        }
+    }
+
+    #[test]
+    fn format_guid_wraps_volume_name() {
+        let name = r"\\?\Volume{1b3a5c7e-0000-0000-0000-100000000000}\";
+        let mut wide: Vec<u16> = name.encode_utf16().collect();
+        wide.push(0);
+        wide.extend([0u16; 8]);
+        assert_eq!(format_guid(&wide), Some(format!("guid:{name}")));
+        assert_eq!(format_guid(&[0, 0]), None);
+        assert_eq!(format_guid(&[]), None);
+    }
+
+    #[test]
+    fn fake_resolver_picks_longest_mount() {
+        use testing::FakeResolver;
+        let fake = FakeResolver::new([("/", "uuid:BOOT"), ("/Volumes/Card", "uuid:CARD")]);
+        let id = fake.identity(Path::new("/Volumes/Card/ROMS")).unwrap();
+        assert_eq!(id.id, "uuid:CARD");
+        assert_eq!(id.mount, PathBuf::from("/Volumes/Card"));
+        assert_eq!(id.label.as_deref(), Some("Card"));
+        assert_eq!(
+            fake.identity(Path::new("/Users/x")).unwrap().id,
+            "uuid:BOOT"
+        );
+        assert_eq!(fake.mounted().len(), 2);
     }
 }

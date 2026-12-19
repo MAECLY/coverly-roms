@@ -164,6 +164,7 @@ fn plan_of(env: &Env, mut items: Vec<OrganizeItem>, mode: TransferMode) -> Organ
         item.id = i;
     }
     OrganizePlan {
+        import: None,
         source_root: env.src.clone(),
         target_root: env.root.clone(),
         roms_dir: env.root.clone(),

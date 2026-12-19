@@ -11,6 +11,7 @@ escribe nada salvo que pases `--apply`.
 | `catalog`      | Gestiona el catálogo opcional de nombres de Switch (`switch status`, `update`, `remove`)                       |
 | `fill`         | Rellena las imágenes que faltan desde las fuentes activas (simulación salvo con `--apply`)                     |
 | `integrations` | Lista, prueba, guarda u olvida las cuentas y claves de servicios en línea (`list`, `test`, `set`, `forget`)    |
+| `library`      | La biblioteca de este ordenador: crearla, ver sus carpetas, leerlas e importar en ella (copia salvo `--move`) |
 | `organize`     | Reparte un montón de ROMs sueltas en una carpeta por sistema (simulación salvo con `--apply`)                  |
 | `dedupe`       | Encuentra el mismo juego guardado dos veces en un sistema y aparta las copias (simulación salvo con `--apply`) |
 | `profiles`     | Lista los perfiles de formato, de serie y propios                                                              |
@@ -34,6 +35,11 @@ coverly catalog switch update                 # descarga el catálogo opcional d
 coverly integrations list                     # qué servicios están activos y qué claves hay guardadas
 coverly integrations set steamgriddb          # guarda una clave, escrita en un aviso oculto
 coverly integrations test steamgriddb         # una petición con la clave guardada
+coverly library create --name "Mi biblioteca" --root ~/ROMs
+coverly library status                        # la biblioteca, sus carpetas y las últimas importaciones
+coverly library scan                          # vuelve a leer las carpetas conectadas (solo lectura)
+coverly library import /Volumes/SD            # simulación: qué se copiaría
+coverly library import /Volumes/SD --apply    # lo copia; el origen no se toca
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```
@@ -66,6 +72,17 @@ trucos, parches y mods).
 `--keep-rules has_save,verified,…`, `--reset-choices`, `--quarantine CARPETA`,
 `--trash`, `--resume TRABAJO`, `--offline`, `--no-external-tools`,
 `--report table|json`, `--output ARCHIVO`.
+
+**`library`:** `--library-dir CARPETA` (la carpeta de la base de datos; por
+defecto, la de la app, `<carpeta de datos>/library`), y después `create --name
+NOMBRE --root CARPETA [--root CARPETA…] [--layout PERFIL]` (la primera es la
+principal; no se escribe nada en las carpetas), `list`, `status [--json]`,
+`add-root CARPETA`, `scan [--root ID]` e `import ORIGEN [--root ID] [--move]
+[--apply] [--duplicates set-aside|report|off] [--offline] [--data-dir CARPETA]
+[--cache-dir CARPETA]`. Importar copia por defecto; los juegos que ya están en la
+biblioteca solo se informan. Se deshace con `coverly undo --job TRABAJO`.
+Códigos de salida: 0 bien, 1 fallo, 2 uso incorrecto, 3 la carpeta no se
+encuentra o está en dos discos iguales.
 
 **`undo`:** `--list`, `--job ID`, `--include-later` (con `--job`: deshace
 también los trabajos posteriores que tocaron la misma carpeta, del más nuevo al
