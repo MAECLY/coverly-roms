@@ -367,13 +367,21 @@ export function createTauriBackend(): Backend {
         media,
         ...(opts ? { opts } : {}),
       }),
-    entryCandidateArt: (generation, entryId, media, candidate, thumb) =>
+    entryCandidateArt: (
+      generation,
+      entryId,
+      media,
+      candidate,
+      thumb,
+      animated,
+    ) =>
       image('entry_candidate_art', {
         generation,
         entryId,
         media,
         candidate,
         ...(thumb ? { thumb } : {}),
+        ...(animated ? { animated } : {}),
       }),
     sgdbGames: (generation, entryId, query) =>
       call<SgdbGameView[]>('sgdb_games', {
@@ -383,11 +391,12 @@ export function createTauriBackend(): Backend {
       }),
     setSgdbGame: (generation, entryId, game) =>
       call<SgdbGameView | null>('set_sgdb_game', { generation, entryId, game }),
-    clearEntryChoice: (generation, entryId, media) =>
+    clearEntryChoice: (generation, entryId, media, forget) =>
       call<EntryArtUpdate[]>('clear_entry_choice', {
         generation,
         entryId,
         media,
+        ...(forget ? { forget } : {}),
       }),
     setEntryArt: (generation, entryId, media, candidate) =>
       call<EntryArtUpdate[]>('set_entry_art', {

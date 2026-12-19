@@ -1016,7 +1016,7 @@ export function createMockJobs(
       await host.tick();
       return candidates.map((c) => ({ ...c }));
     },
-    async entryCandidateArt(generation, id, media, candidate, thumb) {
+    async entryCandidateArt(generation, id, media, candidate, thumb, animated) {
       entry(generation, id);
       const c = picked(generation, id, media)[candidate];
       if (!c)
@@ -1029,7 +1029,12 @@ export function createMockJobs(
         return svgImage(c.name, media, hue);
       }
       const label = c.style ? `${c.name} · ${c.style}` : c.name;
-      return mockShapeImage(label, media, hue, !thumb && c.animated === true);
+      return mockShapeImage(
+        label,
+        media,
+        hue,
+        !thumb && animated === true && c.animated === true,
+      );
     },
     async setEntryArt(generation, id, media, candidate) {
       notRunning();
@@ -1103,10 +1108,10 @@ export function createMockJobs(
       await host.tick();
       return stored;
     },
-    async clearEntryChoice(generation, id, media) {
+    async clearEntryChoice(generation, id, media, forget) {
       notRunning();
       const key = `${romKey(generation, id)}|${media}`;
-      const n = pins.get(key) ?? 0;
+      const n = forget ? 0 : (pins.get(key) ?? 0);
       const art = entry(generation, id).art;
       let next = { ...art };
       if (n <= 1) {

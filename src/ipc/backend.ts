@@ -350,6 +350,8 @@ export interface Backend {
     media: Media,
     candidate: number,
     thumb?: boolean,
+    /** The original bytes of an animated candidate (hover). */
+    animated?: boolean,
   ): Promise<ArtImage>;
   /** SteamGridDB games for a title (default: the entry's). */
   sgdbGames(
@@ -363,11 +365,13 @@ export interface Backend {
     entryId: number,
     game: SgdbGamePick | null,
   ): Promise<SgdbGameView | null>;
-  /** Drops the pinned image of a slot and restores the one before it. */
+  /** Drops the pinned image of a slot and restores the one before it;
+   * with `forget` («Quitar»), drops both. */
   clearEntryChoice(
     generation: number,
     entryId: number,
     media: Media,
+    forget?: boolean,
   ): Promise<EntryArtUpdate[]>;
   setEntryArt(
     generation: number,

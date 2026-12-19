@@ -223,6 +223,20 @@ impl AppState {
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
+    /// Forgets the pin of a slot and the one before it («Quitar» on a slot
+    /// the layout lacks): nothing is kept for it any more.
+    pub fn forget_entry_choice(
+        &self,
+        generation: u64,
+        id: u32,
+        media: Media,
+    ) -> Result<Vec<EntryArtUpdate>, IpcError> {
+        let (_writing, session, cfg) = self.writable_entry(generation, id)?;
+        let rom = session.entries[id as usize].rom.path.clone();
+        self.update_choices_if(&cfg, |c| c.clear(&rom, media))?;
+        self.refresh_entries(generation, &[id], &SystemDb::builtin())
+    }
+
     /// SteamGridDB games for `query` (default: the entry's title), the
     /// current one marked.
     pub fn sgdb_games(

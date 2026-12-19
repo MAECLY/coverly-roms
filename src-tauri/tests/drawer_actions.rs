@@ -563,6 +563,26 @@ mod gallery {
     }
 
     #[test]
+    fn removing_a_kept_logo_forgets_it_and_the_one_before() {
+        let w = fill_world();
+        let (st, generation) = sgdb_opened(&w, true);
+        let cands = st
+            .entry_candidates(generation, 0, Media::Logo, None)
+            .unwrap();
+        st.set_entry_art(generation, 0, Media::Logo, cands[0].index)
+            .unwrap();
+        st.set_entry_art(generation, 0, Media::Logo, cands[1].index)
+            .unwrap();
+        let updates = st.forget_entry_choice(generation, 0, Media::Logo).unwrap();
+        assert_ne!(
+            updates[0].art.logo,
+            Some(ArtMark::Kept),
+            "no older image comes back"
+        );
+        assert!(pinned_url(&w, "ROMS/GBA/001 Golden Sun.gba", Media::Logo).is_none());
+    }
+
+    #[test]
     fn clear_entry_choice_restores_previous() {
         let w = fill_world();
         let (st, generation) = opened(&w);

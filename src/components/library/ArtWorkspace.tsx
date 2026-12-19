@@ -157,7 +157,11 @@ export function ArtWorkspace({
   const [active, setActive] = useState<Media | null>(() =>
     initialMedia !== null && writable.includes(initialMedia)
       ? initialMedia
-      : (writable.find((m) => entry.art[m] === 'missing') ??
+      : // Only a type that is on in Ajustes › Arte opens (and loads) on
+        // its own: a layout's logo or fanart folder alone asks nothing.
+        (writable.find(
+          (m) => artMedia.includes(m) && entry.art[m] === 'missing',
+        ) ??
         writable[0] ??
         null),
   );
@@ -467,12 +471,11 @@ export function ArtWorkspace({
     setConfirmRemove(false);
     const ok = await attempt(
       (b) =>
+        // «Quitar» removes: an older choice never comes back in its place.
         markOf(media) === 'kept'
-          ? b.clearEntryChoice(view.generation, entry.id, media)
+          ? b.clearEntryChoice(view.generation, entry.id, media, true)
           : b.removeEntryArt(view.generation, entry.id, media),
-      markOf(media) === 'kept'
-        ? `${t('drawer.choiceUndone')}.`
-        : t('drawer.mediaRemoved', { media: mediaName(media) }),
+      t('drawer.mediaRemoved', { media: mediaName(media) }),
     );
     if (ok) setApplied(null);
   }
@@ -577,6 +580,7 @@ export function ArtWorkspace({
                     ? applied.index
                     : null,
                 pressed: hasArt(shown.media),
+                kept: isKept(shown.media),
                 disabled: busy || writing,
                 candidateRef: (index, el) => {
                   if (el) candidateRefs.current.set(index, el);
@@ -813,7 +817,9 @@ export function ArtWorkspace({
             <AlertDialogTitle>{t('drawer.removeTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
               {active ? `${mediaName(active)}. ` : ''}
-              {t('drawer.replaceShort')}
+              {active && markOf(active) === 'kept'
+                ? t('drawer.removeKept')
+                : t('drawer.replaceShort')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -1022,17 +1022,22 @@ pub async fn set_sgdb_game(
     .await
 }
 
-/// Drops the pinned image of a slot and restores the one before it.
+/// Drops the pinned image of a slot and restores the one before it; with
+/// `forget` («Quitar»), drops it and the one before it.
 #[tauri::command]
 pub async fn clear_entry_choice(
     app: AppHandle,
     generation: u64,
     entry_id: u32,
     media: Media,
+    forget: Option<bool>,
 ) -> Result<Vec<EntryArtUpdate>, IpcError> {
     blocking(move || {
-        app.state::<AppState>()
-            .clear_entry_choice(generation, entry_id, media)
+        let state = app.state::<AppState>();
+        if forget.unwrap_or(false) {
+            return state.forget_entry_choice(generation, entry_id, media);
+        }
+        state.clear_entry_choice(generation, entry_id, media)
     })
     .await
 }
