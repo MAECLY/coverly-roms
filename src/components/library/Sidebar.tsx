@@ -110,6 +110,8 @@ function tabOf(scope: Scope): Tab {
       return 'date';
     case 'all':
     case 'orphans':
+    case 'collection':
+    case 'recent':
       return 'all';
   }
 }

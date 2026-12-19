@@ -82,3 +82,25 @@ describe('location scopes (library A.2 D46)', () => {
     expect(inScope(at('PS4/Game', 1), scope, NOW)).toBe(false);
   });
 });
+
+describe('collection scopes (tanda 3.3)', () => {
+  it('a collection scope reads its members', () => {
+    const entry = { ...e('x'), id: 4 } as EntryView;
+    const members = (id: string) => (id === 'c-1' ? new Set([4]) : undefined);
+    expect(
+      inScope(entry, { kind: 'collection', id: 'c-1' }, NOW, members),
+    ).toBe(true);
+    expect(
+      inScope(entry, { kind: 'collection', id: 'c-2' }, NOW, members),
+    ).toBe(false);
+    expect(inScope(entry, { kind: 'collection', id: 'c-1' }, NOW)).toBe(false);
+  });
+
+  it('recent is thirty days of «added»', () => {
+    const at = (added?: number) => ({ ...e('x'), added }) as EntryView;
+    expect(inScope(at(NOW - 29 * DAY), { kind: 'recent' }, NOW)).toBe(true);
+    expect(inScope(at(NOW - 30 * DAY), { kind: 'recent' }, NOW)).toBe(true);
+    expect(inScope(at(NOW - 31 * DAY), { kind: 'recent' }, NOW)).toBe(false);
+    expect(inScope(at(undefined), { kind: 'recent' }, NOW)).toBe(false);
+  });
+});

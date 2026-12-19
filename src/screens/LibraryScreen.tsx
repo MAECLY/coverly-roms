@@ -52,6 +52,7 @@ import { useNavStore } from '@/stores/navStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
 import { useVisibleEntries } from '@/stores/useVisibleEntries';
+import { useCollectionsSync } from '@/stores/collectionsStore';
 import { useViewStore } from '@/stores/viewStore';
 import { awayLocations, duplicatesRoot, viewOffline } from '@/lib/locations';
 
@@ -71,6 +72,7 @@ export function LibraryScreen() {
     shownCounts,
     byEntry,
   } = useVisibleEntries();
+  useCollectionsSync(view);
   const scope = useViewStore((s) => s.scope);
   // «Complementos sin juego base» is a list, whatever the view mode (D13).
   const orphansOpen = scope.kind === 'orphans' && orphans.length > 0;
