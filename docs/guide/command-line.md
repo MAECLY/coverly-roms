@@ -11,7 +11,7 @@ writes nothing unless you pass `--apply`.
 | `catalog`      | Manage the optional Switch name catalogue (`switch status`, `update`, `remove`)                       |
 | `fill`         | Fill missing art from the enabled sources (dry run unless --apply)                                    |
 | `integrations` | List, test, save or forget the accounts and keys of online services (`list`, `test`, `set`, `forget`) |
-| `library`      | The library on this computer: create it, list its folders, scan them, import into it (copies unless --move) |
+| `library`      | The library on this computer: create it, manage its locations, scan them, import into it (copies unless --move) |
 | `organize`     | Sort a pile of loose ROMs into one folder per system (dry run unless --apply)                         |
 | `dedupe`       | Find the same game stored twice in a system and set the copies aside (dry run)                        |
 | `profiles`     | List the built-in and custom layout profiles                                                          |
@@ -33,7 +33,7 @@ coverly catalog switch update                 # download the optional Switch nam
 coverly integrations list                     # which services are on and which keys are set
 coverly integrations set steamgriddb          # save a key, typed at a hidden prompt
 coverly integrations test steamgriddb         # one request with the saved key
-coverly library create --name "My library" --root ~/ROMs
+coverly library create --name "My library" --location ~/ROMs
 coverly library status                        # the library, its folders and the last imports
 coverly library scan                          # read the connected folders again (read-only)
 coverly library import /Volumes/SD            # dry run: what would be copied in
@@ -72,14 +72,18 @@ mods).
 `--report table|json`, `--output FILE`.
 
 **`library`:** `--library-dir DIR` (the database folder; default: the app's
-`<data folder>/library`), then `create --name NAME --root DIR [--root DIR…]
-[--layout PROFILE_ID]` (the first root is the main one; nothing is written into
-the roots), `list`, `status [--json]`, `add-root DIR`, `scan [--root ID]` and
-`import SOURCE [--root ID] [--move] [--apply] [--duplicates
-set-aside|report|off] [--offline] [--data-dir DIR] [--cache-dir DIR]`. An import
+`<data folder>/library`), then `create --name NAME --location DIR [--location
+DIR…] [--layout PROFILE_ID]` (the first location is the main one; nothing is
+written into them), `list`, `status [--json]`, `location list|add DIR|remove
+ID|update-path ID DIR`, `scan [--location ID]` and `import SOURCE [--location
+ID] [--move] [--apply] [--duplicates set-aside|report|off] [--offline]
+[--data-dir DIR] [--cache-dir DIR]`. `update-path` moves a whole location whose
+drive can't be found by its identity (refused while it is connected). An import
 copies by default; games already in the library are only reported. Undo it with
-`coverly undo --job JOB_ID`. Exit codes: 0 ok, 1 failed, 2 bad usage, 3 the
-root is missing or on two identical drives.
+`coverly undo --job JOB_ID`; `coverly organize --resume JOB_ID [--library-dir
+DIR]` continues a paused import and records it in the library. The tanda A
+spellings `--root` and `add-root` still work. Exit codes: 0 ok, 1 failed, 2 bad
+usage, 3 the location is not connected or is on two identical drives.
 
 **`undo`:** `--list`, `--job ID`, `--include-later` (with `--job`: also undo
 the newer jobs that touched the same folder, newest first).
