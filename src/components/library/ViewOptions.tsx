@@ -39,6 +39,7 @@ import {
 import { COLLECTION_GROUP_VIEWS } from '@/lib/collectionName';
 import { multiLocation } from '@/lib/locations';
 import { useCollectionsStore } from '@/stores/collectionsStore';
+import { collectionSortKeys } from '@/stores/useCollectionSort';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useViewStore } from '@/stores/viewStore';
 
@@ -148,7 +149,18 @@ export function ViewOptions() {
   const library = useLibraryStore((s) => Boolean(s.view?.library));
   const showHidden = useCollectionsStore((s) => s.showHidden);
   const setShowHidden = useCollectionsStore((s) => s.setShowHidden);
-  const sortKeys = library ? LIBRARY_SORT_KEYS : SORT_KEYS;
+  // An open collection sorts by its own keys («Manual» if manual).
+  const scope = useViewStore((s) => s.scope);
+  const openCollection = useCollectionsStore((s) =>
+    scope.kind === 'collection'
+      ? s.collections.find((c) => c.id === scope.id)
+      : undefined,
+  );
+  const sortKeys = openCollection
+    ? collectionSortKeys(openCollection)
+    : library
+      ? LIBRARY_SORT_KEYS
+      : SORT_KEYS;
   const groupChoices = GROUP_BY_IDS.filter(
     (g) =>
       !(shelves && g === 'none') &&

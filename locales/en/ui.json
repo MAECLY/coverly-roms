@@ -2883,7 +2883,9 @@
       "chart-4": "Blue",
       "chart-5": "Orange"
     },
-    "newNamed": "New collection “{name}”"
+    "newNamed": "New collection “{name}”",
+    "gridMenu": "More collection actions",
+    "rulesLabel": "Rules:"
   },
   "rules": {
     "title": "Games that meet all of these conditions:",

@@ -2883,7 +2883,9 @@
       "chart-4": "Azul",
       "chart-5": "Naranja"
     },
-    "newNamed": "Nueva colección «{name}»"
+    "newNamed": "Nueva colección «{name}»",
+    "gridMenu": "Más acciones de colecciones",
+    "rulesLabel": "Reglas:"
   },
   "rules": {
     "title": "Los juegos que cumplan todas estas condiciones:",

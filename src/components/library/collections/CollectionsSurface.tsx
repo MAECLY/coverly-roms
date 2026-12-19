@@ -41,6 +41,8 @@ export interface CollectionsSurfaceProps {
   onReorder?:
     | ((ids: number[], target: { entryId: number; after: boolean }) => void)
     | undefined;
+  /** Alt+arrows move the selected games one place (manual order). */
+  onStep?: ((ids: number[], dir: -1 | 1) => void) | undefined;
   children: ReactNode;
 }
 
@@ -61,6 +63,7 @@ export function CollectionsSurface({
   scope,
   multi,
   onReorder,
+  onStep,
   children,
 }: CollectionsSurfaceProps): JSX.Element {
   const t = useT();
@@ -188,6 +191,21 @@ export function CollectionsSurface({
         id,
         r ? { x: r.left + 12, y: r.top + 12 } : { x: 200, y: 200 },
       );
+    } else if (
+      onStep &&
+      ev.altKey &&
+      !ev.metaKey &&
+      !ev.ctrlKey &&
+      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(ev.key)
+    ) {
+      const sel = useSelectionStore.getState();
+      if (sel.selectedId === null) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const ids = sel.selected.has(sel.selectedId)
+        ? [...sel.selected]
+        : [sel.selectedId];
+      onStep(ids, ev.key === 'ArrowUp' || ev.key === 'ArrowLeft' ? -1 : 1);
     } else if (
       multi &&
       (ev.metaKey || ev.ctrlKey) &&

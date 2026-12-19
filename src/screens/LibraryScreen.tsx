@@ -53,13 +53,19 @@ import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewerStore } from '@/stores/viewerStore';
 import { useVisibleEntries } from '@/stores/useVisibleEntries';
 import {
+  collectionCount,
   useCollectionsStore,
   useCollectionsSync,
 } from '@/stores/collectionsStore';
+import { CollectionHeader } from '@/components/library/collections/CollectionHeader';
+import { CollectionsGrid } from '@/components/library/collections/CollectionsGrid';
+import { useManualReorder } from '@/components/library/collections/useManualReorder';
 import { CollectionsDialogs } from '@/components/library/collections/CollectionsDialogs';
 import { CollectionsSurface } from '@/components/library/collections/CollectionsSurface';
 import { CollectionMarksContext } from '@/components/library/collections/marks';
 import { useMarks } from '@/components/library/collections/useMarks';
+import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
+import { useCollectionSortSync } from '@/stores/useCollectionSort';
 import { useViewStore } from '@/stores/viewStore';
 import { awayLocations, duplicatesRoot, viewOffline } from '@/lib/locations';
 
@@ -82,6 +88,13 @@ export function LibraryScreen() {
     allGames,
   } = useVisibleEntries();
   const collections = useCollectionsStore((s) => s.collections);
+  useCollectionSortSync();
+  const gridOpen = useCollectionsUiStore((s) => s.gridOpen);
+  // «Ver todas» belongs to this library session.
+  useEffect(
+    () => () => useCollectionsUiStore.getState().setGridOpen(false),
+    [],
+  );
   const showHidden = useCollectionsStore((s) => s.showHidden);
   const marks = useMarks(view, byEntry, membership);
   useCollectionsSync(view);
@@ -94,6 +107,11 @@ export function LibraryScreen() {
   const fullSheet = useViewStore((s) => s.fullSheet);
   const closeFullSheet = useViewStore((s) => s.closeFullSheet);
   const sort = useViewStore((s) => s.sort);
+  const openCollection =
+    scope.kind === 'collection'
+      ? collections.find((c) => c.id === scope.id)
+      : undefined;
+  const reorder = useManualReorder(openCollection, membership, sort.key);
   const toggleSort = useViewStore((s) => s.toggleSort);
   const openDrawer = useViewStore((s) => s.openDrawer);
   const closeDrawer = useViewStore((s) => s.closeDrawer);
@@ -451,7 +469,23 @@ export function LibraryScreen() {
               />
             )}
             {filtersOpen && <FilterPanel view={view} facets={facets} />}
+            {openCollection && !gridOpen && (
+              <CollectionHeader
+                collection={openCollection}
+                view={view}
+                count={collectionCount(openCollection, membership, showHidden)}
+                games={membership.games.get(openCollection.id) ?? []}
+              />
+            )}
+            {gridOpen && view.library && (
+              <CollectionsGrid
+                view={view}
+                collections={collections}
+                membership={membership}
+              />
+            )}
             <div
+              hidden={gridOpen && view.library ? true : undefined}
               ref={contentRef}
               className="library-content"
               data-offline={offline ? '' : undefined}
@@ -467,6 +501,8 @@ export function LibraryScreen() {
                 collections={collections}
                 scope={scope}
                 multi={MULTI_VIEWS.has(prefs.view)}
+                onReorder={reorder?.onReorder}
+                onStep={reorder?.onStep}
               >
                 {content}
               </CollectionsSurface>

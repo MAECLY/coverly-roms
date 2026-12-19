@@ -41,6 +41,7 @@ import {
 } from '@/lib/scope';
 import type { CollectionView } from '@/ipc/collectionTypes';
 import type { Membership } from '@/stores/collectionsStore';
+import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import {
@@ -245,6 +246,7 @@ export function Sidebar({
 
   function choose(target: Scope) {
     setScope(target);
+    useCollectionsUiStore.getState().setGridOpen(false);
     if (target.kind === 'date') setSort({ key: 'mtime', dir: 'desc' });
   }
 
