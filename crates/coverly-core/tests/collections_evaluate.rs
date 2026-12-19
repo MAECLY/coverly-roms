@@ -113,7 +113,8 @@ fn manual_lists_members_in_order_without_hidden() {
     )
     .unwrap();
     let hidden = f.db.system_collection(SystemKey::Hidden).unwrap();
-    f.db.add_members(&hidden.id, &[chrono.clone()], 3).unwrap();
+    f.db.add_members(&hidden.id, std::slice::from_ref(&chrono), 3)
+        .unwrap();
     let roots = f.db.roots(&f.fake).unwrap();
     let facts = BTreeMap::new();
     let c = f.db.collection(&c.id).unwrap();
@@ -254,7 +255,8 @@ fn hidden_collection_lists_hidden() {
     let mut f = fx();
     let chrono = id(&f, 0, "SFC/Chrono Trigger (USA).sfc");
     let hidden = f.db.system_collection(SystemKey::Hidden).unwrap();
-    f.db.add_members(&hidden.id, &[chrono.clone()], 1).unwrap();
+    f.db.add_members(&hidden.id, std::slice::from_ref(&chrono), 1)
+        .unwrap();
     let hidden = f.db.collection(&hidden.id).unwrap();
     let roots = f.db.roots(&f.fake).unwrap();
     let facts = BTreeMap::new();
