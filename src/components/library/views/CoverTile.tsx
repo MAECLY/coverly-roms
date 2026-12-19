@@ -36,8 +36,9 @@ import type { CoverSize, ShelfAddons } from '@/lib/viewPrefs';
 
 import { ArtStatusIcon } from '../ArtStatusIcon';
 import { ArtThumb } from '../ArtThumb';
+import { AwayBadge } from '../AwayBadge';
+import { useAwayLabel } from '../useAway';
 import { ChildThumb } from '../game/ChildThumb';
-import { useLibraryStore } from '@/stores/libraryStore';
 
 /**
  * Where a tile names its system (spec §A.6):
@@ -135,10 +136,7 @@ export function CoverTile({
   const locale = useContext(LocaleContext);
   // A game on a disconnected drive (library A.2 §9.1): greyed, with the
   // drive named for screen readers.
-  const away = useLibraryStore((s) => {
-    const loc = s.view?.locations[entry.location ?? 0];
-    return loc && loc.state !== 'online' ? loc.label : null;
-  });
+  const away = useAwayLabel(entry);
   // The library flag alone: every tile of a row keeps the row's height,
   // with or without a game behind it.
   const metrics = coverMetrics(size, contentLine);
@@ -339,9 +337,7 @@ export function CoverTile({
         )
       )}
       {away !== null && (
-        <span className="sr-only">
-          {t('library.awayEntry', { volume: away })}
-        </span>
+        <AwayBadge volume={away} className="cover-tile__away" />
       )}
       {artBox}
       {metrics.nameLines > 0 && (

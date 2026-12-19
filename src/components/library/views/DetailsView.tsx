@@ -65,6 +65,8 @@ import { ArtStatusIcon } from '../ArtStatusIcon';
 import { ArtThumb } from '../ArtThumb';
 import { ChildThumb } from '../game/ChildThumb';
 import { ColumnPicker } from './ColumnPicker';
+import { AwayBadge } from '../AwayBadge';
+import { awayOf, useAwayByLocation } from '../useAway';
 import { SECTION_ROW_H, SectionHeaderRow } from './SectionHeaderRow';
 import type { ViewProps } from './types';
 import { useViewKeys } from './useViewKeys';
@@ -432,6 +434,7 @@ export function DetailsView({
   content,
 }: DetailsViewProps) {
   const t = useT();
+  const away = useAwayByLocation();
   const locale = useContext(LocaleContext);
   const hintId = useId();
   const [ref, size, element] = useElementSize<HTMLDivElement>();
@@ -963,6 +966,7 @@ export function DetailsView({
             if (!owner) return null;
             if (row.kind === 'game') {
               const e = owner;
+              const awayName = awayOf(away, e);
               return (
                 <div
                   key={item.key}
@@ -974,6 +978,7 @@ export function DetailsView({
                   tabIndex={tabIndex}
                   data-entry-id={e.id}
                   data-row-key={row.key}
+                  data-away={awayName === null ? undefined : ''}
                   className={cn(rowClass, 'tree-row')}
                   style={style}
                 >
@@ -1000,6 +1005,14 @@ export function DetailsView({
                           <span className="tree-name__text">
                             {CELLS.name(e, ctx)}
                           </span>
+                          {awayName !== null && <AwayBadge volume={awayName} />}
+                        </span>
+                      ) : col.id === 'name' && awayName !== null ? (
+                        <span className="tree-name">
+                          <span className="tree-name__text">
+                            {CELLS.name(e, ctx)}
+                          </span>
+                          <AwayBadge volume={awayName} />
                         </span>
                       ) : (
                         CELLS[col.id](e, ctx)

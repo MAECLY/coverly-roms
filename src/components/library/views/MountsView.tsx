@@ -39,6 +39,8 @@ import { titleWithoutRegions } from '@/lib/tileLabel';
 import { cn } from '@/lib/utils';
 import { useViewStore } from '@/stores/viewStore';
 
+import { AwayName } from '../AwayBadge';
+import { awayOf, useAwayByLocation } from '../useAway';
 import { ArtThumb } from '../ArtThumb';
 import { SECTION_ROW_H, SectionHeaderRow } from './SectionHeaderRow';
 import { entryIdOf, type ViewProps } from './types';
@@ -202,6 +204,7 @@ export function MountsView({
   content,
 }: ViewProps) {
   const t = useT();
+  const away = useAwayByLocation();
   const locale = useContext(LocaleContext);
   const setPrefs = useViewStore((s) => s.setPrefs);
   const hintId = useId();
@@ -559,6 +562,7 @@ export function MountsView({
                   aria-selected={selected && activeSub === null && col === 0}
                   data-entry-id={entry.id}
                   data-col={0}
+                  data-away={awayOf(away, entry) === null ? undefined : ''}
                   className="mount-row__name"
                   title={entry.name}
                 >
@@ -566,6 +570,7 @@ export function MountsView({
                     {titleWithoutRegions(entry.name)}
                   </span>
                   <span className="mount-row__meta">
+                    <AwayName name={awayOf(away, entry)} />
                     <SystemLabel
                       systemId={system?.system_id ?? null}
                       name={system?.name ?? ''}
