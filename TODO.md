@@ -747,7 +747,7 @@ Decisiones de Miguel (2026-12-19, todas las opciones por defecto):
 2. Una colección inteligente no se ordena a mano: se ofrece «Convertir en manual».
 3. Los ocultos desaparecen de todas las vistas, la búsqueda y los recuentos, salvo con «Mostrar ocultos».
 4. La vista general no es la de por defecto: se abre la última vista usada.
-5. Nombre de la vista general: **Vitrina** (en inglés, *Showcase*).
+5. Nombre de la vista general: **Vitrina** (en inglés, _Showcase_).
 6. Los dispositivos del bloque 4 siguen colecciones como origen de lo que se copia; el dispositivo nunca es dueño de las colecciones.
 
 **Tanda:** 3.3 va como una tanda propia justo después de la tanda B (usa sus metadatos y su arte), antes de la tanda C.
@@ -1043,7 +1043,6 @@ El panel derecho (`DetailDrawer`) ya tiene mucha información y va a tener más.
 - [ ] **H. Secciones a medida + barra de comandos:** mostrar, ocultar y reordenar (también con botones Subir/Bajar) con «Restablecer»; barra de comandos del panel (⌘K) con acciones y secciones.
 - [ ] Arreglos que valen para cualquier diseño: no mostrar «.» ni «0 B» en juegos que son carpetas (Type X), y abrir el taller de arte al elegir un hueco en vez de tenerlo siempre abierto.
 - [ ] Revisar diseños y secciones al terminar 3 y 3.1 (los datos cambian), y otra vez con 4, 5 y 6.
-
 
 ## 10. Una biblioteca en varios equipos de la red
 
