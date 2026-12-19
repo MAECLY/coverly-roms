@@ -501,6 +501,7 @@
     },
     "locationOffline": "No conectada",
     "updatePath": "Actualizar ruta…",
+    "updatePathOf": "Actualizar ruta de {volume}…",
     "emptySystem": {
       "title": "Todavía no hay juegos de {system}",
       "libraryTitle": "Todavía no hay juegos en tu biblioteca",
@@ -2562,6 +2563,8 @@
     "sampleNone": "Esta ubicación no tenía juegos leídos: no hay nada que comparar.",
     "sameVolume": "El mismo disco: {label}.",
     "otherVolume": "Otro disco: {label}. Es normal si lo formateaste o lo copiaste a otro.",
+    "sameVolumeUnnamed": "El mismo disco (no tiene nombre).",
+    "otherVolumeUnnamed": "Otro disco, sin nombre. Es normal si lo formateaste o lo copiaste a otro.",
     "noUndo": "No se puede deshacer desde aquí. Coverly guarda una copia de la biblioteca cada día.",
     "confirm": "Actualizar ruta",
     "cancel": "Cancelar"
@@ -2589,6 +2592,8 @@
       "exists": "Esa carpeta ya tiene archivos. ¿La usamos como «Ya tengo juegos»?",
       "systems": "Qué sistemas tienes",
       "all": "Elegir todos",
+      "allVisible": "Elegir los {n} visibles",
+      "none": "Quitar todos",
       "search": "Buscar sistema…",
       "chosen": "Sistemas elegidos: {n}",
       "treeTitle": "Así se organiza cada juego",
@@ -2615,7 +2620,8 @@
     "useSuggested": "Usar {path}",
     "probing": "Leyendo {path}…",
     "summary": {
-      "mainNote": "Esta carpeta será tu ubicación principal: lo que importes irá aquí. No se mueve nada.",
+      "mainNote": "Esta carpeta será tu ubicación principal. No se mueve nada al crear la biblioteca.",
+      "touch": "Coverly solo escribe aquí cuando tú lo pides: las portadas y el arte junto a cada juego, y los archivos que importes. No borra ni mueve tus juegos por su cuenta.",
       "empty": "No hay juegos en esta carpeta todavía. Puedes crearla igual y añadirlos después."
     },
     "family": {
@@ -2623,7 +2629,10 @@
       "handheld": "Portátiles",
       "computer": "Ordenadores",
       "arcade": "Arcade",
-      "engine": "Motores"
+      "engine": "Motores de juego"
+    },
+    "familyHint": {
+      "engine": "Doom, TIC-80 y otros juegos que traen su propio motor"
     },
     "done": {
       "title": "Listo: tu biblioteca está en {path}.",

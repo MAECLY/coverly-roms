@@ -501,6 +501,7 @@
     },
     "locationOffline": "Not connected",
     "updatePath": "Update path…",
+    "updatePathOf": "Update path of {volume}…",
     "emptySystem": {
       "title": "No {system} games yet",
       "libraryTitle": "No games in your library yet",
@@ -2562,6 +2563,8 @@
     "sampleNone": "This location had no games read: there is nothing to compare.",
     "sameVolume": "The same drive: {label}.",
     "otherVolume": "Another drive: {label}. That's expected if you formatted it or copied it to another one.",
+    "sameVolumeUnnamed": "The same drive (it has no name).",
+    "otherVolumeUnnamed": "Another drive, with no name. That's expected if you formatted it or copied it to another one.",
     "noUndo": "This can't be undone from here. Coverly keeps a copy of the library every day.",
     "confirm": "Update path",
     "cancel": "Cancel"
@@ -2589,6 +2592,8 @@
       "exists": "That folder already has files. Use it as “I already have games”?",
       "systems": "Which systems you have",
       "all": "Select all",
+      "allVisible": "Choose the {n} shown",
+      "none": "Clear all",
       "search": "Search systems…",
       "chosen": "Systems chosen: {n}",
       "treeTitle": "How each game is organised",
@@ -2615,7 +2620,8 @@
     "useSuggested": "Use {path}",
     "probing": "Reading {path}…",
     "summary": {
-      "mainNote": "This folder becomes your main location: what you import goes here. Nothing is moved.",
+      "mainNote": "This folder becomes your main location. Nothing is moved when the library is created.",
+      "touch": "Coverly only writes here when you ask: covers and artwork next to each game, and the files you import. It never deletes or moves your games on its own.",
       "empty": "There are no games in this folder yet. You can create it anyway and add them later."
     },
     "family": {
@@ -2623,7 +2629,10 @@
       "handheld": "Handhelds",
       "computer": "Computers",
       "arcade": "Arcade",
-      "engine": "Engines"
+      "engine": "Game engines"
+    },
+    "familyHint": {
+      "engine": "Doom, TIC-80 and other games that bring their own engine"
     },
     "done": {
       "title": "Done: your library is in {path}.",
