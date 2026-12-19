@@ -2650,5 +2650,92 @@
       "undone": "Se han quitado {n} carpetas vacías.",
       "kept": "{n} ya tenían archivos y se han quedado."
     }
+  },
+  "sheet": {
+    "title": "Ficha",
+    "openFull": "Ver ficha completa",
+    "close": "Cerrar",
+    "field": {
+      "title": "Título",
+      "sort-title": "Título para ordenar",
+      "description": "Descripción",
+      "developer": "Desarrolladora",
+      "publisher": "Editora",
+      "release-date": "Lanzamiento",
+      "genres": "Géneros",
+      "players": "Jugadores",
+      "rating": "Nota",
+      "age-rating": "Clasificación por edad",
+      "series": "Serie",
+      "region": "Región",
+      "language": "Idiomas"
+    },
+    "otherDates": "Otras fechas",
+    "descriptionLang": "({lang})",
+    "showMore": "Mostrar más",
+    "showLess": "Mostrar menos",
+    "edit": "Editar {field}",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "add": "Añadir",
+    "revertTo": "Volver a {source}",
+    "removeMine": "Quitar tu valor",
+    "clearValue": "Dejar vacío",
+    "origin": {
+      "user": "Editado por ti",
+      "scan": "Archivo",
+      "tip": "De {source}, leído el {date}",
+      "userTip": "Editado por ti el {date}",
+      "liveTip": "De IGDB, en vivo: no se guarda",
+      "scanTip": "Leído del nombre del archivo"
+    },
+    "approxDate": "aprox.",
+    "emptyByChoice": "Vacío por decisión tuya",
+    "refresh": "Actualizar desde las fuentes",
+    "refreshing": "Actualizando la ficha…",
+    "refreshedAgo": "Actualizada {when}",
+    "neverRefreshed": "Solo datos locales",
+    "note": {
+      "ok": "{source}: listo",
+      "not-found": "{source}: sin datos",
+      "off": "{source}: apagado",
+      "offline": "{source}: sin conexión",
+      "error": "{source}: falló"
+    },
+    "readonly": {
+      "offline": "Conecta {volume} para editar la ficha",
+      "not-in-library": "Añade esta carpeta a la biblioteca para editar la ficha",
+      "unknown-system": "Sistema sin identificar: la ficha no se puede guardar"
+    },
+    "extIds": "Ids externos",
+    "extId": {
+      "screenscraper": "ScreenScraper",
+      "steamgriddb": "SteamGridDB",
+      "igdb": "IGDB",
+      "wikidata": "Wikidata",
+      "steam": "Steam",
+      "retroachievements": "RetroAchievements",
+      "store": "Microsoft Store",
+      "open": "Abrir en {site}",
+      "invalid": "Ese id no tiene el formato de {site}",
+      "none": "Sin id"
+    },
+    "serial": "Serial",
+    "titleId": "Title ID",
+    "art": "Arte",
+    "editArt": "Editar arte",
+    "empty": "Las fuentes aún no saben nada de este juego. Actualiza desde las fuentes o escribe tú los datos.",
+    "loading": "Leyendo la ficha…",
+    "hint": {
+      "list": "Separa los valores con comas",
+      "date": "AAAA, AAAA-MM o AAAA-MM-DD",
+      "players": "Mínimo y máximo",
+      "score": "De 0 a 100",
+      "seriesNumber": "Número"
+    },
+    "playersMin": "Mínimo",
+    "playersMax": "Máximo",
+    "seriesName": "Nombre",
+    "ageShort": "Edad"
   }
 }

@@ -36,6 +36,7 @@ import { ExtrasSection } from './game/ExtrasSection';
 import { FixedFoldersSection } from './game/FixedFoldersSection';
 import { RegionLine } from './game/RegionLine';
 import { RevisionsSection } from './game/RevisionsSection';
+import { SheetSection } from './sheet/SheetSection';
 import { hasVersionFacts } from './game/versionFacts';
 import { VersionSection } from './game/VersionSection';
 import { Tip } from './Tip';
@@ -300,6 +301,12 @@ export function DetailDrawer({
         systemName={system?.name ?? ''}
         nameHasRegion={entry.regions.length > 0}
         details={details}
+      />
+      <SheetSection
+        generation={view.generation}
+        entryId={entry.id}
+        location={location}
+        away={away}
       />
       <ReadOnlyWhen away={away}>
         {game && hasVersionFacts(game, details) && (

@@ -237,10 +237,30 @@ export function valueText(v: FieldValueView): string {
   }
 }
 
-/** The fields a short panel shows: known, not the description's other
- * languages. */
+/** The fields with a value, or left empty by the person. */
 export function shownFields(fields: SheetFieldView[]): SheetFieldView[] {
   return fields.filter((f) => f.value !== null || f.edited);
+}
+
+/** The panel's short sheet: known fields, one description (the UI
+ * language's, else English, else the first) and one release date (the
+ * first, Rust's best); the full sheet lists the others. */
+export function panelFields(
+  fields: SheetFieldView[],
+  uiLang: string,
+): SheetFieldView[] {
+  const known = shownFields(fields);
+  const descriptions = known.filter((f) => f.field === 'description');
+  const description =
+    descriptions.find((f) => f.qualifier === uiLang) ??
+    descriptions.find((f) => f.qualifier === 'en') ??
+    descriptions[0];
+  const date = known.find((f) => f.field === 'release-date');
+  return known.filter(
+    (f) =>
+      (f.field !== 'description' || f === description) &&
+      (f.field !== 'release-date' || f === date),
+  );
 }
 
 /** The person's own value is the one shown. */
