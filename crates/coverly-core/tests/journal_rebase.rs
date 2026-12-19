@@ -54,6 +54,27 @@ fn paused_then_moved() -> (Fx, String) {
     )
 }
 
+/// `text` as it appears inside a JSON string (a Windows path's `\\` is
+/// doubled there).
+fn json_inner(text: &str) -> String {
+    let quoted = serde_json::to_string(text).unwrap();
+    quoted
+        .strip_prefix('"')
+        .and_then(|q| q.strip_suffix('"'))
+        .unwrap()
+        .to_string()
+}
+
+/// `path` as it appears inside a JSON string, optionally followed by the
+/// platform separator.
+fn json_path(path: &Path, trailing_separator: bool) -> String {
+    let mut text = path.display().to_string();
+    if trailing_separator {
+        text.push(std::path::MAIN_SEPARATOR);
+    }
+    json_inner(&text)
+}
+
 fn journal(data: &Path, job: &str) -> String {
     fs::read_to_string(data.join("jobs").join(format!("{job}.jsonl"))).unwrap()
 }
@@ -97,13 +118,13 @@ fn rebase_rewrites_paths_under_the_old_root_only() {
     assert_eq!(changed, 3, "root + two targets");
     let after = journal(&f.data, &job);
     assert!(
-        !after.contains(&format!("{}\"", f.old.display())),
+        !after.contains(&format!("{}\"", json_path(&f.old, false))),
         "{after}"
     );
-    assert!(!after.contains(&format!("{}/", f.old.display())), "{after}");
-    assert!(after.contains(&f.new.display().to_string()));
+    assert!(!after.contains(&json_path(&f.old, true)), "{after}");
+    assert!(after.contains(&json_path(&f.new, false)), "{after}");
     // The backup lives in the data folder: untouched.
-    let backups = f.data.join("backups").display().to_string();
+    let backups = json_path(&f.data.join("backups"), false);
     assert!(before.contains(&backups) && after.contains(&backups));
     assert_eq!(before.lines().count(), after.lines().count());
     // It now belongs to the new root: resume and list see it there.
@@ -166,7 +187,7 @@ fn rebase_is_component_wise() {
     let (f, job) = paused_then_moved();
     let path = f.data.join("jobs").join(format!("{job}.jsonl"));
     let text = fs::read_to_string(&path).unwrap();
-    let sibling = format!("{} extra", f.old.display());
+    let sibling = json_inner(&format!("{} extra", f.old.display()));
     let header = text.lines().next().unwrap().replacen(
         '{',
         &format!("{{\"extra_roots\":[\"{sibling}\"],"),
