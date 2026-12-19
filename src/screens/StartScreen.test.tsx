@@ -1,6 +1,14 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import App from '@/App';
 import { I18nProvider } from '@/i18n/I18nProvider';
@@ -13,6 +21,7 @@ import {
   MOCK_LIBRARY_HOME,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
+import { setOnboardingSkipped } from '@/lib/onboarding';
 import { Root } from '@/Root';
 import { resetLibraryStore } from '@/stores/libraryStore';
 import { resetMyLibraryStore } from '@/stores/myLibraryStore';
@@ -454,6 +463,9 @@ describe('Start screen', () => {
     });
 
     it('invites to create a library and uses the suggestion', async () => {
+      // Tanda A's invitation is what «Ahora no» leaves (A.2 D50).
+      setOnboardingSkipped(true);
+      onTestFinished(() => setOnboardingSkipped(false));
       useLibrary('none');
       renderApp('es');
       const block = await screen.findByRole('region', {

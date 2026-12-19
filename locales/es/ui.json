@@ -2543,5 +2543,72 @@
     "noUndo": "No se puede deshacer desde aquí. Coverly guarda una copia de la biblioteca cada día.",
     "confirm": "Actualizar ruta",
     "cancel": "Cancelar"
+  },
+  "onboard": {
+    "title": "Crea tu biblioteca",
+    "tourTitle": "Guía de primer uso",
+    "explain": {
+      "mac": "Tu biblioteca es una sola. Tus juegos pueden estar guardados en varias ubicaciones: una carpeta del Mac, un disco externo… y aquí los ves todos juntos.",
+      "pc": "Tu biblioteca es una sola. Tus juegos pueden estar guardados en varias ubicaciones: una carpeta del PC, un disco externo… y aquí los ves todos juntos.",
+      "other": "Tu biblioteca es una sola. Tus juegos pueden estar guardados en varias ubicaciones: una carpeta del ordenador, un disco externo… y aquí los ves todos juntos."
+    },
+    "choice": "Cómo empezar",
+    "have": {
+      "title": "Ya tengo juegos",
+      "body": "Elige la carpeta donde están. Coverly la lee donde está, sin mover nada.",
+      "tourBody": "Añade otra carpeta o un disco como ubicación. Coverly la lee donde está, sin mover nada."
+    },
+    "fresh": {
+      "title": "Empiezo de cero",
+      "body": "Coverly crea tu carpeta de juegos con una carpeta por sistema y te explica qué va en cada una.",
+      "tourBody": "Mira cómo organiza Coverly cada juego dentro de su sistema.",
+      "where": "Dónde guardar tus juegos",
+      "change": "Cambiar…",
+      "exists": "Esa carpeta ya tiene archivos. ¿La usamos como «Ya tengo juegos»?",
+      "systems": "Qué sistemas tienes",
+      "all": "Elegir todos",
+      "search": "Buscar sistema…",
+      "chosen": "Sistemas elegidos: {n}",
+      "treeTitle": "Así se organiza cada juego",
+      "tree": {
+        "game": "Nombre del juego",
+        "folder": "una carpeta por juego",
+        "base": "el juego base",
+        "updates": "actualizaciones",
+        "dlc": "contenido descargable",
+        "mods": "mods, parches y trucos",
+        "extras": "banda sonora, manuales, arte",
+        "saves": "partidas",
+        "retro": "los juegos retro van sueltos en su sistema"
+      },
+      "submit": "Crear biblioteca y carpetas"
+    },
+    "step": "Paso {n} de {total}",
+    "continue": "Continuar",
+    "back": "Atrás",
+    "notNow": "Ahora no",
+    "closeTour": "Cerrar la guía",
+    "reopen": "Ver la guía de primer uso",
+    "pick": "Elegir carpeta…",
+    "useSuggested": "Usar {path}",
+    "probing": "Leyendo {path}…",
+    "summary": {
+      "mainNote": "Esta carpeta será tu ubicación principal: lo que importes irá aquí. No se mueve nada.",
+      "empty": "No hay juegos en esta carpeta todavía. Puedes crearla igual y añadirlos después."
+    },
+    "family": {
+      "console": "Consolas",
+      "handheld": "Portátiles",
+      "computer": "Ordenadores",
+      "arcade": "Arcade",
+      "engine": "Motores"
+    },
+    "done": {
+      "title": "Listo: tu biblioteca está en {path}.",
+      "more": "Si un día no te cabe, añade un disco externo desde Inicio › Ubicaciones › «Añadir ubicación…». Todo se seguirá viendo como una sola biblioteca.",
+      "undo": "Deshacer las carpetas creadas",
+      "undone": "Se han quitado {n} carpetas vacías.",
+      "kept": "{n} ya tenían archivos y se han quedado."
+    }
   }
 }

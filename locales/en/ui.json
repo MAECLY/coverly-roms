@@ -2543,5 +2543,72 @@
     "noUndo": "This can't be undone from here. Coverly keeps a copy of the library every day.",
     "confirm": "Update path",
     "cancel": "Cancel"
+  },
+  "onboard": {
+    "title": "Create your library",
+    "tourTitle": "First-run guide",
+    "explain": {
+      "mac": "You have one library. Your games can be stored in several locations: a folder on your Mac, an external drive… and you see them all together here.",
+      "pc": "You have one library. Your games can be stored in several locations: a folder on your PC, an external drive… and you see them all together here.",
+      "other": "You have one library. Your games can be stored in several locations: a folder on your computer, an external drive… and you see them all together here."
+    },
+    "choice": "How to start",
+    "have": {
+      "title": "I already have games",
+      "body": "Pick the folder they're in. Coverly reads it where it is, without moving anything.",
+      "tourBody": "Add another folder or a drive as a location. Coverly reads it where it is, without moving anything."
+    },
+    "fresh": {
+      "title": "I'm starting from scratch",
+      "body": "Coverly creates your games folder with a folder per system and explains what goes in each.",
+      "tourBody": "See how Coverly lays out each game inside its system.",
+      "where": "Where to keep your games",
+      "change": "Change…",
+      "exists": "That folder already has files. Use it as “I already have games”?",
+      "systems": "Which systems you have",
+      "all": "Select all",
+      "search": "Search systems…",
+      "chosen": "Systems chosen: {n}",
+      "treeTitle": "How each game is organised",
+      "tree": {
+        "game": "Game name",
+        "folder": "one folder per game",
+        "base": "the base game",
+        "updates": "updates",
+        "dlc": "downloadable content",
+        "mods": "mods, patches and cheats",
+        "extras": "soundtrack, manuals, art",
+        "saves": "saves",
+        "retro": "retro games sit loose in their system"
+      },
+      "submit": "Create library and folders"
+    },
+    "step": "Step {n} of {total}",
+    "continue": "Continue",
+    "back": "Back",
+    "notNow": "Not now",
+    "closeTour": "Close the guide",
+    "reopen": "See the first-run guide",
+    "pick": "Choose folder…",
+    "useSuggested": "Use {path}",
+    "probing": "Reading {path}…",
+    "summary": {
+      "mainNote": "This folder becomes your main location: what you import goes here. Nothing is moved.",
+      "empty": "There are no games in this folder yet. You can create it anyway and add them later."
+    },
+    "family": {
+      "console": "Consoles",
+      "handheld": "Handhelds",
+      "computer": "Computers",
+      "arcade": "Arcade",
+      "engine": "Engines"
+    },
+    "done": {
+      "title": "Done: your library is in {path}.",
+      "more": "If it ever runs out of space, add an external drive from Home › Locations › “Add location…”. Everything still shows as one library.",
+      "undo": "Undo the folders created",
+      "undone": "{n} empty folders were removed.",
+      "kept": "{n} already had files and stayed."
+    }
   }
 }

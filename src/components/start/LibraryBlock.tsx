@@ -2,6 +2,7 @@ import {
   FolderPlus,
   Import,
   LibraryBig,
+  Map as MapIcon,
   RotateCcw,
   TriangleAlert,
 } from 'lucide-react';
@@ -16,11 +17,13 @@ import { getBackend } from '@/ipc/backend';
 import { errorKey, type BackendError } from '@/ipc/errors';
 import type { LibraryRoot } from '@/ipc/types';
 import { formatDate, formatRelative, formatSize } from '@/lib/format';
+import { onboardingSkipped, setOnboardingSkipped } from '@/lib/onboarding';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 import { LibraryShelf } from './LibraryShelf';
 import { CreateLibraryForm } from './CreateLibraryForm';
 import { importBlocked, importRoot, shortPath } from './home';
+import { Onboarding } from './Onboarding';
 import { RootList } from './RootList';
 import { UpdatePathDialog } from './UpdatePathDialog';
 
@@ -75,6 +78,11 @@ export function LibraryBlock({
   const heading = t('start.library.heading');
   /** The create form, open with these folders; null: the invitation. */
   const [form, setForm] = useState<string[] | null>(null);
+  /** «Ahora no» was chosen once (A.2 D50, Q14): the short invitation. */
+  const [skipped, setSkipped] = useState(onboardingSkipped);
+  /** The guide stays up after it created the library (until *Listo* is
+   * left), or was opened again as a tour. */
+  const [guide, setGuide] = useState<'kept' | 'tour' | null>(null);
   /** «Actualizar ruta» of this location with this folder (A.2 D48). */
   const [updating, setUpdating] = useState<{
     root: LibraryRoot;
@@ -92,6 +100,38 @@ export function LibraryBlock({
     if (path) await then(path);
   }
 
+  /** «Añadir ubicación…»; a folder that is an offline location's (A.2
+   * D49) opens its path update with that folder instead of a copy. */
+  function addLocation() {
+    void withFolder(async (path) => {
+      if (await store().addLocation(path)) return;
+      const refused = store().error;
+      if (refused?.code !== 'location-matches') return;
+      const root = store().home?.roots.find(
+        (r) => r.state !== 'online' && (r.label ?? r.path) === refused.detail,
+      );
+      if (!root) return;
+      store().clearError();
+      setUpdating({ root, path });
+    });
+  }
+
+  /** «Ver la guía de primer uso». */
+  function reopenGuide() {
+    store().clearError();
+    setOnboardingSkipped(false);
+    setSkipped(false);
+    setForm(null);
+    if (home?.library) setGuide('tour');
+  }
+
+  const guideLink = (
+    <Button variant="link" size="sm" disabled={opening} onClick={reopenGuide}>
+      <MapIcon aria-hidden />
+      {t('onboard.reopen')}
+    </Button>
+  );
+
   if (status === 'idle' || status === 'loading')
     return (
       <Surface label={heading}>
@@ -107,6 +147,33 @@ export function LibraryBlock({
     );
 
   const library = home.library;
+  if (guide !== null || (!library && !skipped && !form))
+    return (
+      <Surface label={heading}>
+        <Onboarding
+          tour={guide === 'tour'}
+          suggestion={home.suggestion}
+          onStart={() => setGuide((g) => g ?? 'kept')}
+          onDismiss={() => {
+            store().clearError();
+            if (guide === null) {
+              setOnboardingSkipped(true);
+              setSkipped(true);
+            }
+            setGuide(null);
+          }}
+          onOpen={() => {
+            setGuide(null);
+            onOpen();
+          }}
+          onAddLocation={() => {
+            setGuide(null);
+            addLocation();
+          }}
+        />
+      </Surface>
+    );
+
   if (!library && form)
     return (
       <Surface label={heading}>
@@ -159,6 +226,7 @@ export function LibraryBlock({
           )}
         </div>
         <ChangeError error={error} />
+        <div>{guideLink}</div>
       </Surface>
     );
 
@@ -250,28 +318,13 @@ export function LibraryBlock({
           variant="ghost"
           className="ml-auto"
           disabled={opening}
-          onClick={() =>
-            void withFolder(async (path) => {
-              if (await store().addLocation(path)) return;
-              // The folder is an offline location's (A.2 D49): offer its
-              // path update with that folder instead of a second copy.
-              const refused = store().error;
-              if (refused?.code !== 'location-matches') return;
-              const root = store().home?.roots.find(
-                (r) =>
-                  r.state !== 'online' &&
-                  (r.label ?? r.path) === refused.detail,
-              );
-              if (!root) return;
-              store().clearError();
-              setUpdating({ root, path });
-            })
-          }
+          onClick={addLocation}
         >
           <FolderPlus aria-hidden />
           {t('start.library.addRoot')}
         </Button>
       </div>
+      <div className="-mt-2">{guideLink}</div>
       {updating && (
         <UpdatePathDialog
           open

@@ -8,7 +8,7 @@ import { create } from 'zustand';
 
 import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
-import type { LibraryHome, PathCheck } from '@/ipc/types';
+import type { LibraryHome, PathCheck, StructureUndo } from '@/ipc/types';
 
 import { useLibraryStore } from './libraryStore';
 
@@ -24,6 +24,16 @@ interface MyLibraryState {
   systemNames: Readonly<Record<string, string>>;
   load(): Promise<void>;
   create(name: string, layout: string, roots: string[]): Promise<boolean>;
+  /** «Empiezo de cero» (A.2 D51): the system folders, then the library;
+   * answers the structure job to undo, null when refused (in `error`). */
+  createFresh(
+    name: string,
+    layout: string,
+    location: string,
+    systems: string[],
+  ): Promise<string | null>;
+  /** «Deshacer las carpetas creadas»: empty folders go, the rest stay. */
+  undoStructure(job: string): Promise<StructureUndo | null>;
   addRoot(path: string): Promise<boolean>;
   removeRoot(id: string): Promise<boolean>;
   /** What «Actualizar ruta» would check at `path` (throws its refusal;
@@ -98,6 +108,31 @@ export const useMyLibraryStore = create<MyLibraryState>()((set, get) => {
       const ok = await change((b) => b.createLibrary(name, layout, roots));
       if (ok) void get().load();
       return ok;
+    },
+    async createFresh(name, layout, location, systems) {
+      let job: string | null = null;
+      const ok = await change(async (b) => {
+        const made = await b.createLibraryStructure(
+          name,
+          layout,
+          location,
+          systems,
+        );
+        job = made.job;
+        return made.home;
+      });
+      if (ok) void get().load();
+      return ok ? job : null;
+    },
+    async undoStructure(job) {
+      try {
+        const undone = await (await getBackend()).undoLibraryStructure(job);
+        set({ error: null });
+        return undone;
+      } catch (e) {
+        set({ error: toBackendError(e) });
+        return null;
+      }
     },
     addRoot: (path) => change((b) => b.addLibraryRoot(path)),
     removeRoot: (id) => change((b) => b.removeLibraryRoot(id)),
