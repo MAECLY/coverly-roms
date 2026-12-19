@@ -3,10 +3,12 @@
 //! database by stable game id (K1), the Vitrina shelves, and the exchange
 //! with ES-DE and RetroArch.
 
+pub mod facts;
 pub mod model;
 pub mod rule;
 pub mod store;
 
+pub use facts::GameFacts;
 pub use model::{
     check_color, check_icon, name_norm, validate_collection_name, Collection, CollectionKind,
     CollectionSort, SortDir, SortField, SystemKey, COLLECTION_COLORS, COLLECTION_ICONS,
