@@ -154,6 +154,23 @@ juego en todas las vistas, y la ficha del juego los lista con la versión
 instalada, el arte de los DLC y cuántos mods, trucos, extras y partidas guardan
 las carpetas del juego.
 
+**La ficha del juego.** Cada juego de la biblioteca tiene su ficha:
+desarrolladora, editora, fecha de lanzamiento, géneros, jugadores, nota,
+clasificaciones por edad, serie, idiomas y descripción, cada dato con la fuente
+de la que viene. Los datos salen de lo que Coverly ya tiene en tu equipo
+(GameTDB, `metadat/` de libretro, titledb para Switch), de ScreenScraper con tu
+cuenta y, solo si lo activas con tus claves de Twitch, de IGDB, que se muestra
+en vivo y no se guarda. Edita cualquier campo en el sitio: tu valor manda sobre
+todas las fuentes, sobrevive a un nuevo escaneo o a un cambio de nombre, y
+«Volver a GameTDB» (o a la fuente que sea) recupera el de la fuente. Los ids
+externos (ScreenScraper, SteamGridDB, IGDB, Wikidata, Steam, RetroAchievements,
+Microsoft Store) se corrigen a mano y abren la página del juego en ese sitio.
+«Ver ficha completa» muestra el fondo del juego a todo el ancho con su logo
+encima. El arte que eliges en la galería lo guarda la biblioteca, marcado como
+«Elegida», así que un juego de un disco que no está conectado sigue mostrando
+su ficha y su arte, en solo lectura. MobyGames no está incluido (ver [la nota
+legal](../09-legal/igdb-mobygames.md)).
+
 **Iconos de sistema.** Cada nombre de sistema en la app lleva su icono al lado:
 una silueta sencilla del hardware (del tema Monochrome de RetroArch,
 CC BY 4.0) o una etiqueta corta cuando no hay un dibujo neutro.

@@ -34,11 +34,11 @@ Coverly builds on the work of these projects. Here is what it uses from each, it
   > Switch title names: blawar/titledb (MIT, © 2019 Blake Warner); game names and artwork © their respective owners.
 
 - [nlib (api.nlib.cc)](https://github.com/ghost-land/nlib-api). Optional fallback for Switch names, only if you turn it on; Coverly ships none of its code. Licence: GPL-3.0.
-- [libretro-database](https://github.com/libretro/libretro-database). Identifies ROMs by hash, serial or arcade short name, and gives the catalogue name; downloaded to your cache. Licence: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- [libretro-database](https://github.com/libretro/libretro-database). Identifies ROMs by hash, serial or arcade short name, and gives the catalogue name and the game sheet facts (metadat/); downloaded to your cache. Licence: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
   > Identification data: libretro-database, © libretro contributors, CC BY-SA 4.0.
 
-- [GameTDB](https://www.gametdb.com/). The GameCube, Wii, Wii U and PS3 IDs that libretro-database carries. Licence: Permission in its FAQ.
+- [GameTDB](https://www.gametdb.com/). The GameCube, Wii, Wii U and PS3 IDs that libretro-database carries, and the developer, publisher, date, players and rating on the game sheet. Licence: Permission in its FAQ.
 
   > Game data from GameTDB (https://www.gametdb.com/), where you can add new game entries and artwork.
 

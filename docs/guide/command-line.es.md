@@ -40,6 +40,11 @@ coverly library status                        # la biblioteca, sus carpetas y la
 coverly library scan                          # vuelve a leer las carpetas conectadas (solo lectura)
 coverly library import /Volumes/SD            # simulación: qué se copiaría
 coverly library import /Volumes/SD --apply    # lo copia; el origen no se toca
+coverly library game show --location ID --path "gba/Game (USA).gba"   # la ficha, cada dato con su fuente
+coverly library game edit --game GAME_ID --field developer --value "Estudio" # tu valor manda
+coverly library game edit --game GAME_ID --field developer --revert          # vuelve a la fuente
+coverly library game ids --game GAME_ID --set wikidata=Q42                   # corrige un id externo
+coverly library game refresh --game GAME_ID --offline                        # vuelve a reunir con datos locales
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```

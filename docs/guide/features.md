@@ -142,6 +142,22 @@ Updates, DLC, demos and revisions show inside their game in every view, and
 the game panel lists them with the version installed, the DLC art, and how
 many mods, cheats, extras and saves the game's folders hold.
 
+**The game sheet.** Each game in the library has a sheet: developer,
+publisher, release date, genres, players, score, age ratings, series,
+languages and a description, each with the source it came from. The facts
+come from data Coverly already has on your computer (GameTDB, libretro's
+`metadat/`, titledb for Switch), from ScreenScraper with your account, and,
+only if you turn it on with your own Twitch keys, from IGDB, which is shown
+live and never saved. Edit any field in place; your value wins over every
+source, survives a rescan or a rename, and «Revert to GameTDB» (or whichever
+source) brings the source's value back. External ids (ScreenScraper,
+SteamGridDB, IGDB, Wikidata, Steam, RetroAchievements, Microsoft Store) can be
+corrected by hand and open the game's page on that site. «Open full sheet»
+shows the game's background across the view with its logo on it. The art you
+choose in the gallery is kept by the library, marked «Chosen», so a game on a
+drive that is not connected still shows its sheet and its art, read-only.
+MobyGames is not included (see [the legal note](../09-legal/igdb-mobygames.md)).
+
 **System icons.** Every system name in the app has its icon beside it: a plain
 silhouette of the hardware (from RetroArch's Monochrome theme, CC BY 4.0), or
 a short label where no neutral drawing exists.

@@ -179,8 +179,8 @@
       "name": "libretro-database",
       "url": "https://github.com/libretro/libretro-database",
       "use": {
-        "es": "Identificar ROMs por hash, serie o nombre corto de arcade, y el nombre del catálogo; se descarga a tu caché.",
-        "en": "Identifies ROMs by hash, serial or arcade short name, and gives the catalogue name; downloaded to your cache."
+        "es": "Identificar ROMs por hash, serie o nombre corto de arcade, el nombre del catálogo y los datos de la ficha (metadat/); se descarga a tu caché.",
+        "en": "Identifies ROMs by hash, serial or arcade short name, and gives the catalogue name and the game sheet facts (metadat/); downloaded to your cache."
       },
       "license": {
         "spdx": "CC-BY-SA-4.0",
@@ -203,8 +203,8 @@
       "name": "GameTDB",
       "url": "https://www.gametdb.com/",
       "use": {
-        "es": "Los ID de GameCube, Wii, Wii U y PS3 que trae libretro-database.",
-        "en": "The GameCube, Wii, Wii U and PS3 IDs that libretro-database carries."
+        "es": "Los ID de GameCube, Wii, Wii U y PS3 que trae libretro-database, y desarrolladora, editora, fecha, jugadores y clasificación en la ficha del juego.",
+        "en": "The GameCube, Wii, Wii U and PS3 IDs that libretro-database carries, and the developer, publisher, date, players and rating on the game sheet."
       },
       "license": {
         "name": {

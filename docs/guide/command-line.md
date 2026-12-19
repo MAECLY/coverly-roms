@@ -38,6 +38,11 @@ coverly library status                        # the library, its folders and the
 coverly library scan                          # read the connected folders again (read-only)
 coverly library import /Volumes/SD            # dry run: what would be copied in
 coverly library import /Volumes/SD --apply    # copy it in; the source is left as it is
+coverly library game show --location ID --path "gba/Game (USA).gba"   # the game's sheet, each fact with its source
+coverly library game edit --game GAME_ID --field developer --value "Studio"   # your value wins
+coverly library game edit --game GAME_ID --field developer --revert          # back to the source
+coverly library game ids --game GAME_ID --set wikidata=Q42                   # correct an external id
+coverly library game refresh --game GAME_ID --offline                        # gather again from local data
 coverly undo --list
 coverly undo                                  # undo the last job
 ```
