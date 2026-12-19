@@ -812,7 +812,7 @@ so no credit changes beyond marking its terms as read in
 | # | Question | Default |
 |---|---|---|
 | Q1 | SteamGridDB's terms (2019) ban «automated use» and allow only personal, non-commercial use, while the same site publishes the API and lists bulk tools that use it. Is the reading of §4.2 acceptable, or do you want to write to SteamGridDB (and ask for the Coverly app key the TODO mentions) before this ships? | Ship as opt-in with the user's key and the limits of §4.2. |
-| Q2 | New types off by default in fills (D4)? | Off; the gallery works for every type. |
+| Q2 | New types off by default in fills (D4)? | Off; the gallery works for every type. **Confirmed by Miguel**; pinned by `new_art_types_stay_off_in_fills_by_default`. |
 | Q3 | No SteamGridDB key is stored on this machine, so the real checks of §10 did not run. Can you run `tests/real_m6.rs` with your key, or store it in the app so the next run can? | Fixtures from the official OpenAPI file. **Answered:** Miguel's key ran the live checks on 2026-12-18 (§4.1, §17). |
 | Q4 | SteamGridDB's `eshop` platform: which id does it take (title id, nsuId)? | Path built and tested, never sent. **Checked live 2026-12-18:** undocumented and no form resolves; stays unsent (§4.1). |
 | Q5 | muOS `splash/` as Background? It is shown while a game launches, not behind the menu. | Not mapped. |

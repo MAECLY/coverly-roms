@@ -1924,3 +1924,27 @@ fn cover_square_as_single_slot_is_kept() {
     assert_eq!(s.art.media, [Media::CoverSquare]);
     assert!(report.fixed.is_empty(), "{:?}", report.fixed);
 }
+
+#[test]
+fn new_art_types_stay_off_in_fills_by_default() {
+    // Confirmed by Miguel (art follow-ups, item 3): wide, square,
+    // background, logo and icon are never filled until the user turns
+    // them on, neither on a fresh install nor on a settings file written
+    // before they existed. The gallery still offers them.
+    let new: Vec<Media> = Media::ALL
+        .into_iter()
+        .filter(|m| !Media::LEGACY.contains(m))
+        .collect();
+    assert_eq!(new.len(), 5);
+    let fresh = Settings::default().fill_settings();
+    assert!(new.iter().all(|m| !fresh.media.contains(m)), "{fresh:?}");
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(SETTINGS_FILE),
+        r#"{"version":1,"art":{"jpeg_quality":80}}"#,
+    )
+    .unwrap();
+    let (old, _) = load_settings(dir.path(), &known());
+    assert_eq!(old.art.media, Media::LEGACY);
+    assert!(new.iter().all(|m| !old.fill_settings().media.contains(m)));
+}
