@@ -383,3 +383,83 @@ fn location_collection_count_counts_distinct_collections() {
         .unwrap();
     assert_eq!(st.location_collection_count(&tiny).unwrap(), 2);
 }
+
+fn names(st: &AppState) -> Vec<String> {
+    st.library_collections()
+        .unwrap()
+        .collections
+        .iter()
+        .map(|c| c.name.clone())
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+#[test]
+fn import_of_several_lists_retries_and_undoes_as_one() {
+    let f = Fx::new();
+    let (st, view) = f.library();
+    let chrono = game_id(&view, "Chrono Trigger (USA)");
+    let fusion = game_id(&view, "Metroid Fusion (Europe)");
+    st.create_collection("A", "manual", None, None, None, vec![chrono])
+        .unwrap();
+    st.create_collection("B", "manual", None, None, None, vec![fusion])
+        .unwrap();
+    let id_of = |name: &str| {
+        st.library_collections()
+            .unwrap()
+            .collections
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (a_id, b_id) = (id_of("A"), id_of("B"));
+    let out = f.base.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let json = out.join("backup.json");
+    st.export_collections(
+        &[a_id.clone(), b_id.clone()],
+        "json",
+        &json.display().to_string(),
+        ExportOptions::default(),
+    )
+    .unwrap();
+    st.delete_collection(&a_id).unwrap();
+    st.delete_collection(&b_id).unwrap();
+    assert!(names(&st).is_empty());
+    let preview = st
+        .preview_collection_import(&json.display().to_string(), "json")
+        .unwrap();
+    assert_eq!(preview.collections.len(), 2);
+    let targets = [
+        ImportTarget {
+            index: 0,
+            into: None,
+            exclude: vec![],
+        },
+        ImportTarget {
+            index: 1,
+            into: None,
+            exclude: vec![],
+        },
+    ];
+    // B's game is on a drive that is not connected: nothing is written and
+    // the preview stays for a retry.
+    f.resolver.unmount(&f.tiny());
+    assert!(matches!(
+        st.apply_collection_import(&preview.token, &targets),
+        Err(IpcError::LocationOffline { .. })
+    ));
+    assert!(names(&st).is_empty());
+    f.resolver.mount(&f.tiny(), "uuid:TINY");
+    let applied = st
+        .apply_collection_import(&preview.token, &targets)
+        .unwrap();
+    let mut got = names(&st);
+    got.sort();
+    assert_eq!(got, vec!["A".to_string(), "B".to_string()]);
+    // One undo takes back both lists.
+    st.undo_collection_change(applied.undo).unwrap();
+    assert!(names(&st).is_empty());
+}

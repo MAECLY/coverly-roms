@@ -283,9 +283,17 @@ impl ImportPreviews {
         token
     }
 
-    fn take(&mut self, token: &str, now: Instant) -> Option<StoredImport> {
+    /// Takes a fresh preview out (so two applies never run it twice) with
+    /// when it was made, for [`ImportPreviews::put_back`].
+    fn take(&mut self, token: &str, now: Instant) -> Option<(Instant, StoredImport)> {
         let (at, stored) = self.kept.remove(token)?;
-        (now.duration_since(at) < IMPORT_TTL).then_some(stored)
+        (now.duration_since(at) < IMPORT_TTL).then_some((at, stored))
+    }
+
+    /// Returns a preview an apply could not write, so the person can try
+    /// again (after connecting the drive) without picking the file again.
+    fn put_back(&mut self, token: String, at: Instant, stored: StoredImport) {
+        self.kept.insert(token, (at, stored));
     }
 
     /// Ages every kept preview by `by` (tests).
@@ -647,12 +655,27 @@ impl AppState {
         token: &str,
         targets: &[ImportTarget],
     ) -> Result<CollectionChange, IpcError> {
-        let stored = self
+        let (at, stored) = self
             .import_previews()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take(token, Instant::now())
             .ok_or(IpcError::ImportExpired)?;
+        let result = self.apply_import(&stored, targets);
+        if result.is_err() {
+            self.import_previews()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .put_back(token.to_string(), at, stored);
+        }
+        result
+    }
+
+    fn apply_import(
+        &self,
+        stored: &StoredImport,
+        targets: &[ImportTarget],
+    ) -> Result<CollectionChange, IpcError> {
         let mut db = self.collections_db()?;
         // Everything is checked before anything is written.
         let mut plans = Vec::new();
@@ -681,35 +704,49 @@ impl AppState {
             plans.push((t, list, ids));
         }
         let now = now_unix();
-        let mut undo = 0;
+        // One undo takes back the whole import; a list that fails takes
+        // back the ones written before it, so a retry starts clean.
+        let mut group: Option<i64> = None;
         for (t, list, ids) in plans {
-            undo = match (&t.into, list.system_key) {
-                (Some(into), _) => db.add_members(into, &ids, now)?,
-                (None, Some(key)) => {
-                    let c = db.system_collection(key)?;
-                    db.add_members(&c.id, &ids, now)?
+            let step = (|| -> Result<i64, coverly_core::library::collections::CollectionError> {
+                Ok(match (&t.into, list.system_key) {
+                    (Some(into), _) => db.add_members(into, &ids, now)?,
+                    (None, Some(key)) => {
+                        let c = db.system_collection(key)?;
+                        db.add_members(&c.id, &ids, now)?
+                    }
+                    (None, None) => {
+                        let smart = list.kind == CollectionKind::Smart && list.rule_json.is_some();
+                        let (_, u) = db.create_collection(
+                            NewCollection {
+                                name: db.free_name(&list.name)?,
+                                kind: Some(if smart {
+                                    CollectionKind::Smart
+                                } else {
+                                    CollectionKind::Manual
+                                }),
+                                rule_json: if smart { list.rule_json.clone() } else { None },
+                                games: if smart { Vec::new() } else { ids },
+                                ..NewCollection::default()
+                            },
+                            now,
+                        )?;
+                        u
+                    }
+                })
+            })()
+            .and_then(|u| db.merge_undo(group, u));
+            match step {
+                Ok(g) => group = Some(g),
+                Err(e) => {
+                    if let Some(g) = group {
+                        let _ = db.undo_collection(g);
+                    }
+                    return Err(e.into());
                 }
-                (None, None) => {
-                    let smart = list.kind == CollectionKind::Smart && list.rule_json.is_some();
-                    let (_, u) = db.create_collection(
-                        NewCollection {
-                            name: db.free_name(&list.name)?,
-                            kind: Some(if smart {
-                                CollectionKind::Smart
-                            } else {
-                                CollectionKind::Manual
-                            }),
-                            rule_json: if smart { list.rule_json.clone() } else { None },
-                            games: if smart { Vec::new() } else { ids },
-                            ..NewCollection::default()
-                        },
-                        now,
-                    )?;
-                    u
-                }
-            };
+            }
         }
-        self.changed(&db, undo)
+        self.changed(&db, group.unwrap_or(0))
     }
 }
 
