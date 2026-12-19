@@ -1693,6 +1693,7 @@ impl AppState {
     /// folder it wrote in (its root is the library, part D P-1).
     pub fn job_history(&self) -> Result<Vec<JobHistoryView>, IpcError> {
         let data_dir = self.fill_config().data_dir.clone();
+        let labels = self.location_labels();
         Ok(list_jobs(&data_dir)?
             .into_iter()
             .map(|s| {
@@ -1700,12 +1701,38 @@ impl AppState {
                     .then(|| coverly_core::write::job_targets(&data_dir, &s.job).ok())
                     .flatten()
                     .and_then(|targets| crate::library::extras::job_game(&s.root, &targets));
-                JobHistoryView {
+                let mut view = JobHistoryView {
                     game,
                     ..JobHistoryView::from(s)
+                };
+                if let Some(l) = view.location.as_mut() {
+                    l.label = labels.get(&l.id).cloned().unwrap_or_default();
                 }
+                view
             })
             .collect())
+    }
+
+    /// The name of every location of the library by id: the open
+    /// library's, else the database's (for the history, A.2 D55).
+    fn location_labels(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        if let Some(l) = lock(&self.session).clone() {
+            for s in &l.slots {
+                if let Some(id) = &s.part.location.id {
+                    out.insert(id.clone(), s.part.location.label.clone());
+                }
+            }
+        }
+        if let Ok(Some(db)) = self.open_library_db() {
+            if let Ok(roots) = db.roots(&*self.resolver()) {
+                for r in roots {
+                    out.entry(r.id.clone())
+                        .or_insert_with(|| coverly_core::library::location_label(&r));
+                }
+            }
+        }
+        out
     }
 
     /// Lists entry `id`'s `Extras/` (blocking; part D D4, D22): never

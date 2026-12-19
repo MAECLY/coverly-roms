@@ -160,6 +160,7 @@ pub fn run() {
             ipc::run_fill,
             ipc::resume_fill,
             ipc::skip_fill_location,
+            ipc::undo_library_structure,
             ipc::cancel_fill,
             ipc::candidate_art,
             ipc::undo_last_job,

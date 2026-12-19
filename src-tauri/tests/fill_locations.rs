@@ -520,3 +520,27 @@ fn location_lost_matches_by_component_not_prefix() {
         view.locations[0].label
     );
 }
+
+#[test]
+fn history_rows_carry_group_and_location() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (_, done) = run_to(&st, &view, JobState::Done);
+    let rows: Vec<_> = st
+        .job_history()
+        .unwrap()
+        .into_iter()
+        .filter(|r| done.journals.contains(&r.job))
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].group.is_some());
+    assert_eq!(rows[0].group, rows[1].group);
+    let mut labels: Vec<String> = rows
+        .iter()
+        .map(|r| r.location.as_ref().unwrap().label.clone())
+        .collect();
+    labels.sort();
+    let mut want: Vec<String> = view.locations.iter().map(|l| l.label.clone()).collect();
+    want.sort();
+    assert_eq!(labels, want);
+}

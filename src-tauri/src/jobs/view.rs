@@ -509,12 +509,30 @@ pub struct JobHistoryView {
     /// part D P-1); absent for every other kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
+    /// The job group (one fill across locations writes one journal per
+    /// location under one group, library A.2 D55).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The library location the journal wrote to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<HistoryLocationView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HistoryLocationView {
+    pub id: String,
+    pub label: String,
 }
 
 impl From<JobSummary> for JobHistoryView {
     fn from(s: JobSummary) -> Self {
         JobHistoryView {
             game: None,
+            group: s.group.clone(),
+            location: s.location.as_ref().map(|l| HistoryLocationView {
+                id: l.root_id.clone(),
+                label: String::new(),
+            }),
             job: s.job,
             root: s.root.display().to_string(),
             created_at: s.created_at,

@@ -548,3 +548,69 @@ fn undo_after_a_drive_came_back_at_another_path_is_location_moved() {
     );
     assert_eq!(pngs(&card).len(), 1, "nothing was undone");
 }
+
+// ── «Deshacer las carpetas creadas» (A.2 D51) ─────────────────────────
+
+fn fresh_structure(f: &Fx, st: &AppState) -> (PathBuf, String) {
+    let fresh = f.base.join("Fresh");
+    let made = st
+        .create_library_structure(
+            "Mi biblioteca",
+            "coverly-library",
+            &fresh.display().to_string(),
+            &["snes".to_string(), "ps4".to_string()],
+        )
+        .unwrap();
+    (fresh, made.job)
+}
+
+#[test]
+fn undo_structure_removes_empty_folders() {
+    let f = Fx::new();
+    let st = f.state();
+    let (fresh, job) = fresh_structure(&f, &st);
+    let undone = st.undo_library_structure(&job).unwrap();
+    assert_eq!((undone.removed, undone.kept), (2, 0), "{undone:?}");
+    assert!(fresh.is_dir(), "the location folder stays");
+    assert!(
+        st.library_home().unwrap().library.is_some(),
+        "the library stays"
+    );
+    // Undone once: a second time is refused.
+    assert!(matches!(
+        st.undo_library_structure(&job),
+        Err(IpcError::BadRequest(_))
+    ));
+}
+
+#[test]
+fn undo_structure_keeps_folders_with_files() {
+    let f = Fx::new();
+    let st = f.state();
+    let (fresh, job) = fresh_structure(&f, &st);
+    write(&fresh, "SFC/Mario (USA).sfc", b"mine");
+    let undone = st.undo_library_structure(&job).unwrap();
+    assert_eq!((undone.removed, undone.kept), (1, 1), "{undone:?}");
+    assert_eq!(
+        fs::read(fresh.join("SFC/Mario (USA).sfc")).unwrap(),
+        b"mine"
+    );
+    assert!(st.library_home().unwrap().library.is_some());
+}
+
+#[test]
+fn undo_structure_refuses_other_kinds() {
+    let f = Fx::new();
+    let (st, view, _) = two_locations(&f);
+    set_cover(&st, &f, view.generation, 0);
+    let fill = st
+        .job_history()
+        .unwrap()
+        .into_iter()
+        .find(|j| j.kind == coverly_core::write::JobKind::Fill)
+        .unwrap();
+    assert!(matches!(
+        st.undo_library_structure(&fill.job),
+        Err(IpcError::BadRequest(_))
+    ));
+}

@@ -963,6 +963,16 @@ pub fn resume_fill(
     state.resume_fill(job, job_events(&app))
 }
 
+/// «Deshacer las carpetas creadas»: undoes the «Empiezo de cero» structure
+/// job (only its empty folders go; library A.2 D51).
+#[tauri::command]
+pub async fn undo_library_structure(
+    app: AppHandle,
+    job: String,
+) -> Result<crate::library_db::StructureUndoView, IpcError> {
+    blocking(move || app.state::<AppState>().undo_library_structure(&job)).await
+}
+
 /// «Continuar sin {disco}»: a job paused on a missing drive goes on with
 /// its other locations (library A.2 D54).
 #[tauri::command]
