@@ -111,6 +111,40 @@ describe('smart collection rule editor (tanda 3.3 §9.5)', () => {
     expect(countOf(dialog)).toBeGreaterThan(0);
   });
 
+  it('live_count_leaves_hidden_games_out', async () => {
+    await openLibrary();
+    let dialog = await openEditor();
+    const all = countOf(dialog);
+    act(() => useCollectionsUiStore.getState().close());
+    // One more game goes to Ocultos: the editor counts one fewer, like
+    // the saved collection will (decision 3).
+    const hiddenNow = new Set(
+      useCollectionsStore
+        .getState()
+        .collections.find((c) => c.system_key === 'hidden')?.members ?? [],
+    );
+    const target = useLibraryStore
+      .getState()
+      .view!.entries.find((e) => e.game_id && !hiddenNow.has(e.game_id))!;
+    act(() =>
+      useCollectionsStore.setState((s) => ({
+        collections: s.collections.map((c) =>
+          c.system_key === 'hidden'
+            ? { ...c, members: [...(c.members ?? []), target.game_id!] }
+            : c,
+        ),
+      })),
+    );
+    dialog = await openEditor();
+    expect(countOf(dialog)).toBe(all - 1);
+    // «Mostrar ocultos» counts it again.
+    act(() => useCollectionsUiStore.getState().close());
+    act(() => useCollectionsStore.getState().setShowHidden(true));
+    dialog = await openEditor();
+    expect(countOf(dialog)).toBeGreaterThanOrEqual(all);
+    act(() => useCollectionsStore.getState().setShowHidden(false));
+  });
+
   it('is_not_toggle_changes_count', async () => {
     await openLibrary();
     const dialog = await openEditor();

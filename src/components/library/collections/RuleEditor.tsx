@@ -145,7 +145,7 @@ export interface RuleEditorProps {
   /** What the filter had that a rule cannot hold. */
   dropped?: readonly DroppedPart[];
   view: LibraryView;
-  /** Every game of the library (hidden ones too). */
+  /** The games counted: hidden ones left out unless «Mostrar ocultos». */
   games: readonly Game[];
   onClose(): void;
 }

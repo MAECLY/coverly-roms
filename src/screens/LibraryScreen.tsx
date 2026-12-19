@@ -86,7 +86,6 @@ export function LibraryScreen() {
     shownCounts,
     byEntry,
     membership,
-    allGames,
   } = useVisibleEntries();
   const collections = useCollectionsStore((s) => s.collections);
   useCollectionSortSync();
@@ -552,7 +551,7 @@ export function LibraryScreen() {
             />
           )}
         </div>
-        {view.library && <CollectionsDialogs view={view} games={allGames} />}
+        {view.library && <CollectionsDialogs view={view} games={games} />}
       </CollectionMarksContext.Provider>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}

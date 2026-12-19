@@ -17,7 +17,9 @@ export function CollectionsDialogs({
   games,
 }: {
   view: LibraryView;
-  /** Every game of the library, hidden ones too. */
+  /** The library's games as the counts see them: hidden ones left out
+   * unless «Mostrar ocultos» (decision 3), so the rule editor's live count
+   * matches the saved collection's. */
   games: readonly Game[];
 }): JSX.Element | null {
   const dialog = useCollectionsUiStore((s) => s.dialog);
