@@ -5,12 +5,14 @@
 
 pub mod model;
 pub mod rule;
+pub mod store;
 
 pub use model::{
     check_color, check_icon, name_norm, validate_collection_name, Collection, CollectionKind,
     CollectionSort, SortDir, SortField, SystemKey, COLLECTION_COLORS, COLLECTION_ICONS,
 };
 pub use rule::{ArtFacts, Clause, ClauseValues, Eval, Rule, RuleField, Subject};
+pub use store::{CollectionPatch, NewCollection, ShelfRow};
 
 use super::LibraryDbError;
 
