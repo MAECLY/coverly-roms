@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!DOCTYPE gameList [ <!ENTITY x "boom"> ]>
+<gameList>
+	<game>
+		<path>./A (USA).sfc</path>
+		<playcount>3</playcount>
+	</game>
+</gameList>

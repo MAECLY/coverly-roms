@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<gameList>
+	<game>
+		<path>./A (USA).sfc</path>
+		<playcount>-1</playcount>
+		<lastplayed>20261340T256161</lastplayed>
+		<gametime>abc</gametime>
+	</game>
+	<game>
+		<path>./B (USA).sfc</path>
+		<playcount>abc</playcount>
+		<lastplayed>20261201T100000</lastplayed>
+	</game>
+	<game>
+		<path>./C (USA).sfc</path>
+		<playcount>3</playcount>
+		<lastplayed>２０２６１２０１T100000</lastplayed>
+	</game>
+</gameList>
