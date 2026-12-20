@@ -2147,7 +2147,8 @@
       "off": {
         "fill": "Actívalo para usarlo al rellenar portadas.",
         "organize": "Actívalo para usar sus nombres al organizar.",
-        "sheet": "Actívalo en Fuentes para usarlo en las fichas de juego."
+        "sheet": "Actívalo en Fuentes para usarlo en las fichas de juego.",
+        "achievements": "Actívalo para ver los logros en las fichas de juego."
       },
       "missing": {
         "api-key": "Falta la clave de API.",
@@ -2251,7 +2252,11 @@
         "keywords": "twitch, client id, client secret, metadatos, ficha, resumen, valoración"
       },
       "retroachievements": {
-        "use": "Logros por juego"
+        "use": "Logros por juego",
+        "unlocks": "Los logros de cada juego y los que ya has conseguido, en la ficha, en las fichas de la cuadrícula y en los filtros.",
+        "steps": "En retroachievements.org, Ajustes → Keys, copia la «Web API Key». Pega aquí tu nombre de usuario y esa clave.",
+        "privacy": "Se envía: el hash de cada juego y tu id de usuario. Nunca: tus archivos, tus etiquetas ni tus notas.",
+        "keywords": "retroachievements, logros, trofeos, hash, web api key, hardcore"
       },
       "thegamesdb": {
         "use": "Fanart, logos y fichas"

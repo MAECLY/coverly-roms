@@ -26,13 +26,13 @@ describe('integrations registry', () => {
       'switch-catalog',
       'updates',
       'igdb',
+      'retroachievements',
     ]);
   });
 
   it('lists the planned services, none with fields or a test', () => {
     expect(PLANNED.map((e) => e.name)).toEqual(
       expect.arrayContaining([
-        'RetroAchievements',
         'TheGamesDB',
         'RAWG',
         'Microsoft Store',
@@ -73,7 +73,8 @@ describe('integrations registry', () => {
   it('finds entries by id and builds their DOM id', () => {
     expect(integration('screenscraper')?.kind).toBe('account');
     expect(integration('igdb')?.status).toBe('working');
-    expect(integration('retroachievements')?.status).toBe('planned');
+    expect(integration('retroachievements')?.status).toBe('working');
+    expect(integration('rawg')?.status).toBe('planned');
     expect(integration('nope')).toBeUndefined();
     expect(integrationDomId('steamgriddb')).toBe('integration-steamgriddb');
   });
@@ -195,6 +196,7 @@ describe('integrations copy (both locales)', () => {
       'organize-identify': 'fill',
       'organize-names': 'organize',
       sheet: 'sheet',
+      achievements: 'achievements',
     };
     for (const e of WORKING.filter((e) => e.id !== 'updates'))
       expectCopy(`integrations.stateLine.off.${lines[e.powers[0] ?? '']}`);

@@ -662,6 +662,8 @@ function stateLine({
         return t('integrations.stateLine.off.organize');
       if (entry.powers.includes('sheet'))
         return t('integrations.stateLine.off.sheet');
+      if (entry.powers.includes('achievements'))
+        return t('integrations.stateLine.off.achievements');
       return null;
     case 'unavailable':
       return t('integrations.ssUnavailable');

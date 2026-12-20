@@ -34,7 +34,8 @@ fn list_works_without_a_keychain_and_says_so() {
         .stdout(contains("screenscraper"))
         .stdout(contains("switch-catalog  off"))
         .stdout(contains("igdb  off"))
-        .stdout(contains("coming later: RetroAchievements"));
+        .stdout(contains("retroachievements  off"))
+        .stdout(contains("coming later: TheGamesDB"));
 }
 
 #[test]
@@ -61,14 +62,15 @@ fn list_json_has_the_documented_shape() {
             "screenscraper",
             "switch-catalog",
             "updates",
-            "igdb"
+            "igdb",
+            "retroachievements"
         ]
     );
     assert!(v["planned"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|p| p == "retroachievements"));
+        .any(|p| p == "thegamesdb"));
 }
 
 #[test]
@@ -121,10 +123,10 @@ fn a_secret_as_an_argument_is_bad_usage_and_never_echoed() {
 #[test]
 fn a_planned_or_unknown_integration_is_bad_usage() {
     coverly()
-        .args(["integrations", "test", "retroachievements"])
+        .args(["integrations", "test", "rawg"])
         .assert()
         .code(2)
-        .stderr(contains("retroachievements"));
+        .stderr(contains("rawg"));
     coverly()
         .args(["integrations", "set", "nope"])
         .write_stdin("x\n")

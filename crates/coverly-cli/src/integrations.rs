@@ -836,10 +836,17 @@ mod tests {
             Ok(Some("sk".into()))
         );
         assert_eq!(forget_keys(&store, "updates").unwrap_err().code, 2);
-        assert_eq!(
-            forget_keys(&store, "retroachievements").unwrap_err().code,
-            2
-        );
+        assert_eq!(forget_keys(&store, "rawg").unwrap_err().code, 2);
+        // RetroAchievements is a working entry since tanda D: both go.
+        store
+            .set(CredentialKey::RetroachievementsUser, "me")
+            .unwrap();
+        store
+            .set(CredentialKey::RetroachievementsApiKey, "k")
+            .unwrap();
+        forget_keys(&store, "retroachievements").unwrap();
+        assert_eq!(store.get(CredentialKey::RetroachievementsUser), Ok(None));
+        assert_eq!(store.get(CredentialKey::RetroachievementsApiKey), Ok(None));
         // IGDB is a working entry since tanda B: both of its fields go.
         store.set(CredentialKey::IgdbClientId, "id").unwrap();
         store.set(CredentialKey::IgdbClientSecret, "sec").unwrap();
@@ -882,7 +889,11 @@ mod tests {
             text.contains("igdb  off  client-id: not set, secret: not set\n"),
             "{text}"
         );
-        assert!(text.contains("coming later: RetroAchievements"), "{text}");
+        assert!(
+            text.contains("retroachievements  off  user: not set, secret: not set\n"),
+            "{text}"
+        );
+        assert!(text.contains("coming later: TheGamesDB"), "{text}");
         for secret in ["sk-saved", "me-saved", "proxy-pass", "proxy.example"] {
             assert!(!text.contains(secret), "{secret} in {text}");
         }
@@ -921,6 +932,10 @@ mod tests {
         );
         assert!(!v["planned"].as_array().unwrap().contains(&json!("igdb")));
         assert!(v["planned"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("thegamesdb")));
+        assert!(!v["planned"]
             .as_array()
             .unwrap()
             .contains(&json!("retroachievements")));

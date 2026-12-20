@@ -176,8 +176,17 @@ describe('integrations', () => {
   it.each(['es', 'en'] as const)(
     'finds the coming-later list by a planned name (%s)',
     (l) => {
-      expect(ids('retroachievements', l)[0]).toBe('integrations-planned');
-      expect(ids('retroachievements', l)).toContain('integrations-planned');
+      expect(ids('thegamesdb', l)[0]).toBe('integrations-planned');
+      expect(ids('wikidata', l)).toContain('integrations-planned');
+    },
+  );
+
+  it.each(['es', 'en'] as const)(
+    'finds the RetroAchievements card by its name (%s)',
+    (l) => {
+      expect(ids('retroachievements', l)[0]).toBe(
+        'integration-retroachievements',
+      );
     },
   );
 

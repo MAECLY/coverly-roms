@@ -83,6 +83,7 @@ describe('integrations tab', () => {
     ).toEqual([
       'Covers and art',
       'Names and metadata',
+      'Achievements',
       'Catalogues',
       'Updates',
       'Coming later',
@@ -95,12 +96,10 @@ describe('integrations tab', () => {
       'SteamGridDB',
       'ScreenScraper',
       'IGDB',
+      'RetroAchievements',
       'Switch catalogue',
       'Coverly updates',
     ]);
-    expect(
-      within(panel).queryByRole('heading', { name: 'Achievements' }),
-    ).not.toBeInTheDocument();
   });
 
   it('a view that failed to load gives way to the next one', async () => {
@@ -144,8 +143,8 @@ describe('integrations tab', () => {
     expect(items.map((li) => li.querySelector('strong')?.textContent)).toEqual(
       PLANNED.map((p) => p.name),
     );
-    expect(items[0]).toHaveTextContent('RetroAchievements');
-    expect(items[0]).toHaveTextContent('user name and API key');
+    expect(items[0]).toHaveTextContent('TheGamesDB');
+    expect(items[0]).toHaveTextContent('API key');
     // Each row says what that service adds: no two read the same.
     const uses = items.map((li) => li.querySelector('span span')?.textContent);
     expect(new Set(uses).size).toBe(PLANNED.length);

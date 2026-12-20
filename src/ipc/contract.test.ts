@@ -2423,6 +2423,7 @@ describe('integrations contract', () => {
       'switch-catalog',
       'updates',
       'igdb',
+      'retroachievements',
     ]);
     for (const v of mine) {
       for (const k of Object.keys(v))

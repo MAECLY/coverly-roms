@@ -486,7 +486,8 @@ mod tests {
                 "screenscraper",
                 "switch-catalog",
                 "updates",
-                "igdb"
+                "igdb",
+                "retroachievements"
             ]
         );
         assert_eq!(card(&view, "switch-catalog").state, State::Off);
@@ -597,7 +598,7 @@ mod tests {
         );
         let view = st.forget_integration("screenscraper").unwrap();
         assert!(card(&view, "screenscraper").fields.iter().all(|f| !f.set));
-        for id in ["retroachievements", "nope", "switch-catalog", "updates"] {
+        for id in ["rawg", "nope", "switch-catalog", "updates"] {
             assert!(
                 matches!(st.forget_integration(id), Err(IpcError::BadRequest(_))),
                 "{id}"

@@ -2147,7 +2147,8 @@
       "off": {
         "fill": "Turn it on to use it when filling covers.",
         "organize": "Turn it on to use its names when organising.",
-        "sheet": "Turn it on in Sources to use it in game sheets."
+        "sheet": "Turn it on in Sources to use it in game sheets.",
+        "achievements": "Turn it on to see achievements in game sheets."
       },
       "missing": {
         "api-key": "The API key is missing.",
@@ -2251,7 +2252,11 @@
         "keywords": "twitch, client id, client secret, metadata, sheet, summary, rating"
       },
       "retroachievements": {
-        "use": "Achievements per game"
+        "use": "Achievements per game",
+        "unlocks": "Each game's achievements and the ones you've earned, in the sheet, on the grid tiles and in the filters.",
+        "steps": "On retroachievements.org, Settings → Keys, copy the «Web API Key». Paste your user name and that key here.",
+        "privacy": "Sent: each game's hash and your user id. Never: your files, tags or notes.",
+        "keywords": "retroachievements, achievements, trophies, hash, web api key, hardcore"
       },
       "thegamesdb": {
         "use": "Fanart, logos and game details"
