@@ -231,18 +231,24 @@ pub fn scan_lrtl_folder(
         return Err(fmt("not a folder"));
     }
     let mut files: Vec<(std::path::PathBuf, String, Option<String>)> = Vec::new();
+    let mut unread = 0usize;
     for (name, is_dir, is_file) in plain_entries(dir)? {
         if is_file && is_lrtl(&name) {
             files.push((dir.join(&name), name, None));
         } else if is_dir {
-            for (inner, _, inner_file) in plain_entries(&dir.join(&name))? {
+            // An unreadable subfolder is skipped, not the whole import.
+            let Ok(inner_entries) = plain_entries(&dir.join(&name)) else {
+                unread += 1;
+                continue;
+            };
+            for (inner, _, inner_file) in inner_entries {
                 if inner_file && is_lrtl(&inner) {
                     files.push((dir.join(&name).join(&inner), inner, Some(name.clone())));
                 }
             }
         }
     }
-    let mut skipped = files.len().saturating_sub(MAX_LRTL_FILES);
+    let mut skipped = files.len().saturating_sub(MAX_LRTL_FILES) + unread;
     let mut out = Vec::new();
     for (path, name, core) in files.into_iter().take(MAX_LRTL_FILES) {
         if crate::consoles::is_key_material(&name) {
@@ -369,19 +375,25 @@ pub fn scan_esde(
         return Err(fmt("not a file or folder"));
     }
     let mut files = Vec::new();
+    let mut unread = 0usize;
     for (name, is_dir, is_file) in plain_entries(path)? {
         if is_file && name.eq_ignore_ascii_case("gamelist.xml") {
             files.push(path.join(&name));
         } else if is_dir {
             let sub = path.join(&name);
-            for (inner, _, inner_file) in plain_entries(&sub)? {
+            // An unreadable system folder is skipped, not the whole import.
+            let Ok(inner_entries) = plain_entries(&sub) else {
+                unread += 1;
+                continue;
+            };
+            for (inner, _, inner_file) in inner_entries {
                 if inner_file && inner.eq_ignore_ascii_case("gamelist.xml") {
                     files.push(sub.join(inner));
                 }
             }
         }
     }
-    let mut skipped = files.len().saturating_sub(MAX_GAMELIST_FILES);
+    let mut skipped = files.len().saturating_sub(MAX_GAMELIST_FILES) + unread;
     let mut out = Vec::new();
     for f in files.into_iter().take(MAX_GAMELIST_FILES) {
         match read_bounded(&f)
@@ -515,9 +527,9 @@ impl LibraryDb {
 
     /// Applies a reviewed import (C11): for each game, that source's rows
     /// are replaced by the record's values, in one transaction after the
-    /// daily backup; games of locations not connected are skipped and
-    /// counted; the person's rows are never touched. Returns `(applied,
-    /// offline skipped, undo id)`.
+    /// daily backup; games of locations not connected (or no longer in
+    /// the library) are skipped and counted; the person's rows are never
+    /// touched. Returns `(applied, skipped, undo id)`.
     pub fn apply_play_import(
         &mut self,
         kind: PlayImportKind,
@@ -546,7 +558,10 @@ impl LibraryDb {
                 }
                 let root: Option<String> = st.query_row([&it.0], |r| r.get(0)).optional()?;
                 match root {
-                    None => return Err(PlayError::UnknownGame(it.0.clone())),
+                    // Gone since the preview (its location was removed):
+                    // skipped and counted like an offline one, so the rest
+                    // still applies and a retry does not fail the same way.
+                    None => offline += 1,
                     Some(root) if !online.contains(&root) => offline += 1,
                     Some(_) => keep.push(it),
                 }

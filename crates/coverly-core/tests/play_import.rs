@@ -494,6 +494,65 @@ fn offline_games_skipped_and_counted() {
     assert!(f.db.play_rows(&g[0]).unwrap().is_empty());
 }
 
+#[test]
+fn gone_games_skipped_and_counted() {
+    let (mut f, g) = library();
+    // A game removed between the preview and the apply (its location was
+    // removed): the rest applies, the gone one is counted.
+    let items = vec![
+        ("no-such-game".to_string(), rec(Some(60), None)),
+        (g[0].clone(), rec(Some(120), None)),
+    ];
+    let (applied, skipped, _) =
+        f.db.apply_play_import(PlayImportKind::RetroarchLogs, &items, &f.fake, 10)
+            .unwrap();
+    assert_eq!((applied, skipped), (1, 1));
+    assert!(!f.db.play_rows(&g[0]).unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_subfolder_is_skipped() {
+    // Root ignores permissions, so the test means nothing there.
+    if unsafe { libc_geteuid() } == 0 {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let ok = r#"{"runtime":"0:01:00","last_played":"2026-01-02 10:00:00"}"#;
+    let logs = tmp.path().join("logs");
+    std::fs::create_dir_all(logs.join("good")).unwrap();
+    std::fs::create_dir_all(logs.join("locked")).unwrap();
+    std::fs::write(logs.join("good/a.lrtl"), ok).unwrap();
+    std::fs::write(logs.join("locked/b.lrtl"), ok).unwrap();
+    set_mode(&logs.join("locked"), 0o000);
+    let lrtl = scan_lrtl_folder(&logs, 0);
+    set_mode(&logs.join("locked"), 0o755);
+    let (recs, skipped) = lrtl.unwrap();
+    assert_eq!(recs.len(), 1);
+    assert_eq!(skipped, 1);
+
+    let esde_dir = tmp.path().join("gamelists");
+    std::fs::create_dir_all(esde_dir.join("snes")).unwrap();
+    std::fs::create_dir_all(esde_dir.join("locked")).unwrap();
+    std::fs::copy(
+        fixtures().join("esde/snes/gamelist.xml"),
+        esde_dir.join("snes/gamelist.xml"),
+    )
+    .unwrap();
+    set_mode(&esde_dir.join("locked"), 0o000);
+    let scanned = scan_esde(&esde_dir, &SystemDb::builtin(), &esde(), 0);
+    set_mode(&esde_dir.join("locked"), 0o755);
+    let (recs, skipped) = scanned.unwrap();
+    assert_eq!(recs.len(), 2);
+    assert_eq!(skipped, 1);
+}
+
+#[cfg(unix)]
+extern "C" {
+    #[link_name = "geteuid"]
+    fn libc_geteuid() -> u32;
+}
+
 type Snap = Vec<(PathBuf, Vec<u8>, std::time::SystemTime)>;
 
 fn snapshot(dir: &Path) -> Snap {
