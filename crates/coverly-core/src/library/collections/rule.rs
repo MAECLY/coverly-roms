@@ -48,7 +48,24 @@ pub enum RuleField {
     Rating,
     /// Last played within the last N days.
     Played,
+    /// RetroAchievements state (tanda D T10): [`ACHIEVEMENT_VALUES`].
+    Achievements,
+    /// Dump status and file marks (tanda D T17): [`INTEGRITY_VALUES`].
+    Integrity,
 }
+
+/// The achievement values a rule accepts (tanda D T10).
+pub const ACHIEVEMENT_VALUES: [&str; 6] = [
+    "has",
+    "pending",
+    "complete",
+    "none",
+    "unsupported-version",
+    "unchecked",
+];
+/// The integrity values a rule accepts (tanda D T17).
+pub const INTEGRITY_VALUES: [&str; 6] =
+    ["good", "bad", "unknown", "unchecked", "missing", "changed"];
 
 /// The variant keys a rule accepts (tanda C C5).
 pub const VARIANT_VALUES: [&str; 7] = [
@@ -66,7 +83,7 @@ pub const STATUS_VALUES: [&str; 3] = ["not-played", "played", "completed"];
 pub const MAX_WITHIN_DAYS: i64 = 3650;
 
 impl RuleField {
-    pub const ALL: [RuleField; 15] = [
+    pub const ALL: [RuleField; 17] = [
         RuleField::System,
         RuleField::Genre,
         RuleField::Region,
@@ -82,6 +99,8 @@ impl RuleField {
         RuleField::Status,
         RuleField::Rating,
         RuleField::Played,
+        RuleField::Achievements,
+        RuleField::Integrity,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -101,6 +120,8 @@ impl RuleField {
             RuleField::Status => "status",
             RuleField::Rating => "rating",
             RuleField::Played => "played",
+            RuleField::Achievements => "achievements",
+            RuleField::Integrity => "integrity",
         }
     }
 
@@ -213,6 +234,12 @@ pub struct Subject {
     /// «Now» for `played` (Unix seconds).
     #[serde(default)]
     pub now: i64,
+    /// [`ACHIEVEMENT_VALUES`] that hold; empty = `unchecked` (tanda D).
+    #[serde(default)]
+    pub achievements: Vec<String>,
+    /// [`INTEGRITY_VALUES`] that hold; empty = `unchecked` (tanda D).
+    #[serde(default)]
+    pub integrity: Vec<String>,
 }
 
 /// The result of a rule on a game.
@@ -260,6 +287,12 @@ fn string_list(v: &Value, field: RuleField) -> Result<Vec<String>, CollectionErr
         }
         if field == RuleField::Status && !STATUS_VALUES.contains(&s) {
             return Err(bad(format!("status: unknown value `{s}`")));
+        }
+        if field == RuleField::Achievements && !ACHIEVEMENT_VALUES.contains(&s) {
+            return Err(bad(format!("achievements: unknown value `{s}`")));
+        }
+        if field == RuleField::Integrity && !INTEGRITY_VALUES.contains(&s) {
+            return Err(bad(format!("integrity: unknown value `{s}`")));
         }
         if field == RuleField::Ext && s.contains('.') {
             return Err(bad("ext: no dot"));
@@ -485,6 +518,8 @@ impl Rule {
                     | RuleField::Status
                     | RuleField::Rating
                     | RuleField::Played
+                    | RuleField::Achievements
+                    | RuleField::Integrity
             )
         })
     }
@@ -527,6 +562,10 @@ fn clause_eval(c: &Clause, s: &Subject) -> Option<bool> {
                 RuleField::Tag => s.tags.clone(),
                 RuleField::Variant => s.variants.clone(),
                 RuleField::Status => one(s.status.as_deref().unwrap_or("not-played")),
+                RuleField::Achievements if s.achievements.is_empty() => one("unchecked"),
+                RuleField::Achievements => s.achievements.clone(),
+                RuleField::Integrity if s.integrity.is_empty() => one("unchecked"),
+                RuleField::Integrity => s.integrity.clone(),
                 _ => Vec::new(),
             };
             let have: Vec<String> = have.into_iter().filter(|v| !v.is_empty()).collect();

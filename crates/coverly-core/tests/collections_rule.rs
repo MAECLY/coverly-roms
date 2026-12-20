@@ -123,5 +123,17 @@ fn tanda_c_fields_roundtrip_and_use_facts() {
     assert_eq!(Rule::parse(&rule.to_json()).unwrap(), rule);
     assert!(rule.uses_facts());
     assert!(!rule.uses_art());
-    assert_eq!(coverly_core::library::collections::RuleField::ALL.len(), 15);
+    // Tanda D adds `achievements` and `integrity`.
+    assert_eq!(coverly_core::library::collections::RuleField::ALL.len(), 17);
+}
+
+#[test]
+fn tanda_d_fields_roundtrip_and_use_facts() {
+    let json = r#"{"v":1,"all":[
+        {"field":"achievements","in":["pending"]},
+        {"field":"integrity","in":["bad","missing"],"not":true}]}"#;
+    let rule = Rule::parse(json).unwrap();
+    assert_eq!(Rule::parse(&rule.to_json()).unwrap(), rule);
+    assert!(rule.uses_facts());
+    assert_eq!(rule.v, 1);
 }

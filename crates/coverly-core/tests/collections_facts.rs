@@ -189,3 +189,88 @@ fn game_without_anything_is_absent() {
     let facts = db.game_facts(&ResolvePrefs::default()).unwrap();
     assert!(!facts.contains_key("g3"));
 }
+
+#[test]
+fn facts_include_ra_and_integrity() {
+    use coverly_core::identify::rahash::{RaConsole, RaHash};
+    use coverly_core::library::achievements::resolve_game;
+    use coverly_core::library::integrity::{IntegrityReason, IntegrityStatus, Verdict};
+    use coverly_core::sources::retroachievements::{RaGame, RaProgress};
+    let (_d, mut db) = db();
+    db.conn()
+        .execute_batch(
+            "INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, last_seen_at, missing_since, changed_at)
+               VALUES ('g1', 'r1', 'a.sfc', 'rom', 10, 5, 1, NULL, NULL),
+                      ('g2', 'r1', 'b.sfc', 'rom', 10, 5, 1, NULL, 99),
+                      ('g2', 'r1', 'b2.sfc', 'rom', 10, 5, 1, 50, NULL);",
+        )
+        .unwrap();
+    let h = "0123456789abcdef0123456789abcdef";
+    let list = vec![RaGame {
+        id: 7,
+        title: "A".into(),
+        achievements: 10,
+        points: 100,
+        icon: None,
+        hashes: vec![h.into()],
+    }];
+    let r = resolve_game(
+        Some(&RaHash::Hashed(h.into())),
+        Some(RaConsole(3)),
+        &list,
+        "a",
+        None,
+    );
+    db.put_resolution("g1", &r, 10).unwrap();
+    db.put_progress(
+        "g1",
+        &RaProgress {
+            total: 10,
+            points_total: 100,
+            earned: 4,
+            ..RaProgress::default()
+        },
+        11,
+    )
+    .unwrap();
+    let good = Verdict {
+        status: IntegrityStatus::Good,
+        reason: IntegrityReason::DatMatch,
+        dat: None,
+        dat_game: None,
+        detail: Vec::new(),
+    };
+    db.put_integrity("g1", &good, &[("a.sfc".into(), 10, 5)], 20)
+        .unwrap();
+    // g2's check is stale: a file changed after it.
+    db.put_integrity("g2", &good, &[("b.sfc".into(), 10, 5)], 20)
+        .unwrap();
+    let facts = db.game_facts(&ResolvePrefs::default()).unwrap();
+    let ra = facts["g1"].ra.as_ref().unwrap();
+    assert_eq!(
+        (ra.state.as_str(), ra.pending, ra.complete),
+        ("has-achievements", true, false)
+    );
+    assert_eq!(ra.values(), ["has", "pending"]);
+    let i1 = facts["g1"].integrity.as_ref().unwrap();
+    assert_eq!((i1.status.as_deref(), i1.stale), (Some("good"), false));
+    assert_eq!(i1.values(), ["good"]);
+    let i2 = facts["g2"].integrity.as_ref().unwrap();
+    assert!(i2.stale);
+    assert_eq!((i2.missing, i2.changed), (1, 1));
+    assert_eq!(i2.values(), ["unchecked", "missing", "changed"]);
+    let json = serde_json::to_value(&facts["g1"]).unwrap();
+    assert_eq!(json["ra"]["state"], "has-achievements");
+    assert_eq!(json["integrity"]["status"], "good");
+}
+
+#[test]
+fn facts_skip_absent() {
+    let (_d, db) = db();
+    let facts = db.game_facts(&ResolvePrefs::default()).unwrap();
+    for f in facts.values() {
+        assert!(f.ra.is_none() && f.integrity.is_none());
+        let json = serde_json::to_value(f).unwrap();
+        assert!(json.get("ra").is_none() && json.get("integrity").is_none());
+    }
+}

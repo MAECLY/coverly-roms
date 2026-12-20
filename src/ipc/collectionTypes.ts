@@ -59,7 +59,31 @@ export type RuleListField =
   | 'ext'
   | 'tag'
   | 'variant'
-  | 'status';
+  | 'status'
+  | 'achievements'
+  | 'integrity';
+
+/** The achievement values a rule takes (tanda D T10). */
+export const RULE_ACHIEVEMENT_VALUES = [
+  'has',
+  'pending',
+  'complete',
+  'none',
+  'unsupported-version',
+  'unchecked',
+] as const;
+export type RuleAchievementValue = (typeof RULE_ACHIEVEMENT_VALUES)[number];
+
+/** The integrity values a rule takes (tanda D T17). */
+export const RULE_INTEGRITY_VALUES = [
+  'good',
+  'bad',
+  'unknown',
+  'unchecked',
+  'missing',
+  'changed',
+] as const;
+export type RuleIntegrityValue = (typeof RULE_INTEGRITY_VALUES)[number];
 
 export const RULE_FIELDS = [
   'system',
@@ -77,6 +101,8 @@ export const RULE_FIELDS = [
   'status',
   'rating',
   'played',
+  'achievements',
+  'integrity',
 ] as const;
 export type RuleField = (typeof RULE_FIELDS)[number];
 
@@ -148,6 +174,29 @@ export interface GameFactsView {
   tags?: string[];
   variants?: VariantKey[];
   play?: PlayFactsView;
+  /** RetroAchievements state, when resolved (tanda D). */
+  ra?: RaFactsView;
+  /** Dump status and file marks, when known (tanda D). */
+  integrity?: IntegrityFactsView;
+}
+
+export interface RaFactsView {
+  state:
+    | 'has-achievements'
+    | 'no-achievements'
+    | 'unsupported-version'
+    | 'not-hashed'
+    | 'unsupported'
+    | 'unknown-system';
+  pending: boolean;
+  complete: boolean;
+}
+
+export interface IntegrityFactsView {
+  status?: 'good' | 'bad' | 'unknown';
+  stale: boolean;
+  missing: number;
+  changed: number;
 }
 
 export type ImportMatchMethod = 'id' | 'hash' | 'path' | 'name';
@@ -256,4 +305,8 @@ export interface RuleSubject {
   last_played?: number;
   /** The Unix time `played` counts back from. */
   now?: number;
+  /** Achievement values that hold; empty = `unchecked` (tanda D). */
+  achievements?: readonly string[];
+  /** Integrity values that hold; empty = `unchecked` (tanda D). */
+  integrity?: readonly string[];
 }

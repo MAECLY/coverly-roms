@@ -4,10 +4,11 @@
 //! Tanda C (C15) adds each game's tag ids, resolved variant labels and
 //! resolved player state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
 
+use crate::library::integrity::is_stale;
 use crate::library::play::ResolvedPlay;
 use crate::library::variants::{resolve_variants, scan_variants};
 use crate::library::{LibraryDb, LibraryDbError};
@@ -33,6 +34,73 @@ pub struct GameFacts {
     /// Resolved player state, when the game has any row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub play: Option<PlayFacts>,
+    /// RetroAchievements state, when the game was ever resolved (tanda D).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ra: Option<RaFacts>,
+    /// Dump status and file marks, when known (tanda D).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub integrity: Option<IntegrityFacts>,
+}
+
+/// What a rule or a filter reads of a game's achievements (tanda D T11).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct RaFacts {
+    /// [`crate::library::achievements::RaState`] wire value.
+    pub state: String,
+    /// Has achievements and some are still to earn.
+    pub pending: bool,
+    /// Has achievements and every one is earned.
+    pub complete: bool,
+}
+
+impl RaFacts {
+    /// The rule values (`ACHIEVEMENT_VALUES`) that hold.
+    pub fn values(&self) -> Vec<String> {
+        let mut out: Vec<&str> = match self.state.as_str() {
+            "has-achievements" => vec!["has"],
+            "unsupported-version" => vec!["unsupported-version"],
+            "not-hashed" => vec!["unchecked"],
+            // Known to RetroAchievements without achievements, or a system
+            // or format it does not cover.
+            _ => vec!["none"],
+        };
+        if self.pending {
+            out.push("pending");
+        }
+        if self.complete {
+            out.push("complete");
+        }
+        out.into_iter().map(str::to_string).collect()
+    }
+}
+
+/// What a rule or a filter reads of a game's dump status (tanda D T11).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct IntegrityFacts {
+    /// `good` / `bad` / `unknown`; absent when never checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// The stored check no longer speaks for the files.
+    pub stale: bool,
+    pub missing: usize,
+    pub changed: usize,
+}
+
+impl IntegrityFacts {
+    /// The rule values (`INTEGRITY_VALUES`) that hold.
+    pub fn values(&self) -> Vec<String> {
+        let mut out: Vec<String> = match (&self.status, self.stale) {
+            (Some(s), false) => vec![s.clone()],
+            _ => vec!["unchecked".to_string()],
+        };
+        if self.missing > 0 {
+            out.push("missing".into());
+        }
+        if self.changed > 0 {
+            out.push("changed".into());
+        }
+        out
+    }
 }
 
 /// What a rule, a filter, a sort or the Vitrina reads of a game's player
@@ -71,6 +139,8 @@ impl GameFacts {
             && self.tags.is_empty()
             && self.variants.is_empty()
             && self.play.is_none()
+            && self.ra.is_none()
+            && self.integrity.is_none()
     }
 }
 
@@ -187,6 +257,54 @@ impl LibraryDb {
             entry.tags = std::mem::take(&mut extra.tags);
             entry.variants = std::mem::take(&mut extra.variants);
             entry.play = extra.play;
+        }
+        // Tanda D: achievements and integrity.
+        for (id, row) in self.all_achievements()? {
+            out.entry(id).or_default().ra = Some(RaFacts {
+                state: row
+                    .state
+                    .map(|s| s.as_str())
+                    .unwrap_or("not-hashed")
+                    .to_string(),
+                pending: row.pending(),
+                complete: row.complete(),
+            });
+        }
+        let checks = self.all_integrity()?;
+        let marks = self.file_marks()?;
+        let mut files: HashMap<String, Vec<(String, u64, i64, Option<i64>)>> = HashMap::new();
+        if !checks.is_empty() {
+            let mut st = self
+                .conn
+                .prepare("SELECT game_id, rel_path, size, mtime_ns, changed_at FROM files")?;
+            let rows = st.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                ))
+            })?;
+            for (g, rel, size, mtime, changed) in rows.flatten() {
+                files
+                    .entry(g)
+                    .or_default()
+                    .push((rel, size.max(0) as u64, mtime, changed));
+            }
+        }
+        let ids: BTreeSet<&String> = checks.keys().chain(marks.keys()).collect();
+        for id in ids {
+            let check = checks.get(id);
+            let (missing, changed) = marks.get(id).copied().unwrap_or((0, 0));
+            let stale =
+                check.is_some_and(|c| is_stale(c, files.get(id).map(Vec::as_slice).unwrap_or(&[])));
+            out.entry(id.clone()).or_default().integrity = Some(IntegrityFacts {
+                status: check.map(|c| c.verdict.status.as_str().to_string()),
+                stale,
+                missing,
+                changed,
+            });
         }
         Ok(out)
     }

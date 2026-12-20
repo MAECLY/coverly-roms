@@ -13,8 +13,10 @@ import type {
 } from '@/ipc/collectionTypes';
 import {
   MAX_WITHIN_DAYS,
+  RULE_ACHIEVEMENT_VALUES,
   RULE_ART_VALUES,
   RULE_FIELDS,
+  RULE_INTEGRITY_VALUES,
 } from '@/ipc/collectionTypes';
 import { PLAY_STATUSES, VARIANTS } from '@/ipc/playerTypes';
 import type { EntryView, LibraryView } from '@/ipc/types';
@@ -40,6 +42,8 @@ const LIST_FIELDS: readonly RuleField[] = [
   'tag',
   'variant',
   'status',
+  'achievements',
+  'integrity',
 ];
 
 export function isListField(f: RuleField): boolean {
@@ -151,6 +155,16 @@ export function ruleProblem(value: unknown): string | null {
           !(PLAY_STATUSES as readonly string[]).includes(s)
         )
           return 'status: unknown value';
+        if (
+          field === 'achievements' &&
+          !(RULE_ACHIEVEMENT_VALUES as readonly string[]).includes(s)
+        )
+          return 'achievements: unknown value';
+        if (
+          field === 'integrity' &&
+          !(RULE_INTEGRITY_VALUES as readonly string[]).includes(s)
+        )
+          return 'integrity: unknown value';
       }
     }
   }
@@ -217,7 +231,15 @@ function clauseEval(c: RuleClause, s: RuleSubject): boolean | null {
                     ? (s.variants ?? [])
                     : c.field === 'status'
                       ? [s.status ?? 'not-played']
-                      : s.languages.map(nameNorm);
+                      : c.field === 'achievements'
+                        ? (s.achievements ?? []).length > 0
+                          ? (s.achievements ?? [])
+                          : ['unchecked']
+                        : c.field === 'integrity'
+                          ? (s.integrity ?? []).length > 0
+                            ? (s.integrity ?? [])
+                            : ['unchecked']
+                          : s.languages.map(nameNorm);
     const have = raw.filter((v) => v !== '');
     const wanted: readonly string[] = 'in' in c ? c.in : [];
     positive =
@@ -253,6 +275,8 @@ export function ruleUsesFacts(rule: CollectionRule): boolean {
       'status',
       'rating',
       'played',
+      'achievements',
+      'integrity',
     ].includes(c.field),
   );
 }
@@ -304,7 +328,34 @@ export function subjectOf(
       ? { last_played: facts.play.last_played }
       : {}),
     now,
+    achievements: facts?.ra ? raValues(facts.ra) : [],
+    integrity: facts?.integrity ? integrityValues(facts.integrity) : [],
   };
+}
+
+/** Rust's `RaFacts::values`: the achievement values that hold. */
+export function raValues(ra: NonNullable<GameFactsView['ra']>): string[] {
+  const out =
+    ra.state === 'has-achievements'
+      ? ['has']
+      : ra.state === 'unsupported-version'
+        ? ['unsupported-version']
+        : ra.state === 'not-hashed'
+          ? ['unchecked']
+          : ['none'];
+  if (ra.pending) out.push('pending');
+  if (ra.complete) out.push('complete');
+  return out;
+}
+
+/** Rust's `IntegrityFacts::values`: the integrity values that hold. */
+export function integrityValues(
+  i: NonNullable<GameFactsView['integrity']>,
+): string[] {
+  const out = i.status && !i.stale ? [i.status] : ['unchecked'];
+  if (i.missing > 0) out.push('missing');
+  if (i.changed > 0) out.push('changed');
+  return out;
 }
 
 export type DroppedPart = 'query' | 'dates' | 'size' | 'content';

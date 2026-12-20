@@ -32,8 +32,10 @@ import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import {
   MAX_WITHIN_DAYS,
+  RULE_ACHIEVEMENT_VALUES,
   RULE_ART_VALUES,
   RULE_FIELDS,
+  RULE_INTEGRITY_VALUES,
   type CollectionRule,
   type CollectionView,
   type GameFactsView,
@@ -144,6 +146,14 @@ function useOptions(
       status: PLAY_STATUSES.map((st) => ({
         value: st,
         label: t(`player.statusOptions.${st}`),
+      })),
+      achievements: RULE_ACHIEVEMENT_VALUES.map((v) => ({
+        value: v,
+        label: t(`filters.ach.${v}`),
+      })),
+      integrity: RULE_INTEGRITY_VALUES.map((v) => ({
+        value: v,
+        label: t(`filters.int.${v}`),
       })),
     };
   }, [view, facts, locale, t, tags]);
