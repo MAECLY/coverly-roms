@@ -28,6 +28,7 @@ mod keys;
 mod library;
 mod library_check;
 mod library_collection;
+mod library_export;
 mod library_game;
 mod library_play;
 mod library_tag;

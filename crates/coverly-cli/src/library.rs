@@ -77,7 +77,13 @@ enum LibraryCommand {
     Scan(ScanArgs),
     /// Import a folder or a device into the library: copies unless --move
     /// (dry run unless --apply). Undo with `coverly undo --job JOB_ID`.
+    /// A `.coverly-library` file instead imports a library copy into a new
+    /// or empty library (a preview unless --apply).
     Import(Box<ImportArgs>),
+    /// Write the library (its database and, unless --no-art, the chosen
+    /// images) to a `.coverly-library` file. No game file, console key or
+    /// credential goes in.
+    Export(crate::library_export::ExportArgs),
     /// One game's sheet: show, edit, ids and refresh.
     #[command(subcommand)]
     Game(crate::library_game::GameCommand),
@@ -172,7 +178,7 @@ enum DuplicatesArg {
 
 #[derive(Debug, Args)]
 struct ImportArgs {
-    /// The folder or device to import from.
+    /// The folder or device to import from, or a `.coverly-library` file.
     source: PathBuf,
     /// The location to import into (default: the main location).
     #[arg(long = "location", alias = "root", value_name = "LOCATION_ID")]
@@ -199,6 +205,9 @@ struct ImportArgs {
     cache_dir: Option<PathBuf>,
     #[arg(long, hide = true)]
     database_url: Option<String>,
+    /// Print JSON (a library copy only).
+    #[arg(long)]
+    json: bool,
 }
 
 fn fail(e: impl std::fmt::Display) -> Failure {
@@ -286,7 +295,7 @@ fn require_library(db: &LibraryDb) -> Result<Library, Failure> {
 
 /// Folders a root may not be or hold (D10): home, the app's cache and
 /// data folders, the job data folder and the library folder itself.
-fn forbidden(dir: &Path) -> ForbiddenDirs {
+pub(crate) fn forbidden(dir: &Path) -> ForbiddenDirs {
     let cli = crate::settings::load_cli_settings();
     let mut app = vec![dir.to_path_buf()];
     if let Some(d) = AppDirs::resolve(None, None) {
@@ -323,7 +332,8 @@ pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
         LibraryCommand::Location(LocationCommand::Remove(a)) => remove_location(&dir, a),
         LibraryCommand::Location(LocationCommand::UpdatePath(a)) => update_path(&dir, a),
         LibraryCommand::Scan(a) => scan(&dir, a),
-        LibraryCommand::Import(a) => import_cmd(&dir, a),
+        LibraryCommand::Import(a) => import_dispatch(&dir, a),
+        LibraryCommand::Export(a) => crate::library_export::export(&dir, a),
         LibraryCommand::Game(c) => crate::library_game::run(&dir, c),
         LibraryCommand::Collection(c) => crate::library_collection::run(&dir, c),
         LibraryCommand::Tag(c) => crate::library_tag::run(&dir, c),
@@ -584,6 +594,31 @@ fn scan(dir: &Path, args: &ScanArgs) -> Result<(), Failure> {
         ));
     }
     print_stdout(&text)
+}
+
+/// A `.coverly-library` file is a library copy; anything else keeps
+/// meaning a folder or device import (tanda D T24).
+fn import_dispatch(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
+    if crate::library_export::is_library_copy(&args.source) {
+        let folder_only = [
+            (args.move_, "--move"),
+            (args.root.is_some(), "--location"),
+            (args.duplicates.is_some(), "--duplicates"),
+            (args.offline, "--offline"),
+        ];
+        if let Some((_, flag)) = folder_only.iter().find(|(on, _)| *on) {
+            return Err(Failure::usage(format!(
+                "{flag} is for a folder import; a library copy takes only --apply and --json"
+            )));
+        }
+        return crate::library_export::import(dir, &args.source, args.apply, args.json);
+    }
+    if args.json {
+        return Err(Failure::usage(
+            "--json is for a library copy (a .coverly-library file)",
+        ));
+    }
+    import_cmd(dir, args)
 }
 
 fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {

@@ -977,6 +977,17 @@ pub fn apply_import(
     })
 }
 
+/// Drops a preview that will not be applied: its staging folder goes
+/// (a dry run leaves the library folder as it was).
+pub fn discard_preview(library_dir: &Path, preview: &ImportPreview) {
+    if preview.token.is_empty() || !preview.token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return;
+    }
+    let _ = std::fs::remove_dir_all(
+        library_dir.join(format!("{IMPORT_STAGING_PREFIX}{}", preview.token)),
+    );
+}
+
 /// Undoes an import (T23): sets the imported database aside and puts the
 /// file `aside` (and its `-wal`/`-shm`) back. Nothing is deleted. The
 /// caller must have dropped its connections to the library.

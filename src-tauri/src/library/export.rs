@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use coverly_core::library::export::{
-    apply_import, inspect, undo_import, ImportPreview, MatchState, IMPORT_TOKEN_SECS,
+    apply_import, discard_preview, inspect, undo_import, ImportPreview, MatchState,
+    IMPORT_TOKEN_SECS,
 };
 use serde::Serialize;
 
@@ -26,19 +27,30 @@ pub struct LibraryImports {
 }
 
 impl LibraryImports {
-    fn keep(&mut self, preview: ImportPreview, now: i64) {
-        self.previews
-            .retain(|_, p| now - p.created_at <= IMPORT_TOKEN_SECS);
+    /// Keeps `preview`; the expired ones and the oldest beyond
+    /// [`MAX_PREVIEWS`] go with their staging folders.
+    fn keep(&mut self, library_dir: &Path, preview: ImportPreview, now: i64) {
+        let expired: Vec<String> = self
+            .previews
+            .iter()
+            .filter(|(_, p)| now - p.created_at > IMPORT_TOKEN_SECS)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in expired {
+            if let Some(p) = self.previews.remove(&k) {
+                discard_preview(library_dir, &p);
+            }
+        }
         while self.previews.len() >= MAX_PREVIEWS {
             let oldest = self
                 .previews
                 .iter()
                 .min_by_key(|(_, p)| p.created_at)
                 .map(|(k, _)| k.clone());
-            match oldest {
-                Some(k) => self.previews.remove(&k),
+            match oldest.and_then(|k| self.previews.remove(&k)) {
+                Some(p) => discard_preview(library_dir, &p),
                 None => break,
-            };
+            }
         }
         self.previews.insert(preview.token.clone(), preview);
     }
@@ -228,7 +240,7 @@ impl AppState {
         let now = now_unix();
         let preview = inspect(path, self.library_dir(), &*self.resolver(), now)?;
         let view = LibraryImportPreviewView::from(&preview);
-        self.imports().keep(preview, now);
+        self.imports().keep(self.library_dir(), preview, now);
         Ok(view)
     }
 
@@ -256,16 +268,8 @@ impl AppState {
             &self.forbidden_dirs(),
             now,
         );
-        let report = match result {
-            Ok(r) => r,
-            Err(e) => {
-                // A refusal that may pass later keeps the preview.
-                if matches!(e, coverly_core::library::export::ExportError::NotEmpty) {
-                    self.imports().keep(preview, now);
-                }
-                return Err(e.into());
-            }
-        };
+        // A refused apply drops its staging folder: a new preview is needed.
+        let report = result?;
         self.bump_library_rev();
         self.imports().last_aside = report.aside.clone();
         log::info!(
