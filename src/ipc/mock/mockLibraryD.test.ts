@@ -34,6 +34,7 @@ function host(view: LibraryView, account = true): MockLibraryDHost {
     account: async () => account,
     achievementSettings: async () => ({ enabled: true, showBadges: true }),
     setCredential: async () => undefined,
+    recordConnected: async () => undefined,
     home: async () => ({
       library: null,
       roots: [],

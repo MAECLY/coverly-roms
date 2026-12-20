@@ -963,6 +963,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       return { enabled: a.retroachievements, showBadges: a.show_badges };
     },
     setCredential: (key, value) => settings.setCredential(key, value),
+    recordConnected: () => settings.testIntegration('retroachievements'),
     home: () => libraryDb.libraryHome(),
   });
 

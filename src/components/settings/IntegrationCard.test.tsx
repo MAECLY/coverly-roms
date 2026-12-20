@@ -586,3 +586,133 @@ describe('IntegrationCard', () => {
     expect(nav.focusSetting).toBe('credit-screenscraper');
   });
 });
+
+describe('RetroAchievements card', () => {
+  beforeEach(() => {
+    resetSettingsStore();
+    resetNavStore();
+    resetIntegrationCardMemory();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setBackend(null);
+  });
+
+  async function fill(user: string, key: string) {
+    await userEvent.type(screen.getByLabelText('Usuario'), user);
+    await userEvent.type(screen.getByLabelText('Clave web'), key);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Guardar y probar' }),
+    );
+  }
+
+  it('ra_card_saves_and_shows_connected_as', async () => {
+    await setup('retroachievements');
+    await openCard('retroachievements');
+    const connect = vi.spyOn(backend, 'raConnect');
+    await fill('MaxMilyin', 'good-web-key');
+    await waitFor(() =>
+      expect(live('retroachievements')).toHaveTextContent(
+        'Conectado como MaxMilyin',
+      ),
+    );
+    expect(connect).toHaveBeenCalledWith('MaxMilyin', 'good-web-key');
+    const status = await backend.credentialStatus();
+    expect(status.set['retroachievements-user']).toBe(true);
+    expect(status.set['retroachievements-api-key']).toBe(true);
+    // The name of this session's test stays in the user field.
+    expect(screen.getByLabelText('Usuario')).toHaveValue('MaxMilyin');
+  });
+
+  it('failure_keeps_fields_and_shows_reason', async () => {
+    await setup('retroachievements');
+    await openCard('retroachievements');
+    await fill('MaxMilyin', 'bad-web-key');
+    await waitFor(() =>
+      expect(live('retroachievements')).toHaveTextContent(
+        'El servicio no acepta ese usuario o esa clave.',
+      ),
+    );
+    expect(screen.getByLabelText('Usuario')).toHaveValue('MaxMilyin');
+    expect(screen.getByLabelText('Clave web')).toHaveValue('bad-web-key');
+    const status = await backend.credentialStatus();
+    expect(status.set['retroachievements-api-key']).toBe(false);
+  });
+
+  it('secret_never_rendered_back', async () => {
+    await setup('retroachievements');
+    await openCard('retroachievements');
+    await fill('MaxMilyin', 'secret-web-key-42');
+    await waitFor(() =>
+      expect(live('retroachievements')).toHaveTextContent('Conectado como'),
+    );
+    expect(screen.getByLabelText('Clave web')).toHaveValue('');
+    expect(document.body.innerHTML).not.toContain('secret-web-key-42');
+    expect(
+      within(body('retroachievements')).getAllByText('Guardada en el llavero')
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('forget_asks_inline', async () => {
+    await setup('retroachievements');
+    await openCard('retroachievements');
+    await fill('MaxMilyin', 'good-web-key');
+    await waitFor(() =>
+      expect(live('retroachievements')).toHaveTextContent('Conectado como'),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Olvidar credenciales' }),
+    );
+    const group = screen.getByRole('group', {
+      name: /¿Olvidar las credenciales de RetroAchievements\?/,
+    });
+    await userEvent.click(
+      within(group).getByRole('button', { name: 'Olvidar' }),
+    );
+    await waitFor(async () => {
+      const s = await backend.credentialStatus();
+      expect(s.set['retroachievements-api-key']).toBe(false);
+    });
+  });
+
+  it('switches turn achievements and icons on and off', async () => {
+    await setup('retroachievements');
+    await openCard('retroachievements');
+    await fill('MaxMilyin', 'good-web-key');
+    await waitFor(() =>
+      expect(live('retroachievements')).toHaveTextContent('Conectado como'),
+    );
+    const on = screen.getByRole('switch', { name: 'Activar logros' });
+    const icons = screen.getByRole('switch', {
+      name: 'Mostrar los iconos de los logros',
+    });
+    expect(on).not.toBeChecked();
+    expect(icons).toBeChecked();
+    await userEvent.click(on);
+    await waitFor(async () =>
+      expect(
+        (await backend.getSettings()).settings.sources.achievements
+          .retroachievements,
+      ).toBe(true),
+    );
+    await userEvent.click(icons);
+    await waitFor(async () =>
+      expect(
+        (await backend.getSettings()).settings.sources.achievements.show_badges,
+      ).toBe(false),
+    );
+  });
+
+  it('says it in English', async () => {
+    await setup('retroachievements', { locale: 'en' });
+    await openCard('retroachievements');
+    expect(screen.getByLabelText('Web key')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Save and test' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('switch', { name: 'Show achievement icons' }),
+    ).toBeInTheDocument();
+  });
+});

@@ -2283,7 +2283,10 @@
       "privacy": "Sent: each game's hash and your user id. Never: your files, tags or notes.",
       "connectedAs": "Connected as {name}",
       "showBadges": "Show achievement icons",
-      "enable": "Turn on achievements"
+      "enable": "Turn on achievements",
+      "keyLabel": "Web key",
+      "saveAndTest": "Save and test",
+      "testKey": "Test key"
     }
   },
   "content": {

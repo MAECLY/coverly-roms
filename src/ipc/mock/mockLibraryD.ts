@@ -59,6 +59,8 @@ export interface MockLibraryDHost {
   /** «Logros» on, «Mostrar insignias» on. */
   achievementSettings(): Promise<{ enabled: boolean; showBadges: boolean }>;
   setCredential(key: CredentialKey, value: string): Promise<unknown>;
+  /** Records a good test for the card, as Rust's `ra_connect` does. */
+  recordConnected(): Promise<unknown>;
   home(): Promise<LibraryHome>;
 }
 
@@ -471,6 +473,7 @@ export function createMockLibraryD(
       if (k.startsWith('slow')) throw new BackendError('rate-limited');
       await host.setCredential('retroachievements-api-key', k);
       await host.setCredential('retroachievements-user', MOCK_ULID);
+      await host.recordConnected();
       return { name: user.trim() };
     },
     gameAchievements: (game) => viewOf(game),

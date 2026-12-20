@@ -187,6 +187,10 @@ describe('integrations', () => {
       expect(ids('retroachievements', l)[0]).toBe(
         'integration-retroachievements',
       );
+      expect(ids(l === 'es' ? 'logros' : 'achievements', l)).toContain(
+        'integration-retroachievements',
+      );
+      expect(ids('web api key', l)).toContain('integration-retroachievements');
     },
   );
 
