@@ -370,3 +370,512 @@ fn offline_locations_export_fine() {
     assert_eq!(m.locations[0].games, 2);
     assert!(f.games.len() == 2);
 }
+
+// ------------------------------------------------------------------ import
+
+use coverly_core::library::export::{
+    apply_import, inspect, library_is_empty, undo_import, ImportPreview, MatchState,
+};
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+/// Every row of every table, as text, table by table.
+fn dump_all(conn: &rusqlite::Connection) -> Vec<(String, Vec<String>)> {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    tables
+        .into_iter()
+        .map(|t| {
+            let mut st = conn.prepare(&format!("SELECT * FROM \"{t}\"")).unwrap();
+            let n = st.column_count();
+            let mut rows: Vec<String> = st
+                .query_map([], |r| {
+                    Ok((0..n)
+                        .map(|i| format!("{:?}", r.get::<_, rusqlite::types::Value>(i).unwrap()))
+                        .collect::<Vec<_>>()
+                        .join("|"))
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            rows.sort();
+            (t, rows)
+        })
+        .collect()
+}
+
+/// The library folder's entries, without import staging folders.
+fn listing(dir: &Path) -> BTreeSet<String> {
+    match std::fs::read_dir(dir) {
+        Ok(rd) => rd
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect(),
+        Err(_) => BTreeSet::new(),
+    }
+}
+
+fn staging_dirs(dir: &Path) -> Vec<String> {
+    listing(dir)
+        .into_iter()
+        .filter(|n| n.starts_with("import-"))
+        .collect()
+}
+
+/// Rewrites a copy: `edit` gets every entry (name, bytes) to change; the
+/// manifest's `db_sha1` follows the database unless `keep_sha`.
+fn rezip(src: &Path, out: &Path, keep_sha: bool, edit: impl FnOnce(&mut Vec<(String, Vec<u8>)>)) {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(src).unwrap()).unwrap();
+    let mut entries: Vec<(String, Vec<u8>)> = (0..zip.len())
+        .map(|i| {
+            let mut e = zip.by_index(i).unwrap();
+            let mut b = Vec::new();
+            e.read_to_end(&mut b).unwrap();
+            (e.name().unwrap().to_string(), b)
+        })
+        .collect();
+    edit(&mut entries);
+    if !keep_sha {
+        let db = entries
+            .iter()
+            .find(|(n, _)| n == "library.sqlite3")
+            .map(|(_, b)| sha1_hex(b));
+        if let (Some(db), Some(m)) = (db, entries.iter_mut().find(|(n, _)| n == "manifest.json")) {
+            let mut v: serde_json::Value = serde_json::from_slice(&m.1).unwrap();
+            v["db_sha1"] = serde_json::Value::String(db);
+            m.1 = serde_json::to_vec(&v).unwrap();
+        }
+    }
+    let mut w = zip::ZipWriter::new(std::fs::File::create(out).unwrap());
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (n, b) in entries {
+        w.start_file(n, opts).unwrap();
+        std::io::Write::write_all(&mut w, &b).unwrap();
+    }
+    w.finish().unwrap();
+}
+
+/// Runs `sql` on the copy's database (rewritten in place in `entries`).
+fn edit_db(entries: &mut [(String, Vec<u8>)], sql: &str) {
+    let tmp = TempDir::new().unwrap();
+    let p = tmp.path().join("db.sqlite3");
+    let e = entries
+        .iter_mut()
+        .find(|(n, _)| n == "library.sqlite3")
+        .unwrap();
+    std::fs::write(&p, &e.1).unwrap();
+    {
+        let c = rusqlite::Connection::open(&p).unwrap();
+        c.pragma_update(None, "journal_mode", "DELETE").unwrap();
+        c.execute_batch(sql).unwrap();
+    }
+    e.1 = std::fs::read(&p).unwrap();
+}
+
+fn edit_manifest(entries: &mut [(String, Vec<u8>)], f: impl FnOnce(&mut serde_json::Value)) {
+    let m = entries
+        .iter_mut()
+        .find(|(n, _)| n == "manifest.json")
+        .unwrap();
+    let mut v: serde_json::Value = serde_json::from_slice(&m.1).unwrap();
+    f(&mut v);
+    m.1 = serde_json::to_vec(&v).unwrap();
+}
+
+fn import_into(f: &Fx, file: &Path, dir: &Path) -> ImportPreview {
+    inspect(file, dir, &f.fake, now()).unwrap()
+}
+
+#[test]
+fn round_trip_into_empty_dir() {
+    let f = fx();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    assert!(library_is_empty(&target).unwrap());
+    let before = listing(&target);
+    let preview = import_into(&f, &file, &target);
+    assert_eq!(preview.manifest.counts.games, 2);
+    assert_eq!((preview.art_ok, preview.art_bad), (1, 0));
+    assert_eq!(preview.locations.len(), 1);
+    assert_eq!(preview.locations[0].state, MatchState::Connected);
+    assert_eq!(preview.locations[0].games, 2);
+    // The preview wrote nothing but its staging folder.
+    let mut after = listing(&target);
+    after.retain(|n| !n.starts_with("import-"));
+    assert_eq!(after, before);
+
+    let report =
+        apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    assert_eq!(report.aside, None);
+    assert_eq!((report.art_copied, report.art_skipped), (1, 0));
+    assert_eq!((report.rebound, report.offline), (0, 0));
+    assert!(staging_dirs(&target).is_empty());
+    let new = LibraryDb::open(&target).unwrap();
+    let v: i32 = new
+        .conn()
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 5);
+    assert_eq!(dump_all(new.conn()), dump_all(f.db.conn()));
+    let art = art_store::path_of(&target, &f.art_sha1, "png").unwrap();
+    assert_eq!(std::fs::read(art).unwrap(), png(9));
+    assert!(!library_is_empty(&target).unwrap());
+}
+
+#[test]
+fn older_v4_export_migrates_on_import() {
+    let f = fx();
+    let file = export(&f, false);
+    let old = f.base.join("old.coverly-library");
+    rezip(&file, &old, false, |entries| {
+        edit_db(
+            entries,
+            "DROP TABLE game_integrity; DROP TABLE game_achievements;
+             ALTER TABLE files DROP COLUMN changed_at; PRAGMA user_version = 4;",
+        );
+        edit_manifest(entries, |m| m["schema"] = 4.into());
+    });
+    let target = f.base.join("New");
+    let preview = import_into(&f, &old, &target);
+    assert_eq!(preview.manifest.schema, 4);
+    apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    let new = LibraryDb::open(&target).unwrap();
+    let v: i32 = new
+        .conn()
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 5);
+    let games: i64 = new
+        .conn()
+        .query_row("SELECT count(*) FROM games", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(games, 2);
+    // Migrated after its own backup.
+    assert_eq!(LibraryDb::backups(&target).len(), 1);
+}
+
+#[test]
+fn non_empty_library_refused() {
+    let f = fx();
+    let file = export(&f, true);
+    // The source library itself is not empty.
+    let err = inspect(&file, &f.lib, &f.fake, now()).unwrap_err();
+    assert_eq!(err.code(), "library-not-empty");
+    assert!(staging_dirs(&f.lib).is_empty());
+
+    // A game added between the preview and the apply.
+    let target = f.base.join("New");
+    let preview = import_into(&f, &file, &target);
+    std::fs::create_dir_all(&target).unwrap();
+    let mut late = LibraryDb::open(&target).unwrap();
+    late.conn_mut()
+        .execute_batch(
+            "INSERT INTO libraries VALUES ('l','x','coverly-library',1,1);
+             INSERT INTO roots (id, library_id, position, volume_id, volume_weak, rel_path,
+               last_path, added_at) VALUES ('r','l',0,'uuid:X',0,'','/x',1);
+             INSERT INTO games (id, root_id, system_id, title, rel_path, kind, first_seen_at,
+               last_seen_at) VALUES ('g','r','snes','T','a.sfc','file',1,1);",
+        )
+        .unwrap();
+    drop(late);
+    let err =
+        apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap_err();
+    assert!(matches!(err, ExportError::NotEmpty));
+    assert!(staging_dirs(&target).is_empty());
+    let kept = LibraryDb::open(&target).unwrap();
+    let games: i64 = kept
+        .conn()
+        .query_row("SELECT count(*) FROM games", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(games, 1, "the library was left as it was");
+}
+
+#[test]
+fn newer_refused() {
+    let f = fx();
+    let file = export(&f, false);
+    let newer = f.base.join("newer.coverly-library");
+    rezip(&file, &newer, false, |e| {
+        edit_manifest(e, |m| m["schema"] = 6.into())
+    });
+    let target = f.base.join("New");
+    let err = inspect(&newer, &target, &f.fake, now()).unwrap_err();
+    assert_eq!(err.code(), "library-newer");
+    let newer_db = f.base.join("newer-db.coverly-library");
+    rezip(&file, &newer_db, false, |e| {
+        edit_db(e, "PRAGMA user_version = 6;")
+    });
+    let err = inspect(&newer_db, &target, &f.fake, now()).unwrap_err();
+    assert_eq!(err.code(), "library-newer");
+    let newer_format = f.base.join("newer-format.coverly-library");
+    rezip(&file, &newer_format, false, |e| {
+        edit_manifest(e, |m| m["version"] = 2.into())
+    });
+    let err = inspect(&newer_format, &target, &f.fake, now()).unwrap_err();
+    assert_eq!(err.code(), "library-newer");
+    assert!(staging_dirs(&target).is_empty());
+}
+
+#[test]
+fn hostile_archives_refused_and_nothing_changes() {
+    let f = fx();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    let _ = LibraryDb::open(&target).unwrap();
+    let before = listing(&target);
+    let art_name = format!("art/{}/{}.png", &f.art_sha1[..2], f.art_sha1);
+    type Edit = Box<dyn FnOnce(&mut Vec<(String, Vec<u8>)>)>;
+    let cases: Vec<(&str, bool, Edit)> = vec![
+        (
+            "traversal",
+            false,
+            Box::new(|e| e.push(("../evil.txt".into(), b"x".to_vec()))),
+        ),
+        (
+            "absolute",
+            false,
+            Box::new(|e| e.push(("/tmp/evil.txt".into(), b"x".to_vec()))),
+        ),
+        (
+            "bad art name",
+            false,
+            Box::new(|e| e.push(("art/zz/notasha.png".into(), b"x".to_vec()))),
+        ),
+        (
+            "art not in manifest",
+            false,
+            Box::new(|e| e.push((format!("art/ab/ab{}.png", "0".repeat(38)), png(3)))),
+        ),
+        (
+            "trigger",
+            false,
+            Box::new(|e| {
+                edit_db(
+                    e,
+                    "CREATE TRIGGER evil AFTER INSERT ON tags BEGIN DELETE FROM games; END;",
+                )
+            }),
+        ),
+        (
+            "view",
+            false,
+            Box::new(|e| edit_db(e, "CREATE VIEW evil AS SELECT * FROM games;")),
+        ),
+        (
+            "unknown table",
+            false,
+            Box::new(|e| edit_db(e, "CREATE TABLE evil (x);")),
+        ),
+        (
+            "two libraries",
+            false,
+            Box::new(|e| {
+                edit_db(
+                    e,
+                    "INSERT INTO libraries VALUES ('other','x','coverly-library',1,1);",
+                )
+            }),
+        ),
+        (
+            "db_sha1 lie",
+            true,
+            Box::new(|e| edit_db(e, "UPDATE libraries SET name = 'changed';")),
+        ),
+        (
+            "bomb",
+            false,
+            Box::new(move |e| {
+                let entry = e.iter_mut().find(|(n, _)| *n == art_name).unwrap();
+                entry.1 = vec![0u8; 8 * 1024 * 1024];
+            }),
+        ),
+        ("not a zip", false, Box::new(|e| e.clear())),
+    ];
+    for (name, keep_sha, edit) in cases {
+        let bad = f.base.join(format!("{name}.coverly-library"));
+        rezip(&file, &bad, keep_sha, edit);
+        let err = inspect(&bad, &target, &f.fake, now()).unwrap_err();
+        assert_eq!(err.code(), "import-format", "{name}: {err:?}");
+        assert_eq!(listing(&target), before, "{name}");
+        assert!(staging_dirs(&target).is_empty(), "{name}");
+    }
+
+    // A symlink entry.
+    let link = f.base.join("symlink.coverly-library");
+    {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&link).unwrap());
+        for i in 0..zip.len() {
+            let e = zip.by_index_raw(i).unwrap();
+            w.raw_copy_file(e).unwrap();
+        }
+        w.add_symlink(
+            "art/ab/abababababababababababababababababababab.png",
+            "/etc/passwd",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        w.finish().unwrap();
+    }
+    let err = inspect(&link, &target, &f.fake, now()).unwrap_err();
+    assert_eq!(err.code(), "import-format", "{err:?}");
+    assert_eq!(listing(&target), before);
+    assert!(staging_dirs(&target).is_empty());
+}
+
+#[test]
+fn locations_rebound_connected_found_offline() {
+    let f = fx();
+    let file = export(&f, false);
+
+    // Found: the card is now another volume with the same label elsewhere.
+    let moved = f.base.join("Mnt").join("CARD");
+    std::fs::create_dir_all(&moved).unwrap();
+    let status = std::process::Command::new("cp")
+        .arg("-R")
+        .arg(&f.root)
+        .arg(&moved)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let elsewhere = FakeResolver::new([(f.base.as_path(), "uuid:DISK")]);
+    elsewhere.mount(&moved, "uuid:CARD-CLONE");
+    let target = f.base.join("Found");
+    let preview = inspect(&file, &target, &elsewhere, now()).unwrap();
+    let want = moved.join("ROMS");
+    assert_eq!(
+        preview.locations[0].state,
+        MatchState::Found { path: want.clone() }
+    );
+    let report = apply_import(
+        &target,
+        &preview,
+        &elsewhere,
+        &ForbiddenDirs::default(),
+        now(),
+    )
+    .unwrap();
+    assert_eq!((report.rebound, report.offline), (1, 0));
+    let db = LibraryDb::open(&target).unwrap();
+    let root = &db.roots(&elsewhere).unwrap()[0];
+    assert_eq!(root.path.as_deref(), Some(want.as_path()));
+    assert_eq!(root.volume_id, "uuid:CARD-CLONE");
+
+    // Offline: nothing with that volume or label is connected.
+    let nothing = FakeResolver::new([(f.base.join("Elsewhere").as_path(), "uuid:DISK2")]);
+    let target = f.base.join("Offline");
+    let preview = inspect(&file, &target, &nothing, now()).unwrap();
+    assert_eq!(preview.locations[0].state, MatchState::Offline);
+    let report = apply_import(
+        &target,
+        &preview,
+        &nothing,
+        &ForbiddenDirs::default(),
+        now(),
+    )
+    .unwrap();
+    assert_eq!((report.rebound, report.offline), (0, 1));
+    let db = LibraryDb::open(&target).unwrap();
+    let games: i64 = db
+        .conn()
+        .query_row("SELECT count(*) FROM games", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(games, 2, "games of an offline location stay");
+
+    // Connected: the same volume id.
+    let target = f.base.join("Connected");
+    let preview = inspect(&file, &target, &f.fake, now()).unwrap();
+    assert_eq!(preview.locations[0].state, MatchState::Connected);
+}
+
+#[test]
+fn art_sha_mismatch_skipped_and_counted() {
+    let f = fx();
+    let file = export(&f, true);
+    let tampered = f.base.join("tampered.coverly-library");
+    let art_name = format!("art/{}/{}.png", &f.art_sha1[..2], f.art_sha1);
+    rezip(&file, &tampered, false, |e| {
+        let entry = e.iter_mut().find(|(n, _)| *n == art_name).unwrap();
+        entry.1 = png(200);
+    });
+    let target = f.base.join("New");
+    let preview = import_into(&f, &tampered, &target);
+    assert_eq!((preview.art_ok, preview.art_bad), (0, 1));
+    let report =
+        apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    assert_eq!((report.art_copied, report.art_skipped), (0, 1));
+    assert!(!art_store::path_of(&target, &f.art_sha1, "png")
+        .unwrap()
+        .exists());
+}
+
+#[test]
+fn token_expires_after_10_minutes() {
+    let f = fx();
+    let file = export(&f, false);
+    let target = f.base.join("New");
+    let t0 = now();
+    let preview = inspect(&file, &target, &f.fake, t0).unwrap();
+    let err = apply_import(
+        &target,
+        &preview,
+        &f.fake,
+        &ForbiddenDirs::default(),
+        t0 + 601,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "import-expired");
+    assert!(staging_dirs(&target).is_empty());
+    assert!(!LibraryDb::exists(&target));
+    let preview = inspect(&file, &target, &f.fake, t0).unwrap();
+    apply_import(
+        &target,
+        &preview,
+        &f.fake,
+        &ForbiddenDirs::default(),
+        t0 + 600,
+    )
+    .unwrap();
+}
+
+#[test]
+fn undo_puts_previous_file_back() {
+    let f = fx();
+    let file = export(&f, false);
+    let target = f.base.join("New");
+    {
+        let mut empty = LibraryDb::open(&target).unwrap();
+        empty.set_meta("marker", "the empty one").unwrap();
+    }
+    let preview = import_into(&f, &file, &target);
+    let report =
+        apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    let aside = report.aside.expect("the empty library was set aside");
+    assert!(aside.is_file());
+    undo_import(&target, &aside, now()).unwrap();
+    let back = LibraryDb::open(&target).unwrap();
+    assert_eq!(
+        back.meta("marker").unwrap().as_deref(),
+        Some("the empty one")
+    );
+    let games: i64 = back
+        .conn()
+        .query_row("SELECT count(*) FROM games", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(games, 0);
+    // The imported file was set aside too, never deleted.
+    assert!(listing(&target)
+        .iter()
+        .any(|n| n.starts_with("library.sqlite3.replaced-")));
+    assert!(undo_import(&target, &f.base.join("nope"), now()).is_err());
+}

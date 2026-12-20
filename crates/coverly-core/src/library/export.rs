@@ -8,6 +8,7 @@
 //! file, no console key or licence ever goes in, and provider credentials
 //! live only in the keychain.
 
+use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -16,7 +17,11 @@ use sha1::{Digest, Sha1};
 
 use super::art_store::{self, ART_DIR};
 use super::collections::exchange::{write_atomic_with, AtomicWriteError};
-use super::{ForbiddenDirs, LibraryDb, LibraryDbError, LIBRARY_FILE};
+use super::{
+    set_aside, ForbiddenDirs, LibraryDb, LibraryDbError, LocationRow, RootState, LIBRARY_FILE,
+    SCHEMA_VERSION,
+};
+use crate::volumes::VolumeResolver;
 
 /// The file extension, without the dot.
 pub const EXPORT_EXT: &str = "coverly-library";
@@ -35,6 +40,54 @@ pub const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 pub const MAX_RATIO: u64 = 100;
 
 pub(crate) const MANIFEST_NAME: &str = "manifest.json";
+/// How long an import preview may be applied (K21).
+pub const IMPORT_TOKEN_SECS: i64 = 600;
+/// Prefix of an import's staging folder in the library folder.
+pub const IMPORT_STAGING_PREFIX: &str = "import-";
+
+/// Every table and index a library database of schema v1–v5 may hold.
+/// An imported database with anything else (or any trigger or view) is
+/// refused; SQLite's own `sqlite_autoindex_*`/`sqlite_stat*`/
+/// `sqlite_sequence` are allowed too.
+pub const KNOWN_TABLES: &[&str] = &[
+    "meta",
+    "libraries",
+    "roots",
+    "games",
+    "games_system",
+    "games_content",
+    "games_title_id",
+    "files",
+    "files_game",
+    "art_assets",
+    "art_assets_one_chosen",
+    "art_assets_game",
+    "save_files",
+    "imports",
+    "game_fields",
+    "game_fields_game",
+    "game_ext_ids",
+    "game_sheet_state",
+    "collections",
+    "collections_name",
+    "collections_system",
+    "collection_members",
+    "collection_members_game",
+    "showcase_shelves",
+    "collection_undo",
+    "tags",
+    "tags_name",
+    "game_tags",
+    "game_tags_tag",
+    "tag_undo",
+    "game_variants",
+    "game_play",
+    "game_play_game",
+    "play_import_undo",
+    "game_integrity",
+    "game_achievements",
+    "game_achievements_ra",
+];
 
 /// The manifest's library identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -383,4 +436,570 @@ impl LibraryDb {
             games: counts.games as usize,
         })
     }
+}
+
+// ------------------------------------------------------------------ import
+
+/// Where a location of the copy is on this computer (T22).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum MatchState {
+    /// Its volume is connected: nothing to change.
+    Connected,
+    /// Not under its volume id, but a connected volume with the same label
+    /// holds its games at `path` (≥ 80 % of the sample): re-bound there.
+    Found { path: PathBuf },
+    /// Not here now: its games stay, in grey, until «Actualizar ruta».
+    Offline,
+}
+
+/// One location of the copy and where it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocationMatch {
+    pub id: String,
+    pub label: Option<String>,
+    pub last_path: PathBuf,
+    pub games: u64,
+    pub state: MatchState,
+}
+
+/// What an import would do, checked and staged; applied with its token
+/// within ten minutes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportPreview {
+    pub token: String,
+    pub manifest: Manifest,
+    pub locations: Vec<LocationMatch>,
+    /// Images that passed their SHA-1 check.
+    pub art_ok: usize,
+    /// Images that did not, and will not be copied.
+    pub art_bad: usize,
+    /// The checked database, in the staging folder.
+    pub staged: PathBuf,
+    pub created_at: i64,
+}
+
+/// What an import did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportReport {
+    /// Where the previous (empty) database went; `None` when there was none.
+    pub aside: Option<PathBuf>,
+    pub rebound: usize,
+    pub offline: usize,
+    pub art_copied: usize,
+    pub art_skipped: usize,
+}
+
+/// Whether `library_dir` may receive an import (T22): no database, or
+/// one with no games, no collections but the system ones and no tags.
+/// Nothing is written.
+pub fn library_is_empty(library_dir: &Path) -> Result<bool, ExportError> {
+    let path = LibraryDb::path_in(library_dir);
+    if !path.is_file() {
+        return Ok(true);
+    }
+    let conn = rusqlite::Connection::open_with_flags(
+        &path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let has = |t: &str| -> Result<bool, ExportError> {
+        Ok(conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [t],
+            |r| r.get::<_, i64>(0),
+        )? > 0)
+    };
+    let count =
+        |sql: &str| -> Result<i64, ExportError> { Ok(conn.query_row(sql, [], |r| r.get(0))?) };
+    if has("games")? && count("SELECT count(*) FROM games")? > 0 {
+        return Ok(false);
+    }
+    if has("collections")? && count("SELECT count(*) FROM collections WHERE kind <> 'system'")? > 0
+    {
+        return Ok(false);
+    }
+    if has("tags")? && count("SELECT count(*) FROM tags")? > 0 {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// A folder removed when dropped unless kept (the staging folder of a
+/// failed preview).
+struct Staging {
+    path: PathBuf,
+    keep: bool,
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if !self.keep {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+fn bad(why: impl Into<String>) -> ExportError {
+    ExportError::Format(why.into())
+}
+
+/// What a zip entry name is: the manifest, the database or an image.
+enum EntryKind {
+    Manifest,
+    Database,
+    Art,
+}
+
+fn entry_kind(name: &str) -> Option<EntryKind> {
+    match name {
+        MANIFEST_NAME => return Some(EntryKind::Manifest),
+        LIBRARY_FILE => return Some(EntryKind::Database),
+        _ => {}
+    }
+    let file = name.strip_prefix(ART_DIR)?.strip_prefix('/')?;
+    let (_, file) = file.split_once('/')?;
+    let (sha1, ext) = file.split_once('.')?;
+    (art_entry_name(sha1, ext)? == name).then_some(EntryKind::Art)
+}
+
+/// Copies one entry to `dest` (created new), never past its declared
+/// size nor past `budget` bytes in all; returns its SHA-1 and length.
+fn extract_bounded(
+    entry: &mut impl Read,
+    declared: u64,
+    dest: &Path,
+    budget: &mut u64,
+) -> Result<(String, u64), ExportError> {
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dest)?;
+    let mut h = Sha1::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut n = 0u64;
+    loop {
+        let read = entry.read(&mut buf)?;
+        if read == 0 {
+            break;
+        }
+        n += read as u64;
+        if n > declared || n > *budget {
+            return Err(bad("an entry is larger than it says"));
+        }
+        h.update(&buf[..read]);
+        out.write_all(&buf[..read])?;
+    }
+    out.sync_all()?;
+    *budget -= n;
+    Ok((hex(&h.finalize()), n))
+}
+
+/// Opens a staged database read-only and checks it (T22): schema not
+/// newer, `quick_check`, foreign keys, only known tables and indexes, one
+/// library. Returns its locations.
+fn check_staged_db(path: &Path, schema: i32) -> Result<Vec<ManifestLocation>, ExportError> {
+    let conn = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| bad(e.to_string()))?;
+    let fail = |e: rusqlite::Error| bad(e.to_string());
+    let version: i32 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(fail)?;
+    if version > SCHEMA_VERSION {
+        return Err(ExportError::Newer { found: version });
+    }
+    if version != schema || version < 1 {
+        return Err(bad("the database schema is not the manifest's"));
+    }
+    let check: String = conn
+        .query_row("PRAGMA quick_check", [], |r| r.get(0))
+        .map_err(fail)?;
+    if check != "ok" {
+        return Err(bad("the database fails its check"));
+    }
+    let broken: i64 = conn
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })
+        .map_err(fail)?;
+    if broken > 0 {
+        return Err(bad("the database has broken references"));
+    }
+    let objects: Vec<(String, String)> = conn
+        .prepare("SELECT type, name FROM sqlite_master")
+        .and_then(|mut st| {
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(fail)?;
+    for (kind, name) in &objects {
+        let known = KNOWN_TABLES.contains(&name.as_str())
+            || name.starts_with("sqlite_autoindex_")
+            || name.starts_with("sqlite_stat")
+            || name == "sqlite_sequence";
+        if !matches!(kind.as_str(), "table" | "index") || !known {
+            return Err(bad(format!("unexpected {kind} {name}")));
+        }
+    }
+    let libraries: i64 = conn
+        .query_row("SELECT count(*) FROM libraries", [], |r| r.get(0))
+        .map_err(fail)?;
+    if libraries != 1 {
+        return Err(bad("the database must hold exactly one library"));
+    }
+    read_counts(&conn).map(|(_, locations)| locations)
+}
+
+/// Whether `real` holds ≥ 80 % of location `id`'s sampled snapshot files
+/// with the same size, read from the staged database (A.2 D37 rule).
+fn staged_sample_matches(db: &Path, id: &str, real: &Path) -> Result<bool, ExportError> {
+    let conn = rusqlite::Connection::open_with_flags(
+        db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let sample: Vec<(String, i64)> = conn
+        .prepare(
+            "SELECT rel_path, size FROM files WHERE root_id = ?1 AND missing_since IS NULL
+             ORDER BY rel_path LIMIT ?2",
+        )?
+        .query_map(
+            rusqlite::params![id, super::roots::LOCATE_SAMPLE as i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let found = sample
+        .iter()
+        .filter(|(rel, size)| {
+            let p = rel
+                .split('/')
+                .filter(|c| !c.is_empty() && *c != "." && *c != "..")
+                .fold(real.to_path_buf(), |p, c| p.join(c));
+            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() as i64 == *size)
+        })
+        .count();
+    Ok(!sample.is_empty() && found * 100 >= sample.len() * super::roots::LOCATE_PERCENT)
+}
+
+/// Where each location of a staged database is on this computer.
+fn match_locations(
+    db: &Path,
+    locations: &[ManifestLocation],
+    resolver: &dyn VolumeResolver,
+) -> Result<Vec<LocationMatch>, ExportError> {
+    let rows: Vec<LocationRow> = locations
+        .iter()
+        .enumerate()
+        .map(|(i, l)| LocationRow {
+            id: l.id.clone(),
+            position: i as u32,
+            volume_id: l.volume_id.clone(),
+            weak: l.volume_weak,
+            rel_path: l.rel_path.clone(),
+            last_path: PathBuf::from(&l.last_path),
+            label: l.label.clone(),
+        })
+        .collect();
+    let states = LibraryDb::resolve_rows(&rows, resolver);
+    let mounted = resolver.mounted();
+    let mut out = Vec::new();
+    for (l, (_, state, _)) in locations.iter().zip(states) {
+        let state = if state == RootState::Online {
+            MatchState::Connected
+        } else {
+            let mut found = None;
+            for v in mounted
+                .iter()
+                .filter(|v| l.label.is_some() && v.identity.label == l.label)
+            {
+                let candidate = l
+                    .rel_path
+                    .split('/')
+                    .filter(|c| !c.is_empty() && *c != "." && *c != "..")
+                    .fold(v.mount.clone(), |p, c| p.join(c));
+                if candidate.is_dir() && staged_sample_matches(db, &l.id, &candidate)? {
+                    found = Some(std::fs::canonicalize(&candidate).unwrap_or(candidate));
+                    break;
+                }
+            }
+            match found {
+                Some(path) => MatchState::Found { path },
+                None => MatchState::Offline,
+            }
+        };
+        out.push(LocationMatch {
+            id: l.id.clone(),
+            label: l.label.clone(),
+            last_path: PathBuf::from(&l.last_path),
+            games: l.games,
+            state,
+        });
+    }
+    Ok(out)
+}
+
+/// Step one of an import (T22): checks the copy at `file` without
+/// touching the library, stages its database and images in
+/// `<library_dir>/import-<token>/` and says where each location is.
+/// Refused with `library-not-empty` unless the library is new or empty;
+/// any failure removes the staging folder.
+pub fn inspect(
+    file: &Path,
+    library_dir: &Path,
+    resolver: &dyn VolumeResolver,
+    now: i64,
+) -> Result<ImportPreview, ExportError> {
+    if !library_is_empty(library_dir)? {
+        return Err(ExportError::NotEmpty);
+    }
+    let meta = std::fs::metadata(file)?;
+    if !meta.is_file() {
+        return Err(bad("not a file"));
+    }
+    if meta.len() > MAX_EXPORT_BYTES {
+        return Err(bad("the file is too large"));
+    }
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(file)?)?;
+    if zip.len() > MAX_EXPORT_ENTRIES {
+        return Err(bad("too many entries"));
+    }
+    // Names, kinds and sizes first: nothing is inflated yet.
+    let mut seen = HashSet::new();
+    let mut art_names: BTreeMap<String, usize> = BTreeMap::new();
+    let (mut manifest_at, mut db_at) = (None, None);
+    let mut declared = 0u64;
+    for i in 0..zip.len() {
+        let e = zip.by_index_raw(i)?;
+        let name = e
+            .name()
+            .map_err(|_| bad("an entry name is not text"))?
+            .to_string();
+        if !seen.insert(name.clone()) {
+            return Err(bad(format!("{name} is there twice")));
+        }
+        if e.is_dir() || e.is_symlink() {
+            return Err(bad(format!("{name} is not a plain file")));
+        }
+        if e.size() > e.compressed_size().max(1).saturating_mul(MAX_RATIO) {
+            return Err(bad(format!("{name} inflates too much")));
+        }
+        declared = declared.saturating_add(e.size());
+        match entry_kind(&name) {
+            Some(EntryKind::Manifest) => manifest_at = Some(i),
+            Some(EntryKind::Database) => db_at = Some(i),
+            Some(EntryKind::Art) => {
+                art_names.insert(name, i);
+            }
+            None => return Err(bad(format!("unexpected entry {name}"))),
+        }
+    }
+    if declared > MAX_EXPORT_BYTES {
+        return Err(bad("the copy inflates too much"));
+    }
+    let (Some(manifest_at), Some(db_at)) = (manifest_at, db_at) else {
+        return Err(bad("the manifest or the database is missing"));
+    };
+    let manifest: Manifest = {
+        let e = zip.by_index(manifest_at)?;
+        if e.size() > MAX_MANIFEST_BYTES {
+            return Err(bad("the manifest is too large"));
+        }
+        let mut raw = Vec::new();
+        e.take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut raw)?;
+        if raw.len() as u64 > MAX_MANIFEST_BYTES {
+            return Err(bad("the manifest is too large"));
+        }
+        serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest: {e}")))?
+    };
+    if manifest.format != EXPORT_FORMAT {
+        return Err(bad("not a Coverly library copy"));
+    }
+    if manifest.version > EXPORT_VERSION {
+        return Err(ExportError::Newer {
+            found: manifest.version as i32,
+        });
+    }
+    if manifest.schema > SCHEMA_VERSION {
+        return Err(ExportError::Newer {
+            found: manifest.schema,
+        });
+    }
+    let listed: BTreeMap<&str, &ManifestArt> =
+        manifest.art.iter().map(|a| (a.path.as_str(), a)).collect();
+    if listed.len() != manifest.art.len()
+        || listed
+            .keys()
+            .copied()
+            .ne(art_names.keys().map(String::as_str))
+    {
+        return Err(bad("the images are not the manifest's"));
+    }
+    std::fs::create_dir_all(library_dir)?;
+    let token = crate::library::new_id().replace('-', "");
+    let staging = Staging {
+        path: library_dir.join(format!("{IMPORT_STAGING_PREFIX}{token}")),
+        keep: false,
+    };
+    std::fs::create_dir(&staging.path)?;
+    let mut budget = MAX_EXPORT_BYTES;
+    let staged = staging.path.join(LIBRARY_FILE);
+    {
+        let mut e = zip.by_index(db_at)?;
+        let size = e.size();
+        let (sha1, _) = extract_bounded(&mut e, size, &staged, &mut budget)?;
+        if sha1 != manifest.db_sha1 {
+            return Err(bad("the database is not the one the manifest names"));
+        }
+    }
+    let (mut art_ok, mut art_bad) = (0, 0);
+    for (name, i) in &art_names {
+        let want = listed[name.as_str()];
+        let dest = name.split('/').fold(staging.path.clone(), |p, c| p.join(c));
+        std::fs::create_dir_all(dest.parent().unwrap_or(&staging.path))?;
+        let mut e = zip.by_index(*i)?;
+        let size = e.size();
+        let (sha1, n) = extract_bounded(&mut e, size, &dest, &mut budget)?;
+        let file_sha = name
+            .rsplit('/')
+            .next()
+            .and_then(|f| f.split_once('.'))
+            .map(|(s, _)| s);
+        if sha1 == want.sha1 && Some(sha1.as_str()) == file_sha && n == want.bytes {
+            art_ok += 1;
+        } else {
+            let _ = std::fs::remove_file(&dest);
+            art_bad += 1;
+        }
+    }
+    let locations = check_staged_db(&staged, manifest.schema)?;
+    let locations = match_locations(&staged, &locations, resolver)?;
+    let mut staging = staging;
+    staging.keep = true;
+    Ok(ImportPreview {
+        token,
+        manifest,
+        locations,
+        art_ok,
+        art_bad,
+        staged,
+        created_at: now,
+    })
+}
+
+/// Step two (T22): puts the previewed copy in place. Rechecks that the
+/// library is still empty and the preview is under ten minutes old, sets
+/// the current database aside (never deleted), moves the checked one in
+/// and opens it (migrating it after its own backup when older), re-binds
+/// the found locations and copies the images that pass their SHA-1
+/// check. The staging folder is removed on every path. The caller must
+/// have dropped its connections to the library.
+pub fn apply_import(
+    library_dir: &Path,
+    preview: &ImportPreview,
+    resolver: &dyn VolumeResolver,
+    forbidden: &ForbiddenDirs,
+    now: i64,
+) -> Result<ImportReport, ExportError> {
+    if preview.token.is_empty() || !preview.token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(bad("not an import token"));
+    }
+    let staging = Staging {
+        path: library_dir.join(format!("{IMPORT_STAGING_PREFIX}{}", preview.token)),
+        keep: false,
+    };
+    let staged = staging.path.join(LIBRARY_FILE);
+    if now < preview.created_at || now - preview.created_at > IMPORT_TOKEN_SECS || !staged.is_file()
+    {
+        return Err(ExportError::Expired);
+    }
+    if !library_is_empty(library_dir)? {
+        return Err(ExportError::NotEmpty);
+    }
+    if sha1_of_file(&staged)?.0 != preview.manifest.db_sha1 {
+        return Err(bad("the staged database changed"));
+    }
+    let aside = set_aside(library_dir, now)?;
+    std::fs::rename(&staged, LibraryDb::path_in(library_dir))?;
+    let mut db = match LibraryDb::open(library_dir) {
+        Ok(db) => db,
+        Err(e) => {
+            if let Some(aside) = &aside {
+                let _ = undo_import(library_dir, aside, now);
+            }
+            return Err(e.into());
+        }
+    };
+    let (mut rebound, mut offline) = (0, 0);
+    for l in &preview.locations {
+        match &l.state {
+            MatchState::Connected => {}
+            MatchState::Found { path } => {
+                match db.update_location_path(&l.id, path, forbidden, resolver) {
+                    Ok(_) => rebound += 1,
+                    Err(_) => offline += 1,
+                }
+            }
+            MatchState::Offline => offline += 1,
+        }
+    }
+    drop(db);
+    let (mut art_copied, mut art_skipped) = (0, 0);
+    for a in &preview.manifest.art {
+        let src = a
+            .path
+            .split('/')
+            .fold(staging.path.clone(), |p, c| p.join(c));
+        let ext = a.path.rsplit('.').next().unwrap_or_default();
+        let Some(dest) = art_store::path_of(library_dir, &a.sha1, ext) else {
+            art_skipped += 1;
+            continue;
+        };
+        if !matches!(sha1_of_file(&src), Ok((s, _)) if s == a.sha1) {
+            art_skipped += 1;
+            continue;
+        }
+        if !dest.is_file() {
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::rename(&src, &dest).or_else(|_| std::fs::copy(&src, &dest).map(|_| ()))?;
+        }
+        art_copied += 1;
+    }
+    Ok(ImportReport {
+        aside,
+        rebound,
+        offline,
+        art_copied,
+        art_skipped,
+    })
+}
+
+/// Undoes an import (T23): sets the imported database aside and puts the
+/// file `aside` (and its `-wal`/`-shm`) back. Nothing is deleted. The
+/// caller must have dropped its connections to the library.
+pub fn undo_import(library_dir: &Path, aside: &Path, now: i64) -> Result<(), ExportError> {
+    let prefix = format!("{LIBRARY_FILE}.replaced-");
+    let name = aside
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let Some(stamp) = name.strip_prefix(&prefix) else {
+        return Err(bad("not a set-aside library file"));
+    };
+    if aside.parent() != Some(library_dir) || !aside.is_file() {
+        return Err(bad("not a set-aside library file"));
+    }
+    let stamp = stamp.to_string();
+    set_aside(library_dir, now)?;
+    std::fs::rename(aside, LibraryDb::path_in(library_dir))?;
+    for suffix in ["-wal", "-shm"] {
+        let side = library_dir.join(format!("{LIBRARY_FILE}{suffix}.replaced-{stamp}"));
+        if side.is_file() {
+            std::fs::rename(&side, library_dir.join(format!("{LIBRARY_FILE}{suffix}")))?;
+        }
+    }
+    Ok(())
 }

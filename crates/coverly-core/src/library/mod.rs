@@ -428,22 +428,34 @@ impl LibraryDb {
             return Err(LibraryDbError::NotFound);
         };
         let source = library_dir.join(BACKUPS_DIR).join(&backup.name);
-        let now = crate::time::now_unix();
-        for suffix in ["", "-wal", "-shm"] {
-            let current = library_dir.join(format!("{LIBRARY_FILE}{suffix}"));
-            if current.exists() {
-                let mut aside = library_dir.join(format!("{LIBRARY_FILE}{suffix}.replaced-{now}"));
-                let mut n = 2;
-                while aside.exists() {
-                    aside = library_dir.join(format!("{LIBRARY_FILE}{suffix}.replaced-{now}-{n}"));
-                    n += 1;
-                }
-                std::fs::rename(&current, &aside)?;
-            }
-        }
+        set_aside(library_dir, crate::time::now_unix())?;
         std::fs::copy(&source, Self::path_in(library_dir))?;
         Self::open(library_dir)
     }
+}
+
+/// Renames the database file (and its `-wal`/`-shm`) of `library_dir`
+/// to `library.sqlite3.replaced-<now>` (`-<n>` when taken), never
+/// deleting anything; returns where the main file went, `None` when there
+/// was none. The caller must have dropped its connections.
+pub(crate) fn set_aside(library_dir: &Path, now: i64) -> std::io::Result<Option<PathBuf>> {
+    let mut main = None;
+    for suffix in ["", "-wal", "-shm"] {
+        let current = library_dir.join(format!("{LIBRARY_FILE}{suffix}"));
+        if current.exists() {
+            let mut aside = library_dir.join(format!("{LIBRARY_FILE}{suffix}.replaced-{now}"));
+            let mut n = 2;
+            while aside.exists() {
+                aside = library_dir.join(format!("{LIBRARY_FILE}{suffix}.replaced-{now}-{n}"));
+                n += 1;
+            }
+            std::fs::rename(&current, &aside)?;
+            if suffix.is_empty() {
+                main = Some(aside);
+            }
+        }
+    }
+    Ok(main)
 }
 
 /// `(unix secs, counter)` of `library-<YYYYMMDD-HHMMSS>[-N].sqlite3`.
