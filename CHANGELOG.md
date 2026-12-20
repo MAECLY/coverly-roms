@@ -24,14 +24,16 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   Covers, Details and Shelves. Export as Coverly JSON, an ES-DE custom
   collection or a RetroArch playlist; import with a preview that shows how
   each game was matched, and import RetroArch or ES-DE favorites into
-  Favorites. An export never replaces a file that is already there (it takes
-  a numbered name) and keeps hidden games; one «Undo» takes back a whole
+  Favorites. When a file with the export's name is already there, the app
+  asks whether to replace it or save the new one with a number; it never
+  replaces one without asking. An export keeps hidden games; one «Undo» takes back a whole
   import. Removing a location whose games are in collections asks first.
   On the command line: `coverly library collection list`, `show`, `create`,
   `add`, `remove`, `rename`, `delete` (asks first, or `--yes`), `undo` (by
   the undo id a change prints), `export` (`--force` to replace files) and
   `import`.
-- **The Showcase.** A library view in shelves: «Recently added», «Favorites»,
+- **The Showcase.** A library view in shelves: «Recently added» (the last
+  30 days, leaving out the games of the library's first scan), «Favorites»,
   «Missing cover» and one per pinned collection, each with its own sort, added,
   removed and reordered as you like (⌘7). The newest game with a background
   opens the page with its logo.
