@@ -152,6 +152,12 @@ pub fn scan_variants(rel_path: &str, kind: &str) -> BTreeSet<Variant> {
 /// The labels shown and where they come from (C6): the person's list
 /// whole; otherwise the first stored source in the order DAT ›
 /// ScreenScraper; otherwise the scan.
+///
+/// An empty list means «none» only from the person (by choice) or the DAT
+/// (a matched clean dump). ScreenScraper answers with no `rom` flags far
+/// more often than it answers «clean» (a sheet found by id or name, or an
+/// answer cached by an older build), so its empty list is no opinion and
+/// the scan's labels stay.
 pub fn resolve_variants(
     rows: &[(VariantSource, Vec<Variant>)],
     scan: &BTreeSet<Variant>,
@@ -162,6 +168,9 @@ pub fn resolve_variants(
         VariantSource::Screenscraper,
     ] {
         if let Some((_, v)) = rows.iter().find(|(s, _)| *s == want) {
+            if want == VariantSource::Screenscraper && v.is_empty() {
+                continue;
+            }
             let set: BTreeSet<Variant> = v.iter().copied().collect();
             return (set.into_iter().collect(), want);
         }

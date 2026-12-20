@@ -87,6 +87,19 @@ fn resolution_order() {
         resolve_variants(&[ss.clone(), ni.clone()], &scan),
         (vec![Variant::Beta], VariantSource::Nointro)
     );
+    // An empty ScreenScraper answer is no opinion: the scan's labels stay.
+    let beta: BTreeSet<Variant> = [Variant::Beta].into();
+    let ss_empty = (VariantSource::Screenscraper, vec![]);
+    assert_eq!(
+        resolve_variants(std::slice::from_ref(&ss_empty), &beta),
+        (vec![Variant::Beta], VariantSource::Scan)
+    );
+    // An empty DAT list is a matched clean dump and still wins.
+    let ni_empty = (VariantSource::Nointro, vec![]);
+    assert_eq!(
+        resolve_variants(&[ss_empty, ni_empty], &beta),
+        (vec![], VariantSource::Nointro)
+    );
     // The person's empty list is «none by choice» and wins whole.
     assert_eq!(
         resolve_variants(&[ss, ni, user], &scan),
