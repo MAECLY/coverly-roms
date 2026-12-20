@@ -195,3 +195,37 @@ pub fn parse_utc_offset(s: &str) -> Option<i32> {
     }
     Some(sign * i32::try_from(h * 3600 + m * 60).ok()?)
 }
+
+/// A person's `YYYY-MM-DD` (the CLI's `--last-played`) at local midnight.
+pub fn parse_date(s: &str) -> Option<CivilTime> {
+    let s = s.trim();
+    if !s.is_ascii() || s.chars().count() != 10 {
+        return None;
+    }
+    parse_local(&format!("{s} 00:00:00"))
+}
+
+/// A person's play time: `H:MM` or `H:MM:SS` (hours unpadded).
+pub fn parse_play_time(s: &str) -> Option<u64> {
+    let s = s.trim();
+    match s.matches(':').count() {
+        1 => parse_runtime(&format!("{s}:00")),
+        2 => parse_runtime(s),
+        _ => None,
+    }
+}
+
+/// The civil date of Unix time `t` at UTC offset `offset_secs` (Howard
+/// Hinnant's inverse), for printing.
+pub fn civil_date(t: i64, offset_secs: i32) -> (i64, u32, u32) {
+    let z = (t + i64::from(offset_secs)).div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}

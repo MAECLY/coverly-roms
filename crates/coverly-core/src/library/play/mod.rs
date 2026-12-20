@@ -223,6 +223,89 @@ impl PlayValue {
     }
 }
 
+/// Another source's value of a field (the sheet's «Otros valores»).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PlayOther {
+    pub source: PlaySource,
+    pub value: Value,
+}
+
+/// One field of the player section as the app and the CLI show it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PlayerField {
+    pub field: PlayField,
+    /// `null` when nothing says anything, or the person emptied it.
+    pub value: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<PlaySource>,
+    pub others: Vec<PlayOther>,
+}
+
+fn json_of(v: &PlayValue) -> Value {
+    serde_json::to_value(v).unwrap_or(Value::Null)
+}
+
+/// The player view of one game's stored rows.
+pub fn player_fields(rows: &[PlayRow]) -> Vec<PlayerField> {
+    let resolved = resolve_play(rows);
+    PlayField::ALL
+        .into_iter()
+        .map(|field| {
+            let user = rows
+                .iter()
+                .find(|r| r.field == field && r.source == PlaySource::User);
+            let (value, source) = match field {
+                PlayField::Status => (
+                    Value::from(resolved.status.as_str()),
+                    resolved.status_source,
+                ),
+                PlayField::Rating => match resolved.rating {
+                    Some((v, s)) => (Value::from(v), Some(s)),
+                    None => (Value::Null, None),
+                },
+                PlayField::Notes => match &resolved.notes {
+                    Some((v, s)) => (Value::from(v.clone()), Some(*s)),
+                    None => (Value::Null, None),
+                },
+                PlayField::PlayTime => match resolved.play_time {
+                    Some((v, s)) => (Value::from(v), Some(s)),
+                    None => (Value::Null, None),
+                },
+                PlayField::LastPlayed => match resolved.last_played {
+                    Some((v, s)) => (Value::from(v), Some(s)),
+                    None => (Value::Null, None),
+                },
+                PlayField::PlayCount => match resolved.play_count {
+                    Some((v, s)) => (Value::from(v), Some(s)),
+                    None => (Value::Null, None),
+                },
+            };
+            // «Empty by choice» is the person's.
+            let source = if user.is_some() {
+                Some(PlaySource::User)
+            } else {
+                source
+            };
+            let others = rows
+                .iter()
+                .filter(|r| r.field == field && Some(r.source) != source)
+                .filter_map(|r| {
+                    r.value.as_ref().map(|v| PlayOther {
+                        source: r.source,
+                        value: json_of(v),
+                    })
+                })
+                .collect();
+            PlayerField {
+                field,
+                value,
+                source,
+                others,
+            }
+        })
+        .collect()
+}
+
 /// The longest note, in characters (C7).
 pub const MAX_NOTES_CHARS: usize = 4000;
 /// The largest play time, in seconds (100 000 h).

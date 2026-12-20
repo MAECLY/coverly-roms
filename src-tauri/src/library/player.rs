@@ -13,9 +13,7 @@ use std::time::{Duration, Instant};
 use coverly_core::library::collections::exchange::MatchMethod;
 use coverly_core::library::collections::CollectionError;
 use coverly_core::library::play::import::{read_play_import, PlayImportKind, PlayRecord};
-use coverly_core::library::play::{
-    resolve_play, PlayError, PlayField, PlayRow, PlaySource, PlayValue,
-};
+use coverly_core::library::play::{PlayError, PlayField, PlayValue};
 use coverly_core::library::variants::{Variant, VariantSource};
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
@@ -33,23 +31,9 @@ const MAX_PLAY_PREVIEWS: usize = 4;
 /// The widest UTC offset a person can name, in minutes (±14 h).
 pub const MAX_UTC_OFFSET_MINUTES: i32 = 840;
 
-/// Another source's value of a field (the sheet's «Otros valores»).
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct PlayOtherView {
-    pub source: PlaySource,
-    pub value: Value,
-}
-
-/// One field of the player section.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct PlayerFieldView {
-    pub field: PlayField,
-    /// `null` when nothing says anything, or the person emptied it.
-    pub value: Value,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<PlaySource>,
-    pub others: Vec<PlayOtherView>,
-}
+pub use coverly_core::library::play::{
+    player_fields, PlayOther as PlayOtherView, PlayerField as PlayerFieldView,
+};
 
 /// A game's player state.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -177,71 +161,6 @@ impl PlayPreviews {
             *at = at.checked_sub(by).unwrap_or(*at);
         }
     }
-}
-
-fn json_of(v: &PlayValue) -> Value {
-    serde_json::to_value(v).unwrap_or(Value::Null)
-}
-
-/// The player view of one game's stored rows.
-pub fn player_fields(rows: &[PlayRow]) -> Vec<PlayerFieldView> {
-    let resolved = resolve_play(rows);
-    PlayField::ALL
-        .into_iter()
-        .map(|field| {
-            let user = rows
-                .iter()
-                .find(|r| r.field == field && r.source == PlaySource::User);
-            let (value, source) = match field {
-                PlayField::Status => (
-                    Value::from(resolved.status.as_str()),
-                    resolved.status_source,
-                ),
-                PlayField::Rating => match resolved.rating {
-                    Some((v, s)) => (Value::from(v), Some(s)),
-                    None => (Value::Null, None),
-                },
-                PlayField::Notes => match &resolved.notes {
-                    Some((v, s)) => (Value::from(v.clone()), Some(*s)),
-                    None => (Value::Null, None),
-                },
-                PlayField::PlayTime => match resolved.play_time {
-                    Some((v, s)) => (Value::from(v), Some(s)),
-                    None => (Value::Null, None),
-                },
-                PlayField::LastPlayed => match resolved.last_played {
-                    Some((v, s)) => (Value::from(v), Some(s)),
-                    None => (Value::Null, None),
-                },
-                PlayField::PlayCount => match resolved.play_count {
-                    Some((v, s)) => (Value::from(v), Some(s)),
-                    None => (Value::Null, None),
-                },
-            };
-            // «Empty by choice» is the person's.
-            let source = if user.is_some() {
-                Some(PlaySource::User)
-            } else {
-                source
-            };
-            let others = rows
-                .iter()
-                .filter(|r| r.field == field && Some(r.source) != source)
-                .filter_map(|r| {
-                    r.value.as_ref().map(|v| PlayOtherView {
-                        source: r.source,
-                        value: json_of(v),
-                    })
-                })
-                .collect();
-            PlayerFieldView {
-                field,
-                value,
-                source,
-                others,
-            }
-        })
-        .collect()
 }
 
 fn variants_view(db: &LibraryDb, game: &str) -> Result<VariantsView, IpcError> {

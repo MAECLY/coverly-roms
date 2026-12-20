@@ -100,3 +100,22 @@ fn local_offset_is_bounded() {
         assert!(o.abs() <= 14 * 3600);
     }
 }
+
+#[test]
+fn person_dates_and_play_times() {
+    use coverly_core::library::play::time::{civil_date, parse_date, parse_play_time};
+    let midnight = parse_date("2026-12-02").unwrap().to_unix(0);
+    assert_eq!(midnight, 1_796_169_600);
+    assert_eq!(civil_date(midnight, 0), (2026, 12, 2));
+    assert_eq!(civil_date(midnight - 1, 0), (2026, 12, 1));
+    assert_eq!(civil_date(midnight - 1, 3600), (2026, 12, 2));
+    assert_eq!(civil_date(951_782_400, 0), (2000, 2, 29));
+    assert_eq!(parse_date("2026-02-30"), None);
+    assert_eq!(parse_date("2026-12-2"), None);
+    assert_eq!(parse_date("２０２６-12-02"), None);
+    assert_eq!(parse_play_time("12:40"), Some(45_600));
+    assert_eq!(parse_play_time("0:05:30"), Some(330));
+    assert_eq!(parse_play_time("12:60"), None);
+    assert_eq!(parse_play_time("12"), None);
+    assert_eq!(parse_play_time("1:2:3:4"), None);
+}
