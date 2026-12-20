@@ -40,6 +40,8 @@ coverage/
 # Logs
 *.log
 logs/
+# RetroArch runtime-log fixtures are test data, not logs.
+!crates/coverly-core/tests/fixtures/play/logs/
 npm-debug.log*
 pnpm-debug.log*
 

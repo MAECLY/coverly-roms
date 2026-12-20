@@ -1,3 +1,5 @@
+import type { GameFactsView } from '@/ipc/collectionTypes';
+import type { PlayStatus, VariantKey } from '@/ipc/playerTypes';
 import type { EntryView, Region } from '@/ipc/types';
 
 import type { Game } from './games';
@@ -59,7 +61,18 @@ export interface Filters {
   content: ContentFilters;
   /** Location indexes (library A.2 D46); empty = any. */
   locations: readonly number[];
+  /** Tag ids (tanda C); empty = any. Ignored without library facts. */
+  tags: readonly string[];
+  /** Variant labels; empty = any. */
+  variants: readonly VariantKey[];
+  /** «Ocultar variantes»: only games without any label. */
+  hideVariants: boolean;
+  /** Player statuses; empty = any. */
+  statuses: readonly PlayStatus[];
 }
+
+/** An entry's library facts (tanda C filters), absent in folder mode. */
+export type FactsOf = (e: EntryView) => GameFactsView | undefined;
 
 export const NO_CONTENT: ContentFilters = {
   updates: false,
@@ -80,9 +93,21 @@ export const EMPTY_FILTERS: Filters = {
   sizeMax: null,
   content: NO_CONTENT,
   locations: [],
+  tags: [],
+  variants: [],
+  hideVariants: false,
+  statuses: [],
 };
 
-export type FacetField = 'art' | 'systems' | 'exts' | 'regions' | 'locations';
+export type FacetField =
+  | 'art'
+  | 'systems'
+  | 'exts'
+  | 'regions'
+  | 'locations'
+  | 'tags'
+  | 'variants'
+  | 'statuses';
 
 /** Any media the layout supports is missing (unsupported never counts). */
 export function isMissingAny(e: EntryView): boolean {
@@ -117,6 +142,7 @@ export function matches(
   f: Filters,
   tokens: readonly string[],
   skip?: FacetField,
+  factsOf?: FactsOf,
 ): boolean {
   if (tokens.length > 0 && !tokens.every((t) => key.includes(t))) return false;
   if (skip !== 'art' && !matchesArt(e, f.art)) return false;
@@ -143,6 +169,32 @@ export function matches(
   ) {
     return false;
   }
+  if (factsOf) {
+    const facts = factsOf(e);
+    const tags = f.tags ?? [];
+    if (
+      skip !== 'tags' &&
+      tags.length > 0 &&
+      !(facts?.tags ?? []).some((t) => tags.includes(t))
+    )
+      return false;
+    const variants = f.variants ?? [];
+    const have = facts?.variants ?? [];
+    if (
+      skip !== 'variants' &&
+      variants.length > 0 &&
+      !have.some((v) => variants.includes(v))
+    )
+      return false;
+    if (skip !== 'variants' && f.hideVariants && have.length > 0) return false;
+    const statuses = f.statuses ?? [];
+    if (
+      skip !== 'statuses' &&
+      statuses.length > 0 &&
+      !statuses.includes(facts?.play?.status ?? 'not-played')
+    )
+      return false;
+  }
   if (f.modifiedFrom !== null && e.mtime < f.modifiedFrom) return false;
   if (f.modifiedTo !== null && e.mtime > f.modifiedTo) return false;
   if (f.sizeMin !== null && e.size < f.sizeMin) return false;
@@ -154,9 +206,12 @@ export function applyFilters(
   entries: readonly EntryView[],
   keys: readonly string[],
   f: Filters,
+  factsOf?: FactsOf,
 ): EntryView[] {
   const tokens = queryTokens(f.query);
-  return entries.filter((e) => matches(e, keys[e.id] ?? '', f, tokens));
+  return entries.filter((e) =>
+    matches(e, keys[e.id] ?? '', f, tokens, undefined, factsOf),
+  );
 }
 
 /** Whether `game` has what the chip `key` names. */
@@ -223,6 +278,12 @@ export interface Facets {
   regions: Map<Region, number>;
   /** Games per location index (library A.2 D46). */
   locations: Map<number, number>;
+  /** Tanda C: games per tag id, variant label and status. */
+  tags: Map<string, number>;
+  variants: Map<VariantKey, number>;
+  /** Games without any variant label («Ocultar variantes»). */
+  plain: number;
+  statuses: Map<PlayStatus, number>;
 }
 
 function bump<K>(map: Map<K, number>, key: K): void {
@@ -234,8 +295,13 @@ export function computeFacets(
   entries: readonly EntryView[],
   keys: readonly string[],
   f: Filters,
+  factsOf?: FactsOf,
 ): Facets {
   const tokens = queryTokens(f.query);
+  const tags = new Map<string, number>();
+  const variants = new Map<VariantKey, number>();
+  const statuses = new Map<PlayStatus, number>();
+  let plain = 0;
   const art = Object.fromEntries(ART_FILTERS.map((a) => [a, 0])) as Record<
     ArtFilter,
     number
@@ -246,18 +312,39 @@ export function computeFacets(
   const locations = new Map<number, number>();
   for (const e of entries) {
     const key = keys[e.id] ?? '';
-    if (matches(e, key, f, tokens, 'art')) {
+    if (matches(e, key, f, tokens, 'art', factsOf)) {
       for (const a of ART_FILTERS) if (matchesArt(e, a)) art[a] += 1;
     }
-    if (matches(e, key, f, tokens, 'systems')) bump(systems, e.system);
-    if (matches(e, key, f, tokens, 'exts')) bump(exts, e.ext);
-    if (matches(e, key, f, tokens, 'regions')) {
+    if (matches(e, key, f, tokens, 'systems', factsOf)) bump(systems, e.system);
+    if (matches(e, key, f, tokens, 'exts', factsOf)) bump(exts, e.ext);
+    if (matches(e, key, f, tokens, 'regions', factsOf)) {
       for (const r of e.regions) bump(regions, r);
     }
-    if (matches(e, key, f, tokens, 'locations'))
+    if (matches(e, key, f, tokens, 'locations', factsOf))
       bump(locations, e.location ?? 0);
+    if (factsOf) {
+      const facts = factsOf(e);
+      if (matches(e, key, f, tokens, 'tags', factsOf))
+        for (const t of facts?.tags ?? []) bump(tags, t);
+      if (matches(e, key, f, tokens, 'variants', factsOf)) {
+        for (const v of facts?.variants ?? []) bump(variants, v);
+        if ((facts?.variants ?? []).length === 0) plain += 1;
+      }
+      if (matches(e, key, f, tokens, 'statuses', factsOf))
+        bump(statuses, facts?.play?.status ?? 'not-played');
+    }
   }
-  return { art, systems, exts, regions, locations };
+  return {
+    art,
+    systems,
+    exts,
+    regions,
+    locations,
+    tags,
+    variants,
+    plain,
+    statuses,
+  };
 }
 
 /** Filter-panel filters set (not the search query, not the content
@@ -269,6 +356,9 @@ export function activeFilterCount(f: Filters): number {
     f.exts.length > 0,
     f.regions.length > 0,
     (f.locations?.length ?? 0) > 0,
+    (f.tags?.length ?? 0) > 0,
+    (f.variants?.length ?? 0) > 0 || f.hideVariants === true,
+    (f.statuses?.length ?? 0) > 0,
     f.modifiedFrom !== null || f.modifiedTo !== null,
     f.sizeMin !== null || f.sizeMax !== null,
   ].filter(Boolean).length;

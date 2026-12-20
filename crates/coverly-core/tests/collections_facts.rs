@@ -70,6 +70,7 @@ fn resolves_genres_year_players_language() {
             year: Some(1995),
             players_max: Some(2),
             languages: vec!["en".into(), "fr".into()],
+            ..GameFacts::default()
         }
     );
     let json = serde_json::to_value(&facts["g1"]).unwrap();
@@ -149,4 +150,42 @@ fn games_without_rows_are_absent() {
     );
     let facts = db.game_facts(&ResolvePrefs::default()).unwrap();
     assert_eq!(facts.keys().collect::<Vec<_>>(), vec!["g1"]);
+}
+
+// ---- Tanda C: tags, variants, play (Task 10) ----
+
+#[test]
+fn facts_carry_tags_variants_play() {
+    let (_d, db) = db();
+    db.conn()
+        .execute_batch(
+            "UPDATE games SET rel_path = 'B (USA) (Hack).sfc' WHERE id = 'g2';
+             INSERT INTO tags (id, library_id, name, name_norm, created_at, updated_at)
+               VALUES ('t1', 'lib', 'Difícil', 'difícil', 1, 1);
+             INSERT INTO game_tags (game_id, tag_id, added_at) VALUES ('g1', 't1', 1);
+             INSERT INTO game_play (game_id, field, source, value, updated_at)
+               VALUES ('g1', 'rating', 'user', '4', 1),
+                      ('g1', 'last_played', 'esde', '1000', 1);",
+        )
+        .unwrap();
+    let facts = db.game_facts(&ResolvePrefs::default()).unwrap();
+    let g1 = &facts["g1"];
+    assert_eq!(g1.tags, vec!["t1"]);
+    let play = g1.play.as_ref().unwrap();
+    assert_eq!(play.status, "played");
+    assert_eq!(play.rating, Some(4));
+    assert_eq!(play.last_played, Some(1000));
+    let json = serde_json::to_value(g1).unwrap();
+    assert_eq!(json["play"]["status"], "played");
+    assert!(json["play"].get("play_time").is_none());
+    assert!(json.get("variants").is_none());
+    // The scan's variant for a game with no sheet rows.
+    assert_eq!(facts["g2"].variants, vec!["hack"]);
+}
+
+#[test]
+fn game_without_anything_is_absent() {
+    let (_d, db) = db();
+    let facts = db.game_facts(&ResolvePrefs::default()).unwrap();
+    assert!(!facts.contains_key("g3"));
 }

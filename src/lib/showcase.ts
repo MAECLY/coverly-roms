@@ -7,15 +7,21 @@ import type {
   ShelfInput,
   ShelfView,
 } from '@/ipc/collectionTypes';
+import type { PlayFactsView } from '@/ipc/playerTypes';
 import type { EntryView, LibraryView } from '@/ipc/types';
 import type { Membership } from '@/stores/collectionsStore';
 
 import { artMark } from './artMarks';
 import type { Section } from './grouping';
-import { firstScanEnd, isRecent } from './scope';
-import { sortEntries } from './sort';
+import { continuePlaying, firstScanEnd, isRecent } from './scope';
+import { sortEntries, sortKeyOfField } from './sort';
 
-export const BUILTIN = ['recent', 'favorites', 'missing-cover'] as const;
+export const BUILTIN = [
+  'continue',
+  'recent',
+  'favorites',
+  'missing-cover',
+] as const;
 export type Builtin = (typeof BUILTIN)[number];
 
 export interface BuiltShelf {
@@ -33,15 +39,18 @@ export const present = (e: EntryView, media: 'background' | 'logo') => {
 /** The section key a shelf's «Ver todo» understands (`seeAllTarget`). */
 function sectionKey(sh: ShelfView, favoritesId: string | undefined): string {
   if (sh.key === 'recent') return 'recent';
+  if (sh.key === 'continue') return 'continue';
   if (sh.key === 'missing-cover') return 'art:missingCover';
   if (sh.key === 'favorites') return `collection:${favoritesId ?? ''}`;
   return `collection:${sh.collection_id ?? sh.key.slice(2)}`;
 }
 
 /**
- * Builds the Vitrina's shelves (K15): «Añadidos recientemente» (the last
- * 30 days, after the library's first scan), Favoritos, «Sin portada» (online games; gone when none), and
- * each pinned collection, each in its own sort.
+ * Builds the Vitrina's shelves (K15): «Seguir jugando» (played, not
+ * completed; gone when none, tanda C C18), «Añadidos recientemente» (the
+ * last 30 days, after the library's first scan), Favoritos, «Sin portada»
+ * (online games; gone when none), and each pinned collection, each in its
+ * own sort. Hidden games never reach here (the caller leaves them out).
  */
 export function buildShelves(
   shelves: readonly ShelfView[],
@@ -52,6 +61,7 @@ export function buildShelves(
   now: number,
   yearOf: (e: EntryView) => number | undefined,
   label: (sh: ShelfView, c: CollectionView | undefined) => string,
+  playOf: (e: EntryView) => PlayFactsView | undefined = () => undefined,
 ): BuiltShelf[] {
   const favorites = collections.find((c) => c.system_key === 'favorites');
   const names = view.systems.map((s) => s.name);
@@ -69,7 +79,9 @@ export function buildShelves(
           : undefined;
     if (sh.key.startsWith('c:') && !collection) continue;
     let picked: EntryView[];
-    if (sh.key === 'recent')
+    if (sh.key === 'continue')
+      picked = unique.filter((e) => continuePlaying(playOf(e)));
+    else if (sh.key === 'recent')
       picked = unique.filter((e) => isRecent(e, now, firstScan));
     else if (sh.key === 'missing-cover')
       picked = unique.filter(
@@ -83,7 +95,11 @@ export function buildShelves(
         : undefined;
       picked = members ? unique.filter((e) => members.has(e.id)) : [];
     }
-    if (sh.key === 'missing-cover' && picked.length === 0) continue;
+    if (
+      (sh.key === 'missing-cover' || sh.key === 'continue') &&
+      picked.length === 0
+    )
+      continue;
     const manualOrder =
       sh.sort.field === 'manual' && collection
         ? new Map(
@@ -96,10 +112,10 @@ export function buildShelves(
         : undefined;
     const sorted = sortEntries(
       picked,
-      { key: sh.sort.field, dir: sh.sort.dir },
+      { key: sortKeyOfField(sh.sort.field), dir: sh.sort.dir },
       names,
       undefined,
-      { yearOf, ...(manualOrder ? { manualOrder } : {}) },
+      { yearOf, playOf, ...(manualOrder ? { manualOrder } : {}) },
     );
     out.push({
       shelf: sh,

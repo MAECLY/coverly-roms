@@ -1,3 +1,4 @@
+import type { PlayFactsView } from '@/ipc/playerTypes';
 import type { EntryView } from '@/ipc/types';
 
 export type DateBucket = 'week' | 'month' | 'year' | 'older';
@@ -25,7 +26,9 @@ export type Scope =
   /** One collection (tanda 3.3); its members come from `members`. */
   | { kind: 'collection'; id: string }
   /** «Añadidos recientemente»: first seen in the last 30 days (K6). */
-  | { kind: 'recent' };
+  | { kind: 'recent' }
+  /** «Seguir jugando» (tanda C C18): played, not completed. */
+  | { kind: 'continue' };
 
 /** «Añadidos recientemente» reaches this far back (K6). */
 export const RECENT_DAYS = 30;
@@ -78,12 +81,19 @@ export function dateBucket(mtime: number, now: number): DateBucket {
   return 'older';
 }
 
+/** Whether «Seguir jugando» holds a game: played at some time, not
+ * completed (C18). */
+export function continuePlaying(play: PlayFactsView | undefined): boolean {
+  return play?.last_played !== undefined && play.status !== 'completed';
+}
+
 export function inScope(
   e: EntryView,
   scope: Scope,
   now: number,
   members?: MembersOf,
   firstScan?: number,
+  playOf?: (e: EntryView) => PlayFactsView | undefined,
 ): boolean {
   switch (scope.kind) {
     case 'all':
@@ -108,6 +118,8 @@ export function inScope(
       return members?.(scope.id)?.has(e.id) ?? false;
     case 'recent':
       return isRecent(e, now, firstScan);
+    case 'continue':
+      return continuePlaying(playOf?.(e));
   }
 }
 

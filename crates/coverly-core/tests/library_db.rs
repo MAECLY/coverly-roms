@@ -32,7 +32,7 @@ fn creates_current_schema() {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(version, SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 3);
+    assert_eq!(SCHEMA_VERSION, 4);
     for table in [
         "libraries",
         "roots",
@@ -90,11 +90,11 @@ fn newer_schema_is_refused() {
     let mtime = fs::metadata(&path).unwrap().modified().unwrap();
     let files = listing(dir.path());
     match LibraryDb::open(dir.path()) {
-        Err(LibraryDbError::Newer { found: 4 }) => {}
+        Err(LibraryDbError::Newer { found: 5 }) => {}
         other => panic!("expected Newer, got {:?}", other.map(|_| ())),
     }
     match LibraryDb::open_existing(dir.path()) {
-        Err(LibraryDbError::Newer { found: 4 }) => {}
+        Err(LibraryDbError::Newer { found: 5 }) => {}
         other => panic!("expected Newer, got {:?}", other.map(|_| ())),
     }
     assert_eq!(fs::read(&path).unwrap(), before);

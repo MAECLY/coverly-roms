@@ -10,7 +10,7 @@ pub mod model;
 pub mod rule;
 pub mod store;
 
-pub use facts::GameFacts;
+pub use facts::{GameFacts, PlayFacts};
 pub use model::{
     check_color, check_icon, name_norm, validate_collection_name, Collection, CollectionKind,
     CollectionSort, SortDir, SortField, SystemKey, COLLECTION_COLORS, COLLECTION_ICONS,

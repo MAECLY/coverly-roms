@@ -127,9 +127,14 @@ export function createMockCollections(
         system('hidden', 1, scenario === 'none' ? [] : pick(3, 1)),
       ],
       shelves: [
-        { key: 'recent', sort: { field: 'added', dir: 'desc' }, position: 0 },
-        { key: 'favorites', sort: NAME_ASC, position: 1 },
-        { key: 'missing-cover', sort: NAME_ASC, position: 2 },
+        {
+          key: 'continue',
+          sort: { field: 'last-played', dir: 'desc' },
+          position: 0,
+        },
+        { key: 'recent', sort: { field: 'added', dir: 'desc' }, position: 1 },
+        { key: 'favorites', sort: NAME_ASC, position: 2 },
+        { key: 'missing-cover', sort: NAME_ASC, position: 3 },
       ],
     };
     if (scenario !== 'none') {
@@ -176,7 +181,7 @@ export function createMockCollections(
         key: 'c:c-rpg',
         collection_id: 'c-rpg',
         sort: { field: 'manual', dir: 'asc' },
-        position: 3,
+        position: 4,
       });
     }
     if (scenario === 'many') {
@@ -437,9 +442,12 @@ export function createMockCollections(
       for (const sh of shelves) {
         if (seen.has(sh.key)) throw new BackendError('bad-shelf');
         seen.add(sh.key);
-        const builtin = ['recent', 'favorites', 'missing-cover'].includes(
-          sh.key,
-        );
+        const builtin = [
+          'continue',
+          'recent',
+          'favorites',
+          'missing-cover',
+        ].includes(sh.key);
         const coll = sh.key.startsWith('c:')
           ? s.collections.find((c) => `c:${c.id}` === sh.key)
           : undefined;

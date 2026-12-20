@@ -112,9 +112,13 @@ describe('onboarding (library A.2 D50/D51)', () => {
       ),
     ).toBeInTheDocument();
     expect(within(lib).getByText('Paso 2 de 3')).toBeInTheDocument();
-    expect(
-      within(lib).getByRole('heading', { name: '~/Documents/ROMS' }),
-    ).toHaveFocus();
+    // Focus moves in an effect after the summary renders: on a slow
+    // runner the text can be there a tick before the focus.
+    await waitFor(() =>
+      expect(
+        within(lib).getByRole('heading', { name: '~/Documents/ROMS' }),
+      ).toHaveFocus(),
+    );
     expect(within(lib).getByLabelText('Nombre')).toHaveValue('Mi biblioteca');
     expect(
       within(lib).getByText(

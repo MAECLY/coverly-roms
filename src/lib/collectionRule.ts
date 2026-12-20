@@ -11,7 +11,12 @@ import type {
   RuleField,
   RuleSubject,
 } from '@/ipc/collectionTypes';
-import { RULE_ART_VALUES, RULE_FIELDS } from '@/ipc/collectionTypes';
+import {
+  MAX_WITHIN_DAYS,
+  RULE_ART_VALUES,
+  RULE_FIELDS,
+} from '@/ipc/collectionTypes';
+import { PLAY_STATUSES, VARIANTS } from '@/ipc/playerTypes';
 import type { EntryView, LibraryView } from '@/ipc/types';
 
 import type { Filters } from './filters';
@@ -32,6 +37,9 @@ const LIST_FIELDS: readonly RuleField[] = [
   'location',
   'art',
   'ext',
+  'tag',
+  'variant',
+  'status',
 ];
 
 export function isListField(f: RuleField): boolean {
@@ -85,9 +93,11 @@ export function ruleProblem(value: unknown): string | null {
       ? ['field', 'not', 'in']
       : field === 'year'
         ? ['field', 'not', 'from', 'to']
-        : field === 'players'
+        : field === 'players' || field === 'rating'
           ? ['field', 'not', 'atLeast']
-          : ['field', 'not', 'is'];
+          : field === 'played'
+            ? ['field', 'not', 'withinDays']
+            : ['field', 'not', 'is'];
     if (Object.keys(c).some((k) => !allowed.includes(k)))
       return `${field}: unexpected key`;
     if (field === 'year') {
@@ -100,6 +110,18 @@ export function ruleProblem(value: unknown): string | null {
       const n = c.atLeast;
       if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > 64)
         return 'players: out of 1–64';
+    } else if (field === 'rating') {
+      const n = c.atLeast;
+      if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > 5)
+        return 'rating: out of 1–5';
+    } else if (field === 'played') {
+      const n = c.withinDays;
+      if (
+        !Number.isInteger(n) ||
+        (n as number) < 1 ||
+        (n as number) > MAX_WITHIN_DAYS
+      )
+        return 'played: out of 1–3650 days';
     } else if (field === 'favorite') {
       if (c.not === true) return 'favorite: use is: false';
       if (typeof c.is !== 'boolean') return 'favorite: needs is';
@@ -122,6 +144,13 @@ export function ruleProblem(value: unknown): string | null {
         )
           return 'art: unknown value';
         if (field === 'ext' && s.includes('.')) return 'ext: no dot';
+        if (field === 'variant' && !(VARIANTS as readonly string[]).includes(s))
+          return 'variant: unknown value';
+        if (
+          field === 'status' &&
+          !(PLAY_STATUSES as readonly string[]).includes(s)
+        )
+          return 'status: unknown value';
       }
     }
   }
@@ -158,8 +187,13 @@ function clauseEval(c: RuleClause, s: RuleSubject): boolean | null {
       s.year != null &&
       (c.from == null || s.year >= c.from) &&
       (c.to == null || s.year <= c.to);
-  } else if (c.field === 'players') {
-    positive = s.players_max != null && s.players_max >= c.atLeast;
+  } else if (c.field === 'players' || c.field === 'rating') {
+    const have = c.field === 'players' ? s.players_max : s.rating;
+    positive = have != null && have >= c.atLeast;
+  } else if (c.field === 'played') {
+    positive =
+      s.last_played != null &&
+      s.last_played >= (s.now ?? 0) - c.withinDays * 86_400;
   } else if (c.field === 'art') {
     if (s.art == null) return null;
     const art = s.art;
@@ -177,11 +211,18 @@ function clauseEval(c: RuleClause, s: RuleSubject): boolean | null {
               ? (s.regions as readonly string[])
               : c.field === 'genre'
                 ? s.genres.map(nameNorm)
-                : s.languages.map(nameNorm);
+                : c.field === 'tag'
+                  ? (s.tags ?? [])
+                  : c.field === 'variant'
+                    ? (s.variants ?? [])
+                    : c.field === 'status'
+                      ? [s.status ?? 'not-played']
+                      : s.languages.map(nameNorm);
     const have = raw.filter((v) => v !== '');
+    const wanted: readonly string[] = 'in' in c ? c.in : [];
     positive =
       have.length > 0 &&
-      c.in.some((want) => have.includes(fold ? nameNorm(want) : want));
+      wanted.some((want) => have.includes(fold ? nameNorm(want) : want));
   }
   return positive !== (c.not ?? false);
 }
@@ -198,10 +239,21 @@ export function ruleMatches(rule: CollectionRule, s: RuleSubject): RuleEval {
   return unknown ? 'unknown' : 'match';
 }
 
-/** Whether any clause reads sheet facts (genre, language, year, players). */
+/** Whether any clause reads library facts (genre, language, year,
+ * players; tags, variants, player state). */
 export function ruleUsesFacts(rule: CollectionRule): boolean {
   return rule.all.some((c) =>
-    ['genre', 'language', 'year', 'players'].includes(c.field),
+    [
+      'genre',
+      'language',
+      'year',
+      'players',
+      'tag',
+      'variant',
+      'status',
+      'rating',
+      'played',
+    ].includes(c.field),
   );
 }
 
@@ -223,6 +275,7 @@ export function subjectOf(
   facts: GameFactsView | undefined,
   view: LibraryView,
   favorites: ReadonlySet<string>,
+  now: number = Math.floor(Date.now() / 1000),
 ): RuleSubject {
   const loc = view.locations[e.location ?? 0];
   const online = !loc || loc.state === 'online';
@@ -243,6 +296,14 @@ export function subjectOf(
       : null,
     ext: extOf(e),
     favorite: e.game_id !== undefined && favorites.has(e.game_id),
+    tags: facts?.tags ?? [],
+    variants: facts?.variants ?? [],
+    ...(facts?.play ? { status: facts.play.status } : {}),
+    ...(facts?.play?.rating !== undefined ? { rating: facts.play.rating } : {}),
+    ...(facts?.play?.last_played !== undefined
+      ? { last_played: facts.play.last_played }
+      : {}),
+    now,
   };
 }
 
@@ -280,6 +341,14 @@ export function filtersToRule(
   ];
   if (exts.length > 0)
     all.push({ field: 'ext', in: exts.slice(0, MAX_VALUES) });
+  if ((f.tags ?? []).length > 0)
+    all.push({ field: 'tag', in: [...f.tags].slice(0, MAX_VALUES) });
+  if ((f.variants ?? []).length > 0)
+    all.push({ field: 'variant', in: [...f.variants] });
+  else if (f.hideVariants)
+    all.push({ field: 'variant', in: [...VARIANTS], not: true });
+  if ((f.statuses ?? []).length > 0)
+    all.push({ field: 'status', in: [...f.statuses] });
   const dropped: DroppedPart[] = [];
   if (f.query.trim() !== '') dropped.push('query');
   if (f.modifiedFrom !== null || f.modifiedTo !== null) dropped.push('dates');

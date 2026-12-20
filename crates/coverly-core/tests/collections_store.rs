@@ -472,7 +472,10 @@ fn pin_adds_and_unpin_removes_shelf() {
     let keys = |db: &LibraryDb| -> Vec<String> {
         db.shelves().unwrap().into_iter().map(|s| s.key).collect()
     };
-    assert_eq!(keys(&f.db), vec!["recent", "favorites", "missing-cover"]);
+    assert_eq!(
+        keys(&f.db),
+        vec!["continue", "recent", "favorites", "missing-cover"]
+    );
     f.db.update_collection(
         &c.id,
         CollectionPatch {
@@ -485,7 +488,8 @@ fn pin_adds_and_unpin_removes_shelf() {
     assert_eq!(
         keys(&f.db),
         vec![
-            "recent".to_string(),
+            "continue".to_string(),
+            "recent".into(),
             "favorites".into(),
             "missing-cover".into(),
             format!("c:{}", c.id)
@@ -500,7 +504,10 @@ fn pin_adds_and_unpin_removes_shelf() {
         3,
     )
     .unwrap();
-    assert_eq!(keys(&f.db), vec!["recent", "favorites", "missing-cover"]);
+    assert_eq!(
+        keys(&f.db),
+        vec!["continue", "recent", "favorites", "missing-cover"]
+    );
 }
 
 #[test]
@@ -517,8 +524,11 @@ fn pinned_before_first_showcase_keeps_builtins_first() {
     )
     .unwrap();
     let keys: Vec<String> = f.db.shelves().unwrap().into_iter().map(|s| s.key).collect();
-    assert_eq!(keys[..3], ["recent", "favorites", "missing-cover"]);
-    assert_eq!(keys[3], format!("c:{}", c.id));
+    assert_eq!(
+        keys[..4],
+        ["continue", "recent", "favorites", "missing-cover"]
+    );
+    assert_eq!(keys[4], format!("c:{}", c.id));
 }
 
 #[test]
@@ -562,9 +572,14 @@ fn shelf(key: &str, field: SortField, dir: SortDir) -> ShelfRow {
 fn default_shelves_seeded_once() {
     let mut f = fx();
     let s = f.db.shelves().unwrap();
-    assert_eq!(s.len(), 3);
-    assert_eq!(s[0].sort.field, SortField::Added);
-    assert_eq!(s[0].sort.dir, SortDir::Desc);
+    assert_eq!(s.len(), 4);
+    // «Seguir jugando» first (tanda C C18), then «Añadidos recientemente»
+    // as before.
+    assert_eq!(s[0].key, "continue");
+    assert_eq!(s[0].sort.field, SortField::LastPlayed);
+    assert_eq!(s[1].key, "recent");
+    assert_eq!(s[1].sort.field, SortField::Added);
+    assert_eq!(s[1].sort.dir, SortDir::Desc);
     // Removing every shelf is respected: nothing comes back by itself.
     f.db.set_shelves(&[], 1).unwrap();
     assert!(f.db.shelves().unwrap().is_empty());
@@ -724,4 +739,86 @@ fn rename_and_undo_keep_when_members_were_added() {
     let undo_delete = f.db.delete_collection(&c.id, 500).unwrap();
     f.db.undo_collection(undo_delete).unwrap();
     assert_eq!(added_dates(&f, &c.id), dates);
+}
+
+// ---- «Seguir jugando» (tanda C Task 10) ----
+
+#[test]
+fn continue_shelf_seeded_first_for_new_library() {
+    let mut f = fx();
+    assert!(!f.db.ensure_continue_shelf(1).unwrap());
+    let s = f.db.shelves().unwrap();
+    assert_eq!(s[0].key, "continue");
+    assert_eq!(s[0].sort.dir, SortDir::Desc);
+}
+
+/// A library whose Vitrina was seeded by a 3.3 build: three shelves, no
+/// meta key for «Seguir jugando».
+fn old_showcase(f: &mut Fx) {
+    f.db.shelves().unwrap();
+    f.db.conn()
+        .execute_batch(
+            "DELETE FROM showcase_shelves WHERE key = 'continue';
+             UPDATE showcase_shelves SET position = position - 1;
+             DELETE FROM meta WHERE key = 'continue_shelf_added_at';",
+        )
+        .unwrap();
+}
+
+#[test]
+fn continue_shelf_added_once_to_existing() {
+    let mut f = fx();
+    old_showcase(&mut f);
+    let (c, _) = f.db.create_collection(manual("M", vec![]), 1).unwrap();
+    f.db.update_collection(
+        &c.id,
+        CollectionPatch {
+            pinned: Some(true),
+            ..CollectionPatch::default()
+        },
+        2,
+    )
+    .unwrap();
+    let keys = |db: &LibraryDb| -> Vec<String> {
+        db.shelves().unwrap().into_iter().map(|s| s.key).collect()
+    };
+    assert_eq!(keys(&f.db)[0], "recent");
+    assert!(f.db.ensure_continue_shelf(5).unwrap());
+    let k = keys(&f.db);
+    assert_eq!(k[..4], ["continue", "recent", "favorites", "missing-cover"]);
+    assert_eq!(k[4], format!("c:{}", c.id));
+    assert!(!f.db.ensure_continue_shelf(6).unwrap());
+    // Removed by the person: never re-added.
+    let rest: Vec<ShelfRow> = f.db.shelves().unwrap().into_iter().skip(1).collect();
+    f.db.set_shelves(&rest, 7).unwrap();
+    assert!(!f.db.ensure_continue_shelf(8).unwrap());
+    assert!(!keys(&f.db).contains(&"continue".to_string()));
+}
+
+#[test]
+fn continue_shelf_refuses_manual_sort() {
+    let mut f = fx();
+    assert!(matches!(
+        f.db.set_shelves(&[shelf("continue", SortField::Manual, SortDir::Asc)], 1),
+        Err(CollectionError::BadShelf)
+    ));
+    f.db.set_shelves(
+        &[shelf("continue", SortField::LastPlayed, SortDir::Desc)],
+        2,
+    )
+    .unwrap();
+}
+
+#[test]
+fn recent_shelf_unchanged() {
+    let mut f = fx();
+    let s = f.db.shelves().unwrap();
+    let recent = s.iter().position(|r| r.key == "recent").unwrap();
+    let favorites = s.iter().position(|r| r.key == "favorites").unwrap();
+    assert!(recent < favorites);
+    assert_eq!(s[recent].sort.field, SortField::Added);
+    assert_eq!(s[recent].sort.dir, SortDir::Desc);
+    let _ = f.db.ensure_continue_shelf(1).unwrap();
+    let s = f.db.shelves().unwrap();
+    assert_eq!(s[1].key, "recent");
 }

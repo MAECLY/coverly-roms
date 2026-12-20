@@ -28,6 +28,8 @@ mod keys;
 mod library;
 mod library_collection;
 mod library_game;
+mod library_play;
+mod library_tag;
 mod organize;
 mod profile;
 mod settings;

@@ -4,12 +4,13 @@
  * evaluates smart rules over its own entries, so no view carries counts.
  */
 
+import type { PlayFactsView, VariantKey } from './playerTypes';
 import type { Region } from './types';
 
 export type CollectionKind = 'manual' | 'smart' | 'system';
 export type SystemCollectionKey = 'favorites' | 'hidden';
 export type CollectionSortField =
-  'name' | 'system' | 'year' | 'added' | 'manual';
+  'name' | 'system' | 'year' | 'added' | 'manual' | 'last-played';
 export type SortDirection = 'asc' | 'desc';
 
 export interface CollectionSort {
@@ -49,7 +50,16 @@ export const RULE_ART_VALUES = [
 export type RuleArtValue = (typeof RULE_ART_VALUES)[number];
 
 export type RuleListField =
-  'system' | 'genre' | 'region' | 'language' | 'location' | 'art' | 'ext';
+  | 'system'
+  | 'genre'
+  | 'region'
+  | 'language'
+  | 'location'
+  | 'art'
+  | 'ext'
+  | 'tag'
+  | 'variant'
+  | 'status';
 
 export const RULE_FIELDS = [
   'system',
@@ -62,6 +72,11 @@ export const RULE_FIELDS = [
   'art',
   'ext',
   'favorite',
+  'tag',
+  'variant',
+  'status',
+  'rating',
+  'played',
 ] as const;
 export type RuleField = (typeof RULE_FIELDS)[number];
 
@@ -69,8 +84,12 @@ export type RuleField = (typeof RULE_FIELDS)[number];
 export type RuleClause =
   | { field: RuleListField; in: string[]; not?: boolean }
   | { field: 'year'; from?: number; to?: number; not?: boolean }
-  | { field: 'players'; atLeast: number; not?: boolean }
+  | { field: 'players' | 'rating'; atLeast: number; not?: boolean }
+  | { field: 'played'; withinDays: number; not?: boolean }
   | { field: 'favorite'; is: boolean };
+
+/** The longest «jugado en los últimos N días» (ten years). */
+export const MAX_WITHIN_DAYS = 3650;
 
 export interface CollectionRule {
   v: 1;
@@ -97,10 +116,12 @@ export interface CollectionView {
   members?: string[];
 }
 
-export type BuiltinShelfKey = 'recent' | 'favorites' | 'missing-cover';
+export type BuiltinShelfKey =
+  'continue' | 'recent' | 'favorites' | 'missing-cover';
 
 export interface ShelfView {
-  /** `recent`, `favorites`, `missing-cover` or `c:<collection id>`. */
+  /** `continue`, `recent`, `favorites`, `missing-cover` or
+   * `c:<collection id>`. */
   key: string;
   collection_id?: string;
   sort: CollectionSort;
@@ -123,6 +144,10 @@ export interface GameFactsView {
   year?: number;
   players?: number;
   languages?: string[];
+  /** Tag ids (tanda C). */
+  tags?: string[];
+  variants?: VariantKey[];
+  play?: PlayFactsView;
 }
 
 export type ImportMatchMethod = 'id' | 'hash' | 'path' | 'name';
@@ -222,4 +247,13 @@ export interface RuleSubject {
   } | null;
   ext: string;
   favorite: boolean;
+  /** Tag ids (tanda C). */
+  tags?: readonly string[];
+  variants?: readonly string[];
+  /** Absent = not played. */
+  status?: string;
+  rating?: number;
+  last_played?: number;
+  /** The Unix time `played` counts back from. */
+  now?: number;
 }

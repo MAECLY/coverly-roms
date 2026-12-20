@@ -96,6 +96,18 @@ pub struct Played {
 }
 
 impl Played {
+    /// Reads `<playcount>`, `<lastplayed>` and `<favorite>` through `get`
+    /// (one game's trimmed, non-empty field text): the one parser shared by
+    /// the keeper rule and the play import (tanda C spec §6.4). A count
+    /// that is not a whole number reads as 0.
+    pub fn from_fields<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Played {
+        Played {
+            playcount: get("playcount").and_then(|v| v.parse().ok()).unwrap_or(0),
+            lastplayed: get("lastplayed").map(str::to_string),
+            favorite: get("favorite").is_some_and(|v| v.eq_ignore_ascii_case("true")),
+        }
+    }
+
     fn any(&self) -> bool {
         self.playcount > 0 || self.lastplayed.is_some() || self.favorite
     }
@@ -609,10 +621,6 @@ pub fn played_from_gamelist(system_dir: &Path, rel: &Path) -> Option<Played> {
             .map(|(_, v)| v.trim())
             .filter(|v| !v.is_empty())
     };
-    let played = Played {
-        playcount: get("playcount").and_then(|v| v.parse().ok()).unwrap_or(0),
-        lastplayed: get("lastplayed").map(str::to_string),
-        favorite: get("favorite").is_some_and(|v| v.eq_ignore_ascii_case("true")),
-    };
+    let played = Played::from_fields(get);
     played.any().then_some(played)
 }

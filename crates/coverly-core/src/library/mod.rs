@@ -15,10 +15,13 @@ pub mod choices_sync;
 pub mod collections;
 pub mod import;
 pub mod pins;
+pub mod play;
 pub mod roots;
 mod schema;
 pub mod snapshot;
 pub mod structure;
+pub mod tags;
+pub mod variants;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

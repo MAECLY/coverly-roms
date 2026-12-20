@@ -23,6 +23,14 @@ import type {
   ImportPreviewView,
 } from './collectionTypes';
 import type {
+  PlayApplyView,
+  PlayerView,
+  PlayPreviewView,
+  TagChange,
+  TagView,
+  VariantsView,
+} from './playerTypes';
+import type {
   AddFinishedEvent,
   AddFinishedEventWire,
   AddPlanView,
@@ -364,6 +372,33 @@ export function createTauriBackend(): Backend {
       call<CollectionChange>('apply_collection_import', { token, targets }),
     locationCollectionCount: (id) =>
       call<number>('location_collection_count', { id }),
+    libraryTags: () => call<TagView[]>('library_tags'),
+    createTag: (name) => call<TagChange>('create_tag', { name }),
+    renameTag: (id, name) => call<TagChange>('rename_tag', { id, name }),
+    deleteTag: (id) => call<TagChange>('delete_tag', { id }),
+    tagGames: (games, add, remove) =>
+      call<TagChange>('tag_games', { games, add, remove }),
+    undoTagChange: (undo) => call<TagView[]>('undo_tag_change', { undo }),
+    gamePlayer: (game) => call<PlayerView>('game_player', { game }),
+    setPlayerField: (game, field, value, mode) =>
+      call<PlayerView>('set_player_field', {
+        game,
+        field,
+        value: value ?? null,
+        mode,
+      }),
+    gameVariants: (game) => call<VariantsView>('game_variants', { game }),
+    setGameVariants: (game, variants) =>
+      call<VariantsView>('set_game_variants', { game, variants }),
+    previewPlayImport: (kind, path, utcOffsetMinutes) =>
+      call<PlayPreviewView>('preview_play_import', {
+        kind,
+        path,
+        utcOffsetMinutes,
+      }),
+    applyPlayImport: (token, exclude, include) =>
+      call<PlayApplyView>('apply_play_import', { token, exclude, include }),
+    undoPlayImport: (undo) => call<void>('undo_play_import', { undo }),
     onFolderDrop: (cb) =>
       getCurrentWebview().onDragDropEvent((event) => {
         if (event.payload.type !== 'drop') return;

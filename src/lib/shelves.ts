@@ -162,6 +162,8 @@ export function seeAllTarget(
         : {};
     case 'recent':
       return { scope: { kind: 'recent' } };
+    case 'continue':
+      return { scope: { kind: 'continue' } };
     default:
       return {};
   }

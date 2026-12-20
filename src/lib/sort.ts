@@ -1,3 +1,5 @@
+import type { CollectionSortField } from '@/ipc/collectionTypes';
+import type { PlayFactsView } from '@/ipc/playerTypes';
 import type { EntryView } from '@/ipc/types';
 
 import { compareVersions } from './versions';
@@ -18,7 +20,13 @@ export type SortKey =
   /** The sheet's year; unknown years stay last both ways. */
   | 'year'
   /** A manual collection's own order (its scope only). */
-  | 'manual';
+  | 'manual'
+  /** Last played (tanda C); never played stays last both ways. */
+  | 'lastPlayed'
+  /** The person's stars; unrated stays last both ways. */
+  | 'rating'
+  /** Not played, played, completed. */
+  | 'status';
 export interface Sort {
   key: SortKey;
   dir: 'asc' | 'desc';
@@ -39,6 +47,31 @@ export interface SortOptions {
   /** Position in the open manual collection (entry id → rank); entries
    * not in it go last in library order. */
   manualOrder?: ReadonlyMap<number, number>;
+  /** The player state of an entry, when known (tanda C). */
+  playOf?: (e: EntryView) => PlayFactsView | undefined;
+}
+
+const STATUS_RANK = { 'not-played': 0, played: 1, completed: 2 } as const;
+
+/** A collection's sort field as a view sort key. */
+export function sortKeyOfField(f: CollectionSortField): SortKey {
+  return f === 'last-played' ? 'lastPlayed' : f;
+}
+
+/** A view sort key as a collection's sort field, when it has one. */
+export function fieldOfSortKey(k: SortKey): CollectionSortField | null {
+  switch (k) {
+    case 'name':
+    case 'system':
+    case 'year':
+    case 'added':
+    case 'manual':
+      return k;
+    case 'lastPlayed':
+      return 'last-played';
+    default:
+      return null;
+  }
 }
 
 export function sortEntries(
@@ -64,16 +97,27 @@ export function sortEntries(
     );
     return keyed.map(([e]) => e);
   }
-  if (sort.key === 'year' || sort.key === 'manual') {
+  if (
+    sort.key === 'year' ||
+    sort.key === 'manual' ||
+    sort.key === 'lastPlayed' ||
+    sort.key === 'rating'
+  ) {
     // Unknown values stay last in both directions.
     const rank = (e: EntryView): number | undefined =>
-      sort.key === 'year' ? opts.yearOf?.(e) : opts.manualOrder?.get(e.id);
+      sort.key === 'year'
+        ? opts.yearOf?.(e)
+        : sort.key === 'lastPlayed'
+          ? opts.playOf?.(e)?.last_played
+          : sort.key === 'rating'
+            ? opts.playOf?.(e)?.rating
+            : opts.manualOrder?.get(e.id);
     const keyed = entries.map((e) => [e, rank(e)] as const);
     keyed.sort(
       ([a, ka], [b, kb]) =>
         (ka === undefined ? 1 : 0) - (kb === undefined ? 1 : 0) ||
         (ka !== undefined && kb !== undefined ? sign * (ka - kb) : 0) ||
-        (sort.key === 'year' ? collator.compare(a.name, b.name) : 0) ||
+        (sort.key !== 'manual' ? collator.compare(a.name, b.name) : 0) ||
         a.id - b.id,
     );
     return keyed.map(([e]) => e);
@@ -95,8 +139,16 @@ export function sortEntries(
         return contentOf(a) - contentOf(b);
       case 'added':
         return (a.added ?? 0) - (b.added ?? 0);
+      case 'status':
+        return (
+          STATUS_RANK[opts.playOf?.(a)?.status ?? 'not-played'] -
+            STATUS_RANK[opts.playOf?.(b)?.status ?? 'not-played'] ||
+          collator.compare(a.name, b.name)
+        );
       case 'year':
       case 'manual':
+      case 'lastPlayed':
+      case 'rating':
         return 0;
       case 'mtime':
       case 'library':

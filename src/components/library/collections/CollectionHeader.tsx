@@ -55,6 +55,10 @@ function useClauseText(view: LibraryView) {
       return `${field} ${op} ${list.format(c.in.map((v) => label(c.field, v)))}`;
     if (c.field === 'year')
       return `${field} ${op} ${c.from ?? '…'}–${c.to ?? '…'}`;
+    if (c.field === 'played')
+      return `${field} ${op} ${t('rules.withinDays', { days: c.withinDays }).toLowerCase()}`;
+    if (c.field === 'rating')
+      return `${field} ${op} ${t('rules.atLeastStars', { count: c.atLeast }).toLowerCase()}`;
     return `${field} ${op} ${t('rules.atLeast').toLowerCase()} ${c.atLeast}`;
   };
 }

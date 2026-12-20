@@ -55,6 +55,17 @@ coverly library collection delete "De bolsillo" --yes         # sin --yes pregun
 coverly library collection undo 42                            # deshace el cambio con ese id
 coverly library collection import --format retroarch ~/Desktop/De\ bolsillo.lpl          # vista previa: no escribe nada
 coverly library collection import --format retroarch ~/Desktop/De\ bolsillo.lpl --apply  # la importa
+coverly library game tag --game GAME_ID --add "Con Ana" --remove "Difícil"   # etiquetas libres; un nombre nuevo crea la etiqueta
+coverly library game state --game GAME_ID --status completed --rating 5 --play-time 12:30 --last-played 2026-12-01
+coverly library game state --game GAME_ID --revert play-time              # vuelve a lo que decía RetroArch o ES-DE
+coverly library game variants --game GAME_ID --set hack,translation      # corrige las etiquetas; --none o --revert
+coverly library tag list                                      # todas las etiquetas y cuántos juegos llevan cada una
+coverly library tag rename "Con Ana" "Con Ana y Leo"          # imprime un id para deshacer
+coverly library tag delete "Difícil" --yes                    # sin --yes pregunta antes
+coverly library tag undo 7
+coverly library play import ~/RetroArch/playlists/logs --from retroarch-logs   # simulación: no escribe nada
+coverly library play import ~/ES-DE/gamelists --from esde --apply              # lo importa; los archivos solo se leen
+coverly library play undo 3
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```

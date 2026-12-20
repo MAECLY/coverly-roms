@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<gameList>
+	<game>
+		<path>./Chrono Trigger (USA).sfc</path>
+		<name>Chrono Trigger</name>
+		<playcount>9</playcount>
+		<lastplayed>20261202T211509</lastplayed>
+	</game>
+	<game>
+		<path>./Super Metroid (Japan, USA) (En,Ja).sfc</path>
+		<name>Super Metroid</name>
+		<playcount>2</playcount>
+		<lastplayed>20261128T090000</lastplayed>
+		<gametime>5400</gametime>
+	</game>
+	<game>
+		<path>./Untouched (USA).sfc</path>
+		<name>Untouched</name>
+	</game>
+</gameList>

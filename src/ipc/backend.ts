@@ -106,6 +106,18 @@ import type {
   ImportTarget,
   ShelfInput,
 } from './collectionTypes';
+import type {
+  PlayApplyView,
+  PlayerField,
+  PlayerFieldMode,
+  PlayerView,
+  PlayImportKind,
+  PlayPreviewView,
+  TagChange,
+  TagView,
+  VariantKey,
+  VariantsView,
+} from './playerTypes';
 
 /** How a collection export writes (K20, Miguel Q3). */
 export interface ExportOptions {
@@ -340,6 +352,45 @@ export interface Backend {
     targets: ImportTarget[],
   ): Promise<CollectionChange>;
   locationCollectionCount(id: string): Promise<number>;
+  // Tags, variants and player state (tanda C §7.1): kept by game id; a
+  // change to a game whose drive is away is refused (`location-offline`).
+  libraryTags(): Promise<TagView[]>;
+  /** An existing name (case folded) returns it with `undo: 0`. */
+  createTag(name: string): Promise<TagChange>;
+  renameTag(id: string, name: string): Promise<TagChange>;
+  deleteTag(id: string): Promise<TagChange>;
+  /** Adds tags by name (new names make new tags) and removes by id, on
+   * every game, as one undoable change. */
+  tagGames(
+    games: string[],
+    add: string[],
+    remove: string[],
+  ): Promise<TagChange>;
+  undoTagChange(undo: number): Promise<TagView[]>;
+  gamePlayer(game: string): Promise<PlayerView>;
+  setPlayerField(
+    game: string,
+    field: PlayerField,
+    value: unknown,
+    mode: PlayerFieldMode,
+  ): Promise<PlayerView>;
+  gameVariants(game: string): Promise<VariantsView>;
+  /** `null` goes back to the sources. */
+  setGameVariants(
+    game: string,
+    variants: VariantKey[] | null,
+  ): Promise<VariantsView>;
+  previewPlayImport(
+    kind: PlayImportKind,
+    path: string,
+    utcOffsetMinutes: number,
+  ): Promise<PlayPreviewView>;
+  applyPlayImport(
+    token: string,
+    exclude: string[],
+    include: string[],
+  ): Promise<PlayApplyView>;
+  undoPlayImport(undo: number): Promise<void>;
   /**
    * A folder dropped from the OS, to open as a library, with where it
    * landed (CSS pixels). Drops over the Extras section or while a dialog

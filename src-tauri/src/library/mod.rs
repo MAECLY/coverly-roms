@@ -8,8 +8,10 @@ pub mod extras;
 pub mod extras_media;
 pub mod identify;
 pub mod open;
+pub mod player;
 pub mod refresh;
 pub mod sheet;
+pub mod tags;
 pub mod view;
 
 use std::collections::BTreeMap;

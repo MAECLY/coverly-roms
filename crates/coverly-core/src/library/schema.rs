@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -211,12 +211,72 @@ INSERT OR IGNORE INTO collections (id, library_id, kind, system_key, name, name_
   SELECT lower(hex(randomblob(16))), id, 'system', 'hidden', '', char(1) || 'hidden', 1, strftime('%s','now'), strftime('%s','now') FROM libraries;
 ";
 
+/// v3 → v4 (tanda C spec §6.1): free tags per game and their undo log,
+/// the variant labels kept per source, the player state per field and
+/// source, and the play-import undo log. Only adds: no v3 row is
+/// rewritten. Every row is keyed by the stable game id, so a rescan keeps
+/// it; it leaves only with its game (a removed location, cascade).
+pub(crate) const SCHEMA_V4: &str = "
+CREATE TABLE IF NOT EXISTS tags (
+  id          TEXT PRIMARY KEY,
+  library_id  TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  name_norm   TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS tags_name ON tags (library_id, name_norm);
+
+CREATE TABLE IF NOT EXISTS game_tags (
+  game_id   TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  tag_id    TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  added_at  INTEGER NOT NULL,
+  PRIMARY KEY (game_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS game_tags_tag ON game_tags (tag_id);
+
+CREATE TABLE IF NOT EXISTS tag_undo (
+  id          INTEGER PRIMARY KEY,
+  library_id  TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  at          INTEGER NOT NULL,
+  op          TEXT NOT NULL,
+  before_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS game_variants (
+  game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  source      TEXT NOT NULL CHECK (source IN ('user','nointro','screenscraper')),
+  value       TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (game_id, source)
+);
+
+CREATE TABLE IF NOT EXISTS game_play (
+  game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  field       TEXT NOT NULL CHECK (field IN ('status','rating','notes','play_time','last_played','play_count')),
+  source      TEXT NOT NULL CHECK (source IN ('user','retroarch','retroarch-history','esde')),
+  value       TEXT,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (game_id, field, source)
+);
+CREATE INDEX IF NOT EXISTS game_play_game ON game_play (game_id);
+
+CREATE TABLE IF NOT EXISTS play_import_undo (
+  id          INTEGER PRIMARY KEY,
+  library_id  TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  at          INTEGER NOT NULL,
+  source      TEXT NOT NULL,
+  before_json TEXT NOT NULL
+);
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
         0 => Some(SCHEMA_V1),
         1 => Some(SCHEMA_V2),
         2 => Some(SCHEMA_V3),
+        3 => Some(SCHEMA_V4),
         _ => None,
     }
 }

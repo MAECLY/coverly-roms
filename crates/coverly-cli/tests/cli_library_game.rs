@@ -223,3 +223,181 @@ fn json_output_matches_sheet_view_keys() {
     assert_eq!(title["origin"], "scan");
     assert_eq!(v["ext_ids"].as_array().unwrap().len(), 7);
 }
+
+// ---- tanda C: tags, player state, variants ----
+
+#[test]
+fn game_tag_add_remove_json() {
+    let f = Fx::new();
+    let out = f
+        .game(
+            "tag",
+            &["--add", "Difícil", "--add", "Con amigos", "--json"],
+        )
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let names: Vec<&str> = v["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Con amigos", "Difícil"]);
+    assert!(v["undo"].as_i64().unwrap() > 0);
+    f.game("tag", &["--remove", "difícil"])
+        .assert()
+        .success()
+        .stdout(contains("tags: Con amigos"));
+    f.game("tag", &["--remove", "Nope"])
+        .assert()
+        .code(2)
+        .stderr(contains("unknown-tag"));
+    f.game("tag", &["--add", "  "])
+        .assert()
+        .code(2)
+        .stderr(contains("bad-tag-name"));
+}
+
+#[test]
+fn game_state_set_clear_revert() {
+    let f = Fx::new();
+    let out = f
+        .game(
+            "state",
+            &[
+                "--status",
+                "completed",
+                "--rating",
+                "4",
+                "--play-time",
+                "12:40",
+                "--last-played",
+                "2026-12-02",
+                "--utc-offset",
+                "+00:00",
+                "--notes",
+                "Final boss left",
+                "--json",
+            ],
+        )
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let field = |name: &str| {
+        v["player"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["field"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(field("status")["value"], "completed");
+    assert_eq!(field("status")["source"], "user");
+    assert_eq!(field("rating")["value"], 4);
+    assert_eq!(field("play_time")["value"], 45_600);
+    assert_eq!(field("last_played")["value"], 1_796_169_600);
+    assert_eq!(field("notes")["value"], "Final boss left");
+    f.game("state", &["--clear", "rating"])
+        .assert()
+        .success()
+        .stdout(contains("rating: (empty)  [edited]"));
+    f.game("state", &["--revert", "rating", "--revert", "play-time"])
+        .assert()
+        .success()
+        .stdout(contains("rating").not())
+        .stdout(contains("status: completed  [edited]"));
+}
+
+#[test]
+fn game_state_bad_values_exit_2() {
+    let f = Fx::new();
+    for args in [
+        &["--rating", "6"][..],
+        &["--rating", "0"],
+        &["--status", "abandoned"],
+        &["--play-time", "12:75"],
+        &["--last-played", "2026-02-30"],
+        &["--last-played", "2026-12-02", "--utc-offset", "+15:00"],
+        &["--clear", "mood"],
+    ] {
+        f.game("state", args)
+            .assert()
+            .code(2)
+            .stderr(contains("bad-play-value"));
+    }
+    let v = f.json();
+    let status = v["player"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["field"] == "status")
+        .unwrap()
+        .clone();
+    assert_eq!(status["value"], "not-played", "nothing written");
+}
+
+#[test]
+fn game_variants_set_none_revert() {
+    let f = Fx::new();
+    f.game("variants", &[])
+        .assert()
+        .success()
+        .stdout(contains("variants: (none)  [file name]"));
+    f.game("variants", &["--set", "hack,translation"])
+        .assert()
+        .success()
+        .stdout(contains("variants: translation, hack  [edited]"));
+    f.game("variants", &["--none"])
+        .assert()
+        .success()
+        .stdout(contains("variants: (none)  [edited]"));
+    f.game("variants", &["--set", "retail"])
+        .assert()
+        .code(2)
+        .stderr(contains("bad-variant"));
+    f.game("variants", &["--revert"])
+        .assert()
+        .success()
+        .stdout(contains("[file name]"));
+}
+
+#[test]
+fn tanda_c_offline_exit_2() {
+    let f = Fx::new();
+    let id = f.json()["game_id"].as_str().unwrap().to_string();
+    fs::rename(f.base.join("ROMS"), f.base.join("away")).unwrap();
+    for args in [
+        &["tag", "--add", "X"][..],
+        &["state", "--rating", "3"],
+        &["variants", "--none"],
+    ] {
+        f.library(&["game", args[0], "--game", &id])
+            .args(&args[1..])
+            .assert()
+            .code(2)
+            .stderr(contains("location-offline"));
+    }
+    f.library(&["game", "state", "--game", &id])
+        .assert()
+        .success();
+}
+
+#[test]
+fn show_has_new_blocks() {
+    let f = Fx::new();
+    f.game("tag", &["--add", "Difícil"]).assert().success();
+    f.game("show", &[])
+        .assert()
+        .success()
+        .stdout(contains("tags: Difícil"))
+        .stdout(contains("variants: (none)  [file name]"))
+        .stdout(contains("player:\n  status: not-played"));
+    let v = f.json();
+    assert_eq!(v["tags"][0]["name"], "Difícil");
+    assert_eq!(v["variants"]["source"], "scan");
+    assert!(v["player"].is_array());
+}

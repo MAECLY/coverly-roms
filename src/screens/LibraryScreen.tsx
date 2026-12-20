@@ -58,10 +58,12 @@ import {
   useCollectionsStore,
   useCollectionsSync,
 } from '@/stores/collectionsStore';
+import { useTagsSync } from '@/stores/tagsStore';
 import { CollectionHeader } from '@/components/library/collections/CollectionHeader';
 import { CollectionsGrid } from '@/components/library/collections/CollectionsGrid';
 import { useManualReorder } from '@/components/library/collections/useManualReorder';
 import { CollectionsDialogs } from '@/components/library/collections/CollectionsDialogs';
+import { LibraryPlayDialogs } from '@/components/library/player/LibraryPlayDialogs';
 import { CollectionsSurface } from '@/components/library/collections/CollectionsSurface';
 import { CollectionMarksContext } from '@/components/library/collections/marks';
 import { useMarks } from '@/components/library/collections/useMarks';
@@ -98,6 +100,7 @@ export function LibraryScreen() {
   const showHidden = useCollectionsStore((s) => s.showHidden);
   const marks = useMarks(view, byEntry, membership);
   useCollectionsSync(view);
+  useTagsSync(view?.library?.id ?? null);
   const scope = useViewStore((s) => s.scope);
   // «Complementos sin juego base» is a list, whatever the view mode (D13).
   const orphansOpen = scope.kind === 'orphans' && orphans.length > 0;
@@ -552,6 +555,7 @@ export function LibraryScreen() {
           )}
         </div>
         {view.library && <CollectionsDialogs view={view} games={games} />}
+        {view.library && <LibraryPlayDialogs />}
       </CollectionMarksContext.Provider>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}

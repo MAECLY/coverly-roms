@@ -91,6 +91,12 @@ export const ERROR_CODES = [
   'undo-expired',
   'bad-shelf',
   'forbidden-dir',
+  'bad-tag-name',
+  'tag-exists',
+  'unknown-tag',
+  'too-many-tags',
+  'bad-play-value',
+  'bad-variant',
   'unknown',
 ] as const;
 

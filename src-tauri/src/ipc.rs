@@ -2294,3 +2294,121 @@ pub async fn apply_collection_import(
 pub async fn location_collection_count(app: AppHandle, id: String) -> Result<usize, IpcError> {
     blocking(move || app.state::<AppState>().location_collection_count(&id)).await
 }
+
+// ------------------------------------------- tags, player state (tanda C)
+
+use crate::library::player::{PlayApplyView, PlayPreviewView, PlayerView, VariantsView};
+use crate::library::tags::{TagChange, TagView};
+
+/// Every tag, by name.
+#[tauri::command]
+pub async fn library_tags(app: AppHandle) -> Result<Vec<TagView>, IpcError> {
+    blocking(move || app.state::<AppState>().library_tags()).await
+}
+
+#[tauri::command]
+pub async fn create_tag(app: AppHandle, name: String) -> Result<TagChange, IpcError> {
+    blocking(move || app.state::<AppState>().create_tag(&name)).await
+}
+
+#[tauri::command]
+pub async fn rename_tag(app: AppHandle, id: String, name: String) -> Result<TagChange, IpcError> {
+    blocking(move || app.state::<AppState>().rename_tag(&id, &name)).await
+}
+
+#[tauri::command]
+pub async fn delete_tag(app: AppHandle, id: String) -> Result<TagChange, IpcError> {
+    blocking(move || app.state::<AppState>().delete_tag(&id)).await
+}
+
+/// Adds tags by name and removes tags by id on every game, as one change.
+#[tauri::command]
+pub async fn tag_games(
+    app: AppHandle,
+    games: Vec<String>,
+    add: Vec<String>,
+    remove: Vec<String>,
+) -> Result<TagChange, IpcError> {
+    blocking(move || app.state::<AppState>().tag_games(&games, &add, &remove)).await
+}
+
+#[tauri::command]
+pub async fn undo_tag_change(app: AppHandle, undo: i64) -> Result<Vec<TagView>, IpcError> {
+    blocking(move || app.state::<AppState>().undo_tag_change(undo)).await
+}
+
+/// A game's player state with each field's source.
+#[tauri::command]
+pub async fn game_player(app: AppHandle, game: String) -> Result<PlayerView, IpcError> {
+    blocking(move || app.state::<AppState>().game_player(&game)).await
+}
+
+/// `mode`: `set` (with `value`), `clear` or `revert`.
+#[tauri::command]
+pub async fn set_player_field(
+    app: AppHandle,
+    game: String,
+    field: String,
+    value: Option<serde_json::Value>,
+    mode: String,
+) -> Result<PlayerView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_player_field(&game, &field, value.as_ref(), &mode)
+    })
+    .await
+}
+
+/// A game's variant labels with their source.
+#[tauri::command]
+pub async fn game_variants(app: AppHandle, game: String) -> Result<VariantsView, IpcError> {
+    blocking(move || app.state::<AppState>().game_variants(&game)).await
+}
+
+/// The person's variant list; `null` goes back to the sources.
+#[tauri::command]
+pub async fn set_game_variants(
+    app: AppHandle,
+    game: String,
+    variants: Option<Vec<String>>,
+) -> Result<VariantsView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_game_variants(&game, variants.as_deref())
+    })
+    .await
+}
+
+/// Reads play data from RetroArch or ES-DE and matches it; writes nothing.
+#[tauri::command]
+pub async fn preview_play_import(
+    app: AppHandle,
+    kind: String,
+    path: String,
+    utc_offset_minutes: i32,
+) -> Result<PlayPreviewView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .preview_play_import(&kind, &path, utc_offset_minutes)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apply_play_import(
+    app: AppHandle,
+    token: String,
+    exclude: Vec<String>,
+    include: Vec<String>,
+) -> Result<PlayApplyView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .apply_play_import(&token, &exclude, &include)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn undo_play_import(app: AppHandle, undo: i64) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().undo_play_import(undo)).await
+}

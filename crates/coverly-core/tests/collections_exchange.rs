@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use coverly_core::library::collections::exchange::{
@@ -174,7 +174,12 @@ fn json_has_ids_hashes_and_rule() {
         .unwrap();
     let systems = SystemDb::builtin();
     let games = f.db.export_games(&c.members, &roots(&f), &systems).unwrap();
-    let text = write_json(("lib", "Mi biblioteca"), &[(c, games), (s, vec![])], 42);
+    let text = write_json(
+        ("lib", "Mi biblioteca"),
+        &[(c, games), (s, vec![])],
+        &HashMap::new(),
+        42,
+    );
     let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(doc["format"], "coverly-collections");
     assert_eq!(doc["version"], 1);
@@ -186,6 +191,67 @@ fn json_has_ids_hashes_and_rule() {
     assert_eq!(g["path"], "SFC/Chrono Trigger (USA).sfc");
     assert_eq!(doc["collections"][0]["icon"], "trophy");
     assert_eq!(doc["collections"][1]["rule"]["all"][0]["field"], "system");
+}
+
+#[test]
+fn json_tag_rules_travel_by_name() {
+    let mut f = fx();
+    let (tag, _) = f.db.create_tag("Con Ana", 1).unwrap();
+    let rule = format!(r#"{{"v":1,"all":[{{"field":"tag","in":["{}"]}}]}}"#, tag.id);
+    let (s, _) =
+        f.db.create_collection(
+            NewCollection {
+                name: "Con Ana".into(),
+                kind: Some(CollectionKind::Smart),
+                rule_json: Some(rule.clone()),
+                ..NewCollection::default()
+            },
+            1,
+        )
+        .unwrap();
+    let names = f.db.tag_name_map().unwrap();
+    let text = write_json(("lib", "L"), &[(s, vec![])], &names, 2);
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(doc["collections"][0]["tag_names"][&tag.id], "Con Ana");
+    let file = f.tmp.path().join("c.json");
+    std::fs::write(&file, &text).unwrap();
+    let lists = read_import(&file, ImportFormat::Json, &SystemDb::builtin(), &esde()).unwrap();
+    assert_eq!(
+        lists[0].tag_names.get(&tag.id).map(String::as_str),
+        Some("Con Ana")
+    );
+    // Same library: the id is kept.
+    let same =
+        f.db.localize_rule_tags(
+            lists[0].rule_json.as_deref().unwrap(),
+            &lists[0].tag_names,
+            3,
+        )
+        .unwrap();
+    assert!(same.contains(&tag.id));
+    // The tag was deleted and the file is imported again: found by name
+    // (a new tag), not left pointing at an id that no longer exists.
+    f.db.delete_tag(&tag.id, 4).unwrap();
+    let again =
+        f.db.localize_rule_tags(
+            lists[0].rule_json.as_deref().unwrap(),
+            &lists[0].tag_names,
+            5,
+        )
+        .unwrap();
+    let made = f.db.tag_by_name("con ana").unwrap().expect("tag recreated");
+    assert_ne!(made.id, tag.id);
+    assert!(again.contains(&made.id) && !again.contains(&tag.id));
+    // A tag of that name already there is reused, whatever its case.
+    let reused =
+        f.db.localize_rule_tags(
+            lists[0].rule_json.as_deref().unwrap(),
+            &lists[0].tag_names,
+            6,
+        )
+        .unwrap();
+    assert_eq!(reused, again);
+    assert_eq!(f.db.tags().unwrap().len(), 1);
 }
 
 #[test]
@@ -318,7 +384,7 @@ fn offline_games_skipped_in_esde_and_lpl_kept_in_json() {
     let (_, counts) = write_lpl(&games, &systems, None);
     assert_eq!((counts.games, counts.skipped_offline), (1, 1));
     let c = f.db.system_collection(SystemKey::Favorites).unwrap();
-    let text = write_json(("l", "L"), &[(c, games)], 1);
+    let text = write_json(("l", "L"), &[(c, games)], &HashMap::new(), 1);
     assert!(text.contains("Offline One"));
 }
 

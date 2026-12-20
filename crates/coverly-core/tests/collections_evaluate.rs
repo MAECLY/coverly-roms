@@ -271,3 +271,68 @@ fn hidden_collection_lists_hidden() {
         vec![chrono]
     );
 }
+
+#[test]
+fn last_played_sort_never_played_last() {
+    let mut f = fx();
+    let chrono = id(&f, 0, "SFC/Chrono Trigger (USA).sfc");
+    let metroid = id(&f, 0, "SFC/Super Metroid (Japan).sfc");
+    let fusion = id(&f, 0, "GBA/Metroid Fusion (Europe).gba");
+    let (c, _) =
+        f.db.create_collection(
+            NewCollection {
+                name: "M".into(),
+                games: vec![metroid.clone(), chrono.clone(), fusion.clone()],
+                ..NewCollection::default()
+            },
+            1,
+        )
+        .unwrap();
+    let mut facts = BTreeMap::new();
+    let played = |t: i64| GameFacts {
+        play: Some(coverly_core::library::collections::PlayFacts {
+            status: "played".into(),
+            last_played: Some(t),
+            ..Default::default()
+        }),
+        ..GameFacts::default()
+    };
+    facts.insert(chrono.clone(), played(200));
+    facts.insert(fusion.clone(), played(100));
+    let roots = f.db.roots(&f.fake).unwrap();
+    for (dir, want) in [
+        (
+            SortDir::Desc,
+            vec![chrono.clone(), fusion.clone(), metroid.clone()],
+        ),
+        (
+            SortDir::Asc,
+            vec![fusion.clone(), chrono.clone(), metroid.clone()],
+        ),
+    ] {
+        f.db.update_collection(
+            &c.id,
+            CollectionPatch {
+                sort: Some(CollectionSort {
+                    field: SortField::LastPlayed,
+                    dir,
+                }),
+                ..CollectionPatch::default()
+            },
+            2,
+        )
+        .unwrap();
+        let c = f.db.collection(&c.id).unwrap();
+        let ctx = EvalCtx {
+            roots: &roots,
+            facts: &facts,
+            art: &no_art,
+            include_hidden: false,
+        };
+        assert_eq!(
+            members_of(&f.db, &c, &ctx).unwrap().members,
+            want,
+            "{dir:?}"
+        );
+    }
+}

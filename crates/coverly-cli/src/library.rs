@@ -85,6 +85,14 @@ enum LibraryCommand {
     /// export and import (smart ones included).
     #[command(subcommand, alias = "collections")]
     Collection(crate::library_collection::CollectionCommand),
+    /// Free tags: list, rename, delete and undo (tag games with `game
+    /// tag`).
+    #[command(subcommand, alias = "tags")]
+    Tag(crate::library_tag::TagCommand),
+    /// Play data from RetroArch or ES-DE: import (dry run unless --apply)
+    /// and undo.
+    #[command(subcommand)]
+    Play(crate::library_play::PlayCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -315,6 +323,8 @@ pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
         LibraryCommand::Import(a) => import_cmd(&dir, a),
         LibraryCommand::Game(c) => crate::library_game::run(&dir, c),
         LibraryCommand::Collection(c) => crate::library_collection::run(&dir, c),
+        LibraryCommand::Tag(c) => crate::library_tag::run(&dir, c),
+        LibraryCommand::Play(c) => crate::library_play::run(&dir, c),
     }
 }
 

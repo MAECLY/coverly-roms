@@ -1,4 +1,11 @@
-import { MoreHorizontal, Plus, Sparkles, Upload } from 'lucide-react';
+import {
+  Clock,
+  MoreHorizontal,
+  Plus,
+  Sparkles,
+  Tags,
+  Upload,
+} from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, type JSX } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -18,6 +25,8 @@ import {
   type Membership,
 } from '@/stores/collectionsStore';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
+import { usePlayImportStore } from '@/stores/playImportStore';
+import { useTagsStore } from '@/stores/tagsStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { CollectionTile } from './CollectionTile';
@@ -101,6 +110,18 @@ export function CollectionsGrid({
               <DropdownMenuItem onSelect={() => open({ kind: 'import' })}>
                 <Upload aria-hidden />
                 {t('collections.import')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => usePlayImportStore.getState().open()}
+              >
+                <Clock aria-hidden />
+                {t('playImport.open')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => useTagsStore.getState().openManager()}
+              >
+                <Tags aria-hidden />
+                {t('tags.manage')}
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={own.length === 0}

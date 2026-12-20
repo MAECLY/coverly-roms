@@ -3658,6 +3658,7 @@ fn collections_samples() -> Value {
                 year: Some(1995),
                 players_max: Some(1),
                 languages: vec!["en".into(), "ja".into()],
+                ..GameFacts::default()
             },
         ),
         ("g-2".to_string(), GameFacts::default()),
@@ -3751,6 +3752,194 @@ fn collections_samples() -> Value {
     })
 }
 
+/// Tags, player state, variants and play import (tanda C spec §7.2).
+fn player_samples() -> Value {
+    use coverly_core::library::collections::exchange::MatchMethod;
+    use coverly_core::library::collections::{GameFacts, PlayFacts};
+    use coverly_core::library::play::{PlayField, PlaySource};
+    use coverly_core::library::variants::{Variant, VariantSource};
+    use coverly_roms_lib::library::player::{
+        PlayApplyView, PlayItemView, PlayOtherView, PlayPreviewView, PlayerFieldView, PlayerView,
+        VariantOtherView, VariantsView,
+    };
+    use coverly_roms_lib::library::tags::{TagChange, TagView};
+    let tags = vec![
+        TagView {
+            id: "t-1".into(),
+            name: "Con amigos".into(),
+        },
+        TagView {
+            id: "t-2".into(),
+            name: "Difícil".into(),
+        },
+    ];
+    let facts: std::collections::BTreeMap<String, GameFacts> = [(
+        "g-1".to_string(),
+        GameFacts {
+            genres: vec!["RPG".into()],
+            tags: vec!["t-2".into()],
+            variants: vec!["translation".into()],
+            play: Some(PlayFacts {
+                status: "completed".into(),
+                rating: Some(5),
+                last_played: Some(1_796_242_509),
+                play_time: Some(45_600),
+                play_count: Some(9),
+            }),
+            ..GameFacts::default()
+        },
+    )]
+    .into_iter()
+    .collect();
+    let field = |field, value: Value, source, others| PlayerFieldView {
+        field,
+        value,
+        source,
+        others,
+    };
+    let player = PlayerView {
+        fields: vec![
+            field(
+                PlayField::Status,
+                json!("completed"),
+                Some(PlaySource::User),
+                vec![PlayOtherView {
+                    source: PlaySource::Esde,
+                    value: json!("played"),
+                }],
+            ),
+            field(PlayField::Rating, json!(5), Some(PlaySource::User), vec![]),
+            field(PlayField::Notes, Value::Null, None, vec![]),
+            field(
+                PlayField::PlayTime,
+                json!(45_600),
+                Some(PlaySource::Retroarch),
+                vec![PlayOtherView {
+                    source: PlaySource::Esde,
+                    value: json!(5_400),
+                }],
+            ),
+            field(
+                PlayField::LastPlayed,
+                json!(1_796_242_509),
+                Some(PlaySource::Esde),
+                vec![],
+            ),
+            field(
+                PlayField::PlayCount,
+                Value::Null,
+                Some(PlaySource::User),
+                vec![],
+            ),
+        ],
+        editable: true,
+        offline_volume: None,
+    };
+    let offline_player = PlayerView {
+        fields: vec![field(PlayField::Status, json!("not-played"), None, vec![])],
+        editable: false,
+        offline_volume: Some("TinyExt".into()),
+    };
+    let variants = VariantsView {
+        variants: vec![],
+        source: VariantSource::User,
+        others: vec![VariantOtherView {
+            source: VariantSource::Scan,
+            variants: vec![Variant::Hack, Variant::NotGame],
+        }],
+    };
+    let preview = PlayPreviewView {
+        token: "play-1-0000abcd".into(),
+        items: vec![
+            PlayItemView {
+                label: "Chrono Trigger".into(),
+                path: Some("./Chrono Trigger (USA).sfc".into()),
+                game_id: Some("g-1".into()),
+                title: Some("Chrono Trigger (USA)".into()),
+                method: Some(MatchMethod::Path),
+                ticked: true,
+                offline: false,
+                play_time: None,
+                last_played: Some(1_796_242_509),
+                play_count: Some(9),
+                history_rank: None,
+            },
+            PlayItemView {
+                label: "Metroid Fusion (Europe)".into(),
+                path: None,
+                game_id: Some("g-3".into()),
+                title: Some("Metroid Fusion (Europe)".into()),
+                method: Some(MatchMethod::Name),
+                ticked: false,
+                offline: true,
+                play_time: Some(3_600),
+                last_played: None,
+                play_count: None,
+                history_rank: Some(1),
+            },
+            PlayItemView {
+                label: "Untouched".into(),
+                path: Some("./Untouched (USA).sfc".into()),
+                game_id: None,
+                title: None,
+                method: None,
+                ticked: false,
+                offline: false,
+                play_time: None,
+                last_played: None,
+                play_count: Some(1),
+                history_rank: None,
+            },
+        ],
+        skipped: 2,
+        offline: 1,
+        local_time_note: true,
+    };
+    json!({
+        "tag_list": tags.clone(),
+        "tag_change": TagChange { tags, undo: 4 },
+        "game_facts_c": facts,
+        "player_view": player,
+        "player_view_offline": offline_player,
+        "variants_view": variants,
+        "play_preview": preview,
+        "play_apply": PlayApplyView { applied: 12, offline_skipped: 1, undo: 3 },
+        "player_errors": [
+            IpcError::BadTagName,
+            IpcError::TagExists,
+            IpcError::UnknownTag,
+            IpcError::TooManyTags,
+            IpcError::BadPlayValue,
+            IpcError::BadVariant,
+        ],
+    })
+}
+
+#[test]
+fn player_views_match_the_shared_sample() {
+    let expected: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
+    let actual = player_samples();
+    for (key, value) in actual.as_object().unwrap() {
+        assert_eq!(
+            value,
+            &expected[key.as_str()],
+            "sample `{key}`:\n{}",
+            serde_json::to_string_pretty(value).unwrap()
+        );
+    }
+}
+
+/// Prints the tanda C samples (run with `--ignored --nocapture`).
+#[test]
+#[ignore]
+fn print_player_samples() {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&player_samples()).unwrap()
+    );
+}
+
 #[test]
 fn collection_views_match_the_shared_sample() {
     let expected: Value =
@@ -3798,4 +3987,33 @@ fn rust_reads_the_shared_collection_requests() {
     assert_eq!(targets[1].into.as_deref(), Some("c-rpg"));
     let opts: ExportOptions = serde_json::from_value(req["export_options"].clone()).unwrap();
     assert_eq!(opts.rom_path.as_deref(), Some("/userdata/roms"));
+}
+
+/// The tanda C requests have the shapes the commands take.
+#[test]
+fn rust_reads_the_shared_player_requests() {
+    let req: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
+    let tag = &req["tag_games"];
+    assert!(tag["games"].is_array() && tag["add"].is_array() && tag["remove"].is_array());
+    let set = &req["player_field_set"];
+    let field = coverly_core::library::play::PlayField::parse(set["field"].as_str().unwrap())
+        .expect("a known field");
+    assert!(coverly_core::library::play::PlayValue::from_json(field, &set["value"]).is_some());
+    assert_eq!(set["mode"], "set");
+    assert!(req["player_field_clear"]["value"].is_null());
+    for k in req["game_variants_set"]["variants"].as_array().unwrap() {
+        assert!(coverly_core::library::variants::Variant::parse(k.as_str().unwrap()).is_some());
+    }
+    assert!(req["game_variants_revert"]["variants"].is_null());
+    let preview = &req["play_import_preview"];
+    assert!(coverly_core::library::play::import::PlayImportKind::parse(
+        preview["kind"].as_str().unwrap()
+    )
+    .is_some());
+    let minutes = preview["utc_offset_minutes"].as_i64().unwrap();
+    assert!((-840..=840).contains(&minutes));
+    let apply = &req["play_import_apply"];
+    assert!(apply["token"].is_string() && apply["exclude"].is_array());
+    assert!(apply["include"].is_array());
 }

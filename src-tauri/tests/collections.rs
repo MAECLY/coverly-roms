@@ -135,7 +135,12 @@ fn create_add_undo_roundtrip() {
     let metroid = game_id(&view, "Super Metroid (Japan)");
     let start = st.library_collections().unwrap();
     assert_eq!(start.collections.len(), 2, "Favorites and Hidden");
-    assert_eq!(start.shelves.len(), 3, "the built-in shelves");
+    assert_eq!(
+        start.shelves.len(),
+        4,
+        "the built-in shelves, «Seguir jugando» first"
+    );
+    assert_eq!(start.shelves[0].key, "continue");
     let made = st
         .create_collection(
             "RPG pendientes",

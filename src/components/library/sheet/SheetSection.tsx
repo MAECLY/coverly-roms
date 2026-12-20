@@ -8,9 +8,11 @@ import { useT } from '@/i18n/useT';
 import { errorKey } from '@/ipc/errors';
 import type { LocationView } from '@/ipc/types';
 import { panelFields } from '@/lib/sheet';
+import { useLibraryStore } from '@/stores/libraryStore';
 import { useSheetStore } from '@/stores/sheetStore';
 import { useViewStore } from '@/stores/viewStore';
 
+import { GameLibraryBlock } from '../player/GameLibraryBlock';
 import { SheetField } from './SheetField';
 import { SheetNotes } from './SheetNotes';
 import { useGameSheet } from './useGameSheet';
@@ -53,6 +55,9 @@ export function SheetSection({
   const { sheet, loading, busy, error } = useGameSheet(generation, entryId);
   const store = useSheetStore.getState;
   const openFull = useViewStore((s) => s.openFullSheet);
+  const view = useLibraryStore((s) => s.view);
+  const entry =
+    view?.generation === generation ? view.entries[entryId] : undefined;
   const editable = !away && (sheet?.editable ?? false);
   const locale = useContext(LocaleContext);
   const rows = sheet ? panelFields(sheet.fields, locale.slice(0, 2)) : [];
@@ -115,6 +120,7 @@ export function SheetSection({
           ))}
         </dl>
       )}
+      {view && entry && <GameLibraryBlock view={view} entry={entry} />}
       {error && (
         <Alert variant="danger" className="mb-2">
           {t(errorKey(error.code), { detail: error.detail ?? '' })}

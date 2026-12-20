@@ -399,6 +399,18 @@ impl Cache {
         )
     }
 
+    /// Whether `game` of `dat` is marked as a BIOS (`isbios "yes"` or a
+    /// `[BIOS]` name): a «not a game» variant (tanda C C5). An unknown game
+    /// is not.
+    pub fn dat_game_is_bios(&self, dat: &str, game: &str) -> Result<bool, CacheError> {
+        let n: i64 = self.conn().query_row(
+            "SELECT COALESCE(MAX(isbios), 0) FROM dat_roms WHERE dat = ?1 AND game = ?2",
+            params![dat, game],
+            |r| r.get(0),
+        )?;
+        Ok(n != 0)
+    }
+
     /// The GameTDB sheet facts of `game` in `dat`, when it has some.
     pub fn dat_game_meta(&self, dat: &str, game: &str) -> Result<Option<DatGameMeta>, CacheError> {
         let json: Option<String> = self

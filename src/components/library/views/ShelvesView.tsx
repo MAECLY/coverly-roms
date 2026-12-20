@@ -124,6 +124,8 @@ export interface ShelfExtras {
   empty(section: Section): string;
   /** Alt+↑/↓ on the grid: move the active shelf. */
   onMove?(index: number, dir: -1 | 1): void;
+  /** A line on a tile's art (the time since a game was last played). */
+  caption?(section: Section, entry: EntryView): string | undefined;
 }
 
 export type ShelvesViewProps = ViewProps & {
@@ -334,6 +336,7 @@ function Shelf({
                   game !== undefined && hasFreshChild(game, content?.fresh)
                 }
                 shelf={{ mode: addons, fan }}
+                caption={extras?.caption?.(section, entry)}
               />
             );
           })}

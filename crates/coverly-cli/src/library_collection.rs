@@ -681,6 +681,7 @@ fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
         .cloned()
         .unwrap_or_default();
     let esde = esde_profile();
+    let tag_names = db.tag_name_map().map_err(failure)?;
     let report = export_files(
         &items,
         &ExportTarget {
@@ -692,6 +693,7 @@ fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
             dest: &args.out,
             rom_path: args.rom_path.as_deref(),
             library: (&lib.id, &lib.name),
+            tag_names: &tag_names,
             esde_overrides: &overrides,
             esde: &esde,
             systems: &systems,
@@ -791,6 +793,7 @@ fn import(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         matched: Vec<MatchedItem>,
         kind: CollectionKind,
         rule_json: Option<String>,
+        tag_names: std::collections::BTreeMap<String, String>,
         system_key: Option<SystemKey>,
         skipped: usize,
     }
@@ -825,6 +828,7 @@ fn import(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
             matched,
             kind: list.kind,
             rule_json: list.rule_json.clone(),
+            tag_names: list.tag_names.clone(),
             system_key: list.system_key,
             skipped: list.skipped,
         });
@@ -921,6 +925,13 @@ fn import(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
             (None, Some(k)) => db.system_collection(k).map_err(failure)?.id,
             (None, None) => {
                 let smart = p.kind == CollectionKind::Smart && p.rule_json.is_some();
+                let rule_json = match (&p.rule_json, smart) {
+                    (Some(r), true) => Some(
+                        db.localize_rule_tags(r, &p.tag_names, now)
+                            .map_err(failure)?,
+                    ),
+                    _ => None,
+                };
                 let (c, _) = db
                     .create_collection(
                         NewCollection {
@@ -930,7 +941,7 @@ fn import(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
                             } else {
                                 CollectionKind::Manual
                             }),
-                            rule_json: if smart { p.rule_json.clone() } else { None },
+                            rule_json,
                             ..NewCollection::default()
                         },
                         now,

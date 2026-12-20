@@ -385,6 +385,7 @@ describe('removing a location (tanda 3.3 Q-K4)', () => {
     await userEvent.click(remove.at(-1)!);
     const alert = await screen.findByRole('alertdialog');
     expect(alert).toHaveTextContent('Sus juegos saldrán de 2 colecciones');
+    expect(alert).toHaveTextContent(/no se puede deshacer/);
     await userEvent.click(
       within(alert).getByRole('button', { name: 'Quitar' }),
     );
@@ -394,6 +395,31 @@ describe('removing a location (tanda 3.3 Q-K4)', () => {
           .getState()
           .home!.roots.some((r) => r.path === '/Volumes/Spare/ROMs'),
       ).toBe(false),
+    );
+  });
+
+  it('removal_asks_even_without_collections', async () => {
+    renderApp();
+    await useMyLibraryStore.getState().load();
+    await act(async () => {
+      await useMyLibraryStore.getState().addLocation('/Volumes/Spare/ROMs');
+    });
+    vi.spyOn(backend, 'locationCollectionCount').mockResolvedValue(0);
+    const remove = await screen.findAllByRole('button', {
+      name: /^Quitar de la biblioteca/,
+    });
+    await userEvent.click(remove.at(-1)!);
+    const alert = await screen.findByRole('alertdialog');
+    // Tags, player state and sheet edits go with it: always said.
+    expect(alert).toHaveTextContent(/etiquetas, valoraciones, notas/);
+    expect(alert).not.toHaveTextContent(/colecci/);
+    expect(
+      useMyLibraryStore
+        .getState()
+        .home!.roots.some((r) => r.path === '/Volumes/Spare/ROMs'),
+    ).toBe(true);
+    await userEvent.click(
+      within(alert).getByRole('button', { name: 'Cancelar' }),
     );
   });
 

@@ -400,5 +400,40 @@
   ],
   "export_options": {
     "rom_path": "/userdata/roms"
+  },
+  "tag_games": {
+    "games": ["g-1", "g-2"],
+    "add": ["Difícil", "Con amigos"],
+    "remove": ["t-1"]
+  },
+  "player_field_set": {
+    "game": "g-1",
+    "field": "play_time",
+    "value": 45600,
+    "mode": "set"
+  },
+  "player_field_clear": {
+    "game": "g-1",
+    "field": "rating",
+    "value": null,
+    "mode": "clear"
+  },
+  "game_variants_set": {
+    "game": "g-1",
+    "variants": ["hack", "translation"]
+  },
+  "game_variants_revert": {
+    "game": "g-1",
+    "variants": null
+  },
+  "play_import_preview": {
+    "kind": "retroarch-logs",
+    "path": "/Users/me/RetroArch/playlists/logs",
+    "utc_offset_minutes": 60
+  },
+  "play_import_apply": {
+    "token": "play-1-0000abcd",
+    "exclude": ["g-2"],
+    "include": ["g-3"]
   }
 }

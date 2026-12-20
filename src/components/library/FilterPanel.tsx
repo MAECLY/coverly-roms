@@ -21,7 +21,9 @@ import {
   type Facets,
 } from '@/lib/filters';
 import { filtersToRule } from '@/lib/collectionRule';
+import { PLAY_STATUSES, VARIANTS } from '@/ipc/playerTypes';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
+import { useTagsStore } from '@/stores/tagsStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { multiLocation, viewOffline } from '@/lib/locations';
 import { Star, Unplug } from 'lucide-react';
@@ -167,6 +169,28 @@ export function FilterPanel({
   const setDates = useFilterStore((s) => s.setDates);
   const setSizes = useFilterStore((s) => s.setSizes);
   const clear = useFilterStore((s) => s.clear);
+  const toggleTag = useFilterStore((s) => s.toggleTag);
+  const toggleVariant = useFilterStore((s) => s.toggleVariant);
+  const setHideVariants = useFilterStore((s) => s.setHideVariants);
+  const toggleStatus = useFilterStore((s) => s.toggleStatus);
+  const tags = useTagsStore((s) => s.tags);
+  const [tagQuery, setTagQuery] = useState('');
+  const library = view.library !== null && view.library !== undefined;
+  const tq = tagQuery.trim().toLowerCase();
+  const shownTags = useMemo(
+    () =>
+      [...tags]
+        .sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+        )
+        .filter((x) => tq === '' || x.name.toLowerCase().includes(tq)),
+    [tags, tq],
+  );
+  // A label shows when a game has it, or when it is chosen (so it can be
+  // taken off again).
+  const variants = VARIANTS.filter(
+    (v) => (facets.variants?.get(v) ?? 0) > 0 || (f.variants ?? []).includes(v),
+  );
   const exts = useMemo(
     () => [...new Set(view.entries.map((e) => e.ext))].sort(),
     [view.entries],
@@ -262,6 +286,105 @@ export function FilterPanel({
                 />
               );
             })}
+          </Group>
+        )}
+        {library && (
+          <Group legend={t('filters.tags')}>
+            {tags.length > 8 && (
+              <Input
+                size="sm"
+                name="tag-search"
+                value={tagQuery}
+                placeholder={t('tags.search')}
+                aria-label={t('tags.search')}
+                onChange={(e) => setTagQuery(e.target.value)}
+              />
+            )}
+            {tags.length === 0 && (
+              <p className="m-0 max-w-48 pl-2 text-caption text-cr-text-secondary">
+                {t('tags.empty')}
+              </p>
+            )}
+            {shownTags.map((tag) => (
+              <Option
+                key={tag.id}
+                id={id('tag', tag.id)}
+                control={
+                  <Checkbox
+                    id={id('tag', tag.id)}
+                    name="tag"
+                    value={tag.id}
+                    checked={(f.tags ?? []).includes(tag.id)}
+                    onCheckedChange={() => toggleTag(tag.id)}
+                  />
+                }
+                label={tag.name}
+                count={n.format(facets.tags?.get(tag.id) ?? 0)}
+              />
+            ))}
+            <button
+              type="button"
+              className="filter-link"
+              onClick={() => useTagsStore.getState().openManager()}
+            >
+              {t('tags.manage')}
+            </button>
+          </Group>
+        )}
+        {library && (
+          <Group legend={t('filters.variants')}>
+            <Option
+              id={id('variant', 'hide')}
+              control={
+                <Checkbox
+                  id={id('variant', 'hide')}
+                  name="hide-variants"
+                  checked={f.hideVariants === true}
+                  onCheckedChange={(on) => setHideVariants(on === true)}
+                />
+              }
+              label={t('variants.hideAll')}
+              count={n.format(facets.plain ?? 0)}
+            />
+            {variants.map((v) => (
+              <Option
+                key={v}
+                id={id('variant', v)}
+                control={
+                  <Checkbox
+                    id={id('variant', v)}
+                    name="variant"
+                    value={v}
+                    disabled={f.hideVariants === true}
+                    checked={(f.variants ?? []).includes(v)}
+                    onCheckedChange={() => toggleVariant(v)}
+                  />
+                }
+                label={t(`variants.${v}`)}
+                count={n.format(facets.variants?.get(v) ?? 0)}
+              />
+            ))}
+          </Group>
+        )}
+        {library && (
+          <Group legend={t('filters.status')}>
+            {PLAY_STATUSES.map((st) => (
+              <Option
+                key={st}
+                id={id('status', st)}
+                control={
+                  <Checkbox
+                    id={id('status', st)}
+                    name="status"
+                    value={st}
+                    checked={(f.statuses ?? []).includes(st)}
+                    onCheckedChange={() => toggleStatus(st)}
+                  />
+                }
+                label={t(`player.statusOptions.${st}`)}
+                count={n.format(facets.statuses?.get(st) ?? 0)}
+              />
+            ))}
           </Group>
         )}
         <Group legend={t('filters.systems')}>

@@ -17,6 +17,7 @@ use crate::catalog::TitleNames;
 use crate::identify::dat::{DatError, DatStore};
 use crate::identify::hash::HashOutcome;
 use crate::identify::names::{parse_name, Region};
+use crate::library::variants::{variants_of_name, Variant, VariantSource};
 use crate::library::{LibraryDb, LibraryDbError};
 use crate::net::Http;
 use crate::sources::screenscraper::ScreenScraperSource;
@@ -83,6 +84,10 @@ pub struct Gathered {
     /// IGDB values: shown, never stored (B10).
     pub live: Vec<FieldRow>,
     pub notes: BTreeMap<SourceId, SourceNote>,
+    /// Variant labels per gathered source (tanda C C5): `nointro` from the
+    /// identification DAT name and its BIOS mark, `screenscraper` from the
+    /// ROM flags. A source absent here leaves its stored row as it is.
+    pub variants: Vec<(VariantSource, Vec<Variant>)>,
 }
 
 impl Gathered {
@@ -200,6 +205,19 @@ pub fn gather_offline(
     let (nointro, scan) = local_rows(keys, now);
     if keys.canonical.is_some() {
         g.put(SourceId::Nointro, nointro);
+    }
+    if let Some(canonical) = keys.canonical.as_deref() {
+        let mut set = variants_of_name(canonical);
+        let bios = systems.get(&keys.system_id).is_some_and(|system| {
+            crate::identify::dat::dat_sources(system)
+                .iter()
+                .any(|dat| cache.dat_game_is_bios(dat, canonical).unwrap_or(false))
+        });
+        if bios {
+            set.insert(Variant::NotGame);
+        }
+        g.variants
+            .push((VariantSource::Nointro, set.into_iter().collect()));
     }
     g.put(SourceId::Scan, scan);
     if sheet_dat(&keys.system_id).is_some() {
@@ -335,6 +353,12 @@ fn screenscraper(
     let answer: Result<_, SourceError> = ss.sheet(sid, &keys.file_name, keys.hash.as_ref(), gameid);
     match answer {
         Ok(Some(sheet)) => {
+            let flags: Vec<Variant> = sheet
+                .variants
+                .iter()
+                .filter_map(|v| Variant::parse(v))
+                .collect();
+            g.variants.push((VariantSource::Screenscraper, flags));
             let (rows, ids) = sheet.rows(now);
             g.put(SourceId::Screenscraper, rows);
             g.ext_ids.push((SourceId::Screenscraper, ids));
@@ -370,6 +394,13 @@ pub fn store_gathered(
         if *source != SourceId::User {
             db.replace_source_ext_ids(game_id, *source, ids, now)?;
         }
+    }
+    for (source, variants) in &g.variants {
+        db.replace_source_variants(game_id, *source, variants, now)
+            .map_err(|e| match e {
+                crate::library::play::PlayError::Db(d) => d,
+                other => LibraryDbError::Io(other.to_string()),
+            })?;
     }
     let mut state = db.sheet_state(game_id)?;
     state.gathered_at = Some(now);

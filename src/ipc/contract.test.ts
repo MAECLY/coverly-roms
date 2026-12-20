@@ -8,6 +8,15 @@ import { ERROR_CODES, toBackendError } from './errors';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
 import type {
+  PlayApplyView,
+  PlayerView,
+  PlayPreviewView,
+  TagChange,
+  TagView,
+  VariantsView,
+} from './playerTypes';
+import { PLAYER_FIELDS, PLAY_IMPORT_KINDS, VARIANTS } from './playerTypes';
+import type {
   CollectionChange,
   CollectionPatch,
   CollectionsView,
@@ -3026,5 +3035,75 @@ describe('collections (tanda 3.3 §7.1)', () => {
     const targets = requests.import_targets as ImportTarget[];
     expect(targets[0]!.exclude).toEqual(['g-2']);
     expect(requests.export_options).toEqual({ rom_path: '/userdata/roms' });
+  });
+});
+
+describe('tags, player state and play import (tanda C §7.2)', () => {
+  it('views keep the Rust shape', () => {
+    const tags = sample.tag_list as TagView[];
+    expect(tags.map((t) => Object.keys(t).sort())).toEqual([
+      ['id', 'name'],
+      ['id', 'name'],
+    ]);
+    const change = sample.tag_change as TagChange;
+    expect(change.undo).toBe(4);
+    const facts = sample.game_facts_c as Record<string, GameFactsView>;
+    expect(facts['g-1']!.tags).toEqual(['t-2']);
+    expect(facts['g-1']!.variants).toEqual(['translation']);
+    expect(facts['g-1']!.play).toEqual({
+      status: 'completed',
+      rating: 5,
+      last_played: 1_796_242_509,
+      play_time: 45_600,
+      play_count: 9,
+    });
+    const player = sample.player_view as PlayerView;
+    expect(player.fields.map((f) => f.field)).toEqual([...PLAYER_FIELDS]);
+    expect(player.fields[0]!.source).toBe('user');
+    expect(player.fields[0]!.others).toEqual([
+      { source: 'esde', value: 'played' },
+    ]);
+    expect(player.fields[2]!.value).toBeNull();
+    expect('source' in player.fields[2]!).toBe(false);
+    expect(player.editable).toBe(true);
+    expect('offline_volume' in player).toBe(false);
+    const offline = sample.player_view_offline as PlayerView;
+    expect(offline.editable).toBe(false);
+    expect(offline.offline_volume).toBe('TinyExt');
+    const variants = sample.variants_view as VariantsView;
+    expect(variants.source).toBe('user');
+    expect(variants.others[0]!.variants).toEqual(['hack', 'not-game']);
+    for (const v of variants.others[0]!.variants) expect(VARIANTS).toContain(v);
+  });
+
+  it('play import preview and apply', () => {
+    const preview = sample.play_preview as PlayPreviewView;
+    expect(preview.items.map((i) => i.method ?? null)).toEqual([
+      'path',
+      'name',
+      null,
+    ]);
+    expect(preview.items[1]!.offline).toBe(true);
+    expect('offline' in preview.items[0]!).toBe(false);
+    expect(preview.items[1]!.history_rank).toBe(1);
+    expect(preview.local_time_note).toBe(true);
+    expect(preview.offline).toBe(1);
+    const apply = sample.play_apply as PlayApplyView;
+    expect(Object.keys(apply).sort()).toEqual(
+      ['applied', 'offline_skipped', 'undo'].sort(),
+    );
+  });
+
+  it('its errors are known codes', () => {
+    for (const e of sample.player_errors) expect(ERROR_CODES).toContain(e.code);
+  });
+
+  it('the requests Rust reads', () => {
+    expect(requests.tag_games.add).toEqual(['Difícil', 'Con amigos']);
+    expect(requests.player_field_set.mode).toBe('set');
+    expect(requests.player_field_clear.value).toBeNull();
+    expect(requests.game_variants_revert.variants).toBeNull();
+    expect(PLAY_IMPORT_KINDS).toContain(requests.play_import_preview.kind);
+    expect(requests.play_import_apply.include).toEqual(['g-3']);
   });
 });

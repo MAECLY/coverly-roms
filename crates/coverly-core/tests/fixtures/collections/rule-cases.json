@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared conformance fixture for smart collection rules (tanda 3.3 spec K4). Read by crates/coverly-core/tests/collections_rule.rs and src/lib/collectionRule.test.ts. art null = unknown (an offline location seen from the CLI).",
+  "_comment": "Shared conformance fixture for smart collection rules (tanda 3.3 spec K4). Read by crates/coverly-core/tests/collections_rule.rs and src/lib/collectionRule.test.ts. art null = unknown (an offline location seen from the CLI). Tanda C adds tag, variant, status, rating and played (subject fields tags, variants, status, rating, last_played, now).",
   "subjects": {
     "ct": {
       "system_id": "snes",
@@ -15,7 +15,13 @@
         "title_missing": false
       },
       "ext": "sfc",
-      "favorite": true
+      "favorite": true,
+      "now": 1797000000,
+      "tags": ["t1"],
+      "variants": [],
+      "status": "completed",
+      "rating": 5,
+      "last_played": 1796827200
     },
     "smw": {
       "system_id": "snes",
@@ -31,7 +37,13 @@
         "title_missing": false
       },
       "ext": "sfc",
-      "favorite": false
+      "favorite": false,
+      "now": 1797000000,
+      "tags": ["t1", "t2"],
+      "variants": ["hack"],
+      "status": "played",
+      "rating": 3,
+      "last_played": 1793544000
     },
     "ff6j": {
       "system_id": "snes",
@@ -47,7 +59,10 @@
         "title_missing": false
       },
       "ext": "SFC",
-      "favorite": false
+      "favorite": false,
+      "now": 1797000000,
+      "tags": [],
+      "variants": ["translation"]
     },
     "mzm": {
       "system_id": "gba",
@@ -63,7 +78,10 @@
         "title_missing": true
       },
       "ext": "gba",
-      "favorite": true
+      "favorite": true,
+      "now": 1797000000,
+      "variants": [],
+      "status": "not-played"
     },
     "pkmn": {
       "system_id": "gba",
@@ -79,7 +97,8 @@
         "title_missing": true
       },
       "ext": "gba",
-      "favorite": false
+      "favorite": false,
+      "now": 1797000000
     },
     "ff7": {
       "system_id": "psx",
@@ -91,7 +110,8 @@
       "players_max": 1,
       "art": null,
       "ext": "m3u",
-      "favorite": false
+      "favorite": false,
+      "now": 1797000000
     },
     "ctr": {
       "system_id": "psx",
@@ -103,7 +123,8 @@
       "players_max": 4,
       "art": null,
       "ext": "chd",
-      "favorite": true
+      "favorite": true,
+      "now": 1797000000
     },
     "bare": {
       "system_id": "psx",
@@ -119,7 +140,8 @@
         "title_missing": false
       },
       "ext": "cue",
-      "favorite": false
+      "favorite": false,
+      "now": 1797000000
     }
   },
   "cases": [
@@ -546,6 +568,197 @@
       },
       "match": [],
       "unknown": ["ctr"]
+    },
+    {
+      "name": "tag-in",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "tag",
+            "in": ["t1"]
+          }
+        ]
+      },
+      "match": ["ct", "smw"],
+      "unknown": []
+    },
+    {
+      "name": "tag-deleted",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "tag",
+            "in": ["gone"]
+          }
+        ]
+      },
+      "match": [],
+      "unknown": []
+    },
+    {
+      "name": "tag-not",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "tag",
+            "in": ["t2"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["ct", "ff6j", "mzm", "pkmn", "ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "variant-in",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "variant",
+            "in": ["hack", "translation"]
+          }
+        ]
+      },
+      "match": ["smw", "ff6j"],
+      "unknown": []
+    },
+    {
+      "name": "variant-not-user-cleared",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "variant",
+            "in": ["hack"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["ct", "ff6j", "mzm", "pkmn", "ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "status-not-played-default",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "status",
+            "in": ["not-played"]
+          }
+        ]
+      },
+      "match": ["ff6j", "mzm", "pkmn", "ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "status-played-or-completed",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "status",
+            "in": ["played", "completed"]
+          }
+        ]
+      },
+      "match": ["ct", "smw"],
+      "unknown": []
+    },
+    {
+      "name": "rating-at-least",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "rating",
+            "atLeast": 4
+          }
+        ]
+      },
+      "match": ["ct"],
+      "unknown": []
+    },
+    {
+      "name": "rating-missing",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "rating",
+            "atLeast": 1,
+            "not": true
+          }
+        ]
+      },
+      "match": ["ff6j", "mzm", "pkmn", "ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "played-within",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "played",
+            "withinDays": 30
+          }
+        ]
+      },
+      "match": ["ct"],
+      "unknown": []
+    },
+    {
+      "name": "played-never",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "played",
+            "withinDays": 3650
+          }
+        ]
+      },
+      "match": ["ct", "smw"],
+      "unknown": []
+    },
+    {
+      "name": "played-not-never",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "played",
+            "withinDays": 30,
+            "not": true
+          }
+        ]
+      },
+      "match": ["smw", "ff6j", "mzm", "pkmn", "ff7", "ctr", "bare"],
+      "unknown": []
+    },
+    {
+      "name": "variant-not-hack-and-played",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "variant",
+            "in": ["hack"],
+            "not": true
+          },
+          {
+            "field": "played",
+            "withinDays": 30
+          }
+        ]
+      },
+      "match": ["ct"],
+      "unknown": []
     }
   ],
   "invalid": [
@@ -836,6 +1049,110 @@
     {
       "name": "not_an_object",
       "rule": [],
+      "error": "bad-rule"
+    },
+    {
+      "name": "variant-unknown",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "variant",
+            "in": ["retail"]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "status-unknown",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "status",
+            "in": ["abandoned"]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "rating-zero",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "rating",
+            "atLeast": 0
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "rating-six",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "rating",
+            "atLeast": 6
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "played-zero",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "played",
+            "withinDays": 0
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "played-too-wide",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "played",
+            "withinDays": 3651
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "played-with-in",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "played",
+            "in": ["30"]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "tag-empty",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "tag",
+            "in": []
+          }
+        ]
+      },
       "error": "bad-rule"
     }
   ]

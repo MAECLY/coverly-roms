@@ -53,6 +53,17 @@ coverly library collection delete "Handheld" --yes            # asks first witho
 coverly library collection undo 42                            # take back the change with that undo id
 coverly library collection import --format retroarch ~/Desktop/Handheld.lpl           # preview: nothing is written
 coverly library collection import --format retroarch ~/Desktop/Handheld.lpl --apply   # import it
+coverly library game tag --game GAME_ID --add "With Ana" --remove "Hard"   # free tags; a new name makes a new tag
+coverly library game state --game GAME_ID --status completed --rating 5 --play-time 12:30 --last-played 2026-12-01
+coverly library game state --game GAME_ID --revert play-time              # back to what RetroArch or ES-DE said
+coverly library game variants --game GAME_ID --set hack,translation      # correct the labels; --none or --revert
+coverly library tag list                                      # every tag and how many games carry it
+coverly library tag rename "With Ana" "With Ana and Leo"     # prints an undo id
+coverly library tag delete "Hard" --yes                       # asks first without --yes
+coverly library tag undo 7
+coverly library play import ~/RetroArch/playlists/logs --from retroarch-logs   # dry run: nothing is written
+coverly library play import ~/ES-DE/gamelists --from esde --apply              # import it; the files are only read
+coverly library play undo 3
 coverly undo --list
 coverly undo                                  # undo the last job
 ```

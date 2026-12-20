@@ -178,6 +178,8 @@ pub struct AppState {
     resolver: Arc<dyn coverly_core::volumes::VolumeResolver>,
     /// Collection import previews, kept ten minutes (tanda 3.3 K21).
     import_previews: Mutex<crate::library::collections::ImportPreviews>,
+    /// Play-import previews, kept ten minutes (tanda C C11).
+    play_previews: Mutex<crate::library::player::PlayPreviews>,
 }
 
 /// A snapshot of the stored keys, dropped when a credential is saved or
@@ -486,6 +488,7 @@ impl AppState {
             library_dir: base.data_dir.join(crate::library_db::LIBRARY_DIR),
             resolver: Arc::new(coverly_core::volumes::OsVolumeResolver),
             import_previews: Mutex::new(Default::default()),
+            play_previews: Mutex::new(Default::default()),
             base,
         }
     }
@@ -507,6 +510,11 @@ impl AppState {
     /// The collection import previews (tanda 3.3 K21).
     pub fn import_previews(&self) -> &Mutex<crate::library::collections::ImportPreviews> {
         &self.import_previews
+    }
+
+    /// The play-import previews (tanda C C11).
+    pub fn play_previews(&self) -> &Mutex<crate::library::player::PlayPreviews> {
+        &self.play_previews
     }
 
     pub(crate) fn resolver(&self) -> Arc<dyn coverly_core::volumes::VolumeResolver> {

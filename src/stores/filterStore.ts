@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import type { PlayStatus, VariantKey } from '@/ipc/playerTypes';
 import type { Region } from '@/ipc/types';
 import {
   EMPTY_FILTERS,
@@ -24,6 +25,11 @@ interface FilterState {
   toggleRegion(region: Region): void;
   /** Library location `index` in or out of the facet (A.2 D46). */
   toggleLocation(index: number): void;
+  /** Tanda C: a tag id, variant label or status in or out of its facet. */
+  toggleTag(id: string): void;
+  toggleVariant(v: VariantKey): void;
+  setHideVariants(on: boolean): void;
+  toggleStatus(s: PlayStatus): void;
   setDates(from: number | null, to: number | null): void;
   setSizes(min: number | null, max: number | null): void;
   /** Presses or releases a «Mostrar juegos que» chip (D14). Kept in
@@ -61,6 +67,25 @@ export const useFilterStore = create<FilterState>()((set) => {
         filters: {
           ...s.filters,
           locations: toggle(s.filters.locations ?? [], i),
+        },
+      })),
+    toggleTag: (id) =>
+      set((s) => ({
+        filters: { ...s.filters, tags: toggle(s.filters.tags ?? [], id) },
+      })),
+    toggleVariant: (v) =>
+      set((s) => ({
+        filters: {
+          ...s.filters,
+          variants: toggle(s.filters.variants ?? [], v),
+        },
+      })),
+    setHideVariants: (hideVariants) => patch({ hideVariants }),
+    toggleStatus: (st) =>
+      set((s) => ({
+        filters: {
+          ...s.filters,
+          statuses: toggle(s.filters.statuses ?? [], st),
         },
       })),
     setDates: (modifiedFrom, modifiedTo) => patch({ modifiedFrom, modifiedTo }),
