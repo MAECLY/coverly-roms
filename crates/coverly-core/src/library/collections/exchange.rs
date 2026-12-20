@@ -13,9 +13,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::model::{name_norm, Collection, CollectionKind, SystemKey, MAX_NAME_CHARS};
-use super::rule::Rule;
+use super::rule::{ClauseValues, Rule, RuleField};
 use super::CollectionError;
 use crate::library::roots::is_within;
+use crate::library::tags::TagError;
 use crate::library::{ForbiddenDirs, LibraryDb, RootState, RootStatus};
 use crate::profiles::naming::system_folder;
 use crate::profiles::Profile;
@@ -158,6 +159,7 @@ fn join_rel(base: &Path, rel: &str) -> PathBuf {
 pub fn write_json(
     library: (&str, &str),
     items: &[(Collection, Vec<ExportGame>)],
+    tag_names: &HashMap<String, String>,
     now: i64,
 ) -> String {
     let collections: Vec<Value> = items
@@ -194,6 +196,12 @@ pub fn write_json(
             if let Some(k) = c.system_key {
                 obj["system_key"] = Value::from(k.as_str());
             }
+            let names = rule_tag_names(&rule, tag_names);
+            if !names.is_empty() {
+                // Tag ids are local to a library: the names let another
+                // library (or this one, after a tag was recreated) find them.
+                obj["tag_names"] = json!(names);
+            }
             obj
         })
         .collect();
@@ -205,6 +213,89 @@ pub fn write_json(
         "collections": collections,
     });
     serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n"
+}
+
+/// The tag ids a stored rule's `tag` clauses name.
+fn rule_tag_ids(rule: &Rule) -> impl Iterator<Item = &String> {
+    rule.all
+        .iter()
+        .filter(|c| c.field == RuleField::Tag)
+        .flat_map(|c| match &c.values {
+            ClauseValues::Ids(ids) => ids.as_slice(),
+            _ => &[],
+        })
+}
+
+/// `{tag id: name}` for every tag a rule names that `tag_names` knows.
+fn rule_tag_names(rule: &Value, tag_names: &HashMap<String, String>) -> BTreeMap<String, String> {
+    let Ok(rule) = Rule::from_value(rule) else {
+        return BTreeMap::new();
+    };
+    rule_tag_ids(&rule)
+        .filter_map(|id| tag_names.get(id).map(|n| (id.clone(), n.clone())))
+        .collect()
+}
+
+impl LibraryDb {
+    /// `{tag id: name}` of this library's tags, for [`write_json`].
+    pub fn tag_name_map(&self) -> Result<HashMap<String, String>, CollectionError> {
+        Ok(self
+            .tags()
+            .map_err(tag_err)?
+            .into_iter()
+            .map(|t| (t.id, t.name))
+            .collect())
+    }
+
+    /// Rewrites the `tag` clauses of an imported rule to this library's
+    /// tags: an id this library has stays; otherwise the name the file
+    /// carried finds the tag (case ignored) or creates it, so the rule
+    /// works once games carry it. An id with no name stays as it is (the
+    /// rule editor shows it as a tag that no longer exists).
+    pub fn localize_rule_tags(
+        &mut self,
+        rule_json: &str,
+        tag_names: &BTreeMap<String, String>,
+        now: i64,
+    ) -> Result<String, CollectionError> {
+        let mut rule = Rule::parse(rule_json)?;
+        if rule_tag_ids(&rule).next().is_none() {
+            return Ok(rule_json.to_string());
+        }
+        let mine: HashMap<String, String> = self.tag_name_map()?;
+        for clause in rule.all.iter_mut().filter(|c| c.field == RuleField::Tag) {
+            let ClauseValues::Ids(ids) = &mut clause.values else {
+                continue;
+            };
+            let mut out: Vec<String> = Vec::with_capacity(ids.len());
+            for id in ids.iter() {
+                let local = if mine.contains_key(id) {
+                    id.clone()
+                } else if let Some(name) = tag_names.get(id) {
+                    match self.create_tag(name, now) {
+                        Ok((tag, _)) => tag.id,
+                        Err(TagError::Db(e)) => return Err(CollectionError::Db(e)),
+                        Err(_) => id.clone(),
+                    }
+                } else {
+                    id.clone()
+                };
+                if !out.contains(&local) {
+                    out.push(local);
+                }
+            }
+            *ids = out;
+        }
+        Ok(rule.to_json())
+    }
+}
+
+fn tag_err(e: TagError) -> CollectionError {
+    match e {
+        TagError::Db(e) => CollectionError::Db(e),
+        TagError::NoLibrary => CollectionError::NoLibrary,
+        other => CollectionError::ImportFormat(other.to_string()),
+    }
 }
 
 /// `custom-<Name>.cfg` with ES-DE's forbidden characters left out;
@@ -442,6 +533,10 @@ pub struct ImportedList {
     pub kind: CollectionKind,
     pub system_key: Option<SystemKey>,
     pub rule_json: Option<String>,
+    /// `{tag id: name}` of the tags the rule names, as the file carried
+    /// them; see [`LibraryDb::localize_rule_tags`].
+    #[serde(skip)]
+    pub tag_names: BTreeMap<String, String>,
     pub items: Vec<ImportedItem>,
     /// Entries dropped as unreadable (too long, empty, not a path).
     pub skipped: usize,
@@ -611,11 +706,24 @@ fn read_json(text: &str) -> Result<Vec<ImportedList>, CollectionError> {
                 system_id: s("system").map(str::to_string),
             });
         }
+        let tag_names: BTreeMap<String, String> = c["tag_names"]
+            .as_object()
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(id, n)| {
+                        let n = clean_text(n.as_str()?, MAX_NAME_CHARS)?;
+                        (id.len() <= 128).then(|| (id.clone(), n))
+                    })
+                    .take(1024)
+                    .collect()
+            })
+            .unwrap_or_default();
         out.push(ImportedList {
             name: list_name(c["name"].as_str().unwrap_or_default(), "Coverly"),
             kind,
             system_key,
             rule_json,
+            tag_names,
             items,
             skipped,
         });
@@ -671,6 +779,7 @@ fn read_esde_cfg(
         kind: CollectionKind::Manual,
         system_key: None,
         rule_json: None,
+        tag_names: BTreeMap::new(),
         items,
         skipped,
     })
@@ -724,6 +833,7 @@ pub(crate) fn read_lpl(text: &str, systems: &SystemDb) -> Result<ImportedList, C
         kind: CollectionKind::Manual,
         system_key: None,
         rule_json: None,
+        tag_names: BTreeMap::new(),
         items,
         skipped,
     })
@@ -871,6 +981,7 @@ fn read_gamelist_favorites(
         kind: CollectionKind::System,
         system_key: Some(SystemKey::Favorites),
         rule_json: None,
+        tag_names: BTreeMap::new(),
         items,
         skipped,
     })
@@ -1151,6 +1262,8 @@ pub struct ExportTarget<'a> {
     pub rom_path: Option<&'a str>,
     /// The library (id, name), for JSON.
     pub library: (&'a str, &'a str),
+    /// `{tag id: name}` of the library, for JSON smart rules.
+    pub tag_names: &'a HashMap<String, String>,
     /// ES-DE folder names the user changed (system id → folder).
     pub esde_overrides: &'a BTreeMap<String, String>,
     pub esde: &'a Profile,
@@ -1230,7 +1343,7 @@ pub fn export_files(
                 .iter()
                 .map(|(c, _, g)| (c.clone(), g.clone()))
                 .collect();
-            let text = write_json(t.library, &plain, t.now);
+            let text = write_json(t.library, &plain, t.tag_names, t.now);
             let dest = if into_dir {
                 t.dest.join("coverly-collections.json")
             } else {

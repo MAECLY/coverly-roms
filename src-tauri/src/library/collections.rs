@@ -615,6 +615,7 @@ impl AppState {
         let esde = esde_profile();
         let locations = self.location_paths(&db)?;
         let forbidden = self.forbidden_dirs();
+        let tag_names = db.tag_name_map()?;
         let dest = std::path::absolute(Path::new(dest)).map_err(|e| IpcError::Io(e.to_string()))?;
         let out = f(
             &items,
@@ -623,6 +624,7 @@ impl AppState {
                 dest: &dest,
                 rom_path: options.rom_path.as_deref().filter(|p| !p.trim().is_empty()),
                 library: (&library.id, &library.name),
+                tag_names: &tag_names,
                 esde_overrides: &overrides,
                 esde: &esde,
                 systems: &systems,
@@ -760,6 +762,12 @@ impl AppState {
                     }
                     (None, None) => {
                         let smart = list.kind == CollectionKind::Smart && list.rule_json.is_some();
+                        let rule_json = match (&list.rule_json, smart) {
+                            (Some(r), true) => {
+                                Some(db.localize_rule_tags(r, &list.tag_names, now)?)
+                            }
+                            _ => None,
+                        };
                         let (_, u) = db.create_collection(
                             NewCollection {
                                 name: db.free_name(&list.name)?,
@@ -768,7 +776,7 @@ impl AppState {
                                 } else {
                                     CollectionKind::Manual
                                 }),
-                                rule_json: if smart { list.rule_json.clone() } else { None },
+                                rule_json,
                                 games: if smart { Vec::new() } else { ids },
                                 ..NewCollection::default()
                             },
