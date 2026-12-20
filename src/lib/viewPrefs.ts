@@ -111,7 +111,9 @@ export type DetailsColumnId =
   | 'mtime'
   | 'cover'
   | 'title'
-  | 'screenshot';
+  | 'screenshot'
+  | 'achievements'
+  | 'integrity';
 export const DETAILS_COLUMN_IDS: readonly DetailsColumnId[] = [
   'thumb',
   'name',
@@ -126,6 +128,8 @@ export const DETAILS_COLUMN_IDS: readonly DetailsColumnId[] = [
   'cover',
   'title',
   'screenshot',
+  'achievements',
+  'integrity',
 ];
 
 /** Estantes: where a game's DLC edges sit (addon views §8.7). */

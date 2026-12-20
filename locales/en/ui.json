@@ -1136,7 +1136,9 @@
       "mtime": "Modified",
       "cover": "Cover",
       "title": "Title screen",
-      "screenshot": "Screenshot"
+      "screenshot": "Screenshot",
+      "achievements": "Achievements",
+      "integrity": "Integrity"
     },
     "columnMoveLeft": "Move left",
     "columnMoveRight": "Move right",

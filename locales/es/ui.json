@@ -1136,7 +1136,9 @@
       "mtime": "Modificado",
       "cover": "Portada",
       "title": "Pantalla de título",
-      "screenshot": "Captura"
+      "screenshot": "Captura",
+      "achievements": "Logros",
+      "integrity": "Integridad"
     },
     "columnMoveLeft": "Mover a la izquierda",
     "columnMoveRight": "Mover a la derecha",

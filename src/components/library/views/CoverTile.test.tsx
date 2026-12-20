@@ -22,6 +22,7 @@ import { DEFAULT_SETTINGS } from '@/lib/settingsRules';
 import type { CoverSize } from '@/lib/viewPrefs';
 import { useSettingsStore } from '@/stores/settingsStore';
 
+import { AchievementGlyph, achievementMark } from '../AchievementGlyph';
 import { CoverTile } from './CoverTile';
 
 const SWITCH: SystemView = {
@@ -296,5 +297,51 @@ describe('CoverTile: add-on summary under the cover (addon views §8.2)', () => 
     expect(screen.getByRole('gridcell').getAttribute('title')).toBe(
       named('Pebble League').entry.name,
     );
+  });
+});
+
+describe('achievements mark on tiles (tanda D T9)', () => {
+  it('tile_glyph_rules', () => {
+    const f = { pending: false, complete: false };
+    const has = { ...f, state: 'has-achievements' as const };
+    expect(achievementMark(has, false)).toBe('has');
+    expect(achievementMark({ ...has, complete: true }, false)).toBe('complete');
+    // The completed check wins the slot.
+    expect(achievementMark({ ...has, complete: true }, true)).toBeNull();
+    expect(achievementMark({ ...f, state: 'unsupported-version' }, false)).toBe(
+      'unsupported-version',
+    );
+    expect(
+      achievementMark({ ...f, state: 'no-achievements' }, false),
+    ).toBeNull();
+    expect(achievementMark({ ...f, state: 'not-hashed' }, false)).toBeNull();
+    expect(achievementMark(undefined, false)).toBeNull();
+  });
+
+  it('glyph_is_named_and_hidden_while_achievements_are_off', () => {
+    const s = structuredClone(DEFAULT_SETTINGS);
+    useSettingsStore.setState({ settings: s });
+    const { rerender } = render(
+      <I18nProvider locale="es">
+        <AchievementGlyph
+          ra={{ state: 'has-achievements', pending: false, complete: true }}
+          completed={false}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByRole('img')).toBeNull();
+    s.sources.achievements.retroachievements = true;
+    useSettingsStore.setState({ settings: structuredClone(s) });
+    rerender(
+      <I18nProvider locale="es">
+        <AchievementGlyph
+          ra={{ state: 'has-achievements', pending: false, complete: true }}
+          completed={false}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByRole('img', { name: 'Todos los logros conseguidos' }),
+    ).toBeInTheDocument();
   });
 });

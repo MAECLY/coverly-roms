@@ -6,6 +6,7 @@ import type { GameFactsView } from '@/ipc/collectionTypes';
 import type { EntryView, LibraryView } from '@/ipc/types';
 
 import { filtersToRule } from './collectionRule';
+import { achievementsCell, integrityCell } from './libraryDCells';
 import {
   achievementValuesOf,
   activeFilterCount,
@@ -132,5 +133,23 @@ describe('filters by achievements and integrity', () => {
     expect(achievementValuesOf(undefined)).toEqual(['unchecked']);
     expect(integrityValuesOf(FACTS.g1)).toEqual(['bad', 'missing']);
     expect(integrityValuesOf(FACTS.g2)).toEqual(['unchecked', 'changed']);
+  });
+});
+
+describe('Details cells', () => {
+  const t = ((k: string) => k) as unknown as Parameters<
+    typeof achievementsCell
+  >[1];
+  it('achievements_and_integrity_words', () => {
+    expect(achievementsCell(FACTS.g0!.ra, t)).toBe('filters.ach.pending');
+    expect(achievementsCell(FACTS.g1!.ra, t)).toBe('filters.ach.complete');
+    expect(achievementsCell(FACTS.g2!.ra, t)).toBe(
+      'filters.ach.unsupported-version',
+    );
+    expect(achievementsCell(undefined, t)).toBe('—');
+    expect(integrityCell(FACTS.g0!.integrity, t)).toBe('integrity.status.good');
+    expect(integrityCell(FACTS.g1!.integrity, t)).toBe('filters.int.missing');
+    expect(integrityCell(FACTS.g2!.integrity, t)).toBe('integrity.stale');
+    expect(integrityCell(undefined, t)).toBe('—');
   });
 });

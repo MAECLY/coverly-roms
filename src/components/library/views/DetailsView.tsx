@@ -29,6 +29,7 @@ import { stickyHeaderAt, useActiveRange } from '@/hooks/useActiveRange';
 import { useElementSize } from '@/hooks/useElementSize';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
+import type { GameFactsView } from '@/ipc/collectionTypes';
 import type { EntryView, SystemView } from '@/ipc/types';
 import {
   COLUMN_DEFS,
@@ -45,6 +46,7 @@ import {
 } from '@/lib/detailsColumns';
 import { artMark } from '@/lib/artMarks';
 import { formatDate, formatSize } from '@/lib/format';
+import { achievementsCell, integrityCell } from '@/lib/libraryDCells';
 import type { Game } from '@/lib/games';
 import { relativeDir } from '@/lib/grouping';
 import {
@@ -65,6 +67,7 @@ import type {
   DetailsColumnId,
   ViewPrefs,
 } from '@/lib/viewPrefs';
+import { useCollectionsStore } from '@/stores/collectionsStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { ArtStatusIcon } from '../ArtStatusIcon';
@@ -106,6 +109,8 @@ interface CellContext {
   gameOf(e: EntryView): Game | null;
   /** The thumbnail shape (View options › Thumbnail). */
   thumb: ThumbShape;
+  /** The library's facts of a game (library mode; tanda D columns). */
+  factsOf(e: EntryView): GameFactsView | undefined;
 }
 
 /** The Details thumbnail: the cover, or with «Wide cover» the wide cover,
@@ -194,6 +199,8 @@ const CELLS: Readonly<
   screenshot: (e) => (
     <ArtStatusIcon media="screenshot" mark={e.art.screenshot} />
   ),
+  achievements: (e, ctx) => achievementsCell(ctx.factsOf(e)?.ra, ctx.t),
+  integrity: (e, ctx) => integrityCell(ctx.factsOf(e)?.integrity, ctx.t),
 };
 
 /** A row under a game (§8.4): an update, DLC, revision, demo, the
@@ -444,6 +451,7 @@ export function DetailsView({
   const t = useT();
   const away = useAwayByLocation();
   const locale = useContext(LocaleContext);
+  const facts = useCollectionsStore((s) => s.facts);
   const hintId = useId();
   const [ref, size, element] = useElementSize<HTMLDivElement>();
   const compact = prefs.density === 'compact';
@@ -809,6 +817,7 @@ export function DetailsView({
     generation,
     gameOf: (e) => games?.get(e.id) ?? null,
     thumb: prefs.thumb,
+    factsOf: (e) => (e.game_id ? facts[e.game_id] : undefined),
   };
   // A phone-width window keeps the name, its version and the art (§8.4).
   const narrow = size.width > 0 && size.width < NARROW_PX;

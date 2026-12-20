@@ -36,6 +36,7 @@ import {
 } from '@/lib/shelves';
 import type { CoverSize, ShelfAddons } from '@/lib/viewPrefs';
 
+import { AchievementGlyph } from '../AchievementGlyph';
 import { ArtStatusIcon } from '../ArtStatusIcon';
 import { ArtThumb } from '../ArtThumb';
 import { AwayBadge } from '../AwayBadge';
@@ -163,6 +164,12 @@ export function CoverTile({
       entry.game_id !== undefined &&
       s.facts[entry.game_id]?.play?.status === 'completed',
   );
+  // Tanda D: the achievements mark, in the completed check's slot.
+  const ra = useCollectionsStore((s) =>
+    marks !== null && entry.game_id !== undefined
+      ? s.facts[entry.game_id]?.ra
+      : undefined,
+  );
   // The library flag alone: every tile of a row keeps the row's height,
   // with or without a game behind it.
   const metrics = coverMetrics(size, contentLine);
@@ -267,6 +274,7 @@ export function CoverTile({
             <CircleCheck aria-hidden />
           </span>
         )}
+        <AchievementGlyph ra={ra} completed={completed} />
         <ArtStatusIcon media="cover" mark={entry.art.cover} />
         <ArtStatusIcon media="screenshot" mark={entry.art.screenshot} />
         <ArtStatusIcon media="title" mark={entry.art.title} />
