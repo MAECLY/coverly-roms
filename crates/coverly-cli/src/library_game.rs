@@ -2,7 +2,9 @@
 //! prints every field with where it came from, `edit` sets or reverts the
 //! person's own value, `ids` the external ids, and `refresh` gathers from
 //! local data (`--offline`) or the sources. Edits on a location whose drive
-//! is not connected are refused (exit 2, `location-offline`).
+//! is not connected are refused (exit 2, `location-offline`). Tanda C adds
+//! `tag`, `state` and `variants`, and `show` prints a game's tags, variant
+//! labels and player state with their sources.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -29,7 +31,12 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
 
+use coverly_core::library::play::time::{local_offset_secs, parse_date, parse_play_time};
+use coverly_core::library::play::{player_fields, validate_play, PlayField, PlayStatus, PlayValue};
+use coverly_core::library::variants::Variant;
+
 use crate::keys::{cli_store, resolve_keys, KeyPlan};
+use crate::library_play::{offset_of, play_failure, player_text, source_label, tag_failure};
 use crate::{print_stdout, Failure};
 
 #[derive(Debug, Subcommand)]
@@ -45,6 +52,13 @@ pub(crate) enum GameCommand {
     /// Gather the sheet again: local data only with --offline, else the
     /// sources that are on.
     Refresh(RefreshArgs),
+    /// Add or remove free tags (new names make new tags).
+    Tag(TagArgs),
+    /// Your player state: status, rating, notes, play time, last played.
+    State(StateArgs),
+    /// Correct the variant labels (beta, demo, prototype, translation,
+    /// hack, unlicensed, not-game), or go back to the sources.
+    Variants(VariantsArgs),
 }
 
 /// Which game: its id, or its location and path.
@@ -114,6 +128,78 @@ pub(crate) struct IdsArgs {
 }
 
 #[derive(Debug, Args)]
+pub(crate) struct TagArgs {
+    #[command(flatten)]
+    select: GameSelect,
+    /// A tag name to add (repeatable); a new name makes a new tag.
+    #[arg(long = "add", value_name = "NAME")]
+    add: Vec<String>,
+    /// A tag name to remove (repeatable).
+    #[arg(long = "remove", value_name = "NAME")]
+    remove: Vec<String>,
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct StateArgs {
+    #[command(flatten)]
+    select: GameSelect,
+    /// not-played, played or completed.
+    #[arg(long, value_name = "STATUS")]
+    status: Option<String>,
+    /// 1 to 5 stars.
+    #[arg(long, value_name = "1-5")]
+    rating: Option<i64>,
+    /// Your notes (up to 4 000 characters).
+    #[arg(long, value_name = "TEXT")]
+    notes: Option<String>,
+    /// Time played, as H:MM.
+    #[arg(long, value_name = "H:MM")]
+    play_time: Option<String>,
+    /// The day you last played, as YYYY-MM-DD (local midnight).
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    last_played: Option<String>,
+    /// How many times you played.
+    #[arg(long, value_name = "N")]
+    play_count: Option<i64>,
+    /// The UTC offset of --last-played (default: this computer's).
+    #[arg(long, value_name = "±HH:MM", allow_hyphen_values = true)]
+    utc_offset: Option<String>,
+    /// Empty a field by choice (repeatable): status, rating, notes,
+    /// play-time, last-played, play-count.
+    #[arg(long = "clear", value_name = "FIELD")]
+    clear: Vec<String>,
+    /// Go back to the imported value of a field (repeatable).
+    #[arg(long = "revert", value_name = "FIELD")]
+    revert: Vec<String>,
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+#[group(id = "variant_change", required = false, multiple = false, args = ["set", "none", "revert"])]
+pub(crate) struct VariantsArgs {
+    #[command(flatten)]
+    select: GameSelect,
+    /// The whole list, comma separated (beta,demo,prototype,translation,
+    /// hack,unlicensed,not-game).
+    #[arg(long, value_name = "KEY,…")]
+    set: Option<String>,
+    /// No variant labels, by choice.
+    #[arg(long)]
+    none: bool,
+    /// Back to the sources' labels.
+    #[arg(long)]
+    revert: bool,
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
 pub(crate) struct RefreshArgs {
     #[command(flatten)]
     select: GameSelect,
@@ -144,6 +230,9 @@ pub(crate) fn run(dir: &Path, cmd: &GameCommand) -> Result<(), Failure> {
         GameCommand::Edit(a) => edit(dir, a),
         GameCommand::Ids(a) => ids(dir, a),
         GameCommand::Refresh(a) => refresh(dir, a),
+        GameCommand::Tag(a) => tag(dir, a),
+        GameCommand::State(a) => state(dir, a),
+        GameCommand::Variants(a) => variants(dir, a),
     }
 }
 
@@ -278,12 +367,231 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
     let (db, game, root) = open_game(dir, &args.select)?;
     let data = sheet_data(&db, &game.id, &[], &ResolvePrefs::default())
         .map_err(super::library::library_failure)?;
+    let offset = local_offset_secs().unwrap_or(0);
     if args.json {
-        let text = serde_json::to_string_pretty(&sheet_json(&game, &root, &data))
+        let mut v = sheet_json(&game, &root, &data);
+        v["tags"] = tags_json(&db, &game.id)?;
+        v["variants"] = variants_json(&db, &game.id)?;
+        v["player"] = player_json(&db, &game.id)?;
+        let text = serde_json::to_string_pretty(&v).map_err(|e| fail(e.to_string()))?;
+        return print_stdout(&format!("{text}\n"));
+    }
+    let mut out = render(&game, &root, &data);
+    out.push_str(&tags_text(&db, &game.id)?);
+    out.push_str(&variants_text(&db, &game.id)?);
+    out.push_str(&player_block(&db, &game.id, offset)?);
+    print_stdout(&out)
+}
+
+// ---- tags, variants, player state (tanda C) ----
+
+fn tags_json(db: &LibraryDb, game: &str) -> Result<serde_json::Value, Failure> {
+    let tags = db.tags_of(game).map_err(tag_failure)?;
+    Ok(serde_json::json!(tags
+        .iter()
+        .map(|t| serde_json::json!({ "id": t.id, "name": t.name }))
+        .collect::<Vec<_>>()))
+}
+
+fn tags_text(db: &LibraryDb, game: &str) -> Result<String, Failure> {
+    let tags = db.tags_of(game).map_err(tag_failure)?;
+    if tags.is_empty() {
+        return Ok("tags: (none)\n".into());
+    }
+    let names: Vec<&str> = tags.iter().map(|t| t.name.as_str()).collect();
+    Ok(format!("tags: {}\n", names.join(", ")))
+}
+
+fn variants_json(db: &LibraryDb, game: &str) -> Result<serde_json::Value, Failure> {
+    let (variants, source, rows) = db.game_variants(game).map_err(play_failure)?;
+    Ok(serde_json::json!({
+        "variants": variants,
+        "source": source,
+        "others": rows
+            .into_iter()
+            .filter(|(s, _)| *s != source)
+            .map(|(s, v)| serde_json::json!({ "source": s, "variants": v }))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+fn variants_text(db: &LibraryDb, game: &str) -> Result<String, Failure> {
+    let (variants, source, _) = db.game_variants(game).map_err(play_failure)?;
+    let list: Vec<&str> = variants.iter().map(|v| v.as_str()).collect();
+    let list = if list.is_empty() {
+        "(none)".to_string()
+    } else {
+        list.join(", ")
+    };
+    Ok(format!(
+        "variants: {list}  [{}]\n",
+        source_label(source.as_str())
+    ))
+}
+
+fn player_json(db: &LibraryDb, game: &str) -> Result<serde_json::Value, Failure> {
+    let rows = db.play_rows(game).map_err(play_failure)?;
+    serde_json::to_value(player_fields(&rows)).map_err(|e| fail(e.to_string()))
+}
+
+fn player_block(db: &LibraryDb, game: &str, offset: i32) -> Result<String, Failure> {
+    let rows = db.play_rows(game).map_err(play_failure)?;
+    Ok(format!(
+        "player:\n{}",
+        player_text(&player_fields(&rows), offset)
+    ))
+}
+
+fn tag(dir: &Path, args: &TagArgs) -> Result<(), Failure> {
+    let (mut db, game, root) = open_game(dir, &args.select)?;
+    let mut undo = 0;
+    if !args.add.is_empty() || !args.remove.is_empty() {
+        require_online(&root)?;
+        let remove = args
+            .remove
+            .iter()
+            .map(|n| crate::library_tag::by_name(&db, n).map(|t| t.id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let (_, u) = db
+            .tag_games(
+                std::slice::from_ref(&game.id),
+                &args.add,
+                &remove,
+                &OsVolumeResolver,
+                now_unix(),
+            )
+            .map_err(tag_failure)?;
+        undo = u;
+    }
+    if args.json {
+        let v = serde_json::json!({
+            "game_id": game.id,
+            "tags": tags_json(&db, &game.id)?,
+            "undo": undo,
+        });
+        let text = serde_json::to_string_pretty(&v).map_err(|e| fail(e.to_string()))?;
+        return print_stdout(&format!("{text}\n"));
+    }
+    let mut out = tags_text(&db, &game.id)?;
+    if undo > 0 {
+        let _ = writeln!(out, "undo id {undo} (`coverly library tag undo {undo}`)");
+    }
+    print_stdout(&out)
+}
+
+fn play_field_arg(raw: &str) -> Result<PlayField, Failure> {
+    PlayField::parse(&raw.replace('-', "_")).ok_or_else(|| {
+        Failure::usage(format!(
+            "bad-play-value: no field {raw} (status, rating, notes, play-time, last-played, play-count)"
+        ))
+    })
+}
+
+fn state(dir: &Path, args: &StateArgs) -> Result<(), Failure> {
+    let bad = |what: &str| Failure::usage(format!("bad-play-value: {what}"));
+    let offset = offset_of(args.utc_offset.as_deref())?;
+    // Every value is checked before anything is written.
+    let mut sets: Vec<(PlayField, PlayValue)> = Vec::new();
+    if let Some(s) = &args.status {
+        let st = PlayStatus::parse(s)
+            .ok_or_else(|| bad("--status takes not-played, played or completed"))?;
+        sets.push((PlayField::Status, PlayValue::Status(st)));
+    }
+    if let Some(n) = args.rating {
+        sets.push((PlayField::Rating, PlayValue::Int(n)));
+    }
+    if let Some(t) = &args.notes {
+        sets.push((PlayField::Notes, PlayValue::Text(t.clone())));
+    }
+    if let Some(t) = &args.play_time {
+        let secs = parse_play_time(t).ok_or_else(|| bad("--play-time takes H:MM"))?;
+        sets.push((PlayField::PlayTime, PlayValue::Int(secs as i64)));
+    }
+    if let Some(d) = &args.last_played {
+        let day = parse_date(d).ok_or_else(|| bad("--last-played takes YYYY-MM-DD"))?;
+        sets.push((PlayField::LastPlayed, PlayValue::Int(day.to_unix(offset))));
+    }
+    if let Some(n) = args.play_count {
+        sets.push((PlayField::PlayCount, PlayValue::Int(n)));
+    }
+    for (field, value) in &sets {
+        validate_play(*field, value.clone())
+            .map_err(|_| bad(&format!("{} does not take that value", field.as_str())))?;
+    }
+    let clear = args
+        .clear
+        .iter()
+        .map(|f| play_field_arg(f))
+        .collect::<Result<Vec<_>, _>>()?;
+    let revert = args
+        .revert
+        .iter()
+        .map(|f| play_field_arg(f))
+        .collect::<Result<Vec<_>, _>>()?;
+    let (mut db, game, root) = open_game(dir, &args.select)?;
+    if !sets.is_empty() || !clear.is_empty() || !revert.is_empty() {
+        require_online(&root)?;
+    }
+    let now = now_unix();
+    for (field, value) in sets {
+        db.set_user_play(&game.id, field, Some(value), &OsVolumeResolver, now)
+            .map_err(play_failure)?;
+    }
+    for field in clear {
+        db.set_user_play(&game.id, field, None, &OsVolumeResolver, now)
+            .map_err(play_failure)?;
+    }
+    for field in revert {
+        db.revert_user_play(&game.id, field, &OsVolumeResolver)
+            .map_err(play_failure)?;
+    }
+    if args.json {
+        let v = serde_json::json!({
+            "game_id": game.id,
+            "player": player_json(&db, &game.id)?,
+        });
+        let text = serde_json::to_string_pretty(&v).map_err(|e| fail(e.to_string()))?;
+        return print_stdout(&format!("{text}\n"));
+    }
+    print_stdout(&player_block(&db, &game.id, offset)?)
+}
+
+fn variants(dir: &Path, args: &VariantsArgs) -> Result<(), Failure> {
+    let list = match &args.set {
+        Some(raw) => Some(
+            raw.split(',')
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+                .map(|k| {
+                    Variant::parse(k).ok_or_else(|| {
+                        Failure::usage(format!(
+                            "bad-variant: no variant {k} (beta, demo, prototype, translation, hack, unlicensed, not-game)"
+                        ))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        None if args.none => Some(Vec::new()),
+        None => None,
+    };
+    let (mut db, game, root) = open_game(dir, &args.select)?;
+    if let Some(mut list) = list {
+        require_online(&root)?;
+        list.sort();
+        list.dedup();
+        db.set_user_variants(&game.id, &list, &OsVolumeResolver, now_unix())
+            .map_err(play_failure)?;
+    } else if args.revert {
+        require_online(&root)?;
+        db.revert_user_variants(&game.id, &OsVolumeResolver)
+            .map_err(play_failure)?;
+    }
+    if args.json {
+        let text = serde_json::to_string_pretty(&variants_json(&db, &game.id)?)
             .map_err(|e| fail(e.to_string()))?;
         return print_stdout(&format!("{text}\n"));
     }
-    print_stdout(&render(&game, &root, &data))
+    print_stdout(&variants_text(&db, &game.id)?)
 }
 
 /// A value typed as text: the first reading the field accepts (text,
