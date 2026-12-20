@@ -15,6 +15,7 @@ pub mod art_store;
 pub mod choices_sync;
 pub mod collections;
 pub mod import;
+pub mod integrity;
 pub mod pins;
 pub mod play;
 pub mod roots;

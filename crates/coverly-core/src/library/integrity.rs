@@ -1,0 +1,558 @@
+//! Dump status against the DAT (tanda D spec T14–T17): `good` / `bad` /
+//! `unknown` with a reason, judged from hashes a check read, plus the files
+//! missing or changed since the last scan (from the scan itself).
+//!
+//! [`judge`] is pure over the cache's DAT rows: it never reads a file.
+//! Console keys and licences are never part of a verdict (skipped by name).
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use super::snapshot::FileRole;
+use super::{LibraryDb, LibraryDbError};
+use crate::cache::{Cache, DatRow};
+use crate::identify::dat::dat_sources;
+use crate::identify::hash::Digests;
+use crate::identify::names::{parse_tags, ModClass};
+use crate::systems::System;
+
+/// Largest file a check reads (spec T13).
+pub const INTEGRITY_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Per-file lines kept in a verdict.
+pub const MAX_DETAIL: usize = 64;
+/// Sheets and playlists: read by name, never compared with the DAT.
+const SHEET_EXTS: [&str; 4] = ["cue", "gdi", "m3u", "ccd"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IntegrityStatus {
+    Good,
+    Bad,
+    Unknown,
+}
+
+impl IntegrityStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            IntegrityStatus::Good => "good",
+            IntegrityStatus::Bad => "bad",
+            IntegrityStatus::Unknown => "unknown",
+        }
+    }
+    pub fn parse(s: &str) -> Option<IntegrityStatus> {
+        [
+            IntegrityStatus::Good,
+            IntegrityStatus::Bad,
+            IntegrityStatus::Unknown,
+        ]
+        .into_iter()
+        .find(|v| v.as_str() == s)
+    }
+}
+
+/// Why (spec T15 keys).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IntegrityReason {
+    DatMatch,
+    DatMismatch,
+    NameFlag,
+    MissingFile,
+    NoDat,
+    NotInDat,
+    TooLarge,
+    NameOnly,
+    Arcade,
+    Folder,
+    Unreadable,
+}
+
+impl IntegrityReason {
+    pub const ALL: [IntegrityReason; 11] = [
+        IntegrityReason::DatMatch,
+        IntegrityReason::DatMismatch,
+        IntegrityReason::NameFlag,
+        IntegrityReason::MissingFile,
+        IntegrityReason::NoDat,
+        IntegrityReason::NotInDat,
+        IntegrityReason::TooLarge,
+        IntegrityReason::NameOnly,
+        IntegrityReason::Arcade,
+        IntegrityReason::Folder,
+        IntegrityReason::Unreadable,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            IntegrityReason::DatMatch => "dat-match",
+            IntegrityReason::DatMismatch => "dat-mismatch",
+            IntegrityReason::NameFlag => "name-flag",
+            IntegrityReason::MissingFile => "missing-file",
+            IntegrityReason::NoDat => "no-dat",
+            IntegrityReason::NotInDat => "not-in-dat",
+            IntegrityReason::TooLarge => "too-large",
+            IntegrityReason::NameOnly => "name-only",
+            IntegrityReason::Arcade => "arcade",
+            IntegrityReason::Folder => "folder",
+            IntegrityReason::Unreadable => "unreadable",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<IntegrityReason> {
+        IntegrityReason::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+}
+
+/// What a check could do with one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FileState {
+    Read,
+    Missing,
+    TooLarge,
+    NameOnly,
+    Unreadable,
+}
+
+/// One file of a game as a check saw it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileCheck {
+    pub rel_path: String,
+    pub role: FileRole,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub full: Option<Digests>,
+    pub headerless: Option<Digests>,
+    pub state: FileState,
+}
+
+/// A per-file line of a bad or missing verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DetailState {
+    Missing,
+    Mismatch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileDetail {
+    pub rel_path: String,
+    pub state: DetailState,
+    pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crc32: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_crc32: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Verdict {
+    pub status: IntegrityStatus,
+    pub reason: IntegrityReason,
+    /// The DAT file used.
+    pub dat: Option<String>,
+    /// The DAT game matched or named.
+    pub dat_game: Option<String>,
+    pub detail: Vec<FileDetail>,
+}
+
+impl Verdict {
+    fn new(status: IntegrityStatus, reason: IntegrityReason) -> Verdict {
+        Verdict {
+            status,
+            reason,
+            dat: None,
+            dat_game: None,
+            detail: Vec::new(),
+        }
+    }
+}
+
+fn file_name(rel: &str) -> &str {
+    rel.rsplit(['/', '\\']).next().unwrap_or(rel)
+}
+
+fn ext_of(rel: &str) -> String {
+    let name = file_name(rel);
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+fn stem_of(rel: &str) -> &str {
+    let name = file_name(rel);
+    name.rsplit_once('.').map_or(name, |(s, _)| s)
+}
+
+fn same_size(row: &DatRow, d: &Digests) -> bool {
+    row.size.is_none_or(|s| s == d.size)
+}
+
+/// DAT games whose rows hold this file (full or headerless digests).
+fn games_of(cache: &Cache, dat: &str, f: &FileCheck) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for d in [f.full.as_ref(), f.headerless.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        for row in cache.dat_by_crc(dat, &d.crc32).unwrap_or_default() {
+            if same_size(&row, d) {
+                out.insert(row.game);
+            }
+        }
+    }
+    out
+}
+
+/// The dump status of one game (spec T15).
+pub fn judge(
+    system: &System,
+    game_title_stem: &str,
+    is_folder: bool,
+    files: &[FileCheck],
+    cache: &Cache,
+) -> Verdict {
+    use IntegrityReason as R;
+    use IntegrityStatus as S;
+    if system.arcade {
+        return Verdict::new(S::Unknown, R::Arcade);
+    }
+    if is_folder {
+        return Verdict::new(S::Unknown, R::Folder);
+    }
+    // Only the program files count; keys and licences are never looked at.
+    let files: Vec<&FileCheck> = files
+        .iter()
+        .filter(|f| matches!(f.role, FileRole::Rom | FileRole::DiscMember))
+        .filter(|f| !crate::consoles::is_key_material(file_name(&f.rel_path)))
+        .collect();
+    let missing: Vec<FileDetail> = files
+        .iter()
+        .filter(|f| f.state == FileState::Missing)
+        .map(|f| FileDetail {
+            rel_path: f.rel_path.clone(),
+            state: DetailState::Missing,
+            size: f.size,
+            crc32: None,
+            expected_crc32: None,
+        })
+        .take(MAX_DETAIL)
+        .collect();
+    if !missing.is_empty() {
+        let mut v = Verdict::new(S::Bad, R::MissingFile);
+        v.detail = missing;
+        return v;
+    }
+    let cached: HashSet<String> = cache
+        .cached_dats()
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let dats: Vec<String> = dat_sources(system)
+        .into_iter()
+        .filter(|d| cached.contains(d))
+        .collect();
+    // A sheet beside its read tracks is a pointer, not a dump.
+    let any_read = files.iter().any(|f| f.state == FileState::Read);
+    let files: Vec<&FileCheck> = files
+        .into_iter()
+        .filter(|f| {
+            !(any_read
+                && f.state == FileState::NameOnly
+                && SHEET_EXTS.contains(&ext_of(&f.rel_path).as_str()))
+        })
+        .collect();
+    for (state, reason) in [
+        (FileState::Unreadable, R::Unreadable),
+        (FileState::TooLarge, R::TooLarge),
+        (FileState::NameOnly, R::NameOnly),
+    ] {
+        if files.iter().any(|f| f.state == state) {
+            return Verdict::new(S::Unknown, reason);
+        }
+    }
+    if files.is_empty() {
+        return Verdict::new(S::Unknown, R::NotInDat);
+    }
+    if dats.is_empty() {
+        return Verdict::new(S::Unknown, R::NoDat);
+    }
+    // Good: every file is a row of one and the same DAT game.
+    for dat in &dats {
+        let mut common: Option<BTreeSet<String>> = None;
+        for f in &files {
+            let g = games_of(cache, dat, f);
+            common = Some(match common {
+                None => g,
+                Some(c) => c.intersection(&g).cloned().collect(),
+            });
+            if common.as_ref().is_some_and(BTreeSet::is_empty) {
+                break;
+            }
+        }
+        if let Some(game) = common.and_then(|c| c.into_iter().next()) {
+            let mut v = Verdict::new(S::Good, R::DatMatch);
+            v.dat = Some(dat.clone());
+            v.dat_game = Some(game);
+            return v;
+        }
+    }
+    // A modified program (hack, translation…) names no retail game.
+    let tags = parse_tags(game_title_stem);
+    if tags.modification == ModClass::Original {
+        for dat in &dats {
+            if let Some((game, rows)) = named_game(cache, dat, game_title_stem, &files) {
+                let mut v = Verdict::new(S::Bad, R::DatMismatch);
+                v.dat = Some(dat.clone());
+                v.dat_game = Some(game);
+                v.detail = mismatches(&files, &rows);
+                return v;
+            }
+        }
+    }
+    if tags.flags.bad || tags.flags.overdump {
+        return Verdict::new(S::Bad, R::NameFlag);
+    }
+    Verdict::new(S::Unknown, R::NotInDat)
+}
+
+/// The DAT game the name points at: the game named like the title stem,
+/// or the game of a ROM named like one of the files.
+fn named_game(
+    cache: &Cache,
+    dat: &str,
+    stem: &str,
+    files: &[&FileCheck],
+) -> Option<(String, Vec<DatRow>)> {
+    let rows = cache.dat_rows_of_game(dat, stem).unwrap_or_default();
+    if !rows.is_empty() {
+        return Some((stem.to_string(), rows));
+    }
+    for f in files {
+        let s = stem_of(&f.rel_path);
+        if parse_tags(s).modification != ModClass::Original {
+            continue;
+        }
+        if let Some(row) = cache
+            .dat_by_rom_stem(dat, s)
+            .unwrap_or_default()
+            .into_iter()
+            .next()
+        {
+            let rows = cache.dat_rows_of_game(dat, &row.game).unwrap_or_default();
+            return Some((row.game, rows));
+        }
+    }
+    None
+}
+
+fn mismatches(files: &[&FileCheck], rows: &[DatRow]) -> Vec<FileDetail> {
+    let crcs: HashSet<String> = rows
+        .iter()
+        .filter_map(|r| r.crc32.as_ref().map(|c| c.to_ascii_uppercase()))
+        .collect();
+    files
+        .iter()
+        .filter_map(|f| {
+            let full = f.full.as_ref()?;
+            let matches = [Some(full), f.headerless.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|d| crcs.contains(&d.crc32.to_ascii_uppercase()));
+            if matches {
+                return None;
+            }
+            let name = file_name(&f.rel_path);
+            let stem = stem_of(&f.rel_path);
+            let expected = rows
+                .iter()
+                .find(|r| r.rom_name.eq_ignore_ascii_case(name))
+                .or_else(|| {
+                    rows.iter()
+                        .find(|r| stem_of(&r.rom_name).eq_ignore_ascii_case(stem))
+                })
+                .or(if rows.len() == 1 { rows.first() } else { None })
+                .and_then(|r| r.crc32.clone());
+            Some(FileDetail {
+                rel_path: f.rel_path.clone(),
+                state: DetailState::Mismatch,
+                size: f.size,
+                crc32: Some(f.headerless.as_ref().unwrap_or(full).crc32.clone()),
+                expected_crc32: expected,
+            })
+        })
+        .take(MAX_DETAIL)
+        .collect()
+}
+
+/// `(rel_path, size, mtime_ns)` of the files a check saw.
+pub type Stamp = Vec<(String, u64, i64)>;
+
+/// One stored check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntegrityRow {
+    pub verdict: Verdict,
+    pub stamp: Stamp,
+    pub checked_at: i64,
+}
+
+/// Whether a stored check no longer speaks for the files (spec T16): a
+/// file's size or mtime differ from the stamp, a file came or went, or a
+/// scan marked one changed after the check.
+pub fn is_stale(row: &IntegrityRow, files: &[(String, u64, i64, Option<i64>)]) -> bool {
+    if files
+        .iter()
+        .any(|(_, _, _, changed)| changed.is_some_and(|c| c > row.checked_at))
+    {
+        return true;
+    }
+    let now: HashMap<&str, (u64, i64)> = files
+        .iter()
+        .map(|(p, s, m, _)| (p.as_str(), (*s, *m)))
+        .collect();
+    let then: HashMap<&str, (u64, i64)> = row
+        .stamp
+        .iter()
+        .map(|(p, s, m)| (p.as_str(), (*s, *m)))
+        .collect();
+    now != then
+}
+
+fn row_of(
+    detail: Option<String>,
+    stamp: String,
+    status: String,
+    reason: String,
+    dat: Option<String>,
+    dat_game: Option<String>,
+    checked_at: i64,
+) -> Option<IntegrityRow> {
+    Some(IntegrityRow {
+        verdict: Verdict {
+            status: IntegrityStatus::parse(&status)?,
+            reason: IntegrityReason::parse(&reason)?,
+            dat,
+            dat_game,
+            detail: detail
+                .and_then(|d| serde_json::from_str(&d).ok())
+                .unwrap_or_default(),
+        },
+        stamp: serde_json::from_str(&stamp).unwrap_or_default(),
+        checked_at,
+    })
+}
+
+type RawRow = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+    i64,
+);
+
+fn raw(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawRow> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+        r.get(7)?,
+    ))
+}
+
+const SELECT: &str =
+    "SELECT game_id, status, reason, dat, dat_game, detail, stamp, checked_at FROM game_integrity";
+
+impl LibraryDb {
+    /// The stored check of `game_id`.
+    pub fn integrity(&self, game_id: &str) -> Result<Option<IntegrityRow>, LibraryDbError> {
+        let r = self
+            .conn()
+            .query_row(&format!("{SELECT} WHERE game_id = ?1"), [game_id], raw)
+            .optional()?;
+        Ok(r.and_then(|(_, st, re, dat, dg, detail, stamp, at)| {
+            row_of(detail, stamp, st, re, dat, dg, at)
+        }))
+    }
+
+    /// Every stored check, by game id.
+    pub fn all_integrity(&self) -> Result<HashMap<String, IntegrityRow>, LibraryDbError> {
+        let mut stmt = self.conn().prepare(SELECT)?;
+        let rows = stmt
+            .query_map([], raw)?
+            .filter_map(Result::ok)
+            .filter_map(|(id, st, re, dat, dg, detail, stamp, at)| {
+                row_of(detail, stamp, st, re, dat, dg, at).map(|r| (id, r))
+            })
+            .collect();
+        Ok(rows)
+    }
+
+    /// Stores a check of `game_id`.
+    pub fn put_integrity(
+        &mut self,
+        game_id: &str,
+        v: &Verdict,
+        stamp: &[(String, u64, i64)],
+        now: i64,
+    ) -> Result<(), LibraryDbError> {
+        self.backup_daily()?;
+        let detail: Vec<&FileDetail> = v.detail.iter().take(MAX_DETAIL).collect();
+        self.conn().execute(
+            "INSERT OR REPLACE INTO game_integrity
+                 (game_id, status, reason, dat, dat_game, detail, stamp, checked_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                game_id,
+                v.status.as_str(),
+                v.reason.as_str(),
+                v.dat,
+                v.dat_game,
+                (!detail.is_empty()).then(|| serde_json::to_string(&detail).unwrap_or_default()),
+                serde_json::to_string(stamp).unwrap_or_default(),
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Per game, how many files the scans found missing and changed
+    /// (games with neither are left out).
+    pub fn file_marks(&self) -> Result<HashMap<String, (usize, usize)>, LibraryDbError> {
+        let mut stmt = self.conn().prepare(
+            "SELECT game_id,
+                    SUM(missing_since IS NOT NULL),
+                    SUM(missing_since IS NULL AND changed_at IS NOT NULL)
+             FROM files GROUP BY game_id
+             HAVING SUM(missing_since IS NOT NULL) > 0 OR SUM(changed_at IS NOT NULL) > 0",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?
+            .filter_map(Result::ok)
+            .map(|(g, m, c)| {
+                (
+                    g,
+                    (
+                        usize::try_from(m).unwrap_or(0),
+                        usize::try_from(c).unwrap_or(0),
+                    ),
+                )
+            })
+            .collect();
+        Ok(rows)
+    }
+}
