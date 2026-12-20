@@ -4148,7 +4148,65 @@ fn library_d_samples() -> Value {
         }],
         ..IntegrityView::default()
     };
+    use coverly_roms_lib::library::export::{
+        ImportAppliedView, ImportCountsView, ImportLocationView, LibraryExportView,
+        LibraryImportPreviewView,
+    };
+    let preview = LibraryImportPreviewView {
+        token: "0123456789abcdef0123456789abcdef".into(),
+        library_name: "Mi biblioteca".into(),
+        created_at: 1_766_000_000,
+        app_version: "0.9.0".into(),
+        counts: ImportCountsView {
+            games: 812,
+            locations: 3,
+            collections: 5,
+            tags: 4,
+            art: 640,
+        },
+        locations: vec![
+            ImportLocationView {
+                id: "r-1".into(),
+                label: "TinyExt".into(),
+                games: 700,
+                state: "connected",
+                path: None,
+            },
+            ImportLocationView {
+                id: "r-2".into(),
+                label: "SD".into(),
+                games: 100,
+                state: "found",
+                path: Some("/Volumes/SD/Roms".into()),
+            },
+            ImportLocationView {
+                id: "r-3".into(),
+                label: "System".into(),
+                games: 12,
+                state: "offline",
+                path: None,
+            },
+        ],
+        art_bad: 1,
+    };
     json!({
+        "library_export": LibraryExportView {
+            path: "/Users/me/Desktop/Mi biblioteca.coverly-library".into(),
+            bytes: 48_000_000,
+            games: 812,
+            art: 640,
+        },
+        "library_import_preview": preview,
+        "library_import_applied": ImportAppliedView {
+            rebound: 1,
+            offline: 1,
+            art_copied: 639,
+            art_skipped: 1,
+            aside: Some(
+                "/Users/me/Library/Application Support/coverly/library/library.sqlite3.replaced-1766000100"
+                    .into(),
+            ),
+        },
         "integrity_view_bad": bad,
         "integrity_view_stale": stale,
         "integrity_view_unchecked": unchecked,

@@ -532,3 +532,121 @@ fn integrity_view_shapes() {
         IpcError::UnknownGame("nope".into())
     );
 }
+
+// ------------------------------------------------------------ the copy
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+/// A library with one game, exported beside the temp folder's locations.
+fn exported(f: &Fx) -> (AppState, PathBuf) {
+    let (st, _) = f.library();
+    let dest = f.base.join("out").join("Mi biblioteca.coverly-library");
+    fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    assert!(st.library_export_size(true).unwrap() > 0);
+    let report = st.export_library(&dest, true, false).unwrap();
+    assert_eq!(report.games, 1);
+    assert!(dest.is_file());
+    // Never replaced without asking: a numbered name instead.
+    let second = st.export_library(&dest, true, false).unwrap();
+    assert!(second.path.ends_with("Mi biblioteca (2).coverly-library"));
+    (st, dest)
+}
+
+#[test]
+fn export_then_import_into_fresh_app_state() {
+    let f = Fx::new();
+    let (_st, file) = exported(&f);
+    let g = Fx::new();
+    let fresh = g.state();
+    let preview = fresh.inspect_library_import(&file).unwrap();
+    assert_eq!(preview.library_name, "Mi biblioteca");
+    assert_eq!(preview.counts.games, 1);
+    assert_eq!(preview.locations.len(), 1);
+    assert_eq!(preview.art_bad, 0);
+    // The preview changes nothing.
+    assert!(fresh.library_home().unwrap().library.is_none());
+    let applied = fresh.apply_library_import(&preview.token).unwrap();
+    assert_eq!(applied.art_skipped, 0);
+    assert_eq!(applied.aside, None);
+    let home = fresh.library_home().unwrap();
+    assert_eq!(home.library.unwrap().name, "Mi biblioteca");
+    assert_eq!(home.roots.len(), 1);
+    // A token is used once.
+    assert_eq!(
+        fresh.apply_library_import(&preview.token).unwrap_err(),
+        IpcError::ImportExpired
+    );
+    // With nothing set aside there is nothing to undo.
+    assert_eq!(
+        fresh.undo_library_import().unwrap_err(),
+        IpcError::UndoExpired
+    );
+}
+
+#[test]
+fn import_refused_when_not_empty() {
+    let f = Fx::new();
+    let (st, file) = exported(&f);
+    assert_eq!(
+        st.inspect_library_import(&file).unwrap_err(),
+        IpcError::LibraryNotEmpty
+    );
+    assert_eq!(st.library_home().unwrap().systems.len(), 1);
+}
+
+#[test]
+fn expired_token() {
+    let f = Fx::new();
+    let (_st, file) = exported(&f);
+    let g = Fx::new();
+    let fresh = g.state();
+    let preview = fresh.inspect_library_import(&file).unwrap();
+    assert_eq!(
+        fresh
+            .apply_library_import_at(&preview.token, now() + 601)
+            .unwrap_err(),
+        IpcError::ImportExpired
+    );
+    assert_eq!(
+        fresh.apply_library_import("not-a-token").unwrap_err(),
+        IpcError::ImportExpired
+    );
+    assert!(fresh.library_home().unwrap().library.is_none());
+}
+
+#[test]
+fn undo_restores_previous_home() {
+    let f = Fx::new();
+    let (_st, file) = exported(&f);
+    let g = Fx::new();
+    let st = g.state();
+    st.create_library(
+        "Vacía",
+        "coverly-library",
+        &[g.main().display().to_string()],
+    )
+    .unwrap();
+    let preview = st.inspect_library_import(&file).unwrap();
+    let applied = st.apply_library_import(&preview.token).unwrap();
+    let aside = PathBuf::from(applied.aside.expect("the empty library set aside"));
+    assert!(aside.is_file());
+    assert_eq!(
+        st.library_home().unwrap().library.unwrap().name,
+        "Mi biblioteca"
+    );
+    let home = st.undo_library_import().unwrap();
+    assert_eq!(home.library.unwrap().name, "Vacía");
+    // Nothing was deleted: the imported database is aside now.
+    let names: Vec<String> = fs::read_dir(aside.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.iter().any(|n| n.contains(".replaced-")), "{names:?}");
+    // Once.
+    assert_eq!(st.undo_library_import().unwrap_err(), IpcError::UndoExpired);
+}

@@ -186,6 +186,9 @@ pub struct AppState {
     pub(crate) ra: crate::library::achievements::RaRuntime,
     /// The running library check (tanda D §7.1): one at a time.
     pub(crate) checks: Arc<crate::library::integrity::CheckManager>,
+    /// Library import previews by token, kept ten minutes, and the last
+    /// import of this session (tanda D T22, T23).
+    pub(crate) library_imports: Mutex<crate::library::export::LibraryImports>,
 }
 
 /// A snapshot of the stored keys, dropped when a credential is saved or
@@ -497,6 +500,7 @@ impl AppState {
             play_previews: Mutex::new(Default::default()),
             ra: Default::default(),
             checks: Default::default(),
+            library_imports: Mutex::new(Default::default()),
             base,
         }
     }

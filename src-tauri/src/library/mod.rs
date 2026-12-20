@@ -5,6 +5,7 @@ pub mod achievements;
 pub mod art;
 pub mod collections;
 pub mod details;
+pub mod export;
 pub mod extras;
 pub mod extras_media;
 pub mod identify;

@@ -2489,3 +2489,71 @@ pub fn cancel_library_check(state: State<'_, AppState>, task: u64) {
 pub async fn game_integrity(app: AppHandle, game: String) -> Result<IntegrityView, IpcError> {
     blocking(move || app.state::<AppState>().game_integrity(&game)).await
 }
+
+use crate::library::export::{ImportAppliedView, LibraryExportView, LibraryImportPreviewView};
+
+/// About how many bytes «Exportar biblioteca…» would write.
+#[tauri::command]
+pub async fn library_export_size(app: AppHandle, with_art: bool) -> Result<u64, IpcError> {
+    blocking(move || app.state::<AppState>().library_export_size(with_art)).await
+}
+
+/// «Exportar biblioteca…»: the save dialog (which asks before replacing a
+/// file), then the export; `null` when the dialog is cancelled.
+#[tauri::command]
+pub async fn export_library(
+    app: AppHandle,
+    with_art: bool,
+) -> Result<Option<LibraryExportView>, IpcError> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let name = state.library_export_name()?;
+        let ext = coverly_core::library::export::EXPORT_EXT;
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(&name)
+            .add_filter("Coverly", &[ext])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let mut dest = file.into_path().map_err(|e| IpcError::Io(e.to_string()))?;
+        if dest.extension().and_then(|e| e.to_str()) != Some(ext) {
+            let mut n = dest.as_os_str().to_owned();
+            n.push(format!(".{ext}"));
+            dest = PathBuf::from(n);
+        }
+        // The dialog asked before replacing the very file it returned.
+        let overwrite = dest.exists();
+        state.export_library(&dest, with_art, overwrite).map(Some)
+    })
+    .await
+}
+
+/// «Importar biblioteca…»: checks the file picked and gives its preview.
+#[tauri::command]
+pub async fn inspect_library_import(
+    app: AppHandle,
+    path: String,
+) -> Result<LibraryImportPreviewView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .inspect_library_import(Path::new(&path))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apply_library_import(
+    app: AppHandle,
+    token: String,
+) -> Result<ImportAppliedView, IpcError> {
+    blocking(move || app.state::<AppState>().apply_library_import(&token)).await
+}
+
+/// «Deshacer» of the last import of this session.
+#[tauri::command]
+pub async fn undo_library_import(app: AppHandle) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().undo_library_import()).await
+}

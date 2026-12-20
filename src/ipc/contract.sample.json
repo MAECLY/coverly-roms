@@ -5485,5 +5485,53 @@
         "state": "unknown"
       }
     ]
+  },
+  "library_export": {
+    "art": 640,
+    "bytes": 48000000,
+    "games": 812,
+    "path": "/Users/me/Desktop/Mi biblioteca.coverly-library"
+  },
+  "library_import_applied": {
+    "art_copied": 639,
+    "art_skipped": 1,
+    "aside": "/Users/me/Library/Application Support/coverly/library/library.sqlite3.replaced-1766000100",
+    "offline": 1,
+    "rebound": 1
+  },
+  "library_import_preview": {
+    "app_version": "0.9.0",
+    "art_bad": 1,
+    "counts": {
+      "art": 640,
+      "collections": 5,
+      "games": 812,
+      "locations": 3,
+      "tags": 4
+    },
+    "created_at": 1766000000,
+    "library_name": "Mi biblioteca",
+    "locations": [
+      {
+        "games": 700,
+        "id": "r-1",
+        "label": "TinyExt",
+        "state": "connected"
+      },
+      {
+        "games": 100,
+        "id": "r-2",
+        "label": "SD",
+        "path": "/Volumes/SD/Roms",
+        "state": "found"
+      },
+      {
+        "games": 12,
+        "id": "r-3",
+        "label": "System",
+        "state": "offline"
+      }
+    ],
+    "token": "0123456789abcdef0123456789abcdef"
   }
 }
