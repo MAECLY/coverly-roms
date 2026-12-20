@@ -1,0 +1,667 @@
+//! «Comprobar la biblioteca» (tanda D spec T2, T13, T14): a read-only pass
+//! over the online locations that reads each file once for its CRC32, MD5
+//! and SHA1 (and, for small files, the RetroAchievements hash in the same
+//! read), judges it against the DAT and stores the result.
+//!
+//! Nothing is ever written inside a location: results go to the library
+//! database and the cache. Console keys and licences are never opened.
+//! A file whose size or modification time changes while it is read is
+//! «unreadable» and nothing about it is memoised.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs::File;
+use std::io::{self, Cursor, Read};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+
+use super::achievements::{resolve_game, RaState};
+use super::integrity::{judge, FileCheck, FileState, IntegrityStatus, INTEGRITY_MAX_BYTES};
+use super::snapshot::FileRole;
+use super::{LibraryDb, LibraryDbError, RootState};
+use crate::cache::{mtime_ns, Cache, RaHashRow};
+use crate::identify::dat::{dat_sources, DatStore};
+use crate::identify::hash::{hash_stream, HashOutcome, HeaderRule, NAME_ONLY_EXTS};
+use crate::identify::names::compare_key;
+use crate::identify::rahash::{
+    algo_of, hash_buffer, hash_path, hash_zip_entry, ra_console, RaAlgo, RaConsole, RaHash,
+    RA_HASH_VERSION, RA_MAX_BUFFER,
+};
+use crate::metadata::{GameIdKind, SourceId};
+use crate::sources::retroachievements::RaGame;
+use crate::systems::SystemDb;
+use crate::volumes::{volume_uuid, VolumeResolver};
+
+/// Which games a check covers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "kebab-case")]
+pub enum CheckScope {
+    All,
+    Games(Vec<String>),
+    Location(String),
+}
+
+/// What a check does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckOptions {
+    /// Read the files and judge them against the DAT.
+    pub integrity: bool,
+    /// Compute the RetroAchievements hashes (only with an account).
+    pub ra: bool,
+    /// Download the DATs that are not cached yet (once per system).
+    pub download_dats: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckPhase {
+    Dats,
+    Files,
+    Saving,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckProgress {
+    pub done: usize,
+    pub total: usize,
+    pub current: Option<String>,
+    pub phase: CheckPhase,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckSummary {
+    pub checked: usize,
+    pub good: usize,
+    pub bad: usize,
+    pub unknown: usize,
+    pub offline_skipped: usize,
+    pub ra_hashed: usize,
+    pub cancelled: bool,
+}
+
+struct GameRef {
+    id: String,
+    root_id: String,
+    system_id: String,
+    title: String,
+    rel_path: String,
+    kind: String,
+}
+
+struct FileRef {
+    rel_path: String,
+    role: FileRole,
+    size: u64,
+    mtime_ns: i64,
+    missing: bool,
+}
+
+fn games_in(db: &LibraryDb, scope: &CheckScope) -> Result<Vec<GameRef>, LibraryDbError> {
+    let mut stmt = db.conn().prepare(
+        "SELECT id, root_id, system_id, title, rel_path, kind FROM games
+         WHERE missing_since IS NULL ORDER BY root_id, rel_path",
+    )?;
+    let all = stmt
+        .query_map([], |r| {
+            Ok(GameRef {
+                id: r.get(0)?,
+                root_id: r.get(1)?,
+                system_id: r.get(2)?,
+                title: r.get(3)?,
+                rel_path: r.get(4)?,
+                kind: r.get(5)?,
+            })
+        })?
+        .filter_map(Result::ok);
+    Ok(match scope {
+        CheckScope::All => all.collect(),
+        CheckScope::Location(id) => all.filter(|g| &g.root_id == id).collect(),
+        CheckScope::Games(ids) => {
+            let want: BTreeSet<&String> = ids.iter().collect();
+            all.filter(|g| want.contains(&g.id)).collect()
+        }
+    })
+}
+
+fn files_of(db: &LibraryDb, game_id: &str) -> Result<Vec<FileRef>, LibraryDbError> {
+    let mut stmt = db.conn().prepare(
+        "SELECT rel_path, role, size, mtime_ns, missing_since IS NOT NULL FROM files
+         WHERE game_id = ?1 ORDER BY rel_path",
+    )?;
+    let rows = stmt
+        .query_map([game_id], |r| {
+            Ok(FileRef {
+                rel_path: r.get(0)?,
+                role: FileRole::parse(&r.get::<_, String>(1)?),
+                size: r.get::<_, i64>(2)?.max(0) as u64,
+                mtime_ns: r.get(3)?,
+                missing: r.get(4)?,
+            })
+        })?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(rows)
+}
+
+/// The online locations: id → (path now, volume UUID).
+fn online_roots(
+    db: &LibraryDb,
+    resolver: &dyn VolumeResolver,
+) -> Result<HashMap<String, (PathBuf, String)>, LibraryDbError> {
+    Ok(db
+        .roots(resolver)?
+        .into_iter()
+        .filter(|r| r.state == RootState::Online)
+        .filter_map(|r| {
+            let path = r.path?;
+            let vol = volume_uuid(&path).unwrap_or_else(|| r.volume_id.clone());
+            Some((r.id, (path, vol)))
+        })
+        .collect())
+}
+
+fn file_name(rel: &str) -> &str {
+    rel.rsplit(['/', '\\']).next().unwrap_or(rel)
+}
+
+fn ext_of(rel: &str) -> String {
+    file_name(rel)
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+/// `(size, mtime_ns)` on disk now.
+fn stat(path: &Path) -> io::Result<(u64, i64)> {
+    let m = std::fs::metadata(path)?;
+    Ok((m.len(), mtime_ns(m.modified()?)))
+}
+
+fn row_to_hash(row: &RaHashRow) -> Option<RaHash> {
+    match row.outcome.as_str() {
+        "hashed" => row.hash.clone().map(RaHash::Hashed),
+        "unsupported" => Some(RaHash::Unsupported),
+        "not-console-rom" => Some(RaHash::NotConsoleRom),
+        _ => None,
+    }
+}
+
+/// The RetroAchievements hash of a game's primary file: the memo when its
+/// size and mtime still match, else computed (from `buf` when the bytes
+/// were just read) and memoised. `(hash, computed now)`; `None` when the
+/// file cannot be read.
+pub fn ra_hash_memo(
+    cache: &Cache,
+    volume: &str,
+    path: &Path,
+    size: u64,
+    mtime: i64,
+    console: RaConsole,
+    buf: Option<&[u8]>,
+) -> Option<(RaHash, bool)> {
+    if let Ok(Some(row)) = cache.ra_hash(volume, path, size, mtime, RA_HASH_VERSION) {
+        if let Some(h) = row_to_hash(&row) {
+            return Some((h, false));
+        }
+    }
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    if crate::consoles::is_key_material(&name) {
+        return None;
+    }
+    let ext = ext_of(&name);
+    let hash = match algo_of(console, &ext) {
+        None => RaHash::Unsupported,
+        Some(RaAlgo::Arcade) => hash_path(RaAlgo::Arcade, path).ok()?,
+        Some(algo) if ext == "zip" => hash_zip_entry(algo, path).ok()?,
+        Some(algo) => match buf {
+            Some(bytes) if algo.is_cartridge() && !matches!(algo, RaAlgo::N64 | RaAlgo::Nds) => {
+                hash_buffer(algo, bytes)
+            }
+            _ => hash_path(algo, path).ok()?,
+        },
+    };
+    let _ = cache.put_ra_hash(&RaHashRow {
+        volume_uuid: volume.to_string(),
+        path: path.to_path_buf(),
+        size,
+        mtime_ns: mtime,
+        console: console.0,
+        version: RA_HASH_VERSION,
+        hash: hash.hash().map(str::to_string),
+        outcome: hash.outcome().to_string(),
+    });
+    Some((hash, true))
+}
+
+/// The title key the RA title match uses: the title without its tag groups.
+fn title_key(title: &str) -> String {
+    compare_key(title.split(['(', '[']).next().unwrap_or(title))
+}
+
+/// The person's own RA id of `game_id`, if they set one.
+fn user_ra_id(db: &LibraryDb, game_id: &str) -> Option<u32> {
+    db.ext_ids(game_id)
+        .ok()?
+        .into_iter()
+        .find(|r| r.kind == GameIdKind::Retroachievements && r.source == SourceId::User)
+        .and_then(|r| r.value)
+        .and_then(|v| v.parse().ok())
+}
+
+/// Stores the RA resolution of a game when it can be decided without a
+/// request: the console list is cached, or the state needs no list.
+fn store_resolution(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    game: &GameRef,
+    hash: Option<&RaHash>,
+    now: i64,
+) -> Result<(), LibraryDbError> {
+    let console = ra_console(&game.system_id);
+    let user = user_ra_id(db, &game.id);
+    let list: Option<Vec<RaGame>> = console.and_then(|c| {
+        cache
+            .get_json::<Vec<RaGame>>("ra-gamelist", &c.0.to_string())
+            .ok()
+            .flatten()
+            .map(|s| s.value)
+    });
+    let r = resolve_game(
+        hash,
+        console,
+        list.as_deref().unwrap_or(&[]),
+        &title_key(&game.title),
+        user,
+    );
+    let decided = list.is_some()
+        || matches!(
+            r.state,
+            RaState::UnknownSystem | RaState::Unsupported | RaState::NotHashed
+        )
+        || user.is_some();
+    if decided {
+        db.put_resolution(&game.id, &r, now)?;
+    }
+    Ok(())
+}
+
+/// Reads one file once: its digests and, when `keep` and small enough, its
+/// bytes for the RA hash. Stats before and after: a change is an error.
+fn read_file(
+    path: &Path,
+    rule: HeaderRule,
+    keep: bool,
+    after_read: &dyn Fn(&Path),
+) -> io::Result<(u64, i64, crate::identify::hash::RomHashes, Option<Vec<u8>>)> {
+    let (size, mtime) = stat(path)?;
+    let mut f: File = crate::consoles::open_rom(path)?;
+    let (hashes, bytes) = if keep && size <= RA_MAX_BUFFER {
+        let mut buf = Vec::with_capacity(size as usize);
+        (&mut f).take(RA_MAX_BUFFER + 1).read_to_end(&mut buf)?;
+        (hash_stream(Cursor::new(&buf), size, rule)?, Some(buf))
+    } else {
+        (hash_stream(&mut f, size, rule)?, None)
+    };
+    after_read(path);
+    if stat(path)? != (size, mtime) || hashes.full.size != size {
+        return Err(io::Error::other("the file changed while it was read"));
+    }
+    Ok((size, mtime, hashes, bytes))
+}
+
+/// [`run_check_hooked`] without a hook.
+#[allow(clippy::too_many_arguments)]
+pub fn run_check(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    dats: Option<&DatStore>,
+    resolver: &dyn VolumeResolver,
+    scope: &CheckScope,
+    opts: &CheckOptions,
+    progress: &dyn Fn(&CheckProgress),
+    cancel: &AtomicBool,
+) -> Result<CheckSummary, LibraryDbError> {
+    run_check_hooked(
+        db,
+        cache,
+        dats,
+        resolver,
+        scope,
+        opts,
+        progress,
+        cancel,
+        &|_| {},
+    )
+}
+
+/// The check, with `after_read` called after each file's bytes were read
+/// and before it is stat'ed again (tests change a file there).
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn run_check_hooked(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    dats: Option<&DatStore>,
+    resolver: &dyn VolumeResolver,
+    scope: &CheckScope,
+    opts: &CheckOptions,
+    progress: &dyn Fn(&CheckProgress),
+    cancel: &AtomicBool,
+    after_read: &dyn Fn(&Path),
+) -> Result<CheckSummary, LibraryDbError> {
+    let systems = SystemDb::builtin();
+    let roots = online_roots(db, resolver)?;
+    let games = games_in(db, scope)?;
+    let mut summary = CheckSummary::default();
+    let (online, offline): (Vec<GameRef>, Vec<GameRef>) = games
+        .into_iter()
+        .partition(|g| roots.contains_key(&g.root_id));
+    summary.offline_skipped = offline.len();
+    let total = online.len();
+
+    if opts.integrity && opts.download_dats {
+        if let Some(store) = dats {
+            let wanted: BTreeSet<String> = online
+                .iter()
+                .filter_map(|g| systems.get(&g.system_id))
+                .flat_map(dat_sources)
+                .collect();
+            for (i, dat) in wanted.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    summary.cancelled = true;
+                    return Ok(summary);
+                }
+                progress(&CheckProgress {
+                    done: i,
+                    total: wanted.len(),
+                    current: Some(dat.clone()),
+                    phase: CheckPhase::Dats,
+                });
+                // Offline or missing: those systems end as «no DAT».
+                let _ = store.ensure(dat);
+            }
+        }
+    }
+
+    let now = crate::time::now_unix();
+    for (i, game) in online.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            summary.cancelled = true;
+            break;
+        }
+        progress(&CheckProgress {
+            done: i,
+            total,
+            current: Some(game.rel_path.clone()),
+            phase: CheckPhase::Files,
+        });
+        let (root_path, volume) = &roots[&game.root_id];
+        let system = systems.get(&game.system_id);
+        let rule = system.map_or(HeaderRule::Plain, |s| s.header);
+        let console = ra_console(&game.system_id);
+        let files = files_of(db, &game.id)?;
+        let mut checks: Vec<FileCheck> = Vec::new();
+        let mut stamp: Vec<(String, u64, i64)> = Vec::new();
+        let mut fresh: Vec<(String, u64, i64, String)> = Vec::new();
+        let mut ra: Option<RaHash> = None;
+        let mut ra_done = false;
+        for f in &files {
+            let abs = root_path.join(&f.rel_path);
+            let primary = f.rel_path == game.rel_path;
+            let wants_ra = opts.ra && primary && console.is_some();
+            let program = matches!(f.role, FileRole::Rom | FileRole::DiscMember);
+            let key = crate::consoles::is_key_material(file_name(&f.rel_path));
+            let mut check = FileCheck {
+                rel_path: f.rel_path.clone(),
+                role: f.role,
+                size: f.size,
+                mtime_ns: f.mtime_ns,
+                full: None,
+                headerless: None,
+                state: FileState::Read,
+            };
+            if f.missing {
+                check.state = FileState::Missing;
+                stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
+                checks.push(check);
+                continue;
+            }
+            if key || !program || !opts.integrity {
+                stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
+                if wants_ra {
+                    if let Some((h, computed)) = ra_hash_memo(
+                        cache,
+                        volume,
+                        &abs,
+                        f.size,
+                        f.mtime_ns,
+                        console.unwrap_or(RaConsole(0)),
+                        None,
+                    ) {
+                        summary.ra_hashed += usize::from(computed);
+                        ra = Some(h);
+                    }
+                    ra_done = true;
+                }
+                if program && !key {
+                    check.state = FileState::NameOnly;
+                    checks.push(check);
+                }
+                continue;
+            }
+            let ext = ext_of(&f.rel_path);
+            if NAME_ONLY_EXTS.contains(&ext.as_str()) {
+                check.state = FileState::NameOnly;
+            } else if f.size > INTEGRITY_MAX_BYTES {
+                check.state = FileState::TooLarge;
+            }
+            if check.state != FileState::Read {
+                stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
+                if wants_ra {
+                    if let Some((h, computed)) = ra_hash_memo(
+                        cache,
+                        volume,
+                        &abs,
+                        f.size,
+                        f.mtime_ns,
+                        console.unwrap_or(RaConsole(0)),
+                        None,
+                    ) {
+                        summary.ra_hashed += usize::from(computed);
+                        ra = Some(h);
+                    }
+                    ra_done = true;
+                }
+                checks.push(check);
+                continue;
+            }
+            // The memo first: a file unchanged since its last read is not
+            // read again.
+            let memo = stat(&abs).ok().and_then(|(size, mtime)| {
+                match cache.quick_id(&abs, size, mtime).ok().flatten() {
+                    Some(HashOutcome::Content(h)) if h.full.size == size => Some((size, mtime, h)),
+                    _ => None,
+                }
+            });
+            let ra_memo_hit = |size: u64, mtime: i64| {
+                cache
+                    .ra_hash(volume, &abs, size, mtime, RA_HASH_VERSION)
+                    .ok()
+                    .flatten()
+                    .and_then(|r| row_to_hash(&r))
+            };
+            let from_memo = memo.and_then(|(size, mtime, h)| {
+                if wants_ra {
+                    ra_memo_hit(size, mtime).map(|r| (size, mtime, h, Some(r)))
+                } else {
+                    Some((size, mtime, h, None))
+                }
+            });
+            match from_memo {
+                Some((size, mtime, h, r)) => {
+                    if let Some(r) = r {
+                        ra = Some(r);
+                        ra_done = true;
+                    }
+                    check.size = size;
+                    check.mtime_ns = mtime;
+                    check.full = Some(h.full.clone());
+                    check.headerless = h.headerless.clone();
+                    stamp.push((f.rel_path.clone(), size, mtime));
+                    fresh.push((f.rel_path.clone(), size, mtime, h.full.crc32.clone()));
+                }
+                None => match read_file(&abs, rule, wants_ra, after_read) {
+                    Ok((size, mtime, h, bytes)) => {
+                        let _ =
+                            cache.put_quick_id(&abs, size, mtime, &HashOutcome::Content(h.clone()));
+                        if wants_ra {
+                            if let Some((r, computed)) = ra_hash_memo(
+                                cache,
+                                volume,
+                                &abs,
+                                size,
+                                mtime,
+                                console.unwrap_or(RaConsole(0)),
+                                bytes.as_deref(),
+                            ) {
+                                summary.ra_hashed += usize::from(computed);
+                                ra = Some(r);
+                            }
+                            ra_done = true;
+                        }
+                        check.size = size;
+                        check.mtime_ns = mtime;
+                        check.full = Some(h.full.clone());
+                        check.headerless = h.headerless.clone();
+                        stamp.push((f.rel_path.clone(), size, mtime));
+                        fresh.push((f.rel_path.clone(), size, mtime, h.full.crc32.clone()));
+                    }
+                    Err(_) => {
+                        check.state = FileState::Unreadable;
+                        stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
+                        if wants_ra {
+                            ra_done = true;
+                        }
+                    }
+                },
+            }
+            checks.push(check);
+        }
+        // A game whose primary is not among its file rows (a folder game).
+        if opts.ra && !ra_done {
+            if let Some(c) = console {
+                let abs = root_path.join(&game.rel_path);
+                if let Ok((size, mtime)) = stat(&abs) {
+                    if abs.is_file() {
+                        if let Some((h, computed)) =
+                            ra_hash_memo(cache, volume, &abs, size, mtime, c, None)
+                        {
+                            summary.ra_hashed += usize::from(computed);
+                            ra = Some(h);
+                        }
+                    }
+                }
+            }
+        }
+
+        progress(&CheckProgress {
+            done: i,
+            total,
+            current: Some(game.rel_path.clone()),
+            phase: CheckPhase::Saving,
+        });
+        for (rel, size, mtime, crc) in &fresh {
+            db.conn().execute(
+                "UPDATE files SET crc32 = ?3, size = ?4, mtime_ns = ?5, changed_at = NULL
+                 WHERE root_id = ?1 AND rel_path = ?2",
+                params![game.root_id, rel, crc, *size as i64, mtime],
+            )?;
+        }
+        if opts.ra {
+            store_resolution(db, cache, game, ra.as_ref(), now)?;
+        }
+        if opts.integrity {
+            let stem = Path::new(file_name(&game.rel_path))
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let verdict = match system {
+                Some(s) => judge(s, &stem, game.kind == "folder", &checks, cache),
+                // A system this build does not know has no DAT.
+                None => super::integrity::Verdict {
+                    status: IntegrityStatus::Unknown,
+                    reason: super::integrity::IntegrityReason::NoDat,
+                    dat: None,
+                    dat_game: None,
+                    detail: Vec::new(),
+                },
+            };
+            match verdict.status {
+                IntegrityStatus::Good => summary.good += 1,
+                IntegrityStatus::Bad => summary.bad += 1,
+                IntegrityStatus::Unknown => summary.unknown += 1,
+            }
+            db.put_integrity(&game.id, &verdict, &stamp, now)?;
+        }
+        summary.checked += 1;
+    }
+    if !summary.cancelled {
+        progress(&CheckProgress {
+            done: total,
+            total,
+            current: None,
+            phase: CheckPhase::Saving,
+        });
+    }
+    Ok(summary)
+}
+
+/// The post-scan RetroAchievements pass (spec T2 a): cartridge primaries
+/// of at most 64 MiB only, memo hits free. How many were hashed now.
+pub fn ra_pass(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    resolver: &dyn VolumeResolver,
+    games: &[String],
+    cancel: &AtomicBool,
+) -> Result<usize, LibraryDbError> {
+    let roots = online_roots(db, resolver)?;
+    let list = games_in(db, &CheckScope::Games(games.to_vec()))?;
+    let now = crate::time::now_unix();
+    let mut hashed = 0;
+    for game in &list {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let Some((root_path, volume)) = roots.get(&game.root_id) else {
+            continue;
+        };
+        let Some(console) = ra_console(&game.system_id) else {
+            store_resolution(db, cache, game, None, now)?;
+            continue;
+        };
+        let ext = ext_of(&game.rel_path);
+        let algo = algo_of(console, &ext);
+        let cartridge = algo.is_some_and(|a| a.is_cartridge() || a == RaAlgo::Arcade);
+        if !cartridge {
+            if algo.is_none() {
+                store_resolution(db, cache, game, Some(&RaHash::Unsupported), now)?;
+            }
+            continue;
+        }
+        let abs = root_path.join(&game.rel_path);
+        let Ok((size, mtime)) = stat(&abs) else {
+            continue;
+        };
+        if size > RA_MAX_BUFFER || !abs.is_file() {
+            continue;
+        }
+        if let Some((h, computed)) = ra_hash_memo(cache, volume, &abs, size, mtime, console, None) {
+            hashed += usize::from(computed);
+            store_resolution(db, cache, game, Some(&h), now)?;
+        }
+    }
+    Ok(hashed)
+}

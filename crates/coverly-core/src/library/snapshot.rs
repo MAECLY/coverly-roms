@@ -49,7 +49,7 @@ impl FileRole {
         }
     }
 
-    fn parse(text: &str) -> FileRole {
+    pub fn parse(text: &str) -> FileRole {
         match text {
             "disc-member" => FileRole::DiscMember,
             "update" => FileRole::Update,

@@ -18,7 +18,7 @@ pub const DEFAULT_HASH_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Formats identified by name: multi-file sets, compressed discs, 7z (deferred),
 /// and the current-generation images and packages, which are never hashed
 /// whole (systems batch 3 D24).
-const NAME_ONLY_EXTS: [&str; 35] = [
+pub(crate) const NAME_ONLY_EXTS: [&str; 35] = [
     "cue", "gdi", "m3u", "ccd", "chd", "7z", "pbp", "cso", "rvz", "zso", "gcz", "wia", "wbfs",
     "ciso", "cia", "zcci", "zcia", "wua", "wux", "wud", "nsp", "nsz", "xci", "xcz", "vpk", "pkg",
     "zar", "ps4", "ffpkg", "ffpfs", "ffpfsc", "exfat", "xvc", "xvd", "msixvc",
