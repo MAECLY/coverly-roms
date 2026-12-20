@@ -452,7 +452,8 @@ impl LibraryDb {
             .collect())
     }
 
-    fn require_game(&self, game_id: &str) -> Result<(), PlayError> {
+    /// `unknown-game` unless the library has `game_id`.
+    pub fn require_game(&self, game_id: &str) -> Result<(), PlayError> {
         let exists = self
             .conn
             .prepare_cached("SELECT 1 FROM games WHERE id = ?1")?

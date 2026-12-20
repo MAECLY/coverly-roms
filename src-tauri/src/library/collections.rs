@@ -330,7 +330,7 @@ fn rule_text(rule: Option<&serde_json::Value>) -> Result<Option<String>, IpcErro
     .transpose()
 }
 
-fn esde_profile() -> Profile {
+pub(crate) fn esde_profile() -> Profile {
     coverly_core::profiles::builtin_profiles()
         .into_iter()
         .find(|p| p.id == "esde")
@@ -339,7 +339,7 @@ fn esde_profile() -> Profile {
 
 /// The collection side of [`AppState`].
 impl AppState {
-    fn collections_db(&self) -> Result<LibraryDb, IpcError> {
+    pub(crate) fn collections_db(&self) -> Result<LibraryDb, IpcError> {
         let db = self.open_library_db()?.ok_or(IpcError::NoLibrary)?;
         db.library()?.ok_or(IpcError::NoLibrary)?;
         Ok(db)
@@ -354,11 +354,15 @@ impl AppState {
 
     /// Every collection and shelf.
     pub fn library_collections(&self) -> Result<CollectionsView, IpcError> {
-        collections_view(&self.collections_db()?)
+        let mut db = self.collections_db()?;
+        // «Seguir jugando» on a Vitrina set up before tanda C, once (C18).
+        db.ensure_continue_shelf(now_unix())?;
+        collections_view(&db)
     }
 
-    /// The facts the rule editor reads (genres, year, players,
-    /// languages), by game id.
+    /// The facts the rule editor, the filters and the Vitrina read
+    /// (genres, year, players, languages; tags, variants, player state), by
+    /// game id.
     pub fn library_game_facts(&self) -> Result<GameFactsView, IpcError> {
         Ok(self
             .collections_db()?

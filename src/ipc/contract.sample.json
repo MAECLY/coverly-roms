@@ -5172,5 +5172,172 @@
     "rel_path": "snes/Chrono Trigger (USA).sfc",
     "size": 4194304,
     "system": 0
-  }
+  },
+  "tag_list": [
+    {
+      "id": "t-1",
+      "name": "Con amigos"
+    },
+    {
+      "id": "t-2",
+      "name": "Difícil"
+    }
+  ],
+  "tag_change": {
+    "tags": [
+      {
+        "id": "t-1",
+        "name": "Con amigos"
+      },
+      {
+        "id": "t-2",
+        "name": "Difícil"
+      }
+    ],
+    "undo": 4
+  },
+  "game_facts_c": {
+    "g-1": {
+      "genres": ["RPG"],
+      "play": {
+        "last_played": 1796242509,
+        "play_count": 9,
+        "play_time": 45600,
+        "rating": 5,
+        "status": "completed"
+      },
+      "tags": ["t-2"],
+      "variants": ["translation"]
+    }
+  },
+  "player_view": {
+    "editable": true,
+    "fields": [
+      {
+        "field": "status",
+        "others": [
+          {
+            "source": "esde",
+            "value": "played"
+          }
+        ],
+        "source": "user",
+        "value": "completed"
+      },
+      {
+        "field": "rating",
+        "others": [],
+        "source": "user",
+        "value": 5
+      },
+      {
+        "field": "notes",
+        "others": [],
+        "value": null
+      },
+      {
+        "field": "play_time",
+        "others": [
+          {
+            "source": "esde",
+            "value": 5400
+          }
+        ],
+        "source": "retroarch",
+        "value": 45600
+      },
+      {
+        "field": "last_played",
+        "others": [],
+        "source": "esde",
+        "value": 1796242509
+      },
+      {
+        "field": "play_count",
+        "others": [],
+        "source": "user",
+        "value": null
+      }
+    ]
+  },
+  "player_view_offline": {
+    "editable": false,
+    "fields": [
+      {
+        "field": "status",
+        "others": [],
+        "value": "not-played"
+      }
+    ],
+    "offline_volume": "TinyExt"
+  },
+  "variants_view": {
+    "others": [
+      {
+        "source": "scan",
+        "variants": ["hack", "not-game"]
+      }
+    ],
+    "source": "user",
+    "variants": []
+  },
+  "play_preview": {
+    "items": [
+      {
+        "game_id": "g-1",
+        "label": "Chrono Trigger",
+        "last_played": 1796242509,
+        "method": "path",
+        "path": "./Chrono Trigger (USA).sfc",
+        "play_count": 9,
+        "ticked": true,
+        "title": "Chrono Trigger (USA)"
+      },
+      {
+        "game_id": "g-3",
+        "history_rank": 1,
+        "label": "Metroid Fusion (Europe)",
+        "method": "name",
+        "offline": true,
+        "play_time": 3600,
+        "ticked": false,
+        "title": "Metroid Fusion (Europe)"
+      },
+      {
+        "label": "Untouched",
+        "path": "./Untouched (USA).sfc",
+        "play_count": 1,
+        "ticked": false
+      }
+    ],
+    "local_time_note": true,
+    "offline": 1,
+    "skipped": 2,
+    "token": "play-1-0000abcd"
+  },
+  "play_apply": {
+    "applied": 12,
+    "offline_skipped": 1,
+    "undo": 3
+  },
+  "player_errors": [
+    {
+      "code": "bad-tag-name"
+    },
+    {
+      "code": "tag-exists"
+    },
+    {
+      "code": "unknown-tag"
+    },
+    {
+      "code": "too-many-tags"
+    },
+    {
+      "code": "bad-play-value"
+    },
+    {
+      "code": "bad-variant"
+    }
+  ]
 }

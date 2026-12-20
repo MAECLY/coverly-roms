@@ -232,6 +232,58 @@ pub enum IpcError {
     /// An export into a location or the app's own folders.
     #[error("Coverly does not write there")]
     ForbiddenDir,
+    /// A tag name that is empty, too long or holds control characters
+    /// (tanda C C2).
+    #[error("that name does not work for a tag")]
+    BadTagName,
+    /// Another tag already has that name (case and accents folded).
+    #[error("a tag with that name already exists")]
+    TagExists,
+    #[error("that tag no longer exists")]
+    UnknownTag,
+    /// More than 32 tags on a game, or 2 000 in the library.
+    #[error("too many tags")]
+    TooManyTags,
+    /// A player-state value out of its bounds (tanda C C7).
+    #[error("that value is not valid")]
+    BadPlayValue,
+    /// A variant key outside the seven (tanda C C5).
+    #[error("that variant does not exist")]
+    BadVariant,
+}
+
+impl From<coverly_core::library::tags::TagError> for IpcError {
+    fn from(e: coverly_core::library::tags::TagError) -> Self {
+        use coverly_core::library::tags::TagError as T;
+        match e {
+            T::BadName => IpcError::BadTagName,
+            T::Exists => IpcError::TagExists,
+            T::Unknown => IpcError::UnknownTag,
+            T::TooMany => IpcError::TooManyTags,
+            T::UnknownGame(id) => IpcError::UnknownGame(id),
+            T::LocationOffline(label) => IpcError::LocationOffline { volume: label },
+            T::UndoExpired => IpcError::UndoExpired,
+            T::NoLibrary => IpcError::NoLibrary,
+            T::Db(e) => e.into(),
+        }
+    }
+}
+
+impl From<coverly_core::library::play::PlayError> for IpcError {
+    fn from(e: coverly_core::library::play::PlayError) -> Self {
+        use coverly_core::library::play::PlayError as P;
+        match e {
+            P::BadValue => IpcError::BadPlayValue,
+            P::BadVariant => IpcError::BadVariant,
+            P::UnknownGame(id) => IpcError::UnknownGame(id),
+            P::LocationOffline(label) => IpcError::LocationOffline { volume: label },
+            P::ImportFormat(why) => IpcError::ImportFormat(why),
+            P::ImportExpired => IpcError::ImportExpired,
+            P::UndoExpired => IpcError::UndoExpired,
+            P::NoLibrary => IpcError::NoLibrary,
+            P::Db(e) => e.into(),
+        }
+    }
 }
 
 impl From<coverly_core::library::collections::CollectionError> for IpcError {
