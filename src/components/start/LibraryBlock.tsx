@@ -109,8 +109,9 @@ export function LibraryBlock({
     } catch {
       count = null;
     }
-    if (count === 0) await store().removeRoot(root.id);
-    else setRemoving({ root, count });
+    // Always asked: even with no collections, the tags, player state and
+    // sheet edits of its games go with it (tanda C).
+    setRemoving({ root, count });
   }
   const [updating, setUpdating] = useState<{
     root: LibraryRoot;
@@ -369,13 +370,16 @@ export function LibraryBlock({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {removing &&
-                (removing.count === null
-                  ? t('collections.removeLocationUnknown')
-                  : removing.count === 1
-                    ? t('collections.removeLocationOne')
-                    : t('collections.removeLocation', {
-                        count: removing.count,
-                      }))}{' '}
+                removing.count !== 0 &&
+                `${
+                  removing.count === null
+                    ? t('collections.removeLocationUnknown')
+                    : removing.count === 1
+                      ? t('collections.removeLocationOne')
+                      : t('collections.removeLocation', {
+                          count: removing.count,
+                        })
+                } `}
               {t('start.library.removeBody')}
             </AlertDialogDescription>
           </AlertDialogHeader>

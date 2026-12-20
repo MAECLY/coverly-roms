@@ -64,7 +64,7 @@
       "corruptNoBackup": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada.",
       "openRoot": "Abrir {name}",
       "removeTitle": "¿Quitar {name} de la biblioteca?",
-      "removeBody": "Sus archivos no se tocan.",
+      "removeBody": "Sus archivos no se tocan. Se borran las etiquetas, valoraciones, notas, estado del jugador y ediciones de ficha de sus juegos, y no se puede deshacer.",
       "removeConfirm": "Quitar"
     },
     "create": {
@@ -2907,9 +2907,9 @@
       "desc": "Descendente"
     },
     "offline": "Conecta {volume} para cambiar sus colecciones",
-    "removeLocation": "Sus juegos saldrán de {count} colecciones",
-    "removeLocationOne": "Sus juegos saldrán de 1 colección",
-    "removeLocationUnknown": "Sus juegos saldrán de las colecciones en las que estén",
+    "removeLocation": "Sus juegos saldrán de {count} colecciones.",
+    "removeLocationOne": "Sus juegos saldrán de 1 colección.",
+    "removeLocationUnknown": "Sus juegos saldrán de las colecciones en las que estén.",
     "unreadableRule": "Regla de una versión más nueva de Coverly",
     "groupNone": "Sin colección",
     "group": "Colección",

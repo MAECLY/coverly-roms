@@ -64,7 +64,7 @@
       "corruptNoBackup": "The library database can't be read. Nothing was deleted.",
       "openRoot": "Open {name}",
       "removeTitle": "Remove {name} from the library?",
-      "removeBody": "Its files are not touched.",
+      "removeBody": "Its files are not touched. The tags, ratings, notes, player state and sheet edits of its games are deleted, and this can't be undone.",
       "removeConfirm": "Remove"
     },
     "create": {
@@ -2907,9 +2907,9 @@
       "desc": "Descending"
     },
     "offline": "Connect {volume} to change its collections",
-    "removeLocation": "Its games will leave {count} collections",
-    "removeLocationOne": "Its games will leave 1 collection",
-    "removeLocationUnknown": "Its games will leave any collections they are in",
+    "removeLocation": "Its games will leave {count} collections.",
+    "removeLocationOne": "Its games will leave 1 collection.",
+    "removeLocationUnknown": "Its games will leave any collections they are in.",
     "unreadableRule": "Rule from a newer version of Coverly",
     "groupNone": "No collection",
     "group": "Collection",
