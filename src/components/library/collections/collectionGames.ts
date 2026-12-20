@@ -2,7 +2,7 @@ import type { CollectionView, GameFactsView } from '@/ipc/collectionTypes';
 import type { LibraryView } from '@/ipc/types';
 import { memberIdOf } from '@/lib/collectionOrder';
 import type { Game } from '@/lib/games';
-import { sortEntries } from '@/lib/sort';
+import { sortEntries, sortKeyOfField } from '@/lib/sort';
 
 /** `list` (a collection's games) in the collection's own sort. */
 export function sortedByCollection(
@@ -15,10 +15,13 @@ export function sortedByCollection(
   const byEntry = new Map(list.map((g) => [g.entry.id, g]));
   return sortEntries(
     list.map((g) => g.entry),
-    { key: c.sort.field, dir: c.sort.dir },
+    { key: sortKeyOfField(c.sort.field), dir: c.sort.dir },
     view.systems.map((s) => s.name),
     undefined,
-    { yearOf: (e) => (e.game_id ? facts[e.game_id]?.year : undefined) },
+    {
+      yearOf: (e) => (e.game_id ? facts[e.game_id]?.year : undefined),
+      playOf: (e) => (e.game_id ? facts[e.game_id]?.play : undefined),
+    },
   ).flatMap((e) => {
     const g = byEntry.get(e.id);
     return g ? [g] : [];

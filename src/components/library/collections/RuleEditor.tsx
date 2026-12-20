@@ -31,6 +31,7 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import {
+  MAX_WITHIN_DAYS,
   RULE_ART_VALUES,
   RULE_FIELDS,
   type CollectionRule,
@@ -41,6 +42,7 @@ import {
   type RuleListField,
 } from '@/ipc/collectionTypes';
 import { errorKey, toBackendError } from '@/ipc/errors';
+import { PLAY_STATUSES, VARIANTS, type TagView } from '@/ipc/playerTypes';
 import type { LibraryView } from '@/ipc/types';
 import { collectionName } from '@/lib/collectionName';
 import {
@@ -55,6 +57,7 @@ import {
 } from '@/lib/collectionRule';
 import type { Game } from '@/lib/games';
 import { ruleGames, useCollectionsStore } from '@/stores/collectionsStore';
+import { useTagsStore } from '@/stores/tagsStore';
 
 import { useCollectionActions } from './useCollectionActions';
 
@@ -75,6 +78,8 @@ const keyed = (c: RuleClause): Draft => ({ ...c, key: nextKey++ });
 function blank(field: RuleField): RuleClause {
   if (field === 'year') return { field, from: YEAR_MIN };
   if (field === 'players') return { field, atLeast: 2 };
+  if (field === 'rating') return { field, atLeast: 4 };
+  if (field === 'played') return { field, withinDays: 30 };
   if (field === 'favorite') return { field, is: true };
   return { field: field as RuleListField, in: [] };
 }
@@ -91,6 +96,7 @@ function useOptions(
   view: LibraryView,
   facts: Readonly<Record<string, GameFactsView>>,
   locale: string,
+  tags: readonly TagView[],
 ): Record<RuleListField, Option[]> {
   const t = useT();
   return useMemo(() => {
@@ -133,8 +139,14 @@ function useOptions(
       ext: sorted(
         view.entries.map((e) => e.ext.replace(/^\./, '').toLowerCase()),
       ).map((x) => ({ value: x, label: `.${x}` })),
+      tag: tags.map((tag) => ({ value: tag.id, label: tag.name })),
+      variant: VARIANTS.map((v) => ({ value: v, label: t(`variants.${v}`) })),
+      status: PLAY_STATUSES.map((st) => ({
+        value: st,
+        label: t(`player.statusOptions.${st}`),
+      })),
     };
-  }, [view, facts, locale, t]);
+  }, [view, facts, locale, t, tags]);
 }
 
 export interface RuleEditorProps {
@@ -170,7 +182,8 @@ export function RuleEditor({
   const actions = useCollectionActions();
   const facts = useCollectionsStore((s) => s.facts);
   const collections = useCollectionsStore((s) => s.collections);
-  const options = useOptions(view, facts, locale);
+  const tags = useTagsStore((s) => s.tags);
+  const options = useOptions(view, facts, locale, tags);
   const readOnly = collection?.rule_unreadable === true;
   const [name, setName] = useState(collection?.name ?? '');
   const [drafts, setDrafts] = useState<Draft[]>(() =>
@@ -513,6 +526,42 @@ function ClauseRow({
             })
           }
         />
+      </label>
+    );
+  } else if (draft.field === 'rating' || draft.field === 'played') {
+    // «Al menos [4] estrellas», «En los últimos [30] días»: the number
+    // sits where the sentence puts it, in either language.
+    const rating = draft.field === 'rating';
+    const [before = '', after = ''] = t(
+      rating ? 'rules.atLeastStars' : 'rules.withinDays',
+    ).split(rating ? '{count}' : '{days}');
+    const value = 'atLeast' in draft ? draft.atLeast : draft.withinDays;
+    values = (
+      <label className="flex items-center gap-1.5 text-ui">
+        {before.trim()}
+        <Input
+          type="number"
+          className="w-20"
+          min={1}
+          max={rating ? 5 : MAX_WITHIN_DAYS}
+          aria-label={t(rating ? 'rules.stars' : 'rules.days')}
+          value={value}
+          onChange={(ev) => {
+            const n = number(ev.target.value) ?? 1;
+            onChange(
+              rating
+                ? {
+                    ...(clause as RuleClause & { field: 'rating' }),
+                    atLeast: n,
+                  }
+                : {
+                    ...(clause as RuleClause & { field: 'played' }),
+                    withinDays: n,
+                  },
+            );
+          }}
+        />
+        {after.trim()}
       </label>
     );
   } else {

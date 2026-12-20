@@ -11,6 +11,7 @@ import type {
   CollectionView,
 } from '@/ipc/collectionTypes';
 import type { Sort, SortKey } from '@/lib/sort';
+import { fieldOfSortKey, sortKeyOfField } from '@/lib/sort';
 
 import { useCollectionsStore } from './collectionsStore';
 import { useViewStore } from './viewStore';
@@ -20,6 +21,7 @@ export const COLLECTION_SORT_KEYS: readonly CollectionSortField[] = [
   'system',
   'year',
   'added',
+  'last-played',
   'manual',
 ];
 
@@ -27,20 +29,17 @@ export const COLLECTION_SORT_KEYS: readonly CollectionSortField[] = [
 export function collectionSortKeys(c: CollectionView): SortKey[] {
   return COLLECTION_SORT_KEYS.filter(
     (k) => k !== 'manual' || c.kind === 'manual',
-  );
-}
-
-function isCollectionKey(k: SortKey): k is CollectionSortField {
-  return (COLLECTION_SORT_KEYS as readonly string[]).includes(k);
+  ).map(sortKeyOfField);
 }
 
 /** Saves `sort` as collection `id`'s, quietly (no toast, no undo). */
 export async function saveCollectionSort(id: string, sort: Sort) {
-  if (!isCollectionKey(sort.key)) return;
+  const field = fieldOfSortKey(sort.key);
+  if (field === null) return;
   try {
     const change = await (
       await getBackend()
-    ).updateCollection(id, { sort: { field: sort.key, dir: sort.dir } });
+    ).updateCollection(id, { sort: { field, dir: sort.dir } });
     useCollectionsStore.getState().applyChange(change);
   } catch {
     // The view keeps the sort; the collection keeps its old one.
@@ -73,7 +72,7 @@ export function useCollectionSortSync(): void {
     applied.current = id;
     const field =
       c.sort.field === 'manual' && c.kind !== 'manual' ? 'name' : c.sort.field;
-    st.setSort({ key: field, dir: c.sort.dir });
+    st.setSort({ key: sortKeyOfField(field), dir: c.sort.dir });
     // Only the scope moves this; the collection list changing does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, collections.length > 0]);
@@ -87,9 +86,10 @@ export function useCollectionSortSync(): void {
     if (!last || last.id !== id || last.sort === sort) return;
     if (id === null || applied.current !== id) return;
     const c = collections.find((x) => x.id === id);
-    if (!c || !isCollectionKey(sort.key)) return;
-    if (sort.key === 'manual' && c.kind !== 'manual') return;
-    if (c.sort.field === sort.key && c.sort.dir === sort.dir) return;
+    const field = fieldOfSortKey(sort.key);
+    if (!c || field === null) return;
+    if (field === 'manual' && c.kind !== 'manual') return;
+    if (c.sort.field === field && c.sort.dir === sort.dir) return;
     void saveCollectionSort(id, sort);
   }, [id, sort, collections]);
 }

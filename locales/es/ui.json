@@ -680,7 +680,13 @@
     "import-expired": "La vista previa caducó: vuelve a abrir el archivo.",
     "undo-expired": "Ese cambio ya no se puede deshacer.",
     "bad-shelf": "Ese estante no es válido.",
-    "forbidden-dir": "Coverly no escribe ahí: elige una carpeta fuera de tu biblioteca."
+    "forbidden-dir": "Coverly no escribe ahí: elige una carpeta fuera de tu biblioteca.",
+    "bad-tag-name": "Ese nombre no vale para una etiqueta",
+    "tag-exists": "Ya hay una etiqueta con ese nombre",
+    "unknown-tag": "Esa etiqueta ya no existe",
+    "too-many-tags": "Demasiadas etiquetas",
+    "bad-play-value": "Ese valor no es válido",
+    "bad-variant": "Esa variante no existe"
   },
   "sidebar": {
     "moreShort": "Más",
@@ -1096,7 +1102,9 @@
       "root": "{system} (raíz)",
       "noRegion": "Sin región",
       "location": "Ubicación",
-      "collection": "Colección"
+      "collection": "Colección",
+      "status": "Estado",
+      "tag": "Etiqueta"
     },
     "groupCount": "{group}, {n} juegos",
     "sortBy": "Ordenar por",
@@ -1140,7 +1148,12 @@
     "slotHas": "con arte",
     "filmstrip": "Tira de juegos",
     "fillThisGame": "Rellenar este juego",
-    "showcase": "Vitrina"
+    "showcase": "Vitrina",
+    "sort": {
+      "lastPlayed": "Última partida",
+      "rating": "Valoración",
+      "status": "Estado"
+    }
   },
   "filters": {
     "art": "Arte",
@@ -1163,7 +1176,10 @@
     "min": "Mín.",
     "max": "Máx.",
     "clear": "Quitar filtros",
-    "saveAsCollection": "Guardar este filtro como colección"
+    "saveAsCollection": "Guardar este filtro como colección",
+    "tags": "Etiquetas",
+    "variants": "Variante",
+    "status": "Estado"
   },
   "regions": {
     "world": "Mundo",
@@ -2578,7 +2594,42 @@
     "previous": "Pista anterior",
     "stop": "Detener",
     "seek": "Posición",
-    "showGame": "Ver los extras de {game}"
+    "showGame": "Ver los extras de {game}",
+    "title": "Jugador",
+    "status": "Estado",
+    "statusOptions": {
+      "not-played": "Sin jugar",
+      "played": "Jugado",
+      "completed": "Completado"
+    },
+    "rating": "Valoración",
+    "ratingValue": "{count} estrellas",
+    "ratingValueOne": "1 estrella",
+    "playTime": "Tiempo",
+    "lastPlayed": "Última vez",
+    "playCount": "Partidas",
+    "notes": "Notas",
+    "source": {
+      "user": "Editado por ti",
+      "retroarch": "De RetroArch",
+      "retroarch-history": "Del historial de RetroArch",
+      "esde": "De ES-DE"
+    },
+    "revertTo": "Volver a {source}",
+    "clear": "Vaciar",
+    "edit": "Editar",
+    "others": "Otros valores",
+    "offline": "Conecta {volume} para cambiar sus etiquetas y su estado",
+    "markPlayed": "Marcar como jugado",
+    "markCompleted": "Marcar como completado",
+    "hours": "{time} h",
+    "ago": "hace {when}",
+    "rowMenu": "Opciones de {field}",
+    "notesPlaceholder": "Dónde lo dejaste, qué te falta…",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "emptyByChoice": "Vacío por decisión tuya",
+    "completedMark": "Completado"
   },
   "viewer": {
     "of": "{i} de {n}",
@@ -2843,7 +2894,8 @@
       "system": "Sistema",
       "year": "Año",
       "added": "Añadido",
-      "manual": "Manual"
+      "manual": "Manual",
+      "last-played": "Última partida"
     },
     "dir": {
       "asc": "Ascendente",
@@ -2904,7 +2956,12 @@
       "players": "Jugadores",
       "art": "Arte",
       "ext": "Extensión",
-      "favorite": "Favorito"
+      "favorite": "Favorito",
+      "tag": "Etiqueta",
+      "variant": "Variante",
+      "status": "Estado",
+      "rating": "Valoración",
+      "played": "Jugado"
     },
     "is": "es",
     "isNot": "no es",
@@ -2933,7 +2990,11 @@
     "pickFor": "Añadir valor a {field}",
     "clause": "Condición {n}: {field}",
     "fieldLabel": "Campo",
-    "operator": "Condición"
+    "operator": "Condición",
+    "withinDays": "En los últimos {days} días",
+    "atLeastStars": "Al menos {count} estrellas",
+    "days": "Días",
+    "stars": "Estrellas"
   },
   "selection": {
     "count": "{count} seleccionados",
@@ -2956,7 +3017,10 @@
     "seeAll": "Ver todo",
     "shelfMenu": "Opciones del estante {name}",
     "empty": "La Vitrina está vacía. Añade un estante o fija una colección.",
-    "removed": "Quitado el estante «{name}»"
+    "removed": "Quitado el estante «{name}»",
+    "continue": "Seguir jugando",
+    "playedAgo": "{when}",
+    "emptyContinue": "Los juegos que juegues aparecerán aquí"
   },
   "export": {
     "title": "Exportar colecciones",
@@ -3007,5 +3071,89 @@
     "doneOne": "Importado 1 juego",
     "skipped": "{count} líneas no se pudieron leer",
     "favoritesTitle": "Importar favoritos"
+  },
+  "tags": {
+    "title": "Etiquetas",
+    "add": "Añadir etiqueta",
+    "placeholder": "Buscar o crear etiqueta",
+    "create": "Crear «{name}»",
+    "bulkTitle": "Etiquetar {count} juegos",
+    "bulkTitleOne": "Etiquetar 1 juego",
+    "menu": "Etiquetar…",
+    "manage": "Gestionar etiquetas…",
+    "added": "Etiquetados {count} juegos con «{name}»",
+    "addedOne": "Etiquetado 1 juego con «{name}»",
+    "removed": "Quitada «{name}» de {count} juegos",
+    "removedOne": "Quitada «{name}» de 1 juego",
+    "renamed": "Renombrada a «{name}»",
+    "deleted": "Borrada «{name}»",
+    "none": "Sin etiqueta",
+    "gone": "ya no existe",
+    "remove": "Quitar la etiqueta {name}",
+    "empty": "Aún no hay etiquetas",
+    "count": "{count} juegos",
+    "countOne": "1 juego",
+    "rename": "Renombrar",
+    "delete": "Borrar",
+    "managerTitle": "Etiquetas de la biblioteca",
+    "search": "Buscar etiqueta",
+    "mixed": "Solo en parte de los juegos"
+  },
+  "variants": {
+    "title": "Variantes",
+    "beta": "Beta",
+    "demo": "Demo",
+    "prototype": "Prototipo",
+    "translation": "Traducción",
+    "hack": "Hack",
+    "unlicensed": "Sin licencia",
+    "not-game": "No es un juego",
+    "fix": "Corregir variantes…",
+    "hideAll": "Ocultar variantes",
+    "none": "Ninguna",
+    "source": {
+      "user": "Editado por ti",
+      "nointro": "Desde el DAT",
+      "screenscraper": "Desde ScreenScraper",
+      "scan": "Por el nombre del archivo"
+    },
+    "revertTo": "Volver a {source}",
+    "save": "Guardar",
+    "menu": "Opciones de las variantes"
+  },
+  "playImport": {
+    "title": "Importar tiempo de juego",
+    "open": "Importar tiempo…",
+    "from": "De dónde",
+    "kind": {
+      "retroarch-logs": "RetroArch: registros de tiempo",
+      "retroarch-history": "RetroArch: historial",
+      "esde": "ES-DE o EmulationStation (gamelist.xml)"
+    },
+    "pickFolder": "Elegir carpeta…",
+    "pickFile": "Elegir archivo…",
+    "readOnly": "Coverly solo lee estos archivos; nunca los cambia.",
+    "found": "Encontrados ({count})",
+    "unmatched": "Sin encontrar ({count})",
+    "offline": "En discos sin conectar ({count})",
+    "localTime": "Hora local tomada como UTC",
+    "localTimeAt": "Hora local tomada con el desfase {offset}",
+    "apply": "Importar {count}",
+    "applyOne": "Importar 1",
+    "done": "Importado el tiempo de {count} juegos",
+    "doneOne": "Importado el tiempo de 1 juego",
+    "byMethod": {
+      "id": "por id",
+      "hash": "por suma",
+      "path": "por ruta",
+      "name": "por nombre: revísalo"
+    },
+    "cancel": "Cancelar",
+    "reading": "Leyendo…",
+    "nothing": "No hay datos de juego en lo que elegiste.",
+    "skipped": "{count} entradas no se pudieron leer",
+    "history": "Puesto {n} del historial",
+    "times": "{count} partidas",
+    "timesOne": "1 partida"
   }
 }

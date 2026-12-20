@@ -6,6 +6,7 @@ import type { Backend } from '../backend';
 import { dropIsNotALibrary } from '../dropTarget';
 import { BackendError } from '../errors';
 import { createMockCollections } from './mockCollections';
+import { createMockPlayer } from './mockPlayer';
 import { MOCK_DOWNLOADS } from './mockOrganize';
 import type {
   CandidateView,
@@ -945,6 +946,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const collections = createMockCollections({
     view: () => (current?.library ? current : null),
   });
+  const player = createMockPlayer({
+    view: () => (current?.library ? current : null),
+  });
 
   /** Like Rust's `resolve_drop` (library A.2 D52): a dropped-files import
    * reads the first folder of the drop and counts the rest. Names that
@@ -1445,6 +1449,29 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     extrasOpened: extras.extrasOpened,
     // Tanda 3.3: collections and the Vitrina (`?mockCollections=`).
     ...collections,
+    // Tanda C: tags, variants and player state (`?mockPlay=`), with their
+    // facts merged into the collections' ones.
+    libraryTags: player.libraryTags,
+    createTag: player.createTag,
+    renameTag: player.renameTag,
+    deleteTag: player.deleteTag,
+    tagGames: player.tagGames,
+    undoTagChange: player.undoTagChange,
+    gamePlayer: player.gamePlayer,
+    setPlayerField: player.setPlayerField,
+    gameVariants: player.gameVariants,
+    setGameVariants: player.setGameVariants,
+    previewPlayImport: player.previewPlayImport,
+    applyPlayImport: player.applyPlayImport,
+    undoPlayImport: player.undoPlayImport,
+    async libraryGameFacts() {
+      const base = await collections.libraryGameFacts();
+      const extra = player.facts();
+      const out = { ...base };
+      for (const [g, f] of Object.entries(extra))
+        out[g] = { ...(out[g] ?? {}), ...f };
+      return out;
+    },
     pickFile: (extensions) =>
       Promise.resolve(
         opts.folder ??

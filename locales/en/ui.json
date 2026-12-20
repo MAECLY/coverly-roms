@@ -680,7 +680,13 @@
     "import-expired": "The preview expired: open the file again.",
     "undo-expired": "That change can no longer be undone.",
     "bad-shelf": "That shelf is not valid.",
-    "forbidden-dir": "Coverly does not write there: pick a folder outside your library."
+    "forbidden-dir": "Coverly does not write there: pick a folder outside your library.",
+    "bad-tag-name": "That name does not work for a tag",
+    "tag-exists": "A tag with that name already exists",
+    "unknown-tag": "That tag no longer exists",
+    "too-many-tags": "Too many tags",
+    "bad-play-value": "That value is not valid",
+    "bad-variant": "That variant does not exist"
   },
   "sidebar": {
     "moreShort": "More",
@@ -1096,7 +1102,9 @@
       "root": "{system} (root)",
       "noRegion": "No region",
       "location": "Location",
-      "collection": "Collection"
+      "collection": "Collection",
+      "status": "Status",
+      "tag": "Tag"
     },
     "groupCount": "{group}, {n} games",
     "sortBy": "Sort by",
@@ -1140,7 +1148,12 @@
     "slotHas": "has art",
     "filmstrip": "Filmstrip",
     "fillThisGame": "Fill this game",
-    "showcase": "Showcase"
+    "showcase": "Showcase",
+    "sort": {
+      "lastPlayed": "Last played",
+      "rating": "Rating",
+      "status": "Status"
+    }
   },
   "filters": {
     "art": "Art",
@@ -1163,7 +1176,10 @@
     "min": "Min",
     "max": "Max",
     "clear": "Clear filters",
-    "saveAsCollection": "Save this filter as a collection"
+    "saveAsCollection": "Save this filter as a collection",
+    "tags": "Tags",
+    "variants": "Variant",
+    "status": "Status"
   },
   "regions": {
     "world": "World",
@@ -2578,7 +2594,42 @@
     "previous": "Previous track",
     "stop": "Stop",
     "seek": "Position",
-    "showGame": "Show the extras of {game}"
+    "showGame": "Show the extras of {game}",
+    "title": "Player",
+    "status": "Status",
+    "statusOptions": {
+      "not-played": "Not played",
+      "played": "Played",
+      "completed": "Completed"
+    },
+    "rating": "Rating",
+    "ratingValue": "{count} stars",
+    "ratingValueOne": "1 star",
+    "playTime": "Play time",
+    "lastPlayed": "Last played",
+    "playCount": "Times played",
+    "notes": "Notes",
+    "source": {
+      "user": "Edited by you",
+      "retroarch": "From RetroArch",
+      "retroarch-history": "From RetroArch history",
+      "esde": "From ES-DE"
+    },
+    "revertTo": "Back to {source}",
+    "clear": "Clear",
+    "edit": "Edit",
+    "others": "Other values",
+    "offline": "Connect {volume} to change its tags and status",
+    "markPlayed": "Mark as played",
+    "markCompleted": "Mark as completed",
+    "hours": "{time} h",
+    "ago": "{when} ago",
+    "rowMenu": "{field} options",
+    "notesPlaceholder": "Where you left off, what is left…",
+    "save": "Save",
+    "cancel": "Cancel",
+    "emptyByChoice": "Empty by your choice",
+    "completedMark": "Completed"
   },
   "viewer": {
     "of": "{i} of {n}",
@@ -2843,7 +2894,8 @@
       "system": "System",
       "year": "Year",
       "added": "Added",
-      "manual": "Manual"
+      "manual": "Manual",
+      "last-played": "Last played"
     },
     "dir": {
       "asc": "Ascending",
@@ -2904,7 +2956,12 @@
       "players": "Players",
       "art": "Art",
       "ext": "Extension",
-      "favorite": "Favorite"
+      "favorite": "Favorite",
+      "tag": "Tag",
+      "variant": "Variant",
+      "status": "Status",
+      "rating": "Rating",
+      "played": "Played"
     },
     "is": "is",
     "isNot": "is not",
@@ -2933,7 +2990,11 @@
     "pickFor": "Add a value to {field}",
     "clause": "Condition {n}: {field}",
     "fieldLabel": "Field",
-    "operator": "Operator"
+    "operator": "Operator",
+    "withinDays": "In the last {days} days",
+    "atLeastStars": "At least {count} stars",
+    "days": "Days",
+    "stars": "Stars"
   },
   "selection": {
     "count": "{count} selected",
@@ -2956,7 +3017,10 @@
     "seeAll": "See all",
     "shelfMenu": "Options for the {name} shelf",
     "empty": "The Showcase is empty. Add a shelf or pin a collection.",
-    "removed": "Removed the “{name}” shelf"
+    "removed": "Removed the “{name}” shelf",
+    "continue": "Continue playing",
+    "playedAgo": "{when}",
+    "emptyContinue": "The games you play will show up here"
   },
   "export": {
     "title": "Export collections",
@@ -3007,5 +3071,89 @@
     "doneOne": "Imported 1 game",
     "skipped": "{count} lines could not be read",
     "favoritesTitle": "Import favorites"
+  },
+  "tags": {
+    "title": "Tags",
+    "add": "Add tag",
+    "placeholder": "Find or create a tag",
+    "create": "Create «{name}»",
+    "bulkTitle": "Tag {count} games",
+    "bulkTitleOne": "Tag 1 game",
+    "menu": "Tag…",
+    "manage": "Manage tags…",
+    "added": "Tagged {count} games with «{name}»",
+    "addedOne": "Tagged 1 game with «{name}»",
+    "removed": "Removed «{name}» from {count} games",
+    "removedOne": "Removed «{name}» from 1 game",
+    "renamed": "Renamed to «{name}»",
+    "deleted": "Deleted «{name}»",
+    "none": "No tag",
+    "gone": "no longer exists",
+    "remove": "Remove the tag {name}",
+    "empty": "No tags yet",
+    "count": "{count} games",
+    "countOne": "1 game",
+    "rename": "Rename",
+    "delete": "Delete",
+    "managerTitle": "Library tags",
+    "search": "Find a tag",
+    "mixed": "On some of the games only"
+  },
+  "variants": {
+    "title": "Variants",
+    "beta": "Beta",
+    "demo": "Demo",
+    "prototype": "Prototype",
+    "translation": "Translation",
+    "hack": "Hack",
+    "unlicensed": "Unlicensed",
+    "not-game": "Not a game",
+    "fix": "Correct variants…",
+    "hideAll": "Hide variants",
+    "none": "None",
+    "source": {
+      "user": "Edited by you",
+      "nointro": "From the DAT",
+      "screenscraper": "From ScreenScraper",
+      "scan": "From the file name"
+    },
+    "revertTo": "Back to {source}",
+    "save": "Save",
+    "menu": "Variant options"
+  },
+  "playImport": {
+    "title": "Import play time",
+    "open": "Import play time…",
+    "from": "From",
+    "kind": {
+      "retroarch-logs": "RetroArch: runtime logs",
+      "retroarch-history": "RetroArch: history",
+      "esde": "ES-DE or EmulationStation (gamelist.xml)"
+    },
+    "pickFolder": "Choose folder…",
+    "pickFile": "Choose file…",
+    "readOnly": "Coverly only reads these files; it never changes them.",
+    "found": "Found ({count})",
+    "unmatched": "Not found ({count})",
+    "offline": "On drives not connected ({count})",
+    "localTime": "Local time read as UTC",
+    "localTimeAt": "Local time read at offset {offset}",
+    "apply": "Import {count}",
+    "applyOne": "Import 1",
+    "done": "Imported play time for {count} games",
+    "doneOne": "Imported play time for 1 game",
+    "byMethod": {
+      "id": "by id",
+      "hash": "by checksum",
+      "path": "by path",
+      "name": "by name: check it"
+    },
+    "cancel": "Cancel",
+    "reading": "Reading…",
+    "nothing": "There is no play data in what you picked.",
+    "skipped": "{count} entries could not be read",
+    "history": "Number {n} in the history",
+    "times": "{count} times",
+    "timesOne": "Once"
   }
 }
