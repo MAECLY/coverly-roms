@@ -147,6 +147,7 @@ pub fn run() {
             ipc::set_showcase_shelves,
             ipc::undo_collection_change,
             ipc::export_collections,
+            ipc::collection_export_conflicts,
             ipc::preview_collection_import,
             ipc::apply_collection_import,
             ipc::location_collection_count,

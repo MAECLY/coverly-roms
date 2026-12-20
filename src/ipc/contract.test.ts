@@ -3012,6 +3012,7 @@ describe('collections (tanda 3.3 §7.1)', () => {
         'games',
         'skipped_offline',
         'skipped_no_folder',
+        'skipped_bad_path',
         'renamed',
       ].sort(),
     );

@@ -291,7 +291,7 @@ fn export_refuses_location() {
     fs::create_dir_all(&out).unwrap();
     let report = st
         .export_collections(
-            &[id],
+            std::slice::from_ref(&id),
             "esde",
             &out.display().to_string(),
             ExportOptions::default(),
@@ -302,6 +302,47 @@ fn export_refuses_location() {
         fs::read_to_string(out.join("custom-RPG.cfg")).unwrap(),
         "%ROMPATH%/snes/Chrono Trigger (USA).sfc\n"
     );
+
+    // Miguel (Q3): the app asks before replacing. It first lists the
+    // files that are already there; nothing is written by asking.
+    let conflicts = st
+        .export_conflicts(
+            std::slice::from_ref(&id),
+            "esde",
+            &out.display().to_string(),
+            ExportOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert!(conflicts[0].ends_with("custom-RPG.cfg"));
+    assert!(st
+        .export_conflicts(
+            std::slice::from_ref(&id),
+            "retroarch",
+            &out.display().to_string(),
+            ExportOptions::default(),
+        )
+        .unwrap()
+        .is_empty());
+    fs::write(out.join("custom-RPG.cfg"), "the user's list\n").unwrap();
+    // Confirmed: the same file is replaced, no «(2)».
+    let report = st
+        .export_collections(
+            std::slice::from_ref(&id),
+            "esde",
+            &out.display().to_string(),
+            ExportOptions {
+                overwrite: true,
+                ..ExportOptions::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(report.renamed, 0);
+    assert_eq!(
+        fs::read_to_string(out.join("custom-RPG.cfg")).unwrap(),
+        "%ROMPATH%/snes/Chrono Trigger (USA).sfc\n"
+    );
+    assert!(!out.join("custom-RPG (2).cfg").exists());
 }
 
 #[test]

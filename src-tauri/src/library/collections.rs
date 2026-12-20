@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use coverly_core::library::collections::evaluate::evaluate_all;
 use coverly_core::library::collections::exchange::{
-    export_files, read_import, ExportFormat, ExportReport, ExportTarget, ImportFormat,
-    ImportedList, MatchMethod, MatchedItem,
+    export_files, export_paths, read_import, ExportFormat, ExportGame, ExportReport, ExportTarget,
+    ImportFormat, ImportedList, MatchMethod, MatchedItem,
 };
 use coverly_core::library::collections::{
     Collection, CollectionKind, CollectionPatch, CollectionSort, GameFacts, NewCollection, Rule,
@@ -157,6 +157,7 @@ pub struct ExportReportView {
     pub games: usize,
     pub skipped_offline: usize,
     pub skipped_no_folder: usize,
+    pub skipped_bad_path: usize,
     /// Files written as `name (n).ext` because `name.ext` was there.
     pub renamed: usize,
 }
@@ -168,6 +169,7 @@ impl From<ExportReport> for ExportReportView {
             games: r.games,
             skipped_offline: r.skipped_offline,
             skipped_no_folder: r.skipped_no_folder,
+            skipped_bad_path: r.skipped_bad_path,
             renamed: r.renamed,
         }
     }
@@ -178,6 +180,10 @@ impl From<ExportReport> for ExportReportView {
 pub struct ExportOptions {
     #[serde(default)]
     pub rom_path: Option<String>,
+    /// Replace files that are there (the user confirmed, Miguel Q3);
+    /// otherwise the export takes a free `name (n).ext`.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 /// One item of an import preview.
@@ -531,6 +537,39 @@ impl AppState {
         dest: &str,
         options: ExportOptions,
     ) -> Result<ExportReportView, IpcError> {
+        let report = self.with_export(ids, format, dest, &options, export_files)?;
+        Ok(report.into())
+    }
+
+    /// The files an export would replace (Miguel Q3): the app asks before
+    /// replacing them. Nothing is written.
+    pub fn export_conflicts(
+        &self,
+        ids: &[String],
+        format: &str,
+        dest: &str,
+        options: ExportOptions,
+    ) -> Result<Vec<String>, IpcError> {
+        let paths = self.with_export(ids, format, dest, &options, export_paths)?;
+        Ok(paths
+            .into_iter()
+            .filter(|p| p.exists())
+            .map(|p| p.display().to_string())
+            .collect())
+    }
+
+    /// Gathers what an export of `ids` needs and hands it to `f`.
+    fn with_export<R>(
+        &self,
+        ids: &[String],
+        format: &str,
+        dest: &str,
+        options: &ExportOptions,
+        f: impl FnOnce(
+            &[(Collection, String, Vec<ExportGame>)],
+            &ExportTarget<'_>,
+        ) -> Result<R, coverly_core::library::collections::CollectionError>,
+    ) -> Result<R, IpcError> {
         let format = ExportFormat::parse(format)
             .ok_or_else(|| IpcError::BadRequest(format!("unknown format {format}")))?;
         if ids.is_empty() {
@@ -577,7 +616,7 @@ impl AppState {
         let locations = self.location_paths(&db)?;
         let forbidden = self.forbidden_dirs();
         let dest = std::path::absolute(Path::new(dest)).map_err(|e| IpcError::Io(e.to_string()))?;
-        let report = export_files(
+        let out = f(
             &items,
             &ExportTarget {
                 format,
@@ -590,10 +629,10 @@ impl AppState {
                 forbidden: &forbidden,
                 locations: &locations,
                 now: now_unix(),
-                overwrite: false,
+                overwrite: options.overwrite,
             },
         )?;
-        Ok(report.into())
+        Ok(out)
     }
 
     /// Reads and matches an import file; nothing is written (K21).

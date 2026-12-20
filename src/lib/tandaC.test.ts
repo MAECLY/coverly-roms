@@ -159,7 +159,7 @@ describe('«Seguir jugando» and last played', () => {
   it('continue_scope_is_played_not_completed', () => {
     expect(continuePlaying(undefined)).toBe(false);
     const kept = ENTRIES.filter((e) =>
-      inScope(e, { kind: 'continue' }, NOW, undefined, playOf),
+      inScope(e, { kind: 'continue' }, NOW, undefined, undefined, playOf),
     );
     expect(names(kept)).toEqual(['Super Mario World', 'Final Fantasy VI']);
   });

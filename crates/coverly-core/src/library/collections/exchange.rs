@@ -54,6 +54,9 @@ pub struct ExportCounts {
     pub games: usize,
     pub skipped_offline: usize,
     pub skipped_no_folder: usize,
+    /// Left out because a path held a control character (a newline would
+    /// split the line in a line-based file such as an ES-DE `.cfg`).
+    pub skipped_bad_path: usize,
 }
 
 /// `rel_path` relative to the folder of its system: the part after the
@@ -229,7 +232,12 @@ pub fn write_esde(
         .unwrap_or_else(|| "%ROMPATH%".to_string());
     let mut counts = ExportCounts::default();
     let mut out = String::new();
+    let has_control = |s: &str| s.chars().any(char::is_control);
     for g in games {
+        if has_control(&prefix) {
+            counts.skipped_bad_path += 1;
+            continue;
+        }
         if g.abs_path.is_none() {
             counts.skipped_offline += 1;
             continue;
@@ -241,6 +249,10 @@ pub fn write_esde(
         let folder = system_folder(esde, system, systems, overrides);
         if folder.folder.is_empty() || folder.on_device == Some(false) {
             counts.skipped_no_folder += 1;
+            continue;
+        }
+        if has_control(&folder.folder) || has_control(&g.rel_in_system) {
+            counts.skipped_bad_path += 1;
             continue;
         }
         out.push_str(&format!("{prefix}/{}/{}\n", folder.folder, g.rel_in_system));
@@ -1115,6 +1127,7 @@ pub struct ExportReport {
     pub games: usize,
     pub skipped_offline: usize,
     pub skipped_no_folder: usize,
+    pub skipped_bad_path: usize,
     /// Files written under a numbered name because one with the plain
     /// name was already there (kept as it was).
     pub renamed: usize,
@@ -1161,6 +1174,39 @@ pub fn lpl_file_name(name: &str) -> Option<String> {
     (!clean.is_empty()).then(|| format!("{clean}.lpl"))
 }
 
+/// The files an export of `items` as `t.format` asks for, before any
+/// free `name (n).ext` is picked: one per collection, one for JSON.
+pub fn export_paths(
+    items: &[(Collection, String, Vec<ExportGame>)],
+    t: &ExportTarget<'_>,
+) -> Result<Vec<PathBuf>, CollectionError> {
+    let into_dir = t.dest.is_dir();
+    let target = |file: String| -> Result<PathBuf, CollectionError> {
+        if into_dir {
+            Ok(t.dest.join(file))
+        } else if items.len() > 1 {
+            Err(CollectionError::ForbiddenDir)
+        } else {
+            Ok(t.dest.to_path_buf())
+        }
+    };
+    match t.format {
+        ExportFormat::Json => Ok(vec![if into_dir {
+            t.dest.join("coverly-collections.json")
+        } else {
+            t.dest.to_path_buf()
+        }]),
+        ExportFormat::Esde => items
+            .iter()
+            .map(|(_, name, _)| target(esde_file_name(name).ok_or(CollectionError::BadName)?))
+            .collect(),
+        ExportFormat::Retroarch => items
+            .iter()
+            .map(|(_, name, _)| target(lpl_file_name(name).ok_or(CollectionError::BadName)?))
+            .collect(),
+    }
+}
+
 /// Writes `items` (each collection with its games, in order, and the name
 /// its files take) as `t.format`, atomically, never inside a location.
 pub fn export_files(
@@ -1204,6 +1250,7 @@ pub fn export_files(
                 report.games += counts.games;
                 report.skipped_offline += counts.skipped_offline;
                 report.skipped_no_folder += counts.skipped_no_folder;
+                report.skipped_bad_path += counts.skipped_bad_path;
                 report.note(&dest, written);
             }
         }

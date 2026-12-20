@@ -3729,6 +3729,7 @@ fn collections_samples() -> Value {
             games: 12,
             skipped_offline: 3,
             skipped_no_folder: 1,
+            skipped_bad_path: 0,
             renamed: 1,
         },
         "collection_errors": [

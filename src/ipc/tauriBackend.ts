@@ -359,6 +359,13 @@ export function createTauriBackend(): Backend {
         dest,
         options: options ?? {},
       }),
+    exportConflicts: (ids, format, dest, options) =>
+      call<string[]>('collection_export_conflicts', {
+        ids,
+        format,
+        dest,
+        options: options ?? {},
+      }),
     previewCollectionImport: (path, format) =>
       call<ImportPreviewView>('preview_collection_import', { path, format }),
     applyCollectionImport: (token, targets) =>

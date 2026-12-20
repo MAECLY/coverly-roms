@@ -8,6 +8,7 @@
 import type { Backend } from '../backend';
 import type {
   CollectionChange,
+  CollectionExportFormat,
   CollectionRule,
   CollectionSort,
   CollectionView,
@@ -54,6 +55,7 @@ export type MockCollectionsApi = Pick<
   | 'setShowcaseShelves'
   | 'undoCollectionChange'
   | 'exportCollections'
+  | 'exportConflicts'
   | 'previewCollectionImport'
   | 'applyCollectionImport'
   | 'locationCollectionCount'
@@ -226,6 +228,24 @@ export function createMockCollections(
 
   function changed(undoId: number): CollectionChange {
     return { view: view(), undo: undoId };
+  }
+
+  /** The files an export asks for, before a free «name (n)» is picked. */
+  function exportFiles(
+    ids: string[],
+    format: CollectionExportFormat,
+    dest: string,
+  ): string[] {
+    return ids.map((id) => {
+      const c = find(id);
+      const name =
+        c.name || (c.system_key === 'hidden' ? 'Ocultos' : 'Favoritos');
+      return format === 'json'
+        ? `${dest}/coverly-collections.json`
+        : format === 'esde'
+          ? `${dest}/custom-${name}.cfg`
+          : `${dest}/${name}.lpl`;
+    });
   }
 
   function find(id: string): CollectionView {
@@ -459,19 +479,15 @@ export function createMockCollections(
       });
       return view();
     },
-    async exportCollections(ids, format, dest) {
+    async exportConflicts(ids, format, dest) {
+      return [...new Set(exportFiles(ids, format, dest))].filter((f) =>
+        written.has(f),
+      );
+    },
+    async exportCollections(ids, format, dest, options) {
       for (const id of ids) find(id);
       const v = host.view();
-      const files = ids.map((id) => {
-        const c = find(id);
-        const name =
-          c.name || (c.system_key === 'hidden' ? 'Ocultos' : 'Favoritos');
-        return format === 'json'
-          ? `${dest}/coverly-collections.json`
-          : format === 'esde'
-            ? `${dest}/custom-${name}.cfg`
-            : `${dest}/${name}.lpl`;
-      });
+      const files = exportFiles(ids, format, dest);
       let games = 0;
       let offline = 0;
       for (const id of ids) {
@@ -486,7 +502,7 @@ export function createMockCollections(
       // first free «name (n).ext».
       let renamed = 0;
       const out = [...new Set(files)].map((f) => {
-        if (!written.has(f)) {
+        if (!written.has(f) || options?.overwrite) {
           written.add(f);
           return f;
         }
@@ -506,6 +522,7 @@ export function createMockCollections(
         games,
         skipped_offline: offline,
         skipped_no_folder: 0,
+        skipped_bad_path: 0,
         renamed,
       };
     },

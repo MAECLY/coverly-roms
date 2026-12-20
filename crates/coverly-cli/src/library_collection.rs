@@ -732,6 +732,13 @@ fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
             report.skipped_no_folder
         );
     }
+    if report.skipped_bad_path > 0 {
+        let _ = writeln!(
+            out,
+            "{} left out because their path has a control character such as a line break",
+            report.skipped_bad_path
+        );
+    }
     print_stdout(&out)
 }
 
