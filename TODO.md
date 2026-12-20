@@ -477,8 +477,8 @@ Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingS
 - [x] Importar a la biblioteca desde una carpeta o un dispositivo (copiar o mover, con deshacer), reutilizando Organizar y duplicados. (PR #67)
 - [x] Ficha de juego con metadatos editables y fuentes nuevas (IGDB, MobyGames) además de las de arte. (PR #75; IGDB sí, MobyGames no: ver [nota legal](docs/09-legal/igdb-mobygames.md))
 - [x] Arte por juego en la biblioteca: guardar todos los tipos disponibles (huecos nuevos de 3.1). Elegir cuál usar en cada uno desde una galería, como el plugin de SteamGridDB en Decky, y que la elección no se pierda al volver a escanear. En la ficha, fondo a pantalla completa con el logo encima, como en el dashboard de PS5 o Xbox. (PR #75)
-- [ ] Etiquetas libres por juego. Las colecciones manuales, inteligentes y los favoritos pasan a [§3.3](#33-colecciones-y-vista-general-de-la-biblioteca) (Miguel, 2026-12-19).
-- [ ] Estado del jugador y lectura de tiempo de juego donde exista.
+- [x] Etiquetas libres por juego. Las colecciones manuales, inteligentes y los favoritos pasan a [§3.3](#33-colecciones-y-vista-general-de-la-biblioteca) (Miguel, 2026-12-19). ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
+- [x] Estado del jugador y lectura de tiempo de juego donde exista. ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
 - [x] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas. (PR #67)
 - [ ] Exportar / importar la biblioteca y su base de datos.
 
@@ -495,13 +495,13 @@ Auditoría de todas las fuentes, comparando lo que ofrecen con lo que usa Coverl
 - [ ] Agrupar versiones y regiones:
   - con `cloneof`, que hoy se guarda pero nadie lee;
   - con las de ScreenScraper, `XboxCrossGenSetId` y las releases de xdb.
-- [ ] Etiquetar variantes (beta, demo, traducción, hack, sin licencia, «no es un juego») a partir de las marcas de ScreenScraper, los DAT y `IsDemo`.
+- [x] Etiquetar variantes (beta, demo, traducción, hack, sin licencia, «no es un juego») a partir de las marcas de ScreenScraper, los DAT y `IsDemo`. Hecho con el nombre del archivo y los DAT; las marcas de ScreenScraper e `IsDemo` entran cuando esas fuentes rellenen la ficha. ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
 - [ ] Colecciones inteligentes:
   - por género, modo y tema;
   - por saga ordenada (familias de ScreenScraper, franquicias, colecciones de IGDB);
   - por hardware (analógico, vibración);
   - «con logros».
-- [ ] Estado del jugador: importar el tiempo jugado y la última partida (`.lrtl`, `content_history.lpl`) y los favoritos (`content_favorites.lpl`) de RetroArch.
+- [x] Estado del jugador: importar el tiempo jugado y la última partida (`.lrtl`, `content_history.lpl`) y los favoritos (`content_favorites.lpl`) de RetroArch. Los favoritos van a Favoritos desde [#76](https://github.com/MAECLY/coverly-roms/pull/76). ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
 - [ ] Integridad:
   - estado del volcado frente al DAT;
   - sets de arcade (split, non-merged, miembros);

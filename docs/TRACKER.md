@@ -978,3 +978,23 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - «Seguir jugando» y el orden por última partida, que esperan al estado del jugador.
   - Captura de la Vitrina con héroe: el mock no tiene fondos; el héroe está probado en Vitest.
   - Lo de «Más adelante» en §3.3.
+
+### 2026-12-20 — Bloque 3, tanda C: etiquetas, variantes y estado del jugador ([PR #79](https://github.com/MAECLY/coverly-roms/pull/79))
+
+- **Rama:** `feat/library-c` (worktree `../coverly-roms-library-c`). Diseño: [spec](superpowers/specs/2026-12-20-library-c-design.md), [plan](superpowers/plans/2026-12-20-library-c.md).
+- **Hecho:**
+  - Esquema v4 de la biblioteca: etiquetas libres por id estable de juego, variantes con su origen, estado del jugador por campo y origen, importaciones de juego con deshacer.
+  - Etiquetas: chips en la ficha, «Etiquetar…» en la barra de selección y el menú del juego (con estado mixto), «Gestionar etiquetas…» para renombrar y borrar con deshacer. Sobreviven al reescaneo.
+  - Variantes (beta, demo, prototipo, traducción, hack, sin licencia, «no es un juego») desde el nombre y los DAT; la corrección del usuario manda y se puede volver a la fuente.
+  - Sección «Jugador» en la ficha: estado, valoración, notas, tiempo, última vez y partidas, con su origen; «Editado por ti» manda.
+  - Importar tiempo de juego de `.lrtl`, `content_history.lpl` y `gamelist.xml` de ES-DE, solo lectura, con vista previa (las coincidencias por nombre quedan sin marcar), desfase UTC y deshacer.
+  - Filtros, reglas de colecciones inteligentes, orden (última partida, valoración, estado) y agrupación (estado, etiqueta) con los campos nuevos. La Vitrina abre con «Seguir jugando»; «Añadidos recientemente» no cambia.
+  - CLI `coverly library game tag|state|variants`, `coverly library tag list|rename|delete|undo`, `coverly library play import|undo` (simulación por defecto).
+  - Guía de la línea de órdenes (es/en) y CHANGELOG.
+- **Evidencia:**
+  - `make check` en verde.
+  - Datos reales: 2 juegos de NDS copiados con `cp -RXp` desde `/Volumes/TinyExt/Roms` a `target/tanda-c-real` (0 `._`), más una copia renombrada «(Beta)». `scan` da 3 juegos; etiquetas, estado y renombrar etiqueta por la CLI; la «(Beta)» sale como `beta [file name]`; un segundo `scan` («0 new, 3 seen») conserva etiquetas, estado y edición. `play import` en simulación sobre los fixtures grabados no escribe nada. En los discos conectados no hay `.lrtl`, `content_history.lpl` ni `gamelist.xml` reales.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-c/`: `panel-*`, `sheet-*`, `tagpop-*`, `tagmanager-*`, `filters-*`, `import-*`, `showcase-*`, en es/en, claro/oscuro, 1440×900 y 900×700.
+- **Pendiente:**
+  - Favoritos de RetroArch desde `content_favorites.lpl` como estado (ya se importan a Favoritos en 3.3).
+  - Tanda D, 3.2 y la tanda 2 de 3.1.

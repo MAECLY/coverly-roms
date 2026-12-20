@@ -38,6 +38,23 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   removed and reordered as you like (⌘7). The newest game with a background
   opens the page with its logo.
 
+- **Tags, variants and what you played.** Give games free tags from the
+  sheet, from «Tag…» on the selection bar or the game's menu, or with
+  `coverly library game tag`; rename or delete a tag for every game at once
+  in «Manage tags…», each with «Undo». Tags survive a rescan. Games carry
+  variant labels (beta, demo, prototype, translation, hack, unlicensed, not a
+  game) from their file name and the DATs; correct them in the sheet and
+  your labels stay. The sheet has a «Player» section: status (not played,
+  played, completed), your rating, notes, play time, last played and times
+  played, each with where it came from; your value wins and can go back to
+  the source. «Import play time…» reads RetroArch's logs, its history or
+  ES-DE's `gamelist.xml` without changing them, shows a preview (games found
+  only by name are left unticked) and can be undone. Filters, smart
+  collections, sort and group now cover tags, variants and player state, and
+  the Showcase opens with «Continue playing». On the command line:
+  `coverly library game tag|state|variants`, `coverly library tag
+list|rename|delete|undo` and `coverly library play import|undo` (a dry run
+  unless `--apply`).
 - **A sheet for every game.** Each game in the library has a sheet:
   developer, publisher, release date, genres, players, score, age ratings,
   series, languages and a description, each showing where it came from
