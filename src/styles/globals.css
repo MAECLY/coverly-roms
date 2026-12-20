@@ -7331,6 +7331,11 @@ time {
   white-space: nowrap;
 }
 
+/* The match method stays on the row's line: the title truncates first. */
+.play-item .import-item__method {
+  white-space: nowrap;
+}
+
 /* «Seguir jugando»: when it was last played, in the tile's info line
    (C18). */
 .cover-tile__ago {
