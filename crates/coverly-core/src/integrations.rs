@@ -69,6 +69,7 @@ pub enum TestKind {
     Steamgriddb,
     Screenscraper,
     Igdb,
+    Retroachievements,
 }
 
 /// One credential field of a working integration (a keychain entry).
@@ -134,6 +135,7 @@ impl Integration {
         match self.id.as_str() {
             "switch-catalog" => s.catalogs.switch.enabled,
             "igdb" => s.sources.metadata.igdb,
+            "retroachievements" => s.sources.achievements.retroachievements,
             _ => true,
         }
     }
@@ -181,6 +183,7 @@ pub const POWERS: &[&str] = &[
     "organize-names",
     "updates",
     "sheet",
+    "achievements",
 ];
 
 /// What is wrong with the registry against the credits and the network
@@ -525,11 +528,12 @@ mod tests {
     #[test]
     fn planned_entries_carry_no_fields_and_no_test() {
         let (mut i, c) = shipped();
-        let ra = i.iter().position(|e| e.id == "retroachievements").unwrap();
-        i[ra].test = Some(TestKind::Steamgriddb);
+        // RetroAchievements is working since tanda D; RAWG is still planned.
+        let planned = i.iter().position(|e| e.id == "rawg").unwrap();
+        i[planned].test = Some(TestKind::Steamgriddb);
         assert!(problems(&i, &c, ENDPOINTS)
             .iter()
-            .any(|m| m.starts_with("retroachievements:") && m.contains("planned")));
+            .any(|m| m.starts_with("rawg:") && m.contains("planned")));
     }
 
     #[test]
@@ -694,8 +698,9 @@ mod tests {
         assert_eq!(get("igdb").map(|e| e.status), Some(Status::Working));
         assert_eq!(
             get("retroachievements").map(|e| e.status),
-            Some(Status::Planned)
+            Some(Status::Working)
         );
+        assert_eq!(get("rawg").map(|e| e.status), Some(Status::Planned));
         assert!(get("nope").is_none());
         assert!(working().all(|e| e.status == Status::Working));
     }

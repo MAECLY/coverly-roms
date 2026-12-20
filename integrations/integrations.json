@@ -77,9 +77,20 @@
       "name": "RetroAchievements",
       "kind": "account",
       "group": "achievements",
-      "status": "planned",
-      "needs": ["user", "api-key"],
-      "roadmap": "retroachievements"
+      "status": "working",
+      "fields": [
+        { "key": "retroachievements-user", "input": "user", "required": true },
+        {
+          "key": "retroachievements-api-key",
+          "input": "secret",
+          "required": true
+        }
+      ],
+      "test": "retroachievements",
+      "help_url": "https://retroachievements.org/controlpanel.php",
+      "credits": ["retroachievements"],
+      "setting": "sources.achievements.retroachievements",
+      "powers": ["achievements"]
     },
     {
       "id": "thegamesdb",

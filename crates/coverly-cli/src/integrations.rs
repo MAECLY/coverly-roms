@@ -597,6 +597,13 @@ fn run_test(
             igdb: true,
             default_endpoints: true,
         },
+        // Its own account, read apart from the art keys.
+        TestKind::Retroachievements => KeyPlan {
+            steamgriddb: false,
+            screenscraper: false,
+            igdb: false,
+            default_endpoints: true,
+        },
     };
     let keychain = cli_store();
     let keys = resolve_keys(
@@ -640,6 +647,7 @@ fn run_test(
             (None, _) => (KeyCheck::Missing, None),
             (_, Err(_)) => (KeyCheck::Unavailable, None),
         },
+        TestKind::Retroachievements => (KeyCheck::Unavailable, None),
     };
     let out = if as_json {
         let mut v = json!({ "id": id, "verdict": verdict_word(verdict) });

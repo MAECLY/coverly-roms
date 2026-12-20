@@ -29,7 +29,7 @@ fn keys_are_a_closed_set() {
     }
     let accounts: std::collections::BTreeSet<_> =
         CredentialKey::ALL.iter().map(|k| k.account()).collect();
-    assert_eq!(accounts.len(), 5);
+    assert_eq!(accounts.len(), 7);
 }
 
 #[test]
