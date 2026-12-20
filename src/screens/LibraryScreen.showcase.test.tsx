@@ -90,6 +90,7 @@ describe('the Vitrina (tanda 3.3 §9.7)', () => {
       .collections.find((c) => c.system_key === 'favorites')!.id;
     await waitFor(() =>
       expect(shelfNames(grid)).toEqual([
+        'continue',
         'recent',
         `collection:${fav}`,
         'art:missingCover',
@@ -211,7 +212,8 @@ describe('the Vitrina (tanda 3.3 §9.7)', () => {
 
   it('add_remove_move_shelf', async () => {
     const grid = await openShowcase();
-    await waitFor(() => expect(shelfNames(grid)).toHaveLength(4));
+    // «Seguir jugando» (tanda C) leads, then the 3.3 shelves.
+    await waitFor(() => expect(shelfNames(grid)).toHaveLength(5));
     // Move RPG pendientes up with the menu.
     await userEvent.click(
       screen.getByRole('button', {
@@ -221,7 +223,7 @@ describe('the Vitrina (tanda 3.3 §9.7)', () => {
     await userEvent.click(
       await screen.findByRole('menuitem', { name: 'Subir' }),
     );
-    await waitFor(() => expect(shelfNames(grid)[2]).toBe('collection:c-rpg'));
+    await waitFor(() => expect(shelfNames(grid)[3]).toBe('collection:c-rpg'));
     // Alt+↓ on its menu button moves it back down.
     fireEvent.keyDown(
       screen.getByRole('button', {
@@ -229,7 +231,7 @@ describe('the Vitrina (tanda 3.3 §9.7)', () => {
       }),
       { key: 'ArrowDown', altKey: true },
     );
-    await waitFor(() => expect(shelfNames(grid)[3]).toBe('collection:c-rpg'));
+    await waitFor(() => expect(shelfNames(grid)[4]).toBe('collection:c-rpg'));
     // Removing a collection's shelf unpins it.
     await userEvent.click(
       screen.getByRole('button', {
@@ -267,7 +269,7 @@ describe('the Vitrina (tanda 3.3 §9.7)', () => {
 
   it('per_shelf_sort', async () => {
     const grid = await openShowcase();
-    await waitFor(() => expect(shelfNames(grid)[0]).toBe('recent'));
+    await waitFor(() => expect(shelfNames(grid)[1]).toBe('recent'));
     const recent = grid.querySelector<HTMLElement>(
       '[data-shelf-key="recent"]',
     )!;
@@ -280,5 +282,25 @@ describe('the Vitrina (tanda 3.3 §9.7)', () => {
     expect(added.length).toBeGreaterThan(1);
     // Newest first, whatever the view's own sort is.
     expect(added).toEqual([...added].sort((a, b) => b - a));
+  });
+
+  it('continue_shelf_newest_played_first_without_completed', async () => {
+    const grid = await openShowcase();
+    await waitFor(() => expect(shelfNames(grid)[0]).toBe('continue'));
+    const shelf = grid.querySelector<HTMLElement>(
+      '[data-shelf-key="continue"]',
+    )!;
+    const view = useLibraryStore.getState().view!;
+    const facts = useCollectionsStore.getState().facts;
+    const played = [
+      ...shelf.querySelectorAll<HTMLElement>(
+        '[role="gridcell"][data-entry-id]',
+      ),
+    ].map((el) => facts[view.entries[Number(el.dataset.entryId)]!.game_id!]!);
+    expect(played.length).toBeGreaterThan(1);
+    expect(played.every((f) => f.play?.status !== 'completed')).toBe(true);
+    const last = played.map((f) => f.play!.last_played!);
+    expect(last).toEqual([...last].sort((a, b) => b - a));
+    expect(shelf).toHaveTextContent('Seguir jugando');
   });
 });

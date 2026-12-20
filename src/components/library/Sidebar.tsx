@@ -136,6 +136,7 @@ function tabOf(scope: Scope): Tab {
     case 'all':
     case 'orphans':
     case 'recent':
+    case 'continue':
       return 'all';
   }
 }

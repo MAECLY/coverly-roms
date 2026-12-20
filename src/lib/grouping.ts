@@ -3,6 +3,7 @@
  * sections. Groups come first; inside a group the incoming (sorted) order is
  * kept. Sections are index ranges into the reordered list, never copies.
  */
+import type { PlayStatus } from '@/ipc/playerTypes';
 import type {
   EntryView,
   LocationView,
@@ -46,6 +47,78 @@ export interface GroupContext {
     label: string;
     members: ReadonlySet<number>;
   }[];
+  /** Group by status (tanda C): an entry's status, `not-played` when
+   * unknown. */
+  statusOf?: (e: EntryView) => PlayStatus | undefined;
+  /** Group by tag (tanda C): the tags by name and each entry's tag ids. */
+  tags?: readonly { id: string; label: string }[];
+  tagsOf?: (e: EntryView) => readonly string[] | undefined;
+}
+
+const STATUS_ORDER: readonly PlayStatus[] = [
+  'not-played',
+  'played',
+  'completed',
+];
+
+/** Group by status: «Sin jugar», «Jugado», «Completado» (C17). */
+function groupByStatus(
+  entries: readonly EntryView[],
+  ctx: GroupContext,
+): Grouped {
+  const ordered: EntryView[] = [];
+  const sections: Section[] = [];
+  for (const st of STATUS_ORDER) {
+    const start = ordered.length;
+    for (const e of entries)
+      if ((ctx.statusOf?.(e) ?? 'not-played') === st) ordered.push(e);
+    if (ordered.length > start)
+      sections.push({
+        key: `status:${st}`,
+        label: st,
+        labelKey: `player.statusOptions.${st}`,
+        start,
+        count: ordered.length - start,
+      });
+  }
+  return { ordered, sections };
+}
+
+/**
+ * Group by tag: a game sits under every tag it has, tags by name, then
+ * «Sin etiqueta» (C17). Like group by collection, an entry may appear in
+ * more than one section.
+ */
+function groupByTag(entries: readonly EntryView[], ctx: GroupContext): Grouped {
+  const ordered: EntryView[] = [];
+  const sections: Section[] = [];
+  const placed = new Set<number>();
+  for (const tag of ctx.tags ?? []) {
+    const start = ordered.length;
+    for (const e of entries) {
+      if (!(ctx.tagsOf?.(e) ?? []).includes(tag.id)) continue;
+      ordered.push(e);
+      placed.add(e.id);
+    }
+    if (ordered.length > start)
+      sections.push({
+        key: `tag:${tag.id}`,
+        label: tag.label,
+        start,
+        count: ordered.length - start,
+      });
+  }
+  const start = ordered.length;
+  for (const e of entries) if (!placed.has(e.id)) ordered.push(e);
+  if (ordered.length > start)
+    sections.push({
+      key: 'tag:none',
+      label: '',
+      labelKey: 'tags.none',
+      start,
+      count: ordered.length - start,
+    });
+  return { ordered, sections };
 }
 
 /**
@@ -152,6 +225,8 @@ export function groupEntries(
   ctx: GroupContext,
 ): Grouped {
   if (by === 'collection') return groupByCollection(entries, ctx);
+  if (by === 'status') return groupByStatus(entries, ctx);
+  if (by === 'tag') return groupByTag(entries, ctx);
   if (by === 'none') {
     return {
       ordered: entries,

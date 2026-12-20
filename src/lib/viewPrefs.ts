@@ -73,7 +73,11 @@ export type GroupBy =
   /** Only offered with two or more locations (library A.2 D47). */
   | 'location'
   /** Library mode: a game under each of its collections (tanda 3.3 K12). */
-  | 'collection';
+  | 'collection'
+  /** Library mode: not played, played, completed (tanda C C17). */
+  | 'status'
+  /** Library mode: a game under each of its tags, then «Sin etiqueta». */
+  | 'tag';
 export const GROUP_BY_IDS: readonly GroupBy[] = [
   'none',
   'system',
@@ -83,6 +87,8 @@ export const GROUP_BY_IDS: readonly GroupBy[] = [
   'letter',
   'location',
   'collection',
+  'status',
+  'tag',
 ];
 
 export type Density = 'comfortable' | 'compact';

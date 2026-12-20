@@ -31,6 +31,7 @@ import {
   type Membership,
 } from './collectionsStore';
 import { useFilterStore } from './filterStore';
+import { useTagsStore } from './tagsStore';
 import { useT } from '@/i18n/useT';
 import { collectionName, COLLECTION_GROUP_VIEWS } from '@/lib/collectionName';
 import { isRunning, useJobStore } from './jobStore';
@@ -142,6 +143,21 @@ export function useVisibleEntries(): VisibleEntries {
     if (scope !== storedScope) setScope(scope);
   }, [scope, storedScope, setScope]);
 
+  // Tanda C: tags, variants and player state read the library's facts;
+  // in folder mode there are none, so those filters do nothing.
+  const library = useCollectionsStore((s) => s.library);
+  const tagList = useTagsStore((s) => s.tags);
+  const factsOf = useMemo(
+    () =>
+      library === null
+        ? undefined
+        : (e: EntryView) => (e.game_id ? facts[e.game_id] : undefined),
+    [library, facts],
+  );
+  const playOf = useMemo(
+    () => (e: EntryView) => (e.game_id ? facts[e.game_id]?.play : undefined),
+    [facts],
+  );
   const hiddenId = systemCollection(collections, 'hidden')?.id;
   const scopedGames = useMemo(() => {
     const pool =
@@ -151,8 +167,8 @@ export function useVisibleEntries(): VisibleEntries {
           ? allGames
           : games;
     const members = (id: string) => membership.members.get(id);
-    return pool.filter((g) => inScope(g.entry, scope, now, members));
-  }, [games, allGames, orphans, scope, now, membership, hiddenId]);
+    return pool.filter((g) => inScope(g.entry, scope, now, members, playOf));
+  }, [games, allGames, orphans, scope, now, membership, hiddenId, playOf]);
   const scoped = useMemo(() => scopedGames.map((g) => g.entry), [scopedGames]);
   const contentCounts = useMemo(
     () => contentFacets(scopedGames),
@@ -197,7 +213,7 @@ export function useVisibleEntries(): VisibleEntries {
   const sorted = useMemo(
     () =>
       sortEntries(
-        applyFilters(contentPassed, keys, filters),
+        applyFilters(contentPassed, keys, filters, factsOf),
         sort,
         systemNames,
         (e) => {
@@ -208,6 +224,7 @@ export function useVisibleEntries(): VisibleEntries {
         },
         {
           yearOf: (e) => (e.game_id ? facts[e.game_id]?.year : undefined),
+          playOf,
           ...(manualOrder ? { manualOrder } : {}),
         },
       ),
@@ -215,6 +232,8 @@ export function useVisibleEntries(): VisibleEntries {
       contentPassed,
       keys,
       filters,
+      factsOf,
+      playOf,
       sort,
       systemNames,
       byEntry,
@@ -265,6 +284,9 @@ export function useVisibleEntries(): VisibleEntries {
         frozenArt,
         locations: locations ?? [],
         collections: groupCollections,
+        statusOf: (e) => playOf(e)?.status,
+        tags: tagList.map((tag) => ({ id: tag.id, label: tag.name })),
+        tagsOf: (e) => (e.game_id ? facts[e.game_id]?.tags : undefined),
       }),
     [
       sorted,
@@ -274,6 +296,9 @@ export function useVisibleEntries(): VisibleEntries {
       frozenArt,
       locations,
       groupCollections,
+      playOf,
+      tagList,
+      facts,
     ],
   );
   // Grouped by collection, a game in two collections is laid out twice
@@ -294,8 +319,8 @@ export function useVisibleEntries(): VisibleEntries {
     return gameCounts(visibleGames, orphans);
   }, [scope, visibleGames, games, orphans, counts]);
   const facets = useMemo(
-    () => computeFacets(contentPassed, keys, filters),
-    [contentPassed, keys, filters],
+    () => computeFacets(contentPassed, keys, filters, factsOf),
+    [contentPassed, keys, filters, factsOf],
   );
   return {
     visible: grouped.ordered,

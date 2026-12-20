@@ -65,9 +65,20 @@ const SORT_LABEL: Record<SortKey, string> = {
   added: 'collections.sort.added',
   year: 'collections.sort.year',
   manual: 'collections.sort.manual',
+  lastPlayed: 'layouts.sort.lastPlayed',
+  rating: 'layouts.sort.rating',
+  status: 'layouts.sort.status',
 };
-/** Library mode adds «Añadido» and «Año» (tanda 3.3). */
-const LIBRARY_SORT_KEYS: readonly SortKey[] = [...SORT_KEYS, 'added', 'year'];
+/** Library mode adds «Añadido» and «Año» (tanda 3.3), «Última partida»,
+ * «Valoración» and «Estado» (tanda C). */
+const LIBRARY_SORT_KEYS: readonly SortKey[] = [
+  ...SORT_KEYS,
+  'added',
+  'year',
+  'lastPlayed',
+  'rating',
+  'status',
+];
 const ART_CHOICES: readonly { media: Media; key: string }[] = [
   { media: 'cover', key: 'layouts.artCover' },
   { media: 'title', key: 'layouts.artTitle' },

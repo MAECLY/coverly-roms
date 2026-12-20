@@ -43,6 +43,7 @@ import { ShelvesView, type ShelfExtras } from './ShelvesView';
 import type { ViewProps } from './types';
 
 const DEFAULT_SORT: Record<Builtin | 'collection', CollectionSort> = {
+  continue: { field: 'last-played', dir: 'desc' },
   recent: { field: 'added', dir: 'desc' },
   favorites: { field: 'name', dir: 'asc' },
   'missing-cover': { field: 'name', dir: 'asc' },
@@ -68,13 +69,15 @@ export function ShowcaseView(props: ViewProps): JSX.Element {
 
   const label = useMemo(
     () => (sh: ShelfView, c: CollectionView | undefined) =>
-      sh.key === 'recent'
-        ? t('showcase.recent')
-        : sh.key === 'missing-cover'
-          ? t('showcase.missingCover')
-          : c
-            ? collectionName(c, t)
-            : sh.key,
+      sh.key === 'continue'
+        ? t('showcase.continue')
+        : sh.key === 'recent'
+          ? t('showcase.recent')
+          : sh.key === 'missing-cover'
+            ? t('showcase.missingCover')
+            : c
+              ? collectionName(c, t)
+              : sh.key,
     [t],
   );
   const built = useMemo(
@@ -89,6 +92,7 @@ export function ShowcaseView(props: ViewProps): JSX.Element {
             now,
             (e) => (e.game_id ? facts[e.game_id]?.year : undefined),
             label,
+            (e) => (e.game_id ? facts[e.game_id]?.play : undefined),
           )
         : [],
     [shelves, collections, props.entries, view, membership, now, facts, label],
@@ -125,11 +129,13 @@ export function ShowcaseView(props: ViewProps): JSX.Element {
       ...BUILTIN.filter((k) => !shown.has(k)).map((k) => ({
         key: k,
         label:
-          k === 'recent'
-            ? t('showcase.recent')
-            : k === 'missing-cover'
-              ? t('showcase.missingCover')
-              : t('collections.favorites'),
+          k === 'continue'
+            ? t('showcase.continue')
+            : k === 'recent'
+              ? t('showcase.recent')
+              : k === 'missing-cover'
+                ? t('showcase.missingCover')
+                : t('collections.favorites'),
       })),
       ...collections
         .filter((c) => c.kind !== 'system' && !shown.has(`c:${c.id}`))
@@ -153,11 +159,13 @@ export function ShowcaseView(props: ViewProps): JSX.Element {
     label: t('layouts.announce', { view: t('showcase.name') }),
     empty: (section) => {
       const b = built.find((x) => x.section.key === section.key);
-      return b?.shelf.key === 'recent'
-        ? t('showcase.emptyRecent')
-        : b?.shelf.key === 'favorites'
-          ? t('showcase.emptyFavorites')
-          : t('collections.dropHere');
+      return b?.shelf.key === 'continue'
+        ? t('showcase.emptyContinue')
+        : b?.shelf.key === 'recent'
+          ? t('showcase.emptyRecent')
+          : b?.shelf.key === 'favorites'
+            ? t('showcase.emptyFavorites')
+            : t('collections.dropHere');
     },
     header: (section, index) => {
       const b = built[index];
