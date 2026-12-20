@@ -238,7 +238,7 @@ fn a_v1_database_migrates_to_v2_and_keeps_its_rows() {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(version, coverly_core::cache::SCHEMA_VERSION);
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
 }
 
 #[test]
@@ -429,8 +429,8 @@ fn fresh_database_is_current() {
     let tmp = TempDir::new().unwrap();
     let path = tmp.path().join(CACHE_FILE);
     drop(Cache::open(&path).unwrap());
-    assert_eq!(SCHEMA_VERSION, 4);
-    assert_eq!(user_version(&path), 4);
+    assert_eq!(SCHEMA_VERSION, 5);
+    assert_eq!(user_version(&path), 5);
     let conn = rusqlite::Connection::open(&path).unwrap();
     for table in [
         "content_keys",
@@ -811,5 +811,5 @@ fn cache_v3_migrates_to_v4() {
     assert_eq!(cache.dat_by_crc("d.dat", "46DF91AD").unwrap().len(), 1);
     assert!(cache.dat_game_meta("d.dat", "T").unwrap().is_none());
     drop(cache);
-    assert_eq!(user_version(&path), 4);
+    assert_eq!(user_version(&path), SCHEMA_VERSION);
 }
