@@ -70,6 +70,7 @@ fn resolves_genres_year_players_language() {
             year: Some(1995),
             players_max: Some(2),
             languages: vec!["en".into(), "fr".into()],
+            ..GameFacts::default()
         }
     );
     let json = serde_json::to_value(&facts["g1"]).unwrap();

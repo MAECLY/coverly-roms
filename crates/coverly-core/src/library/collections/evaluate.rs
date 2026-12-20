@@ -93,12 +93,14 @@ fn stem_of(rel: &str) -> &str {
     }
 }
 
-/// The rule subject of one game.
+/// The rule subject of one game; `now` is the Unix time `played` counts
+/// back from.
 pub fn subject_of(
     g: &GameListing,
     facts: Option<&GameFacts>,
     art: Option<ArtFacts>,
     favorite: bool,
+    now: i64,
 ) -> Subject {
     let regions = parse_name(stem_of(&g.rel_path), false)
         .regions
@@ -117,6 +119,16 @@ pub fn subject_of(
         art,
         ext: ext_of(&g.rel_path),
         favorite,
+        tags: facts.map(|f| f.tags.clone()).unwrap_or_default(),
+        variants: facts.map(|f| f.variants.clone()).unwrap_or_default(),
+        status: facts
+            .and_then(|f| f.play.as_ref())
+            .map(|p| p.status.clone()),
+        rating: facts.and_then(|f| f.play.as_ref()).and_then(|p| p.rating),
+        last_played: facts
+            .and_then(|f| f.play.as_ref())
+            .and_then(|p| p.last_played),
+        now,
     }
 }
 
@@ -143,6 +155,7 @@ pub fn members_of(
                 return Ok(out);
             };
             let favorites = system_members(db, SystemKey::Favorites)?;
+            let now = crate::time::now_unix();
             let mut hits = Vec::new();
             for g in &games {
                 let s = subject_of(
@@ -150,6 +163,7 @@ pub fn members_of(
                     ctx.facts.get(&g.id),
                     (ctx.art)(&g.id),
                     favorites.contains(&g.id),
+                    now,
                 );
                 match rule.eval(&s) {
                     Eval::Match => hits.push(g),
@@ -182,6 +196,22 @@ pub fn members_of(
                     match (ya, yb) {
                         (Some(x), Some(y)) => x.cmp(&y),
                         // Unknown year last whatever the direction.
+                        (Some(_), None) => return Ordering::Less,
+                        (None, Some(_)) => return Ordering::Greater,
+                        (None, None) => Ordering::Equal,
+                    }
+                }
+                SortField::LastPlayed => {
+                    let last = |id: &str| {
+                        ctx.facts
+                            .get(id)
+                            .and_then(|f| f.play.as_ref())
+                            .and_then(|p| p.last_played)
+                    };
+                    match (last(&a.id), last(&b.id)) {
+                        // Oldest first in `asc`, newest first in `desc`;
+                        // never played last whatever the direction.
+                        (Some(x), Some(y)) => x.cmp(&y),
                         (Some(_), None) => return Ordering::Less,
                         (None, Some(_)) => return Ordering::Greater,
                         (None, None) => Ordering::Equal,

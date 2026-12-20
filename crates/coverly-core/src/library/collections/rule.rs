@@ -38,10 +38,35 @@ pub enum RuleField {
     Art,
     Ext,
     Favorite,
+    /// Free tags, by tag id (tanda C C14).
+    Tag,
+    /// Variant labels (C5 keys).
+    Variant,
+    /// Player status (`not-played`, `played`, `completed`).
+    Status,
+    /// Own rating, at least N stars (1–5).
+    Rating,
+    /// Last played within the last N days.
+    Played,
 }
 
+/// The variant keys a rule accepts (tanda C C5).
+pub const VARIANT_VALUES: [&str; 7] = [
+    "beta",
+    "demo",
+    "prototype",
+    "translation",
+    "hack",
+    "unlicensed",
+    "not-game",
+];
+/// The player statuses a rule accepts (tanda C C7).
+pub const STATUS_VALUES: [&str; 3] = ["not-played", "played", "completed"];
+/// The widest `played` window, in days.
+pub const MAX_WITHIN_DAYS: i64 = 3650;
+
 impl RuleField {
-    pub const ALL: [RuleField; 10] = [
+    pub const ALL: [RuleField; 15] = [
         RuleField::System,
         RuleField::Genre,
         RuleField::Region,
@@ -52,6 +77,11 @@ impl RuleField {
         RuleField::Art,
         RuleField::Ext,
         RuleField::Favorite,
+        RuleField::Tag,
+        RuleField::Variant,
+        RuleField::Status,
+        RuleField::Rating,
+        RuleField::Played,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -66,6 +96,11 @@ impl RuleField {
             RuleField::Art => "art",
             RuleField::Ext => "ext",
             RuleField::Favorite => "favorite",
+            RuleField::Tag => "tag",
+            RuleField::Variant => "variant",
+            RuleField::Status => "status",
+            RuleField::Rating => "rating",
+            RuleField::Played => "played",
         }
     }
 
@@ -77,7 +112,11 @@ impl RuleField {
     fn is_list(self) -> bool {
         !matches!(
             self,
-            RuleField::Year | RuleField::Players | RuleField::Favorite
+            RuleField::Year
+                | RuleField::Players
+                | RuleField::Favorite
+                | RuleField::Rating
+                | RuleField::Played
         )
     }
 }
@@ -93,6 +132,8 @@ pub enum ClauseValues {
     AtLeast(u8),
     /// `is`.
     Flag(bool),
+    /// `withinDays`: last played in the last N days (1–3650).
+    WithinDays(u16),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +195,24 @@ pub struct Subject {
     pub ext: String,
     #[serde(default)]
     pub favorite: bool,
+    /// Tag ids (tanda C).
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Resolved variant keys.
+    #[serde(default)]
+    pub variants: Vec<String>,
+    /// Resolved player status; absent = `not-played`.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// Own rating 1–5.
+    #[serde(default)]
+    pub rating: Option<u8>,
+    /// Last played, Unix seconds.
+    #[serde(default)]
+    pub last_played: Option<i64>,
+    /// «Now» for `played` (Unix seconds).
+    #[serde(default)]
+    pub now: i64,
 }
 
 /// The result of a rule on a game.
@@ -195,6 +254,12 @@ fn string_list(v: &Value, field: RuleField) -> Result<Vec<String>, CollectionErr
         }
         if field == RuleField::Art && !ART_VALUES.contains(&s) {
             return Err(bad(format!("art: unknown value `{s}`")));
+        }
+        if field == RuleField::Variant && !VARIANT_VALUES.contains(&s) {
+            return Err(bad(format!("variant: unknown value `{s}`")));
+        }
+        if field == RuleField::Status && !STATUS_VALUES.contains(&s) {
+            return Err(bad(format!("status: unknown value `{s}`")));
         }
         if field == RuleField::Ext && s.contains('.') {
             return Err(bad("ext: no dot"));
@@ -242,7 +307,8 @@ fn clause(v: &Value) -> Result<Clause, CollectionError> {
     } else {
         match field {
             RuleField::Year => &["field", "not", "from", "to"],
-            RuleField::Players => &["field", "not", "atLeast"],
+            RuleField::Players | RuleField::Rating => &["field", "not", "atLeast"],
+            RuleField::Played => &["field", "not", "withinDays"],
             _ => &["field", "not", "is"],
         }
     };
@@ -272,6 +338,26 @@ fn clause(v: &Value) -> Result<Clause, CollectionError> {
                 return Err(bad("players: out of 1–64"));
             }
             ClauseValues::AtLeast(n as u8)
+        }
+        RuleField::Rating => {
+            let n = obj
+                .get("atLeast")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| bad("rating: needs atLeast"))?;
+            if !(1..=5).contains(&n) {
+                return Err(bad("rating: out of 1–5"));
+            }
+            ClauseValues::AtLeast(n as u8)
+        }
+        RuleField::Played => {
+            let n = obj
+                .get("withinDays")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| bad("played: needs withinDays"))?;
+            if !(1..=MAX_WITHIN_DAYS).contains(&n) {
+                return Err(bad("played: out of 1–3650 days"));
+            }
+            ClauseValues::WithinDays(n as u16)
         }
         RuleField::Favorite => {
             if not {
@@ -362,6 +448,9 @@ impl Rule {
                     ClauseValues::Flag(b) => {
                         m.insert("is".into(), Value::from(*b));
                     }
+                    ClauseValues::WithinDays(n) => {
+                        m.insert("withinDays".into(), Value::from(*n));
+                    }
                 }
                 if c.not {
                     m.insert("not".into(), Value::from(true));
@@ -381,12 +470,21 @@ impl Rule {
         self.all.iter().any(|c| c.field == RuleField::Art)
     }
 
-    /// Whether any clause reads sheet facts.
+    /// Whether any clause reads the facts map (sheet facts, tags,
+    /// variants, player state).
     pub fn uses_facts(&self) -> bool {
         self.all.iter().any(|c| {
             matches!(
                 c.field,
-                RuleField::Genre | RuleField::Language | RuleField::Year | RuleField::Players
+                RuleField::Genre
+                    | RuleField::Language
+                    | RuleField::Year
+                    | RuleField::Players
+                    | RuleField::Tag
+                    | RuleField::Variant
+                    | RuleField::Status
+                    | RuleField::Rating
+                    | RuleField::Played
             )
         })
     }
@@ -426,6 +524,9 @@ fn clause_eval(c: &Clause, s: &Subject) -> Option<bool> {
                 RuleField::Region => s.regions.clone(),
                 RuleField::Genre => s.genres.iter().map(|g| name_norm(g)).collect(),
                 RuleField::Language => s.languages.iter().map(|g| name_norm(g)).collect(),
+                RuleField::Tag => s.tags.clone(),
+                RuleField::Variant => s.variants.clone(),
+                RuleField::Status => one(s.status.as_deref().unwrap_or("not-played")),
                 _ => Vec::new(),
             };
             let have: Vec<String> = have.into_iter().filter(|v| !v.is_empty()).collect();
@@ -443,7 +544,11 @@ fn clause_eval(c: &Clause, s: &Subject) -> Option<bool> {
             None => false,
             Some(y) => from.is_none_or(|f| y >= f) && to.is_none_or(|t| y <= t),
         },
+        (ClauseValues::AtLeast(n), RuleField::Rating) => s.rating.is_some_and(|r| r >= *n),
         (ClauseValues::AtLeast(n), _) => s.players_max.is_some_and(|p| p >= *n),
+        (ClauseValues::WithinDays(n), _) => s
+            .last_played
+            .is_some_and(|t| t >= s.now - i64::from(*n) * 86_400),
     };
     Some(positive != c.not)
 }

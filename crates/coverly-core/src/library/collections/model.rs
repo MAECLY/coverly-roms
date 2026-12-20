@@ -72,6 +72,9 @@ pub enum SortField {
     Added,
     /// The hand order of a manual collection (decision 2).
     Manual,
+    /// Last played (tanda C C17): newest first in `desc`; never played
+    /// games last in both directions.
+    LastPlayed,
 }
 
 impl SortField {
@@ -82,6 +85,7 @@ impl SortField {
             SortField::Year => "year",
             SortField::Added => "added",
             SortField::Manual => "manual",
+            SortField::LastPlayed => "last-played",
         }
     }
 
@@ -92,6 +96,7 @@ impl SortField {
             "year" => SortField::Year,
             "added" => SortField::Added,
             "manual" => SortField::Manual,
+            "last-played" => SortField::LastPlayed,
             _ => return None,
         })
     }

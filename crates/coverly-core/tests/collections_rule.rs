@@ -110,3 +110,18 @@ fn oversized_rule_text_is_refused() {
         Err(CollectionError::BadRule(_))
     ));
 }
+
+#[test]
+fn tanda_c_fields_roundtrip_and_use_facts() {
+    let json = r#"{"v":1,"all":[
+        {"field":"tag","in":["t1"]},
+        {"field":"variant","in":["hack","translation"],"not":true},
+        {"field":"status","in":["played"]},
+        {"field":"rating","atLeast":4},
+        {"field":"played","withinDays":30}]}"#;
+    let rule = Rule::parse(json).unwrap();
+    assert_eq!(Rule::parse(&rule.to_json()).unwrap(), rule);
+    assert!(rule.uses_facts());
+    assert!(!rule.uses_art());
+    assert_eq!(coverly_core::library::collections::RuleField::ALL.len(), 15);
+}
