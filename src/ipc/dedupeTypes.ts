@@ -19,6 +19,7 @@ export const KEEP_RULES = [
   'played',
   'in_library',
   'verified',
+  'ra_compatible',
   'retail',
   'region',
   'revision',
@@ -125,6 +126,7 @@ export const KEEP_REASON_KINDS = [
   'has-cover',
   'catalogue-name',
   'wua-over-folder',
+  'ra-compatible',
   'tie',
 ] as const;
 
@@ -143,6 +145,8 @@ export type KeepReasonView =
   | { kind: 'catalogue-name'; name: string }
   /** A Wii U `.wua` over a folder with the same title id (it can bundle the update and DLC). */
   | { kind: 'wua-over-folder' }
+  /** The copy RetroAchievements supports (optional rule, off by default). */
+  | { kind: 'ra-compatible' }
   | { kind: 'tie' };
 
 export const REPORT_WHY_KINDS = [

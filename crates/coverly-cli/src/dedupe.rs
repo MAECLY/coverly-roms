@@ -660,6 +660,7 @@ pub(crate) fn reason_text(reason: &KeepReason) -> String {
         KeepReason::WuaOverFolder => {
             "a .wua can bundle the update and DLC the folder may lack".into()
         }
+        KeepReason::RaCompatible => "the version RetroAchievements supports".into(),
         KeepReason::Tie => "tie: the oldest file stays".into(),
         _ => "chosen by the rules".into(),
     }

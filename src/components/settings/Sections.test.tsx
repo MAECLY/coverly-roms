@@ -912,11 +912,11 @@ describe('settings sections', () => {
       within(panel).getByRole('button', { name: 'Move Has a cover up' }),
     );
     expect(
-      within(panel).getByText('Has a cover: position 8 of 10'),
+      within(panel).getByText('Has a cover: position 9 of 11'),
     ).toBeInTheDocument();
     await waitFor(async () =>
       expect(
-        (await saved()).dedupe.keep_rules.map((r) => r.rule).slice(6, 9),
+        (await saved()).dedupe.keep_rules.map((r) => r.rule).slice(7, 10),
       ).toEqual(['revision', 'cover', 'container']),
     );
     await userEvent.click(

@@ -158,7 +158,8 @@
         "humor": false,
         "epilepsy": false
       },
-      "metadata": { "igdb": false, "screenscraper_text": true }
+      "metadata": { "igdb": false, "screenscraper_text": true },
+      "achievements": { "retroachievements": false, "show_badges": true }
     },
     "network": {
       "concurrency": 4,
@@ -219,6 +220,7 @@
         { "rule": "played", "on": true },
         { "rule": "in_library", "on": true },
         { "rule": "verified", "on": true },
+        { "rule": "ra_compatible", "on": false },
         { "rule": "retail", "on": true },
         { "rule": "region", "on": true },
         { "rule": "revision", "on": true },
@@ -558,7 +560,9 @@
       "screenscraper-user": false,
       "screenscraper-password": false,
       "igdb-client-id": false,
-      "igdb-client-secret": false
+      "igdb-client-secret": false,
+      "retroachievements-user": false,
+      "retroachievements-api-key": false
     }
   },
   "profile_info": {

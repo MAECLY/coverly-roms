@@ -130,6 +130,7 @@ export const DEFAULT_SETTINGS: Settings = {
       epilepsy: false,
     },
     metadata: { igdb: false, screenscraper_text: true },
+    achievements: { retroachievements: false, show_badges: true },
   },
   network: {
     concurrency: 4,
@@ -182,7 +183,10 @@ export const DEFAULT_SETTINGS: Settings = {
     action: 'quarantine',
     quarantine_dir: null,
     quarantine_name: null,
-    keep_rules: KEEP_RULES.map((rule) => ({ rule, on: true })),
+    keep_rules: KEEP_RULES.map((rule) => ({
+      rule,
+      on: rule !== 'ra_compatible',
+    })),
     container_order: {
       '*': { arcade: ['zip'] },
       'anbernic-stock': { disc: ['chd', 'pbp', 'cue', 'iso', 'img', 'bin'] },
@@ -354,6 +358,12 @@ const isMetadataSources: Kind = (v) =>
   Object.entries(v).every(
     ([k, x]) => !['igdb', 'screenscraper_text'].includes(k) || isBool(x),
   );
+/* Achievements (tanda D): booleans only, absent ones take the default. */
+const isAchievementSources: Kind = (v) =>
+  isObject(v) &&
+  Object.entries(v).every(
+    ([k, x]) => !['retroachievements', 'show_badges'].includes(k) || isBool(x),
+  );
 const isSgdbSettings: Kind = (v) =>
   isObject(v) &&
   (!('styles' in v) ||
@@ -406,6 +416,7 @@ const SHAPES: { [G in SettingsGroup]: Record<keyof Settings[G], Kind> } = {
     order: listOf(isSourceEntry),
     steamgriddb: isSgdbSettings,
     metadata: isMetadataSources,
+    achievements: isAchievementSources,
   },
   network: {
     concurrency: isUint(),
@@ -827,7 +838,7 @@ export function normaliseSettings(input: Settings): Settings {
     s.dedupe.quarantine_name = s.dedupe.quarantine_name.trim();
   for (const rule of KEEP_RULES)
     if (!s.dedupe.keep_rules.some((t) => t.rule === rule))
-      s.dedupe.keep_rules.push({ rule, on: true });
+      s.dedupe.keep_rules.push({ rule, on: rule !== 'ra_compatible' });
   const sw = s.catalogs.switch;
   if (!sw.enabled) {
     sw.icons = false;

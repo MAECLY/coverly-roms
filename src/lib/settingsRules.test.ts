@@ -262,9 +262,14 @@ describe('settings rules (mirror of coverly_core::settings)', () => {
     expect(settings.dedupe.action).toBe('quarantine');
     expect(settings.dedupe.exclude_systems).toEqual(['ports', 'bios']);
     const rules = settings.dedupe.keep_rules;
-    expect(rules).toHaveLength(10);
+    expect(rules).toHaveLength(11);
     expect(rules[0]).toEqual({ rule: 'cover', on: false });
     expect(rules[1]).toEqual({ rule: 'has_save', on: true });
+    // Tanda D: the RetroAchievements rule is appended off.
+    expect(rules.find((r) => r.rule === 'ra_compatible')).toEqual({
+      rule: 'ra_compatible',
+      on: false,
+    });
     expect(tolerantSettings({ version: 2 }, known).settings.dedupe).toEqual(
       DEFAULT_SETTINGS.dedupe,
     );
