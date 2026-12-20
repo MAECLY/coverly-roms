@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 5;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -270,6 +270,47 @@ CREATE TABLE IF NOT EXISTS play_import_undo (
 );
 ";
 
+/// v4 → v5 (tanda D spec §6.1): the dump status of each game against the
+/// DAT, the RetroAchievements state of each game, and the mark of a file
+/// whose size or mtime changed since the scan before (`files.changed_at`).
+/// Only adds: no v4 row is rewritten. Both tables are keyed by the stable
+/// game id and leave with their game (cascade).
+pub(crate) const SCHEMA_V5: &str = "
+ALTER TABLE files ADD COLUMN changed_at INTEGER;
+
+CREATE TABLE IF NOT EXISTS game_integrity (
+  game_id     TEXT PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  status      TEXT NOT NULL CHECK (status IN ('good','bad','unknown')),
+  reason      TEXT NOT NULL,
+  dat         TEXT,
+  dat_game    TEXT,
+  detail      TEXT,
+  stamp       TEXT NOT NULL,
+  checked_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS game_achievements (
+  game_id          TEXT PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  state            TEXT NOT NULL CHECK (state IN ('has-achievements','no-achievements','unsupported-version','not-hashed','unsupported','unknown-system')),
+  ra_hash          TEXT,
+  ra_game_id       INTEGER,
+  ra_title         TEXT,
+  total            INTEGER,
+  points_total     INTEGER,
+  earned           INTEGER,
+  earned_hardcore  INTEGER,
+  points_earned    INTEGER,
+  points_earned_hardcore INTEGER,
+  last_unlock_title TEXT,
+  last_unlock_badge TEXT,
+  last_unlock_at   INTEGER,
+  compatible       TEXT,
+  resolved_at      INTEGER NOT NULL,
+  progress_at      INTEGER
+);
+CREATE INDEX IF NOT EXISTS game_achievements_ra ON game_achievements (ra_game_id);
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -277,6 +318,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         1 => Some(SCHEMA_V2),
         2 => Some(SCHEMA_V3),
         3 => Some(SCHEMA_V4),
+        4 => Some(SCHEMA_V5),
         _ => None,
     }
 }

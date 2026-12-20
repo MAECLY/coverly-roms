@@ -626,8 +626,13 @@ pub fn sync(
                 "INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, crc32, version, last_seen_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT (root_id, rel_path) DO UPDATE SET game_id = excluded.game_id,
-                    role = excluded.role, size = excluded.size, mtime_ns = excluded.mtime_ns,
-                    crc32 = COALESCE(excluded.crc32, crc32), version = COALESCE(excluded.version, version),
+                    role = excluded.role,
+                    crc32 = CASE WHEN files.size <> excluded.size OR files.mtime_ns <> excluded.mtime_ns
+                                 THEN excluded.crc32 ELSE COALESCE(excluded.crc32, files.crc32) END,
+                    changed_at = CASE WHEN files.size <> excluded.size OR files.mtime_ns <> excluded.mtime_ns
+                                 THEN excluded.last_seen_at ELSE files.changed_at END,
+                    size = excluded.size, mtime_ns = excluded.mtime_ns,
+                    version = COALESCE(excluded.version, version),
                     last_seen_at = excluded.last_seen_at, missing_since = NULL",
                 params![
                     id,
