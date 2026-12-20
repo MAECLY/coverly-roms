@@ -21,8 +21,12 @@ use crate::volumes::VolumeResolver;
 /// How many undo rows a library keeps (K9).
 pub const KEEP_UNDO: i64 = 50;
 
-/// The built-in Vitrina shelves (K15), in their default order.
-pub const BUILTIN_SHELVES: [&str; 3] = ["recent", "favorites", "missing-cover"];
+/// The built-in Vitrina shelves (K15), in their default order. «Seguir
+/// jugando» (`continue`, tanda C C18) comes first.
+pub const BUILTIN_SHELVES: [&str; 4] = ["continue", "recent", "favorites", "missing-cover"];
+
+/// The meta key that remembers «Seguir jugando» was added once (C18).
+const CONTINUE_ADDED: &str = "continue_shelf_added_at";
 
 /// What a new collection is.
 #[derive(Clone, Debug, Default)]
@@ -920,10 +924,11 @@ impl LibraryDb {
         if self.meta("showcase_seeded")?.is_none() {
             let tx = self.conn.unchecked_transaction()?;
             tx.execute(
-                "UPDATE showcase_shelves SET position = position + 3 WHERE library_id = ?1",
+                "UPDATE showcase_shelves SET position = position + 4 WHERE library_id = ?1",
                 [&library_id],
             )?;
             for (i, (key, field, dir)) in [
+                ("continue", "last-played", "desc"),
                 ("recent", "added", "desc"),
                 ("favorites", "name", "asc"),
                 ("missing-cover", "name", "asc"),
@@ -941,6 +946,11 @@ impl LibraryDb {
                 "INSERT INTO meta (key, value) VALUES ('showcase_seeded', '1')
                  ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                 [],
+            )?;
+            tx.execute(
+                "INSERT INTO meta (key, value) VALUES (?1, strftime('%s','now'))
+                 ON CONFLICT (key) DO NOTHING",
+                [CONTINUE_ADDED],
             )?;
             tx.commit()?;
         }
@@ -964,6 +974,47 @@ impl LibraryDb {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// Puts «Seguir jugando» first on a library whose Vitrina was set up
+    /// before tanda C, once (C18, Q-C10): `true` when it was added now.
+    /// After that, removing it is remembered like any shelf.
+    pub fn ensure_continue_shelf(&mut self, now: i64) -> Result<bool, CollectionError> {
+        if self.meta(CONTINUE_ADDED)?.is_some() {
+            return Ok(false);
+        }
+        if self.meta("showcase_seeded")?.is_none() {
+            // A new Vitrina seeds it first by itself.
+            self.shelves()?;
+            return Ok(false);
+        }
+        let library_id = self.library_id()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let has: bool = tx
+            .prepare_cached(
+                "SELECT 1 FROM showcase_shelves WHERE library_id = ?1 AND key = 'continue'",
+            )?
+            .exists([&library_id])?;
+        if !has {
+            tx.execute(
+                "UPDATE showcase_shelves SET position = position + 1 WHERE library_id = ?1",
+                [&library_id],
+            )?;
+            tx.execute(
+                "INSERT INTO showcase_shelves (library_id, key, sort_field, sort_dir, position)
+                 VALUES (?1, 'continue', 'last-played', 'desc', 0)",
+                [&library_id],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO NOTHING",
+            params![CONTINUE_ADDED, now.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(!has)
     }
 
     /// Replaces the Vitrina shelves (order, sort, which are shown). A
