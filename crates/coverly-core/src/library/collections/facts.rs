@@ -148,6 +148,9 @@ fn io<E: std::fmt::Display>(e: E) -> LibraryDbError {
     LibraryDbError::Io(e.to_string())
 }
 
+/// `(rel_path, size, mtime_ns, changed_at)` of one file row.
+type FileStamp = (String, u64, i64, Option<i64>);
+
 const FIELDS: [FieldId; 4] = [
     FieldId::Genres,
     FieldId::ReleaseDate,
@@ -272,7 +275,7 @@ impl LibraryDb {
         }
         let checks = self.all_integrity()?;
         let marks = self.file_marks()?;
-        let mut files: HashMap<String, Vec<(String, u64, i64, Option<i64>)>> = HashMap::new();
+        let mut files: HashMap<String, Vec<FileStamp>> = HashMap::new();
         if !checks.is_empty() {
             let mut st = self
                 .conn
