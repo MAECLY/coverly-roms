@@ -428,30 +428,56 @@ pub fn write_atomic(
     locations: &[PathBuf],
     overwrite: bool,
 ) -> Result<PathBuf, CollectionError> {
-    let parent = dest.parent().ok_or(CollectionError::ForbiddenDir)?;
-    let real_parent = std::fs::canonicalize(parent)
-        .map_err(|e| CollectionError::Db(crate::library::LibraryDbError::Io(e.to_string())))?;
+    write_atomic_with(dest, forbidden, locations, overwrite, |f| {
+        f.write_all(text.as_bytes())
+    })
+    .map_err(|e| match e {
+        AtomicWriteError::ForbiddenDir => CollectionError::ForbiddenDir,
+        AtomicWriteError::Io(e) => CollectionError::Db(crate::library::LibraryDbError::Io(e)),
+    })
+}
+
+/// Why [`write_atomic_with`] wrote nothing.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AtomicWriteError {
+    /// Inside a location or an app folder, or no file name.
+    ForbiddenDir,
+    Io(String),
+}
+
+/// [`write_atomic`] with the bytes written by `write` (a library export
+/// streams a zip): the same folder rules, the same `name (n).ext` choice
+/// and the same temp file beside the destination, removed on every
+/// failure, synced before the rename.
+pub fn write_atomic_with(
+    dest: &Path,
+    forbidden: &ForbiddenDirs,
+    locations: &[PathBuf],
+    overwrite: bool,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> Result<PathBuf, AtomicWriteError> {
+    let parent = dest.parent().ok_or(AtomicWriteError::ForbiddenDir)?;
+    let real_parent =
+        std::fs::canonicalize(parent).map_err(|e| AtomicWriteError::Io(e.to_string()))?;
     let blocked = locations.iter().chain(forbidden.app.iter()).any(|l| {
         let real = std::fs::canonicalize(l).unwrap_or_else(|_| l.clone());
         is_within(&real_parent, &real)
     });
     if blocked {
-        return Err(CollectionError::ForbiddenDir);
+        return Err(AtomicWriteError::ForbiddenDir);
     }
     let name = dest
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .ok_or(CollectionError::ForbiddenDir)?;
+        .ok_or(AtomicWriteError::ForbiddenDir)?;
     let tmp = real_parent.join(format!(".{name}.coverly-tmp-{}", std::process::id()));
-    let io =
-        |e: std::io::Error| CollectionError::Db(crate::library::LibraryDbError::Io(e.to_string()));
     let mut final_path = real_parent.join(&name);
     if !overwrite {
         let mut n = 2;
         while final_path.symlink_metadata().is_ok() {
             if n > 999 {
-                return Err(CollectionError::Db(crate::library::LibraryDbError::Io(
-                    format!("{name}: too many files with that name"),
+                return Err(AtomicWriteError::Io(format!(
+                    "{name}: too many files with that name"
                 )));
             }
             final_path = real_parent.join(numbered_name(&name, n));
@@ -463,7 +489,7 @@ pub fn write_atomic(
             .write(true)
             .create_new(true)
             .open(&tmp)?;
-        f.write_all(text.as_bytes())?;
+        write(&mut f)?;
         f.sync_all()?;
         drop(f);
         if !overwrite && final_path.symlink_metadata().is_ok() {
@@ -475,7 +501,7 @@ pub fn write_atomic(
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    result.map_err(io)?;
+    result.map_err(|e| AtomicWriteError::Io(e.to_string()))?;
     Ok(final_path)
 }
 
