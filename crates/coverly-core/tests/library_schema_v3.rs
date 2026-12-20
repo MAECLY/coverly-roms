@@ -42,7 +42,7 @@ fn v2_file_migrates_and_keeps_rows() {
         .unwrap();
     // v3 files now go on to the current version; the v3 tables are there.
     assert_eq!(version, SCHEMA_VERSION);
-    assert!(SCHEMA_VERSION >= 3);
+    const { assert!(SCHEMA_VERSION >= 3) };
     assert_eq!(count(conn, "SELECT count(*) FROM games"), 2);
     assert_eq!(count(conn, "SELECT count(*) FROM game_fields"), 1);
     for table in [

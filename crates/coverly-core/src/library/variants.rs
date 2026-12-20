@@ -169,6 +169,9 @@ pub fn resolve_variants(
     (scan.iter().copied().collect(), VariantSource::Scan)
 }
 
+/// One source's stored list.
+pub type VariantRow = (VariantSource, Vec<Variant>);
+
 fn parse_list(json: &str) -> Vec<Variant> {
     serde_json::from_str::<Vec<String>>(json)
         .unwrap_or_default()
@@ -185,10 +188,7 @@ fn to_json(v: &[Variant]) -> String {
 
 impl LibraryDb {
     /// The stored variant rows of one game.
-    pub fn variant_rows(
-        &self,
-        game_id: &str,
-    ) -> Result<Vec<(VariantSource, Vec<Variant>)>, PlayError> {
+    pub fn variant_rows(&self, game_id: &str) -> Result<Vec<VariantRow>, PlayError> {
         let mut st = self
             .conn
             .prepare_cached("SELECT source, value FROM game_variants WHERE game_id = ?1")?;
@@ -204,13 +204,11 @@ impl LibraryDb {
     }
 
     /// Every stored variant row, by game id.
-    pub fn all_variant_rows(
-        &self,
-    ) -> Result<HashMap<String, Vec<(VariantSource, Vec<Variant>)>>, PlayError> {
+    pub fn all_variant_rows(&self) -> Result<HashMap<String, Vec<VariantRow>>, PlayError> {
         let mut st = self
             .conn
             .prepare_cached("SELECT game_id, source, value FROM game_variants")?;
-        let mut out: HashMap<String, Vec<(VariantSource, Vec<Variant>)>> = HashMap::new();
+        let mut out: HashMap<String, Vec<VariantRow>> = HashMap::new();
         for row in st.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -242,18 +240,10 @@ impl LibraryDb {
 
     /// The resolved labels of one game and their source, plus every
     /// source's own list (the sheet's «Otros valores»).
-    #[allow(clippy::type_complexity)]
     pub fn game_variants(
         &self,
         game_id: &str,
-    ) -> Result<
-        (
-            Vec<Variant>,
-            VariantSource,
-            Vec<(VariantSource, Vec<Variant>)>,
-        ),
-        PlayError,
-    > {
+    ) -> Result<(Vec<Variant>, VariantSource, Vec<VariantRow>), PlayError> {
         let scan = self.game_scan_variants(game_id)?;
         let mut rows = self.variant_rows(game_id)?;
         let (v, s) = resolve_variants(&rows, &scan);
