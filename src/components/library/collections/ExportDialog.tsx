@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import { getBackend } from '@/ipc/backend';
+import { getBackend, type ExportOptions } from '@/ipc/backend';
 import {
   COLLECTION_EXPORT_FORMATS,
   type CollectionExportFormat,
@@ -52,28 +52,26 @@ export function ExportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ExportReportView | null>(null);
+  // Files already in the folder (Miguel Q3): asked before replacing.
+  const [taken, setTaken] = useState<{ dest: string; files: string[] } | null>(
+    null,
+  );
   const nf = new Intl.NumberFormat(locale);
   const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(
     collections.map((c) => collectionName(c, t)),
   );
 
-  async function run() {
+  const ids = collections.map((c) => c.id);
+  const romOption =
+    format !== 'json' && romPath.trim() !== ''
+      ? { rom_path: romPath.trim() }
+      : undefined;
+
+  async function guarded(work: () => Promise<void>) {
     setError(null);
     setBusy(true);
     try {
-      const backend = await getBackend();
-      const dest = await backend.pickFolder();
-      if (!dest) return;
-      setReport(
-        await backend.exportCollections(
-          collections.map((c) => c.id),
-          format,
-          dest,
-          format !== 'json' && romPath.trim() !== ''
-            ? { rom_path: romPath.trim() }
-            : undefined,
-        ),
-      );
+      await work();
     } catch (e) {
       const err = toBackendError(e);
       setError(t(errorKey(err.code), { detail: err.detail ?? '' }));
@@ -81,6 +79,32 @@ export function ExportDialog({
       setBusy(false);
     }
   }
+
+  const run = () =>
+    guarded(async () => {
+      const backend = await getBackend();
+      const dest = await backend.pickFolder();
+      if (!dest) return;
+      const files = await backend.exportConflicts(ids, format, dest, romOption);
+      if (files.length > 0) {
+        setTaken({ dest, files });
+        return;
+      }
+      setReport(await backend.exportCollections(ids, format, dest, romOption));
+    });
+
+  const write = (overwrite: boolean) =>
+    guarded(async () => {
+      if (!taken) return;
+      const backend = await getBackend();
+      const options: ExportOptions = { ...romOption, overwrite };
+      setReport(
+        await backend.exportCollections(ids, format, taken.dest, options),
+      );
+      setTaken(null);
+    });
+
+  const fileName = (f: string) => f.split(/[\\/]/).pop() ?? f;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -130,6 +154,31 @@ export function ExportDialog({
                   {t('export.badPath', {
                     count: nf.format(report.skipped_bad_path),
                   })}
+                </p>
+              )}
+            </div>
+          ) : taken ? (
+            <div className="grid gap-1.5 text-ui">
+              <p className="m-0 font-semibold">
+                {taken.files.length === 1
+                  ? t('export.takenOne')
+                  : t('export.taken', {
+                      count: nf.format(taken.files.length),
+                    })}
+              </p>
+              <ul className="m-0 grid list-none gap-0.5 p-0 font-mono text-caption text-cr-text-secondary">
+                {taken.files.map((f) => (
+                  <li key={f} className="truncate" title={f}>
+                    {fileName(f)}
+                  </li>
+                ))}
+              </ul>
+              <p className="m-0 text-cr-text-secondary">
+                {t('export.takenHint')}
+              </p>
+              {error && (
+                <p role="alert" className="m-0 text-cr-danger">
+                  {error}
                 </p>
               )}
             </div>
@@ -185,6 +234,26 @@ export function ExportDialog({
             <Button variant="primary" onClick={onClose}>
               {t('export.close')}
             </Button>
+          ) : taken ? (
+            <>
+              <Button variant="outline" onClick={() => setTaken(null)}>
+                {t('collections.cancel')}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => void write(false)}
+              >
+                {t('export.keepBoth')}
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={busy}
+                onClick={() => void write(true)}
+              >
+                {t('export.replace')}
+              </Button>
+            </>
           ) : (
             <>
               <Button variant="outline" onClick={onClose}>

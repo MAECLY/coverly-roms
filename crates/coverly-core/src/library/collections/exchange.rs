@@ -1155,6 +1155,39 @@ pub fn lpl_file_name(name: &str) -> Option<String> {
     (!clean.is_empty()).then(|| format!("{clean}.lpl"))
 }
 
+/// The files an export of `items` as `t.format` asks for, before any
+/// free `name (n).ext` is picked: one per collection, one for JSON.
+pub fn export_paths(
+    items: &[(Collection, String, Vec<ExportGame>)],
+    t: &ExportTarget<'_>,
+) -> Result<Vec<PathBuf>, CollectionError> {
+    let into_dir = t.dest.is_dir();
+    let target = |file: String| -> Result<PathBuf, CollectionError> {
+        if into_dir {
+            Ok(t.dest.join(file))
+        } else if items.len() > 1 {
+            Err(CollectionError::ForbiddenDir)
+        } else {
+            Ok(t.dest.to_path_buf())
+        }
+    };
+    match t.format {
+        ExportFormat::Json => Ok(vec![if into_dir {
+            t.dest.join("coverly-collections.json")
+        } else {
+            t.dest.to_path_buf()
+        }]),
+        ExportFormat::Esde => items
+            .iter()
+            .map(|(_, name, _)| target(esde_file_name(name).ok_or(CollectionError::BadName)?))
+            .collect(),
+        ExportFormat::Retroarch => items
+            .iter()
+            .map(|(_, name, _)| target(lpl_file_name(name).ok_or(CollectionError::BadName)?))
+            .collect(),
+    }
+}
+
 /// Writes `items` (each collection with its games, in order, and the name
 /// its files take) as `t.format`, atomically, never inside a location.
 pub fn export_files(
