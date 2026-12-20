@@ -398,6 +398,9 @@ pub struct IntegrityRow {
     pub checked_at: i64,
 }
 
+/// A file line: path, size, mtime, changed at, missing.
+pub type FileLine = (String, u64, i64, Option<i64>, bool);
+
 /// Whether a stored check no longer speaks for the files (spec T16): a
 /// file's size or mtime differ from the stamp, a file came or went, or a
 /// scan marked one changed after the check.
@@ -522,6 +525,27 @@ impl LibraryDb {
             ],
         )?;
         Ok(())
+    }
+
+    /// The files of `game_id` as the library knows them: path, size,
+    /// mtime, when a scan saw it change, whether it is missing.
+    pub fn file_lines(&self, game_id: &str) -> Result<Vec<FileLine>, LibraryDbError> {
+        let mut st = self.conn().prepare(
+            "SELECT rel_path, size, mtime_ns, changed_at, missing_since IS NOT NULL
+             FROM files WHERE game_id = ?1 ORDER BY rel_path",
+        )?;
+        let rows = st
+            .query_map([game_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?.max(0) as u64,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, bool>(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     /// Per game, how many files the scans found missing and changed

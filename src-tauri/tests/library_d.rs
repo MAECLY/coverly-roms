@@ -6,17 +6,25 @@ mod common;
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 
 use common::write;
+use coverly_core::cache::DatRow;
 use coverly_core::credentials::{CredentialKey, CredentialStore, MemoryStore};
 use coverly_core::fill::Endpoints;
+use coverly_core::identify::dat::dat_sources;
+use coverly_core::identify::hash::{hash_stream, HeaderRule};
 use coverly_core::identify::rahash::{algo_of, hash_buffer, ra_console};
 use coverly_core::net::testing::{MockResponse, MockServer};
 use coverly_core::net::NetConfig;
+use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::FillConfig;
+use coverly_roms_lib::library::integrity::{
+    CheckDoneEvent, CheckEvents, CheckProgressEvent, ScopeArg,
+};
 use coverly_roms_lib::state::AppState;
 use serde_json::json;
 use tempfile::TempDir;
@@ -317,4 +325,210 @@ fn post_scan_pass_off_without_account() {
     st.wait_ra_pass();
     assert_eq!(cache.paths_with_ra_hash(&rom_hash()).unwrap().len(), 1);
     assert!(f.server.requests().is_empty());
+}
+
+// ------------------------------------------------------------ the check
+
+/// Records a check's events; with a gate, the first progress event waits
+/// until the test opens it (the check is then surely running).
+#[derive(Default)]
+struct Recorder {
+    progress: Mutex<Vec<CheckProgressEvent>>,
+    done: Mutex<Vec<CheckDoneEvent>>,
+    gate: Mutex<Option<Receiver<()>>>,
+    entered: Mutex<Option<Sender<()>>>,
+}
+
+impl Recorder {
+    /// A recorder whose first progress event blocks; the returned pair
+    /// tells when the check is inside it and opens it.
+    fn gated() -> (Arc<Recorder>, Receiver<()>, Sender<()>) {
+        let (open_tx, open_rx) = channel();
+        let (in_tx, in_rx) = channel();
+        let r = Recorder {
+            gate: Mutex::new(Some(open_rx)),
+            entered: Mutex::new(Some(in_tx)),
+            ..Recorder::default()
+        };
+        (Arc::new(r), in_rx, open_tx)
+    }
+}
+
+impl CheckEvents for Recorder {
+    fn progress(&self, event: CheckProgressEvent) {
+        self.progress.lock().unwrap().push(event);
+        let gate = self.gate.lock().unwrap().take();
+        if let Some(gate) = gate {
+            if let Some(tx) = self.entered.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+            let _ = gate.recv();
+        }
+    }
+
+    fn done(&self, event: CheckDoneEvent) {
+        self.done.lock().unwrap().push(event);
+    }
+}
+
+fn crc_of(bytes: &[u8]) -> String {
+    hash_stream(bytes, bytes.len() as u64, HeaderRule::Plain)
+        .unwrap()
+        .full
+        .crc32
+}
+
+/// The SNES DAT, cached, naming the test ROM with `crc`.
+fn snes_dat(st: &AppState, crc: &str) {
+    let sys = SystemDb::builtin();
+    let dat = dat_sources(sys.get("snes").unwrap())[0].clone();
+    st.cache()
+        .unwrap()
+        .replace_dat(
+            &dat,
+            &[DatRow {
+                game: "Chrono Test (USA)".into(),
+                rom_name: "Chrono Test (USA).sfc".into(),
+                size: Some(rom().len() as u64),
+                crc32: Some(crc.into()),
+                md5: None,
+                sha1: None,
+                serial: None,
+            }],
+        )
+        .unwrap();
+}
+
+fn check(st: &AppState) -> CheckDoneEvent {
+    let events = Arc::new(Recorder::default());
+    st.start_library_check(ScopeArg::All, true, false, false, events.clone())
+        .unwrap();
+    st.wait_library_check();
+    let done = events.done.lock().unwrap();
+    assert_eq!(done.len(), 1);
+    done[0]
+}
+
+#[test]
+fn check_emits_progress_and_done() {
+    let f = Fx::new();
+    let (st, game) = f.library();
+    snes_dat(&st, &crc_of(&rom()));
+    let events = Arc::new(Recorder::default());
+    let started = st
+        .start_library_check(ScopeArg::All, true, false, false, events.clone())
+        .unwrap();
+    st.wait_library_check();
+    assert!(!events.progress.lock().unwrap().is_empty());
+    assert!(events
+        .progress
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|p| p.task == started.task));
+    let done = events.done.lock().unwrap();
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0].task, started.task);
+    assert_eq!((done[0].summary.checked, done[0].summary.good), (1, 1));
+    let view = st.game_integrity(&game).unwrap();
+    assert_eq!(view.status, Some("good"));
+    assert!(view.files.iter().all(|f| f.state == "ok"));
+    assert!(f.server.requests().is_empty());
+    // The check never writes to the location.
+    assert!(fs::read_dir(f.main().join("SFC")).unwrap().count() == 1);
+}
+
+#[test]
+fn second_check_is_busy() {
+    let f = Fx::new();
+    let (st, _) = f.library();
+    let (events, entered, open) = Recorder::gated();
+    st.start_library_check(ScopeArg::All, true, false, false, events.clone())
+        .unwrap();
+    entered.recv().unwrap();
+    let other = Arc::new(Recorder::default());
+    assert_eq!(
+        st.start_library_check(ScopeArg::All, true, false, false, other)
+            .unwrap_err(),
+        IpcError::Busy
+    );
+    open.send(()).unwrap();
+    st.wait_library_check();
+    // Once done, another may start.
+    check(&st);
+}
+
+#[test]
+fn cancel_stops_and_reports_cancelled() {
+    let f = Fx::new();
+    // Two games: a check stops between two games.
+    write(&f.main(), "SFC/Another Test (USA).sfc", &[7u8; 4096]);
+    let (st, _) = f.library();
+    snes_dat(&st, &crc_of(&rom()));
+    let (events, entered, open) = Recorder::gated();
+    let started = st
+        .start_library_check(ScopeArg::All, true, false, false, events.clone())
+        .unwrap();
+    entered.recv().unwrap();
+    st.cancel_library_check(started.task + 100);
+    st.cancel_library_check(started.task);
+    open.send(()).unwrap();
+    st.wait_library_check();
+    let done = events.done.lock().unwrap();
+    assert!(done[0].summary.cancelled);
+    assert_eq!(done[0].summary.checked, 1, "the game under way ends");
+}
+
+#[test]
+fn facts_carry_ra_and_integrity() {
+    let f = Fx::new();
+    f.ra_answers();
+    let (st, game) = f.library();
+    f.connect(&st);
+    enable(&st);
+    snes_dat(&st, &crc_of(&rom()));
+    check(&st);
+    st.refresh_achievements(&game).unwrap();
+    let facts = serde_json::to_value(st.library_game_facts().unwrap()).unwrap();
+    assert_eq!(facts[&game]["integrity"]["status"], "good");
+    assert_eq!(facts[&game]["ra"]["state"], "has-achievements");
+    assert_eq!(facts[&game]["ra"]["pending"], true);
+}
+
+#[test]
+fn integrity_view_shapes() {
+    let f = Fx::new();
+    let (st, game) = f.library();
+    // Never checked: every file unknown, no status.
+    let never = st.game_integrity(&game).unwrap();
+    assert_eq!(never.status, None);
+    assert_eq!(never.files.len(), 1);
+    assert_eq!(never.files[0].state, "unknown");
+    // Bad: the DAT names other bytes.
+    snes_dat(&st, "deadbeef");
+    let done = check(&st);
+    assert_eq!(done.summary.bad, 1);
+    let bad = st.game_integrity(&game).unwrap();
+    assert_eq!(bad.status, Some("bad"));
+    assert_eq!(bad.reason, Some("dat-mismatch"));
+    assert_eq!(bad.files[0].state, "mismatch");
+    let crc = |v: &Option<String>| v.as_deref().unwrap_or_default().to_ascii_lowercase();
+    assert_eq!(crc(&bad.files[0].expected_crc32), "deadbeef");
+    assert_eq!(
+        crc(&bad.files[0].crc32),
+        crc_of(&rom()).to_ascii_lowercase()
+    );
+    assert!(!bad.stale);
+    // Stale: the file changed and a scan saw it.
+    let mut other = rom();
+    other.push(0);
+    write(&f.main(), "SFC/Chrono Test (USA).sfc", &other);
+    st.open_my_library(&mut |_| {}).unwrap();
+    let stale = st.game_integrity(&game).unwrap();
+    assert!(stale.stale);
+    assert_eq!(stale.files[0].state, "changed");
+    assert_eq!(
+        st.game_integrity("nope").unwrap_err(),
+        IpcError::UnknownGame("nope".into())
+    );
 }

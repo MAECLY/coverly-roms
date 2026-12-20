@@ -5422,5 +5422,68 @@
   ],
   "ra_connected": {
     "name": "MaxMilyin"
+  },
+  "check_done": {
+    "summary": {
+      "bad": 4,
+      "cancelled": false,
+      "checked": 800,
+      "good": 700,
+      "offline_skipped": 12,
+      "ra_hashed": 0,
+      "unknown": 96
+    },
+    "task": 3
+  },
+  "check_progress": {
+    "current": "SFC/Chrono Test (USA).sfc",
+    "done": 41,
+    "phase": "files",
+    "task": 3,
+    "total": 812
+  },
+  "check_started": {
+    "task": 3
+  },
+  "integrity_view_bad": {
+    "checked_at": 1766000000,
+    "dat": "dat/Nintendo - Super Nintendo Entertainment System.dat",
+    "dat_game": "Chrono Test (USA)",
+    "files": [
+      {
+        "crc32": "1a2b3c4d",
+        "expected_crc32": "deadbeef",
+        "rel_path": "SFC/Chrono Test (USA).sfc",
+        "state": "mismatch"
+      }
+    ],
+    "reason": "dat-mismatch",
+    "status": "bad"
+  },
+  "integrity_view_stale": {
+    "checked_at": 1766000000,
+    "dat": "dat/Nintendo - Super Nintendo Entertainment System.dat",
+    "dat_game": "Chrono Test (USA)",
+    "files": [
+      {
+        "rel_path": "PS1/Disc (USA).cue",
+        "state": "ok"
+      },
+      {
+        "rel_path": "PS1/Disc (USA).bin",
+        "state": "changed"
+      }
+    ],
+    "reason": "dat-match",
+    "stale": true,
+    "status": "good"
+  },
+  "integrity_view_unchecked": {
+    "files": [
+      {
+        "rel_path": "GBA/Zelda.gba",
+        "state": "unknown"
+      }
+    ]
   }
 }

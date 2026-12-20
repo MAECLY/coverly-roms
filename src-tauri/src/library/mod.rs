@@ -8,6 +8,7 @@ pub mod details;
 pub mod extras;
 pub mod extras_media;
 pub mod identify;
+pub mod integrity;
 pub mod open;
 pub mod player;
 pub mod refresh;

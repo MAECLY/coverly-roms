@@ -184,6 +184,8 @@ pub struct AppState {
     /// one-request-a-second limiter, the account read once per key
     /// generation, and the background post-scan pass (tanda D).
     pub(crate) ra: crate::library::achievements::RaRuntime,
+    /// The running library check (tanda D §7.1): one at a time.
+    pub(crate) checks: Arc<crate::library::integrity::CheckManager>,
 }
 
 /// A snapshot of the stored keys, dropped when a credential is saved or
@@ -494,6 +496,7 @@ impl AppState {
             import_previews: Mutex::new(Default::default()),
             play_previews: Mutex::new(Default::default()),
             ra: Default::default(),
+            checks: Default::default(),
             base,
         }
     }

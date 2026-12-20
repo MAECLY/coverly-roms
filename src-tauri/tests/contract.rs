@@ -4018,6 +4018,20 @@ fn rust_reads_the_shared_player_requests() {
     assert!(apply["include"].is_array());
 }
 
+#[test]
+fn rust_reads_the_shared_library_d_requests() {
+    use coverly_roms_lib::library::integrity::ScopeArg;
+    let req: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
+    let start = &req["library_check_start"];
+    for scope in start["scopes"].as_array().unwrap() {
+        serde_json::from_value::<ScopeArg>(scope.clone()).expect("a scope Rust reads");
+    }
+    for k in ["integrity", "ra", "download_dats"] {
+        assert!(start[k].is_boolean(), "{k}");
+    }
+}
+
 /// RetroAchievements, the library check and the library copy (tanda D
 /// spec §7.1, §7.2).
 fn library_d_samples() -> Value {
@@ -4085,7 +4099,79 @@ fn library_d_samples() -> Value {
         state: "not-hashed".into(),
         ..AchievementsView::default()
     };
+    use coverly_core::library::check::{CheckPhase, CheckSummary};
+    use coverly_roms_lib::library::integrity::{
+        CheckDoneEvent, CheckProgressEvent, CheckStarted, IntegrityFileView, IntegrityView,
+    };
+    let bad = IntegrityView {
+        status: Some("bad"),
+        reason: Some("dat-mismatch"),
+        dat: Some("dat/Nintendo - Super Nintendo Entertainment System.dat".into()),
+        dat_game: Some("Chrono Test (USA)".into()),
+        checked_at: Some(1_766_000_000),
+        stale: false,
+        files: vec![IntegrityFileView {
+            rel_path: "SFC/Chrono Test (USA).sfc".into(),
+            state: "mismatch",
+            crc32: Some("1a2b3c4d".into()),
+            expected_crc32: Some("deadbeef".into()),
+        }],
+    };
+    let stale = IntegrityView {
+        status: Some("good"),
+        reason: Some("dat-match"),
+        dat: Some("dat/Nintendo - Super Nintendo Entertainment System.dat".into()),
+        dat_game: Some("Chrono Test (USA)".into()),
+        checked_at: Some(1_766_000_000),
+        stale: true,
+        files: vec![
+            IntegrityFileView {
+                rel_path: "PS1/Disc (USA).cue".into(),
+                state: "ok",
+                crc32: None,
+                expected_crc32: None,
+            },
+            IntegrityFileView {
+                rel_path: "PS1/Disc (USA).bin".into(),
+                state: "changed",
+                crc32: None,
+                expected_crc32: None,
+            },
+        ],
+    };
+    let unchecked = IntegrityView {
+        files: vec![IntegrityFileView {
+            rel_path: "GBA/Zelda.gba".into(),
+            state: "unknown",
+            crc32: None,
+            expected_crc32: None,
+        }],
+        ..IntegrityView::default()
+    };
     json!({
+        "integrity_view_bad": bad,
+        "integrity_view_stale": stale,
+        "integrity_view_unchecked": unchecked,
+        "check_started": CheckStarted { task: 3 },
+        "check_progress": CheckProgressEvent {
+            task: 3,
+            done: 41,
+            total: 812,
+            current: Some("SFC/Chrono Test (USA).sfc".into()),
+            phase: CheckPhase::Files,
+        },
+        "check_done": CheckDoneEvent {
+            task: 3,
+            summary: CheckSummary {
+                checked: 800,
+                good: 700,
+                bad: 4,
+                unknown: 96,
+                offline_skipped: 12,
+                ra_hashed: 0,
+                cancelled: false,
+            },
+        },
         "achievements_view": full,
         "achievements_view_version": version,
         "achievements_view_none": none,

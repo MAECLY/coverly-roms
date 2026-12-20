@@ -2442,3 +2442,50 @@ pub async fn refresh_achievements(
 ) -> Result<AchievementsView, IpcError> {
     blocking(move || app.state::<AppState>().refresh_achievements(&game)).await
 }
+
+use crate::library::integrity::{
+    CheckDoneEvent, CheckEvents, CheckProgressEvent, CheckStarted, IntegrityView, ScopeArg,
+    CHECK_DONE_EVENT, CHECK_PROGRESS_EVENT,
+};
+
+/// A library check's progress and end as Tauri events.
+struct TauriCheckEvents(AppHandle);
+
+impl CheckEvents for TauriCheckEvents {
+    fn progress(&self, event: CheckProgressEvent) {
+        let _ = self.0.emit(CHECK_PROGRESS_EVENT, event);
+    }
+
+    fn done(&self, event: CheckDoneEvent) {
+        let _ = self.0.emit(CHECK_DONE_EVENT, event);
+    }
+}
+
+/// «Comprobar la biblioteca»: `library-check-progress` while it runs,
+/// `library-check-done` at the end.
+#[tauri::command]
+pub async fn start_library_check(
+    app: AppHandle,
+    scope: ScopeArg,
+    integrity: bool,
+    ra: bool,
+    download_dats: bool,
+) -> Result<CheckStarted, IpcError> {
+    blocking(move || {
+        let events = Arc::new(TauriCheckEvents(app.clone()));
+        app.state::<AppState>()
+            .start_library_check(scope, integrity, ra, download_dats, events)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn cancel_library_check(state: State<'_, AppState>, task: u64) {
+    state.cancel_library_check(task);
+}
+
+/// The sheet's «Integridad» block.
+#[tauri::command]
+pub async fn game_integrity(app: AppHandle, game: String) -> Result<IntegrityView, IpcError> {
+    blocking(move || app.state::<AppState>().game_integrity(&game)).await
+}
