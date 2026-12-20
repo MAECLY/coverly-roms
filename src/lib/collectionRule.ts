@@ -21,7 +21,11 @@ import {
 import { PLAY_STATUSES, VARIANTS } from '@/ipc/playerTypes';
 import type { EntryView, LibraryView } from '@/ipc/types';
 
-import type { Filters } from './filters';
+import {
+  achievementValuesOf,
+  integrityValuesOf,
+  type Filters,
+} from './filters';
 
 export const MAX_CLAUSES = 12;
 export const MAX_VALUES = 64;
@@ -328,34 +332,9 @@ export function subjectOf(
       ? { last_played: facts.play.last_played }
       : {}),
     now,
-    achievements: facts?.ra ? raValues(facts.ra) : [],
-    integrity: facts?.integrity ? integrityValues(facts.integrity) : [],
+    achievements: facts?.ra ? achievementValuesOf(facts) : [],
+    integrity: facts?.integrity ? integrityValuesOf(facts) : [],
   };
-}
-
-/** Rust's `RaFacts::values`: the achievement values that hold. */
-export function raValues(ra: NonNullable<GameFactsView['ra']>): string[] {
-  const out =
-    ra.state === 'has-achievements'
-      ? ['has']
-      : ra.state === 'unsupported-version'
-        ? ['unsupported-version']
-        : ra.state === 'not-hashed'
-          ? ['unchecked']
-          : ['none'];
-  if (ra.pending) out.push('pending');
-  if (ra.complete) out.push('complete');
-  return out;
-}
-
-/** Rust's `IntegrityFacts::values`: the integrity values that hold. */
-export function integrityValues(
-  i: NonNullable<GameFactsView['integrity']>,
-): string[] {
-  const out = i.status && !i.stale ? [i.status] : ['unchecked'];
-  if (i.missing > 0) out.push('missing');
-  if (i.changed > 0) out.push('changed');
-  return out;
 }
 
 export type DroppedPart = 'query' | 'dates' | 'size' | 'content';
@@ -400,6 +379,10 @@ export function filtersToRule(
     all.push({ field: 'variant', in: [...VARIANTS], not: true });
   if ((f.statuses ?? []).length > 0)
     all.push({ field: 'status', in: [...f.statuses] });
+  if ((f.achievements ?? []).length > 0)
+    all.push({ field: 'achievements', in: [...f.achievements] });
+  if ((f.integrity ?? []).length > 0)
+    all.push({ field: 'integrity', in: [...f.integrity] });
   const dropped: DroppedPart[] = [];
   if (f.query.trim() !== '') dropped.push('query');
   if (f.modifiedFrom !== null || f.modifiedTo !== null) dropped.push('dates');

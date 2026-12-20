@@ -118,6 +118,18 @@ import type {
   VariantKey,
   VariantsView,
 } from './playerTypes';
+import type {
+  AchievementsView,
+  CheckDoneEvent,
+  CheckProgressEvent,
+  CheckScope,
+  CheckStarted,
+  ImportAppliedView,
+  IntegrityView,
+  LibraryExportView,
+  LibraryImportPreviewView,
+  RaConnected,
+} from './libraryDTypes';
 
 /** How a collection export writes (K20, Miguel Q3). */
 export interface ExportOptions {
@@ -391,6 +403,36 @@ export interface Backend {
     include: string[],
   ): Promise<PlayApplyView>;
   undoPlayImport(undo: number): Promise<void>;
+  // Tanda D (§7.1): RetroAchievements, the library check, the copy.
+  /** «Guardar y probar»: asks the profile and keeps the account's id and
+   * the key in the keychain (never the name). */
+  raConnect(user: string, key: string): Promise<RaConnected>;
+  /** The sheet's «Logros» block, from what the library knows. */
+  gameAchievements(game: string): Promise<AchievementsView>;
+  /** «Actualizar logros»: asks RetroAchievements about one game. */
+  refreshAchievements(game: string): Promise<AchievementsView>;
+  /** One check at a time (`busy` otherwise); its progress and end come
+   * through `onLibraryCheck`. */
+  startLibraryCheck(
+    scope: CheckScope,
+    integrity: boolean,
+    ra: boolean,
+    downloadDats: boolean,
+  ): Promise<CheckStarted>;
+  cancelLibraryCheck(task: number): Promise<void>;
+  onLibraryCheck(
+    progress: (e: CheckProgressEvent) => void,
+    done: (e: CheckDoneEvent) => void,
+  ): Promise<() => void>;
+  gameIntegrity(game: string): Promise<IntegrityView>;
+  /** About how many bytes an export writes. */
+  libraryExportSize(withArt: boolean): Promise<number>;
+  /** The save dialog, then the export; `null` when it was cancelled. */
+  exportLibrary(withArt: boolean): Promise<LibraryExportView | null>;
+  inspectLibraryImport(path: string): Promise<LibraryImportPreviewView>;
+  applyLibraryImport(token: string): Promise<ImportAppliedView>;
+  /** The last import of this session only. */
+  undoLibraryImport(): Promise<LibraryHome>;
   /**
    * A folder dropped from the OS, to open as a library, with where it
    * landed (CSS pixels). Drops over the Extras section or while a dialog
