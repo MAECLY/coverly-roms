@@ -495,7 +495,7 @@ Auditoría de todas las fuentes, comparando lo que ofrecen con lo que usa Coverl
 - [ ] Agrupar versiones y regiones:
   - con `cloneof`, que hoy se guarda pero nadie lee;
   - con las de ScreenScraper, `XboxCrossGenSetId` y las releases de xdb.
-- [x] Etiquetar variantes (beta, demo, traducción, hack, sin licencia, «no es un juego») a partir de las marcas de ScreenScraper, los DAT y `IsDemo`. Hecho con el nombre del archivo y los DAT; las marcas de ScreenScraper e `IsDemo` entran cuando esas fuentes rellenen la ficha. ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
+- [x] Etiquetar variantes (beta, demo, traducción, hack, sin licencia, «no es un juego») a partir de las marcas de ScreenScraper, los DAT y `IsDemo`. Hecho con el nombre del archivo, los DAT, las marcas `rom` de ScreenScraper (una respuesta sin marcas no borra las del nombre) y el tipo demo del escaneo. ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
 - [ ] Colecciones inteligentes:
   - por género, modo y tema;
   - por saga ordenada (familias de ScreenScraper, franquicias, colecciones de IGDB);

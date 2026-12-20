@@ -43,8 +43,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   `coverly library game tag`; rename or delete a tag for every game at once
   in «Manage tags…», each with «Undo». Tags survive a rescan. Games carry
   variant labels (beta, demo, prototype, translation, hack, unlicensed, not a
-  game) from their file name and the DATs; correct them in the sheet and
-  your labels stay. The sheet has a «Player» section: status (not played,
+  game) from their file name, the DATs and ScreenScraper's flags; correct
+  them in the sheet and your labels stay. Smart collections that use tags
+  keep the tag names when exported, so an import finds (or makes) the same
+  tags. Removing a location now always asks first, and says that the tags,
+  player state and sheet edits of its games go with it. The sheet has a «Player» section: status (not played,
   played, completed), your rating, notes, play time, last played and times
   played, each with where it came from; your value wins and can go back to
   the source. «Import play time…» reads RetroArch's logs, its history or
