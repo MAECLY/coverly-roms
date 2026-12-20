@@ -441,7 +441,7 @@ fn fmt_err(msg: impl Into<String>) -> CollectionError {
 
 /// Reads the bounded text of `path`, refusing key and licence files by
 /// name without opening them.
-fn read_bounded(path: &Path) -> Result<String, CollectionError> {
+pub(crate) fn read_bounded(path: &Path) -> Result<String, CollectionError> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -469,7 +469,7 @@ fn read_bounded(path: &Path) -> Result<String, CollectionError> {
         .unwrap_or(text))
 }
 
-fn label(s: &str) -> String {
+pub(crate) fn label(s: &str) -> String {
     clean_text(s, 256).unwrap_or_default()
 }
 
@@ -664,7 +664,7 @@ fn read_esde_cfg(
     })
 }
 
-fn read_lpl(text: &str, systems: &SystemDb) -> Result<ImportedList, CollectionError> {
+pub(crate) fn read_lpl(text: &str, systems: &SystemDb) -> Result<ImportedList, CollectionError> {
     let doc: Value = serde_json::from_str(text).map_err(|e| fmt_err(e.to_string()))?;
     let items_v = doc["items"]
         .as_array()
@@ -736,23 +736,20 @@ fn entity(name: &str) -> Option<String> {
     })
 }
 
-fn read_gamelist_favorites(
+/// Walks the `<game>` entries of a `gamelist.xml` (tanda C spec §6.4),
+/// handing `on_game` the text of each of `fields` it holds (absent fields
+/// are left out; an over-long value is poisoned with a control character).
+/// Refuses a DOCTYPE, a root other than `gameList`, nesting deeper than 16
+/// and more than [`MAX_IMPORT_ITEMS`] games. Returns how many games it saw.
+pub(crate) fn walk_gamelist(
     text: &str,
-    folder: &str,
-    systems: &SystemDb,
-    esde: &Profile,
-) -> Result<ImportedList, CollectionError> {
-    let system_id = systems
-        .resolve_folder_in(Some(esde), folder)
-        .map(|s| s.id.clone());
+    fields: &[&str],
+    mut on_game: impl FnMut(&HashMap<String, String>),
+) -> Result<usize, CollectionError> {
     let mut reader = Reader::from_str(text);
     reader.config_mut().check_end_names = true;
     let mut stack: Vec<String> = Vec::new();
-    let mut path = String::new();
-    let mut name = String::new();
-    let mut fav = String::new();
-    let mut items = Vec::new();
-    let mut skipped = 0;
+    let mut values: HashMap<String, String> = HashMap::new();
     let mut games = 0usize;
     let mut rooted = false;
     loop {
@@ -771,25 +768,23 @@ fn read_gamelist_favorites(
                     rooted = true;
                 }
                 if stack.len() == 1 && n == "game" {
-                    path.clear();
-                    name.clear();
-                    fav.clear();
+                    values.clear();
                 }
                 stack.push(n);
             }
             Event::Text(t) => {
                 let s = String::from_utf8_lossy(t.as_ref()).into_owned();
-                push_text(&stack, &mut path, &mut name, &mut fav, &s);
+                push_text(&stack, fields, &mut values, &s);
             }
             Event::GeneralRef(r) => {
                 let n = String::from_utf8_lossy(r.as_ref()).into_owned();
                 if let Some(s) = entity(&n) {
-                    push_text(&stack, &mut path, &mut name, &mut fav, &s);
+                    push_text(&stack, fields, &mut values, &s);
                 }
             }
             Event::CData(t) => {
                 let s = String::from_utf8_lossy(t.as_ref()).into_owned();
-                push_text(&stack, &mut path, &mut name, &mut fav, &s);
+                push_text(&stack, fields, &mut values, &s);
             }
             Event::End(_) => {
                 let n = stack.pop().unwrap_or_default();
@@ -798,26 +793,7 @@ fn read_gamelist_favorites(
                     if games > MAX_IMPORT_ITEMS {
                         return Err(fmt_err("too many games"));
                     }
-                    if fav.trim().eq_ignore_ascii_case("true") {
-                        match clean_path(&path) {
-                            Some(p) => {
-                                let rel = p.trim_start_matches("./").replace('\\', "/");
-                                let lab = label(&name);
-                                items.push(ImportedItem {
-                                    label: if lab.is_empty() {
-                                        label(&stem_of(&rel))
-                                    } else {
-                                        lab
-                                    },
-                                    path: Some(p.clone()),
-                                    rel_in_system: Some(rel),
-                                    system_id: system_id.clone(),
-                                    ..ImportedItem::default()
-                                });
-                            }
-                            None => skipped += 1,
-                        }
-                    }
+                    on_game(&values);
                 }
             }
             Event::Eof => break,
@@ -830,6 +806,54 @@ fn read_gamelist_favorites(
     if !rooted {
         return Err(fmt_err("not a gamelist.xml"));
     }
+    Ok(games)
+}
+
+/// A `<game>`'s `path`, cleaned, as the readers keep it: `(as written,
+/// relative to its system folder)`; `None` when unreadable.
+pub(crate) fn gamelist_path(raw: &str) -> Option<(String, String)> {
+    let p = clean_path(raw)?;
+    let rel = p.trim_start_matches("./").replace('\\', "/");
+    Some((p, rel))
+}
+
+/// A `<game>`'s label: its `name`, or the stem of its path.
+pub(crate) fn gamelist_label(name: &str, rel: &str) -> String {
+    let lab = label(name);
+    if lab.is_empty() {
+        label(&stem_of(rel))
+    } else {
+        lab
+    }
+}
+
+fn read_gamelist_favorites(
+    text: &str,
+    folder: &str,
+    systems: &SystemDb,
+    esde: &Profile,
+) -> Result<ImportedList, CollectionError> {
+    let system_id = systems
+        .resolve_folder_in(Some(esde), folder)
+        .map(|s| s.id.clone());
+    let mut items = Vec::new();
+    let mut skipped = 0;
+    walk_gamelist(text, &["path", "name", "favorite"], |g| {
+        let get = |k: &str| g.get(k).map(String::as_str).unwrap_or_default();
+        if !get("favorite").trim().eq_ignore_ascii_case("true") {
+            return;
+        }
+        match gamelist_path(get("path")) {
+            Some((p, rel)) => items.push(ImportedItem {
+                label: gamelist_label(get("name"), &rel),
+                path: Some(p),
+                rel_in_system: Some(rel),
+                system_id: system_id.clone(),
+                ..ImportedItem::default()
+            }),
+            None => skipped += 1,
+        }
+    })?;
     Ok(ImportedList {
         name: String::new(),
         kind: CollectionKind::System,
@@ -840,16 +864,11 @@ fn read_gamelist_favorites(
     })
 }
 
-fn push_text(stack: &[String], path: &mut String, name: &mut String, fav: &mut String, s: &str) {
-    if stack.len() != 3 || stack[1] != "game" {
+fn push_text(stack: &[String], fields: &[&str], values: &mut HashMap<String, String>, s: &str) {
+    if stack.len() != 3 || stack[1] != "game" || !fields.contains(&stack[2].as_str()) {
         return;
     }
-    let target = match stack[2].as_str() {
-        "path" => path,
-        "name" => name,
-        "favorite" => fav,
-        _ => return,
-    };
+    let target = values.entry(stack[2].clone()).or_default();
     if target.len() + s.len() <= MAX_IMPORT_PATH + 1 {
         target.push_str(s);
     } else {
