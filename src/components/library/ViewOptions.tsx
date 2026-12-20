@@ -178,14 +178,16 @@ export function ViewOptions() {
       !(shelves && g === 'none') &&
       (multi || g !== 'location') &&
       ((library && COLLECTION_GROUP_VIEWS.has(prefs.view)) ||
-        g !== 'collection'),
+        (g !== 'collection' && g !== 'tag')) &&
+      (library || g !== 'status'),
   );
   const groupValue: GroupBy =
     shelves && prefs.groupBy === 'none'
       ? 'system'
       : (prefs.groupBy === 'location' && !multi) ||
-          (prefs.groupBy === 'collection' &&
-            (!library || !COLLECTION_GROUP_VIEWS.has(prefs.view)))
+          ((prefs.groupBy === 'collection' || prefs.groupBy === 'tag') &&
+            (!library || !COLLECTION_GROUP_VIEWS.has(prefs.view))) ||
+          (prefs.groupBy === 'status' && !library)
         ? shelves
           ? 'system'
           : 'none'

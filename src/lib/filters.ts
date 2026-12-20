@@ -281,6 +281,8 @@ export interface Facets {
   /** Tanda C: games per tag id, variant label and status. */
   tags: Map<string, number>;
   variants: Map<VariantKey, number>;
+  /** Games without any variant label («Ocultar variantes»). */
+  plain: number;
   statuses: Map<PlayStatus, number>;
 }
 
@@ -299,6 +301,7 @@ export function computeFacets(
   const tags = new Map<string, number>();
   const variants = new Map<VariantKey, number>();
   const statuses = new Map<PlayStatus, number>();
+  let plain = 0;
   const art = Object.fromEntries(ART_FILTERS.map((a) => [a, 0])) as Record<
     ArtFilter,
     number
@@ -323,13 +326,25 @@ export function computeFacets(
       const facts = factsOf(e);
       if (matches(e, key, f, tokens, 'tags', factsOf))
         for (const t of facts?.tags ?? []) bump(tags, t);
-      if (matches(e, key, f, tokens, 'variants', factsOf))
+      if (matches(e, key, f, tokens, 'variants', factsOf)) {
         for (const v of facts?.variants ?? []) bump(variants, v);
+        if ((facts?.variants ?? []).length === 0) plain += 1;
+      }
       if (matches(e, key, f, tokens, 'statuses', factsOf))
         bump(statuses, facts?.play?.status ?? 'not-played');
     }
   }
-  return { art, systems, exts, regions, locations, tags, variants, statuses };
+  return {
+    art,
+    systems,
+    exts,
+    regions,
+    locations,
+    tags,
+    variants,
+    plain,
+    statuses,
+  };
 }
 
 /** Filter-panel filters set (not the search query, not the content

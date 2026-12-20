@@ -103,8 +103,9 @@ export function useVisibleEntries(): VisibleEntries {
   // «Ubicación» needs two locations; otherwise it reads as no grouping.
   const groupBy =
     (storedGroupBy === 'location' && !multiLocation(view)) ||
-    (storedGroupBy === 'collection' &&
-      (!view?.library || !COLLECTION_GROUP_VIEWS.has(viewId)))
+    ((storedGroupBy === 'collection' || storedGroupBy === 'tag') &&
+      (!view?.library || !COLLECTION_GROUP_VIEWS.has(viewId))) ||
+    (storedGroupBy === 'status' && !view?.library)
       ? 'none'
       : storedGroupBy;
   const running = useJobStore((s) => isRunning(s.job));

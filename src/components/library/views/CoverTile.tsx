@@ -5,6 +5,8 @@ import {
   type ReactNode,
 } from 'react';
 
+import { CircleCheck } from 'lucide-react';
+
 import { SystemIcon } from '@/components/system/SystemIcon';
 import { SystemLabel } from '@/components/system/SystemLabel';
 import { Badge } from '@/components/ui/badge';
@@ -41,6 +43,7 @@ import { useAwayLabel } from '../useAway';
 import { FavoriteStar } from '../collections/FavoriteStar';
 import { useCollectionMarks } from '../collections/marks';
 import { ChildThumb } from '../game/ChildThumb';
+import { useCollectionsStore } from '@/stores/collectionsStore';
 
 /**
  * Where a tile names its system (spec §A.6):
@@ -79,6 +82,8 @@ export interface CoverTileProps {
   domId?: string | undefined;
   /** Its index in the view's entries, for a click on a second copy. */
   index?: number | undefined;
+  /** «Seguir jugando» (tanda C): when it was last played, on the art. */
+  caption?: string | undefined;
 }
 
 /** Mono 11px: the advance of one character, in px (§8.2 chip). */
@@ -140,6 +145,7 @@ export function CoverTile({
   shelf,
   domId,
   index,
+  caption,
 }: CoverTileProps): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
@@ -150,6 +156,13 @@ export function CoverTile({
   const marks = useCollectionMarks();
   const favorite = marks?.isFavorite(entry.id) ?? false;
   const hidden = marks?.isHidden(entry.id) ?? false;
+  // Tanda C: a small check on a completed game (library mode only).
+  const completed = useCollectionsStore(
+    (s) =>
+      marks !== null &&
+      entry.game_id !== undefined &&
+      s.facts[entry.game_id]?.play?.status === 'completed',
+  );
   // The library flag alone: every tile of a row keeps the row's height,
   // with or without a game behind it.
   const metrics = coverMetrics(size, contentLine);
@@ -244,6 +257,16 @@ export function CoverTile({
         </span>
       )}
       <span className="cover-tile__marks">
+        {completed && (
+          <span
+            className="cover-tile__done"
+            role="img"
+            aria-label={t('player.completedMark')}
+            title={t('player.completedMark')}
+          >
+            <CircleCheck aria-hidden />
+          </span>
+        )}
         <ArtStatusIcon media="cover" mark={entry.art.cover} />
         <ArtStatusIcon media="screenshot" mark={entry.art.screenshot} />
         <ArtStatusIcon media="title" mark={entry.art.title} />
@@ -370,7 +393,8 @@ export function CoverTile({
       {hasLine && (
         <span className="cover-tile__info" aria-hidden={hideText || undefined}>
           <span className="cover-tile__system">
-            {labelInLine && (
+            {caption && <span className="cover-tile__ago">{caption}</span>}
+            {labelInLine && !caption && (
               <SystemLabel
                 systemId={system?.system_id ?? null}
                 name={systemName}

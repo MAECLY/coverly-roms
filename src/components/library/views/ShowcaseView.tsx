@@ -39,6 +39,8 @@ import { useViewStore } from '@/stores/viewStore';
 
 import { useCollectionActions } from '../collections/useCollectionActions';
 import { HeroImage } from '../HeroImage';
+import { playedAgo } from '@/lib/playTime';
+
 import { ShelvesView, type ShelfExtras } from './ShelvesView';
 import type { ViewProps } from './types';
 
@@ -157,6 +159,16 @@ export function ShowcaseView(props: ViewProps): JSX.Element {
 
   const extras: ShelfExtras = {
     label: t('layouts.announce', { view: t('showcase.name') }),
+    // «Seguir jugando»: how long ago each game was last played (C18).
+    caption: (section, entry) => {
+      if (section.key !== 'continue' || !entry.game_id) return undefined;
+      const at = facts[entry.game_id]?.play?.last_played;
+      return at === undefined
+        ? undefined
+        : t('showcase.playedAgo', {
+            when: playedAgo(at, now, locale),
+          });
+    },
     empty: (section) => {
       const b = built.find((x) => x.section.key === section.key);
       return b?.shelf.key === 'continue'
