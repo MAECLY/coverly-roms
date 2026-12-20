@@ -63,6 +63,7 @@ import { CollectionHeader } from '@/components/library/collections/CollectionHea
 import { CollectionsGrid } from '@/components/library/collections/CollectionsGrid';
 import { useManualReorder } from '@/components/library/collections/useManualReorder';
 import { CollectionsDialogs } from '@/components/library/collections/CollectionsDialogs';
+import { LibraryPlayDialogs } from '@/components/library/player/LibraryPlayDialogs';
 import { CollectionsSurface } from '@/components/library/collections/CollectionsSurface';
 import { CollectionMarksContext } from '@/components/library/collections/marks';
 import { useMarks } from '@/components/library/collections/useMarks';
@@ -554,6 +555,7 @@ export function LibraryScreen() {
           )}
         </div>
         {view.library && <CollectionsDialogs view={view} games={games} />}
+        {view.library && <LibraryPlayDialogs />}
       </CollectionMarksContext.Provider>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}
