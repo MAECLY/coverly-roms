@@ -107,6 +107,14 @@ import type {
   ShelfInput,
 } from './collectionTypes';
 
+/** How a collection export writes (K20, Miguel Q3). */
+export interface ExportOptions {
+  /** Written before each path in ES-DE and RetroArch files. */
+  rom_path?: string;
+  /** Replace files that are there; otherwise a «name (2).ext» is written. */
+  overwrite?: boolean;
+}
+
 export interface Backend {
   readonly kind: 'tauri' | 'mock';
   /** Product name and the app and core versions. */
@@ -314,8 +322,15 @@ export interface Backend {
     ids: string[],
     format: CollectionExportFormat,
     dest: string,
-    options?: { rom_path?: string },
+    options?: ExportOptions,
   ): Promise<ExportReportView>;
+  /** The files that export would replace; nothing is written. */
+  exportConflicts(
+    ids: string[],
+    format: CollectionExportFormat,
+    dest: string,
+    options?: ExportOptions,
+  ): Promise<string[]>;
   previewCollectionImport(
     path: string,
     format: CollectionImportFormat,

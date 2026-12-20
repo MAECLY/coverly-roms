@@ -2974,6 +2974,11 @@
     "noFolder": "{count} sin exportar porque ES-DE no tiene carpeta para su sistema",
     "badPath": "{count} sin exportar porque su ruta tiene un carácter que ES-DE no admite (un salto de línea, por ejemplo)",
     "renamed": "Ya había un archivo con ese nombre: se ha dejado como estaba y la exportación lleva un número.",
+    "takenOne": "Ya hay un archivo con ese nombre en esa carpeta:",
+    "taken": "Ya hay {count} archivos con esos nombres en esa carpeta:",
+    "takenHint": "«Sustituir» escribe encima. «Guardar con otro nombre» lo deja como está y añade un número al nuevo; ES-DE lo mostrará como otra colección.",
+    "replace": "Sustituir",
+    "keepBoth": "Guardar con otro nombre",
     "close": "Hecho",
     "romPathHint": {
       "esde": "Se escribe delante de cada ruta. Vacío: %ROMPATH%, la carpeta de ROMs de ES-DE.",

@@ -228,6 +228,61 @@ describe('export and import collections (tanda 3.3 K20, K21)', () => {
     expect(made.members).toHaveLength(3);
   });
 
+  it('export_asks_before_replacing_a_file (Miguel Q3)', async () => {
+    await openLibrary();
+    vi.spyOn(backend, 'pickFolder').mockResolvedValue('/Users/demo/ES-DE');
+    vi.spyOn(backend, 'exportConflicts').mockResolvedValue([
+      '/Users/demo/ES-DE/custom-RPG pendientes.cfg',
+    ]);
+    const spy = vi.spyOn(backend, 'exportCollections');
+    const dialog = await openExport(['c-rpg']);
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: 'ES-DE (colección propia)' }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Exportar…' }),
+    );
+    // Nothing is written until the person picks.
+    expect(
+      await within(dialog).findByText(
+        'Ya hay un archivo con ese nombre en esa carpeta:',
+      ),
+    ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('custom-RPG pendientes.cfg');
+    expect(spy).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Sustituir' }),
+    );
+    expect(spy).toHaveBeenCalledWith(['c-rpg'], 'esde', '/Users/demo/ES-DE', {
+      overwrite: true,
+    });
+    expect(await within(dialog).findByRole('status')).toBeInTheDocument();
+  });
+
+  it('export_keep_both_writes_a_numbered_copy', async () => {
+    await openLibrary();
+    vi.spyOn(backend, 'pickFolder').mockResolvedValue('/Users/demo/ES-DE');
+    vi.spyOn(backend, 'exportConflicts').mockResolvedValue([
+      '/Users/demo/ES-DE/custom-RPG pendientes.cfg',
+    ]);
+    const spy = vi.spyOn(backend, 'exportCollections');
+    const dialog = await openExport(['c-rpg']);
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: 'ES-DE (colección propia)' }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Exportar…' }),
+    );
+    await userEvent.click(
+      await within(dialog).findByRole('button', {
+        name: 'Guardar con otro nombre',
+      }),
+    );
+    expect(spy).toHaveBeenCalledWith(['c-rpg'], 'esde', '/Users/demo/ES-DE', {
+      overwrite: false,
+    });
+  });
+
   it('renamed_note_when_name_taken', async () => {
     await openLibrary();
     vi.spyOn(backend, 'pickFile').mockResolvedValue(
