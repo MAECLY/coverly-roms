@@ -2247,6 +2247,22 @@ pub async fn export_collections(
     .await
 }
 
+/// The files an export would replace; the app asks before replacing.
+#[tauri::command]
+pub async fn collection_export_conflicts(
+    app: AppHandle,
+    ids: Vec<String>,
+    format: String,
+    dest: String,
+    options: Option<ExportOptions>,
+) -> Result<Vec<String>, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .export_conflicts(&ids, &format, &dest, options.unwrap_or_default())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn preview_collection_import(
     app: AppHandle,
