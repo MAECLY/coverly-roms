@@ -96,7 +96,7 @@ fn v4_file_with_tags_and_play_migrates() {
             if *t == "files" {
                 dump(conn, t)
                     .into_iter()
-                    .map(|s| s.trim_end_matches("Null|").to_string())
+                    .map(|s| s.strip_suffix("Null|").unwrap_or(&s).to_string())
                     .collect()
             } else {
                 dump(conn, t)
