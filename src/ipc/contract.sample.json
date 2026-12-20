@@ -5108,6 +5108,7 @@
     "files": ["/Users/me/Desktop/custom-RPG.cfg"],
     "games": 12,
     "renamed": 1,
+    "skipped_bad_path": 0,
     "skipped_no_folder": 1,
     "skipped_offline": 3
   },

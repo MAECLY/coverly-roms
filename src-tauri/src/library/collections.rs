@@ -157,6 +157,7 @@ pub struct ExportReportView {
     pub games: usize,
     pub skipped_offline: usize,
     pub skipped_no_folder: usize,
+    pub skipped_bad_path: usize,
     /// Files written as `name (n).ext` because `name.ext` was there.
     pub renamed: usize,
 }
@@ -168,6 +169,7 @@ impl From<ExportReport> for ExportReportView {
             games: r.games,
             skipped_offline: r.skipped_offline,
             skipped_no_folder: r.skipped_no_folder,
+            skipped_bad_path: r.skipped_bad_path,
             renamed: r.renamed,
         }
     }

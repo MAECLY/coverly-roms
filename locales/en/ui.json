@@ -2972,6 +2972,7 @@
     "doneOne": "Exported 1 game",
     "skipped": "{skipped} left out because their drive is not connected",
     "noFolder": "{count} left out because ES-DE has no folder for their system",
+    "badPath": "{count} left out because their path has a character ES-DE can't take (a line break, for example)",
     "renamed": "A file with that name was already there: it was left as it was and the export got a number.",
     "close": "Done",
     "romPathHint": {
