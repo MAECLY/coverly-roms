@@ -59,6 +59,30 @@ pub(crate) enum GameCommand {
     /// Correct the variant labels (beta, demo, prototype, translation,
     /// hack, unlicensed, not-game), or go back to the sources.
     Variants(VariantsArgs),
+    /// The game's RetroAchievements: what the library knows, or ask again
+    /// with --refresh (needs an account and the game's location).
+    Achievements(AchievementsArgs),
+    /// The game's last integrity check against the DAT (no file is read;
+    /// `coverly library check --game ID` checks again).
+    Integrity(ShowArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct AchievementsArgs {
+    #[command(flatten)]
+    select: GameSelect,
+    /// Ask RetroAchievements again: the hash when missing, the game, your
+    /// progress.
+    #[arg(long)]
+    refresh: bool,
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+    /// The cache folder (default: the app's).
+    #[arg(long, value_name = "DIR")]
+    cache_dir: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    ra_url: Option<String>,
 }
 
 /// Which game: its id, or its location and path.
@@ -233,6 +257,8 @@ pub(crate) fn run(dir: &Path, cmd: &GameCommand) -> Result<(), Failure> {
         GameCommand::Tag(a) => tag(dir, a),
         GameCommand::State(a) => state(dir, a),
         GameCommand::Variants(a) => variants(dir, a),
+        GameCommand::Achievements(a) => achievements(dir, a),
+        GameCommand::Integrity(a) => integrity(dir, a),
     }
 }
 
@@ -373,6 +399,8 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
         v["tags"] = tags_json(&db, &game.id)?;
         v["variants"] = variants_json(&db, &game.id)?;
         v["player"] = player_json(&db, &game.id)?;
+        v["achievements"] = crate::library_check::achievements_json(&db, &game.id)?;
+        v["integrity"] = crate::library_check::integrity_json(&db, &game.id)?;
         let text = serde_json::to_string_pretty(&v).map_err(|e| fail(e.to_string()))?;
         return print_stdout(&format!("{text}\n"));
     }
@@ -380,6 +408,75 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
     out.push_str(&tags_text(&db, &game.id)?);
     out.push_str(&variants_text(&db, &game.id)?);
     out.push_str(&player_block(&db, &game.id, offset)?);
+    out.push_str(&crate::library_check::achievements_text(&db, &game.id)?);
+    out.push_str(&crate::library_check::integrity_text(&db, &game.id)?);
+    print_stdout(&out)
+}
+
+// ---- achievements and integrity (tanda D) ----
+
+fn achievements(dir: &Path, args: &AchievementsArgs) -> Result<(), Failure> {
+    use crate::library_check as lc;
+    let (mut db, game, root) = open_game(dir, &args.select)?;
+    if args.refresh {
+        let cache = lc::open_cache(args.cache_dir.as_deref())?;
+        let http = lc::ra_http();
+        let account = lc::account_for(args.ra_url.as_deref(), &http, &cache)?;
+        let client =
+            coverly_core::sources::retroachievements::RaClient::new(&http, &cache, Some(&account))
+                .with_base(args.ra_url.as_deref().unwrap_or(lc::RA_API));
+        let refreshed = coverly_core::library::check::refresh_achievements(
+            &mut db,
+            &cache,
+            &client,
+            &OsVolumeResolver,
+            &game.id,
+            lc::now_unix(),
+        );
+        match refreshed {
+            Ok(_) => {}
+            Err(coverly_core::library::check::RefreshError::LocationOffline(_)) => {
+                require_online(&root)?;
+            }
+            Err(coverly_core::library::check::RefreshError::Ra(e)) => {
+                return Err(lc::ra_failure(e))
+            }
+            Err(coverly_core::library::check::RefreshError::Db(e)) => {
+                return Err(super::library::library_failure(e))
+            }
+            Err(coverly_core::library::check::RefreshError::UnknownGame(_)) => {
+                return Err(fail("no such game in the library"))
+            }
+        }
+    }
+    if args.json {
+        let v = serde_json::json!({
+            "game_id": game.id,
+            "title": game.title,
+            "achievements": lc::achievements_json(&db, &game.id)?,
+        });
+        let text = serde_json::to_string_pretty(&v).map_err(|e| fail(e.to_string()))?;
+        return print_stdout(&format!("{text}\n"));
+    }
+    let mut out = format!("{}  ({})\n", game.title, game.id);
+    out.push_str(&lc::achievements_text(&db, &game.id)?);
+    print_stdout(&out)
+}
+
+fn integrity(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
+    use crate::library_check as lc;
+    let (db, game, _) = open_game(dir, &args.select)?;
+    if args.json {
+        let v = serde_json::json!({
+            "game_id": game.id,
+            "title": game.title,
+            "integrity": lc::integrity_json(&db, &game.id)?,
+        });
+        let text = serde_json::to_string_pretty(&v).map_err(|e| fail(e.to_string()))?;
+        return print_stdout(&format!("{text}\n"));
+    }
+    let mut out = format!("{}  ({})\n", game.title, game.id);
+    out.push_str(&lc::integrity_text(&db, &game.id)?);
     print_stdout(&out)
 }
 

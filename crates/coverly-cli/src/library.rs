@@ -93,6 +93,9 @@ enum LibraryCommand {
     /// and undo.
     #[command(subcommand)]
     Play(crate::library_play::PlayCommand),
+    /// Check the games against the DATs (read-only on the locations) and,
+    /// with --ra, compute their RetroAchievements hashes.
+    Check(crate::library_check::CheckArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -325,6 +328,7 @@ pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
         LibraryCommand::Collection(c) => crate::library_collection::run(&dir, c),
         LibraryCommand::Tag(c) => crate::library_tag::run(&dir, c),
         LibraryCommand::Play(c) => crate::library_play::run(&dir, c),
+        LibraryCommand::Check(a) => crate::library_check::run(&dir, a),
     }
 }
 

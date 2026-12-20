@@ -379,7 +379,7 @@ fn short_sha1(s: &str) -> String {
 }
 
 /// Crockford base32, 26 characters.
-fn valid_ulid(s: &str) -> bool {
+pub fn valid_ulid(s: &str) -> bool {
     s.len() == 26
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b.is_ascii_uppercase() && !b"ILOU".contains(&b)))

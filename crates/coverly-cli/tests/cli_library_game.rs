@@ -85,6 +85,18 @@ fn field<'a>(v: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
 }
 
 #[test]
+fn show_has_achievement_and_integrity_blocks() {
+    let f = Fx::new();
+    f.game("show", &[])
+        .assert()
+        .success()
+        .stdout(contains("achievements: not checked yet"))
+        .stdout(contains("integrity: never checked"));
+    let v = f.json();
+    assert!(v["achievements"].is_null() && v["integrity"].is_null());
+}
+
+#[test]
 fn show_prints_origin() {
     let f = Fx::new();
     f.refresh_offline();

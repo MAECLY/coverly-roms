@@ -26,6 +26,7 @@ mod fill;
 mod integrations;
 mod keys;
 mod library;
+mod library_check;
 mod library_collection;
 mod library_game;
 mod library_play;

@@ -14,9 +14,11 @@ use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use coverly_core::credentials::{
-    CredentialError, CredentialKey, CredentialStore, SourceKeys, IGDB_CLIENT_ID_ENV,
+    CredentialError, CredentialKey, CredentialStore, Secret, SourceKeys, IGDB_CLIENT_ID_ENV,
     IGDB_CLIENT_SECRET_ENV, SGDB_KEY_ENV, SS_PASSWORD_ENV, SS_USER_ENV,
 };
+
+use coverly_core::sources::retroachievements::RaAccount;
 
 pub const NO_KEYCHAIN_ENV: &str = "COVERLY_NO_KEYCHAIN";
 pub const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -177,6 +179,68 @@ pub fn resolve_keys(
             v
         }
     })
+}
+
+/// The RetroAchievements user (a name or the account's ULID) for this
+/// run, before the saved account.
+pub const RA_USER_ENV: &str = "COVERLY_RA_USER";
+/// The RetroAchievements web API key for this run.
+pub const RA_KEY_ENV: &str = "COVERLY_RA_KEY";
+
+/// The RetroAchievements account for this run: both variables, else the
+/// saved ULID and key (only towards RetroAchievements' own address).
+pub fn ra_account(
+    env: impl Fn(&str) -> Option<String>,
+    store: Option<&dyn CredentialStore>,
+    default_endpoint: bool,
+    note: &mut dyn FnMut(&str),
+) -> Option<RaAccount> {
+    let (user, key) = (env(RA_USER_ENV), env(RA_KEY_ENV));
+    if !is_empty(&user) || !is_empty(&key) {
+        return match (user, key) {
+            (Some(u), Some(k)) if !u.trim().is_empty() && !k.trim().is_empty() => Some(RaAccount {
+                ulid: Secret::new(u.trim()),
+                key: Secret::new(k.trim()),
+            }),
+            _ => {
+                note(&format!(
+                    "{RA_USER_ENV} and {RA_KEY_ENV} go together; one is empty"
+                ));
+                None
+            }
+        };
+    }
+    if !default_endpoint {
+        note("saved keys are not sent to a custom endpoint; only the environment is used");
+        return None;
+    }
+    let Some(store) = store else {
+        note(&format!(
+            "keychain: off ({NO_KEYCHAIN_ENV}); only the environment is used"
+        ));
+        return None;
+    };
+    let read = |k: CredentialKey| match store.get(k) {
+        Ok(v) => Ok(v.filter(|v| !v.trim().is_empty())),
+        Err(e) => Err(e),
+    };
+    match (
+        read(CredentialKey::RetroachievementsUser),
+        read(CredentialKey::RetroachievementsApiKey),
+    ) {
+        (Ok(Some(u)), Ok(Some(k))) => Some(RaAccount {
+            ulid: Secret::new(u.trim()),
+            key: Secret::new(k.trim()),
+        }),
+        (Err(e), _) | (_, Err(e)) => {
+            note(&format!(
+                "keychain: {}; saved keys are not used this run",
+                failure_word(&e)
+            ));
+            None
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]

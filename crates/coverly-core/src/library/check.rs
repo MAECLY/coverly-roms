@@ -786,3 +786,14 @@ pub fn games_of_location(db: &LibraryDb, root_id: &str) -> Result<Vec<String>, L
         .map(|g| g.id)
         .collect())
 }
+
+/// One game a check covers: id, title, system id (online or not).
+pub fn games_listed(
+    db: &LibraryDb,
+    scope: &CheckScope,
+) -> Result<Vec<(String, String, String)>, LibraryDbError> {
+    Ok(games_in(db, scope)?
+        .into_iter()
+        .map(|g| (g.id, g.title, g.system_id))
+        .collect())
+}
