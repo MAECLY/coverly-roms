@@ -31,6 +31,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useSheetStore } from '@/stores/sheetStore';
 
 import { HeroImage } from '../HeroImage';
+import { GameLibraryBlock } from '../player/GameLibraryBlock';
 import { ReadonlyNote } from './SheetSection';
 import { SheetField } from './SheetField';
 import { SheetNotes } from './SheetNotes';
@@ -433,6 +434,7 @@ export function GameSheet({
                 }
               />
             )}
+            <GameLibraryBlock view={view} entry={entry} headingLevel={3} />
           </div>
         </div>
       )}
