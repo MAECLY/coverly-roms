@@ -3108,3 +3108,10 @@ describe('tags, player state and play import (tanda C §7.2)', () => {
     expect(requests.play_import_apply.include).toEqual(['g-3']);
   });
 });
+
+describe('the tanda D sample', () => {
+  it('its errors are known codes', () => {
+    for (const e of sample.library_d_errors)
+      expect(ERROR_CODES).toContain(e.code);
+  });
+});

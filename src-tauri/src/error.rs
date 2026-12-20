@@ -250,6 +250,54 @@ pub enum IpcError {
     /// A variant key outside the seven (tanda C C5).
     #[error("that variant does not exist")]
     BadVariant,
+    /// A service refused the user or the key (RetroAchievements, tanda D).
+    #[error("the user or the key was refused")]
+    BadKey,
+    /// A service could not be reached (RetroAchievements, tanda D).
+    #[error("the service could not be reached")]
+    Offline,
+    /// A service asked to slow down.
+    #[error("the service asked to slow down")]
+    RateLimited,
+    /// No RetroAchievements account is connected (tanda D).
+    #[error("no RetroAchievements account is connected")]
+    NoRaAccount,
+    /// A library check is already running (tanda D §7.1).
+    #[error("a check is already running")]
+    Busy,
+    /// A library copy is only imported into a new or empty library
+    /// (tanda D T22).
+    #[error("the library already has games")]
+    LibraryNotEmpty,
+}
+
+impl From<coverly_core::sources::retroachievements::RaError> for IpcError {
+    fn from(e: coverly_core::sources::retroachievements::RaError) -> Self {
+        use coverly_core::sources::retroachievements::RaError as R;
+        match e {
+            R::NoAccount => IpcError::NoRaAccount,
+            R::BadKey => IpcError::BadKey,
+            R::Offline => IpcError::Offline,
+            R::RateLimited => IpcError::RateLimited,
+            R::Format => IpcError::Network("unexpected answer".into()),
+            R::Net(m) => IpcError::Network(m),
+        }
+    }
+}
+
+impl From<coverly_core::library::export::ExportError> for IpcError {
+    fn from(e: coverly_core::library::export::ExportError) -> Self {
+        use coverly_core::library::export::ExportError as E;
+        match e {
+            E::NotEmpty => IpcError::LibraryNotEmpty,
+            E::Newer { .. } => IpcError::LibraryNewer,
+            E::Format(why) => IpcError::ImportFormat(why),
+            E::Expired => IpcError::ImportExpired,
+            E::ForbiddenDir => IpcError::ForbiddenDir,
+            E::Io(m) => IpcError::Io(m),
+            E::Db(e) => e.into(),
+        }
+    }
 }
 
 impl From<coverly_core::library::tags::TagError> for IpcError {

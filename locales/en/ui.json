@@ -691,7 +691,11 @@
     "bad-play-value": "That value is not valid",
     "bad-variant": "That variant does not exist",
     "library-not-empty": "Your library already has games. Export a copy first; import only goes into a new or empty library.",
-    "no-ra-account": "The RetroAchievements account is missing"
+    "no-ra-account": "The RetroAchievements account is missing",
+    "bad-key": "The service doesn't accept that user or key.",
+    "offline": "The service could not be reached. Check your connection and try again.",
+    "rate-limited": "The service asked to slow down. Try again in a few minutes.",
+    "busy": "A check is already running."
   },
   "sidebar": {
     "moreShort": "More",

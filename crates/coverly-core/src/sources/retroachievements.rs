@@ -184,6 +184,12 @@ impl<'a> RaClient<'a> {
         self
     }
 
+    /// Whether an account with a usable key and ULID is set: no request
+    /// is made without one.
+    pub fn has_account(&self) -> bool {
+        self.ulid().is_ok()
+    }
+
     fn key(&self) -> Result<&'a Secret, RaError> {
         match self.account {
             Some(a) if !a.key.expose().is_empty() => Ok(&a.key),

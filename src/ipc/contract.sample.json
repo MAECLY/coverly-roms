@@ -5344,5 +5344,83 @@
     {
       "code": "bad-variant"
     }
-  ]
+  ],
+  "achievements_view": {
+    "account": true,
+    "achievements": [
+      {
+        "badge_url": "https://media.retroachievements.org/Badge/12345.png",
+        "description": "Clear 1-1",
+        "earned_at": 1766000000,
+        "id": 1,
+        "points": 5,
+        "title": "First Steps"
+      },
+      {
+        "description": "Find a warp zone",
+        "id": 2,
+        "points": 10,
+        "title": "Warp Zone"
+      }
+    ],
+    "earned": 12,
+    "earned_hardcore": 8,
+    "enabled": true,
+    "last_unlock": {
+      "at": 1766000000,
+      "badge_url": "https://media.retroachievements.org/Badge/12345.png",
+      "title": "First Steps"
+    },
+    "points_earned": 150,
+    "points_earned_hardcore": 90,
+    "points_total": 340,
+    "progress_at": 1766000100,
+    "ra_game_id": 1446,
+    "ra_title": "Super Mario Bros.",
+    "resolved_at": 1765990000,
+    "source": "hash",
+    "state": "has-achievements",
+    "total": 32
+  },
+  "achievements_view_none": {
+    "account": false,
+    "enabled": false,
+    "state": "not-hashed"
+  },
+  "achievements_view_version": {
+    "account": true,
+    "compatible": ["Super Mario Bros. (World)"],
+    "enabled": true,
+    "offline": true,
+    "points_total": 340,
+    "ra_game_id": 1446,
+    "ra_title": "Super Mario Bros.",
+    "resolved_at": 1765990000,
+    "source": "hash",
+    "state": "unsupported-version",
+    "total": 32
+  },
+  "library_d_errors": [
+    {
+      "code": "bad-key"
+    },
+    {
+      "code": "offline"
+    },
+    {
+      "code": "rate-limited"
+    },
+    {
+      "code": "no-ra-account"
+    },
+    {
+      "code": "busy"
+    },
+    {
+      "code": "library-not-empty"
+    }
+  ],
+  "ra_connected": {
+    "name": "MaxMilyin"
+  }
 }

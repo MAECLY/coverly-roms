@@ -4017,3 +4017,110 @@ fn rust_reads_the_shared_player_requests() {
     assert!(apply["token"].is_string() && apply["exclude"].is_array());
     assert!(apply["include"].is_array());
 }
+
+/// RetroAchievements, the library check and the library copy (tanda D
+/// spec §7.1, §7.2).
+fn library_d_samples() -> Value {
+    use coverly_roms_lib::library::achievements::{
+        AchievementView, AchievementsView, LastUnlockView, RaConnected,
+    };
+    let full = AchievementsView {
+        account: true,
+        enabled: true,
+        state: "has-achievements".into(),
+        ra_game_id: Some(1446),
+        ra_title: Some("Super Mario Bros.".into()),
+        source: Some("hash"),
+        total: Some(32),
+        points_total: Some(340),
+        earned: Some(12),
+        earned_hardcore: Some(8),
+        points_earned: Some(150),
+        points_earned_hardcore: Some(90),
+        last_unlock: Some(LastUnlockView {
+            title: "First Steps".into(),
+            badge_url: Some("https://media.retroachievements.org/Badge/12345.png".into()),
+            at: 1_766_000_000,
+        }),
+        compatible: None,
+        achievements: Some(vec![
+            AchievementView {
+                id: 1,
+                title: "First Steps".into(),
+                description: "Clear 1-1".into(),
+                points: 5,
+                badge_url: Some("https://media.retroachievements.org/Badge/12345.png".into()),
+                earned_at: Some(1_766_000_000),
+                earned_hardcore_at: None,
+            },
+            AchievementView {
+                id: 2,
+                title: "Warp Zone".into(),
+                description: "Find a warp zone".into(),
+                points: 10,
+                badge_url: None,
+                earned_at: None,
+                earned_hardcore_at: None,
+            },
+        ]),
+        resolved_at: Some(1_765_990_000),
+        progress_at: Some(1_766_000_100),
+        offline: false,
+    };
+    let version = AchievementsView {
+        account: true,
+        enabled: true,
+        state: "unsupported-version".into(),
+        ra_game_id: Some(1446),
+        ra_title: Some("Super Mario Bros.".into()),
+        source: Some("hash"),
+        total: Some(32),
+        points_total: Some(340),
+        compatible: Some(vec!["Super Mario Bros. (World)".into()]),
+        resolved_at: Some(1_765_990_000),
+        offline: true,
+        ..AchievementsView::default()
+    };
+    let none = AchievementsView {
+        state: "not-hashed".into(),
+        ..AchievementsView::default()
+    };
+    json!({
+        "achievements_view": full,
+        "achievements_view_version": version,
+        "achievements_view_none": none,
+        "ra_connected": RaConnected { name: "MaxMilyin".into() },
+        "library_d_errors": [
+            IpcError::BadKey,
+            IpcError::Offline,
+            IpcError::RateLimited,
+            IpcError::NoRaAccount,
+            IpcError::Busy,
+            IpcError::LibraryNotEmpty,
+        ],
+    })
+}
+
+#[test]
+fn library_d_views_match_the_shared_sample() {
+    let expected: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
+    for (key, value) in library_d_samples().as_object().unwrap() {
+        assert_eq!(
+            value,
+            &expected[key.as_str()],
+            "sample `{key}`:\n{}",
+            serde_json::to_string_pretty(value).unwrap()
+        );
+    }
+}
+
+/// Prints the tanda D samples (run with `--ignored --nocapture`).
+#[test]
+#[ignore]
+fn print_library_d_samples() {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&library_d_samples()).unwrap()
+    );
+}

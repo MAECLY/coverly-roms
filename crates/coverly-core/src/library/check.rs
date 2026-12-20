@@ -30,7 +30,7 @@ use crate::identify::rahash::{
     RA_HASH_VERSION, RA_MAX_BUFFER,
 };
 use crate::metadata::{GameIdKind, SourceId};
-use crate::sources::retroachievements::RaGame;
+use crate::sources::retroachievements::{RaClient, RaError, RaGame, RaGameDetail};
 use crate::systems::SystemDb;
 use crate::volumes::{volume_uuid, VolumeResolver};
 
@@ -664,4 +664,125 @@ pub fn ra_pass(
         }
     }
     Ok(hashed)
+}
+
+/// Why «Actualizar logros» did nothing (tanda D §7.1).
+#[derive(Debug, thiserror::Error)]
+pub enum RefreshError {
+    #[error("that game is not in the library: {0}")]
+    UnknownGame(String),
+    /// The hash needs the file and its location is not connected.
+    #[error("{0} is not connected")]
+    LocationOffline(String),
+    #[error(transparent)]
+    Ra(#[from] RaError),
+    #[error(transparent)]
+    Db(#[from] LibraryDbError),
+}
+
+/// «Actualizar logros» on one game (spec §7.1): its RA hash (memoised;
+/// computed when missing, which needs its location), the console list,
+/// the resolution, then the person's progress and the game's achievement
+/// list when it has achievements, or the compatible version names when
+/// its version is not supported. Returns the achievement list when asked.
+pub fn refresh_achievements(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    client: &RaClient<'_>,
+    resolver: &dyn VolumeResolver,
+    game_id: &str,
+    now: i64,
+) -> Result<Option<RaGameDetail>, RefreshError> {
+    if !client.has_account() {
+        return Err(RaError::NoAccount.into());
+    }
+    let game = games_in(db, &CheckScope::Games(vec![game_id.to_string()]))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| RefreshError::UnknownGame(game_id.to_string()))?;
+    let Some(console) = ra_console(&game.system_id) else {
+        store_resolution(db, cache, &game, None, now)?;
+        return Ok(None);
+    };
+    let roots = online_roots(db, resolver)?;
+    let hash = match roots.get(&game.root_id) {
+        Some((root, volume)) => {
+            let abs = root.join(&game.rel_path);
+            match stat(&abs) {
+                Ok((size, mtime)) if abs.is_file() => {
+                    ra_hash_memo(cache, volume, &abs, size, mtime, console, None)
+                        .map(|(h, _)| h)
+                        .unwrap_or(RaHash::Unsupported)
+                }
+                _ => RaHash::Unsupported,
+            }
+        }
+        None => match db.achievements(&game.id)?.and_then(|r| r.ra_hash) {
+            Some(h) => RaHash::Hashed(h),
+            None => {
+                let label = db
+                    .roots(resolver)?
+                    .into_iter()
+                    .find(|r| r.id == game.root_id)
+                    .map(|r| super::location_label(&r))
+                    .unwrap_or_default();
+                return Err(RefreshError::LocationOffline(label));
+            }
+        },
+    };
+    let list = client.game_list(console, now)?;
+    let r = resolve_game(
+        Some(&hash),
+        Some(console),
+        &list,
+        &title_key(&game.title),
+        user_ra_id(db, &game.id),
+    );
+    db.put_resolution(&game.id, &r, now)?;
+    let Some(ra_id) = r.ra_game_id else {
+        return Ok(None);
+    };
+    match r.state {
+        RaState::HasAchievements => {
+            if let Some(p) = client.progress(&[ra_id], now)?.get(&ra_id) {
+                db.put_progress(&game.id, p, now)?;
+            }
+            let detail = client.game_progress(ra_id, now)?;
+            let last = detail
+                .achievements
+                .iter()
+                .filter_map(|a| {
+                    let at = match (a.earned_at, a.earned_hardcore_at) {
+                        (Some(x), Some(y)) => Some(x.max(y)),
+                        (x, y) => x.or(y),
+                    }?;
+                    Some((at, a))
+                })
+                .max_by_key(|(at, a)| (*at, a.id));
+            if let Some((at, a)) = last {
+                db.put_last_unlock(&game.id, &a.title, &a.badge, at)?;
+            }
+            Ok(Some(detail))
+        }
+        RaState::UnsupportedVersion => {
+            let mut names: Vec<String> = Vec::new();
+            for h in client.game_hashes(ra_id, now)? {
+                let name = h.name.trim().to_string();
+                if !name.is_empty() && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            db.put_compatible(&game.id, &names)?;
+            Ok(None)
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The ids of the games of location `root_id` that are not missing.
+pub fn games_of_location(db: &LibraryDb, root_id: &str) -> Result<Vec<String>, LibraryDbError> {
+    Ok(games_in(db, &CheckScope::Location(root_id.to_string()))?
+        .into_iter()
+        .map(|g| g.id)
+        .collect())
 }

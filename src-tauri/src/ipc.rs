@@ -2412,3 +2412,33 @@ pub async fn apply_play_import(
 pub async fn undo_play_import(app: AppHandle, undo: i64) -> Result<(), IpcError> {
     blocking(move || app.state::<AppState>().undo_play_import(undo)).await
 }
+
+// ---------------------------------------------------------------- tanda D
+
+use crate::library::achievements::{AchievementsView, RaConnected};
+
+/// «Guardar y probar» of RetroAchievements; `user` and `key` are never
+/// logged and the typed name is never stored.
+#[tauri::command]
+pub async fn ra_connect(
+    app: AppHandle,
+    user: String,
+    key: String,
+) -> Result<RaConnected, IpcError> {
+    blocking(move || app.state::<AppState>().ra_connect(&user, &key)).await
+}
+
+/// The sheet's «Logros» block (no request).
+#[tauri::command]
+pub async fn game_achievements(app: AppHandle, game: String) -> Result<AchievementsView, IpcError> {
+    blocking(move || app.state::<AppState>().game_achievements(&game)).await
+}
+
+/// «Actualizar logros» on one game.
+#[tauri::command]
+pub async fn refresh_achievements(
+    app: AppHandle,
+    game: String,
+) -> Result<AchievementsView, IpcError> {
+    blocking(move || app.state::<AppState>().refresh_achievements(&game)).await
+}
