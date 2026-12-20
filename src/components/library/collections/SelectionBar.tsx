@@ -1,4 +1,4 @@
-import { EyeOff, FolderPlus, Star, X } from 'lucide-react';
+import { EyeOff, FolderPlus, Star, Tags, X } from 'lucide-react';
 import type { JSX } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,8 @@ export interface SelectionBarProps {
   allHidden: boolean;
   offline: string | null;
   onAddTo(anchor: HTMLElement): void;
+  /** «Etiquetar…» (tanda C §8.1). */
+  onTag?: ((anchor: HTMLElement) => void) | undefined;
   onFavorite(): void;
   onHide(): void;
   onClear(): void;
@@ -23,6 +25,7 @@ export function SelectionBar({
   allHidden,
   offline,
   onAddTo,
+  onTag,
   onFavorite,
   onHide,
   onClear,
@@ -52,6 +55,18 @@ export function SelectionBar({
         <FolderPlus aria-hidden className="size-4" />
         {t('collections.addTo')}
       </Button>
+      {onTag && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={blocked}
+          title={why}
+          onClick={(ev) => onTag(ev.currentTarget)}
+        >
+          <Tags aria-hidden className="size-4" />
+          {t('tags.menu')}
+        </Button>
+      )}
       <Button
         variant="outline"
         size="sm"

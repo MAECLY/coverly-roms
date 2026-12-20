@@ -33,6 +33,10 @@ interface TagsState {
     remove: string[],
   ): Promise<TagChange>;
   undo(undo: number): Promise<void>;
+  /** «Gestionar etiquetas…» is open. */
+  managerOpen: boolean;
+  openManager(): void;
+  closeManager(): void;
 }
 
 const NO_TAGS: ReadonlyMap<string, TagView> = new Map();
@@ -55,6 +59,9 @@ export const useTagsStore = create<TagsState>((set) => {
     tags: [],
     byId: NO_TAGS,
     error: null,
+    managerOpen: false,
+    openManager: () => set({ managerOpen: true }),
+    closeManager: () => set({ managerOpen: false }),
     async load() {
       loads += 1;
       const mine = loads;
@@ -67,7 +74,7 @@ export const useTagsStore = create<TagsState>((set) => {
     },
     reset() {
       loads += 1;
-      set({ tags: [], byId: NO_TAGS, error: null });
+      set({ tags: [], byId: NO_TAGS, error: null, managerOpen: false });
     },
     async create(name) {
       return changed(await (await getBackend()).createTag(name));

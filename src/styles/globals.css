@@ -7032,3 +7032,343 @@ time {
 .import-item__method[data-method='name'] {
   color: var(--cr-manila-text);
 }
+
+/* ---------- Tanda C: tags, variants, player state ------------------------ */
+
+.game-lib {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.tag-chips {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 0.375rem;
+  min-width: 0;
+  padding-top: 0.21875rem;
+}
+
+.tag-chips__list,
+.tag-chips__offer {
+  margin: 0;
+}
+
+.tag-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--cr-text);
+}
+
+.tag-chips__none,
+.variant-chips__none {
+  margin: 0;
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.tag-chips__add {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.tag-chips__create {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.tag-chips__create svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.variant-chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.25rem 0.375rem;
+  min-width: 0;
+}
+
+.variant-chips__list {
+  margin: 0;
+  padding-top: 0.3125rem;
+}
+
+.variant-chips__none {
+  padding-top: 0.3125rem;
+}
+
+/* Variant labels read as catalogue stamps: Manila paper, not a colour per
+   label. */
+.variant-chip {
+  border-color: color-mix(in srgb, var(--cr-manila) 55%, var(--cr-border));
+  background: color-mix(in srgb, var(--cr-manila) 18%, var(--cr-surface));
+  color: var(--cr-manila-text);
+}
+
+.variant-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.375rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.variant-editor__opt {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.player-sec {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+}
+
+.player-sec__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: var(--cr-control-sm);
+}
+
+.player-sec__h {
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: 0.8125rem;
+  font-stretch: 87.5%;
+  font-weight: 700;
+}
+
+.player-rows {
+  margin-bottom: 0.25rem;
+}
+
+.player-row__value {
+  display: flex;
+  align-items: center;
+  min-height: 1.75rem;
+  padding-top: 0;
+}
+
+.player-row__num {
+  font-variant-numeric: tabular-nums;
+}
+
+.player-row__empty {
+  color: var(--cr-text-muted);
+}
+
+.player-time__input {
+  width: 6.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.player-notes {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.player-notes__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.rating-stars {
+  display: inline-flex;
+  gap: 0.0625rem;
+}
+
+.rating-stars__star {
+  display: inline-grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cr-radius-sm);
+  background: transparent;
+  color: var(--cr-text-muted);
+  cursor: pointer;
+  transition: color var(--cr-duration-fast) var(--cr-ease-standard);
+}
+
+.rating-stars__star svg {
+  width: 1.0625rem;
+  height: 1.0625rem;
+}
+
+.rating-stars__star[data-on] {
+  color: var(--cr-primary);
+}
+
+.rating-stars:not([aria-disabled]):hover .rating-stars__star {
+  color: var(--cr-primary);
+}
+
+.rating-stars:not([aria-disabled])
+  .rating-stars__star:hover
+  ~ .rating-stars__star {
+  color: var(--cr-text-muted);
+}
+
+.rating-stars__star:focus-visible {
+  outline: var(--cr-border-width-focus) solid var(--cr-ring);
+  outline-offset: 0;
+}
+
+.rating-stars__star:disabled {
+  cursor: default;
+}
+
+.tags-pop__h {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.tags-pop__manage,
+.filter-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  justify-self: start;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: var(--cr-radius-sm);
+  background: transparent;
+  color: var(--cr-text-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.tags-pop__manage {
+  width: 100%;
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--cr-border);
+  border-radius: 0;
+  padding-top: 0.5rem;
+}
+
+.tags-pop__manage:hover,
+.filter-link:hover {
+  color: var(--cr-text);
+}
+
+.tags-pop__manage:focus-visible,
+.filter-link:focus-visible {
+  outline: var(--cr-border-width-focus) solid var(--cr-ring);
+  outline-offset: 1px;
+}
+
+.tag-manager {
+  display: grid;
+  max-height: 55vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.tag-manager__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-height: 2.25rem;
+  border-top: 1px solid var(--cr-border);
+}
+
+.tag-manager__row:first-child {
+  border-top: 0;
+}
+
+.tag-manager__name {
+  overflow-wrap: anywhere;
+}
+
+.tag-manager__count {
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tag-manager__rename {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 0.375rem;
+  padding-block: 0.25rem;
+}
+
+.tag-manager__rename > input {
+  flex: 1 1 12rem;
+}
+
+.tag-manager__err {
+  flex-basis: 100%;
+}
+
+.play-item {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+.play-item__facts {
+  color: var(--cr-text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* «Seguir jugando»: when it was last played, in the tile's info line
+   (C18). */
+.cover-tile__ago {
+  overflow: hidden;
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover-tile__done {
+  display: inline-flex;
+  color: var(--cr-success);
+}
+
+.cover-tile__done svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* «Estado» reads across the whole panel: three choices need the room. */
+.player-row[data-field='status'] > .sheet-row__label {
+  grid-column: 1 / -1;
+  padding-bottom: 0;
+}
+
+.player-row[data-field='status'] > .sheet-row__value {
+  grid-column: 1 / -1;
+  align-items: center;
+  border-top: 0;
+}
+
+.player-status {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.player-notes__label {
+  color: var(--cr-text-secondary);
+}

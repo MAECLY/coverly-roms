@@ -1,10 +1,13 @@
 import {
+  CircleCheck,
+  CirclePlay,
   Eye,
   EyeOff,
   FileText,
   FolderMinus,
   FolderPlus,
   Star,
+  Tags,
 } from 'lucide-react';
 import { useRef, type JSX } from 'react';
 
@@ -42,6 +45,9 @@ export interface GameMenuProps {
   onFavorite(): void;
   onHide(): void;
   onOpenSheet(): void;
+  /** Tanda C: «Etiquetar…», «Marcar como jugado / completado». */
+  onTag?: (() => void) | undefined;
+  onMarkStatus?: ((status: 'played' | 'completed') => void) | undefined;
 }
 
 /**
@@ -62,6 +68,8 @@ export function GameMenu({
   onFavorite,
   onHide,
   onOpenSheet,
+  onTag,
+  onMarkStatus,
 }: GameMenuProps): JSX.Element | null {
   const t = useT();
   // The picker takes the focus after the menu: no return to the view.
@@ -137,6 +145,32 @@ export function GameMenu({
           )}
           {t(allHidden ? 'collections.unhide' : 'collections.hide')}
         </DropdownMenuItem>
+        {(onTag || onMarkStatus) && <DropdownMenuSeparator />}
+        {onTag && (
+          <DropdownMenuItem
+            disabled={blocked}
+            title={why}
+            onSelect={() => {
+              handOff.current = true;
+              onTag();
+            }}
+          >
+            <Tags aria-hidden className="size-4" />
+            {t('tags.menu')}
+          </DropdownMenuItem>
+        )}
+        {onMarkStatus && (
+          <>
+            <DropdownMenuItem onSelect={() => onMarkStatus('played')}>
+              <CirclePlay aria-hidden className="size-4" />
+              {t('player.markPlayed')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onMarkStatus('completed')}>
+              <CircleCheck aria-hidden className="size-4" />
+              {t('player.markCompleted')}
+            </DropdownMenuItem>
+          </>
+        )}
         {entryIds.length === 1 && (
           <>
             <DropdownMenuSeparator />

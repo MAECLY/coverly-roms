@@ -2629,7 +2629,12 @@
     "save": "Save",
     "cancel": "Cancel",
     "emptyByChoice": "Empty by your choice",
-    "completedMark": "Completed"
+    "completedMark": "Completed",
+    "playTimeHint": "Hours and minutes, like {example}",
+    "forget": "Remove your value",
+    "marked": "Marked {count} games as “{status}”",
+    "markedOne": "Marked 1 game as “{status}”",
+    "markSkipped": "{count} on disconnected drives were not changed"
   },
   "viewer": {
     "of": "{i} of {n}",

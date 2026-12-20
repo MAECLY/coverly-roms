@@ -2629,7 +2629,12 @@
     "save": "Guardar",
     "cancel": "Cancelar",
     "emptyByChoice": "Vacío por decisión tuya",
-    "completedMark": "Completado"
+    "completedMark": "Completado",
+    "playTimeHint": "Horas y minutos, como {example}",
+    "forget": "Quitar tu valor",
+    "marked": "Marcados como «{status}» {count} juegos",
+    "markedOne": "Marcado como «{status}» 1 juego",
+    "markSkipped": "{count} en discos sin conectar no se cambiaron"
   },
   "viewer": {
     "of": "{i} de {n}",

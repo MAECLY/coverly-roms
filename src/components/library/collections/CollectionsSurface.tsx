@@ -12,7 +12,14 @@ import type { CollectionView } from '@/ipc/collectionTypes';
 import type { EntryView, LibraryView } from '@/ipc/types';
 import type { Game } from '@/lib/games';
 import type { Scope } from '@/lib/scope';
-import { isFavoriteGame, type Membership } from '@/stores/collectionsStore';
+import { toast } from '@/components/ui/toaster';
+import { getBackend } from '@/ipc/backend';
+import { errorKey, toBackendError } from '@/ipc/errors';
+import {
+  isFavoriteGame,
+  useCollectionsStore,
+  type Membership,
+} from '@/stores/collectionsStore';
 import { useSelectionStore } from '@/stores/selectionStore';
 import { useViewStore } from '@/stores/viewStore';
 
@@ -21,6 +28,7 @@ import { AddToCollection } from './AddToCollection';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { GameMenu, type MenuAnchor } from './GameMenu';
 import { SelectionBar } from './SelectionBar';
+import { TagsPopover } from '../tags/TagsPopover';
 import { useCollectionActions } from './useCollectionActions';
 import { usePointerDrag } from './usePointerDrag';
 import { useT } from '@/i18n/useT';
@@ -49,6 +57,51 @@ export interface CollectionsSurfaceProps {
 type Picker = { anchor: HTMLElement | MenuAnchor; games: readonly Game[] };
 
 /**
+ * «Marcar como jugado / completado» on many games (tanda C §8.2): one
+ * write per game; games on a drive that is away are skipped and counted.
+ */
+async function markStatus(
+  games: readonly Game[],
+  status: 'played' | 'completed',
+  offlineOf: (entryId: number) => string | null,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+) {
+  const backend = await getBackend();
+  let done = 0;
+  let skipped = 0;
+  let failure: unknown = null;
+  for (const g of games) {
+    const id = g.entry.game_id;
+    if (!id) continue;
+    if (offlineOf(g.entry.id)) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      await backend.setPlayerField(id, 'status', status, 'set');
+      done += 1;
+    } catch (e) {
+      failure = e;
+    }
+  }
+  await useCollectionsStore.getState().reloadFacts();
+  if (failure && done === 0) {
+    const err = toBackendError(failure);
+    toast.error(t(errorKey(err.code), { detail: err.detail ?? '' }));
+    return;
+  }
+  const label = t(`player.statusOptions.${status}`);
+  toast(
+    done === 1
+      ? t('player.markedOne', { status: label })
+      : t('player.marked', { status: label, count: done }),
+    skipped > 0
+      ? { description: t('player.markSkipped', { count: skipped }) }
+      : undefined,
+  );
+}
+
+/**
  * Collections around a library view (tanda 3.3 K17, K18): the star and
  * «Oculto» marks, ⌘/Ctrl-click and Shift-click selection, the game menu
  * (right click, the ContextMenu key, Shift+F10), the picker and the
@@ -74,6 +127,7 @@ export function CollectionsSurface({
     ids: readonly number[];
   } | null>(null);
   const [picker, setPicker] = useState<Picker | null>(null);
+  const [tagger, setTagger] = useState<Picker | null>(null);
   const library = view.library !== null && view.library !== undefined;
 
   const gamesOf = useCallback(
@@ -259,6 +313,7 @@ export function CollectionsSurface({
                 onAddTo={(anchor) =>
                   setPicker({ anchor, games: selectedGames })
                 }
+                onTag={(anchor) => setTagger({ anchor, games: selectedGames })}
                 onFavorite={() =>
                   void actions.toggleFavorite(selectedGames, membership)
                 }
@@ -292,6 +347,12 @@ export function CollectionsSurface({
               void actions.toggleFavorite(menuGames, membership)
             }
             onHide={() => void actions.toggleHidden(menuGames, membership)}
+            onTag={() => {
+              if (menu) setTagger({ anchor: menu.anchor, games: menuGames });
+            }}
+            onMarkStatus={(status) =>
+              void markStatus(menuGames, status, offlineOf, t)
+            }
             onOpenSheet={() => {
               const g = menuGames[0];
               if (g)
@@ -300,6 +361,13 @@ export function CollectionsSurface({
                   .openFullSheet(view.generation, g.entry.id);
             }}
           />
+          {tagger && (
+            <TagsPopover
+              games={tagger.games}
+              anchor={tagger.anchor}
+              onClose={() => setTagger(null)}
+            />
+          )}
           {picker && (
             <AddToCollection
               games={picker.games}
