@@ -12,10 +12,9 @@ import type { Membership } from '@/stores/collectionsStore';
 
 import { artMark } from './artMarks';
 import type { Section } from './grouping';
-import { RECENT_DAYS } from './scope';
+import { firstScanEnd, isRecent } from './scope';
 import { sortEntries } from './sort';
 
-const DAY = 86_400;
 export const BUILTIN = ['recent', 'favorites', 'missing-cover'] as const;
 export type Builtin = (typeof BUILTIN)[number];
 
@@ -41,7 +40,7 @@ function sectionKey(sh: ShelfView, favoritesId: string | undefined): string {
 
 /**
  * Builds the Vitrina's shelves (K15): «Añadidos recientemente» (the last
- * 30 days), Favoritos, «Sin portada» (online games; gone when none), and
+ * 30 days, after the library's first scan), Favoritos, «Sin portada» (online games; gone when none), and
  * each pinned collection, each in its own sort.
  */
 export function buildShelves(
@@ -59,6 +58,8 @@ export function buildShelves(
   const out: BuiltShelf[] = [];
   let start = 0;
   const unique = [...new Map(entries.map((e) => [e.id, e])).values()];
+  // The whole library, hidden games included, dates its first scan.
+  const firstScan = firstScanEnd(view.entries);
   for (const sh of [...shelves].sort((a, b) => a.position - b.position)) {
     const collection =
       sh.key === 'favorites'
@@ -69,9 +70,7 @@ export function buildShelves(
     if (sh.key.startsWith('c:') && !collection) continue;
     let picked: EntryView[];
     if (sh.key === 'recent')
-      picked = unique.filter(
-        (e) => e.added !== undefined && e.added >= now - RECENT_DAYS * DAY,
-      );
+      picked = unique.filter((e) => isRecent(e, now, firstScan));
     else if (sh.key === 'missing-cover')
       picked = unique.filter(
         (e) =>

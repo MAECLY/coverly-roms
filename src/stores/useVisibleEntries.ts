@@ -21,7 +21,7 @@ import {
   type ArtGroup,
   type Section,
 } from '@/lib/grouping';
-import { inScope, resolveScope } from '@/lib/scope';
+import { firstScanEnd, inScope, resolveScope } from '@/lib/scope';
 import { sortEntries } from '@/lib/sort';
 
 import {
@@ -151,8 +151,10 @@ export function useVisibleEntries(): VisibleEntries {
           ? allGames
           : games;
     const members = (id: string) => membership.members.get(id);
-    return pool.filter((g) => inScope(g.entry, scope, now, members));
-  }, [games, allGames, orphans, scope, now, membership, hiddenId]);
+    const firstScan =
+      scope.kind === 'recent' ? firstScanEnd(view?.entries ?? []) : undefined;
+    return pool.filter((g) => inScope(g.entry, scope, now, members, firstScan));
+  }, [games, allGames, orphans, scope, now, membership, hiddenId, view]);
   const scoped = useMemo(() => scopedGames.map((g) => g.entry), [scopedGames]);
   const contentCounts = useMemo(
     () => contentFacets(scopedGames),

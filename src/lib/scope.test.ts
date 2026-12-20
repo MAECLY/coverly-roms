@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { EntryView } from '@/ipc/types';
 
-import { dateBucket, inScope, resolveScope, sameScope } from './scope';
+import {
+  dateBucket,
+  inScope,
+  resolveScope,
+  sameScope,
+  firstScanEnd,
+  FIRST_SCAN_GRACE,
+} from './scope';
 
 const DAY = 86_400;
 const NOW = 1_000_000_000;
@@ -102,5 +109,19 @@ describe('collection scopes (tanda 3.3)', () => {
     expect(inScope(at(NOW - 30 * DAY), { kind: 'recent' }, NOW)).toBe(true);
     expect(inScope(at(NOW - 31 * DAY), { kind: 'recent' }, NOW)).toBe(false);
     expect(inScope(at(undefined), { kind: 'recent' }, NOW)).toBe(false);
+  });
+
+  it('recent leaves out the library first scan (Miguel, Q-K6)', () => {
+    const at = (added?: number) => ({ ...e('x'), added }) as EntryView;
+    const first = NOW - 10 * DAY;
+    const pool = [at(first), at(first + 600), at(NOW - DAY), at(undefined)];
+    const end = firstScanEnd(pool);
+    expect(end).toBe(first + FIRST_SCAN_GRACE);
+    const recent = (x: EntryView) =>
+      inScope(x, { kind: 'recent' }, NOW, undefined, end);
+    expect(recent(at(first))).toBe(false);
+    expect(recent(at(first + 600))).toBe(false);
+    expect(recent(at(NOW - DAY))).toBe(true);
+    expect(firstScanEnd([at(undefined)])).toBeUndefined();
   });
 });

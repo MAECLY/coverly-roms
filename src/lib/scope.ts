@@ -30,10 +30,45 @@ export type Scope =
 /** «Añadidos recientemente» reaches this far back (K6). */
 export const RECENT_DAYS = 30;
 
+const DAY = 86_400;
+
+/**
+ * How long after the library's first game the first scan still counts
+ * (Miguel, Q-K6): onboarding scans each folder in turn, so the stamps of
+ * that first scan spread over its run.
+ */
+export const FIRST_SCAN_GRACE = 3_600;
+
+/**
+ * When the library's first scan ends: games added up to then are the
+ * library it started with, not «recently added». `undefined` when no
+ * game has a date (folder mode).
+ */
+export function firstScanEnd(
+  entries: readonly EntryView[],
+): number | undefined {
+  let first: number | undefined;
+  for (const e of entries)
+    if (e.added !== undefined && (first === undefined || e.added < first))
+      first = e.added;
+  return first === undefined ? undefined : first + FIRST_SCAN_GRACE;
+}
+
+/** Added in the last {@link RECENT_DAYS}, after the library's first scan. */
+export function isRecent(
+  e: EntryView,
+  now: number,
+  firstScan: number | undefined,
+): boolean {
+  return (
+    e.added !== undefined &&
+    e.added >= now - RECENT_DAYS * DAY &&
+    (firstScan === undefined || e.added > firstScan)
+  );
+}
+
 /** A collection's members: entry ids of every revision of its games. */
 export type MembersOf = (id: string) => ReadonlySet<number> | undefined;
-
-const DAY = 86_400;
 
 export function dateBucket(mtime: number, now: number): DateBucket {
   const age = now - mtime;
@@ -48,6 +83,7 @@ export function inScope(
   scope: Scope,
   now: number,
   members?: MembersOf,
+  firstScan?: number,
 ): boolean {
   switch (scope.kind) {
     case 'all':
@@ -71,7 +107,7 @@ export function inScope(
     case 'collection':
       return members?.(scope.id)?.has(e.id) ?? false;
     case 'recent':
-      return e.added !== undefined && e.added >= now - RECENT_DAYS * DAY;
+      return isRecent(e, now, firstScan);
   }
 }
 
