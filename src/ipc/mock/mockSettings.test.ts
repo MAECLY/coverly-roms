@@ -808,6 +808,8 @@ describe('mock integrations', () => {
       requests_today: 1234,
       max_requests_per_day: 20_000,
       max_threads: 1,
+      errors_today: 37,
+      max_errors_per_day: 2_000,
     };
     expect(await m.testIntegration('screenscraper')).toEqual({
       verdict: 'ok',

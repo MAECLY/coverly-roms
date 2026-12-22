@@ -68,6 +68,7 @@ fn query<'a>(
         ext_ids: &[],
         ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     }
 }
 

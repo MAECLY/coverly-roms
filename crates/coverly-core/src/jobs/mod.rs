@@ -20,9 +20,9 @@ use crate::csv_util::{media_name, write_row};
 use crate::gamelist::{merge_into, rel_slash, GameArt, GAMELIST_FILE};
 use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec};
 use crate::plan::{Plan, PlanAction, PlanItem};
-use crate::profiles::{Media, Profile};
+use crate::profiles::{ImageFormat, Media, Profile};
 use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
-use crate::sources::{ArtSource, Candidate, SourceError};
+use crate::sources::{ArtSource, Candidate, FetchHint, SourceError};
 use crate::write::{sha1_hex, OverwritePolicy, WriteError, WriteOutcome, Writer};
 
 /// Content-addressed downloads: `<cache dir>/art/<sha1[0..2]>/<sha1>`, with
@@ -698,6 +698,17 @@ impl Ctx<'_, '_> {
         };
         let fit = crate::image::fit_for_media(self.opts.fit, self.opts.background_fit, item.media);
         let spec = OutputSpec::for_slot(slot, fit, self.opts.jpeg_quality);
+        // A box that only shrinks the image: the source may shrink it first.
+        let shrinks = matches!(spec.fit, Fit::Contain | Fit::Pad { .. });
+        let hint = spec.max_size.filter(|_| shrinks).map(|max_size| FetchHint {
+            max_size,
+            // JPEG would lose the transparency.
+            format: if item.media.needs_alpha() {
+                ImageFormat::Png
+            } else {
+                spec.format
+            },
+        });
         let mut last = (
             ItemErrorKind::NoArt,
             "no candidate could be fetched".to_string(),
@@ -712,9 +723,16 @@ impl Ctx<'_, '_> {
             let Some(src) = self.sources.iter().find(|s| s.id() == c.source) else {
                 continue;
             };
-            let (bytes, cached) = match self.store.get(&c.url) {
+            // An original already downloaded serves every size.
+            let original = self.store.get(&c.url);
+            let small = match &original {
+                Some(_) => None,
+                None => hint.and_then(|h| src.at_size(c, &h)),
+            };
+            let asked = small.as_ref().unwrap_or(c);
+            let (bytes, cached) = match original.or_else(|| self.store.get(&asked.url)) {
                 Some(b) => (b, true),
-                None => match src.fetch(c) {
+                None => match src.fetch(asked) {
                     Ok(b) => (b, false),
                     Err(SourceError::Net(e)) if e.pauses() => {
                         self.pause(e.to_string(), e.pause_kind().unwrap_or(PauseKind::Offline));
@@ -747,7 +765,7 @@ impl Ctx<'_, '_> {
             if !cached {
                 // Only images that decode are kept: an error page served
                 // with a 200 is downloaded again next time.
-                let _ = self.store.put(&c.url, &bytes);
+                let _ = self.store.put(&asked.url, &bytes);
             }
             return self.write(item, c, &img.bytes);
         }

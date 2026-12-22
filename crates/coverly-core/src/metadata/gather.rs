@@ -454,7 +454,13 @@ fn screenscraper(
         .iter()
         .find(|(k, _)| *k == GameIdKind::Screenscraper)
         .map(|(_, v)| v.as_str());
-    let answer: Result<_, SourceError> = ss.sheet(sid, &keys.file_name, keys.hash.as_ref(), gameid);
+    let answer: Result<_, SourceError> = ss.sheet(
+        sid,
+        &keys.file_name,
+        keys.hash.as_ref(),
+        gameid,
+        keys.serials.first().map(String::as_str),
+    );
     match answer {
         Ok(Some(sheet)) => {
             let flags: Vec<Variant> = sheet

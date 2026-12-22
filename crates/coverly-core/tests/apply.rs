@@ -19,8 +19,8 @@ use coverly_core::profiles::Media;
 use coverly_core::progress::{NoProgress, PauseKind};
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::sources::libretro::{encode_segment, LibretroConfig, LibretroSource};
-use coverly_core::sources::ArtSource;
-use coverly_core::systems::SystemDb;
+use coverly_core::sources::{ArtQuery, ArtSource, Candidate, FetchHint, SourceError};
+use coverly_core::systems::{System, SystemDb};
 use coverly_core::write::{list_jobs, undo_last};
 use tempfile::TempDir;
 
@@ -162,6 +162,84 @@ fn status<'a>(r: &'a JobReport, stem: &str) -> &'a ItemStatus {
 
 fn img(w: &World, stem: &str) -> std::path::PathBuf {
     w.lib.path().join(format!("ROMS/GBA/Imgs/{stem}.png"))
+}
+
+/// A source that serves an image at the size it is written in.
+struct Sized<'a> {
+    inner: LibretroSource<'a>,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl ArtSource for Sized<'_> {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+    fn candidates(&self, q: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {
+        self.inner.candidates(q)
+    }
+    fn has_name(&self, s: &System, m: Media, n: &str) -> Result<bool, SourceError> {
+        self.inner.has_name(s, m, n)
+    }
+    fn at_size(&self, c: &Candidate, h: &FetchHint) -> Option<Candidate> {
+        Some(Candidate {
+            url: format!("{}#{:?}", c.url, h.max_size),
+            ..c.clone()
+        })
+    }
+    fn fetch(&self, c: &Candidate) -> Result<Vec<u8>, SourceError> {
+        self.asked.lock().unwrap().push(c.url.clone());
+        Ok(png_bytes(64, 64))
+    }
+}
+
+#[test]
+fn a_stored_original_is_reused_and_a_small_one_is_asked_otherwise() {
+    let w = world();
+    let p = plan(&w);
+    let chosen = p
+        .items
+        .iter()
+        .find_map(|i| match &i.action {
+            PlanAction::Auto { chosen, .. } if chosen.name.starts_with("Golden Sun") => {
+                Some(chosen.url.clone())
+            }
+            _ => None,
+        })
+        .unwrap();
+    let run = |keep_original: bool| {
+        let cache = TempDir::new().unwrap();
+        let data = TempDir::new().unwrap();
+        let store = ArtStore::new(cache.path(), &w.cache);
+        if keep_original {
+            store.put(&chosen, &png_bytes(1000, 1400)).unwrap();
+        }
+        let src = Sized {
+            inner: libretro(&w),
+            asked: Default::default(),
+        };
+        let report = apply_plan(
+            &p,
+            &common::profile("anbernic-stock"),
+            &[&src],
+            &store,
+            data.path(),
+            &ApplyOptions::default(),
+            &NoProgress,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(matches!(status(&report, "001"), ItemStatus::Filled { .. }));
+        std::fs::remove_file(img(&w, "001 Golden Sun")).unwrap();
+        let asked = src.asked.into_inner().unwrap();
+        (
+            asked.iter().filter(|u| u.starts_with(&chosen)).count(),
+            asked.iter().all(|u| u.contains('#')),
+            store.get(&chosen).is_some(),
+        )
+    };
+    // The small image never takes the original's place.
+    assert_eq!(run(false), (1, true, false));
+    assert_eq!(run(true), (0, true, true));
 }
 
 #[test]

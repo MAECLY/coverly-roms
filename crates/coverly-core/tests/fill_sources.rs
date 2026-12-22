@@ -368,6 +368,7 @@ mod embedded {
                 ext_ids: &[],
                 ids: None,
                 max_assets: 5,
+                bezel: Default::default(),
             })
             .unwrap()
     }
@@ -531,6 +532,7 @@ mod embedded {
                 ext_ids: &[],
                 ids: None,
                 max_assets: 5,
+                bezel: Default::default(),
             })
             .unwrap();
         assert!(none.is_empty());

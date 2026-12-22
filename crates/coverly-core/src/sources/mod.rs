@@ -18,7 +18,7 @@ use crate::identify::hash::HashOutcome;
 use crate::identify::names::{ParsedName, Region};
 use crate::identify::title_ids::TitleIds;
 use crate::net::NetError;
-use crate::profiles::Media;
+use crate::profiles::{BezelRatio, ImageFormat, Media};
 use crate::systems::System;
 
 /// How a candidate matched the ROM, weakest first (the derived order is
@@ -178,6 +178,8 @@ pub struct ArtQuery<'a> {
     /// Most images per game a source with many per game (SteamGridDB)
     /// keeps: 5 for fills, 50 for the gallery (D22).
     pub max_assets: usize,
+    /// Shape of the bezel to look for (`Media::Bezel` only).
+    pub bezel: BezelRatio,
 }
 
 /// Why a source could not answer.
@@ -359,12 +361,26 @@ impl From<CacheError> for SourceError {
     }
 }
 
+/// The box and format an image is about to be written in: a source that
+/// can serve it that small saves the person's bandwidth and its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FetchHint {
+    pub max_size: (u32, u32),
+    pub format: ImageFormat,
+}
+
 /// An art source. Implementations are shared between worker threads.
 pub trait ArtSource: Send + Sync {
     /// Stable id, stored in candidates and the journal.
     fn id(&self) -> &str;
     /// Candidates for `q`, sorted by [`sort_candidates`].
     fn candidates(&self, q: &ArtQuery) -> Result<Vec<Candidate>, SourceError>;
+    /// `c` as this source can serve it for `hint`: the same image, smaller,
+    /// under a `url` of its own (so a store never mixes two sizes). `None`
+    /// when it only serves the original.
+    fn at_size(&self, _c: &Candidate, _hint: &FetchHint) -> Option<Candidate> {
+        None
+    }
     /// Whether the `media` listing of `system` has `name` (case-insensitive).
     fn has_name(&self, system: &System, media: Media, name: &str) -> Result<bool, SourceError>;
     /// The image bytes of `c` (raw; the caller decodes and re-encodes them).

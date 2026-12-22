@@ -88,6 +88,7 @@ fn cover_query<'a>(
         ext_ids: &[],
         ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     }
 }
 
@@ -596,6 +597,7 @@ fn query_for<'a>(
         ext_ids,
         ids: None,
         max_assets: 50,
+        bezel: Default::default(),
         ..cover_query(system, rom, stem)
     }
 }

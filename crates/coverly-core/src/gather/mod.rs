@@ -18,7 +18,7 @@ use crate::identify::dat::DatError;
 use crate::identify::names::{self, Region};
 use crate::identify::title_ids::TitleIds;
 use crate::identify::{IdMethod, Identifier, Identity};
-use crate::profiles::Media;
+use crate::profiles::{BezelRatio, Media};
 use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
 use crate::scan::RomEntry;
 use crate::sources::libretro::INDEX_TTL_SECS;
@@ -129,6 +129,8 @@ pub struct GatherOptions {
     pub ttl_secs: i64,
     /// Most images per game from sources with many (SteamGridDB, D22).
     pub max_assets: usize,
+    /// Shape of the bezels the layout wants.
+    pub bezel: BezelRatio,
     /// Exact ids per ROM (absolute path): the user's SteamGridDB game.
     pub ext_ids: std::collections::BTreeMap<std::path::PathBuf, Vec<crate::sources::ExtId>>,
 }
@@ -143,6 +145,7 @@ impl Default for GatherOptions {
             refresh: false,
             ttl_secs: INDEX_TTL_SECS,
             max_assets: DEFAULT_MAX_ASSETS,
+            bezel: BezelRatio::default(),
             ext_ids: std::collections::BTreeMap::new(),
         }
     }
@@ -413,6 +416,7 @@ fn source_candidates(
         ext_ids: ext_ids_of(opts, &t.rom.path),
         ids: Some(&identity.ids).filter(|i| !i.is_empty()),
         max_assets: opts.max_assets,
+        bezel: opts.bezel,
     };
     let mut found = src.candidates(&q)?;
     if opts.consensus {
@@ -447,8 +451,13 @@ fn cache_key(
         .iter()
         .map(|e| format!("{:?}={}", e.kind, e.value))
         .collect();
+    // Only a bezel's list depends on the layout.
+    let shape = match media {
+        Media::Bezel => format!("{:?}", opts.bezel),
+        _ => String::new(),
+    };
     format!(
-        "{src}\u{1f}{}\u{1f}{media:?}\u{1f}{who}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        "{src}\u{1f}{}\u{1f}{media:?}{shape}\u{1f}{who}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
         system.id,
         identity.method,
         opts.fuzzy,

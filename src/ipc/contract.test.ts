@@ -2478,6 +2478,8 @@ describe('integrations contract', () => {
     const full = sample.integration_test_result as IntegrationTestResult;
     expect(Object.keys(full).sort()).toEqual(['quota', 'verdict']);
     expect(Object.keys(full.quota!).sort()).toEqual([
+      'errors_today',
+      'max_errors_per_day',
       'max_requests_per_day',
       'max_threads',
       'requests_today',

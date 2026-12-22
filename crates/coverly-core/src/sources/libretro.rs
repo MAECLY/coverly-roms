@@ -601,6 +601,7 @@ mod tests {
                     ext_ids: &[],
                     ids: None,
                     max_assets: 5,
+                    bezel: Default::default(),
                 })
                 .unwrap();
             let has = src.has_name(nds, Media::Cover, stem).unwrap();

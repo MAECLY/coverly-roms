@@ -160,6 +160,7 @@ fn used_up_at(at: i64) -> SeenQuota {
             requests_today: 1,
             max_requests_per_day: 1,
             max_threads: 0,
+            ..SsQuota::default()
         },
         at,
     }
@@ -763,6 +764,7 @@ mod tests {
             requests_today: 20000,
             max_requests_per_day: 20000,
             max_threads: 1,
+            ..SsQuota::default()
         };
         st.note_ss_quota(q);
         let ss = card(&st.integrations_view(), "screenscraper").clone();
@@ -806,6 +808,7 @@ mod tests {
                     requests_today: 500,
                     max_requests_per_day: 20_000,
                     max_threads: 1,
+                    ..SsQuota::default()
                 },
                 at: 100,
             }),
@@ -837,6 +840,7 @@ mod tests {
                 requests_today: 19_999,
                 max_requests_per_day: 20_000,
                 max_threads: 1,
+                ..SsQuota::default()
             },
             at: 100,
         };

@@ -213,6 +213,7 @@ fn answer_for_another_system_is_refused() {
             13,
             "Golden Sun (USA, Europe).gba",
             Some(&hashes("abcd1234")),
+            None,
             None
         )
         .unwrap()
@@ -223,6 +224,7 @@ fn answer_for_another_system_is_refused() {
             12,
             "Golden Sun (USA, Europe).gba",
             Some(&hashes("00000000")),
+            None,
             None
         )
         .unwrap()
@@ -232,6 +234,7 @@ fn answer_for_another_system_is_refused() {
             12,
             "Golden Sun (USA, Europe).gba",
             Some(&hashes("abcd1234")),
+            None,
             None
         )
         .unwrap()
@@ -243,15 +246,21 @@ fn sheet_is_cached_and_asks_by_gameid_when_known() {
     let w = w();
     serve_any(&w, &fixture("jeu_infos_sheet.json"));
     let src = source(&w, true);
-    assert!(src.sheet(12, "g.gba", None, Some("3")).unwrap().is_some());
-    assert!(src.sheet(12, "g.gba", None, Some("3")).unwrap().is_some());
+    assert!(src
+        .sheet(12, "g.gba", None, Some("3"), None)
+        .unwrap()
+        .is_some());
+    assert!(src
+        .sheet(12, "g.gba", None, Some("3"), None)
+        .unwrap()
+        .is_some());
     let reqs = w.server.requests();
     assert_eq!(reqs.len(), 1);
     assert!(reqs[0].path.contains("gameid=3"), "{}", reqs[0].path);
     assert!(!reqs[0].path.contains("crc="));
     // A garbage game id is never sent.
     assert!(src
-        .sheet(12, "g.gba", None, Some("3&x=1"))
+        .sheet(12, "g.gba", None, Some("3&x=1"), None)
         .unwrap()
         .is_none());
     assert_eq!(w.server.requests().len(), 1);
@@ -263,12 +272,26 @@ fn no_credentials_means_no_request() {
     serve_any(&w, &fixture("jeu_infos_sheet.json"));
     let src = source(&w, false);
     assert!(src
-        .sheet(12, "g.gba", Some(&hashes("abcd1234")), Some("3"))
+        .sheet(12, "g.gba", Some(&hashes("abcd1234")), Some("3"), None)
         .unwrap()
         .is_none());
     assert!(w.server.requests().is_empty());
     // Nothing to ask with: no request either.
     let src = source(&w, true);
-    assert!(src.sheet(12, "g.gba", None, None).unwrap().is_none());
+    assert!(src.sheet(12, "g.gba", None, None, None).unwrap().is_none());
     assert!(w.server.requests().is_empty());
+}
+
+#[test]
+fn a_disc_sheet_is_asked_by_its_serial() {
+    let w = w();
+    serve_any(&w, &fixture("jeu_infos_sheet.json"));
+    let src = source(&w, true);
+    let by = |sid| {
+        src.sheet(sid, "g.iso", None, None, Some("SLUS-20002"))
+            .unwrap()
+    };
+    assert!(by(12).is_some());
+    assert!(w.server.requests()[0].path.contains("serialnum=SLUS"));
+    assert!(by(58).is_none(), "another system's game");
 }

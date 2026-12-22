@@ -78,6 +78,7 @@ fn ask(src: &GametdbSource, system: &str, media: Media, serial: Option<&str>) ->
         ext_ids: &[],
         ids: Some(&ids),
         max_assets: 5,
+        bezel: Default::default(),
     })
     .unwrap()
 }

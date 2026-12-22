@@ -456,6 +456,7 @@ fn cover_lookup_finds_batch_systems() {
             ext_ids: &[],
             ids: None,
             max_assets: 5,
+            bezel: Default::default(),
         })
         .unwrap();
     assert_eq!(
@@ -1001,6 +1002,7 @@ fn model2_and_model3_covers_use_the_mame_folder() {
                 ext_ids: &[],
                 ids: None,
                 max_assets: 5,
+                bezel: Default::default(),
             })
             .unwrap();
         assert_eq!(

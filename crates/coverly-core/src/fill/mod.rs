@@ -571,6 +571,10 @@ impl FillEnv<'_> {
             ttl_secs: settings.index_ttl_secs,
             ext_ids,
             max_assets: settings.max_assets.max(1),
+            bezel: profile
+                .slot(Media::Bezel)
+                .and_then(|s| s.bezel_ratio)
+                .unwrap_or_default(),
             ..GatherOptions::default()
         };
         let gathered = gather(
@@ -775,6 +779,7 @@ impl FillEnv<'_> {
             ext_ids: &[],
             ids: None,
             max_assets: 5,
+            bezel: Default::default(),
         };
         let mut found = Vec::new();
         for source in &sources {

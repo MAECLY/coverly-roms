@@ -197,6 +197,8 @@ const MOCK_SS_QUOTA: SsQuota = {
   requests_today: 1234,
   max_requests_per_day: 20_000,
   max_threads: 1,
+  errors_today: 37,
+  max_errors_per_day: 2_000,
 };
 const MOCK_SS_USED_UP: SsQuota = {
   requests_today: 20_000,

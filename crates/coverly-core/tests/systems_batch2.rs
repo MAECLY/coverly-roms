@@ -373,6 +373,7 @@ fn cover_by_name(
         ext_ids: &[],
         ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     })
     .unwrap()
 }
@@ -605,6 +606,7 @@ fn switch_covers_skip_libretro_and_ask_screenscraper_by_name() {
         ext_ids: &[],
         ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     });
     let asked = server.requests();
     assert!(

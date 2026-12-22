@@ -1313,6 +1313,10 @@ export interface SsQuota {
   requests_today: number;
   max_requests_per_day: number;
   max_threads: number;
+  /** Questions without an answer today, and their own daily limit; absent
+   * when the service does not tell. */
+  errors_today?: number;
+  max_errors_per_day?: number;
 }
 
 /** One card of the «Integraciones» tab (Rust `IntegrationView`). Values

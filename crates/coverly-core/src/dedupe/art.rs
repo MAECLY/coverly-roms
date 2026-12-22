@@ -118,6 +118,7 @@ pub fn libretro_cached_url(
         ext_ids: &[],
         ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     };
     let candidates = source.candidates(&query).ok()?;
     candidates

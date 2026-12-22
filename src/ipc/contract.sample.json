@@ -3318,7 +3318,9 @@
     "quota": {
       "requests_today": 1234,
       "max_requests_per_day": 20000,
-      "max_threads": 1
+      "max_threads": 1,
+      "errors_today": 37,
+      "max_errors_per_day": 2000
     }
   },
   "integration_test_result_bare": { "verdict": "invalid" },

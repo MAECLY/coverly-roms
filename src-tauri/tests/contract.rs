@@ -2330,6 +2330,7 @@ fn integration_views_match_the_shared_sample() {
         requests_today: 20_000,
         max_requests_per_day: 20_000,
         max_threads: 1,
+        ..SsQuota::default()
     };
     let ss = |set| {
         vec![
@@ -2382,6 +2383,8 @@ fn integration_views_match_the_shared_sample() {
                 requests_today: 1234,
                 max_requests_per_day: 20_000,
                 max_threads: 1,
+                errors_today: Some(37),
+                max_errors_per_day: Some(2_000),
             }),
         },
         "integration_test_result_bare": TestResult { verdict: KeyCheck::Invalid, quota: None },
