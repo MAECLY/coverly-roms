@@ -19,6 +19,7 @@ use coverly_core::organize::apply::user_available;
 use coverly_core::scan::{recount_fixed, ScanOptions};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::trash::TrashBackend;
+use coverly_core::write::JournalTag;
 use coverly_core::write::{job_targets, list_jobs, same_volume, undo_job_with, JobKind};
 
 use super::{absolute_root, check_data_dir, lock, AppState};
@@ -83,9 +84,10 @@ impl AppState {
             dir,
             root,
             game,
+            tag,
         } = self.extras_target(generation, id, rev, &session, local)?;
         let ctx = ExtrasCtx {
-            tag: Default::default(),
+            tag,
             library_root: &root,
             game_dir: &game,
             data_dir: &cfg.data_dir,
@@ -216,6 +218,7 @@ impl AppState {
             dir,
             root,
             game,
+            tag: self.entry_tag(generation, id),
         })
     }
 
@@ -491,6 +494,8 @@ struct Target {
     root: PathBuf,
     /// The game folder, absolute.
     game: PathBuf,
+    /// The location and the disk, for the journal.
+    tag: JournalTag,
 }
 
 /// One add, with everything it needs off the state (it may run on a
@@ -524,7 +529,7 @@ impl AddWork {
     ) -> Result<ExtrasWriteView, IpcError> {
         let t = &self.target;
         let ctx = ExtrasCtx {
-            tag: Default::default(),
+            tag: t.tag.clone(),
             library_root: &t.root,
             game_dir: &t.game,
             data_dir: &self.data_dir,

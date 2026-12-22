@@ -968,3 +968,43 @@ fn undo_goes_on_with_a_group_that_stopped_halfway() {
         ));
     }
 }
+
+/// A change to a game's extras is undone from the job history too.
+#[test]
+fn undo_of_an_extras_job_asks_for_its_own_disk() {
+    use coverly_roms_lib::library::extras::ExtrasAction;
+    let f = Fx::new(&["A", "C"]);
+    gba(&f, "A", "Beta", 2);
+    let dir = "3DS/Alpha (USA)";
+    write(&f.root("C"), &format!("{dir}/Alpha (USA).cia"), &[1; 64]);
+    write(&f.root("C"), &format!("{dir}/Extras/note.txt"), b"hi");
+    let st = f.library(&["A", "C"]);
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let alpha = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    let rev = st.extras_list(view.generation, alpha).unwrap().rev;
+    let action = ExtrasAction::CategoryCreate {
+        name: "Mapas".into(),
+    };
+    st.extras_write(view.generation, alpha, rev, action)
+        .unwrap();
+    let history = st.job_history().unwrap();
+    let job = history
+        .iter()
+        .find(|j| j.kind == coverly_core::write::JobKind::Extras)
+        .unwrap()
+        .job
+        .clone();
+    let c = f.id(&st, "C");
+    st.remove_library_location(&c, true).unwrap();
+    // Another disk with a folder of the same name.
+    let made = format!("{dir}/Extras/Mapas");
+    f.unplug("C");
+    fs::create_dir_all(f.root("C").join(&made)).unwrap();
+    f.resolver.mount(&f.base.join("C"), "uuid:OTHER");
+    let undone = st.organize_undo(&job, false);
+    assert!(
+        matches!(undone, Err(IpcError::DiskUnconfirmed { .. })),
+        "{undone:?}"
+    );
+    assert!(f.root("C").join(&made).is_dir());
+}
