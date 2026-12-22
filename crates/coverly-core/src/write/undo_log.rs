@@ -403,6 +403,18 @@ pub(super) fn unmade(source_root: &Path, entries: &[Line]) -> HashMap<usize, Unm
         finished: bool,
     }
     let mut out = HashMap::new();
+    // The last line that moves something from each place.
+    let taken: HashMap<PathBuf, usize> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(n, line)| match line {
+            Line::Entry {
+                op: Op::Moved { from, .. } | Op::DirMoved { from },
+                ..
+            } => Some((absolute_from(source_root, from.clone()), n)),
+            _ => None,
+        })
+        .collect();
     // The last line that moves something to each target.
     let mut last: HashMap<&Path, Last> = HashMap::new();
     for (n, line) in entries.iter().enumerate() {
@@ -426,13 +438,7 @@ pub(super) fn unmade(source_root: &Path, entries: &[Line]) -> HashMap<usize, Unm
                 let source = absolute_from(source_root, from.clone());
                 // A name that only changes its case still leads to the file
                 // on most disks: one that went on from there was made.
-                let went_on = || {
-                    entries[n + 1..].iter().any(|l| {
-                        matches!(l, Line::Entry {
-                            op: Op::Moved { from, .. } | Op::DirMoved { from }, ..
-                        } if absolute_from(source_root, from.clone()) == *target)
-                    })
-                };
+                let went_on = || taken.get(target.as_path()).is_some_and(|&later| later > n);
                 if rename
                     && in_place(&source, op, fp, ino)
                     && !same_entry(&source, target)
