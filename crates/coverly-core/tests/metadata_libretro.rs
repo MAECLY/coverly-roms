@@ -278,3 +278,21 @@ fn the_serial_of_a_crc_is_downloaded_once() {
         Some("AGB-BJBJ-JPN")
     );
 }
+
+/// A file already here is not dropped because one request answers 404.
+#[test]
+fn a_404_never_replaces_a_file_already_here() {
+    let (server, cache) = (MockServer::start(), Cache::in_memory().unwrap());
+    seed(&cache, &server);
+    let systems = SystemDb::builtin();
+    let genre = metadat_path("genre", systems.get("snes").unwrap()).unwrap();
+    server.mock(
+        &format!("/{}", encode_path(&genre)),
+        MockResponse::status(404),
+    );
+    let http = http();
+    let stale = MetadatStore::new(&http, &cache, server.base()).with_ttl_secs(0);
+    assert_eq!(stale.ensure(&genre).unwrap(), DatStatus::Stale);
+    let fresh = MetadatStore::new(&http, &cache, server.base());
+    assert_ne!(fresh.ensure(&genre).unwrap(), DatStatus::Missing);
+}

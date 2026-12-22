@@ -903,3 +903,22 @@ mod gametdb_meta {
         assert_eq!(server.hits(&format!("/{}", encode_path(path))), 1);
     }
 }
+
+/// A catalogue already here is not dropped because one request answers 404
+/// (a repository renamed, emptied or hidden for a while).
+#[test]
+fn a_404_never_replaces_a_catalogue_already_here() {
+    let server = MockServer::start();
+    let path = "metadat/no-intro/X.dat";
+    server.serve_dat(path, NES_DAT);
+    let (http, cache) = (http(), Cache::in_memory().unwrap());
+    DatStore::new(&http, &cache, server.base())
+        .ensure(path)
+        .unwrap();
+    server.mock(&format!("/{path}"), MockResponse::status(404));
+    let stale = DatStore::new(&http, &cache, server.base()).with_ttl_secs(0);
+    assert_eq!(stale.ensure(path).unwrap(), DatStatus::Stale);
+    // And the 404 was not remembered over it.
+    let fresh = DatStore::new(&http, &cache, server.base());
+    assert_ne!(fresh.ensure(path).unwrap(), DatStatus::Missing);
+}
