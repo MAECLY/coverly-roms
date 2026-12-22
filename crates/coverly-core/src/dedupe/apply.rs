@@ -36,7 +36,7 @@ use crate::write::{
 };
 
 use super::plan::{set_keeper, skip_group};
-use super::same_file::{hard_linked, probe, same_by_metadata, unnamed_volume, Seen};
+use super::same_file::{hard_linked, probe, same_by_metadata, share_a_file, unnamed_volume, Seen};
 use super::units::{mtime_ns, UnitKind};
 use super::{DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy};
 
@@ -822,15 +822,17 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Whether `m` and the copy that stays, in another location, are two
-    /// copies: by their metadata, by the identities of their volumes, or
+    /// Whether `m` and the copy that stays are two copies: in another
+    /// location, by their metadata, by the identities of their volumes, or
     /// because what is made beside one does not show beside the other.
     fn apart(&mut self, m: &Member, keeper: &Member) -> Seen {
         let (a, b) = (&m.unit.primary, &keeper.unit.primary);
-        if b.starts_with(&self.plan.root) {
-            return Seen::Apart;
+        // One location shows a game twice when a folder of it is a link.
+        if same_by_metadata(a, b, false) || share_a_file(&m.unit.files, &keeper.unit.files) {
+            return Seen::Same;
         }
-        if self.seen_twice || hard_linked(a, b) {
+        let elsewhere = !b.starts_with(&self.plan.root);
+        if elsewhere && (self.seen_twice || hard_linked(a, b)) {
             return Seen::Same;
         }
         let (Some(here), Some(there)) = (a.parent(), b.parent()) else {
@@ -845,8 +847,9 @@ impl<'a> Run<'a> {
         if let Some(seen) = self.one_folder.get(&folders) {
             return *seen;
         }
+        // In one location too: a server may show a folder under two names.
         let unnamed = unnamed_volume(here) || unnamed_volume(there);
-        let seen = if same_by_metadata(a, b, unnamed) {
+        let seen = if same_by_metadata(a, b, unnamed && elsewhere) {
             Seen::Same
         } else if unnamed {
             let name = format!(
@@ -863,12 +866,11 @@ impl<'a> Run<'a> {
         seen
     }
 
-    /// The copy that stays, in another location, went away when `m` did:
+    /// The copy that stays went away when `m` did:
     /// they were one file. Its disk leaving at that moment is not that.
     fn took_the_keeper(&mut self, keeper: &Member) -> bool {
         let at = &keeper.unit.primary;
-        let gone = !at.starts_with(&self.plan.root)
-            && fs::symlink_metadata(at).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+        let gone = fs::symlink_metadata(at).is_err_and(|e| e.kind() == ErrorKind::NotFound)
             && at.parent().is_some_and(Path::is_dir);
         self.seen_twice |= gone;
         gone
@@ -1016,7 +1018,7 @@ impl<'a> Run<'a> {
                     DedupeItemStatus::Failed {
                         kind: ItemErrorKind::Io,
                         detail: format!(
-                            "{} was the only copy, seen through two locations; undo brings it back",
+                            "{} was the only copy, seen in two places; undo brings it back",
                             m.unit.primary.display()
                         ),
                     },

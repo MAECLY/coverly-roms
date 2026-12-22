@@ -646,7 +646,11 @@ fn occupant(from: &Path) -> Result<Option<PathBuf>, WriteError> {
     match fs::symlink_metadata(parent) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(map_io(e, parent)),
-        Ok(m) if !m.is_dir() => return Ok(Some(parent.to_path_buf())),
+        // A link to a folder is that folder ([`source_path`] asked that it
+        // stays inside the root).
+        Ok(m) if !m.is_dir() && !(m.file_type().is_symlink() && parent.is_dir()) => {
+            return Ok(Some(parent.to_path_buf()))
+        }
         Ok(_) => {}
     }
     find_twin(parent, name)

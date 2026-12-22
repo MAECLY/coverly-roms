@@ -651,3 +651,244 @@ mod seen_twice {
         }
     }
 }
+
+/// Links between folders and games, in one location or across two: what
+/// looks like two copies may be one, and what a copy takes with it may be
+/// what the other one uses.
+#[cfg(unix)]
+mod links {
+    use super::*;
+    use std::collections::BTreeSet;
+    use std::os::unix::fs::symlink;
+
+    const CUE: &[u8] = b"FILE \"Final.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
+    const M3U: &[u8] = b"discs/Final.cue\n";
+
+    fn at(f: &Fx, p: &str) -> PathBuf {
+        let p = f.base.join(p);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        p
+    }
+
+    fn ln(f: &Fx, to: &str, link: &str) {
+        symlink(f.base.join(to), at(f, link)).unwrap();
+    }
+
+    fn hard(f: &Fx, to: &str, link: &str) {
+        fs::hard_link(f.base.join(to), at(f, link)).unwrap();
+    }
+
+    fn plan(f: &Fx, disks: &[&str], trash: bool, follow_symlinks: bool) -> DedupePlan {
+        let how = ScanOptions {
+            follow_symlinks,
+            ..ScanOptions::default()
+        };
+        let scans: Vec<LibraryScan> = disks
+            .iter()
+            .map(|d| scan_library(&f.root(d), &f.profile, &f.db, &how))
+            .collect();
+        let parts: Vec<DedupePart> = disks
+            .iter()
+            .zip(&scans)
+            .map(|(d, scan)| DedupePart {
+                root_id: format!("id-{d}"),
+                label: d.to_string(),
+                scan,
+                profile: &f.profile,
+            })
+            .collect();
+        let mut opts = f.opts();
+        if trash {
+            opts.quarantine = QuarantineChoice::Trash;
+        }
+        plan_dedupe_locations(&parts, &opts, &f.env(&AtomicBool::new(false))).unwrap()
+    }
+
+    /// The real files, and what every path of the ROMs folders reads as.
+    type Look = (BTreeMap<PathBuf, Vec<u8>>, BTreeSet<Vec<u8>>);
+
+    fn look(f: &Fx) -> Look {
+        let mut files = BTreeMap::new();
+        let mut todo: Vec<PathBuf> = ["A", "B", "E", "F"].map(|d| f.root(d)).into();
+        while let Some(dir) = todo.pop() {
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                match e.file_type().unwrap() {
+                    t if t.is_dir() => todo.push(e.path()),
+                    t if t.is_file() => {
+                        files.insert(e.path(), fs::read(e.path()).unwrap());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut read = BTreeSet::new();
+        let mut todo: Vec<PathBuf> = ["A", "B"].map(|d| f.root(d).join("ROMS")).into();
+        while let Some(dir) = todo.pop() {
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                if e.file_name() == "_Duplicados" {
+                    continue;
+                }
+                if e.path().is_dir() {
+                    todo.push(e.path());
+                } else {
+                    read.extend(fs::read(e.path()));
+                }
+            }
+        }
+        (files, read)
+    }
+
+    /// Whatever is linked to whatever, everything that could be read
+    /// still can after the job, and its undo puts every file back.
+    fn nothing_is_lost(name: &str, setup: impl Fn(&Fx)) -> usize {
+        let mut acted = 0;
+        for follow in [true, false] {
+            for trash in [false, true] {
+                for order in [["A", "B"], ["B", "A"]] {
+                    let what = format!("{name}: follow {follow}, trash {trash}, {order:?}");
+                    let f = fx_new();
+                    for d in ["A", "B"] {
+                        fs::create_dir_all(f.root(d)).unwrap();
+                    }
+                    setup(&f);
+                    let before = look(&f);
+                    let plan = plan(&f, &order, trash, follow);
+                    let mut jobs = Vec::new();
+                    for (_, part) in split_by_location(&plan) {
+                        let report = f.apply(&part);
+                        acted += report.outcomes.iter().filter(|o| aside(&o.status)).count();
+                        jobs.extend(report.job);
+                    }
+                    let lost: Vec<_> = before.1.difference(&look(&f).1).cloned().collect();
+                    assert!(lost.is_empty(), "{what}: {} gone", lost.len());
+                    for job in jobs.iter().rev() {
+                        undo_job_with(&f.base.join("data"), job, &f.trash()).unwrap();
+                    }
+                    assert!(before == look(&f), "{what}: not undone");
+                }
+            }
+        }
+        acted
+    }
+
+    fn aside(s: &DedupeItemStatus) -> bool {
+        matches!(
+            s,
+            DedupeItemStatus::Quarantined { .. } | DedupeItemStatus::Trashed { .. }
+        )
+    }
+
+    #[test]
+    fn a_game_seen_through_a_link_is_not_a_copy() {
+        for (link, at) in [
+            ("A/ROMS/GBA/Wario", "A/ROMS/GBA/Wario Land"),
+            ("A/ROMS/GBA/Wario", "B/ROMS/GBA/Wario"),
+            ("A/ROMS/GBA/Wario", "B/ROMS/GBA/Wario Land"),
+            ("A/ROMS/GBA", "B/ROMS/GBA/more"),
+            ("A/ROMS/GBA", "B/ROMS/Game Boy Advance"),
+            ("A/ROMS/GBA", "A/ROMS/Game Boy Advance"),
+            ("A", "B/ROMS/GBA/all"),
+        ] {
+            let acted = nothing_is_lost(at, |f| {
+                f.put("A", "GBA/Wario/Wario.gba", &fx::gba());
+                f.put("B", "GBA/x.gba", &fx::gba_tagged(9));
+                if !at.starts_with("B/ROMS/GBA") {
+                    fs::create_dir_all(f.base.join("B/ROMS")).unwrap();
+                }
+                ln(f, link, at);
+            });
+            assert_eq!(acted, 0, "{at}");
+        }
+    }
+
+    /// A server that follows a link itself shows two folders and no link.
+    #[test]
+    fn a_game_a_server_shows_twice_in_one_location_stays() {
+        for level in [1, 2] {
+            coverly_core::dedupe::set_blind(level);
+            let acted = nothing_is_lost("server", |f| {
+                f.put("A", "GBA/Wario/Wario.gba", &fx::gba());
+                ln(f, "A/ROMS/GBA/Wario", "A/ROMS/GBA/Wario Land");
+            });
+            coverly_core::dedupe::set_blind(0);
+            assert_eq!(acted, 0, "{level}");
+        }
+    }
+
+    #[test]
+    fn a_set_with_discs_behind_a_link_keeps_them() {
+        nothing_is_lost("discs", |f| {
+            for d in ["A", "B"] {
+                f.put(d, "PS1/Final.m3u", M3U);
+            }
+            f.put("B", "PS1/discs/Final.cue", CUE);
+            f.put("B", "PS1/discs/Final.bin", &[7; 4704]);
+            ln(f, "B/ROMS/PS1/discs", "A/ROMS/PS1/discs");
+        });
+    }
+
+    #[test]
+    fn a_save_or_a_cover_two_copies_share_through_a_link_stays() {
+        for (dir, file, bytes) in [
+            ("GBA", "Wario.sav", &[7u8; 512][..]),
+            ("GBA/Imgs", "Wario.png", b"png-only"),
+        ] {
+            for (real, link) in [("A", "B"), ("B", "A")] {
+                let name = format!("{file} of {real}, a link to the file");
+                nothing_is_lost(&name, |f| {
+                    for d in ["A", "B"] {
+                        f.put(d, "GBA/Wario.gba", &fx::gba());
+                    }
+                    f.put(real, &format!("{dir}/{file}"), bytes);
+                    let of = |d: &str| format!("{d}/ROMS/{dir}/{file}");
+                    ln(f, &of(real), &of(link));
+                });
+            }
+        }
+        for (real, link) in [("A", "B"), ("B", "A")] {
+            nothing_is_lost("a link to the folder of the covers", |f| {
+                for d in ["A", "B"] {
+                    f.put(d, "GBA/Wario.gba", &fx::gba());
+                }
+                f.put(real, "GBA/Imgs/Wario.png", b"png-only");
+                ln(
+                    f,
+                    &format!("{real}/ROMS/GBA/Imgs"),
+                    &format!("{link}/ROMS/GBA/Imgs"),
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn a_disc_hard_linked_with_the_one_that_stays_frees_nothing() {
+        let f = fx_new();
+        f.put("A", "PS1/Final.cue", CUE);
+        f.put("A", "PS1/Final.bin", &[7; 47040]);
+        f.put("B", "PS1/Final.cue", CUE);
+        hard(&f, "A/ROMS/PS1/Final.bin", "B/ROMS/PS1/Final.bin");
+        let plan = plan(&f, &["A", "B"], false, false);
+        assert_eq!(plan.totals.bytes, 0, "{:?}", plan.totals);
+        assert!(split_by_location(&plan).is_empty());
+    }
+
+    #[test]
+    fn two_real_copies_are_still_set_aside() {
+        let mut acted = nothing_is_lost("two disks", |f| {
+            for d in ["A", "B"] {
+                f.put(d, "GBA/Wario.gba", &fx::gba());
+                f.put(d, "PS1/Final.cue", CUE);
+                f.put(d, "PS1/Final.bin", &[7; 4704]);
+            }
+        });
+        assert_eq!(acted, 16);
+        // One of them behind a link to a folder of another disk.
+        acted = nothing_is_lost("behind a link", |f| {
+            f.put("A", "GBA/Wario.gba", &fx::gba());
+            f.put("E", "GBA/Wario.gba", &fx::gba());
+            f.put("B", "GB/x.gb", &fx::gb(0));
+            ln(f, "E/ROMS/GBA", "B/ROMS/GBA");
+        });
+        assert!(acted > 0);
+    }
+}

@@ -9,9 +9,10 @@
 //! name nobody uses is made beside the copy and looked for beside the one
 //! that stays. When that says nothing either, nothing moves.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::volumes::volume_identity;
 use crate::write::{remove_apple_doubles, same_entry};
@@ -49,7 +50,59 @@ pub(super) fn unnamed_volume(path: &Path) -> bool {
 /// tells. `unnamed`: one of them is on an [`unnamed_volume`], where equal
 /// inodes, sizes and times are one file and not a clone of the disk.
 pub(super) fn same_by_metadata(a: &Path, b: &Path, unnamed: bool) -> bool {
-    blind() == 0 && (same_entry(a, b) || (unnamed && same_across_mounts(a, b)))
+    blind() == 0
+        && (same_entry(a, b)
+            || real(a).is_some_and(|x| real(b) == Some(x))
+            || (unnamed && !on_two_devices(a, b) && same_across_mounts(a, b)))
+}
+
+fn real(path: &Path) -> Option<PathBuf> {
+    fs::canonicalize(path).ok()
+}
+
+/// A file of `a` is one of `b`: the same path once links are followed (a
+/// set whose discs are in a linked folder), or a hard link to it. Setting
+/// `a` aside would take it from `b`, or free nothing.
+pub(super) fn share_a_file(a: &[PathBuf], b: &[PathBuf]) -> bool {
+    if blind() > 0 || (a.len() < 2 && b.len() < 2) {
+        return false;
+    }
+    let reals: HashSet<PathBuf> = b.iter().filter_map(|f| real(f)).collect();
+    a.iter()
+        .any(|f| real(f).is_some_and(|f| reals.contains(&f)) || b.iter().any(|g| hard_linked(f, g)))
+}
+
+/// `a` and `b` are on two file systems that each have a device of their
+/// own (two memory cards): never one file, however alike they are. What a
+/// server or a driver of the user's shows may be one thing twice.
+#[cfg(target_os = "macos")]
+fn on_two_devices(a: &Path, b: &Path) -> bool {
+    use std::ffi::{CStr, CString};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+    let device = |path: &Path| -> Option<u64> {
+        let name = CString::new(path.as_os_str().as_bytes()).ok()?;
+        let mut stat = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+        // SAFETY: `name` is nul-terminated and `stat` is writable memory of
+        // the right size, read only once the call filled it.
+        let stat = unsafe {
+            if libc::statfs(name.as_ptr(), stat.as_mut_ptr()) != 0 {
+                return None;
+            }
+            stat.assume_init()
+        };
+        // SAFETY: the kernel ends the name with a nul within its bounds.
+        let kind = unsafe { CStr::from_ptr(stat.f_fstypename.as_ptr()) };
+        matches!(kind.to_bytes(), b"msdos" | b"exfat" | b"hfs")
+            .then(|| fs::metadata(path).ok().map(|m| m.dev()))
+            .flatten()
+    };
+    matches!((device(a), device(b)), (Some(x), Some(y)) if x != y)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn on_two_devices(_: &Path, _: &Path) -> bool {
+    false
 }
 
 #[cfg(unix)]
