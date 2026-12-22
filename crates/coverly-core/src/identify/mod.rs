@@ -7,6 +7,7 @@ pub mod names;
 pub mod overrides;
 pub mod rahash;
 pub mod sniff;
+pub mod title_ids;
 
 use serde::{Deserialize, Serialize};
 
