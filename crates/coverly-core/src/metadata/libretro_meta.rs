@@ -53,13 +53,62 @@ pub fn metadat_path(field: &str, system: &System) -> Option<String> {
     Some(format!("metadat/{field}/{name}.dat"))
 }
 
+/// `metadat/serial/<libretro name>.dat`: the serial printed on a cartridge
+/// for its CRC32 (block 3.1, tanda 2 §4.2).
+pub fn serial_path(system: &System) -> Option<String> {
+    metadat_path("serial", system)
+}
+
+/// Longest cartridge serial kept.
+const MAX_SERIAL: usize = 32;
+
+/// The rows of a `metadat/serial/` file: the serial is each row's value.
+/// Blocks without a CRC or with something that is not a serial are left
+/// out.
+pub fn parse_serial_dat(text: &str) -> Result<Vec<MetadatRow>, DatError> {
+    let mut out = Vec::new();
+    each_block(text, |body| {
+        let (mut crc32, mut serial) = (None, None);
+        for pair in body.windows(2) {
+            if let (Tok::Word(k), Tok::Word(v)) = (&pair[0].0, &pair[1].0) {
+                match k.as_str() {
+                    "serial" if v.len() <= MAX_SERIAL => serial = normalise_serial(v),
+                    "crc" if v.len() <= 8 => crc32 = Some(crc_hex(v)),
+                    _ => {}
+                }
+            }
+        }
+        if let (Some(crc32), Some(value)) = (crc32, serial) {
+            out.push(MetadatRow {
+                crc32: Some(crc32),
+                serial: None,
+                value,
+            });
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
 /// Every row of a field file. The value is the game block's first key
 /// other than `comment`, `name`, `serial` and `description` (the file's
 /// own field: `genre`, `users`, `esrb_rating`…); blocks without a value or
 /// without a CRC or serial are skipped.
 pub fn parse_metadat(text: &str) -> Result<Vec<MetadatRow>, DatError> {
-    let toks = tokenize(text)?;
     let mut out = Vec::new();
+    each_block(text, |body| {
+        out.extend(parse_block(body)?);
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Calls `on` with the inside of every `game ( … )` block.
+fn each_block(
+    text: &str,
+    mut on: impl FnMut(&[(Tok, usize)]) -> Result<(), DatError>,
+) -> Result<(), DatError> {
+    let toks = tokenize(text)?;
     let mut i = 0;
     while i < toks.len() {
         let (Tok::Word(head), line) = &toks[i] else {
@@ -76,11 +125,11 @@ pub fn parse_metadat(text: &str) -> Result<Vec<MetadatRow>, DatError> {
         }
         let end = block_end(&toks, i + 1)?;
         if head == "game" {
-            out.extend(parse_block(&toks[i + 2..end])?);
+            on(&toks[i + 2..end])?;
         }
         i = end + 1;
     }
-    Ok(out)
+    Ok(())
 }
 
 fn parse_block(body: &[(Tok, usize)]) -> Result<Vec<MetadatRow>, DatError> {
@@ -228,7 +277,12 @@ impl<'a> MetadatStore<'a> {
                 Ok(DatStatus::Missing)
             }
             200..=299 => {
-                let rows = parse_metadat(&String::from_utf8_lossy(&resp.body))?;
+                let text = String::from_utf8_lossy(&resp.body);
+                let rows = if path.starts_with("metadat/serial/") {
+                    parse_serial_dat(&text)?
+                } else {
+                    parse_metadat(&text)?
+                };
                 if rows.is_empty() {
                     return Err(DatError::Empty);
                 }
@@ -239,6 +293,18 @@ impl<'a> MetadatStore<'a> {
             }
             status => Err(NetError::Status { status, url }.into()),
         }
+    }
+
+    /// The serial of the cartridge whose CRC32 is `crc32`, downloading the
+    /// system's list when needed; `None` when it is not in it.
+    pub fn serial_of(&self, system: &System, crc32: &str) -> Result<Option<String>, DatError> {
+        let Some(path) = serial_path(system) else {
+            return Ok(None);
+        };
+        if self.ensure(&path)? == DatStatus::Missing {
+            return Ok(None);
+        }
+        Ok(cached_serial(self.cache, system, crc32))
     }
 
     /// Fetches the eight field files of `system` when needed, then reads
@@ -269,6 +335,15 @@ impl<'a> MetadatStore<'a> {
         }
         Ok(cached_rows(self.cache, system, crc32, serials, now))
     }
+}
+
+/// [`MetadatStore::serial_of`] from the cache only: never a request.
+pub fn cached_serial(cache: &Cache, system: &System, crc32: &str) -> Option<String> {
+    cache
+        .metadat_by_crc(&serial_path(system)?, &crc_hex(crc32))
+        .ok()?
+        .into_iter()
+        .next()
 }
 
 /// The value of `field` for the game from the cache only: by CRC32 first,

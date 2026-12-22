@@ -191,6 +191,9 @@ pub struct AppState {
     /// one-request-a-second limiter, the account read once per key
     /// generation, and the background post-scan pass (tanda D).
     pub(crate) ra: crate::library::achievements::RaRuntime,
+    /// The background reading of serials and title ids after a scan
+    /// (block 3.1, tanda 2).
+    pub(crate) ids: crate::library::ids_pass::IdsRuntime,
     /// The running library check (tanda D §7.1): one at a time.
     pub(crate) checks: Arc<crate::library::integrity::CheckManager>,
     /// Library import previews by token, kept ten minutes, and the last
@@ -515,6 +518,7 @@ impl AppState {
             import_previews: Mutex::new(Default::default()),
             play_previews: Mutex::new(Default::default()),
             ra: Default::default(),
+            ids: Default::default(),
             checks: Default::default(),
             library_imports: Mutex::new(Default::default()),
             base,
@@ -889,6 +893,7 @@ impl AppState {
         events: Arc<dyn JobEvents>,
     ) -> Result<JobView, IpcError> {
         let library = self.open_library(generation)?;
+        self.ids.stop();
         let chosen: Vec<(usize, Option<Vec<u32>>)> = match &req.entry_ids {
             Some(ids) => {
                 let groups = library.group_ids(ids);
@@ -3290,6 +3295,9 @@ impl AppState {
         if self.jobs.paused() {
             return Err(IpcError::JobRunning);
         }
+        // A job wants the disk: the background reading ends, and goes on at
+        // the next scan.
+        self.ids.stop();
         self.jobs.begin_manual_owned()
     }
 
