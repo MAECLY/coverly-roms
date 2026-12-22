@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-made for the tests. -->
+<datafile>
+  <N3DSTDB version="20261101000000" games="1"/>
+  <game name="Test Pocket (USA)">
+    <id>ATPE</id>
+    <region>NTSC-U</region>
+    <languages>EN</languages>
+    <locale lang="EN"><title>Test Pocket</title></locale>
+    <publisher>Example Games</publisher>
+    <date year="2012" month="6" day="1"/>
+    <input players="2"/>
+  </game>
+</datafile>
