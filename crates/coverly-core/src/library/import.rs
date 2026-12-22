@@ -65,7 +65,7 @@ impl ImportStatus {
         }
     }
 
-    fn parse(text: &str) -> ImportStatus {
+    pub(super) fn parse(text: &str) -> ImportStatus {
         match text {
             "planned" => ImportStatus::Planned,
             "applying" => ImportStatus::Applying,
@@ -114,6 +114,9 @@ pub struct ImportRow {
     pub started_at: i64,
     pub finished_at: Option<i64>,
     pub undone_at: Option<i64>,
+    /// The location a move takes its games from (storage spec S15); `None`
+    /// for an import.
+    pub from_root: Option<String>,
 }
 
 /// Held by the process applying an import (§9): an OS lock on
@@ -141,7 +144,7 @@ impl ImportLease {
 
     /// Takes the lock of import `import_id`; held by nobody else since
     /// the id is new.
-    fn take(library_dir: &Path, import_id: &str) -> Result<ImportLease, LibraryDbError> {
+    pub(super) fn take(library_dir: &Path, import_id: &str) -> Result<ImportLease, LibraryDbError> {
         let path = Self::path_for(library_dir, import_id).ok_or(LibraryDbError::NotFound)?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -255,7 +258,7 @@ pub fn check_source(source: &Path, roots: &[PathBuf]) -> Result<(), LibraryDbErr
 }
 
 const IMPORT_COLUMNS: &str =
-    "id, root_id, job_id, source_path, mode, status, counts_json, started_at, finished_at, undone_at";
+    "id, root_id, job_id, source_path, mode, status, counts_json, started_at, finished_at, undone_at, from_root";
 
 fn import_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ImportRow> {
     let counts: Option<String> = r.get(6)?;
@@ -270,7 +273,33 @@ fn import_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ImportRow> {
         started_at: r.get(7)?,
         finished_at: r.get(8)?,
         undone_at: r.get(9)?,
+        from_root: r.get(10)?,
     })
+}
+
+/// The library of root `root_id`, when no import or move of it is applying
+/// (inside the transaction that records the new one).
+pub(super) fn free_to_run(
+    tx: &rusqlite::Transaction<'_>,
+    root_id: &str,
+) -> Result<String, LibraryDbError> {
+    let library_id: String = tx
+        .query_row(
+            "SELECT library_id FROM roots WHERE id = ?1",
+            [root_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(LibraryDbError::NotFound)?;
+    let running: i64 = tx.query_row(
+        "SELECT count(*) FROM imports WHERE library_id = ?1 AND status = 'applying'",
+        [&library_id],
+        |r| r.get(0),
+    )?;
+    if running > 0 {
+        return Err(LibraryDbError::ImportRunning);
+    }
+    Ok(library_id)
 }
 
 impl LibraryDb {
@@ -294,22 +323,7 @@ impl LibraryDb {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let library_id: String = tx
-            .query_row(
-                "SELECT library_id FROM roots WHERE id = ?1",
-                [root_id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(LibraryDbError::NotFound)?;
-        let running: i64 = tx.query_row(
-            "SELECT count(*) FROM imports WHERE library_id = ?1 AND status = 'applying'",
-            [&library_id],
-            |r| r.get(0),
-        )?;
-        if running > 0 {
-            return Err(LibraryDbError::ImportRunning);
-        }
+        let library_id = free_to_run(&tx, root_id)?;
         tx.execute(
             "INSERT INTO imports (id, library_id, root_id, source_path, source_volume, mode, status, started_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'applying', ?7)",
@@ -352,7 +366,7 @@ impl LibraryDb {
             return Err(LibraryDbError::ImportRunning);
         }
         tx.execute(
-            "UPDATE imports SET status = 'applying' WHERE id = ?1",
+            "UPDATE imports SET status = 'applying', settled = (from_root IS NULL) WHERE id = ?1",
             [import_id],
         )?;
         tx.commit()?;
@@ -410,7 +424,7 @@ impl LibraryDb {
     /// when no import has that job.
     pub fn mark_undone(&mut self, job: &str, now: i64) -> Result<bool, LibraryDbError> {
         let n = self.conn.execute(
-            "UPDATE imports SET status = 'undone', undone_at = ?2 WHERE job_id = ?1",
+            "UPDATE imports SET status = 'undone', undone_at = ?2, settled = (from_root IS NULL) WHERE job_id = ?1",
             params![job, now],
         )?;
         Ok(n > 0)

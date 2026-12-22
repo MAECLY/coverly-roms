@@ -4,13 +4,24 @@
 
 use std::path::{Path, PathBuf};
 
-use coverly_core::library::moves::{plan_move, MovePreview, MoveRequest};
+use coverly_core::art::choices::{ArtChoices, CHOICES_FILE};
+use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
+use coverly_core::library::import::{ImportCounts, ImportStatus};
+use coverly_core::library::moves::{
+    plan_move, settle_moved_games, MoveLeg, MovePreview, MoveRequest, Settled,
+};
 use coverly_core::library::snapshot;
 use coverly_core::library::{ForbiddenDirs, LibraryDb, LibraryDbError};
+use coverly_core::organize::{
+    apply_organize, resume_organize, ApplyEnv, ApplyError, ImportTag, OrganizeReport,
+};
 use coverly_core::profiles::{builtin_profiles, Profile};
 use coverly_core::scan::ScanOptions;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
+use coverly_core::write::trash::FakeTrash;
+use coverly_core::write::CopyStage;
+use std::sync::atomic::AtomicBool;
 use tempfile::TempDir;
 
 pub struct Fx {
@@ -139,6 +150,116 @@ impl Fx {
         std::fs::rename(self.base.join(format!("{disk}-away")), self.base.join(disk)).unwrap();
         self.fake
             .mount(&self.base.join(disk), &format!("uuid:{disk}"));
+    }
+}
+
+/// Every rename is across disks, as between two real volumes.
+pub fn across(stage: CopyStage, _: &Path) -> Option<std::io::Error> {
+    (stage == CopyStage::Rename).then(|| std::io::Error::from(std::io::ErrorKind::CrossesDevices))
+}
+
+impl Fx {
+    pub fn data(&self) -> PathBuf {
+        self.base.join("data")
+    }
+
+    fn with_env<T>(&self, f: impl FnOnce(&ApplyEnv) -> T) -> T {
+        let cancel = AtomicBool::new(false);
+        let trash = FakeTrash::new(self.base.join("trash"));
+        let data = self.data();
+        f(&ApplyEnv {
+            data_dir: &data,
+            progress: &|_| {},
+            cancel: &cancel,
+            trash: &trash,
+            tools: None,
+            overrides_dir: None,
+            tag: Default::default(),
+            volume_lost: None,
+        })
+    }
+
+    /// Claims and applies a leg as the app does, without settling it:
+    /// what a crash right after the job leaves.
+    pub fn apply(&mut self, leg: &MoveLeg, now: i64) -> Result<OrganizeReport, ApplyError> {
+        let library = self.db.library().unwrap().unwrap().id;
+        let (row, _lease) = self.db.claim_move(leg, now).unwrap();
+        let mut plan = leg.plan.clone();
+        plan.import = Some(ImportTag {
+            library_id: library,
+            import_id: row.id.clone(),
+        });
+        let out = self.with_env(|e| apply_organize(&plan, e));
+        self.record(&row.id, &out, now);
+        out
+    }
+
+    fn record(&mut self, import: &str, out: &Result<OrganizeReport, ApplyError>, now: i64) {
+        let status = match out {
+            Ok(r) if r.paused.is_some() => ImportStatus::Paused,
+            Ok(_) => ImportStatus::Done,
+            Err(_) => ImportStatus::Failed,
+        };
+        if let Ok(Some(job)) = out.as_ref().map(|r| r.job.clone()) {
+            self.db.set_import_job(import, &job).unwrap();
+        }
+        self.db
+            .finish_import(import, status, &ImportCounts::default(), now)
+            .unwrap();
+    }
+
+    pub fn resume(&mut self, now: i64) -> OrganizeReport {
+        let row = self.db.recent_imports(1).unwrap().remove(0);
+        let _lease = self.db.reclaim_import(&row.id).unwrap();
+        let job = row.job_id.unwrap();
+        let out = self.with_env(|e| resume_organize(&job, e));
+        self.record(&row.id, &out, now);
+        out.unwrap()
+    }
+
+    pub fn undo(&mut self, now: i64) {
+        let row = self.db.recent_imports(1).unwrap().remove(0);
+        let job = row.job_id.unwrap();
+        let trash = FakeTrash::new(self.base.join("trash"));
+        coverly_core::write::undo_job_with(&self.data(), &job, &trash).unwrap();
+        assert!(self.db.mark_undone(&job, now).unwrap());
+    }
+
+    pub fn settle(&mut self, now: i64) -> Settled {
+        let data = self.data();
+        let mut choices = ArtChoices::load_for_update(&data.join(CHOICES_FILE));
+        let mut ids = Overrides::load_for_update(&data.join(OVERRIDES_FILE));
+        let out = settle_moved_games(&mut self.db, &data, &self.fake, &mut choices, &mut ids, now)
+            .unwrap();
+        choices.save(&data.join(CHOICES_FILE)).unwrap();
+        ids.save(&data.join(OVERRIDES_FILE)).unwrap();
+        out
+    }
+
+    /// Where the library says game `id` is: `(disk root id, path, missing)`.
+    pub fn row(&self, id: &str) -> (String, String, bool) {
+        self.db
+            .conn()
+            .query_row(
+                "SELECT root_id, rel_path, missing_since IS NOT NULL FROM games WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    }
+
+    /// Its files, `path` by role order.
+    pub fn files(&self, id: &str) -> Vec<(String, String)> {
+        let mut st = self
+            .db
+            .conn()
+            .prepare(
+                "SELECT root_id, rel_path FROM files WHERE game_id = ?1 AND missing_since IS NULL
+                 ORDER BY rel_path",
+            )
+            .unwrap();
+        let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.map(Result::unwrap).collect()
     }
 }
 

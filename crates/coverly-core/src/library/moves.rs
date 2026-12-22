@@ -8,14 +8,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::snapshot::{files_below, rel, roms_dir, FileRole, GameKind};
 use super::storage::location_writable;
 use super::{location_label, LibraryDb, LibraryDbError, RootState, RootStatus};
+use crate::art::choices::ArtChoices;
 use crate::consoles::{is_key_material, licence_matches, LicenceKeys};
 use crate::dedupe::companions::{companions_of, CompanionCtx, DirListings, Travel, TravelKind};
 use crate::dedupe::units::{Unit, UnitKind};
+use crate::identify::overrides::Overrides;
 use crate::organize::walk::plain_tree;
 use crate::organize::{
     file_system_is_fat32, Companion, DirIndex, ItemKind, OnTaken, OrganizeAction, OrganizeItem,
@@ -890,4 +893,499 @@ fn plan_leg(
         planner.out.legs.push(leg);
     }
     Ok(if across { bytes } else { 0 })
+}
+
+/// Where a game that was moving is now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SettledGame {
+    pub game_id: String,
+    pub from_root: String,
+    pub from: String,
+    pub to_root: String,
+    pub to: String,
+}
+
+/// What [`settle_moved_games`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Settled {
+    /// Rows that changed location (back, too).
+    pub moved: Vec<SettledGame>,
+    /// Games whose two locations are not both connected.
+    pub waiting: usize,
+}
+
+/// A side of a move: the location, its folder and the paths there.
+struct Side {
+    root: String,
+    path: PathBuf,
+    /// The game's own path, and the path of what moved with it.
+    rel: String,
+    unit: String,
+}
+
+/// How a path of one side reads on the other: the start both unit paths
+/// do not share is replaced (`SFC/a.sfc` and `snes/a.sfc`: `SFC` by
+/// `snes`), whatever file it is.
+struct Rename {
+    from: Vec<String>,
+    to: Vec<String>,
+}
+
+impl Rename {
+    fn between(from: &str, to: &str) -> Rename {
+        let mut a: Vec<String> = from.split('/').map(str::to_string).collect();
+        let mut b: Vec<String> = to.split('/').map(str::to_string).collect();
+        while !a.is_empty() && a.last() == b.last() {
+            a.pop();
+            b.pop();
+        }
+        Rename { from: a, to: b }
+    }
+
+    fn apply(&self, rel: &str) -> String {
+        let parts: Vec<&str> = rel.split('/').collect();
+        if !parts.starts_with(&self.from.iter().map(String::as_str).collect::<Vec<_>>()) {
+            return rel.to_string();
+        }
+        self.to
+            .iter()
+            .map(String::as_str)
+            .chain(parts[self.from.len()..].iter().copied())
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+}
+
+/// A row of `import_games` with its import.
+struct Pending {
+    import: String,
+    status: super::import::ImportStatus,
+    job: Option<String>,
+    started_at: i64,
+    from_root: String,
+    to_root: String,
+    game: String,
+    item: usize,
+    from_rel: String,
+    to_rel: String,
+    unit_from: String,
+    unit_to: String,
+    size: u64,
+}
+
+/// Something of the unit is at `path`: a file, or a folder with one.
+fn is_there(path: &Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_dir() => {
+            let mut inside = Vec::new();
+            files_below(path, &mut inside);
+            inside
+                .iter()
+                .any(|f| f.file_name().is_some_and(|n| n != ".DS_Store"))
+        }
+        Ok(m) => m.file_type().is_file(),
+        Err(_) => false,
+    }
+}
+
+/// The items of job `job` whose every journal line is finished; empty for
+/// a job that was undone or whose journal is gone.
+fn finished_items(data_dir: &Path, job: &str) -> HashSet<usize> {
+    let Ok(records) = crate::write::job_transfers(data_dir, job) else {
+        return HashSet::new();
+    };
+    let mut last: HashMap<(usize, PathBuf), bool> = HashMap::new();
+    for r in records {
+        if let Some(item) = r.item {
+            last.insert((item, r.target), r.finished);
+        }
+    }
+    let half: HashSet<usize> = last
+        .iter()
+        .filter(|(_, done)| !**done)
+        .map(|((item, _), _)| *item)
+        .collect();
+    last.into_keys()
+        .map(|(item, _)| item)
+        .filter(|item| !half.contains(item))
+        .collect()
+}
+
+/// A row of `files`, as a move needs it.
+struct FileRow {
+    id: i64,
+    root: String,
+    rel: String,
+    size: i64,
+    mtime: i64,
+}
+
+fn file_rows(conn: &rusqlite::Connection, game: &str) -> Result<Vec<FileRow>, LibraryDbError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, root_id, rel_path, size, mtime_ns FROM files WHERE game_id = ?1",
+    )?;
+    let rows = stmt
+        .query_map([game], |r| {
+            Ok(FileRow {
+                id: r.get(0)?,
+                root: r.get(1)?,
+                rel: r.get(2)?,
+                size: r.get(3)?,
+                mtime: r.get(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+impl LibraryDb {
+    /// Starts a move (S15, S16): recorded like an import, with the
+    /// location the games come from and each game's place in both, so
+    /// [`settle_moved_games`] can tell where they ended whatever happens.
+    /// Refused with `ImportRunning` while an import or another move of the
+    /// library is applying. The lease is held until the run is recorded.
+    pub fn claim_move(
+        &mut self,
+        leg: &MoveLeg,
+        now: i64,
+    ) -> Result<(super::import::ImportRow, super::import::ImportLease), LibraryDbError> {
+        self.backup_daily()?;
+        let id = super::new_id();
+        let lease = super::import::ImportLease::take(&self.dir, &id)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let library_id = super::import::free_to_run(&tx, &leg.to)?;
+        tx.execute(
+            "INSERT INTO imports (id, library_id, root_id, from_root, source_path, source_volume,
+                 mode, status, started_at, settled)
+             SELECT ?1, ?2, ?3, id, ?5, volume_id, 'move', 'applying', ?6, 0 FROM roots WHERE id = ?4",
+            params![
+                id,
+                library_id,
+                leg.to,
+                leg.from,
+                leg.plan.source_root.to_string_lossy(),
+                now
+            ],
+        )?;
+        for g in &leg.games {
+            tx.execute(
+                "INSERT INTO import_games (import_id, game_id, item, from_rel, to_rel, unit_from, unit_to, size)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    id,
+                    g.game_id,
+                    g.item as i64,
+                    g.from_rel,
+                    g.to_rel,
+                    g.unit_from,
+                    g.unit_to,
+                    i64::try_from(g.size).unwrap_or(i64::MAX)
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok((self.import(&id)?, lease))
+    }
+
+    /// The games of moves nobody settled yet, oldest move first; a move a
+    /// live process is applying is its own to settle.
+    fn unsettled(&self) -> Result<Vec<Pending>, LibraryDbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT i.id, i.status, i.job_id, i.started_at, i.from_root, i.root_id,
+                    g.game_id, g.item, g.from_rel, g.to_rel, g.unit_from, g.unit_to, g.size
+             FROM imports i JOIN import_games g ON g.import_id = i.id
+             WHERE i.settled = 0 AND i.from_root IS NOT NULL AND i.root_id IS NOT NULL
+             ORDER BY i.started_at, i.rowid, g.item, g.game_id",
+        )?;
+        let mut rows = stmt
+            .query_map([], |r| {
+                Ok(Pending {
+                    import: r.get(0)?,
+                    status: super::import::ImportStatus::parse(&r.get::<_, String>(1)?),
+                    job: r.get(2)?,
+                    started_at: r.get(3)?,
+                    from_root: r.get(4)?,
+                    to_root: r.get(5)?,
+                    game: r.get(6)?,
+                    item: r.get::<_, i64>(7)?.max(0) as usize,
+                    from_rel: r.get(8)?,
+                    to_rel: r.get(9)?,
+                    unit_from: r.get(10)?,
+                    unit_to: r.get(11)?,
+                    size: r.get::<_, i64>(12)?.max(0) as u64,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let live: HashSet<String> = rows
+            .iter()
+            .filter(|p| p.status == super::import::ImportStatus::Applying)
+            .map(|p| p.import.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .filter(|id| super::import::ImportLease::held(&self.dir, id))
+            .collect();
+        rows.retain(|p| !live.contains(&p.import));
+        Ok(rows)
+    }
+
+    /// Points game `game` and its files at `to` (they were at `from`), in
+    /// one transaction: every other row about the game is keyed by its id
+    /// and stays as it is.
+    fn repoint(
+        &mut self,
+        game: &str,
+        from: &Side,
+        to: &Side,
+        started_at: i64,
+        now: i64,
+    ) -> Result<(), LibraryDbError> {
+        let rename = Rename::between(&from.unit, &to.unit);
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        clear_place(&tx, game, to, started_at, now)?;
+        tx.execute(
+            "UPDATE games SET root_id = ?2, rel_path = ?3, missing_since = NULL, last_seen_at = ?4
+             WHERE id = ?1",
+            params![game, to.root, to.rel, now],
+        )?;
+        // Old path to new path, size and time.
+        let mut places: HashMap<String, (FileRow, String, i64, i64)> = HashMap::new();
+        for row in file_rows(&tx, game)? {
+            let rel = if row.root == to.root && to.root != from.root {
+                row.rel.clone()
+            } else {
+                rename.apply(&row.rel)
+            };
+            let meta = fs::symlink_metadata(join(&to.path, &rel))
+                .ok()
+                .filter(|m| m.file_type().is_file());
+            let (size, mtime) = meta.as_ref().map_or((row.size, row.mtime), |m| {
+                (
+                    i64::try_from(m.len()).unwrap_or(i64::MAX),
+                    m.modified().map_or(row.mtime, mtime_ns),
+                )
+            });
+            tx.execute(
+                "DELETE FROM files WHERE root_id = ?1 AND rel_path = ?2 AND id <> ?3",
+                params![to.root, rel, row.id],
+            )?;
+            tx.execute(
+                "UPDATE files SET root_id = ?2, rel_path = ?3, size = ?4, mtime_ns = ?5, link_key = ?6,
+                     missing_since = CASE WHEN ?7 THEN NULL ELSE missing_since END
+                 WHERE id = ?1",
+                params![
+                    row.id,
+                    to.root,
+                    rel,
+                    size,
+                    mtime,
+                    meta.as_ref().and_then(super::sizes::link_key),
+                    meta.is_some()
+                ],
+            )?;
+            places.insert(row.rel.clone(), (row, rel, size, mtime));
+        }
+        super::integrity::follow_move(&tx, game, &|rel, size, mtime| {
+            let (row, to, new_size, new_mtime) = places.get(rel)?;
+            // A check that already spoke of other bytes stays stale.
+            let same = row.size == size as i64 && row.mtime == mtime;
+            Some(if same {
+                (to.clone(), (*new_size).max(0) as u64, *new_mtime)
+            } else {
+                (to.clone(), size, mtime)
+            })
+        })?;
+        // A demo and its full game are only paired in one location.
+        tx.execute(
+            "UPDATE games SET demo_of = NULL WHERE demo_of IS NOT NULL AND (id = ?1 OR demo_of = ?1)
+               AND root_id <> (SELECT f.root_id FROM games f WHERE f.id = games.demo_of)",
+            [game],
+        )?;
+        for root in [&from.root, &to.root] {
+            super::snapshot::recount(&tx, root)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+/// Makes room for a game at `to`: a row first seen after its move began is
+/// the same game, read early by a scan; an older one is a game that is
+/// missing, which is parked aside and keeps its data (S18).
+fn clear_place(
+    tx: &rusqlite::Transaction<'_>,
+    game: &str,
+    to: &Side,
+    started_at: i64,
+    now: i64,
+) -> Result<(), LibraryDbError> {
+    let there: Option<(String, i64)> = tx
+        .query_row(
+            "SELECT id, first_seen_at FROM games WHERE root_id = ?1 AND rel_path = ?2 AND id <> ?3",
+            params![to.root, to.rel, game],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((other, first_seen)) = there else {
+        return Ok(());
+    };
+    if first_seen >= started_at {
+        tx.execute("DELETE FROM games WHERE id = ?1", [&other])?;
+        return Ok(());
+    }
+    let parked = format!(".coverly-replaced/{other}");
+    tx.execute(
+        "UPDATE files SET rel_path = ?2 || '/' || rel_path, missing_since = COALESCE(missing_since, ?3)
+         WHERE game_id = ?1",
+        params![other, parked, now],
+    )?;
+    tx.execute(
+        "UPDATE games SET rel_path = ?2, missing_since = COALESCE(missing_since, ?3) WHERE id = ?1",
+        params![other, parked, now],
+    )?;
+    Ok(())
+}
+
+/// Makes the library's rows follow the files of every move that ran, was
+/// interrupted, was resumed or was undone (S16, S17). The disks decide,
+/// not the job's report: a game is where its files are; at both places, at
+/// the destination only when its copy is complete, else at the source. The
+/// caller runs it after a run, a resume and an undo, and before any scan,
+/// and saves `choices` and `overrides`, whose paths follow too (S19).
+/// Running it again changes nothing.
+pub fn settle_moved_games(
+    db: &mut LibraryDb,
+    data_dir: &Path,
+    r: &dyn VolumeResolver,
+    choices: &mut ArtChoices,
+    overrides: &mut Overrides,
+    now: i64,
+) -> Result<Settled, LibraryDbError> {
+    use super::import::ImportStatus;
+    let mut out = Settled::default();
+    let pending = db.unsettled()?;
+    if pending.is_empty() {
+        return Ok(out);
+    }
+    let online: HashMap<String, PathBuf> = db
+        .roots(r)?
+        .into_iter()
+        .filter(|root| root.state == RootState::Online)
+        .filter_map(|root| Some((root.id, root.path?)))
+        .collect();
+    let mut finished: HashMap<String, HashSet<usize>> = HashMap::new();
+    let mut open: HashSet<String> = HashSet::new();
+    for p in &pending {
+        let (Some(from_path), Some(to_path)) = (online.get(&p.from_root), online.get(&p.to_root))
+        else {
+            out.waiting += 1;
+            open.insert(p.import.clone());
+            continue;
+        };
+        if matches!(p.status, ImportStatus::Applying | ImportStatus::Paused) {
+            open.insert(p.import.clone());
+        }
+        let from = Side {
+            root: p.from_root.clone(),
+            path: from_path.clone(),
+            rel: p.from_rel.clone(),
+            unit: p.unit_from.clone(),
+        };
+        let to = Side {
+            root: p.to_root.clone(),
+            path: to_path.clone(),
+            rel: p.to_rel.clone(),
+            unit: p.unit_to.clone(),
+        };
+        let at_source = is_there(&join(&from.path, &from.unit));
+        let at_dest = is_there(&join(&to.path, &to.unit));
+        let to_dest = match (at_source, at_dest) {
+            (false, false) => continue,
+            (true, false) => false,
+            (false, true) => true,
+            (true, true) => {
+                let done = finished.entry(p.import.clone()).or_insert_with(|| {
+                    let job = p.job.clone().or_else(|| {
+                        crate::write::job_for_import(data_dir, &p.import)
+                            .ok()
+                            .flatten()
+                    });
+                    job.map(|job| finished_items(data_dir, &job))
+                        .unwrap_or_default()
+                });
+                p.status != ImportStatus::Undone
+                    && done.contains(&p.item)
+                    && bytes_at(db, p, &from, &to)? == p.size
+            }
+        };
+        let (gone, here) = if to_dest { (&from, &to) } else { (&to, &from) };
+        let row: Option<(String, String, bool)> = db
+            .conn
+            .query_row(
+                "SELECT root_id, rel_path, missing_since IS NOT NULL FROM games WHERE id = ?1",
+                [&p.game],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((root, rel, missing)) = row else {
+            continue;
+        };
+        let is_at = |side: &Side| root == side.root && rel == side.rel;
+        // It moved on, or was renamed, since: this move has no say.
+        if !is_at(gone) && !is_at(here) {
+            continue;
+        }
+        if is_at(gone) || missing {
+            db.repoint(&p.game, gone, here, p.started_at, now)?;
+        }
+        if is_at(gone) {
+            out.moved.push(SettledGame {
+                game_id: p.game.clone(),
+                from_root: gone.root.clone(),
+                from: gone.rel.clone(),
+                to_root: here.root.clone(),
+                to: here.rel.clone(),
+            });
+        }
+        let (old, new) = (join(&gone.path, &gone.rel), join(&here.path, &here.rel));
+        choices.rekey(&old, &new);
+        overrides.rekey(&old, &new);
+    }
+    let imports: HashSet<&str> = pending.iter().map(|p| p.import.as_str()).collect();
+    for import in imports {
+        if !open.contains(import) {
+            db.conn
+                .execute("UPDATE imports SET settled = 1 WHERE id = ?1", [import])?;
+        }
+    }
+    Ok(out)
+}
+
+/// The bytes of the unit of `p` at the destination, as its plan counted
+/// them: a folder's tree, or every file of a loose game.
+fn bytes_at(db: &LibraryDb, p: &Pending, from: &Side, to: &Side) -> Result<u64, LibraryDbError> {
+    let unit = join(&to.path, &to.unit);
+    if unit.is_dir() {
+        return Ok(SourceFp::of(&unit).map_or(0, |fp| fp.size));
+    }
+    let rename = Rename::between(&from.unit, &to.unit);
+    let files: HashSet<String> = file_rows(&db.conn, &p.game)?
+        .into_iter()
+        .map(|row| {
+            if row.root == to.root {
+                row.rel
+            } else {
+                rename.apply(&row.rel)
+            }
+        })
+        .collect();
+    Ok(files
+        .iter()
+        .filter_map(|rel| fs::symlink_metadata(join(&to.path, rel)).ok())
+        .filter(|m| m.file_type().is_file())
+        .map(|m| m.len())
+        .sum())
 }

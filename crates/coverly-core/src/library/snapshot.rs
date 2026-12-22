@@ -730,15 +730,10 @@ pub fn sync(
             )?;
         }
     }
-    let (games, bytes): (i64, i64) = tx.query_row(
-        "SELECT (SELECT count(*) FROM games WHERE root_id = ?1 AND missing_since IS NULL),
-                (SELECT COALESCE(SUM(size), 0) FROM files WHERE root_id = ?1 AND missing_since IS NULL)",
-        [root_id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
+    recount(&tx, root_id)?;
     tx.execute(
-        "UPDATE roots SET games = ?2, bytes = ?3, last_scan_at = ?4, last_seen_at = ?4 WHERE id = ?1",
-        params![root_id, games, bytes, now],
+        "UPDATE roots SET last_scan_at = ?2, last_seen_at = ?2 WHERE id = ?1",
+        params![root_id, now],
     )?;
     tx.commit()?;
     moved.sort_by(|a, b| a.to.cmp(&b.to));
@@ -748,6 +743,18 @@ pub fn sync(
         missing,
         moved,
     })
+}
+
+/// Writes how many games root `root_id` has, and their bytes.
+pub(super) fn recount(tx: &rusqlite::Transaction<'_>, root_id: &str) -> Result<(), LibraryDbError> {
+    tx.execute(
+        "UPDATE roots SET
+            games = (SELECT count(*) FROM games WHERE root_id = ?1 AND missing_since IS NULL),
+            bytes = (SELECT COALESCE(SUM(size), 0) FROM files WHERE root_id = ?1 AND missing_since IS NULL)
+         WHERE id = ?1",
+        [root_id],
+    )?;
+    Ok(())
 }
 
 /// `(size, mtime_ns)` of each row's primary file, by row index: the file

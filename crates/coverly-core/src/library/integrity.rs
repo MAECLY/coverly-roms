@@ -674,6 +674,52 @@ pub fn is_stale(row: &IntegrityRow, files: &[(String, u64, i64, Option<i64>)]) -
     now != then
 }
 
+/// The place, size and time of a checked file after its game moved.
+type NewPlace<'a> = dyn Fn(&str, u64, i64) -> Option<(String, u64, i64)> + 'a;
+
+/// A stored check follows its game to another location (storage spec S16):
+/// `place` tells where each stamped file is now. The bytes were verified
+/// by the copy, so what was good stays good.
+pub(super) fn follow_move(
+    tx: &rusqlite::Transaction<'_>,
+    game_id: &str,
+    place: &NewPlace<'_>,
+) -> Result<(), LibraryDbError> {
+    let row: Option<(Option<String>, String)> = tx
+        .query_row(
+            "SELECT detail, stamp FROM game_integrity WHERE game_id = ?1",
+            [game_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((detail, stamp)) = row else {
+        return Ok(());
+    };
+    let stamp: Stamp = serde_json::from_str(&stamp).unwrap_or_default();
+    let stamp: Stamp = stamp
+        .into_iter()
+        .map(|(rel, size, mtime)| place(&rel, size, mtime).unwrap_or((rel, size, mtime)))
+        .collect();
+    let detail: Option<Vec<FileDetail>> = detail.and_then(|d| serde_json::from_str(&d).ok());
+    let detail = detail.map(|mut lines| {
+        for line in &mut lines {
+            if let Some((rel, ..)) = place(&line.rel_path, 0, 0) {
+                line.rel_path = rel;
+            }
+        }
+        lines
+    });
+    tx.execute(
+        "UPDATE game_integrity SET stamp = ?2, detail = COALESCE(?3, detail) WHERE game_id = ?1",
+        params![
+            game_id,
+            serde_json::to_string(&stamp)?,
+            detail.map(|d| serde_json::to_string(&d)).transpose()?
+        ],
+    )?;
+    Ok(())
+}
+
 fn row_of(
     detail: Option<String>,
     stamp: String,
