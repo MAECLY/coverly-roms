@@ -54,6 +54,11 @@ const KINDS: &[(&str, Media, &str, &str)] = &[
     ("ps3", Media::Physical, "disc", "png"),
 ];
 
+/// Whether GameTDB has `media` images for `system`.
+pub fn has_images(system: &str, media: Media) -> bool {
+    platform(system).is_some_and(|p| KINDS.iter().any(|(k, m, _, _)| *k == p && *m == media))
+}
+
 fn platform(system: &str) -> Option<&'static str> {
     Some(match system {
         "wii" | "gamecube" => "wii",
@@ -267,6 +272,10 @@ impl<'a> GametdbSource<'a> {
 }
 
 impl ArtSource for GametdbSource<'_> {
+    fn is_local(&self) -> bool {
+        true
+    }
+
     fn id(&self) -> &str {
         ID
     }
@@ -322,14 +331,21 @@ impl ArtSource for GametdbSource<'_> {
     }
 
     fn fetch(&self, c: &Candidate) -> Result<Vec<u8>, SourceError> {
+        self.fetch_unless(c, &|| false)
+    }
+
+    fn fetch_unless(&self, c: &Candidate, stop: &dyn Fn() -> bool) -> Result<Vec<u8>, SourceError> {
         let missing = || SourceError::NotFound(c.url.clone());
         let (urls, part) = self.expand(&c.url).ok_or_else(missing)?;
         for url in urls {
             let resp = {
-                let _turn = self.limiter.acquire();
+                let turn = self.limiter.acquire_unless(stop);
+                let _turn = turn.ok_or(SourceError::Stopped)?;
+                // One attempt: a repeat would skip the queue of this host.
                 self.http.get(
                     &HttpRequest::get(url)
                         .same_host_redirects()
+                        .single_attempt()
                         .max_bytes(MAX_IMAGE_BYTES),
                 )?
             };

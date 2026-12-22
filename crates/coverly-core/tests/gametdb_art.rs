@@ -4,6 +4,7 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -298,4 +299,53 @@ fn a_fill_uses_gametdb_only_when_it_is_on() {
         all.by_id("gametdb").is_some(),
         "a saved plan can be applied"
     );
+}
+
+#[test]
+fn a_failing_server_gets_one_request_per_turn() {
+    let f = Fx::new();
+    f.server
+        .mock_prefix("/wii/cover/", MockResponse::status(503));
+    let cfg = NetConfig {
+        retries: 3,
+        min_interval: Duration::ZERO,
+        backoff_base: Duration::ZERO,
+        ..NetConfig::default()
+    };
+    let eager = PoliteHttp::new(UreqHttp::new(&cfg), &cfg);
+    let src = GametdbSource::new(
+        &eager,
+        f.dir.path(),
+        Limiter::new(1, Duration::ZERO),
+        &f.server.base(),
+        &default_region_order(),
+    );
+    let c = ask(&src, "wii", Media::Cover, Some("RTSE01"));
+    assert!(src.fetch(&c[0]).is_err());
+    assert_eq!(f.server.requests().len(), 1);
+}
+
+#[test]
+fn a_stopped_job_does_not_wait_its_turns() {
+    let f = Fx::new();
+    // An hour between two requests: the test ends only if nobody waits it.
+    let src = f.source(
+        Limiter::new(1, Duration::from_secs(3600)),
+        &default_region_order(),
+    );
+    let c = ask(&src, "wii", Media::Cover, Some("RTSE01"));
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let waits: Vec<_> = (0..4)
+            .map(|_| s.spawn(|| src.fetch_unless(&c[0], &|| stop.load(Ordering::SeqCst))))
+            .collect();
+        while f.server.requests().is_empty() {
+            std::thread::yield_now();
+        }
+        stop.store(true, Ordering::SeqCst);
+        for w in waits {
+            assert!(matches!(w.join().unwrap(), Err(SourceError::Stopped)));
+        }
+    });
+    assert_eq!(f.server.requests().len(), 1, "the first language only");
 }

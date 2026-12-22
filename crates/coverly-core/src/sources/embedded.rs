@@ -92,6 +92,10 @@ struct Key {
 pub struct EmbeddedSource;
 
 impl ArtSource for EmbeddedSource {
+    fn is_local(&self) -> bool {
+        true
+    }
+
     fn id(&self) -> &str {
         ID
     }

@@ -932,15 +932,12 @@ impl<'a> ScreenScraperSource<'a> {
     /// The game for `q`, by the most exact question it allows: its
     /// ScreenScraper id, its hashes, the serial in its header (all
     /// canonical, 100), or its title when names may be used (title-exact,
-    /// 95). A ROM whose hashes nobody knows is not searched further.
+    /// 95). A ROM whose hashes nobody knows is only looked for by the
+    /// serial of the game its DAT names: a hack would find the original.
     fn game(&self, sid: u32, q: &ArtQuery) -> Result<Option<(SsGame, MatchKind, u8)>, SourceError> {
         let exact = |g: SsGame| (g, MatchKind::Canonical, 100);
         let hash = q.hash.filter(|h| hash_params(q.file_name, h).is_some());
-        let serial = q
-            .ids
-            .and_then(|i| i.serials.first())
-            .map(String::as_str)
-            .filter(|_| hash.is_none());
+        let serial = q.ids.and_then(|i| i.serials.first()).map(String::as_str);
         let known = q
             .ext_ids
             .iter()
@@ -968,23 +965,20 @@ impl<'a> ScreenScraperSource<'a> {
             }
         };
         if let Some(h) = hash {
-            let found = self.game_by_hash(sid, q.file_name, h)?;
-            if let Some(g) = &found {
-                remember(g);
+            if let Some(g) = self.game_by_hash(sid, q.file_name, h)? {
+                remember(&g);
+                return Ok(Some(exact(g)));
             }
-            return Ok(found.map(exact));
         }
-        // What follows may have no answer, and those have a limit of their
-        // own.
-        if self.careful() {
-            return Ok(None);
-        }
-        if let Some(s) = serial {
+        if let Some(s) = serial.filter(|_| hash.is_none() || q.canonical.is_some()) {
             let is_dir = q.rom_path.is_some_and(std::path::Path::is_dir);
             if let Some(g) = self.game_by_serial(sid, q.file_name, is_dir, s)? {
                 remember(&g);
                 return Ok(Some(exact(g)));
             }
+        }
+        if hash.is_some() {
+            return Ok(None);
         }
         let mut params = vec![("systemeid", sid.to_string())];
         if !q.by_name {
@@ -999,7 +993,8 @@ impl<'a> ScreenScraperSource<'a> {
             return Ok(None);
         }
         params.push(("recherche", title));
-        let found = self.lookup("jeuRecherche.php", &params, &wanted.key, |v| {
+        let key = &wanted.key;
+        let found = self.unsure("jeuRecherche.php", &params, key, |v| {
             v["response"]
                 .get("jeux")
                 .and_then(Value::as_array)
@@ -1021,7 +1016,7 @@ impl<'a> ScreenScraperSource<'a> {
         let Some(id) = valid_gameid(gameid) else {
             return Ok(None);
         };
-        self.exact_game(sid, &id_params(sid, id))
+        self.exact_game(sid, &id_params(sid, id), true)
     }
 
     /// The game whose serial is `serial`. The server may match across
@@ -1038,17 +1033,21 @@ impl<'a> ScreenScraperSource<'a> {
         };
         let mut params = vec![("systemeid", sid.to_string())];
         params.extend(s);
-        self.exact_game(sid, &params)
+        self.exact_game(sid, &params, false)
     }
 
     fn exact_game(
         &self,
         sid: u32,
         params: &[(&str, String)],
+        sure: bool,
     ) -> Result<Option<SsGame>, SourceError> {
-        let game = self.lookup("jeuInfos.php", params, "", |v| {
-            v["response"].get("jeu").and_then(parse_game)
-        })?;
+        let pick = |v: &Value| v["response"].get("jeu").and_then(parse_game);
+        let game = if sure {
+            self.lookup("jeuInfos.php", params, "", pick)?
+        } else {
+            self.unsure("jeuInfos.php", params, "", pick)?
+        };
         Ok(game.filter(|g| g.system == Some(sid)))
     }
 
@@ -1108,6 +1107,25 @@ impl<'a> ScreenScraperSource<'a> {
             self.cfg.base,
             Self::query(params)
         )
+    }
+
+    /// [`lookup`](Self::lookup) for a question that may have no answer.
+    /// Those have a daily limit of their own: near it nothing is sent, and
+    /// the error says so instead of «no such game».
+    fn unsure(
+        &self,
+        endpoint: &str,
+        params: &[(&str, String)],
+        wanted: &str,
+        pick: impl Fn(&Value) -> Option<SsGame>,
+    ) -> Result<Option<SsGame>, SourceError> {
+        if self.careful() {
+            let key = self.question(endpoint, params, wanted);
+            return self.cached(&key).ok_or_else(|| SourceError::NotAsked {
+                source: SOURCE_ID.into(),
+            });
+        }
+        self.lookup(endpoint, params, wanted, pick)
     }
 
     fn lookup(

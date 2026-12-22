@@ -1,7 +1,7 @@
 mod common;
 
 use std::fs;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use coverly_core::art::resolve_art;
 use coverly_core::cache::Cache;
@@ -936,4 +936,56 @@ fn volume_lost_set_mid_run_stops_after_current_item() {
     let attempted = wanted.len() - r.resumable_items().len();
     assert_eq!(attempted, 1, "{r:?}");
     assert_eq!(r.resumable_items(), wanted[1..].to_vec());
+}
+
+/// Cancels the job while its first image is on its way.
+struct CancelOnFetch<'a> {
+    inner: LibretroSource<'a>,
+    cancel: &'a AtomicBool,
+}
+
+impl ArtSource for CancelOnFetch<'_> {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+    fn candidates(&self, q: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {
+        self.inner.candidates(q)
+    }
+    fn has_name(&self, s: &System, m: Media, n: &str) -> Result<bool, SourceError> {
+        self.inner.has_name(s, m, n)
+    }
+    fn fetch(&self, c: &Candidate) -> Result<Vec<u8>, SourceError> {
+        let bytes = self.inner.fetch(c);
+        self.cancel.store(true, Ordering::SeqCst);
+        bytes
+    }
+}
+
+#[test]
+fn an_image_that_arrives_after_the_cancel_is_not_written() {
+    let w = world();
+    let p = plan(&w);
+    let cancel = AtomicBool::new(false);
+    let src = CancelOnFetch {
+        inner: libretro(&w),
+        cancel: &cancel,
+    };
+    let store = ArtStore::new(w.cache_dir.path(), &w.cache);
+    let r = apply_plan(
+        &p,
+        &common::profile("anbernic-stock"),
+        &[&src],
+        &store,
+        w.data.path(),
+        &ApplyOptions {
+            concurrency: 1,
+            ..ApplyOptions::default()
+        },
+        &NoProgress,
+        &cancel,
+    )
+    .unwrap();
+    assert!(r.cancelled);
+    assert_eq!((r.filled, r.replaced, r.failed), (0, 0, 0), "{r:?}");
+    assert!(!w.lib.path().join("ROMS/GBA/Imgs").exists());
 }

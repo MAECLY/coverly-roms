@@ -29,7 +29,7 @@ use crate::time::now_unix;
 
 /// Source id, in settings and notes.
 pub const ID: &str = "wikidata";
-const NS: &str = "wikidata-1";
+const NS: &str = "wikidata-2";
 /// How long an answer is kept, «nothing» included.
 pub const TTL_SECS: i64 = 30 * 24 * 60 * 60;
 /// Most ids in one search, and the longest search the server takes (300).
@@ -41,6 +41,9 @@ const SPARQL_IDS: usize = 100;
 /// Items per `wbgetentities`: one well-known game alone is 240 KB.
 const ENTITIES: usize = 10;
 const LABELS: usize = 50;
+/// The titles asked for: the languages the app speaks, so an answer kept
+/// for one of them also serves the other.
+const LANGS: &str = "es|en";
 const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_WAIT: Duration = Duration::from_secs(60);
 /// Tries of one request the server puts off with `maxlag`.
@@ -70,7 +73,8 @@ pub struct WikidataConfig {
     pub ttl_secs: i64,
     /// Between two requests.
     pub min_interval: Duration,
-    /// The language of titles, before English.
+    /// The language of titles, before English. An answer is kept with the
+    /// titles of every language of the app ([`LANGS`]), whichever asked.
     pub ui_lang: String,
 }
 
@@ -178,6 +182,15 @@ impl WikidataGame {
     }
 }
 
+/// What [`WikidataSource::find_many`] found.
+#[derive(Debug, Default)]
+pub struct WikidataFound {
+    /// By the id as asked.
+    pub games: BTreeMap<String, WikidataGame>,
+    /// Why the rest was not asked; `games` holds what was known by then.
+    pub failed: Option<SourceError>,
+}
+
 pub struct WikidataSource<'a> {
     http: &'a dyn Http,
     cache: &'a Cache,
@@ -205,15 +218,16 @@ impl<'a> WikidataSource<'a> {
 
     /// The game behind one id.
     pub fn find(&self, ask: &WikidataAsk) -> Result<Option<WikidataGame>, SourceError> {
-        Ok(self.find_many(std::slice::from_ref(ask))?.remove(&ask.id))
+        let mut found = self.find_many(std::slice::from_ref(ask));
+        match found.failed {
+            Some(e) => Err(e),
+            None => Ok(found.games.remove(&ask.id)),
+        }
     }
 
-    /// The games behind many ids, by the id as asked. An id nobody has, or
-    /// that two items share, is absent. Answers are kept [`TTL_SECS`].
-    pub fn find_many(
-        &self,
-        asks: &[WikidataAsk],
-    ) -> Result<BTreeMap<String, WikidataGame>, SourceError> {
+    /// The games behind many ids. An id nobody has, or that two items
+    /// share, is absent. Answers are kept [`TTL_SECS`].
+    pub fn find_many(&self, asks: &[WikidataAsk]) -> WikidataFound {
         // By (properties, id in Wikidata's form): what this run needs.
         let mut found: BTreeMap<(&'static str, String), Option<WikidataGame>> = BTreeMap::new();
         let mut waiting: BTreeMap<&'static str, (&'static [&'static str], BTreeSet<String>)> =
@@ -239,12 +253,20 @@ impl<'a> WikidataSource<'a> {
                 }
             }
         }
-        for (first, (props, ids)) in waiting {
+        let mut failed = None;
+        'asking: for (first, (props, ids)) in waiting {
             let ids: Vec<String> = ids.into_iter().collect();
             // A group at a time, each kept as soon as it is known: a stop
             // half way loses nothing.
             for group in ids.chunks(SPARQL_IDS) {
-                let games = self.ask(props, group, ids.len() >= SPARQL_FROM)?;
+                let games = match self.ask(props, group, ids.len() >= SPARQL_FROM) {
+                    Ok(g) => g,
+                    // What is already known still serves.
+                    Err(e) => {
+                        failed = Some(e);
+                        break 'asking;
+                    }
+                };
                 for id in group {
                     let game = games.get(id).cloned();
                     let _ = self.cache.put_json(NS, &cache_key(props, id), &game, None);
@@ -252,14 +274,15 @@ impl<'a> WikidataSource<'a> {
                 }
             }
         }
-        Ok(asks
+        let games = asks
             .iter()
             .filter_map(|a| {
                 let (props, id) = a.key()?;
                 let game = found.get(&(props[0], id))?.clone()?;
                 Some((a.id.clone(), game))
             })
-            .collect())
+            .collect();
+        WikidataFound { games, failed }
     }
 
     /// The items of `ids`, by id.
@@ -343,27 +366,26 @@ impl<'a> WikidataSource<'a> {
     }
 
     fn entities(&self, qids: &[String], props: &str) -> Result<Value, SourceError> {
-        let langs = match self.cfg.ui_lang.as_str() {
-            "en" => "en".to_string(),
-            other => format!("{other}|en"),
-        };
         self.api(&[
             ("action", "wbgetentities"),
             ("ids", &qids.join("|")),
             ("props", props),
-            ("languages", &langs),
+            ("languages", LANGS),
         ])
     }
 
     fn sparql(&self, props: &[&str], ids: &[String]) -> Result<Vec<String>, SourceError> {
         // Every id passed `WikidataAsk::key`: no quote can close the string.
         let values: String = ids.iter().map(|i| format!("\"{i}\" ")).collect();
+        // Every statement not withdrawn, like the search: `wdt:` would see
+        // only the preferred edition of a game with several.
         let any: Vec<String> = props
             .iter()
-            .map(|p| format!("{{ ?item wdt:{p} ?id }}"))
+            .map(|p| format!("{{ ?item p:{p} ?s . ?s ps:{p} ?id }}"))
             .collect();
         let query = format!(
-            "SELECT DISTINCT ?item WHERE {{ VALUES ?id {{ {values}}} {} }}",
+            "SELECT DISTINCT ?item WHERE {{ VALUES ?id {{ {values}}} {} \
+             MINUS {{ ?s wikibase:rank wikibase:DeprecatedRank }} }}",
             any.join(" UNION ")
         );
         let url = format!("{}?format=json&query={}", self.cfg.sparql, enc(&query));
@@ -415,6 +437,8 @@ impl<'a> WikidataSource<'a> {
         if self.stopped.load(Ordering::SeqCst) {
             return Err(self.resting());
         }
+        // Without the question: it lists the ids of the person's games.
+        let public = url.split('?').next().unwrap_or_default().to_string();
         let resp = {
             let _turn = self.limiter.acquire();
             self.http.get(
@@ -428,14 +452,24 @@ impl<'a> WikidataSource<'a> {
             Ok(r) if (200..300).contains(&r.status) => Ok(r),
             Ok(r) => Err(NetError::Status {
                 status: r.status,
-                url: url.split('?').next().unwrap_or_default().to_string(),
+                url: public,
             }
             .into()),
             Err(e) => {
                 if matches!(e, NetError::RateLimited { .. }) {
                     self.stopped.store(true, Ordering::SeqCst);
                 }
-                Err(e.into())
+                Err(match e {
+                    NetError::Status { status, .. } => NetError::Status {
+                        status,
+                        url: public,
+                    },
+                    NetError::Offline(m) => NetError::Offline(m.replace(url, &public)),
+                    NetError::Invalid(m) => NetError::Invalid(m.replace(url, &public)),
+                    NetError::Insecure(_) => NetError::Insecure(public),
+                    other => other,
+                }
+                .into())
             }
         }
     }
@@ -510,44 +544,50 @@ fn labels_of(entity: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The values of property `p` stated with `rank`.
+fn ranked<'v>(entity: &'v Value, p: &str, rank: &str) -> Vec<&'v Value> {
+    entity["claims"][p]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(64)
+        .filter(|c| c["rank"].as_str() == Some(rank))
+        .filter_map(|c| c["mainsnak"]["datavalue"].get("value"))
+        .collect()
+}
+
 /// The values of property `p`: the preferred ones when there are any, else
 /// every one not withdrawn.
 fn values<'v>(entity: &'v Value, p: &str) -> Vec<&'v Value> {
-    let all = || {
-        entity["claims"][p]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .take(64)
-    };
-    let of = |rank: &str| -> Vec<&'v Value> {
-        all()
-            .filter(|c| c["rank"].as_str() == Some(rank))
-            .filter_map(|c| c["mainsnak"]["datavalue"].get("value"))
-            .collect()
-    };
-    let best = of("preferred");
+    let best = ranked(entity, p, "preferred");
     if best.is_empty() {
-        of("normal")
+        ranked(entity, p, "normal")
     } else {
         best
     }
 }
 
+/// Every value of property `p` not withdrawn: a game has one store id per
+/// edition or region, and any of them may be the one asked.
+fn every_value<'v>(entity: &'v Value, p: &str) -> Vec<&'v Value> {
+    let mut all = ranked(entity, p, "preferred");
+    all.extend(ranked(entity, p, "normal"));
+    all
+}
+
 fn parse_item(qid: &str, entity: &Value) -> Option<Item> {
     entity.get("claims")?;
-    let mut claims = BTreeMap::new();
-    for p in SWITCH
-        .iter()
-        .chain(PLAYSTATION)
-        .chain(&["P12561", "P1733", "P5885", "P5794"])
-    {
-        // A game has one store id per edition: every rank counts for them.
-        let v: Vec<String> = values(entity, p)
-            .into_iter()
+    let text = |v: Vec<&Value>| -> Vec<String> {
+        v.into_iter()
             .filter_map(|v| clean_text(v.as_str()?, 100))
-            .collect();
-        claims.insert(p.to_string(), v);
+            .collect()
+    };
+    let mut claims = BTreeMap::new();
+    for p in SWITCH.iter().chain(PLAYSTATION) {
+        claims.insert(p.to_string(), text(every_value(entity, p)));
+    }
+    for p in ["P12561", "P1733", "P5885", "P5794"] {
+        claims.insert(p.to_string(), text(values(entity, p)));
     }
     let companies = |p: &str| -> Vec<String> {
         values(entity, p)

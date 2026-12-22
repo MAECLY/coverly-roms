@@ -749,8 +749,9 @@ impl Ctx<'_, '_> {
             let asked = small.as_ref().unwrap_or(c);
             let (bytes, cached) = match original.or_else(|| self.store.get(&asked.url)) {
                 Some(b) => (b, true),
-                None => match src.fetch(asked) {
+                None => match src.fetch_unless(asked, &|| self.halted()) {
                     Ok(b) => (b, false),
+                    Err(SourceError::Stopped) => return ItemStatus::NotAttempted,
                     Err(SourceError::Net(e)) if e.pauses() => {
                         self.pause(e.to_string(), e.pause_kind().unwrap_or(PauseKind::Offline));
                         return ItemStatus::NotAttempted;
@@ -783,6 +784,11 @@ impl Ctx<'_, '_> {
                 // Only images that decode are kept: an error page served
                 // with a 200 is downloaded again next time.
                 let _ = self.store.put(&asked.url, &bytes);
+            }
+            if self.halted() {
+                // Stopped while it was downloading: kept for next time, and
+                // nothing is written after a cancel.
+                return ItemStatus::NotAttempted;
             }
             let status = self.write(item, c, &img.bytes);
             if matches!(

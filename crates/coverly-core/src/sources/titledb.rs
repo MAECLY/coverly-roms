@@ -54,6 +54,10 @@ impl<'a> TitledbSource<'a> {
 }
 
 impl ArtSource for TitledbSource<'_> {
+    fn is_local(&self) -> bool {
+        true
+    }
+
     fn id(&self) -> &str {
         ID
     }

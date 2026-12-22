@@ -227,7 +227,8 @@ fn ps3_dlc_and_odd_ids_are_never_sent() {
         ask("switch", "01007EF00011E00Z", TitleKind::Base),
         ask("snes", "ABCD", TitleKind::Base),
     ];
-    assert!(f.source().find_many(&asks).unwrap().is_empty());
+    let found = f.source().find_many(&asks);
+    assert!(found.games.is_empty() && found.failed.is_none());
     assert!(f.asked().is_empty());
 }
 
@@ -247,7 +248,7 @@ fn many(n: usize) -> Vec<WikidataAsk> {
 fn few_ids_are_searched_together() {
     let f = Fx::new();
     f.serve(&[], "{}");
-    f.source().find_many(&many(20)).unwrap();
+    assert!(f.source().find_many(&many(20)).failed.is_none());
     let asked = f.asked();
     assert_eq!(asked.len(), 2, "{asked:?}");
     assert_eq!(
@@ -266,7 +267,8 @@ fn many_ids_use_sparql_in_batches_of_100() {
         "/sparql?",
         MockResponse::ok(r#"{"results":{"bindings":[]}}"#.to_string()),
     );
-    f.source().find_many(&many(SPARQL_FROM + 200)).unwrap();
+    let found = f.source().find_many(&many(SPARQL_FROM + 200));
+    assert!(found.failed.is_none());
     let asked = f.asked();
     assert_eq!(asked.len(), 3);
     assert!(asked.iter().all(|a| a.starts_with("/sparql?format=json")));
@@ -461,4 +463,75 @@ fn a_fill_asks_steamgriddb_by_the_bridged_id() {
             .any(|a| a.starts_with("/sgdb/grids/game/35744")),
         "{asked:?}"
     );
+}
+
+#[test]
+fn an_answer_serves_both_languages_of_the_app() {
+    let f = Fx::new();
+    let mut v: serde_json::Value = serde_json::from_str(&fixture("entity_Q17185964.json")).unwrap();
+    v["entities"]["Q17185964"]["labels"]["es"] =
+        serde_json::json!({ "language": "es", "value": "Un título" });
+    f.serve(&["Q17185964"], &v.to_string());
+    let q = ask("switch", ZELDA, TitleKind::Base);
+    // Asked first by a fill, which has no language.
+    f.source().find(&q).unwrap().unwrap();
+    assert!(f.asked().iter().any(|p| p.contains("languages=es|en")));
+    let before = f.asked().len();
+    let g = f.source().find(&q).unwrap().unwrap();
+    assert_eq!(f.asked().len(), before);
+    let title = |lang: &str| {
+        let rows = g.rows(lang, 7);
+        let row = rows.iter().find(|r| r.field == FieldId::Title).unwrap();
+        row.value.clone()
+    };
+    assert_eq!(
+        title("es"),
+        Some(FieldValue::Text {
+            text: "Un título".into()
+        })
+    );
+    assert_ne!(title("en"), title("es"));
+}
+
+#[test]
+fn an_edition_that_is_not_the_preferred_one_is_found_too() {
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fixture("entity_Q108804165.json")).unwrap();
+    let id = |value: &str, rank: &str| {
+        serde_json::json!({
+            "rank": rank,
+            "mainsnak": { "datavalue": { "value": value, "type": "string" } }
+        })
+    };
+    v["entities"]["Q108804165"]["claims"]["P5944"] = serde_json::json!([
+        id("UP0000-CUSA00002_00-0000000000000000", "preferred"),
+        id("UP0000-CUSA00001_00-0000000000000000", "normal"),
+        id("UP0000-CUSA00003_00-0000000000000000", "deprecated"),
+    ]);
+    for (n, found) in [(1, true), (2, true), (3, false)] {
+        let f = Fx::new();
+        f.serve(&["Q108804165"], &v.to_string());
+        let q = ask(
+            "ps4",
+            &format!("UP0000-CUSA0000{n}_00-0000000000000000"),
+            TitleKind::Base,
+        );
+        assert_eq!(f.source().find(&q).unwrap().is_some(), found, "{n}");
+    }
+}
+
+#[test]
+fn a_failure_keeps_what_was_known_and_never_shows_the_ids_asked() {
+    let f = Fx::new();
+    f.serve(&["Q17185964"], &fixture("entity_Q17185964.json"));
+    let zelda = ask("switch", ZELDA, TitleKind::Base);
+    f.source().find(&zelda).unwrap().unwrap();
+    f.server.mock_prefix("/sparql?", MockResponse::status(503));
+    let mut asks = many(SPARQL_FROM + 1);
+    asks.push(zelda.clone());
+    let found = f.source().find_many(&asks);
+    assert_eq!(found.games.keys().collect::<Vec<_>>(), [ZELDA]);
+    let said = found.failed.unwrap().to_string();
+    assert!(said.contains("503") && said.contains("/sparql"), "{said}");
+    assert!(!said.contains('?') && !said.contains("0100"), "{said}");
 }

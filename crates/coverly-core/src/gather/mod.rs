@@ -216,6 +216,8 @@ pub fn gather(
     let mut warned = BTreeSet::new();
     // Sources that refused the run (key, account, quota): source id → why.
     let mut skipped: BTreeMap<String, String> = BTreeMap::new();
+    // Games a source did not ask about, to spare its daily limit.
+    let mut held: BTreeMap<String, usize> = BTreeMap::new();
     let total = targets.len();
     progress.event(ProgressEvent::Started {
         phase: Phase::Gather,
@@ -258,6 +260,7 @@ pub fn gather(
             errors: BTreeMap::new(),
         };
         let mut paused = None;
+        let mut held_here: BTreeSet<String> = BTreeSet::new();
         'media: for &media in &t.media {
             let mut all = Vec::new();
             let mut errors: Vec<String> = Vec::new();
@@ -294,7 +297,12 @@ pub fn gather(
                         }
                         skipped.insert(src.id().to_string(), w);
                     }
-                    Err(e) => errors.push(e.to_string()),
+                    Err(e) => {
+                        if matches!(e, SourceError::NotAsked { .. }) {
+                            held_here.insert(src.id().to_string());
+                        }
+                        errors.push(e.to_string());
+                    }
                 }
             }
             if !errors.is_empty() {
@@ -302,6 +310,9 @@ pub fn gather(
             }
             merge_candidates(&mut all, opts.consensus);
             item.candidates.insert(media, all);
+        }
+        for source in held_here {
+            *held.entry(source).or_default() += 1;
         }
         // A paused item keeps what was gathered before the pause; the media
         // not searched to the end say so, so they never read as "no art".
@@ -318,6 +329,15 @@ pub fn gather(
             out.pause_kind = kind;
             break;
         }
+    }
+    for (source, n) in held {
+        let games = if n == 1 { "game" } else { "games" };
+        let w = format!(
+            "{source}: near today's limit of unanswered questions; {n} {games} not searched. \
+             Run it again tomorrow"
+        );
+        progress.event(ProgressEvent::Warning(w.clone()));
+        out.warnings.push(w);
     }
     progress.event(ProgressEvent::Finished {
         phase: Phase::Gather,
@@ -364,7 +384,8 @@ pub fn merge_candidates(all: &mut Vec<Candidate>, consensus: bool) {
 }
 
 /// The candidates of one source for one ROM and media: from the cache when
-/// fresh, else asked and stored. The flag says whether the source was asked.
+/// fresh, else asked and stored. The flag says whether the source was asked
+/// (one that answers from this computer never is).
 fn source_candidates(
     src: &dyn ArtSource,
     system: &System,
@@ -383,9 +404,9 @@ fn source_candidates(
         &t.rom.path,
         opts,
     );
-    // The embedded source reads the ROM itself (its path, not its name,
-    // decides), and costs a few local reads: never cached by name.
-    let cacheable = src.id() != crate::sources::embedded::ID;
+    // A local answer costs a few reads and changes with the file or the
+    // list it comes from: never cached.
+    let cacheable = !src.is_local();
     if cacheable && !opts.refresh {
         // An unreadable cached value is a miss.
         if let Ok(Some(s)) = cache.get_json::<Vec<Candidate>>(NS, &key) {
@@ -426,7 +447,7 @@ fn source_candidates(
     if cacheable {
         let _ = cache.put_json(NS, &key, &found, None);
     }
-    Ok((found, true))
+    Ok((found, cacheable))
 }
 
 /// Every option that changes the candidate list or its fields is part of

@@ -936,7 +936,13 @@ fn near_the_error_limit_only_exact_questions_are_sent() {
             (q.errors_today, q.max_errors_per_day),
             (Some(used), Some(2000))
         );
-        assert_eq!(title_search(&src).unwrap(), 0);
+        match title_search(&src) {
+            Ok(n) => assert_eq!((n, searches), (0, 1)),
+            Err(e) => {
+                assert!(matches!(e, SourceError::NotAsked { .. }), "{e}");
+                assert_eq!(searches, 0);
+            }
+        }
         assert_eq!(w.server.requests().len(), 1 + searches, "{used}");
     }
 }

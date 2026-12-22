@@ -216,6 +216,14 @@ pub enum SourceError {
         source: String,
         status: u16,
     },
+    /// The question was not asked, to keep what is left of a daily limit
+    /// for the ones sure to be answered. Says nothing about the game:
+    /// never kept as «no art».
+    NotAsked {
+        source: String,
+    },
+    /// The job was cancelled or paused while the source waited its turn.
+    Stopped,
 }
 
 impl std::fmt::Display for SourceError {
@@ -249,6 +257,11 @@ impl std::fmt::Display for SourceError {
                     "{source} daily quota used up (HTTP {status}); skipped for this run"
                 )
             }
+            SourceError::NotAsked { source } => write!(
+                f,
+                "{source}: not searched, near today's limit of unanswered questions"
+            ),
+            SourceError::Stopped => f.write_str("stopped"),
         }
     }
 }
@@ -386,6 +399,21 @@ pub trait ArtSource: Send + Sync {
     fn has_name(&self, system: &System, media: Media, name: &str) -> Result<bool, SourceError>;
     /// The image bytes of `c` (raw; the caller decodes and re-encodes them).
     fn fetch(&self, c: &Candidate) -> Result<Vec<u8>, SourceError>;
+    /// [`fetch`](Self::fetch) for a job: a source that waits long between
+    /// two requests gives up ([`SourceError::Stopped`]) when `stop` says so.
+    fn fetch_unless(
+        &self,
+        c: &Candidate,
+        _stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, SourceError> {
+        self.fetch(c)
+    }
+    /// Its candidates come from this computer (the game's own file, a list
+    /// already downloaded) and cost no request: never cached, since they
+    /// change with that file or list.
+    fn is_local(&self) -> bool {
+        false
+    }
 }
 
 /// Orders candidates: strongest kind, then score, then name (deterministic).
