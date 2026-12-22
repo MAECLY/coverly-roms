@@ -1269,10 +1269,11 @@ impl LibraryDb {
         // Old path to new path, size and time.
         let mut places: HashMap<String, (FileRow, String, i64, i64)> = HashMap::new();
         for row in file_rows(&tx, game)? {
+            let own = unparked(game, &row.rel);
             let rel = if row.root == to.root && to.root != from.root {
-                row.rel.clone()
+                own.to_string()
             } else {
-                rename.apply(&row.rel)
+                rename.apply(own)
             };
             let other: Option<(i64, String, i64)> = tx
                 .query_row(
@@ -1289,7 +1290,7 @@ impl LibraryDb {
                 if !came {
                     continue;
                 }
-                if first_seen >= how.since {
+                if first_seen >= how.since && !is_moving(&tx, &owner)? {
                     tx.execute("DELETE FROM files WHERE id = ?1", [file])?;
                 } else {
                     tx.execute(
@@ -1448,10 +1449,30 @@ const KEPT_WITH_A_GAME: [&str; 9] = [
 /// Where the row of a game that lost its place to another one goes.
 const PARKED: &str = ".coverly-replaced";
 
+/// `rel` without the place it was put aside at, when it is one of `game`'s.
+fn unparked<'r>(game: &str, rel: &'r str) -> &'r str {
+    rel.strip_prefix(PARKED)
+        .and_then(|r| r.strip_prefix('/')?.strip_prefix(game))
+        .and_then(|r| r.strip_prefix('/'))
+        .unwrap_or(rel)
+}
+
+/// A move of `game` waits to be settled: its row is that game's, whatever
+/// it looks like.
+fn is_moving(tx: &rusqlite::Connection, game: &str) -> Result<bool, LibraryDbError> {
+    Ok(tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM import_games g JOIN imports i ON i.id = g.import_id
+                        WHERE g.game_id = ?1 AND i.settled = 0)",
+        [game],
+        |r| r.get(0),
+    )?)
+}
+
 /// Makes room for a game at `to`: a row first seen since it came is the
 /// same game, read early by a scan, and what was said about it since stays
 /// with the game (its own data wins); an older one is another game, no
-/// longer there, which is parked aside and keeps its data (S18).
+/// longer there, which is parked aside and keeps its data (S18), and so is
+/// one that a move of its own has yet to place.
 fn clear_place(
     tx: &rusqlite::Connection,
     game: &str,
@@ -1477,7 +1498,8 @@ fn clear_place(
         }
         Ok(true)
     };
-    if first_seen >= how.since || (how.same && nothing_said()?) {
+    let same_game = first_seen >= how.since || (how.same && nothing_said()?);
+    if same_game && !is_moving(tx, &other)? {
         for table in KEPT_WITH_A_GAME {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET game_id = ?1 WHERE game_id = ?2"),
@@ -1612,7 +1634,9 @@ fn settle_pending(
         let Some((root, rel, missing)) = row else {
             continue;
         };
-        let is_at = |side: &Side| root == side.root && rel == side.rel;
+        // A game that lost its place to another one is still of that side.
+        let parked = rel == format!("{PARKED}/{}", p.game);
+        let is_at = |side: &Side| root == side.root && (parked || rel == side.rel);
         // It moved on, or was renamed, since: this move has no say, unless
         // the one that has it is waiting for a disk.
         if !is_at(&ends.from) && !is_at(&ends.to) {
@@ -1651,6 +1675,12 @@ fn settle_pending(
             }
         };
         let (from, to) = (&ends.from, &ends.to);
+        // Another game has the place of this one: only a move that says
+        // that this one is there takes it back.
+        let known = returned.is_some() || (to_dest && (away || trace.arrived(&p.from_rel)));
+        if parked && !onward && !known {
+            continue;
+        }
         // What is at the old place of a game that left is not the game.
         if !to_dest && returned.is_none() && !is_at(from) {
             continue;
@@ -1665,7 +1695,7 @@ fn settle_pending(
         } else {
             gone
         };
-        if is_at(gone) || missing || (!away && to_dest && coarser_times(db, p, to)?) {
+        if is_at(gone) || parked || missing || (!away && to_dest && coarser_times(db, p, to)?) {
             if in_batch == 0 {
                 db.conn.execute_batch("BEGIN IMMEDIATE")?;
             }
@@ -1853,8 +1883,9 @@ fn whereabouts(
             here(true)
         });
     }
-    // Its own line is enough: the rest of the game may be on its way.
-    let arrived = (done || trace.names(&p.from_rel)) && trace.arrived(&p.from_rel);
+    // Its own line is enough: the rest of the game may be on its way. A
+    // folder whose files go one by one is there when they all are.
+    let arrived = (done || trace.names(&p.unit_from)) && trace.arrived(&p.from_rel);
     Ok(match (at_source, is_there(&join(&to.path, &to.unit))) {
         (false, false) if done => Found::Lost {
             at_dest: true,
@@ -1876,6 +1907,7 @@ fn whereabouts(
         (true, true) if undone => Found::Nowhere,
         (true, true) => here(
             done && bytes_at(db, p, from, to)? == p.size
+                && trace.has_its_bytes(&p.from_rel)
                 && !(trace.unsure(&p.from_rel) && db.has_other_game(&to.root, &to.rel, &p.game)?),
         ),
     })
@@ -1934,15 +1966,20 @@ fn follow(
     let mut at = left_at.to_vec();
     while let Some(place) = at.pop() {
         for q in all.iter().rev() {
-            // An undo takes a game from the destination of its move.
-            let undone = q.status == super::import::ImportStatus::Undone;
-            if seen.contains(q.import.as_str()) || side_of(q, undone) != place {
+            if seen.contains(q.import.as_str()) {
+                continue;
+            }
+            // An undo takes a game from the destination of its move. One
+            // that stopped may have taken this game and not the rest.
+            let trace = traces.of(q);
+            let undone = q.status == super::import::ImportStatus::Undone
+                || matches!(trace.game(&q.from_rel), Some(Back::Returned { .. }));
+            if side_of(q, undone) != place {
                 continue;
             }
             let Some(ends) = Ends::of(q, places).filter(|e| e.from_online) else {
                 continue;
             };
-            let trace = traces.of(q);
             let went = match whereabouts(db, q, &ends, &trace)? {
                 Found::Here { at_dest, returned }
                     if at_dest != undone

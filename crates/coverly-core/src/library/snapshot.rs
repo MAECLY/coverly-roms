@@ -526,9 +526,21 @@ pub fn sync(
                 .push(i);
         }
     }
+    // Where these are is for their move to say, from what it recorded: a
+    // game that only looks the same is another one.
+    let moving: HashSet<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT g.game_id FROM import_games g JOIN imports i ON i.id = g.import_id
+             WHERE i.settled = 0",
+        )?;
+        let ids = stmt.query_map([], |r| r.get(0))?;
+        ids.collect::<rusqlite::Result<_>>()?
+    };
     let free = |i: usize, own: &str, seen: &HashSet<usize>| {
         let path = rows[i].rel_path.as_str();
-        !seen.contains(&i) && (path == own || !scanned_paths.contains(path))
+        !seen.contains(&i)
+            && !moving.contains(&rows[i].id)
+            && (path == own || !scanned_paths.contains(path))
     };
     let mut matched: Vec<Option<usize>> = Vec::with_capacity(scanned.games.len());
     for game in &scanned.games {
@@ -565,6 +577,7 @@ pub fn sync(
         let mut free_rows: HashMap<(String, u64, i64), Vec<usize>> = HashMap::new();
         for (i, r) in rows.iter().enumerate() {
             if seen.contains(&i)
+                || moving.contains(&r.id)
                 || scanned_paths.contains(r.rel_path.as_str())
                 || scanned.under_unread(&r.rel_path)
             {
