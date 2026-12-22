@@ -100,7 +100,7 @@ enum LibraryCommand {
     #[command(subcommand)]
     Play(crate::library_play::PlayCommand),
     /// Check the games against the DATs (read-only on the locations) and,
-    /// with --ra, compute their RetroAchievements hashes.
+    /// with --ra, look up their RetroAchievements.
     Check(crate::library_check::CheckArgs),
 }
 

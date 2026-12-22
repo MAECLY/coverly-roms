@@ -40,10 +40,11 @@ pub(crate) struct CheckArgs {
     /// Only the games of this location.
     #[arg(long, value_name = "LOCATION_ID")]
     location: Option<String>,
-    /// Skip the integrity check (with --ra: only the hashes).
+    /// Skip the integrity check (with --ra: only the achievements).
     #[arg(long)]
     no_integrity: bool,
-    /// Also compute the RetroAchievements hashes (needs an account).
+    /// Also hash the games for RetroAchievements and read your progress
+    /// (needs an account).
     #[arg(long)]
     ra: bool,
     /// Cached DATs and RetroAchievements answers only: no request.
