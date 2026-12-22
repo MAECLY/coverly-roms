@@ -87,6 +87,36 @@ The library lives on several disks. Today a person sees a list of folders with a
 - **S28.** A demo with a licence file inside is never set aside; the list names the file.
 - **S30.** Two paths that are the same file (a link, or a folder seen through two locations) are never a duplicate.
 
+### Changed after the independent check
+
+PR #82 was checked again by someone else, and some of S16–S20 and S30 did not hold.
+
+- **S17 (undo).** The disk alone does not decide after an undo: another dump of the same name, size and time may have the old place. The undo writes what it did with each file to `jobs/<job>.returned.jsonl` beside the journal (before a rename, after a copy back), and a game's row goes back only when that says its main file went back. With no such line the row stays. The journal format is unchanged.
+- **S17 (whole games).** When the old place of one file of a game is taken by another file, the whole game stays where the move left it and its files are listed as `skipped_occupied`. Pictures and texts in the old place do not count.
+- **S17 (crash inside one undo).** A log without an undone journal makes the next settle look at that move again, so a game that was already back gets its row back without a second undo.
+- **S17 (stopped move).** The destination is the game's only if the file there is the one the journal describes; another game that has the row there keeps it.
+- **S18.** Only a row first seen after the game came (or came back) is the same game read early. Any other row or file row in the way is parked under `.coverly-replaced/<id>` with its data, never deleted or merged. The covers and names chosen for the game that took the place stay with it.
+- **S19.** The default revisions are also copied for games whose rows an earlier, interrupted settle had already written.
+- **S20 (which disk).** The journal header names the disks of the job (`disks`: identity of the volume, and the inode of the folder). Undo and resume check them whether or not the library still has the location, or a library at all, and refuse with `disk-unconfirmed` when they cannot be confirmed; the way forward is the original disk, or moving the games back with «Mover a…». This covers moves, imports, set-aside files, duplicates, fills, extras and the folders of a new library.
+  - **Volumes without a system identity:** see the second check below.
+  - **Journals that name no disk:** allowed while the library has their locations and these are connected at that path, refused after. No released version (up to 0.5.2) has a library database or moves, so only development builds made them. Journals of a plain folder are not checked.
+  - **Copies:** the source of a copying import is not named, because the undo does not write there.
+- **S20 (group).** Undoing a group that stopped halfway goes on with what is left, with the id of any of its jobs.
+- **S30.** A system folder that is a link is the folder it leads to. One file with a name in two locations (hard link) is not a copy and frees nothing. Two paths on volumes without identity are told apart by making an empty file of one name in both folders, removed at once: if the second cannot be made, or nothing can be said, nothing is set aside or sent to the Trash (`may-be-same-file`).
+
+### Changed after the second check
+
+PR #82 was attacked twice more, on what an undo takes back and on which disk it does it.
+
+- **S17 (what did not happen).** A rename is journaled before it is made, so its line alone does not say that the file moved. The line keeps the number the file system gives the source (`ino`), and a rename that failed gets a `rolled-back` line with no `temp`. Undo and settle pass over a move that failed, that was never made, or whose copy lines say what happened. A file at the destination is the job's only if the journal says so.
+- **S17 (the only copy).** When the original could not be deleted after its copy and is gone by the time of the undo, the copy is moved back, never deleted. A copy an earlier try left is compared whole with its source before that source is deleted.
+- **S17 (several moves).** The row of a game follows every move of it in turn, whichever are undone and in whatever order. A move whose job the library did not get to write down is found by the import its journal names. A game with a move waiting for a disk waits for it.
+- **S20 (disks without identity).** The inode of the folder says nothing: FAT gives the first folder of every card the same one. The journal keeps up to 64 files of such a disk (path, size, time). It is the same disk when 80 % of those that no job has touched since are there (at least 3), or 80 % of the last scan's. What the job left there, when untouched, must also have the same bytes: a wrong one refuses. With fewer files, those bytes or the folder's number and creation date decide. A disk with no file, then and now, is accepted: there is nothing to mistake. Otherwise refused.
+- **S20 (the copies that stay).** A duplicates job names the disks of the copies that stay too (`disks.keepers`). They are checked before each location starts and before a resume, not for an undo.
+- **S20 (everywhere).** The undo in the extras panel and the undo of a fill ask for the disk like the others.
+- **S30 (links).** A copy and the one that stays are one file when any of their files leads to the same place, in one location as well as in two, or when they have a file in common by a hard link. A save, patch or picture that the copy that stays uses through a link stays. An undo puts files back in a folder that is a link inside the location.
+- **S30 (two cards).** On macOS, two FAT, exFAT or HFS+ volumes with different devices are two disks, however alike. On Linux and Windows two alike cards without identity are still reported as one file, and nothing moves.
+
 ## 5. Data model: schema v6 (additive)
 
 ```sql
@@ -240,6 +270,8 @@ Dry run by default. Exit codes as `library`: 2 usage, 3 not connected. `library 
 | Copied but source not removable | Row points to the destination; the leftover is reported and shows as a duplicate on the next scan. |
 | Two games in one folder | Both move; preview says so (S9). |
 | Undo with a disk away, or files changed at the destination | Existing refusals (`location-offline`, `skipped_modified`); settle keeps the row where the file is. |
+| Undo or resume with another disk at that path | `disk-unconfirmed`; nothing changes (S20). |
+| Undo when another game has the old place | That game keeps its row and its data; the moved one stays whole at the destination (S17). |
 | Cloned card (two volumes, one uuid) | `Ambiguous`: not a destination; `pick_root` first. |
 | Library with one location | No move target: «Añade otra ubicación para mover juegos». |
 

@@ -176,6 +176,10 @@ pub enum IpcError {
     /// A location whose folder takes no files.
     #[error("{label} cannot be written to")]
     LocationReadOnly { label: String },
+    /// Nothing says that the disk at `path` is the one a job used, so it
+    /// is not undone or resumed there (storage spec S20).
+    #[error("the disk at {path} may not be the one this job used")]
+    DiskUnconfirmed { path: String },
     /// A location that an import, a move or a paused one uses.
     #[error("an import or a move is using {label}")]
     LocationBusy { label: String },
@@ -424,6 +428,9 @@ impl From<coverly_core::library::LibraryDbError> for IpcError {
             L::LocationMatches { id, label } => IpcError::LocationMatches { id, label },
             L::LocationMoved { label, path } => IpcError::LocationMoved {
                 volume: label,
+                path: path.display().to_string(),
+            },
+            L::DiskUnconfirmed { path } => IpcError::DiskUnconfirmed {
                 path: path.display().to_string(),
             },
             L::LocationReadOnly { label } => IpcError::LocationReadOnly { label },

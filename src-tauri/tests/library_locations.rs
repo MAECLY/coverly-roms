@@ -604,6 +604,35 @@ fn undo_structure_keeps_folders_with_files() {
     assert!(st.library_home().unwrap().library.is_some());
 }
 
+/// The folder names of another disk at that path are not the ones it made.
+#[test]
+fn undo_structure_asks_for_its_own_disk() {
+    let f = Fx::new();
+    let card = f.base.join("Card");
+    fs::create_dir_all(&card).unwrap();
+    f.resolver.mount(&card, "uuid:CARD");
+    let st = f.state();
+    let made = st
+        .create_library_structure(
+            "Mi biblioteca",
+            "coverly-library",
+            &card.join("ROMs").display().to_string(),
+            &["snes".to_string()],
+        )
+        .unwrap();
+    fs::remove_dir_all(st.library_dir()).unwrap();
+    f.resolver.unmount(&card);
+    f.resolver.mount(&card, "uuid:OTHER");
+    let undone = st.undo_library_structure(&made.job);
+    assert!(
+        matches!(undone, Err(IpcError::DiskUnconfirmed { .. })),
+        "{undone:?}"
+    );
+    f.resolver.unmount(&card);
+    f.resolver.mount(&card, "uuid:CARD");
+    assert_eq!(st.undo_library_structure(&made.job).unwrap().removed, 1);
+}
+
 #[test]
 fn undo_structure_refuses_other_kinds() {
     let f = Fx::new();

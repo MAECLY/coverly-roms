@@ -39,7 +39,8 @@ pub use apply::{
 pub use companions::{ArtLeaves, GamelistEntry, SharedStay, Travel, TravelKind};
 pub use keeper::{DumpQuality, KeepReason};
 pub use locations::{
-    plan_dedupe_locations, set_aside_rels, split_by_location, DedupePart, PlanLocation,
+    keepers_elsewhere, plan_dedupe_locations, set_aside_rels, split_by_location, DedupePart,
+    PlanLocation,
 };
 pub use plan::{
     default_quarantine, group_units, plan_dedupe, regroup, set_keeper, skip_group, DedupeEnv,

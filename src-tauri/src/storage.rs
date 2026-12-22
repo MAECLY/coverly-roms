@@ -12,8 +12,8 @@ use coverly_core::art::choices::{ArtChoices, CHOICES_FILE};
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::library::moves::{
-    check_job_places, check_leg_places, check_place, plan_move, settle_moved_games, MoveLeg,
-    MoveRequest, MovedUnit, RefusedGame, SettledGame,
+    check_job_disks, check_leg_places, check_place, job_disks, plan_move, settle_moved_games,
+    MoveLeg, MoveRequest, MovedUnit, RefusedGame, SettledGame,
 };
 use coverly_core::library::reclaim::{reclaim_plans, set_aside_rels, suggest, ReclaimItem};
 use coverly_core::library::storage::{LocationRule, Misplaced, Problems, StorageView};
@@ -149,7 +149,7 @@ impl LibraryHandle {
     pub fn settle(&self, db: &mut LibraryDb) -> Result<(), LibraryDbError> {
         let choices_at = self.overrides_dir.join(CHOICES_FILE);
         let ids_at = self.overrides_dir.join(OVERRIDES_FILE);
-        let moved = {
+        let settled = {
             let _one = self
                 .choices_lock
                 .lock()
@@ -172,11 +172,15 @@ impl LibraryHandle {
             if ids != before.1 {
                 ids.save(&ids_at).map_err(io)?;
             }
-            settled.moved
+            settled
         };
-        if !moved.is_empty() {
-            log::info!("{} games changed location", moved.len());
-            self.follow_defaults(&db.roots(&*self.resolver)?, &moved);
+        if !settled.moved.is_empty() {
+            log::info!("{} games changed location", settled.moved.len());
+        }
+        // A run that stopped after it wrote some rows did not get here.
+        let followed: Vec<SettledGame> = settled.moved.into_iter().chain(settled.placed).collect();
+        if !followed.is_empty() {
+            self.follow_defaults(&db.roots(&*self.resolver)?, &followed);
         }
         Ok(())
     }
@@ -339,6 +343,11 @@ impl Group {
                 library_id: self.library_id.clone(),
                 root_id: self.legs[n].root_id().to_string(),
             }),
+            disks: job_disks(
+                &*self.lib.resolver,
+                &self.legs[n].plan().target_root,
+                matches!(self.legs[n], Leg::Move(_)).then_some(&*self.legs[n].plan().source_root),
+            ),
         }
     }
 
@@ -445,9 +454,9 @@ fn failed(out: &mut OrganizeReport, plan: &OrganizePlan, kind: ItemErrorKind, de
 /// Why a leg could not start, as its items tell it.
 fn not_begun(e: &LibraryDbError) -> ItemErrorKind {
     match e {
-        LibraryDbError::LocationOffline { .. } | LibraryDbError::LocationMoved { .. } => {
-            ItemErrorKind::VolumeGone
-        }
+        LibraryDbError::LocationOffline { .. }
+        | LibraryDbError::LocationMoved { .. }
+        | LibraryDbError::DiskUnconfirmed { .. } => ItemErrorKind::VolumeGone,
         LibraryDbError::LocationReadOnly { .. } => ItemErrorKind::WriteDenied,
         _ => ItemErrorKind::Io,
     }
@@ -811,14 +820,12 @@ impl AppState {
         })
     }
 
-    /// The locations job `job` wrote in or took from are connected, where
-    /// its journal says: a resume or an undo anywhere else would write to
+    /// The disks job `job` wrote in or took from are connected, where its
+    /// journal says, whether or not the library still has the locations: a resume or an undo anywhere else would write to
     /// another disk mounted there, or to a folder that is not a disk.
     pub(crate) fn check_job_places(&self, job: &JobSummary) -> Result<(), IpcError> {
-        let Ok(Some(db)) = self.open_library_db() else {
-            return Ok(());
-        };
-        Ok(check_job_places(&db, &*self.resolver(), job)?)
+        let db = self.open_library_db().ok().flatten();
+        Ok(check_job_disks(db.as_ref(), &*self.resolver(), job)?)
     }
 
     /// Drops the plans that read or write location `id`: its drive left,

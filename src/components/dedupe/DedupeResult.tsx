@@ -78,6 +78,8 @@ function statusText(
           return t('dedupe.skip.keeperChanged');
         case 'same-file':
           return t('dedupe.skip.sameFile');
+        case 'may-be-same-file':
+          return t('dedupe.skip.mayBeSameFile');
         case 'changed-since-plan':
           return t('dedupe.skip.changed');
         case 'source-missing':

@@ -32,6 +32,7 @@ use coverly_core::dedupe::{
     ReportWhy, TravelKind,
 };
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
+use coverly_core::library::job_disks::dedupe_disks;
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::paths::AppDirs;
@@ -39,6 +40,7 @@ use coverly_core::profiles::{fit_to_root, Profile};
 use coverly_core::scan::{scan_library, LibraryScan};
 use coverly_core::settings::{DedupeLevel, ExternalTools, KeepRule, RuleToggle};
 use coverly_core::systems::SystemDb;
+use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
 use coverly_core::write::{new_group_id, JournalTag, LocationTag};
 
@@ -563,6 +565,7 @@ fn apply_library(
     let mut paused = None;
     for (root_id, part) in &split {
         whole.check_place(root_id, &part.root)?;
+        whole.check_keepers(plan, part)?;
         let env = DedupeApplyEnv {
             tag: JournalTag {
                 group: group.clone(),
@@ -570,6 +573,7 @@ fn apply_library(
                     library_id: whole.library.id.clone(),
                     root_id: root_id.clone(),
                 }),
+                disks: dedupe_disks(&OsVolumeResolver, plan, part),
             },
             ..*env
         };
@@ -623,7 +627,7 @@ fn resume(
         }
         _ => {}
     }
-    crate::library::check_resumed_places(args.library_dir.as_deref(), &dirs.data, job)?;
+    crate::library::check_resumed_dedupe(args.library_dir.as_deref(), &dirs.data, job, &plan)?;
     let tty = io::stderr().is_terminal();
     let progress = move |done: usize, total: usize| {
         if tty {
@@ -831,7 +835,7 @@ fn report_text(why: &ReportWhy) -> String {
         ReportWhy::TitleId => "report only: same title id, contents not compared".into(),
         ReportWhy::FolderGame => "report only: game folders are never set aside".into(),
         ReportWhy::SameFile => {
-            "report only: one file seen through two locations, there is no other copy".into()
+            "report only: one file seen in two places, there is no other copy".into()
         }
         ReportWhy::HasChildren => {
             "report only: has updates or DLC in its folder, never removed".into()
@@ -1150,7 +1154,10 @@ fn render_table(plan: &DedupePlan, db: &SystemDb, dry_run: bool) -> String {
 fn skip_text(reason: &DedupeSkip) -> String {
     match reason {
         DedupeSkip::KeeperChanged => "the copy that stays changed since the plan".into(),
-        DedupeSkip::SameFile => "it is the copy that stays, seen through another location".into(),
+        DedupeSkip::SameFile => "it is the copy that stays, seen in another place".into(),
+        DedupeSkip::MayBeSameFile => {
+            "it may be the copy that stays, seen in another place, so it was left alone".into()
+        }
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),
         DedupeSkip::DestinationLimit { why } => match why {

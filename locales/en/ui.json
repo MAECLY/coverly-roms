@@ -654,6 +654,7 @@
     "location-online": "That location is already connected; its path doesn't need updating.",
     "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
     "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
+    "disk-unconfirmed": "Coverly can't confirm that the disk at {detail} is the one this job used, so nothing changed. Connect the original disk and try again. If it is that one, send the games back with “Move to…”.",
     "location-read-only": "{detail} can't be changed. Check that the drive isn't write-protected.",
     "location-busy": "Coverly is writing to {detail}. Wait until it ends and try again.",
     "disk-has-location": "That folder's drive already has a location: {detail}. You can import its games there.",
@@ -860,13 +861,14 @@
       "titleId": "Same title id; the contents were not compared",
       "folderGame": "Game folder: reported only, never set aside",
       "hasChildren": "Has updates or DLC in its folder: not removed",
-      "sameFile": "One file seen through two locations: there is no other copy"
+      "sameFile": "One file seen in two places: there is no other copy"
     },
     "notRom": "Not a ROM",
     "skip": {
       "destinationLimit": "{folder} can't hold this file ({why}); still in place.",
       "keeperChanged": "The file that stays has changed; nothing in this game was moved.",
-      "sameFile": "It is the same file as the one that stays, seen through another location; it was not moved.",
+      "sameFile": "It is the same file as the one that stays, seen in another place; it was not moved.",
+      "mayBeSameFile": "Coverly can't tell if it is another copy or the file that stays, seen in another place; it was not moved.",
       "changed": "Changed since the proposal; still in place.",
       "sourceMissing": "It was no longer there; not moved.",
       "excluded": "You left it out; still in place.",

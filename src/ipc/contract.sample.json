@@ -5574,6 +5574,12 @@
       }
     },
     {
+      "code": "disk-unconfirmed",
+      "detail": {
+        "path": "/Volumes/TinyExt/ROMs"
+      }
+    },
+    {
       "code": "disk-has-location",
       "detail": {
         "id": "r1",
