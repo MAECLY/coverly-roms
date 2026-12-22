@@ -42,6 +42,7 @@ pub(crate) use transfer::mtime_ns;
 pub use transfer::set_copy_fault;
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_organize::file_matches_fp;
+pub(crate) use undo_organize::same_mtime;
 
 /// What to do when the target (or a case-insensitive twin) already exists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

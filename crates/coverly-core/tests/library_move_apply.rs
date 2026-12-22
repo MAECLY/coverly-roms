@@ -535,3 +535,72 @@ fn a_game_moved_on_is_not_brought_back_by_an_older_move() {
     f.settle(120);
     check(&f, &night, "C", "PS/Night.cue");
 }
+
+/// The drive the games went to is pulled right after: they are there, not
+/// missing, and a disk that keeps coarser times does not spoil a check.
+#[test]
+fn a_game_that_arrived_follows_its_drive_when_it_leaves() {
+    let mut f = fx(&["A", "B"]);
+    let (_, night) = two_games(&mut f);
+    dress(&mut f, &night);
+    set_copy_fault(Some(across));
+    let leg = leg(&f, &[&night], "B");
+    f.apply(&leg, 100).unwrap();
+    set_copy_fault(None);
+    f.unplug("B");
+    f.rescan("A", 101);
+    assert!(f.row(&night).2, "gone from A");
+    let out = f.settle(102);
+    assert_eq!((out.moved.len(), out.waiting), (1, 1));
+    assert_eq!(f.row(&night), (f.id("B"), "PS/Night.cue".into(), false));
+    let missing = |f: &Fx| -> i64 {
+        f.db.conn()
+            .query_row(
+                "SELECT count(*) FROM files WHERE game_id = ?1 AND missing_since IS NOT NULL",
+                [&night],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(missing(&f), 0);
+    assert_eq!(f.settle(103).moved.len(), 0);
+
+    f.plug("B");
+    for name in ["Night.cue", "Night.bin"] {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(f.root("B").join("PS").join(name))
+            .unwrap();
+        let at = file.metadata().unwrap().modified().unwrap();
+        // exFAT keeps hundredths of a second.
+        let ns = at
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        file.set_modified(at - std::time::Duration::from_nanos(u64::from(ns % 10_000_000)))
+            .unwrap();
+    }
+    assert_eq!(f.settle(104).waiting, 0);
+    f.rescan("B", 105);
+    check(&f, &night, "B", "PS/Night.cue");
+    assert!(!stale(&f, &night), "a good dump stays good");
+}
+
+#[test]
+fn a_game_whose_copy_is_not_recorded_waits_for_its_drive() {
+    let mut f = fx(&["A", "B"]);
+    let (_, night) = two_games(&mut f);
+    set_copy_fault(Some(across));
+    let leg = leg(&f, &[&night], "B");
+    f.apply(&leg, 100).unwrap();
+    set_copy_fault(None);
+    // Deleted by hand, for all the journal can tell.
+    let job = coverly_core::write::list_jobs(&f.data()).unwrap()[0]
+        .job
+        .clone();
+    std::fs::remove_file(f.data().join("jobs").join(format!("{job}.jsonl"))).unwrap();
+    f.unplug("B");
+    let out = f.settle(101);
+    assert_eq!((out.moved.len(), out.waiting), (0, 1));
+    assert_eq!(f.row(&night).0, f.id("A"));
+}
