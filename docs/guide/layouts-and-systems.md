@@ -14,8 +14,8 @@ override the detection, and build a custom profile for any other firmware.
 | `onion`          | Onion OS                             | `Roms`      | cover in `Imgs/`                                                                                              |
 | `muos`           | muOS                                 | `ROMS`      | cover, screenshot and background in `MUOS/info/catalogue/<sys>/box`, `preview` and `splash`                                       |
 | `minui`          | MinUI / NextUI                       | `Roms`      | cover in `.media/`                                                                                            |
-| `esde`           | ES-DE                                | `ROMs`      | cover, screenshot and title in `downloaded_media/<sys>/covers`, `screenshots` and `titlescreens`              |
-| `batocera`       | Batocera / Knulli / EmulationStation | `roms`      | cover, screenshot and title as `images/<stem>-image`, `-screenshot` and `-titleshot.png`, plus `gamelist.xml` |
+| `esde`           | ES-DE                                | `ROMs`      | cover, screenshot, title, logo (`marquees`), background (`fanart`), back (`backcovers`), 3D box (`3dboxes`) and cartridge or disc (`physicalmedia`) in `downloaded_media/<sys>/`              |
+| `batocera`       | Batocera / Knulli / EmulationStation | `roms`      | cover, screenshot, title, logo, background, back, cartridge or disc and bezel in `images/<stem>-…png`, plus `gamelist.xml` |
 | `retroarch`      | RetroArch                            | `.`         | cover, screenshot and title in `thumbnails/<db>/Named_Boxarts`, `Named_Snaps` and `Named_Titles`              |
 
 `coverly profiles` lists them, with your custom profiles.
@@ -175,9 +175,19 @@ CPS1–3, MAME, FinalBurn Neo, ZX Spectrum, Amstrad CPC, PICO-8, ScummVM and DOS
   key. Its community votes feed the Popularity strategy. Set it in Settings →
   Integrations, where it is kept in the OS keychain; the CLI reads
   `COVERLY_SGDB_KEY` first, then the key the app saved.
-- **ScreenScraper**: planned for a later version, not available as an art
-  source yet. Today it is only used to identify files when organising, when it
-  is configured.
+- **[ScreenScraper](https://www.screenscraper.fr/)**: with your account, and only
+  in builds that include its developer credentials (the published ones do not
+  yet). It searches by hash, serial or name, and is the source of marquees,
+  spines, cartridges and bezels.
+- **The image inside the game**: icons and backgrounds of PS3, PS4, PS5, PS
+  Vita, Wii U, 3DS and Microsoft's consoles, without the network. Always on.
+- **[GameTDB](https://www.gametdb.com/)**: optional, no account. Covers, 3D
+  boxes, backs, spines and discs for Wii, GameCube, Wii U, 3DS, DS and PS3. It
+  is asked for one image every 30 seconds, so a large fill takes hours.
+- **eShop images**: optional. Icon, banner and screenshots of Switch games, with
+  the Switch catalogue on.
+- **[Wikidata](https://www.wikidata.org/)**: optional. It gives no images: it
+  says which SteamGridDB game matches the ID yours carries.
 - **Identification data** comes from
   [libretro-database](https://github.com/libretro/libretro-database),
   downloaded at runtime, not bundled.

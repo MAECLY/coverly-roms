@@ -268,8 +268,8 @@
       "name": "x360db",
       "url": "https://github.com/xenia-manager/x360db",
       "use": {
-        "es": "Nombre, desarrolladora, editora, fecha y géneros de los juegos de Xbox 360. Solo texto, y solo si lo activas.",
-        "en": "Name, developer, publisher, date and genres of Xbox 360 games. Text only, and only if you turn it on."
+        "es": "Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360. Solo texto, y solo si lo activas.",
+        "en": "Name, developer, publisher and genres of Xbox 360 games. Text only, and only if you turn it on."
       },
       "license": {
         "name": {

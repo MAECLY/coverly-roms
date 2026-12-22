@@ -132,6 +132,18 @@ The list is sorted by kind, score and name, and bounded.
 | System ids | `screenscraper = <id>` in `systems.toml` for 39 systems (from `systemesListe.php` research; to confirm against the live list once credentials exist). Others are "not available on screenscraper". |
 | Test | `check_account`: `ssuserInfos.php`; no account → `missing` without a request. The answer's quota is kept (`last_quota()`) and shown on the card: requests today of the daily maximum, and threads. |
 
+## GameTDB, titledb images, Wikidata and x360db (block 3.1, tanda 2)
+
+All off by default. Terms: [`sources-2-terms.md`](../09-legal/sources-2-terms.md). Design: [spec](../superpowers/specs/2026-12-22-sources-2-design.md).
+
+- **GameTDB** (`sources/gametdb.rs`, `metadata/gametdb_xml.rs`, `metadata/gametdb_store.rs`): one XML list per console at most every 30 days, in its own `gametdb.sqlite`; one request every 30 seconds on both hosts. Image addresses are built from the ID and are candidates, not promises: nothing is asked while planning, and at apply a 404 tries the next one. The full wrap is cut into back and spine.
+- **titledb images** (`sources/titledb.rs`): icon, banner and screenshots by Switch title ID, from the catalogue the person already downloaded.
+- **Wikidata** (`metadata/wikidata.rs`): from a Switch title ID or a PlayStation content ID to the ids of SteamGridDB, Steam and others. `haswbstatement` first, `wbgetentities` next, SPARQL only from 40 waiting ids. Answers, also «nothing», are kept 30 days.
+- **x360db** (`metadata/x360db.rs`): text for the sheet, one small file per title ID.
+- **Hostile input:** size caps on every body, no DTD and no custom entities in XML, one bounded entry per ZIP, host allowlist with redirects checked, and no remote text ever used as a path.
+
+Every image written leaves a row in `art_origins` (library schema v7): source, address without secrets, author, language, format, size and SHA-1.
+
 ## How the sources combine
 
 Every enabled and usable source is asked for each ROM and media, in the user's order (Settings › Sources, or `--sources` in the CLI). Their candidates are merged (`gather::merge_candidates`: dedupe by source + URL, cross-source consensus D34) and ranked by the strategy; see [fill-pipeline.md](./fill-pipeline.md#gathering-from-several-sources-m6). The real-API checks are `#[ignore]` tests in `crates/coverly-core/tests/real_m6.rs` that skip without a key or developer credentials:

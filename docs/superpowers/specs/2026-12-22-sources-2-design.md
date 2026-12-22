@@ -288,6 +288,16 @@ If time runs out, tasks leave from the end of the plan: x360db and xdb first, th
 8. xdb and x360db have no licence. Text only, off by default. Will you ask their authors?
 9. ES-DE and Batocera keep the logo as their marquee, also for arcade. Do you want the arcade marquee there instead?
 
+## 12.1 Differences found while building
+
+- **xdb is not built.** The credits refuse links to its organisation, and every source needs a linked credit. New question 10: may they link it, or name it without a link? The x360db link is kept; its organisation also publishes a launcher, so please confirm it.
+- x360db's date is the digital shop's, not the release's, and is not used.
+- Wikidata: searches of at most 280 characters, SPARQL from 40 waiting ids (not 200), 10 entities per request and up to 8 MiB of JSON.
+- ScreenScraper's `crc` and `CRCOK` are not used: when the original is stored, Coverly reuses it and asks nothing.
+- `art_origins` has the key `(game_id, slot, sha1)` and keeps the newest 4 rows per slot; it has no `source_sha1` or `crc32`. The job reports what it wrote in `JobReport.written`.
+- PS4: a patch PKG beside the game is not searched for its background.
+- The audit and the reports count cover, screenshot and title plus the types that are active.
+
 ## 13. Self-review against the code
 
 - Every existing name above was searched at `dd1957ab`; new ones are marked new or «gains».

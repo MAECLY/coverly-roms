@@ -1055,3 +1055,27 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Sin verificar:** Windows y Linux reales.
 - **Preguntas para Miguel:** QS-1 a QS-5 de la spec §11, hechas con la opción segura.
 - **Pendiente:** la lista «Queda para más adelante» de TODO §3.2.
+
+### 2026-12-22 — Bloque 3.1, tanda 2: fuentes por title ID, huecos nuevos y procedencia (PR #83)
+
+- **Rama:** `feat/sources-2` (worktree `../coverly-roms-sources-2`). Diseño: [spec](superpowers/specs/2026-12-22-sources-2-design.md) (decisiones N1–N18), [plan](superpowers/plans/2026-12-22-sources-2.md) (28 tareas), [condiciones de cada fuente](09-legal/sources-2-terms.md).
+- **Estado:** todas las tareas hechas menos la 20 (xdb), que queda fuera.
+- **Hecho:**
+  - Identificar por serial, title ID y prefijo STFS cuando el hash no está en ningún catálogo; repaso en segundo plano tras escanear.
+  - GameTDB, Wikidata, x360db e imágenes de la eShop, todas apagadas por defecto.
+  - Seis huecos nuevos: marquesina, trasera, lomo, caja 3D, soporte y bezel. ES-DE y Batocera reciben los que saben mostrar.
+  - ScreenScraper: búsqueda por id, hash y serial, `romtype`, cuota de errores, tamaño y formato por perfil.
+  - Fondo e icono que traen los juegos de PS4, PS5 y las consolas de Microsoft.
+  - Procedencia de cada imagen (esquema v7 de la biblioteca), filtros y huecos para todos los tipos activos, orden de regiones en la ficha, CLI.
+- **Evidencia (TinyExt, solo lectura; `ls -laR` idéntico antes y después), contra `dd1957ab`:**
+  - `ROMs-Downloaded` (162 juegos): por hash 145 antes y después; por serial 0 → 1; por nombre 17 → 16.
+  - `Roms` (6 juegos de 3DS, DS y Wii U, en copias recortadas): por serial 0 → 4. Con los archivos renombrados a `game1…`: identificados 0 → 6, los 6 correctos leídos uno a uno.
+  - SteamGridDB con la clave de Miguel y esos 6 archivos renombrados (portada, fondo y logo): 0 → 18 imágenes de 18, 15 automáticas y 3 por revisar.
+- **Escala:** abrir 12.000 juegos, versión release, mediana de cinco: 194,5 ms (antes 190,5). El repaso de 12.000 cabeceras de disco, 8,8 s la primera vez y 0,1 s después.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/sources-2/shots/`, es/en, claro/oscuro, 1440×900 y 900×700.
+- **Sin verificar:**
+  - GameTDB con su servidor (su robots.txt excluye esas rutas a los programas automáticos) y ScreenScraper (no hay credenciales de desarrollador): solo con respuestas hechas a mano o grabadas.
+  - Cobertura con las miniaturas de libretro: su servidor daba un índice vacío el día de la prueba, también a la versión anterior.
+  - Los discos reales no tienen juegos de Switch, PS3, PS4, PS5 ni Xbox: esos lectores se prueban con archivos sintéticos.
+- **No hecho y por qué:** catálogo de la Microsoft Store (sus condiciones lo prohíben), Steam `library_hero` (permiso de Valve), TheGamesDB (sin condiciones), imágenes de RetroAchievements (tanda D), imágenes de IGDB (no se guardan), RAWG, xdb (ni licencia ni crédito enlazable) y las carátulas de x360db.
+- **Preguntas para Miguel:** spec §12 y §12.1, hechas con la opción segura.

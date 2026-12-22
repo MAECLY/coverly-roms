@@ -15,8 +15,8 @@ firmware.
 | `onion`          | Onion OS                             | `Roms`          | portada en `Imgs/`                                                                                         |
 | `muos`           | muOS                                 | `ROMS`          | portada, captura y fondo en `MUOS/info/catalogue/<sis>/box`, `preview` y `splash`                                         |
 | `minui`          | MinUI / NextUI                       | `Roms`          | portada en `.media/`                                                                                       |
-| `esde`           | ES-DE                                | `ROMs`          | portada, captura y título en `downloaded_media/<sis>/covers`, `screenshots` y `titlescreens`               |
-| `batocera`       | Batocera / Knulli / EmulationStation | `roms`          | portada, captura y título como `images/<nombre>-image`, `-screenshot` y `-titleshot.png`, y `gamelist.xml` |
+| `esde`           | ES-DE                                | `ROMs`          | portada, captura, título, logo (`marquees`), fondo (`fanart`), trasera (`backcovers`), caja 3D (`3dboxes`) y cartucho o disco (`physicalmedia`) en `downloaded_media/<sis>/`               |
+| `batocera`       | Batocera / Knulli / EmulationStation | `roms`          | portada, captura, título, logo, fondo, trasera, cartucho o disco y bezel en `images/<nombre>-…png`, y `gamelist.xml` |
 | `retroarch`      | RetroArch                            | `.`             | portada, captura y título en `thumbnails/<db>/Named_Boxarts`, `Named_Snaps` y `Named_Titles`               |
 
 `coverly profiles` los lista, junto con tus perfiles propios.
@@ -178,9 +178,19 @@ CPC, PICO-8, ScummVM y DOS.
   Se configura en Configuración → Integraciones y se guarda en el llavero del
   sistema; la CLI lee primero `COVERLY_SGDB_KEY` y, si no está, la clave que
   guardó la app.
-- **ScreenScraper**: previsto para una versión posterior, aún no disponible
-  como fuente de imágenes. Hoy solo se usa para identificar archivos al
-  organizar, si lo tienes configurado.
+- **[ScreenScraper](https://www.screenscraper.fr/)**: con tu cuenta, y solo en
+  las versiones que incluyen sus credenciales de desarrollador (las publicadas
+  aún no). Busca por hash, por serial o por nombre, y es la fuente de
+  marquesinas, lomos, soportes y bezels.
+- **La imagen que trae el juego**: iconos y fondos de PS3, PS4, PS5, PS Vita,
+  Wii U, 3DS y las consolas de Microsoft, sin conexión. Siempre activa.
+- **[GameTDB](https://www.gametdb.com/)**: opcional, sin cuenta. Portadas, cajas
+  3D, traseras, lomos y discos de Wii, GameCube, Wii U, 3DS, DS y PS3. Pide una
+  imagen cada 30 segundos, así que un relleno grande tarda horas.
+- **Imágenes de la eShop**: opcional. Icono, banner y capturas de los juegos de
+  Switch, con el catálogo de Switch activado.
+- **[Wikidata](https://www.wikidata.org/)**: opcional. No da imágenes: dice qué
+  juego de SteamGridDB corresponde al ID que trae el tuyo.
 - **Los datos de identificación** vienen de
   [libretro-database](https://github.com/libretro/libretro-database), que se
   descarga al usar la app, no va incluida.

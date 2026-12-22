@@ -8,7 +8,7 @@ writes nothing unless you pass `--apply`.
 | Command        | What it does                                                                                          |
 | -------------- | ----------------------------------------------------------------------------------------------------- |
 | `audit`        | Report which ROMs of a library lack cover, screenshot or title art (read-only)                        |
-| `catalog`      | Manage the optional Switch name catalogue (`switch status`, `update`, `remove`)                       |
+| `catalog`      | Manage the optional Switch and GameTDB catalogues (`switch` or `gametdb`, then `status`, `update`, `remove`)                     |
 | `fill`         | Fill missing art from the enabled sources (dry run unless --apply)                                    |
 | `integrations` | List, test, save or forget the accounts and keys of online services (`list`, `test`, `set`, `forget`) |
 | `library`      | The library on this computer: create it, manage its locations, scan them, import into it (copies unless --move) |
@@ -30,6 +30,8 @@ coverly dedupe /Volumes/SD                    # dry run: which copy stays, where
 coverly dedupe /Volumes/SD --apply            # set them aside in /Volumes/SD/_Duplicados
 coverly dedupe /Volumes/SD --apply --trash    # or send them to the Trash
 coverly catalog switch update                 # download the optional Switch name catalogue
+coverly catalog gametdb update                # GameTDB's lists, one every 30 seconds; GameTDB must be on in Settings
+coverly fill /Volumes/SD --profile esde --media background,box-3d,physical   # any of the art types the layout stores
 coverly integrations list                     # which services are on and which keys are set
 coverly integrations set steamgriddb          # save a key, typed at a hidden prompt
 coverly integrations test steamgriddb         # one request with the saved key
@@ -89,7 +91,8 @@ coverly undo                                  # undo the last job
 
 ### Useful flags
 
-**`fill`:** `--profile ID|auto`, `--regions rom,world,usa,europe,japan`,
+**`fill`:** `--media cover,cover-wide,cover-square,background,logo,icon,screenshot,title,marquee,box-back,box-spine,box-3d,physical,bezel`,
+`--profile ID|auto`, `--regions rom,world,usa,europe,japan`,
 `--match hash-then-name|hash-only|name-only`, `--scope missing|all` (`all`
 needs `--overwrite backup`), `--concurrency 1-6`, `--refresh` (ignore cached
 candidates and indexes), `--report table|json`, `--output FILE`.
@@ -109,6 +112,12 @@ emulator expects it, e.g. `ps4=shadps4`), `--emulator-data EMULATOR=DIR`
 mods).
 
 **`catalog switch`:** `status`, `update`, `remove`, `--data-dir DIR`.
+
+**`catalog gametdb`:** `status`, `update`, `remove`, `--cache-dir DIR`. `update`
+is refused (exit code 2) while GameTDB is off in the settings.
+
+**`library game show`:** also prints the IDs read from the game and the origin of
+each image Coverly wrote; with `--json`, `ids` and `art_origins`.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep PATH` (this copy stays; repeatable),

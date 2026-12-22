@@ -10,7 +10,7 @@ Fixed rules for every source: downloaded on demand on the person's computer, 30 
 | --- | --- | --- |
 | GameTDB | Built (Miguel's decision of 2026-11-01), with the robots note below | Off |
 | Wikidata | Built, CC0 confirmed | Off |
-| xdb | Built, text identification only | Off |
+| xdb | **Not built**: no licence, and the credits cannot link its repository | — |
 | x360db | Built, text only | Off |
 | titledb images | Built, under the existing optional Switch catalogue | Off |
 | No-Intro | Terms clear; reached through libretro-database as today | As today |
@@ -46,12 +46,13 @@ No source here needs an answer before the others can ship.
 ## xdb (original Xbox)
 
 - https://github.com/xemu-project/xdb: **no licence file**. The README describes it as a database for identification that may grow other uses; its artwork comes from MobyGames, which Coverly does not use.
-- What Coverly does: one small `info.json` per game, on demand, for the name and the edition. **No artwork.** Off by default.
+- The credits screen must link every source, and its rules (`credits.rs`) refuse a link to this organisation because it publishes an emulator.
+- **Not built.** For Miguel: may the credits link this database, or name it without a link?
 
 ## x360db (Xbox 360)
 
 - https://github.com/xenia-manager/x360db: **no licence file**, but `docs/USAGE.md` explains how to use it in other projects. Its data comes from DBox, Redump and the Xbox marketplace.
-- What Coverly does: one `info.json` per title ID, on demand: name, developer, publisher, date, genres. **No artwork**, because it was collected from Microsoft. Off by default.
+- What Coverly does: one `info.json` per title ID, on demand: name, developer, publisher, genres. Its date is that of the digital shop, not of the release, and is not used. **No artwork**, because it was collected from Microsoft. Off by default.
 
 ## titledb images
 
