@@ -26,7 +26,7 @@ export function ReclaimBlock({ view }: { view: StorageView }): JSX.Element {
     const demo = of === 'demo';
     const found = items?.filter((i) => i.kind === of) ?? [];
     const size = formatDecimalSize(
-      found.reduce((n, i) => n + i.bytes, 0),
+      found.reduce((n, i) => n + (i.licences.length > 0 ? 0 : i.bytes), 0),
       locale,
     );
     return (

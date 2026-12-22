@@ -636,6 +636,7 @@ export function createMockStorage(host: MockStorageHost): MockStorageApi {
           folder: false,
           version: o.version,
           kept: `${g.rel_path}/${o.kept}`,
+          licences: [],
         }));
         return g.demoOf
           ? [
@@ -649,6 +650,7 @@ export function createMockStorage(host: MockStorageHost): MockStorageApi {
                 folder: true,
                 version: null,
                 kept: g.demoOf,
+                licences: [],
               },
             ]
           : updates;

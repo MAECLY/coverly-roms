@@ -1338,6 +1338,7 @@ describe('wire contract', () => {
     expect(preview.large?.huge[0]?.item).toBe(preview.legs[0]!.games[0]!.item);
     const reclaim = sample.storage_reclaim as ReclaimItem[];
     expect(reclaim.map((r) => r.kind)).toEqual(['old-update', 'demo']);
+    expect(reclaim.map((r) => r.licences.length)).toEqual([0, 1]);
     const problems: LocationProblems = sample.storage_problems;
     expect(problems.missing[0]!.since).toBe(1_700_000_000);
     const plan: PlanLocationView = sample.storage_plan_location;

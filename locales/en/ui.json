@@ -862,12 +862,14 @@
       "chdMetadataDiffers": "Same content, different CHD metadata",
       "titleId": "Same title id; the contents were not compared",
       "folderGame": "Game folder: reported only, never set aside",
-      "hasChildren": "Has updates or DLC in its folder: not removed"
+      "hasChildren": "Has updates or DLC in its folder: not removed",
+      "sameFile": "One file seen through two locations: there is no other copy"
     },
     "notRom": "Not a ROM",
     "skip": {
       "destinationLimit": "{folder} can't hold this file ({why}); still in place.",
       "keeperChanged": "The file that stays has changed; nothing in this game was moved.",
+      "sameFile": "It is the same file as the one that stays, seen through another location; it was not moved.",
       "changed": "Changed since the proposal; still in place.",
       "sourceMissing": "It was no longer there; not moved.",
       "excluded": "You left it out; still in place.",
@@ -3642,6 +3644,7 @@
       "demosBody": "You have the full game in the same location.",
       "all": "Select all",
       "keeps": "{name} stays",
+      "licence": "Stays where it is: it has the licence {name} inside, which Coverly never moves.",
       "linked": "Frees no space: the file has another name on the drive.",
       "where": "Where they go",
       "trash": "To the Trash",

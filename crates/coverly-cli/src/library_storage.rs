@@ -10,7 +10,8 @@ use std::sync::atomic::AtomicBool;
 use clap::{Args, Subcommand, ValueEnum};
 use coverly_core::library::import::{resumable_job, ImportCounts, ImportStatus};
 use coverly_core::library::moves::{
-    plan_move, MoveLeg, MovePreview, MoveRefusal, MoveRequest, RefusedGame,
+    check_leg_places, check_place, plan_move, MoveLeg, MovePreview, MoveRefusal, MoveRequest,
+    RefusedGame,
 };
 use coverly_core::library::reclaim::{
     reclaim_plans, set_aside_rels, suggest, ReclaimItem, ReclaimKind,
@@ -521,7 +522,9 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
             ReclaimKind::Demo => both || args.demos,
         })
         .collect();
-    let bytes: u64 = items.iter().map(|i| i.bytes).sum();
+    // What holds a licence stays where it is.
+    let goes: Vec<&ReclaimItem> = items.iter().filter(|i| i.licences.is_empty()).collect();
+    let bytes: u64 = goes.iter().map(|i| i.bytes).sum();
     if args.json {
         return print_json(&json!({ "items": items, "bytes": bytes }));
     }
@@ -546,8 +549,16 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
             },
             i.root_id
         );
+        if !i.licences.is_empty() {
+            let names: Vec<String> = i.licences.iter().map(|l| one_line(l)).collect();
+            let _ = writeln!(
+                text,
+                "           stays: it holds licence or key files Coverly never moves: {}",
+                names.join(", ")
+            );
+        }
     }
-    let _ = writeln!(text, "{} in {} item(s)", human_bytes(bytes), items.len());
+    let _ = writeln!(text, "{} in {} item(s)", human_bytes(bytes), goes.len());
     if !args.apply {
         text.push_str("Nothing was touched; set them aside with --apply\n");
         return print_stdout(&text);
@@ -555,7 +566,7 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
 
     let cli = crate::settings::load_cli_settings();
     let data = data_folder(args.data_dir.as_deref(), &cli.settings)?;
-    let ids: Vec<String> = items.into_iter().map(|i| i.id).collect();
+    let ids: Vec<String> = goes.iter().map(|i| i.id.clone()).collect();
     let plans = reclaim_plans(
         &db,
         &OsVolumeResolver,
@@ -574,6 +585,7 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
                 root_id: root_id.clone(),
             }),
         };
+        check_place(&db, &OsVolumeResolver, root_id, &plan.target_root).map_err(library_failure)?;
         let report = with_env(&data, tag, |env| apply_organize(plan, env))
             .map_err(|e| crate::organize::apply_failure(e, Some(&plan.target_root)))?;
         text.push_str(&crate::organize::render_report(plan, &report));
@@ -920,6 +932,8 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
     let (mut moved, mut failed, mut jobs) = (0, 0, Vec::new());
     let mut paused = None;
     for leg in &preview.legs {
+        // The question about a large move may have waited a long time.
+        check_leg_places(&db, &OsVolumeResolver, leg).map_err(library_failure)?;
         let (row, lease) = db.claim_move(leg, now_unix()).map_err(library_failure)?;
         let mut plan = leg.plan.clone();
         plan.import = Some(ImportTag {
@@ -986,6 +1000,9 @@ fn resume_move(
         .and_then(|tag| db.import(&tag.import_id).ok())
         .filter(|row| row.from_root.is_some())
         .ok_or_else(|| Failure::usage(format!("job {job} is not a move of this library")))?;
+    // The disks as they are now: another one may be mounted where a
+    // location was.
+    crate::library::check_resumed_places(Some(dir), data, job)?;
     let lease = db.reclaim_import(&row.id).map_err(library_failure)?;
     let outcome = with_env(data, JournalTag::default(), |env| resume_organize(job, env));
     record_move(db, dir, data, library, &row.id, &outcome)?;

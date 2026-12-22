@@ -241,3 +241,36 @@ fn stale_id_is_refused() {
         Err(LibraryDbError::NotFound)
     ));
 }
+
+/// The folder of a demo may hold its licence, which never leaves: neither
+/// does the demo, and the list says why.
+#[test]
+fn a_folder_demo_with_a_licence_stays() {
+    let mut f = fx(&["A"]);
+    for (dir, cat) in [("Night", "DG"), ("Night (Demo)", "DG")] {
+        coverly_core::consoles::testing::ps3_jb(
+            &f.root("A").join("PS3").join(dir),
+            "BLUS30443",
+            cat,
+        );
+    }
+    let rap = "PS3/Night (Demo)/PS3_GAME/LICDIR/EP0001-BLUS30443_00-NIGHT00000000000.rap";
+    f.put("A", rap, &[7; 16]);
+    f.rescan("A", 1);
+    let before = tree(&f.root("A"));
+    let items = found(&f);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].licences, [rap]);
+    for trash in [false, true] {
+        let plans = reclaim_plans(&f.db, &f.fake, &[items[0].id.clone()], trash, Q).unwrap();
+        assert!(plans.is_empty());
+    }
+    assert_eq!(tree(&f.root("A")), before);
+    // One put there after the list was made counts too.
+    std::fs::remove_file(f.root("A").join(rap)).unwrap();
+    let items = found(&f);
+    assert!(items[0].licences.is_empty());
+    f.put("A", rap, &[7; 16]);
+    let plans = reclaim_plans(&f.db, &f.fake, &[items[0].id.clone()], false, Q).unwrap();
+    assert!(plans.is_empty());
+}

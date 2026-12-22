@@ -11,7 +11,7 @@ use rusqlite::params;
 use serde::Serialize;
 
 use super::moves::join;
-use super::snapshot::GameKind;
+use super::snapshot::{files_below, rel, GameKind};
 use super::storage::location_writable;
 use super::{LibraryDb, LibraryDbError};
 use crate::catalog::latest::{newest, version_in_name};
@@ -56,6 +56,9 @@ pub struct ReclaimItem {
     pub version: Option<String>,
     /// What stays: the newest update, or the full game.
     pub kept: String,
+    /// The licences in it, relative to the location. With any it stays:
+    /// Coverly never moves one to the quarantine or the Trash.
+    pub licences: Vec<String>,
 }
 
 struct UpdateRow {
@@ -157,14 +160,44 @@ fn old_updates<'a>(
 }
 
 /// What can go in the locations that are connected and take writes (S28):
-/// from the last scan, no disk is read.
+/// from the last scan; on the disk only the names in a demo's folder are
+/// read.
 pub fn suggest(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem>, LibraryDbError> {
     let mut out = Vec::new();
     for root in db.roots(r)?.iter().filter(|r| location_writable(r)) {
         old_updates_of(db, &root.id, &mut out)?;
+        let first = out.len();
         demos_of(db, &root.id, &mut out)?;
+        if let Some(path) = &root.path {
+            for item in &mut out[first..] {
+                item.licences = licences_in(path, &item.files);
+            }
+        }
     }
     Ok(out)
+}
+
+/// The licences among `rels` and in the folders of them, by name only.
+fn licences_in(root: &std::path::Path, rels: &[String]) -> Vec<String> {
+    let mut files = Vec::new();
+    for rel in rels {
+        let path = join(root, rel);
+        if path.is_dir() {
+            files_below(&path, &mut files);
+        } else {
+            files.push(path);
+        }
+    }
+    let mut out: Vec<String> = files
+        .iter()
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| is_key_material(&n.to_string_lossy()))
+        })
+        .map(|p| rel(p, root))
+        .collect();
+    out.sort();
+    out
 }
 
 fn old_updates_of(
@@ -218,6 +251,7 @@ fn old_updates_of(
                 folder: false,
                 version: Some(version),
                 kept: top.rel.clone(),
+                licences: Vec::new(),
             });
         }
     }
@@ -262,6 +296,7 @@ fn demos_of(db: &LibraryDb, root: &str, out: &mut Vec<ReclaimItem>) -> Result<()
             folder,
             version: None,
             kept: r.get(5)?,
+            licences: Vec::new(),
         });
     }
     Ok(())
@@ -384,11 +419,7 @@ fn set_aside(
 ) -> Option<OrganizeItem> {
     let sources: Vec<PathBuf> = item.files.iter().map(PathBuf::from).collect();
     // A licence is never read, moved or trashed: its game stays with it.
-    if item
-        .files
-        .iter()
-        .any(|f| is_key_material(f.rsplit('/').next().unwrap_or(f)))
-    {
+    if !licences_in(root, &item.files).is_empty() {
         return None;
     }
     let mut fps = Vec::with_capacity(sources.len());

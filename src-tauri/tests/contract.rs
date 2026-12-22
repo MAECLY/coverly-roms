@@ -4460,6 +4460,7 @@ fn storage_views_match_the_shared_sample() {
                 folder: false,
                 version: Some("1.0.1".into()),
                 kept: "Switch/Aurora Tales/Updates/Aurora [v1.0.2].nsp".into(),
+                licences: vec![],
             },
             ReclaimItem {
                 id: "d1".into(),
@@ -4473,6 +4474,7 @@ fn storage_views_match_the_shared_sample() {
                 folder: true,
                 version: None,
                 kept: "PS3/Aurora Tales".into(),
+                licences: vec!["PS3/Aurora Tales Demo/LICDIR/demo.rap".into()],
             },
         ],
         "storage_parts": [

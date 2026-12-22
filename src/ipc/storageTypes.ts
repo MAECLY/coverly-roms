@@ -205,6 +205,8 @@ export interface ReclaimItem {
   version: string | null;
   /** What stays: the newest update, or the full game. */
   kept: string;
+  /** The licences in it: with any it stays where it is. */
+  licences: string[];
 }
 
 /** A move, in the history. */

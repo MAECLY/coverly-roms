@@ -55,7 +55,9 @@ export function ReclaimDialog({
     noTrash.length > 0 ? 'folder' : 'trash',
   );
   const trash = to === 'trash';
-  const chosen = items.filter((i) => picked.has(i.id));
+  // A licence never leaves its game: a demo with one inside stays.
+  const free = items.filter((i) => i.licences.length === 0);
+  const chosen = free.filter((i) => picked.has(i.id));
   const toggle = (ids: readonly string[], on: boolean) => {
     const next = new Set(picked);
     for (const i of ids) {
@@ -118,16 +120,16 @@ export function ReclaimDialog({
             <label className="reclaim-row reclaim-row--all">
               <Checkbox
                 checked={
-                  chosen.length === items.length
+                  free.length > 0 && chosen.length === free.length
                     ? true
                     : chosen.length > 0
                       ? 'indeterminate'
                       : false
                 }
-                disabled={sending}
+                disabled={sending || free.length === 0}
                 onCheckedChange={(on) =>
                   toggle(
-                    items.map((i) => i.id),
+                    free.map((i) => i.id),
                     on === true,
                   )
                 }
@@ -140,7 +142,7 @@ export function ReclaimDialog({
                   <Checkbox
                     id={`${id}-${i.id}`}
                     checked={picked.has(i.id)}
-                    disabled={sending}
+                    disabled={sending || i.licences.length > 0}
                     onCheckedChange={(on) => toggle([i.id], on === true)}
                   />
                   <label htmlFor={`${id}-${i.id}`} className="min-w-0">
@@ -152,6 +154,13 @@ export function ReclaimDialog({
                     <span className="block break-words text-caption text-cr-text-secondary">
                       {t('storage.free.keeps', { name: lastName(i.kept) })}
                     </span>
+                    {i.licences.length > 0 && (
+                      <span className="block break-words text-caption text-cr-text-secondary">
+                        {t('storage.free.licence', {
+                          name: lastName(i.licences[0]!),
+                        })}
+                      </span>
+                    )}
                     {i.bytes === 0 && (
                       <span className="block text-caption text-cr-text-secondary">
                         {t('storage.free.linked')}
