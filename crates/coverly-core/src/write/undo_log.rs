@@ -670,6 +670,22 @@ impl MoveTrace {
         })
     }
 
+    /// The file at the new place of `rel` holds the bytes the job copied:
+    /// it is read whole, for when the old place has a file too and a size
+    /// and a date do not say which of the two is the game.
+    pub fn has_its_bytes(&self, rel: &str) -> bool {
+        self.moved(rel).is_none_or(|files| {
+            files.iter().any(|f| {
+                f.fp.is_some_and(|fp| {
+                    f.target.is_dir()
+                        || fp
+                            .crc32
+                            .is_none_or(|crc| super::crc_of(&f.target).is_ok_and(|now| now == crc))
+                })
+            })
+        })
+    }
+
     /// The journal has a line for the file at `rel`, or a folder above it.
     pub fn names(&self, rel: &str) -> bool {
         self.moved(rel).is_some()

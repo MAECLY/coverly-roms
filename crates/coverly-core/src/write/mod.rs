@@ -28,11 +28,16 @@ use unicode_normalization::UnicodeNormalization;
 use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
+mod disks;
 mod noclobber;
 mod transfer;
 pub mod trash;
 mod undo_log;
 mod undo_organize;
+pub(crate) use disks::Disks;
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub use disks::{set_volume_hook, VolumeHook};
 use noclobber::is_cross_device;
 pub(crate) use noclobber::rename_noclobber_indexed;
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
@@ -606,6 +611,18 @@ pub(crate) fn file_number(path: &Path) -> Option<u64> {
 /// changes with the name, says nothing.
 #[cfg(windows)]
 pub(crate) fn file_number(path: &Path) -> Option<u64> {
+    let info = file_id_info(path, false)?;
+    let (low, _) = info.FileId.Identifier.split_at(8);
+    Some(u64::from_le_bytes(low.try_into().ok()?))
+}
+
+/// The volume and the number of the file or folder at `path`: of what a
+/// link leads to with `follow`, else of the link itself.
+#[cfg(windows)]
+fn file_id_info(
+    path: &Path,
+    follow: bool,
+) -> Option<windows_sys::Win32::Storage::FileSystem::FILE_ID_INFO> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
 
@@ -614,29 +631,29 @@ pub(crate) fn file_number(path: &Path) -> Option<u64> {
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
     };
 
+    let link = if follow {
+        0
+    } else {
+        FILE_FLAG_OPEN_REPARSE_POINT
+    };
     // No access asked for: only what the folder says of it.
     let file = OpenOptions::new()
         .access_mode(0)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | link)
         .open(path)
         .ok()?;
     let mut info = std::mem::MaybeUninit::<FILE_ID_INFO>::zeroed();
     // SAFETY: the handle is open for the whole call and `info` is writable
     // memory of the size given; it is read only on success.
-    let info = unsafe {
+    unsafe {
         let ok = GetFileInformationByHandleEx(
             file.as_raw_handle(),
             FileIdInfo,
             info.as_mut_ptr().cast(),
             std::mem::size_of::<FILE_ID_INFO>() as u32,
         );
-        if ok == 0 {
-            return None;
-        }
-        info.assume_init()
-    };
-    let (low, _) = info.FileId.Identifier.split_at(8);
-    Some(u64::from_le_bytes(low.try_into().ok()?))
+        (ok != 0).then(|| info.assume_init())
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -727,6 +744,8 @@ pub struct Writer {
     /// the caller named it and as it resolved at begin. Writes land under
     /// the resolved form, so swapping a link later redirects nothing.
     extra_roots: Vec<(PathBuf, PathBuf)>,
+    /// The disks of the folders above, as this run found them.
+    disks: Disks,
 }
 
 impl Writer {
@@ -786,6 +805,11 @@ impl Writer {
             prior_copies: HashMap::new(),
             prior_dirs: HashSet::new(),
             created_roots: meta.created_roots.clone(),
+            disks: Disks::of(
+                [root, meta.source_root.as_deref().unwrap_or(root)]
+                    .into_iter()
+                    .chain(extra_roots.iter().map(|(_, c)| c.as_path())),
+            ),
             extra_roots,
         };
         let header = Line::Header {
@@ -867,7 +891,13 @@ impl Writer {
             .max()
             .unwrap_or(0);
         let (prior_copies, prior_dirs) = prior_copies(&entries);
+        let disks = Disks::of(
+            [root, source_root.as_deref().unwrap_or(root)]
+                .into_iter()
+                .chain(extra_roots.iter().map(PathBuf::as_path)),
+        );
         Ok(Writer {
+            disks,
             root: root.to_path_buf(),
             source_root: source_root.unwrap_or_else(|| root.to_path_buf()),
             kind,
@@ -893,6 +923,13 @@ impl Writer {
 
     pub fn job_id(&self) -> &str {
         &self.job
+    }
+
+    /// The disks of the job are the ones this run began with. Asked before
+    /// anything is made on them or deleted: [`WriteError::Denied`] names the
+    /// folder whose disk left.
+    pub(crate) fn still_there(&self) -> Result<(), WriteError> {
+        self.disks.still_there()
     }
 
     /// The target folders apply created before this job began (D19),
@@ -994,6 +1031,7 @@ impl Writer {
         let parent = target
             .parent()
             .ok_or_else(|| WriteError::OutsideRoot(target.clone()))?;
+        self.still_there()?;
         remove_apple_doubles(&create_dirs(parent)?);
 
         let existing = find_twin(parent, name)?;
@@ -1245,6 +1283,7 @@ impl Writer {
         from: &Path,
         item: Option<usize>,
     ) -> Result<Fingerprint, WriteError> {
+        self.still_there()?;
         let from = ensure_within(&self.source_root, from)?;
         let meta = fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
         if !meta.file_type().is_file() {
@@ -2419,6 +2458,11 @@ fn undo_journal(
     if organise(takes_from_source) && !source_root.is_dir() {
         return Err(WriteError::Denied(source_root));
     }
+    let disks = Disks::of(
+        [root.as_path(), source_root.as_path()]
+            .into_iter()
+            .chain(extra_roots.iter().map(PathBuf::as_path)),
+    );
     let backups = data_dir.join("backups").join(&journal.job);
     let mut report = UndoReport {
         job: journal.job.clone(),
@@ -2433,6 +2477,7 @@ fn undo_journal(
     let mut ctx = undo_organize::Ctx {
         root: &root,
         source_root: &source_root,
+        disks: &disks,
         extra_roots: &extra_roots,
         overrides_dir: overrides_dir.as_deref().unwrap_or(data_dir),
         job: &journal.job,
@@ -2477,6 +2522,8 @@ fn undo_journal(
         else {
             continue;
         };
+        // On a disk that left every file looks gone, that is, undone.
+        disks.still_there()?;
         if let Some(why) = ctx.unmade.get(&(lines - 1 - n)).copied() {
             undo_organize::skip_unmade(&ctx, &target, &op, fp, why, &mut report);
             continue;
@@ -2560,6 +2607,7 @@ fn undo_journal(
     }
     undo_organize::restore_overrides(&mut ctx)?;
     undo_organize::restore_choices(&mut ctx)?;
+    disks.still_there()?;
     // Target folders apply created before the job began (D19): last, once
     // everything the job put in them is gone.
     undo_organize::remove_created_roots(

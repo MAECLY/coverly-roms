@@ -923,6 +923,16 @@ impl<'a> Run<'a> {
                 stopped = true;
                 break;
             }
+            if self.disk_left() {
+                pause_all(
+                    self.plan,
+                    &works[at..],
+                    &mut report,
+                    ItemErrorKind::VolumeGone,
+                );
+                stopped = true;
+                break;
+            }
             if last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
                 last = Some(Instant::now());
                 (self.env.progress)(at, total);
@@ -993,7 +1003,7 @@ impl<'a> Run<'a> {
                 // Looked at before every copy: it may be on a disk that
                 // leaves halfway.
                 let ok = check_unit(keeper) == Check::Same;
-                if !ok && !plan.root.is_dir() {
+                if !ok && self.disk_left() {
                     return Some((ItemErrorKind::VolumeGone, n));
                 }
                 let ready = self.ready(w, m, ok);
@@ -1062,9 +1072,7 @@ impl<'a> Run<'a> {
         match check_unit(m) {
             Check::Same => None,
             Check::Changed => Some(skipped(DedupeSkip::ChangedSincePlan)),
-            Check::Missing if !self.plan.root.is_dir() => {
-                Some(Step::Pause(ItemErrorKind::VolumeGone))
-            }
+            Check::Missing if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
             Check::Missing => Some(skipped(DedupeSkip::SourceMissing)),
         }
     }
@@ -1098,10 +1106,15 @@ impl<'a> Run<'a> {
         ok
     }
 
+    /// The library or the quarantine is gone, or its disk is.
+    fn disk_left(&self) -> bool {
+        !self.plan.root.is_dir() || !self.layout.root.is_dir() || self.writer.still_there().is_err()
+    }
+
     /// A pause for errors that stop the whole run (full, read-only or
     /// vanished volume), else the extra fails and the run goes on.
     fn on_error(&self, e: &WriteError) -> Step {
-        if !self.plan.root.is_dir() || !self.layout.root.is_dir() {
+        if self.disk_left() {
             return Step::Pause(ItemErrorKind::VolumeGone);
         }
         match e {
@@ -1231,14 +1244,14 @@ impl<'a> Run<'a> {
                         done.push((from.clone(), to));
                     }
                     Ok(_) => {
-                        let left = self.roll_back(&done);
+                        let left = self.roll_back(w.item, &done);
                         if left.is_empty() {
                             return skipped(DedupeSkip::Taken);
                         }
                         return split_set(left, "its name is taken in the quarantine");
                     }
                     Err(e) => {
-                        let left = self.roll_back(&done);
+                        let left = self.roll_back(w.item, &done);
                         return match self.on_error(&e) {
                             Step::Done(DedupeItemStatus::Failed { detail, .. }, _)
                                 if !left.is_empty() =>
@@ -1256,7 +1269,7 @@ impl<'a> Run<'a> {
         // Before its saves and art follow: the only copy goes back.
         if self.took_the_keeper(keeper) {
             let done: Vec<_> = files.iter().cloned().zip(landed.clone()).collect();
-            if self.roll_back(&done).is_empty() {
+            if self.roll_back(w.item, &done).is_empty() {
                 return skipped(DedupeSkip::SameFile);
             }
             return Step::Done(DedupeItemStatus::Quarantined { to: primary }, landed);
@@ -1324,10 +1337,10 @@ impl<'a> Run<'a> {
     /// renamed or (across volumes) copied back and verified; their content
     /// rows go back with them. Returns the files that stayed in the
     /// quarantine: the journal keeps them, so undo brings them back.
-    fn roll_back(&mut self, done: &[(PathBuf, PathBuf)]) -> Vec<PathBuf> {
+    fn roll_back(&mut self, item: usize, done: &[(PathBuf, PathBuf)]) -> Vec<PathBuf> {
         let mut left = Vec::new();
         for (from, to) in done.iter().rev() {
-            match self.writer.move_back(to, from) {
+            match self.writer.move_back(to, from, Some(item)) {
                 Ok(()) => self.follow_content(to, from),
                 Err(_) => left.push(to.clone()),
             }

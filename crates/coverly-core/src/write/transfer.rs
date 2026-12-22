@@ -187,6 +187,9 @@ impl Writer {
             probe = p.parent();
         }
         missing.reverse();
+        if !missing.is_empty() {
+            self.still_there()?;
+        }
         for folder in &missing {
             self.append_entry(folder.clone(), Op::DirCreated, None, None, None)?;
             match fs::create_dir(folder) {
@@ -323,11 +326,44 @@ impl Writer {
 
     /// Puts back a file this run just moved from `from` to `to` (a set
     /// rolled back by its caller): a no-clobber rename, or across volumes a
-    /// streamed, verified copy home and then `to` deleted. The journal keeps
-    /// the move; undo later finds the file already at `from` and leaves it.
-    /// An `AlreadyExists` I/O error means `from` was taken meanwhile and
-    /// nothing changed.
-    pub fn move_back(&mut self, to: &Path, from: &Path) -> Result<(), WriteError> {
+    /// streamed, verified copy home and then `to` deleted. The journal says
+    /// that the move of plan item `item` is not one after all; without an
+    /// item it keeps the move, and undo later finds the file already at
+    /// `from` and leaves it. An `AlreadyExists` I/O error means `from` was
+    /// taken meanwhile and nothing changed.
+    pub fn move_back(
+        &mut self,
+        to: &Path,
+        from: &Path,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.back_home(to, from)?;
+        if item.is_some() {
+            self.append_not_moved(to, item);
+        }
+        Ok(())
+    }
+
+    /// Deletes a copy this run just made of `from` at `to` (a set rolled
+    /// back by its caller), only while the source is there.
+    pub(crate) fn drop_copy(
+        &mut self,
+        to: &Path,
+        from: &Path,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.still_there()?;
+        let to = self.ensure_within_any(to)?;
+        let from = ensure_within(&self.source_root, from)?;
+        fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
+        with_sharing_retries(|| fs::remove_file(&to)).map_err(|e| map_io(e, &to))?;
+        remove_apple_doubles(std::slice::from_ref(&to));
+        self.append_not_moved(&to, item);
+        Ok(())
+    }
+
+    fn back_home(&mut self, to: &Path, from: &Path) -> Result<(), WriteError> {
+        self.still_there()?;
         let to = self.ensure_within_any(to)?;
         let from = ensure_within(&self.source_root, from)?;
         let renamed = with_sharing_retries(|| match fault(CopyStage::Rename, &to) {
@@ -338,6 +374,7 @@ impl Writer {
             Ok(()) => Ok(()),
             Err(e) if is_cross_device(&e) => {
                 self.stream_copy(&to, &from, true)?;
+                self.kept_on_its_disk(&from)?;
                 with_sharing_retries(|| fs::remove_file(&to)).map_err(|e| map_io(e, &to))?;
                 remove_apple_doubles(&[to]);
                 Ok(())
@@ -685,6 +722,7 @@ impl Writer {
                 }
                 Err(e) => return Err(e),
             };
+            self.kept_on_its_disk(&target)?;
             self.changes += 1;
             self.append_entry(target.clone(), op(), None, Some(fp), item)?;
             let renamed = p.name != p.asked;
@@ -709,6 +747,7 @@ impl Writer {
         renamed: bool,
         item: Option<usize>,
     ) -> Result<MoveOutcome, WriteError> {
+        self.still_there()?;
         let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, from) {
             Some(e) => Err(e),
             None => fs::remove_file(from),
@@ -721,6 +760,15 @@ impl Writer {
         };
         self.append_entry(to.clone(), op, None, Some(fp), item)?;
         Ok(MoveOutcome::CopiedNotRemoved { to, renamed })
+    }
+
+    /// The copy just made at `at` is on the disk it was meant for: when a
+    /// disk left meanwhile it goes, since the folder where a disk is
+    /// mounted may stay and be of another one.
+    fn kept_on_its_disk(&self, at: &Path) -> Result<(), WriteError> {
+        self.still_there().inspect_err(|_| {
+            let _ = fs::remove_file(at);
+        })
     }
 
     /// Whether an earlier run of this job copied (or began to copy) `from`
@@ -855,6 +903,7 @@ impl Writer {
             }
             // The top folder is created exclusively: an existing one is
             // never merged into.
+            self.still_there()?;
             self.append_entry(candidate.clone(), Op::DirCreated, None, None, item)?;
             match fs::create_dir(&candidate) {
                 Ok(()) => {
@@ -961,10 +1010,17 @@ impl Writer {
                 WriteError::Io(io) => map_io(io, top),
                 other => other,
             };
+            // A disk that left still has what was copied to it.
+            self.still_there()?;
             if !matches!(e, WriteError::DiskFull | WriteError::Denied(_)) {
                 roll_back_tree(top, &tree, &copied);
+                self.still_there()?;
                 for (target, _) in &copied {
-                    self.append_not_moved(target, item);
+                    let gone = fs::symlink_metadata(target)
+                        .is_err_and(|e| e.kind() == ErrorKind::NotFound);
+                    if gone {
+                        self.append_not_moved(target, item);
+                    }
                 }
             }
             return Err(e);
@@ -975,6 +1031,7 @@ impl Writer {
         }
         let mut kept = false;
         for (rel, _) in &tree.files {
+            self.still_there()?;
             let source = from.join(rel);
             let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, &source) {
                 Some(e) => Err(e),
@@ -1049,6 +1106,7 @@ impl Writer {
                         false,
                         &mut |n| progress(done + n),
                     )?;
+                    self.kept_on_its_disk(&target)?;
                     self.changes += 1;
                     self.append_entry(target.clone(), op(), None, Some(fp), item)?;
                     fp
