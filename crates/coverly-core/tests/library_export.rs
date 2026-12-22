@@ -1031,6 +1031,73 @@ fn paths_that_leave_the_location_are_refused() {
     }
 }
 
+const IMPORT_ID: &str = "3f2b8c1e-7a4d-4c55-9b1e-0a6f5d2c7e90";
+
+/// SQL that adds an import `id` with `status` to a copy.
+fn import_sql(id: &str, status: &str) -> String {
+    format!(
+        "INSERT INTO imports (id, library_id, source_path, mode, status, started_at)
+         SELECT {id}, id, '/src', 'copy', '{status}', 1 FROM libraries"
+    )
+}
+
+/// An import's id names its lock file: only ids Coverly makes are taken.
+#[test]
+fn import_ids_that_are_not_ours_are_refused() {
+    let f = fx();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    for (i, id) in [
+        "'../../x'".to_string(),
+        "'/tmp/x'".to_string(),
+        "''".to_string(),
+        "NULL".to_string(),
+        "x'00'".to_string(),
+        format!("'{}'", IMPORT_ID.to_uppercase()),
+        format!("'{}'", IMPORT_ID.replace('-', "")),
+        format!("'{{{IMPORT_ID}}}'"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let out = f.base.join(format!("crafted{i}.coverly-library"));
+        rezip(&file, &out, false, |e| {
+            edit_db(e, &import_sql(id, "applying"))
+        });
+        let err = inspect(&out, &target, &f.fake, now()).unwrap_err();
+        assert_eq!(err.code(), "import-format", "{id}");
+        assert!(staging_dirs(&target).is_empty());
+    }
+}
+
+/// An import under way on the other computer has no job here: it comes in,
+/// ends as failed when the library opens and never blocks a new one.
+#[test]
+fn an_import_under_way_elsewhere_ends_as_failed_here() {
+    use coverly_core::library::import::{resumable_job, ImportMode, ImportStatus};
+    let f = fx();
+    let file = export(&f, true);
+    let out = f.base.join("busy.coverly-library");
+    rezip(&file, &out, false, |e| {
+        edit_db(e, &import_sql(&format!("'{IMPORT_ID}'"), "applying"));
+        edit_db(e, "UPDATE imports SET job_id = '20260101-000000-000'");
+    });
+    let target = f.base.join("New");
+    let preview = import_into(&f, &out, &target);
+    apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    let mut db = LibraryDb::open(&target).unwrap();
+    let data = f.base.join("data");
+    let settle = |db: &mut LibraryDb| {
+        db.settle_interrupted(&|id, job| resumable_job(&data, id, job))
+            .unwrap()
+    };
+    assert_eq!(settle(&mut db), 1);
+    assert_eq!(db.import(IMPORT_ID).unwrap().status, ImportStatus::Failed);
+    assert_eq!(settle(&mut db), 0);
+    db.claim_import(&f.root_id, Path::new("/src"), None, ImportMode::Copy, 2)
+        .unwrap();
+}
+
 /// The preview counts what the database holds, whatever the manifest says.
 #[test]
 fn preview_counts_come_from_the_database() {

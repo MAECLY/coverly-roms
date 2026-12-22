@@ -503,3 +503,9 @@ fn rotate(library_dir: &Path) {
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
+
+/// Whether `id` is written as [`new_id`] writes one (a hyphenated,
+/// lowercase UUID), so it can name a file.
+pub(crate) fn is_new_id(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|u| u.to_string() == id)
+}

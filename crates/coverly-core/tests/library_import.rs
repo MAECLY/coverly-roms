@@ -13,7 +13,9 @@ use coverly_core::consoles::testing as ct;
 use coverly_core::consoles::{start_open_log, take_open_log};
 use coverly_core::dedupe::testing::pin_mtime;
 use coverly_core::identify::sniff::fixtures as fx;
-use coverly_core::library::import::{self, check_source, ImportCounts, ImportMode, ImportStatus};
+use coverly_core::library::import::{
+    self, check_source, ImportCounts, ImportLease, ImportMode, ImportStatus,
+};
 use coverly_core::library::{ForbiddenDirs, Library, LibraryDb, LibraryDbError};
 use coverly_core::organize::{
     apply_organize, plan_organize, ApplyEnv, LeftReason, MetaProbe, OrganizeAction, OrganizeEnv,
@@ -522,6 +524,37 @@ fn settle_fails_a_crashed_import_without_a_job() {
     let after = db.import(&row.id).unwrap();
     assert_eq!(after.status, ImportStatus::Failed);
     assert_eq!(after.job_id, None);
+}
+
+/// An id that is not one of ours never names a file: a crafted database
+/// could point its lock anywhere. The row still ends as failed.
+#[test]
+fn an_import_id_that_is_a_path_touches_no_file() {
+    let (tmp, mut db, _root) = db_with_root();
+    let dir = db_dir(&tmp);
+    fs::create_dir_all(dir.join("imports")).unwrap();
+    let outside = dir.parent().unwrap().join("x.lock");
+    fs::write(&outside, b"not ours").unwrap();
+    let id = "../../x";
+    db.conn()
+        .execute(
+            "INSERT INTO imports (id, library_id, source_path, mode, status, started_at)
+             SELECT ?1, id, '/src', 'copy', 'applying', 1 FROM libraries",
+            [id],
+        )
+        .unwrap();
+    assert!(!ImportLease::held(&dir, id));
+    assert_eq!(db.settle_interrupted(&|_, _| None).unwrap(), 1);
+    assert_eq!(db.import(id).unwrap().status, ImportStatus::Failed);
+    assert_eq!(db.settle_interrupted(&|_, _| None).unwrap(), 0);
+    assert_eq!(fs::read(&outside).unwrap(), b"not ours");
+    // Nor when it is taken up again.
+    assert!(matches!(
+        db.reclaim_import(id),
+        Err(LibraryDbError::NotFound)
+    ));
+    assert_eq!(fs::read(&outside).unwrap(), b"not ours");
+    assert_eq!(db.import(id).unwrap().status, ImportStatus::Failed);
 }
 
 #[test]
