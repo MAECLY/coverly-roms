@@ -3653,7 +3653,7 @@
       "picked": "{n} seleccionados, {size}",
       "pickedOne": "1 seleccionado, {size}",
       "pickedNone": "Nada seleccionado",
-      "undoNote": "Puedes deshacerlo en Historial.",
+      "undoNote": "Puedes deshacerlo en Trabajos.",
       "cancel": "Cancelar",
       "applyTrash": "Enviar a la Papelera",
       "applyKeep": "Apartar"

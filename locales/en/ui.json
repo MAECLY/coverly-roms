@@ -3653,7 +3653,7 @@
       "picked": "{n} selected, {size}",
       "pickedOne": "1 selected, {size}",
       "pickedNone": "Nothing selected",
-      "undoNote": "You can undo this from History.",
+      "undoNote": "You can undo this from Jobs.",
       "cancel": "Cancel",
       "applyTrash": "Send to the Trash",
       "applyKeep": "Set aside"
