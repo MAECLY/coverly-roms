@@ -129,7 +129,7 @@ fn wii_iso_is_identified_by_id6() {
         WII_DAT,
         &dat(&[("Real Name (USA)", "RVL-RMGE-USA", "00000001")]),
     )]);
-    let rom = fx.file("whatever.iso", &con::gc_disc("RMGE01", true).bytes());
+    let rom = fx.file("whatever.iso", &con::gc_disc("RMGE01", true).head_bytes());
     let id = fx.identify(&rom, "wii", MatchMethod::HashThenName);
     assert_eq!(
         facts(&id),
@@ -245,6 +245,15 @@ fn same_title_picks_file_region_then_disc() {
     assert_eq!(pick("x (USA) (Disc 2).iso"), "One Game (USA) (Disc 2)");
     assert_eq!(pick("x (USA).iso"), "One Game (USA) (Disc 1)");
     assert_eq!(pick("x.iso"), "One Game (Europe) (Disc 1)");
+}
+
+#[test]
+fn a_hack_is_not_named_like_the_original() {
+    let fx = Fx::new(&[(PS2_DAT, &dat(&[("One Game (USA)", "SLUS-20062", "1")]))]);
+    let rom = fx.file("Other Game (Hack).iso", &disc::ps2_iso());
+    let id = fx.identify(&rom, "ps2", MatchMethod::HashThenName);
+    assert_eq!(facts(&id), (IdMethod::Name, None, 0.0));
+    assert_eq!(id.ids.serials, ["SLUS-20062"]);
 }
 
 #[test]

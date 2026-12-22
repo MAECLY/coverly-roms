@@ -5,7 +5,7 @@
 //! Only clear headers are read; key material is never opened.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -16,7 +16,7 @@ use crate::cache::{mtime_ns, Cache};
 use crate::consoles::{self, ConsoleId, TitleKind};
 use crate::dedupe::archive::ArchiveEntryListing;
 use crate::dedupe::disc::ReaderDiscProbe;
-use crate::dedupe::source::DiscProbe;
+use crate::dedupe::source::{DiscProbe, EntryListing};
 use crate::organize::walk::{MetaProbe, OsMetaProbe};
 use crate::systems::System;
 
@@ -91,7 +91,7 @@ impl TitleIds {
 /// other system are never opened for them.
 pub fn has_reader(system: &System) -> bool {
     let id = system.id.as_str();
-    id == "xboxseries" || CONSOLES.contains(&id) || DISCS.contains(&id)
+    matches!(id, "nds" | "xboxseries") || CONSOLES.contains(&id) || DISCS.contains(&id)
 }
 
 /// The ids of the game at `path` (a file or a game folder) in `system`:
@@ -137,6 +137,9 @@ pub fn read_title_ids(path: &Path, system: &System, cache: &Cache) -> TitleIds {
 /// The ids, or `None` when the game could not be read.
 fn read(path: &Path, system: &System, memo: Option<ConsoleId>) -> Option<TitleIds> {
     let id = system.id.as_str();
+    if id == "nds" {
+        return nds(path);
+    }
     let mut failed = false;
     if DISCS.contains(&id) {
         let listing = ArchiveEntryListing::new(Limits::default());
@@ -171,6 +174,53 @@ fn read(path: &Path, system: &System, memo: Option<ConsoleId>) -> Option<TitleId
         failed |= !readable(path);
     }
     (!failed).then(TitleIds::default)
+}
+
+/// Bytes of a DS cartridge header.
+const NDS_HEADER: usize = 0x160;
+
+/// The four-character game code of a DS cartridge (a loose file, or the
+/// first `.nds` of an archive), from a header whose own CRC16 holds. A
+/// home-made ROM says `####` and gives none.
+fn nds(path: &Path) -> Option<TitleIds> {
+    let listing = ArchiveEntryListing::new(Limits::default());
+    let head = match crate::scan::classify::extension(path).as_str() {
+        "zip" | "7z" => {
+            let entries = listing.list(path).ok()??;
+            let rom = entries
+                .iter()
+                .position(|e| e.name.to_ascii_lowercase().ends_with(".nds"));
+            match rom {
+                Some(n) => listing.head(path, n, NDS_HEADER).ok()?.unwrap_or_default(),
+                None => Vec::new(),
+            }
+        }
+        _ => {
+            let mut head = Vec::with_capacity(NDS_HEADER);
+            consoles::open_rom(path)
+                .ok()?
+                .take(NDS_HEADER as u64)
+                .read_to_end(&mut head)
+                .ok()?;
+            head
+        }
+    };
+    let whole = head.len() == NDS_HEADER
+        && crate::identify::sniff::crc16_modbus(&head[..0x15E]).to_le_bytes() == head[0x15E..];
+    let code = whole
+        .then(|| std::str::from_utf8(&head[0x0C..0x10]).ok())
+        .flatten()
+        .filter(|_| head[0x0C..0x10].iter().any(u8::is_ascii_alphabetic))
+        .and_then(|c| crate::disc::serial::normalise_console_serial("nds", c));
+    Some(TitleIds {
+        serials: code.into_iter().collect(),
+        kind: if whole {
+            TitleKind::Base
+        } else {
+            TitleKind::Unknown
+        },
+        ..TitleIds::default()
+    })
 }
 
 /// An Xbox package header can fit both current consoles.

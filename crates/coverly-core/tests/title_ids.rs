@@ -66,6 +66,37 @@ fn ps2_iso_gives_serial() {
     assert_eq!(read(&p, "ps2").serials, ["SLUS-20062"]);
 }
 
+fn ds_rom(code: &[u8; 4]) -> Vec<u8> {
+    coverly_core::identify::sniff::fixtures::nds_with(|b| b[0x0C..0x10].copy_from_slice(code))
+}
+
+#[test]
+fn ds_cartridge_gives_its_game_code_loose_or_zipped() {
+    let _t = turn();
+    let dir = TempDir::new().unwrap();
+    let p = put(&dir, "Game.nds", &ds_rom(b"ADME"));
+    assert_eq!(read(&p, "nds").serials, ["ADME"]);
+    let zip = dir.path().join("Game.zip");
+    let mut z = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+    z.start_file("Game.nds", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    std::io::Write::write_all(&mut z, &ds_rom(b"ADME")).unwrap();
+    z.finish().unwrap();
+    assert_eq!(read(&zip, "nds").serials, ["ADME"]);
+}
+
+#[test]
+fn homebrew_or_broken_ds_header_gives_nothing() {
+    let _t = turn();
+    let dir = TempDir::new().unwrap();
+    let home = put(&dir, "h.nds", &ds_rom(b"####"));
+    assert!(read(&home, "nds").is_empty());
+    let mut bad = ds_rom(b"ADME");
+    bad[0] ^= 1;
+    let broken = put(&dir, "b.nds", &bad);
+    assert!(read(&broken, "nds").is_empty());
+}
+
 #[test]
 fn a_playlist_gives_its_serials_in_disc_order() {
     let _t = turn();

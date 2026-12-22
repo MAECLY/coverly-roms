@@ -227,8 +227,8 @@ impl<'a> Identifier<'a> {
     /// The DAT game the ids name (N4): the package prefix, else the first
     /// serial with hits. Several games are one answer only when they share
     /// a title; then the one of the file's region and disc, else the first
-    /// by name. An update or DLC carries its game's serial, so it is never
-    /// named by it.
+    /// by name. An update or DLC carries its game's serial and a hack or a
+    /// translation the original's, so none of them is named by it.
     fn by_ids(
         &self,
         dats: &[String],
@@ -243,6 +243,9 @@ impl<'a> Identifier<'a> {
             if !hits.is_empty() {
                 return Ok(one_title(hits, parsed, disc));
             }
+        }
+        if names::has_modification_tag(stem) {
+            return Ok(None);
         }
         if matches!(
             ids.kind,
