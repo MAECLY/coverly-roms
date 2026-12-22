@@ -520,6 +520,17 @@ pub struct JobHistoryView {
     /// The library location the journal wrote to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<HistoryLocationView>,
+    /// Games moved between two locations of the library (storage spec).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<MovedHistoryView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MovedHistoryView {
+    /// The names of the locations; empty for one that was removed.
+    pub from: String,
+    pub to: String,
+    pub games: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -532,6 +543,7 @@ impl From<JobSummary> for JobHistoryView {
     fn from(s: JobSummary) -> Self {
         JobHistoryView {
             game: None,
+            moved: None,
             group: s.group.clone(),
             location: s.location.as_ref().map(|l| HistoryLocationView {
                 id: l.root_id.clone(),

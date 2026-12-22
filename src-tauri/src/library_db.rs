@@ -4,7 +4,7 @@
 //! with organise applies and undos. The database is opened per call
 //! (WAL, a 5 s busy timeout), so the CLI can use it at the same time.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ use coverly_core::scan::{LibraryScan, ScanOptions};
 use coverly_core::settings::Settings;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::VolumeResolver;
-use coverly_core::write::{list_jobs, JobKind};
+use coverly_core::write::{list_jobs, JobKind, JobSummary};
 use serde::{Deserialize, Serialize};
 
 use crate::error::IpcError;
@@ -33,6 +33,7 @@ use crate::library::view::{
 use crate::library::{open_session_scan, OpenRequest};
 use crate::state::gallery::overlay_kept;
 use crate::state::AppState;
+use crate::storage::LibraryHandle;
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::library::choices_sync::{import_choices_once, reconcile_choices};
 
@@ -215,7 +216,7 @@ fn root_view(r: &RootStatus) -> RootView {
     }
 }
 
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -230,26 +231,26 @@ pub fn library_layouts(custom: &[ProfileFile]) -> Vec<String> {
         .collect()
 }
 
-/// Everything an import apply needs to record itself once it ends.
+/// Everything an import or a move needs to record itself once it ends.
 pub(crate) struct ImportHook {
-    pub library_dir: PathBuf,
-    pub resolver: Arc<dyn VolumeResolver>,
+    pub lib: LibraryHandle,
     pub import_id: String,
     pub root_id: String,
+    /// The location a move takes its games from (storage spec S15).
+    pub from_root: Option<String>,
     pub layout: Profile,
-    pub scan: ScanOptions,
     /// Held until the hook is dropped, after [`ImportHook::finish`]: while
     /// it is, no process settles the import (§9).
     pub _lease: Option<coverly_core::library::import::ImportLease>,
 }
 
 impl ImportHook {
-    /// Records how the apply ended and syncs the root's snapshot. Never
-    /// fails the apply: a database problem is logged.
+    /// Records how the apply ended, makes the rows of moved games follow
+    /// their files and syncs the snapshots. Never fails the apply: a
+    /// database problem is logged.
     pub fn finish(&self, outcome: &Result<OrganizeReport, ApplyError>, in_library: usize) {
         let result = (|| -> Result<(), LibraryDbError> {
-            let mut db =
-                LibraryDb::open_existing(&self.library_dir)?.ok_or(LibraryDbError::NotFound)?;
+            let mut db = self.lib.open()?;
             let (status, counts) = match outcome {
                 Ok(report) => {
                     if let Some(job) = &report.job {
@@ -267,13 +268,21 @@ impl ImportHook {
                 Err(_) => (ImportStatus::Failed, ImportCounts::default()),
             };
             db.finish_import(&self.import_id, status, &counts, now_unix())?;
-            rescan_root(
-                &mut db,
-                &self.root_id,
-                &self.layout,
-                &self.scan,
-                &*self.resolver,
-            )?;
+            // Before the scans: a scan first would take a moved game for a
+            // new one (storage spec S17).
+            self.lib.settle(&mut db)?;
+            for root in self.from_root.iter().chain([&self.root_id]) {
+                // The other location of a move may be the one that left.
+                if let Err(e) = rescan_root(
+                    &mut db,
+                    root,
+                    &self.layout,
+                    &self.lib.scan,
+                    &*self.lib.resolver,
+                ) {
+                    log::warn!("import {}: {root} not read again: {e}", self.import_id);
+                }
+            }
             Ok(())
         })();
         if let Err(e) = result {
@@ -286,7 +295,7 @@ impl ImportHook {
 }
 
 /// Scans root `root_id` again when it is online and syncs its snapshot.
-fn rescan_root(
+pub(crate) fn rescan_root(
     db: &mut LibraryDb,
     root_id: &str,
     layout: &Profile,
@@ -437,6 +446,21 @@ fn location_ref(root: &RootStatus) -> LocationRef {
 
 /// The library side of [`AppState`].
 impl AppState {
+    /// The library as a worker thread needs it.
+    pub(crate) fn library_handle(&self) -> LibraryHandle {
+        let cfg = self.fill_config();
+        LibraryHandle {
+            library_dir: self.library_dir().to_path_buf(),
+            data_dir: cfg.data_dir.clone(),
+            overrides_dir: cfg.overrides_dir.clone(),
+            config_dir: self.config_dir().to_path_buf(),
+            resolver: self.resolver(),
+            choices_lock: self.choices_lock(),
+            prefs: self.prefs(),
+            scan: self.settings().scan_options(),
+        }
+    }
+
     fn library_db(&self) -> Result<Option<LibraryDb>, IpcError> {
         Ok(LibraryDb::open_existing(self.library_dir())?)
     }
@@ -446,7 +470,7 @@ impl AppState {
         self.library_db()
     }
 
-    fn require_library_db(&self) -> Result<(LibraryDb, Library), IpcError> {
+    pub(crate) fn require_library_db(&self) -> Result<(LibraryDb, Library), IpcError> {
         let db = self
             .library_db()?
             .ok_or_else(|| IpcError::BadRequest("there is no library yet".into()))?;
@@ -480,8 +504,9 @@ impl AppState {
 
     /// Imports left `applying` by a process that stopped become `paused`
     /// or `failed` (§9). A live import (this app's or a CLI's) holds its
-    /// lease and is left alone.
-    fn settle_imports(&self, db: &mut LibraryDb) {
+    /// lease and is left alone. Then the rows of moved games follow their
+    /// files (storage spec S17): every reader and every scan comes after.
+    pub(crate) fn settle_imports(&self, db: &mut LibraryDb) {
         let data_dir = self.fill_config().data_dir.clone();
         let resumable = |import: &str, job: Option<&str>| {
             coverly_core::library::import::resumable_job(&data_dir, import, job)
@@ -489,9 +514,12 @@ impl AppState {
         if let Err(e) = db.settle_interrupted(&resumable) {
             log::warn!("cannot settle interrupted imports: {e}");
         }
+        if let Err(e) = self.library_handle().settle(db) {
+            log::warn!("cannot settle moved games: {e}");
+        }
     }
 
-    fn home_of(&self, db: &mut LibraryDb) -> Result<LibraryHomeView, IpcError> {
+    pub(crate) fn home_of(&self, db: &mut LibraryDb) -> Result<LibraryHomeView, IpcError> {
         let Some(library) = db.library()? else {
             return Ok(self.empty_home());
         };
@@ -812,10 +840,6 @@ impl AppState {
         self.home_of(&mut db)
     }
 
-    pub fn remove_library_location(&self, id: &str) -> Result<LibraryHomeView, IpcError> {
-        self.remove_library_root(id)
-    }
-
     /// «Actualizar ruta», step one (A.2 D48): what Coverly would check
     /// before pointing location `id` at `path`; nothing is written.
     /// `location-online` while it is connected; `root-invalid` as the
@@ -947,7 +971,7 @@ impl AppState {
 
     /// Whether a fill gathers or applies, or an organise or duplicates
     /// apply runs: a refresh would swap the view under it.
-    fn writes_running(&self) -> bool {
+    pub(crate) fn writes_running(&self) -> bool {
         use crate::dedupe::view::DedupeJobState;
         use crate::organize::view::OrganizeJobState;
         self.jobs().busy()
@@ -980,6 +1004,7 @@ impl AppState {
             .ok_or_else(|| IpcError::BadRequest("that location is not in this view".into()))?;
         let (mut db, library) = self.require_library_db()?;
         let layout = self.library_layout(&library)?;
+        self.settle_imports(&mut db);
         let root = db.resolve_root(location_id, &*self.resolver())?;
         let (RootState::Online, Some(path)) = (root.state, root.path.clone()) else {
             return Err(IpcError::LocationOffline {
@@ -1200,7 +1225,7 @@ impl AppState {
         };
         Ok((
             tag,
-            self.import_hook(row.id, root_id.to_string(), layout, Some(lease)),
+            self.import_hook(row.id, root_id.to_string(), None, layout, Some(lease)),
         ))
     }
 
@@ -1208,17 +1233,17 @@ impl AppState {
         &self,
         import_id: String,
         root_id: String,
+        from_root: Option<String>,
         layout: Profile,
         lease: Option<coverly_core::library::import::ImportLease>,
     ) -> ImportHook {
         ImportHook {
             _lease: lease,
-            library_dir: self.library_dir().to_path_buf(),
-            resolver: self.resolver(),
+            lib: self.library_handle(),
             import_id,
             root_id,
+            from_root,
             layout,
-            scan: self.settings().scan_options(),
         }
     }
 
@@ -1253,18 +1278,36 @@ impl AppState {
                 return Ok(None);
             }
         };
-        Ok(Some(self.import_hook(row.id, root_id, layout, Some(lease))))
+        Ok(Some(self.import_hook(
+            row.id,
+            root_id,
+            row.from_root,
+            layout,
+            Some(lease),
+        )))
     }
 
     /// After undoing organise jobs: each that was an import is marked
-    /// undone and its root's snapshot synced (best effort).
-    pub(crate) fn note_undone(&self, jobs: &[String]) {
+    /// undone, the games of a move go back to where their files are, and
+    /// the locations they touched are synced (best effort).
+    pub(crate) fn note_undone(&self, jobs: &[JobSummary]) {
         let data_dir = self.fill_config().data_dir.clone();
-        let tagged: Vec<&String> = jobs
+        let imports: Vec<&JobSummary> = jobs
             .iter()
-            .filter(|j| matches!(coverly_core::write::job_import(&data_dir, j), Ok(Some(_))))
+            .filter(|j| {
+                matches!(
+                    coverly_core::write::job_import(&data_dir, &j.job),
+                    Ok(Some(_))
+                )
+            })
             .collect();
-        if tagged.is_empty() {
+        // Files set aside in a location (storage spec S29) carry its tag.
+        let tagged = jobs
+            .iter()
+            .filter(|j| j.kind == JobKind::Organize)
+            .filter_map(|j| j.location.as_ref());
+        let mut roots: BTreeSet<String> = tagged.map(|l| l.root_id.clone()).collect();
+        if imports.is_empty() && roots.is_empty() {
             return;
         }
         let Ok((mut db, library)) = self.require_library_db() else {
@@ -1273,21 +1316,25 @@ impl AppState {
         let Ok(layout) = self.library_layout(&library) else {
             return;
         };
-        let scan = self.settings().scan_options();
-        for job in tagged {
-            let root = db.import_by_job(job).ok().flatten().and_then(|r| r.root_id);
-            if let Err(e) = db.mark_undone(job, now_unix()) {
-                log::warn!("import job {job}: undo not recorded: {e}");
+        for j in imports {
+            if let Ok(Some(row)) = db.import_by_job(&j.job) {
+                roots.extend(row.root_id);
+                roots.extend(row.from_root);
             }
-            if let Some(root) = root {
-                match rescan_root(&mut db, &root, &layout, &scan, &*self.resolver()) {
-                    Ok(outcome) => {
-                        if let Ok(status) = db.resolve_root(&root, &*self.resolver()) {
-                            self.reconcile_after_sync(&mut db, &status, &outcome);
-                        }
+            if let Err(e) = db.mark_undone(&j.job, now_unix()) {
+                log::warn!("import job {}: undo not recorded: {e}", j.job);
+            }
+        }
+        self.settle_imports(&mut db);
+        let scan = self.settings().scan_options();
+        for root in roots {
+            match rescan_root(&mut db, &root, &layout, &scan, &*self.resolver()) {
+                Ok(outcome) => {
+                    if let Ok(status) = db.resolve_root(&root, &*self.resolver()) {
+                        self.reconcile_after_sync(&mut db, &status, &outcome);
                     }
-                    Err(e) => log::warn!("root {root}: snapshot not synced after undo: {e}"),
                 }
+                Err(e) => log::warn!("root {root}: snapshot not synced after undo: {e}"),
             }
         }
     }

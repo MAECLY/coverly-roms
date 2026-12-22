@@ -19,7 +19,8 @@ use crate::consoles::is_key_material;
 use crate::dedupe::keeper::{version_order, KeepReason};
 use crate::dedupe::Relation;
 use crate::organize::{
-    ItemKind, OrganizeAction, OrganizeItem, OrganizePlan, SourceFp, TransferMode,
+    ItemKind, ItemStatus, OrganizeAction, OrganizeItem, OrganizePlan, OrganizeReport, SourceFp,
+    TransferMode,
 };
 use crate::volumes::VolumeResolver;
 
@@ -313,6 +314,42 @@ pub fn reclaim_plans(
         out.push((root.id, plan));
     }
     Ok(out)
+}
+
+/// What a run of a reclaim plan set aside, relative to the location: what
+/// [`LibraryDb::forget_set_aside`] takes.
+pub fn set_aside_rels(plan: &OrganizePlan, report: &OrganizeReport) -> Vec<String> {
+    report
+        .items
+        .iter()
+        .filter(|o| matches!(o.status, ItemStatus::Quarantined | ItemStatus::Trashed))
+        .filter_map(|o| plan.items.iter().find(|i| i.id == o.item))
+        .flat_map(|i| &i.sources)
+        .map(|s| {
+            s.iter()
+                .map(|c| c.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .collect()
+}
+
+impl LibraryDb {
+    /// Forgets the files of location `root` the user set aside (`rels`, a
+    /// file or a whole folder each) once a scan does not find them: they
+    /// are not missing. Their game's row stays, so an undo finds it.
+    pub fn forget_set_aside(&mut self, root: &str, rels: &[String]) -> Result<(), LibraryDbError> {
+        let tx = self.conn.transaction()?;
+        for rel in rels {
+            tx.execute(
+                "DELETE FROM files WHERE root_id = ?1 AND missing_since IS NOT NULL
+                   AND (rel_path = ?2 OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/')",
+                rusqlite::params![root, rel],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
 }
 
 /// What stays is on the disk as the last scan saw it.

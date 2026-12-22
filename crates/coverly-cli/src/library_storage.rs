@@ -12,7 +12,9 @@ use coverly_core::library::import::{resumable_job, ImportCounts, ImportStatus};
 use coverly_core::library::moves::{
     plan_move, MoveLeg, MovePreview, MoveRefusal, MoveRequest, RefusedGame,
 };
-use coverly_core::library::reclaim::{reclaim_plans, suggest, ReclaimItem, ReclaimKind};
+use coverly_core::library::reclaim::{
+    reclaim_plans, set_aside_rels, suggest, ReclaimItem, ReclaimKind,
+};
 use coverly_core::library::sizes::PartSize;
 use coverly_core::library::snapshot::SyncOutcome;
 use coverly_core::library::storage::{GameStorage, LocationStorage, StorageView, SystemStorage};
@@ -583,6 +585,9 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
             .resolve_root(root_id, &OsVolumeResolver)
             .map_err(library_failure)?;
         sync_root(&mut db, &fresh, &layout, &SystemDb::builtin())?;
+        // Set aside by the user: not missing files.
+        db.forget_set_aside(root_id, &set_aside_rels(plan, &report))
+            .map_err(library_failure)?;
     }
     text.push_str(if args.trash {
         "The space comes back when the Trash is emptied\n"

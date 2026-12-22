@@ -43,10 +43,13 @@ use crate::prefs::{credit_url, link_url, LinkId, SettingsUpdateView, SettingsVie
 use crate::profiles::{ProfileInfoView, ProfilePreviewView, ProfileSaveView};
 use crate::sources::SourceInfoView;
 use crate::state::{AppState, CandidateOpts, SgdbGamePick, SgdbGameView};
+use crate::storage::{MovePreviewView, StorageScreenView};
 use crate::update::{
     job_blocks_update, CheckTrigger, UpdateCheckView, UpdateInstallView, UpdateManager,
     UpdateProgressEvent,
 };
+use coverly_core::library::reclaim::ReclaimItem;
+use coverly_core::library::storage::Problems;
 
 /// Product name shown in the UI and reported over IPC.
 pub const APP_NAME: &str = "Coverly ROMs";
@@ -300,8 +303,103 @@ pub async fn add_library_location(
 pub async fn remove_library_location(
     app: AppHandle,
     id: String,
+    forget_games: bool,
 ) -> Result<LibraryHomeView, IpcError> {
-    blocking(move || app.state::<AppState>().remove_library_location(&id)).await
+    blocking(move || {
+        app.state::<AppState>()
+            .remove_library_location(&id, forget_games)
+    })
+    .await
+}
+
+/// «Almacenamiento»: locations, games and systems with their sizes, and
+/// where new games go.
+#[tauri::command]
+pub async fn library_storage(app: AppHandle) -> Result<StorageScreenView, IpcError> {
+    blocking(move || app.state::<AppState>().library_storage()).await
+}
+
+#[tauri::command]
+pub async fn set_main_location(app: AppHandle, id: String) -> Result<StorageScreenView, IpcError> {
+    blocking(move || app.state::<AppState>().set_main_location(&id)).await
+}
+
+/// New games of `system` go to location `id`.
+#[tauri::command]
+pub async fn set_location_rule(
+    app: AppHandle,
+    system: String,
+    id: String,
+) -> Result<StorageScreenView, IpcError> {
+    blocking(move || app.state::<AppState>().set_location_rule(&system, &id)).await
+}
+
+#[tauri::command]
+pub async fn clear_location_rule(
+    app: AppHandle,
+    system: String,
+) -> Result<StorageScreenView, IpcError> {
+    blocking(move || app.state::<AppState>().clear_location_rule(&system)).await
+}
+
+#[tauri::command]
+pub async fn dismiss_disk_notice(
+    app: AppHandle,
+    volume_id: String,
+) -> Result<StorageScreenView, IpcError> {
+    blocking(move || app.state::<AppState>().dismiss_disk_notice(&volume_id)).await
+}
+
+/// Reads location `id` again and lists what is missing or changed.
+#[tauri::command]
+pub async fn location_problems(app: AppHandle, id: String) -> Result<Problems, IpcError> {
+    blocking(move || app.state::<AppState>().location_problems(&id)).await
+}
+
+/// What moving `games` to location `to` would do; nothing is written.
+#[tauri::command]
+pub async fn plan_move(
+    app: AppHandle,
+    games: Vec<String>,
+    to: String,
+) -> Result<MovePreviewView, IpcError> {
+    blocking(move || app.state::<AppState>().plan_move(&games, &to)).await
+}
+
+/// Moves the games of a plan, as an organise job.
+#[tauri::command]
+pub async fn apply_move(
+    app: AppHandle,
+    plan_id: u64,
+    confirm: Option<LargeConfirm>,
+) -> Result<OrganizeJobView, IpcError> {
+    blocking(move || {
+        let events: Arc<dyn OrganizeEvents> = Arc::new(TauriOrganizeEvents(app.clone()));
+        app.state::<AppState>()
+            .apply_move(plan_id, confirm.as_ref(), events)
+    })
+    .await
+}
+
+/// Old updates and demos that could go.
+#[tauri::command]
+pub async fn reclaim_suggestions(app: AppHandle) -> Result<Vec<ReclaimItem>, IpcError> {
+    blocking(move || app.state::<AppState>().reclaim_suggestions()).await
+}
+
+/// Sets suggestions aside (the Trash, or each location's own folder), as
+/// an organise job.
+#[tauri::command]
+pub async fn apply_reclaim(
+    app: AppHandle,
+    ids: Vec<String>,
+    trash: bool,
+) -> Result<OrganizeJobView, IpcError> {
+    blocking(move || {
+        let events: Arc<dyn OrganizeEvents> = Arc::new(TauriOrganizeEvents(app.clone()));
+        app.state::<AppState>().apply_reclaim(&ids, trash, events)
+    })
+    .await
 }
 
 /// «Actualizar ruta» for an offline or missing location.

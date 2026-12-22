@@ -1106,6 +1106,15 @@ impl LibraryDb {
         Ok((self.import(&id)?, lease))
     }
 
+    /// How many games move `import` was for.
+    pub fn moved_games(&self, import: &str) -> Result<usize, LibraryDbError> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM import_games WHERE import_id = ?1",
+            [import],
+            |r| r.get::<_, i64>(0),
+        )? as usize)
+    }
+
     /// The games of moves nobody settled yet, oldest move first; a move a
     /// live process is applying is its own to settle.
     fn unsettled(&self) -> Result<Vec<Pending>, LibraryDbError> {

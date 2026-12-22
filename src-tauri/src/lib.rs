@@ -14,6 +14,7 @@ pub mod prefs;
 pub mod profiles;
 pub mod sources;
 pub mod state;
+pub mod storage;
 pub mod update;
 
 pub use coverly_core::credentials::keychain;
@@ -130,6 +131,16 @@ pub fn run() {
             ipc::create_library_structure,
             ipc::add_library_location,
             ipc::remove_library_location,
+            ipc::library_storage,
+            ipc::set_main_location,
+            ipc::set_location_rule,
+            ipc::clear_location_rule,
+            ipc::dismiss_disk_notice,
+            ipc::location_problems,
+            ipc::plan_move,
+            ipc::apply_move,
+            ipc::reclaim_suggestions,
+            ipc::apply_reclaim,
             ipc::update_location_path,
             ipc::check_location_path,
             ipc::default_fresh_location,

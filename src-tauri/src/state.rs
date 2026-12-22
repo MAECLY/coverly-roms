@@ -56,13 +56,13 @@ use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
     group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_in_order_with,
-    JobKind, JournalTag, LocationTag, OverwritePolicy,
+    JobKind, JobSummary, JournalTag, LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
 use crate::jobs::view::{
     candidate_view, candidate_views, candidates_of, CandidateView, ExportFormat, FillRequest,
-    JobHistoryView, JobState, JobView, UndoView,
+    JobHistoryView, JobState, JobView, MovedHistoryView, UndoView,
 };
 use crate::jobs::{
     with_env, FillConfig, JobEvents, JobManager, JobPlace, ManualWrite, OfflineSkip, PartSpec,
@@ -85,6 +85,7 @@ use crate::organize::view::{
 use crate::organize::{ApplyStart, OrganizeEvents, OrganizeManager, StoredPlan, Throttle};
 use crate::prefs::{SettingsUpdateView, SettingsView};
 use crate::profiles::{ProfileInfoView, ProfilePreviewView, ProfileSaveView};
+use crate::storage::LegEnd;
 use coverly_core::archive::external::{discover, discover_with, FoundTool, Search};
 use coverly_core::archive::{Limits, ToolsOnDemand};
 use coverly_core::dedupe::archive::ArchiveEntryListing;
@@ -117,7 +118,9 @@ pub struct AppState {
     /// the monitor reads them again only then.
     library_rev: AtomicU64,
     config_dir: PathBuf,
-    prefs: Mutex<Prefs>,
+    /// Shared with a move between locations, whose worker makes the default
+    /// revisions follow (storage spec S19).
+    prefs: Arc<Mutex<Prefs>>,
     /// Folders, endpoints and test timings; the settings complete it.
     base: FillConfig,
     jobs: JobManager,
@@ -125,7 +128,7 @@ pub struct AppState {
     /// Serialises every load-change-save of `art-choices.json` in this
     /// process, so two writers never drop each other's pin (nor sweep a
     /// kept image the other just stored).
-    choices_lock: Mutex<()>,
+    choices_lock: Arc<Mutex<()>>,
     /// Size cap of the library's own art store (tanda B B13).
     pub(crate) art_store_cap: u64,
     /// Where IGDB and its token are asked (tests point them elsewhere).
@@ -140,6 +143,8 @@ pub struct AppState {
     integrations: Mutex<crate::integrations::HealthBook>,
     /// Organise plans by id and the survey in progress.
     organize: OrganizeManager,
+    /// Moves between locations as planned (storage spec).
+    moves: crate::storage::MovePlans,
     /// Duplicates plans by id, the plan being made and the apply.
     dedupe: DedupeManager,
     /// Where duplicates go when sent to the Trash, and where undo looks for
@@ -202,8 +207,8 @@ struct KeyCache {
 }
 
 /// The settings in use and what loading them had to do.
-struct Prefs {
-    settings: Settings,
+pub(crate) struct Prefs {
+    pub(crate) settings: Settings,
     report: LoadReport,
 }
 
@@ -370,7 +375,7 @@ fn check_data_dir(cfg: &FillConfig, session: &Session) -> Result<(), IpcError> {
 /// is inside the pile or the organised folder: like a fill, the journal
 /// must never live in the tree it writes to (a later fill there would be
 /// refused, and the files of the job would be organised with the pile).
-fn check_organize_data_dir(cfg: &FillConfig, roots: &[&Path]) -> Result<(), IpcError> {
+pub(crate) fn check_organize_data_dir(cfg: &FillConfig, roots: &[&Path]) -> Result<(), IpcError> {
     let data = std::path::absolute(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
     let canon = fs::canonicalize(&data).ok();
     for root in roots {
@@ -471,10 +476,11 @@ impl AppState {
             nudge: Mutex::new(None),
             library_rev: AtomicU64::new(0),
             config_dir,
-            prefs: Mutex::new(Prefs { settings, report }),
+            prefs: Arc::new(Mutex::new(Prefs { settings, report })),
             jobs: JobManager::default(),
             picks: Mutex::new(None),
-            choices_lock: Mutex::new(()),
+            choices_lock: Arc::default(),
+            moves: Default::default(),
             art_store_cap: coverly_core::library::art_store::MAX_ART_STORE,
             igdb_config: coverly_core::metadata::igdb::IgdbConfig::default(),
             searches: Mutex::new(None),
@@ -517,6 +523,26 @@ impl AppState {
     /// The library database folder (library spec D1).
     pub fn library_dir(&self) -> &Path {
         &self.library_dir
+    }
+
+    pub(crate) fn choices_lock(&self) -> Arc<Mutex<()>> {
+        Arc::clone(&self.choices_lock)
+    }
+
+    pub(crate) fn prefs(&self) -> Arc<Mutex<Prefs>> {
+        Arc::clone(&self.prefs)
+    }
+
+    pub(crate) fn organize_manager(&self) -> &OrganizeManager {
+        &self.organize
+    }
+
+    pub(crate) fn move_plans(&self) -> &crate::storage::MovePlans {
+        &self.moves
+    }
+
+    pub(crate) fn trash_backend(&self) -> Arc<dyn TrashBackend> {
+        Arc::clone(&self.trash)
     }
 
     /// The collection import previews (tanda 3.3 K21).
@@ -1921,6 +1947,20 @@ impl AppState {
     pub fn job_history(&self) -> Result<Vec<JobHistoryView>, IpcError> {
         let data_dir = self.fill_config().data_dir.clone();
         let labels = self.location_labels();
+        let db = self.open_library_db().ok().flatten();
+        let moved = |s: &JobSummary| {
+            let row = db.as_ref()?.import_by_job(&s.job).ok()??;
+            let name = |id: &Option<String>| {
+                id.as_ref()
+                    .and_then(|id| labels.get(id).cloned())
+                    .unwrap_or_default()
+            };
+            Some(MovedHistoryView {
+                from: name(&Some(row.from_root.clone()?)),
+                to: name(&row.root_id),
+                games: db.as_ref()?.moved_games(&row.id).ok()?,
+            })
+        };
         Ok(list_jobs(&data_dir)?
             .into_iter()
             .map(|s| {
@@ -1928,8 +1968,12 @@ impl AppState {
                     .then(|| coverly_core::write::job_targets(&data_dir, &s.job).ok())
                     .flatten()
                     .and_then(|targets| crate::library::extras::job_game(&s.root, &targets));
+                let moved = (s.kind == JobKind::Organize && s.location.is_some())
+                    .then(|| moved(&s))
+                    .flatten();
                 let mut view = JobHistoryView {
                     game,
+                    moved,
                     ..JobHistoryView::from(s)
                 };
                 if let Some(l) = view.location.as_mut() {
@@ -3193,7 +3237,7 @@ impl AppState {
     /// Takes the manual-write guard for an organise write: refused while a
     /// fill gathers, applies or is paused (it resumes into its journal),
     /// or another write (or apply) runs.
-    fn organize_guard(&self) -> Result<crate::jobs::OwnedManualWrite, IpcError> {
+    pub(crate) fn organize_guard(&self) -> Result<crate::jobs::OwnedManualWrite, IpcError> {
         if self.jobs.paused() {
             return Err(IpcError::JobRunning);
         }
@@ -3286,8 +3330,10 @@ impl AppState {
             )));
         }
         check_organize_data_dir(&cfg, &[&plan.source_root, &plan.target_root])?;
+        self.check_job_places(&summary)?;
         let guard = self.organize_guard()?;
         self.organize.forget_all();
+        self.moves.forget_all();
         let start = ApplyStart {
             plan_id: self.organize.next_id(),
             job: Some(job.to_string()),
@@ -3300,16 +3346,27 @@ impl AppState {
                 .limits
                 .external_tools,
         };
-        let hook = match plan.import.as_ref() {
-            Some(tag) => self.resume_hook(tag)?,
-            None => None,
+        let end = match (plan.import.as_ref(), &summary.location) {
+            (Some(tag), _) => self
+                .resume_hook(tag)?
+                .map(|hook| LegEnd::Import(Box::new(hook))),
+            (None, Some(at)) => self.set_aside_end(at),
+            (None, None) => None,
         };
+        let trash = Arc::clone(&self.trash);
         let in_library = plan.counts.in_library;
         let job = job.to_string();
         Ok(self.organize.spawn_apply(start, guard, events, move |env| {
-            let outcome = resume_organize(&job, env);
-            if let Some(hook) = &hook {
-                hook.finish(&outcome, in_library);
+            let outcome = resume_organize(
+                &job,
+                &coverly_core::organize::ApplyEnv {
+                    tag: Default::default(),
+                    trash: &*trash,
+                    ..*env
+                },
+            );
+            if let Some(end) = &end {
+                end.finish(&plan, &outcome, in_library);
             }
             outcome
         }))
@@ -3340,24 +3397,33 @@ impl AppState {
         }
         let _writing = self.jobs.begin_manual()?;
         let data_dir = self.fill_config().data_dir.clone();
-        if !list_jobs(&data_dir)?
-            .iter()
-            .any(|j| j.job == job && !j.undone)
-        {
-            return Err(IpcError::NothingToUndo);
+        // A move from several locations is one job of the user's: its whole
+        // group goes back.
+        let members = group_members(&data_dir, job)?;
+        for m in &members {
+            self.check_job_places(m)?;
         }
-        let later = later_jobs(&data_dir, job)?;
+        let mut later: Vec<JobSummary> = Vec::new();
+        for m in &members {
+            for j in later_jobs(&data_dir, &m.job)? {
+                if !members.iter().chain(&later).any(|k| k.job == j.job) {
+                    later.push(j);
+                }
+            }
+        }
+        later.sort_by(|a, b| b.job.cmp(&a.job));
         if !later.is_empty() && !include_later {
             let ids: Vec<&str> = later.iter().map(|j| j.job.as_str()).collect();
             return Err(IpcError::LaterJobs(ids.join(", ")));
         }
-        let mut ids: Vec<String> = later.iter().map(|j| j.job.clone()).collect();
-        ids.push(job.to_string());
+        let undone: Vec<JobSummary> = later.iter().chain(&members).cloned().collect();
+        let ids: Vec<String> = undone.iter().map(|j| j.job.clone()).collect();
         let report = undo_jobs_in_order_with(&data_dir, &ids, self.trash.as_ref())?;
         self.organize.forget_all();
         self.dedupe.forget_all();
+        self.moves.forget_all();
         log::info!("undid organise job {job} ({} jobs)", report.len());
-        self.note_undone(&ids);
+        self.note_undone(&undone);
         Ok(OrganizeUndoView {
             report,
             later_jobs: later.into_iter().map(JobHistoryView::from).collect(),

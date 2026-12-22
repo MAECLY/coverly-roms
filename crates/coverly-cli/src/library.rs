@@ -1024,6 +1024,7 @@ pub(crate) fn settle(db: &mut LibraryDb, dir: &Path, data_dir: &Path) -> Result<
     let (choices_at, ids_at) = (app.join(CHOICES_FILE), app.join(OVERRIDES_FILE));
     let mut choices = ArtChoices::load_for_update(&choices_at);
     let mut ids = Overrides::load_for_update(&ids_at);
+    let before = (choices.clone(), ids.clone());
     let settled = settle_moved_games(
         db,
         data_dir,
@@ -1033,8 +1034,11 @@ pub(crate) fn settle(db: &mut LibraryDb, dir: &Path, data_dir: &Path) -> Result<
         now_unix(),
     )
     .map_err(library_failure)?;
-    if !settled.moved.is_empty() {
+    // Also when only the paths were left to follow (a crash in between).
+    if choices != before.0 {
         choices.save(&choices_at).map_err(fail)?;
+    }
+    if ids != before.1 {
         ids.save(&ids_at).map_err(fail)?;
     }
     Ok(settled)

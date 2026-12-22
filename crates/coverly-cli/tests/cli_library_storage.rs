@@ -206,6 +206,9 @@ fn reclaim_apply_then_undo() {
         .join("_Duplicados/Switch/Game/Updates/Game [v65536].nsp")
         .exists());
     assert!(root.join("Switch/Game/Updates/Game [v131072].nsp").exists());
+    // What the user set aside is not a missing file.
+    let id = t.id("Uno");
+    t.library(&["location", "verify", &id]).assert().success();
     t.undo(&job_in(&out.stdout)).assert().success();
     assert_eq!(tree(&root), before);
 }
