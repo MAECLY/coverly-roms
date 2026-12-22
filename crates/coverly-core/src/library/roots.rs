@@ -106,6 +106,24 @@ pub fn location_label(status: &RootStatus) -> String {
     )
 }
 
+/// [`location_label`] of each of `roots`, in order, with the folder's own
+/// name after it when two of them are on one disk: `TinyExt (Arcade)`.
+pub fn location_names(roots: &[RootStatus]) -> Vec<String> {
+    let labels: Vec<String> = roots.iter().map(location_label).collect();
+    labels
+        .iter()
+        .zip(roots)
+        .map(|(label, root)| {
+            let twice = labels.iter().filter(|l| *l == label).count() > 1;
+            let path = root.path.as_ref().unwrap_or(&root.last_path);
+            match path.file_name() {
+                Some(name) if twice => format!("{label} ({})", name.to_string_lossy()),
+                _ => label.clone(),
+            }
+        })
+        .collect()
+}
+
 fn label_of(label: Option<&str>, path: &Path) -> String {
     if let Some(label) = label.filter(|l| !l.trim().is_empty()) {
         return label.to_string();

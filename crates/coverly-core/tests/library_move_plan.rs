@@ -59,6 +59,37 @@ fn folder_game_is_one_item_with_everything_inside() {
     assert_eq!(p.bytes, 128);
 }
 
+/// A game alone in the folder named after it takes the folder, whatever
+/// else is in it; one in a folder of many, or of another name, does not.
+#[test]
+fn a_game_alone_in_its_own_folder_takes_the_folder() {
+    let mut f = fx(&["A", "B"]);
+    for rel in [
+        "GBA/Advance Wars/Advance Wars (USA).gba",
+        "GBA/Advance Wars/manual.pdf",
+        "GBA/Hacks/Metroid.gba",
+        "GBA/Hacks/readme.pdf",
+        "GBA/Mario/Mario.gba",
+        "GBA/Mario/Mario Two.gba",
+    ] {
+        f.put("A", rel, rel.as_bytes());
+    }
+    f.rescan("A", 10);
+    let sources = |rel: &str| {
+        let p = f.plan(&[&f.game("A", rel)], "B").unwrap();
+        assert_eq!(refusals(&p), []);
+        assert!(p.along.is_empty(), "{:?}", p.along);
+        p.legs[0].plan.items[0].sources.clone()
+    };
+    assert_eq!(
+        sources("GBA/Advance Wars/Advance Wars (USA).gba"),
+        [PathBuf::from("GBA/Advance Wars")]
+    );
+    for loose in ["GBA/Hacks/Metroid.gba", "GBA/Mario/Mario.gba"] {
+        assert_eq!(sources(loose), [PathBuf::from(loose)]);
+    }
+}
+
 #[test]
 fn loose_game_takes_discs_save_and_art() {
     let mut f = fx(&["A", "B"]);

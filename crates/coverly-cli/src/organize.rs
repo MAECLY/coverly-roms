@@ -348,7 +348,7 @@ impl Prompt for ScriptedPrompt {
 
 /// The prompt of this run: only when stdin and stderr are both terminals
 /// (spec D18), else `None` (scripts keep today's refusal).
-fn terminal_prompt() -> Option<Box<dyn Prompt>> {
+pub(crate) fn terminal_prompt() -> Option<Box<dyn Prompt>> {
     if let Some(script) = coverly_core::test_hook(TEST_PROMPT_ENV) {
         let answers = script
             .split(',')
@@ -441,7 +441,7 @@ fn rest_question(t: &LargeTransfer, used: u64) -> String {
 /// unconfirmed is refused exactly as before (`--yes-large` hint); EOF at a
 /// question refuses too. Returns the plan to apply, which the shared gate
 /// accepts.
-fn confirm_large(
+pub(crate) fn confirm_large(
     plan: OrganizePlan,
     t: LargeTransfer,
     answer_all: Option<Answer>,
@@ -1004,7 +1004,7 @@ fn resume(
     };
     let outcome = resume_organize(job, env);
     if let Some(r) = recorder {
-        r.finish(&outcome, plan.counts.in_library);
+        r.finish(&outcome, plan.counts.in_library, env.data_dir);
     }
     let report = outcome.map_err(|e| apply_failure(e, None))?;
     let opts = OrganizeOptions::from_settings(settings, Some(&plan.layout));

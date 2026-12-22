@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::roots::same_disk;
 use super::sizes::{part_row, Part, PartSize};
 use super::snapshot::GameKind;
-use super::{location_label, LibraryDb, LibraryDbError, RootState, RootStatus};
+use super::{location_names, LibraryDb, LibraryDbError, RootState, RootStatus};
 use crate::systems::SystemDb;
 use crate::volumes::{DiskSpace, VolumeResolver};
 
@@ -313,7 +313,7 @@ impl LibraryDb {
             .collect();
         let bytes_of = |id: &str| by_root.get(id).map_or(0, |t| t.bytes);
         let mut locations = Vec::with_capacity(roots.len());
-        for root in &roots {
+        for (root, label) in roots.iter().zip(location_names(&roots)) {
             let neighbours: Vec<&RootStatus> = roots
                 .iter()
                 .filter(|o| o.id != root.id && on_one_disk(o, root))
@@ -329,7 +329,7 @@ impl LibraryDb {
             let empty = Totals::default();
             let totals = by_root.get(root.id.as_str()).unwrap_or(&empty);
             locations.push(LocationStorage {
-                label: location_label(root),
+                label,
                 games: totals.games,
                 games_bytes: totals.bytes,
                 other_bytes: disk

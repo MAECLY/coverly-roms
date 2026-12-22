@@ -650,15 +650,25 @@ fn rows_of(db: &LibraryDb) -> Result<Vec<Row>, LibraryDbError> {
 }
 
 /// The folder that moves with `row`: its own when the game is a folder,
-/// the one it sits in when that is a game folder; `None` for a loose game.
-fn unit_folder(source: &Place, row: &Row) -> Option<String> {
+/// the one it sits in when that is a game folder (it has the fixed
+/// folders, or its name and no other game: `alone`); `None` for a loose
+/// game.
+fn unit_folder(source: &Place, row: &Row, alone: &dyn Fn(&str) -> bool) -> Option<String> {
     let (_, rest) = source.split(&row.rel)?;
     let is_dir =
         fs::symlink_metadata(join(&source.path, &row.rel)).is_ok_and(|m| m.file_type().is_dir());
     if is_dir {
         return Some(row.rel.clone());
     }
-    (row.kind == GameKind::Folder && rest.contains('/')).then(|| parent_of(&row.rel).to_string())
+    let folder = parent_of(&row.rel);
+    let own = || {
+        let (name, stem) = (
+            name_key(name_of(folder)),
+            name_key(stem_of(name_of(&row.rel))),
+        );
+        rest.matches('/').count() == 1 && stem.starts_with(&name) && alone(folder)
+    };
+    (rest.contains('/') && (row.kind == GameKind::Folder || own())).then(|| folder.to_string())
 }
 
 /// What moving `req.games` to location `req.to` would do (S9–S13). A
@@ -767,9 +777,16 @@ fn plan_leg(
         .collect();
 
     // Folders first: a loose game asked for inside one goes with it.
+    let mut inside: HashMap<&str, usize> = HashMap::new();
+    for &i in &here {
+        for (at, _) in rows[i].rel.match_indices('/') {
+            *inside.entry(&rows[i].rel[..at]).or_default() += 1;
+        }
+    }
+    let alone = |folder: &str| inside.get(folder) == Some(&1);
     let mut folders: Vec<String> = games
         .iter()
-        .filter_map(|&(_, i)| unit_folder(&source, &rows[i]))
+        .filter_map(|&(_, i)| unit_folder(&source, &rows[i], &alone))
         .collect();
     folders.sort();
     folders.dedup();

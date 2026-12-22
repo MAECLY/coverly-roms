@@ -245,6 +245,8 @@ fn two_locations_of_one_disk_make_one_notice_until_dismissed() {
     assert_eq!(v.notices[0].roots, [one.clone(), two.clone()]);
     assert_eq!(v.locations[1].shares_disk_with, [two]);
     assert_eq!(v.locations[2].shares_disk_with, [one]);
+    // Two on one disk are told apart by their folder.
+    assert_ne!(v.locations[1].label, v.locations[2].label);
     f.db.dismiss_disk_notice("uuid:P").unwrap();
     assert!(f.view().notices.is_empty());
     // Dismissed for good, also after opening the library again.

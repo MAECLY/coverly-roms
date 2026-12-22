@@ -26,19 +26,21 @@ use coverly_core::dedupe::disc::ReaderDiscProbe;
 use coverly_core::dedupe::keys::DiskBytes;
 use coverly_core::dedupe::DedupeEnv;
 use coverly_core::dedupe::{
-    plan_dedupe, DedupeDecisions, DedupeError, DedupeOptions, DedupePhase, DedupePlan,
-    DedupeProgress, DupGroup, GroupAction, GroupBasis, KeepReason, Member, QuarantineChoice,
-    Relation, ReportWhy, TravelKind,
+    plan_dedupe, plan_dedupe_locations, split_by_location, DedupeDecisions, DedupeError,
+    DedupeOptions, DedupePart, DedupePhase, DedupePlan, DedupeProgress, DupGroup, GroupAction,
+    GroupBasis, KeepReason, Member, PlanLocation, QuarantineChoice, Relation, ReportWhy,
+    TravelKind,
 };
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::paths::AppDirs;
-use coverly_core::profiles::Profile;
-use coverly_core::scan::scan_library;
+use coverly_core::profiles::{fit_to_root, Profile};
+use coverly_core::scan::{scan_library, LibraryScan};
 use coverly_core::settings::{DedupeLevel, ExternalTools, KeepRule, RuleToggle};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::trash::process_trash;
+use coverly_core::write::{new_group_id, JournalTag, LocationTag};
 
 use crate::profile::{check_root, choose_profile};
 use crate::{print_stdout, table, Failure};
@@ -46,7 +48,14 @@ use crate::{print_stdout, table, Failure};
 #[derive(Debug, Args)]
 pub struct DedupeArgs {
     /// Library root (e.g. the SD card), the folder holding `ROMS`, `Roms`…
-    root: PathBuf,
+    #[arg(required_unless_present = "library", conflicts_with = "library")]
+    root: Option<PathBuf>,
+    /// Every connected location of the library instead of a folder.
+    #[arg(long)]
+    library: bool,
+    /// With --library: the library database folder (default: the app's).
+    #[arg(long, value_name = "DIR", requires = "library")]
+    library_dir: Option<PathBuf>,
     /// Layout profile id (see `coverly profiles`), or `auto` to detect it
     /// (default: the `default_profile` setting, else `auto`).
     #[arg(long, value_name = "ID|auto")]
@@ -331,14 +340,19 @@ fn apply_progress_line(done: usize, total: usize) {
 }
 
 pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
-    check_root(&args.root)?;
     // Absolute, never canonical: the plan's paths match what you typed.
-    let root = std::path::absolute(&args.root)?;
+    let root = match &args.root {
+        Some(root) => {
+            check_root(root)?;
+            Some(std::path::absolute(root)?)
+        }
+        None => None,
+    };
     let cli = crate::settings::load_cli_settings();
     let s = &cli.settings;
     let db = SystemDb::builtin();
     if let Some(job) = &args.resume {
-        return resume(args, job, &root, s, &db);
+        return resume(args, job, root.as_deref(), s, &db);
     }
 
     let mut opts = DedupeOptions::from_settings(&s.dedupe);
@@ -367,14 +381,41 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         };
     }
 
-    let mut chosen = choose_profile(&root, args.profile.as_deref(), &cli)?;
-    chosen.profile = s.art_profile(&chosen.profile);
-    let profile = &chosen.profile;
+    // The folders to look in: the one given, or each connected location.
+    let whole = match &root {
+        Some(_) => None,
+        None if args.profile.is_some() => {
+            return Err(Failure::usage(
+                "--profile is for a folder; the library has its own layout",
+            ))
+        }
+        None => Some(crate::library::whole_library(args.library_dir.as_deref())?),
+    };
+    let roots: Vec<PathBuf> = match (&root, &whole) {
+        (None, Some(w)) => w.online.iter().map(|l| l.path.clone()).collect(),
+        (root, _) => root.iter().cloned().collect(),
+    };
+    let base = match &whole {
+        Some(w) => w.layout.clone(),
+        None => choose_profile(&roots[0], args.profile.as_deref(), &cli)?.profile,
+    };
+    let profile = &s.art_profile(&base);
     opts.systems = system_ids(&args.system, &db, profile)?;
     opts.forced_keepers = args
         .keep
         .iter()
-        .map(|p| keep_path(p, &root, &profile.roms_root))
+        .map(|p| {
+            // In the library: the first location that has it.
+            let mut first = None;
+            for root in &roots {
+                let path = keep_path(p, root, &profile.roms_root)?;
+                if path.exists() {
+                    return Ok(path);
+                }
+                first.get_or_insert(path);
+            }
+            Ok(first.unwrap_or_else(|| p.clone()))
+        })
         .collect::<io::Result<_>>()?;
 
     let (dirs, cache) = open_dirs(args, s)?;
@@ -394,8 +435,19 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         }
     };
     let cancel = AtomicBool::new(false);
-    let scan = scan_library(&root, profile, &db, &s.scan_options());
-    for w in &scan.warnings {
+    let scans: Vec<(Profile, LibraryScan)> = roots
+        .iter()
+        .map(|root| {
+            // A location may hold the system folders itself.
+            let here = match &whole {
+                Some(_) => fit_to_root(profile, root, &db),
+                None => profile.clone(),
+            };
+            let scan = scan_library(root, &here, &db, &s.scan_options());
+            (here, scan)
+        })
+        .collect();
+    for w in scans.iter().flat_map(|(_, scan)| &scan.warnings) {
         eprintln!(
             "{}",
             table::terminal_safe(&format!("warning: {}: {}", w.path.display(), w.message))
@@ -407,7 +459,7 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         external_tools: !args.no_external_tools && s.organize.external_tools == ExternalTools::Auto,
         ..Limits::default()
     };
-    let mut avoid: Vec<&Path> = vec![&root];
+    let mut avoid: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
     if let QuarantineChoice::Folder { path } = &opts.quarantine {
         avoid.push(path);
     }
@@ -427,7 +479,24 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         progress: &progress,
         cancel: &cancel,
     };
-    let plan = plan_dedupe(&scan, &opts, &env).map_err(plan_failure)?;
+    let plan = match &whole {
+        None => plan_dedupe(&scans[0].1, &opts, &env),
+        Some(w) => {
+            let parts: Vec<DedupePart> = w
+                .online
+                .iter()
+                .zip(&scans)
+                .map(|(l, (here, scan))| DedupePart {
+                    root_id: l.id.clone(),
+                    label: l.name.clone(),
+                    scan,
+                    profile: here,
+                })
+                .collect();
+            plan_dedupe_locations(&parts, &opts, &env)
+        }
+    }
+    .map_err(plan_failure)?;
     for path in &opts.forced_keepers {
         let found = plan
             .groups
@@ -469,10 +538,60 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         progress: &apply_progress,
         cancel: &cancel,
     };
+    if let Some(whole) = whole {
+        return apply_library(args, whole, &plan, &env, &db);
+    }
     // `--keep` is already in the plan: no other decision to pass.
     let report = apply_dedupe(&plan, &DedupeDecisions::default(), &env)
         .map_err(|e| apply_failure(e, Some(&plan)))?;
     finish(args, Mode::Apply, &plan, &report, &db)
+}
+
+/// `--library --apply`: one job per location that loses copies, in one
+/// group (storage spec S30).
+fn apply_library(
+    args: &DedupeArgs,
+    mut whole: crate::library::WholeLibrary,
+    plan: &DedupePlan,
+    env: &DedupeApplyEnv,
+    db: &SystemDb,
+) -> Result<(), Failure> {
+    let split = split_by_location(plan);
+    let group = (split.len() > 1).then(new_group_id);
+    let mut text = render_table(plan, db, false);
+    let mut jobs = Vec::new();
+    let mut paused = None;
+    for (root_id, part) in &split {
+        let env = DedupeApplyEnv {
+            tag: JournalTag {
+                group: group.clone(),
+                location: Some(LocationTag {
+                    library_id: whole.library.id.clone(),
+                    root_id: root_id.clone(),
+                }),
+            },
+            ..*env
+        };
+        let report = apply_dedupe(part, &DedupeDecisions::default(), &env)
+            .map_err(|e| apply_failure(e, Some(part)))?;
+        text.push_str(&render_report(part, &report));
+        paused = paused_failure(&report);
+        jobs.push(report);
+        whole.rescan(root_id)?;
+        if paused.is_some() {
+            break;
+        }
+    }
+    write_out(
+        args,
+        &match args.report {
+            ReportArg::Table => table::terminal_safe(&text),
+            ReportArg::Json => json_text(
+                &serde_json::json!({ "mode": Mode::Apply.name(), "plan": plan, "jobs": jobs }),
+            )?,
+        },
+    )?;
+    paused.map_or(Ok(()), Err)
 }
 
 /// `--resume <job>`: continues the job from its saved plan, which must be
@@ -480,18 +599,27 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
 fn resume(
     args: &DedupeArgs,
     job: &str,
-    root: &Path,
+    root: Option<&Path>,
     s: &coverly_core::settings::Settings,
     db: &SystemDb,
 ) -> Result<(), Failure> {
     let (dirs, cache) = open_dirs(args, s)?;
     let plan = load_dedupe_plan(&dirs.data, job).map_err(|e| apply_failure(e, None))?;
-    if plan.root != root {
-        return Err(Failure::usage(format!(
-            "job {job} sets aside copies of {}, not {}",
-            plan.root.display(),
-            root.display()
-        )));
+    match root {
+        Some(root) if plan.root != root => {
+            return Err(Failure::usage(format!(
+                "job {job} sets aside copies of {}, not {}",
+                plan.root.display(),
+                root.display()
+            )))
+        }
+        None if plan.locations.is_empty() => {
+            return Err(Failure::usage(format!(
+                "job {job} sets aside copies of {}, not of the library",
+                plan.root.display()
+            )))
+        }
+        _ => {}
     }
     let tty = io::stderr().is_terminal();
     let progress = move |done: usize, total: usize| {
@@ -511,6 +639,9 @@ fn resume(
         cancel: &cancel,
     };
     let report = resume_dedupe(job, &env).map_err(|e| apply_failure(e, Some(&plan)))?;
+    if let (None, Some(location)) = (root, plan.locations.first()) {
+        crate::library::whole_library(args.library_dir.as_deref())?.rescan(&location.root_id)?;
+    }
     finish(args, Mode::Resume, &plan, &report, db)
 }
 
@@ -524,9 +655,11 @@ fn finish(
     db: &SystemDb,
 ) -> Result<(), Failure> {
     emit(args, mode, plan, Some(report), db)?;
-    let Some(kind) = report.paused else {
-        return Ok(());
-    };
+    paused_failure(report).map_or(Ok(()), Err)
+}
+
+fn paused_failure(report: &DedupeReport) -> Option<Failure> {
+    let kind = report.paused?;
     let message = match &report.job {
         Some(job) => format!(
             "paused: {}; resume with --resume {job} (or undo with `coverly undo --job {job}`)",
@@ -537,7 +670,7 @@ fn finish(
             kind.as_str()
         ),
     };
-    Err(Failure { code: 5, message })
+    Some(Failure { code: 5, message })
 }
 
 /// The dry run prints the plan (JSON: the plan itself, `version: 1`); an
@@ -563,12 +696,19 @@ fn emit(
             buf
         }
         (ReportArg::Json, Some(report)) => {
-            let v = serde_json::json!({ "mode": mode.name(), "plan": plan, "job": report });
-            let mut buf = serde_json::to_string_pretty(&v).map_err(io::Error::from)?;
-            buf.push('\n');
-            buf
+            json_text(&serde_json::json!({ "mode": mode.name(), "plan": plan, "job": report }))?
         }
     };
+    write_out(args, &text)
+}
+
+fn json_text(v: &serde_json::Value) -> Result<String, Failure> {
+    let mut buf = serde_json::to_string_pretty(v).map_err(io::Error::from)?;
+    buf.push('\n');
+    Ok(buf)
+}
+
+fn write_out(args: &DedupeArgs, text: &str) -> Result<(), Failure> {
     match &args.output {
         Some(path) => {
             let mut file = BufWriter::new(File::create(path).map_err(|e| Failure {
@@ -579,7 +719,7 @@ fn emit(
             file.flush()?;
             Ok(())
         }
-        None => print_stdout(&text),
+        None => print_stdout(text),
     }
 }
 
@@ -698,17 +838,26 @@ fn report_text(why: &ReportWhy) -> String {
 fn group_folder(plan: &DedupePlan, g: &DupGroup) -> String {
     g.members
         .get(g.keeper)
-        .and_then(|m| m.unit.primary.strip_prefix(&plan.roms_dir).ok())
+        .and_then(|m| {
+            let roms = place_of(plan, &m.unit.primary).map_or(&plan.roms_dir, |l| &l.roms_dir);
+            m.unit.primary.strip_prefix(roms).ok()
+        })
         .and_then(|rel| rel.components().next())
         .filter(|_| g.members.len() > 1)
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .unwrap_or_else(|| g.system.to_ascii_uppercase())
 }
 
+/// The location `path` is in, for a plan over the library.
+fn place_of<'p>(plan: &'p DedupePlan, path: &Path) -> Option<&'p PlanLocation> {
+    plan.locations.iter().find(|l| path.starts_with(&l.root))
+}
+
 /// Where a copy goes, relative to the quarantine's parent when it is
 /// there (`_Duplicados/PS/Crash Bash.bin`).
 fn dest_text(plan: &DedupePlan, dest: &Path) -> String {
-    plan.quarantine
+    place_of(plan, dest)
+        .map_or(&plan.quarantine, |l| &l.quarantine)
         .parent()
         .and_then(|parent| dest.strip_prefix(parent).ok())
         .unwrap_or(dest)
@@ -716,9 +865,14 @@ fn dest_text(plan: &DedupePlan, dest: &Path) -> String {
         .to_string()
 }
 
-/// Member path as shown: relative to its system folder.
+/// Member path as shown: relative to its system folder; in a plan over the
+/// library, to its ROMs folder, after the name of its location.
 fn member_name(plan: &DedupePlan, folder: &str, m: &Member) -> String {
     let p = &m.unit.primary;
+    if let Some(l) = place_of(plan, p) {
+        let below = p.strip_prefix(&l.roms_dir).unwrap_or(p);
+        return format!("[{}] {}", table::one_line(&l.label), below.display());
+    }
     p.strip_prefix(plan.roms_dir.join(folder))
         .unwrap_or(p)
         .display()
@@ -869,9 +1023,20 @@ fn render_group(out: &mut String, plan: &DedupePlan, folder: &str, g: &DupGroup)
 /// group, then the totals.
 fn render_table(plan: &DedupePlan, db: &SystemDb, dry_run: bool) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "library: {}", plan.root.display());
-    let _ = writeln!(out, "profile: {}", plan.profile_id);
-    let _ = writeln!(out, "quarantine: {}", plan.quarantine.display());
+    if plan.locations.is_empty() {
+        let _ = writeln!(out, "library: {}", plan.root.display());
+        let _ = writeln!(out, "profile: {}", plan.profile_id);
+        let _ = writeln!(out, "quarantine: {}", plan.quarantine.display());
+    }
+    for l in &plan.locations {
+        let _ = writeln!(
+            out,
+            "location: {} ({}), quarantine: {}",
+            table::one_line(&l.label),
+            l.root.display(),
+            l.quarantine.display()
+        );
+    }
     out.push('\n');
 
     // Folder → groups, in folder order.

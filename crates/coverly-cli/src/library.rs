@@ -13,14 +13,17 @@ use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use clap::{Args, Subcommand, ValueEnum};
+use coverly_core::art::choices::{ArtChoices, CHOICES_FILE};
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
+use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::library::import::{
     self, check_source, ImportCounts, ImportMode, ImportRow, ImportStatus,
 };
+use coverly_core::library::moves::{settle_moved_games, Settled};
 use coverly_core::library::snapshot::{self, SyncOutcome};
 use coverly_core::library::{
-    location_label, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
+    location_names, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
 };
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::{
@@ -75,6 +78,10 @@ enum LibraryCommand {
     /// Scan the online locations and save what they hold (read-only on
     /// disk).
     Scan(ScanArgs),
+    /// Move games to another location with everything that is theirs (dry
+    /// run unless --apply): copied, verified, and only then removed from
+    /// where they were. Undo with `coverly undo --job JOB_ID`.
+    Move(crate::library_storage::MoveArgs),
     /// What each location, system or game takes, connected or not.
     Storage(crate::library_storage::StorageArgs),
     /// Old updates and demos of games that are here (dry run unless
@@ -187,6 +194,10 @@ struct ScanArgs {
     /// Only this location (see `coverly library list`).
     #[arg(long = "location", alias = "root", value_name = "LOCATION_ID")]
     root: Option<String>,
+    /// Data folder (where a move an interruption left halfway is read;
+    /// default: the backup location setting, else the app data folder).
+    #[arg(long, value_name = "DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -374,6 +385,7 @@ pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
         LibraryCommand::Location(LocationCommand::Remove(a)) => remove_location(&dir, a),
         LibraryCommand::Location(LocationCommand::UpdatePath(a)) => update_path(&dir, a),
         LibraryCommand::Scan(a) => scan(&dir, a),
+        LibraryCommand::Move(a) => crate::library_storage::move_games(&dir, a),
         LibraryCommand::Storage(a) => crate::library_storage::storage(&dir, a),
         LibraryCommand::Reclaim(a) => crate::library_storage::reclaim(&dir, a),
         LibraryCommand::Import(a) => import_dispatch(&dir, a),
@@ -564,21 +576,18 @@ fn remove_location(dir: &Path, args: &RemoveLocationArgs) -> Result<(), Failure>
     require_library(&db)?;
     let before = db.roots(&OsVolumeResolver).map_err(library_failure)?;
     let root = location_in(&before, &args.id)?;
+    let name = table::one_line(&location_name(&before, &args.id)?);
     let removed = db
         .remove_location(&args.id, args.forget_games)
         .map_err(|e| match e {
             LibraryDbError::RootHasGames => Failure::usage(format!(
-                "{} has {} in the library; pass --forget-games to forget them with their tags, \
+                "{name} has {} in the library; pass --forget-games to forget them with their tags, \
                  status, collections and achievements (no file is deleted)",
-                table::one_line(&location_label(root)),
                 games_text(root.games)
             )),
             e => library_failure(e),
         })?;
-    let mut text = format!(
-        "Removed {} from the library; its files are still there\n",
-        table::one_line(&location_label(root))
-    );
+    let mut text = format!("Removed {name} from the library; its files are still there\n");
     if let Some(backup) = &removed.backup {
         let _ = writeln!(
             text,
@@ -589,6 +598,86 @@ fn remove_location(dir: &Path, args: &RemoveLocationArgs) -> Result<(), Failure>
     let roots = db.roots(&OsVolumeResolver).map_err(library_failure)?;
     text.push_str(&roots_table(&roots));
     print_stdout(&text)
+}
+
+/// The name of the location `id` of `roots`, or a usage error.
+pub(crate) fn location_name(roots: &[RootStatus], id: &str) -> Result<String, Failure> {
+    let known = roots.iter().zip(location_names(roots));
+    known
+        .filter(|(r, _)| r.id == id)
+        .map(|(_, name)| name)
+        .next()
+        .ok_or_else(|| Failure::usage("no such location (see `coverly library list`)"))
+}
+
+/// A connected location.
+pub(crate) struct OnlineLocation {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+}
+
+/// The library as `dedupe --library` and `audit --library` read it.
+pub(crate) struct WholeLibrary {
+    db: LibraryDb,
+    pub(crate) library: Library,
+    pub(crate) layout: Profile,
+    /// The connected ones, main first.
+    pub(crate) online: Vec<OnlineLocation>,
+    /// The names of the others.
+    pub(crate) away: Vec<String>,
+}
+
+pub(crate) fn whole_library(flag: Option<&Path>) -> Result<WholeLibrary, Failure> {
+    let dir = library_dir(flag)?;
+    let mut db = open_existing(&dir)?;
+    let library = require_library(&db)?;
+    let layout = layout_of(&library)?;
+    let (mut online, mut away) = (Vec::new(), Vec::new());
+    let roots = db
+        .refresh_roots(&OsVolumeResolver)
+        .map_err(library_failure)?;
+    for (root, name) in roots.iter().zip(location_names(&roots)) {
+        match (root.state, root.path.clone()) {
+            (RootState::Online, Some(path)) => online.push(OnlineLocation {
+                id: root.id.clone(),
+                name,
+                path,
+            }),
+            _ => away.push(name),
+        }
+    }
+    if online.is_empty() {
+        return Err(Failure {
+            code: 3,
+            message: "no location of the library is connected".into(),
+        });
+    }
+    for label in &away {
+        eprintln!(
+            "note: {} is not connected: not included",
+            table::one_line(label)
+        );
+    }
+    Ok(WholeLibrary {
+        db,
+        library,
+        layout,
+        online,
+        away,
+    })
+}
+
+impl WholeLibrary {
+    /// Reads the location `id` again after a job changed it.
+    pub(crate) fn rescan(&mut self, id: &str) -> Result<(), Failure> {
+        let root = self
+            .db
+            .resolve_root(id, &OsVolumeResolver)
+            .map_err(library_failure)?;
+        sync_root(&mut self.db, &root, &self.layout, &SystemDb::builtin())?;
+        Ok(())
+    }
 }
 
 pub(crate) fn games_text(n: u64) -> String {
@@ -655,6 +744,17 @@ fn scan(dir: &Path, args: &ScanArgs) -> Result<(), Failure> {
     let roots = db
         .refresh_roots(&OsVolumeResolver)
         .map_err(library_failure)?;
+    // Before any scan: a moved game a scan finds first would look new.
+    let cli = crate::settings::load_cli_settings();
+    if let Some(data) = crate::settings::data_dir(args.data_dir.as_deref(), &cli.settings) {
+        let waiting = settle(&mut db, dir, &data)?.waiting;
+        if waiting > 0 {
+            eprintln!(
+                "note: {} of an unfinished move; connect both locations to finish it",
+                games_text(waiting as u64)
+            );
+        }
+    }
     let mut text = String::new();
     let mut found = false;
     for root in roots
@@ -846,6 +946,7 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
     let resumable =
         |import: &str, job: Option<&str>| import::resumable_job(&dirs.data, import, job);
     db.settle_interrupted(&resumable).map_err(library_failure)?;
+    settle(&mut db, dir, &dirs.data)?;
     // Held until the import is recorded below (§9).
     let (row, _lease) = db
         .claim_import(&root.id, &source, source_volume.as_deref(), mode, now)
@@ -914,6 +1015,31 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Makes the library follow the files of every move that ran, was
+/// interrupted, resumed or undone (storage spec S17): run before a scan
+/// and after a run. The user's own ids and art choices, which are kept
+/// beside the library folder, follow too.
+pub(crate) fn settle(db: &mut LibraryDb, dir: &Path, data_dir: &Path) -> Result<Settled, Failure> {
+    let app = dir.parent().unwrap_or(dir);
+    let (choices_at, ids_at) = (app.join(CHOICES_FILE), app.join(OVERRIDES_FILE));
+    let mut choices = ArtChoices::load_for_update(&choices_at);
+    let mut ids = Overrides::load_for_update(&ids_at);
+    let settled = settle_moved_games(
+        db,
+        data_dir,
+        &OsVolumeResolver,
+        &mut choices,
+        &mut ids,
+        now_unix(),
+    )
+    .map_err(library_failure)?;
+    if !settled.moved.is_empty() {
+        choices.save(&choices_at).map_err(fail)?;
+        ids.save(&ids_at).map_err(fail)?;
+    }
+    Ok(settled)
+}
+
 /// How an apply ended, for the imports table.
 pub(crate) fn import_status(report: &OrganizeReport) -> ImportStatus {
     if report.paused.is_some() {
@@ -929,6 +1055,7 @@ pub(crate) fn import_status(report: &OrganizeReport) -> ImportStatus {
 /// [`ResumedImport::finish`] records how it ended.
 pub(crate) struct ResumedImport {
     db: LibraryDb,
+    dir: PathBuf,
     library: Library,
     import_id: String,
     root_id: String,
@@ -976,6 +1103,7 @@ pub(crate) fn resumed_import(
     };
     Ok(Some(ResumedImport {
         db,
+        dir,
         library,
         import_id: row.id,
         root_id,
@@ -990,6 +1118,7 @@ impl ResumedImport {
         mut self,
         outcome: &Result<OrganizeReport, coverly_core::organize::ApplyError>,
         in_library: usize,
+        data_dir: &Path,
     ) {
         let result = (|| -> Result<(), Failure> {
             let (status, counts) = match outcome {
@@ -1009,6 +1138,8 @@ impl ResumedImport {
             self.db
                 .finish_import(&self.import_id, status, &counts, now_unix())
                 .map_err(library_failure)?;
+            // A move's games follow their files before the scan sees them.
+            settle(&mut self.db, &self.dir, data_dir)?;
             let layout = layout_of(&self.library)?;
             if let Ok(fresh) = self.db.resolve_root(&self.root_id, &OsVolumeResolver) {
                 sync_root(&mut self.db, &fresh, &layout, &SystemDb::builtin())?;
@@ -1038,6 +1169,9 @@ pub(crate) fn note_undone(flag: Option<&Path>, data_dir: &Path, job: &str) {
         Ok(Some(mut db)) => {
             if let Err(e) = db.mark_undone(job, now_unix()) {
                 eprintln!("note: the library could not record the undo: {e}");
+            }
+            if let Err(e) = settle(&mut db, &dir, data_dir) {
+                eprintln!("note: the library could not record the undo: {}", e.message);
             }
         }
         Ok(None) => {}
