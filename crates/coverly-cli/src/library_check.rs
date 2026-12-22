@@ -32,7 +32,7 @@ use crate::keys::{cli_store, ra_account, RA_KEY_ENV, RA_USER_ENV};
 use crate::{print_stdout, Failure};
 
 /// The RetroAchievements web API.
-pub(crate) const RA_API: &str = "https://retroachievements.org/API/";
+pub(crate) use coverly_core::net::hosts::RETROACHIEVEMENTS_API as RA_API;
 
 #[derive(Debug, Args)]
 pub(crate) struct CheckArgs {
@@ -122,11 +122,13 @@ pub(crate) fn ra_http() -> PoliteHttp<UreqHttp> {
 
 /// The account for this run (`ra_url` set: the environment only). A
 /// user name from the environment becomes its ULID with one profile
-/// request (needs `http` and the network).
+/// request (needs `http` and the network), unless `offline`: then it stays
+/// as it is, and only answers already cached are used.
 pub(crate) fn account_for(
     ra_url: Option<&str>,
     http: &PoliteHttp<UreqHttp>,
     cache: &Cache,
+    offline: bool,
 ) -> Result<RaAccount, Failure> {
     let store = cli_store();
     let account = ra_account(
@@ -136,7 +138,7 @@ pub(crate) fn account_for(
         &mut |m| eprintln!("note: {m}"),
     )
     .ok_or_else(|| ra_failure(RaError::NoAccount))?;
-    if valid_ulid(account.ulid.expose()) {
+    if offline || valid_ulid(account.ulid.expose()) {
         return Ok(account);
     }
     let client = RaClient::new(http, cache, Some(&account)).with_base(ra_url.unwrap_or(RA_API));
@@ -167,7 +169,12 @@ pub(crate) fn run(dir: &Path, args: &CheckArgs) -> Result<(), Failure> {
     let ra_http = ra_http();
     // Before reading any file: no account, nothing is read.
     let account = if args.ra {
-        Some(account_for(args.ra_url.as_deref(), &ra_http, &cache)?)
+        Some(account_for(
+            args.ra_url.as_deref(),
+            &ra_http,
+            &cache,
+            args.offline,
+        )?)
     } else {
         None
     };

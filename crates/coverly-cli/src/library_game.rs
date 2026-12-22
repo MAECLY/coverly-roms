@@ -421,7 +421,7 @@ fn achievements(dir: &Path, args: &AchievementsArgs) -> Result<(), Failure> {
     if args.refresh {
         let cache = lc::open_cache(args.cache_dir.as_deref())?;
         let http = lc::ra_http();
-        let account = lc::account_for(args.ra_url.as_deref(), &http, &cache)?;
+        let account = lc::account_for(args.ra_url.as_deref(), &http, &cache, false)?;
         let client =
             coverly_core::sources::retroachievements::RaClient::new(&http, &cache, Some(&account))
                 .with_base(args.ra_url.as_deref().unwrap_or(lc::RA_API));

@@ -320,3 +320,18 @@ fn cli_ra_errors_print_no_key() {
         .stdout(contains("missing").and(contains(KEY).not()));
     assert!(quiet.requests().is_empty());
 }
+
+/// `--offline` promises no request: a plain user name (whose id would be
+/// asked for) is no reason to make one.
+#[test]
+fn check_ra_offline_makes_no_request() {
+    let f = Fx::new(&crc_of(&rom()));
+    let server = MockServer::start();
+    f.check(&["--ra", "--offline", "--ra-url", &server.url("/API/")])
+        .env("COVERLY_RA_USER", "someone")
+        .env("COVERLY_RA_KEY", KEY)
+        .assert()
+        .success()
+        .stdout(contains("1 RetroAchievements hashes computed"));
+    assert!(server.requests().is_empty());
+}
