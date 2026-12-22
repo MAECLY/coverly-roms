@@ -23,7 +23,7 @@ use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, mtime_ns, same_entry, stream_copy,
 };
 use super::trash::TrashBackend;
-use super::undo_log::UndoLog;
+use super::undo_log::{UndoLog, Unmade};
 use super::{
     absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_job_temp, map_io,
     name_key, remove_apple_doubles, rename_noclobber, CopyStage, Fingerprint, Line, Op, UndoReport,
@@ -61,9 +61,25 @@ pub(super) struct Ctx<'a> {
     /// completion or a rollback), so the intent itself decides nothing.
     pub settled_temps: HashSet<String>,
     /// Items no file of which goes back ([`items_that_stay`]).
-    pub staying: HashSet<usize>,
+    pub staying: HashMap<usize, Stay>,
+    /// The lines that announce what did not happen, or that an earlier
+    /// line undoes, by their place in the journal.
+    pub unmade: HashMap<usize, Unmade>,
+    /// A file at the target of the line being undone that looks like the
+    /// job's is the job's: a rename without its source's number cannot say.
+    pub sure: bool,
     /// What goes back, for the library (imports and moves only).
     pub log: Option<UndoLog>,
+}
+
+/// Why no file of an item goes back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stay {
+    /// Another file has the old place of one of its files.
+    Taken,
+    /// One of its files changed where the job put it (a save, once the
+    /// game was played there).
+    Changed,
 }
 
 /// Whether `op` is one of the organise ops this module undoes.
@@ -111,8 +127,8 @@ pub(super) fn undo_entry(
         Op::Moved { from, via } => {
             let target = within_either(ctx, &target)?;
             let from = source_path(ctx.source_root, &from)?;
-            if item.is_some_and(|i| ctx.staying.contains(&i)) {
-                return keep_moved(ctx, &target, &from, fp, report);
+            if let Some(why) = item.and_then(|i| ctx.staying.get(&i)).copied() {
+                return keep_moved(ctx, &target, &from, fp, why, report);
             }
             match fp {
                 Some(fp) => undo_move(ctx, &target, &from, via, &fp, report),
@@ -190,6 +206,7 @@ pub(super) fn undo_entry(
                 }
             }
         }
+        Op::RolledBack { temp } if temp.is_empty() => Ok(()),
         Op::RolledBack { temp } => {
             let target = ensure_within(ctx.root, &target)?;
             remove_job_temp(ctx, &target, &temp);
@@ -220,10 +237,13 @@ fn is_art(path: &Path) -> bool {
 pub(super) fn items_that_stay(
     ctx: &Ctx<'_>,
     entries: &[Line],
-) -> Result<HashSet<usize>, WriteError> {
+) -> Result<HashMap<usize, Stay>, WriteError> {
     // The last line of a target says what it is.
     let mut last: HashMap<&Path, Option<(usize, &Path, Via, &Fingerprint)>> = HashMap::new();
-    for line in entries {
+    for (n, line) in entries.iter().enumerate() {
+        if ctx.unmade.contains_key(&n) {
+            continue;
+        }
         let Line::Entry {
             target,
             op,
@@ -244,16 +264,22 @@ pub(super) fn items_that_stay(
             _ => {}
         }
     }
-    let mut out = HashSet::new();
+    let mut out = HashMap::new();
     let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
     for (target, moved) in last {
         let Some((item, from, via, fp)) = moved else {
             continue;
         };
-        if out.contains(&item) || is_art(from) {
+        if out.get(&item) == Some(&Stay::Taken) || is_art(from) {
             continue;
         }
+        let target = within_either(ctx, target)?;
         let from = source_path(ctx.source_root, from)?;
+        let moved = fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file());
+        if moved && !file_matches_fp(&target, fp) {
+            out.insert(item, Stay::Changed);
+            continue;
+        }
         let (Some(dir), Some(name)) = (from.parent(), from.file_name()) else {
             continue;
         };
@@ -272,9 +298,8 @@ pub(super) fn items_that_stay(
         let Some(occupant) = occupant(&from)? else {
             continue;
         };
-        let target = within_either(ctx, target)?;
-        if file_matches_fp(&target, fp) && !is_spare_copy(&occupant, &from, &target, via)? {
-            out.insert(item);
+        if moved && !is_spare_copy(&occupant, &from, &target, via)? {
+            out.insert(item, Stay::Taken);
         }
     }
     Ok(out)
@@ -286,18 +311,44 @@ fn keep_moved(
     target: &Path,
     from: &Path,
     fp: Option<Fingerprint>,
+    why: Stay,
     report: &mut UndoReport,
 ) -> Result<(), WriteError> {
     let (Some(fp), Some(meta)) = (fp, target_meta(ctx, target)?) else {
         return Ok(());
     };
     if meta.file_type().is_file() && matches_fp(target, &meta, &fp)? {
-        return stays(ctx, report, target, from);
+        if why == Stay::Taken {
+            return stays(ctx, report, target, from);
+        }
+        note_kept(ctx, from)?;
     }
     if !report.skipped_modified.iter().any(|p| p == target) {
         report.skipped_modified.push(target.to_path_buf());
     }
     Ok(())
+}
+
+/// A line of the journal for something that did not happen, or that an
+/// earlier line undoes: nothing to do. When only the source's number says
+/// so, a file that looks like the job's is named: a file system may give a
+/// number again.
+pub(super) fn skip_unmade(
+    ctx: &Ctx<'_>,
+    target: &Path,
+    op: &Op,
+    fp: Option<Fingerprint>,
+    why: Unmade,
+    report: &mut UndoReport,
+) {
+    let (Unmade::InPlace, Op::Moved { .. }, Some(fp)) = (why, op, fp) else {
+        return;
+    };
+    if let Ok(target) = within_either(ctx, target) {
+        if file_matches_fp(&target, &fp) {
+            occupied(report, &target);
+        }
+    }
 }
 
 /// `target` stays because its old place is taken: in the report, and for
@@ -309,6 +360,15 @@ fn stays(
     from: &Path,
 ) -> Result<(), WriteError> {
     occupied(report, target);
+    note_kept(ctx, from)
+}
+
+/// The file of `from` is where the job put it, for the library; said only
+/// when it is known to be that file.
+fn note_kept(ctx: &mut Ctx<'_>, from: &Path) -> Result<(), WriteError> {
+    if !ctx.sure {
+        return Ok(());
+    }
     ctx.log.as_mut().map_or(Ok(()), |log| log.kept(from))
 }
 
@@ -677,6 +737,16 @@ fn undo_move(
         // volume), never the source: the target is then the only copy of
         // that file and stays.
         if !is_spare_copy(&occupant, from, target, via)? {
+            // A copy is known by its bytes, not only by its size and time.
+            let other = via == Via::Copy
+                && match fp.crc32 {
+                    Some(crc) => crc_of(target)? != crc,
+                    None => false,
+                };
+            if other {
+                report.skipped_modified.push(target.to_path_buf());
+                return Ok(());
+            }
             return stays(ctx, report, target, from);
         }
         if let Some(log) = &mut ctx.log {

@@ -43,7 +43,7 @@ pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
 pub use transfer::set_copy_fault;
 pub(crate) use transfer::{is_junk_name, mtime_ns, same_entry};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
-pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace};
+pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace, There};
 pub(crate) use undo_organize::file_matches_fp;
 pub(crate) use undo_organize::same_mtime;
 
@@ -432,6 +432,11 @@ enum Line {
         /// Index of the plan item the entry belongs to (organise jobs).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item: Option<usize>,
+        /// The number the file system gave the source of a rename: the line
+        /// is written before the rename, and a source that is still there
+        /// with it never left.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ino: Option<u64>,
     },
     Done,
 }
@@ -493,6 +498,8 @@ enum Op {
     },
     /// The extraction whose intent named the job temp `temp` was undone
     /// before its rename (the temp is deleted, `target` never written).
+    /// With an empty `temp`: the file or folder move whose line comes
+    /// before this one failed, and `target` is not the job's.
     RolledBack {
         temp: String,
     },
@@ -531,6 +538,32 @@ enum Op {
     /// the job is listed but cannot be undone.
     #[serde(other)]
     Unknown,
+}
+
+impl Op {
+    /// A move by one rename, whose line is written before it.
+    fn is_rename(&self) -> bool {
+        matches!(
+            self,
+            Op::Moved {
+                via: Via::Rename,
+                ..
+            } | Op::DirMoved { .. }
+        )
+    }
+}
+
+/// The number the file system gives the file or folder at `path` itself;
+/// `None` where it has none.
+#[cfg(unix)]
+pub(crate) fn file_number(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    fs::symlink_metadata(path).ok().map(|m| m.ino())
+}
+
+#[cfg(not(unix))]
+pub(crate) fn file_number(_: &Path) -> Option<u64> {
+    None
 }
 
 /// Why this build refuses to undo a journal, if it does: an op it does
@@ -1349,13 +1382,32 @@ impl Writer {
         fp: Option<Fingerprint>,
         item: Option<usize>,
     ) -> Result<(), WriteError> {
+        let ino = match &op {
+            Op::Moved {
+                from,
+                via: Via::Rename,
+            }
+            | Op::DirMoved { from } => file_number(from),
+            _ => None,
+        };
         self.append(&Line::Entry {
             target,
             op,
             sha1,
             fp,
             item,
+            ino,
         })
+    }
+
+    /// The move to `target` that the last line about it announces, or says
+    /// is finished, is not one after all: nothing of it is there. Best
+    /// effort, on the way out of an error.
+    fn append_not_moved(&mut self, target: &Path, item: Option<usize>) {
+        let op = Op::RolledBack {
+            temp: String::new(),
+        };
+        let _ = self.append_entry(target.to_path_buf(), op, None, None, item);
     }
 
     fn append(&mut self, line: &Line) -> Result<(), WriteError> {
@@ -1941,11 +1993,7 @@ pub(crate) fn move_trace(data_dir: &Path, job: &str) -> Option<MoveTrace> {
     };
     let source_root = source_root.unwrap_or(root);
     let back = undo_log::outcomes(data_dir, job, &entries);
-    Some(MoveTrace::new(
-        &source_root,
-        transfers(&source_root, entries),
-        back,
-    ))
+    Some(MoveTrace::new(&source_root, entries, back))
 }
 
 fn transfers(source_root: &Path, entries: Vec<Line>) -> Vec<TransferRecord> {
@@ -2227,6 +2275,8 @@ fn undo_journal(
         lost_items: Default::default(),
         settled_temps: Default::default(),
         staying: Default::default(),
+        unmade: undo_log::unmade(&source_root, &entries),
+        sure: true,
         log: None,
     };
     // The library follows what goes back file by file, and a game of it is
@@ -2246,6 +2296,7 @@ fn undo_journal(
     // its resume) shares one backup holding the original bytes: once the
     // last write is restored, the earlier replace entries are done too.
     let mut restored_here: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
+    let lines = entries.len();
     for (n, entry) in entries.into_iter().rev().enumerate() {
         let Line::Entry {
             target,
@@ -2253,10 +2304,16 @@ fn undo_journal(
             sha1,
             fp,
             item,
+            ino,
         } = entry
         else {
             continue;
         };
+        if let Some(why) = ctx.unmade.get(&(lines - 1 - n)).copied() {
+            undo_organize::skip_unmade(&ctx, &target, &op, fp, why, &mut report);
+            continue;
+        }
+        ctx.sure = ino.is_some() || !op.is_rename();
         // Organise ops never read whole files unless a CRC must decide.
         if undo_organize::is_organize_op(&op) {
             undo_organize::undo_entry(&mut ctx, target, op, fp, item, &mut report)?;

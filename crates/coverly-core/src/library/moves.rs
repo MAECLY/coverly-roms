@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -29,7 +30,7 @@ use crate::organize::{
 use crate::profiles::{fit_to_root, Profile};
 use crate::systems::SystemDb;
 use crate::volumes::VolumeResolver;
-use crate::write::{mtime_ns, name_key, same_volume, Back, DiskId, JobDisks, MoveTrace};
+use crate::write::{mtime_ns, name_key, same_volume, Back, DiskId, JobDisks, MoveTrace, There};
 
 /// The first size a FAT32 file cannot have.
 const FAT32_LIMIT: u64 = 1 << 32;
@@ -1406,7 +1407,7 @@ impl LibraryDb {
             if let Some((file, owner, first_seen)) = other {
                 let came = how
                     .undo
-                    .is_none_or(|t| matches!(t.file(&rel), Some(Back::Returned { .. })));
+                    .is_none_or(|t| matches!(t.file(&rel), Some(Back::Returned { there, .. }) if there != There::No));
                 if !came {
                     continue;
                 }
@@ -1483,6 +1484,28 @@ impl LibraryDb {
             super::snapshot::recount(&tx, root)?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Moves that stopped before the library knew their job: its journal
+    /// names them, and an undo of it has to find them.
+    fn note_jobs(&mut self, data_dir: &Path) -> Result<(), LibraryDbError> {
+        let unknown: Vec<String> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT id FROM imports
+                 WHERE settled = 0 AND from_root IS NOT NULL AND job_id IS NULL",
+            )?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for import in unknown {
+            if let Ok(Some(job)) = crate::write::job_for_import(data_dir, &import) {
+                self.conn.execute(
+                    "UPDATE imports SET job_id = ?2 WHERE id = ?1 AND job_id IS NULL",
+                    params![import, job],
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -1648,6 +1671,7 @@ fn settle_pending(
 ) -> Result<Settled, LibraryDbError> {
     use super::import::ImportStatus;
     let mut out = Settled::default();
+    db.note_jobs(data_dir)?;
     db.note_undone_moves(data_dir, now)?;
     db.note_half_undone_moves(data_dir)?;
     let pending = db.unsettled()?;
@@ -1655,7 +1679,7 @@ fn settle_pending(
         return Ok(out);
     }
     // Where each location is, or was when it was last connected.
-    let places: HashMap<String, (PathBuf, bool)> = db
+    let places: Places = db
         .roots(r)?
         .into_iter()
         .map(|root| {
@@ -1664,42 +1688,41 @@ fn settle_pending(
             (root.id, (at.unwrap_or(root.last_path), online))
         })
         .collect();
-    let mut traces: HashMap<String, MoveTrace> = HashMap::new();
-    let mut open: HashSet<String> = HashSet::new();
+    let mut games: HashMap<&str, Vec<&Pending>> = HashMap::new();
+    for p in &pending {
+        games.entry(&p.game).or_default().push(p);
+    }
+    let mut traces = Traces {
+        data_dir,
+        of: HashMap::new(),
+    };
+    let mut open: HashSet<&str> = HashSet::new();
+    // Games one of whose moves waits for a disk, and the ones an older
+    // move had no say about: that one waits as well.
+    let mut waits: HashSet<&str> = HashSet::new();
+    let mut elsewhere: Vec<&Pending> = Vec::new();
     let mut in_batch = 0;
     for p in &pending {
-        let (Some((from_path, from_online)), Some((to_path, to_online))) =
-            (places.get(&p.from_root), places.get(&p.to_root))
-        else {
+        let Some(ends) = Ends::of(p, &places) else {
             out.waiting += 1;
-            open.insert(p.import.clone());
+            open.insert(&p.import);
+            waits.insert(&p.game);
             continue;
         };
-        let away = !to_online;
-        if away || !from_online {
+        let away = !ends.to_online;
+        if away || !ends.from_online {
             out.waiting += 1;
-            open.insert(p.import.clone());
+            open.insert(&p.import);
+            waits.insert(&p.game);
             // Only a game that finished can be told to be on a disk nobody
             // can look at.
-            if !from_online || p.status == ImportStatus::Undone {
+            if !ends.from_online || p.status == ImportStatus::Undone {
                 continue;
             }
         }
         if matches!(p.status, ImportStatus::Applying | ImportStatus::Paused) {
-            open.insert(p.import.clone());
+            open.insert(&p.import);
         }
-        let from = Side {
-            root: p.from_root.clone(),
-            path: from_path.clone(),
-            rel: p.from_rel.clone(),
-            unit: p.unit_from.clone(),
-        };
-        let to = Side {
-            root: p.to_root.clone(),
-            path: to_path.clone(),
-            rel: p.to_rel.clone(),
-            unit: p.unit_to.clone(),
-        };
         let row: Option<(String, String, bool)> = db
             .conn
             .query_row(
@@ -1712,74 +1735,74 @@ fn settle_pending(
             continue;
         };
         let is_at = |side: &Side| root == side.root && rel == side.rel;
-        // It moved on, or was renamed, since: this move has no say.
-        if !is_at(&from) && !is_at(&to) {
+        // It moved on, or was renamed, since: this move has no say, unless
+        // the one that has it is waiting for a disk.
+        if !is_at(&ends.from) && !is_at(&ends.to) {
+            elsewhere.push(p);
             continue;
         }
-        let trace = traces.entry(p.import.clone()).or_insert_with(|| {
-            p.job
-                .clone()
-                .or_else(|| {
-                    crate::write::job_for_import(data_dir, &p.import)
-                        .ok()
-                        .flatten()
-                })
-                .and_then(|job| crate::write::move_trace(data_dir, &job))
-                .unwrap_or_default()
-        });
-        let done = trace.finished.contains(&p.item);
-        let undone = p.status == ImportStatus::Undone;
-        let back = trace.game(&p.from_rel);
-        let returned = match back {
-            Some(Back::Returned { at, same }) => Some((at, same)),
-            _ => None,
+        let trace = traces.of(p);
+        let found = whereabouts(db, p, &ends, &trace)?;
+        // A later move of the game may have taken it from where this one
+        // left it: the game is where that one says.
+        let (dest, source) = (side_of(p, true), side_of(p, false));
+        let left_at: &[_] = match found {
+            Found::Here { at_dest: true, .. } if p.status != ImportStatus::Undone => &[dest],
+            // It may never have left its source for this move.
+            Found::Lost { at_dest: true, .. } => &[source, dest],
+            Found::Lost { .. } => &[source],
+            _ => &[],
         };
-        let at_source = is_there(&join(&from.path, &from.unit));
-        let to_dest = if away {
-            if at_source || !done || returned.is_some() {
+        let next = follow(
+            db,
+            p,
+            left_at,
+            &games[p.game.as_str()],
+            &places,
+            &mut traces,
+        )?;
+        let onward = next.is_some();
+        let (to_dest, returned, ends, trace, away) = match (found, next) {
+            (_, Some(n)) => (n.at_dest, n.returned, n.ends, n.trace, n.away),
+            (Found::Here { at_dest, returned }, None) => (at_dest, returned, ends, trace, away),
+            // Something is there, and nothing says that it is another game.
+            (Found::Lost { or_there: true, .. }, None) => (true, None, ends, trace, away),
+            _ => {
+                elsewhere.push(p);
                 continue;
             }
-            true
-        } else if returned.is_some() {
-            if !at_source {
-                continue;
-            }
-            false
-        } else {
-            match (at_source, is_there(&join(&to.path, &to.unit))) {
-                (false, false) => continue,
-                (true, false) => false,
-                // It did not get there, and another game did.
-                (false, true)
-                    if !(done && trace.arrived(&p.from_rel))
-                        && db.has_other_game(&to.root, &to.rel, &p.game)? =>
-                {
-                    continue
-                }
-                (false, true) => true,
-                (true, true) if back == Some(Back::Kept) => true,
-                // It never left, or it is the copy changed since.
-                (true, true) if undone => continue,
-                (true, true) => done && bytes_at(db, p, &from, &to)? == p.size,
-            }
         };
+        let (from, to) = (&ends.from, &ends.to);
         // What is at the old place of a game that left is not the game.
-        if !to_dest && returned.is_none() && !is_at(&from) {
+        if !to_dest && returned.is_none() && !is_at(from) {
             continue;
         }
-        let (gone, here) = if to_dest { (&from, &to) } else { (&to, &from) };
-        if is_at(gone) || missing || (!away && to_dest && coarser_times(db, p, &to)?) {
+        let (gone, here) = if to_dest { (from, to) } else { (to, from) };
+        // Where its row is, when a chain of moves brought it here.
+        let left;
+        let gone = if onward {
+            let at = Ends::of(p, &places).expect("looked at above");
+            left = if is_at(&at.from) { at.from } else { at.to };
+            &left
+        } else {
+            gone
+        };
+        if is_at(gone) || missing || (!away && to_dest && coarser_times(db, p, to)?) {
             if in_batch == 0 {
                 db.conn.execute_batch("BEGIN IMMEDIATE")?;
             }
             in_batch += 1;
+            let started_at = ends.started_at;
             let how = Arrival {
-                since: returned.map_or(p.started_at, |(at, _)| {
-                    p.undone_at.map_or(at, |marked| marked.min(at))
-                }),
+                since: match returned {
+                    // It equals the copy and never left: whatever was read
+                    // there since the move began is it.
+                    Some((at, false)) => ends.undone_at.map_or(at, |marked| marked.min(at)),
+                    _ => started_at,
+                },
                 same: returned.is_some_and(|(_, same)| same),
                 undo: returned.is_some().then_some(&*trace),
-                started_at: p.started_at,
+                started_at,
                 now,
                 away,
             };
@@ -1821,6 +1844,8 @@ fn settle_pending(
         .flat_map(|p| [p.from_root.as_str(), p.to_root.as_str()])
         .collect();
     db.recount(&roots)?;
+    let held = elsewhere.iter().filter(|p| waits.contains(p.game.as_str()));
+    open.extend(held.map(|p| p.import.as_str()));
     let imports: HashSet<&str> = pending.iter().map(|p| p.import.as_str()).collect();
     for import in imports {
         if !open.contains(import) {
@@ -1829,6 +1854,243 @@ fn settle_pending(
         }
     }
     Ok(out)
+}
+
+/// Where each location is, and whether it is connected.
+type Places = HashMap<String, (PathBuf, bool)>;
+
+/// The two sides of a move of a game.
+struct Ends {
+    from: Side,
+    to: Side,
+    from_online: bool,
+    to_online: bool,
+    started_at: i64,
+    undone_at: Option<i64>,
+}
+
+impl Ends {
+    fn of(p: &Pending, places: &Places) -> Option<Ends> {
+        let (from_path, from_online) = places.get(&p.from_root)?;
+        let (to_path, to_online) = places.get(&p.to_root)?;
+        Some(Ends {
+            from: Side {
+                root: p.from_root.clone(),
+                path: from_path.clone(),
+                rel: p.from_rel.clone(),
+                unit: p.unit_from.clone(),
+            },
+            to: Side {
+                root: p.to_root.clone(),
+                path: to_path.clone(),
+                rel: p.to_rel.clone(),
+                unit: p.unit_to.clone(),
+            },
+            from_online: *from_online,
+            to_online: *to_online,
+            started_at: p.started_at,
+            undone_at: p.undone_at,
+        })
+    }
+}
+
+/// The journals read so far, by import.
+struct Traces<'d> {
+    data_dir: &'d Path,
+    of: HashMap<String, Rc<MoveTrace>>,
+}
+
+impl Traces<'_> {
+    fn of(&mut self, p: &Pending) -> Rc<MoveTrace> {
+        let trace = self.of.entry(p.import.clone()).or_insert_with(|| {
+            let trace = p
+                .job
+                .as_ref()
+                .and_then(|job| crate::write::move_trace(self.data_dir, job));
+            Rc::new(trace.unwrap_or_default())
+        });
+        Rc::clone(trace)
+    }
+}
+
+/// Where one move says its game is.
+#[derive(Clone, Copy)]
+enum Found {
+    /// At its destination, or else at its source. `returned`: an undo
+    /// brought it back then, and whether its file never left.
+    Here {
+        at_dest: bool,
+        returned: Option<(i64, bool)>,
+    },
+    /// The move took it there and it is not there any more. `or_there`:
+    /// what is there may be it, changed.
+    Lost { at_dest: bool, or_there: bool },
+    /// The move has nothing to say.
+    Nowhere,
+}
+
+/// Where the disks and the journal say that the game of `p` is.
+fn whereabouts(
+    db: &LibraryDb,
+    p: &Pending,
+    ends: &Ends,
+    trace: &MoveTrace,
+) -> Result<Found, LibraryDbError> {
+    let (from, to) = (&ends.from, &ends.to);
+    let done = trace.finished.contains(&p.item);
+    let undone = p.status == super::import::ImportStatus::Undone;
+    let back = trace.game(&p.from_rel);
+    let at_source = is_there(&join(&from.path, &from.unit));
+    let here = |at_dest| Found::Here {
+        at_dest,
+        returned: None,
+    };
+    if let Some(Back::Returned {
+        at, same, there, ..
+    }) = back
+    {
+        let whole = match there {
+            There::File => true,
+            There::Folder => has_main_file(db, p, from)?,
+            There::No => false,
+        };
+        return Ok(if !ends.to_online {
+            Found::Nowhere
+        } else if at_source && whole {
+            Found::Here {
+                at_dest: false,
+                returned: Some((at, same)),
+            }
+        } else {
+            Found::Lost {
+                at_dest: false,
+                or_there: false,
+            }
+        });
+    }
+    if !ends.to_online {
+        return Ok(if at_source || !done {
+            Found::Nowhere
+        } else {
+            here(true)
+        });
+    }
+    // Its own line is enough: the rest of the game may be on its way.
+    let arrived = (done || trace.names(&p.from_rel)) && trace.arrived(&p.from_rel);
+    Ok(match (at_source, is_there(&join(&to.path, &to.unit))) {
+        (false, false) if done => Found::Lost {
+            at_dest: true,
+            or_there: false,
+        },
+        (false, false) => Found::Nowhere,
+        (true, false) => here(false),
+        (false, true) if trace.failed(&p.from_rel) => Found::Nowhere,
+        (false, true) if arrived => here(true),
+        // It did not get there, or changed since. Another game's row says
+        // whose it is; and a row is never sent to a file that is not there.
+        (false, true) => Found::Lost {
+            at_dest: true,
+            or_there: is_there(&join(&to.path, &to.rel))
+                && !db.has_other_game(&to.root, &to.rel, &p.game)?,
+        },
+        (true, true) if back == Some(Back::Kept) => here(true),
+        // It never left, or it is the copy changed since.
+        (true, true) if undone => Found::Nowhere,
+        (true, true) => here(
+            done && bytes_at(db, p, from, to)? == p.size
+                && !(trace.unsure(&p.from_rel) && db.has_other_game(&to.root, &to.rel, &p.game)?),
+        ),
+    })
+}
+
+/// The main file of the game of `p` is at `side`, as its row knows it: the
+/// folder it is in came back, and may hold something else by now.
+fn has_main_file(db: &LibraryDb, p: &Pending, side: &Side) -> Result<bool, LibraryDbError> {
+    let Ok(m) = fs::symlink_metadata(join(&side.path, &side.rel)) else {
+        return Ok(false);
+    };
+    if m.is_dir() {
+        return Ok(true);
+    }
+    let rows = file_rows(&db.conn, &p.game)?;
+    let main = rows
+        .iter()
+        .find(|row| row.rel == p.from_rel || row.rel == p.to_rel);
+    Ok(main.is_none_or(|row| {
+        i64::try_from(m.len()).ok() == Some(row.size)
+            && crate::write::same_mtime(m.modified().map_or(0, mtime_ns), row.mtime)
+    }))
+}
+
+/// Where a chain of moves left a game.
+struct Onward {
+    ends: Ends,
+    trace: Rc<MoveTrace>,
+    at_dest: bool,
+    returned: Option<(i64, bool)>,
+    away: bool,
+}
+
+/// The location and the path of the game of `p` on one side of its move.
+fn side_of(p: &Pending, dest: bool) -> (&str, &str) {
+    if dest {
+        (&p.to_root, &p.to_rel)
+    } else {
+        (&p.from_root, &p.from_rel)
+    }
+}
+
+/// The move among `all`, the ones of one game, that took the game from
+/// where `p` left it (`left_at`), and from there on: the end of the
+/// chain, where the game is now. Only a move whose journal says that the
+/// game went, and whose file is where it says, is an end.
+fn follow(
+    db: &LibraryDb,
+    p: &Pending,
+    left_at: &[(&str, &str)],
+    all: &[&Pending],
+    places: &Places,
+    traces: &mut Traces<'_>,
+) -> Result<Option<Onward>, LibraryDbError> {
+    let mut seen: HashSet<&str> = HashSet::from([p.import.as_str()]);
+    let mut at = left_at.to_vec();
+    while let Some(place) = at.pop() {
+        for q in all.iter().rev() {
+            // An undo takes a game from the destination of its move.
+            let undone = q.status == super::import::ImportStatus::Undone;
+            if seen.contains(q.import.as_str()) || side_of(q, undone) != place {
+                continue;
+            }
+            let Some(ends) = Ends::of(q, places).filter(|e| e.from_online) else {
+                continue;
+            };
+            let trace = traces.of(q);
+            let went = match whereabouts(db, q, &ends, &trace)? {
+                Found::Here { at_dest, returned }
+                    if at_dest != undone
+                        && (returned.is_some()
+                            || !ends.to_online
+                            || trace.arrived(&q.from_rel)) =>
+                {
+                    let away = !ends.to_online;
+                    return Ok(Some(Onward {
+                        ends,
+                        trace,
+                        at_dest,
+                        returned,
+                        away,
+                    }));
+                }
+                Found::Lost { at_dest, .. } => at_dest != undone,
+                _ => false,
+            };
+            if went {
+                seen.insert(&q.import);
+                at.push(side_of(q, !undone));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// A row that followed its game to a disk that was away still has the times

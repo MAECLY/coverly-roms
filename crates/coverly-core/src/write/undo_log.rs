@@ -16,8 +16,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::transfer::mtime_ns;
-use super::{file_matches_fp, map_io, Fingerprint, Line, Op, WriteError};
+use super::transfer::{dir_matches_fp, mtime_ns, same_entry};
+use super::{
+    absolute_from, file_matches_fp, file_number, map_io, transfers, Fingerprint, Line, Op,
+    WriteError,
+};
 use crate::time::now_unix;
 
 /// A file as the folder entry it is: a rename keeps all three.
@@ -46,6 +49,21 @@ impl Stamp {
             mtime_ns: meta.modified().map_or(0, mtime_ns),
         })
     }
+
+    /// The inode alone: a disk gets another device each time it comes.
+    fn ino(&self) -> Option<u64> {
+        self.id.as_ref()?.rsplit(':').next()?.parse().ok()
+    }
+}
+
+/// Back at its place, to be looked at ([`MoveTrace::look`]).
+fn returned(at: i64, same: bool, ino: Option<u64>) -> Back {
+    Back::Returned {
+        at,
+        same,
+        ino,
+        there: There::File,
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -68,6 +86,9 @@ enum Note {
         at: i64,
         #[serde(default)]
         same: bool,
+        /// The number the file system gives it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ino: Option<u64>,
     },
     /// The file of `from` stays where the job left it: its place is taken.
     Kept { from: PathBuf },
@@ -83,9 +104,26 @@ enum Note {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Back {
     /// Back at its old place since `at` (Unix seconds).
-    Returned { at: i64, same: bool },
+    Returned {
+        at: i64,
+        same: bool,
+        /// The number it had there.
+        ino: Option<u64>,
+        there: There,
+    },
     /// Where the job had put it.
     Kept,
+}
+
+/// What is now at the place a file came back to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum There {
+    /// That file.
+    File,
+    /// The folder it is in, whose contents may have changed since.
+    Folder,
+    /// Nothing, or something else.
+    No,
 }
 
 /// `<job>.returned.jsonl` beside the journals: its name is not a job's.
@@ -144,6 +182,7 @@ impl UndoLog {
                     from,
                     at: open.at,
                     same: false,
+                    ino: open.stamp.ino(),
                 }
             } else {
                 Note::Left { from }
@@ -181,6 +220,7 @@ impl UndoLog {
             from: from.to_path_buf(),
             at: now_unix(),
             same,
+            ino: file_number(from),
         })
     }
 
@@ -255,7 +295,7 @@ pub(super) fn outcomes(data_dir: &Path, job: &str, entries: &[Line]) -> HashMap<
         }
     }
     let mut out: HashMap<PathBuf, (Back, usize)> = HashMap::new();
-    let mut announced: HashMap<PathBuf, i64> = HashMap::new();
+    let mut announced: HashMap<PathBuf, (i64, Option<u64>)> = HashMap::new();
     let mut run = 0;
     for note in &notes {
         let (from, back) = match note {
@@ -263,25 +303,26 @@ pub(super) fn outcomes(data_dir: &Path, job: &str, entries: &[Line]) -> HashMap<
                 run = *entries;
                 continue;
             }
-            Note::Moving { from, at, .. } => {
-                announced.insert(from.clone(), *at);
+            Note::Moving {
+                from, at, stamp, ..
+            } => {
+                announced.insert(from.clone(), (*at, stamp.ino()));
                 out.remove(from);
                 continue;
             }
             Note::Seen => continue,
             Note::Done => {
-                for (from, at) in announced.drain() {
-                    out.insert(from, (Back::Returned { at, same: false }, run));
+                for (from, (at, ino)) in announced.drain() {
+                    out.insert(from, (returned(at, false, ino), run));
                 }
                 continue;
             }
-            Note::Returned { from, at, same } => (
+            Note::Returned {
                 from,
-                Some(Back::Returned {
-                    at: *at,
-                    same: *same,
-                }),
-            ),
+                at,
+                same,
+                ino,
+            } => (from, Some(returned(*at, *same, *ino))),
             Note::Kept { from } => (from, Some(Back::Kept)),
             Note::Left { from } => (from, None),
         };
@@ -294,11 +335,7 @@ pub(super) fn outcomes(data_dir: &Path, job: &str, entries: &[Line]) -> HashMap<
     // An undo that died at a rename: the file itself says if it went.
     for (from, open) in open_renames(&notes) {
         if went(&from, &open.target, &open.stamp) {
-            let back = Back::Returned {
-                at: open.at,
-                same: false,
-            };
-            out.insert(from, (back, run));
+            out.insert(from, (returned(open.at, false, open.stamp.ino()), run));
         }
     }
     out.into_iter()
@@ -340,10 +377,122 @@ pub(crate) fn half_undone_seen(data_dir: &Path, job: &str) {
         .and_then(|mut f| f.write_all(b"\n{\"type\":\"seen\"}\n"));
 }
 
+/// Why a line of a journal that says a file or folder moved is passed over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Unmade {
+    /// The rename could not cross to another disk: the copy lines that
+    /// follow say what happened.
+    Copied,
+    /// It failed, and the journal says so.
+    Failed,
+    /// The source is still at its place with the number it had: a rename
+    /// journaled and never made.
+    InPlace,
+    /// The source could not be deleted after its copy, or is there again:
+    /// the line of the copy undoes both.
+    SourceStayed,
+}
+
+/// The lines of a journal, by position, that say a move that did not
+/// happen, or one that another line already undoes.
+pub(super) fn unmade(source_root: &Path, entries: &[Line]) -> HashMap<usize, Unmade> {
+    struct Last<'l> {
+        line: usize,
+        from: &'l Path,
+        rename: bool,
+        finished: bool,
+    }
+    let mut out = HashMap::new();
+    // The last line that moves something to each target.
+    let mut last: HashMap<&Path, Last> = HashMap::new();
+    for (n, line) in entries.iter().enumerate() {
+        let Line::Entry {
+            target,
+            op,
+            fp,
+            ino,
+            ..
+        } = line
+        else {
+            continue;
+        };
+        let before = last.get(target.as_path());
+        match op {
+            Op::Moved { from, .. } | Op::DirMoved { from } => {
+                let rename = op.is_rename();
+                if let Some(b) = before.filter(|b| !rename && b.rename && b.from == from) {
+                    out.insert(b.line, Unmade::Copied);
+                }
+                let source = absolute_from(source_root, from.clone());
+                // A name that only changes its case still leads to the file
+                // on most disks: one that went on from there was made.
+                let went_on = || {
+                    entries[n + 1..].iter().any(|l| {
+                        matches!(l, Line::Entry {
+                            op: Op::Moved { from, .. } | Op::DirMoved { from }, ..
+                        } if absolute_from(source_root, from.clone()) == *target)
+                    })
+                };
+                if rename
+                    && in_place(&source, op, fp, ino)
+                    && !same_entry(&source, target)
+                    && !went_on()
+                {
+                    out.insert(n, Unmade::InPlace);
+                }
+                let finished = fp.is_some();
+                last.insert(
+                    target,
+                    Last {
+                        line: n,
+                        from,
+                        rename,
+                        finished,
+                    },
+                );
+            }
+            Op::DirCreated => {
+                if let Some(b) = before.filter(|b| b.rename) {
+                    out.insert(b.line, Unmade::Copied);
+                }
+            }
+            Op::Copied { from } => {
+                if before.is_some_and(|b| !b.rename && b.finished && b.from == from) {
+                    out.insert(n, Unmade::SourceStayed);
+                }
+            }
+            Op::RolledBack { temp } if temp.is_empty() => {
+                if let Some(b) = last.remove(target.as_path()) {
+                    out.insert(b.line, Unmade::Failed);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What a rename line says left is still at `from`: the same number, and
+/// for a file the size and time it had.
+fn in_place(from: &Path, op: &Op, fp: &Option<Fingerprint>, ino: &Option<u64>) -> bool {
+    ino.is_some()
+        && file_number(from) == *ino
+        && match (op, fp) {
+            (Op::DirMoved { .. }, _) => from.is_dir(),
+            (_, Some(fp)) => file_matches_fp(from, fp),
+            _ => false,
+        }
+}
+
 /// A file a job moved, by its last line in the journal.
 struct MovedFile {
     target: PathBuf,
+    /// `None`: it did not get there, or nothing says that it did.
     fp: Option<Fingerprint>,
+    /// The journal says that it failed.
+    failed: bool,
+    /// A rename whose source has no number: it may not have happened.
+    unsure: bool,
 }
 
 /// What a journal, undone or not, and the undos of it say about the files
@@ -361,7 +510,7 @@ pub(crate) struct MoveTrace {
 impl MoveTrace {
     pub(super) fn new(
         source_root: &Path,
-        records: Vec<super::TransferRecord>,
+        mut entries: Vec<Line>,
         back: HashMap<PathBuf, Back>,
     ) -> MoveTrace {
         let rel = |p: &Path| -> Option<String> {
@@ -374,10 +523,48 @@ impl MoveTrace {
                     .join("/"),
             )
         };
+        let unmade = unmade(source_root, &entries);
+        let (mut failed, mut unsure) = (HashSet::new(), HashSet::new());
+        for (n, line) in entries.iter_mut().enumerate() {
+            let Line::Entry {
+                target,
+                op,
+                fp,
+                ino,
+                ..
+            } = line
+            else {
+                continue;
+            };
+            match unmade.get(&n) {
+                Some(Unmade::SourceStayed) => {}
+                // The copy lines that follow say it all.
+                Some(Unmade::Copied) => *op = Op::DirCreated,
+                Some(why) => {
+                    *fp = None;
+                    if *why == Unmade::Failed {
+                        failed.insert(target.clone());
+                    }
+                }
+                None if op.is_rename() && ino.is_none() => {
+                    unsure.insert(target.clone());
+                }
+                None if fp.is_some() => {
+                    unsure.remove(target);
+                }
+                None => {}
+            }
+        }
         let mut last: HashMap<(Option<usize>, PathBuf), (PathBuf, Option<Fingerprint>)> =
             HashMap::new();
-        for r in records {
-            last.insert((r.item, r.target), (r.from, r.fp));
+        for r in transfers(source_root, entries) {
+            let at = last
+                .entry((r.item, r.target))
+                .or_insert_with(|| (r.from.clone(), None));
+            // A second try that failed does not undo the first.
+            if r.fp.is_some() || at.0 != r.from {
+                *at = (r.from, r.fp);
+            }
         }
         let half: HashSet<usize> = last
             .iter()
@@ -392,39 +579,105 @@ impl MoveTrace {
         let mut files: BTreeMap<String, Vec<MovedFile>> = BTreeMap::new();
         for ((_, target), (from, fp)) in last {
             if let Some(from) = rel(&from) {
-                files
-                    .entry(from)
-                    .or_default()
-                    .push(MovedFile { target, fp });
+                files.entry(from).or_default().push(MovedFile {
+                    failed: fp.is_none() && failed.contains(&target),
+                    unsure: unsure.contains(&target),
+                    target,
+                    fp,
+                });
             }
         }
-        MoveTrace {
+        let mut trace = MoveTrace {
             finished,
             files,
-            back: back
-                .into_iter()
-                .filter_map(|(from, b)| Some((rel(&from)?, b)))
-                .collect(),
+            back: HashMap::new(),
+        };
+        for (from, b) in back {
+            if let Some(rel) = rel(&from) {
+                let b = trace.look(&rel, &from, b);
+                trace.back.insert(rel, b);
+            }
+        }
+        trace
+    }
+
+    /// `b` with what is at `from`, the old place, now: a file that came
+    /// back may have been moved on, or replaced by another, since.
+    fn look(&self, rel: &str, from: &Path, b: Back) -> Back {
+        let Back::Returned { at, same, ino, .. } = b else {
+            return b;
+        };
+        let now = file_number(from);
+        let known = ino.is_some() && now.is_some();
+        let fps = self
+            .files
+            .get(rel)
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f.fp);
+        let there = if from.is_dir() {
+            if known && ino == now {
+                // Whatever changed inside, it is the folder.
+                There::Folder
+            } else if !known && fps.clone().any(|fp| dir_matches_fp(from, &fp)) {
+                There::Folder
+            } else {
+                There::No
+            }
+        } else if (!known || ino == now)
+            && fs::symlink_metadata(from).is_ok()
+            && (fps.clone().next().is_none() || fps.clone().any(|fp| file_matches_fp(from, &fp)))
+        {
+            There::File
+        } else {
+            There::No
+        };
+        Back::Returned {
+            at,
+            same,
+            ino,
+            there,
         }
     }
 
     /// Where the undo left the file at `rel`, or the folder that went with
     /// everything in it.
     pub fn file(&self, rel: &str) -> Option<Back> {
-        std::iter::once(rel)
-            .chain(rel.rmatch_indices('/').map(|(at, _)| &rel[..at]))
-            .find_map(|r| self.back.get(r).copied())
+        above(rel).find_map(|r| self.back.get(r).copied())
+    }
+
+    /// The last lines of what the file at `rel` moved with: itself, or a
+    /// folder above it.
+    fn moved(&self, rel: &str) -> Option<&Vec<MovedFile>> {
+        above(rel).find_map(|r| self.files.get(r))
     }
 
     /// The file at the new place of `rel` is the one the job put there. A
     /// rename is journaled before it happens, so its line alone does not
     /// say so. True for what went inside a folder.
     pub fn arrived(&self, rel: &str) -> bool {
-        self.files.get(rel).is_none_or(|files| {
+        self.moved(rel).is_none_or(|files| {
             files.iter().any(|f| {
-                f.target.is_dir() || f.fp.is_some_and(|fp| file_matches_fp(&f.target, &fp))
+                f.fp.is_some_and(|fp| f.target.is_dir() || file_matches_fp(&f.target, &fp))
             })
         })
+    }
+
+    /// The journal has a line for the file at `rel`, or a folder above it.
+    pub fn names(&self, rel: &str) -> bool {
+        self.moved(rel).is_some()
+    }
+
+    /// The journal says that the file at `rel` did not move.
+    pub fn failed(&self, rel: &str) -> bool {
+        self.moved(rel)
+            .is_some_and(|files| files.iter().all(|f| f.failed))
+    }
+
+    /// Whether the rename of the file at `rel` happened cannot be told.
+    pub fn unsure(&self, rel: &str) -> bool {
+        self.moved(rel)
+            .is_some_and(|files| files.iter().any(|f| f.unsure))
     }
 
     /// Where the undo left the game at `rel`: its main file, or, for a
@@ -439,11 +692,18 @@ impl MoveTrace {
             .range(below.clone()..)
             .take_while(|(from, _)| from.starts_with(&below))
             .flat_map(|(from, files)| files.iter().map(move |f| (from, f)));
-        let (mut back, mut since, mut same, mut stay, mut kept) = (0, i64::MAX, true, 0, false);
+        let (mut back, mut gone, mut since, mut same) = (0, 0, i64::MAX, true);
+        let (mut stay, mut kept) = (0, false);
         for (from, f) in files {
             match self.back.get(from) {
-                Some(Back::Returned { at, same: s }) => {
-                    back += 1;
+                Some(Back::Returned {
+                    at, same: s, there, ..
+                }) => {
+                    if *there == There::No {
+                        gone += 1;
+                    } else {
+                        back += 1;
+                    }
                     since = since.min(*at);
                     same &= s;
                 }
@@ -454,10 +714,20 @@ impl MoveTrace {
                 }
             }
         }
-        if back > 0 && back >= stay {
-            Some(Back::Returned { at: since, same })
+        if back + gone > 0 && back + gone >= stay {
+            Some(Back::Returned {
+                at: since,
+                same,
+                ino: None,
+                there: if back > gone { There::File } else { There::No },
+            })
         } else {
             kept.then_some(Back::Kept)
         }
     }
+}
+
+/// `rel` and every folder above it, `/`-separated.
+fn above(rel: &str) -> impl Iterator<Item = &str> {
+    std::iter::once(rel).chain(rel.rmatch_indices('/').map(|(at, _)| &rel[..at]))
 }
