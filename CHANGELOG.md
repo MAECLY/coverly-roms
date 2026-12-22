@@ -19,8 +19,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   achievements left». An optional rule in Duplicates, off by default, keeps the
   copy RetroAchievements supports. Everything is off without an account;
   answers are cached and asked for slowly.
-- **Check the library.** Compares every game with its catalogue: good, bad or unknown, with the reason. It reads each file once, writes nothing on your
-  drives, looks inside a zipped game, skips the drives that are away, and can
+- **Check the library.** Compares every game with its catalogue: good, bad or
+  unknown, with the reason; with an account it also looks up the achievements
+  of every game. It reads each file once, writes nothing on your drives, looks
+  inside a zipped game, judges a game of several discs disc by disc, skips the drives that are away, and can
   be cancelled; the next run only reads what changed. The sheet, the filters
   and smart collections show the result, and files that are missing or changed
   since the last scan. A disc whose catalogue lists only its first track is
