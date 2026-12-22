@@ -25,6 +25,7 @@ import { useFilterStore } from '@/stores/filterStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
+import { openImport } from '@/stores/openImport';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 /** The probe of the folder a `no-profile` error is about. */
@@ -158,17 +159,7 @@ export function StartScreen() {
    * `root`. */
   function importInto(source: string, root: LibraryRoot) {
     if (!home?.library) return;
-    useNavStore.getState().openOrganize(source, {
-      layout: home.library.layout,
-      mode: 'copy',
-      flat: true,
-      locked: true,
-      import: {
-        rootId: root.id,
-        libraryName: home.library.name,
-        rootPath: root.path,
-      },
-    });
+    openImport(source, root, home.library);
   }
 
   async function pickAndImport(root: LibraryRoot) {

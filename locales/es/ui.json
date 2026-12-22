@@ -87,7 +87,8 @@
         "home": "Elige una carpeta dentro de tu carpeta personal, no la carpeta personal entera.",
         "app-dir": "Esa carpeta es de Coverly (caché, datos o copias de seguridad) o las contiene.",
         "not-a-folder": "Eso no es una carpeta."
-      }
+      },
+      "sameDisk": "Dos de estas carpetas están en el mismo disco, y Coverly usa una ubicación por disco. Quita una; cuando la biblioteca esté creada podrás importar sus juegos."
     },
     "devices": {
       "heading": "Dispositivos",
@@ -3570,6 +3571,16 @@
       "whenTrash": "El espacio vuelve al vaciar la Papelera.",
       "whenKept": "El espacio vuelve al borrar la carpeta _Duplicados del disco.",
       "whenBoth": "El espacio vuelve al vaciar la Papelera y borrar la carpeta _Duplicados del disco."
+    },
+    "taken": {
+      "title": "Ese disco ya tiene una ubicación",
+      "body": "Coverly usa una ubicación por disco. En {name} es:",
+      "import": "Puedes importar los juegos de {folder} a esa ubicación: tú eliges si se copian o se mueven.",
+      "missing": "Coverly no la encuentra. Si has movido o renombrado esa carpeta y ahora es {folder}, actualiza su ruta.",
+      "go": "Importar a {name}",
+      "update": "Actualizar ruta…",
+      "cancel": "Cancelar",
+      "readOnly": "Ahora es de solo lectura, así que no se pueden importar juegos a ella."
     }
   }
 }

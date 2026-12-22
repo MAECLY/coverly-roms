@@ -91,9 +91,11 @@ export function CreateLibraryForm({
   const reason =
     error?.code === 'root-invalid' && error.detail
       ? t(`start.create.rootInvalid.${error.detail}`)
-      : error
-        ? t(errorKey(error.code), { detail: error.detail ?? '' })
-        : null;
+      : error?.code === 'disk-has-location'
+        ? t('start.create.sameDisk')
+        : error
+          ? t(errorKey(error.code), { detail: error.detail ?? '' })
+          : null;
 
   return (
     <form

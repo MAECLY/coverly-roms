@@ -87,7 +87,8 @@
         "home": "Pick a folder inside your home folder, not the whole home folder.",
         "app-dir": "That folder holds Coverly's own data (cache, data or backups), or is inside it.",
         "not-a-folder": "That isn't a folder."
-      }
+      },
+      "sameDisk": "Two of these folders are on the same drive, and Coverly uses one location per drive. Remove one; once the library is created you can import its games."
     },
     "devices": {
       "heading": "Devices",
@@ -3570,6 +3571,16 @@
       "whenTrash": "The space comes back when you empty the Trash.",
       "whenKept": "The space comes back when you delete the _Duplicados folder on the drive.",
       "whenBoth": "The space comes back when you empty the Trash and delete the _Duplicados folder on the drive."
+    },
+    "taken": {
+      "title": "That drive already has a location",
+      "body": "Coverly uses one location per drive. On {name} it is:",
+      "import": "You can import the games of {folder} into that location: you choose whether they are copied or moved.",
+      "missing": "Coverly can't find it. If you moved or renamed that folder and it is now {folder}, update its path.",
+      "go": "Import into {name}",
+      "update": "Update path…",
+      "cancel": "Cancel",
+      "readOnly": "It is read only right now, so no games can be imported into it."
     }
   }
 }
