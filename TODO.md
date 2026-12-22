@@ -480,7 +480,7 @@ Referencias revisadas: [Playnite](https://api.playnite.link/docs/manual/gettingS
 - [x] Etiquetas libres por juego. Las colecciones manuales, inteligentes y los favoritos pasan a [§3.3](#33-colecciones-y-vista-general-de-la-biblioteca) (Miguel, 2026-12-19). ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
 - [x] Estado del jugador y lectura de tiempo de juego donde exista. ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
 - [x] Rediseñar Inicio: «Mi biblioteca» como centro, y debajo «Dispositivos» (bloque 4) en lugar de rutas sueltas. (PR #67)
-- [x] Exportar / importar la biblioteca y su base de datos. Un archivo `.coverly-library` con la base de datos y el arte elegido; nunca juegos, claves de consola ni credenciales. Solo se importa en una biblioteca nueva o vacía. (PR #XX)
+- [x] Exportar / importar la biblioteca y su base de datos. Un archivo `.coverly-library` con la base de datos y el arte elegido; nunca juegos, claves de consola ni credenciales. Solo se importa en una biblioteca nueva o vacía. (PR #80)
 
 ### Lo que las fuentes ya ofrecen para la biblioteca (auditoría del 2026-11-01)
 
@@ -500,10 +500,10 @@ Auditoría de todas las fuentes, comparando lo que ofrecen con lo que usa Coverl
   - por género, modo y tema;
   - por saga ordenada (familias de ScreenScraper, franquicias, colecciones de IGDB);
   - por hardware (analógico, vibración);
-  - [x] «con logros» (y «con logros pendientes»). (PR #XX)
+  - [x] «con logros» (y «con logros pendientes»). (PR #80)
 - [x] Estado del jugador: importar el tiempo jugado y la última partida (`.lrtl`, `content_history.lpl`) y los favoritos (`content_favorites.lpl`) de RetroArch. Los favoritos van a Favoritos desde [#76](https://github.com/MAECLY/coverly-roms/pull/76). ([#79](https://github.com/MAECLY/coverly-roms/pull/79))
 - [ ] Integridad:
-  - [x] estado del volcado frente al DAT, y archivos que faltan o cambiaron desde el último escaneo. (PR #XX)
+  - [x] estado del volcado frente al DAT, y archivos que faltan o cambiaron desde el último escaneo. (PR #80)
   - [ ] pistas 2 en adelante de los discos: los DAT de libretro solo llevan la primera, así que esos juegos quedan «desconocidos» aunque la primera coincida. Haría falta el DAT completo de Redump.
   - [ ] sets de arcade (split, non-merged, miembros). Aparte: hay que verificar miembro a miembro con su propio DAT;
   - [ ] hashes de Wii, Wii U y 3DS desde GameTDB. Aparte: esos formatos (rvz, wbfs, cia…) hoy se reconocen por nombre;
@@ -528,13 +528,13 @@ Revisado: se puede integrar, y encaja con la biblioteca porque los logros son po
 
 Tareas:
 
-- [x] Ajuste «Cuenta de RetroAchievements»: usuario y clave de la API web en el llavero del sistema, como las credenciales de SteamGridDB y ScreenScraper (nunca en el disco ni en los registros). «Probar clave» igual que en Fuentes. (PR #XX)
-- [x] Calcular el hash de RetroAchievements de cada juego al escanear (guardado en la caché, como las claves de contenido) y averiguar su id de juego en RA. (PR #XX)
-- [x] En la ficha de cada juego: si tiene logros, cuántos, cuántos has conseguido (normal y hardcore), puntos y el último desbloqueo, con los iconos de los logros. (PR #XX)
-- [x] En la biblioteca: insignia «tiene logros» / «sin logros» / «versión no compatible» (cuando el hash no coincide con ninguna versión soportada, avisar y proponer la versión buena), filtro por logros y colección inteligente «con logros pendientes». (PR #XX)
-- [x] Al elegir qué copia se conserva en duplicados, preferir la versión compatible con RetroAchievements como regla opcional (apagada por defecto). (PR #XX)
+- [x] Ajuste «Cuenta de RetroAchievements»: usuario y clave de la API web en el llavero del sistema, como las credenciales de SteamGridDB y ScreenScraper (nunca en el disco ni en los registros). «Probar clave» igual que en Fuentes. (PR #80)
+- [x] Calcular el hash de RetroAchievements de cada juego al escanear (guardado en la caché, como las claves de contenido) y averiguar su id de juego en RA. (PR #80)
+- [x] En la ficha de cada juego: si tiene logros, cuántos, cuántos has conseguido (normal y hardcore), puntos y el último desbloqueo, con los iconos de los logros. (PR #80)
+- [x] En la biblioteca: insignia «tiene logros» / «sin logros» / «versión no compatible» (cuando el hash no coincide con ninguna versión soportada, avisar y proponer la versión buena), filtro por logros y colección inteligente «con logros pendientes». (PR #80)
+- [x] Al elegir qué copia se conserva en duplicados, preferir la versión compatible con RetroAchievements como regla opcional (apagada por defecto). (PR #80)
 - [ ] La misma regla al sincronizar: llega con el bloque 4.
-- [x] Respetar los límites de uso de la API: caché local, sin peticiones masivas, y todo opcional y desactivado sin clave. (PR #XX)
+- [x] Respetar los límites de uso de la API: caché local, sin peticiones masivas, y todo opcional y desactivado sin clave. (PR #80)
 
 ## 3.1. Fuentes de nombres y arte por title ID
 
@@ -937,7 +937,7 @@ Petición de Miguel (2026-11-01): una pestaña nueva en Ajustes, **«Agradecimie
   - «ScreenScraper y sus fuentes», que cubra textos, vídeos y manuales;
   - libretro-database «y metadatos»;
   - autor de cada imagen de SteamGridDB;
-  - filas para RAWG, Steam/Valve, xdb (con MobyGames como origen), x360db, Microsoft Store y `blawar/nut` (RetroAchievements y rcheevos, hechos en PR #XX).
+  - filas para RAWG, Steam/Valve, xdb (con MobyGames como origen), x360db, Microsoft Store y `blawar/nut` (RetroAchievements y rcheevos, hechos en PR #80).
 - [x] Corregir a la vez los fallos de cumplimiento que encontró el inventario:
   - el bundle no incluye `LICENSES/*.txt` ni los OFL de las tipografías;
   - `THIRD-PARTY-NOTICES.md` cita TheGamesDB, que no se usa, y remite a términos en `docs/09-legal/` que no existen;
@@ -1005,7 +1005,7 @@ Petición de Miguel (2026-11-02): mejorar la parte de «Cuentas» de Fuentes y c
 
 - [x] **Un registro único de integraciones** (id, tipo, campos, prueba, enlaces de ayuda, id de crédito, qué funciones usa y enlaces a ajustes). De él salen la pestaña, el buscador, los avisos enlazados y la CLI. Un test falla si una integración no tiene su crédito en `credits.json` o si un proveedor de red pide credenciales que no están en el registro.
 - [ ] Ampliar `CredentialKey` con las claves nuevas sin romper las guardadas (mismos nombres en el llavero).
-  - Las de IGDB (PR #75) y RetroAchievements (PR #XX) ya están; los nombres de todas se mantienen fijos por test. Quedan las de TheGamesDB y RAWG, con 3.1.
+  - Las de IGDB (PR #75) y RetroAchievements (PR #80) ya están; los nombres de todas se mantienen fijos por test. Quedan las de TheGamesDB y RAWG, con 3.1.
 - [x] Mensajes del llavero por sistema operativo (bloqueado, no disponible, permiso denegado) con qué hacer en cada caso.
 - [x] **CLI:** `coverly integrations list|test|set|forget`. `set` lee el secreto por stdin o una variable de entorno y nunca como argumento visible en el historial.
 - [x] Exportar o importar ajustes nunca incluye secretos. Los registros y los informes de fallo nunca muestran valores, solo «guardado» o «no guardado».

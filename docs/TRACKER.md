@@ -999,10 +999,10 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - Favoritos de RetroArch desde `content_favorites.lpl` como estado (ya se importan a Favoritos en 3.3).
   - Tanda D, 3.2 y la tanda 2 de 3.1.
 
-### 2026-12-22 — Bloque 3, tanda D: RetroAchievements, integridad y exportar / importar (PR #XX)
+### 2026-12-22 — Bloque 3, tanda D: RetroAchievements, integridad y exportar / importar (PR #80)
 
 - **Rama:** `feat/library-d` (worktree `../coverly-roms-library-d`). Diseño: [spec](superpowers/specs/2026-12-20-library-d-design.md) (decisiones T1–T29), [plan](superpowers/plans/2026-12-20-library-d.md), [nota legal](09-legal/retroachievements.md).
-- **Estado:** 🟡 tareas 1–27 hechas; falta el PR.
+- **Estado:** ✅ tareas 1–27 y la revisión final hechas; PR #80.
 - **Hecho:**
   - Esquema v5 de la biblioteca (integridad, logros, `files.changed_at`) y v5 de la caché (hashes de RetroAchievements).
   - RetroAchievements: hash por sistema portado de rcheevos (MIT) a Rust, cliente con caché y una petición por segundo, cuenta en el llavero (se guarda el ULID), bloque «Logros» en la ficha, insignias, filtros, reglas y una regla opcional en Duplicados.
@@ -1019,6 +1019,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - Pista borrada: `bad (missing-file)` con su nombre. 25 hashes de RetroAchievements calculados sin red.
   - Disco real en solo lectura: 162 juegos, 145 correctos, 0 defectuosos, 17 desconocidos; `ls -lR` idéntico antes y después; 0 `._`.
   - Exportar e importar en otra carpeta: `library status --json` idéntico.
+- **Revisión final:** 35 hallazgos, todos corregidos. Los principales: los logros se piden para toda la biblioteca y no solo al abrir cada ficha; los iconos los trae Rust (la CSP los bloqueaba); un archivo ilegible ya no borra el progreso; los `.m3u` se juzgan disco a disco; nunca se exporta una copia que no se pueda importar; una base de datos importada no puede apuntar fuera de su ubicación. Verificación repetida en el disco real (162 juegos, 145 correctos, 0 defectuosos, 17 desconocidos, 162 hashes sin red): 1896 entradas idénticas antes y después (ruta, tamaño, fecha e inodo).
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-d/`, 29 pantallas en es/en, claro/oscuro, 1440×900 y 900×700 (232), sin errores de consola ni desbordes.
 - **Sin verificar:** la API real de RetroAchievements (no hay clave; todo con respuestas grabadas): la forma de la URL de los iconos y si `API_GetUserProgress` acepta el ULID.
 - **Pendiente:**
