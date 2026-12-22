@@ -1786,7 +1786,6 @@ In Spanish because they are for him. Each says what is done if there is no answe
 
 1. **Para el cable con depuración usaríamos `libadb`, gratuita, nueva y de una sola persona. ¿La aceptas?** Si no dices nada: la probamos primero fuera de Coverly, con tus consolas. Si la prueba sale bien, entra, porque ya dijiste que sí al cable. Si sale mal, te lo contamos antes de seguir.
 2. **¿Has cambiado el sistema de alguna de tus consolas, o la compraste ya cambiada?** Si no dices nada: suponemos que están como salieron de fábrica (la RG SP con Linux, la RG Rotate y la Ayaneo con Android), y lo comprobamos al analizar las tarjetas.
-
 3. **¿Con qué programa abres los juegos en la RG Rotate y en la Ayaneo?** Si no dices nada: lo miramos contigo al analizar las tarjetas. Mientras tanto, a la RG Rotate se le copiarán los juegos sin carátula, porque no sabemos dónde las guarda.
 4. **Ninguna de tus consolas lleva muOS ni Knulli, que sepamos. ¿Los hacemos igual, con el aviso «Sin probar en una consola»?** Si no dices nada: sí, en el orden que ya aprobaste.
 
