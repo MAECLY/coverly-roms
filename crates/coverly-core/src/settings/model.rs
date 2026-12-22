@@ -21,13 +21,21 @@ pub const MAX_RECENT: usize = 10;
 /// the ones opened longest ago go first (roots no longer in the recent
 /// list before any that is).
 pub const MAX_REVISION_ROOTS: usize = 1_000;
-/// Every art source the settings know, in default order.
-pub const KNOWN_SOURCES: [&str; 4] = ["libretro", "steamgriddb", "screenscraper", "embedded"];
+/// Every art source the settings know, in default order. The last two
+/// (block 3.1, tanda 2) are off until the person turns them on, also in
+/// settings saved before they existed.
+pub const KNOWN_SOURCES: [&str; 6] = [
+    "libretro",
+    "steamgriddb",
+    "screenscraper",
+    "embedded",
+    "gametdb",
+    "titledb",
+];
 
-/// Sources this build can use: libretro, SteamGridDB and the icons inside
-/// games always (SteamGridDB is skipped at fill time without a key;
-/// `embedded` needs neither a key nor the network), ScreenScraper only
-/// with developer credentials (D36).
+/// Sources this build can use: all but ScreenScraper always (SteamGridDB is skipped at fill time without a key;
+/// `embedded` needs neither a key nor the network; `titledb` also needs the
+/// Switch catalogue), ScreenScraper only with developer credentials (D36).
 pub fn available_sources() -> Vec<&'static str> {
     available_sources_with(crate::credentials::DevCredentials::from_build().is_some())
 }
@@ -38,7 +46,7 @@ pub fn available_sources_with(screenscraper: bool) -> Vec<&'static str> {
     if screenscraper {
         v.push("screenscraper");
     }
-    v.push(crate::sources::embedded::ID);
+    v.extend([crate::sources::embedded::ID, "gametdb", "titledb"]);
     v
 }
 
@@ -361,6 +369,14 @@ pub struct MetadataSourcesSettings {
     /// ScreenScraper's texts on «Actualizar desde las fuentes» (it still
     /// needs ScreenScraper's own switch and account).
     pub screenscraper_text: bool,
+    /// GameTDB's own lists (names, dates, people): one download per
+    /// console every 30 days. Off until turned on, like the two below
+    /// (block 3.1, tanda 2, N5).
+    pub gametdb: bool,
+    /// Wikidata: the ids of the person's games are sent to it.
+    pub wikidata: bool,
+    /// x360db: facts of Xbox 360 games. Text only.
+    pub x360db: bool,
 }
 
 impl Default for MetadataSourcesSettings {
@@ -368,6 +384,9 @@ impl Default for MetadataSourcesSettings {
         MetadataSourcesSettings {
             igdb: false,
             screenscraper_text: true,
+            gametdb: false,
+            wikidata: false,
+            x360db: false,
         }
     }
 }

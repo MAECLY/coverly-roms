@@ -104,6 +104,8 @@ describe('mock settings', () => {
       ['steamgriddb', true, false],
       ['screenscraper', false, false],
       ['embedded', true, true],
+      ['gametdb', true, true],
+      ['titledb', true, true],
     ]);
     expect(info[1]!.needs).toEqual(['steamgriddb-api-key']);
     // Like Rust, `needs` comes from the registry: ScreenScraper lists its
@@ -616,6 +618,9 @@ describe('mock integrations', () => {
       'updates',
       'igdb',
       'retroachievements',
+      'gametdb',
+      'wikidata',
+      'x360db',
     ]);
     // Off in Fuentes by default (D6: `off` comes first).
     expect(card(v, 'steamgriddb')).toEqual({

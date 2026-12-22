@@ -95,7 +95,10 @@ describe('integrations tab', () => {
     ).toEqual([
       'SteamGridDB',
       'ScreenScraper',
+      'GameTDB',
       'IGDB',
+      'Wikidata',
+      'x360db',
       'RetroAchievements',
       'Switch catalogue',
       'Coverly updates',
@@ -149,7 +152,7 @@ describe('integrations tab', () => {
     const uses = items.map((li) => li.querySelector('span span')?.textContent);
     expect(new Set(uses).size).toBe(PLANNED.length);
     expect(
-      items.find((li) => li.textContent?.startsWith('Wikidata')),
+      items.find((li) => li.textContent?.startsWith('Microsoft Store')),
     ).toHaveTextContent('no account');
     const section = list.closest('section')!;
     expect(section.querySelectorAll('input')).toHaveLength(0);

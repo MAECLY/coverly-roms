@@ -204,6 +204,8 @@ export type SheetSource =
   | 'nointro'
   | 'titledb'
   | 'screenscraper'
+  | 'wikidata'
+  | 'x360db'
   | 'igdb'
   | 'scan'
   | 'user';
@@ -985,7 +987,12 @@ export interface OrganizeSettings {
 }
 export type MatchMethod = 'hash-then-name' | 'hash-only' | 'name-only';
 export type SourceId =
-  'libretro' | 'steamgriddb' | 'screenscraper' | 'embedded';
+  | 'libretro'
+  | 'steamgriddb'
+  | 'screenscraper'
+  | 'embedded'
+  | 'gametdb'
+  | 'titledb';
 
 export interface RecentEntry {
   path: string;
@@ -1073,7 +1080,13 @@ export interface Settings {
     order: SourceEntry[];
     steamgriddb: SgdbSettings;
     /** Sheet sources (tanda B): IGDB off until turned on. */
-    metadata: { igdb: boolean; screenscraper_text: boolean };
+    metadata: {
+      igdb: boolean;
+      screenscraper_text: boolean;
+      gametdb: boolean;
+      wikidata: boolean;
+      x360db: boolean;
+    };
     /** Tanda D: RetroAchievements off until turned on. */
     achievements: { retroachievements: boolean; show_badges: boolean };
   };

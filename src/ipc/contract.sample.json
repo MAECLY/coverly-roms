@@ -144,6 +144,14 @@
         {
           "id": "embedded",
           "enabled": true
+        },
+        {
+          "id": "gametdb",
+          "enabled": false
+        },
+        {
+          "id": "titledb",
+          "enabled": false
         }
       ],
       "steamgriddb": {
@@ -158,7 +166,13 @@
         "humor": false,
         "epilepsy": false
       },
-      "metadata": { "igdb": false, "screenscraper_text": true },
+      "metadata": {
+        "igdb": false,
+        "screenscraper_text": true,
+        "gametdb": false,
+        "wikidata": false,
+        "x360db": false
+      },
       "achievements": { "retroachievements": false, "show_badges": true }
     },
     "network": {

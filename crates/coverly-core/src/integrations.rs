@@ -135,6 +135,8 @@ impl Integration {
         match self.id.as_str() {
             "switch-catalog" => s.catalogs.switch.enabled,
             "igdb" => s.sources.metadata.igdb,
+            "wikidata" => s.sources.metadata.wikidata,
+            "x360db" => s.sources.metadata.x360db,
             "retroachievements" => s.sources.achievements.retroachievements,
             _ => true,
         }
@@ -700,7 +702,13 @@ mod tests {
             get("retroachievements").map(|e| e.status),
             Some(Status::Working)
         );
-        assert_eq!(get("rawg").map(|e| e.status), Some(Status::Planned));
+        for id in ["gametdb", "wikidata", "x360db"] {
+            assert_eq!(get(id).map(|e| e.status), Some(Status::Working), "{id}");
+        }
+        // Not built, by their terms (block 3.1, tanda 2, N15).
+        for id in ["microsoft-store", "thegamesdb", "rawg"] {
+            assert_eq!(get(id).map(|e| e.status), Some(Status::Planned), "{id}");
+        }
         assert!(get("nope").is_none());
         assert!(working().all(|e| e.status == Status::Working));
     }

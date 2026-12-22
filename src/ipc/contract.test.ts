@@ -2509,6 +2509,9 @@ describe('integrations contract', () => {
       'updates',
       'igdb',
       'retroachievements',
+      'gametdb',
+      'wikidata',
+      'x360db',
     ]);
     for (const v of mine) {
       for (const k of Object.keys(v))

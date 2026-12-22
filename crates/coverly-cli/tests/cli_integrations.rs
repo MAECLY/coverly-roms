@@ -63,7 +63,10 @@ fn list_json_has_the_documented_shape() {
             "switch-catalog",
             "updates",
             "igdb",
-            "retroachievements"
+            "retroachievements",
+            "gametdb",
+            "wikidata",
+            "x360db"
         ]
     );
     assert!(v["planned"]

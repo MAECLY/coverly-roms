@@ -105,6 +105,8 @@ const SOURCES = allOf<SourceId>({
   steamgriddb: true,
   screenscraper: true,
   embedded: true,
+  gametdb: true,
+  titledb: true,
 });
 
 function optString(v: unknown): boolean {

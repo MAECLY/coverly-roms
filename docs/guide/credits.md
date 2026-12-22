@@ -39,10 +39,12 @@ Coverly builds on the work of these projects. Here is what it uses from each, it
 
   > Identification data: libretro-database, © libretro contributors, CC BY-SA 4.0.
 
-- [GameTDB](https://www.gametdb.com/). The GameCube, Wii, Wii U and PS3 IDs that libretro-database carries, and the developer, publisher, date, players and rating on the game sheet. Licence: Permission in its FAQ.
+- [GameTDB](https://www.gametdb.com/). The GameCube, Wii, Wii U and PS3 IDs that libretro-database carries. If you turn it on, also its Wii, GameCube, Wii U, 3DS, DS and PS3 lists and its box and disc images, kept only on your computer. Licence: Permission in its FAQ.
 
   > Game data from GameTDB (https://www.gametdb.com/), where you can add new game entries and artwork.
 
+- [Wikidata](https://www.wikidata.org/). Links the ID a game carries to its entries in other services, and gives its title, publisher and date. Only if you turn it on. Licence: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- [x360db](https://github.com/xenia-manager/x360db). Name, developer, publisher, date and genres of Xbox 360 games. Text only, and only if you turn it on. Licence: No published licence; text only.
 - [No-Intro](https://no-intro.org/). Courtesy credit. Cartridge DATs and the file-name conventions, through libretro-database. Licence: DAT-o-MATIC terms (not verified).
 - [Redump](https://redump.org/). Courtesy credit. Disc DATs and the track and CUE sheet conventions, through libretro-database. Licence: Redump terms (not verified).
 - [TOSEC](https://www.tosecdev.org/). Courtesy credit. Classic computer DATs and their naming conventions, through libretro-database. Licence: TOSEC terms (not verified).

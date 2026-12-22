@@ -244,10 +244,14 @@
         "libretro": "libretro-thumbnails",
         "steamgriddb": "SteamGridDB",
         "screenscraper": "ScreenScraper",
-        "embedded": "Image from the game files"
+        "embedded": "Image from the game files",
+        "gametdb": "GameTDB",
+        "titledb": "eShop images (Switch)"
       },
       "hint": {
-        "embedded": "Uses the icon some games carry: first for PS4, PS5, Xbox One and Xbox Series; for PS3, PS Vita, Wii U, 3DS and Xbox 360, when no other source has a cover"
+        "embedded": "Uses the icon some games carry: first for PS4, PS5, Xbox One and Xbox Series; for PS3, PS Vita, Wii U, 3DS and Xbox 360, when no other source has a cover",
+        "gametdb": "Boxes and discs for Wii, GameCube, Wii U, 3DS, DS and PS3. Asks for one image every 30 seconds: a large fill takes hours",
+        "titledb": "Icon, banner and screenshots of Switch games. Needs the Switch catalogue"
       },
       "notBuilt": "Not available in this build",
       "up": "Move {name} up",
@@ -2249,7 +2253,7 @@
       "switchOff": "Switch names come from the file; turn on the Switch catalogue to use the official ones."
     },
     "keywords": {
-      "planned": "coming later, igdb, retroachievements, thegamesdb, rawg, microsoft store, gametdb, wikidata, twitch",
+      "planned": "coming soon, thegamesdb, rawg, microsoft store",
       "fallback": "nlib, api.nlib.cc, title ID, fallback"
     },
     "service": {
@@ -2295,19 +2299,31 @@
         "keywords": "retroachievements, achievements, trophies, hash, web api key, hardcore"
       },
       "thegamesdb": {
-        "use": "Fanart, logos and game details"
+        "use": "Under review: it publishes no terms of use"
       },
       "rawg": {
         "use": "Backgrounds and details, view only"
       },
       "microsoft-store": {
-        "use": "Art and names by store ID"
+        "use": "Its terms do not allow copying its catalogue"
       },
       "gametdb": {
-        "use": "Boxes, discs and names by game ID"
+        "use": "Names, dates, covers, 3D boxes and discs for Wii, GameCube, Wii U, 3DS, DS and PS3.",
+        "unlocks": "Downloads one list per console (up to 60 MB) every 30 days at most, and asks for images one at a time, every 30 seconds.",
+        "privacy": "Public lists are downloaded; nothing from your library is sent. When an image is asked for, GameTDB sees that game's ID.",
+        "keywords": "gametdb, wii, gamecube, wii u, 3ds, ds, ps3, 3d box, disc, back cover, spine"
       },
       "wikidata": {
-        "use": "A bridge between each service's IDs"
+        "use": "Finds each game in the other services by the ID the game itself carries.",
+        "unlocks": "Exact heroes and logos on SteamGridDB for Switch, PS3, PS4, PS5 and PS Vita games, and title, publisher and date on the game sheet.",
+        "privacy": "The games' IDs are sent (Switch title ID and PlayStation Store ID), up to 20 per request. Never file names, paths or hashes.",
+        "keywords": "wikidata, bridge, id, ids, playstation store, title id, cc0"
+      },
+      "x360db": {
+        "use": "Name, developer, publisher, date and genres of Xbox 360 games.",
+        "unlocks": "Game sheet facts for Xbox 360 games by title ID. Text only: its images are not used.",
+        "privacy": "One public file per game is downloaded from GitHub, which sees that game's title ID. Never file names, paths or hashes.",
+        "keywords": "x360db, xbox 360, title id, sheet"
       }
     },
     "ra": {

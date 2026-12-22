@@ -72,7 +72,9 @@ fn defaults_follow_the_spec() {
             ("libretro", true),
             ("steamgriddb", false),
             ("screenscraper", false),
-            ("embedded", true)
+            ("embedded", true),
+            ("gametdb", false),
+            ("titledb", false)
         ]
     );
     assert_eq!(
@@ -428,7 +430,9 @@ fn normalise_cleans_lists_and_keeps_unavailable_sources_off() {
             ("screenscraper", ss),
             ("libretro", true),
             ("steamgriddb", false),
-            ("embedded", false)
+            ("embedded", false),
+            ("gametdb", false),
+            ("titledb", false)
         ]
     );
     assert_eq!(s.art.media, [Media::Cover, Media::Title]);
@@ -1287,7 +1291,9 @@ fn v2_file_gains_embedded_enabled_at_the_end() {
             ("steamgriddb", true),
             ("libretro", true),
             ("screenscraper", false),
-            ("embedded", true)
+            ("embedded", true),
+            ("gametdb", false),
+            ("titledb", false)
         ]
     );
     assert!(report.fixed.is_empty(), "{:?}", report.fixed);
@@ -1330,7 +1336,9 @@ fn v3_file_keeps_embedded_off() {
             ("libretro", true),
             ("embedded", false),
             ("steamgriddb", false),
-            ("screenscraper", false)
+            ("screenscraper", false),
+            ("gametdb", false),
+            ("titledb", false)
         ]
     );
     // A version 3 file that lost the entry gets it back off (normalise).
@@ -1368,7 +1376,14 @@ fn an_unknown_source_in_a_v3_file_is_dropped() {
     let ids: Vec<&str> = s.sources.order.iter().map(|e| e.id.as_str()).collect();
     assert_eq!(
         ids,
-        ["embedded", "libretro", "steamgriddb", "screenscraper"]
+        [
+            "embedded",
+            "libretro",
+            "steamgriddb",
+            "screenscraper",
+            "gametdb",
+            "titledb"
+        ]
     );
     assert!(s.sources.order[0].enabled);
 }
@@ -1959,4 +1974,38 @@ fn new_art_types_stay_off_in_fills_by_default() {
     let (old, _) = load_settings(dir.path(), &known());
     assert_eq!(old.art.media, Media::LEGACY);
     assert!(new.iter().all(|m| !old.fill_settings().media.contains(m)));
+}
+
+/// Block 3.1, tanda 2 (N5): settings saved before the new sources existed
+/// list them last and off, and reading does not rewrite the file.
+#[test]
+fn old_settings_get_new_sources_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = r#"{ "version": 3, "sources": { "order": [
+        { "id": "embedded", "enabled": true },
+        { "id": "libretro", "enabled": true },
+        { "id": "steamgriddb", "enabled": true },
+        { "id": "screenscraper", "enabled": false } ] } }"#;
+    let path = write(dir.path(), old);
+    let (s, _) = load_settings(dir.path(), &known());
+    let order: Vec<(&str, bool)> = s
+        .sources
+        .order
+        .iter()
+        .map(|e| (e.id.as_str(), e.enabled))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("embedded", true),
+            ("libretro", true),
+            ("steamgriddb", true),
+            ("screenscraper", false),
+            ("gametdb", false),
+            ("titledb", false),
+        ]
+    );
+    let m = &s.sources.metadata;
+    assert!(!m.gametdb && !m.wikidata && !m.x360db);
+    assert_eq!(fs::read_to_string(&path).unwrap(), old);
 }

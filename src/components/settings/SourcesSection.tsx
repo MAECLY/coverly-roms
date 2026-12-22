@@ -19,6 +19,9 @@ import { ReorderAnnouncer, useReorderAnnouncer } from './ReorderAnnouncer';
 import { SgdbGroup } from './SgdbGroup';
 import { SheetSourcesGroup } from './SheetSourcesGroup';
 
+/** Sources that say what they use or need beside their name. */
+const HINTED: readonly SourceId[] = ['embedded', 'gametdb', 'titledb'];
+
 /**
  * «Fuentes» (integrations D7): the order the fill asks the sources in and
  * each one's on/off switch. Keys and accounts live in «Integraciones»; a
@@ -88,9 +91,9 @@ export function SourcesSection() {
                           ? 'integrations.missingAccount'
                           : 'integrations.missingKey',
                       )
-                    : e.id === 'embedded'
+                    : HINTED.includes(e.id)
                       ? // A source with no key or account says what it uses.
-                        t('settings.sources.hint.embedded')
+                        t(`settings.sources.hint.${e.id}`)
                       : null;
             const sid = `source-${e.id}`;
             const up = t('settings.sources.up', { name: name(e.id) });

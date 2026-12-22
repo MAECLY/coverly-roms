@@ -504,7 +504,10 @@ mod tests {
                 "switch-catalog",
                 "updates",
                 "igdb",
-                "retroachievements"
+                "retroachievements",
+                "gametdb",
+                "wikidata",
+                "x360db"
             ]
         );
         assert_eq!(card(&view, "switch-catalog").state, State::Off);

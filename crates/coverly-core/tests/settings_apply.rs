@@ -456,11 +456,18 @@ fn steamgriddb_can_now_be_enabled_and_survives_normalise() {
     assert!(on.contains(&"steamgriddb"));
     assert_eq!(
         available_sources_with(false),
-        ["libretro", "steamgriddb", "embedded"]
+        ["libretro", "steamgriddb", "embedded", "gametdb", "titledb"]
     );
     assert_eq!(
         available_sources_with(true),
-        ["libretro", "steamgriddb", "screenscraper", "embedded"]
+        [
+            "libretro",
+            "steamgriddb",
+            "screenscraper",
+            "embedded",
+            "gametdb",
+            "titledb"
+        ]
     );
 }
 
