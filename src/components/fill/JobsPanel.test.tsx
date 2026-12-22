@@ -17,6 +17,7 @@ import { mockClass, mockFailure } from '@/ipc/mock/mockJobs';
 import { DEFAULT_REGION_ORDER } from '@/lib/fill';
 import { useJobStore } from '@/stores/jobStore';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
+import { resetStorageJobStore } from '@/stores/storageJobStore';
 import { useNavStore } from '@/stores/navStore';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
@@ -67,6 +68,7 @@ async function openPanel(name = 'Jobs') {
 describe('Jobs panel', () => {
   let restore: () => void;
   beforeEach(() => {
+    resetStorageJobStore();
     restore = stubLayout(1280, 800);
   });
   afterEach(() => {
