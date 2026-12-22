@@ -622,7 +622,7 @@ pub enum PairState { Same(Proof), OtherFormat, OtherVersion, Unsure, OnlyLibrary
 pub fn compare(library: &[SideGame], device: &[SideGame], hints: &PairHints) -> Vec<GamePair>;
 ```
 
-`compare` receives facts and returns facts, so every row of V13 is tested without a disk, and Android (tanda E) uses it unchanged. `CardStore` reads and writes the three files of V45 and nothing else; the disk and the cable each have one. The exact signatures of tanda A are in its [plan](../plans/2026-12-22-devices-1.md).
+`compare` receives facts and returns facts, so every row of V13 is tested without a disk, and Android (tanda E) uses it unchanged. `CardStore` reads and writes the three files of V45 and nothing else; the disk and the cable each have one. The exact signatures of tanda A1 are in its [plan](../plans/2026-12-22-devices-1.md).
 
 ## 6. What goes on each device
 
@@ -1461,17 +1461,29 @@ A copy of thousands of small files is limited by the safe write of each one: the
 |---|---|
 | Rules of V13, V21 and V22 | Tables of cases over the pure functions. For inheritance, also random rules checked against a simple slow version |
 | Identity | `FakeResolver`: strong, weak, changed path, another card on the same mount, Windows ids. **Two weak cards with the same games:** reading, undo and continuing A with B inserted ask. **A clone with only one card connected** asks. Two new empty cards ask |
-| Identity with the card's own file | It breaks a tie when the volume id agrees. **The file copied to a second card asks**, with another volume id, with another size, and with no volume id and the same games. An older index asks; one damaged copy does not. Without the file, everything above gives the same |
+| Two cards filled with the same games | Only one stored, both with their own volume id: the other asks `OtherCard`, and nothing is written. Both stored: each is recognised by its id |
+| One card by two routes | Same card id and content, volume id of another shape, other total size: only the question of V9, never the one of a clone |
+| A folder seen by two mounts | The library on a network folder, and `roms/SNES` of it mounted apart, with other device and file numbers: adding it asks. With `apart_ok` answered wrongly, removing keeps a copy, and the library's file is not lost: it is put back when it vanishes with the card's |
+| The card leaves or is swapped inside a journal (from C1a) | The mount folder stays after a forced detach; another card takes the same path, also with the same volume number. Not one file is written there, and none is noted as done. In the core and in the command line |
+| Undo on a clone (from C1a) | Copy to A, or remove from A, then insert clone B, with and without the card's file: nothing changes, and A can still be undone |
+| Identity with the card's own file | It breaks a tie when the volume id agrees. **The file copied to a second card asks**, with another volume id, with another size, and with no volume id and the same games. An older index asks, and so does a newer one from another branch; one damaged copy does not. Without the file, everything above gives the same |
 | The card's own file | Missing, one and both copies damaged, newer format, of another card, with `..`, links, repeated and huge entries, full card, read-only card. In every case the result of the comparison is the one of a card with no file, or the row says «Según la ficha». Cut at each step of the write: one valid copy is left |
 | What the file never does | A crafted index says that a changed file is the same: no removal, replacement, «comprobado» or «ya está en la biblioteca» comes from it |
-| When it is written | A card that connects and is read by itself: not one byte changes. With the tick off, neither at any other time |
+| When it is written | A card that connects and is read by itself: not one byte changes. With the tick off, neither at any other time. Nor with `device compare` without options |
+| Two computers with one card | Clocks one day apart, both writing in turn: no path that one took out comes back from the other. After a removal, neither copy names the game |
+| What is outside | An `Android` folder, `DCIM` and a closed folder beside the games: the read is complete, and none of those names is in the database, a log, an error or `--json` |
+| Is it whole? | `.iso`, `.bin`, `.cia`, `.3ds`, `.nsp`, `.chd`, `.zip` and `.7z` cut at a third and at the last block; a file of the right size filled with zeros at the end; a missing track; the same cut on both sides. None is «al día», none is a source by itself, and the good ones of the fixtures are never called incomplete |
 | Dates | A change of 5 h and of 1 h for the whole card: nothing is read again. One file with another shift is. Same size changed within 2 s is read the next time |
 | Identity after a removal | Remove 60 of 120 games on a weak card, then undo |
 | Reading | Temporary folders per frontend; a nested folder without permission inside a folder game; the volume gone in the middle; an empty listing after a full one |
 | Sheets | `..`, absolute paths, links, missing tracks, two playlists that share a disc, sheets that name each other |
 | Cheap evidence | A `ReadAt` that counts bytes: asserts that no card file is read whole, and the ceiling of V16. **The second read of 12,000 games opens at most 35 files**, sheets and folder games included. A cut CHD is not «al día» |
 | Undo and same-size twins | A file replaced by another of the same size and date survives the undo and is listed. If the library's file is gone, the copy stays |
-| Removing | A DOS folder with a save of an odd name stays. The same file seen by two paths is not removed |
+| Removing | A DOS folder with a save of an odd name stays. The same file seen by two paths is not removed. A cut at each of the five steps of V33: the game is on the card, in `devices-kept` or in both, and the manifest names it or the next start finds it |
+| Undoing a removal later | The library's file moved to another location, set aside as a duplicate, on a disk that is away, and deleted: found, found, waits, listed. After forgetting the device, it can still be undone |
+| One game of several files | A failure at each file of a cue with 3 tracks and of a folder game: no part of it has its final name. With the card gone, the game is «Falta terminar» |
+| A card that keeps nothing | A disk that answers from memory and loses what was written: the second look finds it, and the job loses «comprobado» |
+| One route copies, the other undoes | Copied by reader, undone by cable, and the reverse, only with the stored sums |
 | One by one and in bulk | For all, then one game apart, then for all again: the one apart stays. The header's tick takes the whole filter. An answer equal to the normal stores no row |
 | Held games | A game that was there before Coverly and disappears is not offered again. Nor is one removed from Coverly; undoing the removal brings it back |
 | Keeping the undo | 11 fills after a version change: its journal, backups and kept files are still there |
@@ -1482,11 +1494,11 @@ A copy of thousands of small files is limited by the safe write of each one: the
 | FAT32 | `set_fat32_override`; on macOS also a real FAT32 and an exFAT image, as `src-tauri/tests/move_dmg.rs` does, always in a temporary folder. Space with thousands of small files |
 | Copy and undo | The tree before and after is identical, byte by byte. Journals written today can still be undone |
 | Interruptions | A failure injected at each step, then continue and undo, also at another path and with a cut in the middle of the change of path. The result is always the old state, the new one or a listed «falta terminar» |
-| What must never happen | One test per promise: no recognised save, licence or BIOS copied or removed, also from inside an archive; nothing outside the plan touched; no file of Coverly's left but `.coverly/`, and not even that when refused; the library's bytes intact; nothing deleted by the main button; no picture of the user replaced |
+| What must never happen | One test per promise: no recognised save, licence or BIOS copied or removed, also from inside an archive; nothing outside the plan touched; no file of Coverly's left but `.coverly/`, and not even that when refused; the library's bytes intact; nothing deleted or changed by the button that copies; no picture of the user replaced |
 | Migration | A real v7 library opens as v8 with the same data |
 | Interface | Mock with every state of §11 at 900 and 1440, both languages, light and dark, keyboard and reading names |
 | Scale | 12,000 generated games against §15 |
-| ADB | A fake console on this computer, as in the research: refuses at the end after accepting everything, cuts, takes a name, gives sizes over 4 GB, lacks the new listing, gives the same serial number as another. **One test records every service and command opened and fails on any outside V49** |
+| ADB | A fake console on this computer, as in the research: refuses at the end after accepting everything, cuts, takes a name, gives sizes over 4 GB, lacks the new listing, gives the same serial number as another. **One test records every service, command and path opened and fails on any outside V49**, with the search of folders and `.coverly` included. A cut after each step of V40, and a console that switches off and loses what it had not saved: «Continuar» finds and repeats it. The list changed between reading and replacing it |
 | MTP | A fake `DeviceFs` that also refuses repeated names, changes ids between connections, cuts the upload, loses dates and **drops objects from a listing**, because the virtual device of `mtp-rs` does not reproduce all of it |
 
 No test names, lists or opens a real disk or device.
@@ -1499,7 +1511,17 @@ Miguel has an Anbernic RG SP, an Anbernic RG Rotate and an Ayaneo Pocket DS. Onl
 |---|---|---|
 | RG SP | Linux, two card slots, system on a card | The card tandas (A, C1, C2) |
 | RG Rotate | Android 12, system inside | Cards of games, and the cable |
-| Ayaneo Pocket DS | Android 13, system inside, one card slot | Cards of games, ES-DE, and the cable |
+| Ayaneo Pocket DS | Android 13, system inside, one card slot | Cards of games, ES-DE if he uses it, and the cable |
+
+**What each check proves** (V52). Until the analysis of the cards says otherwise, two of the profiles he approved have no console:
+
+| Profile | Which console proves it |
+|---|---|
+| Anbernic (Linux, as sold) | The RG SP |
+| Anbernic with Android | The RG Rotate |
+| ES-DE or RetroArch on Android | The Ayaneo or the RG Rotate, if he uses them there |
+| muOS | **None known.** The RG SP could run it from another card, only if Miguel wants to |
+| Knulli | **None known,** and it is not confirmed that it runs on the RG SP |
 
 **First of all: analyse the cards.** The script follows the procedure of the [consoles dossier](../../02-research/devices-consoles.md) §4: the lock tab of the adapter, a small program that stops macOS from mounting the card on its own, a read-only mount, and a count that must end in zero bytes written. It lists names and sizes, never opens games, saves, settings, accounts or licences, and keeps the result on his computer until he has read it. **Until that script exists, the cards of the consoles should not go into the computer:** macOS writes on a card just by mounting it. It is tried first on a spare card. It answers:
 
@@ -1508,13 +1530,14 @@ Miguel has an Anbernic RG SP, an Anbernic RG Rotate and an Ayaneo Pocket DS. Onl
 3. If the RG SP has one card or two, and which holds the games.
 4. If the Ayaneo's card has the `ES-DE` folder. If not, it is inside the console, and the cable or ES-DE's own menu tells.
 5. How long listing takes, and how many files over 4 GB there are.
+6. **Asked to Miguel, not read from the card:** which program opens his games on the RG Rotate and on the Ayaneo, and where that program says its folder of games and its pictures are.
 
 **The cable, before starting E.** A small program outside the app, with a folder made for it and files that do not matter, first on the Ayaneo and then on the RG Rotate:
 
 1. Is there a debug option, and does the question show the same fingerprint?
 2. Does it open on the Mac without closing anything? And on Windows without a driver?
 3. Which new services does it offer: long listing, long sizes, result codes?
-4. Does it list the internal memory and the card? Which id does the card show?
+4. Does it list the internal memory and the card? Which id, size and file system does the console give for the card, beside what the reader gave?
 5. Does it write on the card? 20 files, with their sums compared.
 6. A file over 4 GB on exFAT, and the exact message on FAT32.
 7. MB per second up, down and working out the sum.
@@ -1523,17 +1546,21 @@ Miguel has an Anbernic RG SP, an Anbernic RG Rotate and an Ayaneo Pocket DS. Onl
 10. `Android/data`: listed, read, written?
 11. Is the serial number its own, and the same after restarting?
 12. With an `adb` program running, is the message the right one?
+13. Switch the console off right after a copy that ended with `sync`, and compare the sums after starting it.
 
-It passes with 1 to 5, 7 and 8. If `libadb` is what fails, the next try is our own client or a corrected copy of it. If it is the console, MTP is tried earlier than planned.
+It passes with 1 to 5, 7, 8 and 13. If `libadb` is what fails, the next try is our own client or a corrected copy of it. If it is the console, MTP is tried earlier than planned.
 
-**After tanda A,** on a spare card
+**After tanda A1,** on a spare card and then on the RG Rotate's
 
 1. Does Coverly recognise the system? How many disks appear, and does the boot one have no button? Does the computer offer to initialise any? **Say no.**
-2. Put the card with `.coverly` back in the RG SP. Does it show it anywhere? Is it still there after turning it off and on? Nothing was found about the original system.
-3. Take it out and connect it again. Does Coverly know it without asking? How long does it take?
-4. Add it with the tick off. Is there no `.coverly`?
+2. Take it out and connect it again. Does Coverly know it without asking? How long does it take?
+3. With the RG Rotate's card: can its folders be told, and does the number of games look right?
 
-**Before merging C1**
+**After tanda A2,** on a spare card
+
+4. Put the card with `.coverly` back in the RG SP. Does it show it anywhere? Is it still there after turning it off and on? Nothing was found about the original system. And with the tick off, is there no `.coverly`?
+
+**Before merging C1a** (5, 6, 8, 9, without covers) **and C1b** (5, 7, 10)
 
 5. Copy one game of three systems with its cover. Do they appear, with the cover and once each?
 6. A game of several discs: does it appear as one?
@@ -1544,12 +1571,13 @@ It passes with 1 to 5, 7 and 8. If `libadb` is what fails, the next try is our o
 
 **Before merging F**
 
-11. The same as 5 to 9 by cable, on both Android consoles, with ES-DE's covers in the internal memory.
+11. The same as 5 to 9 by cable, on both Android consoles. The covers are checked where his answer says he opens the games: ES-DE's or RetroArch's in the internal memory. If it is Anbernic's own launcher, there are none to check until its place is known (V19).
+12. Copy two games with ES-DE open. Are the entries there after closing it? Is a favourite marked in the middle still there?
 
 **Before merging C2**
 
-12. Change the version of a game with a save. Does the save still appear?
-13. Remove a game and undo it. By card and by cable.
+13. Change the version of a game with a save. Does the save still appear?
+14. Remove a game and undo it. By card and by cable.
 
 **Before G,** the list for MTP is in [devices-android-access](../../02-research/devices-android-access.md) §12.
 
@@ -1557,9 +1585,13 @@ It passes with 1 to 5, 7 and 8. If `libadb` is what fails, the next try is our o
 
 | Risk | What reduces it |
 |---|---|
-| Losing something of the user's on the card | No deletion in the main job, files read whole before any deletion, copies of what the library does not have, undo, conflicts that start at «leave it» |
+| Losing something of the user's on the card | The job that copies takes nothing away: removing and changing a version have their own confirmation. Files read whole before any deletion, copies of what the library does not have, undo, conflicts that start at «leave it» |
 | Taking one card for another | §4, checked before each write |
-| A twin card Coverly has never seen | It cannot be told apart. The preview shows what will be written, nothing taken is overwritten, and undo and removal compare the bytes of each file |
+| A twin card Coverly has never seen | It cannot be told apart by itself. The preview shows what will be written, nothing taken is overwritten, undo needs the card to look as the job left it (V8), and removal compares the bytes of each file |
+| The device is the library, seen by another route | Asked in both directions (V9), a copy kept whenever it is not proven to be another file, and the library's file looked at again before the last step (V33) |
+| A card that fails or lies about its size | Read back without the computer's memory, and a second look at the next connection (V32) |
+| A cut or half-copied game taken as good | V51, and one game whole or nothing (V28) |
+| Photos and documents of an Android console | Only named folders are looked for, and nothing outside is listed, stored or logged (V11, V49) |
 | Saying «up to date» when it is not | Each row says how it is known, and only a whole read in this connection is «comprobado» |
 | Saves with names no list knows | What is unknown stays; folder games are not removed by default |
 | A profile with a wrong folder | B1 before copying, small fixtures per frontend, Miguel's test |
@@ -1569,7 +1601,8 @@ It passes with 1 to 5, 7 and 8. If `libadb` is what fails, the next try is our o
 | A file copied to another card | The volume id, the size and the content must agree, or Coverly asks (V7) |
 | `libadb` changes, fails or stops | V37: exact version, one file, a copy of ours or our own client, and the card |
 | Debug mode left on | Said before and after; a closed list of commands (V49); the way back is on the same screen |
-| A copy by cable that says «done» and is not | The console works out the sum of what it wrote (V40) |
+| A copy by cable that says «done» and is not | The console saves it and works out its sum before it counts as done, and a little is read again later (V40, V32) |
+| A profile that no console of ours has tried | It says so where it is chosen and before copying (V52) |
 | A console that formats a card it cannot mount | Ejecting offered and explained (V32); the tests that pull the card use a spare one |
 | `mtp-rs` changes or stops | It comes last (V50), in one file |
 | Too much in one screen | Rare states inside «Más», one main button |
@@ -1591,31 +1624,41 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 
 **0. Trials.** 1. The script that analyses a card, tried on disk images and then on a spare card. 2. The small program for the cable. 3. Their answers, in the consoles dossier, and the profiles corrected.
 
-*Done when* the three consoles have an answer to the first list, and the cable passes or fails on two of them. Tanda A does not wait for it.
+*Done when* the three consoles have an answer to the first list, and the cable passes or fails on two of them. Tanda A1 does not wait for it.
 
-**A. Devices and comparison** ([plan](../plans/2026-12-22-devices-1.md))
+**A1. Devices and comparison** ([plan](../plans/2026-12-22-devices-1.md))
 
 1. Schema v8, `KNOWN_TABLES`, and nothing of devices in the export (V43).
-2. The rows of devices, and what can be one (V9, V44).
+2. The rows of devices, and what can be one, looked at in both directions (V9, V44).
 3. The stricter licence rule (V35).
-4. Markers and detection; fixtures per frontend.
-5. Identity: sample and `resolve_storage`.
-6. The listing that reports every error, and sheets that stay in their folder (V11).
-7. Cheap evidence, with the byte-counting reader. The card's own file: format, reading it without trust, writing it in two copies (V45).
+4. Markers and detection, «Anbernic con Android» for reading, folders pointed at by hand; fixtures per frontend.
+5. Identity: sample and `resolve_storage`, with volume and content.
+6. The listing of the device's places that reports every error, and sheets that stay in their folder (V11).
+7. Cheap evidence, with the byte-counting reader, and whether a file is whole (V51).
 8. `compare`, pure, with the table of cases.
-9. Reading, storing, the rule of the incomplete read, and the memory that leaves unchanged files closed (V11, V12, V15). When the file is written (V46).
-10. `coverly device list|add|set|forget|compare|card-file`.
+9. Reading, storing, the rule of the incomplete read, and the memory in the database that leaves unchanged files closed (V11, V12, V15).
+10. `coverly device list|add|set|forget|compare|pair|split`.
 11. App commands, contract and mock.
-12. Screens 11.1, 11.2, 11.3 and the card's file in 11.6, without actions that touch games.
+12. Screens 11.1, 11.2 and 11.3, without actions that touch games.
 13. Scale test at 12,000.
 
-*Done when* a card can be added, removed, connected again and compared, the second read opens at most 35 files, and a test proves that nothing outside `.coverly/` changed, and nothing at all with the tick off or when it is only connected.
+*Done when* a card can be added, removed, connected again and compared, the RG Rotate's too; the second read opens at most 32 game files; and a test proves that not one byte of the card changed.
+
+**A2. The card's own file**
+
+1. The columns of A2, and the question to devices already added.
+2. The format, reading it without trust, writing it in two copies, its ancestors (V45).
+3. Its clues in `resolve_storage`.
+4. When it is written (V46), and a second computer that uses it (V47).
+5. `device card-file` and `compare --update-card-file`; the tick of 11.2 and the panel of 11.6.
+
+*Done when* a second library knows the card and opens at most 35 files, and a test proves that nothing outside `.coverly/` changed, and nothing at all with the tick off or when it is only connected.
 
 **B1. Correct frontends**
 
 1. The ROM folder table, and the art folder table apart (V18).
 2. Art and lists in another root.
-3. Knulli and «Anbernic con Android» apart (V19). Formats and playlists (V20).
+3. Knulli apart, and formats and copying for «Anbernic con Android» (V19). Formats and playlists (V20).
 4. The offer to move misplaced covers, with undo.
 
 *Done when* every system of every profile has a folder that frontend knows, or a reason.
@@ -1630,19 +1673,25 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 
 *Done when* the space figure matches a real copy within 1 %, and 38 games with their DLC can be chosen both with three clicks and one by one.
 
-**C1. Copy**
+**C1a. Copy games**
 
 1. `MasterGame` from library rows, compared in tests with the one from the survey.
-2. `JobKind::Device`, its tag, how long a group is kept, and the undo that reads whole.
-3. `plan_sync`; what is left out: licences (also inside archives), saves, BIOS, unknown types.
-4. Copy, `device_left`, `device_held`, new read of the touched folders.
-5. Art and game lists, entry by entry.
-6. Continue and undo at another path (`rebase_device_job`). Ejecting (V32), and the card's own file at both ends of a job.
-7. `coverly device sync`.
-8. Screen 11.4, history.
-9. Failures injected at each step; disk images on macOS.
+2. `JobKind::Device`, its tag, how long a group is kept, `StorageWatch` at every file, and the undo that reads whole and first looks whether this is the card (V8).
+3. `plan_sync`; what is left out: licences by name, saves, BIOS, unknown types, archives that would need extracting, what seems incomplete.
+4. Copy, one game whole or nothing (V28), read back from the card; `device_left`, `device_held`, new read of the touched folders, and the second look (V32).
+5. Continue and undo at the same path. At another one it says that it needs the next version, and changes nothing. Ejecting (V32), and the card's own file at both ends of a job.
+6. `coverly device sync`.
+7. Screen 11.4, history.
+8. Failures injected at each step; disk images on macOS.
 
-*Done when* every promise of §16.1 about copying has its test and Miguel has passed the second list of §16.2. Nothing here removes or replaces a file of the user's.
+**C1b. Copy the rest**
+
+1. Art and game lists, entry by entry.
+2. Archives: extracted while copying, and looked at for licences inside (V35).
+3. Continue and undo at another path (`rebase_device_job`).
+4. Failures injected at each step of the three.
+
+*Each is done when* every promise of §16.1 about what it copies has its test, Miguel has passed its part of the list of §16.2, and the profiles he tried say so (V52). muOS and Knulli can be merged «sin probar en una consola», with that text. Nothing here removes or replaces a file of the user's.
 
 **E. Android by cable, reading**
 
@@ -1654,13 +1703,13 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 6. Reading and comparing, with the sum made on the console. The card's own file by cable.
 7. `coverly device connect`.
 
-*Done when* the Ayaneo is compared by cable, its card gives the same result in the reader, and Coverly knows both are the same card.
+*Done when* the console that passed the trial is compared by cable, its card gives the same result in the reader, and Coverly knows both are the same card with at most the question of V9.
 
 **F. Android by cable, copying**
 
 1. The record of steps, over the fake console, with a cut at each one.
-2. Upload, sum, rename, continue, undo.
-3. Art and lists in the internal memory.
+2. Upload, save, sum, rename, save again; continue, undo.
+3. Art and lists in the internal memory, with the frontend closed and the list summed again (V40).
 4. Miguel's list.
 
 *Done when* the promises of C1 hold with the cable, test by test.
@@ -1672,25 +1721,30 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 **C2. Change and remove**
 
 1. `devices-kept`, its manifest, putting back, emptying.
-2. Removing, with its three outcomes (V33), and its undo, by card and by cable.
-3. Changing versions and «falta terminar» (V30).
+2. Removing, with its three outcomes and its five steps (V33), and its undo, by card and by cable, with the library's file found where it is now.
+3. Changing versions, as an action of its own (V30).
 4. RetroAchievements rule.
-5. `coverly device remove`, screen 11.6.
+5. `coverly device remove` and `change`, screen 11.6 and the one of changing.
 6. Failures injected at each step.
 
 *Done when* no test finds a way to lose the only copy, and Miguel has passed the third list.
 
-**D. Bring back, both ways, several devices and cards**
+**D1. Bring back, both ways**
 
 1. Import of chosen games, `leave_saves`, and linking.
 2. Conflicts and «hacer lo mismo con los otros».
 3. Both ways in one preview.
-4. Second card and joining two devices (V42).
-5. Overview, library filter, game sheet.
-6. `coverly device import`.
-7. Devices in the library export, with its tick (V43).
+4. `coverly device import`.
 
 *Done when* a game made only on one console reaches the other through the library, with no file lost in any conflict.
+
+**D2. Several devices and cards**
+
+1. Second card and joining two devices (V42).
+2. Overview, library filter, game sheet.
+3. Devices in the library export, with its tick (V43).
+
+*Done when* the two cards of one console are one device, and nothing of the card that is away is pending or missing.
 
 **G. Android by cable without debug mode.** 1. The MTP list with a script. 2. Approval of `mtp-rs`, with its measured size. 3. `DeviceFs` over MTP, reading only. 4. Its connection screens. 5. Writing, when reading works on both consoles.
 
@@ -1705,7 +1759,7 @@ These are fixed. The rest of the spec follows them.
 | Subject | Answer | Where |
 |---|---|---|
 | A game deleted on the console | It is shown, and he decides | V29 |
-| Removing a game | Checked whole first; a copy on the computer only if the library has not the same | V33 |
+| Removing a game | Checked whole first; a copy on the computer only if the library has not the same. Where Coverly cannot prove that they are two files, such as a library on the network, it keeps one and says why | V33 |
 | **A file of Coverly's on the card** | **Yes** (the default was no). Small, updated, so that many games are not read many times | V10, V45 to V47 |
 | Connecting a card | Only notify and read | V46, §11.1 |
 | What is chosen when adding a console | What is on both sides, as it is. What is missing is offered | V21, V48 |
