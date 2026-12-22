@@ -438,3 +438,146 @@ fn crc_written_and_changed_at_cleared() {
     assert_eq!(crc, Some(crc_of(b"aaab")));
     assert_eq!(changed, None);
 }
+
+fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in entries {
+        w.start_file(
+            *name,
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated),
+        )
+        .unwrap();
+        w.write_all(bytes).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+fn verdict(f: &Fx, rel: &str) -> (IntegrityStatus, IntegrityReason) {
+    let v = f.db.integrity(&game_id(f, rel)).unwrap().unwrap().verdict;
+    (v.status, v.reason)
+}
+
+/// Found with real data: the check hashed the container, so no zipped game
+/// matched, and a well-named one was called bad.
+#[test]
+fn a_zipped_game_is_judged_by_what_it_holds() {
+    let mut f = fx(1);
+    let rel = "SFC/A (USA).zip";
+    put(
+        &f.roots[0],
+        rel,
+        &zip_of(&[("whatever.sfc", b"aaaa aaaa aaaa aaaa")]),
+    );
+    scan(&mut f, 0, &[("snes", rel)]);
+    let cache = Cache::in_memory().unwrap();
+    snes_dat(&cache, "A (USA)", b"aaaa aaaa aaaa aaaa");
+    let reads = Mutex::new(0usize);
+    for run in 1..=2 {
+        let s = run_check_hooked(
+            &mut f.db,
+            &cache,
+            None,
+            &f.fake,
+            &CheckScope::All,
+            &opts(),
+            &|_| {},
+            &AtomicBool::new(false),
+            &|_| *reads.lock().unwrap() += 1,
+        )
+        .unwrap();
+        assert_eq!((s.good, s.bad), (1, 0), "run {run}");
+    }
+    assert_eq!(*reads.lock().unwrap(), 1, "the second run uses the memo");
+    assert_eq!(
+        verdict(&f, rel),
+        (IntegrityStatus::Good, IntegrityReason::DatMatch)
+    );
+    // The memo of the zip itself belongs to the identification, which
+    // would take a container hash for the game's.
+    let abs = f.roots[0].join(rel);
+    let m = std::fs::metadata(&abs).unwrap();
+    assert_eq!(
+        cache
+            .quick_id(&abs, m.len(), mtime_ns(m.modified().unwrap()))
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_zipped_headered_game_matches_the_headerless_dat() {
+    let mut f = fx(1);
+    let rel = "SFC/H (USA).zip";
+    let game: Vec<u8> = (0..32_768u32).map(|i| (i % 251) as u8).collect();
+    let mut headered = vec![0u8; 512];
+    headered.extend_from_slice(&game);
+    put(&f.roots[0], rel, &zip_of(&[("h.smc", &headered)]));
+    scan(&mut f, 0, &[("snes", rel)]);
+    let cache = Cache::in_memory().unwrap();
+    snes_dat(&cache, "H (USA)", &game);
+    assert_eq!(check(&mut f, &cache, opts()).good, 1);
+    assert_eq!(check(&mut f, &cache, opts()).good, 1, "from the memo too");
+}
+
+#[test]
+fn a_zip_with_other_content_is_bad_and_a_broken_one_unreadable() {
+    let mut f = fx(1);
+    let game = b"the right bytes, the right bytes";
+    put(
+        &f.roots[0],
+        "SFC/A (USA).zip",
+        &zip_of(&[("a.sfc", b"other bytes")]),
+    );
+    // The central directory still says the right CRC; the data does not.
+    let mut broken = zip_of(&[("b.sfc", game)]);
+    let at = 30 + "b.sfc".len() + 4;
+    broken[at] ^= 0xff;
+    put(&f.roots[0], "SFC/B (USA).zip", &broken);
+    put(
+        &f.roots[0],
+        "SFC/C (USA).zip",
+        &zip_of(&[("c1.sfc", b"1"), ("c2.sfc", b"2")]),
+    );
+    scan(
+        &mut f,
+        0,
+        &[
+            ("snes", "SFC/A (USA).zip"),
+            ("snes", "SFC/B (USA).zip"),
+            ("snes", "SFC/C (USA).zip"),
+        ],
+    );
+    let cache = Cache::in_memory().unwrap();
+    snes_dat(&cache, "A (USA)", game);
+    check(&mut f, &cache, opts());
+    assert_eq!(
+        verdict(&f, "SFC/A (USA).zip"),
+        (IntegrityStatus::Bad, IntegrityReason::DatMismatch)
+    );
+    assert_eq!(
+        verdict(&f, "SFC/B (USA).zip"),
+        (IntegrityStatus::Unknown, IntegrityReason::Unreadable)
+    );
+    // Several files: nothing says which one is the game.
+    assert_eq!(
+        verdict(&f, "SFC/C (USA).zip"),
+        (IntegrityStatus::Unknown, IntegrityReason::NameOnly)
+    );
+}
+
+#[test]
+fn a_file_gone_since_the_scan_is_missing() {
+    let mut f = fx(1);
+    put(&f.roots[0], "SFC/A (USA).sfc", b"aaaa");
+    scan(&mut f, 0, &[("snes", "SFC/A (USA).sfc")]);
+    let cache = Cache::in_memory().unwrap();
+    snes_dat(&cache, "A (USA)", b"aaaa");
+    std::fs::remove_file(f.roots[0].join("SFC/A (USA).sfc")).unwrap();
+    assert_eq!(check(&mut f, &cache, opts()).bad, 1);
+    assert_eq!(
+        verdict(&f, "SFC/A (USA).sfc"),
+        (IntegrityStatus::Bad, IntegrityReason::MissingFile)
+    );
+}

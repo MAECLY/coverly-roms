@@ -71,6 +71,7 @@ export type IntegrityStatus = 'good' | 'bad' | 'unknown';
 export type IntegrityReason =
   | 'dat-match'
   | 'dat-mismatch'
+  | 'dat-partial'
   | 'name-flag'
   | 'missing-file'
   | 'no-dat'

@@ -453,3 +453,49 @@ fn detail_capped_at_64() {
     let v = judge(&sys("psx"), "Big (USA)", false, &missing, &c);
     assert_eq!(v.detail.len(), MAX_DETAIL);
 }
+
+/// Found with real data: libretro's PlayStation DAT lists only the first
+/// track of a disc. The tracks it does not list are neither good nor bad.
+#[test]
+fn a_dat_that_lists_only_the_first_track_proves_only_that_one() {
+    let first_only = cache_with(
+        "psx",
+        &[row(
+            "Game (USA)",
+            "Game (USA) (Track 1).bin",
+            "11111111",
+            1000,
+        )],
+    );
+    let v = judge(
+        &sys("psx"),
+        "Game (USA)",
+        false,
+        &disc_files("99999999"),
+        &first_only,
+    );
+    assert_eq!((v.status, v.reason), (S::Unknown, R::DatPartial));
+    assert_eq!(v.dat_game.as_deref(), Some("Game (USA)"));
+    assert!(v.detail.is_empty());
+    // The listed track differs: bad, and only that track is named.
+    let other = cache_with(
+        "psx",
+        &[row(
+            "Game (USA)",
+            "Game (USA) (Track 1).bin",
+            "77777777",
+            1000,
+        )],
+    );
+    let v = judge(
+        &sys("psx"),
+        "Game (USA)",
+        false,
+        &disc_files("22222222"),
+        &other,
+    );
+    assert_eq!((v.status, v.reason), (S::Bad, R::DatMismatch));
+    assert_eq!(v.detail.len(), 1);
+    assert!(v.detail[0].rel_path.ends_with("(Track 1).bin"));
+    assert_eq!(v.detail[0].expected_crc32.as_deref(), Some("77777777"));
+}

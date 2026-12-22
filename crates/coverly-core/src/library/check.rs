@@ -23,7 +23,9 @@ use super::snapshot::FileRole;
 use super::{LibraryDb, LibraryDbError, RootState};
 use crate::cache::{mtime_ns, Cache, RaHashRow};
 use crate::identify::dat::{dat_sources, DatStore};
-use crate::identify::hash::{hash_stream, HashOutcome, HeaderRule, NAME_ONLY_EXTS};
+use crate::identify::hash::{
+    hash_stream, hash_zip_single, zip_content, HashOutcome, HeaderRule, ZipContent, NAME_ONLY_EXTS,
+};
 use crate::identify::names::compare_key;
 use crate::identify::rahash::{
     algo_of, hash_buffer, hash_path, hash_zip_entry, ra_console, RaAlgo, RaConsole, RaHash,
@@ -288,14 +290,24 @@ fn store_resolution(
 }
 
 /// Reads one file once: its digests and, when `keep` and small enough, its
-/// bytes for the RA hash. Stats before and after: a change is an error.
+/// bytes for the RA hash. With `zipped`, the only file of the zip is what is
+/// hashed. Stats before and after: a change is an error.
 fn read_file(
     path: &Path,
     rule: HeaderRule,
+    zipped: bool,
     keep: bool,
     after_read: &dyn Fn(&Path),
 ) -> io::Result<(u64, i64, crate::identify::hash::RomHashes, Option<Vec<u8>>)> {
     let (size, mtime) = stat(path)?;
+    if zipped {
+        let hashes = hash_zip_single(path, rule)?;
+        after_read(path);
+        if stat(path)? != (size, mtime) {
+            return Err(io::Error::other("the file changed while it was read"));
+        }
+        return Ok((size, mtime, hashes, None));
+    }
     let mut f: File = crate::consoles::open_rom(path)?;
     let (hashes, bytes) = if keep && size <= RA_MAX_BUFFER {
         let mut buf = Vec::with_capacity(size as usize);
@@ -457,6 +469,21 @@ pub fn run_check_hooked(
             } else if f.size > INTEGRITY_MAX_BYTES {
                 check.state = FileState::TooLarge;
             }
+            // A zipped game is its only file, not the container. Arcade
+            // sets are zips by design and are not judged.
+            let is_zip = ext == "zip";
+            let mut entry: Option<(u64, String)> = None;
+            if is_zip && check.state == FileState::Read && !system.is_some_and(|s| s.arcade) {
+                match zip_content(&abs) {
+                    Ok(ZipContent::Single { size, .. }) if size > INTEGRITY_MAX_BYTES => {
+                        check.state = FileState::TooLarge;
+                    }
+                    Ok(ZipContent::Single { size, crc32 }) => entry = Some((size, crc32)),
+                    Ok(ZipContent::Other) => check.state = FileState::NameOnly,
+                    // Read below as it is, or found unreadable there.
+                    Ok(ZipContent::NotAZip) | Err(_) => {}
+                }
+            }
             if check.state != FileState::Read {
                 stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
                 if wants_ra {
@@ -479,9 +506,20 @@ pub fn run_check_hooked(
             }
             // The memo first: a file unchanged since its last read is not
             // read again.
+            // A zip has its own memo row, beside the one of the
+            // identification: there «content» would mean the container.
+            let memo_path = if is_zip {
+                abs.join("<entry>")
+            } else {
+                abs.clone()
+            };
             let memo = stat(&abs).ok().and_then(|(size, mtime)| {
-                match cache.quick_id(&abs, size, mtime).ok().flatten() {
-                    Some(HashOutcome::Content(h)) if h.full.size == size => Some((size, mtime, h)),
+                let holds = |h: &crate::identify::hash::RomHashes| match &entry {
+                    Some((s, crc)) => h.full.size == *s && h.full.crc32.eq_ignore_ascii_case(crc),
+                    None => h.full.size == size,
+                };
+                match cache.quick_id(&memo_path, size, mtime).ok().flatten() {
+                    Some(HashOutcome::Content(h)) if holds(&h) => Some((size, mtime, h)),
                     _ => None,
                 }
             });
@@ -512,10 +550,14 @@ pub fn run_check_hooked(
                     stamp.push((f.rel_path.clone(), size, mtime));
                     fresh.push((f.rel_path.clone(), size, mtime, h.full.crc32.clone()));
                 }
-                None => match read_file(&abs, rule, wants_ra, after_read) {
+                None => match read_file(&abs, rule, entry.is_some(), wants_ra, after_read) {
                     Ok((size, mtime, h, bytes)) => {
-                        let _ =
-                            cache.put_quick_id(&abs, size, mtime, &HashOutcome::Content(h.clone()));
+                        let _ = cache.put_quick_id(
+                            &memo_path,
+                            size,
+                            mtime,
+                            &HashOutcome::Content(h.clone()),
+                        );
                         if wants_ra {
                             if let Some((r, computed)) = ra_hash_memo(
                                 cache,
@@ -538,8 +580,14 @@ pub fn run_check_hooked(
                         stamp.push((f.rel_path.clone(), size, mtime));
                         fresh.push((f.rel_path.clone(), size, mtime, h.full.crc32.clone()));
                     }
-                    Err(_) => {
-                        check.state = FileState::Unreadable;
+                    Err(e) => {
+                        // Gone since the last scan, with its location still
+                        // there; a drive pulled out reads as unreadable.
+                        check.state = if e.kind() == io::ErrorKind::NotFound && root_path.is_dir() {
+                            FileState::Missing
+                        } else {
+                            FileState::Unreadable
+                        };
                         stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
                         if wants_ra {
                             ra_done = true;

@@ -57,6 +57,9 @@ impl IntegrityStatus {
 #[serde(rename_all = "kebab-case")]
 pub enum IntegrityReason {
     DatMatch,
+    /// The files the DAT lists match; it does not list the others (a DAT
+    /// with only the first track of each disc).
+    DatPartial,
     DatMismatch,
     NameFlag,
     MissingFile,
@@ -70,8 +73,9 @@ pub enum IntegrityReason {
 }
 
 impl IntegrityReason {
-    pub const ALL: [IntegrityReason; 11] = [
+    pub const ALL: [IntegrityReason; 12] = [
         IntegrityReason::DatMatch,
+        IntegrityReason::DatPartial,
         IntegrityReason::DatMismatch,
         IntegrityReason::NameFlag,
         IntegrityReason::MissingFile,
@@ -87,6 +91,7 @@ impl IntegrityReason {
     pub fn as_str(self) -> &'static str {
         match self {
             IntegrityReason::DatMatch => "dat-match",
+            IntegrityReason::DatPartial => "dat-partial",
             IntegrityReason::DatMismatch => "dat-mismatch",
             IntegrityReason::NameFlag => "name-flag",
             IntegrityReason::MissingFile => "missing-file",
@@ -299,6 +304,16 @@ pub fn judge(
             return v;
         }
     }
+    // The DAT lists fewer files than the game has, and those match: true as
+    // far as it goes, but the rest is not proved.
+    for dat in &dats {
+        if let Some(game) = partial_game(cache, dat, &files) {
+            let mut v = Verdict::new(S::Unknown, R::DatPartial);
+            v.dat = Some(dat.clone());
+            v.dat_game = Some(game);
+            return v;
+        }
+    }
     // A modified program (hack, translation…) names no retail game.
     let tags = parse_tags(game_title_stem);
     if tags.modification == ModClass::Original {
@@ -316,6 +331,47 @@ pub fn judge(
         return Verdict::new(S::Bad, R::NameFlag);
     }
     Verdict::new(S::Unknown, R::NotInDat)
+}
+
+/// Whether one of `rows` is this file's: by its name, whatever its content.
+fn listed(f: &FileCheck, rows: &[DatRow]) -> bool {
+    let (name, stem) = (file_name(&f.rel_path), stem_of(&f.rel_path));
+    rows.iter().any(|r| {
+        r.rom_name.eq_ignore_ascii_case(name) || stem_of(&r.rom_name).eq_ignore_ascii_case(stem)
+    })
+}
+
+/// Whether `row` is the content of this file.
+fn is_row(f: &FileCheck, row: &DatRow) -> bool {
+    [f.full.as_ref(), f.headerless.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|d| {
+            same_size(row, d)
+                && row
+                    .crc32
+                    .as_ref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(&d.crc32))
+        })
+}
+
+/// The DAT game every one of whose rows is one of `files`, when the other
+/// files are not in it at all.
+fn partial_game(cache: &Cache, dat: &str, files: &[&FileCheck]) -> Option<String> {
+    let games: BTreeSet<String> = files.iter().flat_map(|f| games_of(cache, dat, f)).collect();
+    games.into_iter().find(|game| {
+        let rows = cache.dat_rows_of_game(dat, game).unwrap_or_default();
+        // The sheet of a disc is a text file Coverly does not compare.
+        let rows: Vec<DatRow> = rows
+            .into_iter()
+            .filter(|r| !SHEET_EXTS.contains(&ext_of(&r.rom_name).as_str()))
+            .collect();
+        !rows.is_empty()
+            && rows.iter().all(|r| files.iter().any(|f| is_row(f, r)))
+            && files
+                .iter()
+                .all(|f| rows.iter().any(|r| is_row(f, r)) || !listed(f, &rows))
+    })
 }
 
 /// The DAT game the name points at: the game named like the title stem,
@@ -353,7 +409,7 @@ fn mismatches(files: &[&FileCheck], rows: &[DatRow]) -> Vec<FileDetail> {
         .iter()
         .filter_map(|r| r.crc32.as_ref().map(|c| c.to_ascii_uppercase()))
         .collect();
-    files
+    let mut out: Vec<FileDetail> = files
         .iter()
         .filter_map(|f| {
             let full = f.full.as_ref()?;
@@ -373,7 +429,11 @@ fn mismatches(files: &[&FileCheck], rows: &[DatRow]) -> Vec<FileDetail> {
                     rows.iter()
                         .find(|r| stem_of(&r.rom_name).eq_ignore_ascii_case(stem))
                 })
-                .or(if rows.len() == 1 { rows.first() } else { None })
+                .or(if rows.len() == 1 && files.len() == 1 {
+                    rows.first()
+                } else {
+                    None
+                })
                 .and_then(|r| r.crc32.clone());
             Some(FileDetail {
                 rel_path: f.rel_path.clone(),
@@ -383,8 +443,13 @@ fn mismatches(files: &[&FileCheck], rows: &[DatRow]) -> Vec<FileDetail> {
                 expected_crc32: expected,
             })
         })
-        .take(MAX_DETAIL)
-        .collect()
+        .collect();
+    // A file the DAT does not list is not known to differ.
+    if out.iter().any(|d| d.expected_crc32.is_some()) {
+        out.retain(|d| d.expected_crc32.is_some());
+    }
+    out.truncate(MAX_DETAIL);
+    out
 }
 
 /// `(rel_path, size, mtime_ns)` of the files a check saw.

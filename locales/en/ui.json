@@ -3262,6 +3262,7 @@
       "name-flag": "The name marks it as a bad dump",
       "missing-file": "A file of the game is missing",
       "no-dat": "No catalogue for this system",
+      "dat-partial": "The catalogue has only part of its tracks; that part matches",
       "not-in-dat": "Not in the catalogue",
       "too-large": "Too large to check",
       "name-only": "This format can't be compared with the catalogue",

@@ -3262,6 +3262,7 @@
       "name-flag": "El nombre lo marca como volcado defectuoso",
       "missing-file": "Falta un archivo del juego",
       "no-dat": "No hay catálogo de este sistema",
+      "dat-partial": "El catálogo solo tiene una parte de sus pistas; esa parte coincide",
       "not-in-dat": "No está en el catálogo",
       "too-large": "Demasiado grande para comprobarlo",
       "name-only": "Este formato no se puede comparar con el catálogo",
