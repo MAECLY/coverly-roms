@@ -329,7 +329,9 @@ Rules around them:
 
 **V43. Devices do not travel in the library export.** The file may be shared, and these tables hold a nickname, a volume id, a card id and paths with the user's name. The exported copy leaves out every device row and `file_evidence`, and is compacted so that the deleted rows are not left inside. An imported file that brings device rows loses them before it is used. The import screen says «Tus dispositivos no viajan en este archivo. Añádelos otra vez». Tanda D adds a tick, off by default, that includes them without `last_path`, volume id or console hash. The card id does travel then: it is random, and it lets the other computer recognise the card. A device imported that way is «sin confirmar»: it can be read, but nothing is written to it until the user points to its card on this computer. Its paths are all checked with `stays_inside`, and `device_left` is not imported.
 
-**V44. Forgetting a device** deletes its rows and, by default, touches no file: «Se olvida el dispositivo. No se borra ningún juego». When it is connected and has Coverly's file, a tick, off at the start, offers «Borrar también la ficha de la tarjeta». It deletes only the names of V45. When it is not connected, the text says the file stays there and that it can be deleted by hand. By cable, forgetting also deletes the key of that console (V49). It is refused while it has a paused job, with «Continuar» and «Deshacer» first. If `devices-kept` holds files of it, the text says how many; they and their manifest stay reachable from Settings under the old nickname.
+**V44. Forgetting a device** deletes its rows and, by default, touches no file: «Se olvida el dispositivo. No se borra ningún juego». When it is connected and has Coverly's file, a tick, off at the start, offers «Borrar también la ficha de la tarjeta». It deletes only the names of V45. When it is not connected, the text says the file stays there and that it can be deleted by hand. By cable, forgetting also deletes the key of that console (V49). The question adds: «Si vas a dar o vender la tarjeta, borra también la ficha: guarda la lista de sus juegos». It is refused while it has a paused job, with «Continuar» and «Deshacer» first. If `devices-kept` holds files of it, the text says how many; they and their manifest stay reachable from Settings under the old nickname.
+
+**Forgetting does not take the undo away.** Each journal carries what is needed to recognise its card (`JournalTag.device`: volume id, card id, size, file system, the sample of V8 and the nickname), and `resolve_storage` accepts that instead of a row. It lasts as long as the group is kept (V28). The history shows those jobs as «de un dispositivo olvidado».
 
 ## 4. Identity
 
@@ -707,6 +709,12 @@ If it does not fit, the button to copy is disabled and the text says how much is
 
 Every path in it is relative to the storage, and the builder refuses one that leaves it, that is a save, a licence or a BIOS file, or whose type the plan does not know. A folder game is planned from a fresh listing, never from stored rows.
 
+**A game is copied whole or not at all.** All its files are written with temporary names, a folder game inside a temporary folder. They get their final names together when the last one is verified, with the sheet or the playlist last. If one file fails, the files of that game are taken away and **the game** is listed, not the file.
+
+- The journal opens and closes each game. One that is open when the card leaves is «Falta terminar» in the comparison: never «Al día», never a source for a copy, never imported.
+- Undo and going back count a file that could not be deleted because the disk is gone as **still there**, and leave it pending.
+- Reused code does not do this today: a folder copy (`copy_tree`) writes final names one by one and takes them back only if the disk is still there.
+
 What each game brings:
 
 - Its files, placed by `translate` for the device's emulator, in the folder of V18.
@@ -716,13 +724,13 @@ What each game brings:
 
 **Art and lists do not replace what the user has.** A picture is written only where the slot is empty, or where the file is byte for byte what Coverly left. Any other stays, and the preview counts it: «6 ya tienen otra carátula. Se quedan como están». A list is edited entry by entry, on the file as it is at that moment.
 
-**New journal kind, `JobKind::Device`.** It is used for every journal of the group. An older Coverly does not know it and refuses to undo it, which is what we want: its undo trusts size and date (§2). `JournalTag` gets `device` (**new**), with the device and storage ids and the nickname.
+**New journal kind, `JobKind::Device`.** It is used for every journal of the group. An older Coverly does not know it and refuses to undo it, which is what we want: its undo trusts size and date (§2). `JournalTag` gets `device` (**new**), with the device and storage ids, the nickname, and what recognises the card without its row (V44).
 
 **A device group is kept whole while any of these is true:** it is among the newest 10 device jobs, it is younger than 90 days, it is paused, or its `devices-kept` folder has files. Its backups of lists and pictures live as long as it does. `prune_jobs_at` changes to decide by all the members of a group.
 
-**V29. What was removed on the console is not copied back unasked.** It rests on the last complete read of this computer, not on who put the game there nor on the card's own file. A picked game that was present and is missing at the next complete read, on a card recognised without a question, goes to `device_held` and shows as «Lo quitaste de {dispositivo}», with «Volver a copiarlo» and «No llevarlo más». «Quitar» from Coverly writes «este no» in the same transaction, and its undo takes it back.
+**V29. What was removed on the console is not copied back unasked.** It is shown, and the user decides (Miguel, 2026-12-22). It rests on the last complete read of this computer, not on who put the game there nor on the card's own file. A picked game that was present and is missing at the next complete read, on a card recognised without a question, goes to `device_held` and shows as «Lo quitaste de {dispositivo}», with «Volver a copiarlo» and «No llevarlo más». «Quitar» from Coverly writes «este no» in the same transaction, and its undo takes it back.
 
-**V30. Changing a version** (C2). «Otra versión» and «Mismo juego, otro formato» start at **leave both as they are**. If the user picks the library's, first the library's file is read whole and its checksum kept, and every reason to refuse the new file is looked at (name taken, over 4 GB, licence inside, format). Then:
+**V30. Changing a version is its own action, with its own confirmation** (C2), as removing is. It is never part of the copy, because it takes a file off the card: «Cambiar 1 juego de versión…» lists what leaves and what comes. «Otra versión» and «Mismo juego, otro formato» start at **leave both as they are**. If the user picks the library's, first the library's file is read whole and its checksum kept, and every reason to refuse the new file is looked at (name taken, over 4 GB, licence inside, format, incomplete). What happens to the old one is V33's rule, and the screen says which: «El anterior está igual en tu biblioteca» or «Del anterior guardamos una copia en este ordenador». Then:
 
 - **If both fit,** the new one is copied under its temporary name and verified, the old one is set aside (V33), and the new one is renamed into place. The console never lacks the game.
 - **If they do not,** the old one is set aside first and the preview says so: «No caben los dos a la vez. Durante la copia, el juego no estará en la tarjeta».
@@ -735,9 +743,11 @@ The new entry in the game list takes the favourite, the play count and the last 
 
 **V32. Small rules that avoid a half-done copy.**
 
-- One damaged or missing file does not stop the rest: it is listed at the end with its reason.
+- One game with a damaged or missing file does not stop the rest: it is listed at the end with its reason.
 - A name already taken on the card is never overwritten. It is shown as a conflict.
-- Every copied file is verified as organising does, and its size, date and checksum are stored in `device_left`.
+- **Every copied file is read back from the card, not from the computer's memory.** Organising reads it back normally after saving (`crc_of` in `write/transfer.rs`), and the system may answer from memory. Device jobs use the reading of `organize/extract.rs` (`F_NOCACHE` on macOS, `POSIX_FADV_DONTNEED` on Linux) for copies, changes of version, what is kept on the computer and step 5 of V12. Windows has no such reading in the code today, and there Coverly does not claim it: the next rule is what covers it.
+- **The first time the card comes back after a job, a little of that job is read again:** up to 12 pieces of 4 MiB, from its start, its middle and its end, against the same pieces of the library's files (or a small file whole, against its sum, if it was extracted). This finds a card that is failing, or that claims more space than it has. If one piece differs, every file of that job loses «comprobado» (`verified = 0`), and the screen says: «Esta tarjeta no guarda bien lo que se copia. No borres esos juegos de tu biblioteca». It is reading only, so it can be done by itself. The same is done when a large job ends, before «Ya puedes expulsar».
+- Its size, date and both sums are stored in `device_left`.
 - Very large jobs ask the existing question (`large_transfer`, `LargeConfirm`).
 - At the end it says «Ya puedes expulsar la tarjeta» only after everything is written, the index included. Coverly does not eject it by itself. It offers [Expulsar] (**new**, C1), which asks the system and waits: only then it says «Ya puedes sacarla». If the system refuses, it says which program may be using it. This matters more than it seems: one analysis of a sister model reports that an Anbernic with its original system **formats the games partition when it cannot mount it**, for example after pulling the card out ([consoles](../../02-research/devices-consoles.md) §2.2, not confirmed on the RG SP). So for that profile the text adds: «Expúlsala siempre antes de sacarla».
 - **Names a console obeys are never written.** Anbernic's original system is said to run `update/update.sh` from the card as administrator. The plan refuses to create `update/`, `dmenu.bin` and `appfs.img` at the root. If the profile has a step to do on the console, from a confirmed source, it follows. On Knulli: «En la consola, elige «Update gamelists» para ver los juegos nuevos» (dossier §5.3).
@@ -745,27 +755,38 @@ The new entry in the game list takes the favourite, the play count and the last 
 ### Order of a job
 
 1. Check identity, space for the whole group, and that the plan is still valid. Take out of the card's index the paths that will be written (V46).
-2. Copy the new games, system by system.
-3. Version changes, one game at a time (V30).
-4. Art and game lists.
-5. Read again only the touched folders, and store the result and the new sample.
-6. The card's own file, if it has one (V46).
+2. Copy the new games, system by system, each one whole (V28).
+3. Art and game lists.
+4. Read again only the touched folders, and store the result and the new sample.
+5. The card's own file, if it has one (V46).
 
-Removals never belong to this job (§8.1).
+Removals and changes of version never belong to this job (V30, §8.1), so the button that copies never takes anything away.
 
 ## 8. Removing, interruptions and surprises
 
 ### 8.1 Removing
 
-**V33. Removing is a separate action, with its own confirmation, and never loses the only copy.** The main button never removes. «Quitar de {dispositivo}…» (C2) lists the games and their space, and can be undone.
+**V33. Removing is a separate action, with its own confirmation, and never loses the only copy.** The main button never removes. «Quitar de {dispositivo}…» (C2) lists the games and their space, and can be undone while what it needs is still there.
 
 What happens to each file is decided right then, with both files read whole:
 
 | The file on the card | What is done |
 |---|---|
-| The library has the same bytes, now, in a connected location, and it is another file (V9) | Removed, with no copy. The journal notes where the library's is, and undo copies it back from there |
-| It is one of the game's own files (ROM, disc, update, DLC), and the library has not the same bytes or could not be checked | Moved to the computer with a verified copy |
+| The library has the same bytes, now, in a connected location, does not look incomplete (V51), and it is **proven to be another file** | Removed, with no copy. The journal notes its two sums, its size and where the library's is, and undo copies it back from the library |
+| It is one of the game's own files (ROM, disc, update, DLC), and any of that is missing | Moved to the computer with a verified copy |
 | Anything else beside it: saves, states, licences, unknown files | Stays, and is listed |
+
+**Proven to be another file** means that both are on volumes that are not on the network and have an identity of their own, and the two identities are different. A card read by cable counts as one, when the library's file is on a volume of this computer that is not on the network. In every other case a copy is kept, whatever the user answered in V9: a network folder seen by two routes gives two numbers to one file, and the comparison of bytes would then compare the file with itself. Miguel's answer was a copy only if the library does not have the same; here Coverly cannot know that it does. The text says it: «Guardamos una copia porque tu biblioteca está en la red».
+
+**Then, for each file, in this order.** Each step is saved to the disk before the next.
+
+1. If a copy is kept: write it with a temporary name in `devices-kept`, save it, read it back without the system's memory, rename it, save the folder.
+2. Write a new `manifest.json` with that file added, save it, and put it in the place of the old one.
+3. Set the card's file aside, with a temporary name in its own folder.
+4. **Look at the library's file again.** If it is no longer there, or not with its size and date, they were the same file: the card's gets its name back and the game is listed.
+5. Delete the one set aside, and note it.
+
+A kept file that the manifest does not name is found at the next start and listed. By cable the order is the same, with the copy brought back and compared by `sha256` in step 1.
 
 - The confirmation says it with three counts: «48 están iguales en tu biblioteca. De 2 guardamos una copia en este ordenador (900 MB). 1 de ellos es la única copia que conocemos». What is not proved counts with the only copies, with its reason: the library's disk is not connected, the file is gone, the bytes differ, or the pair was made by hand.
 - **Folder games** (DOS, PC ports, engines) write their saves with any name inside their own folder. If one has files Coverly did not leave there and does not find in the library, the default is **not to remove it**: «Esta carpeta tiene 3 archivos que no conocemos. Pueden ser tus partidas». The user can keep it, or remove only what is known.
@@ -774,6 +795,8 @@ What happens to each file is decided right then, with both files read whole:
 - The picture Coverly left goes too, if its bytes are still the same. The game's entry in the list is taken out with `remove_games` and kept for the undo.
 - Un-choosing a game never removes it: it shows as «Ya no lo has elegido» and can be selected for removal. Removing a game from the library never removes it from a device, and the reverse.
 - If the computer has no room for what must be kept, those games are not removed, and the text says so.
+
+**The undo lasts as long as the library's files.** For what was removed without a copy, undo looks for those bytes by size and sum, not only by path: in every connected location, among the duplicates set aside and in `devices-kept`, following the moves Coverly made. If a disk is not connected, it waits and names it. If nothing has them, that game is listed: «Tu biblioteca ya no lo tiene». So the confirmation says «Puedes deshacerlo mientras sigan en tu biblioteca» for that group. And when something is about to be deleted for good from the library that such an undo still needs, that screen says so: «Es la única copia que queda de un juego que quitaste de Mi Anbernic».
 
 **What is kept on the computer** goes to `devices-kept/<device>/<job>` inside Coverly's data folder (**new**), with a `manifest.json` beside it: device, card, original place, checksum, game, list entry, and whether another copy is known. Putting a file back needs only the manifest, not the journal. The folder never empties by itself. Settings shows what it takes and has «Vaciar…», which lists apart the games with no other known copy and asks about them separately. It refuses while the job is paused.
 
@@ -784,6 +807,7 @@ What happens to each file is decided right then, with both files read whole:
 **Undoing a copy reads each file whole before deleting it** and compares it with the checksum stored when it was copied. It also reads the library's file:
 
 - Other bytes: the file stays and is listed. It may be the user's own.
+- It is not there: nothing to do, and it stays pending and listed (V8). It does not count as undone.
 - The library no longer has the same bytes: the copy stays, with «Es la única copia».
 - The game list is edited entry by entry, taking out only the entries Coverly added. The whole file is never restored over one that changed. What could not be edited is reported.
 
@@ -795,7 +819,7 @@ What happens to each file is decided right then, with both files read whole:
 
 A record found at the next start is finished first. A job does not run while its plan and its journal name different places. Neither path may be inside the other.
 
-If the right card cannot be confirmed for undoing a removal, the user can still put the files back on the card they name, without overwriting, or «Guardar en otra carpeta».
+If the right card cannot be confirmed for undoing a removal, the user can still put the files back on the card they name, without overwriting, or «Guardar en otra carpeta». A file that is already there with the same bytes is left, and its step stays pending until the user says «Darlo por terminado».
 
 ### 8.3 Surprises
 
@@ -808,7 +832,7 @@ If the right card cannot be confirmed for undoing a removal, the user can still 
 | Another program is writing | The files that differ from the plan are left out and listed |
 | The card is read-only (lock tab, damaged) | It compares, and its own file is not updated; copying is disabled with the reason |
 | Android keeps the card as its own internal storage | It is encrypted and only that console reads it ([Android](https://source.android.com/docs/core/storage/adoptable), read 2026-12-22). «Esta tarjeta es de la consola y no se puede leer aquí. Usa el cable». Coverly never offers to initialise it. It is only a guess when the card shows no readable partition |
-| The console and Coverly changed the same game list | Edited entry by entry on the current file, with a backup |
+| The console and Coverly changed the same game list | Edited entry by entry on the current file, with a backup. By cable the console is on, and V40 adds more |
 | A symbolic link in the way | Refused, as moves do today |
 | The library location is disconnected | Its games show the last known state and are left out of the copy: «En un disco sin conectar» |
 | The device's other card is not connected | Its games show «En la otra tarjeta, sin conectar» and are never offered for copying (V42) |
@@ -838,7 +862,7 @@ If the right card cannot be confirmed for undoing a removal, the user can still 
 
 **V36. It is the import that already exists,** started from the comparison with the chosen games: `preset` in copy mode, `OrganizeOptions::only` with their paths, `check_source` and the duplicates check. The device keeps its files. The user sees which library location each game goes to, by the library's rules. Then the pair is linked, and shows «Al día, comprobado» because the copy was read whole.
 
-Today that import takes saves along with their ROM. It gets an option, `OrganizeOptions.leave_saves` (**new**), that takes saves and states out of the companions and counts them as left. The preview says «Su partida se queda en Mi Anbernic». Licences stay by V35. A game with `odd_sheet` is not imported.
+Today that import takes saves along with their ROM. It gets an option, `OrganizeOptions.leave_saves` (**new**), that takes saves and states out of the companions and counts them as left. The preview says «Su partida se queda en Mi Anbernic». Licences stay by V35. A game with `odd_sheet`, or that is «Falta terminar», is not imported. One that seems incomplete (V51) is listed apart and comes only if the user asks for it.
 
 ### 9.2 Conflicts
 
