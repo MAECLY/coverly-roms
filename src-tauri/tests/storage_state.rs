@@ -926,6 +926,7 @@ fn undo_on_a_volume_without_identity_needs_its_games() {
     assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
 }
 
+#[cfg(unix)]
 fn swap_in_copy(f: &Fx) {
     let (from, to) = (f.base.join("C-away/R/GBA"), f.root("C").join("GBA"));
     fs::create_dir_all(&to).unwrap();
