@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { LocaleContext } from '@/i18n/core';
+import { useReturnFocus } from '@/components/ui/useReturnFocus';
 import { useT } from '@/i18n/useT';
 import { errorKey } from '@/ipc/errors';
 import type { ReclaimItem, StorageView } from '@/ipc/types';
@@ -37,6 +38,7 @@ export function ReclaimDialog({
   onClose(): void;
 }): JSX.Element {
   const t = useT();
+  const onCloseAutoFocus = useReturnFocus();
   const locale = useContext(LocaleContext);
   const id = useId();
   const folder = useQuarantineName();
@@ -103,6 +105,7 @@ export function ReclaimDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !sending && onClose()}>
       <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         size="lg"
         aria-describedby={`${id}-body`}
         hideClose={sending}

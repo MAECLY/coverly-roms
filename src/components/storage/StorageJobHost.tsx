@@ -1,3 +1,4 @@
+import { CirclePause } from 'lucide-react';
 import { useContext, type JSX } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -17,17 +18,27 @@ export function StorageJobHost(): JSX.Element | null {
   const t = useT();
   const locale = useContext(LocaleContext);
   const s = useStorageJobStore();
-  if (s.job && s.hidden && s.status === 'running') {
+  const paused = s.status === 'paused';
+  if (s.job && s.hidden && (s.status === 'running' || paused)) {
     const n = new Intl.NumberFormat(locale);
+    const name =
+      s.job.kind === 'move'
+        ? t('storage.move.running', { to: s.job.to })
+        : t('storage.move.runningReclaim');
     return (
       <div role="status" className="storage-job">
-        <Spinner size="sm" decorative />
-        <span>
-          {s.job.kind === 'move'
-            ? t('storage.move.running', { to: s.job.to })
-            : t('storage.move.runningReclaim')}
+        {paused ? (
+          <CirclePause
+            aria-hidden
+            className="size-4 shrink-0 text-cr-manila-text"
+          />
+        ) : (
+          <Spinner size="sm" decorative />
+        )}
+        <span className="truncate">
+          {paused ? `${name}: ${t('storage.move.onHoldShort')}` : name}
         </span>
-        {s.counts && (
+        {!paused && s.counts && (
           // Not read out on every game.
           <span aria-hidden className="tabular-nums text-cr-text-secondary">
             {t('storage.move.count', {
@@ -39,6 +50,11 @@ export function StorageJobHost(): JSX.Element | null {
         <Button size="sm" variant="ghost" onClick={() => s.setHidden(false)}>
           {t('storage.move.show')}
         </Button>
+        {paused && (
+          <Button size="sm" onClick={() => void s.resume()}>
+            {t('storage.move.resume')}
+          </Button>
+        )}
       </div>
     );
   }

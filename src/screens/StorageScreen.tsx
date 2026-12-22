@@ -4,19 +4,13 @@
  * files goes through a preview and can be undone.
  */
 import { ArrowLeft, FolderPlus } from 'lucide-react';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type JSX,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useState, type JSX } from 'react';
 
 import { useAddLocation } from '@/components/start/useAddLocation';
 import { DiskNotice } from '@/components/storage/DiskNotice';
 import { GamesSection } from '@/components/storage/GamesSection';
 import { LocationList } from '@/components/storage/LocationList';
+import { PausedJobs } from '@/components/storage/PausedJobs';
 import { ReclaimBlock } from '@/components/storage/ReclaimBlock';
 import {
   RemoveLocationDialog,
@@ -35,6 +29,7 @@ import type {
   LocationStorage,
   StorageView,
 } from '@/ipc/types';
+import { collectionsOf } from '@/lib/removeLocation';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 import { showGame } from '@/stores/showGame';
@@ -69,7 +64,8 @@ export function StorageScreen(): JSX.Element {
     void store().load();
   }, [store]);
   const locations = useAddLocation(changed);
-  const scroller = useRef<HTMLDivElement>(null);
+  // In state, not a ref: the table measures it as soon as it is there.
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
 
   function back() {
     void store().leave();
@@ -97,7 +93,7 @@ export function StorageScreen(): JSX.Element {
             </Button>
           )}
         </header>
-        <div className="storage-body" ref={scroller}>
+        <div className="storage-body" ref={setScroller}>
           <div className="storage-page">
             <Refusal error={view ? (error ?? homeError) : null} />
             {status === 'none' && (
@@ -164,7 +160,7 @@ function Content({
   onChanged,
 }: {
   view: StorageView;
-  scroller: RefObject<HTMLElement | null>;
+  scroller: HTMLElement | null;
   onUpdatePath: ReturnType<typeof useAddLocation>['updatePath'];
   onChanged(): void;
 }): JSX.Element {
@@ -176,12 +172,13 @@ function Content({
   } | null>(null);
   const [removing, setRemoving] = useState<RemovedLocation | null>(null);
 
-  const askRemove = (l: LocationStorage) =>
+  const askRemove = async (l: LocationStorage) =>
     setRemoving({
       id: l.root.id,
       name: l.label,
       games: l.games,
       offline: l.root.state !== 'online',
+      collections: await collectionsOf(l.root.id),
     });
 
   function notice(n: Notice) {
@@ -211,7 +208,7 @@ function Content({
                 )
             : null
         }
-        onRemove={games.length === 0 ? () => askRemove(other) : null}
+        onRemove={games.length === 0 ? () => void askRemove(other) : null}
         onDismiss={() => void store().dismissNotice(n.volume_id)}
       />
     );
@@ -219,6 +216,7 @@ function Content({
 
   return (
     <>
+      <PausedJobs />
       {view.notices.map(notice)}
       <section aria-labelledby="storage-locations" className="storage-section">
         <h2 id="storage-locations">{t('storage.locations')}</h2>
@@ -239,7 +237,7 @@ function Content({
               .pick(l.root.id, path)
               .then(onChanged)
           }
-          onRemove={askRemove}
+          onRemove={(l) => void askRemove(l)}
         />
       </section>
       <RulesBlock view={view} onMove={useStorageJobStore.getState().openMove} />
@@ -265,17 +263,19 @@ function Content({
           onRead={onChanged}
         />
       )}
-      <RemoveLocationDialog
-        location={removing}
-        onClose={() => setRemoving(null)}
-        onConfirm={(id) => {
-          setRemoving(null);
-          void useMyLibraryStore
-            .getState()
-            .removeLocation(id)
-            .then((ok) => ok && onChanged());
-        }}
-      />
+      {removing && (
+        <RemoveLocationDialog
+          location={removing}
+          onClose={() => setRemoving(null)}
+          onConfirm={(id) => {
+            setRemoving(null);
+            void useMyLibraryStore
+              .getState()
+              .removeLocation(id)
+              .then((ok) => ok && onChanged());
+          }}
+        />
+      )}
     </>
   );
 }

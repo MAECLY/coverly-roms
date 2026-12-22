@@ -6,14 +6,19 @@ import App from '@/App';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import type { Backend } from '@/ipc/backend';
 import { setBackend } from '@/ipc/backend';
+import { BackendError } from '@/ipc/errors';
 import { createMockBackend } from '@/ipc/mock/mockBackend';
 import type { MockLibraryScenario } from '@/ipc/mock/mockLibraryDb';
+import { LATER_KEY } from '@/lib/laterJobs';
 import { resetCheckStore, useCheckStore } from '@/stores/checkStore';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
 import { resetMyLibraryStore } from '@/stores/myLibraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
 import { resetSettingsStore } from '@/stores/settingsStore';
-import { resetStorageJobStore } from '@/stores/storageJobStore';
+import {
+  resetStorageJobStore,
+  useStorageJobStore,
+} from '@/stores/storageJobStore';
 import { resetStorageStore, useStorageStore } from '@/stores/storageStore';
 
 let backend: Backend;
@@ -47,6 +52,7 @@ async function menu(name: string) {
 
 describe('StorageScreen', () => {
   beforeEach(() => {
+    localStorage.removeItem(LATER_KEY);
     resetLibraryStore();
     resetMyLibraryStore();
     resetSettingsStore();
@@ -247,5 +253,139 @@ describe('StorageScreen', () => {
       await screen.findByRole('button', { name: 'Almacenamiento' }),
     );
     expect(useNavStore.getState().screen).toBe('storage');
+  });
+
+  it('the table has the page to scroll in when the figures were there', async () => {
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: 'Volver' }));
+    const seen: Element[] = [];
+    vi.spyOn(ResizeObserver.prototype, 'observe').mockImplementation((el) => {
+      seen.push(el);
+    });
+    act(() => useNavStore.getState().openStorage());
+    await screen.findByRole('grid');
+    expect(seen).toContain(document.querySelector('.storage-body'));
+  });
+
+  it('a refused change does not follow into the rules', async () => {
+    await open();
+    act(() =>
+      useStorageStore.setState({
+        error: new BackendError('location-offline', 'TinyExt'),
+      }),
+    );
+    const rules = screen.getByRole('region', {
+      name: 'Dónde van los juegos nuevos',
+    });
+    await userEvent.click(
+      within(rules).getByRole('button', { name: 'Cambiar…' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
+  it('removing says all that is forgotten and that it cannot be undone', async () => {
+    await open();
+    vi.spyOn(backend, 'locationCollectionCount').mockResolvedValue(2);
+    const m = await menu('TinyExt');
+    await userEvent.click(within(m).getByRole('menuitem', { name: 'Quitar…' }));
+    const dialog = await screen.findByRole('alertdialog');
+    for (const word of [
+      'etiquetas',
+      'valoraciones',
+      'notas',
+      'estado',
+      'ediciones de ficha',
+      'logros',
+      'colecci',
+      'No se puede deshacer',
+      'copia de la biblioteca',
+    ])
+      expect(dialog).toHaveTextContent(word);
+  });
+
+  it('closing a dialog gives the focus back to what opened it', async () => {
+    await open();
+    for (const [item, role] of [
+      ['Quitar…', 'alertdialog'],
+      ['Verificar…', 'dialog'],
+    ] as const) {
+      const m = await menu('TinyExt');
+      await userEvent.click(within(m).getByRole('menuitem', { name: item }));
+      await screen.findByRole(role);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Acciones de TinyExt' }),
+        ).toHaveFocus(),
+      );
+    }
+    const change = screen.getByRole('button', { name: 'Cambiar…' });
+    await userEvent.click(change);
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(change).toHaveFocus());
+  });
+
+  it('a_paused_move_stays_in_sight_until_it_goes_on', async () => {
+    await open('pause-on-move');
+    const view = useStorageStore.getState().view!;
+    const [from, to] = view.locations;
+    const movable = view.games.filter((g) => g.root_id === from!.root.id);
+    act(() =>
+      useStorageJobStore.getState().openMove(
+        movable.slice(0, 6).map((g) => g.id),
+        to!.root.id,
+      ),
+    );
+    const go = await screen.findByRole('button', {
+      name: /^Mover \d+ juegos?$/,
+    });
+    await waitFor(() => expect(go).toBeEnabled());
+    await userEvent.click(go);
+    const dialog = await screen.findByRole('dialog', { name: 'En pausa' });
+    expect(dialog).toHaveTextContent(/Juegos movidos a .+: \d de \d/);
+    await userEvent.keyboard('{Escape}');
+    // Its strip, with the way to go on.
+    const strip = await screen.findByRole('button', { name: 'Reanudar' });
+    expect(strip.closest('.storage-job')).toHaveTextContent('en pausa');
+    // And after the app starts again, the screen says so.
+    act(() => resetStorageJobStore());
+    const notice = await screen.findByRole('region', {
+      name: /Quedó a medias un movimiento/,
+    });
+    await userEvent.click(
+      within(notice).getByRole('button', { name: 'Reanudar' }),
+    );
+    await screen.findByRole('dialog', { name: /movidos? a/ });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: /Quedó a medias/ }),
+      ).toBeNull(),
+    );
+  });
+
+  it('a halfway move can be left for later', async () => {
+    await open();
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([
+      {
+        job: 'j1',
+        root: '/x',
+        created_at: '2026-12-20T10:00:00Z',
+        entries: 1,
+        complete: false,
+        undone: false,
+        kind: 'organize',
+        undoable: true,
+        reclaimed: 1,
+      },
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Volver' }));
+    act(() => useNavStore.getState().openStorage());
+    const notice = await screen.findByRole('region', { name: /a medias/ });
+    await userEvent.click(
+      within(notice).getByRole('button', { name: 'Ahora no' }),
+    );
+    expect(screen.queryByRole('region', { name: /a medias/ })).toBeNull();
   });
 });

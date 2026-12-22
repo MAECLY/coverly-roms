@@ -62,10 +62,7 @@
       "restore": "Restore copy",
       "resume": "Continue import",
       "corruptNoBackup": "The library database can't be read. Nothing was deleted.",
-      "openRoot": "Open {name}",
-      "removeTitle": "Remove {name} from the library?",
-      "removeBody": "Its files are not touched. The tags, ratings, notes, player state and sheet edits of its games are deleted, and this can't be undone. A copy of the library is saved first.",
-      "removeConfirm": "Remove"
+      "openRoot": "Open {name}"
     },
     "create": {
       "title": "Create your library",
@@ -1502,7 +1499,9 @@
     "locationsTitle": "{kind} on {n} locations",
     "offlineNotPlanned": "{n} games on {volume} aren't included: it isn't connected.",
     "moved": "{n} games moved from {from} to {to}",
-    "movedOne": "1 game moved from {from} to {to}"
+    "movedOne": "1 game moved from {from} to {to}",
+    "reclaimed": "Space: {n} items set aside",
+    "reclaimedOne": "Space: 1 item set aside"
   },
   "review": {
     "title": "Review doubtful matches",
@@ -3435,7 +3434,9 @@
     "removeDialog": {
       "title": "Remove {name} from the library?",
       "files": "No file is deleted: the games stay on the drive.",
-      "forget": "Coverly will forget the tags, status, collections and achievements of {games}. It saves a copy of the library first.",
+      "forget": "Coverly will delete from the library the tags, ratings, notes, status, sheet edits and achievements of {games}.",
+      "forgetAll": "Coverly will delete from the library the tags, ratings, notes, status, sheet edits and achievements of its games.",
+      "final": "This can't be undone. A copy of the library is saved first.",
       "offline": "If it's only unplugged, it can stay: its games come back when you connect it.",
       "confirm": "Remove location",
       "cancel": "Cancel"
@@ -3499,7 +3500,8 @@
       "part": "Part",
       "nFiles": "{n} files",
       "nFilesOne": "1 file",
-      "saves": "Saved games are not counted here."
+      "saves": "Saved games are not counted here.",
+      "noneHere": "This location has no games."
     },
     "part": {
       "base": "Base game",
@@ -3577,7 +3579,9 @@
         "write-denied": "The drive doesn't accept changes. Remove its protection and resume.",
         "other": "The move is paused. Check the drives and resume."
       },
-      "pausedNote": "The games already moved are in their new place, and the rest are still in the old one."
+      "pausedNote": "The games already moved are in their new place, and the rest are still in the old one.",
+      "partly": "Games moved to {to}: {done} of {total}.",
+      "onHoldShort": "paused"
     },
     "actionMove": "Move to another location…",
     "reclaim": {
@@ -3591,7 +3595,8 @@
       "whenKept": "The space comes back when you delete the {folder} folder on the drive.",
       "whenBoth": "The space comes back when you empty the Trash and delete the {folder} folder on the drive.",
       "changed": "{n} were left alone: they changed since the last read.",
-      "changedOne": "1 was left alone: it changed since the last read."
+      "changedOne": "1 was left alone: it changed since the last read.",
+      "partly": "Items set aside: {done} of {total}."
     },
     "taken": {
       "title": "That drive already has a location",
@@ -3660,6 +3665,12 @@
       "cancel": "Cancel",
       "applyTrash": "Send to the Trash",
       "applyKeep": "Set aside"
+    },
+    "halfway": {
+      "move": "A move from {from} to {to} was left halfway",
+      "reclaim": "Setting files aside to free space was left halfway",
+      "body": "What was already done is in place and the rest was not touched. You can go on now, or undo it in Jobs.",
+      "later": "Not now"
     }
   }
 }

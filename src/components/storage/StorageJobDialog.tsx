@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
 import { LocaleContext } from '@/i18n/core';
+import { useReturnFocus } from '@/components/ui/useReturnFocus';
 import { useT } from '@/i18n/useT';
 import { errorKey } from '@/ipc/errors';
 import type { OrganizeItemOutcome } from '@/ipc/types';
@@ -32,6 +33,7 @@ const placed = (o: OrganizeItemOutcome) =>
 /** A storage job while it runs, paused, and what it did. */
 export function StorageJobDialog(): JSX.Element | null {
   const t = useT();
+  const onCloseAutoFocus = useReturnFocus();
   const locale = useContext(LocaleContext);
   const s = useStorageJobStore();
   const folder = useQuarantineName();
@@ -59,7 +61,7 @@ export function StorageJobDialog(): JSX.Element | null {
           ? reclaim
             ? t('storage.move.runningReclaim')
             : t('storage.move.running', { to: job.to })
-          : status === 'paused' && !report
+          : status === 'paused'
             ? t('storage.move.onHold')
             : reclaim
               ? done.length === 0
@@ -77,11 +79,16 @@ export function StorageJobDialog(): JSX.Element | null {
       open
       onOpenChange={(open) => {
         if (open) return;
-        if (running) s.setHidden(true);
+        // A paused one stays in sight, with its «Reanudar».
+        if (running || status === 'paused') s.setHidden(true);
         else s.close();
       }}
     >
-      <DialogContent aria-describedby={undefined} hideClose={busy}>
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        aria-describedby={undefined}
+        hideClose={busy}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {status === 'done' && left.length === 0 && (
@@ -115,6 +122,15 @@ export function StorageJobDialog(): JSX.Element | null {
                     : t('storage.move.starting')}
               </p>
             </div>
+          )}
+          {status === 'paused' && report && (
+            <p className="m-0">
+              {t(reclaim ? 'storage.reclaim.partly' : 'storage.move.partly', {
+                done: n.format(done.length),
+                total: n.format(done.length + report.resumable_items.length),
+                to: job.to,
+              })}
+            </p>
           )}
           {status === 'paused' && (
             <Alert variant="warning" role="alert">

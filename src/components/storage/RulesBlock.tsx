@@ -6,6 +6,7 @@ import { useT } from '@/i18n/useT';
 import type { StorageView } from '@/ipc/types';
 import { counted, nameList } from '@/lib/storage';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
+import { useStorageStore } from '@/stores/storageStore';
 
 import { RuleDialog } from './RuleDialog';
 
@@ -50,7 +51,15 @@ export function RulesBlock({
         >
           {t('storage.rules.title')}
         </h2>
-        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            // A refusal of something else is not this dialog's.
+            useStorageStore.getState().clearError();
+            setEditing(true);
+          }}
+        >
           {t('storage.rules.change')}
         </Button>
       </div>

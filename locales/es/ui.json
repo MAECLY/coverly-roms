@@ -62,10 +62,7 @@
       "restore": "Restaurar copia",
       "resume": "Continuar importación",
       "corruptNoBackup": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada.",
-      "openRoot": "Abrir {name}",
-      "removeTitle": "¿Quitar {name} de la biblioteca?",
-      "removeBody": "Sus archivos no se tocan. Se borran las etiquetas, valoraciones, notas, estado del jugador y ediciones de ficha de sus juegos, y no se puede deshacer. Antes se guarda una copia de la biblioteca.",
-      "removeConfirm": "Quitar"
+      "openRoot": "Abrir {name}"
     },
     "create": {
       "title": "Crea tu biblioteca",
@@ -1502,7 +1499,9 @@
     "locationsTitle": "{kind} en {n} ubicaciones",
     "offlineNotPlanned": "{n} juegos de {volume} no se incluyen: no está conectado.",
     "moved": "{n} juegos movidos de {from} a {to}",
-    "movedOne": "1 juego movido de {from} a {to}"
+    "movedOne": "1 juego movido de {from} a {to}",
+    "reclaimed": "Espacio: {n} elementos apartados",
+    "reclaimedOne": "Espacio: 1 elemento apartado"
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -3435,7 +3434,9 @@
     "removeDialog": {
       "title": "¿Quitar {name} de la biblioteca?",
       "files": "No se borra ningún archivo: los juegos siguen en el disco.",
-      "forget": "Coverly olvidará las etiquetas, el estado, las colecciones y los logros de {games}. Antes guarda una copia de la biblioteca.",
+      "forget": "Coverly borrará de la biblioteca las etiquetas, valoraciones, notas, estado, ediciones de ficha y logros de {games}.",
+      "forgetAll": "Coverly borrará de la biblioteca las etiquetas, valoraciones, notas, estado, ediciones de ficha y logros de sus juegos.",
+      "final": "No se puede deshacer. Antes se guarda una copia de la biblioteca.",
       "offline": "Si solo está desenchufada, puede quedarse: sus juegos vuelven al conectarla.",
       "confirm": "Quitar ubicación",
       "cancel": "Cancelar"
@@ -3499,7 +3500,8 @@
       "part": "Parte",
       "nFiles": "{n} archivos",
       "nFilesOne": "1 archivo",
-      "saves": "Las partidas guardadas no se cuentan aquí."
+      "saves": "Las partidas guardadas no se cuentan aquí.",
+      "noneHere": "Esta ubicación no tiene juegos."
     },
     "part": {
       "base": "Juego base",
@@ -3577,7 +3579,9 @@
         "write-denied": "El disco no admite cambios. Quita la protección y reanuda.",
         "other": "El movimiento está en pausa. Revisa los discos y reanuda."
       },
-      "pausedNote": "Los juegos ya movidos están en su sitio nuevo y el resto sigue en el antiguo."
+      "pausedNote": "Los juegos ya movidos están en su sitio nuevo y el resto sigue en el antiguo.",
+      "partly": "Juegos movidos a {to}: {done} de {total}.",
+      "onHoldShort": "en pausa"
     },
     "actionMove": "Mover a otra ubicación…",
     "reclaim": {
@@ -3591,7 +3595,8 @@
       "whenKept": "El espacio vuelve al borrar la carpeta {folder} del disco.",
       "whenBoth": "El espacio vuelve al vaciar la Papelera y borrar la carpeta {folder} del disco.",
       "changed": "{n} no se han tocado: han cambiado desde la última lectura.",
-      "changedOne": "1 no se ha tocado: ha cambiado desde la última lectura."
+      "changedOne": "1 no se ha tocado: ha cambiado desde la última lectura.",
+      "partly": "Elementos apartados: {done} de {total}."
     },
     "taken": {
       "title": "Ese disco ya tiene una ubicación",
@@ -3660,6 +3665,12 @@
       "cancel": "Cancelar",
       "applyTrash": "Enviar a la Papelera",
       "applyKeep": "Apartar"
+    },
+    "halfway": {
+      "move": "Quedó a medias un movimiento de {from} a {to}",
+      "reclaim": "Quedó a medias apartar archivos para liberar espacio",
+      "body": "Lo que ya se hizo está en su sitio y el resto no se ha tocado. Puedes seguir ahora, o deshacerlo en Trabajos.",
+      "later": "Ahora no"
     }
   }
 }

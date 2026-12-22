@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,19 +35,16 @@ async function open(
   if (patch) useStorageStore.setState((s) => ({ view: patch(s.view!) }));
   const onMove = vi.fn();
   const onShow = vi.fn();
-  const scroller = { current: null as HTMLDivElement | null };
+  const page = document.createElement('div');
+  page.dataset.page = '';
+  document.body.append(page);
   render(
     <I18nProvider locale="es">
       <TooltipProvider>
-        <div
-          ref={(el) => {
-            scroller.current = el;
-          }}
-        >
-          <GamesSection scroller={scroller} onMove={onMove} onShow={onShow} />
-        </div>
+        <GamesSection scroller={page} onMove={onMove} onShow={onShow} />
       </TooltipProvider>
     </I18nProvider>,
+    { container: page },
   );
   return { onMove, onShow };
 }
@@ -283,5 +280,53 @@ describe('GamesTable', () => {
     await userEvent.click(within(rows[0]!).getByRole('button'));
     await waitFor(() => expect(useStorageStore.getState().system).toBe(id));
     expect(screen.getByRole('radio', { name: 'Juegos' })).toBeChecked();
+  });
+
+  it('the arrows work after a click on a row', async () => {
+    await open(three);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('checkbox', { name: 'Elegir Alfa' }));
+    expect(grid()).toHaveFocus();
+    await user.keyboard('{ArrowDown} ');
+    expect([...useStorageStore.getState().selected].sort()).toEqual([
+      'Alfa',
+      'Beta',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Desglose de Gamma' }));
+    expect(grid()).toHaveFocus();
+  });
+
+  it('the active row is always one that is there', async () => {
+    await open(undefined, 'twelve-thousand');
+    const page = document.querySelector('[data-page]')!;
+    act(() => {
+      page.scrollTop = 200_000;
+      page.dispatchEvent(new Event('scroll'));
+    });
+    const active = grid().getAttribute('aria-activedescendant')!;
+    expect(document.getElementById(active)).not.toBeNull();
+  });
+
+  it('a location without games says so', async () => {
+    await open((v) => {
+      const w = three(v);
+      const [first] = w.locations;
+      return {
+        ...w,
+        systems: w.systems.filter((s) => s.root_id === first!.root.id),
+      };
+    });
+    await userEvent.click(screen.getByRole('radio', { name: 'Sistemas' }));
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Ubicación' }),
+      'TinyExt',
+    );
+    expect(
+      screen.getByText('Esta ubicación no tiene juegos.'),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Quitar filtros' }),
+    );
+    expect(screen.getByRole('table', { name: 'Sistemas' })).toBeInTheDocument();
   });
 });

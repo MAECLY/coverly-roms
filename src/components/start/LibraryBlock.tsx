@@ -10,26 +10,20 @@ import {
 import { useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { Alert } from '@/components/ui/alert';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { ImportLibraryButton } from '@/components/library/backup/ImportLibraryDialog';
 import { Tip } from '@/components/library/Tip';
+import {
+  RemoveLocationDialog,
+  type RemovedLocation,
+} from '@/components/storage/RemoveLocationDialog';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import { getBackend } from '@/ipc/backend';
 import { errorKey, type BackendError } from '@/ipc/errors';
 import type { LibraryRoot } from '@/ipc/types';
 import { formatDate, formatRelative, formatSize } from '@/lib/format';
 import { onboardingSkipped, setOnboardingSkipped } from '@/lib/onboarding';
+import { collectionsOf } from '@/lib/removeLocation';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 
@@ -100,20 +94,17 @@ export function LibraryBlock({
   // Q-K4): when it would, say how many first. When the count cannot be
   // read, ask anyway (`count: null`): never remove without asking when
   // collections might lose games.
-  const [removing, setRemoving] = useState<{
-    root: LibraryRoot;
-    count: number | null;
-  } | null>(null);
+  const [removing, setRemoving] = useState<RemovedLocation | null>(null);
   async function askRemove(root: LibraryRoot) {
-    let count: number | null;
-    try {
-      count = await (await getBackend()).locationCollectionCount(root.id);
-    } catch {
-      count = null;
-    }
     // Always asked: even with no collections, the tags, player state and
     // sheet edits of its games go with it (tanda C).
-    setRemoving({ root, count });
+    setRemoving({
+      id: root.id,
+      name: root.label ?? shortPath(root.path),
+      games: root.games,
+      offline: root.state !== 'online',
+      collections: await collectionsOf(root.id),
+    });
   }
   const { add: addLocation, updatePath, dialogs } = useAddLocation();
 
@@ -355,50 +346,16 @@ export function LibraryBlock({
         </Button>
       </div>
       <div className="-mt-2">{guideLink}</div>
-      <AlertDialog
-        open={removing !== null}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t('start.library.removeTitle', {
-                name:
-                  removing?.root.label ?? shortPath(removing?.root.path ?? ''),
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {removing &&
-                removing.count !== 0 &&
-                `${
-                  removing.count === null
-                    ? t('collections.removeLocationUnknown')
-                    : removing.count === 1
-                      ? t('collections.removeLocationOne')
-                      : t('collections.removeLocation', {
-                          count: removing.count,
-                        })
-                } `}
-              {t('start.library.removeBody')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('collections.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                const id = removing?.root.id;
-                setRemoving(null);
-                if (id) void store().removeLocation(id);
-              }}
-            >
-              {t('start.library.removeConfirm')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {removing && (
+        <RemoveLocationDialog
+          location={removing}
+          onClose={() => setRemoving(null)}
+          onConfirm={(id) => {
+            setRemoving(null);
+            void store().removeLocation(id);
+          }}
+        />
+      )}
       {dialogs}
     </Surface>
   );

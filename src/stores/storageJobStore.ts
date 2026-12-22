@@ -150,9 +150,11 @@ export const useStorageJobStore = create<StorageJobState>()((set, get) => {
       return true;
     } catch (e) {
       unfollow();
+      // Asked from the strip, a refusal is told in the dialog.
       set({
         job: before.job,
         error: toBackendError(e),
+        ...(before.status === 'paused' && { hidden: false }),
       });
       return false;
     }
@@ -205,7 +207,9 @@ export const useStorageJobStore = create<StorageJobState>()((set, get) => {
     async resume(from) {
       const id = from?.job ?? get().id;
       const job: StorageJob | null = from
-        ? { kind: 'move', to: from.moved?.to ?? '', names: new Map() }
+        ? from.reclaimed === undefined
+          ? { kind: 'move', to: from.moved?.to ?? '', names: new Map() }
+          : { kind: 'reclaim', to: '', names: new Map() }
         : get().job;
       if (!id || !job) return;
       // From the history, it is shown paused until it goes on.

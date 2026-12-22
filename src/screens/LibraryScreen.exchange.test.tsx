@@ -385,9 +385,9 @@ describe('removing a location (tanda 3.3 Q-K4)', () => {
     await userEvent.click(remove.at(-1)!);
     const alert = await screen.findByRole('alertdialog');
     expect(alert).toHaveTextContent('Sus juegos saldrán de 2 colecciones');
-    expect(alert).toHaveTextContent(/no se puede deshacer/);
+    expect(alert).toHaveTextContent(/no se puede deshacer/i);
     await userEvent.click(
-      within(alert).getByRole('button', { name: 'Quitar' }),
+      within(alert).getByRole('button', { name: 'Quitar ubicación' }),
     );
     await waitFor(() =>
       expect(

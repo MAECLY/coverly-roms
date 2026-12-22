@@ -13,6 +13,7 @@ import {
 import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { LocaleContext } from '@/i18n/core';
+import { useReturnFocus } from '@/components/ui/useReturnFocus';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError } from '@/ipc/errors';
@@ -41,6 +42,7 @@ export function VerifyDialog({
   onRead(): void;
 }): JSX.Element {
   const t = useT();
+  const onCloseAutoFocus = useReturnFocus();
   const [found, setFound] = useState<LocationProblems | null>(null);
   const [error, setError] = useState<string | null>(null);
   const running = useCheckStore((s) => s.running);
@@ -84,7 +86,11 @@ export function VerifyDialog({
     found && found.missing.length === 0 && found.changed.length === 0;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="lg" aria-describedby={undefined}>
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        size="lg"
+        aria-describedby={undefined}
+      >
         <DialogHeader>
           <DialogTitle>{t('storage.verifyDialog.title', { name })}</DialogTitle>
         </DialogHeader>

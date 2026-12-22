@@ -1,4 +1,4 @@
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronRight, Unplug } from 'lucide-react';
 import {
   useContext,
@@ -8,7 +8,6 @@ import {
   useState,
   type JSX,
   type KeyboardEvent,
-  type RefObject,
 } from 'react';
 
 import { SystemLabel } from '@/components/system/SystemLabel';
@@ -54,11 +53,12 @@ export function GamesTable({
   selected: ReadonlySet<string>;
   onPick(ids: string[], on: boolean): void;
   onShow(game: GameStorage): void;
-  scroller: RefObject<HTMLElement | null>;
+  scroller: HTMLElement | null;
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
   const id = useId();
+  const grid = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(0);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -70,7 +70,7 @@ export function GamesTable({
   // Where the list starts inside the scroll: what is above it changes (a
   // notice goes, a location comes), so it is read again when it does.
   useLayoutEffect(() => {
-    const box = scroller.current;
+    const box = scroller;
     if (!box) return;
     const read = () => {
       const el = list.current;
@@ -97,15 +97,25 @@ export function GamesTable({
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual is not memoisable by the React Compiler
   const virtualizer = useVirtualizer({
     count: games.length,
-    getScrollElement: () => scroller.current,
+    getScrollElement: () => scroller,
     estimateSize: height,
     getItemKey: (i) => games[i]!.id,
     overscan: 8,
+    // The active row stays rendered wherever the page is scrolled to: the
+    // grid names it.
+    rangeExtractor: (range) => {
+      const rows = defaultRangeExtractor(range);
+      if (active < range.count && !rows.includes(active)) {
+        rows.push(active);
+        rows.sort((a, b) => a - b);
+      }
+      return rows;
+    },
     scrollMargin: margin,
-    // Rows behind the stuck head, or behind the selection bar, are not
-    // on screen.
+    // Rows behind the stuck head, or behind the selection bar and the
+    // strip of a job, are not on screen.
     scrollPaddingStart: HEAD_H,
-    scrollPaddingEnd: 64,
+    scrollPaddingEnd: 120,
   });
   // The sizes are worked out, not measured: a new list or an opened row
   // asks for them again.
@@ -121,10 +131,17 @@ export function GamesTable({
     });
   }
 
+  /** A click on a row leaves the keys working from it: its controls are
+   * not tab stops. */
+  function toRow(index: number) {
+    setCursor(index);
+    grid.current?.focus({ preventScroll: true });
+  }
+
   function pick(index: number, range: boolean) {
     const game = games[index];
     if (!game) return;
-    setCursor(index);
+    toRow(index);
     if (range && anchor.current !== null) {
       const [a, b] = [anchor.current, index].sort((x, y) => x - y);
       onPick(
@@ -180,6 +197,7 @@ export function GamesTable({
 
   return (
     <div
+      ref={grid}
       role="grid"
       aria-label={t('storage.games.title')}
       aria-rowcount={games.length + 1}
@@ -250,7 +268,7 @@ export function GamesTable({
                     aria-expanded={opened}
                     aria-label={t('storage.games.partsOf', { name: g.title })}
                     onClick={() => {
-                      setCursor(item.index);
+                      toRow(item.index);
                       toggleOpen(g);
                     }}
                   >

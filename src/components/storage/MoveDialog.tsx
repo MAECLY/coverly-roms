@@ -13,6 +13,7 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { LocaleContext } from '@/i18n/core';
+import { useReturnFocus } from '@/components/ui/useReturnFocus';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
@@ -33,6 +34,7 @@ export function MoveDialog({
   initialTo: string | null;
 }): JSX.Element {
   const t = useT();
+  const onCloseAutoFocus = useReturnFocus();
   const locale = useContext(LocaleContext);
   const id = useId();
   const view = useStorageStore((s) => s.view);
@@ -103,7 +105,10 @@ export function MoveDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !sending && closeMove()}>
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        aria-describedby={undefined}
+      >
         <DialogHeader>
           <DialogTitle className="pr-8">
             {only

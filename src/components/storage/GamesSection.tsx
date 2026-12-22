@@ -6,7 +6,6 @@ import {
   useMemo,
   useState,
   type JSX,
-  type RefObject,
 } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -37,7 +36,7 @@ export function GamesSection({
   onShow,
 }: {
   /** The element that scrolls the page. */
-  scroller: RefObject<HTMLElement | null>;
+  scroller: HTMLElement | null;
   onMove(ids: string[]): void;
   onShow(game: GameStorage): void;
 }): JSX.Element | null {
@@ -148,6 +147,7 @@ export function GamesSection({
           systems={view.systems}
           location={location}
           systemName={systemName}
+          onClearFilters={clearFilters}
           onChoose={(id) => {
             store().setSystem(id);
             store().setQuery('');

@@ -499,6 +499,11 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* The strip of a job sits at the foot: a selection's bar goes above it. */
+body:has(.storage-job) .storage-selection,
+body:has(.storage-job) .selection-bar {
+  bottom: 4.75rem;
+}
 .storage-refused {
   max-height: 12rem;
   margin: 0;

@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { NativeSelect } from '@/components/ui/select';
 import { LocaleContext } from '@/i18n/core';
+import { useReturnFocus } from '@/components/ui/useReturnFocus';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey } from '@/ipc/errors';
@@ -38,6 +39,7 @@ export function RuleDialog({
   onClose(): void;
 }): JSX.Element {
   const t = useT();
+  const onCloseAutoFocus = useReturnFocus();
   const locale = useContext(LocaleContext);
   const id = useId();
   const error = useStorageStore((s) => s.error);
@@ -90,7 +92,10 @@ export function RuleDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent aria-describedby={`${id}-body`}>
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        aria-describedby={`${id}-body`}
+      >
         <DialogHeader>
           <DialogTitle className="pr-8">{t('storage.rules.title')}</DialogTitle>
         </DialogHeader>

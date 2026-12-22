@@ -153,4 +153,20 @@ describe('ReclaimBlock', () => {
     useNavStore.getState().closeDuplicates();
     expect(useNavStore.getState().screen).toBe('storage');
   });
+
+  it('a demo with a licence inside stays and says why', async () => {
+    const b = await block('two-locations', (backend) => {
+      const real = backend.reclaimSuggestions.bind(backend);
+      backend.reclaimSuggestions = async () =>
+        (await real()).map((i) =>
+          i.kind === 'demo'
+            ? { ...i, licences: [`${i.files[0]}/LICDIR/demo.rap`] }
+            : i,
+        );
+    });
+    const dialog = await review(b, /Demos/);
+    expect(dialog).toHaveTextContent(/licencia demo\.rap/);
+    for (const box of within(dialog).getAllByRole('checkbox'))
+      expect(box).toBeDisabled();
+  });
 });

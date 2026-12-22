@@ -1,6 +1,7 @@
 import { useContext, useMemo, useState, type JSX } from 'react';
 
 import { SystemLabel } from '@/components/system/SystemLabel';
+import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { PartSize, SystemStorage } from '@/ipc/types';
@@ -22,11 +23,13 @@ export function SystemsTable({
   location,
   systemName,
   onChoose,
+  onClearFilters,
 }: {
   systems: readonly SystemStorage[];
   location: string | null;
   systemName(id: string): string;
   onChoose(id: string): void;
+  onClearFilters(): void;
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
@@ -79,6 +82,16 @@ export function SystemsTable({
     />
   );
 
+  // Only the location filters this table.
+  if (rows.length === 0)
+    return (
+      <div className="flex flex-wrap items-center gap-3 py-6 text-ui">
+        <span>{t('storage.games.noneHere')}</span>
+        <Button variant="link" size="sm" onClick={onClearFilters}>
+          {t('storage.games.clearFilters')}
+        </Button>
+      </div>
+    );
   return (
     <table className="systems-table" aria-label={t('storage.games.systems')}>
       <thead>

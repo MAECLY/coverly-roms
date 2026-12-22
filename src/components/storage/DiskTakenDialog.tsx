@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useReturnFocus } from '@/components/ui/useReturnFocus';
 import { useT } from '@/i18n/useT';
 
 /**
@@ -38,10 +39,14 @@ export function DiskTakenDialog({
   onClose(): void;
 }): JSX.Element {
   const t = useT();
+  const onCloseAutoFocus = useReturnFocus();
   const of = { name, folder: folderName(folder) };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        aria-describedby={undefined}
+      >
         <DialogHeader>
           <DialogTitle className="pr-8">{t('storage.taken.title')}</DialogTitle>
         </DialogHeader>
