@@ -688,7 +688,8 @@ fn extract_bounded(
 
 /// Opens a staged database read-only and checks it (T22): schema not
 /// newer, `quick_check`, foreign keys, only known tables and indexes, one
-/// library, no path that leaves its location. Returns what it holds and
+/// library, no path that leaves its location, no import id that is not
+/// ours. Returns what it holds and
 /// its locations.
 fn check_staged_db(
     path: &Path,
@@ -758,6 +759,16 @@ fn check_staged_db(
             if !stays_inside(&rel, root) {
                 return Err(bad("a path leaves its location"));
             }
+        }
+    }
+    // An import's id names its lock file. Every version made it with
+    // `new_id`; other tables hold ids of other forms, never used as names.
+    let mut st = conn.prepare("SELECT id FROM imports").map_err(fail)?;
+    let mut rows = st.query([]).map_err(fail)?;
+    while let Some(r) = rows.next().map_err(fail)? {
+        let id: String = r.get(0).map_err(fail)?;
+        if !super::is_new_id(&id) {
+            return Err(bad("an import has an id that is not Coverly's"));
         }
     }
     read_counts(&conn)

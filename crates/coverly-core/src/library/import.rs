@@ -9,7 +9,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::roots::is_within;
-use super::{new_id, Library, LibraryDb, LibraryDbError};
+use super::{is_new_id, new_id, Library, LibraryDb, LibraryDbError};
 use crate::organize::{OrganizeOptions, OrganizeReport, TransferMode};
 use crate::settings::OrganizeDedupeMode;
 
@@ -120,7 +120,8 @@ pub struct ImportRow {
 /// `<library>/imports/<id>.lock`. The OS lets go of it when the process
 /// ends, however it ends, so another process (the app, the CLI) can tell
 /// a live import from one a crash left `applying`. Dropping the lease
-/// releases the lock and removes the file.
+/// releases the lock and removes the file. Only an id [`new_id`] made
+/// names a lock: a row may come from a library made elsewhere.
 #[derive(Debug)]
 pub struct ImportLease {
     file: Option<std::fs::File>,
@@ -128,16 +129,20 @@ pub struct ImportLease {
 }
 
 impl ImportLease {
-    fn path_for(library_dir: &Path, import_id: &str) -> PathBuf {
-        library_dir
-            .join("imports")
-            .join(format!("{import_id}.lock"))
+    /// The lock file of import `import_id`; `None` for an id that is not
+    /// one of ours, which could name a file anywhere.
+    fn path_for(library_dir: &Path, import_id: &str) -> Option<PathBuf> {
+        is_new_id(import_id).then(|| {
+            library_dir
+                .join("imports")
+                .join(format!("{import_id}.lock"))
+        })
     }
 
     /// Takes the lock of import `import_id`; held by nobody else since
     /// the id is new.
     fn take(library_dir: &Path, import_id: &str) -> Result<ImportLease, LibraryDbError> {
-        let path = Self::path_for(library_dir, import_id);
+        let path = Self::path_for(library_dir, import_id).ok_or(LibraryDbError::NotFound)?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -160,7 +165,9 @@ impl ImportLease {
     /// missing lock file (a crash before it was made, an older build)
     /// means no.
     pub fn held(library_dir: &Path, import_id: &str) -> bool {
-        let path = Self::path_for(library_dir, import_id);
+        let Some(path) = Self::path_for(library_dir, import_id) else {
+            return false;
+        };
         let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) else {
             return false;
         };
@@ -169,7 +176,9 @@ impl ImportLease {
 
     /// Removes the lock file of a settled import (its lock is free).
     fn remove_stale(library_dir: &Path, import_id: &str) {
-        let _ = std::fs::remove_file(Self::path_for(library_dir, import_id));
+        if let Some(path) = Self::path_for(library_dir, import_id) {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 
@@ -433,7 +442,7 @@ impl LibraryDb {
     /// Imports left `applying` by a process that stopped (§9): each whose
     /// lease no live process holds becomes `paused` (with its job) when
     /// `resumable(import, job)` names a job that can still be resumed,
-    /// else `failed`. Imports a live process (this one or another) is
+    /// else `failed`, as one with an id that is not ours. Imports a live process (this one or another) is
     /// applying are left alone, so the app and the CLI may both call this
     /// at any time. Returns how many were settled.
     pub fn settle_interrupted(
@@ -454,7 +463,10 @@ impl LibraryDb {
             if ImportLease::held(&self.dir, id) {
                 continue;
             }
-            let (status, job) = match resumable(id, job.as_deref()) {
+            let resumed = is_new_id(id)
+                .then(|| resumable(id, job.as_deref()))
+                .flatten();
+            let (status, job) = match resumed {
                 Some(job) => (ImportStatus::Paused, Some(job)),
                 None => (ImportStatus::Failed, job.clone()),
             };

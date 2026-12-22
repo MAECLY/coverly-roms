@@ -11,13 +11,14 @@ use std::sync::{Arc, Mutex};
 
 use common::write;
 use coverly_core::cache::DatRow;
-use coverly_core::credentials::{CredentialKey, CredentialStore, MemoryStore};
+use coverly_core::credentials::{CredentialError, CredentialKey, CredentialStore, MemoryStore};
 use coverly_core::fill::Endpoints;
 use coverly_core::identify::dat::dat_sources;
 use coverly_core::identify::hash::{hash_stream, HeaderRule};
 use coverly_core::identify::rahash::{algo_of, hash_buffer, ra_console};
 use coverly_core::net::testing::{MockResponse, MockServer};
 use coverly_core::net::NetConfig;
+use coverly_core::sources::retroachievements::forget_cached;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_roms_lib::error::IpcError;
@@ -405,6 +406,246 @@ fn connecting_another_account_clears_the_progress() {
         (v.earned, v.last_unlock, v.achievements),
         (None, None, None)
     );
+}
+
+/// Nothing of the person is left: no progress in the library, no cached
+/// answer.
+fn assert_forgotten(st: &AppState, game: &str, when: &str) {
+    let v = st.game_achievements(game).unwrap();
+    assert_eq!(
+        (v.earned, v.progress_at, v.last_unlock, v.achievements),
+        (None, None, None, None),
+        "{when}"
+    );
+    assert_eq!(forget_cached(&st.cache().unwrap()).unwrap(), 0, "{when}");
+}
+
+const ENDPOINTS: [&str; 3] = [
+    "/API/API_GetGameList.php",
+    "/API/API_GetUserProgress.php",
+    "/API/API_GetGameInfoAndUserProgress.php",
+];
+
+/// «Olvidar credenciales» while «Actualizar logros» waits for an answer:
+/// that answer is not stored.
+#[test]
+fn forgetting_during_a_refresh_leaves_nothing() {
+    for endpoint in ENDPOINTS {
+        let f = Fx::new();
+        f.ra_answers();
+        let (st, game) = f.library();
+        let st = Arc::new(st);
+        f.connect(&st);
+        enable(&st);
+        let app = st.clone();
+        f.server.during(endpoint, move || {
+            app.forget_integration("retroachievements").unwrap();
+        });
+        let out = st.refresh_achievements(&game);
+        assert_forgotten(&st, &game, endpoint);
+        assert_eq!(out.unwrap_err(), IpcError::NoRaAccount, "{endpoint}");
+    }
+}
+
+/// The same with a background check under way.
+#[test]
+fn forgetting_during_a_check_leaves_nothing() {
+    for endpoint in &ENDPOINTS[..2] {
+        let f = Fx::new();
+        f.ra_answers();
+        let (st, game) = f.library();
+        let st = Arc::new(st);
+        f.connect(&st);
+        enable(&st);
+        let app = st.clone();
+        f.server.during(endpoint, move || {
+            app.forget_integration("retroachievements").unwrap();
+        });
+        let events = Arc::new(Recorder::default());
+        st.start_library_check(ScopeArg::All, false, true, false, events.clone())
+            .unwrap();
+        st.wait_library_check();
+        assert_forgotten(&st, &game, endpoint);
+        // Stopped, not failed.
+        assert_eq!(events.done.lock().unwrap()[0].ra_error, None);
+    }
+}
+
+type Before = Box<dyn Fn() + Send + Sync>;
+
+/// A keychain that runs something before each change.
+#[derive(Default)]
+struct WatchedStore {
+    inner: MemoryStore,
+    before: Mutex<Option<Before>>,
+}
+
+impl WatchedStore {
+    fn tell(&self) {
+        if let Some(f) = &*self.before.lock().unwrap() {
+            f();
+        }
+    }
+}
+
+impl CredentialStore for WatchedStore {
+    fn available(&self) -> bool {
+        self.inner.available()
+    }
+    fn get(&self, key: CredentialKey) -> Result<Option<String>, CredentialError> {
+        self.inner.get(key)
+    }
+    fn set(&self, key: CredentialKey, value: &str) -> Result<(), CredentialError> {
+        self.tell();
+        self.inner.set(key, value)
+    }
+    fn clear(&self, key: CredentialKey) -> Result<(), CredentialError> {
+        self.tell();
+        self.inner.clear(key)
+    }
+}
+
+/// Connecting another person while the first one's achievements are asked
+/// for, before each change of the keychain: nothing of the first stays.
+#[test]
+fn connecting_another_account_leaves_no_window_for_the_old_one() {
+    let f = Fx::new();
+    f.ra_answers();
+    f.server.mock_prefix(
+        "/API/API_GetUserProfile.php",
+        MockResponse::ok(r#"{"User":"B","ULID":"00003EMFWR7XB8SDPEHB3K56ZR"}"#),
+    );
+    let (st, game) = f.library();
+    let store = Arc::new(WatchedStore::default());
+    let st = Arc::new(st.with_credentials(store.clone()));
+    f.connect(&st);
+    enable(&st);
+    st.refresh_achievements(&game).unwrap();
+    let (app, id) = (Arc::downgrade(&st), game.clone());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    *store.before.lock().unwrap() = Some(Box::new(move || {
+        let out = app.upgrade().unwrap().refresh_achievements(&id);
+        seen.lock().unwrap().push(out.map(|_| ()));
+    }));
+    st.ra_connect("b", KEY).unwrap();
+    *store.before.lock().unwrap() = None;
+    assert_forgotten(&st, &game, "connected");
+    // The old account worked until it was dropped, never after.
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked[0], Ok(()));
+    assert!(asked.len() > 1);
+    assert!(asked[1..].iter().all(|r| *r == Err(IpcError::NoRaAccount)));
+}
+
+/// Makes the library refuse to change: its daily backup, taken before the
+/// progress is cleared, has no folder to go to. Gives the file in the way.
+fn block_backups(st: &AppState) -> PathBuf {
+    let dir = st.library_dir().join("backups");
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::write(&dir, b"in the way").unwrap();
+    dir
+}
+
+/// The first person's data cannot be cleared: the second is not stored
+/// over it, and the next try clears it.
+#[test]
+fn data_that_cannot_be_cleared_lets_nobody_else_connect() {
+    let f = Fx::new();
+    f.ra_answers();
+    f.server.mock_prefix(
+        "/API/API_GetUserProfile.php",
+        MockResponse::ok(r#"{"User":"B","ULID":"00003EMFWR7XB8SDPEHB3K56ZR"}"#),
+    );
+    let (st, game) = f.library();
+    f.connect(&st);
+    enable(&st);
+    st.refresh_achievements(&game).unwrap();
+    let blocked = block_backups(&st);
+    for _ in 0..2 {
+        assert!(st.ra_connect("b", KEY).is_err());
+        assert_eq!(
+            f.store.get(CredentialKey::RetroachievementsUser).unwrap(),
+            None
+        );
+        assert_eq!(
+            st.refresh_achievements(&game).map(|_| ()),
+            Err(IpcError::NoRaAccount)
+        );
+    }
+    fs::remove_file(blocked).unwrap();
+    st.ra_connect("b", KEY).unwrap();
+    assert_forgotten(&st, &game, "connected");
+}
+
+/// Forgetting says so when the data stays; the credentials and the cached
+/// answers go anyway, and forgetting again ends it.
+#[test]
+fn forgetting_says_when_the_data_stays() {
+    type Forget = fn(&AppState) -> Result<(), IpcError>;
+    let ways: [Forget; 2] = [
+        |st| st.forget_integration("retroachievements").map(|_| ()),
+        |st| st.clear_credential("retroachievements-user").map(|_| ()),
+    ];
+    for forget in ways {
+        let f = Fx::new();
+        f.ra_answers();
+        let (st, game) = f.library();
+        f.connect(&st);
+        enable(&st);
+        st.refresh_achievements(&game).unwrap();
+        let blocked = block_backups(&st);
+        assert!(forget(&st).is_err());
+        assert_eq!(
+            f.store.get(CredentialKey::RetroachievementsUser).unwrap(),
+            None
+        );
+        assert_eq!(forget_cached(&st.cache().unwrap()).unwrap(), 0);
+        fs::remove_file(blocked).unwrap();
+        forget(&st).unwrap();
+        assert_forgotten(&st, &game, "forgotten again");
+    }
+}
+
+/// The old account cannot be dropped: it stays whole, with its data.
+#[test]
+fn a_keychain_that_refuses_keeps_the_account_and_its_data() {
+    struct Stuck(MemoryStore);
+    impl CredentialStore for Stuck {
+        fn available(&self) -> bool {
+            true
+        }
+        fn get(&self, key: CredentialKey) -> Result<Option<String>, CredentialError> {
+            self.0.get(key)
+        }
+        fn set(&self, _: CredentialKey, _: &str) -> Result<(), CredentialError> {
+            Err(CredentialError::Locked)
+        }
+        fn clear(&self, _: CredentialKey) -> Result<(), CredentialError> {
+            Err(CredentialError::Locked)
+        }
+    }
+    let f = Fx::new();
+    f.ra_answers();
+    f.server.mock_prefix(
+        "/API/API_GetUserProfile.php",
+        MockResponse::ok(r#"{"User":"B","ULID":"00003EMFWR7XB8SDPEHB3K56ZR"}"#),
+    );
+    let (st, game) = f.library();
+    let inner = MemoryStore::default();
+    inner
+        .set(CredentialKey::RetroachievementsUser, ULID)
+        .unwrap();
+    inner
+        .set(CredentialKey::RetroachievementsApiKey, KEY)
+        .unwrap();
+    let st = st.with_credentials(Arc::new(Stuck(inner)));
+    enable(&st);
+    st.refresh_achievements(&game).unwrap();
+    assert!(st.ra_connect("b", KEY).is_err());
+    assert_eq!(st.game_achievements(&game).unwrap().earned, Some(12));
 }
 
 #[test]

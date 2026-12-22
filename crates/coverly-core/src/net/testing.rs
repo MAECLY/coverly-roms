@@ -55,11 +55,14 @@ impl RecordedRequest {
     }
 }
 
+/// What to run while a request to a path prefix waits for its answer.
+type Hooks = Arc<Mutex<Vec<(String, Box<dyn FnOnce() + Send>)>>>;
 type Routes = Arc<Mutex<HashMap<String, VecDeque<MockResponse>>>>;
 
 pub struct MockServer {
     addr: SocketAddr,
     routes: Routes,
+    hooks: Hooks,
     log: Arc<Mutex<Vec<RecordedRequest>>>,
     stop: Arc<AtomicBool>,
 }
@@ -69,24 +72,26 @@ impl MockServer {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
         let addr = listener.local_addr().unwrap();
         let routes: Routes = Arc::default();
+        let hooks: Hooks = Arc::default();
         let log: Arc<Mutex<Vec<RecordedRequest>>> = Arc::default();
         let stop = Arc::new(AtomicBool::new(false));
-        let (r, l, s) = (routes.clone(), log.clone(), stop.clone());
+        let (r, h, l, s) = (routes.clone(), hooks.clone(), log.clone(), stop.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 if s.load(Ordering::SeqCst) {
                     break;
                 }
                 let Ok(stream) = stream else { continue };
-                let (r, l) = (r.clone(), l.clone());
+                let (r, h, l) = (r.clone(), h.clone(), l.clone());
                 std::thread::spawn(move || {
-                    let _ = serve(stream, &r, &l);
+                    let _ = serve(stream, &r, &h, &l);
                 });
             }
         });
         MockServer {
             addr,
             routes,
+            hooks,
             log,
             stop,
         }
@@ -110,6 +115,14 @@ impl MockServer {
             .lock()
             .unwrap()
             .insert(path.to_string(), seq.into());
+    }
+    /// Runs `f` once, while the next request whose path starts with
+    /// `prefix` waits for its answer.
+    pub fn during(&self, prefix: &str, f: impl FnOnce() + Send + 'static) {
+        self.hooks
+            .lock()
+            .unwrap()
+            .push((prefix.to_string(), Box::new(f)));
     }
     pub fn requests(&self) -> Vec<RecordedRequest> {
         self.log.lock().unwrap().clone()
@@ -212,6 +225,7 @@ impl Drop for MockServer {
 fn serve(
     stream: TcpStream,
     routes: &Routes,
+    hooks: &Hooks,
     log: &Arc<Mutex<Vec<RecordedRequest>>>,
 ) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -243,6 +257,14 @@ fn serve(
         method,
         body,
     });
+    let hook = {
+        let mut hooks = hooks.lock().unwrap();
+        let at = hooks.iter().position(|(p, _)| path.starts_with(p));
+        at.map(|i| hooks.remove(i).1)
+    };
+    if let Some(f) = hook {
+        f();
+    }
     let resp = {
         let mut map = routes.lock().unwrap();
         let key = if map.contains_key(&path) {

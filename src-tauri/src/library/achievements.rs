@@ -3,7 +3,7 @@
 //! the sheet's «Logros» block, «Actualizar logros», «Probar conexión» and
 //! the background post-scan hashing pass.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -21,8 +21,8 @@ use coverly_core::library::LibraryDb;
 use coverly_core::metadata::{GameIdKind, SourceId};
 use coverly_core::net::{Http, HttpRequest, Limiter, NetConfig, NetError, PoliteHttp, UreqHttp};
 use coverly_core::sources::retroachievements::{
-    badge_of_url, badge_url, forget_cached, RaAccount, RaClient, RaError, RaGameDetail,
-    RA_MIN_INTERVAL, RA_NAMESPACES,
+    badge_of_url, badge_url, forget_cached, RaAccount, RaClient, RaError, RaGameDetail, RaGate,
+    RaPass, RA_MIN_INTERVAL, RA_NAMESPACES,
 };
 use coverly_core::sources::KeyCheck;
 use coverly_core::volumes::VolumeResolver;
@@ -41,9 +41,9 @@ pub struct RaRuntime {
     account: Mutex<Option<(u64, Option<RaAccount>)>>,
     /// The last background pass after a scan.
     pass: Mutex<Option<JoinHandle<()>>>,
-    /// Moves when the account changes or goes: a pass or a check started
-    /// for the one before stores nothing more.
-    epoch: Arc<AtomicU64>,
+    /// Ends when the account changes or goes: a refresh, a pass or a check
+    /// started for the one before stores nothing more.
+    gate: Arc<RaGate>,
     /// Badge images: another host, a little faster than the API.
     media_limiter: Arc<Limiter>,
     /// Tells the webview that a background pass changed the achievements.
@@ -61,8 +61,7 @@ pub(crate) struct RaNet {
     base: Option<String>,
     limiter: Arc<Limiter>,
     account: RaAccount,
-    epoch: Arc<AtomicU64>,
-    started: u64,
+    pass: RaPass,
 }
 
 impl RaNet {
@@ -81,12 +80,12 @@ impl RaNet {
             Arc::clone(&self.limiter),
             &self.net,
         );
-        let mut client = RaClient::new(&http, cache, Some(&self.account));
+        let mut client =
+            RaClient::new(&http, cache, Some(&self.account)).with_pass(self.pass.clone());
         if let Some(base) = &self.base {
             client = client.with_base(base.clone());
         }
-        let stop =
-            || cancel.load(Ordering::Relaxed) || self.epoch.load(Ordering::SeqCst) != self.started;
+        let stop = || cancel.load(Ordering::Relaxed);
         match ra_sync(db, &client, scope, refresh, now_unix(), &stop) {
             Ok(RaSyncReport {
                 resolved,
@@ -116,7 +115,7 @@ impl Default for RaRuntime {
             limiter: Limiter::new(1, RA_MIN_INTERVAL),
             account: Mutex::new(None),
             pass: Mutex::new(None),
-            epoch: Arc::default(),
+            gate: Arc::default(),
             media_limiter: Limiter::new(2, BADGE_MIN_INTERVAL),
             notify: OnceLock::new(),
         }
@@ -356,7 +355,10 @@ impl AppState {
 
     /// «Guardar y probar» (spec T5): asks the profile of `user` with
     /// `key`, then stores the account's ULID and the key; the typed name is
-    /// never stored nor logged. Nothing is stored when the test fails.
+    /// never stored nor logged. Nothing is stored nor lost when the test
+    /// fails. Another person's account goes first, then its data, and only
+    /// then the new one is stored: at no point can the old one be used
+    /// once its data is gone, nor the new one while that data stays.
     pub fn ra_connect(&self, user: &str, key: &str) -> Result<RaConnected, IpcError> {
         if !self.credentials().available() {
             return Err(IpcError::KeychainUnavailable);
@@ -372,8 +374,14 @@ impl AppState {
             .credentials()
             .get(CredentialKey::RetroachievementsUser)?;
         if before.as_deref().map(str::trim) != Some(profile.ulid.as_str()) {
-            // Another person: what is stored is not theirs.
-            self.forget_ra_data();
+            // Another person: what is stored is not theirs. Without its
+            // ULID the old account is no account.
+            self.credentials()
+                .clear(CredentialKey::RetroachievementsUser)?;
+            self.forget_keys();
+            self.forget_health_of(CredentialKey::RetroachievementsUser);
+            // Not cleared: no account stays, so the next try clears again.
+            self.forget_ra_data()?;
         }
         let stored = store_secret(
             self.credentials(),
@@ -465,12 +473,16 @@ impl AppState {
         if !settings.sources.achievements.retroachievements {
             return Err(IpcError::BadRequest("achievements are off".into()));
         }
+        // Before the account: one forgotten in between stores nothing.
+        let pass = self.ra.gate.pass();
         let account = self.ra_account()?.ok_or(IpcError::NoRaAccount)?;
         let mut db = self.collections_db()?;
         let root = require_game(&db, game)?;
         let cache = self.cache()?;
         let http = self.ra_http();
-        let client = self.ra_client(&http, &cache, Some(&account));
+        let client = self
+            .ra_client(&http, &cache, Some(&account))
+            .with_pass(pass);
         let resolver = self.resolver();
         let detail = refresh_achievements(&mut db, &cache, &client, &*resolver, game, now_unix())
             .map_err(|e| match e {
@@ -495,19 +507,29 @@ impl AppState {
     }
 
     /// «Olvidar credenciales» of RetroAchievements: the person's progress
-    /// and every cached RA answer go too (spec T7).
-    pub(crate) fn forget_ra_data(&self) {
-        // First: a pass under way must not store the old answers again.
-        self.ra.epoch.fetch_add(1, Ordering::SeqCst);
-        if let Ok(Some(mut db)) = self.open_library_db() {
-            if let Err(e) = db.clear_progress() {
-                log::warn!("retroachievements: progress not cleared: {e}");
+    /// and every cached RA answer go too (spec T7). Called once the
+    /// credentials are gone: what is under way for them stores nothing more.
+    /// Both are tried; the first error comes back, as some data stays.
+    pub(crate) fn forget_ra_data(&self) -> Result<(), IpcError> {
+        let (progress, answers) = self.ra.gate.forget(|| {
+            let progress = self.open_library_db().and_then(|db| match db {
+                Some(mut db) => Ok(db.clear_progress().map(|_| ())?),
+                None => Ok(()),
+            });
+            let answers = self.cache().and_then(|cache| {
+                forget_cached(&cache)
+                    .map(|_| ())
+                    .map_err(|e| IpcError::Io(e.to_string()))
+            });
+            (progress, answers)
+        });
+        *self.ra.account.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        for (what, out) in [("progress", &progress), ("answers", &answers)] {
+            if let Err(e) = out {
+                log::warn!("retroachievements: {what} not cleared: {e}");
             }
         }
-        if let Ok(cache) = self.cache() {
-            let _ = forget_cached(&cache);
-        }
-        *self.ra.account.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        progress.and(answers)
     }
 
     /// After a scan of location `root_id` (spec T2): hashes its games in
@@ -560,15 +582,14 @@ impl AppState {
     /// The connected account ready for a thread; `None` without one.
     pub(crate) fn ra_net(&self) -> Option<RaNet> {
         // Read before the account, so a change in between stops the thread.
-        let started = self.ra.epoch.load(Ordering::SeqCst);
+        let pass = self.ra.gate.pass();
         let account = self.ra_account().ok().flatten()?;
         Some(RaNet {
             net: self.fill_config().net.clone(),
             base: self.ra.base.clone(),
             limiter: Arc::clone(&self.ra.limiter),
             account,
-            epoch: Arc::clone(&self.ra.epoch),
-            started,
+            pass,
         })
     }
 
