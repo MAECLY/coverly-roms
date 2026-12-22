@@ -44,6 +44,9 @@ pub(crate) const MANIFEST_NAME: &str = "manifest.json";
 pub const IMPORT_TOKEN_SECS: i64 = 600;
 /// Prefix of an import's staging folder in the library folder.
 pub const IMPORT_STAGING_PREFIX: &str = "import-";
+/// The file in a staging folder where `inspect` records its own time: an
+/// import expires by it, never by a time the caller hands back.
+const PREVIEW_RECORD: &str = "preview.json";
 
 /// Every table and index a library database of schema v1–v5 may hold.
 /// An imported database with anything else (or any trigger or view) is
@@ -463,6 +466,12 @@ pub struct LocationMatch {
     pub state: MatchState,
 }
 
+/// The contents of [`PREVIEW_RECORD`].
+#[derive(Serialize, Deserialize)]
+struct PreviewRecord {
+    created_at: i64,
+}
+
 /// What an import would do, checked and staged; applied with its token
 /// within ten minutes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -476,6 +485,8 @@ pub struct ImportPreview {
     pub art_bad: usize,
     /// The checked database, in the staging folder.
     pub staged: PathBuf,
+    /// For ordering and display only: the expiry is measured against the
+    /// time recorded in the staging folder.
     pub created_at: i64,
 }
 
@@ -740,6 +751,60 @@ fn match_locations(
     Ok(out)
 }
 
+/// When `inspect` made the preview in `staging`, as Coverly recorded it
+/// there; `None` when the record is missing or unreadable.
+fn recorded_preview_time(staging: &Path) -> Option<i64> {
+    let mut raw = Vec::new();
+    std::fs::File::open(staging.join(PREVIEW_RECORD))
+        .ok()?
+        .take(1024)
+        .read_to_end(&mut raw)
+        .ok()?;
+    let record: PreviewRecord = serde_json::from_slice(&raw).ok()?;
+    Some(record.created_at)
+}
+
+/// Whether `name` is a staging folder's: the prefix and a token of 32 hex
+/// digits. A person's `import-…` folder never matches.
+fn is_staging_name(name: &str) -> bool {
+    name.strip_prefix(IMPORT_STAGING_PREFIX)
+        .is_some_and(|t| t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Removes the staging folders of imports nobody can apply any more (a
+/// closed app or a crash leaves them) and says how many went. A folder
+/// without a record counts from its modification time. Links are never
+/// followed.
+pub fn remove_expired_staging(library_dir: &Path, now: i64) -> usize {
+    let Ok(entries) = std::fs::read_dir(library_dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for e in entries.flatten() {
+        if !is_staging_name(&e.file_name().to_string_lossy()) {
+            continue;
+        }
+        let path = e.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.is_dir() {
+            continue;
+        }
+        let Some(made) = recorded_preview_time(&path).or_else(|| {
+            let modified = meta.modified().ok()?;
+            Some(crate::cache::mtime_ns(modified) / 1_000_000_000)
+        }) else {
+            continue;
+        };
+        // A time well in the future (the clock went back) is no better.
+        if now.abs_diff(made) > IMPORT_TOKEN_SECS as u64 && std::fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// Step one of an import (T22): checks the copy at `file` without
 /// touching the library, stages its database and images in
 /// `<library_dir>/import-<token>/` and says where each location is.
@@ -751,6 +816,7 @@ pub fn inspect(
     resolver: &dyn VolumeResolver,
     now: i64,
 ) -> Result<ImportPreview, ExportError> {
+    remove_expired_staging(library_dir, now);
     if !library_is_empty(library_dir)? {
         return Err(ExportError::NotEmpty);
     }
@@ -843,6 +909,11 @@ pub fn inspect(
         keep: false,
     };
     std::fs::create_dir(&staging.path)?;
+    std::fs::write(
+        staging.path.join(PREVIEW_RECORD),
+        serde_json::to_vec(&PreviewRecord { created_at: now })
+            .map_err(|e| ExportError::Io(e.to_string()))?,
+    )?;
     let mut budget = MAX_EXPORT_BYTES;
     let staged = staging.path.join(LIBRARY_FILE);
     {
@@ -889,7 +960,8 @@ pub fn inspect(
 }
 
 /// Step two (T22): puts the previewed copy in place. Rechecks that the
-/// library is still empty and the preview is under ten minutes old, sets
+/// library is still empty and the preview is under ten minutes old (by the
+/// time `inspect` recorded in the staging folder), sets
 /// the current database aside (never deleted), moves the checked one in
 /// and opens it (migrating it after its own backup when older), re-binds
 /// the found locations and copies the images that pass their SHA-1
@@ -910,8 +982,10 @@ pub fn apply_import(
         keep: false,
     };
     let staged = staging.path.join(LIBRARY_FILE);
-    if now < preview.created_at || now - preview.created_at > IMPORT_TOKEN_SECS || !staged.is_file()
-    {
+    let live = recorded_preview_time(&staging.path)
+        .is_some_and(|made| (0..=IMPORT_TOKEN_SECS).contains(&now.saturating_sub(made)));
+    remove_expired_staging(library_dir, now);
+    if !live || !staged.is_file() {
         return Err(ExportError::Expired);
     }
     if !library_is_empty(library_dir)? {

@@ -75,6 +75,11 @@ pub fn run() {
                 .with_credentials(std::sync::Arc::new(keychain::KeychainStore::new()));
             logging::init(&state.logs_dir(), state.settings().advanced.log_level);
             log::info!("Coverly ROMs {} started", env!("CARGO_PKG_VERSION"));
+            // Staging folders of library imports a closed app never applied.
+            coverly_core::library::export::remove_expired_staging(
+                state.library_dir(),
+                state::now_unix(),
+            );
             app.manage(state);
             let emitter = app.handle().clone();
             let monitor = locations::LocationMonitor::start(

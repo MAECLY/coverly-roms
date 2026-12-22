@@ -374,7 +374,8 @@ fn offline_locations_export_fine() {
 // ------------------------------------------------------------------ import
 
 use coverly_core::library::export::{
-    apply_import, inspect, library_is_empty, undo_import, ImportPreview, MatchState,
+    apply_import, inspect, library_is_empty, remove_expired_staging, undo_import, ImportPreview,
+    MatchState,
 };
 
 fn now() -> i64 {
@@ -878,4 +879,75 @@ fn undo_puts_previous_file_back() {
         .iter()
         .any(|n| n.starts_with("library.sqlite3.replaced-")));
     assert!(undo_import(&target, &f.base.join("nope"), now()).is_err());
+}
+
+/// Security: the ten minutes count from the time Coverly recorded in the
+/// staging folder, not from the one the caller hands back.
+#[test]
+fn forged_preview_time_does_not_revive_an_expired_import() {
+    let f = fx();
+    let file = export(&f, false);
+    let target = f.base.join("New");
+    let t0 = now();
+    let mut preview = inspect(&file, &target, &f.fake, t0).unwrap();
+    preview.created_at = t0 + 5_000;
+    let err = apply_import(
+        &target,
+        &preview,
+        &f.fake,
+        &ForbiddenDirs::default(),
+        t0 + 5_001,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "import-expired");
+    assert!(staging_dirs(&target).is_empty());
+    assert!(!LibraryDb::exists(&target));
+}
+
+/// A staging folder that lost its record (or never had one) is not applied.
+#[test]
+fn preview_without_a_recorded_time_is_expired() {
+    let f = fx();
+    let file = export(&f, false);
+    let target = f.base.join("New");
+    for damage in [None, Some("{\"created_at\":"), Some("{}")] {
+        let t0 = now();
+        let preview = inspect(&file, &target, &f.fake, t0).unwrap();
+        let record = preview.staged.with_file_name("preview.json");
+        match damage {
+            None => std::fs::remove_file(&record).unwrap(),
+            Some(text) => std::fs::write(&record, text).unwrap(),
+        }
+        let err =
+            apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), t0).unwrap_err();
+        assert_eq!(err.code(), "import-expired");
+        assert!(!LibraryDb::exists(&target));
+    }
+}
+
+#[test]
+fn expired_staging_folders_are_removed() {
+    let f = fx();
+    let file = export(&f, false);
+    let target = f.base.join("New");
+    let t0 = now();
+    let old = inspect(&file, &target, &f.fake, t0 - 700).unwrap();
+    // One left by a crash before its record was written: its mtime counts.
+    let crashed = target.join(format!("import-{}", "a".repeat(32)));
+    std::fs::create_dir(&crashed).unwrap();
+    filetime::set_file_mtime(&crashed, filetime::FileTime::from_unix_time(t0 - 700, 0)).unwrap();
+    // Not Coverly's: a person's folder with a similar name stays.
+    let personal = target.join("import-notes");
+    std::fs::create_dir(&personal).unwrap();
+    filetime::set_file_mtime(&personal, filetime::FileTime::from_unix_time(t0 - 700, 0)).unwrap();
+    let fresh = inspect(&file, &target, &f.fake, t0).unwrap();
+    assert!(!old.staged.exists());
+    assert!(!old.staged.parent().unwrap().exists());
+    assert!(!crashed.exists());
+    assert!(personal.is_dir());
+    assert!(fresh.staged.is_file());
+    // The sweep alone, once the library is no longer empty.
+    assert_eq!(remove_expired_staging(&target, t0 + 600), 0);
+    assert_eq!(remove_expired_staging(&target, t0 + 601), 1);
+    assert_eq!(staging_dirs(&target), ["import-notes"]);
 }
