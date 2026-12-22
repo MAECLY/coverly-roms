@@ -1086,12 +1086,14 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 
 ### 2026-12-22 — Corrección: una caída de libretro ocultaba las carátulas dos días
 
-- **Rama:** `fix/libretro-outage` (worktree `../coverly-roms-libretro-outage`), sin PR todavía.
+- **Rama:** `fix/libretro-outage`, PR #85.
 - **Síntoma:** relleno por defecto con 162 juegos sin nada, todos con «… is not available on libretro». `thumbnails.libretro.com` respondía 200 con el índice vacío y 404 en cada carpeta. La v0.5.2 tiene el mismo fallo.
 - **Causa:** `listing()` guardaba `[]` ante un 404 o un índice sin nombres, encima de la lista buena, durante `INDEX_TTL_SECS`.
 - **Hecho:**
   - Una raíz vacía, con 404 o con 5xx es una caída (`SourceError::NotResponding`): no se guarda y se usa la última lista buena, aunque esté caducada.
-  - Que falta una carpeta `Named_*` solo se recuerda si la raíz, preguntada en ese momento, lista el sistema (`libretro-missing-1`).
+  - Que falta una carpeta `Named_*` solo se recuerda tras un 404, si nunca tuvo nombres aquí y si la raíz, leída otra vez después de ese 404, lista el sistema (`libretro-missing-1`). Así una caída a mitad de un relleno no se recuerda.
+  - Una carpeta que tenía nombres los conserva aunque la raíz siga bien. Un 5xx en la carpeta y en la raíz es una caída aunque la raíz guardada sea reciente. Si solo falla la raíz, las carpetas se siguen pidiendo.
+  - Una página que no nombra ningún sistema conocido (un proxy, un inicio de sesión) no es la raíz: ni se guarda ni sustituye a la buena.
   - Las listas vacías que guardó una versión anterior cuentan como no guardadas.
   - Popularidad: un recuento hecho con listas que no se pudieron leer no se guarda.
   - Aviso una vez por relleno, en el asistente, el panel de trabajos, la galería, la búsqueda por título (es/en) y la CLI. Repetir el relleno vuelve a preguntar.

@@ -268,7 +268,8 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 
 - **A short outage of libretro-thumbnails no longer hides its covers for two
   days.** When its server answered with an empty list, Coverly remembered it as
-  «this system is not there». An empty list now counts as the server being
+  «this system is not there». An empty list, a server error or a page that is
+  not the list, also in the middle of a fill, now counts as the server being
   down: it is never kept, the last good list is used instead, and lists
   emptied by an earlier version are asked for again. The fill, the gallery, the title
   search and `coverly fill` say that the source is not responding, and
