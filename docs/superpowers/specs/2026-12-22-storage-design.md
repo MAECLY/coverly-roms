@@ -87,6 +87,23 @@ The library lives on several disks. Today a person sees a list of folders with a
 - **S28.** A demo with a licence file inside is never set aside; the list names the file.
 - **S30.** Two paths that are the same file (a link, or a folder seen through two locations) are never a duplicate.
 
+### Changed after the independent check
+
+PR #82 was checked again by someone else, and some of S16–S20 and S30 did not hold.
+
+- **S17 (undo).** The disk alone does not decide after an undo: another dump of the same name, size and time may have the old place. The undo writes what it did with each file to `jobs/<job>.returned.jsonl` beside the journal (before a rename, after a copy back), and a game's row goes back only when that says its main file went back. With no such line the row stays. The journal format is unchanged.
+- **S17 (whole games).** When the old place of one file of a game is taken by another file, the whole game stays where the move left it and its files are listed as `skipped_occupied`. Pictures and texts in the old place do not count.
+- **S17 (crash inside one undo).** A log without an undone journal makes the next settle look at that move again, so a game that was already back gets its row back without a second undo.
+- **S17 (stopped move).** The destination is the game's only if the file there is the one the journal describes; another game that has the row there keeps it.
+- **S18.** Only a row first seen after the game came (or came back) is the same game read early. Any other row or file row in the way is parked under `.coverly-replaced/<id>` with its data, never deleted or merged. The covers and names chosen for the game that took the place stay with it.
+- **S19.** The default revisions are also copied for games whose rows an earlier, interrupted settle had already written.
+- **S20 (which disk).** The journal header names the disks of the job (`disks`: identity of the volume, and the inode of the folder). Undo and resume check them whether or not the library still has the location, or a library at all, and refuse with `disk-unconfirmed` when they cannot be confirmed; the way forward is the original disk, or moving the games back with «Mover a…». This covers moves, imports, set-aside files, duplicates, fills, extras and the folders of a new library.
+  - **Volumes without a system identity:** confirmed by the folder's inode, or by 80 % of the games the last scan saw there while the location is in the library. Otherwise refused.
+  - **Journals that name no disk:** allowed while the library has their locations and these are connected at that path, refused after. No released version (up to 0.5.2) has a library database or moves, so only development builds made them. Journals of a plain folder are not checked.
+  - **Copies:** the source of a copying import is not named, because the undo does not write there.
+- **S20 (group).** Undoing a group that stopped halfway goes on with what is left, with the id of any of its jobs.
+- **S30.** A system folder that is a link is the folder it leads to. One file with a name in two locations (hard link) is not a copy and frees nothing. Two paths on volumes without identity are told apart by making an empty file of one name in both folders, removed at once: if the second cannot be made, or nothing can be said, nothing is set aside or sent to the Trash (`may-be-same-file`).
+
 ## 5. Data model: schema v6 (additive)
 
 ```sql
@@ -240,6 +257,8 @@ Dry run by default. Exit codes as `library`: 2 usage, 3 not connected. `library 
 | Copied but source not removable | Row points to the destination; the leftover is reported and shows as a duplicate on the next scan. |
 | Two games in one folder | Both move; preview says so (S9). |
 | Undo with a disk away, or files changed at the destination | Existing refusals (`location-offline`, `skipped_modified`); settle keeps the row where the file is. |
+| Undo or resume with another disk at that path | `disk-unconfirmed`; nothing changes (S20). |
+| Undo when another game has the old place | That game keeps its row and its data; the moved one stays whole at the destination (S17). |
 | Cloned card (two volumes, one uuid) | `Ambiguous`: not a destination; `pick_root` first. |
 | Library with one location | No move target: «Añade otra ubicación para mover juegos». |
 

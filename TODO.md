@@ -713,6 +713,8 @@ Queda para más adelante:
 - [ ] Aplicar «Liberar espacio» a actualizaciones viejas de más sistemas que Switch, 3DS y Wii U.
 - [ ] Llevar a otro disco los juegos con archivo de licencia (hoy no se mueven y se dice qué archivo es).
 - [ ] Mover muchos juegos pequeños más deprisa: 12.000 tardan cerca de un minuto (dos si cada uno tiene su carpeta), casi todo en asegurar cada archivo en el disco.
+- [ ] Decirle a la persona cómo distinguir dos copias que Coverly no puede distinguir (dos nombres de una carpeta de red de solo lectura): hoy no se tocan y se dice por qué.
+- [ ] Confirmar por sus juegos, y no solo por la ruta, un disco sin identidad del sistema justo antes de empezar un movimiento (deshacer y reanudar ya lo hacen).
 - [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.
 
 ## 3.3. Colecciones y vista general de la biblioteca
