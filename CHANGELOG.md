@@ -26,7 +26,7 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     on SteamGridDB, with its title, publisher and date.
   - **x360db**: names, studios and genres of Xbox 360 games. Text only.
   - **eShop images**: icon, banner and screenshots of Switch games, with the
-    Switch catalogue on.
+    Switch catalogue and its «Switch icons» option on.
 - **Six more kinds of art:** arcade marquee, back cover, spine, 3D box,
   cartridge or disc, and bezel (16:9 or 4:3). ES-DE and Batocera get the ones
   they can show; Coverly's own library keeps them all. Off by default.
@@ -39,7 +39,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   the audit know every kind of art you use, for example «Missing background».
 - **ScreenScraper** also finds games by serial, remembers the ones it found,
   asks for images at the size your layout uses, and shows the daily limit of
-  failed searches next to the quota.
+  failed searches next to the quota. Near that limit, games it could not find
+  for certain are left for another day, and Coverly says how many.
 - The game sheet follows your region order.
 - On the command line: `coverly catalog gametdb`, the new types in `--media`,
   how each game was identified in `coverly fill`, and the IDs and image

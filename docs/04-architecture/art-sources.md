@@ -136,9 +136,9 @@ The list is sorted by kind, score and name, and bounded.
 
 All off by default. Terms: [`sources-2-terms.md`](../09-legal/sources-2-terms.md). Design: [spec](../superpowers/specs/2026-12-22-sources-2-design.md).
 
-- **GameTDB** (`sources/gametdb.rs`, `metadata/gametdb_xml.rs`, `metadata/gametdb_store.rs`): one XML list per console at most every 30 days, in its own `gametdb.sqlite`; one request every 30 seconds on both hosts. Image addresses are built from the ID and are candidates, not promises: nothing is asked while planning, and at apply a 404 tries the next one. The full wrap is cut into back and spine.
+- **GameTDB** (`sources/gametdb.rs`, `metadata/gametdb_xml.rs`, `metadata/gametdb_store.rs`): one XML list per console at most every 30 days, in its own `gametdb.sqlite`; one request every 30 seconds on both hosts, never repeated on its own. Image addresses are built from the ID and are candidates, not promises: nothing is asked while planning, and at apply a 404 tries the next one. The full wrap is cut into back and spine.
 - **titledb images** (`sources/titledb.rs`): icon, banner and screenshots by Switch title ID, from the catalogue the person already downloaded.
-- **Wikidata** (`metadata/wikidata.rs`): from a Switch title ID or a PlayStation content ID to the ids of SteamGridDB, Steam and others. `haswbstatement` first, `wbgetentities` next, SPARQL only from 40 waiting ids. Answers, also «nothing», are kept 30 days.
+- **Wikidata** (`metadata/wikidata.rs`): from a Switch title ID or a PlayStation content ID to the ids of SteamGridDB, Steam and others. `haswbstatement` first, `wbgetentities` next, SPARQL only from 40 waiting ids. Answers, also «nothing», are kept 30 days and serve both languages.
 - **x360db** (`metadata/x360db.rs`): text for the sheet, one small file per title ID.
 - **Hostile input:** size caps on every body, no DTD and no custom entities in XML, one bounded entry per ZIP, host allowlist with redirects checked, and no remote text ever used as a path.
 

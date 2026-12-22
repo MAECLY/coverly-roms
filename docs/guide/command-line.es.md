@@ -119,7 +119,9 @@ trucos, parches y mods).
 `update` se niega (código de salida 2) si GameTDB está apagado en Configuración.
 
 **`library game show`:** enseña también los ID leídos del juego y el origen de
-cada imagen que escribió Coverly; con `--json`, `ids` y `art_origins`.
+cada imagen que escribió Coverly, y avisa si la imagen ha cambiado o ya no está;
+con `--json`, `ids` y `art_origins` (su `state` es `current`, `changed`,
+`missing` o `unknown`).
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep RUTA` (esta copia se queda; repetible),

@@ -185,7 +185,7 @@ CPS1–3, MAME, FinalBurn Neo, ZX Spectrum, Amstrad CPC, PICO-8, ScummVM and DOS
   boxes, backs, spines and discs for Wii, GameCube, Wii U, 3DS, DS and PS3. It
   is asked for one image every 30 seconds, so a large fill takes hours.
 - **eShop images**: optional. Icon, banner and screenshots of Switch games, with
-  the Switch catalogue on.
+  the Switch catalogue and its “Switch icons” option on.
 - **[Wikidata](https://www.wikidata.org/)**: optional. It gives no images: it
   says which SteamGridDB game matches the ID yours carries.
 - **Identification data** comes from

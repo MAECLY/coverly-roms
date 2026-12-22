@@ -117,7 +117,9 @@ mods).
 is refused (exit code 2) while GameTDB is off in the settings.
 
 **`library game show`:** also prints the IDs read from the game and the origin of
-each image Coverly wrote; with `--json`, `ids` and `art_origins`.
+each image Coverly wrote, and says when the image has changed since or is gone;
+with `--json`, `ids` and `art_origins` (its `state` is `current`, `changed`,
+`missing` or `unknown`).
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep PATH` (this copy stays; repeatable),

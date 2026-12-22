@@ -1073,6 +1073,10 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - SteamGridDB con la clave de Miguel y esos 6 archivos renombrados (portada, fondo y logo): 0 → 18 imágenes de 18, 15 automáticas y 3 por revisar.
 - **Escala:** abrir 12.000 juegos, versión release, mediana de cinco: 194,5 ms (antes 190,5). El repaso de 12.000 cabeceras de disco, 8,8 s la primera vez y 0,1 s después.
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/sources-2/shots/`, es/en, claro/oscuro, 1440×900 y 900×700.
+- **Revisión final (20 hallazgos, todos corregidos):**
+  - Núcleo y CLI: el puente CRC → serial no se usaba; Wii U y 3DS necesitaban la lista de GameTDB al rellenar; una pregunta que ScreenScraper no recibe ya no se guarda como «sin arte»; respuestas de Wikidata en los dos idiomas, con todos los rangos y resultados parciales; el «ningún id» de la persona vale también para el puente; GameTDB, una petición por turno y cancelar en 100 ms; tope de texto del XML; origen comprobado contra el archivo en la CLI.
+  - Interfaz: tabular ya no abre otro tipo de arte y su grupo se puede plegar; agrupar por arte cuenta solo los tipos activos; el filtro dice qué tres tipos mira; la fuente de la eShop dice qué le falta y enlaza a su tarjeta; el nombre no tapa los huecos en ventanas pequeñas.
+  - Capturas: `/private/tmp/claude-501/s/115731894289/scratchpad/sources-2/final/`.
 - **Sin verificar:**
   - GameTDB con su servidor (su robots.txt excluye esas rutas a los programas automáticos) y ScreenScraper (no hay credenciales de desarrollador): solo con respuestas hechas a mano o grabadas.
   - Cobertura con las miniaturas de libretro: su servidor daba un índice vacío el día de la prueba, también a la versión anterior.

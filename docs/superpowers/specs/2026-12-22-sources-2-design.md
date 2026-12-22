@@ -73,6 +73,8 @@ Order inside: the memo; Organizar's memo; `console_on_disk`; for disc systems `R
 
 `metadata/libretro_meta.rs` gains `serial_path(system)` (`metadat/serial/<libretro name>.dat`), `parse_serial_dat(text)` and `MetadatStore::serial_of(system, crc32)`. Rows go to the existing `metadat_rows` table under that path. The serial feeds ScreenScraper `serialnum` and GameTDB (DS). It is not used to identify: the CRC already did.
 
+As built after the review: the list is downloaded once per system and only when ScreenScraper is on, during a fill or when a sheet is refreshed; opening a sheet only reads what is stored. ScreenScraper is asked by that serial when it does not know the hashes of a game its DAT names.
+
 ### 4.3 GameTDB (`metadata/gametdb_xml.rs`, `sources/gametdb.rs`, new)
 
 `gametdb.sqlite`: `meta(db PRIMARY KEY, etag, fetched_at, rows)`, `games(db, id, json, PRIMARY KEY (db, id)) WITHOUT ROWID`. JSON holds `names[(lang, title)]`, `developer`, `publisher`, `date`, `genres`, `players`, `rating (org, value)`, `languages`, `region`. A file with another `user_version` is deleted and rebuilt.
@@ -84,6 +86,8 @@ Order inside: the memo; Organizar's memo; `console_on_disk`; for disc systems `R
 | `3ds` | `3dstdb.zip` | ID4 of `CTR-P-XXXX` |
 | `nds` (DSiWare included) | `dstdb.zip` | ID4 |
 | `ps3` | `ps3tdb.zip` | `BLUS30443` form |
+
+Wii U and 3DS codes may carry four of the six characters: a fill downloads the list that completes them once, at the start, and says so when it does not come. A request is tried once per 30-second turn (no automatic repeats), a failed list waits an hour, and a cancelled job stops waiting its turns within 100 ms.
 
 Images: `https://art.gametdb.com/<platform>/<kind>/<LANG>/<ID>.<ext>`, kinds in one constant table marked «to be confirmed live».
 
@@ -119,7 +123,7 @@ CREATE TABLE IF NOT EXISTS art_origins (
 
 It only adds, after the usual backup. An older Coverly refuses a v7 file with its current message. `art_origins` joins the known tables of `library/export.rs` and `library/moves.rs`. URLs are stored without a query for ScreenScraper beyond its game, system and media, so **no credential is ever stored** (`Candidate::url` already has none). `art-choices.json` gains optional `language` and `bytes`.
 
-A row whose `sha1` no longer matches the file is shown as «changed since», not as its origin.
+A row whose `sha1` no longer matches the file is shown as «changed since», not as its origin. `coverly library game show` checks it too: `state` in the JSON is `current`, `changed`, `missing` or `unknown` (the location is away).
 
 ### 4.6 The new slots
 
@@ -153,7 +157,9 @@ A slot a layout cannot store is kept in Coverly (`ArtMark::Kept`), as today.
 2. `haswbstatement`, up to 20 ids joined with `|` per request, on properties fixed in code. Values pass `^[A-Z0-9_-]{1,40}$` first.
 3. `wbgetentities`, up to 20 items, `props=labels|claims`. A second one for publisher and developer labels.
 4. SPARQL only when more than 200 ids are waiting, in batches of 100, `query.wikidata.org`.
-5. More than one item for one id: nothing is taken. 429 or `maxlag` waits as asked (at most 60 s), then the bridge pauses for this run and the fill goes on without it.
+   As built, from 40 ids. Lookup properties are read at every rank except deprecated, in both queries, so an edition that is not the preferred one is found.
+5. More than one item for one id: nothing is taken. 429 or `maxlag` waits as asked (at most 60 s), then the bridge pauses for this run and the fill goes on without it, with the answers it already had.
+6. Labels are always asked for in Spanish and English, so one kept answer serves both languages. An id the person marked as «none» is not brought back by the bridge. Errors never show the ids asked.
 
 Rows: title (label in the UI language, then English), publisher, developer, date (`P577`, day, month or year precision kept). Ids: `Wikidata`, `Steamgriddb`, `Steam`, `Store`.
 
@@ -163,7 +169,7 @@ Rows: title (label in the UI language, then English), publisher, developer, date
 - `romtype`: `dossier` for folder games; `iso` for `iso`, `bin`, `cue`, `chd`, `cso`, `rvz`, `wbfs`, `gdi`, `pbp`; else `rom`. `romnom` stays the name of what was hashed.
 - The `gameid` of an answer is remembered per file (`ss-gameid-1`, 30 days) and from the library's `Screenscraper` id.
 - Organizar passes the full `RomHashes` when it has them. The answer rules of `identify_by_hash` do not change.
-- Quotas: `SsQuota` gains `errors_today`, `max_errors_per_day` (optional, absent in old answers). Used up: the source stops for the run, as today. Five failed lookups from the error limit: only games with a known `gameid` or hash are asked.
+- Quotas: `SsQuota` gains `errors_today`, `max_errors_per_day` (optional, absent in old answers). Used up: the source stops for the run, as today. Five failed lookups from the error limit: only games with a known `gameid` or hash are asked. The others are not searched, nothing is kept about them, and the run says how many there were.
 - 429: `PoliteHttp` keeps its retries; after them the job pauses, as today. A test fixes it.
 - Images: `maxwidth`, `maxheight` and `outputformat` from the slot, only on the request, never in `Candidate::url`, so the art store key does not change with the layout. The store then keys these by url plus size and format. The local original's CRC goes in `crc`; `CRCOK` means «same image» and the stored original is reused.
 
@@ -186,7 +192,7 @@ The existing order of Ajustes › Coincidencias also orders GameTDB languages, S
 ### 5.6 Hostile input
 
 - ZIP: exactly one `.xml` entry read, chosen by extension, at most 64 MiB packed, 300 MiB unpacked and a ratio of 100; the entry name is never used as a path.
-- XML: `quick-xml` streaming; a `DOCTYPE` other than a bare `<!DOCTYPE datafile>` without an internal subset stops the import; no entity beyond the five predefined and numeric ones; depth 16; 64 KiB per text; 200,000 games.
+- XML: `quick-xml` streaming; a `DOCTYPE` other than a bare `<!DOCTYPE datafile>` without an internal subset stops the import; no entity beyond the five predefined and numeric ones; depth 16; 64 KiB per text, comment, CDATA or tag; 200,000 games.
 - JSON: 4 MiB for Wikidata, 256 KiB for xdb and x360db.
 - Ids that go into a URL are validated by shape and percent-encoded. Hosts are in `ENDPOINTS`; redirects only inside the same host. HTTPS only: every source used answers over HTTPS.
 - Text from any source goes through `clean_text`. No `&str` is cut by byte offset.

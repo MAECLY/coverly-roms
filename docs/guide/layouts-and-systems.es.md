@@ -188,7 +188,7 @@ CPC, PICO-8, ScummVM y DOS.
   3D, traseras, lomos y discos de Wii, GameCube, Wii U, 3DS, DS y PS3. Pide una
   imagen cada 30 segundos, así que un relleno grande tarda horas.
 - **Imágenes de la eShop**: opcional. Icono, banner y capturas de los juegos de
-  Switch, con el catálogo de Switch activado.
+  Switch, con el catálogo de Switch y su opción «Iconos de Switch» activados.
 - **[Wikidata](https://www.wikidata.org/)**: opcional. No da imágenes: dice qué
   juego de SteamGridDB corresponde al ID que trae el tuyo.
 - **Los datos de identificación** vienen de
