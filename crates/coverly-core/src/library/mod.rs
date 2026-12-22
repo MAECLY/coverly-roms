@@ -18,6 +18,7 @@ pub mod collections;
 pub mod export;
 pub mod import;
 pub mod integrity;
+pub mod moves;
 pub mod pins;
 pub mod play;
 pub mod roots;
@@ -136,6 +137,9 @@ pub enum LibraryDbError {
     /// a cleanup or a write is refused (A.2 D36).
     #[error("{label} is not connected")]
     LocationOffline { label: String },
+    /// A location whose folder takes no files (storage spec S12).
+    #[error("{label} cannot be written to")]
+    LocationReadOnly { label: String },
     /// «Añadir ubicación» on a folder that holds an offline location's
     /// games (A.2 D37): update that location's path instead.
     #[error("that folder looks like location {label}")]

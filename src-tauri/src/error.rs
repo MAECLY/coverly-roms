@@ -173,6 +173,9 @@ pub enum IpcError {
     /// games: update its path instead (A.2 D37).
     #[error("that folder looks like location {label}")]
     LocationMatches { id: String, label: String },
+    /// A location whose folder takes no files.
+    #[error("{label} cannot be written to")]
+    LocationReadOnly { label: String },
     /// «Añadir ubicación» on a disk that has a location (storage spec
     /// S22): import the folder into it instead. `id` is empty while the
     /// library is being created.
@@ -416,6 +419,7 @@ impl From<coverly_core::library::LibraryDbError> for IpcError {
             },
             L::LocationOffline { label } => IpcError::LocationOffline { volume: label },
             L::LocationMatches { id, label } => IpcError::LocationMatches { id, label },
+            L::LocationReadOnly { label } => IpcError::LocationReadOnly { label },
             L::DiskHasLocation { id, label, path } => IpcError::DiskHasLocation {
                 id,
                 label,

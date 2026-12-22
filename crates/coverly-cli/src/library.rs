@@ -231,6 +231,7 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         | LibraryDbError::SourceInsideLibrary
         | LibraryDbError::LibraryInsideSource
         | LibraryDbError::LocationOnline { .. }
+        | LibraryDbError::LocationReadOnly { .. }
         | LibraryDbError::LocationMatches { .. }
         | LibraryDbError::DiskHasLocation { .. } => 2,
         LibraryDbError::RootMissing
@@ -245,6 +246,9 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         }
         LibraryDbError::LibraryInsideSource => {
             "the library is inside that folder; pick one that does not contain it".to_string()
+        }
+        LibraryDbError::LocationReadOnly { label } => {
+            format!("{label} cannot be written to; no game was moved")
         }
         LibraryDbError::LocationMatches { id, label } => format!(
             "that folder holds the games of location {label} ({id}); update its path with \
