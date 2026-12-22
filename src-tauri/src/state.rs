@@ -1915,9 +1915,13 @@ impl AppState {
             .collect();
         let systems = SystemDb::builtin();
         let scan = self.settings().scan_options();
+        // The columns the report shows (sources tanda 2 N18): the three
+        // every view knows and the types that are on.
+        let active = self.settings().art.media.clone();
         let report = |session: &Session| {
             let media: Vec<Media> = Media::ALL
                 .into_iter()
+                .filter(|m| m.is_legacy() || active.contains(m))
                 .filter(|m| session.profile.slot(*m).is_some())
                 .collect();
             build_report(&session.root, &session.profile, &systems, &scan, &media)

@@ -1,7 +1,7 @@
 import { useArtUrl } from '@/hooks/useArtUrl';
 import { switchTitleIdOf, useCatalogIconUrl } from '@/hooks/useCatalogIconUrl';
 import { useT } from '@/i18n/useT';
-import { LEGACY_MEDIA, type EntryView, type Media } from '@/ipc/types';
+import type { EntryView, Media } from '@/ipc/types';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { entryOffline } from '@/lib/locations';
@@ -73,12 +73,7 @@ export function ArtThumb({
       (offline && mark === 'unsupported')
         ? ''
         : (placeholder ??
-          t(
-            mark === 'missing' &&
-              (LEGACY_MEDIA as readonly Media[]).includes(media)
-              ? `art.none.${media}`
-              : 'art.mark.unsupported',
-          ))}
+          t(mark === 'missing' ? `art.none.${media}` : 'art.mark.unsupported'))}
     </div>
   );
 }

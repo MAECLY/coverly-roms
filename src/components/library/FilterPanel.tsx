@@ -15,9 +15,10 @@ import {
   RULE_ACHIEVEMENT_VALUES,
   RULE_INTEGRITY_VALUES,
 } from '@/ipc/collectionTypes';
-import { REGIONS, type LibraryView } from '@/ipc/types';
+import { REGIONS, type LibraryView, type Media } from '@/ipc/types';
 import {
   ART_FILTERS,
+  artFilterMedia,
   dayEnd,
   dayStart,
   toDateInput,
@@ -29,6 +30,8 @@ import { PLAY_STATUSES, VARIANTS } from '@/ipc/playerTypes';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { useTagsStore } from '@/stores/tagsStore';
 import { useFilterStore } from '@/stores/filterStore';
+
+import { useShownArt } from './useShownArt';
 import { multiLocation, viewOffline } from '@/lib/locations';
 import { Star, Unplug } from 'lucide-react';
 
@@ -139,16 +142,20 @@ function Option({
   );
 }
 
-/** Art filters for media this layout can store. */
-function artOptions(view: LibraryView): ArtFilter[] {
-  const needs: Partial<Record<ArtFilter, 'cover' | 'screenshot' | 'title'>> = {
-    'missing-cover': 'cover',
-    'missing-screenshot': 'screenshot',
-    'missing-title': 'title',
-  };
+/** Art filters for the types on that this layout can store, and the one in
+ * use even when its type is no longer one of them. */
+function artOptions(
+  view: LibraryView,
+  shown: readonly Media[],
+  current: ArtFilter,
+): ArtFilter[] {
   return ART_FILTERS.filter((a) => {
-    const media = needs[a];
-    return media === undefined || view.profile.media.includes(media);
+    const media = artFilterMedia(a);
+    return (
+      media === null ||
+      a === current ||
+      (shown.includes(media) && view.profile.media.includes(media))
+    );
   });
 }
 
@@ -160,6 +167,7 @@ export function FilterPanel({
   facets: Facets;
 }) {
   const offline = viewOffline(view);
+  const shownArt = useShownArt(view);
   const t = useT();
   const uid = useId();
   const locale = useContext(LocaleContext);
@@ -253,7 +261,7 @@ export function FilterPanel({
               onValueChange={(v) => setArt(v as ArtFilter)}
               className="gap-1.5"
             >
-              {artOptions(view).map((a) => (
+              {artOptions(view, shownArt, f.art).map((a) => (
                 <Option
                   key={a}
                   id={id('art', a)}

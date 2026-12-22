@@ -570,7 +570,18 @@
     "none": {
       "cover": "No cover",
       "screenshot": "No screenshot",
-      "title": "No title screen"
+      "title": "No title screen",
+      "cover-wide": "No wide cover",
+      "cover-square": "No square cover",
+      "background": "No background",
+      "logo": "No logo",
+      "icon": "No icon",
+      "marquee": "No arcade marquee",
+      "box-back": "No back cover",
+      "box-spine": "No spine",
+      "box-3d": "No 3D box",
+      "physical": "No cartridge or disc",
+      "bezel": "No bezel"
     },
     "style": {
       "alternate": "Alternate",
@@ -1203,6 +1214,17 @@
       "missing-cover": "Missing cover",
       "missing-screenshot": "Missing screenshot",
       "missing-title": "Missing title screen",
+      "missing-cover-wide": "Missing wide cover",
+      "missing-cover-square": "Missing square cover",
+      "missing-background": "Missing background",
+      "missing-logo": "Missing logo",
+      "missing-icon": "Missing icon",
+      "missing-marquee": "Missing arcade marquee",
+      "missing-box-back": "Missing back cover",
+      "missing-box-spine": "Missing spine",
+      "missing-box-3d": "Missing 3D box",
+      "missing-physical": "Missing cartridge or disc",
+      "missing-bezel": "Missing bezel",
       "complete": "Has all art"
     },
     "systems": "System",

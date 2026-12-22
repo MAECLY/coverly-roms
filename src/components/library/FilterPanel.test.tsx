@@ -2,6 +2,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { I18nProvider } from '@/i18n/I18nProvider';
+import { setBackend } from '@/ipc/backend';
+import { createMockBackend } from '@/ipc/mock/mockBackend';
+import { MEDIA, type Media } from '@/ipc/types';
+import { resetSettingsStore, useSettingsStore } from '@/stores/settingsStore';
 import { generateLibrary } from '@/ipc/mock/fixture';
 import { pcArcadeLibrary } from '@/ipc/mock/pcArcadeFixture';
 import { computeFacets, EMPTY_FILTERS } from '@/lib/filters';
@@ -54,6 +58,47 @@ describe('FilterPanel', () => {
     expect(container.querySelectorAll('[data-system-icon]')).toHaveLength(
       shown.length,
     );
+  });
+});
+
+describe('FilterPanel art types', () => {
+  afterEach(() => {
+    useFilterStore.getState().reset();
+    resetSettingsStore();
+  });
+  const show = async (media: Media[], active: Media[]) => {
+    const backend = createMockBackend({ delayMs: 0 });
+    setBackend(backend);
+    await backend.updateSettings({ art: { media: active } });
+    await act(() => useSettingsStore.getState().load());
+    render(
+      <I18nProvider locale="es">
+        <FilterPanel
+          view={{ ...view, profile: { ...view.profile, media } }}
+          facets={facets}
+        />
+      </I18nProvider>,
+    );
+  };
+
+  it('offers «Sin fondo» with backgrounds on and a layout that stores them', async () => {
+    await show([...MEDIA], ['cover', 'background']);
+    expect(screen.getByRole('radio', { name: /^Sin fondo/ })).toBeVisible();
+    expect(screen.queryByRole('radio', { name: /^Sin logo/ })).toBeNull();
+    expect(screen.queryByRole('radio', { name: /^Sin marco/ })).toBeNull();
+  });
+
+  it('does not on a layout with one image per game', async () => {
+    await show(['cover'], ['cover', 'background']);
+    expect(screen.queryByRole('radio', { name: /^Sin fondo/ })).toBeNull();
+    expect(screen.getByRole('radio', { name: /^Sin portada/ })).toBeVisible();
+    expect(screen.queryByRole('radio', { name: /^Sin captura/ })).toBeNull();
+  });
+
+  it('keeps the choice in use on screen after its type is turned off', async () => {
+    act(() => useFilterStore.getState().setArt('missing-logo'));
+    await show([...MEDIA], ['cover']);
+    expect(screen.getByRole('radio', { name: /^Sin logo/ })).toBeChecked();
   });
 });
 

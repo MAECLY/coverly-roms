@@ -570,7 +570,18 @@
     "none": {
       "cover": "Sin portada",
       "screenshot": "Sin captura",
-      "title": "Sin pantalla de título"
+      "title": "Sin pantalla de título",
+      "cover-wide": "Sin portada ancha",
+      "cover-square": "Sin portada cuadrada",
+      "background": "Sin fondo",
+      "logo": "Sin logo",
+      "icon": "Sin icono",
+      "marquee": "Sin marquesina",
+      "box-back": "Sin trasera",
+      "box-spine": "Sin lomo",
+      "box-3d": "Sin caja 3D",
+      "physical": "Sin cartucho ni disco",
+      "bezel": "Sin marco"
     },
     "style": {
       "alternate": "Alternativa",
@@ -1203,6 +1214,17 @@
       "missing-cover": "Sin portada",
       "missing-screenshot": "Sin captura",
       "missing-title": "Sin pantalla de título",
+      "missing-cover-wide": "Sin portada ancha",
+      "missing-cover-square": "Sin portada cuadrada",
+      "missing-background": "Sin fondo",
+      "missing-logo": "Sin logo",
+      "missing-icon": "Sin icono",
+      "missing-marquee": "Sin marquesina",
+      "missing-box-back": "Sin trasera",
+      "missing-box-spine": "Sin lomo",
+      "missing-box-3d": "Sin caja 3D",
+      "missing-physical": "Sin cartucho ni disco",
+      "missing-bezel": "Sin marco",
       "complete": "Con todo el arte"
     },
     "systems": "Sistema",

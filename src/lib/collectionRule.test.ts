@@ -3,7 +3,11 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { CollectionRule, RuleSubject } from '@/ipc/collectionTypes';
+import {
+  RULE_ART_VALUES,
+  type CollectionRule,
+  type RuleSubject,
+} from '@/ipc/collectionTypes';
 import { twoLocationView } from '@/test/twoLocations';
 
 import {
@@ -12,7 +16,7 @@ import {
   ruleProblem,
   subjectOf,
 } from './collectionRule';
-import { EMPTY_FILTERS } from './filters';
+import { ART_FILTERS, EMPTY_FILTERS } from './filters';
 
 interface Fixture {
   subjects: Record<string, RuleSubject>;
@@ -51,6 +55,10 @@ describe('collection rules (shared with Rust)', () => {
       expect(match, `${c.name}: match`).toEqual([...c.match].sort());
       expect(unknown, `${c.name}: unknown`).toEqual([...c.unknown].sort());
     }
+  });
+
+  it('takes a «Sin …» value for every type, as the filter does', () => {
+    expect(RULE_ART_VALUES).toEqual(ART_FILTERS.filter((a) => a !== 'all'));
   });
 
   it('refuses every invalid rule Rust refuses', () => {
