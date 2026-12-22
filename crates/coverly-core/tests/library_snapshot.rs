@@ -784,3 +784,48 @@ fn unchanged_file_keeps_crc_and_no_mark() {
         (Some("AAAAAAAA".into()), None)
     );
 }
+
+/// Found with real data: the warning about a cue that names a deleted track
+/// made its whole folder «not readable», so nothing in it was ever missing.
+#[test]
+fn a_deleted_track_is_marked_missing() {
+    let mut f = fx(1);
+    let dir = tempfile::TempDir::new().unwrap();
+    let ps = dir.path().join("PS");
+    std::fs::create_dir_all(&ps).unwrap();
+    std::fs::write(
+        ps.join("Game (USA).cue"),
+        "FILE \"Game (USA) (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n\
+         FILE \"Game (USA) (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    for n in ["Game (USA) (Track 1).bin", "Game (USA) (Track 2).bin"] {
+        std::fs::write(ps.join(n), n).unwrap();
+    }
+    std::fs::write(ps.join("Other (USA).iso"), "other").unwrap();
+    let systems = coverly_core::systems::SystemDb::builtin();
+    let layout = coverly_core::profiles::builtin_profiles()
+        .into_iter()
+        .find(|p| p.id == "coverly-library")
+        .unwrap();
+    let read = || snapshot::scan_root(dir.path(), &layout, &systems, &Default::default());
+    snapshot::sync(&mut f.db, &f.roots[0], &read(), 100).unwrap();
+    std::fs::remove_file(ps.join("Game (USA) (Track 2).bin")).unwrap();
+    std::fs::remove_file(ps.join("Other (USA).iso")).unwrap();
+    let scanned = read();
+    assert!(scanned.unread.is_empty(), "{:?}", scanned.unread);
+    snapshot::sync(&mut f.db, &f.roots[0], &scanned, 200).unwrap();
+    let mut stmt =
+        f.db.conn()
+            .prepare("SELECT rel_path FROM files WHERE missing_since IS NOT NULL ORDER BY rel_path")
+            .unwrap();
+    let missing: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .filter_map(Result::ok)
+        .collect();
+    assert_eq!(
+        missing,
+        ["PS/Game (USA) (Track 2).bin", "PS/Other (USA).iso"]
+    );
+}

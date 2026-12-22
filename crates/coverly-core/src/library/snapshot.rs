@@ -324,6 +324,7 @@ impl ScannedRoot {
         let mut unread: Vec<String> = scan
             .warnings
             .iter()
+            .filter(|w| !w.missing_reference)
             .filter(|w| w.path != roms_dir && w.path.starts_with(roms_dir))
             .map(|w| {
                 // A file it could not read protects its folder.
