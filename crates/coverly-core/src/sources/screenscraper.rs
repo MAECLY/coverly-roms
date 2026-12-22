@@ -130,31 +130,43 @@ pub fn media_types(media: Media, arcade: bool, bezel: BezelRatio) -> &'static [&
     }
 }
 
+/// ScreenScraper's region codes, which release dates also use.
+const REGION_CODES: &[(&str, Region)] = &[
+    ("wor", Region::World),
+    ("us", Region::Usa),
+    ("eu", Region::Europe),
+    ("jp", Region::Japan),
+    ("asi", Region::Asia),
+    ("au", Region::Australia),
+    ("br", Region::Brazil),
+    ("ca", Region::Canada),
+    ("cn", Region::China),
+    ("fr", Region::France),
+    ("de", Region::Germany),
+    ("it", Region::Italy),
+    ("kr", Region::Korea),
+    ("nl", Region::Netherlands),
+    ("ru", Region::Russia),
+    ("sp", Region::Spain),
+    ("se", Region::Sweden),
+    ("tw", Region::Taiwan),
+    ("uk", Region::UnitedKingdom),
+];
+
 /// A ScreenScraper region code as a Coverly region (`None` = unknown).
 pub fn ss_region(code: &str) -> Option<Region> {
-    use Region::*;
-    Some(match code {
-        "wor" => World,
-        "us" => Usa,
-        "eu" => Europe,
-        "jp" => Japan,
-        "asi" => Asia,
-        "au" => Australia,
-        "br" => Brazil,
-        "ca" => Canada,
-        "cn" => China,
-        "fr" => France,
-        "de" => Germany,
-        "it" => Italy,
-        "kr" => Korea,
-        "nl" => Netherlands,
-        "ru" => Russia,
-        "sp" => Spain,
-        "se" => Sweden,
-        "tw" => Taiwan,
-        "uk" => UnitedKingdom,
-        _ => return None,
-    })
+    REGION_CODES
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, r)| *r)
+}
+
+/// The code of a region, when it has one.
+pub fn region_code(region: Region) -> Option<&'static str> {
+    REGION_CODES
+        .iter()
+        .find(|(_, r)| *r == region)
+        .map(|(c, _)| *c)
 }
 
 fn enc(v: &str) -> String {
@@ -476,11 +488,13 @@ pub fn parse_sheet(v: &Value) -> Option<SsSheet> {
 }
 
 impl SsSheet {
-    /// The sheet rows (source `screenscraper`) and the ids it gives. Values
-    /// that do not fit their field are dropped.
+    /// The sheet rows (source `screenscraper`) and the ids it gives. The
+    /// name is the one of the first of `regions` that has one. Values that
+    /// do not fit their field are dropped.
     pub fn rows(
         &self,
         now: i64,
+        regions: &[String],
     ) -> (
         Vec<crate::metadata::FieldRow>,
         Vec<(crate::metadata::GameIdKind, String)>,
@@ -497,8 +511,10 @@ impl SsSheet {
                 }
             }
         };
-        let name = ["wor", "us", "eu"]
+        let name = regions
             .iter()
+            .map(String::as_str)
+            .chain(["wor", "us", "eu"])
             .find_map(|r| self.names.iter().find(|(nr, _)| nr == r))
             .or_else(|| self.names.first());
         push(

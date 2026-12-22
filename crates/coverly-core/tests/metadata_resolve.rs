@@ -367,6 +367,67 @@ mod resolution {
     }
 
     #[test]
+    fn sheet_uses_the_persons_region_order() {
+        use coverly_core::identify::names::Region;
+        use coverly_core::matching::{parse_region_order, region_codes};
+        use coverly_core::sources::screenscraper::parse_sheet;
+        let answer = serde_json::json!({
+            "id": "7",
+            "noms": [
+                { "region": "us", "text": "Test Game" },
+                { "region": "jp", "text": "Tesuto Gemu" },
+            ],
+            "dates": [
+                { "region": "us", "text": "2003-02-01" },
+                { "region": "eu", "text": "2003-05-01" },
+                { "region": "jp", "text": "2002-12-20" },
+            ],
+        });
+        let sheet = parse_sheet(&answer).unwrap();
+        let shown = |order: &str, rom: &[Region]| {
+            let regions = region_codes(&parse_region_order(order).unwrap(), rom);
+            let (rows, _) = sheet.rows(0, &regions);
+            let p = ResolvePrefs {
+                regions,
+                ..ResolvePrefs::default()
+            };
+            let out = resolve(&rows, &[], &p);
+            let of = |f| out.iter().find(|r| r.field == f).unwrap();
+            let Some(FieldValue::Text { text }) = &of(FieldId::Title).value else {
+                panic!("no title");
+            };
+            (text.clone(), of(FieldId::ReleaseDate).qualifier.clone())
+        };
+        let japan = ("Tesuto Gemu".to_string(), "jp".to_string());
+        let usa = ("Test Game".to_string(), "us".to_string());
+        assert_eq!(shown("jp,usa,eu", &[]), japan);
+        assert_eq!(shown("usa,eu,jp", &[]), usa);
+        // The game's own region goes first where the order says so.
+        assert_eq!(shown("rom,usa,eu,jp", &[Region::Japan]), japan);
+        assert_eq!(shown("usa,rom,jp", &[Region::Japan]), usa);
+        assert_eq!(shown("", &[]), usa, "no order: world, then USA");
+    }
+
+    #[test]
+    fn a_date_of_the_person_goes_first() {
+        let d = |s: &str| FieldValue::Date {
+            date: PartialDate::parse(s).unwrap(),
+        };
+        let rows = vec![
+            row(
+                FieldId::ReleaseDate,
+                "us",
+                SourceId::Screenscraper,
+                d("2003"),
+            ),
+            row(FieldId::ReleaseDate, "jp", SourceId::User, d("2002")),
+        ];
+        let out = resolve(&rows, &[], &prefs("es", &["us"]));
+        let first = out.iter().find(|f| f.field == FieldId::ReleaseDate);
+        assert_eq!(first.unwrap().qualifier, "jp");
+    }
+
+    #[test]
     fn every_field_is_listed_even_when_empty() {
         let out = resolve(&[], &[], &prefs("es", &[]));
         assert_eq!(out.len(), FieldId::ALL.len());

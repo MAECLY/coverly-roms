@@ -74,9 +74,9 @@ fn rank(field: FieldId, source: SourceId) -> usize {
 /// Resolves stored `rows` plus `live` rows (IGDB) into one entry per
 /// (field, qualifier) present, and one empty entry (qualifier `''`) per
 /// field that has no row at all. Ordered like [`FieldId::ALL`], then by
-/// qualifier.
-/// `_prefs` is reserved for per-region titles (not in tanda B).
-pub fn resolve(rows: &[FieldRow], live: &[FieldRow], _prefs: &ResolvePrefs) -> Vec<ResolvedField> {
+/// qualifier; release dates go in the person's region order, one they
+/// wrote themselves first.
+pub fn resolve(rows: &[FieldRow], live: &[FieldRow], prefs: &ResolvePrefs) -> Vec<ResolvedField> {
     let mut groups: BTreeMap<(FieldId, String), Vec<(&FieldRow, bool)>> = BTreeMap::new();
     for r in rows {
         groups
@@ -93,6 +93,7 @@ pub fn resolve(rows: &[FieldRow], live: &[FieldRow], _prefs: &ResolvePrefs) -> V
     let mut out = Vec::new();
     for field in FieldId::ALL {
         let mut any = false;
+        let first = out.len();
         for ((f, q), members) in groups.range_mut((field, String::new())..) {
             if *f != field {
                 break;
@@ -100,6 +101,10 @@ pub fn resolve(rows: &[FieldRow], live: &[FieldRow], _prefs: &ResolvePrefs) -> V
             any = true;
             members.sort_by_key(|(r, is_live)| (rank(field, r.source), *is_live));
             out.push(pick(field, q, members));
+        }
+        if field == FieldId::ReleaseDate {
+            out[first..]
+                .sort_by_key(|f: &ResolvedField| (!f.edited, release_rank(prefs, &f.qualifier)));
         }
         if !any {
             out.push(ResolvedField {
@@ -159,16 +164,22 @@ pub fn pick_description(resolved: &[ResolvedField], prefs: &ResolvePrefs) -> Opt
         .map(|s| s.to_string())
 }
 
-/// The release region the sheet shows first: the person's regions, then
-/// `wor`, `us`, `eu`, `jp`, then unknown, then any.
-pub fn pick_release(resolved: &[ResolvedField], prefs: &ResolvePrefs) -> Option<String> {
-    let regions = present(resolved, FieldId::ReleaseDate);
+/// Place of a release region: the person's regions, then `wor`, `us`,
+/// `eu`, `jp`, then unknown, then any.
+fn release_rank(prefs: &ResolvePrefs, region: &str) -> usize {
     prefs
         .regions
         .iter()
         .map(String::as_str)
         .chain(["wor", "us", "eu", "jp", ""])
-        .find_map(|want| regions.iter().find(|r| **r == want))
-        .or_else(|| regions.first())
-        .map(|s| s.to_string())
+        .position(|r| r == region)
+        .unwrap_or(usize::MAX)
+}
+
+/// The release region the sheet shows first.
+pub fn pick_release(resolved: &[ResolvedField], prefs: &ResolvePrefs) -> Option<String> {
+    present(resolved, FieldId::ReleaseDate)
+        .into_iter()
+        .min_by_key(|r| release_rank(prefs, r))
+        .map(str::to_string)
 }

@@ -51,6 +51,11 @@ pub struct GameKeys {
     /// The title parsed from the file name.
     pub file_title: String,
     pub regions: Vec<Region>,
+    /// The person's region order as codes ([`region_codes`]), for the one
+    /// name a source gives per region.
+    ///
+    /// [`region_codes`]: crate::matching::region_codes
+    pub region_order: Vec<String>,
     /// Ids already known, one per kind, the person's own first (see
     /// [`known_ids`]).
     pub known_ids: Vec<(GameIdKind, String)>,
@@ -469,7 +474,7 @@ fn screenscraper(
                 .filter_map(|v| Variant::parse(v))
                 .collect();
             g.variants.push((VariantSource::Screenscraper, flags));
-            let (rows, ids) = sheet.rows(now);
+            let (rows, ids) = sheet.rows(now, &keys.region_order);
             g.put(SourceId::Screenscraper, rows);
             g.ext_ids.push((SourceId::Screenscraper, ids));
         }

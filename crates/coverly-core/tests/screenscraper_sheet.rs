@@ -85,7 +85,7 @@ fn sheet_fields_are_read() {
     let v: serde_json::Value = serde_json::from_str(&fixture("jeu_infos_sheet.json")).unwrap();
     let sheet = parse_sheet(&v["response"]["jeu"]).unwrap();
     assert_eq!(sheet.game_id, "3");
-    let (rows, ids) = sheet.rows(5);
+    let (rows, ids) = sheet.rows(5, &[]);
     assert!(rows.iter().all(|r| r.source == SourceId::Screenscraper));
     assert_eq!(ids, vec![(GameIdKind::Screenscraper, "3".to_string())]);
     assert!(
@@ -193,7 +193,7 @@ fn hostile_sheet_is_bounded() {
         sheet.classifications,
         vec![("esrb".to_string(), "T".to_string())]
     );
-    let (rows, _) = sheet.rows(1);
+    let (rows, _) = sheet.rows(1, &[]);
     assert!(value(&rows, FieldId::Players, "").is_none());
     // A non-digit id refuses the whole answer.
     let mut bad = jeu.clone();

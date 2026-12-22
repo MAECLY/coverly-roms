@@ -16,12 +16,13 @@ use coverly_core::catalog::{TitleNames, CATALOG_FILE};
 use coverly_core::dedupe::art::OfflineHttp;
 use coverly_core::identify::dat::DatStore;
 use coverly_core::identify::hash::HashOutcome;
-use coverly_core::identify::names::parse_name;
+use coverly_core::identify::names::{parse_name, Region};
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::identify::{Identifier, IdentifyOptions};
 use coverly_core::library::art_origins::{origin_of_file, ArtOrigin, FileOrigin};
 use coverly_core::library::art_store::{self, ArtStoreError, KeptArt};
 use coverly_core::library::LibraryDb;
+use coverly_core::matching::region_codes;
 use coverly_core::metadata::gametdb_store::{list_net, GametdbLists, GametdbStore, GAMETDB_FILE};
 use coverly_core::metadata::gather::{
     gather_offline, gather_online, store_gathered, GameKeys, GatherEnv, Gathered,
@@ -330,8 +331,21 @@ impl AppState {
         Overrides::read(&self.fill_config().overrides_dir.join(OVERRIDES_FILE))
     }
 
-    fn sheet_prefs(&self) -> ResolvePrefs {
-        ResolvePrefs::default()
+    /// What the person prefers for a game whose file names `rom` regions:
+    /// their region order (Ajustes › Coincidencias).
+    fn sheet_prefs(&self, rom: &[Region]) -> ResolvePrefs {
+        let settings = self.fill_config().settings.fill_settings();
+        ResolvePrefs {
+            regions: region_codes(&settings.regions, rom),
+            ..ResolvePrefs::default()
+        }
+    }
+
+    /// [`Self::sheet_prefs`] of the game at `rel_path`.
+    fn sheet_prefs_at(&self, rel_path: &str) -> ResolvePrefs {
+        let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
+        let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+        self.sheet_prefs(&parse_name(stem, false).regions)
     }
 
     /// The keys of a live entry (offline identification).
@@ -343,7 +357,7 @@ impl AppState {
         known: Vec<(GameIdKind, String)>,
     ) -> GameKeys {
         let cfg = self.fill_config();
-        game_keys(
+        let mut keys = game_keys(
             session,
             local,
             &SystemDb::builtin(),
@@ -351,7 +365,9 @@ impl AppState {
             &self.sheet_overrides(),
             &cfg.endpoints.database,
             known,
-        )
+        );
+        keys.region_order = self.sheet_prefs(&keys.regions).regions;
+        keys
     }
 
     /// The local Switch catalogue when it is on and already downloaded.
@@ -404,7 +420,7 @@ impl AppState {
     ) -> Result<GameSheetView, IpcError> {
         let open = self.open_library(generation)?;
         let r = game_ref(&open, id)?;
-        let prefs = self.sheet_prefs();
+        let prefs = self.sheet_prefs_at(&r.rel_path);
         let systems = SystemDb::builtin();
         let found = self.game_row(&r)?;
         let Some((mut db, game)) = found else {
@@ -609,7 +625,7 @@ impl AppState {
                 WikidataConfig {
                     api: cfg.endpoints.wikidata.clone(),
                     sparql: cfg.endpoints.wikidata_sparql.clone(),
-                    ui_lang: self.sheet_prefs().ui_lang,
+                    ui_lang: self.catalog_locale(&cfg.settings).to_string(),
                     ..WikidataConfig::default()
                 },
             )
@@ -632,7 +648,7 @@ impl AppState {
         let now = now_unix();
         let g = gather_online(&keys, &env, now);
         store_gathered(&mut db, &game.id, &g, now, true)?;
-        let data = sheet_data(&db, &game.id, &g.live, &self.sheet_prefs())?;
+        let data = sheet_data(&db, &game.id, &g.live, &self.sheet_prefs(&keys.regions))?;
         let mut view = GameSheetView::of(request, Some(game.id), data);
         view.serial = keys.serials.first().cloned();
         view.title_id = keys.title_id.or(game.title_id);

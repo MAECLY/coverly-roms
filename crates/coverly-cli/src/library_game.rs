@@ -16,6 +16,7 @@ use coverly_core::identify::dat::DATABASE_BASE;
 use coverly_core::identify::hash::{hash_rom, HashOutcome};
 use coverly_core::identify::names::parse_name;
 use coverly_core::library::{LibraryDb, RootState, RootStatus};
+use coverly_core::matching::region_codes;
 use coverly_core::metadata::gametdb_store::{list_net, GametdbLists, GametdbStore, GAMETDB_FILE};
 use coverly_core::metadata::gather::{
     gather_offline, gather_online, store_gathered, GameKeys, GatherEnv,
@@ -394,7 +395,7 @@ fn sheet_json(game: &GameRow, root: &RootStatus, data: &SheetData) -> serde_json
 
 fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
     let (db, game, root) = open_game(dir, &args.select)?;
-    let data = sheet_data(&db, &game.id, &[], &ResolvePrefs::default())
+    let data = sheet_data(&db, &game.id, &[], &sheet_prefs(&game))
         .map_err(super::library::library_failure)?;
     let offset = local_offset_secs().unwrap_or(0);
     if args.json {
@@ -766,7 +767,7 @@ fn edit(dir: &Path, args: &EditArgs) -> Result<(), Failure> {
         db.set_user_field(&game.id, field, &args.qualifier, value, now)
             .map_err(super::library::library_failure)?;
     }
-    let data = sheet_data(&db, &game.id, &[], &ResolvePrefs::default())
+    let data = sheet_data(&db, &game.id, &[], &sheet_prefs(&game))
         .map_err(super::library::library_failure)?;
     print_stdout(&render(&game, &root, &data))
 }
@@ -774,7 +775,7 @@ fn edit(dir: &Path, args: &EditArgs) -> Result<(), Failure> {
 fn ids(dir: &Path, args: &IdsArgs) -> Result<(), Failure> {
     let (mut db, game, root) = open_game(dir, &args.select)?;
     if args.set.is_empty() && args.revert.is_empty() {
-        let data = sheet_data(&db, &game.id, &[], &ResolvePrefs::default())
+        let data = sheet_data(&db, &game.id, &[], &sheet_prefs(&game))
             .map_err(super::library::library_failure)?;
         return print_stdout(&render(&game, &root, &data));
     }
@@ -806,9 +807,23 @@ fn ids(dir: &Path, args: &IdsArgs) -> Result<(), Failure> {
         db.revert_user_ext_id(&game.id, kind(raw)?)
             .map_err(super::library::library_failure)?;
     }
-    let data = sheet_data(&db, &game.id, &[], &ResolvePrefs::default())
+    let data = sheet_data(&db, &game.id, &[], &sheet_prefs(&game))
         .map_err(super::library::library_failure)?;
     print_stdout(&render(&game, &root, &data))
+}
+
+/// What the person prefers for `game`: the region order of the settings.
+fn sheet_prefs(game: &GameRow) -> ResolvePrefs {
+    let name = game.rel_path.rsplit('/').next().unwrap_or(&game.rel_path);
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    let order = crate::settings::load_cli_settings()
+        .settings
+        .fill_settings()
+        .regions;
+    ResolvePrefs {
+        regions: region_codes(&order, &parse_name(stem, false).regions),
+        ..ResolvePrefs::default()
+    }
 }
 
 /// The keys of a game from its file (header serial, CRC) and its row.
@@ -830,6 +845,7 @@ fn keys_of(game: &GameRow, root: &RootStatus, known: Vec<(GameIdKind, String)>) 
         regions: parsed.regions,
         title_id: game.title_id.clone(),
         known_ids: known,
+        region_order: sheet_prefs(game).regions,
         ..GameKeys::default()
     };
     let Some(base) = root.path.as_deref() else {
@@ -996,7 +1012,7 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
     };
     store_gathered(&mut db, &game.id, &gathered, now, !args.offline)
         .map_err(super::library::library_failure)?;
-    let data = sheet_data(&db, &game.id, &gathered.live, &ResolvePrefs::default())
+    let data = sheet_data(&db, &game.id, &gathered.live, &sheet_prefs(&game))
         .map_err(super::library::library_failure)?;
     print_stdout(&render(&game, &root, &data))
 }
