@@ -13,7 +13,7 @@
 //! the job's fingerprint, or, for an intent never completed, when their
 //! size and a full CRC-32 re-read equal what the archive lists.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -23,10 +23,11 @@ use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, mtime_ns, same_entry, stream_copy,
 };
 use super::trash::TrashBackend;
+use super::undo_log::UndoLog;
 use super::{
     absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_job_temp, map_io,
-    remove_apple_doubles, rename_noclobber, CopyStage, Fingerprint, Line, Op, UndoReport, Via,
-    WriteError,
+    name_key, remove_apple_doubles, rename_noclobber, CopyStage, Fingerprint, Line, Op, UndoReport,
+    Via, WriteError,
 };
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
@@ -59,6 +60,10 @@ pub(super) struct Ctx<'a> {
     /// Extraction temps whose intent is settled by a later line (a
     /// completion or a rollback), so the intent itself decides nothing.
     pub settled_temps: HashSet<String>,
+    /// Items no file of which goes back ([`items_that_stay`]).
+    pub staying: HashSet<usize>,
+    /// What goes back, for the library (imports and moves only).
+    pub log: Option<UndoLog>,
 }
 
 /// Whether `op` is one of the organise ops this module undoes.
@@ -106,6 +111,9 @@ pub(super) fn undo_entry(
         Op::Moved { from, via } => {
             let target = within_either(ctx, &target)?;
             let from = source_path(ctx.source_root, &from)?;
+            if item.is_some_and(|i| ctx.staying.contains(&i)) {
+                return keep_moved(ctx, &target, &from, fp, report);
+            }
             match fp {
                 Some(fp) => undo_move(ctx, &target, &from, via, &fp, report),
                 None => undo_intent(ctx, &target, &from, true, report),
@@ -114,7 +122,7 @@ pub(super) fn undo_entry(
         Op::DirMoved { from } => {
             let target = within_either(ctx, &target)?;
             let from = source_path(ctx.source_root, &from)?;
-            undo_dir_move(&target, &from, fp, report)
+            undo_dir_move(ctx, &target, &from, fp, report)
         }
         Op::Copied { from } => {
             let target = within_either(ctx, &target)?;
@@ -191,6 +199,117 @@ pub(super) fn undo_entry(
         // Brought back before any entry is undone (`restore_archives`).
         Op::ArchiveTrash { .. } | Op::ArchiveTrashed { .. } | Op::ArchiveKept { .. } => Ok(()),
     }
+}
+
+/// Pictures, videos and texts that go with a game: one in the old place
+/// is no reason for the game to stay away.
+fn is_art(path: &Path) -> bool {
+    const ART: [&str; 14] = [
+        "png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "mp4", "mkv", "avi", "webm", "pdf",
+        "xml", "txt",
+    ];
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ART.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// The items of a library import or move that stay whole where the job put
+/// them: the old place of one of their files is taken by another file, and
+/// half a disc, or a game away from its save, is no game at either place.
+/// Reads names, and whole files only to know a copy from its source.
+pub(super) fn items_that_stay(
+    ctx: &Ctx<'_>,
+    entries: &[Line],
+) -> Result<HashSet<usize>, WriteError> {
+    // The last line of a target says what it is.
+    let mut last: HashMap<&Path, Option<(usize, &Path, Via, &Fingerprint)>> = HashMap::new();
+    for line in entries {
+        let Line::Entry {
+            target,
+            op,
+            fp,
+            item,
+            ..
+        } = line
+        else {
+            continue;
+        };
+        match (op, fp, item) {
+            (Op::Moved { from, via }, Some(fp), Some(item)) => {
+                last.insert(target, Some((*item, from, *via, fp)));
+            }
+            (Op::Moved { .. } | Op::Copied { .. }, ..) => {
+                last.insert(target, None);
+            }
+            _ => {}
+        }
+    }
+    let mut out = HashSet::new();
+    let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+    for (target, moved) in last {
+        let Some((item, from, via, fp)) = moved else {
+            continue;
+        };
+        if out.contains(&item) || is_art(from) {
+            continue;
+        }
+        let from = source_path(ctx.source_root, from)?;
+        let (Some(dir), Some(name)) = (from.parent(), from.file_name()) else {
+            continue;
+        };
+        // Each folder is listed once, however many games were in it.
+        let there = names.entry(dir.to_path_buf()).or_insert_with(|| {
+            fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| name_key(&e.file_name().to_string_lossy()))
+                .collect()
+        });
+        if !there.contains(&name_key(&name.to_string_lossy())) {
+            continue;
+        }
+        let Some(occupant) = occupant(&from)? else {
+            continue;
+        };
+        let target = within_either(ctx, target)?;
+        if file_matches_fp(&target, fp) && !is_spare_copy(&occupant, &from, &target, via)? {
+            out.insert(item);
+        }
+    }
+    Ok(out)
+}
+
+/// A file of an item that stays whole: it is said to, and nothing moves.
+fn keep_moved(
+    ctx: &mut Ctx<'_>,
+    target: &Path,
+    from: &Path,
+    fp: Option<Fingerprint>,
+    report: &mut UndoReport,
+) -> Result<(), WriteError> {
+    let (Some(fp), Some(meta)) = (fp, target_meta(ctx, target)?) else {
+        return Ok(());
+    };
+    if meta.file_type().is_file() && matches_fp(target, &meta, &fp)? {
+        return stays(ctx, report, target, from);
+    }
+    if !report.skipped_modified.iter().any(|p| p == target) {
+        report.skipped_modified.push(target.to_path_buf());
+    }
+    Ok(())
+}
+
+/// `target` stays because its old place is taken: in the report, and for
+/// the library.
+fn stays(
+    ctx: &mut Ctx<'_>,
+    report: &mut UndoReport,
+    target: &Path,
+    from: &Path,
+) -> Result<(), WriteError> {
+    occupied(report, target);
+    ctx.log.as_mut().map_or(Ok(()), |log| log.kept(from))
 }
 
 /// `target` inside the job's root, inside its source root (a pile copy the
@@ -557,20 +676,35 @@ fn undo_move(
         // bytes is another file (a kept duplicate on a case-sensitive
         // volume), never the source: the target is then the only copy of
         // that file and stays.
-        if via == Via::Copy && is_from_itself(&occupant, from) && same_bytes(&occupant, target)? {
-            delete_ours(target)?;
-            report.restored.push(from.to_path_buf());
-        } else {
-            occupied(report, target);
+        if !is_spare_copy(&occupant, from, target, via)? {
+            return stays(ctx, report, target, from);
         }
+        if let Some(log) = &mut ctx.log {
+            log.returned(from, true)?;
+        }
+        delete_ours(target)?;
+        report.restored.push(from.to_path_buf());
         return Ok(());
     }
-    if put_back(ctx, target, from)? {
-        report.restored.push(from.to_path_buf());
-    } else {
-        occupied(report, target);
+    if let Some(log) = &mut ctx.log {
+        log.moving(target, from)?;
     }
+    if !put_back(ctx, target, from)? {
+        return stays(ctx, report, target, from);
+    }
+    report.restored.push(from.to_path_buf());
     Ok(())
+}
+
+/// Whether `target` is a copy whose source is still at `from`: a move
+/// across volumes that stopped before it deleted it.
+fn is_spare_copy(
+    occupant: &Path,
+    from: &Path,
+    target: &Path,
+    via: Via,
+) -> Result<bool, WriteError> {
+    Ok(via == Via::Copy && is_from_itself(occupant, from) && same_bytes(occupant, target)?)
 }
 
 /// A folder the job removed while empty: created again (empty) when
@@ -603,6 +737,7 @@ fn undo_dir_removed(target: &Path, report: &mut UndoReport) -> Result<(), WriteE
 /// folder, was never moved (a stop between the journal line and the
 /// rename) or is gone already.
 fn undo_dir_move(
+    ctx: &mut Ctx<'_>,
     target: &Path,
     from: &Path,
     fp: Option<Fingerprint>,
@@ -613,6 +748,9 @@ fn undo_dir_move(
         return Ok(());
     }
     if occupant(from)?.is_some() {
+        if ctx.log.is_some() && fp.is_some_and(|fp| dir_matches_fp(target, &fp)) {
+            return stays(ctx, report, target, from);
+        }
         occupied(report, target);
         return Ok(());
     }
@@ -624,15 +762,15 @@ fn undo_dir_move(
         .parent()
         .ok_or_else(|| WriteError::OutsideRoot(from.to_path_buf()))?;
     remove_apple_doubles(&create_dirs(parent)?);
+    if let Some(log) = &mut ctx.log {
+        log.moving(target, from)?;
+    }
     match rename_dir_noclobber(target, from) {
         Ok(()) => {
             report.restored.push(from.to_path_buf());
             Ok(())
         }
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-            occupied(report, target);
-            Ok(())
-        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => stays(ctx, report, target, from),
         Err(e) => Err(map_io(e, target)),
     }
 }
@@ -659,6 +797,9 @@ fn put_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Write
                 Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
                 Err(e) => return Err(e),
             }
+            if let Some(log) = &mut ctx.log {
+                log.returned(from, false)?;
+            }
             delete_ours(target)?;
             Ok(true)
         }
@@ -670,7 +811,7 @@ fn put_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Write
 /// after the copy finished leaves a target equal to the source, which is
 /// the job's copy. Anything else at the target is not the job's.
 fn undo_intent(
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     target: &Path,
     from: &Path,
     moved: bool,
@@ -692,6 +833,9 @@ fn undo_intent(
         return Ok(());
     }
     if same_bytes(&occupant, target)? {
+        if let Some(log) = ctx.log.as_mut().filter(|_| moved) {
+            log.returned(from, true)?;
+        }
         delete_ours(target)?;
         if moved {
             report.restored.push(from.to_path_buf());

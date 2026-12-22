@@ -10,7 +10,8 @@
 //! sidecars of the paths it created (never one that was already there).
 //!
 //! Layout in the app data dir: journals `jobs/<job>.jsonl` (renamed
-//! `<job>.undone.jsonl` after undo) and backups
+//! `<job>.undone.jsonl` after undo), what an undo of a library move put
+//! back (`jobs/<job>.returned.jsonl`) and backups
 //! `backups/<job>/<path relative to the library root>`.
 
 use std::collections::{HashMap, HashSet};
@@ -30,6 +31,7 @@ use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 mod noclobber;
 mod transfer;
 pub mod trash;
+mod undo_log;
 mod undo_organize;
 use noclobber::is_cross_device;
 pub(crate) use noclobber::rename_noclobber_indexed;
@@ -41,6 +43,7 @@ pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
 pub use transfer::set_copy_fault;
 pub(crate) use transfer::{is_junk_name, mtime_ns, same_entry};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
+pub(crate) use undo_log::{half_undone_jobs, Back, MoveTrace};
 pub(crate) use undo_organize::file_matches_fp;
 pub(crate) use undo_organize::same_mtime;
 
@@ -1884,6 +1887,33 @@ fn absolute_from(source_root: &Path, from: PathBuf) -> PathBuf {
 /// undone), in order.
 pub fn job_transfers(data_dir: &Path, job: &str) -> Result<Vec<TransferRecord>, WriteError> {
     let (source_root, entries) = job_entries(data_dir, job)?;
+    Ok(transfers(&source_root, entries))
+}
+
+/// What the journal of `job`, undone or not, and its undos say about the
+/// files of a move; `None` when there is no journal to read.
+pub(crate) fn move_trace(data_dir: &Path, job: &str) -> Option<MoveTrace> {
+    let journal = journals(data_dir)
+        .ok()?
+        .into_iter()
+        .find(|j| j.job == job)?;
+    let (header, entries, _) = parse(&journal.path).ok()?;
+    let Line::Header {
+        root, source_root, ..
+    } = header
+    else {
+        return None;
+    };
+    let source_root = source_root.unwrap_or(root);
+    let back = undo_log::outcomes(data_dir, job, &entries);
+    Some(MoveTrace::new(
+        &source_root,
+        transfers(&source_root, entries),
+        back,
+    ))
+}
+
+fn transfers(source_root: &Path, entries: Vec<Line>) -> Vec<TransferRecord> {
     let mut out: Vec<TransferRecord> = Vec::new();
     for line in entries {
         let Line::Entry {
@@ -1933,7 +1963,7 @@ pub fn job_transfers(data_dir: &Path, job: &str) -> Result<Vec<TransferRecord>, 
         };
         out.push(TransferRecord {
             item,
-            from: absolute_from(&source_root, from),
+            from: absolute_from(source_root, from),
             target,
             copied,
             finished: fp.is_some(),
@@ -1941,7 +1971,7 @@ pub fn job_transfers(data_dir: &Path, job: &str) -> Result<Vec<TransferRecord>, 
             extracted,
         });
     }
-    Ok(out)
+    out
 }
 
 /// The archive steps journaled by job `job` (not undone), in order.
@@ -2098,6 +2128,7 @@ fn undo_journal(
         extra_roots,
         overrides_dir,
         kind,
+        import,
         ..
     } = header
     else {
@@ -2157,7 +2188,19 @@ fn undo_journal(
         lost_archives: Default::default(),
         lost_items: Default::default(),
         settled_temps: Default::default(),
+        staying: Default::default(),
+        log: None,
     };
+    // The library follows what goes back file by file, and a game of it is
+    // never split between two places.
+    if import.is_some() && organise(|op| matches!(op, Op::Moved { .. } | Op::DirMoved { .. })) {
+        ctx.staying = undo_organize::items_that_stay(&ctx, &entries)?;
+        ctx.log = Some(undo_log::UndoLog::begin(
+            data_dir,
+            &journal.job,
+            entries.len(),
+        )?);
+    }
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
     undo_organize::restore_archives(&mut ctx, &entries, trash, &mut report)?;
@@ -2262,6 +2305,9 @@ fn undo_journal(
         kind == JobKind::Structure,
         &mut report,
     );
+    if let Some(log) = &mut ctx.log {
+        log.done()?;
+    }
     let undone = journal
         .path
         .with_file_name(format!("{}.undone.jsonl", journal.job));
@@ -2480,6 +2526,9 @@ pub fn prune_jobs_at(
             .join("jobs")
             .join(format!("{}.plan.json", journal.job));
         remove_if_present(&plan, |p| fs::remove_file(p))?;
+        remove_if_present(&undo_log::log_path(data_dir, &journal.job), |p| {
+            fs::remove_file(p)
+        })?;
         remove_if_present(&data_dir.join("backups").join(&journal.job), |p| {
             fs::remove_dir_all(p)
         })?;

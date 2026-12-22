@@ -28,7 +28,7 @@ use crate::organize::{
 use crate::profiles::{fit_to_root, Profile};
 use crate::systems::SystemDb;
 use crate::volumes::VolumeResolver;
-use crate::write::{mtime_ns, name_key, same_volume};
+use crate::write::{mtime_ns, name_key, same_volume, Back, MoveTrace};
 
 /// The first size a FAT32 file cannot have.
 const FAT32_LIMIT: u64 = 1 << 32;
@@ -1022,6 +1022,10 @@ pub struct SettledGame {
 pub struct Settled {
     /// Rows that changed location (back, too).
     pub moved: Vec<SettledGame>,
+    /// Games of the same moves whose row was already where they are: an
+    /// earlier run moved it and stopped before the move was settled, so
+    /// what the caller does for `moved` may not have been done for them.
+    pub placed: Vec<SettledGame>,
     /// Games whose two locations are not both connected.
     pub waiting: usize,
 }
@@ -1074,6 +1078,7 @@ struct Pending {
     status: super::import::ImportStatus,
     job: Option<String>,
     started_at: i64,
+    undone_at: Option<i64>,
     from_root: String,
     to_root: String,
     game: String,
@@ -1100,27 +1105,20 @@ fn is_there(path: &Path) -> bool {
     }
 }
 
-/// The items of job `job` whose every journal line is finished; empty for
-/// a job that was undone or whose journal is gone.
-fn finished_items(data_dir: &Path, job: &str) -> HashSet<usize> {
-    let Ok(records) = crate::write::job_transfers(data_dir, job) else {
-        return HashSet::new();
-    };
-    let mut last: HashMap<(usize, PathBuf), bool> = HashMap::new();
-    for r in records {
-        if let Some(item) = r.item {
-            last.insert((item, r.target), r.finished);
-        }
-    }
-    let half: HashSet<usize> = last
-        .iter()
-        .filter(|(_, done)| !**done)
-        .map(|((item, _), _)| *item)
-        .collect();
-    last.into_keys()
-        .map(|(item, _)| item)
-        .filter(|item| !half.contains(item))
-        .collect()
+/// What makes a row at the place a game comes to its own.
+struct Arrival<'t> {
+    /// A row first seen since then is of the game, read by a scan before
+    /// its own row followed.
+    since: i64,
+    /// The file there was never away: it equals the copy byte for byte.
+    same: bool,
+    /// An undo put files back here: only those it says are the game's.
+    /// `None`: the move made every file there.
+    undo: Option<&'t MoveTrace>,
+    started_at: i64,
+    now: i64,
+    /// The disk is not connected.
+    away: bool,
 }
 
 /// A row of `files`, as a move needs it.
@@ -1224,7 +1222,8 @@ impl LibraryDb {
     fn unsettled(&self) -> Result<Vec<Pending>, LibraryDbError> {
         let mut stmt = self.conn.prepare(
             "SELECT i.id, i.status, i.job_id, i.started_at, i.from_root, i.root_id,
-                    g.game_id, g.item, g.from_rel, g.to_rel, g.unit_from, g.unit_to, g.size
+                    g.game_id, g.item, g.from_rel, g.to_rel, g.unit_from, g.unit_to, g.size,
+                    i.undone_at
              FROM imports i JOIN import_games g ON g.import_id = i.id
              WHERE i.settled = 0 AND i.from_root IS NOT NULL AND i.root_id IS NOT NULL
              ORDER BY i.started_at, i.rowid, g.item, g.game_id",
@@ -1245,6 +1244,7 @@ impl LibraryDb {
                     unit_from: r.get(10)?,
                     unit_to: r.get(11)?,
                     size: r.get::<_, i64>(12)?.max(0) as u64,
+                    undone_at: r.get(13)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1262,20 +1262,21 @@ impl LibraryDb {
 
     /// Points game `game` and its files at `to` (they were at `from`), in
     /// one transaction: every other row about the game is keyed by its id
-    /// and stays as it is. With `away` the disk of `to` is not connected:
-    /// its files are taken as they were, and the ones a scan of `from`
-    /// missed since the move began are not missing.
+    /// and stays as it is. With `away` its files are taken as they were, and
+    /// the ones a scan of `from` missed since the move began are not
+    /// missing. A file another game has there is never taken from it: it
+    /// stays its own, or is put aside when it is no longer there.
     fn repoint(
         &mut self,
         game: &str,
         from: &Side,
         to: &Side,
-        (started_at, now): (i64, i64),
-        away: bool,
+        how: &Arrival<'_>,
     ) -> Result<(), LibraryDbError> {
+        let (away, now) = (how.away, how.now);
         let rename = Rename::between(&from.unit, &to.unit);
         let tx = self.conn.savepoint()?;
-        clear_place(&tx, game, to, started_at, now)?;
+        clear_place(&tx, game, to, how)?;
         tx.execute(
             "UPDATE games SET root_id = ?2, rel_path = ?3, missing_since = NULL, last_seen_at = ?4
              WHERE id = ?1",
@@ -1289,6 +1290,31 @@ impl LibraryDb {
             } else {
                 rename.apply(&row.rel)
             };
+            let other: Option<(i64, String, i64)> = tx
+                .query_row(
+                    "SELECT f.id, g.id, g.first_seen_at FROM files f JOIN games g ON g.id = f.game_id
+                     WHERE f.root_id = ?1 AND f.rel_path = ?2 AND g.id <> ?3",
+                    params![to.root, rel, game],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            if let Some((file, owner, first_seen)) = other {
+                let came = how
+                    .undo
+                    .is_none_or(|t| matches!(t.file(&rel), Some(Back::Returned { .. })));
+                if !came {
+                    continue;
+                }
+                if first_seen >= how.since {
+                    tx.execute("DELETE FROM files WHERE id = ?1", [file])?;
+                } else {
+                    tx.execute(
+                        "UPDATE files SET rel_path = ?2, missing_since = COALESCE(missing_since, ?3)
+                         WHERE id = ?1",
+                        params![file, format!("{PARKED}/{owner}/{rel}"), now],
+                    )?;
+                }
+            }
             let meta = (!away)
                 .then(|| fs::symlink_metadata(join(&to.path, &rel)).ok())
                 .flatten()
@@ -1317,7 +1343,7 @@ impl LibraryDb {
                     meta.as_ref().and_then(super::sizes::link_key),
                     meta.is_some(),
                     away,
-                    started_at
+                    how.started_at
                 ],
             )?;
             places.insert(row.rel.clone(), (row, rel, size, mtime));
@@ -1377,6 +1403,15 @@ impl LibraryDb {
         Ok(())
     }
 
+    /// Moves whose undo began and did not end (a crash in the middle of a
+    /// journal) are looked at again: some of their games may be back.
+    fn note_half_undone_moves(&mut self, data_dir: &Path) -> Result<(), LibraryDbError> {
+        for job in crate::write::half_undone_jobs(data_dir) {
+            self.unsettle_move(&job)?;
+        }
+        Ok(())
+    }
+
     /// The files of the move that job `job` is may be anywhere now (its
     /// undo stopped halfway): the next [`settle_moved_games`] looks.
     pub fn unsettle_move(&mut self, job: &str) -> Result<(), LibraryDbError> {
@@ -1402,16 +1437,18 @@ const KEPT_WITH_A_GAME: [&str; 9] = [
     "art_assets",
 ];
 
-/// Makes room for a game at `to`: a row first seen after its move began is
-/// the same game, read early by a scan, and what was said about it since
-/// stays with the game (its own data wins); an older one is a game that is
-/// missing, which is parked aside and keeps its data (S18).
+/// Where the row of a game that lost its place to another one goes.
+const PARKED: &str = ".coverly-replaced";
+
+/// Makes room for a game at `to`: a row first seen since it came is the
+/// same game, read early by a scan, and what was said about it since stays
+/// with the game (its own data wins); an older one is another game, no
+/// longer there, which is parked aside and keeps its data (S18).
 fn clear_place(
     tx: &rusqlite::Connection,
     game: &str,
     to: &Side,
-    started_at: i64,
-    now: i64,
+    how: &Arrival<'_>,
 ) -> Result<(), LibraryDbError> {
     let there: Option<(String, i64)> = tx
         .query_row(
@@ -1423,7 +1460,16 @@ fn clear_place(
     let Some((other, first_seen)) = there else {
         return Ok(());
     };
-    if first_seen >= started_at {
+    let nothing_said = || -> Result<bool, LibraryDbError> {
+        for table in KEPT_WITH_A_GAME {
+            let sql = format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE game_id = ?1)");
+            if tx.query_row(&sql, [&other], |r| r.get(0))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    if first_seen >= how.since || (how.same && nothing_said()?) {
         for table in KEPT_WITH_A_GAME {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET game_id = ?1 WHERE game_id = ?2"),
@@ -1437,7 +1483,8 @@ fn clear_place(
         tx.execute("DELETE FROM games WHERE id = ?1", [&other])?;
         return Ok(());
     }
-    let parked = format!(".coverly-replaced/{other}");
+    let now = how.now;
+    let parked = format!("{PARKED}/{other}");
     tx.execute(
         "UPDATE files SET rel_path = ?2 || '/' || rel_path, missing_since = COALESCE(missing_since, ?3)
          WHERE game_id = ?1",
@@ -1453,9 +1500,11 @@ fn clear_place(
 /// Makes the library's rows follow the files of every move that ran, was
 /// interrupted, was resumed or was undone (S16, S17). The disks decide,
 /// not the job's report: a game is where its files are; at both places, at
-/// the destination only when its copy is complete, else at the source. An
-/// undo leaves a file where it is when its old place was taken since: the
-/// game is at the source only when the file there is its own. With
+/// the destination only when its copy is complete, else at the source.
+/// Whose file it is they cannot tell: a game goes back only when the undo
+/// says it put its main file back ([`MoveTrace`]), and another game that
+/// has its old place, or the one a stopped move meant for it, keeps it,
+/// row, files and all. With
 /// the destination away, a game that is no longer at the source and whose
 /// copy the journal says finished is there; the rest waits. The
 /// caller runs it after a run, a resume and an undo, and before any scan,
@@ -1493,6 +1542,7 @@ fn settle_pending(
     use super::import::ImportStatus;
     let mut out = Settled::default();
     db.note_undone_moves(data_dir, now)?;
+    db.note_half_undone_moves(data_dir)?;
     let pending = db.unsettled()?;
     if pending.is_empty() {
         return Ok(out);
@@ -1507,7 +1557,7 @@ fn settle_pending(
             (root.id, (at.unwrap_or(root.last_path), online))
         })
         .collect();
-    let mut finished: HashMap<String, HashSet<usize>> = HashMap::new();
+    let mut traces: HashMap<String, MoveTrace> = HashMap::new();
     let mut open: HashSet<String> = HashSet::new();
     let mut in_batch = 0;
     for p in &pending {
@@ -1543,50 +1593,6 @@ fn settle_pending(
             rel: p.to_rel.clone(),
             unit: p.unit_to.clone(),
         };
-        let mut done = || {
-            finished
-                .entry(p.import.clone())
-                .or_insert_with(|| {
-                    let job = p.job.clone().or_else(|| {
-                        crate::write::job_for_import(data_dir, &p.import)
-                            .ok()
-                            .flatten()
-                    });
-                    job.map(|job| finished_items(data_dir, &job))
-                        .unwrap_or_default()
-                })
-                .contains(&p.item)
-        };
-        let at_source = is_there(&join(&from.path, &from.unit));
-        let to_dest = if away {
-            if at_source || !done() {
-                continue;
-            }
-            true
-        } else {
-            match (at_source, is_there(&join(&to.path, &to.unit))) {
-                (false, false) => continue,
-                (true, false) if p.status == ImportStatus::Undone => {
-                    // The undo found nothing to bring back, and another
-                    // game took the place: it keeps it.
-                    if files_there(db, p, &to, &from)? == 0
-                        && (db.has_other_game(&from.root, &from.rel, &p.game)?
-                            || bytes_at(db, p, &to, &from)? != p.size)
-                    {
-                        continue;
-                    }
-                    false
-                }
-                (true, false) => false,
-                (false, true) => true,
-                (true, true) if p.status == ImportStatus::Undone => {
-                    let back = files_there(db, p, &to, &from)?;
-                    back == 0 || files_there(db, p, &from, &to)? > back
-                }
-                (true, true) => done() && bytes_at(db, p, &from, &to)? == p.size,
-            }
-        };
-        let (gone, here) = if to_dest { (&from, &to) } else { (&to, &from) };
         let row: Option<(String, String, bool)> = db
             .conn
             .query_row(
@@ -1600,28 +1606,99 @@ fn settle_pending(
         };
         let is_at = |side: &Side| root == side.root && rel == side.rel;
         // It moved on, or was renamed, since: this move has no say.
-        if !is_at(gone) && !is_at(here) {
+        if !is_at(&from) && !is_at(&to) {
             continue;
         }
+        let trace = traces.entry(p.import.clone()).or_insert_with(|| {
+            p.job
+                .clone()
+                .or_else(|| {
+                    crate::write::job_for_import(data_dir, &p.import)
+                        .ok()
+                        .flatten()
+                })
+                .and_then(|job| crate::write::move_trace(data_dir, &job))
+                .unwrap_or_default()
+        });
+        let done = trace.finished.contains(&p.item);
+        let undone = p.status == ImportStatus::Undone;
+        let back = trace.game(&p.from_rel);
+        let returned = match back {
+            Some(Back::Returned { at, same }) => Some((at, same)),
+            _ => None,
+        };
+        let at_source = is_there(&join(&from.path, &from.unit));
+        let to_dest = if away {
+            if at_source || !done || returned.is_some() {
+                continue;
+            }
+            true
+        } else if returned.is_some() {
+            if !at_source {
+                continue;
+            }
+            false
+        } else {
+            match (at_source, is_there(&join(&to.path, &to.unit))) {
+                (false, false) => continue,
+                (true, false) => false,
+                // It did not get there, and another game did.
+                (false, true)
+                    if !(done && trace.arrived(&p.from_rel))
+                        && db.has_other_game(&to.root, &to.rel, &p.game)? =>
+                {
+                    continue
+                }
+                (false, true) => true,
+                (true, true) if back == Some(Back::Kept) => true,
+                // It never left, or it is the copy changed since.
+                (true, true) if undone => continue,
+                (true, true) => done && bytes_at(db, p, &from, &to)? == p.size,
+            }
+        };
+        // What is at the old place of a game that left is not the game.
+        if !to_dest && returned.is_none() && !is_at(&from) {
+            continue;
+        }
+        let (gone, here) = if to_dest { (&from, &to) } else { (&to, &from) };
         if is_at(gone) || missing || (!away && to_dest && coarser_times(db, p, &to)?) {
             if in_batch == 0 {
                 db.conn.execute_batch("BEGIN IMMEDIATE")?;
             }
             in_batch += 1;
-            db.repoint(&p.game, gone, here, (p.started_at, now), away)?;
+            let how = Arrival {
+                since: returned.map_or(p.started_at, |(at, _)| {
+                    p.undone_at.map_or(at, |marked| marked.min(at))
+                }),
+                same: returned.is_some_and(|(_, same)| same),
+                undo: returned.is_some().then_some(&*trace),
+                started_at: p.started_at,
+                now,
+                away,
+            };
+            db.repoint(&p.game, gone, here, &how)?;
         }
-        if is_at(gone) {
-            out.moved.push(SettledGame {
+        // Nothing followed a game that did not go anywhere.
+        if to_dest || returned.is_some() {
+            let settled = SettledGame {
                 game_id: p.game.clone(),
                 from_root: gone.root.clone(),
                 from: gone.rel.clone(),
                 to_root: here.root.clone(),
                 to: here.rel.clone(),
-            });
+            };
+            if is_at(gone) {
+                out.moved.push(settled);
+            } else {
+                out.placed.push(settled);
+            }
+            // What another game has at the old place is that game's.
+            if !db.has_other_game(&gone.root, &gone.rel, &p.game)? {
+                let (old, new) = (join(&gone.path, &gone.rel), join(&here.path, &here.rel));
+                choices.rekey(&old, &new);
+                overrides.rekey(&old, &new);
+            }
         }
-        let (old, new) = (join(&gone.path, &gone.rel), join(&here.path, &here.rel));
-        choices.rekey(&old, &new);
-        overrides.rekey(&old, &new);
         if in_batch == SETTLE_BATCH {
             db.conn.execute_batch("COMMIT")?;
             in_batch = 0;
@@ -1664,34 +1741,6 @@ fn coarser_times(db: &LibraryDb, p: &Pending, to: &Side) -> Result<bool, Library
         rounded |= at != row.mtime;
     }
     Ok(rounded)
-}
-
-/// How many files of the game of `p` are at `here` with the size and time
-/// the library knows, wherever its rows point; `there` is the other side.
-fn files_there(
-    db: &LibraryDb,
-    p: &Pending,
-    there: &Side,
-    here: &Side,
-) -> Result<usize, LibraryDbError> {
-    let rename = Rename::between(&there.unit, &here.unit);
-    Ok(file_rows(&db.conn, &p.game)?
-        .into_iter()
-        .filter(|row| {
-            let rel = if row.root == here.root {
-                row.rel.clone()
-            } else {
-                rename.apply(&row.rel)
-            };
-            fs::symlink_metadata(join(&here.path, &rel)).is_ok_and(|m| {
-                let at = m.modified().map_or(0, mtime_ns);
-                m.file_type().is_file()
-                    && i64::try_from(m.len()).ok() == Some(row.size)
-                    && (crate::write::same_mtime(at, row.mtime)
-                        || crate::write::same_mtime(row.mtime, at))
-            })
-        })
-        .count())
 }
 
 /// The bytes of the unit of `p` at `to`, as its plan counted them: a
