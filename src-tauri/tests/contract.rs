@@ -2392,6 +2392,7 @@ fn integration_views_match_the_shared_sample() {
             SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::MissingKey },
             SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::Auth },
             SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::Exhausted },
+            SourceTrouble { source: "libretro".into(), kind: TroubleKind::NotResponding },
         ],
         "integration_notices": [
             Notice { integration: "steamgriddb".into(), problem: Problem::Missing },

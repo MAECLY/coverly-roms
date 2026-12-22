@@ -3327,7 +3327,8 @@
   "source_troubles": [
     { "source": "steamgriddb", "kind": "missing-key" },
     { "source": "steamgriddb", "kind": "auth" },
-    { "source": "screenscraper", "kind": "exhausted" }
+    { "source": "screenscraper", "kind": "exhausted" },
+    { "source": "libretro", "kind": "not-responding" }
   ],
   "integration_notices": [
     { "integration": "steamgriddb", "problem": "missing" },

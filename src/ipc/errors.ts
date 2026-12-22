@@ -27,6 +27,7 @@ export const ERROR_CODES = [
   'bad-request',
   'nothing-to-undo',
   'network',
+  'source-down',
   'bad-image',
   'write-denied',
   'disk-full',
