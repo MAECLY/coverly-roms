@@ -140,6 +140,10 @@ pub enum LibraryDbError {
     /// A location whose folder takes no files (storage spec S12).
     #[error("{label} cannot be written to")]
     LocationReadOnly { label: String },
+    /// A location an import or a move is using, or a paused one will
+    /// (storage spec S26).
+    #[error("an import or a move is using {label}")]
+    LocationBusy { label: String },
     /// «Añadir ubicación» on a folder that holds an offline location's
     /// games (A.2 D37): update that location's path instead.
     #[error("that folder looks like location {label}")]

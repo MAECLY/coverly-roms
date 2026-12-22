@@ -5,13 +5,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
 use super::roots::same_disk;
 use super::sizes::{part_row, Part, PartSize};
 use super::snapshot::GameKind;
 use super::{location_label, LibraryDb, LibraryDbError, RootState, RootStatus};
+use crate::systems::SystemDb;
 use crate::volumes::{DiskSpace, VolumeResolver};
 
 /// Disk figures are written again when they changed or after this long.
@@ -82,6 +83,52 @@ pub struct StorageView {
     pub games: Vec<GameStorage>,
     pub systems: Vec<SystemStorage>,
     pub notices: Vec<DiskNotice>,
+}
+
+/// Where new games of a system go (S25).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LocationRule {
+    pub system_id: String,
+    pub root_id: String,
+}
+
+/// Games of a system with a rule that are in another location.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Misplaced {
+    pub system_id: String,
+    pub to: String,
+    pub games: Vec<String>,
+}
+
+/// A removed location: what the library forgot and the backup made first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Removed {
+    pub games: u64,
+    pub backup: Option<String>,
+}
+
+/// A file a scan did not find, or found with other bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ProblemFile {
+    pub game_id: String,
+    pub title: String,
+    pub rel_path: String,
+    pub size: u64,
+    /// The scan that saw it.
+    pub since: i64,
+}
+
+/// What verifying a location found (S27).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Problems {
+    pub missing: Vec<ProblemFile>,
+    pub changed: Vec<ProblemFile>,
+}
+
+impl Problems {
+    pub fn is_empty(&self) -> bool {
+        self.missing.is_empty() && self.changed.is_empty()
+    }
 }
 
 #[derive(Default)]
@@ -328,5 +375,208 @@ impl LibraryDb {
     /// again (S23).
     pub fn dismiss_disk_notice(&mut self, volume_id: &str) -> Result<(), LibraryDbError> {
         self.set_meta(&notice_key(volume_id), "dismissed")
+    }
+
+    fn root_exists(&self, id: &str) -> Result<(), LibraryDbError> {
+        self.conn
+            .query_row("SELECT 1 FROM roots WHERE id = ?1", [id], |_| Ok(()))
+            .optional()?
+            .ok_or(LibraryDbError::NotFound)
+    }
+
+    /// Makes `id` the main location, where new games go without a rule
+    /// (S24): it becomes the first one and the others keep their order.
+    pub fn set_main(&mut self, id: &str) -> Result<(), LibraryDbError> {
+        self.root_exists(id)?;
+        self.backup_daily()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut ids: Vec<String> = tx
+            .prepare("SELECT id FROM roots ORDER BY position")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        ids.sort_by_key(|other| other != id);
+        // Positions are unique: all of them move out of the way first.
+        let above: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(position), 0) + 1 FROM roots",
+            [],
+            |r| r.get(0),
+        )?;
+        tx.execute("UPDATE roots SET position = position + ?1", [above])?;
+        for (i, id) in ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE roots SET position = ?2 WHERE id = ?1",
+                params![id, i as i64],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The rules, by system.
+    pub fn rules(&self) -> Result<Vec<LocationRule>, LibraryDbError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT system_id, root_id FROM location_rules ORDER BY system_id")?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(LocationRule {
+                    system_id: r.get(0)?,
+                    root_id: r.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// New games of `system` go to location `root_id`. Games already in
+    /// the library stay where they are (S25).
+    pub fn set_rule(&mut self, system: &str, root_id: &str) -> Result<(), LibraryDbError> {
+        self.root_exists(root_id)?;
+        if SystemDb::builtin().get(system).is_none() {
+            return Err(LibraryDbError::NotFound);
+        }
+        self.backup_daily()?;
+        self.conn.execute(
+            "INSERT INTO location_rules (system_id, root_id) VALUES (?1, ?2)
+             ON CONFLICT (system_id) DO UPDATE SET root_id = excluded.root_id",
+            [system, root_id],
+        )?;
+        Ok(())
+    }
+
+    /// `system` goes to the main location again.
+    pub fn clear_rule(&mut self, system: &str) -> Result<(), LibraryDbError> {
+        self.conn
+            .execute("DELETE FROM location_rules WHERE system_id = ?1", [system])?;
+        Ok(())
+    }
+
+    /// Where new games of `system` go: its rule, else the main location;
+    /// `None` for a library without locations.
+    pub fn target_for(&self, system: &str) -> Result<Option<String>, LibraryDbError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM roots
+                 ORDER BY id = (SELECT root_id FROM location_rules WHERE system_id = ?1) DESC, position
+                 LIMIT 1",
+                [system],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// The present games each rule would put in another location.
+    pub fn misplaced(&self) -> Result<Vec<Misplaced>, LibraryDbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT l.system_id, l.root_id, g.id
+             FROM location_rules l JOIN games g ON g.system_id = l.system_id AND g.root_id <> l.root_id
+             WHERE g.missing_since IS NULL ORDER BY l.system_id, g.root_id, g.rel_path",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut out: Vec<Misplaced> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (system_id, to, game): (String, String, String) =
+                (row.get(0)?, row.get(1)?, row.get(2)?);
+            match out.last_mut().filter(|m| m.system_id == system_id) {
+                Some(m) => m.games.push(game),
+                None => out.push(Misplaced {
+                    system_id,
+                    to,
+                    games: vec![game],
+                }),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Takes location `id` out of the library, connected or not (S26). No
+    /// file is touched. With games it needs `forget_games`: what the user
+    /// added to them (tags, status, collections, achievements) goes with
+    /// them, and a backup is made first.
+    pub fn remove_location(
+        &mut self,
+        id: &str,
+        forget_games: bool,
+    ) -> Result<Removed, LibraryDbError> {
+        let label = self.location_label_of(id)?;
+        let in_use = |conn: &rusqlite::Connection| -> Result<bool, LibraryDbError> {
+            Ok(conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM imports WHERE (root_id = ?1 OR from_root = ?1)
+                   AND status IN ('applying', 'paused'))",
+                [id],
+                |r| r.get(0),
+            )?)
+        };
+        if in_use(&self.conn)? {
+            return Err(LibraryDbError::LocationBusy { label });
+        }
+        let (games, rows): (i64, i64) = self.conn.query_row(
+            "SELECT COALESCE(SUM(missing_since IS NULL), 0), count(*) FROM games WHERE root_id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if games > 0 && !forget_games {
+            return Err(LibraryDbError::RootHasGames);
+        }
+        let backup = if rows > 0 {
+            Some(self.backup_now()?.name)
+        } else {
+            self.backup_daily()?.map(|b| b.name)
+        };
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        // Another process may have started one during the backup.
+        if in_use(&tx)? {
+            return Err(LibraryDbError::LocationBusy { label });
+        }
+        tx.execute(
+            "UPDATE games SET demo_of = NULL
+             WHERE demo_of IN (SELECT id FROM games WHERE root_id = ?1)",
+            [id],
+        )?;
+        tx.execute("DELETE FROM roots WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(Removed {
+            games: games.max(0) as u64,
+            backup,
+        })
+    }
+
+    /// The files of location `id` that the last scan did not find, and the
+    /// ones it found changed since their game's content was last checked.
+    pub fn location_problems(&self, id: &str) -> Result<Problems, LibraryDbError> {
+        self.root_exists(id)?;
+        let read = |filter: &str, since: &str| -> Result<Vec<ProblemFile>, LibraryDbError> {
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT g.id, g.title, f.rel_path, f.size, f.{since}
+                 FROM files f JOIN games g ON g.id = f.game_id
+                 LEFT JOIN game_integrity i ON i.game_id = g.id
+                 WHERE f.root_id = ?1 AND {filter} ORDER BY f.rel_path"
+            ))?;
+            let rows = stmt
+                .query_map([id], |r| {
+                    Ok(ProblemFile {
+                        game_id: r.get(0)?,
+                        title: r.get(1)?,
+                        rel_path: r.get(2)?,
+                        size: r.get::<_, i64>(3)?.max(0) as u64,
+                        since: r.get(4)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        };
+        Ok(Problems {
+            missing: read("f.missing_since IS NOT NULL", "missing_since")?,
+            changed: read(
+                "f.missing_since IS NULL AND f.changed_at IS NOT NULL
+                 AND (i.checked_at IS NULL OR f.changed_at > i.checked_at)",
+                "changed_at",
+            )?,
+        })
     }
 }

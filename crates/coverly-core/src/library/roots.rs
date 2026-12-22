@@ -540,6 +540,12 @@ impl LibraryDb {
         Ok(out)
     }
 
+    /// The name location `id` goes by, connected or not.
+    pub(super) fn location_label_of(&self, id: &str) -> Result<String, LibraryDbError> {
+        let row = self.root_row(id)?;
+        Ok(label_of(row.label.as_deref(), &row.last_path))
+    }
+
     /// Removes a root that has no games (its import history is kept).
     pub fn remove_root(&mut self, id: &str) -> Result<(), LibraryDbError> {
         self.root_row(id)?;

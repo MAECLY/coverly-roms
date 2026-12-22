@@ -176,6 +176,9 @@ pub enum IpcError {
     /// A location whose folder takes no files.
     #[error("{label} cannot be written to")]
     LocationReadOnly { label: String },
+    /// A location that an import, a move or a paused one uses.
+    #[error("an import or a move is using {label}")]
+    LocationBusy { label: String },
     /// «Añadir ubicación» on a disk that has a location (storage spec
     /// S22): import the folder into it instead. `id` is empty while the
     /// library is being created.
@@ -420,6 +423,7 @@ impl From<coverly_core::library::LibraryDbError> for IpcError {
             L::LocationOffline { label } => IpcError::LocationOffline { volume: label },
             L::LocationMatches { id, label } => IpcError::LocationMatches { id, label },
             L::LocationReadOnly { label } => IpcError::LocationReadOnly { label },
+            L::LocationBusy { label } => IpcError::LocationBusy { label },
             L::DiskHasLocation { id, label, path } => IpcError::DiskHasLocation {
                 id,
                 label,

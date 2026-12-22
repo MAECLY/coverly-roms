@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use coverly_core::library::sizes::{Part, PartSize};
 use coverly_core::library::snapshot::{self, GameKind, ScannedRoot};
 use coverly_core::library::storage::{LocationStorage, StorageView};
-use coverly_core::library::{ForbiddenDirs, LibraryDb};
+use coverly_core::library::{ForbiddenDirs, LibraryDb, LibraryDbError};
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::volumes::DiskSpace;
 use library_fx::{game, game_kind};
@@ -298,4 +298,233 @@ fn disk_space_of_a_real_folder() {
     let below = coverly_core::volumes::disk_space(&tmp.path().join("a/b")).unwrap();
     assert_eq!(below.total, space.total);
     assert!(coverly_core::volumes::disk_space(Path::new("")).is_none());
+}
+
+impl Fx {
+    fn sql(&mut self, sql: &str) {
+        self.db.conn_mut().execute_batch(sql).unwrap();
+    }
+
+    fn order(&self) -> Vec<String> {
+        self.db
+            .roots(&self.fake)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
+    }
+
+    /// Records an import into location `to` (from location `from`).
+    fn import(&mut self, to: &str, from: Option<&str>, status: &str) {
+        let lib = self.db.library().unwrap().unwrap().id;
+        let from = from.map_or("NULL".to_string(), |f| format!("'{f}'"));
+        self.sql(&format!(
+            "INSERT INTO imports (id, library_id, root_id, from_root, source_path, mode, status, started_at)
+             VALUES ('i-{status}', '{lib}', '{to}', {from}, '/x', 'move', '{status}', 1)"
+        ));
+    }
+}
+
+#[test]
+fn set_main_reorders_and_keeps_order_of_the_rest() {
+    let mut f = fx(&["A", "B", "C", "D"]);
+    let ids = f.order();
+    f.db.set_main(&ids[2]).unwrap();
+    let want: Vec<String> = [2, 0, 1, 3].map(|i: usize| ids[i].clone()).to_vec();
+    assert_eq!(f.order(), want);
+    f.db.set_main(&ids[2]).unwrap();
+    assert_eq!(f.order(), want);
+    assert!(matches!(
+        f.db.set_main("nope"),
+        Err(LibraryDbError::NotFound)
+    ));
+    assert_eq!(f.order(), want);
+}
+
+#[test]
+fn rule_overrides_main() {
+    let mut f = fx(&["A", "B"]);
+    let ids = f.order();
+    assert_eq!(f.db.target_for("ps2").unwrap().as_ref(), Some(&ids[0]));
+    f.db.set_rule("ps2", &ids[1]).unwrap();
+    assert_eq!(f.db.target_for("ps2").unwrap().as_ref(), Some(&ids[1]));
+    assert_eq!(f.db.target_for("snes").unwrap().as_ref(), Some(&ids[0]));
+    // One per system: a second one replaces it.
+    f.db.set_rule("ps2", &ids[0]).unwrap();
+    let rules = f.db.rules().unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(
+        (rules[0].system_id.as_str(), &rules[0].root_id),
+        ("ps2", &ids[0])
+    );
+    f.db.clear_rule("ps2").unwrap();
+    f.db.clear_rule("ps2").unwrap();
+    assert!(f.db.rules().unwrap().is_empty());
+}
+
+#[test]
+fn rule_for_unknown_system_or_location_is_refused() {
+    let mut f = fx(&["A"]);
+    let a = f.id(0);
+    for (system, root) in [("ps2", "nope"), ("no-such-system", a.as_str())] {
+        assert!(matches!(
+            f.db.set_rule(system, root),
+            Err(LibraryDbError::NotFound)
+        ));
+    }
+    assert!(f.db.rules().unwrap().is_empty());
+}
+
+#[test]
+fn removing_a_location_drops_its_rules() {
+    let mut f = fx(&["A", "B"]);
+    let ids = f.order();
+    f.db.set_rule("ps2", &ids[1]).unwrap();
+    f.db.set_rule("snes", &ids[0]).unwrap();
+    let removed = f.db.remove_location(&ids[1], false).unwrap();
+    assert_eq!(removed.games, 0);
+    assert_eq!(f.order(), [ids[0].clone()]);
+    assert_eq!(f.db.rules().unwrap().len(), 1);
+    assert_eq!(f.db.target_for("ps2").unwrap().as_ref(), Some(&ids[0]));
+}
+
+#[test]
+fn remove_with_games_needs_forget() {
+    let mut f = fx(&["A", "B"]);
+    f.sync(1, measured(&[("ps2", "PS2/a.iso", 10)]), 1);
+    let ids = f.order();
+    assert!(matches!(
+        f.db.remove_location(&ids[1], false),
+        Err(LibraryDbError::RootHasGames)
+    ));
+    assert_eq!(f.order(), ids);
+    assert!(LibraryDb::backups(&f.base.join("db")).len() <= 1);
+}
+
+#[test]
+fn remove_makes_a_backup_and_touches_no_file() {
+    let mut f = fx(&["A", "B"]);
+    let rom = f.base.join("B/ROMs/PS2/a.iso");
+    std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    std::fs::write(&rom, b"0123456789").unwrap();
+    let mtime = std::fs::metadata(&rom).unwrap().modified().unwrap();
+    f.sync(0, measured(&[("ps2", "PS2/b.iso", 10)]), 1);
+    f.sync(
+        1,
+        measured(&[("ps2", "PS2/a.iso", 10), ("ps2", "PS2/c.iso", 10)]),
+        1,
+    );
+    let ids = f.order();
+    let before = LibraryDb::backups(&f.base.join("db")).len();
+    let removed = f.db.remove_location(&ids[1], true).unwrap();
+    assert_eq!(removed.games, 2);
+    let backups = LibraryDb::backups(&f.base.join("db"));
+    assert_eq!(backups.len(), before + 1, "its own, not the daily one");
+    assert!(backups
+        .iter()
+        .any(|b| Some(&b.name) == removed.backup.as_ref()));
+    assert_eq!(f.view().games.len(), 1);
+    assert_eq!(std::fs::read(&rom).unwrap(), b"0123456789");
+    assert_eq!(std::fs::metadata(&rom).unwrap().modified().unwrap(), mtime);
+    assert_eq!(std::fs::read_dir(f.base.join("B/ROMs")).unwrap().count(), 1);
+}
+
+#[test]
+fn an_unplugged_location_can_be_removed() {
+    let mut f = fx(&["A", "B"]);
+    f.sync(1, measured(&[("ps2", "PS2/a.iso", 10)]), 1);
+    let ids = f.order();
+    f.unplug("B");
+    assert_eq!(f.db.remove_location(&ids[1], true).unwrap().games, 1);
+}
+
+#[test]
+fn remove_refused_while_an_import_or_paused_move_uses_it() {
+    for status in ["applying", "paused"] {
+        let mut f = fx(&["A", "B", "C"]);
+        let ids = f.order();
+        f.import(&ids[1], Some(&ids[0]), status);
+        for id in &ids[..2] {
+            assert!(
+                matches!(
+                    f.db.remove_location(id, true),
+                    Err(LibraryDbError::LocationBusy { .. })
+                ),
+                "{status}"
+            );
+        }
+        f.db.remove_location(&ids[2], true).unwrap();
+        f.sql("UPDATE imports SET status = 'done'");
+        f.db.remove_location(&ids[0], true).unwrap();
+    }
+}
+
+#[test]
+fn problems_list_missing_and_changed() {
+    let mut f = fx(&["A", "B"]);
+    f.sync(
+        0,
+        measured(&[
+            ("ps2", "PS2/a.iso", 10),
+            ("ps2", "PS2/b.iso", 10),
+            ("ps2", "PS2/c.iso", 10),
+        ]),
+        100,
+    );
+    f.sync(1, measured(&[("ps2", "PS2/z.iso", 10)]), 100);
+    f.sync(1, measured(&[]), 200);
+    let a = f.id(0);
+    assert!(f.db.location_problems(&a).unwrap().is_empty());
+    f.sync(
+        0,
+        measured(&[("ps2", "PS2/a.iso", 11), ("ps2", "PS2/c.iso", 10)]),
+        200,
+    );
+    let p = f.db.location_problems(&a).unwrap();
+    assert_eq!(p.changed.len(), 1);
+    assert_eq!(p.changed[0].rel_path, "PS2/a.iso");
+    assert_eq!(
+        (p.changed[0].since, p.changed[0].title.as_str()),
+        (200, "a")
+    );
+    assert_eq!(p.missing.len(), 1);
+    assert_eq!(p.missing[0].rel_path, "PS2/b.iso");
+    // Its content was checked since: the change is known.
+    f.sql(
+        "INSERT INTO game_integrity (game_id, status, reason, stamp, checked_at)
+         SELECT id, 'good', 'dat-match', '[]', 300 FROM games WHERE rel_path = 'PS2/a.iso'",
+    );
+    assert!(f.db.location_problems(&a).unwrap().changed.is_empty());
+    assert!(matches!(
+        f.db.location_problems("nope"),
+        Err(LibraryDbError::NotFound)
+    ));
+}
+
+#[test]
+fn misplaced_counts_present_games_only() {
+    let mut f = fx(&["A", "B"]);
+    let ids = f.order();
+    f.sync(
+        0,
+        measured(&[
+            ("ps2", "PS2/a.iso", 10),
+            ("ps2", "PS2/gone.iso", 10),
+            ("snes", "SFC/s.sfc", 10),
+        ]),
+        1,
+    );
+    f.sync(
+        0,
+        measured(&[("ps2", "PS2/a.iso", 10), ("snes", "SFC/s.sfc", 10)]),
+        2,
+    );
+    f.sync(1, measured(&[("ps2", "PS2/there.iso", 10)]), 2);
+    assert!(f.db.misplaced().unwrap().is_empty());
+    f.db.set_rule("ps2", &ids[1]).unwrap();
+    f.db.set_rule("gba", &ids[1]).unwrap();
+    let m = f.db.misplaced().unwrap();
+    assert_eq!(m.len(), 1);
+    assert_eq!((m[0].system_id.as_str(), &m[0].to), ("ps2", &ids[1]));
+    assert_eq!(m[0].games.len(), 1);
 }
