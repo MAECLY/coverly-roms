@@ -121,6 +121,7 @@ export const DEDUPE_CHANGED_EVENT = 'dedupe-changed';
 /** Tanda D: a library check's progress and end. */
 export const LIBRARY_CHECK_PROGRESS_EVENT = 'library-check-progress';
 export const LIBRARY_CHECK_DONE_EVENT = 'library-check-done';
+export const ACHIEVEMENTS_CHANGED_EVENT = 'library-achievements-changed';
 export const CATALOG_PROGRESS_EVENT = 'catalog-progress';
 /** An OS drop Rust recorded under a token (part D D11). */
 export const EXTRAS_DROP_EVENT = 'extras://drop';
@@ -418,6 +419,9 @@ export function createTauriBackend(): Backend {
       call<AchievementsView>('game_achievements', { game }),
     refreshAchievements: (game) =>
       call<AchievementsView>('refresh_achievements', { game }),
+    achievementBadge: (url) => call<ArrayBuffer>('achievement_badge', { url }),
+    onAchievementsChanged: (cb) =>
+      listen(ACHIEVEMENTS_CHANGED_EVENT, () => cb()),
     startLibraryCheck: (scope, integrity, ra, downloadDats) =>
       call<CheckStarted>('start_library_check', {
         scope,

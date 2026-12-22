@@ -69,6 +69,8 @@ export type MockLibraryDApi = Pick<
   | 'raConnect'
   | 'gameAchievements'
   | 'refreshAchievements'
+  | 'achievementBadge'
+  | 'onAchievementsChanged'
   | 'startLibraryCheck'
   | 'cancelLibraryCheck'
   | 'onLibraryCheck'
@@ -370,6 +372,8 @@ export function createMockLibraryD(
     };
     if (offlineLabel(e) !== undefined) v.offline = true;
     if (!r) return v;
+    if (r.state !== 'not-hashed' && r.state !== 'unknown-system')
+      v.hashed = true;
     const { listed, last_unlock, ...rest } = r;
     Object.assign(v, rest);
     if (r.ra_game_id !== undefined) v.source = 'hash';
@@ -414,6 +418,7 @@ export function createMockLibraryD(
     games: EntryView[],
     doIntegrity: boolean,
     doRa: boolean,
+    dats: boolean,
   ): Promise<void> {
     const summary: CheckSummary = {
       checked: 0,
@@ -427,6 +432,14 @@ export function createMockLibraryD(
     const online = games.filter((e) => offlineLabel(e) === undefined);
     summary.offline_skipped = games.length - online.length;
     const rows = integrityRows();
+    const send = (e: Omit<CheckProgressEvent, 'task'>) => {
+      for (const cb of progressListeners) cb({ task, ...e });
+    };
+    const DATS = 3;
+    for (let i = 0; dats && i < DATS && !running?.cancelled; i += 1) {
+      send({ done: i, total: DATS, phase: 'dats' });
+      await tick(150);
+    }
     for (let i = 0; i < online.length; i += 1) {
       if (running?.task !== task || running.cancelled) {
         summary.cancelled = true;
@@ -435,14 +448,12 @@ export function createMockLibraryD(
       const e = online[i]!;
       // About four seconds for a thousand games, so the bar moves.
       if (i % 20 === 0) {
-        for (const cb of progressListeners)
-          cb({
-            task,
-            done: i,
-            total: online.length,
-            current: e.rel_path,
-            phase: 'files',
-          });
+        send({
+          done: i,
+          total: online.length,
+          current: e.rel_path,
+          phase: 'files',
+        });
         await tick(80);
       }
       const g = e.game_id!;
@@ -459,11 +470,19 @@ export function createMockLibraryD(
         else if (view.status === 'bad') summary.bad += 1;
         else summary.unknown += 1;
       }
-      if (doRa && !raRows()[g]) {
-        raRows()[g] = { state: 'not-hashed', resolved_at: now() };
+      if (doRa && (raRows()[g]?.state ?? 'not-hashed') === 'not-hashed') {
+        raRows()[g] = hasRow(
+          entries().findIndex((x) => x.game_id === g),
+          e.name.replace(/\s*\(.*$/, '').trim() || e.name,
+          3,
+        );
         summary.ra_hashed += 1;
       }
       summary.checked += 1;
+    }
+    if (doRa && !summary.cancelled) {
+      send({ done: 0, total: 0, phase: 'achievements' });
+      await tick(300);
     }
     if (running?.task === task) running = null;
     for (const cb of doneListeners) cb({ task, summary });
@@ -506,7 +525,11 @@ export function createMockLibraryD(
       rows[game]!.listed = true;
       return viewOf(game);
     },
-    async startLibraryCheck(scope, doIntegrity, doRa) {
+    // The mock's badges are data URLs: nothing asks for one.
+    achievementBadge: () =>
+      Promise.reject(new BackendError('bad-request', 'not a badge')),
+    onAchievementsChanged: async () => () => undefined,
+    async startLibraryCheck(scope, doIntegrity, doRa, downloadDats) {
       if (!host.view()?.library) throw new BackendError('no-library');
       if (running) throw new BackendError('busy');
       const task = nextTask;
@@ -514,7 +537,13 @@ export function createMockLibraryD(
       running = { task, cancelled: false };
       const games = inScope(scope);
       const account = await host.account();
-      void runCheck(task, games, doIntegrity, doRa && account);
+      void runCheck(
+        task,
+        games,
+        doIntegrity,
+        doRa && account,
+        doIntegrity && downloadDats && scope.kind === 'all',
+      );
       return { task };
     },
     async cancelLibraryCheck(task) {

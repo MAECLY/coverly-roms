@@ -103,6 +103,8 @@ export const ERROR_CODES = [
   'no-ra-account',
   'busy',
   'library-not-empty',
+  'export-too-large',
+  'file-unreadable',
   'unknown',
 ] as const;
 

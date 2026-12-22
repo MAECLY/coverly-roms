@@ -411,6 +411,10 @@ export interface Backend {
   gameAchievements(game: string): Promise<AchievementsView>;
   /** «Actualizar logros»: asks RetroAchievements about one game. */
   refreshAchievements(game: string): Promise<AchievementsView>;
+  /** The image (PNG) of a badge the sheet shows, through Coverly. */
+  achievementBadge(url: string): Promise<ArrayBuffer>;
+  /** The background pass after a scan changed the achievements. */
+  onAchievementsChanged(cb: () => void): Promise<() => void>;
   /** One check at a time (`busy` otherwise); its progress and end come
    * through `onLibraryCheck`. */
   startLibraryCheck(

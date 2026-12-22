@@ -3145,6 +3145,7 @@ describe('the tanda D sample', () => {
         'achievements',
         'resolved_at',
         'progress_at',
+        'hashed',
       ].sort(),
     );
     const a: AchievementView = full.achievements![0]!;
@@ -3188,6 +3189,7 @@ describe('the tanda D sample', () => {
         'cancelled',
       ].sort(),
     );
+    expect(done.ra_error).toBe('offline');
     expect((sample.check_started as CheckStarted).task).toBe(3);
     const scopes = requests.library_check_start.scopes as CheckScope[];
     expect(scopes.map((s) => s.kind)).toEqual(['all', 'games', 'location']);

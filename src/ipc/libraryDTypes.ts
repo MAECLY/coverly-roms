@@ -62,6 +62,8 @@ export interface AchievementsView {
   achievements?: AchievementView[];
   resolved_at?: number;
   progress_at?: number;
+  /** Its hash is stored: a refresh does not need the file. */
+  hashed?: true;
   /** The game's location is not connected. */
   offline?: true;
 }
@@ -114,7 +116,9 @@ export interface CheckStarted {
   task: number;
 }
 
-export type CheckPhase = 'dats' | 'files' | 'saving';
+/** `dats` counts catalogues; `achievements` (RetroAchievements is asked)
+ * counts nothing. */
+export type CheckPhase = 'dats' | 'files' | 'saving' | 'achievements';
 
 export interface CheckProgressEvent {
   task: number;
@@ -137,6 +141,8 @@ export interface CheckSummary {
 export interface CheckDoneEvent {
   task: number;
   summary: CheckSummary;
+  /** Why some achievements could not be asked (an error code). */
+  ra_error?: string;
 }
 
 /** What «Exportar biblioteca…» wrote. */

@@ -1484,6 +1484,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     raConnect: libraryD.raConnect,
     gameAchievements: libraryD.gameAchievements,
     refreshAchievements: libraryD.refreshAchievements,
+    achievementBadge: libraryD.achievementBadge,
+    onAchievementsChanged: libraryD.onAchievementsChanged,
     startLibraryCheck: libraryD.startLibraryCheck,
     cancelLibraryCheck: libraryD.cancelLibraryCheck,
     onLibraryCheck: libraryD.onLibraryCheck,
