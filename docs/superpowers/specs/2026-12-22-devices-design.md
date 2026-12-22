@@ -324,24 +324,31 @@ Rules around them:
 
 ## 4. Identity
 
-**V7. No single clue says which card it is. One function weighs them against every stored storage.** `resolve_storage` (**new**, `devices/identity.rs`) is the only way to go from a stored storage to a path. Reading, planning, each journal, continuing and undoing all call it.
+**V7. No single clue says which card it is. One function weighs them against every stored storage.** `resolve_storage` (**new**, `devices/identity.rs`) is the only way to go from a stored storage to a path. Reading, planning, each journal, continuing and undoing all call it. The card id and everything about Coverly's own file arrive with tanda A2; without them the other clues decide, with the same table.
 
 Clues:
 
 - The volume id, when the volume has its own. It is one clue, not a verdict: a card copied sector by sector has the same one.
 - The **sample**: up to 64 game files with path, size and date, stored at the last sure read. Dates use the tolerance of `same_time` in `job_disks.rs`. At least 3 files must be found, and at least 80 % of the sample.
-- The size of the volume and whether it is FAT32. A different total size rules a storage out.
+- The size of the volume and whether it is FAT32. A different total size rules a storage out, when both were read by the same route.
 - The **card id**, the random number in Coverly's own file (V10), when it is there. It is stronger than the volume id between computers and between routes, because every one of them reads the same number. It is still one clue: a file can be copied. The disk's own partition id is not used at all, because it comes with the firmware's image and different consoles share it ([consoles](../../02-research/devices-consoles.md) §2.2).
+
+**An id contradicts** when it is known on both sides, was read by the same route, and is different. An id that one side lacks contradicts nothing.
+
+**The volume's own id, its size and its file system are compared only within one route.** The same FAT card gives `uuid:B4ED46A1-…` on macOS, `6C2A-1618` through Android, and another size or file system may come through Android's storage layer ([ADB dossier](../../02-research/devices-adb.md) §10, the last part not confirmed). So a storage keeps one set of these per route: the reader's in `device_storages`, the cable's in `device_routes`. When a storage is seen for the first time by another route, only the card id and the sample decide, and the only question is the one of V9.
 
 The connected place is scored against **all** stored storages, connected or not.
 
 | What is found | What Coverly does |
 |---|---|
-| One storage reaches 80 %, no other comes within 20 points, and no id that is present contradicts it | Recognised, no question |
+| One storage reaches 80 %, no other comes within 20 points, and no id contradicts it. When its volume id is the card's and no other mounted volume has it, a storage whose own id contradicts the card's is no rival | Recognised, no question |
+| A storage reaches 80 %, but its volume id and the card's are both known and different, and no card id says it is the same | Ask: «Tiene los juegos de Mi Anbernic, pero es otra tarjeta, o la misma formateada» [Es otra] [Es la de Mi Anbernic]. Two cards filled with the same games end here |
+| The storage had a card id; this card has no file and its volume has no id; the content agrees | Recognised for reading. It asks before the first write |
 | The card id **and** the volume's own id both say the same storage, and it reaches 80 %, or both its sample and the card are empty | Recognised, even if another storage holds the same games |
 | The card id says one storage, and the volume's own id is known and is another | Ask: «¿Es una copia de la tarjeta de Mi Anbernic?» [Es la misma] [Es una copia]. A file copied to a second card ends here |
-| The card id says one storage, but the size or the file system noted in its file are not those of this card | Ask the same |
+| The card id says one storage, but the size or the file system noted in its file, by this same route, are not those of this card | Ask the same |
 | Both copies of the index are good, and the newest is older than the one this computer remembers, or has the same number and other content | Ask: «Parece una copia antigua de Mi Anbernic» |
+| The index is newer, but the one this computer remembers is not among its ancestors (V45) | Ask: «Parece una copia de Mi Anbernic usada en otro ordenador». A clone that moved ahead ends here |
 | A storage had a card id and the card now has another | Ask, whatever the content says |
 | Two storages reach 80 %, or the second is within 20 points, and the two ids do not settle it | Ask: «¿Es Mi Anbernic o Mi Ayaneo?» No answer is preselected |
 | The volume id or the card id is known, but under 80 % of its sample is there | Ask: «Esta tarjeta ha cambiado mucho» (§8.3). Nothing is taken as deleted |
@@ -355,13 +362,28 @@ The connected place is scored against **all** stored storages, connected or not.
 - **No file on the card is a normal case,** not a sign of a new, empty or different card. The other clues decide.
 - `volume_shared` is set on every storage with that volume id or card id when two mounted volumes have it at once, or when a card is added whose id belongs to another device. Adding it asks «¿Es una copia de esa tarjeta?». After «Es una copia», the new card gets a file and a card id of its own at the next allowed write, over the copied one. From then on the card ids differ, and Coverly stops asking.
 - **An answer lasts while that card stays mounted.** The app forgets it when the volume disappears from the mounted list, and the command line asks for it in each command. Before each use the content is compared with what it was when the user answered.
+- **An answer that is not confirmed only allows reading.** The preview of the first write (11.4, 11.6) asks once more, with the name, the size and three games that are on the card: «Vas a escribir en esta tarjeta. ¿Es Mi Anbernic?» [Sí, es esta] [No]. Accepting it confirms the answer. «No era esta tarjeta» exists only until then, so it never leaves a job under the wrong storage.
 - **What the sample holds.** Only files that belong to a recognised game, inside the system folders. Licences, saves and anything unrecognised never enter it, so a card that also has photos or documents leaves no trace of them. Files that no other stored storage has are taken first, because they are the ones that tell two cards apart.
 - **When it is replaced.** After a complete read of a card recognised without a question. After a read that followed an answer, the previous sample and rows are kept in `before_json` and nothing is marked as missing or held. «No era esta tarjeta» puts them back. They are dropped at the next recognition without a question, or when the user confirms «Sí, es esta».
 - On Windows the volume id is assigned by that computer, so on another PC the card id and the content answer.
 
-A twin that Coverly has never seen, such as a full copy of a card kept in a drawer, cannot be told apart until one of the two is used: then its index is older than the remembered one, and Coverly asks. §17 lists what limits the damage.
+A twin that Coverly has never seen, such as a full copy of a card kept in a drawer, cannot be told apart until one of the two is used: then its index is older than the remembered one, or comes from another branch, and Coverly asks. §17 lists what limits the damage.
 
 **V8. Identity is checked again before each write:** when the plan is made, before each journal, on continuing and on undoing. `check_job_disks` is not enough (§2), so device journals carry the device and storage ids and go through `resolve_storage`. A plan belongs to one mount: if the volume left since the preview, identity is resolved again and the plan is shown again. A mount path, a drive letter or a folder number never identify a device, because FAT gives the same numbers on every card.
+
+**And inside a journal, at every file.** A mount folder can stay after the card leaves, and is then a folder of the system disk; another card can take its place in seconds. So when a journal opens, `StorageWatch` (**new**, in the core, so the command line has it too) keeps the volume's number and its identity. It compares both:
+
+- before each file is created, renamed or deleted;
+- after that file's last sync, and before it is noted as done.
+
+If the volume has no identity of its own, the last file this job left there must also still be there with its size. Any difference pauses the job, and that file is **not** recorded. `fix/storage-safety-2` already brings the first half, `Disks::still_there` in `write/disks.rs`, which compares the volume's number; two cards can get the same number, so the identity is added.
+
+This covers every write on the card: games, art, lists, moving misplaced covers (B1), temporaries and their cleaning, the card's own file at the end of a job, and «Borrar la ficha».
+
+**Before continuing or undoing, the card must look as the job left it.** The files it copied must be there, and those it removed must be missing. If under 80 % are so, nothing is touched: «Este trabajo no se hizo en esta tarjeta, o ha cambiado mucho desde entonces» [Ver los archivos]. This is what stops an undo on a clone Coverly has never seen: the sample below cannot, because it is made of files the job did not touch.
+
+- From the list the user can still ask for «Deshacer solo lo que coincide». It never touches a file that differs.
+- **An item that needed no work does not make the job undone.** It stays pending and listed. The job is closed when every item was done, or when the user presses «Darlo por terminado».
 
 For a job, the sample is made of files the job will **not** touch, and is stored in the journal. If they are fewer than 3, `resolve_storage` asks. After a removal the stored sample is made again, without what left. Otherwise, removing 60 of 120 games would make the right card fail its own undo.
 
@@ -373,13 +395,17 @@ For a job, the sample is made of files the job will **not** touch, and is stored
 
 A folder inside the home folder is allowed.
 
-Paths do not catch a network folder mounted twice. So the new place is also compared with each library location by content: if 80 % of the location's sample is there with the same size and date, Coverly asks «Esto parece tu biblioteca vista por otro camino. ¿Es otra carpeta?». Until the user says it is another one (`apart_ok`), it can be read but never written to. Before each removal, the card's file and the library's file are also checked not to be the same file, by device and file number and by link count, as the storage spec does (S30). If they may be, nothing is removed.
+Paths do not catch a network folder mounted twice. So the new place is also compared with each library location by content, **in both directions**: Coverly asks when 80 % of the location's sample is there, or when 80 % of the device's files, or of the files of any one of its system folders, are in the location. Files are matched by name, size and date, because a mount of `roms/SNES` alone has other paths. The question is «Esto parece tu biblioteca vista por otro camino. ¿Es otra carpeta?». Until the user says it is another one (`apart_ok`), it can be read but never written to.
 
-**A card reader and a cable to the same console are two routes to one storage.** If the card id or the sample matches, Coverly asks once «¿Es la misma tarjeta que Mi Ayaneo?» and keeps the route (`device_routes`). A reader and a cable never write to it at the same time: one job per storage.
+It is not asked when both are **proven apart**: two volumes of this computer, neither on the network, each with its own known identity, and different. Without this, every card filled by copying from the library would get the question.
 
-**V10. One small folder of Coverly's own, and nothing else.** Miguel decided it on 2026-12-22: an identification file, «o lo que no pese mucho y que sirva para manejar todo lo que necesitamos y se actualice», because reading many games many times is very heavy. The folder is `.coverly`, at the root of the storage, never inside a system folder. In the interface it is «la ficha».
+`apart_ok` is only an answer, and it can be wrong. It allows writing; it never allows deleting without a copy (V33). Before each removal, the card's file and the library's file are also checked not to be the same file, by device and file number and by link count, as the storage spec does (S30). If they may be, nothing is removed.
 
-- It is created only when the user adds the device, with a tick that is on and can be turned off: «Guardar una ficha en la tarjeta». With it off, Coverly writes nothing of its own, and everything still works from its database.
+**A card reader and a cable to the same console are two routes to one storage.** If the card id or the sample matches, Coverly asks once «¿Es la misma tarjeta que Mi Ayaneo?» and keeps the route (`device_routes`) with what the volume shows there. A reader and a cable never write to it at the same time: one job per storage.
+
+**V10. One small folder of Coverly's own, and nothing else** (from A2; A1 writes nothing at all). Miguel decided it on 2026-12-22: an identification file, «o lo que no pese mucho y que sirva para manejar todo lo que necesitamos y se actualice», because reading many games many times is very heavy. The folder is `.coverly`, at the root of the storage, never inside a system folder. In the interface it is «la ficha».
+
+- It is created only when the user adds the device, with a tick that is on and can be turned off: «Guardar una ficha en la tarjeta». With it off, Coverly writes nothing of its own, and everything still works from its database. A device added with A1 is asked once, in one line of its screen: «Guardar una ficha para no leer todos los juegos cada vez» [Guardarla] [No].
 - It can be deleted at any time, from Coverly or by hand. No game, choice or undo depends on it, and the console never needs it.
 - Apart from it, only games, art and game list entries are written. While a file is being copied it has a temporary name, `.coverly-<job>-<n>.tmp`, and is renamed when it is complete. There is no trash or settings folder on the card.
 - If a cut leaves a temporary behind, the next sure read lists it and offers to delete it, but only when its job id is one of this installation. Any other is left alone.
@@ -398,10 +424,12 @@ Facts, sources and measurements: [devices-card-index](../../02-research/devices-
   index-b.coverly   the other copy
 ```
 
-- **`card.coverly`** is readable text: format version, a random card id, the total size and file system when it was written, and one sentence: «Hecho por Coverly para reconocer esta tarjeta y leerla más rápido. Puedes borrarlo; no se pierde ningún juego», also in English.
-- **Each index** has one header line and a compressed body of JSON lines, one per file of a recognised game: path from the root, size, date, evidence (V12) and when it was read. The header has the format, the card id, a number that grows with each write, the sizes of the body and its SHA-1, which finds damage and proves nothing about who wrote it.
+- **`card.coverly`** is readable text: format version, a random card id, the total size and file system when it was written and by which route, and one sentence: «Hecho por Coverly para reconocer esta tarjeta y leerla más rápido. Puedes borrarlo; no se pierde ningún juego», also in English.
+- **Each index** has one header line and a compressed body of JSON lines, one per file of a recognised game: path from the root, size, date, evidence (V12) and the **day** it was read, without the time. The header has the format, the card id, a number that grows with each write, the sizes of the body and its SHA-1, which finds damage and proves nothing about who wrote it. A file with a doubtful date (V15) is left out: it is read again anyway.
+- **It carries its ancestors:** the numbers and SHA-1 of the last 64 indexes it comes from, about 3 KB. A computer accepts a newer index only when the one it remembers is in that list. Otherwise, or beyond those 64, it asks (V7).
 - **Never in it:** the nickname, the name of the computer or the user, paths of the library, collections, the choice of what goes, saves, licences, BIOS files, anything not recognised, or serial numbers. A licence is not even listed by name.
-- **It is small.** With invented names: 52 KB for 1,000 files, 0.61 MB for 12,000 and 1.9 MB for 39,440, for each of the two copies. The libraries it needs (`serde_json`, `flate2`, `sha1`) are already in the repo.
+- **It does hold the list of the games on the card,** and the screen says so. A game removed on the console stays in the list until the next «Comparar ahora» or job.
+- **It is small.** With invented names: 52 KB for 1,000 files, 0.61 MB for 12,000 and 1.9 MB for 39,440, for each of the two copies: under 4 MB in all for the largest case this design is measured against. The libraries it needs (`serde_json`, `flate2`, `sha1`) are already in the repo.
 - If the card already has a `card.coverly` of another Coverly, such as Miguel's other computer, its id is kept and used. Two computers share one file.
 - The ending `.coverly` is no game extension, and the folder is at the root because ES-DE shows hidden files by default. On Windows the folder gets the hidden attribute. The `._` twins macOS adds to these three files are cleaned.
 - On an Android console the internal memory and the card are two storages, with one folder each.
@@ -413,14 +441,17 @@ Facts, sources and measurements: [devices-card-index](../../02-research/devices-
 | A card is connected and read by itself | **Nothing**, even if the read found changes |
 | The device is added, with the tick on | The identity, and the first index when the first read ends |
 | «Comparar ahora», when it ends whole and something changed | One index |
-| Before a job that will write over or beside known paths | One index **without** those paths, and only if it had any |
-| The end of a copy, a change, a removal or an undo | One index, after the games are safely written and before «Ya puedes expulsar» |
+| Before a job that will write over or beside known paths | **Both** copies **without** those paths, and only if they had any |
+| The end of a copy or an undo of one | One index, after the games are safely written and before «Ya puedes expulsar» |
+| The end of a removal or a change of version | **Both** copies, so that no list names what left |
 | Nothing changed | Nothing |
 
 - What a read by itself learns is kept in the database, and goes to the card at the next allowed moment.
-- **Never written** when the identity needed an answer that is still to be confirmed («Sí, es esta»), when the read was incomplete, while the question of the many missing games is open, on a place that looks like the library (V9), or on a boot partition.
+- **Never written** when the identity needed an answer that is still to be confirmed («Sí, es esta»), when the read was incomplete, while the question of the many missing games is open, on a place that looks like the library (V9), or on a boot partition. Each write goes through V8.
 - **Never once per game.** One write of the index took 19 to 27 disk writes in the tests, so the wear is negligible.
-- **How it is written.** The older of the two copies is written over, whole, with the next number; the system is asked to save it; then it is read back and its SHA-1 checked. The good copy is never touched, so a cut leaves one valid. Before writing, both headers are read again: if another computer wrote in between, the newest entry of each file wins.
+- **How it is written.** The older of the two copies is written over, whole, with the next number; the system is asked to save it; then it is read back and its SHA-1 checked. The good copy is never touched, so a cut leaves one valid. When both must change, the second is written only after the first was read back.
+- **Two computers are never merged by their clocks.** Before writing, both headers are read again. The valid copy with the highest number is the base, whoever wrote it, and only what this computer read or wrote **in this connection** is put over it. An older copy, or this computer's memory of another day, never brings back a path the base does not have. An entry whose day is after tomorrow is ignored.
+- **After a job that did not finish,** every path of its journal counts as unread, whatever the index or the database says.
 - Failing to write it never makes a copy fail. The next connection reads more, and the device's menu says «La ficha no se pudo actualizar».
 
 **V47. What it may decide, and what it never does.** It is a note, not a proof.
