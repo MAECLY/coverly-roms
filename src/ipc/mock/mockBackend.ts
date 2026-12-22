@@ -74,6 +74,7 @@ import {
   readMockUpdateScenario,
   type MockUpdateScenario,
 } from './mockUpdates';
+import { createMockStorage, ruleLegs } from './mockStorage';
 import { mockShapeImage } from './mockGallery';
 import { escapeXml } from './svg';
 import { RETROARCH_SYSTEMS } from '../../lib/emulators';
@@ -757,7 +758,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       sgdbAnimated: () => settings.current().sources.steamgriddb.animated,
       noteTroubles: (troubles, answered) =>
         settings.noteTroubles(troubles, answered),
-      organizing: () => organize.isApplying() || dedupe.isDedupeApplying(),
+      organizing: () =>
+        organize.isApplying() || dedupe.isDedupeApplying() || moves.isMoving(),
       artPicked: (generation, id, media, c) =>
         sheet.keep(entryOf(generation, id), media, c),
       locationOnline: (id) => {
@@ -777,10 +779,12 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       profiles: () => settings.listProfiles(),
       fillHistory: () => jobs.jobHistory(),
       undoFill: (job) => jobs.undoJournal(job),
-      fillBusy: () => jobs.isBusy() || dedupe.isDedupeApplying(),
+      fillBusy: () =>
+        jobs.isBusy() || dedupe.isDedupeApplying() || moves.isMoving(),
       tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
       now,
       exports: jobs.exports,
+      locationRules: () => moves.rules(),
       integrationNotices: (offline, hasSwitch) =>
         organizeNotices(settings.integrationViews(), offline, hasSwitch),
     },
@@ -796,14 +800,21 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const dedupe = createMockDedupe(
     {
       settings: () => settings.current().dedupe,
-      otherBusy: () => jobs.isBusy() || organize.isApplying(),
+      otherBusy: () =>
+        jobs.isBusy() || organize.isApplying() || moves.isMoving(),
       tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
       now,
       exports: jobs.exports,
       revealRoots: () => [
         ...(current ? [current.root] : []),
         ...organize.knownFolders(),
+        ...libraryDb.roots().map((r) => r.path),
       ],
+      locations: () =>
+        libraryDb
+          .roots()
+          .filter((r) => r.state === 'online')
+          .map((r) => ({ id: r.id, label: r.label ?? r.path, path: r.path })),
     },
     {
       trashAvailable: opts.dedupeTrashAvailable ?? true,
@@ -944,6 +955,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     opts.library ?? readMockLibrary(),
   );
 
+  // «Almacenamiento»: its moves are organise jobs, like Rust's.
+  const moves = createMockStorage({
+    scenario: opts.library ?? readMockLibrary(),
+    now,
+    tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
+    roots: libraryDb.roots,
+    setMain: libraryDb.setMainRoot,
+    removeRoot: libraryDb.dropRoot,
+    busy: () =>
+      jobs.isBusy() || organize.isApplying() || dedupe.isDedupeApplying(),
+  });
+
   const collections = createMockCollections({
     view: () => (current?.library ? current : null),
   });
@@ -1012,6 +1035,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       const all = [
         ...(await jobs.jobHistory()),
         ...organize.history(),
+        ...moves.history(),
         ...dedupe.dedupeHistory(),
         ...extras.extrasHistory(),
         ...libraryDb.structureJobs().map((x) => ({
@@ -1035,11 +1059,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ? Promise.resolve().then(() => extras.undoExtrasJob(job))
         : dedupe.ownsDedupeJob(job)
           ? dedupe.dedupeUndo(job, includeLater)
-          : organize.organizeUndo(job, includeLater).then((v) => {
-              // Like Rust: an undone import's row and root follow.
-              for (const r of v.report) libraryDb.undone(r.job);
-              return v;
-            }),
+          : moves.owns(job)
+            ? Promise.resolve().then(() => moves.undo(job))
+            : organize.organizeUndo(job, includeLater).then((v) => {
+                // Like Rust: an undone import's row and root follow.
+                for (const r of v.report) libraryDb.undone(r.job);
+                return v;
+              }),
     // Like Rust (library spec D23): an import plans with the library's
     // preset, and its apply claims the import first.
     async organizePlan(request, decisions) {
@@ -1047,12 +1073,51 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       const req = libraryDb.importRequest(dropped);
       const view = await organize.organizePlan(req, decisions);
       libraryDb.notePlan(view.plan_id, dropped);
-      return rest ? { ...view, drop_rest: rest } : view;
+      const legs = req.import ? ruleLegs(view.plan) : [];
+      return {
+        ...view,
+        ...(rest && { drop_rest: rest }),
+        ...(legs.length > 0 && { rule_legs: legs }),
+      };
     },
     async organizeApply(planId, decisions, confirm) {
       libraryDb.claimImport(planId);
       return organize.organizeApply(planId, decisions, confirm);
     },
+    organizeResume: (job) =>
+      moves.owns(job) ? moves.resume(job) : organize.organizeResume(job),
+    async organizeCancelApply() {
+      moves.cancel();
+      await organize.organizeCancelApply();
+    },
+    async onOrganizeProgress(cb) {
+      const off = [
+        await organize.onOrganizeProgress(cb),
+        await moves.onOrganizeProgress(cb),
+      ];
+      return () => off.forEach((f) => f());
+    },
+    async onOrganizeChanged(cb) {
+      const off = [
+        await organize.onOrganizeChanged(cb),
+        await moves.onOrganizeChanged(cb),
+      ];
+      return () => off.forEach((f) => f());
+    },
+    async removeLibraryLocation(id, forgetGames) {
+      await moves.removeLibraryLocation(id, forgetGames);
+      return libraryDb.libraryHome();
+    },
+    libraryStorage: moves.libraryStorage,
+    setMainLocation: moves.setMainLocation,
+    setLocationRule: moves.setLocationRule,
+    clearLocationRule: moves.clearLocationRule,
+    dismissDiskNotice: moves.dismissDiskNotice,
+    locationProblems: moves.locationProblems,
+    planMove: moves.planMove,
+    applyMove: moves.applyMove,
+    reclaimSuggestions: moves.reclaimSuggestions,
+    applyReclaim: moves.applyReclaim,
     libraryHome: libraryDb.libraryHome,
     createLibrary: libraryDb.createLibrary,
     addLibraryRoot: libraryDb.addLibraryRoot,

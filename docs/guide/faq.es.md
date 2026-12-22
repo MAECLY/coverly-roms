@@ -26,6 +26,19 @@ No, salvo que lo pidas. Por defecto solo rellena lo que falta. Si eliges
 sustituir, antes guarda una copia en la carpeta de datos de la app, no en la
 tarjeta, y Deshacer la devuelve.
 
+### ¿Es seguro mover juegos a otro disco?
+
+Sí. Cada archivo se copia y se vuelve a leer antes de borrar el original, no se
+sobrescribe nada y el movimiento se puede deshacer. Si el disco se desconecta o
+se llena, lo que no se terminó sigue donde estaba. Comprueba antes que el disco
+está sano: Coverly detecta una copia mala, no un disco a punto de fallar.
+
+### ¿Por qué no sugiere todas las actualizaciones viejas?
+
+Solo sugiere una cuando está seguro: en Switch, 3DS y Wii U, con otra más nueva
+del mismo juego al lado y nombres que solo cambian en la versión. Si un nombre
+no dice su versión, no se sugiere ninguna.
+
 ### ¿Necesito una cuenta?
 
 No. libretro-thumbnails funciona sin cuenta. SteamGridDB es opcional: usa tu

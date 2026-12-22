@@ -212,6 +212,8 @@ fn rust_serialises_the_shared_sample() {
         },
         "undo": UndoView { job: "20261016T050401Z-1bfb-0000".into(), removed: 2, restored: 1, kept: 0, entries: vec![] },
         "history_item": JobHistoryView {
+            moved: None,
+            reclaimed: None,
             job: "20261016T050401Z-1bfb-0000".into(),
             root: "/Volumes/SD".into(),
             created_at: "2026-10-16T05:04:01Z".into(),
@@ -597,6 +599,7 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
         set_aside_trash: false,
         updates: 0,
         integration_notices: Vec::new(),
+        on_taken: Default::default(),
         target_anchor: None,
         translated: Vec::new(),
         emulator_roots: Vec::new(),
@@ -722,6 +725,7 @@ fn archive_and_disc_views_match_the_shared_sample() {
                     "/Users/me/ROMs-Downloaded/ROMS/PS/Next Tetris, The (USA).cue".into(),
                 ],
                 licences_left: Vec::new(),
+                companions_left: Vec::new(),
             }],
             paused: None,
             pause_reason: None,
@@ -780,7 +784,7 @@ fn organise_views_match_the_shared_sample() {
             broad_root: false,
             truncated: false,
         },
-        "organize_plan_view": OrganizePlanView { plan_id: 3, plan: organize_plan_sample(), drop_rest: Some(coverly_roms_lib::organize::view::DropRestView { count: 1, folder: "/Users/me/Desktop/More".into() }) },
+        "organize_plan_view": OrganizePlanView { plan_id: 3, plan: organize_plan_sample(), drop_rest: Some(coverly_roms_lib::organize::view::DropRestView { count: 1, folder: "/Users/me/Desktop/More".into() }), rule_legs: vec![coverly_core::organize::RuleLeg { root_id: "019f3a4b-0000-7000-8000-000000000003".into(), systems: vec!["ps2".into()], items: 2, bytes: 9_400_000_000 }] },
         "organize_progress": progress,
         "organize_job": OrganizeJobView {
             job: Some(job.into()),
@@ -801,12 +805,14 @@ fn organise_views_match_the_shared_sample() {
                         status: OrganizeItemStatus::Moved,
                         targets: vec!["/Users/me/ROMs-Downloaded/ROMS/GBA/Tetris Worlds (USA).zip".into()],
                         licences_left: Vec::new(),
+                        companions_left: Vec::new(),
                     },
                     ItemOutcome {
                         item: 1,
                         status: OrganizeItemStatus::Skipped { reason: SkipReason::NotDecided },
                         targets: vec![],
                         licences_left: Vec::new(),
+                        companions_left: Vec::new(),
                     },
                 ],
                 paused: Some(PauseKind::Volume),
@@ -851,6 +857,8 @@ fn organise_views_match_the_shared_sample() {
                 archive_lost: vec![],
             }],
             later_jobs: vec![JobHistoryView {
+                moved: None,
+                reclaimed: Some(2),
                 job: "20261017T104500Z-1bfb-0001".into(),
                 root: "/Users/me/ROMs-Downloaded".into(),
                 created_at: "2026-10-17T10:45:00Z".into(),
@@ -1325,12 +1333,14 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     status: ItemStatus::Quarantined,
                     targets: vec!["/Users/me/ROMs-Downloaded/_Duplicados/Tetris (1).gb".into()],
                     licences_left: Vec::new(),
+                    companions_left: Vec::new(),
                 },
                 ItemOutcome {
                     item: 5,
                     status: ItemStatus::Trashed,
                     targets: vec![],
                     licences_left: Vec::new(),
+                    companions_left: Vec::new(),
                 },
             ],
             ..OrganizeReport::default()
@@ -1634,6 +1644,8 @@ fn adjustment_values_match_the_shared_sample() {
                 title_id: Some("PCSE00120".into()),
             },
             LeftReason::NotConfirmed,
+            LeftReason::OtherLocation { root_id: Some("019f3a4b-0000-7000-8000-000000000003".into()) },
+            LeftReason::OtherLocation { root_id: None },
         ],
         "adjustments_notes": [
             ItemNote::Homebrew,
@@ -2738,6 +2750,8 @@ fn extras_views_match_the_shared_sample() {
         trash: false,
     };
     let history = JobHistoryView {
+        moved: None,
+        reclaimed: None,
         job: "20261114T120000Z-1bfb-0000".into(),
         root: "/Volumes/SD".into(),
         created_at: "2026-11-14T12:00:00Z".into(),
@@ -4271,4 +4285,233 @@ fn print_library_d_samples() {
         "{}",
         serde_json::to_string_pretty(&library_d_samples()).unwrap()
     );
+}
+
+#[test]
+fn storage_views_match_the_shared_sample() {
+    use coverly_core::library::moves::{MoveRefusal, MovedUnit, RefusedGame};
+    use coverly_core::library::reclaim::{ReclaimItem, ReclaimKind};
+    use coverly_core::library::sizes::{Part, PartSize};
+    use coverly_core::library::snapshot::GameKind;
+    use coverly_core::library::storage::{
+        DiskNotice, GameStorage, LocationRule, LocationStorage, Misplaced, ProblemFile, Problems,
+        StorageView, SystemStorage,
+    };
+    use coverly_core::library::{RootState, RootStatus};
+    use coverly_core::organize::apply::{HugeItem, LargeTransfer};
+    use coverly_core::volumes::DiskSpace;
+    use coverly_roms_lib::jobs::view::MovedHistoryView;
+    use coverly_roms_lib::storage::{MoveLegView, MovePreviewView, StorageScreenView};
+
+    let parts = vec![PartSize {
+        part: Part::Base,
+        bytes: 1000,
+        files: 1,
+        shared: 0,
+    }];
+    let view = StorageScreenView {
+        storage: StorageView {
+            locations: vec![LocationStorage {
+                root: RootStatus {
+                    id: "r1".into(),
+                    volume_id: "uuid:A".into(),
+                    weak: false,
+                    position: 0,
+                    last_path: "/Volumes/TinyExt/ROMs".into(),
+                    label: Some("TinyExt".into()),
+                    path: None,
+                    state: RootState::Offline,
+                    main: true,
+                    games: 1,
+                    bytes: 1000,
+                    last_scan_at: Some(1_700_000_000),
+                    candidates: vec![],
+                },
+                label: "TinyExt".into(),
+                games: 1,
+                games_bytes: 1000,
+                other_bytes: Some(500),
+                disk: Some(DiskSpace {
+                    total: 4000,
+                    free: 2500,
+                }),
+                disk_seen_at: Some(1_700_000_000),
+                shares_disk_with: vec!["r2".into()],
+                parts: parts.clone(),
+                unmeasured: 0,
+                writable: false,
+            }],
+            games: vec![GameStorage {
+                id: "g1".into(),
+                title: "Aurora Tales".into(),
+                system_id: "switch".into(),
+                root_id: "r1".into(),
+                rel_path: "Switch/Aurora Tales".into(),
+                kind: GameKind::Folder,
+                bytes: 1000,
+                parts: parts.clone(),
+                measured: true,
+            }],
+            systems: vec![SystemStorage {
+                system_id: "switch".into(),
+                root_id: "r1".into(),
+                games: 1,
+                bytes: 1000,
+                parts,
+            }],
+            notices: vec![DiskNotice {
+                volume_id: "uuid:A".into(),
+                roots: vec!["r1".into(), "r2".into()],
+            }],
+        },
+        rules: vec![LocationRule {
+            system_id: "switch".into(),
+            root_id: "r2".into(),
+        }],
+        misplaced: vec![Misplaced {
+            system_id: "switch".into(),
+            to: "r2".into(),
+            games: vec!["g1".into()],
+        }],
+        without_trash: Vec::new(),
+    };
+    let refused = |why| RefusedGame {
+        game_id: "g2".into(),
+        title: "Night Harbor".into(),
+        why,
+    };
+    let preview = MovePreviewView {
+        plan_id: 9,
+        to: "r2".into(),
+        legs: vec![MoveLegView {
+            from: "r1".into(),
+            games: vec![MovedUnit {
+                game_id: "g1".into(),
+                item: 0,
+                from_rel: "Switch/Aurora Tales".into(),
+                to_rel: "Switch/Aurora Tales".into(),
+                unit_from: "Switch/Aurora Tales".into(),
+                unit_to: "Switch/Aurora Tales".into(),
+                size: 12_000_000_000,
+            }],
+        }],
+        refused: vec![
+            refused(MoveRefusal::Taken {
+                path: "Switch/Night Harbor".into(),
+            }),
+            refused(MoveRefusal::Changed),
+            refused(MoveRefusal::Missing),
+            refused(MoveRefusal::Offline {
+                label: "TinyExt".into(),
+            }),
+            refused(MoveRefusal::ReadOnly {
+                label: "TinyExt".into(),
+            }),
+            refused(MoveRefusal::SameLocation),
+            refused(MoveRefusal::Symlink),
+            refused(MoveRefusal::TooBigFat32 {
+                file: "game.nsp".into(),
+            }),
+            refused(MoveRefusal::Licence {
+                files: vec!["a.tik".into()],
+            }),
+        ],
+        along: vec!["Bright Circuit".into()],
+        bytes: 12_000_000_000,
+        free: Some(20_000_000_000),
+        needed: 12_000_000_000,
+        enough: true,
+        gamelist_systems: vec!["snes".into()],
+        large: Some(LargeTransfer {
+            bytes: 12_000_000_000,
+            items: 1,
+            copies: false,
+            free: Some(20_000_000_000),
+            volume: "TinyExt".into(),
+            huge: vec![HugeItem {
+                item: 0,
+                name: "Aurora Tales".into(),
+                system: "switch".into(),
+                bytes: 12_000_000_000,
+                extract: false,
+                followers: vec![],
+            }],
+            rest: 0,
+        }),
+    };
+    let file = ProblemFile {
+        game_id: "g1".into(),
+        title: "Aurora Tales".into(),
+        rel_path: "Switch/Aurora Tales/a.nsp".into(),
+        size: 1000,
+        since: 1_700_000_000,
+    };
+    let actual = json!({
+        "storage_view": view,
+        "storage_move_preview": preview,
+        "storage_problems": Problems { missing: vec![file.clone()], changed: vec![file] },
+        "storage_reclaim": [
+            ReclaimItem {
+                id: "u1".into(),
+                kind: ReclaimKind::OldUpdate,
+                root_id: "r1".into(),
+                game_id: "g1".into(),
+                title: "Aurora Tales".into(),
+                system_id: "switch".into(),
+                files: vec!["Switch/Aurora Tales/Updates/Aurora [v1.0.1].nsp".into()],
+                bytes: 300,
+                folder: false,
+                version: Some("1.0.1".into()),
+                kept: "Switch/Aurora Tales/Updates/Aurora [v1.0.2].nsp".into(),
+                licences: vec![],
+            },
+            ReclaimItem {
+                id: "d1".into(),
+                kind: ReclaimKind::Demo,
+                root_id: "r1".into(),
+                game_id: "g3".into(),
+                title: "Aurora Tales Demo".into(),
+                system_id: "ps3".into(),
+                files: vec!["PS3/Aurora Tales Demo".into()],
+                bytes: 300,
+                folder: true,
+                version: None,
+                kept: "PS3/Aurora Tales".into(),
+                licences: vec!["PS3/Aurora Tales Demo/LICDIR/demo.rap".into()],
+            },
+        ],
+        "storage_parts": [
+            Part::Base, Part::Updates, Part::Dlc, Part::Demo, Part::Mods, Part::Cheats,
+            Part::Extras, Part::Art,
+        ],
+        "storage_plan_location": coverly_core::dedupe::PlanLocation {
+            root_id: "r1".into(),
+            label: "TinyExt".into(),
+            root: "/Volumes/TinyExt/ROMs".into(),
+            roms_dir: "/Volumes/TinyExt/ROMs".into(),
+            quarantine: "/Volumes/TinyExt/ROMs/_Duplicados".into(),
+            same_volume: true,
+            removable: true,
+        },
+        "storage_moved": MovedHistoryView { from: "Macintosh HD".into(), to: "TinyExt".into(), games: 12 },
+        "storage_errors": [
+            IpcError::LocationReadOnly { label: "TinyExt".into() },
+            IpcError::LocationBusy { label: "TinyExt".into() },
+            IpcError::DiskHasLocation {
+                id: "r1".into(),
+                label: "TinyExt".into(),
+                path: "/Volumes/TinyExt/ROMs".into(),
+            },
+        ],
+    });
+    let expected: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
+    for (key, value) in actual.as_object().unwrap() {
+        assert_eq!(
+            value,
+            &expected[key.as_str()],
+            "sample `{key}`:\n{}",
+            serde_json::to_string_pretty(value).unwrap()
+        );
+    }
 }

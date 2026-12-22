@@ -145,6 +145,7 @@ fn sync(f: &mut Fx, games: Vec<ScannedGame>, now: i64) {
             games,
             readable: true,
             unread: Vec::new(),
+            sizes: Default::default(),
         },
         now,
     )

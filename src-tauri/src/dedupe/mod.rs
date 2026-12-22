@@ -5,6 +5,7 @@
 //! it never runs beside a fill or an organise job. Undo goes through
 //! `organize_undo`. Free of Tauri types; `AppState` drives it.
 
+pub(crate) mod library;
 pub mod view;
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -250,10 +251,15 @@ impl DedupeManager {
             let p = lock(p);
             out.push(p.root.clone());
             out.push(p.plan.quarantine.clone());
+            for l in &p.plan.locations {
+                out.push(l.root.clone());
+                out.push(l.quarantine.clone());
+            }
         }
         if let Some(job) = &inner.apply {
             out.push(PathBuf::from(&job.root));
             out.push(PathBuf::from(&job.quarantine));
+            out.extend(job.roots.iter().cloned());
         }
         out
     }
@@ -274,8 +280,13 @@ impl DedupeManager {
         let kept = self.get(plan_id)?;
         let stored = lock(&kept);
         let plan = &stored.plan;
+        // In a plan over the library, the location the art is in.
         let library = |path: &std::path::Path| ArtSource::Library {
-            root: stored.root.clone(),
+            root: plan
+                .locations
+                .iter()
+                .find(|l| path.starts_with(&l.root))
+                .map_or_else(|| stored.root.clone(), |l| l.root.clone()),
             path: path.to_path_buf(),
         };
         let found = match member {
@@ -326,6 +337,14 @@ impl DedupeManager {
         }
     }
 
+    /// Drops the plans over several locations that look in location `id`.
+    pub fn forget_location(&self, id: &str) {
+        lock(&self.inner).plans.retain(|(_, p)| {
+            let stored = lock(p);
+            !stored.plan.locations.iter().any(|l| l.root_id == id)
+        });
+    }
+
     /// Drops every kept plan (the library changed on disk).
     pub fn forget_all(&self) {
         let mut inner = lock(&self.inner);
@@ -351,7 +370,7 @@ impl DedupeManager {
         let gone = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
         let hit = job.roots.iter().any(|r| r.starts_with(&gone));
         if hit {
-            job.volume_lost.store(true, Ordering::SeqCst);
+            job.parts.lost(gone, &job.volume_lost);
         }
         hit
     }
@@ -381,9 +400,12 @@ impl DedupeManager {
         F: FnOnce(&DedupeApplyEnv) -> Result<DedupeReport, ApplyError> + Send + 'static,
     {
         let roots = {
-            let mut roots = vec![PathBuf::from(&start.root)];
-            if !start.trash {
-                roots.push(PathBuf::from(&start.quarantine));
+            let mut roots = start.roots;
+            if roots.is_empty() {
+                roots.push(PathBuf::from(&start.root));
+                if !start.trash {
+                    roots.push(PathBuf::from(&start.quarantine));
+                }
             }
             crate::locations::path_forms(&roots)
         };
@@ -395,6 +417,7 @@ impl DedupeManager {
             cancel: AtomicBool::new(false),
             volume_lost: AtomicBool::new(false),
             roots,
+            parts: start.parts,
             data: Mutex::new(ApplyData {
                 job: start.job,
                 state: DedupeJobState::Applying,
@@ -489,6 +512,11 @@ pub struct ApplyStart {
     pub cache_dir: PathBuf,
     /// Where `trash` plans send the copies.
     pub backend: Arc<dyn TrashBackend>,
+    /// Every folder a job over the library writes in; empty for one
+    /// folder (`root` and `quarantine` then).
+    pub roots: Vec<PathBuf>,
+    /// Which part of such a job is running.
+    pub parts: Arc<library::Parts>,
 }
 
 /// One apply (or resume) of a duplicates plan.
@@ -503,6 +531,7 @@ struct ApplyJob {
     /// The root and (unless the copies go to the Trash) the quarantine,
     /// as given and canonical.
     roots: Vec<PathBuf>,
+    parts: Arc<library::Parts>,
     data: Mutex<ApplyData>,
 }
 

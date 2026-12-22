@@ -444,14 +444,16 @@ fn matches_fp(target: &Path, meta: &fs::Metadata, fp: &Fingerprint) -> Result<bo
 
 /// Whether the modification time `now` read back is the `recorded` one,
 /// allowing for the volume storing less than the job saw: FAT keeps even
-/// seconds (`now` a whole even second within 2 s), Windows 100 ns ticks
-/// (`now` a whole tick within one).
-pub(super) fn same_mtime(now: i64, recorded: i64) -> bool {
+/// seconds (`now` a whole even second within 2 s), exFAT hundredths of a
+/// second, Windows 100 ns ticks (`now` a whole one within one).
+pub(crate) fn same_mtime(now: i64, recorded: i64) -> bool {
     const FAT: i64 = 2_000_000_000;
+    const EXFAT: i64 = 10_000_000;
     const TICK: i64 = 100;
     let gap = now.abs_diff(recorded);
     now == recorded
         || (now % FAT == 0 && gap < FAT.unsigned_abs())
+        || (now % EXFAT == 0 && gap < EXFAT.unsigned_abs())
         || (now % TICK == 0 && gap < TICK.unsigned_abs())
 }
 
@@ -926,5 +928,14 @@ mod tests {
         assert!(!same_mtime(1_700_000_000_123_456_600, t));
         // A precise mtime that differs is a different mtime.
         assert!(!same_mtime(t + 1, t));
+        // exFAT: hundredths of a second.
+        assert!(same_mtime(
+            1_700_000_001_440_000_000,
+            1_700_000_001_444_963_214
+        ));
+        assert!(!same_mtime(
+            1_700_000_001_430_000_000,
+            1_700_000_001_444_963_214
+        ));
     }
 }

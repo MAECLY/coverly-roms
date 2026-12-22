@@ -1,0 +1,280 @@
+# Coverly ROMs — Storage: locations, sizes and moves (Design Spec, block 3.2 «Almacenamiento»)
+
+- **Date:** 2026-12-22
+- **Branch:** `feat/storage` (worktree `../coverly-roms-storage`), from `origin/main` at `b17859a1` (tandas A–D, 3.3 and the #81 security fixes merged).
+- **Scope:** every open bullet of `TODO.md` §3.2, plus A.2 Q15 (audit of every location) and Q16 (duplicates across locations). **Not** 3.1 tanda 2, block 4 (sync), block 5 (saves) or item 10.
+- **Reads:** `2026-12-18-library-a-design.md` (ids, backups, imports §9), `2026-12-19-library-a2-design.md` (§5.4 offline, §5.6, D36–D58, Q15, Q16), `2026-12-20-library-d-design.md` (check, integrity stamp, export), the game-folders spec (D17 licences), `docs/02-research/library-locations.md` (§3 P2, §5.2, §5.5).
+
+## 1. Purpose
+
+The library lives on several disks. Today a person sees a list of folders with a game count; they cannot tell what fills a disk, move a game to another one, or decide where new games go. This block adds one screen that answers «¿qué ocupa mis discos?» and lets them act on the answer, with the same guarantees as every other write in Coverly: checked first, copied, verified, journaled, undoable.
+
+## 2. Fixed decisions (Miguel, not reopened)
+
+- One library, several locations; disconnected locations stay listed, read-only.
+- **One location per disk, like Steam.** Another folder of the same disk is *imported* into that disk's location. Libraries that already have two on one disk are respected: one notice, one offer, never merged automatically.
+- Few, visible rules. The idea of Steam's storage manager, not its look.
+- Removing a location never deletes files. Offline locations refuse writes.
+
+## 3. What the code has today (verified at `b17859a1`)
+
+| Area | Where | Today |
+|---|---|---|
+| Locations | `library/roots.rs` `RootStatus`, `add_root`, `add_location`, `remove_root`, `require_online`, `find_matching_location`, `check_folder` | No disk rule. `remove_root` refuses with `RootHasGames`. Main = lowest `position`; nothing changes it. |
+| Volumes | `volumes/mod.rs` `volume_identity`, `VolumeIdentity { id, weak, mount, label }`, `VolumeResolver` | `uuid:` (macOS, Linux), `guid:` (Windows, mount points included), else weak `path:`. |
+| Snapshot | `library/snapshot.rs` `from_scan`, `game_of`, `sync`, `sync_checked`; tables `games`, `files` | Files = ROM, discs, updates, DLC. Mods, cheats, extras and art are not recorded; `ScannedFile::version` is always `None`. Matching is inside one location. |
+| Imports | `library/import.rs` `claim_import`, `reclaim_import`, `ImportLease`, `settle_interrupted`, `resumable_job`, `mark_undone`; app `ImportHook`, `resume_hook`, `note_undone`; CLI `library::note_undone` | Claim, OS lease, crash settling, undo note. `check_source` refuses a source that is a location. |
+| Mover | `organize/apply.rs` `apply_organize`, `resume_organize`; `write::Writer::{move_file_indexed, move_dir}` | Cross-volume: streamed copy with CRC-32, fsync, no-clobber rename, read back, source deleted only after every file verified; pause and resume on disk full, denied or vanished volume. Name collisions get ` (2)`. |
+| Free space | `organize/apply.rs` `check_space`, `user_available`, `cluster_size`, `gate`/`LargeConfirm` | Bytes available only; no disk total. |
+| Duplicates | `dedupe/plan.rs` `plan_dedupe(scan, …)`, `dedupe/apply.rs` `apply_dedupe` | One root per plan. |
+| Check | `library/check.rs` `run_check`, `CheckScope::Location` | Done (tanda D). |
+| Audit | `audit::build_report`, `write_csv`; `AppState::export_audit`, `audit_location` | One root. |
+
+## 4. Decisions
+
+### Data and sizes
+
+- **S1. A move is an import whose source is a location.** The `imports` row, its lease, its crash settling and its undo note already do what a move needs. A move sets `imports.from_root` and lists its games in `import_games`. No second mover, no second journal, no new `JobKind`.
+- **S2. Parts.** Each game's size is split into `base`, `updates`, `dlc`, `demo`, `mods`, `cheats`, `extras`, `art`. `base` = ROM + disc members + licences by size only. Mods and cheats are stored apart and shown as «Mods y trucos». `Saves/` is not a part yet (block 5): its bytes fall in «otros archivos», and the screen says so.
+- **S3. Measured on scan, metadata only.** The two real scan paths (`snapshot::scan_root` and the app's `sync_from_scan`) add `ScannedRoot::with_sizes(measure(…))`; `from_scan` keeps its signature. A sync without sizes leaves stored parts alone. Only the fixed folders that `fixed_counts` says are not empty are walked. Art comes from one `resolve_art` call per scan (one directory index for the location). No file content is read.
+- **S4. Demos are games of their own** (`GameKind::Demo`); their bytes are the `demo` part of their own row, and totals show a Demos segment. A game's row does not add its demo's bytes, so no byte is counted twice.
+- **S5. Files shared or hard-linked count once in totals.** A file with more than one hard link stores `link_key` (`dev:ino`). A game shows its full logical size; totals per location, system and library count each `link_key` once, and an art file used by several games once. When the two differ the screen says how much is shared. Unix only; on Windows links are not detected and the guide says so.
+- **S6. Logical sizes** (`len`), as everywhere in the app; not allocated blocks.
+- **S7. The bar** has three segments: your games (S5 total), other files (`total − free − games`, never below 0) and free. The disk's total and free bytes are stored on every scan or home refresh of a connected location, so an offline one shows its last known bar with its date. APFS volumes share their container's free space: other volumes show up as «otros archivos», and the tooltip says it.
+- **S8. 12,000 games.** The table reads two SQL queries (games with their parts; totals) and is virtualised. Budget: storage view < 300 ms from the database for 12,000 games; parts add little to a scan. Measured by `storage_sizes_of_twelve_thousand` in `library_scale.rs`: in a release build with everything in the page cache, 90 ms on top of a 114 ms scan of 12,000 ROMs and 6,000 pictures (one more `stat` per picture). The first budget, < 20 %, was not met with a warm cache; on a cold external drive the reads of the scan dominate both.
+
+### Moving
+
+- **S9. What moves.** The *unit* is the game's folder when the game is a folder game or sits at a game folder's root: the whole folder, whatever is in it (updates, DLC, mods, extras, saves). Any other library game inside that folder moves with it and the preview names it. A loose game moves with its disc members and the companions the duplicates code already recognises (saves, patches, art slots).
+- **S10. Same relative path at the destination,** below its ROMs folder. When the destination already has a folder for that system under another accepted name, that one is used.
+- **S11. Never overwrite, never rename.** A unit whose place is taken (any case or Unicode spelling) is refused in the preview (`taken`). The plan carries `on_taken: refuse`, so a name taken after the preview is skipped by apply instead of becoming ` (2)`.
+- **S12. Refused with a reason, before anything is written:** destination or source offline (`location-offline`), read-only (`location-read-only`), same location (`same-location`), not enough space for the whole batch per destination disk (`no-space`, with numbers, existing 1 % margin), and per game: `taken`, `changed` (differs from the last scan: rescan), `missing`, `symlink`, `too-big-fat32` (a file ≥ 4 GiB to FAT32), `licence` (S13). The other games of the batch go on.
+- **S13. Licences and keys.** Coverly never reads key files, so it cannot copy and verify one. On one volume the folder is renamed and nothing is read. **Across volumes a game with a key-material file (`is_key_material`, by name) is refused**, naming the files. Safest option: a game is never split and no key is read. Question QS-1.
+- **S14. The copy is verified by the existing mover** before the source goes. Moves of 10 GB or more keep the existing gate; the preview's button is the confirmation and sends the numbers it showed.
+- **S15. Batches.** One job per (source, destination) pair, run one after another under one journal group. A pause stops the group; pairs not started stay where they are and are reported.
+- **S16. Identity survives by repointing the row.** After a run, `settle_moved_games` looks at the disk and updates `games.root_id`, `games.rel_path` and the game's `files` rows by id, in one transaction. Tags, player state, collections, sheet, art choices, achievements and integrity key on that id and are not touched. `game_integrity.stamp` and `detail` paths are rewritten and stamped with the copied file's size and time (its bytes were verified), so a good dump stays good.
+- **S17. The disk decides, not the job's report.** For each game: only at the source → the row points to the source; only at the destination → to the destination; at both → the destination when the job is not undone, every journal line of the item is finished and the unit's bytes there equal the planned size (finished lines alone are also true of a half-copied folder), else the source; at neither → unchanged. With the destination not connected (a drive pulled halfway), a game that left the source and whose journal lines are all finished points to the destination at once, so it is shown there as offline and not as missing; it is looked at again when the drive is back. The same function runs after apply, resume and undo, and on open before any scan, so a crash at any point ends in a correct library.
+- **S18. Rows in the way.** A row already at the destination path that was first seen after the move began is the same game scanned early: it is deleted. An older row there is a missing game: it is parked at `.coverly-replaced/<id>` (a relative path, so an exported library still passes `stays_inside`) and keeps its data.
+- **S19. Path-keyed choices.** `ArtChoices` and `Overrides` are rekeyed for folder games too (the apply does it for files only). A default revision (`set_revision_default`) is copied to the destination when it has none for that group.
+- **S20. Resume.** Same path → continues in the same journal. Mounted elsewhere → refused with `location-moved`, naming the old path; files stay as they are and the row stays paused. Rebasing organise journals is the item already open in TODO §3.
+- **S21. Not touched:** `gamelist.xml`. Its entry stays at the source and is not created at the destination; the result says so when the system has one.
+
+### Locations
+
+- **S22. One location per disk.** `add_location` refuses with `DiskHasLocation { id, label }` when a location has the same **non-weak** `volume_id`, connected or not. Checks run in this order: the folder rules (nested, home, …), `LocationMatches` (offer «Actualizar ruta»), then the disk. A weak identity (network share, unidentified volume) is never refused. `create_library` with two folders of one disk is refused the same way by the app and the CLI. `update-path` is allowed onto a disk that has one (it recovers games already in the library) and leads to the notice.
+- **S23. Existing pairs** are respected. One notice per disk, dismissed for good (`meta` `disk_notice:<volume_id>`), offers «Pasar los juegos de A a B»: the normal move with every game of A selected, then «Quitar A» once it is empty. On one volume the move is a rename.
+- **S24. Main location** can be changed (`set_main`). It is where new games go without a rule. If it is offline the import asks for another one, never blocks.
+- **S25. Rules.** One row per system: `location_rules(system_id → root_id)`. No priorities, no conditions, no patterns, so two rules cannot clash. **They act on imports only and never move anything by themselves.** An import goes to one location; items whose rule names another one stay in the pile with reason `other-location`, and the preview offers «Importar estos N en {ubicación}» as a second import, or «Importar aquí igualmente». Games already elsewhere: the rule row says how many and offers the move.
+- **S26. Removing a location with games** needs an explicit confirmation that names what Coverly forgets (tags, status, collections and achievements of those N games) and that no file is deleted. A database backup is made first and named in the result. `remove_root` keeps refusing; `remove_location(id, forget_games)` is new. For a disk that is only unplugged, the dialog says it can stay. Refused while an import, a move or a paused job uses the location. Question QS-2.
+- **S27. Verify** reads the location again (scan + sync: missing and changed), then shows the list. «Comprobar también el contenido» runs tanda D's `run_check` with `CheckScope::Location`.
+
+### Free up space, duplicates, audit
+
+- **S28. Suggestions**, each with its games, bytes and reason; nothing preselected across systems, everything reviewed:
+  - **Duplicates:** opens the duplicates screen over all connected locations.
+  - **Old updates:** in one game, every update older than the newest. Only `switch`, `3ds` and `wiiu`, whose updates are cumulative, and only when **every** update of the game has a comparable version (`version_in_name` + `version_order`). Others are never suggested. Question QS-3.
+  - **Demos** whose full game is in the same location, as the scan already links them (`RomEntry::demo_of`, stored as `games.demo_of`). A full game on another disk is not matched: `title_id` is not filled by a scan and a name alone is not proof.
+- **S29. Suggestions are set aside with the existing organise set-aside items**, to the location's quarantine or the Trash, one journal per location, undoable. **The quarantine is on the same disk, so it frees nothing until it is emptied:** the default here is the Trash when the volume has one, and the screen says the space comes back when the Trash is emptied. Nothing is ever deleted directly.
+- **S30. Duplicates across locations.** Units, hashes and serials are collected per location, grouped once, shown as one plan whose copies name their location. Apply makes one journal per location that loses copies, under one group; each location keeps its own quarantine. A copy is set aside only while its keeper is present and unchanged at that moment. Existing keeper rules are unchanged; the final tie goes to the location order (main first).
+- **S31. Audit: one file with a `location` column** first, for CSV; JSON gets `locations: [{ id, label, path, report }]`. One file because the use is filtering and sorting in one sheet, one save dialog is enough, and per-location files are one filter away while merging several is not. The single-root CSV keeps its columns. Offline locations are listed as not included.
+
+### Changed by the review
+
+- **S15, S20.** Every resume and undo, from the screen or the command line, first checks that each disk of the group is where the journal left it. The plan is checked again before each part.
+- **S16.** Rows follow their files in transactions of 200 games, each game all or nothing: one commit per game took half a minute for 2,000 games on Windows.
+- **S16.** Undo never overwrites: a game whose old place is taken stays at the new one, and its row says so. An undo that fails partway records what it did.
+- **S20.** A paused job keeps a strip and a notice on the screen until it is resumed or undone; «Ahora no» hides the notice only.
+- **S28.** A demo with a licence file inside is never set aside; the list names the file.
+- **S30.** Two paths that are the same file (a link, or a folder seen through two locations) are never a duplicate.
+
+## 5. Data model: schema v6 (additive)
+
+```sql
+ALTER TABLE roots ADD COLUMN disk_total INTEGER;
+ALTER TABLE roots ADD COLUMN disk_free  INTEGER;
+ALTER TABLE roots ADD COLUMN disk_seen_at INTEGER;
+ALTER TABLE files ADD COLUMN link_key TEXT;
+ALTER TABLE games ADD COLUMN demo_of TEXT;           -- id of the full game, same location
+ALTER TABLE imports ADD COLUMN from_root TEXT REFERENCES roots(id) ON DELETE SET NULL;
+ALTER TABLE imports ADD COLUMN settled INTEGER NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS game_parts (
+  game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  part    TEXT NOT NULL CHECK (part IN ('base','updates','dlc','demo','mods','cheats','extras','art')),
+  bytes   INTEGER NOT NULL, files INTEGER NOT NULL,
+  shared  INTEGER NOT NULL DEFAULT 0,      -- bytes another game already counts (S5)
+  PRIMARY KEY (game_id, part));
+
+CREATE TABLE IF NOT EXISTS location_rules (
+  system_id TEXT PRIMARY KEY,
+  root_id   TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE);
+
+CREATE TABLE IF NOT EXISTS import_games (
+  import_id TEXT NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+  game_id   TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  item INTEGER NOT NULL, from_rel TEXT NOT NULL, to_rel TEXT NOT NULL,
+  unit_from TEXT NOT NULL, unit_to TEXT NOT NULL, size INTEGER NOT NULL,
+  PRIMARY KEY (import_id, game_id));
+CREATE INDEX IF NOT EXISTS import_games_game ON import_games (game_id);
+```
+
+`roots.bytes` stays as it is. The usual backup is made before migrating; an older build refuses a v6 file. A database migrated but not rescanned has no parts: the screen shows `SUM(files.size)` as «Sin desglosar» until the next scan. `library/export.rs` `KNOWN_TABLES` gains the new names, and its path checks cover `import_games`; an imported library drops `import_games` and resets disk figures.
+
+## 6. Core interfaces
+
+- `library/storage.rs`: `Part`, `PartSize { part, bytes, files, shared }`, `LibraryDb::storage_view(resolver) -> StorageView { locations, games, systems, notices }`, `set_main`, `rules`, `set_rule`, `clear_rule`, `dismiss_disk_notice`, `remove_location`, `location_problems`.
+- `library/sizes.rs`: `measure(scan, root, profile, systems) -> SizeIndex` (parts, link keys and demo links by game `rel_path`), `link_key(&Metadata)`. `ScannedRoot` gains one field, `sizes: SizeIndex`.
+- `library/moves.rs`: `plan_move(db, resolver, MoveRequest) -> MovePreview { legs: Vec<MoveLeg { plan: OrganizePlan, from, to, games }>, refused, space }`, `claim_move`, `settle_moved_games`.
+- `library/reclaim.rs`: `suggest(db, resolver, …) -> Reclaim { updates, demos }`, `reclaim_plans(…) -> Vec<OrganizePlan>`.
+- `volumes::disk_space(path) -> Option<DiskSpace { total, free }>`.
+- `OrganizePlan.on_taken: OnTaken { Rename, Refuse }` (absent = rename); `LeftReason::OtherLocation { root_id }`.
+- `dedupe::plan_dedupe_locations`, `split_by_location`; `audit::write_csv_locations`.
+
+A move plan is an `OrganizePlan`: `mode: Move`, `source_root` and `target_root` the two locations, `ItemKind::Folder` for a folder unit, `File`/`Set` plus `companions` for a loose one, `action: Auto`, `transfer: AsIs`, `import` tagged. `check_source` is not called for it.
+
+## 7. UI
+
+Operate mode; tokens and `src/components/ui` primitives only; Atkinson for text and tabular figures, Archivo for the title. One bold thing: the bar, drawn like a shelf board. Buckram solid = your games; greyboard with a fine diagonal = other files; empty with `--cr-border-strong` = free. An offline bar is outlined only. Each figure is written under the bar, so colour is never the only signal. Manila marks only offline and notices. No cards grid, no all-caps labels, no middle-dot strings.
+
+Entry points: «Almacenamiento» in Inicio's library block, in the library toolbar menu and in the «Ubicaciones» sidebar tab. `Screen` gains `'storage'`; Back returns to where it was opened.
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ‹ Volver   Almacenamiento                              [Añadir ubicación…]   │
+│                                                                              │
+│ ★ Macintosh HD   Principal                                 312 juegos    ⋯   │
+│   ~/Documents/ROMs                                                           │
+│   ████████░░░░░░░░░░░░░░░░░░░░░░░▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒                      │
+│   Tus juegos 84 GB     Otros archivos 610 GB     Libre 300 GB de 994 GB      │
+│ ──────────────────────────────────────────────────────────────────────────── │
+│ ⏏ TinyExt   No conectada                                 1.204 juegos    ⋯   │
+│   ┌──────────────────────────────────────────────────┐                       │
+│   Tus juegos 1,1 TB    Libre 640 GB de 2 TB, visto el 19 dic                 │
+│                                                                              │
+│ Dónde van los juegos nuevos                                                  │
+│   PS3, PS4, Switch → TinyExt        [Cambiar]     Lo demás → Macintosh HD    │
+│   12 juegos de Switch están en Macintosh HD.  [Moverlos…]                    │
+│                                                                              │
+│ Liberar espacio                                                              │
+│   Duplicados                                            [Buscar]             │
+│   Actualizaciones antiguas   9 archivos, 14 GB          [Revisar]            │
+│   Demos con el juego completo   3 juegos, 2 GB          [Revisar]            │
+│                                                                              │
+│ Juegos    [Todas las ubicaciones ▾] [Todos los sistemas ▾] [Buscar…]         │
+│ ☐ Juego                     Sistema   Ubicación       Tamaño ▼   Desglose    │
+│ ☑ Aurora Tales              Switch    Macintosh HD    18,2 GB    ▬▬▬▬▬▭▭     │
+│ ☐ Bright Circuit            PS3       TinyExt ⏏       12,9 GB    ▬▬▬▬▬▬▭     │
+│ ┌──────────────────────────────────────────────────────────────────────────┐ │
+│ │ 1 seleccionado, 18,2 GB      [Mover a…]  [Quitar selección]              │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+A row opens in place: `Juego base 14,1 GB · 1 archivo` style lines, one per part with bytes, as a small table (part, files, size), then «Mostrar en la biblioteca». At 900 px the Desglose column goes and the breakdown stays in the opened row. Table headers sort (size descending by default). A system view (`Juegos | Sistemas` toggle) lists systems with totals.
+
+Location menu «⋯»: Verificar, Hacer principal, Actualizar ruta… (offline), Quitar….
+
+**Move dialog**
+
+```
+┌ Mover 14 juegos ─────────────────────────────────────────┐
+│ A   (•) TinyExt         quedan 640 GB                    │
+│     ( ) Tarjeta SD      No conectada                     │
+│                                                          │
+│ 86,4 GB desde Macintosh HD. Al terminar quedarán         │
+│ 553 GB libres en TinyExt.                                │
+│                                                          │
+│ 2 juegos no se moverán                               ▾   │
+│   Aurora Tales   Ya hay algo en Switch/Aurora Tales      │
+│   Night Harbor   Tiene un archivo de licencia            │
+│                                                          │
+│ Coverly copia, comprueba la copia y solo entonces borra  │
+│ el original. Puedes deshacerlo en Historial.             │
+│                           [Cancelar]  [Mover 12 juegos]  │
+└──────────────────────────────────────────────────────────┘
+```
+
+Progress, pause and result reuse `components/organize/ApplyProgress` and the History entry reads «12 juegos movidos de Macintosh HD a TinyExt» with «Deshacer».
+
+**Add a location on a used disk**
+
+```
+┌ Ese disco ya tiene una ubicación ────────────────────────┐
+│ Coverly usa una ubicación por disco. En TinyExt es       │
+│ /Volumes/TinyExt/ROMs.                                   │
+│ Puedes importar los juegos de «Descargas» a esa          │
+│ ubicación: tú eliges si se copian o se mueven.           │
+│                    [Cancelar]  [Importar a TinyExt]      │
+└──────────────────────────────────────────────────────────┘
+```
+
+Copy lives in `locales/{es,en}/ui.json` under `storage.*`; new error codes: `disk-has-location`, `location-read-only`, `location-busy`, `same-location`. States to draw: no library, one empty location, all offline, not yet broken down, loading, 12,000 games, long labels, es/en.
+
+## 8. CLI
+
+```
+coverly library storage [--by location|system|game] [--system ID] [--location ID] [--sort size|title] [--limit N] [--json]
+coverly library location add DIR               # same-disk: exit 2, says why, prints the import command
+coverly library location main ID
+coverly library location rule list|set SYSTEM ID|remove SYSTEM
+coverly library location verify ID [--json]    # scan again; missing and changed; exit 1 when any
+coverly library location remove ID [--forget-games]
+coverly library move (--game ID… | --from ID [--system ID…]) --to ID [--apply] [--json]
+coverly library move --resume JOB
+coverly library reclaim [--updates] [--demos] [--location ID] [--trash] [--apply] [--json]
+coverly dedupe --library …                     # every connected location, one plan
+coverly audit --library …                      # one report with a location column
+```
+
+Dry run by default. Exit codes as `library`: 2 usage, 3 not connected. `library import` without `--location` follows S25 and prints the command for what it left. `coverly undo` settles moves.
+
+## 9. Error handling and edge cases
+
+| Case | Behaviour |
+|---|---|
+| Disk full mid-copy | Pause `disk-full`; source intact; resume or undo. |
+| Verification fails | That game fails and its copy is removed; source intact; the batch goes on. |
+| Disk ejected mid-copy | Pause `volume-gone`; settle waits until both locations are connected; no row is marked missing by it. |
+| Crash after deleting sources, before the database | Settled on next open, before the scan (S17). |
+| CLI scan during a move | The early row is replaced (S18). |
+| Copied but source not removable | Row points to the destination; the leftover is reported and shows as a duplicate on the next scan. |
+| Two games in one folder | Both move; preview says so (S9). |
+| Undo with a disk away, or files changed at the destination | Existing refusals (`location-offline`, `skipped_modified`); settle keeps the row where the file is. |
+| Cloned card (two volumes, one uuid) | `Ambiguous`: not a destination; `pick_root` first. |
+| Library with one location | No move target: «Añade otra ubicación para mover juegos». |
+
+## 10. Risks
+
+- **RS1.** Read-back may be served by the page cache on some systems (existing mover behaviour); the CRC then proves the write path, not the medium. Not changed here.
+- **RS2.** Rows and files disagree after a crash. Mitigated by S17 and by tests that stop at each stage.
+- **RS3.** The set-aside check of S30 now spans disks: a keeper on a disk that leaves mid-apply. Re-checked before every copy.
+- **RS4.** `add_location`'s new rule changes tests that add two folders of one disk. Fake-volume tests give the second folder its own volume; CLI end-to-end tests use a `test-util` environment variable like `LARGE_TRANSFER_ENV`. The rule itself has its own tests without it.
+- **RS5.** Cancel acts between games, as in Organizar: a 50 GB game finishes first. The dialog says «se detendrá al terminar este juego».
+
+## 11. Questions for Miguel (implemented with the safe default)
+
+- **QS-1.** Games with licence or key files inside (`.rap`, `.tik`, …) cannot go to another disk. Allow leaving the licence behind, or copying it byte for byte without looking at it? Default: refuse and say which file.
+- **QS-2.** Removing a location forgets its games' tags and status (a backup is kept). Should Coverly remember them in case it comes back? Default: forget, with confirmation and backup.
+- **QS-3.** Old updates for other systems (PS3, PS4, Vita, Xbox 360…)? Default: not suggested.
+- **QS-4.** Should rules also apply to games already in the library by themselves? Default: no, only offered.
+- **QS-5.** When two copies tie in every rule, prefer the main location? Default: yes, as the last tie-break only.
+
+## 12. Left for later (to record in TODO.md §3.2)
+
+Saves as a part (block 5); hard links on Windows; resuming a move whose disk is mounted elsewhere; `gamelist.xml` entries following a move; remembering a removed location.
+
+## 13. Adversarial review
+
+Findings from reading this spec against the code, all folded in above:
+
+1. `apply_single`, `apply_folder` and companions use `Collision::Rename`: a planner check alone would leave a race that writes ` (2)`. → `on_taken` (S11).
+2. `check_source` refuses a location as source, so «importar una en la otra» cannot be a plain import. → a move (S23).
+3. `apply_folder` does not rekey overrides or art choices. → S19.
+4. `list_tree` copies licence files inside a folder, which reads them. → S13.
+5. `sync` would insert a moved game under a new id if it ran first. → settle before every scan, and S18.
+6. `move_dir` keeps modification times but FAT rounds them, which would mark integrity stale. → S16 stamps from the copied file.
+7. The quarantine frees no space. → S29.
+8. `ScannedFile::version` is never filled; versions come from names. → S28 requires all of them to compare.
+9. `remove_root` has a test for `RootHasGames`. → a new function, the old one unchanged (S26).
+10. An absolute parking path would make `library export` files fail their own import check. → a relative one (S18).
+11. `later_jobs` and `list_jobs` treat moves as organise jobs; the History label needs `from_root`. → joined through the import row.

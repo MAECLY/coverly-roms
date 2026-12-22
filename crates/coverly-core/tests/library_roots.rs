@@ -86,6 +86,7 @@ fn create_with_two_roots_first_is_main() {
     let mut f = fx();
     let a = dir(&f.base, "ROMS");
     let b = dir(&f.base, "Arcade");
+    f.fake.mount(&b, "uuid:ARCADE");
     f.create(&[a.clone(), b.clone()]).unwrap();
     let lib = f.db.library().unwrap().unwrap();
     assert_eq!(lib.name, "Mi biblioteca");
@@ -210,6 +211,7 @@ fn add_root_goes_last_and_resolves() {
     let mut f = fx();
     let a = dir(&f.base, "ROMS");
     let b = dir(&f.base, "Arcade");
+    f.fake.mount(&b, "uuid:ARCADE");
     f.create(&[a]).unwrap();
     f.add(&b).unwrap();
     let roots = f.db.roots(&f.fake).unwrap();
@@ -435,6 +437,7 @@ fn remove_root_with_games_refused() {
     let mut f = fx();
     let a = dir(&f.base, "ROMS");
     let b = dir(&f.base, "Arcade");
+    f.fake.mount(&b, "uuid:ARCADE");
     f.create(&[a, b]).unwrap();
     let id = f.db.roots(&f.fake).unwrap()[1].id.clone();
     seed_snapshot(&f.db, &id, &[("SFC/a.sfc", 3)]);
@@ -449,6 +452,7 @@ fn remove_empty_root_ok_and_imports_keep_rows() {
     let mut f = fx();
     let a = dir(&f.base, "ROMS");
     let b = dir(&f.base, "Arcade");
+    f.fake.mount(&b, "uuid:ARCADE");
     f.create(&[a, b]).unwrap();
     let lib = f.db.library().unwrap().unwrap();
     let id = f.db.roots(&f.fake).unwrap()[1].id.clone();
@@ -475,6 +479,7 @@ fn remove_main_root_promotes_the_next() {
     let mut f = fx();
     let a = dir(&f.base, "ROMS");
     let b = dir(&f.base, "Arcade");
+    f.fake.mount(&b, "uuid:ARCADE");
     f.create(&[a, b.clone()]).unwrap();
     let main = f.db.roots(&f.fake).unwrap()[0].id.clone();
     f.db.remove_root(&main).unwrap();

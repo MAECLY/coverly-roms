@@ -95,7 +95,16 @@ fn v3_file_with_games_and_collections_migrates() {
     }
     let after: Vec<Vec<String>> = ["games", "game_fields", "collections", "collection_members"]
         .iter()
-        .map(|t| dump(conn, t))
+        .map(|t| {
+            let rows = dump(conn, t).into_iter();
+            // v6 added one column to `games`, NULL for a v3 row.
+            if *t == "games" {
+                rows.map(|s| s.strip_suffix("Null|").expect("a NULL").to_string())
+                    .collect()
+            } else {
+                rows.collect()
+            }
+        })
         .collect();
     assert_eq!(before, after);
     // The backup is the v3 file, so a 3.3 build can restore it.

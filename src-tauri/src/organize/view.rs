@@ -97,6 +97,9 @@ pub struct OrganizePlanView {
     /// Dropped files in other folders, left for another import (A.2 D52).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drop_rest: Option<DropRestView>,
+    /// What an import left for other locations (storage spec S25).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rule_legs: Vec<coverly_core::organize::RuleLeg>,
 }
 
 /// «Importa {n} más desde {carpeta}»: the dropped files under another

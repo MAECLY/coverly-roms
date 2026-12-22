@@ -1648,6 +1648,7 @@ fn import_into_a_location_pauses_when_it_leaves() {
         offline: Some(true),
         import: Some(coverly_roms_lib::library_db::ImportRequest {
             root_id: main_id.clone(),
+            rules: Default::default(),
         }),
         ..OrganizeRequest::default()
     };

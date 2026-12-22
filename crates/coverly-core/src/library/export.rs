@@ -49,7 +49,7 @@ pub const IMPORT_STAGING_PREFIX: &str = "import-";
 /// import expires by it, never by a time the caller hands back.
 const PREVIEW_RECORD: &str = "preview.json";
 
-/// Every table and index a library database of schema v1–v5 may hold.
+/// Every table and index a library database of schema v1–v6 may hold.
 /// An imported database with anything else (or any trigger or view) is
 /// refused; SQLite's own `sqlite_autoindex_*`/`sqlite_stat*`/
 /// `sqlite_sequence` are allowed too.
@@ -91,6 +91,10 @@ pub const KNOWN_TABLES: &[&str] = &[
     "game_integrity",
     "game_achievements",
     "game_achievements_ra",
+    "game_parts",
+    "location_rules",
+    "import_games",
+    "import_games_game",
 ];
 
 /// The manifest's library identity.
@@ -747,11 +751,19 @@ fn check_staged_db(
         return Err(bad("the database must hold exactly one library"));
     }
     // Coverly joins these to a location and reads there.
-    for (sql, root) in [
+    let mut joined = vec![
         ("SELECT rel_path FROM games", false),
         ("SELECT rel_path FROM files", false),
         ("SELECT rel_path FROM roots", true),
-    ] {
+    ];
+    if version >= 6 {
+        joined.push((
+            "SELECT from_rel FROM import_games UNION ALL SELECT to_rel FROM import_games
+             UNION ALL SELECT unit_from FROM import_games UNION ALL SELECT unit_to FROM import_games",
+            false,
+        ));
+    }
+    for (sql, root) in joined {
         let mut st = conn.prepare(sql).map_err(fail)?;
         let mut rows = st.query([]).map_err(fail)?;
         while let Some(r) = rows.next().map_err(fail)? {
@@ -1153,6 +1165,19 @@ pub fn apply_import(
             return Err(e.into());
         }
     };
+    // What only means something on the computer that made the copy: the
+    // moves it had half done and the disks it saw (storage spec §5).
+    if let Err(e) = db.conn_mut().execute_batch(
+        "BEGIN IMMEDIATE;
+         DELETE FROM import_games;
+         UPDATE imports SET settled = 1 WHERE settled <> 1;
+         UPDATE roots SET disk_total = NULL, disk_free = NULL, disk_seen_at = NULL;
+         COMMIT;",
+    ) {
+        drop(db);
+        put_back();
+        return Err(super::LibraryDbError::from(e).into());
+    }
     let (mut rebound, mut offline) = (0, 0);
     for l in &preview.locations {
         match &l.state {

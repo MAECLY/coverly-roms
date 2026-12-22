@@ -23,6 +23,7 @@ import {
   type Membership,
 } from '@/stores/collectionsStore';
 import { useSelectionStore } from '@/stores/selectionStore';
+import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { entryIdOf } from '../views/types';
@@ -131,6 +132,10 @@ export function CollectionsSurface({
   const [picker, setPicker] = useState<Picker | null>(null);
   const [tagger, setTagger] = useState<Picker | null>(null);
   const library = view.library !== null && view.library !== undefined;
+
+  const canMove = library && view.locations.length > 1;
+  const move = (games: readonly Game[]) =>
+    useStorageJobStore.getState().openMove(games.flatMap((g) => gameIdsOf(g)));
 
   const gamesOf = useCallback(
     (ids: Iterable<number>): Game[] => {
@@ -327,6 +332,7 @@ export function CollectionsSurface({
                     .getState()
                     .open(selectedGames.flatMap((g) => gameIdsOf(g)))
                 }
+                onMove={canMove ? () => move(selectedGames) : undefined}
                 onClear={() => useSelectionStore.getState().clear()}
               />
             )}
@@ -360,6 +366,7 @@ export function CollectionsSurface({
             onMarkStatus={(status) =>
               void markStatus(menuGames, status, offlineOf, t)
             }
+            onMove={canMove ? () => move(menuGames) : undefined}
             onOpenSheet={() => {
               const g = menuGames[0];
               if (g)

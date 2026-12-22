@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { LibraryView, LocationView, RootState } from '@/ipc/types';
 
+import { WHOLE_LIBRARY } from '@/stores/navStore';
+
 import { duplicatesRoot, looseFilesLocations } from './locations';
 
 const loc = (
@@ -55,15 +57,12 @@ describe('looseFilesLocations', () => {
 });
 
 describe('duplicatesRoot', () => {
-  it('prefers the main location, else the first connected one', () => {
-    expect(
-      duplicatesRoot(library([loc(0, 'online', 0, true), loc(1, 'online', 0)])),
-    ).toBe('/L0');
+  it('is the whole library while a location is connected', () => {
     expect(
       duplicatesRoot(
         library([loc(0, 'offline', 0, true), loc(1, 'online', 0)]),
       ),
-    ).toBe('/L1');
+    ).toBe(WHOLE_LIBRARY);
   });
 
   it('is null when no location is connected', () => {

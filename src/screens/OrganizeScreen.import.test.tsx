@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -11,6 +11,7 @@ import {
   MOCK_LIBRARY_HOME,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
+import type { MockLibraryScenario } from '@/ipc/mock/mockLibraryDb';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
 import { resetMyLibraryStore } from '@/stores/myLibraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
@@ -129,5 +130,126 @@ describe('Organizar as an import', () => {
       expect(useLibraryStore.getState().view?.root).toBe(MOCK_LIBRARY_HOME),
     );
     expect(useNavStore.getState().screen).not.toBe('organize');
+  });
+
+  describe('rules per system', () => {
+    const switchBackend = async (library: MockLibraryScenario) => {
+      backend = createMockBackend({
+        delayMs: 0,
+        now: FIXTURE_NOW,
+        storage: null,
+        pauseAfter: null,
+        library,
+      });
+      setBackend(backend);
+      await backend.setLocationRule('gba', 'root-arcade');
+    };
+
+    it('import_notice_offers_the_other_location_or_here', async () => {
+      await switchBackend('two-locations');
+      renderImport();
+      await ready();
+      const note = await screen.findByRole('group', {
+        name: /juegos de .*Game Boy Advance.* van a TinyExt/,
+      });
+      const before = useOrganizeStore.getState().plan!.counts.roms;
+      await userEvent.click(
+        within(note).getByRole('button', { name: 'Importar aquí igualmente' }),
+      );
+      await ready();
+      expect(useOrganizeStore.getState().request?.import).toEqual({
+        root_id: 'root-main',
+        rules: 'ignore',
+      });
+      expect(useOrganizeStore.getState().plan!.counts.roms).toBeGreaterThan(
+        before,
+      );
+      expect(screen.queryByRole('group', { name: /van a TinyExt/ })).toBeNull();
+    });
+
+    it('the other location takes only what goes there', async () => {
+      await switchBackend('two-locations');
+      renderImport();
+      await ready();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Importarlos en TinyExt' }),
+      );
+      await ready();
+      const s = useOrganizeStore.getState();
+      expect(s.request?.import).toEqual({
+        root_id: 'root-arcade',
+        rules: 'only',
+      });
+      expect(s.importing?.rootId).toBe('root-arcade');
+      expect(
+        s
+          .plan!.items.filter((i) => i.action !== 'left')
+          .every((i) => i.system_id === 'gba'),
+      ).toBe(true);
+      expect(
+        screen.getByText(/Solo se importan los juegos que van a TinyExt/),
+      ).toBeInTheDocument();
+    });
+
+    it('after the import, the rest can go to its location', async () => {
+      await switchBackend('two-locations');
+      renderImport();
+      await ready();
+      await act(() => useOrganizeStore.getState().apply());
+      await waitFor(() =>
+        expect(useOrganizeStore.getState().status).toBe('done'),
+      );
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Importarlos en TinyExt' }),
+      );
+      await ready();
+      expect(useOrganizeStore.getState().job).toBeNull();
+      expect(useOrganizeStore.getState().request?.import?.rules).toBe('only');
+    });
+
+    it('a rule for an away location says so and still offers here', async () => {
+      await switchBackend('two-roots');
+      renderImport();
+      await ready();
+      const note = await screen.findByRole('group', { name: /van a TinyExt/ });
+      expect(note).toHaveTextContent(/TinyExt no está conectada/);
+      expect(
+        within(note).queryByRole('button', { name: 'Importarlos en TinyExt' }),
+      ).toBeNull();
+      expect(
+        within(note).getByRole('button', { name: 'Importar aquí igualmente' }),
+      ).toBeInTheDocument();
+    });
+
+    it('offline_main_asks_for_another', async () => {
+      await switchBackend('two-roots');
+      await backend.setMainLocation('root-arcade');
+      renderImport();
+      await ready();
+      expect(
+        await screen.findByText(
+          /TinyExt, tu ubicación principal, no está conectada/,
+        ),
+      ).toBeInTheDocument();
+      const where = screen.getByRole('combobox', { name: 'Ubicación' });
+      expect(where).toHaveValue('root-main');
+      expect(
+        within(where).getByRole('option', { name: /TinyExt/ }),
+      ).toBeDisabled();
+    });
+
+    it('the location can be changed before importing', async () => {
+      await switchBackend('two-locations');
+      renderImport();
+      await ready();
+      await userEvent.selectOptions(
+        await screen.findByRole('combobox', { name: 'Ubicación' }),
+        'root-arcade',
+      );
+      await ready();
+      expect(useOrganizeStore.getState().request?.import).toEqual({
+        root_id: 'root-arcade',
+      });
+    });
   });
 });

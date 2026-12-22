@@ -348,7 +348,7 @@ impl Prompt for ScriptedPrompt {
 
 /// The prompt of this run: only when stdin and stderr are both terminals
 /// (spec D18), else `None` (scripts keep today's refusal).
-fn terminal_prompt() -> Option<Box<dyn Prompt>> {
+pub(crate) fn terminal_prompt() -> Option<Box<dyn Prompt>> {
     if let Some(script) = coverly_core::test_hook(TEST_PROMPT_ENV) {
         let answers = script
             .split(',')
@@ -441,7 +441,7 @@ fn rest_question(t: &LargeTransfer, used: u64) -> String {
 /// unconfirmed is refused exactly as before (`--yes-large` hint); EOF at a
 /// question refuses too. Returns the plan to apply, which the shared gate
 /// accepts.
-fn confirm_large(
+pub(crate) fn confirm_large(
     plan: OrganizePlan,
     t: LargeTransfer,
     answer_all: Option<Answer>,
@@ -996,6 +996,7 @@ fn resume(
             source.display()
         )));
     }
+    crate::library::check_resumed_places(args.library_dir.as_deref(), env.data_dir, job)?;
     // A library import goes back to `applying` and is recorded when the
     // resume ends, as the app does (library A.2).
     let recorder = match plan.import.as_ref() {
@@ -1004,7 +1005,7 @@ fn resume(
     };
     let outcome = resume_organize(job, env);
     if let Some(r) = recorder {
-        r.finish(&outcome, plan.counts.in_library);
+        r.finish(&outcome, plan.counts.in_library, env.data_dir);
     }
     let report = outcome.map_err(|e| apply_failure(e, None))?;
     let opts = OrganizeOptions::from_settings(settings, Some(&plan.layout));
@@ -1329,6 +1330,12 @@ pub(crate) fn left_text_for(item: &OrganizeItem, reason: &LeftReason) -> String 
 
 fn left_reason_text(reason: &LeftReason, system: Option<&str>) -> String {
     match reason {
+        LeftReason::OtherLocation { root_id: Some(id) } => {
+            format!("its system goes to location {}", table::one_line(id))
+        }
+        LeftReason::OtherLocation { root_id: None } => {
+            "its system has no rule for this location".into()
+        }
         LeftReason::PartialDownload => "download not finished".into(),
         LeftReason::RecentlyModified => "modified moments ago, may still be written".into(),
         LeftReason::CloudOnly => "in the cloud, not on this disk".into(),
@@ -2266,6 +2273,7 @@ fn skip_text(r: SkipReason) -> &'static str {
         SkipReason::NotDecided => "to review: no system chosen",
         SkipReason::Cancelled => "cancelled",
         SkipReason::ToolGone => "the archive tool the plan used is gone",
+        SkipReason::TargetTaken => "something is already there: it stays where it was",
         SkipReason::TrashUnavailable => "no Trash on its volume: it stays where it was",
     }
 }
@@ -3370,6 +3378,7 @@ mod tests {
             set_aside_trash: false,
             updates: 0,
             integration_notices: Vec::new(),
+            on_taken: Default::default(),
             target_anchor: None,
             translated: Vec::new(),
             emulator_roots: Vec::new(),
@@ -3457,6 +3466,7 @@ mod tests {
                 status: ItemStatus::Moved,
                 targets: vec![std::path::Path::new("lib").join("Resistance.pkg")],
                 licences_left: vec![std::path::Path::new("pile").join("BLUS30001.rap")],
+                companions_left: Vec::new(),
             }],
             ..OrganizeReport::default()
         };

@@ -1,0 +1,530 @@
+//! One duplicates plan over every connected location (storage spec S30):
+//! copies on two disks are one group, each leaves through its own
+//! location's quarantine and its own journal.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use coverly_core::archive::Limits;
+use coverly_core::cache::Cache;
+use coverly_core::dedupe::archive::ArchiveEntryListing;
+use coverly_core::dedupe::testing::{self, CountingBytes, FakeDiscProbe};
+use coverly_core::dedupe::{
+    apply_dedupe, plan_dedupe, plan_dedupe_locations, regroup, resume_dedupe, set_keeper,
+    skip_group, split_by_location, with_decisions, DedupeApplyEnv, DedupeDecisions, DedupeEnv,
+    DedupeError, DedupeItemStatus, DedupeOptions, DedupePart, DedupePlan, DedupeReport, DedupeSkip,
+    KeepReason, QuarantineChoice,
+};
+use coverly_core::identify::sniff::fixtures as fx;
+use coverly_core::profiles::Profile;
+use coverly_core::scan::{scan_library, LibraryScan, ScanOptions};
+use coverly_core::settings::Settings;
+use coverly_core::systems::SystemDb;
+use coverly_core::write::trash::FakeTrash;
+use coverly_core::write::undo_job_with;
+use tempfile::TempDir;
+
+struct Fx {
+    _tmp: TempDir,
+    base: PathBuf,
+    cache: Cache,
+    db: SystemDb,
+    profile: Profile,
+    settings: Settings,
+    listing: ArchiveEntryListing,
+    discs: FakeDiscProbe,
+    bytes: CountingBytes,
+}
+
+fn fx_new() -> Fx {
+    let tmp = TempDir::new().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    Fx {
+        _tmp: tmp,
+        base,
+        cache: Cache::in_memory().unwrap(),
+        db: SystemDb::builtin(),
+        profile: common::profile("anbernic-stock"),
+        settings: Settings::default(),
+        listing: ArchiveEntryListing::new(Limits::default()),
+        discs: FakeDiscProbe::new(),
+        bytes: CountingBytes::new(),
+    }
+}
+
+impl Fx {
+    fn root(&self, disk: &str) -> PathBuf {
+        self.base.join(disk)
+    }
+
+    fn put(&self, disk: &str, rel: &str, bytes: &[u8]) -> PathBuf {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let p = self.root(disk).join("ROMS").join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, bytes).unwrap();
+        testing::pin_mtime(&p, NEXT.fetch_add(1, Ordering::Relaxed) as u64);
+        p
+    }
+
+    fn scan(&self, disk: &str) -> LibraryScan {
+        scan_library(
+            &self.root(disk),
+            &self.profile,
+            &self.db,
+            &ScanOptions::default(),
+        )
+    }
+
+    fn opts(&self) -> DedupeOptions {
+        DedupeOptions::from_settings(&self.settings.dedupe)
+    }
+
+    fn env<'a>(&'a self, cancel: &'a AtomicBool) -> DedupeEnv<'a> {
+        DedupeEnv {
+            cache: &self.cache,
+            db: &self.db,
+            profile: &self.profile,
+            settings: &self.settings,
+            listing: &self.listing,
+            discs: &self.discs,
+            dats: None,
+            bytes: &self.bytes,
+            progress: &|_| {},
+            cancel,
+        }
+    }
+
+    fn plan_opts(&self, disks: &[&str], opts: &DedupeOptions) -> DedupePlan {
+        let scans: Vec<LibraryScan> = disks.iter().map(|d| self.scan(d)).collect();
+        let parts: Vec<DedupePart> = disks
+            .iter()
+            .zip(&scans)
+            .map(|(d, scan)| DedupePart {
+                root_id: format!("id-{d}"),
+                label: d.to_string(),
+                scan,
+                profile: &self.profile,
+            })
+            .collect();
+        let cancel = AtomicBool::new(false);
+        plan_dedupe_locations(&parts, opts, &self.env(&cancel)).unwrap()
+    }
+
+    fn plan(&self, disks: &[&str]) -> DedupePlan {
+        self.plan_opts(disks, &self.opts())
+    }
+
+    fn trash(&self) -> FakeTrash {
+        FakeTrash::new(self.base.join("trash"))
+    }
+
+    fn with_apply<T>(&self, f: impl FnOnce(&DedupeApplyEnv) -> T) -> T {
+        let (cancel, trash) = (AtomicBool::new(false), self.trash());
+        let data = self.base.join("data");
+        f(&DedupeApplyEnv {
+            volume_lost: None,
+            tag: Default::default(),
+            data_dir: &data,
+            trash: &trash,
+            cache: &self.cache,
+            progress: &|_, _| {},
+            cancel: &cancel,
+        })
+    }
+
+    fn apply(&self, plan: &DedupePlan) -> DedupeReport {
+        self.with_apply(|e| apply_dedupe(plan, &DedupeDecisions::default(), e).unwrap())
+    }
+}
+
+fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in fs::read_dir(d).into_iter().flatten().flatten() {
+            if e.path().is_dir() {
+                todo.push(e.path());
+            } else {
+                out.insert(e.path(), fs::read(e.path()).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// The same game on both disks, `A` first, and one more on each.
+fn two_disks() -> Fx {
+    let f = fx_new();
+    f.put("A", "GBA/Wario.gba", &fx::gba_tagged(1));
+    f.put("B", "GBA/Wario.gba", &fx::gba_tagged(1));
+    f.put("B", "GBA/Wario.sav", b"");
+    f.put("A", "GBA/Only A.gba", &fx::gba_tagged(2));
+    f.put("B", "GBA/Only B.gba", &fx::gba_tagged(3));
+    f
+}
+
+fn stays(p: &DedupePlan, g: usize) -> PathBuf {
+    p.groups[g].members[p.groups[g].keeper].unit.primary.clone()
+}
+
+#[test]
+fn copies_on_two_disks_are_one_group() {
+    let f = two_disks();
+    let p = f.plan(&["A", "B"]);
+    assert_eq!(p.groups.len(), 1, "{:?}", p.groups);
+    assert_eq!(p.groups[0].members.len(), 2);
+    assert_eq!((p.totals.extras, p.totals.groups), (1, 1));
+    let ids: Vec<&str> = p.locations.iter().map(|l| l.root_id.as_str()).collect();
+    assert_eq!(ids, ["id-A", "id-B"]);
+    assert_eq!(p.locations[1].root, f.root("B"));
+    assert_eq!(p.locations[1].label, "B");
+}
+
+#[test]
+fn tie_keeps_the_main_location() {
+    let f = fx_new();
+    // The oldest copy is on the second disk: alone, it would stay.
+    f.put("B", "GBA/Wario.gba", &fx::gba_tagged(1));
+    f.put("A", "GBA/Wario.gba", &fx::gba_tagged(1));
+    let p = f.plan(&["A", "B"]);
+    assert_eq!(stays(&p, 0), f.root("A").join("ROMS/GBA/Wario.gba"));
+    assert_eq!(p.groups[0].reason, KeepReason::Tie);
+    let p = f.plan(&["B", "A"]);
+    assert_eq!(stays(&p, 0), f.root("B").join("ROMS/GBA/Wario.gba"));
+    // The rules still come first: a real save keeps its copy.
+    f.put("B", "GBA/Wario.sav", &[7; 512]);
+    let p = f.plan(&["A", "B"]);
+    assert_eq!(stays(&p, 0), f.root("B").join("ROMS/GBA/Wario.gba"));
+}
+
+#[test]
+fn each_copy_goes_to_its_own_quarantine() {
+    let f = two_disks();
+    f.put("A", "GBA/Only B (copy).gba", &fx::gba_tagged(3));
+    f.put("B", "GBA/Only B.srm", &[9; 512]);
+    let p = f.plan(&["A", "B"]);
+    let mut dests: Vec<PathBuf> = p
+        .groups
+        .iter()
+        .flat_map(|g| g.members.iter().filter_map(|m| m.dest.clone()))
+        .collect();
+    dests.sort();
+    assert_eq!(
+        dests,
+        [
+            f.root("A").join("_Duplicados/GBA/Only B (copy).gba"),
+            f.root("B").join("_Duplicados/GBA/Wario.gba"),
+        ]
+    );
+    let split = split_by_location(&p);
+    assert_eq!(split.len(), 2);
+    assert_eq!(split[0].0, "id-A");
+    assert_eq!(split[0].1.quarantine, f.root("A").join("_Duplicados"));
+    assert_eq!(split[1].1.roms_dir, f.root("B").join("ROMS"));
+}
+
+#[test]
+fn split_plans_apply_and_undo_one_by_one() {
+    for trash in [false, true] {
+        let f = two_disks();
+        f.put("A", "GBA/Only B (copy).gba", &fx::gba_tagged(3));
+        f.put("B", "GBA/Only B.srm", &[9; 512]);
+        let (a, b) = (tree(&f.root("A")), tree(&f.root("B")));
+        let mut opts = f.opts();
+        if trash {
+            opts.quarantine = QuarantineChoice::Trash;
+        }
+        let p = f.plan_opts(&["A", "B"], &opts);
+        let reports: Vec<DedupeReport> = split_by_location(&p)
+            .iter()
+            .map(|(_, part)| f.apply(part))
+            .collect();
+        for r in &reports {
+            assert_eq!(r.outcomes.len(), 1, "{r:?}");
+            assert!(matches!(
+                r.outcomes[0].status,
+                DedupeItemStatus::Quarantined { .. } | DedupeItemStatus::Trashed { .. }
+            ));
+        }
+        assert!(!f.root("B").join("ROMS/GBA/Wario.gba").exists());
+        assert!(!f.root("B").join("ROMS/GBA/Wario.sav").exists(), "follows");
+        assert!(f.root("A").join("ROMS/GBA/Wario.gba").exists());
+        assert!(f.root("B").join("ROMS/GBA/Only B.gba").exists());
+        // Member ids are the whole plan's: the screen finds its rows.
+        let o = &reports[1].outcomes[0];
+        let g = p.groups.iter().find(|g| g.id == o.group).unwrap();
+        assert!(g.members[o.member].unit.primary.starts_with(f.root("B")));
+        for r in &reports {
+            undo_job_with(&f.base.join("data"), r.job.as_ref().unwrap(), &f.trash()).unwrap();
+        }
+        assert_eq!((tree(&f.root("A")), tree(&f.root("B"))), (a, b));
+    }
+}
+
+#[test]
+fn a_whole_plan_is_never_applied_at_once() {
+    let f = two_disks();
+    let p = f.plan(&["A", "B"]);
+    let before = tree(&f.base);
+    let err = f
+        .with_apply(|e| apply_dedupe(&p, &DedupeDecisions::default(), e))
+        .unwrap_err();
+    assert!(err.to_string().contains("location"), "{err}");
+    assert_eq!(tree(&f.base), before);
+}
+
+#[test]
+fn keeper_gone_or_changed_skips_the_copy() {
+    for change in [true, false] {
+        let f = two_disks();
+        let p = f.plan(&["A", "B"]);
+        let keeper = f.root("A").join("ROMS/GBA/Wario.gba");
+        if change {
+            fs::write(&keeper, b"other").unwrap();
+        } else {
+            fs::rename(f.root("A"), f.base.join("away")).unwrap();
+        }
+        let r = f.apply(&split_by_location(&p)[0].1);
+        assert_eq!(
+            r.outcomes[0].status,
+            DedupeItemStatus::Skipped {
+                reason: DedupeSkip::KeeperChanged
+            }
+        );
+        assert!(f.root("B").join("ROMS/GBA/Wario.gba").exists());
+    }
+}
+
+#[test]
+fn a_paused_part_resumes_on_its_own() {
+    let f = two_disks();
+    let p = f.plan(&["A", "B"]);
+    let part = &split_by_location(&p)[0].1;
+    let r = f.apply(part);
+    let job = r.job.unwrap();
+    // Already whole: a resume reads its saved plan and changes nothing.
+    let before = tree(&f.root("B"));
+    let again = f.with_apply(|e| resume_dedupe(&job, e).unwrap());
+    assert_eq!(again.outcomes.len(), 1, "{again:?}");
+    assert_eq!(tree(&f.root("B")), before);
+}
+
+#[test]
+fn regroup_and_picks_work_across_locations() {
+    let f = two_disks();
+    let mut p = f.plan(&["A", "B"]);
+    let g = p.groups[0].id;
+    let other = 1 - p.groups[0].keeper;
+    set_keeper(&mut p, g, other, &f.cache).unwrap();
+    assert_eq!(stays(&p, 0), f.root("B").join("ROMS/GBA/Wario.gba"));
+    let split = split_by_location(&p);
+    assert_eq!(split.len(), 1);
+    assert_eq!(split[0].0, "id-A", "now the copy on A leaves");
+    // The pick is remembered, for this copy and not for its twin.
+    let again = f.plan(&["A", "B"]);
+    assert_eq!(stays(&again, 0), f.root("B").join("ROMS/GBA/Wario.gba"));
+    skip_group(&mut p, g, true);
+    assert!(split_by_location(&p).is_empty());
+    skip_group(&mut p, g, false);
+    assert_eq!(split_by_location(&p).len(), 1);
+    let mut trash = f.opts();
+    trash.quarantine = QuarantineChoice::Trash;
+    let r = regroup(&p, &trash).unwrap();
+    assert!(r.trash && r.groups[0].members.iter().all(|m| m.dest.is_none()));
+    assert_eq!(split_by_location(&r).len(), 1);
+    assert_eq!(r.locations.len(), 2);
+    // Decisions from the screen, before the split.
+    let d = DedupeDecisions {
+        skipped_groups: vec![g],
+        ..DedupeDecisions::default()
+    };
+    let decided = with_decisions(&p, &d, &f.cache).unwrap();
+    assert!(split_by_location(&decided).is_empty());
+}
+
+#[test]
+fn a_shared_stem_on_the_other_disk_keeps_nothing_back() {
+    // The keeper on A has a cover and a save beside it under the very same
+    // relative paths: B's own ones still leave with B's copy.
+    let f = two_disks();
+    f.put("A", "GBA/Wario.sav", b"");
+    f.put("A", "GBA/Imgs/Wario.png", b"png");
+    f.put("B", "GBA/Imgs/Wario.png", b"png");
+    let p = f.plan(&["A", "B"]);
+    let extra = p.groups[0]
+        .members
+        .iter()
+        .find(|m| m.id != p.groups[0].keeper)
+        .unwrap();
+    let mut from: Vec<&PathBuf> = extra.travels.iter().map(|t| &t.from).collect();
+    from.sort();
+    assert_eq!(
+        from,
+        [
+            &f.root("B").join("ROMS/GBA/Imgs/Wario.png"),
+            &f.root("B").join("ROMS/GBA/Wario.sav"),
+        ]
+    );
+    assert!(extra.stays.is_empty());
+    assert!(extra.art_leaves.is_empty(), "the keeper has its cover");
+}
+
+#[test]
+fn one_part_equals_plan_dedupe() {
+    let f = two_disks();
+    f.put("A", "GBA/Wario (2).gba", &fx::gba_tagged(1));
+    f.put("A", "GBA/Imgs/Wario (2).png", b"png");
+    let cancel = AtomicBool::new(false);
+    let single = plan_dedupe(&f.scan("A"), &f.opts(), &f.env(&cancel)).unwrap();
+    let part = f.plan(&["A"]);
+    let mut json = serde_json::to_value(&part).unwrap();
+    assert_eq!(json["locations"].as_array().unwrap().len(), 1);
+    json.as_object_mut().unwrap().remove("locations");
+    assert_eq!(json, serde_json::to_value(&single).unwrap());
+    assert!(single.locations.is_empty());
+    assert!(matches!(
+        plan_dedupe_locations(&[], &f.opts(), &f.env(&cancel)),
+        Err(DedupeError::NoState)
+    ));
+}
+
+#[test]
+fn a_quarantine_inside_another_location_is_refused() {
+    let f = two_disks();
+    let mut opts = f.opts();
+    opts.quarantine = QuarantineChoice::Folder {
+        path: f.root("B").join("ROMS/GBA/x"),
+    };
+    let scans = [f.scan("A"), f.scan("B")];
+    let parts: Vec<DedupePart> = scans
+        .iter()
+        .map(|scan| DedupePart {
+            root_id: "x".into(),
+            label: "x".into(),
+            scan,
+            profile: &f.profile,
+        })
+        .collect();
+    let cancel = AtomicBool::new(false);
+    assert!(matches!(
+        plan_dedupe_locations(&parts, &opts, &f.env(&cancel)),
+        Err(DedupeError::QuarantineInSystemFolder(_))
+    ));
+}
+
+/// One disk connected under two names (storage spec S30): each game is a
+/// duplicate of itself, and there is one copy.
+#[cfg(unix)]
+mod seen_twice {
+    use super::*;
+    use coverly_core::dedupe::{set_blind, GroupAction, ReportWhy};
+
+    /// Disk `A`, and `B` which is `A` under another name.
+    fn one_disk_twice() -> Fx {
+        let f = fx_new();
+        f.put("A", "GBA/Wario.gba", &fx::gba());
+        f.put("A", "SNES/Aurora.sfc", b"aurora");
+        std::os::unix::fs::symlink(f.root("A"), f.root("B")).unwrap();
+        f
+    }
+
+    #[test]
+    fn is_only_reported() {
+        let f = one_disk_twice();
+        let p = f.plan(&["A", "B"]);
+        assert!(!p.groups.is_empty());
+        for g in &p.groups {
+            assert_eq!(
+                g.action,
+                GroupAction::ReportOnly {
+                    why: ReportWhy::SameFile
+                }
+            );
+        }
+        assert!(split_by_location(&p).is_empty());
+    }
+
+    /// The plan could not tell (two mounts of a share): what is made beside
+    /// one copy shows beside the other.
+    #[test]
+    fn is_told_by_the_probe() {
+        for trash in [false, true] {
+            let f = one_disk_twice();
+            let mut opts = f.opts();
+            if trash {
+                opts.quarantine = QuarantineChoice::Trash;
+            }
+            set_blind(1);
+            let p = f.plan_opts(&["A", "B"], &opts);
+            let parts = split_by_location(&p);
+            assert_eq!(parts.len(), 1);
+            let before = tree(&f.root("A"));
+            let r = f.apply(&parts[0].1);
+            set_blind(0);
+            assert!(!r.outcomes.is_empty());
+            for o in &r.outcomes {
+                assert_eq!(
+                    o.status,
+                    DedupeItemStatus::Skipped {
+                        reason: DedupeSkip::SameFile
+                    }
+                );
+            }
+            assert_eq!(tree(&f.root("A")), before);
+        }
+    }
+
+    /// Nothing told: the copy that stays went with the first one, which
+    /// comes back, and no other leaves.
+    #[test]
+    fn a_copy_that_took_the_other_comes_back() {
+        for trash in [false, true] {
+            let f = one_disk_twice();
+            let mut opts = f.opts();
+            if trash {
+                opts.quarantine = QuarantineChoice::Trash;
+            }
+            set_blind(2);
+            let p = f.plan_opts(&["A", "B"], &opts);
+            let parts = split_by_location(&p);
+            let before = games(&f);
+            let r = f.apply(&parts[0].1);
+            set_blind(0);
+            let left = r
+                .outcomes
+                .iter()
+                .filter(|o| !matches!(o.status, DedupeItemStatus::Skipped { .. }))
+                .count();
+            assert_eq!(left, usize::from(trash), "{:?}", r.outcomes);
+            if trash {
+                // The Trash cannot be put back halfway: undo does.
+                undo_job_with(&f.base.join("data"), r.job.as_ref().unwrap(), &f.trash()).unwrap();
+            }
+            assert_eq!(games(&f), before);
+        }
+    }
+
+    fn games(f: &Fx) -> [bool; 2] {
+        ["GBA/Wario.gba", "SNES/Aurora.sfc"].map(|g| f.root("A").join("ROMS").join(g).is_file())
+    }
+
+    /// Two disks with a copy each stay two copies.
+    #[test]
+    fn two_disks_are_two_copies() {
+        for blind in [0, 1] {
+            let f = two_disks();
+            set_blind(blind);
+            let p = f.plan(&["A", "B"]);
+            let r = f.apply(&split_by_location(&p)[0].1);
+            set_blind(0);
+            assert!(r
+                .outcomes
+                .iter()
+                .all(|o| matches!(o.status, DedupeItemStatus::Quarantined { .. })));
+        }
+    }
+}

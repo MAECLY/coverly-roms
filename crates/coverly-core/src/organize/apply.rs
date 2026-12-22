@@ -29,13 +29,14 @@ use crate::organize::extract::{
     ExtractTick,
 };
 use crate::organize::plan::{
-    ArchiveAfter, Companion, ExtractEntry, ExtractSource, GameRole, ItemKind, OrganizeAction,
-    OrganizeItem, OrganizePhase, OrganizePlan, OrganizeProgress, Transfer, TransferMode,
-    SPACE_RESERVE,
+    ArchiveAfter, Companion, ExtractEntry, ExtractSource, GameRole, ItemKind, OnTaken,
+    OrganizeAction, OrganizeItem, OrganizePhase, OrganizePlan, OrganizeProgress, Transfer,
+    TransferMode, SPACE_RESERVE,
 };
 use crate::organize::target::DirIndex;
-use crate::organize::walk::{tree_summary, OsMetaProbe, WalkOptions};
+use crate::organize::walk::plain_tree;
 use crate::progress::PauseKind;
+use crate::volumes::{disk_space, existing_ancestor};
 use crate::write::trash::TrashBackend;
 use crate::write::{
     file_matches_fp, job_archive_steps, job_transfers, remove_apple_doubles, rename_noclobber,
@@ -93,6 +94,9 @@ pub enum SkipReason {
     /// A duplicate meant for the Trash: its volume has none, or the Trash
     /// refused it. It stays where it was.
     TrashUnavailable,
+    /// Its place is taken and the plan refuses another name
+    /// ([`OnTaken::Refuse`]).
+    TargetTaken,
 }
 
 /// One item of the plan and what happened to it.
@@ -110,6 +114,11 @@ pub struct ItemOutcome {
     /// out of the JSON when none did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub licences_left: Vec<PathBuf>,
+    /// Its other companions that stayed because their name is taken at
+    /// the target (absolute; only with [`OnTaken::Refuse`]). Left out of
+    /// the JSON when none did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub companions_left: Vec<PathBuf>,
 }
 
 /// What an apply (or resume) did.
@@ -249,7 +258,7 @@ pub fn user_available(path: &Path) -> Option<u64> {
     if let Some(f) = FREE_SPACE.with(std::cell::Cell::get) {
         return f(path);
     }
-    os_free_space(existing_ancestor(path)?)
+    disk_space(path).map(|s| s.free)
 }
 
 /// The allocation unit of the volume holding `path` (or its nearest
@@ -264,69 +273,17 @@ pub fn cluster_size(path: &Path) -> Option<u64> {
     os_cluster_size(existing_ancestor(path)?).filter(|&c| c > 0)
 }
 
-fn existing_ancestor(path: &Path) -> Option<&Path> {
-    path.ancestors()
-        .find(|p| !p.as_os_str().is_empty() && p.exists())
-}
-
-#[cfg(unix)]
-fn statvfs_of(path: &Path) -> Option<libc::statvfs> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: `statvfs` is plain old data; all zeroes is a valid value.
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `c` is a NUL-terminated path and `st` a valid out pointer.
-    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
-        return None;
-    }
-    Some(st)
-}
-
-#[cfg(unix)]
-fn os_free_space(path: &Path) -> Option<u64> {
-    let st = statvfs_of(path)?;
-    // The field types differ between platforms.
-    #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-    let (avail, frsize) = (u64::from(st.f_bavail), st.f_frsize as u64);
-    Some(avail.saturating_mul(frsize))
-}
-
 #[cfg(unix)]
 fn os_cluster_size(path: &Path) -> Option<u64> {
-    let st = statvfs_of(path)?;
+    let st = crate::volumes::statvfs_of(path)?;
     #[allow(clippy::unnecessary_cast)]
     Some(st.f_frsize as u64)
 }
 
 #[cfg(windows)]
-fn wide_path(path: &Path) -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    path.as_os_str().encode_wide().chain(Some(0)).collect()
-}
-
-#[cfg(windows)]
-fn os_free_space(path: &Path) -> Option<u64> {
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let wide = wide_path(path);
-    let mut free: u64 = 0;
-    // SAFETY: `wide` is NUL-terminated; the null pointers are optional
-    // outputs the call skips. The first output is the caller's quota.
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &mut free,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    (ok != 0).then_some(free)
-}
-
-#[cfg(windows)]
 fn os_cluster_size(path: &Path) -> Option<u64> {
     use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceW, GetVolumePathNameW};
-    let wide = wide_path(path);
+    let wide = crate::volumes::wide_path(path);
     let mut root = [0u16; 1024];
     // SAFETY: `wide` is NUL-terminated and `root` holds `len` u16s.
     let ok = unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) };
@@ -346,11 +303,6 @@ fn os_cluster_size(path: &Path) -> Option<u64> {
         )
     };
     (ok != 0).then(|| u64::from(sectors) * u64::from(bytes))
-}
-
-#[cfg(not(any(unix, windows)))]
-fn os_free_space(_: &Path) -> Option<u64> {
-    None
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -424,7 +376,9 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
     let mut earlier_extras = Vec::new();
     // Bytes of the entries earlier runs already extracted: they take no
     // more room (adjustments spec D17 checks extractions up front).
+    // A folder game's copied files count too when the plan copies.
     let mut in_place: u64 = 0;
+    let crosses = crosses_volumes(&plan);
     for item in &applicable {
         if item.is_set_aside() {
             match set_aside_done(&plan, item, &records, &steps) {
@@ -436,7 +390,12 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
         if item.kind == ItemKind::Folder {
             match folder_done(&plan, item, &records) {
                 Some((status, targets)) => record_outcome(&mut report, item.id, status, targets),
-                None => pending.push(*item),
+                None => {
+                    if crosses {
+                        in_place = in_place.saturating_add(copied_bytes(item, &records));
+                    }
+                    pending.push(*item);
+                }
             }
             continue;
         }
@@ -493,6 +452,26 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
     Ok(run.run(&pending, done, report))
 }
 
+/// Bytes of the folder item `item` that earlier runs already copied to
+/// the target, never more than the item.
+fn copied_bytes(item: &OrganizeItem, records: &[TransferRecord]) -> u64 {
+    let copied: BTreeMap<&Path, u64> = records
+        .iter()
+        .filter(|r| r.item == Some(item.id) && r.finished && r.extracted.is_none())
+        .filter_map(|r| {
+            let meta = fs::symlink_metadata(&r.target).ok()?;
+            meta.file_type()
+                .is_file()
+                .then_some((r.target.as_path(), meta.len()))
+        })
+        .collect();
+    copied
+        .values()
+        .copied()
+        .fold(0, u64::saturating_add)
+        .min(item.size)
+}
+
 /// Items apply moves: automatic ones with a target (review items become
 /// automatic only through the user's decisions), and duplicates set aside
 /// as they are (never extracted first).
@@ -534,6 +513,7 @@ fn record_outcome(
         status,
         targets,
         licences_left: Vec::new(),
+        companions_left: Vec::new(),
     });
 }
 
@@ -1543,6 +1523,8 @@ struct Run<'a> {
     /// Per item, the licences that stayed at their source (game folders
     /// spec D17), for its outcome.
     licences_left: HashMap<usize, Vec<PathBuf>>,
+    /// Per item, the companions whose name was taken ([`OnTaken::Refuse`]).
+    companions_left: HashMap<usize, Vec<PathBuf>>,
     /// Extras placed by this job, by their game's `Extras/` folder: each
     /// folder's `extras.json` is written once, at the end of the run, in
     /// this journal (extras spec D3, D10).
@@ -1579,6 +1561,7 @@ impl<'a> Run<'a> {
             tools: ToolsOnDemand::new(&[&plan.source_root, &plan.target_root]),
             archive_steps: Vec::new(),
             licences_left: HashMap::new(),
+            companions_left: HashMap::new(),
             extras: BTreeMap::new(),
         }
     }
@@ -1627,6 +1610,12 @@ impl<'a> Run<'a> {
                         (self.licences_left.remove(&item.id), report.items.last_mut())
                     {
                         outcome.licences_left = left;
+                    }
+                    if let (Some(left), Some(outcome)) = (
+                        self.companions_left.remove(&item.id),
+                        report.items.last_mut(),
+                    ) {
+                        outcome.companions_left = left;
                     }
                 }
                 Step::Pause(reason) => {
@@ -1736,21 +1725,7 @@ impl<'a> Run<'a> {
         if !meta.is_dir() || meta.file_type().is_symlink() {
             return false;
         }
-        let opts = WalkOptions {
-            descend_sorted: false,
-            only: None,
-            skip_dirs: Vec::new(),
-            roms_root: None,
-            art_dirs: &[],
-            ignored_dirs: &[],
-            now: std::time::SystemTime::now(),
-            recent: Duration::ZERO,
-            probe: &OsMetaProbe,
-            max_depth: 0,
-            profile: None,
-            cache: None,
-        };
-        let tree = tree_summary(path, &opts);
+        let tree = plain_tree(path);
         // A link or a cloud placeholder that appeared since the plan does
         // not change the bytes or the newest time, but the plan would
         // have left the folder for it: a rename would carry the link into
@@ -1783,6 +1758,22 @@ impl<'a> Run<'a> {
             }
         }
         Ok(outcome)
+    }
+
+    /// How a taken name is handled for this plan's own files.
+    fn collision(&self) -> Collision {
+        match self.plan.on_taken {
+            OnTaken::Rename => Collision::Rename,
+            OnTaken::Refuse => Collision::Skip,
+        }
+    }
+
+    /// The plan refuses taken names and `to`'s is taken, by anything but
+    /// this job's own copy of `from` (a run that stopped after copying).
+    fn refused(&mut self, from: &Path, to: &Path) -> bool {
+        self.plan.on_taken == OnTaken::Refuse
+            && split(to).is_none_or(|(dir, name)| self.index.taken(dir, name))
+            && !self.writer.has_prior_copy(from, to)
     }
 
     /// The first free name for `want` in its folder by the index: itself,
@@ -1905,22 +1896,23 @@ impl<'a> Run<'a> {
                 });
             }
         };
+        let collision = self.collision();
         let outcome = match self.plan.mode {
             TransferMode::Move => {
                 self.writer
-                    .move_dir(&from, &to, Collision::Rename, Some(id), &mut on_bytes)
+                    .move_dir(&from, &to, collision, Some(id), &mut on_bytes)
             }
             TransferMode::Copy => {
                 self.writer
-                    .copy_dir(&from, &to, Collision::Rename, Some(id), &mut on_bytes)
+                    .copy_dir(&from, &to, collision, Some(id), &mut on_bytes)
             }
         };
         let (status, at) = match outcome {
             Ok(DirOutcome::Moved { to, .. }) => (ItemStatus::Moved, to),
             Ok(DirOutcome::Copied { to, .. }) => (ItemStatus::Copied, to),
             Ok(DirOutcome::CopiedNotRemoved { to, .. }) => (ItemStatus::CopiedNotRemoved, to),
-            // Not with `Collision::Rename`; kept for completeness.
-            Ok(DirOutcome::SkippedExists { .. }) => return skipped(SkipReason::AlreadyPresent),
+            // Only with `OnTaken::Refuse`.
+            Ok(DirOutcome::SkippedExists { .. }) => return skipped(SkipReason::TargetTaken),
             Err(e) => return self.on_error(&e),
         };
         if let Some((dir, name)) = split(&at) {
@@ -2289,7 +2281,12 @@ impl<'a> Run<'a> {
             }
             // A child's art keeps its slot name: a numbered or replaced
             // slot would no longer map to its child.
-            let collision = if companion.child_art {
+            if self.refused(&from, &to) {
+                self.companions_left.entry(item.id).or_default().push(from);
+                continue;
+            }
+            let refuse = self.plan.on_taken == OnTaken::Refuse;
+            let collision = if companion.child_art || refuse {
                 Collision::Skip
             } else {
                 to = self.free_name(&to);
@@ -2301,6 +2298,9 @@ impl<'a> Run<'a> {
                     | MoveOutcome::Copied { to, .. }
                     | MoveOutcome::CopiedNotRemoved { to, .. },
                 ) => targets.push(to),
+                Ok(MoveOutcome::SkippedExists { .. }) if refuse => {
+                    self.companions_left.entry(item.id).or_default().push(from);
+                }
                 Ok(MoveOutcome::SkippedExists { .. }) => {}
                 // The ROM is in place; a companion that cannot follow
                 // stays where it is unless the volume itself is the
@@ -2396,6 +2396,12 @@ impl<'a> Run<'a> {
     }
 
     fn apply_single(&mut self, id: usize, from: &Path, want: &Path) -> Step {
+        if self.refused(from, want) {
+            return skipped(SkipReason::TargetTaken);
+        }
+        if self.plan.on_taken == OnTaken::Refuse {
+            return self.settle_single(Collision::Skip, id, from, want);
+        }
         if let Some((dir, name)) = split(want) {
             if let Some(existing) = self.index.existing(dir, name) {
                 if same_content(from, &existing) {
@@ -2404,14 +2410,18 @@ impl<'a> Run<'a> {
             }
         }
         let to = self.free_name(want);
-        match self.transfer(from, &to, Collision::Rename, id) {
+        self.settle_single(Collision::Rename, id, from, &to)
+    }
+
+    fn settle_single(&mut self, collision: Collision, id: usize, from: &Path, to: &Path) -> Step {
+        match self.transfer(from, to, collision, id) {
             Ok(MoveOutcome::Moved { to, .. }) => Step::Done(ItemStatus::Moved, vec![to]),
             Ok(MoveOutcome::Copied { to, .. }) => Step::Done(ItemStatus::Copied, vec![to]),
             Ok(MoveOutcome::CopiedNotRemoved { to, .. }) => {
                 Step::Done(ItemStatus::CopiedNotRemoved, vec![to])
             }
-            // Not with `Collision::Rename`; kept for completeness.
-            Ok(MoveOutcome::SkippedExists { .. }) => skipped(SkipReason::AlreadyPresent),
+            // Only with `OnTaken::Refuse`.
+            Ok(MoveOutcome::SkippedExists { .. }) => skipped(SkipReason::TargetTaken),
             Err(e) => self.on_error(&e),
         }
     }
@@ -2420,12 +2430,17 @@ impl<'a> Run<'a> {
     /// and a member that finds its name taken meanwhile puts the members
     /// already moved back.
     fn apply_set(&mut self, id: usize, sources: &[PathBuf], dests: &[PathBuf]) -> Step {
+        let taken = match self.plan.on_taken {
+            OnTaken::Rename => SkipReason::CollisionSet,
+            OnTaken::Refuse => SkipReason::TargetTaken,
+        };
         if dests.len() != sources.len()
-            || dests
-                .iter()
-                .any(|d| split(d).is_none_or(|(dir, name)| self.index.taken(dir, name)))
+            || sources.iter().zip(dests).any(|(from, d)| {
+                split(d).is_none_or(|(dir, name)| self.index.taken(dir, name))
+                    && !(taken == SkipReason::TargetTaken && self.writer.has_prior_copy(from, d))
+            })
         {
-            return skipped(SkipReason::CollisionSet);
+            return skipped(taken);
         }
         let mut done: Vec<(PathBuf, MoveOutcome)> = Vec::new();
         let mut status = match self.plan.mode {
@@ -2437,7 +2452,7 @@ impl<'a> Run<'a> {
                 Ok(MoveOutcome::SkippedExists { .. }) => {
                     let stayed = roll_back(&done);
                     if stayed.is_empty() {
-                        return skipped(SkipReason::CollisionSet);
+                        return skipped(taken);
                     }
                     // A move across volumes cannot be renamed back: say
                     // where those members are (undo puts them back).
@@ -3057,6 +3072,7 @@ mod tests {
                     },
                     targets: Vec::new(),
                     licences_left: Vec::new(),
+                    companions_left: Vec::new(),
                 },
                 ItemOutcome {
                     item: 4,
@@ -3066,6 +3082,7 @@ mod tests {
                     },
                     targets: vec![PathBuf::from("/t/a.gb")],
                     licences_left: vec![PathBuf::from("/p/BLUS30001.rap")],
+                    companions_left: Vec::new(),
                 },
             ],
             paused: Some(PauseKind::Volume),

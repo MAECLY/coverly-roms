@@ -100,10 +100,34 @@ pub struct PathCheck {
 /// `/Volumes/TinyExt/Arcade`, `CARD` for `/media/user/CARD/ROMS`, `E:` on
 /// Windows), else the folder's own name.
 pub fn location_label(status: &RootStatus) -> String {
-    if let Some(label) = status.label.as_deref().filter(|l| !l.trim().is_empty()) {
+    label_of(
+        status.label.as_deref(),
+        status.path.as_ref().unwrap_or(&status.last_path),
+    )
+}
+
+/// [`location_label`] of each of `roots`, in order, with the folder's own
+/// name after it when two of them are on one disk: `TinyExt (Arcade)`.
+pub fn location_names(roots: &[RootStatus]) -> Vec<String> {
+    let labels: Vec<String> = roots.iter().map(location_label).collect();
+    labels
+        .iter()
+        .zip(roots)
+        .map(|(label, root)| {
+            let twice = labels.iter().filter(|l| *l == label).count() > 1;
+            let path = root.path.as_ref().unwrap_or(&root.last_path);
+            match path.file_name() {
+                Some(name) if twice => format!("{label} ({})", name.to_string_lossy()),
+                _ => label.clone(),
+            }
+        })
+        .collect()
+}
+
+fn label_of(label: Option<&str>, path: &Path) -> String {
+    if let Some(label) = label.filter(|l| !l.trim().is_empty()) {
         return label.to_string();
     }
-    let path = status.path.as_ref().unwrap_or(&status.last_path);
     let parts: Vec<String> = path
         .components()
         .filter_map(|c| match c {
@@ -229,6 +253,41 @@ fn join_rel(mount: &Path, rel: &str) -> PathBuf {
     out
 }
 
+#[cfg(feature = "test-util")]
+thread_local! {
+    static MANY_PER_DISK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test builds only: when this environment variable is set, several
+/// folders of one disk may be locations, so end-to-end tests need no
+/// second disk.
+#[cfg(feature = "test-util")]
+pub const MANY_PER_DISK_ENV: &str = "COVERLY_TEST_MANY_PER_DISK";
+
+/// Test hook: [`MANY_PER_DISK_ENV`] for the calling thread.
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub fn set_many_per_disk_override(on: bool) {
+    MANY_PER_DISK.with(|c| c.set(on));
+}
+
+fn many_per_disk() -> bool {
+    #[cfg(feature = "test-util")]
+    {
+        MANY_PER_DISK.with(std::cell::Cell::get) || std::env::var_os(MANY_PER_DISK_ENV).is_some()
+    }
+    #[cfg(not(feature = "test-util"))]
+    false
+}
+
+/// Whether two folders are on one disk (storage spec S22): the same
+/// volume identity, told by the volume and never by the path. A weak
+/// identity (a network share, a volume the system does not name) proves
+/// nothing, so it never is.
+pub(super) fn same_disk(a: (&str, bool), b: (&str, bool)) -> bool {
+    !a.1 && !b.1 && a.0 == b.0
+}
+
 /// A folder accepted as a root: its canonical path and volume identity.
 struct Checked {
     real: PathBuf,
@@ -330,7 +389,21 @@ impl LibraryDb {
         let mut checked: Vec<Checked> = Vec::new();
         for path in roots {
             let others: Vec<PathBuf> = checked.iter().map(|c| c.real.clone()).collect();
-            checked.push(check_folder(path, &others, forbidden, r)?);
+            let next = check_folder(path, &others, forbidden, r)?;
+            let there = checked.iter().find(|c| {
+                same_disk(
+                    (&c.identity.id, c.identity.weak),
+                    (&next.identity.id, next.identity.weak),
+                )
+            });
+            if let Some(there) = there.filter(|_| !many_per_disk()) {
+                return Err(LibraryDbError::DiskHasLocation {
+                    id: String::new(),
+                    label: label_of(there.identity.label.as_deref(), &there.real),
+                    path: there.real.clone(),
+                });
+            }
+            checked.push(next);
         }
         let now = crate::time::now_unix();
         let library = Library {
@@ -409,6 +482,7 @@ impl LibraryDb {
                 }
             }
         }
+        self.record_disks(&roots, r)?;
         self.roots(r)
     }
 
@@ -482,6 +556,12 @@ impl LibraryDb {
             out.push(root.last_path);
         }
         Ok(out)
+    }
+
+    /// The name location `id` goes by, connected or not.
+    pub(super) fn location_label_of(&self, id: &str) -> Result<String, LibraryDbError> {
+        let row = self.root_row(id)?;
+        Ok(label_of(row.label.as_deref(), &row.last_path))
     }
 
     /// Removes a root that has no games (its import history is kept).
@@ -733,19 +813,46 @@ impl LibraryDb {
         Ok(None)
     }
 
-    /// «Añadir ubicación» (A.2 D37): refused with `LocationMatches` when
-    /// the folder holds an offline location's games (a reformatted or
-    /// cloned drive), else [`Self::add_root`].
+    /// The location on the disk that holds `path`, connected or not
+    /// (storage spec S22); `None` when there is none or the disk cannot be
+    /// told apart.
+    pub fn location_on_disk(
+        &self,
+        path: &Path,
+        r: &dyn VolumeResolver,
+    ) -> Result<Option<RootStatus>, LibraryDbError> {
+        let Some(identity) = r.identity(&canonical_or_same(path)) else {
+            return Ok(None);
+        };
+        Ok(self
+            .roots(r)?
+            .into_iter()
+            .find(|root| same_disk((&root.volume_id, root.weak), (&identity.id, identity.weak))))
+    }
+
+    /// «Añadir ubicación»: refused for a folder that cannot be one (D10),
+    /// then with `LocationMatches` when it holds an offline location's
+    /// games (a reformatted or cloned drive, A.2 D37), then with
+    /// `DiskHasLocation` when its disk has a location (storage spec S22);
+    /// else [`Self::add_root`].
     pub fn add_location(
         &mut self,
         path: &Path,
         forbidden: &ForbiddenDirs,
         r: &dyn VolumeResolver,
     ) -> Result<RootStatus, LibraryDbError> {
+        check_folder(path, &self.other_root_paths(None, r)?, forbidden, r)?;
         if let Some(found) = self.find_matching_location(path, r)? {
             return Err(LibraryDbError::LocationMatches {
                 label: location_label(&found),
                 id: found.id,
+            });
+        }
+        if let Some(there) = self.location_on_disk(path, r)?.filter(|_| !many_per_disk()) {
+            return Err(LibraryDbError::DiskHasLocation {
+                label: location_label(&there),
+                path: there.path.unwrap_or(there.last_path),
+                id: there.id,
             });
         }
         self.add_root(path, forbidden, r)

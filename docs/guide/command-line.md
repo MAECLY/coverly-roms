@@ -72,6 +72,17 @@ coverly library game achievements --game GAME_ID --refresh    # its achievements
 coverly library export ~/Desktop/my-library                   # writes my-library.coverly-library; --no-art for a small file
 coverly library import ~/Desktop/my-library.coverly-library   # preview: what is in it and where its locations are
 coverly library import ~/Desktop/my-library.coverly-library --apply   # into a new or empty library
+coverly library storage                                       # what each location takes; --by system or --by game for more
+coverly library storage --by game --system switch --limit 20  # the 20 biggest Switch games, with their ids
+coverly library move --game GAME_ID --to LOCATION_ID          # dry run: what would move and whether it fits
+coverly library move --from LOCATION_ID --system ps3 --to LOCATION_ID --apply   # copy, verify, then remove the original
+coverly library reclaim                                       # dry run: old updates and demos of games that are here
+coverly library reclaim --updates --trash --apply             # send the old updates to the Trash
+coverly library location main ID                              # new games go here
+coverly library location rule set ps3 ID                      # but new PS3 games go there
+coverly library location verify ID                            # what is missing or changed (exit code 1 when anything is)
+coverly dedupe --library                                      # duplicates in every connected location, in one plan
+coverly audit --library --format csv --output audit.csv       # every connected location in one file, with a `location` column
 coverly undo --list
 coverly undo                                  # undo the last job
 ```
@@ -118,6 +129,25 @@ copies by default; games already in the library are only reported. Undo it with
 DIR]` continues a paused import and records it in the library. The tanda A
 spellings `--root` and `add-root` still work. Exit codes: 0 ok, 1 failed, 2 bad
 usage, 3 the location is not connected or is on two identical drives.
+`location add` refuses a second folder of a drive that has a location (import
+it there instead). `location remove` never touches files; when the location has
+games it needs `--forget-games`, which forgets their tags, player state,
+collections and achievements after saving a backup of the database.
+
+**`library storage`:** `--by location|system|game`, `--system ID` (repeatable),
+`--location ID`, `--sort size|title`, `--limit N`, `--json`. Several names of
+one file (hard links) count once on macOS and Linux; on Windows each one counts.
+
+**`library move`:** `--game ID` (repeatable) or `--from ID` with `--system ID`,
+`--to ID`, `--apply`, `--yes-large`, `--skip-large`, `--resume JOB_ID`,
+`--json`. A game stays where it is, with the reason, when something is already
+at its place in the other location or when it has a licence file inside.
+
+**`library reclaim`:** `--updates`, `--demos`, `--location ID`, `--trash`,
+`--apply`, `--json`. An update is old only on Switch, 3DS and Wii U, when a
+newer one of the same game is beside it and the versions in all their names can
+be compared. Without `--trash` the files are set aside on the same drive, so
+the space comes back when you delete that folder.
 
 **`library check`:** `--game ID` (repeatable), `--location ID`,
 `--no-integrity` (only with `--ra`), `--ra`, `--offline` (no request at all),

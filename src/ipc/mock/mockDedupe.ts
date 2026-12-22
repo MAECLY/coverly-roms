@@ -63,6 +63,8 @@ export interface MockDedupeHost {
   /** Folders `revealPath` may show besides the plans' libraries and
    * quarantines: the open library, the organise piles and targets. */
   revealRoots?(): string[];
+  /** The library's connected locations, main first. */
+  locations?(): { id: string; label: string; path: string }[];
 }
 
 type DedupeApi = Pick<
@@ -111,6 +113,8 @@ interface Opts {
 
 interface Kept {
   root: string;
+  /** Over every connected location (`dedupePlan(null)`). */
+  whole?: boolean;
   opts: Opts;
   skippedGroups: Set<number>;
   skippedSystems: Set<string>;
@@ -416,11 +420,42 @@ export function createMockDedupe(
     return k;
   }
 
+  /** What a plan over the library says: its locations, and some copies on
+   * the second one. The mock keeps its books under the main one. */
+  function shown(k: Omit<Kept, 'view'>, view: DedupePlanView) {
+    const out = structuredClone(view);
+    const [main, second] = host.locations?.() ?? [];
+    if (!k.whole || !main) return out;
+    out.locations = [main, ...(second ? [second] : [])].map((l) => ({
+      root_id: l.id,
+      label: l.label,
+      root: l.path,
+      roms_dir: l === main ? view.roms_dir : l.path,
+      quarantine: join(l.path, '_Duplicados'),
+      same_volume: true,
+      removable: l !== main,
+    }));
+    if (!second) return out;
+    for (const g of out.groups) {
+      if (g.id % 2 !== 0) continue;
+      g.members = g.members.map((m) =>
+        m.id === 0
+          ? m
+          : (JSON.parse(
+              JSON.stringify(m)
+                .replaceAll(view.roms_dir, second.path)
+                .replaceAll(view.quarantine, join(second.path, '_Duplicados')),
+            ) as MemberView),
+      );
+    }
+    return out;
+  }
+
   function edit(planId: number, change: (k: Kept) => void): DedupePlanView {
     const k = kept(planId);
     change(k);
     k.view = build(planId, k);
-    return structuredClone(k.view);
+    return shown(k, k.view);
   }
 
   function groupOf(k: Kept, group: number): DupGroupView {
@@ -666,7 +701,9 @@ export function createMockDedupe(
       Object.assign(scenario, patch);
     },
 
-    async dedupePlan(root, req = {}) {
+    async dedupePlan(folder, req = {}) {
+      const root = folder ?? host.locations?.()[0]?.path;
+      if (!root) throw new BackendError('location-offline');
       seq += 1;
       const planId = seq;
       const files =
@@ -693,6 +730,7 @@ export function createMockDedupe(
       if (req.reset_choices) picks.delete(root);
       const k: Omit<Kept, 'view'> = {
         root,
+        whole: folder === null,
         opts: optsFrom(req),
         skippedGroups: new Set(),
         skippedSystems: new Set(),
@@ -700,7 +738,7 @@ export function createMockDedupe(
       const view = build(planId, k);
       plans.set(planId, { ...k, view });
       while (plans.size > KEPT_PLANS) plans.delete(plans.keys().next().value!);
-      return structuredClone(view);
+      return shown(k, view);
     },
     async dedupeCancel(planId) {
       cancelled.add(planId);
@@ -746,7 +784,8 @@ export function createMockDedupe(
         else k.skippedSystems.delete(system);
       });
     },
-    async dedupeResetChoices(root, systems) {
+    async dedupeResetChoices(folder, systems) {
+      const root = folder ?? host.locations?.()[0]?.path ?? '';
       const mine = picks.get(root);
       if (!mine) return 0;
       const byGroup = new Map(fixtureGroups().map((g) => [g.id, g.system]));

@@ -136,6 +136,31 @@ fn is_false(b: &bool) -> bool {
 }
 
 impl Unit {
+    /// A unit of one file at a system folder's root, with only what its
+    /// place tells: the caller fills in the rest.
+    pub(crate) fn placed(id: usize, system: &str, primary: PathBuf, kind: UnitKind) -> Unit {
+        Unit {
+            id,
+            system: system.to_string(),
+            files: vec![primary.clone()],
+            primary,
+            kind,
+            size: 0,
+            payload_size: None,
+            mtime_ns: 0,
+            file_id: None,
+            patches: Vec::new(),
+            rel_dir: PathBuf::new(),
+            stem: String::new(),
+            ext: String::new(),
+            in_library: true,
+            tree_digest: None,
+            tree_title: None,
+            role: None,
+            holds_children: false,
+        }
+    }
+
     /// The part of the unit a plan carries. A set's other files are read
     /// once more for their modification times (what apply checks them
     /// against).

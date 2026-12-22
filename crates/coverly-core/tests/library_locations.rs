@@ -210,7 +210,10 @@ fn add_matching_offline_location_is_refused() {
 fn add_unrelated_folder_still_adds() {
     let mut f = fx();
     let (_id, files) = offline_tiny(&mut f);
-    let other = dir(&f.base, "Otros");
+    // A disk of its own: one location per disk (storage spec S22).
+    let card = dir(&f.base, "Otros");
+    f.fake.mount(&card, "uuid:OTROS");
+    let other = dir(&card, "ROMS");
     put_first(&other, &files, 3);
     let before = f.roots().len();
     let added = f.db.add_location(&other, &f.forbidden, &f.fake).unwrap();
@@ -459,4 +462,134 @@ fn check_location_path_empty_snapshot_is_accepted() {
             .unwrap();
     assert_eq!(check.sampled, 0);
     assert!(check.accepted);
+}
+
+// ── One location per disk (storage spec S22) ──────────────────────────
+
+#[test]
+fn second_folder_of_a_disk_is_refused() {
+    let mut f = fx();
+    let main = dir(&f.base, "ROMS");
+    let id = f.create(&main);
+    let other = dir(&f.base, "Descargas");
+    match f.db.add_location(&other, &f.forbidden, &f.fake) {
+        Err(LibraryDbError::DiskHasLocation {
+            id: there,
+            label,
+            path,
+        }) => {
+            assert_eq!(there, id);
+            assert_eq!(label, location_label(&f.roots()[0]));
+            assert_eq!(path, main);
+        }
+        other => panic!("expected DiskHasLocation, got {other:?}"),
+    }
+    assert_eq!(f.roots().len(), 1);
+}
+
+/// The location's folder is gone, its disk is here: still that disk's.
+#[test]
+fn refused_too_when_that_location_is_missing() {
+    let mut f = fx();
+    let main = dir(&f.base, "ROMS");
+    let id = f.create(&main);
+    fs::remove_dir_all(&main).unwrap();
+    assert_eq!(f.roots()[0].state, RootState::Missing);
+    let other = dir(&f.base, "Descargas");
+    assert!(matches!(
+        f.db.add_location(&other, &f.forbidden, &f.fake),
+        Err(LibraryDbError::DiskHasLocation { id: there, .. }) if there == id
+    ));
+}
+
+/// A network share or a disk nobody can name: Coverly cannot tell whether
+/// two folders are on one, so it never says no.
+#[test]
+fn weak_identity_is_never_refused() {
+    let mut f = fx();
+    let share = dir(&f.base, "Share");
+    f.fake.mount(&share, "path:/net/share");
+    f.create(&dir(&share, "A"));
+    f.db.add_location(&dir(&share, "B"), &f.forbidden, &f.fake)
+        .unwrap();
+    assert_eq!(f.roots().len(), 2);
+}
+
+/// Two APFS volumes of one container are two disks to a person.
+#[test]
+fn two_volumes_are_two_disks() {
+    let mut f = fx();
+    let a = dir(&f.base, "VolA");
+    let b = dir(&f.base, "VolB");
+    f.fake.mount(&a, "uuid:A");
+    f.fake.mount(&b, "uuid:B");
+    f.create(&dir(&a, "ROMS"));
+    f.db.add_location(&dir(&b, "ROMS"), &f.forbidden, &f.fake)
+        .unwrap();
+    assert_eq!(f.roots().len(), 2);
+}
+
+/// The games of an unplugged location on a disk that has another one:
+/// updating its path is what brings them back.
+#[test]
+fn matching_offline_location_wins_over_disk_rule() {
+    let mut f = fx();
+    let (id, files) = offline_tiny(&mut f);
+    let copy = dir(&f.base, "Copia");
+    put_first(&copy, &files, 10);
+    assert!(matches!(
+        f.db.add_location(&copy, &f.forbidden, &f.fake),
+        Err(LibraryDbError::LocationMatches { id: matched, .. }) if matched == id
+    ));
+    // And «Actualizar ruta» may put it there: the games come back.
+    f.db.update_location_path(&id, &copy, &f.forbidden, &f.fake)
+        .unwrap();
+    let volumes: Vec<String> = f.roots().into_iter().map(|r| r.volume_id).collect();
+    assert_eq!(volumes, ["uuid:DISK", "uuid:DISK"]);
+}
+
+#[test]
+fn nested_folder_keeps_its_own_error() {
+    let mut f = fx();
+    let main = dir(&f.base, "ROMS");
+    f.create(&main);
+    let inside = dir(&main, "SFC");
+    assert!(matches!(
+        f.db.add_location(&inside, &f.forbidden, &f.fake),
+        Err(LibraryDbError::RootInvalid(RootInvalid::Nested))
+    ));
+}
+
+#[test]
+fn create_with_two_folders_of_one_disk_is_refused() {
+    let mut f = fx();
+    let a = dir(&f.base, "A");
+    let b = dir(&f.base, "B");
+    let created = f.db.create_library(
+        "Mi biblioteca",
+        MASTER,
+        &[a.clone(), b],
+        &[MASTER.to_string()],
+        &f.forbidden,
+        &f.fake,
+    );
+    assert!(matches!(
+        created,
+        Err(LibraryDbError::DiskHasLocation { id, path, .. }) if id.is_empty() && path == a
+    ));
+    assert!(f.db.library().unwrap().is_none());
+}
+
+#[test]
+fn location_on_disk_names_the_one_that_is_there() {
+    let mut f = fx();
+    let main = dir(&f.base, "ROMS");
+    let id = f.create(&main);
+    let there =
+        f.db.location_on_disk(&dir(&f.base, "Otra"), &f.fake)
+            .unwrap();
+    assert_eq!(there.unwrap().id, id);
+    let card = dir(&f.base, "Card");
+    f.fake.mount(&card, "uuid:CARD");
+    assert!(f.db.location_on_disk(&card, &f.fake).unwrap().is_none());
 }

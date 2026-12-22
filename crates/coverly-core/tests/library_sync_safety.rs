@@ -80,6 +80,7 @@ fn scanned(games: Vec<ScannedGame>, unread: &[&str]) -> ScannedRoot {
         games,
         readable: true,
         unread: unread.iter().map(|s| s.to_string()).collect(),
+        sizes: Default::default(),
     }
 }
 

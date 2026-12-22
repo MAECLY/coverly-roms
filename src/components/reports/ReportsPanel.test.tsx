@@ -171,4 +171,27 @@ describe('Reports panel', () => {
       within(dialog).getByRole('button', { name: 'Exportar auditoría (CSV)' }),
     ).toBeInTheDocument();
   });
+
+  it('says which locations the audit file holds and which it cannot', async () => {
+    backend = createMockBackend({
+      delayMs: 0,
+      now: FIXTURE_NOW,
+      storage: null,
+      library: 'two-roots',
+    });
+    setBackend(backend);
+    resetLibraryStore();
+    await act(() => useLibraryStore.getState().openRoot('root-main', ''));
+    render(
+      <I18nProvider locale="es">
+        <App />
+      </I18nProvider>,
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Informes' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Informes' });
+    expect(dialog).toHaveTextContent('Un solo archivo con Macintosh HD');
+    expect(dialog).toHaveTextContent('TinyExt no está conectada');
+  });
 });

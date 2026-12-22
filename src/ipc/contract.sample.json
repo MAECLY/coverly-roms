@@ -2185,7 +2185,15 @@
       ]
     },
     "plan_id": 3,
-    "drop_rest": { "count": 1, "folder": "/Users/me/Desktop/More" }
+    "drop_rest": { "count": 1, "folder": "/Users/me/Desktop/More" },
+    "rule_legs": [
+      {
+        "root_id": "019f3a4b-0000-7000-8000-000000000003",
+        "systems": ["ps2"],
+        "items": 2,
+        "bytes": 9400000000
+      }
+    ]
   },
   "organize_progress": {
     "done": 1,
@@ -2263,6 +2271,7 @@
         "entries": 1,
         "job": "20261017T104500Z-1bfb-0001",
         "kind": "fill",
+        "reclaimed": 2,
         "root": "/Users/me/ROMs-Downloaded",
         "undoable": true,
         "undone": false
@@ -3003,6 +3012,13 @@
     },
     {
       "kind": "not-confirmed"
+    },
+    {
+      "kind": "other-location",
+      "root_id": "019f3a4b-0000-7000-8000-000000000003"
+    },
+    {
+      "kind": "other-location"
     }
   ],
   "adjustments_notes": [
@@ -5543,5 +5559,293 @@
       }
     ],
     "token": "0123456789abcdef0123456789abcdef"
+  },
+  "storage_errors": [
+    {
+      "code": "location-read-only",
+      "detail": {
+        "label": "TinyExt"
+      }
+    },
+    {
+      "code": "location-busy",
+      "detail": {
+        "label": "TinyExt"
+      }
+    },
+    {
+      "code": "disk-has-location",
+      "detail": {
+        "id": "r1",
+        "label": "TinyExt",
+        "path": "/Volumes/TinyExt/ROMs"
+      }
+    }
+  ],
+  "storage_move_preview": {
+    "along": ["Bright Circuit"],
+    "bytes": 12000000000,
+    "enough": true,
+    "free": 20000000000,
+    "gamelist_systems": ["snes"],
+    "large": {
+      "bytes": 12000000000,
+      "copies": false,
+      "free": 20000000000,
+      "huge": [
+        {
+          "bytes": 12000000000,
+          "extract": false,
+          "followers": [],
+          "item": 0,
+          "name": "Aurora Tales",
+          "system": "switch"
+        }
+      ],
+      "items": 1,
+      "rest": 0,
+      "volume": "TinyExt"
+    },
+    "legs": [
+      {
+        "from": "r1",
+        "games": [
+          {
+            "from_rel": "Switch/Aurora Tales",
+            "game_id": "g1",
+            "item": 0,
+            "size": 12000000000,
+            "to_rel": "Switch/Aurora Tales",
+            "unit_from": "Switch/Aurora Tales",
+            "unit_to": "Switch/Aurora Tales"
+          }
+        ]
+      }
+    ],
+    "needed": 12000000000,
+    "plan_id": 9,
+    "refused": [
+      {
+        "game_id": "g2",
+        "path": "Switch/Night Harbor",
+        "reason": "taken",
+        "title": "Night Harbor"
+      },
+      {
+        "game_id": "g2",
+        "reason": "changed",
+        "title": "Night Harbor"
+      },
+      {
+        "game_id": "g2",
+        "reason": "missing",
+        "title": "Night Harbor"
+      },
+      {
+        "game_id": "g2",
+        "label": "TinyExt",
+        "reason": "offline",
+        "title": "Night Harbor"
+      },
+      {
+        "game_id": "g2",
+        "label": "TinyExt",
+        "reason": "read-only",
+        "title": "Night Harbor"
+      },
+      {
+        "game_id": "g2",
+        "reason": "same-location",
+        "title": "Night Harbor"
+      },
+      {
+        "game_id": "g2",
+        "reason": "symlink",
+        "title": "Night Harbor"
+      },
+      {
+        "file": "game.nsp",
+        "game_id": "g2",
+        "reason": "too-big-fat32",
+        "title": "Night Harbor"
+      },
+      {
+        "files": ["a.tik"],
+        "game_id": "g2",
+        "reason": "licence",
+        "title": "Night Harbor"
+      }
+    ],
+    "to": "r2"
+  },
+  "storage_moved": {
+    "from": "Macintosh HD",
+    "games": 12,
+    "to": "TinyExt"
+  },
+  "storage_parts": [
+    "base",
+    "updates",
+    "dlc",
+    "demo",
+    "mods",
+    "cheats",
+    "extras",
+    "art"
+  ],
+  "storage_problems": {
+    "changed": [
+      {
+        "game_id": "g1",
+        "rel_path": "Switch/Aurora Tales/a.nsp",
+        "since": 1700000000,
+        "size": 1000,
+        "title": "Aurora Tales"
+      }
+    ],
+    "missing": [
+      {
+        "game_id": "g1",
+        "rel_path": "Switch/Aurora Tales/a.nsp",
+        "since": 1700000000,
+        "size": 1000,
+        "title": "Aurora Tales"
+      }
+    ]
+  },
+  "storage_reclaim": [
+    {
+      "bytes": 300,
+      "files": ["Switch/Aurora Tales/Updates/Aurora [v1.0.1].nsp"],
+      "folder": false,
+      "game_id": "g1",
+      "id": "u1",
+      "kept": "Switch/Aurora Tales/Updates/Aurora [v1.0.2].nsp",
+      "licences": [],
+      "kind": "old-update",
+      "root_id": "r1",
+      "system_id": "switch",
+      "title": "Aurora Tales",
+      "version": "1.0.1"
+    },
+    {
+      "bytes": 300,
+      "files": ["PS3/Aurora Tales Demo"],
+      "folder": true,
+      "game_id": "g3",
+      "id": "d1",
+      "kept": "PS3/Aurora Tales",
+      "licences": ["PS3/Aurora Tales Demo/LICDIR/demo.rap"],
+      "kind": "demo",
+      "root_id": "r1",
+      "system_id": "ps3",
+      "title": "Aurora Tales Demo",
+      "version": null
+    }
+  ],
+  "storage_view": {
+    "games": [
+      {
+        "bytes": 1000,
+        "id": "g1",
+        "kind": "folder",
+        "measured": true,
+        "parts": [
+          {
+            "bytes": 1000,
+            "files": 1,
+            "part": "base",
+            "shared": 0
+          }
+        ],
+        "rel_path": "Switch/Aurora Tales",
+        "root_id": "r1",
+        "system_id": "switch",
+        "title": "Aurora Tales"
+      }
+    ],
+    "locations": [
+      {
+        "disk": {
+          "free": 2500,
+          "total": 4000
+        },
+        "disk_seen_at": 1700000000,
+        "games": 1,
+        "games_bytes": 1000,
+        "label": "TinyExt",
+        "other_bytes": 500,
+        "parts": [
+          {
+            "bytes": 1000,
+            "files": 1,
+            "part": "base",
+            "shared": 0
+          }
+        ],
+        "root": {
+          "bytes": 1000,
+          "candidates": [],
+          "games": 1,
+          "id": "r1",
+          "label": "TinyExt",
+          "last_path": "/Volumes/TinyExt/ROMs",
+          "last_scan_at": 1700000000,
+          "main": true,
+          "path": null,
+          "position": 0,
+          "state": "offline",
+          "volume_id": "uuid:A",
+          "weak": false
+        },
+        "shares_disk_with": ["r2"],
+        "unmeasured": 0,
+        "writable": false
+      }
+    ],
+    "misplaced": [
+      {
+        "games": ["g1"],
+        "system_id": "switch",
+        "to": "r2"
+      }
+    ],
+    "notices": [
+      {
+        "roots": ["r1", "r2"],
+        "volume_id": "uuid:A"
+      }
+    ],
+    "rules": [
+      {
+        "root_id": "r2",
+        "system_id": "switch"
+      }
+    ],
+    "systems": [
+      {
+        "bytes": 1000,
+        "games": 1,
+        "parts": [
+          {
+            "bytes": 1000,
+            "files": 1,
+            "part": "base",
+            "shared": 0
+          }
+        ],
+        "root_id": "r1",
+        "system_id": "switch"
+      }
+    ]
+  },
+  "storage_plan_location": {
+    "label": "TinyExt",
+    "quarantine": "/Volumes/TinyExt/ROMs/_Duplicados",
+    "removable": true,
+    "roms_dir": "/Volumes/TinyExt/ROMs",
+    "root": "/Volumes/TinyExt/ROMs",
+    "root_id": "r1",
+    "same_volume": true
   }
 }

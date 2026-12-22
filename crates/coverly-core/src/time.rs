@@ -25,6 +25,12 @@ pub(crate) fn rfc3339_utc(time: SystemTime) -> String {
     )
 }
 
+/// The day of a Unix time in UTC, e.g. `2023-11-14`.
+pub fn utc_date(secs: i64) -> String {
+    let (year, month, day) = civil_from_days(secs.div_euclid(86_400));
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 /// Proleptic Gregorian date of a day count since 1970-01-01 (Howard
 /// Hinnant's `civil_from_days`).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
@@ -133,6 +139,12 @@ pub fn now_unix() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utc_date_is_the_day() {
+        assert_eq!(utc_date(1_700_000_000), "2023-11-14");
+        assert_eq!(utc_date(-1), "1969-12-31");
+    }
     use std::time::Duration;
 
     fn at(secs: i64) -> String {

@@ -295,6 +295,9 @@ impl FileBytes for DiskBytes {
 
 static DISK_BYTES: DiskBytes = DiskBytes;
 
+/// The volume id of a file.
+pub type VolumeOf<'a> = dyn Fn(&Path) -> Option<&'a str> + Sync + 'a;
+
 /// What level 1 reads with.
 pub struct KeyCtx<'a> {
     /// Header rules and arcade flags per system.
@@ -308,6 +311,9 @@ pub struct KeyCtx<'a> {
     /// The volume's UUID: `content_keys` rows are read and written only
     /// when it is known.
     pub volume_uuid: Option<&'a str>,
+    /// The volume of each unit, for units on several volumes; it replaces
+    /// `volume_uuid`.
+    pub volume_of: Option<&'a VolumeOf<'a>>,
     /// The per-file budget for decoding an archive entry (`max_hash_mb`).
     /// Loose files in a colliding bucket are hashed whatever their size
     /// (spec §5.2).
@@ -326,8 +332,16 @@ impl<'a> KeyCtx<'a> {
             bytes: &DISK_BYTES,
             cache: None,
             volume_uuid: None,
+            volume_of: None,
             max_hash_bytes: DEFAULT_HASH_MAX_BYTES,
             workers: WORKERS,
+        }
+    }
+
+    fn volume(&self, u: &Unit) -> Option<&'a str> {
+        match self.volume_of {
+            Some(of) => of(&u.primary),
+            None => self.volume_uuid,
         }
     }
 
@@ -639,7 +653,7 @@ fn file_len(u: &Unit) -> u64 {
 // --- Cache ---
 
 fn cached_facts(u: &Unit, ctx: &KeyCtx) -> Option<Facts> {
-    let (cache, volume) = (ctx.cache?, ctx.volume_uuid?);
+    let (cache, volume) = (ctx.cache?, ctx.volume(u)?);
     let row = cache
         .content_row(volume, &u.primary, u.size, u.mtime_ns)
         .ok()??;
@@ -718,7 +732,7 @@ fn quick_facts(u: &Unit, class: Class, ctx: &KeyCtx) -> Option<Facts> {
 }
 
 fn store_facts(u: &Unit, f: &Facts, ctx: &KeyCtx) {
-    let (Some(cache), Some(volume)) = (ctx.cache, ctx.volume_uuid) else {
+    let (Some(cache), Some(volume)) = (ctx.cache, ctx.volume(u)) else {
         return;
     };
     let Ok(members) = members_of(u) else {

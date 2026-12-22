@@ -72,6 +72,9 @@ export const ERROR_CODES = [
   'location-online',
   'location-mismatch',
   'location-matches',
+  'location-read-only',
+  'location-busy',
+  'disk-has-location',
   'structure-exists',
   'bad-field',
   'bad-ext-id',
@@ -117,8 +120,11 @@ export class BackendError extends Error {
   readonly largeTransfer: LargeTransferDetail | undefined;
   /** `library-corrupt` only: the newest backup, when there is one. */
   readonly backup: LibraryBackupRef | undefined;
-  /** `location-matches` only: the location whose path to update. */
+  /** `location-matches`: the location whose path to update;
+   * `disk-has-location`: the one its disk already has. */
   readonly locationId: string | undefined;
+  /** `disk-has-location` only: where that location is. */
+  readonly locationPath: string | undefined;
 
   constructor(
     code: ErrorCode,
@@ -126,6 +132,7 @@ export class BackendError extends Error {
     largeTransfer?: LargeTransferDetail,
     backup?: LibraryBackupRef,
     locationId?: string,
+    locationPath?: string,
   ) {
     super(detail ? `${code}: ${detail}` : code);
     this.name = 'BackendError';
@@ -134,6 +141,7 @@ export class BackendError extends Error {
     this.largeTransfer = largeTransfer;
     this.backup = backup;
     this.locationId = locationId;
+    this.locationPath = locationPath;
   }
 }
 
@@ -215,7 +223,10 @@ export function toBackendError(e: unknown): BackendError {
       code === 'location-offline' ||
       code === 'location-moved' ||
       code === 'location-online' ||
-      code === 'location-matches'
+      code === 'location-matches' ||
+      code === 'location-read-only' ||
+      code === 'location-busy' ||
+      code === 'disk-has-location'
     ) {
       // Struct variants (library A.2): the drive's name, or the path, is
       // what the message names.
@@ -235,6 +246,9 @@ export function toBackendError(e: unknown): BackendError {
         undefined,
         undefined,
         typeof d.id === 'string' ? d.id : undefined,
+        code === 'disk-has-location' && typeof d.path === 'string'
+          ? d.path
+          : undefined,
       );
     }
     if (isErrorCode(code)) {

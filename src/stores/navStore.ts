@@ -56,7 +56,8 @@ export const SETTINGS_GROUPS: Readonly<
   credits: null,
 };
 
-export type Screen = 'main' | 'settings' | 'organize' | 'duplicates';
+export type Screen =
+  'main' | 'settings' | 'organize' | 'duplicates' | 'storage';
 
 /** How the organise screen starts: preset options (organising the loose
  * files of an open library keeps its layout, locked, and moves). */
@@ -86,8 +87,11 @@ interface NavState {
   /** The folder the organise screen was opened for. */
   organizeSource: string | null;
   organizeLaunch: OrganizeLaunch | null;
-  /** The library the duplicates screen was opened for. */
+  /** The folder the duplicates screen was opened for, or
+   * `WHOLE_LIBRARY`. */
   duplicatesRoot: string | null;
+  /** The screen «Organizar» or «Duplicados» was opened from. */
+  taskFrom: 'main' | 'storage';
   /** The screen Settings was opened from: where Back returns. */
   settingsFrom: Exclude<Screen, 'settings'> | null;
   /** Advanced folds open in Settings (this session only). */
@@ -103,6 +107,9 @@ interface NavState {
   closeOrganize(): void;
   openDuplicates(root: string): void;
   closeDuplicates(): void;
+  /** «Almacenamiento», over the start screen or the open library. */
+  openStorage(): void;
+  closeStorage(): void;
 }
 
 const INITIAL = {
@@ -111,13 +118,27 @@ const INITIAL = {
   organizeSource: null as string | null,
   organizeLaunch: null as OrganizeLaunch | null,
   duplicatesRoot: null as string | null,
+  taskFrom: 'main' as 'main' | 'storage',
   settingsFrom: null as Exclude<Screen, 'settings'> | null,
   openFolds: [] as readonly string[],
   focusSetting: null as string | null,
 };
 
+/** `openDuplicates` over every connected location of the library (storage
+ * spec S30) instead of one folder. Never a path. */
+export const WHOLE_LIBRARY = 'library:';
+
 const known = (s: SettingsSection | undefined): s is SettingsSection =>
   s !== undefined && SETTINGS_SECTIONS.includes(s);
+
+/** Where a task opened on `screen` goes back to; one opened from another
+ * task keeps where that one came from. */
+const from = (screen: Screen, now: 'main' | 'storage'): 'main' | 'storage' =>
+  screen === 'storage'
+    ? 'storage'
+    : screen === 'organize' || screen === 'duplicates'
+      ? now
+      : 'main';
 
 export const useNavStore = create<NavState>()((set) => ({
   ...INITIAL,
@@ -155,15 +176,33 @@ export const useNavStore = create<NavState>()((set) => ({
     }),
   clearFocusSetting: () => set({ focusSetting: null }),
   openOrganize: (source, launch) =>
-    set({
+    set((s) => ({
       screen: 'organize',
       organizeSource: source,
       organizeLaunch: launch ?? null,
-    }),
+      taskFrom: from(s.screen, s.taskFrom),
+    })),
   closeOrganize: () =>
-    set({ screen: 'main', organizeSource: null, organizeLaunch: null }),
-  openDuplicates: (root) => set({ screen: 'duplicates', duplicatesRoot: root }),
-  closeDuplicates: () => set({ screen: 'main', duplicatesRoot: null }),
+    set((s) => ({
+      screen: s.taskFrom,
+      organizeSource: null,
+      organizeLaunch: null,
+      taskFrom: 'main',
+    })),
+  openDuplicates: (root) =>
+    set((s) => ({
+      screen: 'duplicates',
+      duplicatesRoot: root,
+      taskFrom: from(s.screen, s.taskFrom),
+    })),
+  closeDuplicates: () =>
+    set((s) => ({
+      screen: s.taskFrom,
+      duplicatesRoot: null,
+      taskFrom: 'main',
+    })),
+  openStorage: () => set({ screen: 'storage' }),
+  closeStorage: () => set({ screen: 'main' }),
 }));
 
 /** Tests: back to the start screen with nothing remembered. */

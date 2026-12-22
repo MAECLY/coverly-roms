@@ -1,4 +1,5 @@
 import {
+  ChartBar,
   ChevronDown,
   ChevronLeft,
   Copy,
@@ -33,6 +34,7 @@ import { useDedupeStore } from '@/stores/dedupeStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { WHOLE_LIBRARY } from '@/stores/navStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
@@ -44,6 +46,7 @@ export function Toolbar({
   view,
   searchRef,
   onSettings,
+  onStorage,
   onFill,
   onJobs,
   onReports,
@@ -54,6 +57,8 @@ export function Toolbar({
   view: LibraryView;
   searchRef: RefObject<HTMLInputElement | null>;
   onSettings(): void;
+  /** «Almacenamiento»; only the library has it. */
+  onStorage?: (() => void) | undefined;
   onFill(): void;
   onJobs(): void;
   onReports(): void;
@@ -83,7 +88,9 @@ export function Toolbar({
   const active = activeFilterCount(
     offline ? { ...filters, art: 'all' } : filters,
   );
-  const dupCount = useDedupeStore((s) => s.counts[view.root] ?? 0);
+  const dupCount = useDedupeStore(
+    (s) => s.counts[view.library ? WHOLE_LIBRARY : view.root] ?? 0,
+  );
   const dupLabel =
     dupCount > 0
       ? t('dedupe.entry.count', { count: dupCount })
@@ -286,6 +293,14 @@ export function Toolbar({
           <span className="toolbar-label">{t('toolbar.reports')}</span>
         </Button>
       </Tip>
+      {onStorage && (
+        <Tip content={t('storage.open')}>
+          <Button variant="outline" onClick={onStorage}>
+            <ChartBar aria-hidden className="toolbar-icon" />
+            <span className="toolbar-label">{t('storage.open')}</span>
+          </Button>
+        </Tip>
+      )}
       <Tip content={t('settings.open')}>
         <Button variant="outline" data-settings-opener onClick={onSettings}>
           <Settings aria-hidden className="toolbar-icon" />

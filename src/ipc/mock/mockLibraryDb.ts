@@ -32,7 +32,17 @@ import { FIXTURE_SYSTEMS, generateLibrary } from './fixture';
 import { MOCK_DEVICE } from './mockOrganize';
 
 export type MockLibraryScenario =
-  'none' | 'two-roots' | 'two-locations' | 'fresh' | 'all-offline' | 'corrupt';
+  | 'none'
+  | 'two-roots'
+  | 'two-locations'
+  | 'fresh'
+  | 'all-offline'
+  | 'corrupt'
+  // «Almacenamiento» (`mockStorage.ts`): two connected locations.
+  | 'one-disk-two-locations'
+  | 'unmeasured'
+  | 'twelve-thousand'
+  | 'pause-on-move';
 export const MOCK_LIBRARY_SCENARIOS: readonly MockLibraryScenario[] = [
   'none',
   'two-roots',
@@ -40,6 +50,10 @@ export const MOCK_LIBRARY_SCENARIOS: readonly MockLibraryScenario[] = [
   'fresh',
   'all-offline',
   'corrupt',
+  'one-disk-two-locations',
+  'unmeasured',
+  'twelve-thousand',
+  'pause-on-move',
 ];
 
 /** Where «Empiezo de cero» proposes the library in the mock. */
@@ -134,6 +148,11 @@ export type MockLibraryApi = Pick<
    * screenshots: `window.__coverlyMock.setLocation`), announced like
    * the backend's monitor. */
   setLocation(label: string, state: 'online' | 'offline', path?: string): void;
+  /** The roots as they are now; empty without a library. */
+  roots(): LibraryRoot[];
+  setMainRoot(id: string): void;
+  /** Takes root `id` out, games or not. */
+  dropRoot(id: string): void;
   /** Whether location `id` is connected now (jobs check it between
    * items, like Rust's monitor). */
   locationState(id: string): RootState | undefined;
@@ -309,10 +328,27 @@ export function createMockLibraryDb(
     undone: boolean;
   }[] = [];
   if (scenario === 'two-roots') seedTwoRoots();
-  if (scenario === 'two-locations') {
+  if (
+    scenario === 'two-locations' ||
+    scenario === 'one-disk-two-locations' ||
+    scenario === 'unmeasured' ||
+    scenario === 'twelve-thousand' ||
+    scenario === 'pause-on-move'
+  ) {
     seedTwoRoots();
+    const oneDisk = scenario === 'one-disk-two-locations';
     roots = roots.map((r) =>
-      r.id === ARCADE_ID ? { ...r, state: 'online', writable: true } : r,
+      r.id === ARCADE_ID
+        ? {
+            ...r,
+            state: 'online',
+            writable: true,
+            ...(oneDisk && {
+              label: 'Macintosh HD',
+              path: `${HOME_DIR}/Arcade`,
+            }),
+          }
+        : r,
     );
   }
   if (scenario === 'fresh') {
@@ -411,6 +447,25 @@ export function createMockLibraryDb(
     return r;
   }
 
+  /** The drive a mock path is on. */
+  const driveOf = (path: string) =>
+    path.startsWith('/Volumes/') ? path.split('/')[2]! : 'Macintosh HD';
+
+  /** Like Rust: one location per disk (storage spec S1). */
+  function checkDisk(path: string) {
+    const taken = roots.find((r) => (r.label ?? '') === driveOf(path));
+    if (!taken) return;
+    const label = taken.label ?? taken.path;
+    throw new BackendError(
+      'disk-has-location',
+      label,
+      undefined,
+      undefined,
+      taken.id,
+      taken.path,
+    );
+  }
+
   let nextRoot = 1;
   let nextImport = 1;
 
@@ -423,7 +478,7 @@ export function createMockLibraryDb(
     bytes: 0,
     last_scan_at: null,
     writable: true,
-    label: path.startsWith('/Volumes/') ? path.split('/')[2]! : 'Macintosh HD',
+    label: driveOf(path),
   });
 
   function snapshotView(r: LibraryRoot, generation: number): LibraryView {
@@ -662,6 +717,15 @@ export function createMockLibraryDb(
 
   return {
     setLocation,
+    roots: () => (library ? roots.map((r) => ({ ...r })) : []),
+    setMainRoot(id) {
+      roots = roots.map((r) => ({ ...r, main: r.id === id }));
+    },
+    dropRoot(id) {
+      const main = roots.find((r) => r.id === id)?.main;
+      roots = roots.filter((r) => r.id !== id);
+      if (main && roots[0]) roots[0] = { ...roots[0], main: true };
+    },
     locationState: (id) => roots.find((r) => r.id === id)?.state,
     structureJobs: () =>
       structures.map((x) => ({
@@ -792,6 +856,8 @@ export function createMockLibraryDb(
       const accepted: string[] = [];
       for (const p of paths) {
         checkRoot(p, accepted);
+        const same = accepted.find((o) => driveOf(o) === driveOf(p));
+        if (same) throw new BackendError('disk-has-location', driveOf(same));
         accepted.push(p);
       }
       library = { id: LIBRARY_ID, name: trimmed, layout };
@@ -804,6 +870,7 @@ export function createMockLibraryDb(
         path,
         roots.map((r) => r.path),
       );
+      checkDisk(path);
       roots = [...roots, newRoot(path, false)];
       return home();
     },

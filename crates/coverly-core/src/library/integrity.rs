@@ -652,26 +652,80 @@ pub struct IntegrityRow {
 /// A file line: path, size, mtime, changed at, missing.
 pub type FileLine = (String, u64, i64, Option<i64>, bool);
 
+/// Whether `rel` is a file the system leaves in folders, not a game's.
+pub(super) fn is_litter(rel: &str) -> bool {
+    crate::write::is_junk_name(rel.rsplit('/').next().unwrap_or(rel))
+}
+
 /// Whether a stored check no longer speaks for the files (spec T16): a
 /// file's size or mtime differ from the stamp, a file came or went, or a
-/// scan marked one changed after the check.
+/// scan marked one changed after the check. The system's own files
+/// (`.DS_Store`) say nothing.
 pub fn is_stale(row: &IntegrityRow, files: &[(String, u64, i64, Option<i64>)]) -> bool {
     if files
         .iter()
-        .any(|(_, _, _, changed)| changed.is_some_and(|c| c > row.checked_at))
+        .any(|(p, _, _, changed)| !is_litter(p) && changed.is_some_and(|c| c > row.checked_at))
     {
         return true;
     }
     let now: HashMap<&str, (u64, i64)> = files
         .iter()
+        .filter(|(p, ..)| !is_litter(p))
         .map(|(p, s, m, _)| (p.as_str(), (*s, *m)))
         .collect();
     let then: HashMap<&str, (u64, i64)> = row
         .stamp
         .iter()
+        .filter(|(p, ..)| !is_litter(p))
         .map(|(p, s, m)| (p.as_str(), (*s, *m)))
         .collect();
     now != then
+}
+
+/// The place, size and time of a checked file after its game moved.
+type NewPlace<'a> = dyn Fn(&str, u64, i64) -> Option<(String, u64, i64)> + 'a;
+
+/// A stored check follows its game to another location (storage spec S16):
+/// `place` tells where each stamped file is now. The bytes were verified
+/// by the copy, so what was good stays good.
+pub(super) fn follow_move(
+    tx: &rusqlite::Connection,
+    game_id: &str,
+    place: &NewPlace<'_>,
+) -> Result<(), LibraryDbError> {
+    let row: Option<(Option<String>, String)> = tx
+        .query_row(
+            "SELECT detail, stamp FROM game_integrity WHERE game_id = ?1",
+            [game_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((detail, stamp)) = row else {
+        return Ok(());
+    };
+    let stamp: Stamp = serde_json::from_str(&stamp).unwrap_or_default();
+    let stamp: Stamp = stamp
+        .into_iter()
+        .map(|(rel, size, mtime)| place(&rel, size, mtime).unwrap_or((rel, size, mtime)))
+        .collect();
+    let detail: Option<Vec<FileDetail>> = detail.and_then(|d| serde_json::from_str(&d).ok());
+    let detail = detail.map(|mut lines| {
+        for line in &mut lines {
+            if let Some((rel, ..)) = place(&line.rel_path, 0, 0) {
+                line.rel_path = rel;
+            }
+        }
+        lines
+    });
+    tx.execute(
+        "UPDATE game_integrity SET stamp = ?2, detail = COALESCE(?3, detail) WHERE game_id = ?1",
+        params![
+            game_id,
+            serde_json::to_string(&stamp)?,
+            detail.map(|d| serde_json::to_string(&d)).transpose()?
+        ],
+    )?;
+    Ok(())
 }
 
 fn row_of(

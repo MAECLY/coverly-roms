@@ -170,14 +170,8 @@ pub fn companions_with(
     // What units outside the group use: never moved.
     let mut outside: HashSet<String> = HashSet::new();
     for n in &neighbours {
-        for (path, _) in same_stem(n, ctx, &unit_files, dirs) {
-            outside.insert(path_key(&path));
-        }
-        for (_, path) in art_of(n, ctx, dirs)
-            .into_iter()
-            .chain(old_art_of(n, ctx, dirs))
-        {
-            outside.insert(path_key(&path));
+        for travel in used_by(n, ctx, &unit_files, dirs) {
+            outside.insert(path_key(&travel.from));
         }
     }
 
@@ -185,16 +179,10 @@ pub fn companions_with(
     let mut kept: HashSet<String> = HashSet::new();
     let mut keeper_art: HashMap<Media, PathBuf> = HashMap::new();
     if let Some(k) = keeper_unit {
-        for (path, _) in same_stem(k, ctx, &unit_files, dirs) {
-            kept.insert(path_key(&path));
+        for travel in used_by(k, ctx, &unit_files, dirs) {
+            kept.insert(path_key(&travel.from));
         }
-        for (media, path) in art_of(k, ctx, dirs) {
-            kept.insert(path_key(&path));
-            keeper_art.insert(media, path);
-        }
-        for (_, path) in old_art_of(k, ctx, dirs) {
-            kept.insert(path_key(&path));
-        }
+        keeper_art.extend(art_of(k, ctx, dirs));
     }
 
     let mut claimed: HashSet<String> = HashSet::new();
@@ -268,6 +256,67 @@ pub fn companions_with(
             (travels, stays, entry, leaves)
         })
         .collect()
+}
+
+/// The files that go with `unit` when it changes place: same-stem
+/// companions, saves, patches and art slots, sorted by path. A file any
+/// of `others` also uses is left out, and so are the files of `others`
+/// themselves. `others` are the games near it: the same system, any stem.
+pub fn companions_of(
+    unit: &Unit,
+    others: &[&Unit],
+    ctx: &CompanionCtx,
+    dirs: &mut DirListings,
+) -> Vec<Travel> {
+    let unit_files: HashSet<String> = std::iter::once(unit)
+        .chain(others.iter().copied())
+        .flat_map(|u| u.files.iter())
+        .map(|f| path_key(f))
+        .collect();
+    let mut used: HashSet<String> = HashSet::new();
+    for other in others {
+        for travel in used_by(other, ctx, &unit_files, dirs) {
+            used.insert(path_key(&travel.from));
+        }
+    }
+    let mut travels = used_by(unit, ctx, &unit_files, dirs);
+    travels.retain(|t| used.insert(path_key(&t.from)));
+    travels.sort_by(|a, b| a.from.cmp(&b.from));
+    travels
+}
+
+/// Every file on disk that `unit` uses besides its own: same-stem
+/// companions, its patches and its art, under today's names and the ones
+/// used before RetroArch names were sanitised.
+fn used_by(
+    unit: &Unit,
+    ctx: &CompanionCtx,
+    unit_files: &HashSet<String>,
+    dirs: &mut DirListings,
+) -> Vec<Travel> {
+    let mut out: Vec<Travel> = same_stem(unit, ctx, unit_files, dirs)
+        .into_iter()
+        .map(|(from, kind)| Travel { from, kind })
+        .collect();
+    out.extend(
+        unit.patches
+            .iter()
+            .filter(|p| !unit_files.contains(&path_key(p)))
+            .map(|p| Travel {
+                from: p.clone(),
+                kind: TravelKind::Patch,
+            }),
+    );
+    for (media, from) in art_of(unit, ctx, dirs)
+        .into_iter()
+        .chain(old_art_of(unit, ctx, dirs))
+    {
+        out.push(Travel {
+            from,
+            kind: TravelKind::Art(media),
+        });
+    }
+    out
 }
 
 /// The profile's art slots `unit` has, with each file's size (one
@@ -525,5 +574,114 @@ impl DirListings {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dedupe::units::UnitKind;
+
+    struct Fx {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        profile: Profile,
+        db: SystemDb,
+        exts: Vec<String>,
+    }
+
+    fn fx() -> Fx {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("L");
+        fs::create_dir_all(root.join("GBA/.media")).unwrap();
+        Fx {
+            _tmp: tmp,
+            root,
+            profile: crate::profiles::builtin_profiles()
+                .into_iter()
+                .find(|p| p.id == crate::profiles::LIBRARY_PROFILE_ID)
+                .unwrap(),
+            db: SystemDb::builtin(),
+            exts: vec!["cht".into()],
+        }
+    }
+
+    impl Fx {
+        fn ctx(&self) -> CompanionCtx<'_> {
+            CompanionCtx {
+                root: &self.root,
+                profile: &self.profile,
+                db: &self.db,
+                companion_exts: &self.exts,
+            }
+        }
+
+        fn put(&self, rel: &str) -> PathBuf {
+            let path = self.root.join(rel);
+            fs::write(&path, b"x").unwrap();
+            path
+        }
+
+        fn unit(&self, id: usize, rel: &str) -> Unit {
+            let primary = self.put(rel);
+            let stem = primary.file_stem().unwrap().to_string_lossy().into_owned();
+            Unit {
+                stem,
+                ext: "gba".into(),
+                ..Unit::placed(id, "gba", primary, UnitKind::Single)
+            }
+        }
+    }
+
+    fn found(travels: &[Travel]) -> Vec<(String, TravelKind)> {
+        travels
+            .iter()
+            .map(|t| {
+                let name = t.from.file_name().unwrap().to_string_lossy().into_owned();
+                (name, t.kind)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn finds_save_patch_and_art() {
+        let fx = fx();
+        let game = fx.unit(0, "GBA/Aurora.gba");
+        for f in ["GBA/Aurora.sav", "GBA/Aurora.ips", "GBA/Aurora.xyz"] {
+            fx.put(f);
+        }
+        fx.put("GBA/.media/Aurora.png");
+        let got = companions_of(&game, &[], &fx.ctx(), &mut DirListings::default());
+        assert_eq!(
+            found(&got),
+            [
+                ("Aurora.png".into(), TravelKind::Art(Media::Cover)),
+                ("Aurora.ips".into(), TravelKind::Patch),
+                ("Aurora.sav".into(), TravelKind::Save),
+            ]
+        );
+    }
+
+    #[test]
+    fn shared_art_is_left() {
+        let fx = fx();
+        let game = fx.unit(0, "GBA/Aurora.gba");
+        let other = fx.unit(1, "GBA/Aurora.zip");
+        fx.put("GBA/.media/Aurora.png");
+        fx.put("GBA/Aurora.sav");
+        let got = companions_of(&game, &[&other], &fx.ctx(), &mut DirListings::default());
+        assert_eq!(got, [], "the other game uses them too");
+    }
+
+    #[test]
+    fn two_calls_list_a_folder_once() {
+        let fx = fx();
+        let a = fx.unit(0, "GBA/Aurora.gba");
+        let b = fx.unit(1, "GBA/Bright.gba");
+        let mut dirs = DirListings::default();
+        assert_eq!(companions_of(&a, &[], &fx.ctx(), &mut dirs), []);
+        // It appeared after the folder was listed: the listing is kept.
+        fx.put("GBA/Bright.sav");
+        assert_eq!(companions_of(&b, &[], &fx.ctx(), &mut dirs), []);
     }
 }

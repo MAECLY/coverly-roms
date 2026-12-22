@@ -114,6 +114,7 @@ pub fn fx() -> Fx {
             games,
             readable: true,
             unread: Vec::new(),
+            sizes: Default::default(),
         },
         100,
     )
@@ -241,7 +242,7 @@ fn manifest_counts_and_sha1() {
     let m = manifest_of(&file);
     assert_eq!(m.format, EXPORT_FORMAT);
     assert_eq!(m.version, EXPORT_VERSION);
-    assert_eq!(m.schema, 5);
+    assert_eq!(m.schema, 6);
     assert_eq!(m.library.name, "Mi biblioteca");
     assert_eq!(
         (
@@ -526,7 +527,7 @@ fn round_trip_into_empty_dir() {
         .conn()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     assert_eq!(dump_all(new.conn()), dump_all(f.db.conn()));
     let art = art_store::path_of(&target, &f.art_sha1, "png").unwrap();
     assert_eq!(std::fs::read(art).unwrap(), png(9));
@@ -541,7 +542,12 @@ fn older_v4_export_migrates_on_import() {
     rezip(&file, &old, false, |entries| {
         edit_db(
             entries,
-            "DROP TABLE game_integrity; DROP TABLE game_achievements;
+            "DROP TABLE game_parts; DROP TABLE location_rules; DROP TABLE import_games;
+             ALTER TABLE roots DROP COLUMN disk_total; ALTER TABLE roots DROP COLUMN disk_free;
+             ALTER TABLE roots DROP COLUMN disk_seen_at; ALTER TABLE files DROP COLUMN link_key;
+             ALTER TABLE games DROP COLUMN demo_of; ALTER TABLE imports DROP COLUMN from_root;
+             ALTER TABLE imports DROP COLUMN settled;
+             DROP TABLE game_integrity; DROP TABLE game_achievements;
              ALTER TABLE files DROP COLUMN changed_at; PRAGMA user_version = 4;",
         );
         edit_manifest(entries, |m| m["schema"] = 4.into());
@@ -555,7 +561,7 @@ fn older_v4_export_migrates_on_import() {
         .conn()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     let games: i64 = new
         .conn()
         .query_row("SELECT count(*) FROM games", [], |r| r.get(0))
@@ -563,6 +569,54 @@ fn older_v4_export_migrates_on_import() {
     assert_eq!(games, 2);
     // Migrated after its own backup.
     assert_eq!(LibraryDb::backups(&target).len(), 1);
+}
+
+/// A copy of a library that was moving games: the move's games and the
+/// disk figures belong to the other computer and do not come along.
+#[test]
+fn v6_library_exports_and_imports() {
+    let f = fx();
+    f.db.conn()
+        .execute_batch(&format!(
+            "INSERT INTO imports (id, library_id, root_id, from_root, settled, source_path, mode, status, started_at)
+               SELECT '3f0c9f0e-1111-4222-8333-444455556666', library_id, id, id, 0, '/x', 'move', 'paused', 1 FROM roots;
+             INSERT INTO import_games VALUES ('3f0c9f0e-1111-4222-8333-444455556666', '{g}', 0, 'a', 'b', 'a', 'b', 1);
+             INSERT INTO game_parts (game_id, part, bytes, files) VALUES ('{g}', 'base', 5, 1);
+             INSERT INTO location_rules SELECT 'snes', id FROM roots;
+             UPDATE roots SET disk_total = 10, disk_free = 5, disk_seen_at = 1;",
+            g = f.games[0]
+        ))
+        .unwrap();
+    let file = export(&f, false);
+    let target = f.base.join("New");
+    let preview = import_into(&f, &file, &target);
+    apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    let new = LibraryDb::open(&target).unwrap();
+    let n = |sql: &str| -> i64 { new.conn().query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(n("SELECT count(*) FROM import_games"), 0);
+    assert_eq!(n("SELECT count(*) FROM imports WHERE settled = 0"), 0);
+    assert_eq!(n("SELECT count(*) FROM roots WHERE disk_total IS NOT NULL OR disk_free IS NOT NULL OR disk_seen_at IS NOT NULL"), 0);
+    assert_eq!(n("SELECT count(*) FROM game_parts"), 1);
+    assert_eq!(n("SELECT count(*) FROM location_rules"), 1);
+}
+
+#[test]
+fn import_games_path_leaving_location_is_refused() {
+    for column in ["from_rel", "to_rel", "unit_from", "unit_to"] {
+        let f = fx();
+        f.db.conn()
+            .execute_batch(&format!(
+                "INSERT INTO imports (id, library_id, root_id, source_path, mode, status, started_at)
+                   SELECT '3f0c9f0e-1111-4222-8333-444455556666', library_id, id, '/x', 'move', 'paused', 1 FROM roots;
+                 INSERT INTO import_games VALUES ('3f0c9f0e-1111-4222-8333-444455556666', '{}', 0, 'a', 'b', 'a', 'b', 1);
+                 UPDATE import_games SET {column} = '../x';",
+                f.games[0]
+            ))
+            .unwrap();
+        let file = export(&f, false);
+        let err = inspect(&file, &f.base.join("New"), &f.fake, now()).unwrap_err();
+        assert_eq!(err.code(), "import-format", "{column}");
+    }
 }
 
 #[test]
@@ -607,14 +661,14 @@ fn newer_refused() {
     let file = export(&f, false);
     let newer = f.base.join("newer.coverly-library");
     rezip(&file, &newer, false, |e| {
-        edit_manifest(e, |m| m["schema"] = 6.into())
+        edit_manifest(e, |m| m["schema"] = 7.into())
     });
     let target = f.base.join("New");
     let err = inspect(&newer, &target, &f.fake, now()).unwrap_err();
     assert_eq!(err.code(), "library-newer");
     let newer_db = f.base.join("newer-db.coverly-library");
     rezip(&file, &newer_db, false, |e| {
-        edit_db(e, "PRAGMA user_version = 6;")
+        edit_db(e, "PRAGMA user_version = 7;")
     });
     let err = inspect(&newer_db, &target, &f.fake, now()).unwrap_err();
     assert_eq!(err.code(), "library-newer");

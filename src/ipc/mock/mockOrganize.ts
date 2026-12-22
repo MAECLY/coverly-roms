@@ -1674,6 +1674,8 @@ interface Resolved {
   /** The emulator the run chose per system (mods spec D16); a system left
    * out uses the layout's default. */
   emulators: Record<string, EmulatorChoice>;
+  /** The library's rules for this import (storage spec S25). */
+  rules: { here: string; only: boolean; bySystem: Map<string, string> } | null;
 }
 
 /** A file (or the files of an archive) an apply put in a target. */
@@ -1736,6 +1738,8 @@ export interface MockOrganizeHost {
   tick(): Promise<void>;
   now: number;
   exports: MockExport[];
+  /** Which location each system goes to (storage spec S25). */
+  locationRules?(): Map<string, string>;
   /** Rust's plan notices (integrations IP-2), from the integration cards. */
   integrationNotices?(
     offline: boolean,
@@ -2010,6 +2014,14 @@ export function createMockOrganize(
         layout.profile.game_folders ??
         false,
       emulators: { ...(req.emulators ?? {}) },
+      rules:
+        req.import && req.import.rules !== 'ignore'
+          ? {
+              here: req.import.root_id,
+              only: req.import.rules === 'only',
+              bySystem: host.locationRules?.() ?? new Map(),
+            }
+          : null,
     };
   }
 
@@ -2813,6 +2825,23 @@ export function createMockOrganize(
     return groups;
   }
 
+  /** `organize::plan::apply_rules`: what goes to another location stays. */
+  function leaveForOthers(r: Resolved, items: OrganizeItem[]) {
+    if (!r.rules) return;
+    const { here, only, bySystem } = r.rules;
+    for (const [i, item] of items.entries()) {
+      if (item.action === 'left' || !item.system_id) continue;
+      const to = bySystem.get(item.system_id);
+      if (to === here || (!to && !only)) continue;
+      items[i] = leave(
+        item,
+        only
+          ? { kind: 'other-location' }
+          : { kind: 'other-location', root_id: to! },
+      );
+    }
+  }
+
   function planOf(
     r: Resolved,
     decisions: readonly OrganizeDecision[],
@@ -2821,6 +2850,7 @@ export function createMockOrganize(
     files: PileFile[];
   } {
     const { items, files, translated } = buildPlan(r, decisions);
+    leaveForOthers(r, items);
     const duplicates = settleDuplicates(r, items);
     const moving = items.filter(
       (i) => i.action !== 'left' && i.action !== 'set-aside',

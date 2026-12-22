@@ -122,6 +122,7 @@ fn scan(f: &mut Fx, i: usize, games: &[(&str, &str)]) {
             games,
             readable: true,
             unread: Vec::new(),
+            sizes: Default::default(),
         },
         100,
     )

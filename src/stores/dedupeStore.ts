@@ -23,6 +23,8 @@ import {
   type QuarantineChoiceView,
 } from '@/ipc/types';
 
+import { WHOLE_LIBRARY } from './navStore';
+
 export type DedupeStatus =
   'idle' | 'planning' | 'ready' | 'applying' | 'done' | 'error';
 
@@ -75,6 +77,7 @@ export interface DedupeLaunch {
 
 interface DedupeState {
   status: DedupeStatus;
+  /** The folder looked at, or `WHOLE_LIBRARY`. */
   root: string | null;
   plan: DedupePlanView | null;
   options: DedupeViewOptions;
@@ -200,11 +203,15 @@ export const useDedupeStore = create<DedupeState>()((set, get) => {
     };
   }
 
-  /** Forgets what `root` held: the toolbar asks to look again. */
+  /** What the backend takes: null is every connected location. */
+  const target = (root: string) => (root === WHOLE_LIBRARY ? null : root);
+
+  /** Forgets what `root` held, and with it the whole library: the
+   * toolbar asks to look again. */
   function forgetCount(root: string | null) {
     if (!root) return;
     set((s) => {
-      const { [root]: _gone, ...rest } = s.counts;
+      const { [root]: _gone, [WHOLE_LIBRARY]: _all, ...rest } = s.counts;
       return { counts: rest };
     });
   }
@@ -249,7 +256,7 @@ export const useDedupeStore = create<DedupeState>()((set, get) => {
         const done = DEDUPE_PHASES.slice(0, p.done >= p.total ? at + 1 : at);
         set({ progress: p, phasesDone: done });
       });
-      const plan = await b.dedupePlan(root, { ...request(), ...extra });
+      const plan = await b.dedupePlan(target(root), { ...request(), ...extra });
       if (mine !== seq) return;
       planning = null;
       set({ status: 'ready', progress: null, phasesDone: [...DEDUPE_PHASES] });
@@ -400,7 +407,7 @@ export const useDedupeStore = create<DedupeState>()((set, get) => {
       if (!root || get().status !== 'ready') return;
       try {
         const b = await getBackend();
-        if (system) await b.dedupeResetChoices(root, [system]);
+        if (system) await b.dedupeResetChoices(target(root), [system]);
         await dryRun(system ? {} : { reset_choices: true });
       } catch (e) {
         set({ error: toBackendError(e) });

@@ -36,12 +36,13 @@ pub(crate) use noclobber::rename_noclobber_indexed;
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
 #[doc(hidden)]
 pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
-pub(crate) use transfer::mtime_ns;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
+pub(crate) use transfer::{is_junk_name, mtime_ns, same_entry};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_organize::file_matches_fp;
+pub(crate) use undo_organize::same_mtime;
 
 /// What to do when the target (or a case-insensitive twin) already exists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1848,6 +1849,27 @@ pub fn job_targets(data_dir: &Path, job: &str) -> Result<Vec<PathBuf>, WriteErro
         .collect())
 }
 
+/// How many items job `job` moved or sent to the Trash, undone or not.
+pub fn job_items_moved(data_dir: &Path, job: &str) -> Result<usize, WriteError> {
+    let journal = journals(data_dir)?
+        .into_iter()
+        .find(|j| j.job == job)
+        .ok_or(WriteError::NothingToUndo)?;
+    let (_, entries, _) = parse(&journal.path)?;
+    let items: std::collections::HashSet<usize> = entries
+        .into_iter()
+        .filter_map(|line| match line {
+            Line::Entry {
+                op: Op::Moved { .. } | Op::DirMoved { .. } | Op::ArchiveTrashed { .. },
+                item,
+                ..
+            } => item,
+            _ => None,
+        })
+        .collect();
+    Ok(items.len())
+}
+
 /// `from` made absolute against the source root (journals written by
 /// hand or by a later format may keep it relative).
 fn absolute_from(source_root: &Path, from: PathBuf) -> PathBuf {
@@ -2285,6 +2307,14 @@ pub fn undo_jobs_in_order_with(
     jobs: &[String],
     trash: &dyn trash::TrashBackend,
 ) -> Result<Vec<UndoReport>, WriteError> {
+    match undo_jobs_until_error(data_dir, jobs, trash) {
+        (reports, None) => Ok(reports),
+        (_, Some(e)) => Err(e),
+    }
+}
+
+/// `jobs` newest first, each known and not undone yet.
+fn undo_order<'j>(data_dir: &Path, jobs: &'j [String]) -> Result<Vec<&'j str>, WriteError> {
     let mut ids: Vec<&str> = jobs.iter().map(String::as_str).collect();
     ids.sort_unstable_by(|a, b| b.cmp(a));
     ids.dedup();
@@ -2295,8 +2325,37 @@ pub fn undo_jobs_in_order_with(
     {
         return Err(WriteError::NothingToUndo);
     }
-    ids.into_iter()
-        .map(|id| undo_job_with(data_dir, id, trash))
+    Ok(ids)
+}
+
+/// [`undo_jobs_in_order_with`], telling what was undone before a failure:
+/// those journals are done with, and the caller has to say so.
+pub fn undo_jobs_until_error(
+    data_dir: &Path,
+    jobs: &[String],
+    trash: &dyn trash::TrashBackend,
+) -> (Vec<UndoReport>, Option<WriteError>) {
+    let ids = match undo_order(data_dir, jobs) {
+        Ok(ids) => ids,
+        Err(e) => return (Vec::new(), Some(e)),
+    };
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        match undo_job_with(data_dir, id, trash) {
+            Ok(report) => out.push(report),
+            Err(e) => return (out, Some(e)),
+        }
+    }
+    (out, None)
+}
+
+/// The jobs whose journal was undone; none when the folder cannot be read.
+pub fn undone_jobs(data_dir: &Path) -> std::collections::HashSet<String> {
+    journals(data_dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|j| j.undone)
+        .map(|j| j.job)
         .collect()
 }
 

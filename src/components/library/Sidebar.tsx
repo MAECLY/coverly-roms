@@ -1,4 +1,10 @@
-import { ChevronDown, ChevronRight, Star, Unplug } from 'lucide-react';
+import {
+  ChartBar,
+  ChevronDown,
+  ChevronRight,
+  Star,
+  Unplug,
+} from 'lucide-react';
 import {
   useContext,
   useLayoutEffect,
@@ -42,6 +48,7 @@ import {
 import type { CollectionView } from '@/ipc/collectionTypes';
 import type { Membership } from '@/stores/collectionsStore';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
+import { useNavStore } from '@/stores/navStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import {
@@ -451,6 +458,20 @@ export function Sidebar({
               )}
             </li>
           )),
+          ...(view.library
+            ? [
+                <li key="storage" className="px-1 pt-2">
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={() => useNavStore.getState().openStorage()}
+                  >
+                    <ChartBar aria-hidden />
+                    {t('storage.open')}
+                  </Button>
+                </li>,
+              ]
+            : []),
         ];
     }
   };

@@ -545,6 +545,11 @@ impl Writer {
                 renamed: false,
             });
         }
+        if collision == Collision::Skip && mode == Mode::Move {
+            if let Some(done) = self.adopt_copy(&from, &parent.join(&asked), item)? {
+                return Ok(done);
+            }
+        }
         self.ensure_dir(&parent)?;
         let mut prepared = Prepared {
             from,
@@ -685,33 +690,71 @@ impl Writer {
                     renamed,
                 });
             }
-            let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, &p.from) {
-                Some(e) => Err(e),
-                None => fs::remove_file(&p.from),
-            });
-            return match deleted {
-                Ok(()) => Ok(MoveOutcome::Moved {
-                    to: target,
-                    renamed,
-                }),
-                Err(_) => {
-                    self.append_entry(
-                        target.clone(),
-                        Op::Copied {
-                            from: p.from.clone(),
-                        },
-                        None,
-                        Some(fp),
-                        item,
-                    )?;
-                    Ok(MoveOutcome::CopiedNotRemoved {
-                        to: target,
-                        renamed,
-                    })
-                }
-            };
+            return self.remove_copied(&p.from, target, fp, renamed, item);
         }
         Err(too_many_collisions(&p.parent, &p.asked))
+    }
+
+    /// The end of a move by copy: the source goes, or the journal says
+    /// both stayed.
+    fn remove_copied(
+        &mut self,
+        from: &Path,
+        to: PathBuf,
+        fp: Fingerprint,
+        renamed: bool,
+        item: Option<usize>,
+    ) -> Result<MoveOutcome, WriteError> {
+        let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, from) {
+            Some(e) => Err(e),
+            None => fs::remove_file(from),
+        });
+        if deleted.is_ok() {
+            return Ok(MoveOutcome::Moved { to, renamed });
+        }
+        let op = Op::Copied {
+            from: from.to_path_buf(),
+        };
+        self.append_entry(to.clone(), op, None, Some(fp), item)?;
+        Ok(MoveOutcome::CopiedNotRemoved { to, renamed })
+    }
+
+    /// Whether an earlier run of this job copied (or began to copy) `from`
+    /// to `to`.
+    pub(crate) fn has_prior_copy(&self, from: &Path, to: &Path) -> bool {
+        self.prior_copies.get(to).is_some_and(|(f, _)| f == from)
+    }
+
+    /// Finishes a move whose copy an earlier run of this job already put
+    /// at `to`: the source goes only when both hold the same bytes (read
+    /// again, both). `None` when `to` is not that copy.
+    fn adopt_copy(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        item: Option<usize>,
+    ) -> Result<Option<MoveOutcome>, WriteError> {
+        if !self.has_prior_copy(from, to)
+            || !fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_file())
+        {
+            return Ok(None);
+        }
+        let op = Op::Moved {
+            from: from.to_path_buf(),
+            via: Via::Copy,
+        };
+        let fp = match self.earlier_copy(from, to, op, item) {
+            Ok(Some(fp)) => fp,
+            Ok(None) => return Ok(None),
+            Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if crc_of(from)? != crc_of(to)? {
+            return Ok(None);
+        }
+        self.changes += 1;
+        self.remove_copied(from, to.to_path_buf(), fp, false, item)
+            .map(Some)
     }
 
     fn stream_copy(
@@ -865,10 +908,16 @@ impl Writer {
     /// Whether an earlier run of this job created `existing` and copied
     /// files of `from` into it.
     fn started_copy(&self, from: &Path, existing: &Path) -> bool {
-        self.prior_dirs.contains(existing)
-            && self.prior_copies.iter().any(|(target, (source, _))| {
-                target.starts_with(existing) && source.starts_with(from)
-            })
+        if !self.prior_dirs.contains(existing) {
+            return false;
+        }
+        // Stopped before its first file: only folders are in it.
+        if list_tree(existing).is_ok_and(|t| t.files.is_empty()) {
+            return true;
+        }
+        self.prior_copies
+            .iter()
+            .any(|(target, (source, _))| target.starts_with(existing) && source.starts_with(from))
     }
 
     /// Copies the tree `from` into the folder `top` (created by this job),
@@ -1060,7 +1109,7 @@ fn not_a_folder(path: &Path) -> WriteError {
 /// Files the OS leaves in folders, never copied and deleted with the
 /// folder: Finder's `.DS_Store`, AppleDouble `._*`, Windows' `Thumbs.db`
 /// and `desktop.ini`.
-pub(super) fn is_junk_name(name: &str) -> bool {
+pub(crate) fn is_junk_name(name: &str) -> bool {
     name == ".DS_Store"
         || name.starts_with("._")
         || name.eq_ignore_ascii_case("Thumbs.db")
@@ -1407,7 +1456,7 @@ fn too_many_collisions(dir: &Path, name: &str) -> WriteError {
 
 /// Whether `a` and `b` name the same directory entry: the same file in
 /// the same folder (a hard link elsewhere is another entry).
-pub(super) fn same_entry(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_entry(a: &Path, b: &Path) -> bool {
     let (Some(pa), Some(pb)) = (a.parent(), b.parent()) else {
         return false;
     };

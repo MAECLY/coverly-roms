@@ -36,6 +36,10 @@ fn fx(n_roots: usize) -> Fx {
         .map(|i| {
             let p = card.join(format!("R{i}"));
             std::fs::create_dir_all(&p).unwrap();
+            // One location per disk (storage spec S22).
+            if i > 0 {
+                fake.mount(&p, &format!("uuid:CARD{i}"));
+            }
             p
         })
         .collect();
@@ -93,6 +97,7 @@ fn root(games: Vec<ScannedGame>) -> ScannedRoot {
         games,
         readable: true,
         unread: Vec::new(),
+        sizes: Default::default(),
     }
 }
 
@@ -322,6 +327,7 @@ fn unreadable_root_skips_sync() {
             games: vec![],
             readable: false,
             unread: Vec::new(),
+            sizes: Default::default(),
         },
         200,
     )

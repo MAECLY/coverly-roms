@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 
 import { CopyFacts } from '@/components/dedupe/CopyFacts';
 import { RevealButton } from '@/components/dedupe/RevealButton';
+import { CopyPlace } from '@/components/dedupe/CopyPlace';
 import { Badge } from '@/components/ui/badge';
 import { RadioGroupItem } from '@/components/ui/radio-group';
 import { useT } from '@/i18n/useT';
@@ -93,6 +94,7 @@ export function KeeperRow({
       </span>
       <span className="dup-row__meta">
         {art}
+        <CopyPlace member={member} />
         <Badge variant="primary">{t('dedupe.keeper')}</Badge>
         {onReveal && (
           <RevealButton path={place} name={name} onReveal={onReveal} shortcut />

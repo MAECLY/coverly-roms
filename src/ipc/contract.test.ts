@@ -19,6 +19,15 @@ import {
   type RaConnected,
 } from './libraryDTypes';
 import { ERROR_CODES, toBackendError } from './errors';
+import {
+  MOVE_REFUSALS,
+  STORAGE_PARTS,
+  type LocationProblems,
+  type LocationStorage,
+  type MovePreview,
+  type ReclaimItem,
+  type StorageView,
+} from './storageTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
 import type {
@@ -95,6 +104,7 @@ import {
   type DedupeJobView,
   type DedupeOutcomeView,
   type DedupePlanView,
+  type PlanLocationView,
   type DedupePlanViewWire,
   type DedupeProgressEvent,
   type DedupeReportView,
@@ -434,6 +444,8 @@ const HISTORY_KEYS = [
   'game',
   'group',
   'location',
+  'moved',
+  'reclaimed',
 ] as const;
 const UPDATE_OFFER_KEYS = ['version', 'notes', 'date'] as const;
 const UPDATE_PROGRESS_KEYS = ['downloaded', 'total'] as const;
@@ -456,7 +468,7 @@ const PROBE_KEYS = [
   'broad_root',
   'truncated',
 ] as const;
-const PLAN_VIEW_KEYS = ['plan_id', 'plan', 'drop_rest'] as const;
+const PLAN_VIEW_KEYS = ['plan_id', 'plan', 'drop_rest', 'rule_legs'] as const;
 const PATH_CHECK_KEYS = [
   'found',
   'sampled',
@@ -964,6 +976,8 @@ const checks: [string, readonly string[], object][] = [
       ...sample.history_item_extras,
       group: sample.history_item.group,
       location: sample.history_item.location,
+      moved: sample.storage_moved,
+      reclaimed: sample.organize_undo.later_jobs[0]!.reclaimed,
     },
   ],
   [
@@ -1135,7 +1149,11 @@ const checks: [string, readonly string[], object][] = [
   ],
   [
     'DedupePlanView',
-    DEDUPE_PLAN_KEYS satisfies AllKeys<DedupePlanView, typeof DEDUPE_PLAN_KEYS>,
+    // `locations` is left out for a plan of one folder.
+    DEDUPE_PLAN_KEYS satisfies AllKeys<
+      Omit<DedupePlanView, 'locations'>,
+      typeof DEDUPE_PLAN_KEYS
+    >,
     { ...sample.dedupe_plan_view, trash: false },
   ],
   [
@@ -1286,6 +1304,54 @@ describe('wire contract', () => {
     const req: OrganizeRequest =
       requests.organize_request_import as OrganizeRequest;
     expect(req.import).toEqual({ root_id: '6f1c' });
+  });
+
+  it('«Almacenamiento» uses the Rust spellings (storage spec §6)', () => {
+    const keys = (v: object) => Object.keys(v).sort();
+    const storage = sample.storage_view as StorageView;
+    expect(keys(storage)).toEqual([
+      'games',
+      'locations',
+      'misplaced',
+      'notices',
+      'rules',
+      'systems',
+    ]);
+    const [location] = storage.locations;
+    expect(keys(location!)).toEqual([
+      'disk',
+      'disk_seen_at',
+      'games',
+      'games_bytes',
+      'label',
+      'other_bytes',
+      'parts',
+      'root',
+      'shares_disk_with',
+      'unmeasured',
+      'writable',
+    ] satisfies (keyof LocationStorage)[]);
+    expect(location!.root.path).toBeNull();
+    expect(sample.storage_parts).toEqual(STORAGE_PARTS);
+    const preview = sample.storage_move_preview as MovePreview;
+    expect([...new Set(preview.refused.map((r) => r.reason))].sort()).toEqual(
+      [...MOVE_REFUSALS].sort(),
+    );
+    expect(preview.large?.huge[0]?.item).toBe(preview.legs[0]!.games[0]!.item);
+    const reclaim = sample.storage_reclaim as ReclaimItem[];
+    expect(reclaim.map((r) => r.kind)).toEqual(['old-update', 'demo']);
+    expect(reclaim.map((r) => r.licences.length)).toEqual([0, 1]);
+    const problems: LocationProblems = sample.storage_problems;
+    expect(problems.missing[0]!.since).toBe(1_700_000_000);
+    const plan: PlanLocationView = sample.storage_plan_location;
+    expect(plan.label).toBe('TinyExt');
+    const errors = (sample.storage_errors as unknown[]).map(toBackendError);
+    expect(errors.map((e) => [e.code, e.detail, e.locationId])).toEqual([
+      ['location-read-only', 'TinyExt', undefined],
+      ['location-busy', 'TinyExt', undefined],
+      ['disk-has-location', 'TinyExt', 'r1'],
+    ]);
+    expect(errors[2]!.locationPath).toBe('/Volumes/TinyExt/ROMs');
   });
 
   it('the game panel answers use the Rust spellings (part C D3, D11)', () => {
@@ -2047,6 +2113,11 @@ describe('adjustments contract', () => {
         title_id: 'PCSE00120',
       },
       { kind: 'not-confirmed' },
+      {
+        kind: 'other-location',
+        root_id: '019f3a4b-0000-7000-8000-000000000003',
+      },
+      { kind: 'other-location' },
     ]);
     const notes = sample.adjustments_notes as ItemNote[];
     expect(notes.map((n) => n.kind)).toEqual([

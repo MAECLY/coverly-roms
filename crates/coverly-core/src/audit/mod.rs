@@ -16,7 +16,7 @@ use crate::profiles::{Media, Profile};
 use crate::scan::{scan_library, ScanOptions, ScanWarning};
 use crate::systems::SystemDb;
 
-pub use csv::write_csv;
+pub use csv::{write_csv, write_csv_locations};
 
 /// Art audit of one library.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -33,6 +33,24 @@ pub struct AuditReport {
     pub systems: Vec<SystemReport>,
     /// Problems met while scanning folders and art folders.
     pub warnings: Vec<ScanWarning>,
+}
+
+/// Art audit of every connected location of the library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LibraryAudit {
+    pub locations: Vec<LocationAudit>,
+    /// The names of the locations not connected, so not looked at.
+    pub not_included: Vec<String>,
+}
+
+/// Art audit of one location of the library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LocationAudit {
+    pub id: String,
+    pub label: String,
+    /// Where it is now.
+    pub path: PathBuf,
+    pub report: AuditReport,
 }
 
 /// Counts over the whole library.

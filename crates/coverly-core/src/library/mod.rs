@@ -18,11 +18,15 @@ pub mod collections;
 pub mod export;
 pub mod import;
 pub mod integrity;
+pub mod moves;
 pub mod pins;
 pub mod play;
+pub mod reclaim;
 pub mod roots;
 mod schema;
+pub mod sizes;
 pub mod snapshot;
+pub mod storage;
 pub mod structure;
 pub mod tags;
 pub mod variants;
@@ -34,9 +38,12 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 pub use roots::{
-    location_label, validate_name, ForbiddenDirs, Library, LocationRow, PathCheck, RootState,
-    RootStatus,
+    location_label, location_names, validate_name, ForbiddenDirs, Library, LocationRow, PathCheck,
+    RootState, RootStatus,
 };
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub use roots::{set_many_per_disk_override, MANY_PER_DISK_ENV};
 pub use schema::SCHEMA_VERSION;
 
 /// How many rolling backups are kept (D3).
@@ -131,10 +138,33 @@ pub enum LibraryDbError {
     /// a cleanup or a write is refused (A.2 D36).
     #[error("{label} is not connected")]
     LocationOffline { label: String },
+    /// A location connected at another path than the plan or the journal
+    /// names (storage spec S20).
+    #[error("{label} is now at {}", .path.display())]
+    LocationMoved {
+        label: String,
+        path: std::path::PathBuf,
+    },
+    /// A location whose folder takes no files (storage spec S12).
+    #[error("{label} cannot be written to")]
+    LocationReadOnly { label: String },
+    /// A location an import or a move is using, or a paused one will
+    /// (storage spec S26).
+    #[error("an import or a move is using {label}")]
+    LocationBusy { label: String },
     /// «Añadir ubicación» on a folder that holds an offline location's
     /// games (A.2 D37): update that location's path instead.
     #[error("that folder looks like location {label}")]
     LocationMatches { id: String, label: String },
+    /// One location per disk (storage spec S22): `path`, on the same disk,
+    /// is one already. `id` is empty when both folders were given at once
+    /// (creating the library).
+    #[error("{label} already has a location at {}", .path.display())]
+    DiskHasLocation {
+        id: String,
+        label: String,
+        path: std::path::PathBuf,
+    },
     #[error("library database: {0}")]
     Io(String),
 }

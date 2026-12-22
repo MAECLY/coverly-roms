@@ -5,6 +5,7 @@ import {
   EyeOff,
   FileText,
   FolderMinus,
+  FolderOutput,
   FolderPlus,
   Star,
   Tags,
@@ -45,6 +46,8 @@ export interface GameMenuProps {
   onFavorite(): void;
   onHide(): void;
   onOpenSheet(): void;
+  /** «Mover a otra ubicación…»; with two locations or more. */
+  onMove?: (() => void) | undefined;
   /** Tanda C: «Etiquetar…», «Marcar como jugado / completado». */
   onTag?: (() => void) | undefined;
   onMarkStatus?: ((status: 'played' | 'completed') => void) | undefined;
@@ -68,6 +71,7 @@ export function GameMenu({
   onFavorite,
   onHide,
   onOpenSheet,
+  onMove,
   onTag,
   onMarkStatus,
 }: GameMenuProps): JSX.Element | null {
@@ -168,6 +172,15 @@ export function GameMenu({
             <DropdownMenuItem onSelect={() => onMarkStatus('completed')}>
               <CircleCheck aria-hidden className="size-4" />
               {t('player.markCompleted')}
+            </DropdownMenuItem>
+          </>
+        )}
+        {onMove && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={blocked} title={why} onSelect={onMove}>
+              <FolderOutput aria-hidden className="size-4" />
+              {t('storage.actionMove')}
             </DropdownMenuItem>
           </>
         )}

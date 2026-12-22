@@ -84,6 +84,25 @@ pub enum TransferMode {
     Copy,
 }
 
+/// What apply does with an item whose name is taken at the target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnTaken {
+    /// The next free `"{stem} ({n})"`.
+    #[default]
+    Rename,
+    /// It stays where it is, even next to a copy with the same content: a
+    /// game that changes location keeps its path or does not move
+    /// (storage spec S11).
+    Refuse,
+}
+
+impl OnTaken {
+    fn is_rename(&self) -> bool {
+        *self == OnTaken::Rename
+    }
+}
+
 /// Whether organised files keep their name or take the catalogue name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -109,10 +128,101 @@ pub enum ItemKind {
     Folder,
 }
 
+/// Which systems this run may bring in (storage spec S25): an import goes
+/// to one location, and a system with a rule for another one stays in the
+/// pile for that one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImportRules {
+    /// The location this run writes into.
+    pub here: String,
+    /// System id → its location.
+    pub by_system: BTreeMap<String, String>,
+    /// Only the systems with a rule for `here`: the second import of a
+    /// pile, after the one that left them.
+    pub only_here: bool,
+}
+
+/// What a plan left for another location.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleLeg {
+    pub root_id: String,
+    pub systems: Vec<String>,
+    pub items: usize,
+    pub bytes: u64,
+}
+
+/// Leaves in the pile the items `rules` send to another location. An
+/// update, a mod or an extra follows its game; a copy set aside follows
+/// the pile copy it repeats, and stays set aside when the library has it.
+pub fn apply_rules(items: &mut [OrganizeItem], rules: &ImportRules, target_root: &Path) {
+    let link: HashMap<usize, (Option<String>, Option<usize>)> = items
+        .iter()
+        .map(|i| {
+            let of = i.game.as_ref().and_then(|g| g.of);
+            (i.id, (i.system_id.clone(), of.filter(|&of| of != i.id)))
+        })
+        .collect();
+    let system_of = |item: &OrganizeItem| {
+        let (own, of) = &link[&item.id];
+        of.and_then(|of| link.get(&of))
+            .and_then(|(system, _)| system.clone())
+            .or_else(|| own.clone())
+    };
+    for item in items.iter_mut() {
+        match &item.action {
+            OrganizeAction::Auto | OrganizeAction::Review => {}
+            OrganizeAction::SetAside { keeper, .. } if !target_root.join(keeper).exists() => {}
+            _ => continue,
+        }
+        let rule = system_of(item).and_then(|s| rules.by_system.get(&s));
+        let root_id = match rule {
+            Some(root) if *root == rules.here => continue,
+            // The import before this one brought in what has no rule for
+            // here, or offered it.
+            _ if rules.only_here => None,
+            Some(root) => Some(root.clone()),
+            None => continue,
+        };
+        item.leave(LeftReason::OtherLocation { root_id });
+    }
+}
+
+/// What `plan` left for other locations, by location.
+pub fn rule_legs(plan: &OrganizePlan) -> Vec<RuleLeg> {
+    let mut legs: BTreeMap<&str, RuleLeg> = BTreeMap::new();
+    for item in &plan.items {
+        let OrganizeAction::Left {
+            reason: LeftReason::OtherLocation { root_id: Some(id) },
+        } = &item.action
+        else {
+            continue;
+        };
+        let leg = legs.entry(id).or_insert_with(|| RuleLeg {
+            root_id: id.clone(),
+            systems: Vec::new(),
+            items: 0,
+            bytes: 0,
+        });
+        leg.items += 1;
+        leg.bytes += item.size;
+        if let Some(system) = item.system_id.as_ref().filter(|s| !leg.systems.contains(s)) {
+            leg.systems.push(system.clone());
+        }
+    }
+    legs.into_values().collect()
+}
+
 /// Why a file stays where it is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum LeftReason {
+    /// Its system goes to another location of the library (storage spec
+    /// S25); no `root_id` when this import only takes the systems of its
+    /// own location.
+    OtherLocation {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root_id: Option<String>,
+    },
     /// Still being downloaded (`.crdownload`, `.part` sibling, zero bytes).
     PartialDownload,
     /// Modified within the last `recent` seconds: may still be written.
@@ -692,6 +802,27 @@ pub struct SourceFp {
     pub mtime_ns: i64,
 }
 
+impl SourceFp {
+    /// What apply checks `path` against: a file's size and time, or a game
+    /// folder's total bytes and newest time. `None` for a link, for a
+    /// folder holding a link or a cloud placeholder, and for what cannot
+    /// be read.
+    pub fn of(path: &Path) -> Option<SourceFp> {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        if meta.is_dir() {
+            let tree = super::walk::plain_tree(path);
+            return (!tree.symlink && !tree.cloud_only).then_some(SourceFp {
+                size: tree.bytes,
+                mtime_ns: tree.newest_mtime_ns,
+            });
+        }
+        meta.file_type().is_file().then(|| SourceFp {
+            size: meta.len(),
+            mtime_ns: meta.modified().map_or(0, crate::write::mtime_ns),
+        })
+    }
+}
+
 /// What the plan proposes for an item.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case")]
@@ -794,6 +925,38 @@ pub struct OrganizeItem {
 }
 
 impl OrganizeItem {
+    /// An item with nothing decided yet: it stays until its sources, its
+    /// target and its action are set.
+    pub fn new(id: usize, kind: ItemKind) -> OrganizeItem {
+        OrganizeItem {
+            id,
+            sources: Vec::new(),
+            kind,
+            size: 0,
+            fps: Vec::new(),
+            target: None,
+            set_targets: Vec::new(),
+            system_id: None,
+            folder: None,
+            confidence: 1.0,
+            method: None,
+            why: Vec::new(),
+            alternatives: Vec::new(),
+            rename: None,
+            notes: Vec::new(),
+            companions: Vec::new(),
+            catalogue_name: None,
+            transfer: Transfer::AsIs,
+            disc: None,
+            title_id: None,
+            content_id: None,
+            playlist: None,
+            title_source: None,
+            game: None,
+            action: OrganizeAction::Review,
+        }
+    }
+
     /// The item stays in place.
     pub fn is_left(&self) -> bool {
         matches!(self.action, OrganizeAction::Left { .. })
@@ -898,6 +1061,8 @@ pub struct OrganizeOptions {
     /// plus their companions (library A.2 D42: a drop import). `None` =
     /// the whole source.
     pub only: Option<Vec<PathBuf>>,
+    /// The library's rules (storage spec S25): set only by an import.
+    pub rules: Option<ImportRules>,
 }
 
 impl Default for OrganizeOptions {
@@ -925,6 +1090,7 @@ impl Default for OrganizeOptions {
             emulator_data: BTreeMap::new(),
             descend_sorted: false,
             only: None,
+            rules: None,
         }
     }
 }
@@ -1219,6 +1385,44 @@ pub struct OrganizePlan {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<ImportTag>,
+    /// What happens to an item whose place is taken when apply reaches it
+    /// (left out of the JSON when it takes another name).
+    #[serde(default, skip_serializing_if = "OnTaken::is_rename")]
+    pub on_taken: OnTaken,
+}
+
+impl OrganizePlan {
+    /// An empty plan from `source_root` to `target_root` (both absolute).
+    pub fn new(source_root: &Path, target_root: &Path, mode: TransferMode) -> OrganizePlan {
+        OrganizePlan {
+            source_root: source_root.to_path_buf(),
+            target_root: target_root.to_path_buf(),
+            roms_dir: target_root.to_path_buf(),
+            layout: crate::profiles::LIBRARY_PROFILE_ID.into(),
+            mode,
+            names: NameMode::Keep,
+            items: Vec::new(),
+            counts: Counts::default(),
+            sorted_folders: Vec::new(),
+            deep_folders: Vec::new(),
+            other_files: Vec::new(),
+            warnings: Vec::new(),
+            broad_root: false,
+            fat32: false,
+            move_allowed: true,
+            target_detected: None,
+            created_at: crate::time::rfc3339_utc(std::time::SystemTime::now()),
+            duplicates: Vec::new(),
+            set_aside_trash: false,
+            updates: 0,
+            integration_notices: Vec::new(),
+            target_anchor: None,
+            translated: Vec::new(),
+            emulator_roots: Vec::new(),
+            import: None,
+            on_taken: OnTaken::default(),
+        }
+    }
 }
 
 /// One future plan item as the survey found it.
@@ -4347,6 +4551,10 @@ pub fn plan_from_survey(
         });
     }
 
+    if let Some(rules) = &opts.rules {
+        apply_rules(&mut items, rules, &target_root);
+    }
+
     // Warnings, counts.
     let missing: BTreeSet<String> = items
         .iter()
@@ -4429,6 +4637,7 @@ pub fn plan_from_survey(
             && opts.dedupe.quarantine == QuarantineChoice::Trash,
         duplicates: dups.groups,
         updates,
+        on_taken: OnTaken::Rename,
         integration_notices: Vec::new(),
         target_anchor,
         translated: translated.views,

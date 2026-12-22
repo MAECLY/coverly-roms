@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 use coverly_core::identify::sniff::fixtures as fx;
+use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 use tempfile::TempDir;
 
@@ -67,6 +68,10 @@ impl Fx {
         serde_json::from_slice(&out.stdout).unwrap()
     }
 }
+
+/// `coverly_core::library::MANY_PER_DISK_ENV`: every folder of these
+/// tests is on one disk, so a test build can turn the disk rule off.
+const MANY_PER_DISK_ENV: &str = "COVERLY_TEST_MANY_PER_DISK";
 
 fn write_old(path: &Path, bytes: &[u8]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -168,8 +173,48 @@ fn add_root_nested_refused() {
         .stderr(contains("nested"));
     let arcade = f.base.join("Arcade");
     fs::create_dir_all(&arcade).unwrap();
-    f.library(&["add-root"]).arg(&arcade).assert().success();
+    f.library(&["add-root"])
+        .env(MANY_PER_DISK_ENV, "1")
+        .arg(&arcade)
+        .assert()
+        .success();
     assert_eq!(f.status()["roots"].as_array().unwrap().len(), 2);
+}
+
+/// One location per disk (storage spec S22): the refusal says which one
+/// is there and how to import the folder into it.
+#[test]
+fn location_add_same_disk_says_import() {
+    let f = Fx::new();
+    f.create();
+    let id = f.status()["roots"][0]["id"].as_str().unwrap().to_string();
+    let other = f.base.join("Descargas");
+    fs::create_dir_all(&other).unwrap();
+    f.library(&["location", "add"])
+        .arg(&other)
+        .assert()
+        .code(2)
+        .stderr(contains("one location per disk"))
+        .stderr(contains(f.root().to_string_lossy()))
+        .stderr(contains(format!(
+            "coverly library import \"{}\" --location {id}",
+            other.display()
+        )));
+    assert_eq!(f.status()["roots"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn create_with_two_folders_of_one_disk_is_refused() {
+    let f = Fx::new();
+    let other = f.base.join("Otra");
+    fs::create_dir_all(&other).unwrap();
+    f.library(&["create", "--name", "Mi biblioteca", "--location"])
+        .arg(f.root())
+        .arg("--location")
+        .arg(&other)
+        .assert()
+        .code(2)
+        .stderr(contains("one location per disk"));
 }
 
 #[test]
@@ -275,6 +320,7 @@ fn location_subcommands_list_add_and_refuse_update_path_when_connected() {
     let ext = f.base.join("Ext");
     write_old(&ext.join("GBA/Game C.gba"), &fx::gba_tagged(3));
     f.library(&["location", "add"])
+        .env(MANY_PER_DISK_ENV, "1")
         .arg(&ext)
         .assert()
         .success()
@@ -294,7 +340,11 @@ fn location_subcommands_list_add_and_refuse_update_path_when_connected() {
     f.library(&["location", "remove", &id]).assert().success();
     assert_eq!(f.status()["roots"].as_array().unwrap().len(), 1);
     // The tanda A spelling still works.
-    f.library(&["add-root"]).arg(&ext).assert().success();
+    f.library(&["add-root"])
+        .env(MANY_PER_DISK_ENV, "1")
+        .arg(&ext)
+        .assert()
+        .success();
     assert_eq!(f.status()["roots"].as_array().unwrap().len(), 2);
 }
 
@@ -329,4 +379,56 @@ fn organize_resume_of_an_import_records_it_in_the_library() {
     let v = f.status();
     assert_eq!(v["imports"][0]["status"], "done", "{v}");
     assert_eq!(v["roots"][0]["games"], 2, "the location is rescanned");
+}
+
+/// Without --location an import follows the rules (storage spec S25) and
+/// says how to bring in the rest; a location given by hand takes all.
+#[test]
+fn import_prints_the_command_for_the_other_location() {
+    let f = Fx::new();
+    f.create();
+    let other = f.base.join("Otra");
+    fs::create_dir_all(&other).unwrap();
+    f.library(&["location", "add"])
+        .env(MANY_PER_DISK_ENV, "1")
+        .arg(&other)
+        .assert()
+        .success();
+    let status = f.status();
+    let id = |i: usize| status["roots"][i]["id"].as_str().unwrap().to_string();
+    coverly_core::library::LibraryDb::open_existing(&f.db())
+        .unwrap()
+        .unwrap()
+        .set_rule("gba", &id(1))
+        .unwrap();
+    let pile = pile(&f.base);
+    let command = format!(
+        "coverly library import \"{}\" --location {} --ruled-only",
+        pile.display(),
+        id(1)
+    );
+    f.import(&["--location", &id(0)])
+        .arg(&pile)
+        .assert()
+        .success()
+        .stdout(contains("--ruled-only").not());
+    f.import(&["--apply"])
+        .arg(&pile)
+        .assert()
+        .success()
+        .stdout(contains(format!("{command} --apply")));
+    let here = files(&f.root());
+    assert!(
+        here.len() == 1 && here[0].ends_with("Game B.gb"),
+        "{here:?}"
+    );
+    f.import(&["--apply", "--ruled-only", "--location", &id(1)])
+        .arg(&pile)
+        .assert()
+        .success();
+    let there = files(&other);
+    assert!(
+        there.len() == 1 && there[0].ends_with("Game A.gba"),
+        "{there:?}"
+    );
 }

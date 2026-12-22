@@ -856,6 +856,8 @@ export function leftReasonKey(
       return k('emulatorData', { folder: r.folder });
     case 'game-overlay':
       return k('gameOverlay', { title: r.of });
+    case 'other-location':
+      return k(r.root_id ? 'otherLocation' : 'noRuleHere');
     case 'not-confirmed':
       return k('notConfirmed');
     case 'game-folder-content':

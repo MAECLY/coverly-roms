@@ -31,6 +31,7 @@ mod library_collection;
 mod library_export;
 mod library_game;
 mod library_play;
+mod library_storage;
 mod library_tag;
 mod organize;
 mod profile;

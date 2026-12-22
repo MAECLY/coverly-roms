@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
 
+import { StorageJobHost } from './components/storage/StorageJobHost';
 import { DuplicatesScreen } from './screens/DuplicatesScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { OrganizeScreen } from './screens/OrganizeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { StorageScreen } from './screens/StorageScreen';
 import { StartScreen } from './screens/StartScreen';
 import { useJobStore } from './stores/jobStore';
 import { useLibraryStore } from './stores/libraryStore';
@@ -66,8 +68,23 @@ export default function App() {
     }
     shown.current = screen;
   }, [screen]);
-  if (screen === 'settings') return <SettingsScreen />;
-  if (screen === 'organize') return <OrganizeScreen />;
-  if (screen === 'duplicates') return <DuplicatesScreen />;
-  return ready ? <LibraryScreen /> : <StartScreen />;
+  return (
+    <>
+      {screen === 'settings' ? (
+        <SettingsScreen />
+      ) : screen === 'organize' ? (
+        <OrganizeScreen />
+      ) : screen === 'duplicates' ? (
+        <DuplicatesScreen />
+      ) : screen === 'storage' ? (
+        <StorageScreen />
+      ) : ready ? (
+        <LibraryScreen />
+      ) : (
+        <StartScreen />
+      )}
+      {/* A move goes on, and says how it ended, on any screen. */}
+      <StorageJobHost />
+    </>
+  );
 }

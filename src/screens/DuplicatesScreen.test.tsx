@@ -19,10 +19,12 @@ import {
   type MockBackend,
   type MockOptions,
 } from '@/ipc/mock/mockBackend';
+import type { MockLibraryScenario } from '@/ipc/mock/mockLibraryDb';
 import type { DedupePlanView, OrganizeUndoView } from '@/ipc/types';
 import { fileName, formatBytes } from '@/lib/dedupe';
 import { useDedupeStore, type DedupeLaunch } from '@/stores/dedupeStore';
-import { useNavStore } from '@/stores/navStore';
+import { resetMyLibraryStore } from '@/stores/myLibraryStore';
+import { useNavStore, WHOLE_LIBRARY } from '@/stores/navStore';
 
 import { DuplicatesScreen } from './DuplicatesScreen';
 
@@ -1015,5 +1017,64 @@ describe('DuplicatesScreen apply readout', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Apartando 6 de 200…');
     expect(screen.getByRole('progressbar', { name: /./ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+  });
+});
+
+describe('DuplicatesScreen over the library', () => {
+  let b: MockBackend;
+  beforeEach(() => useDedupeStore.getState().reset());
+  afterEach(() => {
+    useDedupeStore.getState().reset();
+    useNavStore.getState().closeDuplicates();
+    vi.restoreAllMocks();
+    setBackend(null);
+  });
+  async function whole(library: MockLibraryScenario) {
+    setBackend((b = mock({ library })));
+    resetMyLibraryStore();
+    useNavStore.getState().openDuplicates(WHOLE_LIBRARY);
+    render(
+      <I18nProvider locale="es">
+        <DuplicatesScreen />
+      </I18nProvider>,
+    );
+    await ready();
+  }
+
+  it('copies_name_their_location', async () => {
+    const plans = vi.fn();
+    await whole('two-locations');
+    const real = b.dedupePlan.bind(b);
+    vi.spyOn(b, 'dedupePlan').mockImplementation((...a) => {
+      plans(a[0]);
+      return real(...a);
+    });
+    await act(() => useDedupeStore.getState().replan());
+    expect(plans).toHaveBeenCalledWith(null);
+    expect(screen.getByText('En Macintosh HD y TinyExt')).toBeInTheDocument();
+    const g = plan().groups.find(
+      (x) => x.id % 2 === 0 && x.action.kind === 'act',
+    )!;
+    const group = screen.getAllByRole('group', { name: g.title })[0]!;
+    const places = [...group.querySelectorAll('.dup-row__place')].map(
+      (x) => x.textContent,
+    );
+    expect(places).toContain('Macintosh HD');
+    expect(places).toContain('TinyExt');
+    expect(screen.getByText(/de la biblioteca\.$/)).toBeInTheDocument();
+  });
+
+  it('one_location_shows_no_location_label', async () => {
+    await whole('fresh');
+    expect(document.querySelector('.dup-row__place')).toBeNull();
+  });
+
+  it('a location that is away is named as not looked at', async () => {
+    await whole('two-roots');
+    expect(
+      await screen.findByText(
+        'No se ha mirado en TinyExt, que no está conectada.',
+      ),
+    ).toBeInTheDocument();
   });
 });

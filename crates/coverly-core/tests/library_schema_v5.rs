@@ -68,8 +68,8 @@ fn v4_file_with_tags_and_play_migrates() {
     let version: i32 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5);
-    assert_eq!(SCHEMA_VERSION, 5);
+    assert_eq!(version, SCHEMA_VERSION);
+    const { assert!(SCHEMA_VERSION >= 5) };
     for table in ["game_integrity", "game_achievements"] {
         assert_eq!(
             count(
@@ -89,18 +89,25 @@ fn v4_file_with_tags_and_play_migrates() {
         ),
         1
     );
-    // The old rows are identical apart from the new NULL column.
+    // The old rows are identical apart from the columns added since, all
+    // NULL.
     let after: Vec<Vec<String>> = OLD_TABLES
         .iter()
         .map(|t| {
-            if *t == "files" {
-                dump(conn, t)
-                    .into_iter()
-                    .map(|s| s.strip_suffix("Null|").unwrap_or(&s).to_string())
-                    .collect()
-            } else {
-                dump(conn, t)
-            }
+            let added = match *t {
+                "files" => 2,
+                "games" => 1,
+                _ => 0,
+            };
+            dump(conn, t)
+                .into_iter()
+                .map(|mut row| {
+                    for _ in 0..added {
+                        row = row.strip_suffix("Null|").expect("a NULL").to_string();
+                    }
+                    row
+                })
+                .collect()
         })
         .collect();
     assert_eq!(before, after);
@@ -125,15 +132,16 @@ fn second_open_is_noop() {
 }
 
 #[test]
-fn v6_file_is_refused() {
+fn newer_file_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     {
         let conn = Connection::open(LibraryDb::path_in(dir.path())).unwrap();
         conn.execute_batch(SCHEMA_V4).unwrap();
-        conn.pragma_update(None, "user_version", 6).unwrap();
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
     }
     match LibraryDb::open(dir.path()) {
-        Err(LibraryDbError::Newer { found: 6 }) => {}
+        Err(LibraryDbError::Newer { found }) if found == SCHEMA_VERSION + 1 => {}
         other => panic!("expected Newer, got {:?}", other.map(|_| ())),
     }
 }

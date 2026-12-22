@@ -52,7 +52,9 @@ import { etaKey, etaSeconds } from '@/lib/rate';
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useDedupeStore } from '@/stores/dedupeStore';
-import { useNavStore } from '@/stores/navStore';
+import { useNavStore, WHOLE_LIBRARY } from '@/stores/navStore';
+import { counted } from '@/lib/storage';
+import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 
 /** Covers done before a rate or a time left shows (spec §6.4, D12). */
@@ -213,8 +215,14 @@ export function JobsPanel({
    * duplicates one on the duplicates screen of its library. */
   function resumeOrganize(h: JobHistoryItem) {
     if (h.kind === 'dedupe') {
-      void useDedupeStore.getState().resumeJob(h.job, h.root);
-      useNavStore.getState().openDuplicates(h.root);
+      const at = view.library ? WHOLE_LIBRARY : h.root;
+      void useDedupeStore.getState().resumeJob(h.job, at);
+      useNavStore.getState().openDuplicates(at);
+      return;
+    }
+    if (h.moved || h.reclaimed !== undefined) {
+      onClose();
+      void useStorageJobStore.getState().resume(h);
       return;
     }
     void useOrganizeStore.getState().resumeJob(h.job, h.root);
@@ -260,6 +268,13 @@ export function JobsPanel({
 
   /** A history row's kind; an Extras job names its game (extras D10). */
   function kindLabel(h: JobHistoryItem) {
+    if (h.moved)
+      return counted(t, 'jobs.moved', h.moved.games, locale, {
+        from: h.moved.from,
+        to: h.moved.to,
+      });
+    if (h.reclaimed !== undefined)
+      return counted(t, 'jobs.reclaimed', h.reclaimed, locale);
     return h.kind === 'extras' && h.game
       ? t('jobs.extrasOf', { game: h.game })
       : t(`jobs.kind.${h.kind}`);

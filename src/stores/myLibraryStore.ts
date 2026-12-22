@@ -36,7 +36,9 @@ interface MyLibraryState {
   /** «Deshacer las carpetas creadas»: empty folders go, the rest stay. */
   undoStructure(job: string): Promise<StructureUndo | null>;
   addRoot(path: string): Promise<boolean>;
-  removeRoot(id: string): Promise<boolean>;
+  /** Takes a location out, its games too (confirmed first); no file is
+   * touched. */
+  removeLocation(id: string): Promise<boolean>;
   /** What «Actualizar ruta» would check at `path` (throws its refusal;
    * nothing is written, library A.2 D48). */
   checkPath(id: string, path: string): Promise<PathCheck>;
@@ -149,7 +151,7 @@ export const useMyLibraryStore = create<MyLibraryState>()((set, get) => {
       }
     },
     addRoot: (path) => change((b) => b.addLibraryRoot(path)),
-    removeRoot: (id) => change((b) => b.removeLibraryRoot(id)),
+    removeLocation: (id) => change((b) => b.removeLibraryLocation(id, true)),
     checkPath: async (id, path) =>
       (await getBackend()).checkLocationPath(id, path),
     updatePath: (id, path) => change((b) => b.updateLocationPath(id, path)),

@@ -755,7 +755,7 @@ fn rank(why: &ReportWhy) -> u8 {
         ReportWhy::LevelTwoOff => 3,
         ReportWhy::UserSkipped => 2,
         // Only the planner gives them, after grouping.
-        ReportWhy::FolderGame | ReportWhy::HasChildren => 1,
+        ReportWhy::FolderGame | ReportWhy::HasChildren | ReportWhy::SameFile => 1,
         ReportWhy::BigGroup { .. } => 0,
     }
 }

@@ -17,6 +17,7 @@ import { mockClass, mockFailure } from '@/ipc/mock/mockJobs';
 import { DEFAULT_REGION_ORDER } from '@/lib/fill';
 import { useJobStore } from '@/stores/jobStore';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
+import { resetStorageJobStore } from '@/stores/storageJobStore';
 import { useNavStore } from '@/stores/navStore';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
@@ -67,6 +68,7 @@ async function openPanel(name = 'Jobs') {
 describe('Jobs panel', () => {
   let restore: () => void;
   beforeEach(() => {
+    resetStorageJobStore();
     restore = stubLayout(1280, 800);
   });
   afterEach(() => {
@@ -219,6 +221,60 @@ describe('Jobs panel', () => {
       expect(within(history).getAllByRole('listitem')).toHaveLength(3),
     );
     expect(within(history).getAllByText('Unknown date')).toHaveLength(2);
+  });
+
+  it('a_move_says_from_and_to_and_resumes_in_its_own_dialog', async () => {
+    const { backend } = await running();
+    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
+    const [real] = await backend.jobHistory();
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([
+      {
+        ...real!,
+        job: 'storage-0001',
+        kind: 'organize',
+        complete: false,
+        undone: false,
+        moved: { from: 'Macintosh HD', to: 'TinyExt', games: 12 },
+      },
+    ]);
+    const resume = vi
+      .spyOn(backend, 'organizeResume')
+      .mockRejectedValue(new BackendError('job-running'));
+    const dialog = await openPanel();
+    const row = (
+      await within(dialog).findByText(
+        '12 games moved from Macintosh HD to TinyExt',
+      )
+    ).closest('li')!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(resume).toHaveBeenCalledWith('storage-0001'));
+    expect(useNavStore.getState().screen).toBe('main');
+  });
+
+  it('a_job_that_frees_space_says_so_and_resumes_in_its_own_dialog', async () => {
+    const { backend } = await running();
+    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
+    const [real] = await backend.jobHistory();
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([
+      {
+        ...real!,
+        job: 'storage-0002',
+        kind: 'organize',
+        complete: false,
+        undone: false,
+        reclaimed: 2,
+      },
+    ]);
+    const resume = vi
+      .spyOn(backend, 'organizeResume')
+      .mockRejectedValue(new BackendError('job-running'));
+    const dialog = await openPanel();
+    const row = (
+      await within(dialog).findByText('Space: 2 items set aside')
+    ).closest('li')!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(resume).toHaveBeenCalledWith('storage-0002'));
+    expect(useNavStore.getState().screen).toBe('main');
   });
 
   it('labels organise jobs and resumes an interrupted one', async () => {

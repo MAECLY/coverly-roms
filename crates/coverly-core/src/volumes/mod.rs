@@ -296,6 +296,80 @@ pub fn format_guid(volume_name: &[u16]) -> Option<String> {
     ))
 }
 
+/// What a volume holds and what this user may still write on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct DiskSpace {
+    pub total: u64,
+    pub free: u64,
+}
+
+/// The size of the volume holding `path` (or its nearest existing parent)
+/// and the bytes this user may still write there: `statvfs` `f_bavail ×
+/// f_frsize` (blocks reserved for root are not counted), Windows
+/// `GetDiskFreeSpaceExW`'s caller quota. `None` when it cannot be told.
+pub fn disk_space(path: &Path) -> Option<DiskSpace> {
+    os_disk_space(existing_ancestor(path)?)
+}
+
+pub(crate) fn existing_ancestor(path: &Path) -> Option<&Path> {
+    path.ancestors()
+        .find(|p| !p.as_os_str().is_empty() && p.exists())
+}
+
+#[cfg(unix)]
+pub(crate) fn statvfs_of(path: &Path) -> Option<libc::statvfs> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `statvfs` is plain old data; all zeroes is a valid value.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c` is a NUL-terminated path and `st` a valid out pointer.
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    Some(st)
+}
+
+#[cfg(unix)]
+fn os_disk_space(path: &Path) -> Option<DiskSpace> {
+    let st = statvfs_of(path)?;
+    // The field types differ between platforms.
+    #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
+    let (blocks, avail, frsize) = (
+        u64::from(st.f_blocks),
+        u64::from(st.f_bavail),
+        st.f_frsize as u64,
+    );
+    Some(DiskSpace {
+        total: blocks.saturating_mul(frsize),
+        free: avail.saturating_mul(frsize),
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn wide_path(path: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+#[cfg(windows)]
+fn os_disk_space(path: &Path) -> Option<DiskSpace> {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide = wide_path(path);
+    let (mut free, mut total) = (0u64, 0u64);
+    // SAFETY: `wide` is NUL-terminated; the null pointer is an optional
+    // output the call skips. The first two outputs are the caller's quota
+    // and the size of the volume for that caller.
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
+    (ok != 0).then_some(DiskSpace { total, free })
+}
+
+#[cfg(not(any(unix, windows)))]
+fn os_disk_space(_: &Path) -> Option<DiskSpace> {
+    None
+}
+
 /// A volume mounted now, with its identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MountedVolume {
@@ -309,6 +383,10 @@ pub trait VolumeResolver: Send + Sync {
     fn mounted(&self) -> Vec<MountedVolume>;
     /// The identity of the volume holding `path`.
     fn identity(&self, path: &Path) -> Option<VolumeIdentity>;
+    /// How big the volume holding `path` is and what is free on it.
+    fn space(&self, path: &Path) -> Option<DiskSpace> {
+        disk_space(path)
+    }
 }
 
 /// [`VolumeResolver`] over the real file systems.
@@ -357,7 +435,10 @@ impl VolumeResolver for OsVolumeResolver {
 /// A [`VolumeResolver`] with made-up volumes, for tests of root resolution.
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing {
-    use super::{mount_label, MountedVolume, VolumeIdentity, VolumeResolver};
+    use super::{
+        disk_space, mount_label, DiskSpace, MountedVolume, VolumeIdentity, VolumeResolver,
+    };
+    use std::collections::BTreeMap;
     use std::path::Path;
     use std::sync::Mutex;
 
@@ -367,6 +448,8 @@ pub mod testing {
     #[derive(Debug, Default)]
     pub struct FakeResolver {
         pub volumes: Mutex<Vec<MountedVolume>>,
+        /// Made-up sizes by volume id; the others answer for the real disk.
+        pub spaces: Mutex<BTreeMap<String, DiskSpace>>,
     }
 
     impl FakeResolver {
@@ -393,6 +476,14 @@ pub mod testing {
             });
         }
 
+        /// Makes volume `id` that big.
+        pub fn set_space(&self, id: &str, total: u64, free: u64) {
+            self.spaces
+                .lock()
+                .unwrap()
+                .insert(id.to_string(), DiskSpace { total, free });
+        }
+
         /// Unplugs every volume mounted at `mount`.
         pub fn unmount(&self, mount: &Path) {
             self.volumes.lock().unwrap().retain(|v| v.mount != mount);
@@ -411,6 +502,12 @@ pub mod testing {
                 .filter(|v| path.starts_with(&v.mount))
                 .max_by_key(|v| v.mount.components().count())
                 .map(|v| v.identity.clone())
+        }
+
+        fn space(&self, path: &Path) -> Option<DiskSpace> {
+            let id = self.identity(path)?.id;
+            let made_up = self.spaces.lock().unwrap().get(&id).copied();
+            made_up.or_else(|| disk_space(path))
         }
     }
 }

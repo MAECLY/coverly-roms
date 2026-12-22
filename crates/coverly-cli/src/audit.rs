@@ -8,8 +8,11 @@ use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
 use coverly_core::art::ArtState;
-use coverly_core::audit::{build_report, write_csv, AuditReport, SystemReport};
-use coverly_core::profiles::Media;
+use coverly_core::audit::{
+    build_report, write_csv, write_csv_locations, AuditReport, LibraryAudit, LocationAudit,
+    SystemReport,
+};
+use coverly_core::profiles::{fit_to_root, Media};
 use coverly_core::systems::SystemDb;
 
 use crate::profile::{check_root, choose_profile, detection_note, Chosen};
@@ -21,7 +24,14 @@ const MISSING_PREVIEW: usize = 20;
 #[derive(Debug, Args)]
 pub struct AuditArgs {
     /// Library root (e.g. the SD card), the folder holding `ROMS`, `Roms`…
-    root: PathBuf,
+    #[arg(required_unless_present = "library", conflicts_with = "library")]
+    root: Option<PathBuf>,
+    /// Every connected location of the library instead of a folder.
+    #[arg(long)]
+    library: bool,
+    /// With --library: the library database folder (default: the app's).
+    #[arg(long, value_name = "DIR", requires = "library")]
+    library_dir: Option<PathBuf>,
     /// Layout profile id (see `coverly profiles`), or `auto` to detect it
     /// (default: the `default_profile` setting, else `auto`).
     #[arg(long, value_name = "ID|auto")]
@@ -83,16 +93,14 @@ enum Format {
 }
 
 pub fn run(args: &AuditArgs) -> Result<(), Failure> {
-    check_root(&args.root)?;
+    let Some(root) = &args.root else {
+        return run_library(args);
+    };
+    check_root(root)?;
     let cli = crate::settings::load_cli_settings();
-    let mut chosen = choose_profile(&args.root, args.profile.as_deref(), &cli)?;
+    let mut chosen = choose_profile(root, args.profile.as_deref(), &cli)?;
     chosen.profile = cli.settings.art_profile(&chosen.profile);
-    let mut media: Vec<Media> = Vec::new();
-    for m in args.media.iter().map(|m| Media::from(*m)) {
-        if !media.contains(&m) {
-            media.push(m);
-        }
-    }
+    let media = audited_media(args);
 
     if args.format != Format::Table {
         if let Some(evidence) = &chosen.detected {
@@ -104,18 +112,13 @@ pub fn run(args: &AuditArgs) -> Result<(), Failure> {
     }
 
     let report = build_report(
-        &args.root,
+        root,
         &chosen.profile,
         &SystemDb::builtin(),
         &cli.settings.scan_options(),
         &media,
     );
-    for w in &report.warnings {
-        eprintln!(
-            "{}",
-            table::terminal_safe(&format!("warning: {}: {}", w.path.display(), w.message))
-        );
-    }
+    print_warnings(&report);
 
     let mut buf: Vec<u8> = Vec::new();
     match args.format {
@@ -129,17 +132,93 @@ pub fn run(args: &AuditArgs) -> Result<(), Failure> {
         Format::Csv => write_csv(&report, &mut buf, args.missing_only)?,
     }
 
+    write_out(args, &buf)
+}
+
+fn audited_media(args: &AuditArgs) -> Vec<Media> {
+    let mut media: Vec<Media> = Vec::new();
+    for m in args.media.iter().map(|m| Media::from(*m)) {
+        if !media.contains(&m) {
+            media.push(m);
+        }
+    }
+    media
+}
+
+fn print_warnings(report: &AuditReport) {
+    for w in &report.warnings {
+        eprintln!(
+            "{}",
+            table::terminal_safe(&format!("warning: {}: {}", w.path.display(), w.message))
+        );
+    }
+}
+
+/// `--library`: one report for every connected location (storage spec
+/// S31), with a `location` column in the CSV.
+fn run_library(args: &AuditArgs) -> Result<(), Failure> {
+    if args.profile.is_some() {
+        return Err(Failure::usage(
+            "--profile is for a folder; the library has its own layout",
+        ));
+    }
+    let whole = crate::library::whole_library(args.library_dir.as_deref())?;
+    let cli = crate::settings::load_cli_settings();
+    let profile = cli.settings.art_profile(&whole.layout);
+    let (db, media) = (SystemDb::builtin(), audited_media(args));
+    let audit = LibraryAudit {
+        locations: whole
+            .online
+            .iter()
+            .map(|l| {
+                let here = fit_to_root(&profile, &l.path, &db);
+                LocationAudit {
+                    id: l.id.clone(),
+                    label: l.name.clone(),
+                    path: l.path.clone(),
+                    report: build_report(&l.path, &here, &db, &cli.settings.scan_options(), &media),
+                }
+            })
+            .collect(),
+        not_included: whole.away,
+    };
+    for l in &audit.locations {
+        print_warnings(&l.report);
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    match args.format {
+        Format::Table => {
+            for l in &audit.locations {
+                let chosen = Chosen {
+                    profile: profile.clone(),
+                    detected: None,
+                    tied: Vec::new(),
+                };
+                let text = render_table(&l.report, &chosen, args.missing_only);
+                buf.extend(format!("{}\n{text}\n", table::one_line(&l.label)).into_bytes());
+            }
+        }
+        Format::Json => {
+            serde_json::to_writer_pretty(&mut buf, &audit).map_err(io::Error::from)?;
+            buf.push(b'\n');
+        }
+        Format::Csv => write_csv_locations(&audit.locations, &mut buf, args.missing_only)?,
+    }
+    write_out(args, &buf)
+}
+
+fn write_out(args: &AuditArgs, buf: &[u8]) -> Result<(), Failure> {
     match &args.output {
         Some(path) => {
             let mut file = BufWriter::new(File::create(path).map_err(|e| Failure {
                 code: 1,
                 message: format!("cannot write {}: {e}", path.display()),
             })?);
-            file.write_all(&buf)?;
+            file.write_all(buf)?;
             file.flush()?;
             Ok(())
         }
-        None => print_stdout(&String::from_utf8_lossy(&buf)),
+        None => print_stdout(&String::from_utf8_lossy(buf)),
     }
 }
 
