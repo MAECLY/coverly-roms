@@ -353,6 +353,17 @@ export interface TotalsView {
   by_system: Record<string, [number, number, number]>;
 }
 
+/** A location of a plan over the library (storage spec S30). */
+export interface PlanLocationView {
+  root_id: string;
+  label: string;
+  root: string;
+  roms_dir: string;
+  quarantine: string;
+  same_volume: boolean;
+  removable: boolean;
+}
+
 export interface DedupePlanView {
   plan_id: number;
   version: number;
@@ -370,6 +381,9 @@ export interface DedupePlanView {
   chd_unread: number;
   off_card_saves: string[];
   totals: TotalsView;
+  /** The connected locations of a plan over the library, main first;
+   * absent for a plan of one folder. */
+  locations?: PlanLocationView[];
   /** Extras go to the OS Trash (the plan was made with `quarantine:
    * trash`); Rust leaves it out when false, the adapter fills it in. */
   trash: boolean;

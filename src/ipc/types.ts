@@ -7,8 +7,10 @@ import type {
   OrganizeSetAsideAction,
 } from './dedupeTypes';
 import type { BackendError, ErrorCode } from './errors';
+import type { MovedHistory } from './storageTypes';
 
 export * from './dedupeTypes';
+export * from './storageTypes';
 
 /** Art slots; the serde names of `profiles::Media` (a wire contract). */
 export type Media =
@@ -922,6 +924,8 @@ export interface JobHistoryItem {
   group?: string;
   /** The library location the journal wrote to. */
   location?: { id: string; label: string };
+  /** Games moved between two locations of the library (storage S19). */
+  moved?: MovedHistory;
 }
 
 /** What a job did: fill art, organise a pile, set duplicates aside or

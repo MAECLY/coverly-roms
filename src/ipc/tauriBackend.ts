@@ -42,6 +42,12 @@ import type {
   RaConnected,
 } from './libraryDTypes';
 import type {
+  LocationProblems,
+  MovePreview,
+  ReclaimItem,
+  StorageView,
+} from './storageTypes';
+import type {
   AddFinishedEvent,
   AddFinishedEventWire,
   AddPlanView,
@@ -233,6 +239,31 @@ export function createTauriBackend(): Backend {
       call<LibraryHome>('update_location_path', { id, path }),
     checkLocationPath: (id, path) =>
       call<PathCheck>('check_location_path', { id, path }),
+    removeLibraryLocation: (id, forgetGames) =>
+      call<LibraryHome>('remove_library_location', { id, forgetGames }),
+    libraryStorage: () => call<StorageView>('library_storage'),
+    setMainLocation: (id) => call<StorageView>('set_main_location', { id }),
+    setLocationRule: (system, id) =>
+      call<StorageView>('set_location_rule', { system, id }),
+    clearLocationRule: (system) =>
+      call<StorageView>('clear_location_rule', { system }),
+    dismissDiskNotice: (volumeId) =>
+      call<StorageView>('dismiss_disk_notice', { volumeId }),
+    locationProblems: (id) =>
+      call<LocationProblems>('location_problems', { id }),
+    planMove: (games, to) => call<MovePreview>('plan_move', { games, to }),
+    applyMove: async (planId, confirm) =>
+      normalizeOrganizeJob(
+        await call<OrganizeJobViewWire>('apply_move', {
+          planId,
+          confirm: confirm ?? null,
+        }),
+      ),
+    reclaimSuggestions: () => call<ReclaimItem[]>('reclaim_suggestions'),
+    applyReclaim: async (ids, trash) =>
+      normalizeOrganizeJob(
+        await call<OrganizeJobViewWire>('apply_reclaim', { ids, trash }),
+      ),
     undoLibraryStructure: (job) =>
       call<StructureUndo>('undo_library_structure', { job }),
     defaultFreshLocation: () => call<string>('default_fresh_location'),

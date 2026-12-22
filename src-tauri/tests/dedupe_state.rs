@@ -161,7 +161,7 @@ fn plan_store_keeps_four_plans() {
     // Bad requests keep their codes.
     assert!(matches!(
         st.dedupe_plan(
-            &lib.path().join("missing"),
+            lib.path().join("missing").as_path(),
             &request(),
             Arc::new(Recorder::default())
         ),
@@ -681,7 +681,7 @@ fn duplicates_apply_pauses_when_its_location_leaves() {
         ..request()
     };
     let plan = st
-        .dedupe_plan(&root, &req, Arc::new(Recorder::default()))
+        .dedupe_plan(root.as_path(), &req, Arc::new(Recorder::default()))
         .unwrap();
     assert_eq!(plan.plan.groups.len(), 2);
     let (events, done) = Recorder::waiting();

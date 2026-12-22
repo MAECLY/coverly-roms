@@ -669,13 +669,17 @@ pub(crate) fn whole_library(flag: Option<&Path>) -> Result<WholeLibrary, Failure
 }
 
 impl WholeLibrary {
-    /// Reads the location `id` again after a job changed it.
-    pub(crate) fn rescan(&mut self, id: &str) -> Result<(), Failure> {
+    /// Reads the location `id` again after a job set `aside` files of it,
+    /// which are not missing.
+    pub(crate) fn rescan(&mut self, id: &str, aside: &[String]) -> Result<(), Failure> {
         let root = self
             .db
             .resolve_root(id, &OsVolumeResolver)
             .map_err(library_failure)?;
         sync_root(&mut self.db, &root, &self.layout, &SystemDb::builtin())?;
+        self.db
+            .forget_set_aside(id, aside)
+            .map_err(library_failure)?;
         Ok(())
     }
 }

@@ -5,6 +5,12 @@
 import { hasTauriIpc, type AppInfo } from './appInfo';
 import type { DropPoint } from './dropTarget';
 import type {
+  LocationProblems,
+  MovePreview,
+  ReclaimItem,
+  StorageView,
+} from './storageTypes';
+import type {
   AddChoice,
   AddFinishedEvent,
   AddPlanView,
@@ -188,8 +194,29 @@ export interface Backend {
     location: string,
     systems: string[],
   ): Promise<StructureHome>;
-  /** `location-matches` when the folder holds an offline location. */
+  /** `location-matches` when the folder holds an offline location;
+   * `disk-has-location` when its disk already has one. */
   addLibraryLocation(path: string): Promise<LibraryHome>;
+  /** Takes a location out of the library; its files are not touched.
+   * `forgetGames`: also when it has games (a backup is made first). */
+  removeLibraryLocation(id: string, forgetGames: boolean): Promise<LibraryHome>;
+  // «Almacenamiento» (storage spec §6).
+  libraryStorage(): Promise<StorageView>;
+  setMainLocation(id: string): Promise<StorageView>;
+  /** New games of `system` go to location `id`; games already in the
+   * library stay where they are. */
+  setLocationRule(system: string, id: string): Promise<StorageView>;
+  clearLocationRule(system: string): Promise<StorageView>;
+  dismissDiskNotice(volumeId: string): Promise<StorageView>;
+  /** What the last scan and the last check found missing or changed. */
+  locationProblems(id: string): Promise<LocationProblems>;
+  planMove(games: string[], to: string): Promise<MovePreview>;
+  /** Runs as an organise job (`onOrganizeChanged`); `large-transfer`
+   * without the confirmation the preview's `large` asks for. */
+  applyMove(planId: number, confirm?: LargeConfirm): Promise<OrganizeJobView>;
+  reclaimSuggestions(): Promise<ReclaimItem[]>;
+  /** Sets the suggestions `ids` aside, as an organise job. */
+  applyReclaim(ids: string[], trash: boolean): Promise<OrganizeJobView>;
   /** «Actualizar ruta» of an offline or missing location. */
   updateLocationPath(id: string, path: string): Promise<LibraryHome>;
   /** What «Actualizar ruta» would check for `path` (nothing written;
@@ -651,7 +678,8 @@ export interface Backend {
     entryId: number,
     media: Media,
   ): Promise<EntryArtUpdate[]>;
-  /** Saves through a native dialog; the file name, or null when cancelled. */
+  /** Every connected location of an open library in one file. Saves
+   * through a native dialog; the file name, or null when cancelled. */
   exportAudit(generation: number, format: ExportFormat): Promise<string | null>;
   exportJobReport(job: number, format: ExportFormat): Promise<string | null>;
 
@@ -699,9 +727,13 @@ export interface Backend {
   /* Duplicates (duplicates spec §11, §12): the backend keeps each plan
    * under its id; the UI sends back only the id and its picks. Undo goes
    * through `organizeUndo`. */
-  /** Looks for duplicates in the library at `root` (a dry run; progress
+  /** Looks for duplicates in the library at `root`, or in every connected
+   * location of the library with null (a dry run; progress
    * via `onDedupeProgress`). Missing options take `settings.dedupe`. */
-  dedupePlan(root: string, opts?: DedupeRequest): Promise<DedupePlanView>;
+  dedupePlan(
+    root: string | null,
+    opts?: DedupeRequest,
+  ): Promise<DedupePlanView>;
   /** Stops planning `planId`; its `dedupePlan` rejects with `cancelled`. */
   dedupeCancel(planId: number): Promise<void>;
   /** Plan `planId` with other levels, rules or destination (nothing is
@@ -726,7 +758,7 @@ export interface Backend {
     skip: boolean,
   ): Promise<DedupePlanView>;
   /** Forgets the keepers chosen for `root` (`systems`, or all); how many. */
-  dedupeResetChoices(root: string, systems?: string[]): Promise<number>;
+  dedupeResetChoices(root: string | null, systems?: string[]): Promise<number>;
   /** Sets the extras of plan `planId` aside; the end arrives via
    * `onDedupeChanged`. `job-running` while a fill or organise job writes. */
   dedupeApply(planId: number): Promise<DedupeJobView>;

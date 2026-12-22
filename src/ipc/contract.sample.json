@@ -5835,5 +5835,14 @@
         "system_id": "switch"
       }
     ]
+  },
+  "storage_plan_location": {
+    "label": "TinyExt",
+    "quarantine": "/Volumes/TinyExt/ROMs/_Duplicados",
+    "removable": true,
+    "roms_dir": "/Volumes/TinyExt/ROMs",
+    "root": "/Volumes/TinyExt/ROMs",
+    "root_id": "r1",
+    "same_volume": true
   }
 }

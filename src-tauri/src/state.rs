@@ -14,7 +14,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use coverly_core::art::children::{ChildMedia, ChildOrigin, SkipWhy};
 use coverly_core::art::choices::{ArtChoice, CHOICES_DIR};
 use coverly_core::art::{resolve_art, target_path};
-use coverly_core::audit::{build_report, write_csv};
+use coverly_core::audit::{
+    build_report, write_csv, write_csv_locations, LibraryAudit, LocationAudit,
+};
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::catalog::latest::{LatestVersions, NoTitleList};
 use coverly_core::catalog::TitleNames;
@@ -45,7 +47,7 @@ use coverly_core::profiles::custom::{
     all_profiles, find_profile, preview_paths, validate_profile, PreviewExample, ProfileFile,
     ProfileStore, PROFILES_DIR,
 };
-use coverly_core::profiles::{builtin_profiles, Media, Profile};
+use coverly_core::profiles::{builtin_profiles, fit_to_root, Media, Profile};
 use coverly_core::progress::NoProgress;
 use coverly_core::settings::{
     backup_settings, load_settings_with_renames, save_settings, FieldError, FieldErrorCode,
@@ -92,8 +94,8 @@ use coverly_core::dedupe::archive::ArchiveEntryListing;
 use coverly_core::dedupe::disc::ReaderDiscProbe;
 use coverly_core::dedupe::keys::{DiskBytes, FileBytes};
 use coverly_core::dedupe::{
-    apply_dedupe, load_dedupe_plan, plan_dedupe, regroup, resume_dedupe, set_keeper, DedupeEnv,
-    DedupeOptions, QuarantineChoice,
+    apply_dedupe, load_dedupe_plan, plan_dedupe, plan_dedupe_locations, regroup, resume_dedupe,
+    set_keeper, DedupeEnv, DedupeOptions, DedupePart, QuarantineChoice,
 };
 use coverly_core::scan::scan_library;
 use coverly_core::write::trash::{OsTrash, TrashBackend};
@@ -240,6 +242,10 @@ struct EntrySearch {
     candidates: Vec<Candidate>,
 }
 
+fn json_to<T: serde::Serialize>(w: &mut BufWriter<File>, v: &T) -> io::Result<()> {
+    serde_json::to_writer_pretty(w, v).map_err(io::Error::other)
+}
+
 /// The IPC error of a failed (or paused) item.
 pub(crate) fn item_error(kind: ItemErrorKind, message: &str) -> IpcError {
     let m = message.to_string();
@@ -370,6 +376,10 @@ fn check_data_dir(cfg: &FillConfig, session: &Session) -> Result<(), IpcError> {
     }
     Ok(())
 }
+
+/// A folder a duplicates plan looks in, with its layout, and the id and
+/// name of the library location it is.
+type DedupePlace = (PathBuf, Profile, Option<(String, String)>);
 
 /// Refuses an organise write whose backup folder (journals, saved plans)
 /// is inside the pile or the organised folder: like a fill, the journal
@@ -1876,54 +1886,83 @@ impl AppState {
         self.refresh_entries(generation, &[id], &SystemDb::builtin())
     }
 
-    /// Writes the audit of the open library (read again from disk) to `dest`.
+    /// Writes the audit of what is open, read again from disk, to `dest`:
+    /// every connected location of the library in one file (storage spec
+    /// S31), or the open folder. Returns the name of what it covers.
     pub fn export_audit(
         &self,
         generation: u64,
         format: ExportFormat,
         dest: &Path,
     ) -> Result<String, IpcError> {
-        let (session, label) = self.audit_location(generation)?;
-        let media: Vec<Media> = Media::ALL
-            .into_iter()
-            .filter(|m| session.profile.slot(*m).is_some())
+        let library = self.open_library(generation)?;
+        let label = self.audit_name(generation)?;
+        let live: Vec<(&crate::library::open::Slot, Arc<Session>)> = library
+            .slots
+            .iter()
+            .filter_map(|s| Some((s, Arc::clone(s.part.session().filter(|x| x.root.is_dir())?))))
             .collect();
-        let report = build_report(
-            &session.root,
-            &session.profile,
-            &SystemDb::builtin(),
-            &self.settings().scan_options(),
-            &media,
-        );
+        let systems = SystemDb::builtin();
+        let scan = self.settings().scan_options();
+        let report = |session: &Session| {
+            let media: Vec<Media> = Media::ALL
+                .into_iter()
+                .filter(|m| session.profile.slot(*m).is_some())
+                .collect();
+            build_report(&session.root, &session.profile, &systems, &scan, &media)
+        };
+        if library.library.is_none() {
+            let (_, session) = live.first().ok_or(IpcError::NoLibrary)?;
+            let report = report(session);
+            write_export(dest, |w| match format {
+                ExportFormat::Csv => write_csv(&report, w, false),
+                ExportFormat::Json => json_to(w, &report),
+            })?;
+            return Ok(label);
+        }
+        let id = |s: &crate::library::open::Slot| s.part.location.id.clone().unwrap_or_default();
+        let audit = LibraryAudit {
+            locations: live
+                .iter()
+                .map(|(s, session)| LocationAudit {
+                    id: id(s),
+                    label: s.part.location.label.clone(),
+                    path: session.root.clone(),
+                    report: report(session),
+                })
+                .collect(),
+            not_included: library
+                .slots
+                .iter()
+                .filter(|s| !live.iter().any(|(l, _)| id(l) == id(s)))
+                .map(|s| s.part.location.label.clone())
+                .collect(),
+        };
         write_export(dest, |w| match format {
-            ExportFormat::Csv => write_csv(&report, w, false),
-            ExportFormat::Json => {
-                serde_json::to_writer_pretty(w, &report).map_err(io::Error::other)
-            }
+            ExportFormat::Csv => write_csv_locations(&audit.locations, w, false),
+            ExportFormat::Json => json_to(w, &audit),
         })?;
         Ok(label)
     }
 
-    /// Where the audit export reads (library A.2 D58): the main location
-    /// when it is connected, else the first connected one; with its name.
-    /// Folder mode: the open folder.
-    pub fn audit_location(&self, generation: u64) -> Result<(Arc<Session>, String), IpcError> {
+    /// What an audit export covers, for its file name: the library, or the
+    /// open folder. `location-offline` when nothing of it is connected.
+    pub fn audit_name(&self, generation: u64) -> Result<String, IpcError> {
         let library = self.open_library(generation)?;
-        let main = library.slots.iter().find(|s| s.part.location.main);
-        main.into_iter()
-            .chain(library.slots.iter())
-            .find_map(|s| {
-                s.part
-                    .session()
-                    .filter(|x| x.root.is_dir())
-                    .map(|x| (Arc::clone(x), s.part.location.label.clone()))
-            })
-            .ok_or_else(|| match library.slots.first() {
+        let live =
+            |s: &&crate::library::open::Slot| s.part.session().is_some_and(|x| x.root.is_dir());
+        let Some(first) = library.slots.iter().find(live) else {
+            return Err(match library.slots.first() {
                 Some(s) if library.library.is_some() => IpcError::LocationOffline {
                     volume: s.part.location.label.clone(),
                 },
                 _ => IpcError::NoLibrary,
-            })
+            });
+        };
+        Ok(match &library.library {
+            Some(l) => l.name.clone(),
+            None => first.part.location.label.clone(),
+        })
     }
 
     /// Writes the item outcomes of job `job` to `dest`.
@@ -3487,40 +3526,57 @@ impl AppState {
         Ok(())
     }
 
-    /// Plans the duplicates of the library at `root` (blocking, a dry run):
-    /// throttled progress through `events`, cancelled by
+    /// Plans the duplicates of the library at `root`, or of every connected
+    /// location of the library for `None` (storage spec S30); blocking, a
+    /// dry run: throttled progress through `events`, cancelled by
     /// [`Self::dedupe_cancel`]. The plan is kept under a new id.
-    pub fn dedupe_plan(
+    pub fn dedupe_plan<'a>(
         &self,
-        root: &Path,
+        root: impl Into<Option<&'a Path>>,
         req: &DedupeRequest,
         events: Arc<dyn DedupeEvents>,
     ) -> Result<DedupePlanView, IpcError> {
-        existing_folder(root)?;
-        let root = std::path::absolute(root).map_err(|e| IpcError::Io(e.to_string()))?;
         let cfg = self.fill_config();
         let settings = &cfg.settings;
-        let opts = Self::dedupe_options(settings, req)?;
         let db = SystemDb::builtin();
-        // The open library's profile when it is this library (what its
-        // screen shows), else picked as opening it would.
-        let open = lock(&self.session).clone();
-        let open = open.and_then(|lib| {
-            lib.slots
-                .iter()
-                .find_map(|s| s.part.session().cloned())
-                .filter(|s| std::path::absolute(&s.root).ok() == Some(root.clone()))
-        });
-        let profile = match open {
-            Some(s) if req.profile.is_none() => s.profile.clone(),
-            _ => crate::library::library_profile(
-                &root,
-                req.profile.as_deref(),
-                &self.custom_profiles(),
-                settings,
-                &db,
-            )?,
-        };
+        // Each folder looked in, with its layout; the location it is.
+        let mut places: Vec<DedupePlace> = Vec::new();
+        match root.into() {
+            None => {
+                let (layout, connected) = self.connected_locations()?;
+                let layout = settings.art_profile(&layout);
+                for l in connected {
+                    let here = fit_to_root(&layout, &l.path, &db);
+                    places.push((l.path, here, Some((l.id, l.name))));
+                }
+            }
+            Some(root) => {
+                existing_folder(root)?;
+                let root = std::path::absolute(root).map_err(|e| IpcError::Io(e.to_string()))?;
+                // The open library's profile when it is this library (what
+                // its screen shows), else picked as opening it would.
+                let open = lock(&self.session).clone();
+                let open = open.and_then(|lib| {
+                    lib.slots
+                        .iter()
+                        .filter_map(|s| s.part.session().cloned())
+                        .find(|s| std::path::absolute(&s.root).ok() == Some(root.clone()))
+                });
+                let profile = match open {
+                    Some(s) if req.profile.is_none() => s.profile.clone(),
+                    _ => crate::library::library_profile(
+                        &root,
+                        req.profile.as_deref(),
+                        &self.custom_profiles(),
+                        settings,
+                        &db,
+                    )?,
+                };
+                places.push((root, profile, None));
+            }
+        }
+        let opts = Self::dedupe_options(settings, req)?;
+        let root = places[0].0.clone();
         let cache = self.cache()?;
         let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
         let store = DatStore::new(&http, &cache, cfg.endpoints.database.clone());
@@ -3533,7 +3589,7 @@ impl AppState {
                 .external_tools,
             ..Limits::default()
         };
-        let mut avoid: Vec<&Path> = vec![&root];
+        let mut avoid: Vec<&Path> = places.iter().map(|(p, _, _)| p.as_path()).collect();
         if let QuarantineChoice::Folder { path } = &opts.quarantine {
             avoid.push(path);
         }
@@ -3548,11 +3604,14 @@ impl AppState {
         let cancel = self.dedupe.begin(plan_id);
         let throttle = DedupeThrottle::new(plan_id, events);
         let progress = |p: coverly_core::dedupe::DedupeProgress| throttle.progress(&p);
-        let scan = scan_library(&root, &profile, &db, &settings.scan_options());
+        let scans: Vec<_> = places
+            .iter()
+            .map(|(root, profile, _)| scan_library(root, profile, &db, &settings.scan_options()))
+            .collect();
         let env = DedupeEnv {
             cache: &cache,
             db: &db,
-            profile: &profile,
+            profile: &places[0].1,
             settings,
             listing: &listing,
             discs: &discs,
@@ -3561,7 +3620,25 @@ impl AppState {
             progress: &progress,
             cancel: &cancel,
         };
-        let planned = plan_dedupe(&scan, &opts, &env);
+        let parts: Vec<DedupePart> = places
+            .iter()
+            .zip(&scans)
+            .filter_map(|((_, profile, location), scan)| {
+                let (root_id, label) = location.clone()?;
+                Some(DedupePart {
+                    root_id,
+                    label,
+                    scan,
+                    profile,
+                })
+            })
+            .collect();
+        let planned = if parts.is_empty() {
+            plan_dedupe(&scans[0], &opts, &env)
+        } else {
+            plan_dedupe_locations(&parts, &opts, &env)
+        };
+        drop(parts);
         self.dedupe.finish(plan_id);
         let plan = planned?;
         log::info!(
@@ -3569,7 +3646,7 @@ impl AppState {
             plan.totals.groups,
             plan.totals.extras
         );
-        let trash_available = self.trash.available(&root);
+        let trash_available = places.iter().all(|(p, _, _)| self.trash.available(p));
         Ok(self.dedupe.store(
             plan_id,
             StoredDedupe {
@@ -3649,12 +3726,14 @@ impl AppState {
     /// Forgets the keepers chosen for the library at `root` (`systems`, or
     /// every system): the rules decide again on the next plan. Returns how
     /// many picks were forgotten.
-    pub fn dedupe_reset_choices(
+    pub fn dedupe_reset_choices<'a>(
         &self,
-        root: &Path,
+        root: impl Into<Option<&'a Path>>,
         systems: Option<&[String]>,
     ) -> Result<usize, IpcError> {
-        existing_folder(root)?;
+        if let Some(root) = root.into() {
+            existing_folder(root)?;
+        }
         let all: Vec<String>;
         let systems = match systems {
             Some(s) => s,
@@ -3691,6 +3770,9 @@ impl AppState {
             let stored = lock(&kept);
             (stored.plan.clone(), stored.decisions())
         };
+        if !plan.locations.is_empty() {
+            return self.dedupe_apply_library(plan_id, &plan, &decisions, events);
+        }
         check_organize_data_dir(&cfg, &[&plan.root, &plan.quarantine])?;
         let guard = self.organize_guard()?;
         fs::create_dir_all(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
@@ -3708,6 +3790,8 @@ impl AppState {
             data_dir: cfg.data_dir.clone(),
             cache_dir: cfg.cache_dir.clone(),
             backend: Arc::clone(&self.trash),
+            roots: Vec::new(),
+            parts: Default::default(),
         };
         Ok(self.dedupe.spawn_apply(start, guard, events, move |env| {
             apply_dedupe(&plan, &decisions, env)
@@ -3736,8 +3820,13 @@ impl AppState {
             )));
         }
         check_organize_data_dir(&cfg, &[&plan.root, &plan.quarantine])?;
+        self.check_job_places(&summary)?;
         let guard = self.organize_guard()?;
         self.dedupe.forget_all();
+        let after = summary
+            .location
+            .as_ref()
+            .and_then(|at| self.dedupe_part_end(at));
         let start = crate::dedupe::ApplyStart {
             plan_id: self.dedupe.next_id(),
             job: Some(job.to_string()),
@@ -3747,11 +3836,17 @@ impl AppState {
             data_dir: cfg.data_dir.clone(),
             cache_dir: cfg.cache_dir.clone(),
             backend: Arc::clone(&self.trash),
+            roots: Vec::new(),
+            parts: Default::default(),
         };
         let job = job.to_string();
-        Ok(self
-            .dedupe
-            .spawn_apply(start, guard, events, move |env| resume_dedupe(&job, env)))
+        Ok(self.dedupe.spawn_apply(start, guard, events, move |env| {
+            let outcome = resume_dedupe(&job, env);
+            if let (Some(after), Ok(report)) = (&after, &outcome) {
+                after.finish(&plan, report);
+            }
+            outcome
+        }))
     }
 
     /// Stops the running duplicates apply between groups (a no-op otherwise).

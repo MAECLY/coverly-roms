@@ -26,10 +26,10 @@ use coverly_core::dedupe::disc::ReaderDiscProbe;
 use coverly_core::dedupe::keys::DiskBytes;
 use coverly_core::dedupe::DedupeEnv;
 use coverly_core::dedupe::{
-    plan_dedupe, plan_dedupe_locations, split_by_location, DedupeDecisions, DedupeError,
-    DedupeOptions, DedupePart, DedupePhase, DedupePlan, DedupeProgress, DupGroup, GroupAction,
-    GroupBasis, KeepReason, Member, PlanLocation, QuarantineChoice, Relation, ReportWhy,
-    TravelKind,
+    plan_dedupe, plan_dedupe_locations, set_aside_rels, split_by_location, DedupeDecisions,
+    DedupeError, DedupeOptions, DedupePart, DedupePhase, DedupePlan, DedupeProgress, DupGroup,
+    GroupAction, GroupBasis, KeepReason, Member, PlanLocation, QuarantineChoice, Relation,
+    ReportWhy, TravelKind,
 };
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
 use coverly_core::net::{PoliteHttp, UreqHttp};
@@ -576,8 +576,9 @@ fn apply_library(
             .map_err(|e| apply_failure(e, Some(part)))?;
         text.push_str(&render_report(part, &report));
         paused = paused_failure(&report);
+        let aside = set_aside_rels(part, &report);
         jobs.push(report);
-        whole.rescan(root_id)?;
+        whole.rescan(root_id, &aside)?;
         if paused.is_some() {
             break;
         }
@@ -640,7 +641,8 @@ fn resume(
     };
     let report = resume_dedupe(job, &env).map_err(|e| apply_failure(e, Some(&plan)))?;
     if let (None, Some(location)) = (root, plan.locations.first()) {
-        crate::library::whole_library(args.library_dir.as_deref())?.rescan(&location.root_id)?;
+        crate::library::whole_library(args.library_dir.as_deref())?
+            .rescan(&location.root_id, &set_aside_rels(&plan, &report))?;
     }
     finish(args, Mode::Resume, &plan, &report, db)
 }

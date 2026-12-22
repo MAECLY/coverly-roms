@@ -8,7 +8,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::plan::{plan_places, PlaceInput};
-use super::{DedupeEnv, DedupeError, DedupeOptions, DedupePlan, GroupAction};
+use super::{
+    DedupeEnv, DedupeError, DedupeItemStatus, DedupeOptions, DedupeOutcome, DedupePlan,
+    DedupeReport, GroupAction,
+};
 use crate::profiles::Profile;
 use crate::scan::LibraryScan;
 
@@ -76,6 +79,36 @@ pub fn split_by_location(plan: &DedupePlan) -> Vec<(String, DedupePlan)> {
                 ..plan.clone()
             };
             (l.root_id.clone(), part)
+        })
+        .collect()
+}
+
+/// The files a run set aside, relative to the location, for the library to
+/// forget them
+/// ([`forget_set_aside`](crate::library::LibraryDb::forget_set_aside)).
+pub fn set_aside_rels(plan: &DedupePlan, report: &DedupeReport) -> Vec<String> {
+    let gone = |s: &DedupeItemStatus| {
+        matches!(
+            s,
+            DedupeItemStatus::Quarantined { .. } | DedupeItemStatus::Trashed { .. }
+        )
+    };
+    let member = |o: &DedupeOutcome| {
+        let group = plan.groups.iter().find(|g| g.id == o.group)?;
+        group.members.iter().find(|m| m.id == o.member)
+    };
+    report
+        .outcomes
+        .iter()
+        .filter(|o| gone(&o.status))
+        .filter_map(member)
+        .flat_map(|m| m.unit.files.iter().chain(m.travels.iter().map(|t| &t.from)))
+        .filter_map(|f| f.strip_prefix(&plan.root).ok())
+        .map(|rel| {
+            rel.iter()
+                .map(|c| c.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
         })
         .collect()
 }

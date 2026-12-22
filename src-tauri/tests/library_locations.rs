@@ -649,7 +649,7 @@ fn check_path_reports_sample_and_volume() {
 }
 
 #[test]
-fn export_audit_uses_a_connected_location_when_the_first_is_offline() {
+fn export_audit_covers_the_connected_locations_when_the_first_is_offline() {
     let f = Fx::new();
     let tiny = f.base.join("TinyExt");
     write(
@@ -681,7 +681,7 @@ fn export_audit_uses_a_connected_location_when_the_first_is_offline() {
             &dest,
         )
         .unwrap();
-    assert_eq!(label, view.locations[1].label);
+    assert_eq!(label, "Mi biblioteca", "the file is the library's");
     let csv = fs::read_to_string(&dest).unwrap();
     assert!(csv.contains("Alpha"), "{csv}");
 }

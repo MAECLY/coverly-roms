@@ -1304,7 +1304,7 @@ impl AppState {
         // Files set aside in a location (storage spec S29) carry its tag.
         let tagged = jobs
             .iter()
-            .filter(|j| j.kind == JobKind::Organize)
+            .filter(|j| matches!(j.kind, JobKind::Organize | JobKind::Dedupe))
             .filter_map(|j| j.location.as_ref());
         let mut roots: BTreeSet<String> = tagged.map(|l| l.root_id.clone()).collect();
         if imports.is_empty() && roots.is_empty() {

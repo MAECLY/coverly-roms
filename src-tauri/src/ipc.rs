@@ -1438,9 +1438,9 @@ pub async fn export_audit(
 ) -> Result<Option<String>, IpcError> {
     blocking(move || {
         let state = app.state::<AppState>();
-        // The location it reads names the file (library A.2 D58).
+        // The library names the file: it lists every connected location.
         let library = state.open_library(generation)?.library.is_some();
-        let (_, label) = state.audit_location(generation)?;
+        let label = state.audit_name(generation)?;
         let name = if library {
             format!("coverly-audit-{}.{}", file_safe(&label), ext(format))
         } else {
@@ -2040,18 +2040,22 @@ fn dedupe_events(app: &AppHandle) -> Arc<dyn DedupeEvents> {
     Arc::new(TauriDedupeEvents(app.clone()))
 }
 
-/// Looks for duplicates in the library at `root` (a dry run), emitting
+/// Looks for duplicates in the library at `root`, or in every connected
+/// location of the library without one (a dry run), emitting
 /// `dedupe-progress`.
 #[tauri::command]
 pub async fn dedupe_plan(
     app: AppHandle,
-    root: String,
+    root: Option<String>,
     opts: Option<DedupeRequest>,
 ) -> Result<DedupePlanView, IpcError> {
     blocking(move || {
         let events = dedupe_events(&app);
-        app.state::<AppState>()
-            .dedupe_plan(Path::new(&root), &opts.unwrap_or_default(), events)
+        app.state::<AppState>().dedupe_plan(
+            root.as_deref().map(Path::new),
+            &opts.unwrap_or_default(),
+            events,
+        )
     })
     .await
 }
@@ -2114,17 +2118,17 @@ pub async fn dedupe_skip_system(
     .await
 }
 
-/// Forgets the keepers chosen for `root` (`systems`, or all); returns how
-/// many.
+/// Forgets the keepers chosen for `root`, or for the library without one
+/// (`systems`, or all); returns how many.
 #[tauri::command]
 pub async fn dedupe_reset_choices(
     app: AppHandle,
-    root: String,
+    root: Option<String>,
     systems: Option<Vec<String>>,
 ) -> Result<usize, IpcError> {
     blocking(move || {
         app.state::<AppState>()
-            .dedupe_reset_choices(Path::new(&root), systems.as_deref())
+            .dedupe_reset_choices(root.as_deref().map(Path::new), systems.as_deref())
     })
     .await
 }

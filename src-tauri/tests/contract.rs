@@ -4478,6 +4478,15 @@ fn storage_views_match_the_shared_sample() {
             Part::Base, Part::Updates, Part::Dlc, Part::Demo, Part::Mods, Part::Cheats,
             Part::Extras, Part::Art,
         ],
+        "storage_plan_location": coverly_core::dedupe::PlanLocation {
+            root_id: "r1".into(),
+            label: "TinyExt".into(),
+            root: "/Volumes/TinyExt/ROMs".into(),
+            roms_dir: "/Volumes/TinyExt/ROMs".into(),
+            quarantine: "/Volumes/TinyExt/ROMs/_Duplicados".into(),
+            same_volume: true,
+            removable: true,
+        },
         "storage_moved": MovedHistoryView { from: "Macintosh HD".into(), to: "TinyExt".into(), games: 12 },
         "storage_errors": [
             IpcError::LocationReadOnly { label: "TinyExt".into() },
