@@ -141,7 +141,8 @@ elige varios y usa **Mover a…** para llevarlos a otra ubicación: Coverly
 comprueba el espacio, copia, vuelve a leer la copia y solo entonces borra el
 original. Las etiquetas, el estado, las colecciones y el arte van con el juego.
 Si el disco se llena o se desconecta, el movimiento se pausa; reanúdalo o
-deshazlo. Los juegos con un archivo de licencia dentro se quedan en su disco,
+deshazlo. Deshacer nunca pisa nada: si otro juego ocupa ya el sitio antiguo, ese
+juego se queda donde está y Coverly lo dice. Los juegos con un archivo de licencia dentro se quedan en su disco,
 porque Coverly nunca lee esos archivos. También puedes elegir la ubicación
 principal y enviar los juegos nuevos de algunos sistemas a otra, verificar una
 ubicación para ver qué falta o cambió, y liberar espacio de duplicados,

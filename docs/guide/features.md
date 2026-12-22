@@ -132,7 +132,8 @@ Saves are not counted. Sort by size, filter, select several and **Move to…**
 another location: Coverly checks the space, copies, reads the copy back and
 only then removes the original. Tags, player state, collections and art go
 with the game. If the drive fills up or is unplugged, the move pauses; resume
-it or undo it. Games with a licence file inside stay on their drive, because
+it or undo it. Undo never overwrites: if another game has taken the old place,
+the moved one stays where it is and Coverly says so. Games with a licence file inside stay on their drive, because
 Coverly never reads those files. You can also pick the main location and send
 new games of some systems to another one, verify a location to see what is
 missing or changed, and free up space from duplicates, old updates and demos

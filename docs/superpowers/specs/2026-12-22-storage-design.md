@@ -78,6 +78,14 @@ The library lives on several disks. Today a person sees a list of folders with a
 - **S30. Duplicates across locations.** Units, hashes and serials are collected per location, grouped once, shown as one plan whose copies name their location. Apply makes one journal per location that loses copies, under one group; each location keeps its own quarantine. A copy is set aside only while its keeper is present and unchanged at that moment. Existing keeper rules are unchanged; the final tie goes to the location order (main first).
 - **S31. Audit: one file with a `location` column** first, for CSV; JSON gets `locations: [{ id, label, path, report }]`. One file because the use is filtering and sorting in one sheet, one save dialog is enough, and per-location files are one filter away while merging several is not. The single-root CSV keeps its columns. Offline locations are listed as not included.
 
+### Changed by the review
+
+- **S15, S20.** Every resume and undo, from the screen or the command line, first checks that each disk of the group is where the journal left it. The plan is checked again before each part.
+- **S16.** Undo never overwrites: a game whose old place is taken stays at the new one, and its row says so. An undo that fails partway records what it did.
+- **S20.** A paused job keeps a strip and a notice on the screen until it is resumed or undone; «Ahora no» hides the notice only.
+- **S28.** A demo with a licence file inside is never set aside; the list names the file.
+- **S30.** Two paths that are the same file (a link, or a folder seen through two locations) are never a duplicate.
+
 ## 5. Data model: schema v6 (additive)
 
 ```sql

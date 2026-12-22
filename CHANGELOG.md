@@ -20,7 +20,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     checks the space first, copies, reads the copy back, and only then removes
     the original. It never overwrites, pauses if a drive is unplugged or full
     and can be resumed or undone; tags, player state, collections, art,
-    achievements and checks go with the game.
+    achievements and checks go with the game. A paused move stays in sight
+    until you resume or undo it.
   - **Where new games go.** Choose the main location and, if you like, another
     one for some systems. Rules never move the games you already have; the
     screen offers to.
@@ -32,7 +33,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - On the command line: `coverly library storage`, `move`, `reclaim`, and
     `location main|rule|verify`.
 - **Duplicates and audit for the whole library.** Duplicates compares every
-  connected location in one plan and says where each copy is; the audit exports
+  connected location in one plan and says where each copy is, and never sets
+  aside a file that two locations both show; the audit exports
   every connected location to one file with a `location` column. On the
   command line, `coverly dedupe --library` and `coverly audit --library`.
 - **RetroAchievements.** Connect your account in Settings → Integrations (your

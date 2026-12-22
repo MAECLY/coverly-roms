@@ -1030,7 +1030,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 ### 2026-12-22 — 3.2 Almacenamiento (PR #82)
 
 - **Rama:** `feat/storage` (worktree `../coverly-roms-storage`). Diseño: [spec](superpowers/specs/2026-12-22-storage-design.md) (decisiones S1–S31), [plan](superpowers/plans/2026-12-22-storage.md).
-- **Estado:** tareas 1–26 hechas; PR abierto, falta la revisión.
+- **Estado:** tareas 1–26 hechas y revisión cerrada (22 hallazgos, todos corregidos).
 - **Hecho:**
   - Pantalla «Almacenamiento»: ubicaciones con barra, juegos con su tamaño por partes, por sistema, orden, filtro y selección.
   - Mover entre ubicaciones con el motor de Organizar e Importar (mismo diario, reanudar y deshacer; no hay un segundo motor). La fila del juego se reapunta por su id, así que etiquetas, estado, colecciones, arte, logros e integridad siguen con él.
@@ -1044,6 +1044,12 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - 150 juegos (15,1 GB) movidos y comprobados en 50 s; 2 se quedaron porque ya había algo en su sitio. `verify`, `dedupe --library --apply` (9 copias), `audit --library` y `reclaim --apply` (con una actualización vieja sintética). Todo deshecho: suma `cksum` de los 1785 archivos idéntica.
   - Encontró un fallo, corregido con su test: `verify` daba por perdidos los `.DS_Store` que la copia no lleva.
   - TinyExt en solo lectura: 162 juegos, 1,2 GB, `verify` sin diferencias; `ls -lR` y fechas idénticos antes y después. Los zip de Dreamcast y Saturn (0,86 GB) no son juegos para el escáner y cuentan como «otros archivos».
+- **Revisión:** 11 fallos de datos y 11 de interfaz, corregidos con tests.
+  - Deshacer con el sitio antiguo ocupado por otro juego, a medias o tras un corte; carpetas por letra; `.coverly-replaced/` en Verificar.
+  - Reanudar y deshacer desde la CLI comprueban antes que cada disco está en su sitio; el plan se vuelve a comprobar antes de cada parte.
+  - Duplicados: un mismo archivo visto desde dos ubicaciones nunca se aparta. Las demos con licencia dentro se quedan y se dice por qué.
+  - La tabla se dibuja en la segunda visita, el teclado funciona tras un clic, el foco vuelve al cerrar un diálogo y un trabajo en pausa queda a la vista.
+- **Escala (12.000 juegos sueltos, versión release):** plan 0,34 s (antes 49 s), mover 56 s, reapuntar 1,5 s (antes unos 40 s), tras deshacer 1,8 s. Con carpeta propia: 1,5 s, 127 s, 2,3 s y 2,3 s.
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/storage/`, es/en, claro/oscuro, 1440×900 y 900×700, sin errores de consola ni desbordes.
 - **Fuera de presupuesto:** medir el tamaño al escanear cuesta más del 20 % previsto (S8) con el disco en caché.
 - **Sin verificar:** Windows y Linux reales.
