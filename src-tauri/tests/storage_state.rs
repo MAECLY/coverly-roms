@@ -908,3 +908,36 @@ fn swap_in_copy(f: &Fx) {
         file.set_modified(meta.modified().unwrap()).unwrap();
     }
 }
+
+/// «Deshacer» again after one that stopped halfway: the view keeps the id
+/// of the job, whose own journal may be the one already undone.
+#[cfg(unix)]
+#[test]
+fn undo_goes_on_with_a_group_that_stopped_halfway() {
+    use std::os::unix::fs::PermissionsExt;
+    for blocked in ["A", "B"] {
+        let (f, st) = three();
+        let c = f.id(&st, "C");
+        let games = [game(&st, "Alpha").0, game(&st, "Gamma").0];
+        let preview = st.plan_move(&games, &c).unwrap();
+        let rec = Arc::new(Recorder::default());
+        st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
+        let job = rec.end().job.unwrap();
+        let mode = |m| {
+            let dir = f.root(blocked).join("GBA");
+            fs::set_permissions(dir, fs::Permissions::from_mode(m)).unwrap();
+        };
+        mode(0o555);
+        let stopped = st.organize_undo(&job, false);
+        mode(0o755);
+        assert!(stopped.is_err(), "{stopped:?}");
+        st.organize_undo(&job, false).unwrap();
+        assert!(at(&f, "A", "Alpha") && at(&f, "B", "Gamma"), "{blocked}");
+        assert_eq!(game(&st, "Alpha").1, f.id(&st, "A"));
+        assert_eq!(game(&st, "Gamma").1, f.id(&st, "B"));
+        assert!(matches!(
+            st.organize_undo(&job, false),
+            Err(IpcError::NothingToUndo)
+        ));
+    }
+}

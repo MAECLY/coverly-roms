@@ -137,6 +137,26 @@ fn group_members_of_unknown_job_is_nothing_to_undo() {
     ));
 }
 
+/// An undo that stopped halfway goes on with the same job id, whichever
+/// member it was and however far it got.
+#[test]
+fn an_undone_member_answers_with_the_rest_of_its_group() {
+    let (_t, r, data) = roots(2);
+    let (first, _) = fill_job(&r[0], &data, "a.png", tag("g", "A"));
+    let (second, _) = fill_job(&r[1], &data, "b.png", tag("g", "B"));
+    undo_job(&data, &second).unwrap();
+    let members = group_members(&data, &second).unwrap();
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].job, first);
+    undo_job(&data, &first).unwrap();
+    for job in [&first, &second] {
+        assert!(matches!(
+            group_members(&data, job),
+            Err(WriteError::NothingToUndo)
+        ));
+    }
+}
+
 #[test]
 fn undo_group_refuses_whole_when_one_root_missing() {
     let (t, r, data) = roots(2);

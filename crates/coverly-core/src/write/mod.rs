@@ -2444,8 +2444,9 @@ pub fn undone_jobs(data_dir: &Path) -> std::collections::HashSet<String> {
 }
 
 /// Every not-undone journal of `job`'s group, newest first; just `job`
-/// when it has no group (library A.2 D31). `NothingToUndo` when `job` is
-/// unknown or already undone.
+/// when it has no group (library A.2 D31). `job` itself may be undone
+/// already: an undo that stopped halfway goes on with the rest of its
+/// group. `NothingToUndo` when `job` is unknown or nothing is left.
 pub fn group_members(data_dir: &Path, job: &str) -> Result<Vec<JobSummary>, WriteError> {
     if !valid_job_id(job) {
         return Err(WriteError::NothingToUndo);
@@ -2453,15 +2454,18 @@ pub fn group_members(data_dir: &Path, job: &str) -> Result<Vec<JobSummary>, Writ
     let jobs = list_jobs(data_dir)?;
     let this = jobs
         .iter()
-        .find(|j| j.job == job && !j.undone)
+        .find(|j| j.job == job)
         .ok_or(WriteError::NothingToUndo)?;
-    let Some(group) = this.group.clone() else {
-        return Ok(vec![this.clone()]);
-    };
-    Ok(jobs
+    let group = this.group.clone();
+    let left: Vec<JobSummary> = jobs
         .into_iter()
-        .filter(|j| !j.undone && j.group.as_deref() == Some(group.as_str()))
-        .collect())
+        .filter(|j| !j.undone)
+        .filter(|j| j.job == job || (group.is_some() && j.group == group))
+        .collect();
+    if left.is_empty() {
+        return Err(WriteError::NothingToUndo);
+    }
+    Ok(left)
 }
 
 /// Undoes `job`'s whole group (OS Trash for archives).
