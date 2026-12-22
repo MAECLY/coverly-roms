@@ -646,12 +646,16 @@ fn ra_target(id: &str, field: Option<FieldArg>) -> Result<Option<RaTarget>, Fail
 /// key saved first (`needs-key`, exit 2); its profile is asked at `api`
 /// and the account's ULID is stored, never the typed name. Returns the
 /// current user name for the user. Errors never hold a value.
+/// For another person than the stored one, the old account goes first, then
+/// its data (`clear_person`), and only then the new one is stored: a clear
+/// that fails leaves no account, and is tried again the next time.
 pub fn set_ra_value(
     store: &dyn CredentialStore,
     target: RaTarget,
     value: &str,
     http: &dyn coverly_core::net::Http,
     api: &str,
+    clear_person: &dyn Fn() -> Result<(), Failure>,
 ) -> Result<Option<String>, Failure> {
     use coverly_core::sources::retroachievements::{RaAccount, RaClient};
     match target {
@@ -681,6 +685,15 @@ pub fn set_ra_value(
                 .with_base(api)
                 .profile(value)
                 .map_err(crate::library_check::ra_failure)?;
+            let before = store
+                .get(CredentialKey::RetroachievementsUser)
+                .map_err(|e| failed(keychain_message(&e)))?;
+            if before.as_deref().map(str::trim) != Some(profile.ulid.as_str()) {
+                store
+                    .clear(CredentialKey::RetroachievementsUser)
+                    .map_err(|e| failed(keychain_message(&e)))?;
+                clear_person()?;
+            }
             store_secret(store, CredentialKey::RetroachievementsUser, &profile.ulid)
                 .map_err(|e| failed(keychain_message(&e)))?;
             Ok(Some(profile.user))
@@ -725,20 +738,12 @@ fn run_set_ra(
     let value = value?;
     let http = crate::library_check::ra_http();
     let api = ra_url.unwrap_or(crate::library_check::RA_API);
-    let stored = || {
-        store
-            .get(CredentialKey::RetroachievementsUser)
-            .map_err(|e| failed(keychain_message(&e)))
-    };
-    let before = stored()?;
-    let name = set_ra_value(store.as_ref(), target, &value, &http, api)?;
-    if target == RaTarget::User && stored()? != before {
-        // Another person: the stored progress is not theirs.
+    let name = set_ra_value(store.as_ref(), target, &value, &http, api, &|| {
         clear_ra_person(
             crate::library::library_dir(None).ok().as_deref(),
             app_cache_file().as_deref(),
-        )?;
-    }
+        )
+    })?;
     match name {
         Some(name) => print_stdout(&format!(
             "retroachievements: connected as {name}; the account id is saved in the system keychain\n"
@@ -1055,12 +1060,13 @@ mod tests {
         let http = PoliteHttp::new(UreqHttp::new(&net), &net);
         let api = server.url("/API/");
         let store = MemoryStore::default();
-        let err = set_ra_value(&store, RaTarget::User, "typed", &http, &api).unwrap_err();
+        let err =
+            set_ra_value(&store, RaTarget::User, "typed", &http, &api, &|| Ok(())).unwrap_err();
         assert_eq!(err.code, 2);
         assert!(err.message.starts_with("needs-key"));
         assert!(server.requests().is_empty());
-        set_ra_value(&store, RaTarget::Key, "k-123", &http, &api).unwrap();
-        let name = set_ra_value(&store, RaTarget::User, "typed", &http, &api).unwrap();
+        set_ra_value(&store, RaTarget::Key, "k-123", &http, &api, &|| Ok(())).unwrap();
+        let name = set_ra_value(&store, RaTarget::User, "typed", &http, &api, &|| Ok(())).unwrap();
         assert_eq!(name.as_deref(), Some("MaxMilyin"));
         assert_eq!(
             store
@@ -1075,6 +1081,51 @@ mod tests {
         );
         assert_eq!(ra_target("retroachievements", None).unwrap_err().code, 2);
         assert_eq!(ra_target("steamgriddb", None).unwrap(), None);
+    }
+
+    /// Another person: when the old one's data is cleared no account is
+    /// usable, and one that cannot be cleared is not taken over.
+    #[test]
+    fn another_ra_user_replaces_the_old_one_only_once_its_data_is_gone() {
+        use coverly_core::net::testing::{MockResponse, MockServer};
+        let server = MockServer::start();
+        server.mock_prefix(
+            "/API/API_GetUserProfile.php",
+            MockResponse::ok(r#"{"User":"B","ULID":"00003EMFWR7XB8SDPEHB3K56ZR"}"#),
+        );
+        let net = coverly_core::net::NetConfig {
+            retries: 0,
+            ..coverly_core::net::NetConfig::default()
+        };
+        let http = PoliteHttp::new(UreqHttp::new(&net), &net);
+        let api = server.url("/API/");
+        let store = MemoryStore::default();
+        let user = || store.get(CredentialKey::RetroachievementsUser).unwrap();
+        store
+            .set(
+                CredentialKey::RetroachievementsUser,
+                "00003EMFWR7XB8SDPEHB3K56ZQ",
+            )
+            .unwrap();
+        store
+            .set(CredentialKey::RetroachievementsApiKey, "k-123")
+            .unwrap();
+        let cleared = std::cell::Cell::new(0);
+        let clear = |out: Result<(), Failure>| {
+            cleared.set(cleared.get() + 1);
+            assert_eq!(user(), None);
+            out
+        };
+        let set = |clear: &dyn Fn() -> Result<(), Failure>| {
+            set_ra_value(&store, RaTarget::User, "b", &http, &api, clear)
+        };
+        assert!(set(&|| clear(Err(failed("busy")))).is_err());
+        assert_eq!(user(), None);
+        set(&|| clear(Ok(()))).unwrap();
+        assert_eq!(user().as_deref(), Some("00003EMFWR7XB8SDPEHB3K56ZR"));
+        // The same person again keeps their data.
+        set(&|| clear(Ok(()))).unwrap();
+        assert_eq!(cleared.get(), 2);
     }
 
     #[test]
