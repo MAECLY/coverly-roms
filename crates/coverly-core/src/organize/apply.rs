@@ -36,6 +36,7 @@ use crate::organize::plan::{
 use crate::organize::target::DirIndex;
 use crate::organize::walk::{tree_summary, OsMetaProbe, WalkOptions};
 use crate::progress::PauseKind;
+use crate::volumes::{disk_space, existing_ancestor};
 use crate::write::trash::TrashBackend;
 use crate::write::{
     file_matches_fp, job_archive_steps, job_transfers, remove_apple_doubles, rename_noclobber,
@@ -249,7 +250,7 @@ pub fn user_available(path: &Path) -> Option<u64> {
     if let Some(f) = FREE_SPACE.with(std::cell::Cell::get) {
         return f(path);
     }
-    os_free_space(existing_ancestor(path)?)
+    disk_space(path).map(|s| s.free)
 }
 
 /// The allocation unit of the volume holding `path` (or its nearest
@@ -264,69 +265,17 @@ pub fn cluster_size(path: &Path) -> Option<u64> {
     os_cluster_size(existing_ancestor(path)?).filter(|&c| c > 0)
 }
 
-fn existing_ancestor(path: &Path) -> Option<&Path> {
-    path.ancestors()
-        .find(|p| !p.as_os_str().is_empty() && p.exists())
-}
-
-#[cfg(unix)]
-fn statvfs_of(path: &Path) -> Option<libc::statvfs> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: `statvfs` is plain old data; all zeroes is a valid value.
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `c` is a NUL-terminated path and `st` a valid out pointer.
-    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
-        return None;
-    }
-    Some(st)
-}
-
-#[cfg(unix)]
-fn os_free_space(path: &Path) -> Option<u64> {
-    let st = statvfs_of(path)?;
-    // The field types differ between platforms.
-    #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-    let (avail, frsize) = (u64::from(st.f_bavail), st.f_frsize as u64);
-    Some(avail.saturating_mul(frsize))
-}
-
 #[cfg(unix)]
 fn os_cluster_size(path: &Path) -> Option<u64> {
-    let st = statvfs_of(path)?;
+    let st = crate::volumes::statvfs_of(path)?;
     #[allow(clippy::unnecessary_cast)]
     Some(st.f_frsize as u64)
 }
 
 #[cfg(windows)]
-fn wide_path(path: &Path) -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    path.as_os_str().encode_wide().chain(Some(0)).collect()
-}
-
-#[cfg(windows)]
-fn os_free_space(path: &Path) -> Option<u64> {
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let wide = wide_path(path);
-    let mut free: u64 = 0;
-    // SAFETY: `wide` is NUL-terminated; the null pointers are optional
-    // outputs the call skips. The first output is the caller's quota.
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &mut free,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    (ok != 0).then_some(free)
-}
-
-#[cfg(windows)]
 fn os_cluster_size(path: &Path) -> Option<u64> {
     use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceW, GetVolumePathNameW};
-    let wide = wide_path(path);
+    let wide = crate::volumes::wide_path(path);
     let mut root = [0u16; 1024];
     // SAFETY: `wide` is NUL-terminated and `root` holds `len` u16s.
     let ok = unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) };
@@ -346,11 +295,6 @@ fn os_cluster_size(path: &Path) -> Option<u64> {
         )
     };
     (ok != 0).then(|| u64::from(sectors) * u64::from(bytes))
-}
-
-#[cfg(not(any(unix, windows)))]
-fn os_free_space(_: &Path) -> Option<u64> {
-    None
 }
 
 #[cfg(not(any(unix, windows)))]

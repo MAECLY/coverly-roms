@@ -86,7 +86,7 @@ impl GameKind {
         }
     }
 
-    fn parse(text: &str) -> GameKind {
+    pub(crate) fn parse(text: &str) -> GameKind {
         match text {
             "demo" => GameKind::Demo,
             "folder" => GameKind::Folder,
@@ -823,6 +823,7 @@ pub fn sync_checked(
     let out = sync(db, &before.id, scanned, now)?;
     if matches!(out, SyncOutcome::Synced { .. }) {
         db.touch_root(&before.id, path, after.label.as_deref())?;
+        db.record_disks(std::slice::from_ref(&after), r)?;
     }
     Ok(out)
 }

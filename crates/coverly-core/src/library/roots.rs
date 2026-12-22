@@ -266,7 +266,7 @@ fn many_per_disk() -> bool {
 /// volume identity, told by the volume and never by the path. A weak
 /// identity (a network share, a volume the system does not name) proves
 /// nothing, so it never is.
-fn same_disk(a: (&str, bool), b: (&str, bool)) -> bool {
+pub(super) fn same_disk(a: (&str, bool), b: (&str, bool)) -> bool {
     !a.1 && !b.1 && a.0 == b.0
 }
 
@@ -464,6 +464,7 @@ impl LibraryDb {
                 }
             }
         }
+        self.record_disks(&roots, r)?;
         self.roots(r)
     }
 
