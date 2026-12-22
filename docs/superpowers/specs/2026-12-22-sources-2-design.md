@@ -87,7 +87,7 @@ As built after the review: the list is downloaded once per system and only when 
 | `nds` (DSiWare included) | `dstdb.zip` | ID4 |
 | `ps3` | `ps3tdb.zip` | `BLUS30443` form |
 
-Wii U and 3DS codes may carry four of the six characters: a fill downloads the list that completes them once, at the start, and says so when it does not come. A request is tried once per 30-second turn (no automatic repeats), a failed list waits an hour, and a cancelled job stops waiting its turns within 100 ms.
+Wii U product codes and Wii WADs may carry four of the six characters: a fill downloads the list that completes them once, at the start, and says so when it does not come. A request is tried once per 30-second turn (no automatic repeats), a failed list waits an hour, and a cancelled job stops waiting its turns within 100 ms.
 
 Images: `https://art.gametdb.com/<platform>/<kind>/<LANG>/<ID>.<ext>`, kinds in one constant table marked «to be confirmed live».
 

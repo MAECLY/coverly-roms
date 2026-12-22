@@ -1074,7 +1074,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Escala:** abrir 12.000 juegos, versión release, mediana de cinco: 194,5 ms (antes 190,5). El repaso de 12.000 cabeceras de disco, 8,8 s la primera vez y 0,1 s después.
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/sources-2/shots/`, es/en, claro/oscuro, 1440×900 y 900×700.
 - **Revisión final (20 hallazgos, todos corregidos):**
-  - Núcleo y CLI: el puente CRC → serial no se usaba; Wii U y 3DS necesitaban la lista de GameTDB al rellenar; una pregunta que ScreenScraper no recibe ya no se guarda como «sin arte»; respuestas de Wikidata en los dos idiomas, con todos los rangos y resultados parciales; el «ningún id» de la persona vale también para el puente; GameTDB, una petición por turno y cancelar en 100 ms; tope de texto del XML; origen comprobado contra el archivo en la CLI.
+  - Núcleo y CLI: el puente CRC → serial no se usaba; Wii U y los WAD de Wii necesitaban la lista de GameTDB al rellenar; una pregunta que ScreenScraper no recibe ya no se guarda como «sin arte»; respuestas de Wikidata en los dos idiomas, con todos los rangos y resultados parciales; el «ningún id» de la persona vale también para el puente; GameTDB, una petición por turno y cancelar en 100 ms; tope de texto del XML; origen comprobado contra el archivo en la CLI.
   - Interfaz: tabular ya no abre otro tipo de arte y su grupo se puede plegar; agrupar por arte cuenta solo los tipos activos; el filtro dice qué tres tipos mira; la fuente de la eShop dice qué le falta y enlaza a su tarjeta; el nombre no tapa los huecos en ventanas pequeñas.
   - Capturas: `/private/tmp/claude-501/s/115731894289/scratchpad/sources-2/final/`.
 - **Sin verificar:**
