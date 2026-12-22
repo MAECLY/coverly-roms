@@ -41,8 +41,9 @@ impl Stamp {
             use std::os::unix::fs::MetadataExt;
             Some(format!("{}:{}", meta.dev(), meta.ino()))
         };
+        // Both ends of a rename are on one volume: its number is enough.
         #[cfg(not(unix))]
-        let id = None;
+        let id = file_number(path).map(|n| format!("0:{n}"));
         Some(Stamp {
             id,
             size: if meta.is_dir() { 0 } else { meta.len() },
