@@ -49,6 +49,7 @@ use crate::net::{Http, HttpRequest, HttpResponse, NetError};
 use crate::settings::SwitchCatalogSettings;
 pub use icons::IconError;
 use store::{Meta, MetaState, NlibRow, Table};
+pub(crate) use titledb::is_eshop_icon as is_eshop_image;
 
 /// The catalogue's database, beside the cache in the data folder.
 pub const CATALOG_FILE: &str = "catalog.sqlite";
@@ -88,6 +89,20 @@ pub trait TitleNames: Send + Sync {
         let _ = tid;
         None
     }
+    /// The addresses of the images of `tid`; an update or DLC has those of
+    /// its base.
+    fn art_urls(&self, tid: u64) -> TitleArt {
+        let _ = tid;
+        TitleArt::default()
+    }
+}
+
+/// The eShop images of a title, as addresses.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TitleArt {
+    pub icon: Option<String>,
+    pub banner: Option<String>,
+    pub screenshots: Vec<String>,
 }
 
 /// What one [`SwitchCatalog::ensure_nlib`] run did.
@@ -390,7 +405,8 @@ impl SwitchCatalog {
         if !s.icons_on() {
             icons::remove_all(&self.icon_dir)?;
             let stored: bool = lock(&self.reader).query_row(
-                "SELECT EXISTS (SELECT 1 FROM titledb WHERE icon_url IS NOT NULL)
+                "SELECT EXISTS (SELECT 1 FROM titledb WHERE icon_url IS NOT NULL
+                                 OR banner_url IS NOT NULL OR screenshots IS NOT NULL)
                      OR EXISTS (SELECT 1 FROM catalog_meta WHERE name = 'titledb' AND icons = 1)",
                 [],
                 |r| r.get(0),
@@ -590,8 +606,9 @@ impl SwitchCatalog {
         let answer = {
             let sql = match job.table {
                 Table::Titledb => {
-                    "INSERT OR IGNORE INTO titledb_staging (id, name, publisher, release, region, icon_url)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+                    "INSERT OR IGNORE INTO titledb_staging (id, name, publisher, release, region,
+                         icon_url, banner_url, screenshots)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"
                 }
                 Table::Ncas => {
                     "INSERT OR IGNORE INTO ncas_staging (nca, title, content_type) VALUES (?1, ?2, ?3)"
@@ -617,7 +634,11 @@ impl SwitchCatalog {
                                 r.publisher,
                                 r.release,
                                 r.region,
-                                r.icon_url
+                                r.icon_url,
+                                r.banner_url,
+                                (!r.screenshots.is_empty()).then(|| {
+                                    serde_json::to_string(&r.screenshots).unwrap_or_default()
+                                })
                             ]))
                         })
                     }
@@ -716,6 +737,39 @@ impl TitleNames for SwitchCatalog {
         .optional()
         .ok()
         .flatten()
+    }
+
+    fn art_urls(&self, tid: u64) -> TitleArt {
+        let read = |tid: u64| -> Option<TitleArt> {
+            let conn = lock(&self.reader);
+            let mut stmt = conn
+                .prepare_cached(
+                    "SELECT icon_url, banner_url, screenshots FROM titledb WHERE id = ?1",
+                )
+                .ok()?;
+            let row = stmt
+                .query_row(params![store::tid_to_sql(tid)], |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                })
+                .optional()
+                .ok()??;
+            let ours = |u: &String| titledb::is_eshop_icon(u);
+            let shots: Vec<String> = row
+                .2
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            Some(TitleArt {
+                icon: row.0.filter(ours),
+                banner: row.1.filter(ours),
+                screenshots: shots.into_iter().filter(ours).collect(),
+            })
+        };
+        let base = crate::consoles::switch_base(tid);
+        read(base).unwrap_or_default()
     }
 
     fn icon_url(&self, tid: u64) -> Option<String> {

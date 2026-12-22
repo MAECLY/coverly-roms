@@ -3,7 +3,8 @@
 //! redirect only to the same host, at most 1 MiB), decoded as JPEG or PNG
 //! with the image module's caps and re-encoded to a PNG of at most 256 px
 //! in the art cache. They are shown only inside Coverly, through the
-//! thumbnail IPC; Fill never writes them anywhere.
+//! thumbnail IPC. A fill takes its own full-size image, only when the
+//! person turns the `titledb` art source on (`sources/titledb.rs`).
 
 use std::io;
 use std::path::{Path, PathBuf};

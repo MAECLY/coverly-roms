@@ -43,6 +43,7 @@ use crate::sources::screenscraper::{
     self, ScreenScraperSource, SsConfig, GAME_TTL_SECS, SCREENSCRAPER_BASE,
 };
 use crate::sources::steamgriddb::{self, SgdbConfig, SteamGridDbSource, STEAMGRIDDB_BASE};
+use crate::sources::titledb::{self, TitledbSource};
 use crate::sources::{sort_candidates, ArtQuery, ArtSource, Candidate, SourceError};
 use crate::systems::{System, SystemDb};
 use crate::write::{
@@ -136,6 +137,9 @@ pub struct FillSettings {
     /// Ask Wikidata for the SteamGridDB and Steam ids of the games whose
     /// header holds an id it knows (block 3.1, tanda 2 §5.2).
     pub wikidata: bool,
+    /// The Switch catalogue and its images are on: the `titledb` source
+    /// may offer them.
+    pub switch_images: bool,
 }
 
 impl Default for FillSettings {
@@ -162,6 +166,7 @@ impl Default for FillSettings {
             max_assets: crate::gather::DEFAULT_MAX_ASSETS,
             library_dir: None,
             wikidata: false,
+            switch_images: false,
         }
     }
 }
@@ -227,6 +232,7 @@ pub struct Sources<'e> {
     sgdb_has_key: bool,
     screenscraper: Option<ScreenScraperSource<'e>>,
     gametdb: GametdbSource<'e>,
+    titledb: TitledbSource<'e>,
     /// The library's kept art (never asked for candidates).
     library: Option<crate::sources::library::LibraryArtSource>,
 }
@@ -240,6 +246,7 @@ impl Sources<'_> {
             screenscraper::SOURCE_ID => self.screenscraper.as_ref().map(|s| s as &dyn ArtSource),
             embedded::ID => Some(&self.embedded),
             gametdb::ID => Some(&self.gametdb),
+            titledb::ID => Some(&self.titledb),
             crate::sources::library::LIBRARY_SOURCE_ID => {
                 self.library.as_ref().map(|s| s as &dyn ArtSource)
             }
@@ -283,6 +290,7 @@ impl Sources<'_> {
             screenscraper::SOURCE_ID,
             embedded::ID,
             gametdb::ID,
+            titledb::ID,
             crate::sources::library::LIBRARY_SOURCE_ID,
         ]
         .iter()
@@ -460,6 +468,7 @@ impl FillEnv<'_> {
             ),
             sgdb_has_key: self.keys.steamgriddb.is_some(),
             library: None,
+            titledb: TitledbSource::new(self.http, self.data_dir),
             gametdb: GametdbSource::new(
                 self.http,
                 self.cache_dir,
@@ -534,6 +543,7 @@ impl FillEnv<'_> {
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
         all.gametdb.set_regions(&settings.regions);
+        all.titledb.set_on(settings.switch_images);
         let (sources, skipped) = all.enabled(&settings.sources);
         // Exact ids skip the title search: the user's SteamGridDB game (D8)
         // first, then what the library keeps for the game.
@@ -766,6 +776,7 @@ impl FillEnv<'_> {
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
         all.gametdb.set_regions(&settings.regions);
+        all.titledb.set_on(settings.switch_images);
         let (sources, _) = all.enabled(&settings.sources);
         if sources.is_empty() {
             return Ok(Vec::new());

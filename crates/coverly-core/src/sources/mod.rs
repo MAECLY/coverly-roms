@@ -10,6 +10,7 @@ pub mod libretro;
 pub mod retroachievements;
 pub mod screenscraper;
 pub mod steamgriddb;
+pub mod titledb;
 
 use serde::{Deserialize, Serialize};
 
