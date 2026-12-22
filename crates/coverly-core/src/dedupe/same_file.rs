@@ -13,7 +13,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::volumes::volume_identity;
-use crate::write::{name_key, remove_apple_doubles, same_entry};
+use crate::write::{remove_apple_doubles, same_entry};
 
 #[cfg(feature = "test-util")]
 thread_local! {
@@ -53,6 +53,7 @@ pub(super) fn same_by_metadata(a: &Path, b: &Path, unnamed: bool) -> bool {
 
 #[cfg(unix)]
 fn same_across_mounts(a: &Path, b: &Path) -> bool {
+    use crate::write::name_key;
     use std::os::unix::fs::MetadataExt;
     let name = |p: &Path| p.file_name().map(|n| name_key(&n.to_string_lossy()));
     let inode = |p: &Path| {
