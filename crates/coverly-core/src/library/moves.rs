@@ -18,6 +18,7 @@ use crate::art::choices::ArtChoices;
 use crate::consoles::{is_key_material, licence_matches, LicenceKeys};
 use crate::dedupe::companions::{companions_of, CompanionCtx, DirListings, Travel, TravelKind};
 use crate::dedupe::units::{Unit, UnitKind};
+use crate::identify::names::parse_name;
 use crate::identify::overrides::Overrides;
 use crate::organize::walk::plain_tree;
 use crate::organize::{
@@ -201,11 +202,13 @@ fn stem_of(name: &str) -> &str {
     }
 }
 
-fn is_inside(rel: &str, folder: &str) -> bool {
-    rel == folder
-        || rel
-            .strip_prefix(folder)
-            .is_some_and(|rest| rest.starts_with('/'))
+/// The folder of `folders` that is `rel` or holds it, the outermost one.
+fn folder_of<'f>(folders: &'f HashSet<String>, rel: &str) -> Option<&'f str> {
+    rel.match_indices('/')
+        .map(|(at, _)| &rel[..at])
+        .chain(std::iter::once(rel))
+        .find_map(|dir| folders.get(dir))
+        .map(String::as_str)
 }
 
 /// Whether moving between the two locations copies: not the same volume,
@@ -242,6 +245,9 @@ struct Planner<'a> {
     index: DirIndex,
     /// The destination's folder of each system.
     folders: HashMap<String, String>,
+    /// The licence and key files of each folder looked in, by name: a
+    /// system folder is listed once however many games leave it.
+    key_files: HashMap<PathBuf, Vec<String>>,
     out: MovePreview,
     refused: Vec<(usize, RefusedGame)>,
 }
@@ -487,7 +493,7 @@ impl Planner<'_> {
 
         // A licence is known by its name alone: it goes by a rename with
         // its game, and keeps the game here when it cannot.
-        let licences = licences_beside(source, row);
+        let licences = self.licences_beside(source, row);
         let inside = |p: &str| is_key_material(name_of(p));
         let keys: Vec<String> = licences
             .iter()
@@ -573,6 +579,34 @@ impl Planner<'_> {
         }))
     }
 
+    /// Licences beside a loose game that are its own, by their names.
+    fn licences_beside(&mut self, source: &Place, row: &Row) -> Vec<String> {
+        let dir = parent_of(&row.rel);
+        let keys = LicenceKeys {
+            content_id: None,
+            title_id: row.title_id.as_deref(),
+            stem: stem_of(name_of(&row.rel)),
+        };
+        let path = join(&source.path, dir);
+        let names = self.key_files.entry(path).or_insert_with_key(|path| {
+            let mut names: Vec<String> = fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| is_key_material(n))
+                .collect();
+            names.sort();
+            names
+        });
+        names
+            .iter()
+            .filter(|n| licence_matches(n, &keys))
+            .map(|n| format!("{dir}/{n}"))
+            .collect()
+    }
+
     /// Where a companion lands: with its game below the system folder, or
     /// at the same place when its art lives outside of it.
     fn companion_rel(&mut self, source: &Place, system: &str, from: &str) -> Option<String> {
@@ -606,27 +640,6 @@ fn unit_of(source: &Place, row: &Row, id: usize, files: &[&str]) -> Unit {
     unit
 }
 
-/// Licences beside a loose game that are its own, by their names.
-fn licences_beside(source: &Place, row: &Row) -> Vec<String> {
-    let dir = parent_of(&row.rel);
-    let keys = LicenceKeys {
-        content_id: None,
-        title_id: row.title_id.as_deref(),
-        stem: stem_of(name_of(&row.rel)),
-    };
-    let mut out: Vec<String> = fs::read_dir(join(&source.path, dir))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| licence_matches(n, &keys))
-        .map(|n| format!("{dir}/{n}"))
-        .collect();
-    out.sort();
-    out
-}
-
 fn rows_of(db: &LibraryDb) -> Result<Vec<Row>, LibraryDbError> {
     let mut stmt = db.conn.prepare(
         "SELECT id, root_id, system_id, title, rel_path, kind, title_id, missing_since IS NOT NULL
@@ -649,6 +662,14 @@ fn rows_of(db: &LibraryDb) -> Result<Vec<Row>, LibraryDbError> {
     Ok(rows)
 }
 
+/// Whether a folder has the name of the game in it, with or without its
+/// tags (`Aurora/Aurora (USA) (Rev 1).sfc`). A letter folder (`A/`) or a
+/// genre is not the game's own.
+fn same_title(folder: &str, stem: &str) -> bool {
+    let (a, b) = (parse_name(folder, false).key, parse_name(stem, false).key);
+    name_key(folder) == name_key(stem) || (!a.is_empty() && a == b)
+}
+
 /// The folder that moves with `row`: its own when the game is a folder,
 /// the one it sits in when that is a game folder (it has the fixed
 /// folders, or its name and no other game: `alone`); `None` for a loose
@@ -662,11 +683,9 @@ fn unit_folder(source: &Place, row: &Row, alone: &dyn Fn(&str) -> bool) -> Optio
     }
     let folder = parent_of(&row.rel);
     let own = || {
-        let (name, stem) = (
-            name_key(name_of(folder)),
-            name_key(stem_of(name_of(&row.rel))),
-        );
-        rest.matches('/').count() == 1 && stem.starts_with(&name) && alone(folder)
+        rest.matches('/').count() == 1
+            && same_title(name_of(folder), stem_of(name_of(&row.rel)))
+            && alone(folder)
     };
     (rest.contains('/') && (row.kind == GameKind::Folder || own())).then(|| folder.to_string())
 }
@@ -705,6 +724,7 @@ pub fn plan_move(
         dest_fat32: file_system_is_fat32(&to_path),
         index: DirIndex::new(),
         folders: HashMap::new(),
+        key_files: HashMap::new(),
         out: MovePreview::default(),
         refused: Vec::new(),
     };
@@ -784,18 +804,27 @@ fn plan_leg(
         }
     }
     let alone = |folder: &str| inside.get(folder) == Some(&1);
-    let mut folders: Vec<String> = games
+    let folders: HashSet<String> = games
         .iter()
         .filter_map(|&(_, i)| unit_folder(&source, &rows[i], &alone))
         .collect();
-    folders.sort();
-    folders.dedup();
-    let all = folders.clone();
-    folders.retain(|f| !all.iter().any(|o| o != f && is_inside(f, o)));
+    // The games of each folder that moves, asked for or not, and the asked
+    // ones with their place in the request.
+    let mut members_of: HashMap<&str, Vec<usize>> = HashMap::new();
+    for &i in &here {
+        if let Some(folder) = folder_of(&folders, &rows[i].rel) {
+            members_of.entry(folder).or_default().push(i);
+        }
+    }
+    let mut asked_in: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
+    for &(order, i) in games {
+        if let Some(folder) = folder_of(&folders, &rows[i].rel) {
+            asked_in.entry(folder).or_default().push((order, i));
+        }
+    }
 
     let asked: HashSet<usize> = games.iter().map(|(_, i)| *i).collect();
-    let moving =
-        |i: usize| asked.contains(&i) || folders.iter().any(|f| is_inside(&rows[i].rel, f));
+    let moving = |i: usize| asked.contains(&i) || folder_of(&folders, &rows[i].rel).is_some();
     let mut near: HashMap<NearKey, Vec<usize>> = HashMap::new();
     for &i in here.iter().filter(|&&i| !moving(i)) {
         near.entry(near_key(&rows[i])).or_default().push(i);
@@ -820,22 +849,18 @@ fn plan_leg(
         carried.extend(planner.files(&rows[i].id)?.into_iter().map(|f| f.0));
     }
     let mut bytes: u64 = 0;
-    for &(_, i) in games {
+    for &(order, i) in games {
         let row = &rows[i];
-        let folder = folders.iter().find(|f| is_inside(&row.rel, f));
+        let folder = folder_of(&folders, &row.rel);
         let (item, members, unit) = match folder {
             Some(folder) => {
                 if !done.insert(folder) {
                     continue;
                 }
-                let members: Vec<usize> = here
-                    .iter()
-                    .copied()
-                    .filter(|&i| is_inside(&rows[i].rel, folder))
-                    .collect();
+                let members = members_of.remove(folder).unwrap_or_default();
                 let inside: Vec<&Row> = members.iter().map(|&i| &rows[i]).collect();
                 let item = planner.folder_item(&source, folder, &inside, across)?;
-                (item, members, folder.clone())
+                (item, members, folder.to_string())
             }
             None => {
                 let neighbours: Vec<&Row> = near
@@ -859,10 +884,9 @@ fn plan_leg(
             Ok(item) => item,
             Err(why) => {
                 // Every asked game of the folder stays for the same reason.
-                for &(order, j) in games {
-                    if i == j || folder.is_some_and(|f| is_inside(&rows[j].rel, f)) {
-                        planner.refuse(order, &rows[j], why.clone());
-                    }
+                let stay = folder.and_then(|f| asked_in.remove(f));
+                for (order, j) in stay.unwrap_or_else(|| vec![(order, i)]) {
+                    planner.refuse(order, &rows[j], why.clone());
                 }
                 continue;
             }
@@ -910,6 +934,77 @@ fn plan_leg(
         planner.out.legs.push(leg);
     }
     Ok(if across { bytes } else { 0 })
+}
+
+/// Location `id` is connected at `recorded`, the folder a plan or a
+/// journal names: at any other place, or with another disk mounted there,
+/// what it says to do would be done to the wrong files (S20). A location
+/// the library no longer has is not checked.
+pub fn check_place(
+    db: &LibraryDb,
+    r: &dyn VolumeResolver,
+    id: &str,
+    recorded: &Path,
+) -> Result<(), LibraryDbError> {
+    let root = match db.resolve_root(id, r) {
+        Ok(root) => root,
+        Err(LibraryDbError::NotFound) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let label = location_label(&root);
+    let (RootState::Online, Some(now)) = (root.state, root.path) else {
+        return Err(LibraryDbError::LocationOffline { label });
+    };
+    let same = now == recorded
+        || matches!((now.canonicalize(), recorded.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if same {
+        return Ok(());
+    }
+    Err(LibraryDbError::LocationMoved { label, path: now })
+}
+
+/// [`check_place`] for the locations job `job` wrote in or took from,
+/// before it is resumed or undone. A job of no location is not checked.
+pub fn check_job_places(
+    db: &LibraryDb,
+    r: &dyn VolumeResolver,
+    job: &crate::write::JobSummary,
+) -> Result<(), LibraryDbError> {
+    if let Some(tag) = &job.location {
+        check_place(db, r, &tag.root_id, &job.root)?;
+    }
+    let Some(row) = db.import_by_job(&job.job)? else {
+        return Ok(());
+    };
+    if let (None, Some(to)) = (&job.location, &row.root_id) {
+        check_place(db, r, to, &job.root)?;
+    }
+    if let (Some(from), Some(path)) = (&row.from_root, &job.source_root) {
+        check_place(db, r, from, path)?;
+    }
+    Ok(())
+}
+
+/// [`check_place`] for both ends of `leg`, right before its first file
+/// moves: the plan may be from before a disk was swapped.
+pub fn check_leg_places(
+    db: &LibraryDb,
+    r: &dyn VolumeResolver,
+    leg: &MoveLeg,
+) -> Result<(), LibraryDbError> {
+    for (id, path) in [
+        (&leg.from, &leg.plan.source_root),
+        (&leg.to, &leg.plan.target_root),
+    ] {
+        check_place(db, r, id, path)?;
+        let root = db.resolve_root(id, r)?;
+        if !location_writable(&root) {
+            return Err(LibraryDbError::LocationReadOnly {
+                label: location_label(&root),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Where a game that was moving is now.
@@ -1115,6 +1210,15 @@ impl LibraryDb {
         )? as usize)
     }
 
+    /// Another game than `game` has its row at `rel` of `root`.
+    fn has_other_game(&self, root: &str, rel: &str, game: &str) -> Result<bool, LibraryDbError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM games WHERE root_id = ?1 AND rel_path = ?2 AND id <> ?3)",
+            [root, rel, game],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The games of moves nobody settled yet, oldest move first; a move a
     /// live process is applying is its own to settle.
     fn unsettled(&self) -> Result<Vec<Pending>, LibraryDbError> {
@@ -1230,22 +1334,79 @@ impl LibraryDb {
                 (to.clone(), size, mtime)
             })
         })?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// What follows once from every game that changed location: the pairs
+    /// of a demo and its full game, and the totals of `roots`.
+    fn recount(&mut self, roots: &HashSet<&str>) -> Result<(), LibraryDbError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         // A demo and its full game are only paired in one location.
         tx.execute(
-            "UPDATE games SET demo_of = NULL WHERE demo_of IS NOT NULL AND (id = ?1 OR demo_of = ?1)
+            "UPDATE games SET demo_of = NULL WHERE demo_of IS NOT NULL
                AND root_id <> (SELECT f.root_id FROM games f WHERE f.id = games.demo_of)",
-            [game],
+            [],
         )?;
-        for root in [&from.root, &to.root] {
+        for root in roots {
             super::snapshot::recount(&tx, root)?;
         }
         tx.commit()?;
         Ok(())
     }
+
+    /// Moves whose journal was undone and whose row does not say so (a
+    /// crash, or an undo of several journals that stopped halfway) are
+    /// undone, and their games are to be settled.
+    fn note_undone_moves(&mut self, data_dir: &Path, now: i64) -> Result<(), LibraryDbError> {
+        let undone = crate::write::undone_jobs(data_dir);
+        if undone.is_empty() {
+            return Ok(());
+        }
+        let jobs: Vec<String> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT job_id FROM imports
+                 WHERE from_root IS NOT NULL AND job_id IS NOT NULL AND status <> 'undone'",
+            )?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for job in jobs.iter().filter(|j| undone.contains(*j)) {
+            self.mark_undone(job, now)?;
+        }
+        Ok(())
+    }
+
+    /// The files of the move that job `job` is may be anywhere now (its
+    /// undo stopped halfway): the next [`settle_moved_games`] looks.
+    pub fn unsettle_move(&mut self, job: &str) -> Result<(), LibraryDbError> {
+        self.conn.execute(
+            "UPDATE imports SET settled = 0 WHERE job_id = ?1 AND from_root IS NOT NULL",
+            [job],
+        )?;
+        Ok(())
+    }
 }
 
+/// What the user or a source said about a game, one row per thing, keyed
+/// by the game: what a second row of the same game leaves to the first.
+const KEPT_WITH_A_GAME: [&str; 9] = [
+    "game_tags",
+    "collection_members",
+    "game_play",
+    "game_fields",
+    "game_ext_ids",
+    "game_variants",
+    "game_sheet_state",
+    "game_achievements",
+    "art_assets",
+];
+
 /// Makes room for a game at `to`: a row first seen after its move began is
-/// the same game, read early by a scan; an older one is a game that is
+/// the same game, read early by a scan, and what was said about it since
+/// stays with the game (its own data wins); an older one is a game that is
 /// missing, which is parked aside and keeps its data (S18).
 fn clear_place(
     tx: &rusqlite::Transaction<'_>,
@@ -1265,6 +1426,16 @@ fn clear_place(
         return Ok(());
     };
     if first_seen >= started_at {
+        for table in KEPT_WITH_A_GAME {
+            tx.execute(
+                &format!("UPDATE OR IGNORE {table} SET game_id = ?1 WHERE game_id = ?2"),
+                [game, &other],
+            )?;
+        }
+        tx.execute(
+            "UPDATE collections SET cover_game_id = ?1 WHERE cover_game_id = ?2",
+            [game, &other],
+        )?;
         tx.execute("DELETE FROM games WHERE id = ?1", [&other])?;
         return Ok(());
     }
@@ -1284,7 +1455,9 @@ fn clear_place(
 /// Makes the library's rows follow the files of every move that ran, was
 /// interrupted, was resumed or was undone (S16, S17). The disks decide,
 /// not the job's report: a game is where its files are; at both places, at
-/// the destination only when its copy is complete, else at the source. With
+/// the destination only when its copy is complete, else at the source. An
+/// undo leaves a file where it is when its old place was taken since: the
+/// game is at the source only when the file there is its own. With
 /// the destination away, a game that is no longer at the source and whose
 /// copy the journal says finished is there; the rest waits. The
 /// caller runs it after a run, a resume and an undo, and before any scan,
@@ -1300,6 +1473,7 @@ pub fn settle_moved_games(
 ) -> Result<Settled, LibraryDbError> {
     use super::import::ImportStatus;
     let mut out = Settled::default();
+    db.note_undone_moves(data_dir, now)?;
     let pending = db.unsettled()?;
     if pending.is_empty() {
         return Ok(out);
@@ -1372,13 +1546,24 @@ pub fn settle_moved_games(
         } else {
             match (at_source, is_there(&join(&to.path, &to.unit))) {
                 (false, false) => continue,
+                (true, false) if p.status == ImportStatus::Undone => {
+                    // The undo found nothing to bring back, and another
+                    // game took the place: it keeps it.
+                    if files_there(db, p, &to, &from)? == 0
+                        && (db.has_other_game(&from.root, &from.rel, &p.game)?
+                            || bytes_at(db, p, &to, &from)? != p.size)
+                    {
+                        continue;
+                    }
+                    false
+                }
                 (true, false) => false,
                 (false, true) => true,
-                (true, true) => {
-                    p.status != ImportStatus::Undone
-                        && done()
-                        && bytes_at(db, p, &from, &to)? == p.size
+                (true, true) if p.status == ImportStatus::Undone => {
+                    let back = files_there(db, p, &to, &from)?;
+                    back == 0 || files_there(db, p, &from, &to)? > back
                 }
+                (true, true) => done() && bytes_at(db, p, &from, &to)? == p.size,
             }
         };
         let (gone, here) = if to_dest { (&from, &to) } else { (&to, &from) };
@@ -1414,6 +1599,13 @@ pub fn settle_moved_games(
         choices.rekey(&old, &new);
         overrides.rekey(&old, &new);
     }
+    // Before the moves are settled: a crash here leaves them to be looked
+    // at again, totals included.
+    let roots: HashSet<&str> = pending
+        .iter()
+        .flat_map(|p| [p.from_root.as_str(), p.to_root.as_str()])
+        .collect();
+    db.recount(&roots)?;
     let imports: HashSet<&str> = pending.iter().map(|p| p.import.as_str()).collect();
     for import in imports {
         if !open.contains(import) {
@@ -1443,8 +1635,36 @@ fn coarser_times(db: &LibraryDb, p: &Pending, to: &Side) -> Result<bool, Library
     Ok(rounded)
 }
 
-/// The bytes of the unit of `p` at the destination, as its plan counted
-/// them: a folder's tree, or every file of a loose game.
+/// How many files of the game of `p` are at `here` with the size and time
+/// the library knows, wherever its rows point; `there` is the other side.
+fn files_there(
+    db: &LibraryDb,
+    p: &Pending,
+    there: &Side,
+    here: &Side,
+) -> Result<usize, LibraryDbError> {
+    let rename = Rename::between(&there.unit, &here.unit);
+    Ok(file_rows(&db.conn, &p.game)?
+        .into_iter()
+        .filter(|row| {
+            let rel = if row.root == here.root {
+                row.rel.clone()
+            } else {
+                rename.apply(&row.rel)
+            };
+            fs::symlink_metadata(join(&here.path, &rel)).is_ok_and(|m| {
+                let at = m.modified().map_or(0, mtime_ns);
+                m.file_type().is_file()
+                    && i64::try_from(m.len()).ok() == Some(row.size)
+                    && (crate::write::same_mtime(at, row.mtime)
+                        || crate::write::same_mtime(row.mtime, at))
+            })
+        })
+        .count())
+}
+
+/// The bytes of the unit of `p` at `to`, as its plan counted them: a
+/// folder's tree, or every file of a loose game.
 fn bytes_at(db: &LibraryDb, p: &Pending, from: &Side, to: &Side) -> Result<u64, LibraryDbError> {
     let unit = join(&to.path, &to.unit);
     if unit.is_dir() {

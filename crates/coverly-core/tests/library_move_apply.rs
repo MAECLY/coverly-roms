@@ -604,3 +604,134 @@ fn a_game_whose_copy_is_not_recorded_waits_for_its_drive() {
     assert_eq!((out.moved.len(), out.waiting), (0, 1));
     assert_eq!(f.row(&night).0, f.id("A"));
 }
+
+/// How many tags the game has.
+fn tags(f: &Fx, id: &str) -> usize {
+    let all = dump(f, id);
+    all.iter().filter(|l| l.starts_with("game_tags")).count()
+}
+
+/// A loose game moved to `B` and settled, then another dump of the same
+/// name at `A`, scanned and tagged.
+fn a_stranger_took_its_place() -> (Fx, String, String) {
+    let mut f = fx(&["A", "B"]);
+    f.put("A", "SNES/Aurora.sfc", &[1; 1000]);
+    f.rescan("A", 10);
+    let aurora = f.game("A", "SNES/Aurora.sfc");
+    dress(&mut f, &aurora);
+    let leg = leg(&f, &[&aurora], "B");
+    f.apply(&leg, 100).unwrap();
+    f.settle(101);
+    f.put("A", "SNES/Aurora.sfc", &[2; 1000]);
+    f.rescan("A", 105);
+    let other = f.game("A", "SNES/Aurora.sfc");
+    assert_ne!(other, aurora);
+    dress_tag(&mut f, &other);
+    (f, aurora, other)
+}
+
+#[test]
+fn undo_with_the_old_place_taken_keeps_both_games() {
+    let (mut f, aurora, other) = a_stranger_took_its_place();
+    f.undo(110);
+    f.settle(111);
+    f.rescan("A", 112);
+    f.rescan("B", 113);
+    check(&f, &aurora, "B", "SNES/Aurora.sfc");
+    check(&f, &other, "A", "SNES/Aurora.sfc");
+    assert_eq!((tags(&f, &aurora), tags(&f, &other)), (1, 1));
+}
+
+#[test]
+fn undo_that_finds_nothing_leaves_the_game_that_took_its_place() {
+    let (mut f, aurora, other) = a_stranger_took_its_place();
+    std::fs::remove_file(f.root("B").join("SNES/Aurora.sfc")).unwrap();
+    f.undo(110);
+    f.settle(111);
+    f.rescan("A", 112);
+    f.rescan("B", 113);
+    check(&f, &other, "A", "SNES/Aurora.sfc");
+    assert_eq!((tags(&f, &aurora), tags(&f, &other)), (1, 1));
+    assert!(f.row(&aurora).2, "missing, with its tag");
+}
+
+#[test]
+fn an_undo_nobody_recorded_is_noticed() {
+    let mut f = fx(&["A", "B"]);
+    let (_, night) = two_games(&mut f);
+    dress(&mut f, &night);
+    let leg = leg(&f, &[&night], "B");
+    let job = f.apply(&leg, 100).unwrap().job.unwrap();
+    f.settle(101);
+    // The process dies right after the journal is undone.
+    f.undo_job(&job);
+    let out = f.settle(110);
+    assert_eq!((out.moved.len(), out.waiting), (1, 0));
+    f.rescan("A", 111);
+    f.rescan("B", 112);
+    check(&f, &night, "A", "PS/Night.cue");
+    assert_eq!(tags(&f, &night), 1);
+    let row = f.db.recent_imports(1).unwrap().remove(0);
+    assert_eq!(
+        row.status,
+        coverly_core::library::import::ImportStatus::Undone
+    );
+}
+
+/// What was said about a row that a scan made too early is not lost.
+#[test]
+fn an_early_scanned_row_leaves_its_tags_to_the_game() {
+    let mut f = fx(&["A", "B"]);
+    let (_, night) = two_games(&mut f);
+    dress(&mut f, &night);
+    let leg = leg(&f, &[&night], "B");
+    f.apply(&leg, 100).unwrap();
+    f.rescan("A", 150);
+    f.rescan("B", 151);
+    let early = f.game("B", "PS/Night.cue");
+    assert_ne!(early, night);
+    dress_tag(&mut f, &early);
+    f.settle(160);
+    check(&f, &night, "B", "PS/Night.cue");
+    assert_eq!(tags(&f, &night), 2);
+}
+
+#[test]
+fn a_parked_game_is_no_problem_of_its_location() {
+    let mut f = fx(&["A", "B"]);
+    f.put("A", "SNES/Aurora.sfc", &[1; 1000]);
+    let old = f.put("B", "SNES/Aurora.sfc", &[2; 900]);
+    f.rescan("A", 10);
+    f.rescan("B", 11);
+    std::fs::remove_file(old).unwrap();
+    f.rescan("B", 12);
+    let aurora = f.game("A", "SNES/Aurora.sfc");
+    let leg = leg(&f, &[&aurora], "B");
+    f.apply(&leg, 100).unwrap();
+    f.settle(101);
+    f.rescan("B", 102);
+    let problems = f.db.location_problems(&f.id("B")).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+/// Totals follow every settled game, counted once at the end.
+#[test]
+fn totals_follow_the_games() {
+    let mut f = fx(&["A", "B"]);
+    let (three, night) = two_games(&mut f);
+    let leg = leg(&f, &[&three, &night], "B");
+    f.apply(&leg, 100).unwrap();
+    f.settle(101);
+    let games = |f: &Fx| -> Vec<i64> {
+        let mut st =
+            f.db.conn()
+                .prepare("SELECT games FROM roots ORDER BY position")
+                .unwrap();
+        let rows = st.query_map([], |r| r.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    assert_eq!(games(&f), [0, 2]);
+    f.undo(110);
+    f.settle(111);
+    assert_eq!(games(&f), [2, 0]);
+}

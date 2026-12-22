@@ -996,6 +996,7 @@ fn resume(
             source.display()
         )));
     }
+    crate::library::check_resumed_places(args.library_dir.as_deref(), env.data_dir, job)?;
     // A library import goes back to `applying` and is recorded when the
     // resume ends, as the app does (library A.2).
     let recorder = match plan.import.as_ref() {

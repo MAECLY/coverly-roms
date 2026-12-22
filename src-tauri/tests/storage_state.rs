@@ -642,3 +642,117 @@ fn two_locations_of_one_disk_give_one_notice() {
     let volume = view.storage.notices[0].volume_id.clone();
     assert_eq!(st.dismiss_disk_notice(&volume).unwrap().storage.notices, []);
 }
+
+/// Puts another disk at the path of `disk`, with a folder of the same name.
+fn swap(f: &Fx, disk: &str) {
+    f.resolver.unmount(&f.base.join(disk));
+    f.resolver.mount(&f.base.join(disk), "uuid:OTHER");
+}
+
+fn moved(f: &Fx, st: &Arc<AppState>, titles: &[&str], to: &str) -> OrganizeJobView {
+    let games: Vec<String> = titles.iter().map(|t| game(st, t).0).collect();
+    let preview = st.plan_move(&games, &f.id(st, to)).unwrap();
+    let rec = Arc::new(Recorder::default());
+    st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
+    rec.end()
+}
+
+/// What was planned for a disk is not written to the one that took its
+/// place, whether the app noticed the change or not.
+#[test]
+fn a_disk_swapped_after_the_preview_takes_nothing() {
+    for noticed in [false, true] {
+        let (f, st) = three();
+        let c = f.id(&st, "C");
+        let games = [game(&st, "Alpha").0, game(&st, "Gamma").0];
+        let preview = st.plan_move(&games, &c).unwrap();
+        swap(&f, "C");
+        let rec = Arc::new(Recorder::default());
+        if noticed {
+            st.location_gone(&c);
+            let err = st.apply_move(preview.plan_id, None, rec).unwrap_err();
+            assert_eq!(err, IpcError::NoPlan);
+        } else {
+            let started = st.apply_move(preview.plan_id, None, rec.clone());
+            if started.is_ok() {
+                let end = rec.end();
+                assert_ne!(end.state, OrganizeJobState::Done);
+                assert_eq!(end.report.map_or(0, |r| r.moved), 0);
+            }
+        }
+        assert!(at(&f, "A", "Alpha") && at(&f, "B", "Gamma"));
+        assert!(!f.root("C").join("GBA").exists(), "nothing was written");
+    }
+}
+
+/// The disk of the second leg is swapped while the first one runs.
+#[test]
+fn a_disk_swapped_between_two_legs_keeps_its_games() {
+    let (f, st) = three();
+    let c = f.id(&st, "C");
+    let games = [game(&st, "Alpha").0, game(&st, "Gamma").0];
+    let preview = st.plan_move(&games, &c).unwrap();
+    let (resolver, b) = (f.resolver.clone(), f.base.join("B"));
+    let rec = Recorder::with(&st, move |_| {
+        resolver.unmount(&b);
+        resolver.mount(&b, "uuid:OTHER");
+    });
+    st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
+    let report = rec.end().report.unwrap();
+    assert_eq!(report.moved, 1);
+    let last = preview.legs[1].games[0].item;
+    let status = &report.items.iter().find(|i| i.item == last).unwrap().status;
+    assert!(
+        matches!(
+            status,
+            ItemStatus::Failed {
+                kind: ItemErrorKind::VolumeGone,
+                ..
+            }
+        ),
+        "{status:?}"
+    );
+    assert!(at(&f, "C", "Alpha") && at(&f, "B", "Gamma"));
+}
+
+/// Undoing a job with the ones after it looks at every disk first.
+#[test]
+fn undo_with_later_jobs_checks_every_disk_first() {
+    let (f, st) = three();
+    let first = moved(&f, &st, &["Alpha"], "B").job.unwrap();
+    moved(&f, &st, &["Alpha"], "C");
+    swap(&f, "C");
+    let told = st.organize_undo(&first, false);
+    assert!(matches!(told, Err(IpcError::LaterJobs(_))), "{told:?}");
+    let refused = st.organize_undo(&first, true);
+    assert!(
+        matches!(refused, Err(IpcError::LocationOffline { .. })),
+        "{refused:?}"
+    );
+    assert!(at(&f, "C", "Alpha") && !at(&f, "A", "Alpha"));
+    assert!(st.job_history().unwrap().iter().all(|j| !j.undone));
+}
+
+/// One journal of a group cannot be undone: the ones before it were, and
+/// the library says so.
+#[cfg(unix)]
+#[test]
+fn an_undo_that_stops_halfway_keeps_what_it_did() {
+    use std::os::unix::fs::PermissionsExt;
+    let (f, st) = three();
+    let end = moved(&f, &st, &["Alpha", "Gamma"], "C");
+    // Alpha's leg was the first and is undone last.
+    let gba = f.root("A").join("GBA");
+    let mode = |m| fs::set_permissions(&gba, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let stopped = st.organize_undo(&end.job.unwrap(), false);
+    mode(0o755);
+    assert!(stopped.is_err(), "{stopped:?}");
+    let back = [at(&f, "A", "Alpha"), at(&f, "B", "Gamma")];
+    assert_eq!(back, [false, true]);
+    // Every row is where its file is.
+    for (title, home, back) in [("Alpha", "A", back[0]), ("Gamma", "B", back[1])] {
+        let there = if back { home } else { "C" };
+        assert_eq!(game(&st, title).1, f.id(&st, there), "{title}");
+    }
+}

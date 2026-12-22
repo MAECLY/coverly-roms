@@ -562,6 +562,7 @@ fn apply_library(
     let mut jobs = Vec::new();
     let mut paused = None;
     for (root_id, part) in &split {
+        whole.check_place(root_id, &part.root)?;
         let env = DedupeApplyEnv {
             tag: JournalTag {
                 group: group.clone(),
@@ -622,6 +623,7 @@ fn resume(
         }
         _ => {}
     }
+    crate::library::check_resumed_places(args.library_dir.as_deref(), &dirs.data, job)?;
     let tty = io::stderr().is_terminal();
     let progress = move |done: usize, total: usize| {
         if tty {
@@ -828,6 +830,9 @@ fn report_text(why: &ReportWhy) -> String {
         ReportWhy::ChdMetadataDiffers => "report only: same CHD data, other metadata".into(),
         ReportWhy::TitleId => "report only: same title id, contents not compared".into(),
         ReportWhy::FolderGame => "report only: game folders are never set aside".into(),
+        ReportWhy::SameFile => {
+            "report only: one file seen through two locations, there is no other copy".into()
+        }
         ReportWhy::HasChildren => {
             "report only: has updates or DLC in its folder, never removed".into()
         }
@@ -1145,6 +1150,7 @@ fn render_table(plan: &DedupePlan, db: &SystemDb, dry_run: bool) -> String {
 fn skip_text(reason: &DedupeSkip) -> String {
     match reason {
         DedupeSkip::KeeperChanged => "the copy that stays changed since the plan".into(),
+        DedupeSkip::SameFile => "it is the copy that stays, seen through another location".into(),
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),
         DedupeSkip::DestinationLimit { why } => match why {

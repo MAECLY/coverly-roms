@@ -422,6 +422,10 @@ impl From<coverly_core::library::LibraryDbError> for IpcError {
             },
             L::LocationOffline { label } => IpcError::LocationOffline { volume: label },
             L::LocationMatches { id, label } => IpcError::LocationMatches { id, label },
+            L::LocationMoved { label, path } => IpcError::LocationMoved {
+                volume: label,
+                path: path.display().to_string(),
+            },
             L::LocationReadOnly { label } => IpcError::LocationReadOnly { label },
             L::LocationBusy { label } => IpcError::LocationBusy { label },
             L::DiskHasLocation { id, label, path } => IpcError::DiskHasLocation {

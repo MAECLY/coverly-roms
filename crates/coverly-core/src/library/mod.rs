@@ -138,6 +138,13 @@ pub enum LibraryDbError {
     /// a cleanup or a write is refused (A.2 D36).
     #[error("{label} is not connected")]
     LocationOffline { label: String },
+    /// A location connected at another path than the plan or the journal
+    /// names (storage spec S20).
+    #[error("{label} is now at {}", .path.display())]
+    LocationMoved {
+        label: String,
+        path: std::path::PathBuf,
+    },
     /// A location whose folder takes no files (storage spec S12).
     #[error("{label} cannot be written to")]
     LocationReadOnly { label: String },

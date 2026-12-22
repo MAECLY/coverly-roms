@@ -39,7 +39,7 @@ pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
-pub(crate) use transfer::{is_junk_name, mtime_ns};
+pub(crate) use transfer::{is_junk_name, mtime_ns, same_entry};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_organize::file_matches_fp;
 pub(crate) use undo_organize::same_mtime;
@@ -2286,6 +2286,14 @@ pub fn undo_jobs_in_order_with(
     jobs: &[String],
     trash: &dyn trash::TrashBackend,
 ) -> Result<Vec<UndoReport>, WriteError> {
+    match undo_jobs_until_error(data_dir, jobs, trash) {
+        (reports, None) => Ok(reports),
+        (_, Some(e)) => Err(e),
+    }
+}
+
+/// `jobs` newest first, each known and not undone yet.
+fn undo_order<'j>(data_dir: &Path, jobs: &'j [String]) -> Result<Vec<&'j str>, WriteError> {
     let mut ids: Vec<&str> = jobs.iter().map(String::as_str).collect();
     ids.sort_unstable_by(|a, b| b.cmp(a));
     ids.dedup();
@@ -2296,8 +2304,37 @@ pub fn undo_jobs_in_order_with(
     {
         return Err(WriteError::NothingToUndo);
     }
-    ids.into_iter()
-        .map(|id| undo_job_with(data_dir, id, trash))
+    Ok(ids)
+}
+
+/// [`undo_jobs_in_order_with`], telling what was undone before a failure:
+/// those journals are done with, and the caller has to say so.
+pub fn undo_jobs_until_error(
+    data_dir: &Path,
+    jobs: &[String],
+    trash: &dyn trash::TrashBackend,
+) -> (Vec<UndoReport>, Option<WriteError>) {
+    let ids = match undo_order(data_dir, jobs) {
+        Ok(ids) => ids,
+        Err(e) => return (Vec::new(), Some(e)),
+    };
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        match undo_job_with(data_dir, id, trash) {
+            Ok(report) => out.push(report),
+            Err(e) => return (out, Some(e)),
+        }
+    }
+    (out, None)
+}
+
+/// The jobs whose journal was undone; none when the folder cannot be read.
+pub fn undone_jobs(data_dir: &Path) -> std::collections::HashSet<String> {
+    journals(data_dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|j| j.undone)
+        .map(|j| j.job)
         .collect()
 }
 

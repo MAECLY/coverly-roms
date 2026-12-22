@@ -334,6 +334,8 @@ export function reportWhyText(t: Translate, why: ReportWhyView): string {
       return t('dedupe.report.folderGame');
     case 'has-children':
       return t('dedupe.report.hasChildren');
+    case 'same-file':
+      return t('dedupe.report.sameFile');
   }
 }
 

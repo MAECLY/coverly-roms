@@ -164,6 +164,7 @@ export const REPORT_WHY_KINDS = [
   'title-id',
   'folder-game',
   'has-children',
+  'same-file',
 ] as const;
 
 export type ReportWhyView =
@@ -183,7 +184,9 @@ export type ReportWhyView =
   /** A folder game (D28): reported, never set aside. */
   | { kind: 'folder-game' }
   /** A game whose folder holds updates, DLC or saves (game folders D9): never removed. */
-  | { kind: 'has-children' };
+  | { kind: 'has-children' }
+  /** One file seen through two locations (a share mounted twice). */
+  | { kind: 'same-file' };
 
 export type SaveKeyView = 'stem' | 'serial' | 'set';
 
@@ -419,6 +422,7 @@ export const DEDUPE_SKIP_KINDS = [
   'excluded',
   'cancelled',
   'taken',
+  'same-file',
 ] as const;
 
 /** Why an extra copy stayed where it was. */
@@ -434,7 +438,9 @@ export type DedupeSkipView =
   | { kind: 'excluded' }
   | { kind: 'cancelled' }
   /** A file of the set already sits in the quarantine under that name. */
-  | { kind: 'taken' };
+  | { kind: 'taken' }
+  /** It is the copy that stays, seen through another location. */
+  | { kind: 'same-file' };
 
 export type DedupeItemStatusView =
   /** `to`: where its primary file landed in the quarantine. */

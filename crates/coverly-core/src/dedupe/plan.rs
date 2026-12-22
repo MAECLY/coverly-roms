@@ -40,6 +40,7 @@ use super::keys::{
     FileBytes, FormatKey, KeyCtx, KeyedUnit, VersionKey,
 };
 use super::locations::PlanLocation;
+use super::same_file::{same_by_metadata, unnamed_volume};
 use super::saves::{conflict, off_card, OffCard, SaveIndex, SaveInfo};
 use super::source::{CacheDats, DatHit, DatLookup, DiscProbe, EntryListing};
 use super::units::{units_from_scan, Exclusion, Unit, UnitKind, UnitOptions};
@@ -235,6 +236,8 @@ struct Place {
     profile: Profile,
     saves: SaveIndex,
     volume: Option<String>,
+    /// The system gives its volume no lasting identity (a network share).
+    unnamed: bool,
 }
 
 impl Place {
@@ -249,6 +252,7 @@ impl Place {
             profile: profile.clone(),
             saves: SaveIndex::new(&profile.id, &scan.root),
             volume: crate::volumes::volume_uuid(&scan.root),
+            unnamed: unnamed_volume(&scan.root),
         }
     }
 }
@@ -682,6 +686,7 @@ pub fn group_units(
             system_dirs: Vec::new(),
             profile: env.profile.clone(),
             volume: None,
+            unnamed: false,
         }],
         place_of,
         stem_index: stem_index(&units),
@@ -973,6 +978,13 @@ impl Base {
         }
     }
 
+    /// Units `a` and `b`, of two locations, are one file on the disk.
+    fn is_one_file(&self, a: usize, b: usize) -> bool {
+        let unnamed = self.place(a).unnamed || self.place(b).unnamed;
+        self.place_of[a] != self.place_of[b]
+            && same_by_metadata(&self.units[a].primary, &self.units[b].primary, unnamed)
+    }
+
     fn place(&self, unit: usize) -> &Place {
         &self.places[self.place_of[unit]]
     }
@@ -1142,6 +1154,16 @@ impl Base {
         {
             action = GroupAction::ReportOnly {
                 why: ReportWhy::HasChildren,
+            };
+        }
+        if action == GroupAction::Act
+            && raw
+                .members
+                .iter()
+                .any(|(u, _)| self.is_one_file(*u, keeper_unit))
+        {
+            action = GroupAction::ReportOnly {
+                why: ReportWhy::SameFile,
             };
         }
         if action == GroupAction::Act && lock(&self.skipped).contains(&id) {

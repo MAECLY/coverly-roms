@@ -14,7 +14,8 @@ use coverly_core::dedupe::{
     GroupAction,
 };
 use coverly_core::jobs::ItemErrorKind;
-use coverly_core::library::{location_names, RootState};
+use coverly_core::library::moves::check_place;
+use coverly_core::library::{location_names, LibraryDbError, RootState};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::profiles::Profile;
 use coverly_core::write::{new_group_id, JournalTag, LocationTag};
@@ -75,6 +76,12 @@ pub(crate) struct PartEnd {
 }
 
 impl PartEnd {
+    /// The location of `part` is where the plan saw it.
+    fn check(&self, part: &DedupePlan) -> Result<(), LibraryDbError> {
+        let db = self.lib.open()?;
+        check_place(&db, &*self.lib.resolver, &self.root_id, &part.root)
+    }
+
     pub fn finish(&self, plan: &DedupePlan, report: &DedupeReport) {
         let done = self.lib.open().and_then(|mut db| {
             rescan_root(
@@ -169,6 +176,19 @@ impl Run {
                 &[part.root.clone(), part.quarantine.clone()],
                 env.volume_lost,
             );
+            // The disk as it is now: another one may be mounted where the
+            // plan saw this location.
+            if let Err(e) = end.check(part) {
+                log::warn!("duplicates of {}: {e}", part.root.display());
+                let status = DedupeItemStatus::Failed {
+                    kind: ItemErrorKind::VolumeGone,
+                    detail: e.to_string(),
+                };
+                not_done(&mut out, part, &status);
+                base += extras(part).len();
+                ran = true;
+                continue;
+            }
             let progress = |done: usize, _: usize| (env.progress)(base + done, total);
             let outcome = apply_dedupe(
                 part,
@@ -293,7 +313,11 @@ impl AppState {
         }
         let guard = self.organize_guard()?;
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
-        let (_, library) = self.require_library_db()?;
+        let (db, library) = self.require_library_db()?;
+        for (id, part) in &split {
+            check_place(&db, &*self.resolver(), id, &part.root)?;
+        }
+        drop(db);
         let layout = self.library_layout(&library)?;
         let lib = self.library_handle();
         let group = (split.len() > 1).then(new_group_id);

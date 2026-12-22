@@ -364,3 +364,48 @@ fn audit_export_lists_every_connected_location() {
     assert_eq!(v["locations"].as_array().unwrap().len(), 2);
     assert_eq!(v["not_included"][0], "B");
 }
+
+/// Another disk is mounted where «B» was: its files are not the ones of the
+/// plan.
+#[test]
+fn a_disk_swapped_after_the_plan_loses_nothing() {
+    for noticed in [false, true] {
+        let (f, st) = library();
+        let view = plan(&st);
+        f.resolver.unmount(&f.base.join("B"));
+        f.resolver.mount(&f.base.join("B"), "uuid:OTHER");
+        if noticed {
+            st.location_gone(&f.id(&st, "B"));
+        }
+        let refused = st.dedupe_apply(view.plan_id, Arc::new(Recorder::default()));
+        assert!(refused.is_err());
+        assert!(f.has("B", "Alpha (USA)") && f.has("B", "Beta (USA) (1)"));
+        assert!(f.has("A", "Alpha (USA) (1)"));
+    }
+}
+
+/// The same, while the copies of «A» are set aside.
+#[test]
+fn a_disk_swapped_between_two_parts_loses_nothing() {
+    let (f, st) = library();
+    let view = plan(&st);
+    let (resolver, b) = (f.resolver.clone(), f.base.join("B"));
+    let hook: Hook = Box::new(move |_| {
+        resolver.unmount(&b);
+        resolver.mount(&b, "uuid:OTHER");
+    });
+    let (end, _) = apply(&st, view.plan_id, Some(hook));
+    assert!(!f.has("A", "Alpha (USA) (1)"));
+    assert!(f.has("B", "Alpha (USA)") && f.has("B", "Beta (USA) (1)"));
+    let gone = end.report.unwrap().outcomes;
+    let gone = gone.iter().filter(|o| {
+        matches!(
+            o.status,
+            DedupeItemStatus::Failed {
+                kind: ItemErrorKind::VolumeGone,
+                ..
+            }
+        )
+    });
+    assert_eq!(gone.count(), 2);
+}

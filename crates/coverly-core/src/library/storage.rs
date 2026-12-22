@@ -547,7 +547,8 @@ impl LibraryDb {
     }
 
     /// The files of location `id` that the last scan did not find, and the
-    /// ones it found changed since their game's content was last checked.
+    /// ones it found changed since their game's content was last checked. A
+    /// game a move parked aside (S18) has no place there to miss.
     pub fn location_problems(&self, id: &str) -> Result<Problems, LibraryDbError> {
         self.root_exists(id)?;
         let read = |filter: &str, since: &str| -> Result<Vec<ProblemFile>, LibraryDbError> {
@@ -571,7 +572,10 @@ impl LibraryDb {
             Ok(rows)
         };
         Ok(Problems {
-            missing: read("f.missing_since IS NOT NULL", "missing_since")?,
+            missing: read(
+                "f.missing_since IS NOT NULL AND f.rel_path NOT LIKE '.coverly-replaced/%'",
+                "missing_since",
+            )?,
             changed: read(
                 "f.missing_since IS NULL AND f.changed_at IS NOT NULL
                  AND (i.checked_at IS NULL OR f.changed_at > i.checked_at)",

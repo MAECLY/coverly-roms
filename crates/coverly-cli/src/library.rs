@@ -20,7 +20,7 @@ use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::library::import::{
     self, check_source, ImportCounts, ImportMode, ImportRow, ImportStatus,
 };
-use coverly_core::library::moves::{settle_moved_games, Settled};
+use coverly_core::library::moves::{check_job_places, settle_moved_games, Settled};
 use coverly_core::library::snapshot::{self, SyncOutcome};
 use coverly_core::library::{
     location_names, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
@@ -38,6 +38,7 @@ use coverly_core::settings::OrganizeDedupeMode;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
+use coverly_core::write::{list_jobs, JobSummary};
 
 /// Seconds since the Unix epoch.
 pub(crate) fn now_unix() -> i64 {
@@ -271,6 +272,7 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         | LibraryDbError::LocationBusy { .. } => 2,
         LibraryDbError::RootMissing
         | LibraryDbError::RootAmbiguous
+        | LibraryDbError::LocationMoved { .. }
         | LibraryDbError::LocationOffline { .. } => 3,
         _ => 1,
     };
@@ -282,6 +284,14 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         LibraryDbError::LibraryInsideSource => {
             "the library is inside that folder; pick one that does not contain it".to_string()
         }
+        LibraryDbError::LocationOffline { label } => {
+            format!("{} is not connected", table::one_line(label))
+        }
+        LibraryDbError::LocationMoved { label, path } => format!(
+            "{} is connected at {}, not where the job used it; connect it there and try again",
+            table::one_line(label),
+            table::one_line(&path.display().to_string())
+        ),
         LibraryDbError::LocationReadOnly { label } => {
             format!("{label} cannot be written to; no game was moved")
         }
@@ -669,6 +679,12 @@ pub(crate) fn whole_library(flag: Option<&Path>) -> Result<WholeLibrary, Failure
 }
 
 impl WholeLibrary {
+    /// Location `id` is still the disk at `path` the plan looked in.
+    pub(crate) fn check_place(&self, id: &str, path: &Path) -> Result<(), Failure> {
+        coverly_core::library::moves::check_place(&self.db, &OsVolumeResolver, id, path)
+            .map_err(library_failure)
+    }
+
     /// Reads the location `id` again after a job set `aside` files of it,
     /// which are not missing.
     pub(crate) fn rescan(&mut self, id: &str, aside: &[String]) -> Result<(), Failure> {
@@ -1160,6 +1176,66 @@ impl ResumedImport {
                 e.message
             );
         }
+    }
+}
+
+/// Refuses to resume or undo `jobs` unless every location they wrote in or
+/// took from is connected at the folder their journals name (storage spec
+/// S20): another disk mounted there would get the files. Jobs of no
+/// library are not checked.
+pub(crate) fn check_places<'j>(
+    flag: Option<&Path>,
+    data_dir: &Path,
+    jobs: impl IntoIterator<Item = &'j JobSummary>,
+) -> Result<(), Failure> {
+    let of_library = |j: &&JobSummary| {
+        j.location.is_some()
+            || matches!(
+                coverly_core::write::job_import(data_dir, &j.job),
+                Ok(Some(_))
+            )
+    };
+    let jobs: Vec<&JobSummary> = jobs.into_iter().filter(of_library).collect();
+    if jobs.is_empty() {
+        return Ok(());
+    }
+    let Ok(dir) = library_dir(flag) else {
+        return Ok(());
+    };
+    let Some(db) = LibraryDb::open_existing(&dir).map_err(library_failure)? else {
+        return Ok(());
+    };
+    for job in jobs {
+        check_job_places(&db, &OsVolumeResolver, job).map_err(library_failure)?;
+    }
+    Ok(())
+}
+
+/// [`check_places`] for the job a `--resume` names.
+pub(crate) fn check_resumed_places(
+    flag: Option<&Path>,
+    data_dir: &Path,
+    job: &str,
+) -> Result<(), Failure> {
+    let jobs = list_jobs(data_dir).map_err(fail)?;
+    check_places(flag, data_dir, jobs.iter().filter(|j| j.job == job))
+}
+
+/// After an undo that stopped at `job`: when it is a move, the library
+/// looks again for its games, which may be half back.
+pub(crate) fn note_half_undone(flag: Option<&Path>, data_dir: &Path, job: &str) {
+    let Ok(dir) = library_dir(flag) else {
+        return;
+    };
+    let Ok(Some(mut db)) = LibraryDb::open_existing(&dir) else {
+        return;
+    };
+    let noted = db
+        .unsettle_move(job)
+        .map_err(library_failure)
+        .and_then(|()| settle(&mut db, &dir, data_dir));
+    if let Err(e) = noted {
+        eprintln!("note: the library could not record the undo: {}", e.message);
     }
 }
 

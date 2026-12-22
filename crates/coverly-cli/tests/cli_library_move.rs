@@ -116,7 +116,7 @@ fn move_says_what_stays_and_why() {
     // Something else is already at that path.
     t.put("Dos", "GBA/Advance/Advance.gba", b"other");
     let (id, _) = game(&t, "Advance");
-    let before = tree(&t.base.join("Uno"));
+    let before = tree(&t.root("Uno"));
     t.job(&["move", "--game", &id, "--to", &two, "--apply"])
         .assert()
         .code(1)
@@ -308,4 +308,113 @@ fn root_and_library_together_is_usage_error() {
     audit(&t, &[]).arg(t.root("Uno")).assert().code(2);
     common::coverly().arg("dedupe").assert().code(2);
     common::coverly().arg("audit").assert().code(2);
+}
+
+/// Another disk is mounted at the path of `name`: the library knows the
+/// location by a volume that is not there now.
+fn swap(t: &Two, name: &str) {
+    let id = t.id(name);
+    let db = LibraryDb::open_existing(&t.db()).unwrap().unwrap();
+    let changed = db
+        .conn()
+        .execute(
+            "UPDATE roots SET volume_id = 'uuid:00000000-0000-0000-0000-00000000AWAY' WHERE id = ?1",
+            [&id],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+}
+
+#[test]
+fn undo_on_another_disk_is_refused() {
+    let t = stocked();
+    let two = t.id("Dos");
+    let (id, _) = game(&t, "Advance");
+    let out = t
+        .job(&["move", "--game", &id, "--to", &two, "--apply"])
+        .output()
+        .unwrap();
+    let job = job_in(&out.stdout);
+    swap(&t, "Dos");
+    let before = tree(&t.root("Uno"));
+    let there = tree(&t.root("Dos"));
+    let mut last = common::coverly();
+    last.args(["undo", "--library-dir"])
+        .arg(t.db())
+        .arg("--data-dir")
+        .arg(t.data());
+    for mut cmd in [t.undo(&job), last] {
+        cmd.assert().code(3).stderr(contains("not connected"));
+        assert_eq!(tree(&t.root("Uno")), before);
+        assert_eq!(tree(&t.root("Dos")), there);
+    }
+    let jobs = fs::read_dir(t.data().join("jobs")).unwrap();
+    let undone = jobs
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains(".undone."));
+    assert_eq!(undone.count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn resume_on_another_disk_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = stocked();
+    let two = t.id("Dos");
+    let (id, _) = game(&t, "Advance");
+    let gba = t.root("Dos").join("GBA");
+    let mode = |m| fs::set_permissions(&gba, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let out = t
+        .job(&["move", "--game", &id, "--to", &two, "--apply"])
+        .output()
+        .unwrap();
+    mode(0o755);
+    let said = String::from_utf8_lossy(&out.stderr);
+    let job = said.split("--resume ").nth(1).unwrap();
+    let job = job.split('`').next().unwrap().to_string();
+    swap(&t, "Dos");
+    let (a, b) = (tree(&t.root("Uno")), tree(&t.root("Dos")));
+    t.job(&["move", "--resume", &job]).assert().code(3);
+    // The same job through the command that made its journal.
+    let mut organize = common::coverly();
+    organize
+        .args(["organize", "--resume", &job, "--library-dir"])
+        .arg(t.db())
+        .arg("--data-dir")
+        .arg(t.data())
+        .arg(t.root("Uno"))
+        .assert()
+        .code(3);
+    assert_eq!((tree(&t.root("Uno")), tree(&t.root("Dos"))), (a, b));
+}
+
+#[test]
+fn dedupe_resume_on_another_disk_is_refused() {
+    let t = shared_game();
+    let out = dedupe(&t, &["--apply"]).output().unwrap();
+    let job = job_in(&out.stdout);
+    swap(&t, "Dos");
+    let before = tree(&t.root("Dos"));
+    dedupe(&t, &["--resume", &job]).assert().code(3);
+    t.undo(&job).assert().code(3);
+    assert_eq!(tree(&t.root("Dos")), before);
+}
+
+/// One folder added under two names is not two copies of its games.
+#[cfg(unix)]
+#[test]
+fn one_folder_under_two_names_keeps_its_games() {
+    let t = Two::new();
+    fs::remove_dir(t.root("Dos")).unwrap();
+    std::os::unix::fs::symlink(t.root("Uno"), t.root("Dos")).unwrap();
+    t.put("Uno", "GBA/Wario/Wario.gba", &fx::gba_tagged(1));
+    t.scan();
+    let before = tree(&t.root("Uno"));
+    dedupe(&t, &[])
+        .assert()
+        .success()
+        .stdout(contains("one file seen through two locations"));
+    dedupe(&t, &["--apply"]).assert().success();
+    assert_eq!(tree(&t.root("Uno")), before);
 }

@@ -430,3 +430,23 @@ fn planning_writes_nothing() {
     assert_eq!(tree(&f.base.join("B")), []);
     assert_eq!(std::fs::read_dir(f.base.join("data")).unwrap().count(), 0);
 }
+
+/// A letter folder with one game left in it is not that game's folder.
+#[test]
+fn a_letter_folder_is_not_the_games_own() {
+    let mut f = fx(&["A", "B"]);
+    f.put("A", "SNES/A/Aurora.sfc", b"aurora");
+    f.put("B", "SNES/A/Apple.sfc", b"apple");
+    // Its own folder, with and without the tags of the name.
+    f.put("A", "SNES/Night/Night (USA) (Rev 1).sfc", b"night");
+    f.rescan("A", 1);
+    f.rescan("B", 2);
+    let (aurora, night) = (
+        f.game("A", "SNES/A/Aurora.sfc"),
+        f.game("A", "SNES/Night/Night (USA) (Rev 1).sfc"),
+    );
+    let p = f.plan(&[&aurora, &night], "B").unwrap();
+    assert_eq!(p.refused, []);
+    let units: Vec<&str> = p.legs[0].games.iter().map(|g| g.unit_to.as_str()).collect();
+    assert_eq!(units, ["SNES/A/Aurora.sfc", "SNES/Night"]);
+}

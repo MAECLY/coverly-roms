@@ -11,8 +11,8 @@ use clap::Args;
 use coverly_core::paths::AppDirs;
 use coverly_core::write::trash::process_trash;
 use coverly_core::write::{
-    job_archive_steps, later_jobs, list_jobs, undo_jobs_in_order_with, undo_last_with, ArchiveStep,
-    JobKind, JobSummary, UndoReport,
+    job_archive_steps, later_jobs, list_jobs, undo_jobs_until_error, ArchiveStep, JobKind,
+    JobSummary, UndoReport, WriteError,
 };
 
 use crate::{print_stdout, table, Failure};
@@ -56,7 +56,7 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
     }
     let jobs = list_jobs(&dirs.data).map_err(fail)?;
     let trash = process_trash();
-    let reports = match &args.job {
+    let ids = match &args.job {
         Some(id) => {
             // Undoing a job under newer ones that wrote below its folder
             // or moved its files on would orphan their work: refuse, or
@@ -76,26 +76,31 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             }
             let mut ids: Vec<String> = later.into_iter().map(|j| j.job).collect();
             ids.push(id.clone());
-            let trashed = trashed_archives(&dirs.data, &ids);
-            let reports = undo_jobs_in_order_with(&dirs.data, &ids, &*trash).map_err(fail)?;
-            (reports, trashed)
+            ids
         }
         None => {
             // The journal the last undo picks: the newest not undone.
-            let targets: Vec<String> = jobs
-                .iter()
-                .find(|j| !j.undone)
-                .map(|j| j.job.clone())
-                .into_iter()
-                .collect();
-            let trashed = trashed_archives(&dirs.data, &targets);
-            let report = undo_last_with(&dirs.data, &*trash).map_err(fail)?;
-            (vec![report], trashed)
+            let last = jobs.iter().find(|j| !j.undone);
+            let last = last.ok_or_else(|| fail(WriteError::NothingToUndo))?;
+            vec![last.job.clone()]
         }
     };
-    let (reports, trashed) = reports;
+    // Every disk of every job, before any is undone.
+    let library = args.library_dir.as_deref();
+    let undoing = jobs.iter().filter(|j| ids.contains(&j.job));
+    crate::library::check_places(library, &dirs.data, undoing)?;
+    let trashed = trashed_archives(&dirs.data, &ids);
+    let (reports, stopped) = undo_jobs_until_error(&dirs.data, &ids, &*trash);
+    if stopped.is_some() {
+        for id in ids
+            .iter()
+            .filter(|id| !reports.iter().any(|r| r.job == **id))
+        {
+            crate::library::note_half_undone(library, &dirs.data, id);
+        }
+    }
     for r in &reports {
-        crate::library::note_undone(args.library_dir.as_deref(), &dirs.data, &r.job);
+        crate::library::note_undone(library, &dirs.data, &r.job);
     }
     let kind_of = |job: &str| {
         jobs.iter()
@@ -113,7 +118,8 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             JobKind::Structure => structure_text(r),
         })
         .collect();
-    print_stdout(&text)
+    print_stdout(&text)?;
+    stopped.map_or(Ok(()), |e| Err(fail(e)))
 }
 
 fn kind_name(kind: JobKind) -> &'static str {

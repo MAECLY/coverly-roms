@@ -415,3 +415,116 @@ fn a_quarantine_inside_another_location_is_refused() {
         Err(DedupeError::QuarantineInSystemFolder(_))
     ));
 }
+
+/// One disk connected under two names (storage spec S30): each game is a
+/// duplicate of itself, and there is one copy.
+#[cfg(unix)]
+mod seen_twice {
+    use super::*;
+    use coverly_core::dedupe::{set_blind, GroupAction, ReportWhy};
+
+    /// Disk `A`, and `B` which is `A` under another name.
+    fn one_disk_twice() -> Fx {
+        let f = fx_new();
+        f.put("A", "GBA/Wario.gba", &fx::gba());
+        f.put("A", "SNES/Aurora.sfc", b"aurora");
+        std::os::unix::fs::symlink(f.root("A"), f.root("B")).unwrap();
+        f
+    }
+
+    #[test]
+    fn is_only_reported() {
+        let f = one_disk_twice();
+        let p = f.plan(&["A", "B"]);
+        assert!(!p.groups.is_empty());
+        for g in &p.groups {
+            assert_eq!(
+                g.action,
+                GroupAction::ReportOnly {
+                    why: ReportWhy::SameFile
+                }
+            );
+        }
+        assert!(split_by_location(&p).is_empty());
+    }
+
+    /// The plan could not tell (two mounts of a share): what is made beside
+    /// one copy shows beside the other.
+    #[test]
+    fn is_told_by_the_probe() {
+        for trash in [false, true] {
+            let f = one_disk_twice();
+            let mut opts = f.opts();
+            if trash {
+                opts.quarantine = QuarantineChoice::Trash;
+            }
+            set_blind(1);
+            let p = f.plan_opts(&["A", "B"], &opts);
+            let parts = split_by_location(&p);
+            assert_eq!(parts.len(), 1);
+            let before = tree(&f.root("A"));
+            let r = f.apply(&parts[0].1);
+            set_blind(0);
+            assert!(!r.outcomes.is_empty());
+            for o in &r.outcomes {
+                assert_eq!(
+                    o.status,
+                    DedupeItemStatus::Skipped {
+                        reason: DedupeSkip::SameFile
+                    }
+                );
+            }
+            assert_eq!(tree(&f.root("A")), before);
+        }
+    }
+
+    /// Nothing told: the copy that stays went with the first one, which
+    /// comes back, and no other leaves.
+    #[test]
+    fn a_copy_that_took_the_other_comes_back() {
+        for trash in [false, true] {
+            let f = one_disk_twice();
+            let mut opts = f.opts();
+            if trash {
+                opts.quarantine = QuarantineChoice::Trash;
+            }
+            set_blind(2);
+            let p = f.plan_opts(&["A", "B"], &opts);
+            let parts = split_by_location(&p);
+            let before = games(&f);
+            let r = f.apply(&parts[0].1);
+            set_blind(0);
+            let left = r
+                .outcomes
+                .iter()
+                .filter(|o| !matches!(o.status, DedupeItemStatus::Skipped { .. }))
+                .count();
+            assert_eq!(left, usize::from(trash), "{:?}", r.outcomes);
+            if trash {
+                // The Trash cannot be put back halfway: undo does.
+                undo_job_with(&f.base.join("data"), r.job.as_ref().unwrap(), &f.trash()).unwrap();
+            }
+            assert_eq!(games(&f), before);
+        }
+    }
+
+    fn games(f: &Fx) -> [bool; 2] {
+        ["GBA/Wario.gba", "SNES/Aurora.sfc"].map(|g| f.root("A").join("ROMS").join(g).is_file())
+    }
+
+    /// Two disks with a copy each stay two copies.
+    #[test]
+    fn two_disks_are_two_copies() {
+        for blind in [0, 1] {
+            let f = two_disks();
+            set_blind(blind);
+            let p = f.plan(&["A", "B"]);
+            let r = f.apply(&split_by_location(&p)[0].1);
+            set_blind(0);
+            assert!(r
+                .outcomes
+                .iter()
+                .all(|o| matches!(o.status, DedupeItemStatus::Quarantined { .. })));
+        }
+    }
+}

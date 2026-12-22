@@ -337,6 +337,14 @@ impl DedupeManager {
         }
     }
 
+    /// Drops the plans over several locations that look in location `id`.
+    pub fn forget_location(&self, id: &str) {
+        lock(&self.inner).plans.retain(|(_, p)| {
+            let stored = lock(p);
+            !stored.plan.locations.iter().any(|l| l.root_id == id)
+        });
+    }
+
     /// Drops every kept plan (the library changed on disk).
     pub fn forget_all(&self) {
         let mut inner = lock(&self.inner);

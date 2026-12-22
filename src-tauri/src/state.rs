@@ -57,8 +57,8 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
-    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_in_order_with,
-    JobKind, JobSummary, JournalTag, LocationTag, OverwritePolicy,
+    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_until_error, JobKind,
+    JobSummary, JournalTag, LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
@@ -1349,6 +1349,7 @@ impl AppState {
     /// Called when the drive leaves; a location that stays away is only
     /// marked ([`Self::mark_location_gone`]).
     pub fn location_gone(&self, id: &str) {
+        self.forget_plans_of(id);
         let roots = self.mark_gone_roots(id);
         let mut paused = None;
         for (label, root) in roots {
@@ -3439,9 +3440,6 @@ impl AppState {
         // A move from several locations is one job of the user's: its whole
         // group goes back.
         let members = group_members(&data_dir, job)?;
-        for m in &members {
-            self.check_job_places(m)?;
-        }
         let mut later: Vec<JobSummary> = Vec::new();
         for m in &members {
             for j in later_jobs(&data_dir, &m.job)? {
@@ -3455,14 +3453,29 @@ impl AppState {
             let ids: Vec<&str> = later.iter().map(|j| j.job.as_str()).collect();
             return Err(IpcError::LaterJobs(ids.join(", ")));
         }
-        let undone: Vec<JobSummary> = later.iter().chain(&members).cloned().collect();
-        let ids: Vec<String> = undone.iter().map(|j| j.job.clone()).collect();
-        let report = undo_jobs_in_order_with(&data_dir, &ids, self.trash.as_ref())?;
+        let jobs: Vec<JobSummary> = later.iter().chain(&members).cloned().collect();
+        // Every disk of every job, before any is undone.
+        for j in &jobs {
+            self.check_job_places(j)?;
+        }
+        let ids: Vec<String> = jobs.iter().map(|j| j.job.clone()).collect();
+        let (report, stopped) = undo_jobs_until_error(&data_dir, &ids, self.trash.as_ref());
         self.organize.forget_all();
         self.dedupe.forget_all();
         self.moves.forget_all();
         log::info!("undid organise job {job} ({} jobs)", report.len());
+        let (undone, left): (Vec<JobSummary>, Vec<JobSummary>) = jobs
+            .into_iter()
+            .partition(|j| report.iter().any(|r| r.job == j.job));
+        // The one it stopped at may be half undone: its games too are
+        // where their files are.
+        if stopped.is_some() {
+            self.note_half_undone(&left);
+        }
         self.note_undone(&undone);
+        if let Some(e) = stopped {
+            return Err(e.into());
+        }
         Ok(OrganizeUndoView {
             report,
             later_jobs: later.into_iter().map(JobHistoryView::from).collect(),

@@ -893,10 +893,11 @@ impl AppState {
     /// `bad-request` for any other journal or one already undone.
     pub fn undo_library_structure(&self, job: &str) -> Result<StructureUndoView, IpcError> {
         let data_dir = self.fill_config().data_dir.clone();
-        list_jobs(&data_dir)?
+        let summary = list_jobs(&data_dir)?
             .into_iter()
             .find(|j| j.job == job && j.kind == JobKind::Structure && !j.undone)
             .ok_or_else(|| IpcError::BadRequest(format!("{job} is not a structure job to undo")))?;
+        self.check_job_places(&summary)?;
         let _writing = self.jobs().begin_manual()?;
         let report = coverly_core::write::undo_job(&data_dir, job)?;
         Ok(StructureUndoView {
@@ -1285,6 +1286,20 @@ impl AppState {
             layout,
             Some(lease),
         )))
+    }
+
+    /// After an undo that stopped at one of `jobs`: the games of each that
+    /// is a move are looked for again.
+    pub(crate) fn note_half_undone(&self, jobs: &[JobSummary]) {
+        let Ok((mut db, _)) = self.require_library_db() else {
+            return;
+        };
+        for j in jobs {
+            if let Err(e) = db.unsettle_move(&j.job) {
+                log::warn!("job {}: half undone, not recorded: {e}", j.job);
+            }
+        }
+        self.settle_imports(&mut db);
     }
 
     /// After undoing organise jobs: each that was an import is marked

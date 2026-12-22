@@ -12,13 +12,12 @@ use coverly_core::art::choices::{ArtChoices, CHOICES_FILE};
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::library::moves::{
-    plan_move, settle_moved_games, MoveLeg, MoveRequest, MovedUnit, RefusedGame, SettledGame,
+    check_job_places, check_leg_places, check_place, plan_move, settle_moved_games, MoveLeg,
+    MoveRequest, MovedUnit, RefusedGame, SettledGame,
 };
 use coverly_core::library::reclaim::{reclaim_plans, set_aside_rels, suggest, ReclaimItem};
 use coverly_core::library::storage::{LocationRule, Misplaced, Problems, StorageView};
-use coverly_core::library::{
-    location_label, snapshot, LibraryDb, LibraryDbError, RootState, RootStatus,
-};
+use coverly_core::library::{location_label, snapshot, LibraryDb, LibraryDbError, RootStatus};
 use coverly_core::organize::apply::{gate, large_transfer, LargeConfirm, LargeTransfer};
 use coverly_core::organize::{
     apply_organize, ApplyEnv, ApplyError, ImportTag, ItemOutcome, ItemStatus, OrganizePlan,
@@ -106,6 +105,14 @@ impl MovePlans {
             .find(|(i, _)| *i == id)
             .map(|(_, p)| Arc::clone(p))
             .ok_or(IpcError::NoPlan)
+    }
+
+    /// Drops the plans with a leg from or to location `id`.
+    fn forget_location(&self, id: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(_, p)| !p.legs.iter().any(|l| l.from == id || l.to == id));
     }
 
     /// Drops every plan: the files they were made from change.
@@ -284,7 +291,9 @@ struct Group {
 }
 
 impl Group {
-    /// Claims leg `n` (S15): a move is recorded before its first file.
+    /// Claims leg `n` (S15): a move is recorded before its first file. The
+    /// disks are looked at now, not when the plan was made: one swapped
+    /// since would take, or lose, the games.
     fn begin(
         &self,
         db: &mut LibraryDb,
@@ -292,6 +301,7 @@ impl Group {
     ) -> Result<(OrganizePlan, LegEnd), LibraryDbError> {
         match &self.legs[n] {
             Leg::Move(leg) => {
+                check_leg_places(db, &*self.lib.resolver, leg)?;
                 let (row, lease) = db.claim_move(leg, now_unix())?;
                 let mut plan = leg.plan.clone();
                 plan.import = Some(ImportTag {
@@ -308,14 +318,17 @@ impl Group {
                 };
                 Ok((plan, LegEnd::Import(Box::new(hook))))
             }
-            Leg::SetAside { root_id, plan } => Ok((
-                plan.clone(),
-                LegEnd::SetAside {
-                    lib: Box::new(self.lib.clone()),
-                    root_id: root_id.clone(),
-                    layout: Box::new(self.layout.clone()),
-                },
-            )),
+            Leg::SetAside { root_id, plan } => {
+                check_place(db, &*self.lib.resolver, root_id, &plan.target_root)?;
+                Ok((
+                    plan.clone(),
+                    LegEnd::SetAside {
+                        lib: Box::new(self.lib.clone()),
+                        root_id: root_id.clone(),
+                        layout: Box::new(self.layout.clone()),
+                    },
+                ))
+            }
         }
     }
 
@@ -350,12 +363,7 @@ impl Group {
                 Ok(begun) => begun,
                 Err(e) => {
                     log::warn!("storage job: location {n} not started: {e}");
-                    failed(
-                        &mut out,
-                        self.legs[n].plan(),
-                        ItemErrorKind::Io,
-                        &e.to_string(),
-                    );
+                    failed(&mut out, self.legs[n].plan(), not_begun(&e), &e.to_string());
                     self.skip_from(&mut out, n + 1);
                     break;
                 }
@@ -434,6 +442,17 @@ fn failed(out: &mut OrganizeReport, plan: &OrganizePlan, kind: ItemErrorKind, de
     }
 }
 
+/// Why a leg could not start, as its items tell it.
+fn not_begun(e: &LibraryDbError) -> ItemErrorKind {
+    match e {
+        LibraryDbError::LocationOffline { .. } | LibraryDbError::LocationMoved { .. } => {
+            ItemErrorKind::VolumeGone
+        }
+        LibraryDbError::LocationReadOnly { .. } => ItemErrorKind::WriteDenied,
+        _ => ItemErrorKind::Io,
+    }
+}
+
 fn kind_of(e: &ApplyError) -> ItemErrorKind {
     match e {
         ApplyError::NoSpace { .. } => ItemErrorKind::DiskFull,
@@ -496,23 +515,6 @@ fn copies(legs: &[MoveLeg]) -> Option<OrganizePlan> {
         }
     }
     all
-}
-
-/// The location is where the journal wrote: on its disk, at that path.
-fn at_recorded_place(root: &RootStatus, recorded: &Path) -> Result<(), IpcError> {
-    let volume = location_label(root);
-    let (RootState::Online, Some(now)) = (root.state, &root.path) else {
-        return Err(IpcError::LocationOffline { volume });
-    };
-    let same = now == recorded
-        || matches!((now.canonicalize(), recorded.canonicalize()), (Ok(a), Ok(b)) if a == b);
-    if same {
-        return Ok(());
-    }
-    Err(IpcError::LocationMoved {
-        volume,
-        path: now.display().to_string(),
-    })
 }
 
 impl AppState {
@@ -811,29 +813,19 @@ impl AppState {
 
     /// The locations job `job` wrote in or took from are connected, where
     /// its journal says: a resume or an undo anywhere else would write to
-    /// another disk mounted there, or to a folder that is not a disk. Jobs
-    /// of no location, or of a removed one, are not checked.
+    /// another disk mounted there, or to a folder that is not a disk.
     pub(crate) fn check_job_places(&self, job: &JobSummary) -> Result<(), IpcError> {
         let Ok(Some(db)) = self.open_library_db() else {
             return Ok(());
         };
-        let mut places: Vec<(String, &Path)> = Vec::new();
-        if let Some(tag) = &job.location {
-            places.push((tag.root_id.clone(), &job.root));
-        }
-        if let Some(row) = db.import_by_job(&job.job)? {
-            if let (Some(from), Some(path)) = (row.from_root, &job.source_root) {
-                places.push((from, path));
-            }
-        }
-        for (id, recorded) in places {
-            match db.resolve_root(&id, &*self.resolver()) {
-                Ok(root) => at_recorded_place(&root, recorded)?,
-                Err(LibraryDbError::NotFound) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        Ok(())
+        Ok(check_job_places(&db, &*self.resolver(), job)?)
+    }
+
+    /// Drops the plans that read or write location `id`: its drive left,
+    /// and what comes back at that path may be another one.
+    pub(crate) fn forget_plans_of(&self, id: &str) {
+        self.move_plans().forget_location(id);
+        self.dedupe().forget_location(id);
     }
 }
 
