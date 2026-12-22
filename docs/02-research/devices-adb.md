@@ -163,7 +163,7 @@ Android's own warning says it can copy data, install apps without notification a
 | Only two services | `sync:` for files and `shell,v2,raw:` for the commands below |
 | Fixed list of commands | `sha256sum`, `head -c`, `mv -n -T`, `mv -f -T`, `rm -f`, `rmdir`, `mkdir -p`, `stat`, `stat -f`, `sync`, and `getprop` for model and Android version |
 | No free text | Each command is a function with typed arguments. There is no "run this" function |
-| Paths | Only inside the chosen folders, single-quoted, refusing NUL and line breaks. Links are resolved and checked again |
+| Paths | Only inside the chosen folders, single-quoted, refusing NUL and line breaks. Links are resolved and checked again. (The spec refuses links instead: no command of this list resolves one) |
 | Never | Install or remove apps, `pm`, `am`, `settings`, `input`, `screencap`, `logcat`, `root`, `remount`, `reboot`, `tcpip`, port forwarding, wireless debugging |
 | Test | One test records every service opened and fails on any other |
 

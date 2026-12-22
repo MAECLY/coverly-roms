@@ -204,6 +204,8 @@ CREATE TABLE IF NOT EXISTS device_games (
   relation       TEXT CHECK (relation IN
                    ('same','other-version','other-format','unsure')),
   proof          TEXT CHECK (proof IN ('full','prefix','declared','title')),
+  whole          TEXT CHECK (whole IN       -- V51. NULL: unknown
+                   ('yes','no-library','no-device','no-both')),
   by_user        INTEGER NOT NULL DEFAULT 0, -- the user paired or split it
   first_seen_at  INTEGER NOT NULL,
   missing_since  INTEGER,
@@ -358,7 +360,7 @@ The connected place is scored against **all** stored storages, connected or not.
 | What is found | What Coverly does |
 |---|---|
 | One storage reaches 80 %, no other comes within 20 points, and no id contradicts it. When its volume id is the card's and no other mounted volume has it, a storage whose own id contradicts the card's is no rival | Recognised, no question |
-| A storage reaches 80 %, but its volume id and the card's are both known and different, and no card id says it is the same | Ask: «Tiene los juegos de Mi Anbernic, pero es otra tarjeta, o la misma formateada» [Es otra] [Es la de Mi Anbernic]. Two cards filled with the same games end here |
+| A storage reaches 80 %, but its volume id and the card's are both known and different, and no card id says it is the same | Ask: «Tiene los juegos de Mi Anbernic, pero es otra tarjeta, o la misma formateada» [Es otra] [Es la de Mi Anbernic]. Two cards filled with the same games end here. «Es otra» lasts while it is connected; adding it as a device ends the question for good |
 | The storage had a card id; this card has no file and its volume has no id; the content agrees | Recognised for reading. It asks before the first write |
 | The card id **and** the volume's own id both say the same storage, and it reaches 80 %, or both its sample and the card are empty | Recognised, even if another storage holds the same games |
 | The card id says one storage, and the volume's own id is known and is another | Ask: «¿Es una copia de la tarjeta de Mi Anbernic?» [Es la misma] [Es una copia]. A file copied to a second card ends here |
@@ -821,7 +823,7 @@ A kept file that the manifest does not name is found at the next start and liste
 - The library no longer has the same bytes: the copy stays, with «Es la única copia».
 - The game list is edited entry by entry, taking out only the entries Coverly added. The whole file is never restored over one that changed. What could not be edited is reported.
 
-**The card returns at another path** (`/Volumes/SD 1`, another drive letter). After `resolve_storage` answers, `rebase_device_job` (**new**) moves the group to the new path:
+**The card returns at another path** (`/Volumes/SD 1`, another drive letter; C1b, and until then Coverly says that it cannot continue there and changes nothing). After `resolve_storage` answers, `rebase_device_job` (**new**) moves the group to the new path:
 
 1. It writes a small record beside the journals: storage, old path, new path.
 2. It rewrites each journal of the group, whether the card is its root or its source, and its plan, tag and disks. Each file is replaced in one step, and doing it twice changes nothing.
@@ -866,7 +868,7 @@ If the right card cannot be confirmed for undoing a removal, the user can still 
 - A game folder that contains them is copied file by file without them. BIOS files are left out the same way, by the rule organising uses (`LeftReason::Bios`).
 - On the device they are neither listed nor touched, and removing a game leaves them in place. The same rule applies when bringing a game back (V36).
 
-## 9. Bringing back, both ways, several devices (tanda D)
+## 9. Bringing back, both ways, several devices (tandas D1 and D2)
 
 ### 9.1 From the device to the library
 
@@ -1036,7 +1038,7 @@ One table by game, not two file trees.
 
 The tick of the header takes every row of the filter, and the line at the foot says it: «Elegidos los 4.210 de este filtro» [Quitar la selección]. With rows of «Solo en la biblioteca» ticked, the button is [Llevar 38 juegos…] and opens 11.5.1 when any of them has an update or a DLC to choose. With none, it adds them and says so.
 
-«Comparar ahora» reads what is new or changed and updates the card's own file. The rest of the time the screen shows what the read by itself found.
+«Comparar ahora» reads what is new or changed and, from A2, updates the card's own file. The rest of the time the screen shows what the read by itself found.
 
 At 900 the two «En…» columns move into the opened row:
 
@@ -1785,6 +1787,9 @@ In Spanish because they are for him. Each says what is done if there is no answe
 1. **Para el cable con depuración usaríamos `libadb`, gratuita, nueva y de una sola persona. ¿La aceptas?** Si no dices nada: la probamos primero fuera de Coverly, con tus consolas. Si la prueba sale bien, entra, porque ya dijiste que sí al cable. Si sale mal, te lo contamos antes de seguir.
 2. **¿Has cambiado el sistema de alguna de tus consolas, o la compraste ya cambiada?** Si no dices nada: suponemos que están como salieron de fábrica (la RG SP con Linux, la RG Rotate y la Ayaneo con Android), y lo comprobamos al analizar las tarjetas.
 
+3. **¿Con qué programa abres los juegos en la RG Rotate y en la Ayaneo?** Si no dices nada: lo miramos contigo al analizar las tarjetas. Mientras tanto, a la RG Rotate se le copiarán los juegos sin carátula, porque no sabemos dónde las guarda.
+4. **Ninguna de tus consolas lleva muOS ni Knulli, que sepamos. ¿Los hacemos igual, con el aviso «Sin probar en una consola»?** Si no dices nada: sí, en el orden que ya aprobaste.
+
 Y una petición: **no metas todavía las tarjetas de las consolas en el ordenador.** El Mac escribe en ellas nada más conectarlas. Te daremos un script que lo evita, y empezaremos con una tarjeta que no importe.
 
 BIOS and licence files are not a question: the rule in TODO.md is that they never travel by themselves.
@@ -1839,6 +1844,52 @@ BIOS and licence files are not a question: the rule in TODO.md is that they neve
 | Single updates and DLC came in B3 | B2, with the bulk panel (V23, V48) |
 | «Anbernic» was one Linux profile | Two, by system (V5, V19) |
 | Nothing said about ejecting | V32 |
+
+**Second independent review,** 2026-12-22, two reviewers, on safety and on use: 34 findings, checked against `main` (`0e09bd79`), the unmerged `fix/storage-safety-2` and the dossiers. All were real. Those marked with an asterisk were solved in another way than proposed, as said below.
+
+| Subject | Changed |
+|---|---|
+| The library seen as a device through another mount: the only copy could go | V9 looks both ways *, V33 keeps a copy unless they are proven to be two files, and looks at the library's file again |
+| Nothing checked the card between one file and the next | V8, `StorageWatch` |
+| Undo accepted on a clone | V8: the card must look as the job left it; nothing done, nothing undone |
+| A cut game shown as «al día», copied or imported | V51, V13, V36 |
+| By cable, the sum came before the data was saved | V40, per game, with two `sync` |
+| The check could read the computer's memory | V32, reading past it, and a second look later |
+| Another card with the same games and its own id | V7, `OtherCard`, and what «contradicts» means |
+| One card gives other ids and sizes by cable | V7, one set per route |
+| A game left half copied looked like a game | V28, whole or nothing |
+| A clone used on another computer, with a newer index | V45, ancestors |
+| A wrong answer left a job under the wrong card | V7: it only reads until confirmed in the first preview |
+| Undoing a removal after the library changed | V33, by size and sum, and a warning before deleting for good |
+| Forgetting a device took its undo away | V44, the journal carries what recognises the card |
+| The order between the kept copy, its manifest and the deletion | V33, five steps |
+| ES-DE open while its list is edited by cable | V40 |
+| What is looked at on an Android console, and what the window promised | V11, V38, V49 |
+| A closed folder outside the games made every read incomplete | V11, only the places |
+| The key of the console was a plain file | V49, the system's store, 90 days |
+| Links in the closed list of commands | V49, refused * |
+| Two indexes joined by clock | V46, one base by number * |
+| The card's file named games that had left, with times | V45, V46, 11.6 |
+| Commands that wrote without `--apply` | §13 |
+| The RG Rotate could not be added in A | V5, V19, 11.2 |
+| Covers on the RG Rotate's own launcher | V18, V19, §16.2 |
+| No column for the sum of the cable | `device_left.sha256`, `Evidence::Full` |
+| The copy button changed versions, and always promised a copy | V30, §7, 11.3, 11.4 |
+| muOS and Knulli without a console to try them | V52, §16.2 |
+| Tandas too big | A1 and A2, C1a and C1b, D1 and D2 |
+| The RG SP with games on two cards | §1, 11.2 * |
+| «Two of three run Android» as a fact, and the gate of E | §1, §12, §19 |
+| The size shown for the card's file | 11.2, §15 |
+| Stale references | Header, V50 |
+
+What was done in another way, and why:
+
+- **Asking whenever 80 % of the device's files are in the library.** A card filled by copying from the library, which keeps the dates, is the normal case and would always get the question. It is not asked when the two are on different volumes of this computer with their own identities, which is proof enough. In every doubtful case it is asked as proposed.
+- **Marks of «removed at number N» in the index.** With one base chosen by number, and nothing older ever put over it, there is no merge that could bring a path back except falling back to the other copy after damage. That is closed by writing both copies without those paths before a job.
+- **A command to resolve links by cable.** The rest of Coverly refuses links on a disk (§8.3). Refusing them by cable too gives one rule and one command less.
+- **A second card of the same device in tanda A.** The tables allow it, but the screen, the choice and the copy would need to speak of cards from the first day, in a tanda that the same review found too big. The simple option it offered is the one taken: each card apart, said in the window, with its name proposed, and joined in D2.
+- **Comparing the size an ISO declares, to the sector.** Some good dumps are a little shorter than they say, and calling them broken would teach the user to ignore the warning. There is a tolerance, to be checked in A1, and `unknown` is an answer.
+- **`--read-only` kept as an option that does nothing.** It was never published, so nobody depends on it. It is gone.
 
 The index dossier suggested one listing shared with the scan. It was not taken for cards: the two walks check each other (V11), and the second one is cheap. By cable there is one listing, and the scan works over it (E).
 
