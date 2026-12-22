@@ -170,7 +170,7 @@ fn the_undo_after_an_unplug_takes_everything_back() {
     let job = f.db.recent_imports(1).unwrap().remove(0).job_id.unwrap();
     let trash = FakeTrash::new(f.base.join("trash"));
     let (_, stop) = with_fault(across, || {
-        undo_jobs_until_error(&f.data(), &[job.clone()], &trash)
+        undo_jobs_until_error(&f.data(), std::slice::from_ref(&job), &trash)
     })
     .unwrap();
     assert!(stop.is_none());
@@ -312,7 +312,7 @@ fn a_save_that_cannot_follow_is_reported() {
     let r = with_fault(unreadable_save, || f.apply(&leg, 100))
         .unwrap()
         .unwrap();
-    assert!(matches!(r.items[0].status, ItemStatus::Moved { .. }));
+    assert!(matches!(r.items[0].status, ItemStatus::Moved));
     assert_eq!(
         r.items[0].companions_left,
         [f.root("A").join("SNES/N.srm")],

@@ -44,6 +44,7 @@ fn member(id: usize, primary: &str, catalogue: Option<&str>, art: Vec<ArtSeen>) 
             holds_children: false,
         },
         relation: Relation::Exact,
+        sums: Vec::new(),
         size: 32,
         travels: Vec::new(),
         stays: Vec::new(),

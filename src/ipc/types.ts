@@ -2262,6 +2262,7 @@ export type OrganizeProgressEvent = {
 
 export type OrganizeSkipReason =
   | 'changed-since-plan'
+  | 'keeper-unproven'
   | 'source-missing'
   | 'already-present'
   | 'collision-set'

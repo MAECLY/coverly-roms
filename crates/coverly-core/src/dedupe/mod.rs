@@ -25,6 +25,7 @@ pub mod keeper;
 pub mod keys;
 pub mod locations;
 pub mod plan;
+pub(crate) mod proof;
 mod same_file;
 pub mod saves;
 pub mod source;
@@ -148,6 +149,10 @@ pub enum ReportWhy {
     /// Two of the copies are one file: the same folder seen through two
     /// locations (a network share mounted twice). Nothing moves.
     SameFile,
+    /// Nothing says, byte by byte, that what would leave is in the copy
+    /// that stays: two containers of one title id, a disc with its music
+    /// and an image without it (storage spec, third check).
+    NotComparable,
 }
 
 /// What happens to a group's extras.
@@ -197,6 +202,10 @@ pub struct Member {
     /// Relation to the keeper (`Exact` for the keeper itself).
     pub relation: Relation,
     pub size: u64,
+    /// `(crc32, size)` the catalogue knows its content by, for a copy that
+    /// stays in place of another version.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sums: Vec<(u32, u64)>,
     /// Files that leave with this copy when it is set aside.
     pub travels: Vec<Travel>,
     /// Shared files that stay with the keeper.
@@ -511,6 +520,7 @@ mod tests {
 
     fn member(id: usize, relation: Relation) -> Member {
         Member {
+            sums: Vec::new(),
             id,
             unit: UnitRef {
                 primary: PathBuf::from(format!("PS/Crash Bash {id}.cue")),

@@ -638,65 +638,33 @@ fn switch_groups(plan: &DedupePlan) -> Vec<&coverly_core::dedupe::DupGroup> {
         .collect()
 }
 
+const NOT_COMPARABLE: GroupAction = GroupAction::ReportOnly {
+    why: ReportWhy::NotComparable,
+};
+
+/// One title id read from both contents, and other bytes: nothing says that
+/// the one that stays is whole (storage spec, third check).
 #[test]
-fn ticket_id_twins_are_set_aside_and_undo_brings_them_back() {
-    let card = Card::with_profile("batocera");
-    let a = ticket_nsp(&card, "Mario [v0].nsp", 0);
-    let b = ticket_nsp(&card, "Mario (copy) [v0].nsp", 7);
-    let plan = card.plan();
-    let groups = switch_groups(&plan);
-    assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
-    let g = groups[0];
-    assert_eq!(g.action, GroupAction::Act, "{g:#?}");
-    assert_eq!(g.basis, Some(GroupBasis::TitleId));
-    let extra = g.members.iter().find(|m| m.id != g.keeper).unwrap();
-    assert!(extra.dest.is_some());
-    assert!(
-        (extra.confidence - 0.90).abs() < 1e-6,
-        "{}",
-        extra.confidence
-    );
-    assert_eq!(plan.totals.extras, 1);
-
-    let before = tree(&card.root);
-    let gone = extra.unit.primary.clone();
-    let job = card.apply(&plan);
-    assert!(!gone.exists());
-    assert_eq!([&a, &b].iter().filter(|p| p.is_file()).count(), 1);
-    assert!(card
-        .q()
-        .join("switch")
-        .join(gone.file_name().unwrap())
-        .is_file());
-
-    let undo = undo_job_with(&card.data, &job, &card.trash()).unwrap();
-    assert_eq!(tree(&card.root), before, "{undo:#?}");
-}
-
-#[test]
-fn ticket_id_twins_go_to_the_trash_when_asked_and_come_back() {
+fn ticket_id_twins_are_only_reported() {
     let card = Card::with_profile("batocera");
     ticket_nsp(&card, "Mario [v0].nsp", 0);
     ticket_nsp(&card, "Mario (copy) [v0].nsp", 7);
-    let plan = card.plan_with(Some(QuarantineChoice::Trash));
     let before = tree(&card.root);
-    let trash = card.trash();
-    let report = card.apply_with(&plan, &trash);
-    assert!(
-        report
-            .outcomes
-            .iter()
-            .any(|o| matches!(o.status, DedupeItemStatus::Trashed { .. })),
-        "{report:#?}"
-    );
-    assert_eq!(trash.trashed(), 1);
-    let undo = undo_job_with(&card.data, report.job.as_deref().unwrap(), &trash).unwrap();
-    assert!(undo.archive_lost.is_empty(), "{undo:?}");
-    assert_eq!(tree(&card.root), before);
+    for choice in [None, Some(QuarantineChoice::Trash)] {
+        let plan = card.plan_with(choice);
+        let groups = switch_groups(&plan);
+        assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
+        assert_eq!(groups[0].action, NOT_COMPARABLE, "{:#?}", groups[0]);
+        assert_eq!(groups[0].basis, Some(GroupBasis::TitleId));
+        assert_eq!(plan.totals.extras, 0);
+        let report = card.apply_with(&plan, &card.trash());
+        assert_eq!(report.job, None);
+        assert_eq!(tree(&card.root), before);
+    }
 }
 
 #[test]
-fn nsz_and_nsp_of_one_ticket_keep_the_preferred_format() {
+fn nsz_and_nsp_of_one_ticket_name_the_preferred_format() {
     for want in ["nsz", "nsp"] {
         let mut card = Card::with_profile("batocera");
         let other = if want == "nsz" { "nsp" } else { "nsz" };
@@ -719,7 +687,7 @@ fn nsz_and_nsp_of_one_ticket_keep_the_preferred_format() {
         let groups = switch_groups(&plan);
         assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
         let g = groups[0];
-        assert_eq!(g.action, GroupAction::Act);
+        assert_eq!(g.action, NOT_COMPARABLE);
         assert_eq!(
             g.members[g.keeper].unit.primary.extension().unwrap(),
             want,
@@ -761,14 +729,14 @@ fn ids_from_file_names_alone_are_only_reported() {
 
 #[test]
 fn versions_group_only_when_both_or_neither_name_one() {
-    // Neither names a version: one copy acts.
+    // Neither names a version: one game.
     let card = Card::with_profile("batocera");
     ticket_nsp(&card, "Mario.nsp", 0);
     ticket_nsp(&card, "Mario (copy).nsp", 7);
     let plan = card.plan();
     let groups = switch_groups(&plan);
     assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
-    assert_eq!(groups[0].action, GroupAction::Act);
+    assert_eq!(groups[0].action, NOT_COMPARABLE);
 
     // One names `v0`, the other none: never one copy, at most another
     // version of one title id, reported.

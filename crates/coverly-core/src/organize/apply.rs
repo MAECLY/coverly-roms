@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::archive::{open_archive_with, FoundTool, Limits, ToolsOnDemand};
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::dedupe::apply::{trash_file, TrashStep};
+use crate::dedupe::proof::{looks_whole, proves_paths, Proof};
+use crate::dedupe::Relation;
 use crate::disc::sheets::SheetKind;
 use crate::extras::index::{read_index, IndexRead};
 use crate::extras::ops::{write_organized, OrganizedIndex, PlacedExtra};
@@ -80,6 +82,9 @@ pub enum ItemStatus {
 pub enum SkipReason {
     /// A source's size or modification time differs from the plan.
     ChangedSincePlan,
+    /// A duplicate, an old update or a demo: what was to stay in its place
+    /// is gone, is not whole, or has not everything that would leave.
+    KeeperUnproven,
     SourceMissing,
     /// The same content already sits at the target.
     AlreadyPresent,
@@ -1955,6 +1960,20 @@ impl<'a> Run<'a> {
                 return step;
             }
         }
+        // Also when an earlier run began it: what stays may be gone since.
+        let still_here = paths
+            .iter()
+            .any(|(from, _)| fs::symlink_metadata(from).is_ok());
+        if still_here {
+            match self.keeper_stays(item, started) {
+                Proof::Held => {}
+                Proof::Stopped => return skipped(SkipReason::Cancelled),
+                Proof::NotHeld if self.disk_left() => {
+                    return Step::Pause(ItemErrorKind::VolumeGone)
+                }
+                Proof::NotHeld => return skipped(SkipReason::KeeperUnproven),
+            }
+        }
         if item.kind == ItemKind::Folder {
             return self.set_aside_folder(item, &paths);
         }
@@ -2015,6 +2034,43 @@ impl<'a> Run<'a> {
             return pause;
         }
         Step::Done(ItemStatus::Quarantined, targets)
+    }
+
+    /// What stays in place of `item`, looked at just before it goes: in the
+    /// library, or in the source when it was not organised (yet). A copy
+    /// has to hold every byte that leaves; an update, or the full game of a
+    /// demo, is another program: it has to be whole.
+    fn keeper_stays(&self, item: &OrganizeItem, started: bool) -> Proof {
+        let OrganizeAction::SetAside {
+            keeper, relation, ..
+        } = &item.action
+        else {
+            return Proof::NotHeld;
+        };
+        let plan = self.plan;
+        let organised = plan
+            .items
+            .iter()
+            .filter(|i| i.target.as_ref() == Some(keeper))
+            .filter_map(|i| Some(plan.source_root.join(i.sources.first()?)));
+        let places = [plan.target_root.join(keeper), plan.source_root.join(keeper)];
+        let Some(keeper) = places
+            .into_iter()
+            .chain(organised)
+            .find(|p| fs::symlink_metadata(p).is_ok())
+        else {
+            return Proof::NotHeld;
+        };
+        let system = item.system_id.as_deref().unwrap_or_default();
+        if *relation == Relation::Version || started {
+            return Proof::when(looks_whole(&keeper));
+        }
+        let files: Vec<PathBuf> = item
+            .sources
+            .iter()
+            .map(|s| plan.source_root.join(s))
+            .collect();
+        proves_paths(&keeper, &files, system, *relation, self.env.cancel)
     }
 
     /// Sets a folder game aside whole in the pile's quarantine (spec D19),

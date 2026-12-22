@@ -837,6 +837,9 @@ fn report_text(why: &ReportWhy) -> String {
         ReportWhy::SameFile => {
             "report only: one file seen in two places, there is no other copy".into()
         }
+        ReportWhy::NotComparable => {
+            "report only: the copy that stays can't be checked against it".into()
+        }
         ReportWhy::HasChildren => {
             "report only: has updates or DLC in its folder, never removed".into()
         }
@@ -1157,6 +1160,9 @@ fn skip_text(reason: &DedupeSkip) -> String {
         DedupeSkip::SameFile => "it is the copy that stays, seen in another place".into(),
         DedupeSkip::MayBeSameFile => {
             "it may be the copy that stays, seen in another place, so it was left alone".into()
+        }
+        DedupeSkip::NotInKeeper => {
+            "not everything in it is in the copy that stays, or it could not be read".into()
         }
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),

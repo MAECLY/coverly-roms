@@ -160,9 +160,26 @@ fn old_updates<'a>(
 }
 
 /// What can go in the locations that are connected and take writes (S28):
-/// from the last scan; on the disk only the names in a demo's folder are
-/// read.
+/// from the last scan; on the disk only the header of each update that
+/// would stay and the names in a demo's folder are read.
 pub fn suggest(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem>, LibraryDbError> {
+    let mut out = candidates(db, r)?;
+    let mut whole: HashMap<(String, String), bool> = HashMap::new();
+    for root in db.roots(r)?.iter() {
+        let Some(path) = &root.path else { continue };
+        out.retain(|i| {
+            i.root_id != root.id
+                || i.kind == ReclaimKind::Demo
+                || *whole
+                    .entry((root.id.clone(), i.kept.clone()))
+                    .or_insert_with(|| proven(&join(path, &i.kept)))
+        });
+    }
+    Ok(out)
+}
+
+/// What the last scan says could go.
+fn candidates(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem>, LibraryDbError> {
     let mut out = Vec::new();
     for root in db.roots(r)?.iter().filter(|r| location_writable(r)) {
         old_updates_of(db, &root.id, &mut out)?;
@@ -175,6 +192,13 @@ pub fn suggest(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem
         }
     }
     Ok(out)
+}
+
+/// The update at `path` is all there, by its own header: a copy that was
+/// cut short has the name and the version of a good one. A format whose
+/// header does not say so proves nothing.
+fn proven(path: &std::path::Path) -> bool {
+    matches!(crate::consoles::whole::is_whole(path), Ok(Some(true)))
 }
 
 /// The licences among `rels` and in the folders of them, by name only.
@@ -314,7 +338,7 @@ pub fn reclaim_plans(
     trash: bool,
     quarantine: &str,
 ) -> Result<Vec<(String, OrganizePlan)>, LibraryDbError> {
-    let known: HashMap<String, ReclaimItem> = suggest(db, r)?
+    let known: HashMap<String, ReclaimItem> = candidates(db, r)?
         .into_iter()
         .map(|i| (i.id.clone(), i))
         .collect();
@@ -335,7 +359,9 @@ pub fn reclaim_plans(
         let mut plan = OrganizePlan::new(&path, &path, TransferMode::Move);
         plan.set_aside_trash = trash;
         for item in items {
-            if !still_there(db, &root.id, &path, &item.kept)? {
+            if !still_there(db, &root.id, &path, &item.kept)?
+                || !(item.kind == ReclaimKind::Demo || proven(&join(&path, &item.kept)))
+            {
                 continue;
             }
             if let Some(item) = set_aside(plan.items.len(), item, &path, quarantine) {

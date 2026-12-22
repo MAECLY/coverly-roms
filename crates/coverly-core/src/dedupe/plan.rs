@@ -42,6 +42,7 @@ use super::keys::{
     FileBytes, FormatKey, KeyCtx, KeyedUnit, VersionKey,
 };
 use super::locations::PlanLocation;
+use super::proof::comparable;
 use super::same_file::{same_by_metadata, share_a_file, unnamed_volume};
 use super::saves::{conflict, off_card, OffCard, SaveIndex, SaveInfo};
 use super::source::{CacheDats, DatHit, DatLookup, DiscProbe, EntryListing};
@@ -1193,6 +1194,17 @@ impl Base {
                 why: ReportWhy::SameFile,
             };
         }
+        if action == GroupAction::Act {
+            let stays = self.units[keeper_unit].to_ref();
+            let all = raw.members.iter().enumerate().all(|(m, (u, _))| {
+                m == keeper || comparable(&stays, &self.units[*u].to_ref(), relations[m].1)
+            });
+            if !all {
+                action = GroupAction::ReportOnly {
+                    why: ReportWhy::NotComparable,
+                };
+            }
+        }
         if action == GroupAction::Act && lock(&self.skipped).contains(&id) {
             action = GroupAction::ReportOnly {
                 why: ReportWhy::UserSkipped,
@@ -1228,6 +1240,11 @@ impl Base {
                     unit: unit.to_ref(),
                     relation: relations[m].1,
                     size: unit.size,
+                    sums: if relations.iter().any(|r| r.1 == super::Relation::Version) {
+                        self.l1[*u].dat_crcs.clone()
+                    } else {
+                        Vec::new()
+                    },
                     travels,
                     stays,
                     dest,

@@ -36,6 +36,7 @@ use crate::write::{
 };
 
 use super::plan::{set_keeper, skip_group};
+use super::proof::{proves, Proof};
 use super::same_file::{hard_linked, probe, same_by_metadata, share_a_file, unnamed_volume, Seen};
 use super::units::{mtime_ns, UnitKind};
 use super::{DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy};
@@ -105,6 +106,9 @@ pub enum DedupeSkip {
     /// Nothing tells it from the copy that stays, in another location: it
     /// may be the only one, so it stays (storage spec S30).
     MayBeSameFile,
+    /// Both copies were read, and something of this one is not in the copy
+    /// that stays, or could not be read there.
+    NotInKeeper,
 }
 
 /// What the destination cannot hold.
@@ -639,6 +643,8 @@ fn is_file(path: &Path) -> bool {
 /// How one extra ended, or why the run stops at it.
 enum Step {
     Done(DedupeItemStatus, Vec<PathBuf>),
+    /// Cancelled while the two copies were read: nothing of it moved.
+    Cancelled,
     /// The volume is the problem: this extra and the rest are resumable.
     Pause(ItemErrorKind),
 }
@@ -711,6 +717,26 @@ fn check_unit(m: &Member) -> Check {
     } else {
         Check::Changed
     }
+}
+
+/// Something of `m`, which an earlier run began to set aside, is still at
+/// its place.
+fn still_here(m: &Member) -> bool {
+    let mut files = m.unit.files.iter().chain(m.travels.iter().map(|t| &t.from));
+    files.any(|f| fs::symlink_metadata(f).is_ok())
+}
+
+/// A file of the set that is still at its place is not the one the plan
+/// saw: the ones that went first do not make it part of them.
+fn changed_here(m: &Member) -> bool {
+    m.unit.kind != UnitKind::Folder
+        && m.unit.files.iter().enumerate().any(|(i, f)| {
+            let planned = m.unit.mtimes_ns.get(i).copied();
+            let planned = planned.or((i == 0).then_some(m.unit.mtime_ns));
+            fs::symlink_metadata(f).is_ok_and(|meta| {
+                !meta.file_type().is_file() || planned.is_some_and(|t| mtime_ns(&meta) != t)
+            })
+        })
 }
 
 /// Whether the folder `dir` holds a real folder named like a fixed
@@ -937,7 +963,12 @@ impl<'a> Run<'a> {
                 last = Some(Instant::now());
                 (self.env.progress)(at, total);
             }
-            if let Some((kind, from)) = self.group(&works[at..end], &mut report) {
+            if let Some((stop, from)) = self.group(&works[at..end], &mut report) {
+                let Some(kind) = stop else {
+                    // Said at the top of the loop, from this extra on.
+                    at += from;
+                    continue;
+                };
                 report.paused = Some(kind);
                 report.resumable = works[at + from..]
                     .iter()
@@ -976,13 +1007,13 @@ impl<'a> Run<'a> {
         report
     }
 
-    /// The extras of one group. `Some((kind, n))` pauses the run at its
-    /// `n`th extra.
+    /// The extras of one group. `Some((kind, n))` stops the run at its
+    /// `n`th extra: a pause, or no kind when it was cancelled.
     fn group(
         &mut self,
         batch: &[Work],
         report: &mut DedupeReport,
-    ) -> Option<(ItemErrorKind, usize)> {
+    ) -> Option<(Option<ItemErrorKind>, usize)> {
         let plan = self.plan;
         let g = &plan.groups[batch[0].g];
         let keeper = &g.members[g.keeper];
@@ -991,30 +1022,29 @@ impl<'a> Run<'a> {
             // A folder game goes to the quarantine whole, one journaled
             // rename (spec D19): the Trash takes files only.
             let folder = m.unit.kind == UnitKind::Folder;
-            let step = if folder && self.started(w, m) {
+            // Looked at before every copy, also one that an earlier run
+            // began: it may be on a disk that leaves halfway, or have gone
+            // while the job waited.
+            let ok = check_unit(keeper) == Check::Same;
+            if !ok && self.disk_left() {
+                return Some((Some(ItemErrorKind::VolumeGone), n));
+            }
+            let started = self.started(w, m);
+            let step = if started && !ok && still_here(m) {
+                skipped(DedupeSkip::KeeperChanged)
+            } else if started && changed_here(m) {
+                skipped(DedupeSkip::ChangedSincePlan)
+            } else if folder && started {
                 self.quarantine_folder(w, &g.system, m)
-            } else if self.started(w, m) {
+            } else if started {
                 if plan.trash {
                     self.trash_extra(w, m)
                 } else {
                     self.finish_started(w, &g.system, m)
                 }
             } else {
-                // Looked at before every copy: it may be on a disk that
-                // leaves halfway.
-                let ok = check_unit(keeper) == Check::Same;
-                if !ok && self.disk_left() {
-                    return Some((ItemErrorKind::VolumeGone, n));
-                }
-                let ready = self.ready(w, m, ok);
-                let apart = match ready {
-                    None => self.apart(m, keeper),
-                    Some(_) => Seen::Apart,
-                };
-                match ready {
+                match self.why_not(w, m, keeper, &g.system, ok) {
                     Some(step) => step,
-                    None if apart == Seen::Same => skipped(DedupeSkip::SameFile),
-                    None if apart == Seen::Unknown => skipped(DedupeSkip::MayBeSameFile),
                     None if folder => self.quarantine_folder(w, &g.system, m),
                     None if plan.trash => self.trash_extra(w, m),
                     None => self.quarantine_extra(w, &g.system, m, keeper),
@@ -1037,7 +1067,8 @@ impl<'a> Run<'a> {
                 step => step,
             };
             match step {
-                Step::Pause(kind) => return Some((kind, n)),
+                Step::Pause(kind) => return Some((Some(kind), n)),
+                Step::Cancelled => return Some((None, n)),
                 Step::Done(status, files) => {
                     if matches!(
                         status,
@@ -1055,6 +1086,40 @@ impl<'a> Run<'a> {
             }
         }
         None
+    }
+
+    /// Why nothing of `m` moves, if so: it is not ready, it is the copy that
+    /// stays under another name, or something of it is not in that copy.
+    fn why_not(
+        &mut self,
+        w: &Work,
+        m: &Member,
+        keeper: &Member,
+        system: &str,
+        keeper_ok: bool,
+    ) -> Option<Step> {
+        if let Some(step) = self.ready(w, m, keeper_ok) {
+            return Some(step);
+        }
+        match self.apart(m, keeper) {
+            Seen::Same => return Some(skipped(DedupeSkip::SameFile)),
+            Seen::Unknown => return Some(skipped(DedupeSkip::MayBeSameFile)),
+            Seen::Apart => {}
+        }
+        let proof = proves(
+            &keeper.unit,
+            &m.unit,
+            system,
+            m.relation,
+            &keeper.sums,
+            self.env.cancel,
+        );
+        match proof {
+            Proof::Held => None,
+            Proof::Stopped => Some(Step::Cancelled),
+            Proof::NotHeld if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
+            Proof::NotHeld => Some(skipped(DedupeSkip::NotInKeeper)),
+        }
     }
 
     /// Why `m` cannot be set aside now, if it cannot.
@@ -1078,13 +1143,18 @@ impl<'a> Run<'a> {
     }
 
     /// An earlier run of this job already moved or trashed some of `m`'s
-    /// files (resume only).
+    /// files (resume only). A try that left every file where it was is no
+    /// start: that copy is looked at like any other.
     fn started(&self, w: &Work, m: &Member) -> bool {
         if !self.resumed {
             return false;
         }
         if self.plan.trash && m.unit.kind != UnitKind::Folder {
-            return self.steps.contains_key(&w.item);
+            return self.steps.contains_key(&w.item)
+                && m.unit
+                    .files
+                    .iter()
+                    .any(|f| fs::symlink_metadata(f).is_err());
         }
         let files = m.unit.files.iter().chain(m.travels.iter().map(|t| &t.from));
         files

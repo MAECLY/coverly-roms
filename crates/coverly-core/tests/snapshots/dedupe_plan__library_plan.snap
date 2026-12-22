@@ -122,6 +122,12 @@ expression: "normalised(&plan, root)"
           "serials": [],
           "size": 4100,
           "stays": [],
+          "sums": [
+            [
+              2004302872,
+              4100
+            ]
+          ],
           "travels": [],
           "unit": {
             "files": [
@@ -148,6 +154,12 @@ expression: "normalised(&plan, root)"
           "serials": [],
           "size": 4096,
           "stays": [],
+          "sums": [
+            [
+              3373623016,
+              4096
+            ]
+          ],
           "travels": [],
           "unit": {
             "files": [

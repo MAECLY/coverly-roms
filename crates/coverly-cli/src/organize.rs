@@ -2267,6 +2267,7 @@ fn shell_word(s: &str) -> String {
 fn skip_text(r: SkipReason) -> &'static str {
     match r {
         SkipReason::ChangedSincePlan => "changed since the plan",
+        SkipReason::KeeperUnproven => "the copy that stays could not be checked to be whole",
         SkipReason::SourceMissing => "no longer there",
         SkipReason::AlreadyPresent => "the same file is already at the target",
         SkipReason::CollisionSet => "a file of the game is taken at the target",
