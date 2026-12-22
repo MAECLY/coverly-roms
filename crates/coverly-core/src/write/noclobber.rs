@@ -58,6 +58,42 @@ fn rename_noclobber_inner(
     exclusive: &dyn Fn(&Path, &Path) -> io::Result<()>,
     link: &dyn Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
+    as_spelled(from, &|from| {
+        rename_noclobber_as(from, to, list_first, exclusive, link)
+    })
+}
+
+/// Runs `rename` on `from`, and again with its name composed and
+/// decomposed when it is there and still not found: the FAT of macOS lists
+/// an accent in one spelling and renames the file only in the other.
+fn as_spelled(from: &Path, rename: &dyn Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    use unicode_normalization::UnicodeNormalization;
+    let first = rename(from);
+    let lost = |r: &io::Result<()>| r.as_ref().is_err_and(|e| e.kind() == ErrorKind::NotFound);
+    let Some(name) = from.file_name().and_then(|n| n.to_str()) else {
+        return first;
+    };
+    if name.is_ascii() || !lost(&first) || std::fs::symlink_metadata(from).is_err() {
+        return first;
+    }
+    for other in [name.nfc().collect::<String>(), name.nfd().collect()] {
+        if other != name {
+            let again = rename(&from.with_file_name(other));
+            if !lost(&again) {
+                return again;
+            }
+        }
+    }
+    first
+}
+
+fn rename_noclobber_as(
+    from: &Path,
+    to: &Path,
+    list_first: bool,
+    exclusive: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     // A twin under another case/NFC spelling counts as taken on every
     // volume (the library may later be copied to FAT).
     if list_first && twin_exists(to)? {
@@ -111,6 +147,14 @@ pub fn rename_dir_noclobber(from: &Path, to: &Path) -> io::Result<()> {
 /// create-then-rename fallback can be tested on any file system.
 #[doc(hidden)]
 pub fn rename_dir_noclobber_using(
+    from: &Path,
+    to: &Path,
+    exclusive: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    as_spelled(from, &|from| rename_dir_as(from, to, exclusive))
+}
+
+fn rename_dir_as(
     from: &Path,
     to: &Path,
     exclusive: &dyn Fn(&Path, &Path) -> io::Result<()>,
@@ -342,6 +386,25 @@ pub(crate) fn is_cross_device(e: &io::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The FAT of macOS finds an accent by any spelling and renames it only
+    /// by one.
+    #[test]
+    fn a_name_renamed_by_its_other_spelling_only() {
+        for stored in ["Pok\u{e9}mon.gba", "Poke\u{301}mon.gba"] {
+            let dir = tempfile::tempdir().unwrap();
+            let listed = dir.path().join("Poke\u{301}mon.gba");
+            std::fs::write(&listed, b"x").unwrap();
+            let to = dir.path().join("moved.gba");
+            let fat = |f: &Path, t: &Path| match f.file_name().is_some_and(|n| n == stored) {
+                true => std::fs::rename(&listed, t),
+                false => Err(io::Error::from(ErrorKind::NotFound)),
+            };
+            let never = |_: &Path, _: &Path| -> io::Result<()> { unreachable!() };
+            rename_noclobber_using(&listed, &to, &fat, &never).unwrap();
+            assert!(to.exists() && !listed.exists());
+        }
+    }
     use std::cell::Cell;
     use std::time::Duration;
 

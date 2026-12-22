@@ -372,3 +372,55 @@ fn keeper_rotten_since_it_was_read() {
         "only a rotten copy stays"
     );
 }
+
+/// Cleans `A` and undoes it: what was there is there again, whatever the
+/// names look like. Run with `TMPDIR` on a FAT32 or a case-sensitive disk
+/// to try those too.
+fn there_and_back(files: &[(&str, u8)]) {
+    use coverly_core::write::undo_job_with;
+    let f = fx_new();
+    for (rel, tag) in files {
+        f.put("A", rel, &fx::gba_tagged(*tag));
+    }
+    let read = || -> Vec<_> {
+        files
+            .iter()
+            .map(|(rel, _)| fs::read(f.at("A", rel)).ok())
+            .collect()
+    };
+    let before = read();
+    let reports = f.apply_all(&f.plan_with(&["A"], false));
+    let done = |r: &DedupeReport| {
+        r.outcomes
+            .iter()
+            .all(|o| matches!(o.status, DedupeItemStatus::Quarantined { .. }))
+    };
+    assert!(reports.iter().all(done), "{reports:#?}");
+    let job = reports[0].job.as_ref().expect("a copy leaves");
+    assert_ne!(read(), before);
+    let trash = FakeTrash::new(f.base.join("trash"));
+    let undo = undo_job_with(&f.base.join("data"), job, &trash).unwrap();
+    assert_eq!(read(), before, "{undo:#?}");
+}
+
+#[test]
+fn a_name_with_an_accent_leaves_and_comes_back() {
+    there_and_back(&[("GBA/Azul.gba", 1), ("GBA/Pokémon Azul.gba", 1)]);
+    there_and_back(&[("GBA/Azul.gba", 1), ("GBA/Poke\u{301}mon Azul.gba", 1)]);
+}
+
+/// On a disk that tells upper from lower case, another game may have the
+/// name of the copy but for that.
+#[test]
+fn a_name_that_differs_in_case_does_not_keep_the_copy_away() {
+    let f = fx_new();
+    f.put("A", "x", b"");
+    if f.at("A", "X").exists() {
+        return;
+    }
+    there_and_back(&[
+        ("GBA/Best.gba", 1),
+        ("GBA/Game.gba", 1),
+        ("GBA/GAME.gba", 2),
+    ]);
+}

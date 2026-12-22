@@ -27,8 +27,8 @@ use super::trash::TrashBackend;
 use super::undo_log::{UndoLog, Unmade};
 use super::{
     absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_job_temp, map_io,
-    name_key, remove_apple_doubles, rename_noclobber, CopyStage, Disks, Fingerprint, Line, Op,
-    UndoReport, Via, WriteError,
+    name_key, remove_apple_doubles, rename_noclobber_indexed, CopyStage, Disks, Fingerprint, Line,
+    Op, UndoReport, Via, WriteError,
 };
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
@@ -672,7 +672,9 @@ fn occupant(from: &Path) -> Result<Option<PathBuf>, WriteError> {
         }
         Ok(_) => {}
     }
-    find_twin(parent, name)
+    let twin = find_twin(parent, name)?;
+    // A volume that tells the two names apart has room for both.
+    Ok(twin.filter(|t| *t == from || fs::symlink_metadata(from).is_ok()))
 }
 
 /// Reports `target` as kept because its source name is taken, once: a
@@ -878,14 +880,14 @@ fn put_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Write
     remove_apple_doubles(&create_dirs(parent)?);
     let renamed = with_sharing_retries(|| match fault(CopyStage::Rename, target) {
         Some(e) => Err(e),
-        None => rename_noclobber(target, from),
+        None => rename_noclobber_indexed(target, from),
     });
     match renamed {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(e) if is_cross_device(&e) => {
             let prefix = format!(".coverly-undo-{}-", ctx.job);
-            match stream_copy(target, from, &prefix, &mut ctx.counter, true) {
+            match stream_copy(target, from, &prefix, &mut ctx.counter, false) {
                 Ok(_) => {}
                 Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
                 Err(e) => return Err(e),
