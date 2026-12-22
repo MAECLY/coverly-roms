@@ -20,6 +20,7 @@ pub mod export;
 pub mod ext_ids_of;
 pub mod import;
 pub mod integrity;
+pub mod job_disks;
 pub mod moves;
 pub mod pins;
 pub mod play;
@@ -147,6 +148,11 @@ pub enum LibraryDbError {
         label: String,
         path: std::path::PathBuf,
     },
+    /// Nothing says that the disk at `path` is the one a job used (storage
+    /// spec S20): it is another one, or the journal does not name it and
+    /// the location is no longer in the library.
+    #[error("the disk at {} may not be the one this job used", .path.display())]
+    DiskUnconfirmed { path: std::path::PathBuf },
     /// A location whose folder takes no files (storage spec S12).
     #[error("{label} cannot be written to")]
     LocationReadOnly { label: String },

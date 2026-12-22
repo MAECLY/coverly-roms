@@ -930,13 +930,18 @@ impl AppState {
         let profile = find_profile(&self.custom_profiles(), layout)
             .ok_or_else(|| IpcError::UnknownProfile(layout.into()))?;
         let data_dir = self.fill_config().data_dir.clone();
+        // Made here so that the journal can name the disk it is on.
+        std::fs::create_dir_all(&path).map_err(|e| IpcError::Io(e.to_string()))?;
         let report = coverly_core::library::structure::create_structure(
             &path,
             &profile,
             systems,
             &SystemDb::builtin(),
             &data_dir,
-            &coverly_core::write::JournalTag::default(),
+            &coverly_core::write::JournalTag {
+                disks: coverly_core::library::moves::job_disks(&*self.resolver(), &path, None),
+                ..Default::default()
+            },
         )
         .map_err(|e| match e {
             coverly_core::library::structure::StructureError::NotEmpty(_) => {

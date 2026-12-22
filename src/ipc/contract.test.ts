@@ -1355,9 +1355,10 @@ describe('wire contract', () => {
     expect(errors.map((e) => [e.code, e.detail, e.locationId])).toEqual([
       ['location-read-only', 'TinyExt', undefined],
       ['location-busy', 'TinyExt', undefined],
+      ['disk-unconfirmed', '/Volumes/TinyExt/ROMs', undefined],
       ['disk-has-location', 'TinyExt', 'r1'],
     ]);
-    expect(errors[2]!.locationPath).toBe('/Volumes/TinyExt/ROMs');
+    expect(errors[3]!.locationPath).toBe('/Volumes/TinyExt/ROMs');
   });
 
   it('the game panel answers use the Rust spellings (part C D3, D11)', () => {

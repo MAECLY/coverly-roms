@@ -27,9 +27,11 @@ use crate::profiles::{Media, Profile};
 use crate::scan::LibraryScan;
 use crate::settings::{ContainerClass, Settings};
 use crate::systems::SystemDb;
-use crate::write::{name_key, on_removable_volume, same_volume};
+use crate::write::{name_key, on_removable_volume, same_entry, same_volume};
 
-use super::companions::{art_slots, companions_with, CompanionCtx, DirListings, MemberCompanions};
+use super::companions::{
+    art_slots, companions_with, leave_what_is_used, CompanionCtx, DirListings, MemberCompanions,
+};
 use super::group::{build_groups, GroupOpts, RawGroup};
 use super::keeper::{
     choose_at, container_name, played_from_gamelist, region_order, remembered_pick_holds,
@@ -40,7 +42,7 @@ use super::keys::{
     FileBytes, FormatKey, KeyCtx, KeyedUnit, VersionKey,
 };
 use super::locations::PlanLocation;
-use super::same_file::{same_by_metadata, unnamed_volume};
+use super::same_file::{same_by_metadata, share_a_file, unnamed_volume};
 use super::saves::{conflict, off_card, OffCard, SaveIndex, SaveInfo};
 use super::source::{CacheDats, DatHit, DatLookup, DiscProbe, EntryListing};
 use super::units::{units_from_scan, Exclusion, Unit, UnitKind, UnitOptions};
@@ -391,6 +393,7 @@ pub(super) fn plan_places(
     let mut units: Vec<Unit> = Vec::new();
     let mut place_of: Vec<usize> = Vec::new();
     let mut excluded = Vec::new();
+    let mut names: HashMap<(u64, u64), PathBuf> = HashMap::new();
     report(DedupePhase::Listing, 0, folders);
     for (at, ((scan, profile, _), place)) in inputs.iter().zip(&places).enumerate() {
         let scoped = scoped(scan, opts, &env.settings.dedupe.exclude_systems);
@@ -398,6 +401,15 @@ pub(super) fn plan_places(
         unit_opts.quarantine = Some(quarantine_dir(&place.spot, &opts.quarantine));
         let set = units_from_scan(&scoped, env.db, &unit_opts, env.listing);
         for u in set.units {
+            // A name of a file another location has too: setting it aside
+            // frees nothing. The same name seen twice is reported below.
+            if let Some(link) = set.links.get(&u.id) {
+                let first = names.entry(*link).or_insert_with(|| u.primary.clone());
+                if *first != u.primary && !same_entry(first, &u.primary) {
+                    excluded.push((u.primary, Exclusion::HardLinkTwin));
+                    continue;
+                }
+            }
             units.push(Unit {
                 id: units.len(),
                 ..u
@@ -978,11 +990,15 @@ impl Base {
         }
     }
 
-    /// Units `a` and `b`, of two locations, are one file on the disk.
+    /// Units `a` and `b` are one file on the disk, or have one in common:
+    /// seen through two locations, or through a link inside one.
     fn is_one_file(&self, a: usize, b: usize) -> bool {
-        let unnamed = self.place(a).unnamed || self.place(b).unnamed;
-        self.place_of[a] != self.place_of[b]
-            && same_by_metadata(&self.units[a].primary, &self.units[b].primary, unnamed)
+        let unnamed = self.place_of[a] != self.place_of[b]
+            && (self.place(a).unnamed || self.place(b).unnamed);
+        let (x, y) = (&self.units[a], &self.units[b]);
+        a != b
+            && (same_by_metadata(&x.primary, &y.primary, unnamed)
+                || share_a_file(&x.files, &y.files))
     }
 
     fn place(&self, unit: usize) -> &Place {
@@ -1021,7 +1037,8 @@ impl Base {
             ..raw.clone()
         };
         // The layout of each member's own location finds its companions; a
-        // copy never shares a file with another disk.
+        // copy shares a file with another disk only through a link, so what
+        // the one that stays uses is looked for in its own layout.
         let mut out: Vec<MemberCompanions> = vec![Default::default(); raw.members.len()];
         let used: BTreeSet<usize> = members.iter().map(|&u| self.place_of[u]).collect();
         for place in used {
@@ -1037,6 +1054,16 @@ impl Base {
                     out[m] = found[m].clone();
                 }
             }
+        }
+        if out.iter().any(|(travels, ..)| !travels.is_empty()) {
+            let with = raw.members.iter().position(|(u, _)| *u == keeper);
+            leave_what_is_used(
+                &mut out,
+                with.unwrap_or(0),
+                &self.units[keeper],
+                &self.companion_ctx(self.place(keeper)),
+                &mut lock(&self.dirs),
+            );
         }
         out
     }

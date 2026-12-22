@@ -168,21 +168,17 @@ pub fn companions_with(
     let keeper_unit = units.get(keeper).filter(|_| keeper_pos.is_some());
 
     // What units outside the group use: never moved.
-    let mut outside: HashSet<String> = HashSet::new();
+    let mut outside = Used::default();
     for n in &neighbours {
-        for travel in used_by(n, ctx, &unit_files, dirs) {
-            outside.insert(path_key(&travel.from));
-        }
+        outside.note(used_by(n, ctx, &unit_files, dirs.with_links()));
     }
 
     // What the keeper uses, by path key: its companions and its art.
-    let mut kept: HashSet<String> = HashSet::new();
+    let mut kept = Used::default();
     let mut keeper_art: HashMap<Media, PathBuf> = HashMap::new();
     if let Some(k) = keeper_unit {
-        for travel in used_by(k, ctx, &unit_files, dirs) {
-            kept.insert(path_key(&travel.from));
-        }
-        keeper_art.extend(art_of(k, ctx, dirs));
+        kept.note(used_by(k, ctx, &unit_files, dirs.with_links()));
+        keeper_art.extend(art_of(k, ctx, dirs.with_links()));
     }
 
     let mut claimed: HashSet<String> = HashSet::new();
@@ -200,10 +196,10 @@ pub fn companions_with(
             let mut leaves = ArtLeaves::default();
             let mut take = |path: PathBuf, kind: TravelKind, travels: &mut Vec<Travel>| {
                 let key = path_key(&path);
-                if kept.contains(&key) {
+                if kept.has(&path) {
                     stays.push(SharedStay { path, with });
                     false
-                } else if outside.contains(&key) {
+                } else if outside.has(&path) {
                     false
                 } else if claimed.insert(key) {
                     travels.push(Travel { from: path, kind });
@@ -258,6 +254,35 @@ pub fn companions_with(
         .collect()
 }
 
+/// Takes from what travels with each member the files that `keeper`, member
+/// `with`, uses in its own location, where `ctx` is the layout.
+pub(super) fn leave_what_is_used(
+    members: &mut [MemberCompanions],
+    with: usize,
+    keeper: &Unit,
+    ctx: &CompanionCtx,
+    dirs: &mut DirListings,
+) {
+    let own: HashSet<String> = keeper.files.iter().map(|f| path_key(f)).collect();
+    let mut used = Used::default();
+    used.note(used_by(keeper, ctx, &own, dirs.with_links()));
+    for (travels, stays, _, leaves) in members {
+        travels.retain(|t| {
+            let keep = used.has(&t.from);
+            if keep {
+                stays.push(SharedStay {
+                    path: t.from.clone(),
+                    with,
+                });
+                if let TravelKind::Art(media) = t.kind {
+                    leaves.media.retain(|m| *m != media);
+                }
+            }
+            !keep
+        });
+    }
+}
+
 /// The files that go with `unit` when it changes place: same-stem
 /// companions, saves, patches and art slots, sorted by path. A file any
 /// of `others` also uses is left out, and so are the files of `others`
@@ -283,6 +308,29 @@ pub fn companions_of(
     travels.retain(|t| used.insert(path_key(&t.from)));
     travels.sort_by(|a, b| a.from.cmp(&b.from));
     travels
+}
+
+/// Files a copy that stays uses, by path and by what the path leads to: a
+/// save or a cover may be a link to the one beside the copy that leaves.
+#[derive(Default)]
+struct Used {
+    keys: HashSet<String>,
+    real: HashSet<PathBuf>,
+}
+
+impl Used {
+    fn note(&mut self, files: Vec<Travel>) {
+        for file in files {
+            self.keys.insert(path_key(&file.from));
+            self.real.extend(fs::canonicalize(&file.from));
+        }
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        self.keys.contains(&path_key(path))
+            || (!self.real.is_empty()
+                && fs::canonicalize(path).is_ok_and(|p| self.real.contains(&p)))
+    }
 }
 
 /// Every file on disk that `unit` uses besides its own: same-stem
@@ -527,17 +575,37 @@ pub struct DirListings {
     /// Per folder: the FAT-compared name before each dot → `(entry, dot)`,
     /// entries in listing order and dots last first.
     prefixes: HashMap<PathBuf, HashMap<String, Vec<(usize, usize)>>>,
+    /// Links to files are listed too.
+    links: bool,
+    /// The listings of [`DirListings::with_links`].
+    linked: Option<Box<DirListings>>,
 }
 
 impl DirListings {
+    /// The same folders with the links to files in them, which a copy uses
+    /// and never leave with it.
+    fn with_links(&mut self) -> &mut DirListings {
+        self.linked.get_or_insert_with(|| {
+            Box::new(DirListings {
+                links: true,
+                ..DirListings::default()
+            })
+        })
+    }
+
     fn list(&mut self, dir: &Path) -> &[(String, PathBuf)] {
+        let links = self.links;
         self.listed.entry(dir.to_path_buf()).or_insert_with(|| {
             let Ok(read) = fs::read_dir(dir) else {
                 return Vec::new();
             };
             let mut out: Vec<(String, PathBuf)> = read
                 .filter_map(Result::ok)
-                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter(|e| {
+                    e.file_type().is_ok_and(|t| {
+                        t.is_file() || (links && t.is_symlink() && e.path().is_file())
+                    })
+                })
                 .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
                 .collect();
             out.sort();

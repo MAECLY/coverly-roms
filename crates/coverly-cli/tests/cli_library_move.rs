@@ -355,6 +355,43 @@ fn undo_on_another_disk_is_refused() {
     assert_eq!(undone.count(), 0);
 }
 
+/// Once the library does not have the location, the disk the journal names
+/// decides; a journal that names none says nothing.
+#[test]
+fn undo_of_a_removed_location_needs_the_disk_of_the_journal() {
+    let t = stocked();
+    let two = t.id("Dos");
+    let (id, _) = game(&t, "Advance");
+    let out = t
+        .job(&["move", "--game", &id, "--to", &two, "--apply"])
+        .output()
+        .unwrap();
+    let job = job_in(&out.stdout);
+    t.library(&["location", "remove", &two, "--forget-games"])
+        .assert()
+        .success();
+    let journal = t.data().join("jobs").join(format!("{job}.jsonl"));
+    let text = fs::read_to_string(&journal).unwrap();
+    let (header, rest) = text.split_once('\n').unwrap();
+    let ours: serde_json::Value = serde_json::from_str(header).unwrap();
+    let mut other = ours.clone();
+    other["disks"]["root"]["id"] = "uuid:00000000-0000-0000-0000-00000000AWAY".into();
+    let mut none = ours.clone();
+    none.as_object_mut().unwrap().remove("disks").unwrap();
+    let there = tree(&t.root("Dos"));
+    for header in [other, none] {
+        fs::write(&journal, format!("{header}\n{rest}")).unwrap();
+        t.undo(&job)
+            .assert()
+            .code(3)
+            .stderr(contains("nothing was changed").and(contains("library move")));
+        assert_eq!(tree(&t.root("Dos")), there);
+    }
+    fs::write(&journal, format!("{ours}\n{rest}")).unwrap();
+    t.undo(&job).assert().success();
+    assert!(t.root("Uno").join("GBA/Advance/Advance.gba").exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn resume_on_another_disk_is_refused() {
@@ -414,7 +451,7 @@ fn one_folder_under_two_names_keeps_its_games() {
     dedupe(&t, &[])
         .assert()
         .success()
-        .stdout(contains("one file seen through two locations"));
+        .stdout(contains("one file seen in two places"));
     dedupe(&t, &["--apply"]).assert().success();
     assert_eq!(tree(&t.root("Uno")), before);
 }

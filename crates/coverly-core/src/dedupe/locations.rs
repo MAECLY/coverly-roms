@@ -3,7 +3,7 @@
 //! location keeps its own quarantine and gets its own journal, so undo and
 //! resume never need two disks for one job.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -81,6 +81,41 @@ pub fn split_by_location(plan: &DedupePlan) -> Vec<(String, DedupePlan)> {
             (l.root_id.clone(), part)
         })
         .collect()
+}
+
+/// The copies that stay on another location for those that leave `part`,
+/// one location of `plan`, by location.
+pub fn keepers_elsewhere(
+    plan: &DedupePlan,
+    part: &DedupePlan,
+) -> Vec<(PlanLocation, Vec<PathBuf>)> {
+    let files: Vec<&Path> = part.keepers_outside().collect();
+    plan.locations
+        .iter()
+        .filter_map(|l| {
+            let here = |f: &&&Path| f.starts_with(&l.root);
+            let mine: Vec<PathBuf> = files.iter().filter(here).map(|f| f.to_path_buf()).collect();
+            (!mine.is_empty()).then(|| (l.clone(), mine))
+        })
+        .collect()
+}
+
+impl DedupePlan {
+    /// The copies that stay, outside this plan's folder, for those that
+    /// leave it.
+    pub(crate) fn keepers_outside(&self) -> impl Iterator<Item = &Path> {
+        self.groups
+            .iter()
+            .filter(|g| g.action == GroupAction::Act)
+            .filter(|g| {
+                g.members
+                    .iter()
+                    .any(|m| m.id != g.keeper && m.unit.primary.starts_with(&self.root))
+            })
+            .filter_map(|g| g.members.get(g.keeper))
+            .map(|m| m.unit.primary.as_path())
+            .filter(|p| !p.starts_with(&self.root))
+    }
 }
 
 /// The files a run set aside, relative to the location, for the library to

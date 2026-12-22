@@ -30,13 +30,13 @@ use crate::organize::target::{file_system_is_fat32, DirIndex};
 use crate::volumes::volume_uuid;
 use crate::write::trash::{TrashBackend, TrashError};
 use crate::write::{
-    ensure_within, job_archive_steps, job_transfers, safe_file_name, same_volume, ArchiveRecord,
-    ArchiveStep, Collision, DirOutcome, JobKind, JobMeta, MoveOutcome, TransferRecord, WriteError,
-    Writer,
+    ensure_within, job_archive_steps, job_transfers, name_key, safe_file_name, same_volume,
+    ArchiveRecord, ArchiveStep, Collision, DirOutcome, JobKind, JobMeta, MoveOutcome,
+    TransferRecord, WriteError, Writer,
 };
 
 use super::plan::{set_keeper, skip_group};
-use super::same_file::{same_by_metadata, same_by_probe, unnamed_volume};
+use super::same_file::{hard_linked, probe, same_by_metadata, share_a_file, unnamed_volume, Seen};
 use super::units::{mtime_ns, UnitKind};
 use super::{DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy};
 
@@ -102,6 +102,9 @@ pub enum DedupeSkip {
     /// It is the copy that stays, seen through another location (a network
     /// share mounted twice): there is only one.
     SameFile,
+    /// Nothing tells it from the copy that stays, in another location: it
+    /// may be the only one, so it stays (storage spec S30).
+    MayBeSameFile,
 }
 
 /// What the destination cannot hold.
@@ -778,7 +781,7 @@ struct Run<'a> {
     volumes: (Option<String>, Option<String>),
     /// Folder of a copy and of the one that stays, in another location:
     /// whether they are one folder.
-    one_folder: HashMap<(PathBuf, PathBuf), bool>,
+    one_folder: HashMap<(PathBuf, PathBuf), Seen>,
     /// A copy that left took the one that stays with it: no other copy of
     /// a keeper in another location goes.
     seen_twice: bool,
@@ -819,42 +822,55 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// `m` and the copy that stays, in another location, are one file: by
-    /// their metadata, or because what is made beside one shows beside the
-    /// other.
-    fn is_keeper(&mut self, m: &Member, keeper: &Member) -> bool {
+    /// Whether `m` and the copy that stays are two copies: in another
+    /// location, by their metadata, by the identities of their volumes, or
+    /// because what is made beside one does not show beside the other.
+    fn apart(&mut self, m: &Member, keeper: &Member) -> Seen {
         let (a, b) = (&m.unit.primary, &keeper.unit.primary);
-        if b.starts_with(&self.plan.root) {
-            return false;
+        // One location shows a game twice when a folder of it is a link.
+        if same_by_metadata(a, b, false) || share_a_file(&m.unit.files, &keeper.unit.files) {
+            return Seen::Same;
         }
-        if self.seen_twice {
-            return true;
+        let elsewhere = !b.starts_with(&self.plan.root);
+        if elsewhere && (self.seen_twice || hard_linked(a, b)) {
+            return Seen::Same;
         }
         let (Some(here), Some(there)) = (a.parent(), b.parent()) else {
-            return false;
+            return Seen::Unknown;
         };
-        let folders = (here.to_path_buf(), there.to_path_buf());
-        if let Some(one) = self.one_folder.get(&folders) {
-            return *one && a.file_name() == b.file_name();
+        // Two names in one folder are two files.
+        let name = |p: &Path| p.file_name().map(|n| name_key(&n.to_string_lossy()));
+        if name(a) != name(b) {
+            return Seen::Apart;
         }
+        let folders = (here.to_path_buf(), there.to_path_buf());
+        if let Some(seen) = self.one_folder.get(&folders) {
+            return *seen;
+        }
+        // In one location too: a server may show a folder under two names.
         let unnamed = unnamed_volume(here) || unnamed_volume(there);
-        let name = format!(
-            ".coverly-same-{}-{}.tmp",
-            self.writer.job_id(),
-            self.one_folder.len()
-        );
-        // A volume with an identity of its own is told apart by it.
-        let one = same_by_metadata(a, b, unnamed) || (unnamed && same_by_probe(a, b, &name));
-        self.one_folder.insert(folders, one);
-        one && a.file_name() == b.file_name()
+        let seen = if same_by_metadata(a, b, unnamed && elsewhere) {
+            Seen::Same
+        } else if unnamed {
+            let name = format!(
+                ".coverly-same-{}-{}.tmp",
+                self.writer.job_id(),
+                self.one_folder.len()
+            );
+            probe(a, b, &name)
+        } else {
+            // A volume with an identity of its own is told apart by it.
+            Seen::Apart
+        };
+        self.one_folder.insert(folders, seen);
+        seen
     }
 
-    /// The copy that stays, in another location, went away when `m` did:
+    /// The copy that stays went away when `m` did:
     /// they were one file. Its disk leaving at that moment is not that.
     fn took_the_keeper(&mut self, keeper: &Member) -> bool {
         let at = &keeper.unit.primary;
-        let gone = !at.starts_with(&self.plan.root)
-            && fs::symlink_metadata(at).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+        let gone = fs::symlink_metadata(at).is_err_and(|e| e.kind() == ErrorKind::NotFound)
             && at.parent().is_some_and(Path::is_dir);
         self.seen_twice |= gone;
         gone
@@ -980,9 +996,15 @@ impl<'a> Run<'a> {
                 if !ok && !plan.root.is_dir() {
                     return Some((ItemErrorKind::VolumeGone, n));
                 }
-                match self.ready(w, m, ok) {
+                let ready = self.ready(w, m, ok);
+                let apart = match ready {
+                    None => self.apart(m, keeper),
+                    Some(_) => Seen::Apart,
+                };
+                match ready {
                     Some(step) => step,
-                    None if self.is_keeper(m, keeper) => skipped(DedupeSkip::SameFile),
+                    None if apart == Seen::Same => skipped(DedupeSkip::SameFile),
+                    None if apart == Seen::Unknown => skipped(DedupeSkip::MayBeSameFile),
                     None if folder => self.quarantine_folder(w, &g.system, m),
                     None if plan.trash => self.trash_extra(w, m),
                     None => self.quarantine_extra(w, &g.system, m, keeper),
@@ -996,7 +1018,7 @@ impl<'a> Run<'a> {
                     DedupeItemStatus::Failed {
                         kind: ItemErrorKind::Io,
                         detail: format!(
-                            "{} was the only copy, seen through two locations; undo brings it back",
+                            "{} was the only copy, seen in two places; undo brings it back",
                             m.unit.primary.display()
                         ),
                     },

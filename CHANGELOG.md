@@ -55,7 +55,12 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     the original. It never overwrites, pauses if a drive is unplugged or full
     and can be resumed or undone; tags, player state, collections, art,
     achievements and checks go with the game. A paused move stays in sight
-    until you resume or undo it.
+    until you resume or undo it. Undo and resume only act on the disks the
+    job used: if Coverly can't confirm one, it changes nothing and says so. A
+    memory card with no identity of its own is recognised by what is in it. If
+    another game took the old place, both games keep their files and
+    everything you said about them, and undoing several moves of one game
+    together takes it, with its tags, back to where it was.
   - **Where new games go.** Choose the main location and, if you like, another
     one for some systems. Rules never move the games you already have; the
     screen offers to.
@@ -68,9 +73,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     `location main|rule|verify`.
 - **Duplicates and audit for the whole library.** Duplicates compares every
   connected location in one plan and says where each copy is, and never sets
-  aside a file that two locations both show; the audit exports
-  every connected location to one file with a `location` column. On the
-  command line, `coverly dedupe --library` and `coverly audit --library`.
+  aside a file that two places both show (a linked folder, a shared save or
+  cover), or one it can't tell from the copy that stays; the audit exports every connected location to one file
+  with a `location` column. On the command line, `coverly dedupe --library` and `coverly audit --library`.
 - **RetroAchievements.** Connect your account in Settings → Integrations (your
   user name and web API key, kept in the OS keychain) and each game's sheet
   shows its achievements, the ones you earned (normal and hardcore), your

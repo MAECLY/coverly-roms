@@ -74,6 +74,7 @@ export const ERROR_CODES = [
   'location-matches',
   'location-read-only',
   'location-busy',
+  'disk-unconfirmed',
   'disk-has-location',
   'structure-exists',
   'bad-field',
@@ -226,6 +227,7 @@ export function toBackendError(e: unknown): BackendError {
       code === 'location-matches' ||
       code === 'location-read-only' ||
       code === 'location-busy' ||
+      code === 'disk-unconfirmed' ||
       code === 'disk-has-location'
     ) {
       // Struct variants (library A.2): the drive's name, or the path, is

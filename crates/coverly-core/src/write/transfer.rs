@@ -634,6 +634,7 @@ impl Writer {
                     }));
                 }
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    self.append_not_moved(&target, item);
                     if collision == Collision::Skip {
                         return Ok(Renamed::Done(MoveOutcome::SkippedExists {
                             existing: target,
@@ -642,7 +643,10 @@ impl Writer {
                     self.take_next_name(p)?;
                 }
                 Err(e) if is_cross_device(&e) => return Ok(Renamed::CrossDevice),
-                Err(e) => return Err(map_io(e, &p.from)),
+                Err(e) => {
+                    self.append_not_moved(&target, item);
+                    return Err(map_io(e, &p.from));
+                }
             }
         }
         Err(too_many_collisions(&p.parent, &p.asked))
@@ -749,9 +753,6 @@ impl Writer {
             Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(None),
             Err(e) => return Err(e),
         };
-        if crc_of(from)? != crc_of(to)? {
-            return Ok(None);
-        }
         self.changes += 1;
         self.remove_copied(from, to.to_path_buf(), fp, false, item)
             .map(Some)
@@ -899,9 +900,14 @@ impl Writer {
                 self.changes += 1;
                 Ok(DirRenamed::Done)
             }
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(DirRenamed::Taken),
             Err(e) if is_cross_device(&e) => Ok(DirRenamed::CrossDevice),
-            Err(e) => Err(map_io(e, from)),
+            Err(e) => {
+                self.append_not_moved(to, item);
+                if e.kind() == ErrorKind::AlreadyExists {
+                    return Ok(DirRenamed::Taken);
+                }
+                Err(map_io(e, from))
+            }
         }
     }
 
@@ -957,6 +963,9 @@ impl Writer {
             };
             if !matches!(e, WriteError::DiskFull | WriteError::Denied(_)) {
                 roll_back_tree(top, &tree, &copied);
+                for (target, _) in &copied {
+                    self.append_not_moved(target, item);
+                }
             }
             return Err(e);
         }
@@ -1069,9 +1078,11 @@ impl Writer {
         if from != source {
             return Ok(None);
         }
+        // Equal in size and time is not enough: the source is deleted on
+        // the strength of this copy.
         if let Some(fp) = fp {
             if file_matches_fp(target, &fp) {
-                return Ok(Some(fp));
+                return Ok((crc_of(target)? == crc_of(source)?).then_some(fp));
             }
         }
         let (Ok(t), Ok(s)) = (fs::symlink_metadata(target), fs::symlink_metadata(source)) else {
@@ -1455,7 +1466,8 @@ fn too_many_collisions(dir: &Path, name: &str) -> WriteError {
 }
 
 /// Whether `a` and `b` name the same directory entry: the same file in
-/// the same folder (a hard link elsewhere is another entry).
+/// the same folder (a hard link elsewhere is another entry). The folders
+/// are compared through links: a system folder may be one.
 pub(crate) fn same_entry(a: &Path, b: &Path) -> bool {
     let (Some(pa), Some(pb)) = (a.parent(), b.parent()) else {
         return false;
@@ -1466,7 +1478,15 @@ pub(crate) fn same_entry(a: &Path, b: &Path) -> bool {
     ) else {
         return false;
     };
-    name_key(na) == name_key(nb) && same_file(pa, pb) && same_file(a, b)
+    name_key(na) == name_key(nb) && same_folder(pa, pb) && same_file(a, b)
+}
+
+/// Whether two existing paths lead to the same folder, links followed.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y || same_file(&x, &y),
+        _ => false,
+    }
 }
 
 /// Whether two existing paths are the same file (or folder) on disk.
@@ -1489,7 +1509,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// CRC-32 of the file at `path`, read in 1 MiB chunks.
-pub(super) fn crc_of(path: &Path) -> Result<u32, WriteError> {
+pub(crate) fn crc_of(path: &Path) -> Result<u32, WriteError> {
     let mut file = File::open(path).map_err(|e| map_io(e, path))?;
     let mut hasher = crc32fast::Hasher::new();
     let mut buf = vec![0u8; CHUNK];

@@ -34,6 +34,7 @@ use coverly_core::identify::overrides::{
     forget_manual, remember_manual, Overrides, OVERRIDES_FILE,
 };
 use coverly_core::jobs::{write_report_csv, ApplyOptions, ItemErrorKind, ItemStatus};
+use coverly_core::library::job_disks::{check_kept_disks, job_disks};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::organize::evidence::OnlineLookup;
 use coverly_core::organize::online::ScreenScraperLookup;
@@ -946,6 +947,10 @@ impl AppState {
                 continue;
             }
             check_data_dir(&cfg, &session)?;
+            let disks = library
+                .library
+                .as_ref()
+                .and_then(|_| job_disks(&*self.resolver(), &absolute_root(&session).ok()?, None));
             let location = library.library.as_ref().and_then(|l| {
                 slot.part.location.id.as_ref().map(|root_id| LocationTag {
                     library_id: l.id.clone(),
@@ -958,6 +963,7 @@ impl AppState {
                 tag: JournalTag {
                     group: Some(group.clone()),
                     location,
+                    disks,
                 },
                 label: slot.part.location.label.clone(),
                 volume_id: slot.part.location.volume_id.clone(),
@@ -1284,6 +1290,8 @@ impl AppState {
                     return Err(offline());
                 }
             }
+            // A drive without an identity is told by what is in it.
+            self.check_job_places(m)?;
         }
         let reports = undo_group(&data_dir, &job.job)?;
         // A gallery pick written by those jobs goes with them (its
@@ -1437,17 +1445,24 @@ impl AppState {
         let Ok(library) = self.open_library(generation) else {
             return JournalTag::default();
         };
-        let location = library.library.as_ref().and_then(|l| {
+        let tagged = library.library.as_ref().and_then(|l| {
             let (k, _) = library.slot_of(id)?;
-            let root_id = library.slots[k].part.location.id.clone()?;
-            Some(LocationTag {
+            let part = &library.slots[k].part;
+            let location = LocationTag {
                 library_id: l.id.clone(),
-                root_id,
-            })
+                root_id: part.location.id.clone()?,
+            };
+            let root = part.session().and_then(|s| absolute_root(s).ok());
+            Some((
+                location,
+                root.and_then(|root| job_disks(&*self.resolver(), &root, None)),
+            ))
         });
+        let (location, disks) = tagged.map_or((None, None), |(l, d)| (Some(l), d));
         JournalTag {
             group: None,
             location,
+            disks,
         }
     }
 
@@ -3353,6 +3368,20 @@ impl AppState {
             None => None,
         };
         let in_library = plan.counts.in_library;
+        // An import is undone and resumed on its own disks only; a copy
+        // leaves its source alone, so that one may go.
+        let tag = match &hook {
+            Some(_) => JournalTag {
+                disks: job_disks(
+                    &*self.resolver(),
+                    &plan.target_root,
+                    (plan.mode == coverly_core::organize::TransferMode::Move)
+                        .then_some(&*plan.source_root),
+                ),
+                ..JournalTag::default()
+            },
+            None => JournalTag::default(),
+        };
         self.organize.forget_all();
         log::info!(
             "organise plan {plan_id}: applying {} items",
@@ -3369,7 +3398,8 @@ impl AppState {
             external_tools,
         };
         Ok(self.organize.spawn_apply(start, guard, events, move |env| {
-            let outcome = apply_organize(&plan, env);
+            let env = coverly_core::organize::ApplyEnv { tag, ..*env };
+            let outcome = apply_organize(&plan, &env);
             if let Some(hook) = &hook {
                 hook.finish(&outcome, in_library);
             }
@@ -3860,6 +3890,7 @@ impl AppState {
         }
         check_organize_data_dir(&cfg, &[&plan.root, &plan.quarantine])?;
         self.check_job_places(&summary)?;
+        check_kept_disks(&*self.resolver(), &summary, &plan)?;
         let guard = self.organize_guard()?;
         self.dedupe.forget_all();
         let after = summary

@@ -10,8 +10,8 @@ use std::sync::atomic::AtomicBool;
 use clap::{Args, Subcommand, ValueEnum};
 use coverly_core::library::import::{resumable_job, ImportCounts, ImportStatus};
 use coverly_core::library::moves::{
-    check_leg_places, check_place, plan_move, MoveLeg, MovePreview, MoveRefusal, MoveRequest,
-    RefusedGame,
+    check_leg_places, check_place, job_disks, plan_move, MoveLeg, MovePreview, MoveRefusal,
+    MoveRequest, RefusedGame,
 };
 use coverly_core::library::reclaim::{
     reclaim_plans, set_aside_rels, suggest, ReclaimItem, ReclaimKind,
@@ -584,6 +584,7 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
                 library_id: library.id.clone(),
                 root_id: root_id.clone(),
             }),
+            disks: job_disks(&OsVolumeResolver, &plan.target_root, None),
         };
         check_place(&db, &OsVolumeResolver, root_id, &plan.target_root).map_err(library_failure)?;
         let report = with_env(&data, tag, |env| apply_organize(plan, env))
@@ -946,6 +947,11 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
                 library_id: library.id.clone(),
                 root_id: leg.to.clone(),
             }),
+            disks: job_disks(
+                &OsVolumeResolver,
+                &plan.target_root,
+                Some(&plan.source_root),
+            ),
         };
         let outcome = with_env(&data, tag, |env| apply_organize(&plan, env));
         record_move(&mut db, dir, &data, &library, &row.id, &outcome)?;
