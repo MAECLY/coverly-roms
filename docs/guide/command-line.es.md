@@ -74,6 +74,17 @@ coverly library game achievements --game GAME_ID --refresh    # sus logros y los
 coverly library export ~/Desktop/mi-biblioteca                # escribe mi-biblioteca.coverly-library; --no-art para un archivo pequeño
 coverly library import ~/Desktop/mi-biblioteca.coverly-library   # vista previa: qué lleva y dónde están sus ubicaciones
 coverly library import ~/Desktop/mi-biblioteca.coverly-library --apply   # en una biblioteca nueva o vacía
+coverly library storage                                       # lo que ocupa cada ubicación; --by system o --by game para más detalle
+coverly library storage --by game --system switch --limit 20  # los 20 juegos de Switch más grandes, con su id
+coverly library move --game GAME_ID --to UBICACION            # simulación: qué se movería y si cabe
+coverly library move --from UBICACION --system ps3 --to UBICACION --apply   # copia, comprueba y luego borra el original
+coverly library reclaim                                       # simulación: actualizaciones viejas y demos de juegos que tienes
+coverly library reclaim --updates --trash --apply             # manda las actualizaciones viejas a la papelera
+coverly library location main ID                              # los juegos nuevos van aquí
+coverly library location rule set ps3 ID                      # pero los de PS3 nuevos van allí
+coverly library location verify ID                            # qué falta o cambió (código de salida 1 si hay algo)
+coverly dedupe --library                                      # duplicados de todas las ubicaciones conectadas, en un plan
+coverly audit --library --format csv --output auditoria.csv   # todas las ubicaciones conectadas en un archivo, con la columna `location`
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```
@@ -121,7 +132,27 @@ informan. Se deshace con `coverly undo --job TRABAJO`; `coverly organize
 --resume TRABAJO [--library-dir CARPETA]` continúa una importación en pausa y la
 anota en la biblioteca. Las formas de la tanda A, `--root` y `add-root`, siguen
 funcionando. Códigos de salida: 0 bien, 1 fallo, 2 uso incorrecto, 3 la
-ubicación no está conectada o está en dos discos iguales.
+ubicación no está conectada o está en dos discos iguales. `location add` no
+admite una segunda carpeta de un disco que ya tiene ubicación (impórtala en
+ella). `location remove` nunca toca archivos; si la ubicación tiene juegos pide
+`--forget-games`, que olvida sus etiquetas, estado, colecciones y logros después
+de guardar una copia de la base de datos.
+
+**`library storage`:** `--by location|system|game`, `--system ID` (repetible),
+`--location ID`, `--sort size|title`, `--limit N`, `--json`. Varios nombres de un
+mismo archivo (enlaces duros) cuentan una vez en macOS y Linux; en Windows cuenta
+cada uno.
+
+**`library move`:** `--game ID` (repetible) o `--from ID` con `--system ID`,
+`--to ID`, `--apply`, `--yes-large`, `--skip-large`, `--resume TRABAJO`,
+`--json`. Un juego se queda donde está, con el motivo, si ya hay algo en su sitio
+de la otra ubicación o si lleva dentro un archivo de licencia.
+
+**`library reclaim`:** `--updates`, `--demos`, `--location ID`, `--trash`,
+`--apply`, `--json`. Una actualización es vieja solo en Switch, 3DS y Wii U,
+cuando hay otra más nueva del mismo juego al lado y se pueden comparar las
+versiones de todos sus nombres. Sin `--trash` los archivos se apartan en el mismo
+disco: el espacio vuelve cuando borras esa carpeta.
 
 **`library check`:** `--game ID` (repetible), `--location ID`,
 `--no-integrity` (solo con `--ra`), `--ra`, `--offline` (ninguna petición),

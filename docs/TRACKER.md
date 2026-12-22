@@ -1026,3 +1026,26 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - Sets de arcade, hashes de GameTDB, contraste con ScreenScraper y las pistas 2 en adelante de los discos.
   - La regla de RetroAchievements al sincronizar (bloque 4).
   - 3.2 y la tanda 2 de 3.1.
+
+### 2026-12-22 — 3.2 Almacenamiento (PR #NNN)
+
+- **Rama:** `feat/storage` (worktree `../coverly-roms-storage`). Diseño: [spec](superpowers/specs/2026-12-22-storage-design.md) (decisiones S1–S31), [plan](superpowers/plans/2026-12-22-storage.md).
+- **Estado:** tareas 1–26 hechas; PR abierto, falta la revisión.
+- **Hecho:**
+  - Pantalla «Almacenamiento»: ubicaciones con barra, juegos con su tamaño por partes, por sistema, orden, filtro y selección.
+  - Mover entre ubicaciones con el motor de Organizar e Importar (mismo diario, reanudar y deshacer; no hay un segundo motor). La fila del juego se reapunta por su id, así que etiquetas, estado, colecciones, arte, logros e integridad siguen con él.
+  - Ubicación principal y reglas por sistema; una ubicación por disco con «Importar a {ubicación}»; verificar; quitar sin borrar archivos; liberar espacio.
+  - Duplicados y auditoría de todas las ubicaciones conectadas. CLI: `library storage|move|reclaim`, `library location main|rule|verify`, `dedupe --library`, `audit --library`.
+  - Esquema v6 de la biblioteca. Guía (es/en) y CHANGELOG.
+- **Evidencia (dos imágenes de disco, `scripts/dev/move-dmg.sh`, APFS y exFAT):** mover y deshacer; disco lleno, pausa y reanudar; una copia dañada antes de releerla (el original se queda entero); disco expulsado a mitad y después reanudar, o deshacer; la regla de un disco con volúmenes APFS. Cada caso compara los bytes de todos los archivos y que no quede ningún `._` ni temporal. Encontró dos fallos, corregidos con su test:
+  - exFAT guarda la hora en centésimas y al reanudar no se reconocía la copia propia («entity already exists»);
+  - con el disco de destino fuera, los juegos ya movidos salían como que faltaban.
+- **Evidencia (datos reales, `target/storage-real`, borrado al acabar):** 163 juegos (15,6 GB, con un juego de Wii U en carpeta de 14,4 GB) copiados con `cp -RXp` desde `/Volumes/TinyExt`, y una imagen exFAT de 20 GB como segunda ubicación.
+  - 150 juegos (15,1 GB) movidos y comprobados en 50 s; 2 se quedaron porque ya había algo en su sitio. `verify`, `dedupe --library --apply` (9 copias), `audit --library` y `reclaim --apply` (con una actualización vieja sintética). Todo deshecho: suma `cksum` de los 1785 archivos idéntica.
+  - Encontró un fallo, corregido con su test: `verify` daba por perdidos los `.DS_Store` que la copia no lleva.
+  - TinyExt en solo lectura: 162 juegos, 1,2 GB, `verify` sin diferencias; `ls -lR` y fechas idénticos antes y después. Los zip de Dreamcast y Saturn (0,86 GB) no son juegos para el escáner y cuentan como «otros archivos».
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/storage/`, es/en, claro/oscuro, 1440×900 y 900×700, sin errores de consola ni desbordes.
+- **Fuera de presupuesto:** medir el tamaño al escanear cuesta más del 20 % previsto (S8) con el disco en caché.
+- **Sin verificar:** Windows y Linux reales.
+- **Preguntas para Miguel:** QS-1 a QS-5 de la spec §11, hechas con la opción segura.
+- **Pendiente:** la lista «Queda para más adelante» de TODO §3.2.

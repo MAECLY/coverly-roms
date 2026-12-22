@@ -689,19 +689,30 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
 
 > **Dependencias:** depende de 3 (la biblioteca con ubicaciones, tandas A y A.2). Lo usa 4: las mismas barras dicen qué cabe en la SD al sincronizar. Idea de Miguel (2026-12-18), inspirada en el gestor de almacenamiento de Steam; se toma la idea, no su aspecto, y la interfaz se hace con /impeccable y /frontend-design. Investigación: [`docs/02-research/library-locations.md`](docs/02-research/library-locations.md) (§3 P2, §5.2 y §5.5).
 
-- [ ] Pantalla «Almacenamiento»: cada ubicación con su disco, estado (conectada o no), una barra de lo que ocupan tus juegos, otros archivos y el espacio libre, y cuántos juegos y cuánto ocupan.
-- [ ] Tamaño de cada juego desglosado: juego base, actualizaciones, DLC, demos, mods y trucos, extras y arte (y partidas cuando llegue el bloque 5). También por sistema y por ubicación.
-- [ ] Ordenar por tamaño y filtrar por sistema; seleccionar varios.
-- [ ] Mover juegos entre ubicaciones con su carpeta entera (actualizaciones, DLC, extras), también en lote: comprobar antes el espacio, verificar la copia y poder deshacer.
-- [ ] Ubicación principal (por defecto para lo nuevo) y reglas opcionales por sistema («PS3, PS4 y Switch, al disco externo»): pocas y visibles, porque muchas reglas se vuelven inmanejables (RomVault, LaunchBox).
-- [ ] Añadir y quitar ubicaciones; quitar una nunca borra sus archivos.
-- [ ] Verificar una ubicación: volver a leerla y marcar lo que falta o cambió.
-- [ ] Liberar espacio: sugerir duplicados, actualizaciones viejas y demos de juegos que ya están completos, siempre con confirmación y deshacer.
-- [ ] Ubicaciones desconectadas: sus juegos siguen listados con su tamaño, marcados como no disponibles.
+- [x] Pantalla «Almacenamiento»: cada ubicación con su disco, estado (conectada o no), una barra de lo que ocupan tus juegos, otros archivos y el espacio libre, y cuántos juegos y cuánto ocupan. (PR #NNN)
+- [x] Tamaño de cada juego desglosado: juego base, actualizaciones, DLC, demos, mods y trucos, extras y arte (y partidas cuando llegue el bloque 5). También por sistema y por ubicación. (PR #NNN)
+- [x] Ordenar por tamaño y filtrar por sistema; seleccionar varios. (PR #NNN)
+- [x] Mover juegos entre ubicaciones con su carpeta entera (actualizaciones, DLC, extras), también en lote: comprobar antes el espacio, verificar la copia y poder deshacer. (PR #NNN)
+- [x] Ubicación principal (por defecto para lo nuevo) y reglas opcionales por sistema («PS3, PS4 y Switch, al disco externo»): pocas y visibles, porque muchas reglas se vuelven inmanejables (RomVault, LaunchBox). (PR #NNN)
+- [x] Añadir y quitar ubicaciones; quitar una nunca borra sus archivos. (PR #NNN)
+- [x] Verificar una ubicación: volver a leerla y marcar lo que falta o cambió. (PR #NNN)
+- [x] Liberar espacio: sugerir duplicados, actualizaciones viejas y demos de juegos que ya están completos, siempre con confirmación y deshacer. (PR #NNN)
+- [x] Ubicaciones desconectadas: sus juegos siguen listados con su tamaño, marcados como no disponibles. (PR #NNN)
 - [x] Decidido con Miguel (2026-12-19): **una sola ubicación por disco, como Steam.** Varias carpetas del mismo disco como ubicaciones distintas serían difíciles de mantener y se verían mal; lo que haya en otras carpetas se **importa** a la ubicación de ese disco (copiar o mover, con deshacer, como ya hace Importar).
-- [ ] Aplicarlo: «Añadir ubicación» rechaza una carpeta de un disco que ya tiene ubicación, explica por qué y ofrece «Importar a {ubicación}» con esa carpeta; la guía de primer uso y la CLI (`coverly library location add`) dicen lo mismo. Bibliotecas que ya tengan dos ubicaciones en el mismo disco: se respetan, se avisa una vez y se ofrece importar una en la otra (nunca se fusionan solas).
-- [ ] Duplicados entre todas las ubicaciones conectadas en un mismo plan (hoy se abren en la principal o en la primera conectada; spec A.2 §5.6 y Q16).
-- [ ] Exportar la auditoría de todas las ubicaciones en un archivo: decidir si una columna `location` en el CSV o un archivo por ubicación (hoy usa la principal o la primera conectada y lo dice en el nombre; spec A.2 Q15).
+- [x] Aplicarlo: «Añadir ubicación» rechaza una carpeta de un disco que ya tiene ubicación, explica por qué y ofrece «Importar a {ubicación}» con esa carpeta; la guía de primer uso y la CLI (`coverly library location add`) dicen lo mismo. Bibliotecas que ya tengan dos ubicaciones en el mismo disco: se respetan, se avisa una vez y se ofrece importar una en la otra (nunca se fusionan solas). (PR #NNN)
+- [x] Duplicados entre todas las ubicaciones conectadas en un mismo plan (hoy se abren en la principal o en la primera conectada; spec A.2 §5.6 y Q16). (PR #NNN)
+- [x] Exportar la auditoría de todas las ubicaciones en un archivo: columna `location` en el CSV y el JSON, un solo archivo (decidido en la spec, S31) (hoy usa la principal o la primera conectada y lo dice en el nombre; spec A.2 Q15). (PR #NNN)
+
+Queda para más adelante:
+
+- [ ] Las partidas como una parte más del tamaño de cada juego (con el bloque 5).
+- [ ] Enlaces duros (varios nombres del mismo archivo) en Windows: hoy se cuentan una vez en macOS y Linux, y en Windows cada nombre suma.
+- [ ] Reanudar un movimiento cuyo disco vuelve montado en otra ruta (hoy se avisa y espera a que vuelva a la suya).
+- [ ] Que las entradas de `gamelist.xml` sigan a un juego que cambia de ubicación.
+- [ ] Recordar las etiquetas y el estado de los juegos de una ubicación que se quita, por si vuelve (hoy se olvidan, con confirmación y copia de la base de datos).
+- [ ] Aplicar «Liberar espacio» a actualizaciones viejas de más sistemas que Switch, 3DS y Wii U.
+- [ ] Llevar a otro disco los juegos con archivo de licencia (hoy no se mueven y se dice qué archivo es).
+- [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.
 
 ## 3.3. Colecciones y vista general de la biblioteca
 

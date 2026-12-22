@@ -26,6 +26,19 @@ Not unless you ask it to. By default it only fills what is missing. If you
 choose to replace art, it first keeps a copy in the app's data folder, not on
 the card, and Undo puts it back.
 
+### Is it safe to move games to another drive?
+
+Yes. Each file is copied and read back before the original is removed, nothing
+is overwritten, and the move can be undone. If the drive is unplugged or fills
+up, what was not finished is still where it was. Check first that the drive is
+healthy: Coverly can tell a bad copy, not a drive that is about to fail.
+
+### Why doesn't it suggest every old update?
+
+It only suggests one when it is sure: on Switch, 3DS and Wii U, with a newer
+update of the same game beside it and names that differ only in the version. If
+one name doesn't say its version, none is suggested.
+
 ### Do I need an account?
 
 No. libretro-thumbnails works without one. SteamGridDB is optional and uses

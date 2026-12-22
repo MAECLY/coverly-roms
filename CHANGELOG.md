@@ -10,6 +10,31 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **Storage.** A new screen (from Home, the library toolbar and the
+  «Locations» tab) shows each location with its drive, a bar of what your
+  games, other files and free space take, and how many games it holds; a drive
+  that is away stays listed with what was last seen. Below, every game with
+  its size split into base game, updates, DLC, demos, mods and cheats, extras
+  and art; sort by size, filter by system or location, see totals per system.
+  - **Move games** between locations with everything that is theirs. Coverly
+    checks the space first, copies, reads the copy back, and only then removes
+    the original. It never overwrites, pauses if a drive is unplugged or full
+    and can be resumed or undone; tags, player state, collections, art,
+    achievements and checks go with the game.
+  - **Where new games go.** Choose the main location and, if you like, another
+    one for some systems. Rules never move the games you already have; the
+    screen offers to.
+  - **Free up space.** Old updates (Switch, 3DS and Wii U, when their versions
+    can be compared) and demos of games you have, to the Trash or set aside,
+    always with a list to confirm and an undo.
+  - **Verify a location.** Reads it again and lists what is missing or
+    changed.
+  - On the command line: `coverly library storage`, `move`, `reclaim`, and
+    `location main|rule|verify`.
+- **Duplicates and audit for the whole library.** Duplicates compares every
+  connected location in one plan and says where each copy is; the audit exports
+  every connected location to one file with a `location` column. On the
+  command line, `coverly dedupe --library` and `coverly audit --library`.
 - **RetroAchievements.** Connect your account in Settings → Integrations (your
   user name and web API key, kept in the OS keychain) and each game's sheet
   shows its achievements, the ones you earned (normal and hardcore), your

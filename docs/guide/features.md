@@ -121,6 +121,23 @@ connected location in one job, and one undo reverts it all. If a drive is
 unplugged while the job writes, the job pauses at once and names the drive;
 connect it and resume, or carry on without it. It never resumes on its own.
 
+Coverly uses one location per drive. If you add another folder of a drive that
+already has one, it offers to import that folder's games into it instead. A
+library that already had two on one drive keeps both.
+
+**Storage: what takes the space.** The Storage screen shows each location with
+a bar of your games, other files and free space, and every game with its size
+split into base game, updates, DLC, demos, mods and cheats, extras and art.
+Saves are not counted. Sort by size, filter, select several and **Move to…**
+another location: Coverly checks the space, copies, reads the copy back and
+only then removes the original. Tags, player state, collections and art go
+with the game. If the drive fills up or is unplugged, the move pauses; resume
+it or undo it. Games with a licence file inside stay on their drive, because
+Coverly never reads those files. You can also pick the main location and send
+new games of some systems to another one, verify a location to see what is
+missing or changed, and free up space from duplicates, old updates and demos
+of games you have.
+
 **First run.** With no library yet, a short guide offers two ways in: «I
 already have games» reads a folder you choose and shows what it found;
 «I'm starting from scratch» creates the folders for the systems you pick and shows

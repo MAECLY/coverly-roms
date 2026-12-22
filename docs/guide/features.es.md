@@ -129,6 +129,24 @@ deshacer lo revierte entero. Si desconectas un disco mientras el trabajo
 escribe, se pausa al momento y dice qué disco es; conéctalo y reanuda, o sigue
 sin él. Nunca se reanuda solo.
 
+Coverly usa una ubicación por disco. Si añades otra carpeta de un disco que ya
+tiene una, te ofrece importar sus juegos a esa ubicación. Una biblioteca que ya
+tenía dos en el mismo disco conserva las dos.
+
+**Almacenamiento: qué ocupa el espacio.** La pantalla Almacenamiento enseña cada
+ubicación con una barra de tus juegos, otros archivos y espacio libre, y cada
+juego con su tamaño repartido en juego base, actualizaciones, DLC, demos, mods
+y trucos, extras y arte. Las partidas no se cuentan. Ordena por tamaño, filtra,
+elige varios y usa **Mover a…** para llevarlos a otra ubicación: Coverly
+comprueba el espacio, copia, vuelve a leer la copia y solo entonces borra el
+original. Las etiquetas, el estado, las colecciones y el arte van con el juego.
+Si el disco se llena o se desconecta, el movimiento se pausa; reanúdalo o
+deshazlo. Los juegos con un archivo de licencia dentro se quedan en su disco,
+porque Coverly nunca lee esos archivos. También puedes elegir la ubicación
+principal y enviar los juegos nuevos de algunos sistemas a otra, verificar una
+ubicación para ver qué falta o cambió, y liberar espacio de duplicados,
+actualizaciones viejas y demos de juegos que ya tienes.
+
 **Primer uso.** Si aún no hay biblioteca, una guía corta ofrece dos caminos:
 «Ya tengo juegos» lee la carpeta que elijas y enseña lo que ha encontrado;
 «Empiezo de cero» crea las carpetas de los sistemas que elijas y enseña cómo se
