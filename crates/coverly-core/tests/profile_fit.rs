@@ -221,3 +221,16 @@ mod disc_layouts_and_containers {
         assert!(!p.accepts_as_is(db.get("psx").unwrap(), ContainerKind::Zip));
     }
 }
+
+#[test]
+fn a_library_location_with_only_switch_games_is_read() {
+    // `switch` alone is no system folder: a hacked console's card has one.
+    // In the library it holds games, so a disk with nothing else opens.
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "Switch/Aurora/Aurora.nsp", "z");
+    let db = SystemDb::builtin();
+    let fitted = fit_to_root(&profile("coverly-library"), dir.path(), &db);
+    assert_eq!(fitted.roms_root, "");
+    let other = fit_to_root(&profile("anbernic-stock"), dir.path(), &db);
+    assert_eq!(other, profile("anbernic-stock"));
+}

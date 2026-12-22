@@ -27,13 +27,15 @@ pub fn fit_to_root(profile: &Profile, root: &Path, systems: &SystemDb) -> Profil
     if !art_inside_system_dirs {
         return fitted;
     }
+    // A `switch` folder is also on a console's own card, so its name says
+    // nothing for a device; the library's layout does name its games' one.
+    let library = profile.game_folders.then_some(profile);
     let has_system_folder = fs::read_dir(root)
         .map(|entries| {
             entries.flatten().any(|e| {
-                e.path().is_dir()
-                    && systems
-                        .resolve_folder(&e.file_name().to_string_lossy())
-                        .is_some()
+                let name = e.file_name();
+                let name = name.to_string_lossy();
+                e.path().is_dir() && systems.resolve_folder_in(library, &name).is_some()
             })
         })
         .unwrap_or(false);
