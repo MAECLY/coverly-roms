@@ -705,18 +705,19 @@ mod embedded {
         assert_eq!((img.width(), img.height()), (512, 512));
     }
 
-    /// `pic0.png` and `pic1.png` are backgrounds: no media slot holds
-    /// them, so the reader gives the icon only (D21).
+    const PS4_CID: &str = "EP0002-CUSA04447_00-GRAVITYRUSH00000";
+
+    fn origins(found: &[Candidate]) -> Vec<&str> {
+        found.iter().filter_map(|c| c.origin.as_deref()).collect()
+    }
+
+    /// `pic0.png` and `pic1.png` are backgrounds, each console's clean one
+    /// first, and never covers.
     #[test]
-    fn embedded_ps4_and_ps5_backgrounds_are_not_covers() {
+    fn embedded_ps4_and_ps5_backgrounds() {
         let dir = TempDir::new().unwrap();
         let ps4 = dir.path().join("CUSA04447");
-        t::ps4_app(
-            &ps4,
-            "CUSA04447",
-            "gd",
-            "EP0002-CUSA04447_00-GRAVITYRUSH00000",
-        );
+        t::ps4_app(&ps4, "CUSA04447", "gd", PS4_CID);
         let ps5 = dir.path().join("PPSA01284");
         t::ps5_app(
             &ps5,
@@ -724,14 +725,155 @@ mod embedded {
             true,
         );
         for game in [&ps4, &ps5] {
-            put(game, "sce_sys/pic0.png", &png_bytes(64, 36));
-            put(game, "sce_sys/pic1.png", &png_bytes(64, 36));
+            put(game, "sce_sys/pic0.png", &png_bytes(1920, 1080));
+            put(game, "sce_sys/pic1.png", &png_bytes(1920, 1080));
         }
-        for (system, game) in [("ps4", &ps4), ("ps5", &ps5)] {
-            let found = query_candidates(system, Media::Cover, game);
-            let origins: Vec<_> = found.iter().map(|c| c.origin.as_deref()).collect();
-            assert_eq!(origins, [Some("sce_sys/icon0.png")], "{system}");
+        for (system, game, first, second) in [
+            ("ps4", &ps4, "sce_sys/pic1.png", "sce_sys/pic0.png"),
+            ("ps5", &ps5, "sce_sys/pic0.png", "sce_sys/pic1.png"),
+        ] {
+            let covers = query_candidates(system, Media::Cover, game);
+            assert_eq!(origins(&covers), ["sce_sys/icon0.png"], "{system}");
+            let found = query_candidates(system, Media::Background, game);
+            assert_eq!(origins(&found), [first, second], "{system}");
+            assert!(found.iter().all(|c| c.media == Media::Background));
+            let img = decode(&EmbeddedSource.fetch(&found[0]).unwrap());
+            assert_eq!((img.width(), img.height()), (1920, 1080));
+            assert!(query_candidates(system, Media::Icon, game).is_empty());
         }
+        // Not a real picture, or over 8 MiB: left out, never read.
+        put(&ps4, "sce_sys/pic1.png", &png_bytes(64, 36));
+        let mut big = png_bytes(1920, 1080);
+        big.resize((8 << 20) + 1, 0);
+        put(&ps4, "sce_sys/pic0.png", &big);
+        assert!(query_candidates("ps4", Media::Background, &ps4).is_empty());
+    }
+
+    #[test]
+    fn embedded_ps4_update_background_comes_first() {
+        let dir = TempDir::new().unwrap();
+        let game = dir.path().join("CUSA04447");
+        let update = dir.path().join("CUSA04447-UPDATE");
+        t::ps4_app(&game, "CUSA04447", "gd", PS4_CID);
+        t::ps4_app(&update, "CUSA04447", "gp", PS4_CID);
+        for d in [&game, &update] {
+            put(d, "sce_sys/pic1.png", &png_bytes(1920, 1080));
+            put(d, "sce_sys/pic0.png", &png_bytes(1920, 1080));
+        }
+        let found = query_candidates("ps4", Media::Background, &game);
+        assert_eq!(
+            origins(&found),
+            ["sce_sys/pic1.png", "sce_sys/pic1.png", "sce_sys/pic0.png"]
+        );
+        assert!(found[0].url.contains("CUSA04447-UPDATE"));
+        assert!(EmbeddedSource.fetch(&found[0]).is_ok());
+        // Another title's folder is not its update.
+        t::ps4_app(&update, "CUSA99999", "gp", PS4_CID);
+        let found = query_candidates("ps4", Media::Background, &game);
+        assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn embedded_ps4_pkg_background_only_when_readable() {
+        let dir = TempDir::new().unwrap();
+        for (flags, want) in [(0, 1), (0x8000_0000, 0)] {
+            let path = dir.path().join(format!("Game {want}.pkg"));
+            let pkg = t::cnt_pkg(
+                PS4_CID,
+                0x1A,
+                0,
+                &[
+                    (0x1000, 0, t::ps4_sfo("CUSA04447", "gd", PS4_CID, 1)),
+                    (0x1006, flags, png_bytes(1920, 1080)),
+                ],
+            );
+            std::fs::write(&path, pkg.bytes()).unwrap();
+            let found = query_candidates("ps4", Media::Background, &path);
+            assert_eq!(found.len(), want, "{flags:#x}");
+            if let Some(c) = found.first() {
+                decode(&EmbeddedSource.fetch(c).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn embedded_xbox_splash_is_a_background_and_the_logo_an_icon() {
+        let dir = TempDir::new().unwrap();
+        let gdk = dir.path().join("Sample GDK");
+        t::gdk_folder(&gdk, &t::GdkSpec::default());
+        let era = dir.path().join("Sample ERA");
+        t::era_folder(
+            &era,
+            &t::era_manifest("Sample.Game", "Sample Game", "Sample Game", true),
+        );
+        for (system, game) in [("xboxone", &gdk), ("xboxseries", &gdk), ("xboxone", &era)] {
+            put(game, "SplashScreen.png", &png_bytes(1920, 1080));
+            let found = query_candidates(system, Media::Background, game);
+            assert_eq!(origins(&found), ["SplashScreen.png"], "{system}");
+            assert_eq!(query_candidates(system, Media::Icon, game).len(), 1);
+            // The usual small splash is a logo on a colour, not a picture.
+            put(game, "SplashScreen.png", &png_bytes(620, 300));
+            assert!(query_candidates(system, Media::Background, game).is_empty());
+        }
+        let config = gdk.join("MicrosoftGame.config");
+        let text = std::fs::read_to_string(&config).unwrap();
+        put(dir.path(), "Outside.png", &png_bytes(1920, 1080));
+        std::fs::write(&config, text.replace("SplashScreen.png", "..\\Outside.png")).unwrap();
+        assert!(query_candidates("xboxone", Media::Background, &gdk).is_empty());
+    }
+
+    #[test]
+    fn embedded_stfs_thumbnail_is_an_icon() {
+        let dir = TempDir::new().unwrap();
+        let thumb = png_bytes(64, 64);
+        let bytes = t::stfs(b"LIVE", 0x5841_1234, 0x000D_0000, &thumb);
+        let file = dir.path().join("Game");
+        std::fs::write(&file, &bytes).unwrap();
+        // The same package inside its console folders.
+        let folder = dir.path().join("58411234");
+        put(&folder, &format!("000D0000/{}", t::STFS_HASH), &bytes);
+        for game in [&file, &folder] {
+            let found = query_candidates("xbox360", Media::Icon, game);
+            assert_eq!(found.len(), 1, "{game:?}");
+            let img = decode(&EmbeddedSource.fetch(&found[0]).unwrap());
+            assert_eq!((img.width(), img.height()), (64, 64));
+        }
+    }
+
+    #[test]
+    fn embedded_xbe_title_image_is_an_icon_only() {
+        // One flat green DXT1 picture, 128 x 128.
+        let block = [0xE0, 0x07, 0xE0, 0x07, 0, 0, 0, 0];
+        let xpr = t::xpr0(0x0C, 7, 7, &block.repeat(32 * 32));
+        let xbe = t::xbe_with_sections(0x4541_000D, &[(".text", vec![0; 64]), ("$$XTIMAGE", xpr)]);
+        let dir = TempDir::new().unwrap();
+        let folder = dir.path().join("Burnout 3");
+        put(&folder, "default.xbe", &xbe);
+        let iso = dir.path().join("Burnout 3.iso");
+        std::fs::write(&iso, t::xiso_at(0, &[("default.xbe", xbe)]).bytes()).unwrap();
+        for game in [&folder, &iso] {
+            let found = query_candidates("xbox", Media::Icon, game);
+            assert_eq!(found.len(), 1, "{game:?}");
+            let img = decode(&EmbeddedSource.fetch(&found[0]).unwrap()).to_rgba8();
+            assert_eq!(img.dimensions(), (128, 128));
+            assert_eq!(img.get_pixel(5, 5).0, [0, 255, 0, 255]);
+            assert!(query_candidates("xbox", Media::Cover, game).is_empty());
+        }
+    }
+
+    #[test]
+    fn embedded_xbe_sections_out_of_the_file_give_nothing() {
+        let mut xbe = t::xbe_with_sections(0x4541_000D, &[("$$XTIMAGE", vec![0; 64])]);
+        let dir = TempDir::new().unwrap();
+        let folder = dir.path().join("Game");
+        // Far more sections than there are, then an image past the end.
+        xbe[0x11C..0x120].copy_from_slice(&u32::MAX.to_le_bytes());
+        put(&folder, "default.xbe", &xbe);
+        assert!(query_candidates("xbox", Media::Icon, &folder).is_empty());
+        xbe[0x11C..0x120].copy_from_slice(&1u32.to_le_bytes());
+        xbe[0x80C..0x810].copy_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+        put(&folder, "default.xbe", &xbe);
+        assert!(query_candidates("xbox", Media::Icon, &folder).is_empty());
     }
 
     #[test]

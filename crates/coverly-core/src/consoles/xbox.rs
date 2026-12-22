@@ -151,6 +151,38 @@ pub fn xbe(bytes_at: &mut BytesAt) -> Option<ConsoleId> {
     xbe_cert(bytes_at).map(|(id, _)| id)
 }
 
+/// Section headers read at most, each [`SECTION_LEN`] bytes.
+const MAX_SECTIONS: u32 = 64;
+const SECTION_LEN: usize = 0x38;
+/// Most bytes of a title image section.
+const MAX_TITLE_IMAGE: u32 = 512 << 10;
+
+/// The title image of an XBE, else the image of its saves: the raw bytes
+/// of its `$$XTIMAGE` or `$$XSIMAGE` section. The section table and its
+/// names live in the header, read once and at most 64 KiB of it.
+fn xbe_title_image(bytes_at: &mut BytesAt, h: &[u8]) -> Option<ArtLocator> {
+    let base = le32(h, 0x104)?;
+    let head_len = le32(h, 0x108)?.min(0x1_0000);
+    let count = le32(h, 0x11C)?.min(MAX_SECTIONS) as usize;
+    let table = le32(h, 0x120)?.checked_sub(base)? as usize;
+    let head = bytes_at(0, head_len as usize)?;
+    let sections = head.get(table..table.checked_add(count * SECTION_LEN)?)?;
+    let named = |want: &[u8]| {
+        sections.as_chunks::<SECTION_LEN>().0.iter().find_map(|s| {
+            let at = le32(s, 0x14)?.checked_sub(base)? as usize;
+            let name = head.get(at..at.checked_add(want.len() + 1)?)?;
+            (name.strip_suffix(&[0])? == want).then_some(())?;
+            let (offset, len) = (le32(s, 0x0C)?, le32(s, 0x10)?);
+            (len > 0 && len <= MAX_TITLE_IMAGE).then_some(ArtLocator::Range {
+                offset: offset.into(),
+                len: len.into(),
+                format: ArtFormat::Xpr,
+            })
+        })
+    };
+    named(b"$$XTIMAGE").or_else(|| named(b"$$XSIMAGE"))
+}
+
 /// The certificate fields only a loose XBE's rules use (spec §8.2).
 #[derive(Clone, Copy, Debug)]
 struct XbeCert {
@@ -194,6 +226,7 @@ fn xbe_cert(bytes_at: &mut BytesAt) -> Option<(ConsoleId, Option<XbeCert>)> {
             .map(|p| u16::from_le_bytes(*p)),
     );
     id.version = le32(&c, 0xAC).map(|v| v.to_string());
+    id.icons.extend(xbe_title_image(bytes_at, &h));
     id.id_source = Some(IdSource::Header);
     let fields = XbeCert {
         media: le32(&c, 0x9C)?,
@@ -540,6 +573,12 @@ fn xdvdfs(b: &mut Budgeted, ext: &str) -> Option<ConsoleId> {
         Some(mut id) => {
             id.id_source = id.title_id.is_some().then_some(source);
             id.detail = detail.into();
+            // From the executable's own offsets to the image's.
+            for icon in &mut id.icons {
+                if let ArtLocator::Range { offset, .. } = icon {
+                    *offset = offset.saturating_add(start);
+                }
+            }
             Some(id)
         }
         None => fallback,
@@ -895,6 +934,8 @@ struct Gdk {
     /// `Square480x480Logo`, `StoreLogo`, `Square150x150Logo`, in that
     /// order, as written.
     logos: Vec<String>,
+    /// `SplashScreenImage`: the wide picture shown while it starts.
+    splash: Option<String>,
     /// Every `ExecutableList/Executable/@TargetDeviceFamily`.
     families: Vec<String>,
     /// The `TargetDeviceFamilyForDLC` element, else an attribute of that
@@ -934,6 +975,7 @@ fn parse_gdk(text: &str) -> Option<Gdk> {
                     }
                     ["Game", "ShellVisuals"] => {
                         g.display_name = attr(e, "DefaultDisplayName");
+                        g.splash = attr(e, "SplashScreenImage");
                         g.logos = ["Square480x480Logo", "StoreLogo", "Square150x150Logo"]
                             .iter()
                             .filter_map(|k| attr(e, k))
@@ -1136,6 +1178,7 @@ pub fn probe_gdk(l: &DirListing) -> Vec<FolderMatch> {
         _ => GDK_PROVEN,
     };
     let art = first_logo(l, g.logos.iter().map(String::as_str));
+    let splash = first_logo(l, g.splash.iter().map(String::as_str));
     systems
         .into_iter()
         .map(|system| {
@@ -1158,6 +1201,7 @@ pub fn probe_gdk(l: &DirListing) -> Vec<FolderMatch> {
             id.version = g.version.clone();
             id.title = plain_name(g.display_name.as_deref()).or_else(|| folder_title(l));
             id.art.extend(art.clone());
+            id.backgrounds.extend(splash.clone());
             FolderMatch {
                 id,
                 probe: probe.clone(),
@@ -1177,6 +1221,7 @@ struct Era {
     logo: Option<String>,
     visual_name: Option<String>,
     visual_logo: Option<String>,
+    splash: Option<String>,
 }
 
 /// Parses an ERA manifest's text (root element `Package`, any prefix).
@@ -1213,6 +1258,11 @@ fn parse_era(text: &str) -> Option<Era> {
                         in_app = true;
                         m.visual_name = attr(e, "DisplayName");
                         m.visual_logo = attr(e, "Logo");
+                    }
+                    ["Package", "Applications", "Application", "VisualElements", "SplashScreen"]
+                        if m.splash.is_none() =>
+                    {
+                        m.splash = attr(e, "Image");
                     }
                     _ => {}
                 }
@@ -1265,6 +1315,8 @@ pub fn probe_era(l: &DirListing) -> Option<FolderMatch> {
             .chain(m.logo.iter())
             .map(String::as_str),
     ));
+    id.backgrounds
+        .extend(first_logo(l, m.splash.iter().map(String::as_str)));
     Some(FolderMatch {
         id,
         probe: PathBuf::from(name),
