@@ -774,6 +774,28 @@ Decisiones de Miguel (2026-12-19, todas las opciones por defecto):
 
 Origen de la idea: tener una Anbernic RG SP y una Ayaneo Pocket DS y poder llevar la biblioteca a cada una, sabiendo qué juegos hay en la biblioteca, cuáles hay en el dispositivo y cuáles solo en uno de los dos.
 
+### Respuestas de Miguel (2026-12-22)
+
+Diseño: [`2026-12-22-devices-design.md`](docs/superpowers/specs/2026-12-22-devices-design.md). Plan de la primera tanda (A1: añadir una tarjeta y compararla, sin escribir nada en ella): [`2026-12-22-devices-1.md`](docs/superpowers/plans/2026-12-22-devices-1.md). Nada de esto está programado todavía. Donde esta lista y las casillas de abajo no coincidan, manda esta lista.
+
+- **Juego borrado en la consola:** se muestra y decide él. No se borra ni se vuelve a copiar solo.
+- **Quitar un juego de la consola:** antes se comprueba entero. Solo se guarda una copia en el ordenador si la biblioteca no tiene uno idéntico.
+- **Archivo propio de Coverly en la tarjeta: sí.** Que pese poco, que sirva para manejar lo que hace falta y que se actualice, para no leer muchas veces una tarjeta con muchos juegos.
+- **Al conectar una tarjeta:** solo avisar y leer.
+- **Al añadir una consola:** lo que está en los dos sitios se queda como está; lo que falta se ofrece.
+- **Cuándo parar y preguntar:** si falta el 20 % de los juegos y son al menos 10.
+- **Carátulas en una carpeta equivocada:** se ofrece moverlas y se puede deshacer.
+- **Preferir la versión de RetroAchievements:** apagado, y se elige por consola.
+- **Orden:** Anbernic, muOS y Knulli; después ES-DE y RetroArch en Android.
+- **Android por cable: sí, con la consola en modo depuración (ADB).** Pasa a ser el camino principal; MTP queda como alternativa, para el final.
+- **Un juego nuevo lleva:** el juego, su última actualización, sus DLC y la carátula. Sin mods, trucos ni extras.
+- **Cómo se pregunta:** uno por uno o en bloque, a elegir.
+- **Actualizaciones y DLC que se instalan dentro del emulador:** se quedan en la biblioteca, sin carpeta aparte.
+- **Orden del trabajo:** primero copiar; después cambiar versiones y quitar.
+- **Sus consolas:** Anbernic RG Rotate, Anbernic RG SP y Ayaneo Pocket DS. No sabe qué sistema llevan ni dónde está ES-DE. Traerá las tarjetas del sistema y de los juegos para analizarlas, pero no hay que meterlas en el ordenador hasta tener el script que evita que el Mac escriba en ellas.
+
+Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apartado 20.2 del diseño.
+
 ### Cómo lo resuelve hoy la gente (investigación)
 
 - **Syncthing** es lo más usado entre portátiles retro, pero exige firmware personalizado (Knulli lo trae instalado; en el firmware de fábrica de Anbernic no se puede) y se recomienda sincronizar solo las partidas, no la carpeta de ROMs entera, porque bloquea la SD durante minutos u horas ([Knulli](https://knulli.org/configure/syncthing/), [Retro Game Corps](https://retrogamecorps.com/2024/08/11/guide-using-syncthing-with-retro-handhelds/)).
