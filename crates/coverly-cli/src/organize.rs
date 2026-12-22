@@ -2266,6 +2266,7 @@ fn skip_text(r: SkipReason) -> &'static str {
         SkipReason::NotDecided => "to review: no system chosen",
         SkipReason::Cancelled => "cancelled",
         SkipReason::ToolGone => "the archive tool the plan used is gone",
+        SkipReason::TargetTaken => "something is already there: it stays where it was",
         SkipReason::TrashUnavailable => "no Trash on its volume: it stays where it was",
     }
 }
@@ -3370,6 +3371,7 @@ mod tests {
             set_aside_trash: false,
             updates: 0,
             integration_notices: Vec::new(),
+            on_taken: Default::default(),
             target_anchor: None,
             translated: Vec::new(),
             emulator_roots: Vec::new(),
@@ -3457,6 +3459,7 @@ mod tests {
                 status: ItemStatus::Moved,
                 targets: vec![std::path::Path::new("lib").join("Resistance.pkg")],
                 licences_left: vec![std::path::Path::new("pile").join("BLUS30001.rap")],
+                companions_left: Vec::new(),
             }],
             ..OrganizeReport::default()
         };

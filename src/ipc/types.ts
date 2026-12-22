@@ -2252,7 +2252,9 @@ export type OrganizeSkipReason =
   | 'not-decided'
   | 'cancelled'
   /** The external tool the plan used is gone or another version now. */
-  | 'tool-gone';
+  | 'tool-gone'
+  /** Its place is taken and the plan refuses another name. */
+  | 'target-taken';
 
 export type OrganizeItemStatus =
   | { status: 'moved' }
@@ -2279,6 +2281,8 @@ export type OrganizeItemOutcome = OrganizeItemStatus & {
   /** Its licences that stayed where they were (absolute): their rename
    * failed, so they were never copied. Rust leaves it out when none did. */
   licences_left?: string[];
+  /** Companions that stayed because their name is taken there. */
+  companions_left?: string[];
 };
 
 /** What an apply (or resume) did. */

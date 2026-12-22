@@ -277,6 +277,28 @@ pub fn tree_summary(dir: &Path, opts: &WalkOptions) -> TreeSummary {
     tree_summary_excluding(dir, opts, &[])
 }
 
+/// [`tree_summary`] of a game folder on its own: no pile around it, no
+/// depth cap of its own, nothing held back as recent.
+pub fn plain_tree(dir: &Path) -> TreeSummary {
+    tree_summary(
+        dir,
+        &WalkOptions {
+            descend_sorted: false,
+            only: None,
+            skip_dirs: Vec::new(),
+            roms_root: None,
+            art_dirs: &[],
+            ignored_dirs: &[],
+            now: std::time::SystemTime::now(),
+            recent: std::time::Duration::ZERO,
+            probe: &OsMetaProbe,
+            max_depth: 0,
+            profile: None,
+            cache: None,
+        },
+    )
+}
+
 /// [`tree_summary`] that never enters the folders in `exclude` (a game
 /// folder's fixed folders, game folders spec D5): they count neither in
 /// the size nor in the digest.

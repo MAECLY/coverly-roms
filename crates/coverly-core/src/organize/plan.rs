@@ -84,6 +84,25 @@ pub enum TransferMode {
     Copy,
 }
 
+/// What apply does with an item whose name is taken at the target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnTaken {
+    /// The next free `"{stem} ({n})"`.
+    #[default]
+    Rename,
+    /// It stays where it is, even next to a copy with the same content: a
+    /// game that changes location keeps its path or does not move
+    /// (storage spec S11).
+    Refuse,
+}
+
+impl OnTaken {
+    fn is_rename(&self) -> bool {
+        *self == OnTaken::Rename
+    }
+}
+
 /// Whether organised files keep their name or take the catalogue name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -692,6 +711,27 @@ pub struct SourceFp {
     pub mtime_ns: i64,
 }
 
+impl SourceFp {
+    /// What apply checks `path` against: a file's size and time, or a game
+    /// folder's total bytes and newest time. `None` for a link, for a
+    /// folder holding a link or a cloud placeholder, and for what cannot
+    /// be read.
+    pub fn of(path: &Path) -> Option<SourceFp> {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        if meta.is_dir() {
+            let tree = super::walk::plain_tree(path);
+            return (!tree.symlink && !tree.cloud_only).then_some(SourceFp {
+                size: tree.bytes,
+                mtime_ns: tree.newest_mtime_ns,
+            });
+        }
+        meta.file_type().is_file().then(|| SourceFp {
+            size: meta.len(),
+            mtime_ns: meta.modified().map_or(0, crate::write::mtime_ns),
+        })
+    }
+}
+
 /// What the plan proposes for an item.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case")]
@@ -794,6 +834,38 @@ pub struct OrganizeItem {
 }
 
 impl OrganizeItem {
+    /// An item with nothing decided yet: it stays until its sources, its
+    /// target and its action are set.
+    pub fn new(id: usize, kind: ItemKind) -> OrganizeItem {
+        OrganizeItem {
+            id,
+            sources: Vec::new(),
+            kind,
+            size: 0,
+            fps: Vec::new(),
+            target: None,
+            set_targets: Vec::new(),
+            system_id: None,
+            folder: None,
+            confidence: 1.0,
+            method: None,
+            why: Vec::new(),
+            alternatives: Vec::new(),
+            rename: None,
+            notes: Vec::new(),
+            companions: Vec::new(),
+            catalogue_name: None,
+            transfer: Transfer::AsIs,
+            disc: None,
+            title_id: None,
+            content_id: None,
+            playlist: None,
+            title_source: None,
+            game: None,
+            action: OrganizeAction::Review,
+        }
+    }
+
     /// The item stays in place.
     pub fn is_left(&self) -> bool {
         matches!(self.action, OrganizeAction::Left { .. })
@@ -1219,6 +1291,44 @@ pub struct OrganizePlan {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<ImportTag>,
+    /// What happens to an item whose place is taken when apply reaches it
+    /// (left out of the JSON when it takes another name).
+    #[serde(default, skip_serializing_if = "OnTaken::is_rename")]
+    pub on_taken: OnTaken,
+}
+
+impl OrganizePlan {
+    /// An empty plan from `source_root` to `target_root` (both absolute).
+    pub fn new(source_root: &Path, target_root: &Path, mode: TransferMode) -> OrganizePlan {
+        OrganizePlan {
+            source_root: source_root.to_path_buf(),
+            target_root: target_root.to_path_buf(),
+            roms_dir: target_root.to_path_buf(),
+            layout: crate::profiles::LIBRARY_PROFILE_ID.into(),
+            mode,
+            names: NameMode::Keep,
+            items: Vec::new(),
+            counts: Counts::default(),
+            sorted_folders: Vec::new(),
+            deep_folders: Vec::new(),
+            other_files: Vec::new(),
+            warnings: Vec::new(),
+            broad_root: false,
+            fat32: false,
+            move_allowed: true,
+            target_detected: None,
+            created_at: crate::time::rfc3339_utc(std::time::SystemTime::now()),
+            duplicates: Vec::new(),
+            set_aside_trash: false,
+            updates: 0,
+            integration_notices: Vec::new(),
+            target_anchor: None,
+            translated: Vec::new(),
+            emulator_roots: Vec::new(),
+            import: None,
+            on_taken: OnTaken::default(),
+        }
+    }
 }
 
 /// One future plan item as the survey found it.
@@ -4429,6 +4539,7 @@ pub fn plan_from_survey(
             && opts.dedupe.quarantine == QuarantineChoice::Trash,
         duplicates: dups.groups,
         updates,
+        on_taken: OnTaken::Rename,
         integration_notices: Vec::new(),
         target_anchor,
         translated: translated.views,

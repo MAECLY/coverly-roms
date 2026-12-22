@@ -169,6 +169,7 @@ fn plan_of(env: &Env, mut items: Vec<OrganizeItem>, mode: TransferMode) -> Organ
         set_aside_trash: false,
         updates: 0,
         integration_notices: Vec::new(),
+        on_taken: Default::default(),
         target_anchor: None,
         translated: Vec::new(),
         emulator_roots: Vec::new(),

@@ -28,7 +28,7 @@ pub use plan::{
     count_library_loose_roms, count_loose_roms, plan_from_survey, plan_organize, probe_folder,
     survey, ArchiveAfter, Choice, Companion, Counts, Decision, ExtractEntry, ExtractSource,
     FolderProbe, GameLink, GameRole, ImportTag, ItemKind, ItemNote, LeftReason, LooseDiscSet,
-    NameMode, OrganizeAction, OrganizeEnv, OrganizeError, OrganizeItem, OrganizeOptions,
+    NameMode, OnTaken, OrganizeAction, OrganizeEnv, OrganizeError, OrganizeItem, OrganizeOptions,
     OrganizePhase, OrganizePlan, OrganizeProgress, PlanWarning, Playlist, RenameReason, SheetCheck,
     SourceFp, Survey, SurveyEntry, Transfer, TransferMode, DEFAULT_LAYOUT, PROBE_LIMIT,
 };
