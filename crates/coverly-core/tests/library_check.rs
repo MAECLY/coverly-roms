@@ -607,3 +607,279 @@ fn stale(f: &Fx, rel: &str) -> bool {
             .collect();
     coverly_core::library::integrity::is_stale(&row, &present)
 }
+
+/// A disc whose second track went away: bad, and «Defectuoso» finds it.
+#[test]
+fn a_game_with_a_missing_file_is_bad_in_the_facts() {
+    let mut f = fx(1);
+    put(&f.roots[0], "PS/G.bin", b"one");
+    put(&f.roots[0], "PS/G (Track 2).bin", b"two");
+    scan(&mut f, 0, &[("psx", "PS/G.bin")]);
+    let id = game_id(&f, "PS/G.bin");
+    f.db.conn()
+        .execute(
+            "INSERT INTO files (root_id, rel_path, game_id, role, size, mtime_ns, missing_since,
+                 last_seen_at)
+             VALUES (?1, 'PS/G (Track 2).bin', ?2, 'disc-member', 3, 1, 5, 1)",
+            rusqlite::params![f.root_ids[0], id],
+        )
+        .unwrap();
+    let cache = Cache::in_memory().unwrap();
+    assert_eq!(check(&mut f, &cache, opts()).bad, 1);
+    let facts =
+        f.db.game_facts(&coverly_core::metadata::resolve::ResolvePrefs::default())
+            .unwrap();
+    let i = facts[&id].integrity.as_ref().unwrap();
+    assert_eq!(i.status.as_deref(), Some("bad"));
+    assert!(!i.stale);
+    assert_eq!(i.missing, 1);
+    assert_eq!(i.values(), ["bad", "missing"]);
+}
+
+/// A database from elsewhere may hold any text: nothing outside the
+/// location is opened, and only regular files are.
+#[test]
+fn paths_that_leave_the_location_are_never_read() {
+    let mut f = fx(1);
+    put(&f.roots[0], "SFC/A (USA).sfc", b"aaaa");
+    put(&f.cards[0], "outside.sfc", b"secret");
+    scan(&mut f, 0, &[("snes", "SFC/A (USA).sfc")]);
+    let cache = Cache::in_memory().unwrap();
+    let absolute = f.cards[0].join("outside.sfc").display().to_string();
+    for rel in ["../outside.sfc", absolute.as_str(), "/dev/zero"] {
+        f.db.conn()
+            .execute_batch(&format!(
+                "UPDATE games SET rel_path = '{rel}'; UPDATE files SET rel_path = '{rel}', crc32 = NULL;"
+            ))
+            .unwrap();
+        for ra in [false, true] {
+            let o = CheckOptions {
+                integrity: !ra,
+                ra,
+                download_dats: false,
+            };
+            assert_eq!(check(&mut f, &cache, o).checked, 1);
+        }
+        let ids = vec![game_id(&f, rel)];
+        ra_pass(&mut f.db, &cache, &f.fake, &ids, &AtomicBool::new(false)).unwrap();
+        assert_eq!(
+            verdict(&f, rel),
+            (IntegrityStatus::Unknown, IntegrityReason::Unreadable)
+        );
+        let crc: Option<String> =
+            f.db.conn()
+                .query_row("SELECT crc32 FROM files", [], |r| r.get(0))
+                .unwrap();
+        assert_eq!(crc, None);
+        let hash = f.db.achievements(&ids[0]).unwrap().unwrap().ra_hash;
+        assert_eq!(hash, None);
+    }
+}
+
+/// A device inside the location (a link to one) is not a file to read.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_device_is_unreadable() {
+    let mut f = fx(1);
+    put(&f.roots[0], "SFC/A (USA).sfc", b"aaaa");
+    scan(&mut f, 0, &[("snes", "SFC/A (USA).sfc")]);
+    let p = f.roots[0].join("SFC/A (USA).sfc");
+    std::fs::remove_file(&p).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", &p).unwrap();
+    let cache = Cache::in_memory().unwrap();
+    let mut o = opts();
+    o.ra = true;
+    check(&mut f, &cache, o);
+    assert_eq!(
+        verdict(&f, "SFC/A (USA).sfc"),
+        (IntegrityStatus::Unknown, IntegrityReason::Unreadable)
+    );
+}
+
+// ---- achievements: lists, progress, and what stays ----
+
+mod ra {
+    use super::*;
+    use coverly_core::credentials::Secret;
+    use coverly_core::identify::rahash::{hash_buffer, RaAlgo};
+    use coverly_core::library::check::{ra_sync, refresh_achievements, RefreshError};
+    use coverly_core::net::testing::{MockResponse, MockServer};
+    use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
+    use coverly_core::sources::retroachievements::{RaAccount, RaClient, RaError};
+
+    fn http() -> PoliteHttp<UreqHttp> {
+        let net = NetConfig {
+            retries: 0,
+            min_interval: std::time::Duration::ZERO,
+            ..NetConfig::default()
+        };
+        PoliteHttp::new(UreqHttp::new(&net), &net)
+    }
+
+    fn account() -> RaAccount {
+        RaAccount {
+            ulid: Secret::new("00003EMFWR7XB8SDPEHB3K56ZQ"),
+            key: Secret::new("NotARealKey"),
+        }
+    }
+
+    fn hash(b: &[u8]) -> String {
+        hash_buffer(RaAlgo::Snes, b).hash().unwrap().to_string()
+    }
+
+    fn list(server: &MockServer, bytes: &[u8]) {
+        server.mock_prefix(
+            "/API/API_GetGameList.php",
+            MockResponse::ok(
+                serde_json::json!([{
+                    "Title": "A", "ID": 2, "ConsoleID": 3, "NumAchievements": 5,
+                    "Points": 50, "Hashes": [hash(bytes)]
+                }])
+                .to_string(),
+            ),
+        );
+    }
+
+    fn progress(server: &MockServer) {
+        server.mock_prefix(
+            "/API/API_GetUserProgress.php",
+            MockResponse::ok(
+                r#"{"2":{"NumPossibleAchievements":5,"PossibleScore":50,"NumAchieved":5,
+                    "ScoreAchieved":50,"NumAchievedHardcore":1,"ScoreAchievedHardcore":10}}"#,
+            ),
+        );
+    }
+
+    fn one_game() -> (Fx, String) {
+        let mut f = fx(1);
+        put(&f.roots[0], "SFC/A (USA).sfc", b"aaaa");
+        scan(&mut f, 0, &[("snes", "SFC/A (USA).sfc")]);
+        let id = game_id(&f, "SFC/A (USA).sfc");
+        (f, id)
+    }
+
+    fn ra_only() -> CheckOptions {
+        CheckOptions {
+            integrity: false,
+            ra: true,
+            download_dats: false,
+        }
+    }
+
+    #[test]
+    fn a_check_then_a_sync_leave_state_and_progress() {
+        let (mut f, id) = one_game();
+        let cache = Cache::in_memory().unwrap();
+        check(&mut f, &cache, ra_only());
+        // No list yet: the hash waits, and says so.
+        let row = f.db.achievements(&id).unwrap().unwrap();
+        assert_eq!(row.state, Some(RaState::NotHashed));
+        assert_eq!(row.ra_hash, Some(hash(b"aaaa")));
+
+        let server = MockServer::start();
+        list(&server, b"aaaa");
+        progress(&server);
+        let (http, account) = (http(), account());
+        let client = RaClient::new(&http, &cache, Some(&account)).with_base(server.url("/API/"));
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let r = ra_sync(&mut f.db, &client, &CheckScope::All, true, now, &|| false).unwrap();
+        assert_eq!((r.resolved, r.progress, r.error), (1, 1, None));
+        let row = f.db.achievements(&id).unwrap().unwrap();
+        assert_eq!(row.state, Some(RaState::HasAchievements));
+        assert!(row.complete() && !row.pending());
+        assert_eq!(server.requests().len(), 2);
+        // Fresh: nothing is asked again.
+        ra_sync(
+            &mut f.db,
+            &client,
+            &CheckScope::All,
+            true,
+            now + 60,
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(server.requests().len(), 2);
+        // Seven hours later: a scan leaves it, a check asks again.
+        let later = now + 7 * 3600;
+        ra_sync(&mut f.db, &client, &CheckScope::All, false, later, &|| {
+            false
+        })
+        .unwrap();
+        assert_eq!(server.requests().len(), 2);
+        ra_sync(&mut f.db, &client, &CheckScope::All, true, later, &|| false).unwrap();
+        assert_eq!(server.requests().len(), 3);
+        // A stop before the first request.
+        f.db.clear_progress().unwrap();
+        let r = ra_sync(&mut f.db, &client, &CheckScope::All, true, now, &|| true).unwrap();
+        assert_eq!(r.progress, 0);
+        assert_eq!(server.requests().len(), 3);
+    }
+
+    #[test]
+    fn a_refused_key_keeps_what_is_stored() {
+        let (mut f, id) = one_game();
+        let cache = Cache::in_memory().unwrap();
+        check(&mut f, &cache, ra_only());
+        let server = MockServer::start();
+        server.mock_prefix("/API/", MockResponse::status(401));
+        let (http, account) = (http(), account());
+        let client = RaClient::new(&http, &cache, Some(&account)).with_base(server.url("/API/"));
+        let r = ra_sync(&mut f.db, &client, &CheckScope::All, true, 1000, &|| false).unwrap();
+        assert_eq!(r.error, Some(RaError::BadKey));
+        assert!(f.db.achievements(&id).unwrap().unwrap().ra_hash.is_some());
+    }
+
+    /// The file cannot be read now: the achievements earned stay.
+    #[test]
+    fn an_unreadable_file_keeps_the_progress() {
+        let (mut f, id) = one_game();
+        let cache = Cache::in_memory().unwrap();
+        let server = MockServer::start();
+        list(&server, b"aaaa");
+        progress(&server);
+        let (http, account) = (http(), account());
+        let client = RaClient::new(&http, &cache, Some(&account)).with_base(server.url("/API/"));
+        check(&mut f, &cache, ra_only());
+        ra_sync(&mut f.db, &client, &CheckScope::All, true, 1000, &|| false).unwrap();
+        let before = f.db.achievements(&id).unwrap().unwrap();
+        assert_eq!(before.earned, Some(5));
+        std::fs::remove_file(f.roots[0].join("SFC/A (USA).sfc")).unwrap();
+        // Another stamp than the memo's, as after a scan saw it change.
+        f.db.conn()
+            .execute("UPDATE files SET mtime_ns = mtime_ns + 1", [])
+            .unwrap();
+        for integrity in [false, true] {
+            let mut o = ra_only();
+            o.integrity = integrity;
+            check(&mut f, &cache, o);
+            let after = f.db.achievements(&id).unwrap().unwrap();
+            assert_eq!(after.state, Some(RaState::HasAchievements));
+            assert_eq!(after.ra_hash, before.ra_hash);
+            assert_eq!(after.earned, Some(5));
+        }
+        // «Actualizar logros» uses the stored hash.
+        let _ = refresh_achievements(&mut f.db, &cache, &client, &f.fake, &id, 2000);
+        let after = f.db.achievements(&id).unwrap().unwrap();
+        assert_eq!(
+            (after.state, after.earned),
+            (Some(RaState::HasAchievements), Some(5))
+        );
+    }
+
+    #[test]
+    fn a_missing_file_never_hashed_is_said_as_it_is() {
+        let (mut f, id) = one_game();
+        std::fs::remove_file(f.roots[0].join("SFC/A (USA).sfc")).unwrap();
+        let cache = Cache::in_memory().unwrap();
+        let (http, account) = (http(), account());
+        let client = RaClient::new(&http, &cache, Some(&account));
+        assert!(matches!(
+            refresh_achievements(&mut f.db, &cache, &client, &f.fake, &id, 1),
+            Err(RefreshError::Unreadable(_))
+        ));
+        assert!(f.db.achievements(&id).unwrap().is_none());
+    }
+}

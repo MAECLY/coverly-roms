@@ -4,7 +4,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use coverly_core::identify::rahash::{RaConsole, RaHash};
+use coverly_core::identify::rahash::{ra_console, RaConsole, RaHash};
 use coverly_core::library::achievements::{resolve_game, RaState, ResSource, Resolution};
 use coverly_core::library::snapshot::{
     self, FileRole, GameKind, ScannedFile, ScannedGame, ScannedRoot,
@@ -342,4 +342,50 @@ fn compatible_keeps_five() {
         .unwrap()
         .compatible
         .is_empty());
+}
+
+#[test]
+fn an_article_at_the_end_of_the_name_still_matches() {
+    for (ours, theirs) in [
+        ("Addams Family, The", "Addams Family, The"),
+        ("The Addams Family", "Addams Family, The"),
+        ("Addams Family, The", "The Addams Family"),
+    ] {
+        let r = resolve_game(
+            Some(&RaHash::Hashed("f".repeat(32))),
+            ra_console("snes"),
+            &[game(9, theirs, 5, &[])],
+            &coverly_core::identify::names::compare_key(ours),
+            None,
+        );
+        assert_eq!(r.state, RaState::UnsupportedVersion, "{ours} / {theirs}");
+        assert_eq!(r.ra_game_id, Some(9));
+    }
+}
+
+/// A rescan resolves the same unsupported version again: the names stay.
+#[test]
+fn compatible_names_survive_the_same_resolution() {
+    let mut f = fx();
+    let id = gid(&f);
+    let unsupported = Resolution {
+        state: RaState::UnsupportedVersion,
+        ..resolution(7)
+    };
+    f.db.put_resolution(&id, &unsupported, 10).unwrap();
+    f.db.put_compatible(&id, &["Metroid (World)".to_string()])
+        .unwrap();
+    f.db.put_resolution(&id, &unsupported, 20).unwrap();
+    let names = |f: &Fx| f.db.achievements(&id).unwrap().unwrap().compatible;
+    assert_eq!(names(&f), ["Metroid (World)"]);
+    // Another game, or another state: they no longer apply.
+    let other = Resolution {
+        ra_game_id: Some(8),
+        ..unsupported.clone()
+    };
+    f.db.put_resolution(&id, &other, 30).unwrap();
+    assert!(names(&f).is_empty());
+    f.db.put_compatible(&id, &["X".to_string()]).unwrap();
+    f.db.put_resolution(&id, &resolution(8), 40).unwrap();
+    assert!(names(&f).is_empty());
 }

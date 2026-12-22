@@ -358,6 +358,14 @@ pub fn badge_url(badge: &str) -> Option<String> {
     valid_badge(badge).then(|| format!("{RETROACHIEVEMENTS_MEDIA}Badge/{badge}.png"))
 }
 
+/// The badge name of a URL [`badge_url`] made; `None` for anything else.
+pub fn badge_of_url(url: &str) -> Option<&str> {
+    url.strip_prefix(RETROACHIEVEMENTS_MEDIA)?
+        .strip_prefix("Badge/")?
+        .strip_suffix(".png")
+        .filter(|b| valid_badge(b))
+}
+
 /// The game icon URL of an `ImageIcon` path kept by [`parse_game_list`].
 pub fn icon_url(icon: &str) -> Option<String> {
     valid_icon(icon).then(|| format!("{RETROACHIEVEMENTS_MEDIA}{}", &icon[1..]))

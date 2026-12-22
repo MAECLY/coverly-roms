@@ -8,7 +8,7 @@
 //! A file whose size or modification time changes while it is read is
 //! «unreadable» and nothing about it is memoised.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -17,7 +17,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use super::achievements::{resolve_game, RaState};
+use super::achievements::{resolve_game, RaState, Resolution};
+use super::choices_sync::under;
 use super::integrity::{judge, FileCheck, FileState, IntegrityStatus, INTEGRITY_MAX_BYTES};
 use super::snapshot::FileRole;
 use super::{LibraryDb, LibraryDbError, RootState};
@@ -32,7 +33,9 @@ use crate::identify::rahash::{
     RA_HASH_VERSION, RA_MAX_BUFFER,
 };
 use crate::metadata::{GameIdKind, SourceId};
-use crate::sources::retroachievements::{RaClient, RaError, RaGame, RaGameDetail};
+use crate::sources::retroachievements::{
+    RaClient, RaError, RaGame, RaGameDetail, RA_BATCH, RA_TTL_PROGRESS,
+};
 use crate::systems::SystemDb;
 use crate::volumes::{volume_uuid, VolumeResolver};
 
@@ -61,6 +64,8 @@ pub struct CheckOptions {
 pub enum CheckPhase {
     Dats,
     Files,
+    /// Asking RetroAchievements ([`ra_sync`]), after the files.
+    Achievements,
     Saving,
 }
 
@@ -175,9 +180,13 @@ fn ext_of(rel: &str) -> String {
         .unwrap_or_default()
 }
 
-/// `(size, mtime_ns)` on disk now.
+/// `(size, mtime_ns)` on disk now; only a regular file has one (a device
+/// or a pipe could be read for ever).
 fn stat(path: &Path) -> io::Result<(u64, i64)> {
     let m = std::fs::metadata(path)?;
+    if !m.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
     Ok((m.len(), mtime_ns(m.modified()?)))
 }
 
@@ -209,7 +218,7 @@ pub fn ra_hash_memo(
         }
     }
     let name = path.file_name()?.to_string_lossy().into_owned();
-    if crate::consoles::is_key_material(&name) {
+    if crate::consoles::is_key_material(&name) || !path.is_file() {
         return None;
     }
     let ext = ext_of(&name);
@@ -252,41 +261,108 @@ fn user_ra_id(db: &LibraryDb, game_id: &str) -> Option<u32> {
         .and_then(|v| v.parse().ok())
 }
 
-/// Stores the RA resolution of a game when it can be decided without a
-/// request: the console list is cached, or the state needs no list.
+/// The cached console lists, each read from the cache once per pass.
+struct RaLists<'a> {
+    cache: &'a Cache,
+    seen: HashMap<u16, Option<Vec<RaGame>>>,
+}
+
+impl<'a> RaLists<'a> {
+    fn new(cache: &'a Cache) -> RaLists<'a> {
+        RaLists {
+            cache,
+            seen: HashMap::new(),
+        }
+    }
+
+    fn of(&mut self, console: RaConsole) -> Option<&[RaGame]> {
+        let cache = self.cache;
+        self.seen
+            .entry(console.0)
+            .or_insert_with(|| {
+                cache
+                    .get_json::<Vec<RaGame>>("ra-gamelist", &console.0.to_string())
+                    .ok()
+                    .flatten()
+                    .map(|s| s.value)
+            })
+            .as_deref()
+    }
+}
+
+/// Stores the RA resolution of a game from what is known without a
+/// request. `hash` is `None` when the file could not be read now: what
+/// was known of the game stays. A hashed game whose console list is not
+/// cached keeps its hash as «not hashed» until [`ra_sync`] asks for it.
 fn store_resolution(
     db: &mut LibraryDb,
-    cache: &Cache,
+    lists: &mut RaLists<'_>,
     game: &GameRef,
     hash: Option<&RaHash>,
     now: i64,
 ) -> Result<(), LibraryDbError> {
     let console = ra_console(&game.system_id);
     let user = user_ra_id(db, &game.id);
-    let list: Option<Vec<RaGame>> = console.and_then(|c| {
-        cache
-            .get_json::<Vec<RaGame>>("ra-gamelist", &c.0.to_string())
-            .ok()
-            .flatten()
-            .map(|s| s.value)
-    });
+    let before = db.achievements(&game.id)?;
+    let stored = before
+        .as_ref()
+        .and_then(|r| r.ra_hash.clone())
+        .map(RaHash::Hashed);
+    let unread = hash.is_none();
+    let hash = hash.or(stored.as_ref());
+    if unread && hash.is_none() && before.is_some() && user.is_none() && console.is_some() {
+        return Ok(());
+    }
+    let list = console.and_then(|c| lists.of(c));
     let r = resolve_game(
         hash,
         console,
-        list.as_deref().unwrap_or(&[]),
+        list.unwrap_or(&[]),
         &title_key(&game.title),
         user,
     );
     let decided = list.is_some()
+        || user.is_some()
         || matches!(
             r.state,
             RaState::UnknownSystem | RaState::Unsupported | RaState::NotHashed
-        )
-        || user.is_some();
+        );
     if decided {
-        db.put_resolution(&game.id, &r, now)?;
+        return db.put_resolution(&game.id, &r, now);
     }
-    Ok(())
+    if before.is_some_and(|b| b.ra_hash == r.ra_hash) {
+        return Ok(());
+    }
+    let waiting = Resolution {
+        state: RaState::NotHashed,
+        ra_game_id: None,
+        ra_title: None,
+        total: None,
+        points_total: None,
+        compatible: Vec::new(),
+        ..r
+    };
+    db.put_resolution(&game.id, &waiting, now)
+}
+
+/// A reader that stops with an error once `cancel` is set, so a cancel
+/// does not wait for the end of a 4 GB image. The first 64 MiB always go
+/// through: a small game under way ends.
+struct Cancellable<'a, R> {
+    inner: R,
+    cancel: &'a AtomicBool,
+    read: u64,
+}
+
+impl<R: Read> Read for Cancellable<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.read > RA_MAX_BUFFER && self.cancel.load(Ordering::Relaxed) {
+            return Err(io::Error::other("cancelled"));
+        }
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        Ok(n)
+    }
 }
 
 /// Reads one file once: its digests and, when `keep` and small enough, its
@@ -297,6 +373,7 @@ fn read_file(
     rule: HeaderRule,
     zipped: bool,
     keep: bool,
+    cancel: &AtomicBool,
     after_read: &dyn Fn(&Path),
 ) -> io::Result<(u64, i64, crate::identify::hash::RomHashes, Option<Vec<u8>>)> {
     let (size, mtime) = stat(path)?;
@@ -308,10 +385,17 @@ fn read_file(
         }
         return Ok((size, mtime, hashes, None));
     }
-    let mut f: File = crate::consoles::open_rom(path)?;
+    let f: File = crate::consoles::open_rom(path)?;
+    // One byte past the size shows a file that grew; never more than that.
+    let mut f = Cancellable {
+        inner: f,
+        cancel,
+        read: 0,
+    }
+    .take(size.saturating_add(1));
     let (hashes, bytes) = if keep && size <= RA_MAX_BUFFER {
         let mut buf = Vec::with_capacity(size as usize);
-        (&mut f).take(RA_MAX_BUFFER + 1).read_to_end(&mut buf)?;
+        f.read_to_end(&mut buf)?;
         (hash_stream(Cursor::new(&buf), size, rule)?, Some(buf))
     } else {
         (hash_stream(&mut f, size, rule)?, None)
@@ -398,7 +482,8 @@ pub fn run_check_hooked(
     }
 
     let now = crate::time::now_unix();
-    for (i, game) in online.iter().enumerate() {
+    let mut lists = RaLists::new(cache);
+    'games: for (i, game) in online.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             summary.cancelled = true;
             break;
@@ -421,7 +506,6 @@ pub fn run_check_hooked(
         let mut ra: Option<RaHash> = None;
         let mut ra_done = false;
         for f in &files {
-            let abs = root_path.join(&f.rel_path);
             let primary = f.rel_path == game.rel_path;
             let wants_ra = opts.ra && primary && console.is_some();
             let program = matches!(f.role, FileRole::Rom | FileRole::DiscMember);
@@ -433,6 +517,7 @@ pub fn run_check_hooked(
                 mtime_ns: f.mtime_ns,
                 full: None,
                 headerless: None,
+                payload_sha1: None,
                 state: FileState::Read,
             };
             if f.missing {
@@ -441,6 +526,14 @@ pub fn run_check_hooked(
                 checks.push(check);
                 continue;
             }
+            // A path that could leave the location is never opened.
+            let Some(abs) = under(root_path, &f.rel_path) else {
+                check.state = FileState::Unreadable;
+                stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
+                ra_done |= wants_ra;
+                checks.push(check);
+                continue;
+            };
             if key || !program || !opts.integrity {
                 stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
                 if wants_ra {
@@ -520,7 +613,11 @@ pub fn run_check_hooked(
                     None => h.full.size == size,
                 };
                 match cache.quick_id(&memo_path, size, mtime).ok().flatten() {
-                    Some(HashOutcome::Content(h)) if holds(&h) => Some((size, mtime, h)),
+                    // Without the payload digest (an older memo) a swapped
+                    // N64 image could not be recognised: read again.
+                    Some(HashOutcome::Content(h)) if holds(&h) && h.payload_sha1.is_some() => {
+                        Some((size, mtime, h))
+                    }
                     _ => None,
                 }
             });
@@ -548,70 +645,75 @@ pub fn run_check_hooked(
                     check.mtime_ns = mtime;
                     check.full = Some(h.full.clone());
                     check.headerless = h.headerless.clone();
+                    check.payload_sha1 = h.payload_sha1.clone();
                     stamp.push((f.rel_path.clone(), size, mtime));
                     fresh.push((f.rel_path.clone(), size, mtime, h.full.crc32.clone()));
                 }
-                None => match read_file(&abs, rule, entry.is_some(), wants_ra, after_read) {
-                    Ok((size, mtime, h, bytes)) => {
-                        let _ = cache.put_quick_id(
-                            &memo_path,
-                            size,
-                            mtime,
-                            &HashOutcome::Content(h.clone()),
-                        );
-                        if wants_ra {
-                            if let Some((r, computed)) = ra_hash_memo(
-                                cache,
-                                volume,
-                                &abs,
+                None => {
+                    match read_file(&abs, rule, entry.is_some(), wants_ra, cancel, after_read) {
+                        Ok((size, mtime, h, bytes)) => {
+                            let _ = cache.put_quick_id(
+                                &memo_path,
                                 size,
                                 mtime,
-                                console.unwrap_or(RaConsole(0)),
-                                bytes.as_deref(),
-                            ) {
-                                summary.ra_hashed += usize::from(computed);
-                                ra = Some(r);
+                                &HashOutcome::Content(h.clone()),
+                            );
+                            if wants_ra {
+                                if let Some((r, computed)) = ra_hash_memo(
+                                    cache,
+                                    volume,
+                                    &abs,
+                                    size,
+                                    mtime,
+                                    console.unwrap_or(RaConsole(0)),
+                                    bytes.as_deref(),
+                                ) {
+                                    summary.ra_hashed += usize::from(computed);
+                                    ra = Some(r);
+                                }
+                                ra_done = true;
                             }
-                            ra_done = true;
+                            check.size = size;
+                            check.mtime_ns = mtime;
+                            check.full = Some(h.full.clone());
+                            check.headerless = h.headerless.clone();
+                            check.payload_sha1 = h.payload_sha1.clone();
+                            stamp.push((f.rel_path.clone(), size, mtime));
+                            fresh.push((f.rel_path.clone(), size, mtime, h.full.crc32.clone()));
                         }
-                        check.size = size;
-                        check.mtime_ns = mtime;
-                        check.full = Some(h.full.clone());
-                        check.headerless = h.headerless.clone();
-                        stamp.push((f.rel_path.clone(), size, mtime));
-                        fresh.push((f.rel_path.clone(), size, mtime, h.full.crc32.clone()));
+                        Err(_) if f.size > RA_MAX_BUFFER && cancel.load(Ordering::Relaxed) => {
+                            summary.cancelled = true;
+                            break 'games;
+                        }
+                        Err(e) => {
+                            // Gone since the last scan, with its location still
+                            // there; a drive pulled out reads as unreadable.
+                            if e.kind() == io::ErrorKind::NotFound && root_path.is_dir() {
+                                check.state = FileState::Missing;
+                                gone.push(f.rel_path.clone());
+                            } else {
+                                check.state = FileState::Unreadable;
+                                stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
+                            }
+                            if wants_ra {
+                                ra_done = true;
+                            }
+                        }
                     }
-                    Err(e) => {
-                        // Gone since the last scan, with its location still
-                        // there; a drive pulled out reads as unreadable.
-                        if e.kind() == io::ErrorKind::NotFound && root_path.is_dir() {
-                            check.state = FileState::Missing;
-                            gone.push(f.rel_path.clone());
-                        } else {
-                            check.state = FileState::Unreadable;
-                            stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
-                        }
-                        if wants_ra {
-                            ra_done = true;
-                        }
-                    }
-                },
+                }
             }
             checks.push(check);
         }
         // A game whose primary is not among its file rows (a folder game).
         if opts.ra && !ra_done {
             if let Some(c) = console {
-                let abs = root_path.join(&game.rel_path);
-                if let Ok((size, mtime)) = stat(&abs) {
-                    if abs.is_file() {
-                        if let Some((h, computed)) =
-                            ra_hash_memo(cache, volume, &abs, size, mtime, c, None)
-                        {
-                            summary.ra_hashed += usize::from(computed);
-                            ra = Some(h);
-                        }
-                    }
+                let hashed = under(root_path, &game.rel_path).and_then(|abs| {
+                    let (size, mtime) = stat(&abs).ok()?;
+                    ra_hash_memo(cache, volume, &abs, size, mtime, c, None)
+                });
+                if let Some((h, computed)) = hashed {
+                    summary.ra_hashed += usize::from(computed);
+                    ra = Some(h);
                 }
             }
         }
@@ -637,7 +739,7 @@ pub fn run_check_hooked(
             )?;
         }
         if opts.ra {
-            store_resolution(db, cache, game, ra.as_ref(), now)?;
+            store_resolution(db, &mut lists, game, ra.as_ref(), now)?;
         }
         if opts.integrity {
             let stem = Path::new(file_name(&game.rel_path))
@@ -688,6 +790,7 @@ pub fn ra_pass(
     let list = games_in(db, &CheckScope::Games(games.to_vec()))?;
     let now = crate::time::now_unix();
     let mut hashed = 0;
+    let mut lists = RaLists::new(cache);
     for game in &list {
         if cancel.load(Ordering::Relaxed) {
             break;
@@ -696,7 +799,7 @@ pub fn ra_pass(
             continue;
         };
         let Some(console) = ra_console(&game.system_id) else {
-            store_resolution(db, cache, game, None, now)?;
+            store_resolution(db, &mut lists, game, None, now)?;
             continue;
         };
         let ext = ext_of(&game.rel_path);
@@ -704,23 +807,141 @@ pub fn ra_pass(
         let cartridge = algo.is_some_and(|a| a.is_cartridge() || a == RaAlgo::Arcade);
         if !cartridge {
             if algo.is_none() {
-                store_resolution(db, cache, game, Some(&RaHash::Unsupported), now)?;
+                store_resolution(db, &mut lists, game, Some(&RaHash::Unsupported), now)?;
             }
             continue;
         }
-        let abs = root_path.join(&game.rel_path);
+        let Some(abs) = under(root_path, &game.rel_path) else {
+            continue;
+        };
         let Ok((size, mtime)) = stat(&abs) else {
             continue;
         };
-        if size > RA_MAX_BUFFER || !abs.is_file() {
+        if size > RA_MAX_BUFFER {
             continue;
         }
         if let Some((h, computed)) = ra_hash_memo(cache, volume, &abs, size, mtime, console, None) {
             hashed += usize::from(computed);
-            store_resolution(db, cache, game, Some(&h), now)?;
+            store_resolution(db, &mut lists, game, Some(&h), now)?;
         }
     }
     Ok(hashed)
+}
+
+/// What [`ra_sync`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RaSyncReport {
+    /// Games whose state changed.
+    pub resolved: usize,
+    /// Games whose progress was stored.
+    pub progress: usize,
+    /// Why some answers are missing (what was stored before stays).
+    pub error: Option<RaError>,
+}
+
+/// The network half of a scan's or a check's achievements (spec T4): the
+/// console lists not cached yet, only of consoles with hashed games in
+/// `scope`; then the person's progress in the games with achievements
+/// that have none (with `refresh`, also those whose progress is older
+/// than six hours: a check asks for them, a scan does not), [`RA_BATCH`]
+/// ids a request. Reads no game file. `stop` is asked before every request and
+/// again before its answer is stored (the account may be gone by then).
+pub fn ra_sync(
+    db: &mut LibraryDb,
+    client: &RaClient<'_>,
+    scope: &CheckScope,
+    refresh: bool,
+    now: i64,
+    stop: &dyn Fn() -> bool,
+) -> Result<RaSyncReport, LibraryDbError> {
+    let mut report = RaSyncReport::default();
+    if !client.has_account() {
+        return Ok(report);
+    }
+    let rows = db.all_achievements()?;
+    let mut by_console: BTreeMap<u16, Vec<(GameRef, Option<u32>)>> = BTreeMap::new();
+    let games = games_in(db, scope)?;
+    let ids: BTreeSet<String> = games.iter().map(|g| g.id.clone()).collect();
+    for game in games {
+        let Some(console) = ra_console(&game.system_id) else {
+            continue;
+        };
+        let user = user_ra_id(db, &game.id);
+        if user.is_some() || rows.get(&game.id).is_some_and(|r| r.ra_hash.is_some()) {
+            by_console.entry(console.0).or_default().push((game, user));
+        }
+    }
+    for (console, games) in &by_console {
+        if stop() {
+            return Ok(report);
+        }
+        let list = match client.game_list(RaConsole(*console), now) {
+            Ok(list) => list,
+            // One odd answer does not stop the other consoles.
+            Err(e @ (RaError::Format | RaError::Net(_))) => {
+                report.error.get_or_insert(e);
+                continue;
+            }
+            Err(e) => {
+                report.error = Some(e);
+                return Ok(report);
+            }
+        };
+        if stop() {
+            return Ok(report);
+        }
+        for (game, user) in games {
+            let before = rows.get(&game.id);
+            let hash = before.and_then(|r| r.ra_hash.clone()).map(RaHash::Hashed);
+            let r = resolve_game(
+                hash.as_ref(),
+                Some(RaConsole(*console)),
+                &list,
+                &title_key(&game.title),
+                *user,
+            );
+            let same = before.is_some_and(|b| {
+                b.state == Some(r.state) && b.ra_game_id == r.ra_game_id && b.ra_title == r.ra_title
+            });
+            if !same {
+                db.put_resolution(&game.id, &r, now)?;
+                report.resolved += 1;
+            }
+        }
+    }
+    let mut wanted: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+    for (id, row) in db.all_achievements()? {
+        let old = row
+            .progress_at
+            .is_none_or(|at| refresh && now.saturating_sub(at) >= RA_TTL_PROGRESS);
+        if let (true, Some(ra), Some(RaState::HasAchievements)) =
+            (old && ids.contains(&id), row.ra_game_id, row.state)
+        {
+            wanted.entry(ra).or_default().push(id);
+        }
+    }
+    let ra_ids: Vec<u32> = wanted.keys().copied().collect();
+    for chunk in ra_ids.chunks(RA_BATCH) {
+        if stop() {
+            return Ok(report);
+        }
+        let answers = match client.progress(chunk, now) {
+            Ok(a) => a,
+            Err(e) => {
+                report.error = Some(e);
+                return Ok(report);
+            }
+        };
+        if stop() {
+            return Ok(report);
+        }
+        for (ra, p) in &answers {
+            for game in wanted.get(ra).into_iter().flatten() {
+                report.progress += usize::from(db.put_progress(game, p, now)?);
+            }
+        }
+    }
+    Ok(report)
 }
 
 /// Why «Actualizar logros» did nothing (tanda D §7.1).
@@ -731,6 +952,10 @@ pub enum RefreshError {
     /// The hash needs the file and its location is not connected.
     #[error("{0} is not connected")]
     LocationOffline(String),
+    /// The location is there but the game's file is not, or cannot be
+    /// read, and its hash was never computed.
+    #[error("the file of that game cannot be read: {0}")]
+    Unreadable(String),
     #[error(transparent)]
     Ra(#[from] RaError),
     #[error(transparent)]
@@ -758,42 +983,43 @@ pub fn refresh_achievements(
         .next()
         .ok_or_else(|| RefreshError::UnknownGame(game_id.to_string()))?;
     let Some(console) = ra_console(&game.system_id) else {
-        store_resolution(db, cache, &game, None, now)?;
+        store_resolution(db, &mut RaLists::new(cache), &game, None, now)?;
         return Ok(None);
     };
     let roots = online_roots(db, resolver)?;
-    let hash = match roots.get(&game.root_id) {
-        Some((root, volume)) => {
-            let abs = root.join(&game.rel_path);
-            match stat(&abs) {
-                Ok((size, mtime)) if abs.is_file() => {
-                    ra_hash_memo(cache, volume, &abs, size, mtime, console, None)
-                        .map(|(h, _)| h)
-                        .unwrap_or(RaHash::Unsupported)
-                }
-                _ => RaHash::Unsupported,
-            }
-        }
-        None => match db.achievements(&game.id)?.and_then(|r| r.ra_hash) {
-            Some(h) => RaHash::Hashed(h),
-            None => {
-                let label = db
-                    .roots(resolver)?
-                    .into_iter()
-                    .find(|r| r.id == game.root_id)
-                    .map(|r| super::location_label(&r))
-                    .unwrap_or_default();
-                return Err(RefreshError::LocationOffline(label));
-            }
-        },
+    let user = user_ra_id(db, &game.id);
+    let read = roots.get(&game.root_id).and_then(|(root, volume)| {
+        let abs = under(root, &game.rel_path)?;
+        let (size, mtime) = stat(&abs).ok()?;
+        ra_hash_memo(cache, volume, &abs, size, mtime, console, None).map(|(h, _)| h)
+    });
+    // A file that is not there now: what a check found before still holds.
+    let hash = match read {
+        Some(h) => Some(h),
+        None => db
+            .achievements(&game.id)?
+            .and_then(|r| r.ra_hash)
+            .map(RaHash::Hashed),
     };
+    if hash.is_none() && user.is_none() {
+        if roots.contains_key(&game.root_id) {
+            return Err(RefreshError::Unreadable(game.rel_path));
+        }
+        let label = db
+            .roots(resolver)?
+            .into_iter()
+            .find(|r| r.id == game.root_id)
+            .map(|r| super::location_label(&r))
+            .unwrap_or_default();
+        return Err(RefreshError::LocationOffline(label));
+    }
     let list = client.game_list(console, now)?;
     let r = resolve_game(
-        Some(&hash),
+        hash.as_ref(),
         Some(console),
         &list,
         &title_key(&game.title),
-        user_ra_id(db, &game.id),
+        user,
     );
     db.put_resolution(&game.id, &r, now)?;
     let Some(ra_id) = r.ra_game_id else {

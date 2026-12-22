@@ -118,7 +118,8 @@ impl AchRow {
     }
 }
 
-/// RA titles put the article last («Legend of Zelda, The»).
+/// RA titles and No-Intro names put the article last («Legend of Zelda,
+/// The»): both sides are compared without it.
 fn ra_key(title: &str) -> String {
     let key = compare_key(title);
     match key.strip_suffix(" the") {
@@ -182,7 +183,7 @@ pub fn resolve_game(
         };
         return with_game(state, g);
     }
-    let key = title_key.trim();
+    let key = ra_key(title_key.trim());
     if !key.is_empty() {
         let mut matches = list
             .iter()
@@ -259,7 +260,8 @@ impl LibraryDb {
     }
 
     /// Stores a resolution. The progress stays when the RA game is the
-    /// same and is cleared when it changed.
+    /// same and is cleared when it changed; the compatible version names
+    /// stay while the same version of the same game is not supported.
     pub fn put_resolution(
         &mut self,
         game_id: &str,
@@ -283,7 +285,11 @@ impl LibraryDb {
              ON CONFLICT (game_id) DO UPDATE SET state = excluded.state,
                  ra_hash = excluded.ra_hash, ra_game_id = excluded.ra_game_id,
                  ra_title = excluded.ra_title, total = excluded.total,
-                 points_total = excluded.points_total, compatible = excluded.compatible,
+                 points_total = excluded.points_total,
+                 compatible = CASE
+                     WHEN excluded.compatible IS NULL AND excluded.state = 'unsupported-version'
+                          AND state = excluded.state AND ra_game_id IS excluded.ra_game_id
+                     THEN compatible ELSE excluded.compatible END,
                  resolved_at = excluded.resolved_at",
             params![
                 game_id,
