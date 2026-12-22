@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -29,8 +30,10 @@ use crate::settings::{ContainerClass, Settings};
 use crate::systems::SystemDb;
 use crate::write::{name_key, on_removable_volume, same_entry, same_volume};
 
+use super::bystanders::{bystanders, is_linked, links_in};
 use super::companions::{
     art_slots, companions_with, leave_what_is_used, CompanionCtx, DirListings, MemberCompanions,
+    TravelKind,
 };
 use super::group::{build_groups, GroupOpts, RawGroup};
 use super::keeper::{
@@ -215,6 +218,12 @@ struct Base {
     /// First dot-segment of each file stem (compared as FAT compares) →
     /// units: the only units that can share a companion or an image.
     stem_index: HashMap<String, Vec<usize>>,
+    /// What stays beside the units and may use the same files, and its own
+    /// index.
+    bystanders: Vec<Unit>,
+    bystander_index: HashMap<String, Vec<usize>>,
+    /// What the links in the locations lead to: it stays.
+    linked: HashSet<PathBuf>,
     /// Folder listings for companions, read once per plan.
     dirs: Mutex<DirListings>,
     /// Units picked in this session, latest last.
@@ -396,6 +405,12 @@ pub(super) fn plan_places(
     let mut excluded = Vec::new();
     let mut names: HashMap<(u64, u64), PathBuf> = HashMap::new();
     report(DedupePhase::Listing, 0, folders);
+    let links: Vec<_> = inputs.iter().map(|(scan, ..)| links_in(scan)).collect();
+    let linked: HashSet<PathBuf> = links
+        .iter()
+        .flatten()
+        .map(|(_, target)| target.clone())
+        .collect();
     for (at, ((scan, profile, _), place)) in inputs.iter().zip(&places).enumerate() {
         let scoped = scoped(scan, opts, &env.settings.dedupe.exclude_systems);
         let mut unit_opts = UnitOptions::for_profile(profile);
@@ -410,6 +425,11 @@ pub(super) fn plan_places(
                     excluded.push((u.primary, Exclusion::HardLinkTwin));
                     continue;
                 }
+            }
+            // A link anywhere in the locations leads to it: it stays.
+            if is_linked(&u, &linked) {
+                excluded.push((u.primary, Exclusion::Symlink));
+                continue;
             }
             units.push(Unit {
                 id: units.len(),
@@ -510,6 +530,11 @@ pub(super) fn plan_places(
         .collect();
 
     let index = stem_index(&units);
+    let beside: Vec<Unit> = inputs
+        .iter()
+        .zip(&links)
+        .flat_map(|((scan, ..), links)| bystanders(scan, links, &units, env.db))
+        .collect();
     // The units of a place are together, in place order.
     let ra_compatible = units
         .chunk_by(|a, b| place_of[a.id] == place_of[b.id])
@@ -532,6 +557,9 @@ pub(super) fn plan_places(
         regions: region_order(&env.settings.matching.regions),
         facts: Mutex::new(HashMap::new()),
         stem_index: index,
+        bystander_index: stem_index(&beside),
+        bystanders: beside,
+        linked,
         dirs: Mutex::new(DirListings::default()),
         remembered,
         session: Mutex::new(Vec::new()),
@@ -703,6 +731,9 @@ pub fn group_units(
         }],
         place_of,
         stem_index: stem_index(&units),
+        bystander_index: HashMap::new(),
+        bystanders: Vec::new(),
+        linked: HashSet::new(),
         ra_compatible: ra_compatible_of(&units, env.cache, env.volume_uuid),
         units,
         l1,
@@ -1030,7 +1061,15 @@ impl Base {
         }
         let scope: Vec<usize> = scope.into_iter().collect();
         let at = |u: usize| scope.binary_search(&u).expect("in scope");
-        let units: Vec<Unit> = scope.iter().map(|&u| self.units[u].clone()).collect();
+        let mut units: Vec<Unit> = scope.iter().map(|&u| self.units[u].clone()).collect();
+        let beside: BTreeSet<usize> = members
+            .iter()
+            .flat_map(|&u| stem_keys(&self.units[u]))
+            .filter_map(|key| self.bystander_index.get(&key))
+            .flatten()
+            .copied()
+            .collect();
+        units.extend(beside.iter().map(|&b| self.bystanders[b].clone()));
         let local = RawGroup {
             members: raw.members.iter().map(|(u, r)| (at(*u), *r)).collect(),
             keeper_only: None,
@@ -1065,6 +1104,17 @@ impl Base {
                 &self.companion_ctx(self.place(keeper)),
                 &mut lock(&self.dirs),
             );
+        }
+        if !self.linked.is_empty() {
+            for (travels, _, _, leaves) in &mut out {
+                travels.retain(|t| {
+                    let used = fs::canonicalize(&t.from).is_ok_and(|p| self.linked.contains(&p));
+                    if let (true, TravelKind::Art(media)) = (used, t.kind) {
+                        leaves.media.retain(|m| *m != media);
+                    }
+                    !used
+                });
+            }
         }
         out
     }
