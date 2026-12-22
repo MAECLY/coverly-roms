@@ -98,6 +98,12 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     label: 'settings.library.ignoredExts',
     hint: 'settings.library.ignoredExtsHint',
   },
+  {
+    id: 'setting-library-backup',
+    section: 'library',
+    label: 'backup.title',
+    keywords: 'settings.keywords.backup',
+  },
   // Organizar
   {
     id: 'setting-organize-mode',

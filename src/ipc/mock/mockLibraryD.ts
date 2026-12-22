@@ -147,6 +147,11 @@ export function createMockLibraryD(
   const progressListeners = new Set<(e: CheckProgressEvent) => void>();
   const doneListeners = new Set<(e: CheckDoneEvent) => void>();
 
+  /** Games in the library, open or not (Ajustes can open before it). */
+  const gameCount = async () =>
+    entries().length ||
+    (await host.home()).roots.reduce((n, r) => n + r.games, 0);
+
   function entries(): EntryView[] {
     return (host.view()?.entries ?? []).filter((e) => Boolean(e.game_id));
   }
@@ -533,11 +538,11 @@ export function createMockLibraryD(
       return { files };
     },
     async libraryExportSize(withArt) {
-      const n = entries().length;
+      const n = await gameCount();
       return 64 * 1024 + n * 3 * 1024 + (withArt ? n * 180 * 1024 : 0);
     },
     async exportLibrary(withArt) {
-      const n = entries().length;
+      const n = await gameCount();
       await tick(300);
       return {
         path: '/Users/demo/Desktop/Mi biblioteca.coverly-library',
@@ -547,7 +552,7 @@ export function createMockLibraryD(
       };
     },
     async inspectLibraryImport(path) {
-      if (entries().length > 0) throw new BackendError('library-not-empty');
+      if ((await gameCount()) > 0) throw new BackendError('library-not-empty');
       if (/newer/i.test(path)) throw new BackendError('library-newer');
       if (!path.endsWith('.coverly-library') || /bad/i.test(path))
         throw new BackendError('import-format', 'not a library copy');
@@ -586,7 +591,7 @@ export function createMockLibraryD(
       previews.delete(token);
       if (!p || now() - p.at > TOKEN_SECS)
         throw new BackendError('import-expired');
-      if (entries().length > 0) throw new BackendError('library-not-empty');
+      if ((await gameCount()) > 0) throw new BackendError('library-not-empty');
       await tick(500);
       lastImport = true;
       return {

@@ -387,7 +387,8 @@
       "switchCatalog": "titledb, names, Nintendo Switch, title ID, nlib",
       "symlinks": "symlink, alias, shortcut",
       "trash": "trash, bin, delete, papelera",
-      "nsfw": "nsfw, adult, nudity, mature"
+      "nsfw": "nsfw, adult, nudity, mature",
+      "backup": "export import backup restore another computer"
     },
     "credits": {
       "intro": "Coverly builds on the work of these projects. Here is what it uses from each, its licence and the credit it asks for.",
@@ -3310,6 +3311,7 @@
     "title": "Library copy",
     "body": "One file with your library: games, sheets, chosen art, collections, tags and status. Never games, console keys or passwords.",
     "withArt": "Include the chosen art ({size})",
+    "withArtOnly": "Include the chosen art",
     "export": "Export library…",
     "import": "Import library…",
     "importStart": "Import an exported library…",
@@ -3337,6 +3339,11 @@
     "exported": "Library exported: {size}",
     "undo": "Undo",
     "undone": "Import undone",
-    "newer": "This copy is from a newer Coverly."
+    "newer": "This copy is from a newer Coverly.",
+    "badFile": "That file isn't a Coverly library copy, or it's damaged.",
+    "exportFirst": "Export first",
+    "noLibrary": "There's no library to export yet.",
+    "offlineCount": "{count} locations not connected: their games show in grey.",
+    "offlineCountOne": "1 location not connected: its games show in grey."
   }
 }
