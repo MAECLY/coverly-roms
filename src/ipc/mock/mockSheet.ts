@@ -6,7 +6,9 @@
  * after «Actualizar desde las fuentes»).
  */
 import { BackendError } from '@/ipc/errors';
+import { MEDIA } from '@/ipc/types';
 import type {
+  ArtOriginView,
   CandidateView,
   EntryView,
   ExtIdView,
@@ -20,6 +22,7 @@ import type {
   SheetSource,
   SourceNote,
 } from '@/ipc/types';
+import { artMark } from '@/lib/artMarks';
 import {
   FIELD_IDS,
   GAME_ID_KINDS,
@@ -73,6 +76,26 @@ const titleOf = (name: string) => name.replace(/\s*[([].*$/, '').trim() || name;
 
 const list = (items: string[]): FieldValueView => ({ kind: 'list', items });
 const text = (t: string): FieldValueView => ({ kind: 'text', text: t });
+
+/** Where the images of `e` came from: one source per game, by its id, and
+ * now and then a cover somebody changed later. */
+function mockOrigins(e: EntryView, now: number): ArtOriginView[] {
+  const from = (
+    [
+      { source: 'libretro', format: 'png', link: true },
+      { source: 'gametdb', language: 'en', format: 'jpg', link: true },
+      { source: 'screenscraper', language: 'es', format: 'png', link: false },
+    ] as const
+  )[e.id % 3]!;
+  return MEDIA.filter((m) => artMark(e, m) === 'present').map((slot, i) => ({
+    slot,
+    ...from,
+    size: slot === 'cover' ? [512, 716] : [640, 480],
+    bytes: 96_000 + (e.id % 40) * 4096 + i * 1024,
+    written_at: now - 86_400,
+    changed: slot === 'cover' && e.id % 7 === 5,
+  }));
+}
 
 /** What the sources know of `e` in `scenario`. */
 function seed(e: EntryView, scenario: MockSheetScenario, now: number): Stored {
@@ -337,6 +360,7 @@ export function createMockSheet(
       ...(s.refreshed_at ? { refreshed_at: s.refreshed_at } : {}),
       notes: s.notes,
       kept_art: s.kept,
+      art_origins: scenario === 'empty' ? [] : mockOrigins(e, deps.now),
     };
   };
   const editable = (gen: number, id: number): EntryView => {
@@ -460,6 +484,14 @@ export function createMockSheet(
       if (!checked || !LINKED_KINDS.has(kind))
         return Promise.reject(new BackendError('bad-ext-id', kind));
       deps.opened.push(`ext:${kind}:${checked}`);
+      return Promise.resolve();
+    },
+    openArtOrigin(gen: number, id: number, media: Media) {
+      const e = editable(gen, id);
+      const o = view(e, 0).art_origins.find((x) => x.slot === media);
+      if (!o?.link)
+        return Promise.reject(new BackendError('not-found', 'art origin'));
+      deps.opened.push(`art-origin:${media}`);
       return Promise.resolve();
     },
     /** The kept slots of a game, for the mock's art reads. */

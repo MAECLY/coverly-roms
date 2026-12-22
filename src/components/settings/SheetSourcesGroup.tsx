@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import type { CredentialStatus } from '@/ipc/types';
+import { integration } from '@/lib/integrations';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 import { SwitchSetting, hintText, sectionTitle } from './Field';
@@ -65,6 +66,14 @@ export function SheetSourcesGroup() {
         {', '}
         <CreditButton id="libretro-database">libretro</CreditButton>
       </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className={hintText}>{t('settings.sheetSources.more')}</span>
+        {(['gametdb', 'wikidata', 'x360db'] as const).map((id) => (
+          <IntegrationLink key={id} id={id}>
+            {integration(id)!.name}
+          </IntegrationLink>
+        ))}
+      </div>
       <SwitchSetting
         id="setting-sheet-screenscraper"
         name="sheet-screenscraper"

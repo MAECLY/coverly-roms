@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE datafile>
+<!-- Hand-made for the tests: invented games in the shape GameTDB documents. -->
+<datafile>
+  <WiiTDB version="20261101000000" games="3"/>
+  <game name="Test Karts (USA) (EN,FR)">
+    <id>RTKE01</id>
+    <type/>
+    <region>NTSC-U</region>
+    <languages>EN,FR</languages>
+    <locale lang="EN">
+      <title>Test Karts &amp; Friends</title>
+      <synopsis>Ignored by Coverly.</synopsis>
+    </locale>
+    <locale lang="FR">
+      <title>Karts d&#39;essai</title>
+      <synopsis/>
+    </locale>
+    <developer>Sample Works</developer>
+    <publisher>Example Games</publisher>
+    <date year="2008" month="4" day="27"/>
+    <genre>racing,party</genre>
+    <rating type="ESRB" value="E">
+      <descriptor>comic mischief</descriptor>
+    </rating>
+    <wi-fi players="8"/>
+    <input players="4">
+      <control type="wiimote" required="true"/>
+    </input>
+    <rom version="" name="Test Karts (USA) (EN,FR).iso" size="4699979776" crc="" md5="" sha1=""/>
+  </game>
+  <game name="Test Karts (Europe) (EN,FR,ES)">
+    <id>RTKP01</id>
+    <region>PAL</region>
+    <languages>EN,FR,ES</languages>
+    <locale lang="EN"><title>Test Karts</title></locale>
+    <locale lang="ES"><title>Karts de prueba</title></locale>
+    <date year="2008" month="" day=""/>
+    <rating type="PEGI" value="3"/>
+    <input players="4"/>
+  </game>
+  <game name="Test Garden (Japan) (JA)">
+    <id>GTGJ01</id>
+    <type>GameCube</type>
+    <region>NTSC-J</region>
+    <languages>JA</languages>
+    <locale lang="JA"><title>テストの庭</title></locale>
+    <date year="2003" month="11" day=""/>
+    <input players="1"/>
+  </game>
+</datafile>

@@ -28,6 +28,12 @@ describe('artMark', () => {
       'icon',
       'screenshot',
       'title',
+      'marquee',
+      'box-back',
+      'box-spine',
+      'box-3d',
+      'physical',
+      'bezel',
     ]);
     expect(LEGACY_MEDIA).toEqual(['cover', 'screenshot', 'title']);
   });

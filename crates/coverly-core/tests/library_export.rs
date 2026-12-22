@@ -7,13 +7,14 @@ use std::path::{Path, PathBuf};
 
 use coverly_core::cache::mtime_ns;
 use coverly_core::credentials::{CredentialKey, CredentialStore, MemoryStore};
+use coverly_core::library::art_origins::ArtOrigin;
 use coverly_core::library::art_store::{self, KeptArt};
 use coverly_core::library::collections::NewCollection;
 use coverly_core::library::export::{ExportError, Manifest, EXPORT_FORMAT, EXPORT_VERSION};
 use coverly_core::library::snapshot::{
     self, FileRole, GameKind, ScannedFile, ScannedGame, ScannedRoot,
 };
-use coverly_core::library::{ForbiddenDirs, LibraryDb};
+use coverly_core::library::{ForbiddenDirs, LibraryDb, SCHEMA_VERSION};
 use coverly_core::profiles::Media;
 use coverly_core::volumes::testing::FakeResolver;
 use sha1::{Digest, Sha1};
@@ -146,6 +147,22 @@ pub fn fx() -> Fx {
         103,
     )
     .unwrap();
+    db.set_art_origins(&[(
+        games[0].clone(),
+        ArtOrigin {
+            slot: Media::Cover,
+            sha1: "ab".repeat(20),
+            source: "gametdb".into(),
+            url: Some("https://art.gametdb.com/wii/cover/EN/GTSE01.png".into()),
+            author: None,
+            language: Some("en".into()),
+            format: "png".into(),
+            size: (160, 224),
+            bytes: 9000,
+            written_at: 104,
+        },
+    )])
+    .unwrap();
     Fx {
         tmp,
         base,
@@ -242,7 +259,7 @@ fn manifest_counts_and_sha1() {
     let m = manifest_of(&file);
     assert_eq!(m.format, EXPORT_FORMAT);
     assert_eq!(m.version, EXPORT_VERSION);
-    assert_eq!(m.schema, 6);
+    assert_eq!(m.schema, SCHEMA_VERSION);
     assert_eq!(m.library.name, "Mi biblioteca");
     assert_eq!(
         (
@@ -527,8 +544,11 @@ fn round_trip_into_empty_dir() {
         .conn()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 6);
+    assert_eq!(v, SCHEMA_VERSION);
     assert_eq!(dump_all(new.conn()), dump_all(f.db.conn()));
+    let origins = new.art_origins(&f.games[0]).unwrap();
+    assert_eq!(origins, f.db.art_origins(&f.games[0]).unwrap());
+    assert_eq!(origins.len(), 1);
     let art = art_store::path_of(&target, &f.art_sha1, "png").unwrap();
     assert_eq!(std::fs::read(art).unwrap(), png(9));
     assert!(!library_is_empty(&target).unwrap());
@@ -542,7 +562,9 @@ fn older_v4_export_migrates_on_import() {
     rezip(&file, &old, false, |entries| {
         edit_db(
             entries,
-            "DROP TABLE game_parts; DROP TABLE location_rules; DROP TABLE import_games;
+            "DROP TABLE art_origins; ALTER TABLE art_assets DROP COLUMN language;
+             ALTER TABLE art_assets DROP COLUMN bytes;
+             DROP TABLE game_parts; DROP TABLE location_rules; DROP TABLE import_games;
              ALTER TABLE roots DROP COLUMN disk_total; ALTER TABLE roots DROP COLUMN disk_free;
              ALTER TABLE roots DROP COLUMN disk_seen_at; ALTER TABLE files DROP COLUMN link_key;
              ALTER TABLE games DROP COLUMN demo_of; ALTER TABLE imports DROP COLUMN from_root;
@@ -561,7 +583,7 @@ fn older_v4_export_migrates_on_import() {
         .conn()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 6);
+    assert_eq!(v, SCHEMA_VERSION);
     let games: i64 = new
         .conn()
         .query_row("SELECT count(*) FROM games", [], |r| r.get(0))
@@ -661,14 +683,14 @@ fn newer_refused() {
     let file = export(&f, false);
     let newer = f.base.join("newer.coverly-library");
     rezip(&file, &newer, false, |e| {
-        edit_manifest(e, |m| m["schema"] = 7.into())
+        edit_manifest(e, |m| m["schema"] = (SCHEMA_VERSION + 1).into())
     });
     let target = f.base.join("New");
     let err = inspect(&newer, &target, &f.fake, now()).unwrap_err();
     assert_eq!(err.code(), "library-newer");
     let newer_db = f.base.join("newer-db.coverly-library");
     rezip(&file, &newer_db, false, |e| {
-        edit_db(e, "PRAGMA user_version = 7;")
+        edit_db(e, &format!("PRAGMA user_version = {};", SCHEMA_VERSION + 1))
     });
     let err = inspect(&newer_db, &target, &f.fake, now()).unwrap_err();
     assert_eq!(err.code(), "library-newer");

@@ -27,6 +27,7 @@ function sheet(request: number, title: string): GameSheetView {
     ext_ids: [],
     notes: {},
     kept_art: [],
+    art_origins: [],
   };
 }
 

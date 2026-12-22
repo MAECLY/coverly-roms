@@ -255,6 +255,12 @@ fn rust_serialises_the_shared_sample() {
             background: Some(ArtMark::Missing),
             logo: Some(ArtMark::Kept),
             icon: Some(ArtMark::Present),
+            marquee: Some(ArtMark::Missing),
+            box_back: Some(ArtMark::Present),
+            box_spine: Some(ArtMark::Missing),
+            box_3d: Some(ArtMark::Present),
+            physical: Some(ArtMark::Missing),
+            bezel: Some(ArtMark::Kept),
             ..ArtMarks::legacy(ArtMark::Present, ArtMark::Missing, ArtMark::Unsupported)
         },
         "art_marks_legacy": ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
@@ -2325,6 +2331,7 @@ fn integration_views_match_the_shared_sample() {
         requests_today: 20_000,
         max_requests_per_day: 20_000,
         max_threads: 1,
+        ..SsQuota::default()
     };
     let ss = |set| {
         vec![
@@ -2377,6 +2384,8 @@ fn integration_views_match_the_shared_sample() {
                 requests_today: 1234,
                 max_requests_per_day: 20_000,
                 max_threads: 1,
+                errors_today: Some(37),
+                max_errors_per_day: Some(2_000),
             }),
         },
         "integration_test_result_bare": TestResult { verdict: KeyCheck::Invalid, quota: None },
@@ -3395,7 +3404,7 @@ fn game_sheet_views_match_the_shared_sample() {
         FieldId, FieldValue, GameIdKind, PartialDate, SourceId, SourceNote,
     };
     use coverly_core::profiles::Media;
-    use coverly_roms_lib::library::sheet::{GameSheetView, ReadonlyReason};
+    use coverly_roms_lib::library::sheet::{ArtOriginView, GameSheetView, ReadonlyReason};
 
     let text = |s: &str| FieldValue::Text { text: s.into() };
     let list = |items: &[&str]| FieldValue::List {
@@ -3512,9 +3521,37 @@ fn game_sheet_views_match_the_shared_sample() {
             author: Some("lantern".into()),
             size: Some((1600, 600)),
             chosen_at: Some(1_766_100_100),
+            language: Some("en".into()),
+            bytes: Some(48_213),
             animated: false,
             stored: true,
         }],
+        art_origins: vec![
+            ArtOriginView {
+                slot: Media::Cover,
+                source: "gametdb".into(),
+                author: None,
+                language: Some("en".into()),
+                format: "jpg".into(),
+                size: (160, 224),
+                bytes: 24_576,
+                written_at: 1_766_100_200,
+                changed: false,
+                link: true,
+            },
+            ArtOriginView {
+                slot: Media::Logo,
+                source: "steamgriddb".into(),
+                author: Some("lantern".into()),
+                language: None,
+                format: "png".into(),
+                size: (1600, 600),
+                bytes: 90_112,
+                written_at: 1_766_100_210,
+                changed: true,
+                link: false,
+            },
+        ],
     };
     let offline = GameSheetView {
         request: 5,
@@ -3529,6 +3566,7 @@ fn game_sheet_views_match_the_shared_sample() {
         refreshed_at: None,
         notes: Default::default(),
         kept_art: vec![],
+        art_origins: vec![],
     };
     let actual = json!({
         "game_sheet": sheet,

@@ -13,6 +13,9 @@ the optional ones, and turn the online services on or off:
 | ScreenScraper         | Identifying files by hash when organising                 | A free account, from [ScreenScraper's sign-up page](https://www.screenscraper.fr/membreinscription.php) |
 | RetroAchievements     | Each game's achievements and the ones you have earned     | Your user name and web API key, from [your settings page](https://retroachievements.org/settings)       |
 | Switch name catalogue | Switch game names, publisher and date from the title ID   | Nothing; it stays off until you turn it on                                                              |
+| GameTDB               | Names, covers, 3D boxes and discs for Wii, GameCube, Wii U, 3DS, DS and PS3 | Nothing; off until you turn it on, and slow: one request every 30 seconds |
+| Wikidata              | The exact SteamGridDB game, title, publisher and date from the ID inside a Switch, PS3, PS4, PS5 or Vita game | Nothing; off until you turn it on |
+| x360db                | Name, studio and genres of Xbox 360 games                 | Nothing; off until you turn it on |
 | Coverly updates       | Checks GitHub for a new version of Coverly ROMs           | Nothing; turn it off in Settings → General                                                              |
 
 ScreenScraper also needs developer credentials built into the app, and the
@@ -30,9 +33,12 @@ used.
 
 **What is sent.** Each card says it. SteamGridDB gets the name of the game
 being looked up and your key; ScreenScraper gets the file name, its size, its
-hashes and the system, with your account, over HTTPS (never the full path or
+hashes, the serial inside it and the system, with your account, over HTTPS (never the full path or
 the file contents); RetroAchievements gets each game's
-hash, your user id and your key (never your files, tags or notes); the Switch catalogue and the update check download public
+hash, your user id and your key (never your files, tags or notes); Wikidata gets the Switch title
+IDs and PlayStation Store IDs of your games, in groups; GameTDB sees the ID of
+the game whose image is asked for, and GitHub the title ID when x360db is on
+(never file names, paths or hashes); the Switch catalogue and the update check download public
 files and send nothing from your library, except the eShop icons (requested one
 game at a time) and the online fallback (the missing title ID) when you turn
 them on.

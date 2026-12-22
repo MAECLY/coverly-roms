@@ -21,6 +21,10 @@ pub enum SourceId {
     /// The Switch titledb catalogue.
     Titledb,
     Screenscraper,
+    /// Wikidata, by the ids read from the game (tanda 2 §5.2).
+    Wikidata,
+    /// x360db, Xbox 360 (text only).
+    X360db,
     /// Live only: never stored (B10).
     Igdb,
     /// Parsed from the file name.
@@ -30,12 +34,14 @@ pub enum SourceId {
 }
 
 impl SourceId {
-    pub const ALL: [SourceId; 8] = [
+    pub const ALL: [SourceId; 10] = [
         SourceId::Gametdb,
         SourceId::Libretro,
         SourceId::Nointro,
         SourceId::Titledb,
         SourceId::Screenscraper,
+        SourceId::Wikidata,
+        SourceId::X360db,
         SourceId::Igdb,
         SourceId::Scan,
         SourceId::User,
@@ -48,6 +54,8 @@ impl SourceId {
             SourceId::Nointro => "nointro",
             SourceId::Titledb => "titledb",
             SourceId::Screenscraper => "screenscraper",
+            SourceId::Wikidata => "wikidata",
+            SourceId::X360db => "x360db",
             SourceId::Igdb => "igdb",
             SourceId::Scan => "scan",
             SourceId::User => "user",

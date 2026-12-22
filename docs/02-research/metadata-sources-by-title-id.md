@@ -2,6 +2,8 @@
 
 Sí, ya está investigado. Hay fuentes reales en internet, pero **ninguna lo da todo con una licencia limpia**. Los datos de texto (nombre, editora, fecha) se pueden cubrir bastante bien. Las imágenes oficiales (icono, banner, capturas) no las licencia nadie: son siempre de Nintendo, Sony, Microsoft o la editora.
 
+> **Actualización (22-12-2026):** las condiciones de cada fuente se volvieron a leer antes de escribir código, y qué se hizo y qué no está en [`docs/09-legal/sources-2-terms.md`](../09-legal/sources-2-terms.md).
+
 Comprobado el 01-11-2026 con las fuentes originales. No he escrito en el repo ni he tocado /Volumes ni ~/Documents/ROMS.
 
 ## Reglas para todas las fuentes

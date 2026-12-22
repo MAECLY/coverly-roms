@@ -13,6 +13,9 @@ las opcionales y activas o desactivas los servicios en línea:
 | ScreenScraper                 | Identificar archivos por hash al organizar                       | Una cuenta gratuita, de la [página de registro de ScreenScraper](https://www.screenscraper.fr/membreinscription.php) |
 | RetroAchievements | Los logros de cada juego y los que ya has conseguido | Tu usuario y tu clave web, de [tu página de ajustes](https://retroachievements.org/settings) |
 | Catálogo de nombres de Switch | Nombres, editora y fecha de los juegos de Switch por title ID    | Nada; está apagado hasta que lo activas                                                                              |
+| GameTDB | Nombres, portadas, cajas 3D y discos de Wii, GameCube, Wii U, 3DS, DS y PS3 | Nada; está apagado hasta que lo activas, y es lento: una petición cada 30 segundos |
+| Wikidata | El juego exacto en SteamGridDB, y su título, editora y fecha, con el ID que trae un juego de Switch, PS3, PS4, PS5 o Vita | Nada; está apagado hasta que lo activas |
+| x360db | Nombre, estudio y géneros de los juegos de Xbox 360 | Nada; está apagado hasta que lo activas |
 | Actualizaciones de Coverly    | Comprueba si hay una versión nueva de Coverly ROMs en GitHub     | Nada; se desactiva en Configuración → General                                                                        |
 
 ScreenScraper necesita además unas credenciales de desarrollador incluidas en
@@ -30,9 +33,12 @@ cuota diaria se ha usado.
 
 **Qué se envía.** Cada tarjeta lo dice. A SteamGridDB, el nombre del juego que
 buscas y tu clave; a ScreenScraper, el nombre del archivo, su tamaño, sus
-hashes y el sistema, con tu cuenta, por HTTPS (nunca la ruta completa ni el
+hashes, el serial que lleva dentro y el sistema, con tu cuenta, por HTTPS (nunca la ruta completa ni el
 contenido de los archivos); a RetroAchievements, el hash de cada juego, tu id
-de usuario y tu clave (nunca tus archivos, etiquetas ni notas); el catálogo de Switch y la comprobación de
+de usuario y tu clave (nunca tus archivos, etiquetas ni notas); a Wikidata, los title ID de Switch y los ids de la
+PlayStation Store de tus juegos, en grupos; GameTDB ve el ID del juego cuya
+imagen se pide, y GitHub el title ID si x360db está activado (nunca nombres de
+archivo, rutas ni hashes); el catálogo de Switch y la comprobación de
 actualizaciones descargan archivos públicos y no envían nada de tu biblioteca,
 salvo los iconos de la eShop (se piden juego a juego) y el respaldo en línea
 (el title ID que falta) si los activas.

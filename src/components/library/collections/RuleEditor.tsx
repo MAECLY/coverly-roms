@@ -57,10 +57,12 @@ import {
   YEAR_MIN,
   type DroppedPart,
 } from '@/lib/collectionRule';
+import { artFilterMedia } from '@/lib/filters';
 import type { Game } from '@/lib/games';
 import { ruleGames, useCollectionsStore } from '@/stores/collectionsStore';
 import { useTagsStore } from '@/stores/tagsStore';
 
+import { useShownArt } from '../useShownArt';
 import { useCollectionActions } from './useCollectionActions';
 
 /** How long the count waits for the editing to settle. */
@@ -73,6 +75,8 @@ interface Option {
 
 /** A clause being edited; list clauses may still have no values. */
 type Draft = RuleClause & { key: number };
+
+const NONE: readonly string[] = [];
 
 let nextKey = 1;
 const keyed = (c: RuleClause): Draft => ({ ...c, key: nextKey++ });
@@ -99,8 +103,11 @@ function useOptions(
   facts: Readonly<Record<string, GameFactsView>>,
   locale: string,
   tags: readonly TagView[],
+  /** The art values the rule already has: always offered. */
+  used: readonly string[],
 ): Record<RuleListField, Option[]> {
   const t = useT();
+  const shown = useShownArt(view);
   return useMemo(() => {
     const sorted = (xs: Iterable<string>) =>
       [...new Set(xs)].filter(Boolean).sort((a, b) => a.localeCompare(b));
@@ -134,7 +141,10 @@ function useOptions(
       location: view.locations.flatMap((l) =>
         l.id ? [{ value: l.id, label: l.label }] : [],
       ),
-      art: RULE_ART_VALUES.map((a) => ({
+      art: RULE_ART_VALUES.filter((a) => {
+        const media = artFilterMedia(a);
+        return media === null || shown.includes(media) || used.includes(a);
+      }).map((a) => ({
         value: a,
         label: t(`filters.artOptions.${a}`),
       })),
@@ -156,7 +166,7 @@ function useOptions(
         label: t(`filters.int.${v}`),
       })),
     };
-  }, [view, facts, locale, t, tags]);
+  }, [view, facts, locale, t, tags, shown, used]);
 }
 
 export interface RuleEditorProps {
@@ -193,7 +203,12 @@ export function RuleEditor({
   const facts = useCollectionsStore((s) => s.facts);
   const collections = useCollectionsStore((s) => s.collections);
   const tags = useTagsStore((s) => s.tags);
-  const options = useOptions(view, facts, locale, tags);
+  const [usedArt] = useState(() =>
+    (rule ?? collection?.rule)?.all.flatMap((c) =>
+      c.field === 'art' ? c.in : [],
+    ),
+  );
+  const options = useOptions(view, facts, locale, tags, usedArt ?? NONE);
   const readOnly = collection?.rule_unreadable === true;
   const [name, setName] = useState(collection?.name ?? '');
   const [drafts, setDrafts] = useState<Draft[]>(() =>

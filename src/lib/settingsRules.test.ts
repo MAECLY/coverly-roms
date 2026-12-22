@@ -136,6 +136,8 @@ describe('settings rules (mirror of coverly_core::settings)', () => {
       { id: 'steamgriddb', enabled: true },
       { id: 'libretro', enabled: true },
       { id: 'embedded', enabled: false },
+      { id: 'gametdb', enabled: false },
+      { id: 'titledb', enabled: false },
     ]);
   });
 
@@ -154,6 +156,8 @@ describe('settings rules (mirror of coverly_core::settings)', () => {
       { id: 'libretro', enabled: true },
       { id: 'screenscraper', enabled: false },
       { id: 'embedded', enabled: true },
+      { id: 'gametdb', enabled: false },
+      { id: 'titledb', enabled: false },
     ]);
     // Stored version 2 settings read through the tolerant path too.
     const stored = tolerantSettings(
@@ -169,13 +173,15 @@ describe('settings rules (mirror of coverly_core::settings)', () => {
       { id: 'embedded', enabled: true },
       { id: 'steamgriddb', enabled: false },
       { id: 'screenscraper', enabled: false },
+      { id: 'gametdb', enabled: false },
+      { id: 'titledb', enabled: false },
     ]);
   });
 
   it('keeps the embedded source off in version 3 settings', () => {
     const s = cloneSettings(DEFAULT_SETTINGS);
     expect(s.version).toBe(3);
-    expect(s.sources.order.at(-1)).toEqual({ id: 'embedded', enabled: true });
+    expect(s.sources.order.at(3)).toEqual({ id: 'embedded', enabled: true });
     s.sources.order = [
       { id: 'libretro', enabled: true },
       { id: 'embedded', enabled: false },
@@ -186,6 +192,8 @@ describe('settings rules (mirror of coverly_core::settings)', () => {
       { id: 'embedded', enabled: false },
       { id: 'steamgriddb', enabled: false },
       { id: 'screenscraper', enabled: false },
+      { id: 'gametdb', enabled: false },
+      { id: 'titledb', enabled: false },
     ]);
     const stored = tolerantSettings(
       {

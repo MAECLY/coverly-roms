@@ -361,6 +361,9 @@ mod corrected_ids {
             database_base: &base,
             screenscraper: None,
             igdb: Some(&src),
+            gametdb: None,
+            wikidata: None,
+            x360db: None,
             offline: false,
         };
         gather_online(&keys, &env, 5)
@@ -502,4 +505,23 @@ mod stored_answers {
         src.find(&gba(), "Golden Sun", &[]).unwrap();
         assert_eq!(rows(&w.cache), 0);
     }
+}
+
+/// Wikidata names IGDB games by their address (tanda 2 §5.2).
+#[test]
+fn a_slug_becomes_a_number_and_odd_ones_are_never_sent() {
+    let w = w();
+    w.server.mock("/oauth2/token", json("token.json"));
+    w.server.mock(
+        "/v4/games",
+        MockResponse::ok(r#"[{"id":7346}]"#.to_string()),
+    );
+    let src = source(&w);
+    assert_eq!(src.id_of_slug("golden-sun").unwrap(), Some(7346));
+    let body = String::from_utf8(w.server.requests()[1].body.clone()).unwrap();
+    assert!(body.contains("where slug = \"golden-sun\";"), "{body}");
+    for bad in ["", "a\"; fields *;", "Golden", &"a".repeat(129)] {
+        assert_eq!(src.id_of_slug(bad).unwrap(), None);
+    }
+    assert_eq!(count(&w, "/v4/games"), 1);
 }

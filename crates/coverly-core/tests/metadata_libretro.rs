@@ -4,7 +4,8 @@
 use coverly_core::cache::Cache;
 use coverly_core::identify::dat::{encode_path, DatStatus};
 use coverly_core::metadata::libretro_meta::{
-    cached_rows, metadat_path, parse_metadat, MetadatStore, METADAT_FIELDS,
+    cached_rows, cached_serial, metadat_path, parse_metadat, parse_serial_dat, serial_path,
+    MetadatStore, METADAT_FIELDS,
 };
 use coverly_core::metadata::{FieldId, FieldValue, PartialDate, SourceId};
 use coverly_core::net::testing::{MockResponse, MockServer};
@@ -229,4 +230,51 @@ fn a_hostile_value_is_dropped() {
     let store = MetadatStore::new(&http, &cache, server.base());
     let rows = store.fetch_rows(snes, Some("00000009"), &[], 1).unwrap();
     assert!(rows.is_empty(), "{rows:?}");
+}
+
+const SERIALS: &str = "clrmamepro ( name \"GBA\" )\ngame ( comment \"x\" serial \"AGB-BJBJ-JPN\" rom ( crc CAF2E99F ) )\n";
+
+#[test]
+fn serial_dat_maps_crc_to_serial() {
+    let rows = parse_serial_dat(SERIALS).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].crc32.as_deref(), Some("CAF2E99F"));
+    assert_eq!(rows[0].value, "AGB-BJBJ-JPN");
+}
+
+#[test]
+fn hostile_serial_dat_is_bounded() {
+    assert!(parse_serial_dat("game ( serial \"A\" rom ( crc 1 )").is_err());
+    let long = format!(
+        "game ( serial \"{}\" rom ( crc CAF2E99F ) )",
+        "A".repeat(1 << 20)
+    );
+    assert_eq!(parse_serial_dat(&long).unwrap(), Vec::new());
+    assert_eq!(
+        parse_serial_dat("game ( serial \"\u{e9}\u{4e2d}\" rom ( crc CAF2E99F ) )").unwrap(),
+        Vec::new()
+    );
+}
+
+#[test]
+fn the_serial_of_a_crc_is_downloaded_once() {
+    let server = MockServer::start();
+    let db = SystemDb::builtin();
+    let gba = db.get("gba").unwrap();
+    let path = serial_path(gba).unwrap();
+    server.serve_dat(&path, SERIALS);
+    let cache = Cache::in_memory().unwrap();
+    let http = http();
+    let store = MetadatStore::new(&http, &cache, server.base());
+    assert_eq!(cached_serial(&cache, gba, "caf2e99f"), None);
+    assert_eq!(
+        store.serial_of(gba, "caf2e99f").unwrap().as_deref(),
+        Some("AGB-BJBJ-JPN")
+    );
+    assert_eq!(store.serial_of(gba, "00000000").unwrap(), None);
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(
+        cached_serial(&cache, gba, "CAF2E99F").as_deref(),
+        Some("AGB-BJBJ-JPN")
+    );
 }

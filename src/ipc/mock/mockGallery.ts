@@ -32,6 +32,12 @@ export const MOCK_STYLES: Record<Media, readonly string[]> = {
   icon: ['official', 'custom'],
   screenshot: [],
   title: [],
+  marquee: [],
+  'box-back': [],
+  'box-spine': [],
+  'box-3d': [],
+  physical: [],
+  bezel: [],
 };
 
 /** The size the source reports for each type. */
@@ -44,6 +50,12 @@ const SIZES: Record<Media, [number, number]> = {
   icon: [256, 256],
   screenshot: [640, 480],
   title: [640, 480],
+  marquee: [1280, 360],
+  'box-back': [720, 1024],
+  'box-spine': [120, 1024],
+  'box-3d': [800, 1024],
+  physical: [1024, 1024],
+  bezel: [1920, 1080],
 };
 
 /** Images per page (page 0 is the first). */

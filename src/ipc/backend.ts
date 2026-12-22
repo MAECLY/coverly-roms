@@ -291,6 +291,12 @@ export interface Backend {
   ): Promise<GameSheetView>;
   /** Opens the provider's game page (the URL is built in Rust). */
   openExtId(kind: GameIdKind, value: string): Promise<void>;
+  /** Opens the image of a slot at the server it came from. */
+  openArtOrigin(
+    generation: number,
+    entryId: number,
+    media: Media,
+  ): Promise<void>;
   /** The image the library keeps for a slot, connected or not. */
   readKeptArt(
     generation: number,

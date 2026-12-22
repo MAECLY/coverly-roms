@@ -60,7 +60,8 @@ enum Mode {
 }
 
 /// D31: cover → thumbnail (+ image when unusable), screenshot → image,
-/// title → titleshot; logo → marquee, background → fanart.
+/// title → titleshot; logo → marquee, background → fanart; back → boxback,
+/// support → cartridge, bezel → bezel.
 fn wanted(art: &[(Media, String)]) -> Vec<(&'static str, String, Mode)> {
     let of = |m: Media| art.iter().find(|(x, _)| *x == m).map(|(_, v)| v.clone());
     let (cover, shot, title) = (of(Media::Cover), of(Media::Screenshot), of(Media::Title));
@@ -82,6 +83,16 @@ fn wanted(art: &[(Media, String)]) -> Vec<(&'static str, String, Mode)> {
     }
     if let Some(b) = of(Media::Background) {
         out.push(("fanart", b, Mode::Normal));
+    }
+    // Batocera's own tags (block 3.1, tanda 2 §4.6).
+    for (media, tag) in [
+        (Media::BoxBack, "boxback"),
+        (Media::Physical, "cartridge"),
+        (Media::Bezel, "bezel"),
+    ] {
+        if let Some(path) = of(media) {
+            out.push((tag, path, Mode::Normal));
+        }
     }
     out
 }

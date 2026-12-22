@@ -94,6 +94,7 @@ fn identify_offline(p: &std::path::Path, inspection: Inspection) -> Identificati
     let mut facts = Facts {
         inspection,
         raw_crcs: vec![],
+        hashes: None,
         hashed: false,
     };
     identify_candidate(p, &name, len, &mut facts, false, &env)

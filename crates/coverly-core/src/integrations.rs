@@ -135,6 +135,8 @@ impl Integration {
         match self.id.as_str() {
             "switch-catalog" => s.catalogs.switch.enabled,
             "igdb" => s.sources.metadata.igdb,
+            "wikidata" => s.sources.metadata.wikidata,
+            "x360db" => s.sources.metadata.x360db,
             "retroachievements" => s.sources.achievements.retroachievements,
             _ => true,
         }
@@ -311,11 +313,32 @@ fn host_of(url: &str) -> String {
 }
 
 /// ScreenScraper's quota as its `ssuserInfos` answer gives it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SsQuota {
     pub requests_today: u64,
     pub max_requests_per_day: u64,
     pub max_threads: u64,
+    /// Questions without an answer today: ScreenScraper has a second, much
+    /// lower limit for them. Absent when the answer does not tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors_today: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_errors_per_day: Option<u64>,
+}
+
+impl SsQuota {
+    /// Questions without an answer that are still allowed today, when the
+    /// service told its limit.
+    pub fn errors_left(&self) -> Option<u64> {
+        let max = self.max_errors_per_day.filter(|m| *m > 0)?;
+        Some(max.saturating_sub(self.errors_today?))
+    }
+
+    /// Either daily limit is reached.
+    pub fn used_up(&self) -> bool {
+        (self.max_requests_per_day > 0 && self.requests_today >= self.max_requests_per_day)
+            || self.errors_left() == Some(0)
+    }
 }
 
 /// What a notice on another screen says about an integration (spec D27).
@@ -447,9 +470,7 @@ pub fn state(i: &StateInput) -> (State, Option<Reason>) {
 
 /// The quota was used up when last seen, less than a day ago.
 fn quota_used_up(q: SeenQuota, now: i64) -> bool {
-    q.quota.max_requests_per_day > 0
-        && q.quota.requests_today >= q.quota.max_requests_per_day
-        && now - q.at < QUOTA_TTL_SECS
+    q.quota.used_up() && now - q.at < QUOTA_TTL_SECS
 }
 
 #[cfg(test)]
@@ -700,7 +721,13 @@ mod tests {
             get("retroachievements").map(|e| e.status),
             Some(Status::Working)
         );
-        assert_eq!(get("rawg").map(|e| e.status), Some(Status::Planned));
+        for id in ["gametdb", "wikidata", "x360db"] {
+            assert_eq!(get(id).map(|e| e.status), Some(Status::Working), "{id}");
+        }
+        // Not built, by their terms (block 3.1, tanda 2, N15).
+        for id in ["microsoft-store", "thegamesdb", "rawg"] {
+            assert_eq!(get(id).map(|e| e.status), Some(Status::Planned), "{id}");
+        }
         assert!(get("nope").is_none());
         assert!(working().all(|e| e.status == Status::Working));
     }
@@ -744,6 +771,7 @@ mod tests {
                 requests_today: 20_000,
                 max_requests_per_day: 20_000,
                 max_threads: 1,
+                ..SsQuota::default()
             },
             at: now - 60,
         };
@@ -915,6 +943,7 @@ mod tests {
             requests_today: 20_000,
             max_requests_per_day: 20_000,
             max_threads: 1,
+            ..SsQuota::default()
         };
         let base = StateInput {
             entry: ss,

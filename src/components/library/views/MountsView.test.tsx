@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,12 +39,14 @@ const big = generateLibrary({
 });
 
 function Harness({
+  artTypes,
   entries: input,
   groupBy = 'none',
   onOpen = () => {},
   onOpenArt = () => {},
 }: {
   entries: readonly EntryView[];
+  artTypes?: readonly Media[];
   groupBy?: GroupBy;
   onOpen?: (id: number) => void;
   onOpenArt?: (id: number, media: Media) => void;
@@ -65,6 +67,7 @@ function Harness({
         onPreview={() => {}}
         systems={big.systems}
         generation={1}
+        artTypes={artTypes}
         selectedId={selected}
         onSelect={setSelected}
         onOpen={(id) => {
@@ -122,6 +125,40 @@ describe('MountsView', () => {
       'title',
       'screenshot',
     ]);
+  });
+
+  it('adds a column per active type, reachable with the arrows', async () => {
+    const entry = {
+      ...big.entries[0]!,
+      art: { ...big.entries[0]!.art, background: 'missing' as const },
+    };
+    const onOpenArt = vi.fn();
+    render(
+      <Harness
+        entries={[entry]}
+        artTypes={['cover', 'screenshot', 'title', 'background', 'physical']}
+        onOpenArt={onOpenArt}
+      />,
+    );
+    const grid = screen.getByRole('grid', { name: 'Art slots view' });
+    expect(grid).toHaveAttribute('aria-colcount', '6');
+    const cells = screen.getAllByRole('gridcell');
+    expect(cells.slice(1).map((c) => c.getAttribute('data-media'))).toEqual([
+      'cover',
+      'title',
+      'screenshot',
+      'background',
+      'physical',
+    ]);
+    expect(cells[4]).toHaveAccessibleName('No background');
+    expect(cells[4]).toHaveTextContent('No background');
+    expect(cells[5]).toHaveAttribute('data-slot-state', 'unsupported');
+    act(() => grid.focus());
+    fireEvent.keyDown(grid, { key: 'ArrowDown' });
+    for (let i = 0; i < 4; i += 1)
+      fireEvent.keyDown(grid, { key: 'ArrowRight' });
+    fireEvent.keyDown(grid, { key: 'Enter' });
+    expect(onOpenArt).toHaveBeenCalledWith(entry.id, 'background');
   });
 
   it('draws a missing slot dashed and names it as its placeholder reads', () => {

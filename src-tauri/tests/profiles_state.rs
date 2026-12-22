@@ -33,6 +33,7 @@ fn mine(id: &str, template: &str) -> ProfileFile {
                 format: ImageFormat::Png,
                 max_width: None,
                 max_height: None,
+                bezel_ratio: None,
             },
         )]),
         system_folder: FolderNaming::default(),

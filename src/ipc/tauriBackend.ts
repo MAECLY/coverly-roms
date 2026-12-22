@@ -321,6 +321,8 @@ export function createTauriBackend(): Backend {
     revertGameExtId: (generation, entryId, kind) =>
       call<GameSheetView>('revert_game_ext_id', { generation, entryId, kind }),
     openExtId: (kind, value) => call<void>('open_ext_id', { kind, value }),
+    openArtOrigin: (generation, entryId, media) =>
+      call<void>('open_art_origin', { generation, entryId, media }),
     readKeptArt: (generation, entryId, media) =>
       image('read_kept_art', { generation, entryId, media }),
     setDefaultRevision: (generation, entryId) =>

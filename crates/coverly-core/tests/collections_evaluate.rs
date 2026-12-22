@@ -14,7 +14,7 @@ use coverly_core::library::collections::{
 };
 use coverly_core::library::snapshot;
 use coverly_core::library::{ForbiddenDirs, LibraryDb};
-use coverly_core::profiles::builtin_profiles;
+use coverly_core::profiles::{builtin_profiles, Media};
 use coverly_core::scan::ScanOptions;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
@@ -235,9 +235,11 @@ fn art_clause_reads_disk_and_marks_offline_unknown() {
     let art = disk_art(&f.db, &roots, &layout, &SystemDb::builtin()).unwrap();
     assert!(!art[&chrono].cover_missing);
     assert!(art[&metroid].cover_missing);
+    // The library layout stores backgrounds, and neither game has one.
+    assert!(art[&metroid].missing.contains(&Media::Background));
     assert!(!art.contains_key(&earth));
     let facts = BTreeMap::new();
-    let lookup = |g: &str| art.get(g).copied();
+    let lookup = |g: &str| art.get(g).cloned();
     let ctx = EvalCtx {
         roots: &roots,
         facts: &facts,

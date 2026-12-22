@@ -10,6 +10,41 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **Games recognised by the ID inside them.** When a file's hash is in no
+  catalogue, Coverly now uses the serial or title ID the game itself carries
+  (GameCube, Wii, Wii U, DS, 3DS, PlayStation, PSP, Vita, Xbox 360…), so a
+  game with an unhelpful file name still gets its real name and its art. A
+  hash still wins, a serial shared by different games names none, and a hack
+  is never named after the game it changes. Scanning is as fast as before:
+  the IDs are read in the background afterwards, and only once per file.
+- **New sources, all off until you turn them on** in Settings → Integrations
+  and Settings → Sources:
+  - **GameTDB**: names, dates, covers, 3D boxes, discs, backs and spines for
+    Wii, GameCube, Wii U, 3DS, DS and PS3. It is asked for one thing every 30
+    seconds, so a large fill takes hours.
+  - **Wikidata**: turns a Switch, PS3, PS4, PS5 or Vita ID into the exact game
+    on SteamGridDB, with its title, publisher and date.
+  - **x360db**: names, studios and genres of Xbox 360 games. Text only.
+  - **eShop images**: icon, banner and screenshots of Switch games, with the
+    Switch catalogue and its «Switch icons» option on.
+- **Six more kinds of art:** arcade marquee, back cover, spine, 3D box,
+  cartridge or disc, and bezel (16:9 or 4:3). ES-DE and Batocera get the ones
+  they can show; Coverly's own library keeps them all. Off by default.
+- **Backgrounds and icons from the games themselves** on PS4, PS5, Xbox, Xbox
+  360, Xbox One and Series, without the network.
+- **Where each image comes from.** The game panel says the source, author,
+  language, format and size of every image Coverly wrote, links the original,
+  and tells you when the file has changed since.
+- **Find what is missing.** Filters, smart collections, the art gaps view and
+  the audit know every kind of art you use, for example «Missing background».
+- **ScreenScraper** also finds games by serial, remembers the ones it found,
+  asks for images at the size your layout uses, and shows the daily limit of
+  failed searches next to the quota. Near that limit, games it could not find
+  for certain are left for another day, and Coverly says how many.
+- The game sheet follows your region order.
+- On the command line: `coverly catalog gametdb`, the new types in `--media`,
+  how each game was identified in `coverly fill`, and the IDs and image
+  origins in `coverly library game show`.
 - **Storage.** A new screen (from Home, the library toolbar and the
   «Locations» tab) shows each location with its drive, a bar of what your
   games, other files and free space take, and how many games it holds; a drive

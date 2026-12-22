@@ -80,6 +80,11 @@ pub struct KeptArtView {
     pub size: Option<(u32, u32)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// Size of the kept file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     pub animated: bool,
     /// The bytes are in the library store (shown even with the disk away).
     pub stored: bool,
@@ -163,6 +168,8 @@ pub fn sheet_data(
                 author: a.author,
                 size: a.size,
                 chosen_at: a.chosen_at,
+                language: a.language,
+                bytes: a.bytes,
                 animated: a.animated,
             })
             .collect(),

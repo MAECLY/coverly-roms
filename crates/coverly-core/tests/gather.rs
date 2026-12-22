@@ -996,8 +996,8 @@ fn old_candidates_3_entries_are_not_read() {
         .unwrap();
     assert!(e
         .cache
-        .get_json::<Vec<String>>("candidates-4", "anything")
+        .get_json::<Vec<String>>("candidates-5", "anything")
         .unwrap()
         .is_none());
-    assert_eq!(coverly_core::gather::CANDIDATES_NS, "candidates-4");
+    assert_eq!(coverly_core::gather::CANDIDATES_NS, "candidates-5");
 }

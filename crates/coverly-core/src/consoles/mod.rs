@@ -37,6 +37,7 @@ pub mod wad;
 pub mod whole;
 pub mod wiiu;
 pub mod xbox;
+pub mod xpr;
 pub mod zarchive;
 
 pub use crate::game_folder::FixedFolder;
@@ -115,6 +116,8 @@ pub enum ArtFormat {
     Smdh,
     /// A Switch NRO's asset-section icon.
     Jpeg,
+    /// An original Xbox texture container (`$$XTIMAGE` of an XBE).
+    Xpr,
 }
 
 /// Where an embedded icon is; never the bytes (spec D17).
@@ -132,6 +135,14 @@ pub enum ArtLocator {
     /// A file inside a folder game, relative to its listing's file
     /// system root (the folder itself on disk, D20).
     File { rel: PathBuf, format: ArtFormat },
+    /// A byte range of a file inside a folder game (the thumbnail of a
+    /// GOD package, the image of a `default.xbe`).
+    Inside {
+        rel: PathBuf,
+        offset: u64,
+        len: u64,
+        format: ArtFormat,
+    },
 }
 
 /// Where a title id came from, for the «why» line (spec §10).
@@ -215,6 +226,13 @@ pub struct ConsoleId {
     pub encrypted: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub art: Vec<ArtLocator>,
+    /// Wide plaintext images of the game, best first (sources tanda 2
+    /// §5.4): never a cover.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backgrounds: Vec<ArtLocator>,
+    /// Images that are only an icon: too small for a cover.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub icons: Vec<ArtLocator>,
     /// Where the title id came from, for the «why» line (spec §10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id_source: Option<IdSource>,
@@ -282,6 +300,8 @@ impl ConsoleId {
             disc_no: None,
             encrypted: None,
             art: Vec::new(),
+            backgrounds: Vec::new(),
+            icons: Vec::new(),
             id_source: None,
             content_id: None,
             region: None,

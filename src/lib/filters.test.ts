@@ -67,6 +67,15 @@ describe('art filters', () => {
     expect(matchesArt(noCover, 'missing-any')).toBe(true);
     expect(matchesArt(noCover, 'missing-cover')).toBe(true);
     expect(matchesArt(noCover, 'missing-title')).toBe(false);
+    expect(matchesArt(noCover, 'missing-background')).toBe(false);
+    const noBackground = {
+      ...noCover,
+      art: { ...onlyCoverLayout.art, background: 'missing' as const },
+    };
+    expect(matchesArt(noBackground, 'missing-background')).toBe(true);
+    // «Le falta algún arte» still means the three every view knows.
+    expect(matchesArt(noBackground, 'missing-any')).toBe(false);
+    expect(matchesArt(noBackground, 'complete')).toBe(true);
     expect(matchesArt(noCover, 'complete')).toBe(false);
   });
 });

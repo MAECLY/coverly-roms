@@ -3015,6 +3015,7 @@ fn library_header(
             let facts = Facts {
                 inspection,
                 raw_crcs: Vec::new(),
+                hashes: None,
                 hashed: false,
             };
             if memoisable(&facts) {
@@ -3786,6 +3787,7 @@ fn identify_entry(
                 Facts {
                     inspection,
                     raw_crcs: Vec::new(),
+                    hashes: None,
                     hashed: false,
                 }
             }
@@ -3840,7 +3842,7 @@ fn identify_one(
 /// table and flag unknown letters (part C D12, P-1).
 /// 13: music rips are `NotARom::Music`, never an unknown file (extras
 /// spec D15).
-pub(crate) const FACTS_VERSION: u32 = 13;
+pub(crate) const FACTS_VERSION: u32 = 14;
 
 /// Facts as memoised, with their version.
 #[derive(Serialize, Deserialize)]
@@ -3937,6 +3939,7 @@ fn name_only_facts(c: &WalkCandidate) -> Facts {
             folder_game: None,
         },
         raw_crcs: Vec::new(),
+        hashes: None,
         hashed: true,
     }
 }
@@ -3979,6 +3982,7 @@ fn set_facts(c: &WalkCandidate, entry: &SurveyEntry, sniff: Option<Sniff>) -> Fa
             folder_game: None,
         },
         raw_crcs: Vec::new(),
+        hashes: None,
         hashed: true,
     }
 }
@@ -5736,6 +5740,7 @@ mod tests {
         Facts {
             inspection: insp,
             raw_crcs: Vec::new(),
+            hashes: None,
             hashed: false,
         }
     }
@@ -5896,7 +5901,7 @@ mod tests {
             facts: f,
         })
         .unwrap();
-        assert_eq!(FACTS_VERSION, 13);
+        assert_eq!(FACTS_VERSION, 14);
         old["v"] = 12.into();
         cache
             .put_organize_facts(&c.path, c.size, c.mtime_ns, &old.to_string())

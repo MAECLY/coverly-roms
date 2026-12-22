@@ -18,12 +18,13 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { errorKey } from '@/ipc/errors';
 import {
-  MEDIA,
+  BOX_MEDIA,
   type EntryView,
   type LibraryView,
   type Media,
   type SheetFieldView,
 } from '@/ipc/types';
+import { MAIN_MEDIA, countBox } from '@/lib/artGroups';
 import { artMark } from '@/lib/artMarks';
 import { AGE_RATING_ORGS, validValue } from '@/lib/sheet';
 import { useReducedMotion } from '@/lib/useReducedMotion';
@@ -264,6 +265,31 @@ export function GameSheet({
   );
 
   const headingId = 'game-sheet-title';
+  const boxCount = countBox((m) => kept.has(m) || has(m));
+  const artSlot = (m: Media) => {
+    const state = kept.has(m) ? 'kept' : has(m) ? 'present' : 'none';
+    const name = t(`art.media.${m}`);
+    return (
+      <li key={m}>
+        <button
+          type="button"
+          className="game-sheet__slot"
+          data-state={state}
+          disabled={away}
+          aria-label={`${t('sheet.editArtSlot', { slot: name })}, ${t(`sheet.artState.${state}`)}`}
+          onClick={() => onEditArt(m)}
+        >
+          {state === 'none' ? (
+            <ImageIcon aria-hidden className="game-sheet__slot-icon" />
+          ) : (
+            <Check aria-hidden className="game-sheet__slot-icon" />
+          )}
+          <span>{name}</span>
+        </button>
+      </li>
+    );
+  };
+
   return (
     <section
       ref={root}
@@ -373,38 +399,20 @@ export function GameSheet({
               }
             />
             <h3 className="game-sheet__h">{t('sheet.art')}</h3>
-            <ul className="game-sheet__art">
-              {MEDIA.map((m) => {
-                const state = kept.has(m)
-                  ? 'kept'
-                  : has(m)
-                    ? 'present'
-                    : 'none';
-                const name = t(`art.media.${m}`);
-                return (
-                  <li key={m}>
-                    <button
-                      type="button"
-                      className="game-sheet__slot"
-                      data-state={state}
-                      disabled={away}
-                      aria-label={`${t('sheet.editArtSlot', { slot: name })}, ${t(`sheet.artState.${state}`)}`}
-                      onClick={() => onEditArt(m)}
-                    >
-                      {state === 'none' ? (
-                        <ImageIcon
-                          aria-hidden
-                          className="game-sheet__slot-icon"
-                        />
-                      ) : (
-                        <Check aria-hidden className="game-sheet__slot-icon" />
-                      )}
-                      <span>{name}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <ul className="game-sheet__art">{MAIN_MEDIA.map(artSlot)}</ul>
+            <details
+              className="game-sheet__more game-sheet__more--art"
+              open={boxCount > 0}
+            >
+              <summary>
+                {t('settings.art.boxGroup')}{' '}
+                {t('settings.art.boxGroupCount', {
+                  n: boxCount,
+                  total: BOX_MEDIA.length,
+                })}
+              </summary>
+              <ul className="game-sheet__art">{BOX_MEDIA.map(artSlot)}</ul>
+            </details>
           </div>
           <div className="game-sheet__facts">
             <h3 className="game-sheet__h">{t('sheet.facts')}</h3>

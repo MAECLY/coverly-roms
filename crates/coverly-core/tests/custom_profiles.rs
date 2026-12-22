@@ -5,7 +5,9 @@ use std::fs;
 
 use coverly_core::archive::ContainerKind;
 use coverly_core::profiles::custom::*;
-use coverly_core::profiles::{builtin_profiles, DiscLayout, FolderNaming, ImageFormat, Media};
+use coverly_core::profiles::{
+    builtin_profiles, BezelRatio, DiscLayout, FolderNaming, ImageFormat, Media,
+};
 use coverly_core::settings::FieldErrorCode;
 use coverly_core::systems::SystemDb;
 
@@ -27,6 +29,7 @@ fn sample() -> ProfileFile {
                 format: ImageFormat::Png,
                 max_width: Some(250),
                 max_height: Some(360),
+                bezel_ratio: None,
             },
         )]),
         system_folder: FolderNaming::default(),
@@ -201,15 +204,16 @@ fn slots_are_checked_as_a_set() {
     assert!(has(&p, "slots", FieldErrorCode::Required));
     let mut p = sample();
     p.slots.insert(
-        "marquee".into(),
+        "hologram".into(),
         SlotFile {
             template: "{system_dir}/{stem}.png".into(),
             format: ImageFormat::Png,
             max_width: None,
             max_height: None,
+            bezel_ratio: None,
         },
     );
-    assert!(has(&p, "slots.marquee", FieldErrorCode::Unknown));
+    assert!(has(&p, "slots.hologram", FieldErrorCode::Unknown));
     let mut p = sample();
     p.slots.insert(
         "title".into(),
@@ -218,6 +222,7 @@ fn slots_are_checked_as_a_set() {
             format: ImageFormat::Png,
             max_width: None,
             max_height: None,
+            bezel_ratio: None,
         },
     );
     assert!(
@@ -254,6 +259,7 @@ fn preview_renders_library_relative_paths() {
             format: ImageFormat::Png,
             max_width: None,
             max_height: None,
+            bezel_ratio: None,
         },
     );
     let ex = PreviewExample {
@@ -1116,4 +1122,29 @@ fn child_art_is_off_by_default_and_written_only_when_on() {
     let legacy: ProfileFile = toml::from_str("id = \"old\"\nname = \"Old\"\n").unwrap();
     assert!(!legacy.child_art);
     assert!(!legacy.to_profile().child_art);
+}
+
+#[test]
+fn a_bezel_ratio_round_trips_and_old_files_load_without_it() {
+    let mut p = sample();
+    assert!(!p.to_toml().contains("bezel_ratio"));
+    let slot = p.slots["cover"].clone();
+    p.slots.insert(
+        "bezel".into(),
+        SlotFile {
+            template: "{system_dir}/{rel_dir}/Imgs/{stem}-bezel.png".into(),
+            bezel_ratio: Some(BezelRatio::R4x3),
+            ..slot
+        },
+    );
+    let text = p.to_toml();
+    assert!(text.contains("bezel_ratio = \"4:3\""), "{text}");
+    let back = ProfileFile::parse_toml(&text).unwrap();
+    assert_eq!(back, p);
+    assert_eq!(
+        back.to_profile().slot(Media::Bezel).unwrap().bezel_ratio,
+        Some(BezelRatio::R4x3)
+    );
+    // Any other shape is refused with the file.
+    assert!(ProfileFile::parse_toml(&text.replace("4:3", "5:4")).is_err());
 }

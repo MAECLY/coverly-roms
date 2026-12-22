@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "Q17185964": {
+      "type": "item",
+      "id": "Q17185964",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "The Legend of Zelda: Breath of the Wild"
+        }
+      },
+      "claims": {
+        "P11072": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P11072",
+              "datavalue": {
+                "value": "01007EF00011E000",
+                "type": "string"
+              }
+            },
+            "type": "statement",
+            "rank": "normal"
+          }
+        ],
+        "P12561": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P12561",
+              "datavalue": {
+                "value": "35744",
+                "type": "string"
+              }
+            },
+            "type": "statement",
+            "rank": "normal"
+          }
+        ],
+        "P5794": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P5794",
+              "datavalue": {
+                "value": "the-legend-of-zelda-breath-of-the-wild",
+                "type": "string"
+              }
+            },
+            "type": "statement",
+            "rank": "normal"
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P577",
+              "datavalue": {
+                "value": {
+                  "time": "+2017-03-03T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            },
+            "type": "statement",
+            "rank": "normal"
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P123",
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            },
+            "type": "statement",
+            "rank": "normal"
+          }
+        ],
+        "P178": [
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P178",
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 20972825,
+                  "id": "Q20972825"
+                },
+                "type": "wikibase-entityid"
+              }
+            },
+            "type": "statement",
+            "rank": "normal"
+          },
+          {
+            "mainsnak": {
+              "snaktype": "value",
+              "property": "P178",
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 1239326,
+                  "id": "Q1239326"
+                },
+                "type": "wikibase-entityid"
+              }
+            },
+            "type": "statement",
+            "rank": "normal"
+          }
+        ]
+      }
+    }
+  },
+  "success": 1
+}

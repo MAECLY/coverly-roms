@@ -15,7 +15,7 @@ use crate::cache::Cache;
 use crate::dedupe::source::DiscId;
 use crate::identify::dat::{dat_sources, DatError, DatStatus, DatStore};
 use crate::identify::evidence::{Evidence, IdLevel};
-use crate::identify::hash::{hash_rom, HashOutcome, HeaderRule, DEFAULT_HASH_MAX_BYTES};
+use crate::identify::hash::{hash_rom, HashOutcome, HeaderRule, RomHashes, DEFAULT_HASH_MAX_BYTES};
 use crate::identify::names::{parse_name, score, strip_numbering_prefix};
 use crate::identify::sniff::{Sniff, DECISIVE};
 use crate::organize::inspect::{
@@ -686,6 +686,9 @@ pub struct Facts {
     /// file first, then the file without its copier/emulator header when
     /// one was found.
     pub raw_crcs: Vec<(String, u64)>,
+    /// Every digest of that hashed file, for the online question.
+    #[serde(default)]
+    pub hashes: Option<RomHashes>,
     /// Hashing was attempted (`raw_crcs` may stay empty: too large).
     pub hashed: bool,
 }
@@ -713,13 +716,15 @@ pub struct Identification {
 /// below Auto (implemented in Task 24, only when configured).
 pub trait OnlineLookup: Sync {
     /// `(system, game)` matches among `systems`; nothing is asked when
-    /// `systems` is empty (nothing bounds the question).
+    /// `systems` is empty (nothing bounds the question). `hashes` are all
+    /// the digests of the same bytes, when the file itself was hashed.
     fn lookup(
         &self,
         systems: &[String],
         file_name: &str,
         crc32: &str,
         size: u64,
+        hashes: Option<&RomHashes>,
     ) -> Vec<(String, String)>;
 }
 
@@ -1046,6 +1051,7 @@ pub fn identify_candidate_in(
     // Memoised digests of a raw file that changed size are stale.
     if insp.container == Container::Raw && facts.raw_crcs.first().is_some_and(|(_, s)| *s != size) {
         facts.raw_crcs.clear();
+        facts.hashes = None;
         facts.hashed = false;
     }
     let mut id = Identification {
@@ -1192,6 +1198,7 @@ pub fn identify_candidate_in(
         crate::organize::plan::HASH_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         match hash_rom(path, &ext, rule, DEFAULT_HASH_MAX_BYTES) {
             Ok(HashOutcome::Content(h)) => {
+                facts.hashes = Some(h.clone());
                 facts.raw_crcs = std::iter::once(h.full)
                     .chain(h.headerless)
                     .map(|d| (d.crc32, d.size))
@@ -1276,8 +1283,12 @@ pub fn identify_candidate_in(
                     _ => outer_name,
                 };
                 let systems = candidates(&evidence, &excluded);
+                let hashes = facts
+                    .hashes
+                    .as_ref()
+                    .filter(|h| h.full.crc32.eq_ignore_ascii_case(&crc) && h.full.size == crc_size);
                 let mut seen = BTreeSet::new();
-                for (system, game) in online.lookup(&systems, file_name, &crc, crc_size) {
+                for (system, game) in online.lookup(&systems, file_name, &crc, crc_size, hashes) {
                     if env.db.get(&system).is_some() && seen.insert(system.clone()) {
                         evidence.push(Evidence::new(IdLevel::Online, &system, ONLINE, game));
                     }

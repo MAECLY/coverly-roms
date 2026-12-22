@@ -19,7 +19,7 @@ import {
 } from '@/ipc/mock/mockBackend';
 import { resetLibraryStore } from '@/stores/libraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
-import { resetSettingsStore } from '@/stores/settingsStore';
+import { resetSettingsStore, useSettingsStore } from '@/stores/settingsStore';
 import { stubLayout } from '@/test/layout';
 import { MemoryStorage } from '@/test/storage';
 
@@ -87,12 +87,36 @@ describe('sources: the order only', () => {
     expect(panel.querySelector('[id^="setting-sources-switch"]')).toBeNull();
   });
 
-  it('only SteamGridDB and ScreenScraper link to their card in Integrations', async () => {
+  it('the eShop images say what they need until the catalogue gives icons', async () => {
+    const panel = await open();
+    const shop = () => row(panel, /eShop images/);
+    const link = () =>
+      within(shop()).queryByRole('button', { name: 'Set up in Integrations' });
+    const toggle = within(shop()).getByRole('switch', { name: /eShop/ });
+    await waitFor(() =>
+      expect(toggle).toHaveAccessibleDescription(/Finds nothing until/),
+    );
+    expect(link()).toBeInTheDocument();
+    const set = (enabled: boolean, icons: boolean) =>
+      act(async () => {
+        await useSettingsStore
+          .getState()
+          .update({ catalogs: { switch: { enabled, icons } } });
+      });
+    await set(true, false);
+    expect(link()).toBeInTheDocument();
+    await set(true, true);
+    expect(link()).toBeNull();
+    expect(toggle).toHaveAccessibleDescription(/Uses the Switch catalogue/);
+  });
+
+  it('only what needs something set up links to its card in Integrations', async () => {
     const panel = await open();
     const links = within(panel).getAllByRole('button', {
       name: 'Set up in Integrations',
     });
-    expect(links).toHaveLength(2);
+    // SteamGridDB, ScreenScraper and the Switch catalogue.
+    expect(links).toHaveLength(3);
     expect(
       within(row(panel, /SteamGridDB/)).getByRole('button', {
         name: 'Set up in Integrations',
@@ -223,7 +247,7 @@ describe('sources: the order only', () => {
       within(panel).getAllByRole('button', {
         name: 'Configurar en Integraciones',
       }),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(
       within(panel).getByText('No disponible en esta versión'),
     ).toBeInTheDocument();

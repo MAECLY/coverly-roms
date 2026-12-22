@@ -9,6 +9,8 @@ export type SettingsFold =
   | 'organize-advanced'
   | 'duplicates-advanced'
   | 'integrations-switch-advanced'
+  /** The box, media and arcade types of «Arte que rellenar». */
+  | 'art-box-media'
   /** An integration card's body (D14): its controls are folded inside. */
   | `integration-${string}`;
 
@@ -243,6 +245,48 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     id: 'setting-art-media-title',
     section: 'art',
     label: 'art.media.title',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-marquee',
+    section: 'art',
+    fold: 'art-box-media',
+    label: 'art.media.marquee',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-box-back',
+    section: 'art',
+    fold: 'art-box-media',
+    label: 'art.media.box-back',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-box-spine',
+    section: 'art',
+    fold: 'art-box-media',
+    label: 'art.media.box-spine',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-box-3d',
+    section: 'art',
+    fold: 'art-box-media',
+    label: 'art.media.box-3d',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-physical',
+    section: 'art',
+    fold: 'art-box-media',
+    label: 'art.media.physical',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-bezel',
+    section: 'art',
+    fold: 'art-box-media',
+    label: 'art.media.bezel',
     hint: 'settings.art.media',
   },
   {

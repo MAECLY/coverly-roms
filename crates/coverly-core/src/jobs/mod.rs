@@ -19,10 +19,11 @@ use crate::cache::Cache;
 use crate::csv_util::{media_name, write_row};
 use crate::gamelist::{merge_into, rel_slash, GameArt, GAMELIST_FILE};
 use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec};
+use crate::library::art_origins::ArtOrigin;
 use crate::plan::{Plan, PlanAction, PlanItem};
-use crate::profiles::{Media, Profile};
+use crate::profiles::{ImageFormat, Media, Profile};
 use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
-use crate::sources::{ArtSource, Candidate, SourceError};
+use crate::sources::{ArtSource, Candidate, FetchHint, SourceError};
 use crate::write::{sha1_hex, OverwritePolicy, WriteError, WriteOutcome, Writer};
 
 /// Content-addressed downloads: `<cache dir>/art/<sha1[0..2]>/<sha1>`, with
@@ -236,6 +237,14 @@ pub struct ItemResult {
     pub status: ItemStatus,
 }
 
+/// One image a job wrote and where it came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    /// The ROM, absolute.
+    pub rom: PathBuf,
+    pub origin: ArtOrigin,
+}
+
 /// The outcome of [`apply_plan`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct JobReport {
@@ -248,6 +257,9 @@ pub struct JobReport {
     pub no_art: usize,
     pub failed: usize,
     pub items: Vec<ItemResult>,
+    /// Where each image written by this run came from, for the library.
+    #[serde(skip)]
+    pub written: Vec<Written>,
     /// Why the job stopped early, when it did.
     pub paused: Option<String>,
     /// The kind of `paused`.
@@ -362,6 +374,7 @@ pub fn apply_plan(
         let next = AtomicUsize::new(0);
         let stop: Mutex<Option<(String, PauseKind)>> = Mutex::new(None);
         let done = Mutex::new(Vec::<(usize, ItemStatus)>::new());
+        let written = Mutex::new(Vec::new());
         let total = todo.len();
         progress.event(ProgressEvent::Started {
             phase: Phase::Apply,
@@ -376,6 +389,7 @@ pub fn apply_plan(
             opts,
             stop: &stop,
             cancel,
+            written: &written,
         };
         std::thread::scope(|s| {
             for _ in 0..opts.concurrency.clamp(1, 6) {
@@ -401,6 +415,7 @@ pub fn apply_plan(
         for (n, st) in done.into_inner().unwrap_or_else(|p| p.into_inner()) {
             results[n] = Some(st);
         }
+        report.written = written.into_inner().unwrap_or_else(|p| p.into_inner());
         report.cancelled = cancel.load(Ordering::SeqCst);
         let stopped = stop.into_inner().unwrap_or_else(|p| p.into_inner());
         report.paused = stopped.as_ref().map(|(why, _)| why.clone());
@@ -583,6 +598,7 @@ impl JobReport {
         self.pause_kind = other.pause_kind;
         self.cancelled = other.cancelled;
         self.warnings.extend(other.warnings);
+        self.written.extend(other.written);
         if self.job_id.is_none() {
             self.job_id = other.job_id;
         }
@@ -623,6 +639,7 @@ struct Ctx<'a, 's> {
     /// Why the queue stopped (the first reason wins).
     stop: &'a Mutex<Option<(String, PauseKind)>>,
     cancel: &'a AtomicBool,
+    written: &'a Mutex<Vec<Written>>,
 }
 
 impl Ctx<'_, '_> {
@@ -698,6 +715,17 @@ impl Ctx<'_, '_> {
         };
         let fit = crate::image::fit_for_media(self.opts.fit, self.opts.background_fit, item.media);
         let spec = OutputSpec::for_slot(slot, fit, self.opts.jpeg_quality);
+        // A box that only shrinks the image: the source may shrink it first.
+        let shrinks = matches!(spec.fit, Fit::Contain | Fit::Pad { .. });
+        let hint = spec.max_size.filter(|_| shrinks).map(|max_size| FetchHint {
+            max_size,
+            // JPEG would lose the transparency.
+            format: if item.media.needs_alpha() {
+                ImageFormat::Png
+            } else {
+                spec.format
+            },
+        });
         let mut last = (
             ItemErrorKind::NoArt,
             "no candidate could be fetched".to_string(),
@@ -712,10 +740,18 @@ impl Ctx<'_, '_> {
             let Some(src) = self.sources.iter().find(|s| s.id() == c.source) else {
                 continue;
             };
-            let (bytes, cached) = match self.store.get(&c.url) {
+            // An original already downloaded serves every size.
+            let original = self.store.get(&c.url);
+            let small = match &original {
+                Some(_) => None,
+                None => hint.and_then(|h| src.at_size(c, &h)),
+            };
+            let asked = small.as_ref().unwrap_or(c);
+            let (bytes, cached) = match original.or_else(|| self.store.get(&asked.url)) {
                 Some(b) => (b, true),
-                None => match src.fetch(c) {
+                None => match src.fetch_unless(asked, &|| self.halted()) {
                     Ok(b) => (b, false),
+                    Err(SourceError::Stopped) => return ItemStatus::NotAttempted,
                     Err(SourceError::Net(e)) if e.pauses() => {
                         self.pause(e.to_string(), e.pause_kind().unwrap_or(PauseKind::Offline));
                         return ItemStatus::NotAttempted;
@@ -747,9 +783,24 @@ impl Ctx<'_, '_> {
             if !cached {
                 // Only images that decode are kept: an error page served
                 // with a 200 is downloaded again next time.
-                let _ = self.store.put(&c.url, &bytes);
+                let _ = self.store.put(&asked.url, &bytes);
             }
-            return self.write(item, c, &img.bytes);
+            if self.halted() {
+                // Stopped while it was downloading: kept for next time, and
+                // nothing is written after a cancel.
+                return ItemStatus::NotAttempted;
+            }
+            let status = self.write(item, c, &img.bytes);
+            if matches!(
+                status,
+                ItemStatus::Filled { .. } | ItemStatus::Replaced { .. }
+            ) {
+                lock(self.written).push(Written {
+                    rom: item.system_dir.join(&item.rel_path),
+                    origin: ArtOrigin::of(c, item.media, spec.format, &img),
+                });
+            }
+            return status;
         }
         failed(last.0, last.1)
     }

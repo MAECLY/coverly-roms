@@ -54,6 +54,14 @@ pub struct HttpRequest {
     /// tanda D T3): appended only to the URL put on the wire, so `url`,
     /// `Debug`, every [`NetError`] and log line never carry them.
     pub query_secrets: Vec<(&'static str, Secret)>,
+    /// Added to the `User-Agent` of this request only (Wikimedia asks
+    /// programs for an address of the project).
+    pub agent_suffix: Option<&'static str>,
+    /// Sent once: [`PoliteHttp`] never repeats it by itself. For a host
+    /// with a queue of its own, where a repeat must wait its turn too.
+    pub single_attempt: bool,
+    /// Instead of [`NetConfig::timeout`], for a file that may take minutes.
+    pub timeout: Option<Duration>,
 }
 
 /// Most redirects followed by a [`HttpRequest::same_host_redirects`] request.
@@ -190,6 +198,9 @@ impl HttpRequest {
             post: None,
             headers: Vec::new(),
             query_secrets: Vec::new(),
+            agent_suffix: None,
+            single_attempt: false,
+            timeout: None,
         }
     }
     /// A POST of `body` (`content_type`) to `url`.
@@ -247,6 +258,22 @@ impl HttpRequest {
     /// Redirects are followed only to the same host (spec D8).
     pub fn same_host_redirects(mut self) -> HttpRequest {
         self.same_host_redirects = true;
+        self
+    }
+    /// Adds `s` to the program's name on this request. A fixed text of the
+    /// project: never anything about the person.
+    pub fn agent_suffix(mut self, s: &'static str) -> HttpRequest {
+        self.agent_suffix = Some(s);
+        self
+    }
+    /// Never repeated by [`PoliteHttp`]: the caller's queue paces it.
+    pub fn single_attempt(mut self) -> HttpRequest {
+        self.single_attempt = true;
+        self
+    }
+    /// The whole request may take this long.
+    pub fn timeout(mut self, t: Duration) -> HttpRequest {
+        self.timeout = Some(t);
         self
     }
     pub fn max_bytes(mut self, n: u64) -> HttpRequest {
@@ -539,8 +566,14 @@ impl UreqHttp {
             if let Some(key) = &req.bearer {
                 builder = builder.header("Authorization", format!("Bearer {}", key.expose()));
             }
+            if let Some(s) = req.agent_suffix {
+                builder = builder.header("User-Agent", format!("{USER_AGENT} {s}"));
+            }
             for (name, value) in &req.headers {
                 builder = builder.header(*name, value.expose());
+            }
+            if let Some(t) = req.timeout {
+                builder = builder.config().timeout_global(Some(t)).build();
             }
             builder
         }
@@ -782,7 +815,7 @@ impl<H: Http> PoliteHttp<H> {
                 Err(NetError::Offline(_) | NetError::Timeout) => None,
                 _ => return result,
             };
-            if attempt >= self.retries {
+            if attempt >= self.retries || req.single_attempt {
                 return match result {
                     Ok(r) if r.status == 429 => Err(NetError::RateLimited {
                         host: host_of(&req.url),

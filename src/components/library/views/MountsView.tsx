@@ -2,6 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   useCallback,
   useContext,
+  useEffect,
   useId,
   useMemo,
   useState,
@@ -23,7 +24,7 @@ import type {
   ChildOrigin,
   ChildView,
   EntryView,
-  LegacyMedia as Media,
+  Media,
 } from '@/ipc/types';
 import { childCaption, ORIGIN_KEY, trayChildren } from '@/lib/childArt';
 import { formatSize } from '@/lib/format';
@@ -39,6 +40,8 @@ import { titleWithoutRegions } from '@/lib/tileLabel';
 import { cn } from '@/lib/utils';
 import { useViewStore } from '@/stores/viewStore';
 
+import { artMark } from '@/lib/artMarks';
+
 import { AwayName } from '../AwayBadge';
 import { awayOf, useAwayByLocation } from '../useAway';
 import { ArtThumb } from '../ArtThumb';
@@ -49,11 +52,27 @@ import { useViewKeys } from './useViewKeys';
 /** Every Art slots row is this tall (spec §B.4.5, §B.7). */
 export const MOUNT_ROW_H = 112;
 
-/** The slot cells in reading order, after the name cell (column 0). */
+/** The slot cells every page has, in reading order after the name cell
+ *  (column 0); the other active types follow them. */
 const MOUNT_MEDIA: readonly Media[] = ['cover', 'title', 'screenshot'];
 
-/** Name + three slots. */
-const COLS = 1 + MOUNT_MEDIA.length;
+/** Width of an extra slot at the 96px of a row (its own shape; the wide
+ *  ones cropped to 16:9), for the row's least width. */
+const EXTRA_WIDTH: Partial<Record<Media, number>> = {
+  'cover-wide': 171,
+  'cover-square': 96,
+  background: 171,
+  logo: 128,
+  icon: 96,
+  marquee: 171,
+  'box-back': 72,
+  'box-spine': 32,
+  'box-3d': 80,
+  physical: 96,
+  bezel: 171,
+};
+/** The three slots, their gaps, the row's padding and a readable name. */
+const BASE_WIDTH = 72 + 128 + 128 + 32 + 12 * 3 + 208;
 
 /** A child row under its game (addon views §8.6): shorter, two slots. */
 export const CHILD_ROW_H = 88;
@@ -202,8 +221,22 @@ export function MountsView({
   onPreview,
   onOpenArt,
   content,
+  artTypes,
 }: ViewProps) {
   const t = useT();
+  const slots = useMemo(
+    () => [
+      ...MOUNT_MEDIA,
+      ...(artTypes ?? []).filter((m) => !MOUNT_MEDIA.includes(m)),
+    ],
+    [artTypes],
+  );
+  const cols = 1 + slots.length;
+  const extra = slots.slice(MOUNT_MEDIA.length);
+  const minWidth =
+    extra.length === 0
+      ? undefined
+      : BASE_WIDTH + extra.reduce((w, m) => w + 12 + (EXTRA_WIDTH[m] ?? 96), 0);
   const away = useAwayByLocation();
   const locale = useContext(LocaleContext);
   const setPrefs = useViewStore((s) => s.setPrefs);
@@ -280,6 +313,15 @@ export function MountsView({
   const activeChild = activeSub === null ? null : selectedKids[activeSub];
   // A child row has fewer cells: the column is kept and clamped.
   const activeCol = activeSub === null ? col : Math.min(col, CHILD_COLS - 1);
+  // With more columns than fit, the arrows bring their cell into view.
+  const cellAt =
+    selectedId === null || activeSub !== null ? null : cellId(selectedId, col);
+  useEffect(() => {
+    if (cellAt === null || minWidth === undefined) return;
+    const cell = document.getElementById(cellAt);
+    if (col > 0 && typeof cell?.scrollIntoView === 'function')
+      cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [cellAt, col, minWidth]);
   const gameRow = selectedIndex < 0 ? -1 : (rowOfIndex[selectedIndex] ?? -1);
   const activeRow =
     gameRow < 0 ? -1 : activeSub === null ? gameRow : gameRow + 1 + activeSub;
@@ -397,7 +439,7 @@ export function MountsView({
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
         ev.preventDefault();
         const step = ev.key === 'ArrowRight' ? 1 : -1;
-        const last = (activeSub === null ? COLS : CHILD_COLS) - 1;
+        const last = (activeSub === null ? cols : CHILD_COLS) - 1;
         setCol(Math.min(last, Math.max(0, activeCol + step)));
         return;
       }
@@ -416,7 +458,7 @@ export function MountsView({
         else onOpen(entry.id);
         return;
       }
-      const media = MOUNT_MEDIA[col - 1];
+      const media = slots[col - 1];
       if (ev.key === 'Enter' && media) {
         ev.preventDefault();
         if (onOpenArt) onOpenArt(entry.id, media);
@@ -450,7 +492,7 @@ export function MountsView({
       return;
     }
     setSub(null);
-    const media = MOUNT_MEDIA[c - 1];
+    const media = slots[c - 1];
     if (media && onOpenArt) onOpenArt(id, media);
     else onOpen(id);
   }
@@ -485,7 +527,7 @@ export function MountsView({
         aria-label={t('layouts.announce', { view: t('layouts.mounts') })}
         data-view-root=""
         aria-rowcount={rows.length}
-        aria-colcount={COLS}
+        aria-colcount={cols}
         aria-activedescendant={
           selectedIndex < 0 || selectedId === null
             ? undefined
@@ -499,7 +541,11 @@ export function MountsView({
         onClick={onClick}
       >
         <div
-          style={{ height: virtualizer.getTotalSize(), position: 'relative' }}
+          style={{
+            height: virtualizer.getTotalSize(),
+            position: 'relative',
+            minWidth,
+          }}
         >
           {virtualizer.getVirtualItems().map((item) => {
             const row = rows[item.index];
@@ -510,7 +556,7 @@ export function MountsView({
                 <SectionHeaderRow
                   key={item.key}
                   section={row.section}
-                  colSpan={COLS}
+                  colSpan={cols}
                   rowIndex={item.index}
                   sticky={sticky}
                   style={
@@ -550,6 +596,7 @@ export function MountsView({
                 aria-rowindex={item.index + 1}
                 data-selected={selected ? 'true' : undefined}
                 className="mount-row"
+                data-wide={minWidth === undefined ? undefined : ''}
                 style={{
                   transform: `translateY(${item.start}px)`,
                   height: MOUNT_ROW_H,
@@ -587,12 +634,12 @@ export function MountsView({
                   </span>
                   <span className="mount-row__file">{fileName(entry)}</span>
                 </div>
-                {MOUNT_MEDIA.map((media, i) => {
+                {slots.map((media, i) => {
                   const c = i + 1;
-                  const mark = entry.art[media];
+                  const mark = artMark(entry, media);
                   const mediaName = t(`art.media.${media}`);
                   const label =
-                    mark === 'present'
+                    mark === 'present' || mark === 'kept'
                       ? `${mediaName}: ${t('layouts.slotHas')}`
                       : mark === 'missing'
                         ? t(`art.none.${media}`)
@@ -619,8 +666,15 @@ export function MountsView({
                         'mount-slot',
                         media === 'cover'
                           ? 'mount-slot--cover'
-                          : 'mount-slot--wide',
+                          : i < MOUNT_MEDIA.length
+                            ? 'mount-slot--wide'
+                            : 'mount-slot--extra',
                       )}
+                      style={
+                        i < MOUNT_MEDIA.length
+                          ? undefined
+                          : { width: EXTRA_WIDTH[media] }
+                      }
                     >
                       {mark === 'unsupported' ? (
                         <span className="mount-slot__unsupported">

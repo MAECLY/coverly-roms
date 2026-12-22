@@ -56,7 +56,9 @@ archives are identified from what is inside them. GameCube, Wii, Wii U, 3DS,
 Switch, PS Vita, PS3, PS4, PS5, Xbox, Xbox 360 and Xbox One games are recognised
 from the plain header of their own format, reading a few kilobytes; nothing
 encrypted is read, and Coverly never reads, asks for, downloads or ships
-console keys. Switch names come from the title ID, without keys, through an
+console keys. When its hash is in no
+catalogue, a game is named by the serial or title ID it carries, whatever its
+file is called. Switch names come from the title ID, without keys, through an
 optional catalogue (blawar/titledb, MIT) that stays off until you turn it on in
 Settings → Integrations; with no network the file name is used, and a game whose
 name cannot be read without keys is labelled "Encrypted" instead of guessed.
@@ -168,7 +170,9 @@ come from data Coverly already has on your computer (GameTDB, libretro's
 only if you turn it on with your own Twitch keys, from IGDB, which is shown
 live and never saved. Edit any field in place; your value wins over every
 source, survives a rescan or a rename, and «Revert to GameTDB» (or whichever
-source) brings the source's value back. External ids (ScreenScraper,
+source) brings the source's value back. GameTDB's full lists, Wikidata and
+x360db add more facts if you turn them on. Each image says where it came from:
+source, author, language, format and size, with a link to the original. External ids (ScreenScraper,
 SteamGridDB, IGDB, Wikidata, Steam, RetroAchievements, Microsoft Store) can be
 corrected by hand and open the game's page on that site. «Open full sheet»
 shows the game's background across the view with its logo on it. The art you
@@ -184,8 +188,8 @@ collection in the sidebar. Every change can be undone. **Favorites** (the star
 on a cover or in the sheet) and **Hidden** come with every library; hidden
 games leave every view, search and count until you turn on «Show hidden» in
 View options, or open Hidden itself. A **smart collection** is a saved filter:
-system, genre, region, language, year, location, players, missing art or
-favorite, with “any of” within a field and “is not”, and a live count while
+system, genre, region, language, year, location, players, missing art (any
+kind you use, from cover to background or 3D box) or favorite, with “any of” within a field and “is not”, and a live count while
 you edit it. «Save this filter as a collection» turns the filters you have on
 into one. Each collection keeps its own sort, and manual collections can be
 put in your own order. Games on a disconnected drive stay in their

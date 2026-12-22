@@ -91,6 +91,8 @@ export const SOURCE_NAMES: Record<SheetSource, string> = {
   nointro: 'No-Intro',
   titledb: 'titledb',
   screenscraper: 'ScreenScraper',
+  wikidata: 'Wikidata',
+  x360db: 'x360db',
   igdb: 'IGDB',
   scan: '',
   user: '',
