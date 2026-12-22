@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use super::import::ImportMode;
 use super::snapshot::{files_below, rel, roms_dir, FileRole, GameKind};
 use super::storage::location_writable;
 use super::{location_label, LibraryDb, LibraryDbError, RootState, RootStatus};
@@ -28,7 +29,7 @@ use crate::organize::{
 use crate::profiles::{fit_to_root, Profile};
 use crate::systems::SystemDb;
 use crate::volumes::VolumeResolver;
-use crate::write::{mtime_ns, name_key, same_volume, Back, MoveTrace};
+use crate::write::{mtime_ns, name_key, same_volume, Back, DiskId, JobDisks, MoveTrace};
 
 /// The first size a FAT32 file cannot have.
 const FAT32_LIMIT: u64 = 1 << 32;
@@ -936,10 +937,10 @@ fn plan_leg(
     Ok(if across { bytes } else { 0 })
 }
 
-/// Location `id` is connected at `recorded`, the folder a plan or a
-/// journal names: at any other place, or with another disk mounted there,
-/// what it says to do would be done to the wrong files (S20). A location
-/// the library no longer has is not checked.
+/// Location `id` is connected at `recorded`, the folder a plan names: at
+/// any other place, or with another disk mounted there, what it says to do
+/// would be done to the wrong files (S20). A location the library does not
+/// have cannot be told: it is refused.
 pub fn check_place(
     db: &LibraryDb,
     r: &dyn VolumeResolver,
@@ -948,7 +949,11 @@ pub fn check_place(
 ) -> Result<(), LibraryDbError> {
     let root = match db.resolve_root(id, r) {
         Ok(root) => root,
-        Err(LibraryDbError::NotFound) => return Ok(()),
+        Err(LibraryDbError::NotFound) => {
+            return Err(LibraryDbError::DiskUnconfirmed {
+                path: recorded.to_path_buf(),
+            })
+        }
         Err(e) => return Err(e),
     };
     let label = location_label(&root);
@@ -963,26 +968,126 @@ pub fn check_place(
     Err(LibraryDbError::LocationMoved { label, path: now })
 }
 
-/// [`check_place`] for the locations job `job` wrote in or took from,
-/// before it is resumed or undone. A job of no location is not checked.
+/// The disk of `path` as a journal keeps it.
+fn disk_of(r: &dyn VolumeResolver, path: &Path) -> Option<DiskId> {
+    let v = r.identity(path)?;
+    Some(DiskId {
+        id: v.id,
+        weak: v.weak,
+        folder: folder_number(path),
+    })
+}
+
+#[cfg(unix)]
+fn folder_number(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).ok().map(|m| m.ino())
+}
+
+#[cfg(not(unix))]
+fn folder_number(_: &Path) -> Option<u64> {
+    None
+}
+
+/// The disks a job that writes in `root` and takes from `source` is about
+/// to use, for its journal's tag.
+pub fn job_disks(r: &dyn VolumeResolver, root: &Path, source: Option<&Path>) -> Option<JobDisks> {
+    Some(JobDisks {
+        root: disk_of(r, root),
+        source: source.filter(|s| *s != root).and_then(|s| disk_of(r, s)),
+    })
+}
+
+/// The disk at `path` is `disk`, the one a journal names. A volume the
+/// system cannot name (a network share, some old cards) is known by the
+/// number of the job's folder, or by the games of location `id` that the
+/// last scan saw there.
+fn is_disk(
+    db: Option<&LibraryDb>,
+    r: &dyn VolumeResolver,
+    id: Option<&str>,
+    path: &Path,
+    disk: &DiskId,
+) -> Result<bool, LibraryDbError> {
+    if !path.is_dir() || r.identity(path).is_none_or(|v| v.id != disk.id) {
+        return Ok(false);
+    }
+    if !disk.weak || (disk.folder.is_some() && disk.folder == folder_number(path)) {
+        return Ok(true);
+    }
+    let (Some(db), Some(id)) = (db, id) else {
+        return Ok(false);
+    };
+    let (found, sampled) = db.sample_counts(id, path)?;
+    Ok(sampled > 0 && found * 100 >= sampled * SAME_DISK_PERCENT)
+}
+
+/// How many of the sampled files of a location have to be on a volume
+/// without an identity for it to be that location's.
+const SAME_DISK_PERCENT: usize = 80;
+
+/// The disks job `job` wrote in or took from are the ones mounted where
+/// its journal says, before it is resumed or undone. Its locations are
+/// asked first, for as long as the library has them; the disks its journal
+/// names decide in any case, so a location that was removed, or removed
+/// and added again, changes nothing. A job of a library whose journal
+/// names no disk (made before they were kept) needs its locations: without
+/// them it is refused. A job of no library is not checked. `db` is `None`
+/// when there is no library.
+pub fn check_job_disks(
+    db: Option<&LibraryDb>,
+    r: &dyn VolumeResolver,
+    job: &crate::write::JobSummary,
+) -> Result<(), LibraryDbError> {
+    let row = db
+        .map(|db| db.import_by_job(&job.job))
+        .transpose()?
+        .flatten();
+    if job.location.is_none() && row.is_none() && job.disks.is_none() {
+        return Ok(());
+    }
+    let disks = job.disks.clone().unwrap_or_default();
+    let to = job
+        .location
+        .as_ref()
+        .map(|tag| tag.root_id.as_str())
+        .or_else(|| row.as_ref().and_then(|r| r.root_id.as_deref()));
+    let from = row.as_ref().and_then(|r| r.from_root.as_deref());
+    let moved = row.as_ref().is_some_and(|r| r.mode == ImportMode::Move);
+    // Where an import takes its files from is no location of the library:
+    // only a journal that names its disk can tell it. A copy left them
+    // there, so nothing goes back to that disk.
+    let mut ends = vec![(to, &job.root, disks.root, true)];
+    if let Some(source) = job.source_root.as_ref().filter(|s| **s != job.root) {
+        ends.push((from, source, disks.source, moved));
+    }
+    for (id, path, disk, needed) in ends {
+        let known = match (db, id) {
+            (Some(db), Some(id)) => match check_place(db, r, id, path) {
+                Ok(()) => true,
+                Err(LibraryDbError::DiskUnconfirmed { .. }) => false,
+                Err(e) => return Err(e),
+            },
+            _ => false,
+        };
+        let sure = match &disk {
+            Some(disk) => is_disk(db, r, id.filter(|_| known), path, disk)?,
+            None => known || !needed,
+        };
+        if !sure {
+            return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
+        }
+    }
+    Ok(())
+}
+
+/// [`check_job_disks`] with the library's database at hand.
 pub fn check_job_places(
     db: &LibraryDb,
     r: &dyn VolumeResolver,
     job: &crate::write::JobSummary,
 ) -> Result<(), LibraryDbError> {
-    if let Some(tag) = &job.location {
-        check_place(db, r, &tag.root_id, &job.root)?;
-    }
-    let Some(row) = db.import_by_job(&job.job)? else {
-        return Ok(());
-    };
-    if let (None, Some(to)) = (&job.location, &row.root_id) {
-        check_place(db, r, to, &job.root)?;
-    }
-    if let (Some(from), Some(path)) = (&row.from_root, &job.source_root) {
-        check_place(db, r, from, path)?;
-    }
-    Ok(())
+    check_job_disks(Some(db), r, job)
 }
 
 /// [`check_place`] for both ends of `leg`, right before its first file

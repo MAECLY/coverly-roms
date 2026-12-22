@@ -4497,6 +4497,7 @@ fn storage_views_match_the_shared_sample() {
         "storage_errors": [
             IpcError::LocationReadOnly { label: "TinyExt".into() },
             IpcError::LocationBusy { label: "TinyExt".into() },
+            IpcError::DiskUnconfirmed { path: "/Volumes/TinyExt/ROMs".into() },
             IpcError::DiskHasLocation {
                 id: "r1".into(),
                 label: "TinyExt".into(),

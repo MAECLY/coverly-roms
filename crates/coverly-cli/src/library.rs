@@ -20,7 +20,7 @@ use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::library::import::{
     self, check_source, ImportCounts, ImportMode, ImportRow, ImportStatus,
 };
-use coverly_core::library::moves::{check_job_places, settle_moved_games, Settled};
+use coverly_core::library::moves::{check_job_disks, job_disks, settle_moved_games, Settled};
 use coverly_core::library::snapshot::{self, SyncOutcome};
 use coverly_core::library::{
     location_names, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
@@ -28,7 +28,7 @@ use coverly_core::library::{
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::{
     apply_organize, plan_organize, ApplyEnv, ImportTag, OrganizeEnv, OrganizeOptions,
-    OrganizeReport, OsMetaProbe,
+    OrganizeReport, OsMetaProbe, TransferMode,
 };
 use coverly_core::paths::AppDirs;
 use coverly_core::profiles::custom::all_profiles;
@@ -273,6 +273,7 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         LibraryDbError::RootMissing
         | LibraryDbError::RootAmbiguous
         | LibraryDbError::LocationMoved { .. }
+        | LibraryDbError::DiskUnconfirmed { .. }
         | LibraryDbError::LocationOffline { .. } => 3,
         _ => 1,
     };
@@ -290,6 +291,12 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         LibraryDbError::LocationMoved { label, path } => format!(
             "{} is connected at {}, not where the job used it; connect it there and try again",
             table::one_line(label),
+            table::one_line(&path.display().to_string())
+        ),
+        LibraryDbError::DiskUnconfirmed { path } => format!(
+            "nothing says that the disk at {} is the one this job used, so nothing was changed; \
+             connect that disk there and try again. If it is that one, move the games back with \
+             `coverly library move`",
             table::one_line(&path.display().to_string())
         ),
         LibraryDbError::LocationReadOnly { label } => {
@@ -984,6 +991,12 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
                 library_id: library.id.clone(),
                 root_id: root.id.clone(),
             }),
+            // A copy leaves its source alone: that disk may go.
+            disks: job_disks(
+                &OsVolumeResolver,
+                &plan.target_root,
+                (plan.mode == TransferMode::Move).then_some(&*plan.source_root),
+            ),
         },
         overrides_dir: None,
         data_dir: &dirs.data,
@@ -1179,9 +1192,9 @@ impl ResumedImport {
     }
 }
 
-/// Refuses to resume or undo `jobs` unless every location they wrote in or
-/// took from is connected at the folder their journals name (storage spec
-/// S20): another disk mounted there would get the files. Jobs of no
+/// Refuses to resume or undo `jobs` unless every disk they wrote in or
+/// took from is the one connected at the folder their journals name
+/// (storage spec S20), whether or not the library still has the location: another disk mounted there would get the files. Jobs of no
 /// library are not checked.
 pub(crate) fn check_places<'j>(
     flag: Option<&Path>,
@@ -1190,6 +1203,7 @@ pub(crate) fn check_places<'j>(
 ) -> Result<(), Failure> {
     let of_library = |j: &&JobSummary| {
         j.location.is_some()
+            || j.disks.is_some()
             || matches!(
                 coverly_core::write::job_import(data_dir, &j.job),
                 Ok(Some(_))
@@ -1199,14 +1213,13 @@ pub(crate) fn check_places<'j>(
     if jobs.is_empty() {
         return Ok(());
     }
-    let Ok(dir) = library_dir(flag) else {
-        return Ok(());
-    };
-    let Some(db) = LibraryDb::open_existing(&dir).map_err(library_failure)? else {
-        return Ok(());
+    // With no library at hand, the disks the journals name decide.
+    let db = match library_dir(flag) {
+        Ok(dir) => LibraryDb::open_existing(&dir).map_err(library_failure)?,
+        Err(_) => None,
     };
     for job in jobs {
-        check_job_places(&db, &OsVolumeResolver, job).map_err(library_failure)?;
+        check_job_disks(db.as_ref(), &OsVolumeResolver, job).map_err(library_failure)?;
     }
     Ok(())
 }

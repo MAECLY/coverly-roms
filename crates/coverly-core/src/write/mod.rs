@@ -302,13 +302,41 @@ pub struct LocationTag {
     pub root_id: String,
 }
 
+/// A disk as a job knew it, to know it again (storage spec S20).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiskId {
+    /// The volume's identity ([`crate::volumes::VolumeIdentity`]).
+    pub id: String,
+    /// It is only where the volume was mounted: any other disk there has
+    /// the same one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub weak: bool,
+    /// The number the file system gives the job's folder, where it has
+    /// one: what tells two weak ones apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<u64>,
+}
+
+/// The disks of a job: the one of its root, and the one its files came
+/// from when the job names another folder for them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobDisks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<DiskId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<DiskId>,
+}
+
 /// Ties a journal to the user-visible job it is one location of, and to
-/// its library location (library A.2 D30, D45). Both optional: journals
-/// of «Abrir carpeta» carry neither.
+/// its library location (library A.2 D30, D45). All optional: journals
+/// of «Abrir carpeta» carry none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JournalTag {
     pub group: Option<String>,
     pub location: Option<LocationTag>,
+    /// The disks it is about to write on: an undo or a resume does nothing
+    /// on any other one, whatever the library says by then.
+    pub disks: Option<JobDisks>,
 }
 
 /// Enough of a file's state to tell, at undo time, whether it is still the
@@ -389,6 +417,9 @@ enum Line {
         /// The library location the root is (A.2 D45).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         location: Option<LocationTag>,
+        /// The disks of the root and of the source (storage spec S20).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        disks: Option<JobDisks>,
     },
     Entry {
         target: PathBuf,
@@ -658,6 +689,7 @@ impl Writer {
             overrides_dir: meta.overrides_dir,
             group: meta.tag.group,
             location: meta.tag.location,
+            disks: meta.tag.disks,
         };
         writer.append(&header)?;
         Ok(writer)
@@ -1589,6 +1621,9 @@ pub struct JobSummary {
     pub group: Option<String>,
     /// The library location of the root (A.2 D45).
     pub location: Option<LocationTag>,
+    /// The disks it wrote on, when the journal says (storage spec S20).
+    #[serde(skip)]
+    pub disks: Option<JobDisks>,
 }
 
 /// A parsed journal file.
@@ -2036,6 +2071,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     created_at,
                     group,
                     location,
+                    disks,
                     ..
                 },
                 entries,
@@ -2052,6 +2088,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 undoable: entries_undoable(&entries),
                 group,
                 location,
+                disks,
             },
             _ => JobSummary {
                 job: journal.job,
@@ -2065,6 +2102,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 undoable: false,
                 group: None,
                 location: None,
+                disks: None,
             },
         };
         out.push(summary);

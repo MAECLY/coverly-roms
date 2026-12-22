@@ -587,6 +587,7 @@ mod tests {
             undone: false,
             kind: JobKind::Dedupe,
             source_root: None,
+            disks: None,
             undoable: true,
             group: None,
             location: None,

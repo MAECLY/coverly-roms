@@ -758,3 +758,153 @@ fn an_undo_that_stops_halfway_keeps_what_it_did() {
         assert_eq!(game(&st, title).1, f.id(&st, there), "{title}");
     }
 }
+
+/// Moves Alpha from «A» to «C» and answers with the job.
+fn alpha_in_c(f: &Fx, st: &Arc<AppState>) -> String {
+    let preview = st
+        .plan_move(&[game(st, "Alpha").0], &f.id(st, "C"))
+        .unwrap();
+    let rec = Arc::new(Recorder::default());
+    st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
+    rec.end().job.unwrap()
+}
+
+/// Another disk, with a copy of everything on «C», takes its place.
+fn swap_c(f: &Fx, id: &str) {
+    f.unplug("C");
+    fs::create_dir_all(f.root("C").join("GBA")).unwrap();
+    for e in fs::read_dir(f.base.join("C-away/R/GBA")).unwrap().flatten() {
+        fs::copy(e.path(), f.root("C").join("GBA").join(e.file_name())).unwrap();
+    }
+    f.resolver.mount(&f.base.join("C"), id);
+}
+
+fn swap_c_back(f: &Fx) {
+    f.resolver.unmount(&f.base.join("C"));
+    fs::rename(f.base.join("C"), f.base.join("C-other")).unwrap();
+    f.plug_at("C", "C");
+}
+
+fn refused(st: &AppState, f: &Fx, job: &str) {
+    let undone = st.organize_undo(job, false);
+    let Err(IpcError::DiskUnconfirmed { path }) = undone else {
+        panic!("{undone:?}");
+    };
+    assert_eq!(Path::new(&path), f.root("C"));
+    assert!(at(f, "C", "Alpha") && !at(f, "A", "Alpha"));
+}
+
+#[test]
+fn undo_of_a_removed_location_asks_for_its_own_disk() {
+    let (f, st) = three();
+    let job = alpha_in_c(&f, &st);
+    let c = f.id(&st, "C");
+    st.remove_library_location(&c, true).unwrap();
+    swap_c(&f, "uuid:OTHER");
+    refused(&st, &f, &job);
+    swap_c_back(&f);
+    st.organize_undo(&job, false).unwrap();
+    assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
+}
+
+#[test]
+fn undo_after_the_path_was_added_again_with_another_disk_is_refused() {
+    let (f, st) = three();
+    let job = alpha_in_c(&f, &st);
+    let c = f.id(&st, "C");
+    st.remove_library_location(&c, true).unwrap();
+    swap_c(&f, "uuid:OTHER");
+    st.add_library_location(&f.root("C").display().to_string())
+        .unwrap();
+    refused(&st, &f, &job);
+}
+
+#[test]
+fn undo_after_the_same_disk_was_added_again_works() {
+    let (f, st) = three();
+    let job = alpha_in_c(&f, &st);
+    let c = f.id(&st, "C");
+    st.remove_library_location(&c, true).unwrap();
+    st.add_library_location(&f.root("C").display().to_string())
+        .unwrap();
+    st.organize_undo(&job, false).unwrap();
+    assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
+}
+
+#[test]
+fn undo_without_a_library_still_asks_for_the_disk() {
+    let (f, st) = three();
+    let job = alpha_in_c(&f, &st);
+    fs::remove_dir_all(st.library_dir()).unwrap();
+    swap_c(&f, "uuid:OTHER");
+    refused(&st, &f, &job);
+    swap_c_back(&f);
+    st.organize_undo(&job, false).unwrap();
+    assert!(at(&f, "A", "Alpha"));
+}
+
+#[test]
+fn resume_of_a_removed_location_asks_for_its_own_disk() {
+    let (f, st) = three();
+    let c = f.id(&st, "C");
+    let games = [game(&st, "Alpha").0, game(&st, "Beta").0];
+    let preview = st.plan_move(&games, &c).unwrap();
+    let gone = c.clone();
+    let rec = Recorder::with(&st, move |st| st.location_gone(&gone));
+    st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
+    let job = rec.end().job.unwrap();
+    // The library is another one now: it knows nothing of the job.
+    fs::remove_dir_all(st.library_dir()).unwrap();
+    swap_c(&f, "uuid:OTHER");
+    let resumed = st.organize_resume(&job, Arc::new(Recorder::default()));
+    assert!(
+        matches!(resumed, Err(IpcError::DiskUnconfirmed { .. })),
+        "{resumed:?}"
+    );
+}
+
+/// A volume the system cannot name has the id of whatever is mounted
+/// there: the job's folder tells it from another one.
+#[cfg(unix)]
+#[test]
+fn undo_on_a_volume_without_identity_needs_its_folder_or_its_games() {
+    let f = Fx::new(&["A", "B", "C"]);
+    gba(&f, "A", "Alpha", 1);
+    gba(&f, "C", "Gamma", 3);
+    let id = format!("path:{}", f.base.join("C").display());
+    f.resolver.unmount(&f.base.join("C"));
+    f.resolver.mount(&f.base.join("C"), &id);
+    f.resolver.set_space(&id, 1_000_000_000, 900_000_000);
+    let st = f.library(&["A", "B", "C"]);
+    let job = alpha_in_c(&f, &st);
+
+    // Another share with other games.
+    f.unplug("C");
+    gba(&f, "C", "Zeta", 5);
+    f.resolver.mount(&f.base.join("C"), &id);
+    let undone = st.organize_undo(&job, false);
+    assert!(
+        matches!(undone, Err(IpcError::DiskUnconfirmed { .. })),
+        "{undone:?}"
+    );
+    f.resolver.unmount(&f.base.join("C"));
+    fs::rename(f.base.join("C"), f.base.join("C-other")).unwrap();
+
+    // The same games under another folder number, as after a remount.
+    swap_in_copy(&f);
+    f.resolver.mount(&f.base.join("C"), &id);
+    st.organize_undo(&job, false).unwrap();
+    assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
+}
+
+fn swap_in_copy(f: &Fx) {
+    let (from, to) = (f.base.join("C-away/R/GBA"), f.root("C").join("GBA"));
+    fs::create_dir_all(&to).unwrap();
+    for e in fs::read_dir(from).unwrap().flatten() {
+        let meta = e.metadata().unwrap();
+        let copy = to.join(e.file_name());
+        fs::copy(e.path(), &copy).unwrap();
+        let file = fs::File::options().write(true).open(copy).unwrap();
+        file.set_modified(meta.modified().unwrap()).unwrap();
+    }
+}

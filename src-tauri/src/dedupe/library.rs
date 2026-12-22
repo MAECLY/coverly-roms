@@ -14,7 +14,7 @@ use coverly_core::dedupe::{
     GroupAction,
 };
 use coverly_core::jobs::ItemErrorKind;
-use coverly_core::library::moves::check_place;
+use coverly_core::library::moves::{check_place, job_disks};
 use coverly_core::library::{location_names, LibraryDbError, RootState};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::profiles::Profile;
@@ -351,6 +351,7 @@ impl AppState {
                             library_id: library.id.clone(),
                             root_id: root_id.clone(),
                         }),
+                        disks: job_disks(&*lib.resolver, &part.root, None),
                     };
                     let end = PartEnd {
                         lib: lib.clone(),

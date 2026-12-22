@@ -15,6 +15,7 @@ fn tag(group: &str, root_id: &str) -> JournalTag {
             library_id: "L".into(),
             root_id: root_id.into(),
         }),
+        disks: None,
     }
 }
 

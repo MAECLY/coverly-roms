@@ -32,6 +32,7 @@ use coverly_core::dedupe::{
     ReportWhy, TravelKind,
 };
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
+use coverly_core::library::moves::job_disks;
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::paths::AppDirs;
@@ -39,6 +40,7 @@ use coverly_core::profiles::{fit_to_root, Profile};
 use coverly_core::scan::{scan_library, LibraryScan};
 use coverly_core::settings::{DedupeLevel, ExternalTools, KeepRule, RuleToggle};
 use coverly_core::systems::SystemDb;
+use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
 use coverly_core::write::{new_group_id, JournalTag, LocationTag};
 
@@ -570,6 +572,7 @@ fn apply_library(
                     library_id: whole.library.id.clone(),
                     root_id: root_id.clone(),
                 }),
+                disks: job_disks(&OsVolumeResolver, &part.root, None),
             },
             ..*env
         };

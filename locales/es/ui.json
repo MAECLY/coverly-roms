@@ -654,6 +654,7 @@
     "location-online": "Esa ubicación ya está conectada; no hace falta actualizar su ruta.",
     "location-mismatch": "Esa carpeta no parece la de antes: faltan la mayoría de sus juegos.",
     "location-matches": "Esta carpeta parece {detail}. ¿Actualizar su ruta en vez de añadirla?",
+    "disk-unconfirmed": "No se puede confirmar que el disco de {detail} sea el de este trabajo, así que no se ha cambiado nada. Conecta el disco original y vuelve a intentarlo. Si es ese, devuelve los juegos con «Mover a…».",
     "location-read-only": "{detail} no admite cambios. Comprueba que el disco no esté protegido contra escritura.",
     "location-busy": "Coverly está escribiendo en {detail}. Espera a que termine y vuelve a intentarlo.",
     "disk-has-location": "El disco de esa carpeta ya tiene una ubicación: {detail}. Puedes importar los juegos a ella.",
