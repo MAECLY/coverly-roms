@@ -419,7 +419,7 @@ enum Line {
         location: Option<LocationTag>,
         /// The disks of the root and of the source (storage spec S20).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        disks: Option<JobDisks>,
+        disks: Option<Box<JobDisks>>,
     },
     Entry {
         target: PathBuf,
@@ -689,7 +689,7 @@ impl Writer {
             overrides_dir: meta.overrides_dir,
             group: meta.tag.group,
             location: meta.tag.location,
-            disks: meta.tag.disks,
+            disks: meta.tag.disks.map(Box::new),
         };
         writer.append(&header)?;
         Ok(writer)
@@ -2088,7 +2088,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 undoable: entries_undoable(&entries),
                 group,
                 location,
-                disks,
+                disks: disks.map(|d| *d),
             },
             _ => JobSummary {
                 job: journal.job,
