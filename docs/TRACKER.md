@@ -1056,7 +1056,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Preguntas para Miguel:** QS-1 a QS-5 de la spec §11, hechas con la opción segura.
 - **Pendiente:** la lista «Queda para más adelante» de TODO §3.2.
 
-### 2026-12-22 — Bloque 3.1, tanda 2: fuentes por title ID, huecos nuevos y procedencia (PR #83)
+### 2026-12-22 — Bloque 3.1, tanda 2: fuentes por title ID, huecos nuevos y procedencia (PR #84)
 
 - **Rama:** `feat/sources-2` (worktree `../coverly-roms-sources-2`). Diseño: [spec](superpowers/specs/2026-12-22-sources-2-design.md) (decisiones N1–N18), [plan](superpowers/plans/2026-12-22-sources-2.md) (28 tareas), [condiciones de cada fuente](09-legal/sources-2-terms.md).
 - **Estado:** todas las tareas hechas menos la 20 (xdb), que queda fuera.

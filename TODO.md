@@ -551,20 +551,20 @@ Reglas para todas las fuentes:
 
 Tareas:
 
-- [x] **GameTDB** para 3DS, Wii U, Wii, GameCube, DS/DSiWare y PS3, con búsqueda por ID de producto o serial. (PR #83) Apagado por defecto. Falta la primera prueba con el servidor real: su robots.txt excluye esas rutas y no se pidieron al desarrollar.
+- [x] **GameTDB** para 3DS, Wii U, Wii, GameCube, DS/DSiWare y PS3, con búsqueda por ID de producto o serial. (PR #84) Apagado por defecto. Falta la primera prueba con el servidor real: su robots.txt excluye esas rutas y no se pidieron al desarrollar.
   - Decidido con Miguel el 2026-11-01: basta con el permiso de su FAQ (_«anyone to use in any game-related project»_). Descarga del XML bajo demanda, caché de 30 días, `Crawl-Delay` para `art.gametdb.com` y crédito visible.
   - En Wii U, los discos se buscan por el prefijo de `WUP-P-XXXX`.
-- [x] **Wikidata (CC0)** como puente: (PR #83) Apagado por defecto.
+- [x] **Wikidata (CC0)** como puente: (PR #84) Apagado por defecto.
   - del title ID de Switch y del content ID de PS3, PS4, PS5 y Vita al nombre, la editora y la fecha;
   - de ahí, a los ids de SteamGridDB e IGDB, para que las carátulas salgan del proveedor de SteamGridDB que ya existe;
   - es la única fuente libre para PS4 y PS5;
   - en PS3 hay que filtrar los DLC por el sufijo del content ID.
-- [ ] **Xbox:** hecho lo que permiten las condiciones (PR #83):
+- [ ] **Xbox:** hecho lo que permiten las condiciones (PR #84):
   - [x] leer en local las cabeceras XBE y STFS/LIVE/CON/GoD (title ID, nombre, icono o miniatura);
   - [x] `x360db` para Xbox 360: solo texto y apagado por defecto. Sin fecha (la suya es la de la tienda digital) ni carátulas (sin licencia);
   - [ ] la base de datos `xdb` para la Xbox original: no hecha. No publica licencia y su repositorio es de un proyecto que los agradecimientos no pueden enlazar, y cada fuente necesita su crédito con enlace. Decide Miguel;
   - [ ] el catálogo de la Microsoft Store: no hecho, sus condiciones prohíben copiar su contenido. El id de la tienda sí se guarda, desde Wikidata. Decide Miguel si se descarta.
-- [x] **Arte de fondo (background/hero) de PS4, PS5, Xbox One y Xbox Series.** Hecho en PR #68 y PR #83 con lo que trae el juego, SteamGridDB (también por id exacto) y ScreenScraper. Petición de Miguel (2026-11-01): estas consolas muestran detrás de cada juego un fondo a pantalla completa, y queremos el mayor número posible de fuentes abiertas para ese arte.
+- [x] **Arte de fondo (background/hero) de PS4, PS5, Xbox One y Xbox Series.** Hecho en PR #68 y PR #84 con lo que trae el juego, SteamGridDB (también por id exacto) y ScreenScraper. Petición de Miguel (2026-11-01): estas consolas muestran detrás de cada juego un fondo a pantalla completa, y queremos el mayor número posible de fuentes abiertas para ese arte.
   - Primero, el arte que trae el propio juego: `pic1.png` en PS4, `pic0.png` en PS5 y los recursos visuales de los GDK/ERA de Xbox.
   - Después, fuentes de la comunidad, como los «heroes» de SteamGridDB y los fanart de ScreenScraper.
   - Por último, los catálogos oficiales, consultados bajo demanda y guardados solo en la caché local.
@@ -588,7 +588,7 @@ Tareas:
     - tmdb2 de Sony, porque pide una clave del firmware;
     - las herramientas de fPKG;
     - LaunchBox, que no tiene términos.
-  - Avance en PR #68: el hueco `Media::Background` con su límite, los heroes de SteamGridDB, el fanart de ScreenScraper, `fanart` en ES-DE y Batocera, y el fondo en la ficha; en `feat/art-followups`, `splash/` de muOS y la opción de recortar los heroes a 16:9 (Ajustes › Arte › Fondos). En PR #83: el fondo y el icono que traen los juegos, los heroes por el id exacto de Wikidata, el filtro «Sin fondo» y la columna en Huecos de arte.
+  - Avance en PR #68: el hueco `Media::Background` con su límite, los heroes de SteamGridDB, el fanart de ScreenScraper, `fanart` en ES-DE y Batocera, y el fondo en la ficha; en `feat/art-followups`, `splash/` de muOS y la opción de recortar los heroes a 16:9 (Ajustes › Arte › Fondos). En PR #84: el fondo y el icono que traen los juegos, los heroes por el id exacto de Wikidata, el filtro «Sin fondo» y la columna en Huecos de arte.
   - Sin hacer, a la espera de Miguel:
     - [ ] TheGamesDB: no publica condiciones de uso.
     - [ ] Steam `library_hero`: necesita permiso de Valve. El id de Steam sirve para encontrar el juego en SteamGridDB.
@@ -623,7 +623,7 @@ Tareas:
     - [x] Windows: lista de pruebas manuales en [`docs/07-build-and-release/windows-manual-tests.md`](docs/07-build-and-release/windows-manual-tests.md).
     - [x] Revisión (2026-12-19): el recorte a 16:9 también se aplica al elegir un fondo en la galería y en su vista previa; «Enteros» muestra la imagen completa en la ficha (antes era una franja 3:1); la lista de Windows comprueba lo que la CLI enseña de verdad, explica cómo bajar la CLI y añade la prueba de ARM64 sobre x64.
 
-- [x] **Redump y No-Intro** para identificar por hash o serial, con las listas que publica libretro-database. No tocar la sección de claves de disco de Redump. (Por hash ya estaba; por serial y prefijo STFS, PR #83)
+- [x] **Redump y No-Intro** para identificar por hash o serial, con las listas que publica libretro-database. No tocar la sección de claves de disco de Redump. (Por hash ya estaba; por serial y prefijo STFS, PR #84)
 - [x] **IGDB** como proveedor opcional con la clave del propio usuario, igual que SteamGridDB. (PR #75)
 - [ ] Pendiente de revisar antes de usarlas: SerialStation (operador y términos) y DBox. Los términos de No-Intro ya están revisados: uso libre ([nota legal](docs/09-legal/sources-2-terms.md)).
 - [ ] **Descartadas** (no usar):
@@ -644,9 +644,9 @@ Detalle con archivo y línea: [`docs/02-research/source-capabilities.md`](docs/0
 
 Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, por valor:
 
-- [x] Ampliar `Media` con los huecos del §4.1, cada uno con su propio límite de tamaño. En PR #68 llegaron portada ancha y cuadrada, fondo, logo e icono; en PR #83, marquesina, trasera, lomo, caja 3D, soporte y bezel.
+- [x] Ampliar `Media` con los huecos del §4.1, cada uno con su propio límite de tamaño. En PR #68 llegaron portada ancha y cuadrada, fondo, logo e icono; en PR #84, marquesina, trasera, lomo, caja 3D, soporte y bezel.
 - [x] **ScreenScraper, fallo:** `parse_game` descarta los medios sin región o con región desconocida (`screenscraper.rs`), y por eso nunca llegan el fanart, el steamgrid, el vídeo ni la marquesina. Corregirlo antes que nada de ScreenScraper. Hecho en PR #35 (`8f05b86`).
-- [ ] Hueco logo, en este orden. Los pasos 1 a 3 están hechos en PR #68. Faltan IGDB (no se guarda, ver arriba) y el logo local de GDK y ERA; de esos juegos PR #83 saca el icono y el fondo:
+- [ ] Hueco logo, en este orden. Los pasos 1 a 3 están hechos en PR #68. Faltan IGDB (no se guarda, ver arriba) y el logo local de GDK y ERA; de esos juegos PR #84 saca el icono y el fondo:
   1. `Named_Logos` de libretro, gratis y sin clave;
   2. `wheel-hd` y `wheel` de ScreenScraper;
   3. `/logos` de SteamGridDB, en el idioma del usuario;
@@ -656,34 +656,34 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
   - Desempatar por `release_date` y `verified`.
   - Mostrar en Ajustes los filtros NSFW, humor y epilepsia.
   - Las animadas, con su propio límite de tamaño.
-- [x] Pasar el serial, el title ID y los ids externos a las consultas de arte (`ArtQuery`). (PR #83)
-- [x] Identificar por serial y por prefijo STFS, no solo en Duplicados. (PR #83: al rellenar y en un repaso en segundo plano tras escanear; el escaneo sigue sin abrir ningún juego.) Es lo que hace útiles los DAT de GameTDB en GameCube, Wii, Wii U y PS3, que no traen CRC.
-- [x] ScreenScraper, búsqueda: (PR #83, probado solo con respuestas grabadas)
+- [x] Pasar el serial, el title ID y los ids externos a las consultas de arte (`ArtQuery`). (PR #84)
+- [x] Identificar por serial y por prefijo STFS, no solo en Duplicados. (PR #84: al rellenar y en un repaso en segundo plano tras escanear; el escaneo sigue sin abrir ningún juego.) Es lo que hace útiles los DAT de GameTDB en GameCube, Wii, Wii U y PS3, que no traen CRC.
+- [x] ScreenScraper, búsqueda: (PR #84, probado solo con respuestas grabadas)
   - por `serialnum` cuando no hay hash, y `romtype` según el contenedor;
   - reusar el `gameid` en las repeticiones;
   - mandar md5 y sha1 desde Organizar.
-- [x] ScreenScraper, cuotas: (PR #83; la espera ante un 429 ya existía)
+- [x] ScreenScraper, cuotas: (PR #84; la espera ante un 429 ya existía)
   - leer las cuotas diarias y las de error;
   - ante un 429, esperar y reintentar;
   - mostrar las cuotas en Ajustes.
-- [x] ScreenScraper, imágenes: pedir el tamaño y el formato que usa cada perfil. (PR #83) El CRC de la imagen local no se manda: si el original está guardado, Coverly lo usa sin pedir nada.
-- [x] Huecos de caja y soporte: (PR #83, sin xdb; la caja completa de GameTDB se corta en trasera y lomo)
+- [x] ScreenScraper, imágenes: pedir el tamaño y el formato que usa cada perfil. (PR #84) El CRC de la imagen local no se manda: si el original está guardado, Coverly lo usa sin pedir nada.
+- [x] Huecos de caja y soporte: (PR #84, sin xdb; la caja completa de GameTDB se corta en trasera y lomo)
   - trasera, lomo y soporte de ScreenScraper;
   - caja 3D, disco y caja completa de GameTDB;
   - trasera y soporte de xdb.
-- [x] Marquesina de arcade y bezels de ScreenScraper, en 4:3 o 16:9 según el perfil. (PR #83) En ES-DE y Batocera la marquesina sigue siendo el logo; si Miguel prefiere la de arcade, se cambia.
-- [x] (PR #83) Puente de ids con Wikidata, primero con `haswbstatement` y después con `wbgetentities`, y SPARQL solo en lotes pequeños.
+- [x] Marquesina de arcade y bezels de ScreenScraper, en 4:3 o 16:9 según el perfil. (PR #84) En ES-DE y Batocera la marquesina sigue siendo el logo; si Miguel prefiere la de arcade, se cambia.
+- [x] (PR #84) Puente de ids con Wikidata, primero con `haswbstatement` y después con `wbgetentities`, y SPARQL solo en lotes pequeños.
 - [ ] Proveedores nuevos:
-  - [x] titledb por title ID: icono, banner y capturas (PR #83);
-  - [x] GameTDB por ID6 o ID4, de uno en uno y a 30 segundos (PR #83);
-  - [x] Xbox: x360db (texto) y el icono local del XBE (PR #83). xdb y Microsoft Store, ver arriba;
+  - [x] titledb por title ID: icono, banner y capturas (PR #84);
+  - [x] GameTDB por ID6 o ID4, de uno en uno y a 30 segundos (PR #84);
+  - [x] Xbox: x360db (texto) y el icono local del XBE (PR #84). xdb y Microsoft Store, ver arriba;
   - [ ] IGDB: el texto llegó en PR #75; sus imágenes no se guardan;
   - [ ] TheGamesDB: sin condiciones publicadas.
-- [x] Guardar con cada imagen su procedencia (autor, idioma, URL, formato, tamaño y hash). (PR #83)
-- [x] (PR #83: ya existía para el arte; ahora también en la ficha) Orden de regiones configurable: la del usuario, luego mundial, EE. UU., Europa y Japón.
+- [x] Guardar con cada imagen su procedencia (autor, idioma, URL, formato, tamaño y hash). (PR #84)
+- [x] (PR #84: ya existía para el arte; ahora también en la ficha) Orden de regiones configurable: la del usuario, luego mundial, EE. UU., Europa y Japón.
 - [ ] Usar como último recurso las imágenes de RetroAchievements (caja, título y captura). Sin hacer: en la tanda D se decidió que nunca se escriben. Decide Miguel.
-- [x] Puente CRC → serial con `metadat/serial` para cartuchos. (PR #83)
-- [x] Opcional: DAT de TOSEC para los sistemas sin No-Intro. (Solo los que publica libretro-database, que ya se leían; PR #83 lo fija con tests.)
+- [x] Puente CRC → serial con `metadat/serial` para cartuchos. (PR #84)
+- [x] Opcional: DAT de TOSEC para los sistemas sin No-Intro. (Solo los que publica libretro-database, que ya se leían; PR #84 lo fija con tests.)
 - [ ] Comprobar antes de integrar (términos y licencias: [`docs/09-legal/sources-2-terms.md`](docs/09-legal/sources-2-terms.md)):
   - los tipos de ScreenScraper que no están en su tabla oficial;
   - el `platformId` de eShop en SteamGridDB;
