@@ -61,6 +61,20 @@ describe('settings sections', () => {
     setBackend(null);
   });
 
+  it('duplicates: the RetroAchievements keeper rule is listed, off', async () => {
+    act(() => useNavStore.getState().setFold('duplicates-advanced', true));
+    const panel = await open('duplicates');
+    const rule = within(panel).getByRole('switch', {
+      name: 'Use: Prefer the RetroAchievements-compatible version',
+    });
+    expect(rule).not.toBeChecked();
+    await userEvent.click(rule);
+    expect(
+      (await saved()).dedupe.keep_rules.find((r) => r.rule === 'ra_compatible')
+        ?.on,
+    ).toBe(true);
+  });
+
   it('about: the no-telemetry line names the data sources, the Switch catalogue and the update server', async () => {
     const panel = await open('about');
     expect(

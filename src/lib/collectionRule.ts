@@ -265,23 +265,12 @@ export function ruleMatches(rule: CollectionRule, s: RuleSubject): RuleEval {
   return unknown ? 'unknown' : 'match';
 }
 
-/** Whether any clause reads library facts (genre, language, year,
- * players; tags, variants, player state). */
-export function ruleUsesFacts(rule: CollectionRule): boolean {
+/** Whether any clause reads the game sheet (the editor then says how
+ * many games have one). Tags, player state, achievements and integrity do
+ * not come from it. */
+export function ruleUsesSheet(rule: CollectionRule): boolean {
   return rule.all.some((c) =>
-    [
-      'genre',
-      'language',
-      'year',
-      'players',
-      'tag',
-      'variant',
-      'status',
-      'rating',
-      'played',
-      'achievements',
-      'integrity',
-    ].includes(c.field),
+    ['genre', 'language', 'year', 'players'].includes(c.field),
   );
 }
 
