@@ -11,6 +11,7 @@ import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import type { CredentialStatus, SourceId, SourceInfo } from '@/ipc/types';
 import { integrationForSource } from '@/lib/integrations';
+import { sourcePatch } from '@/lib/serviceSwitch';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 import { errorText, hintText, useFieldError } from './Field';
@@ -18,6 +19,9 @@ import { IntegrationLink } from './IntegrationLink';
 import { ReorderAnnouncer, useReorderAnnouncer } from './ReorderAnnouncer';
 import { SgdbGroup } from './SgdbGroup';
 import { SheetSourcesGroup } from './SheetSourcesGroup';
+
+/** Sources that say what they use or need beside their name. */
+const HINTED: readonly SourceId[] = ['embedded', 'gametdb', 'titledb'];
 
 /**
  * «Fuentes» (integrations D7): the order the fill asks the sources in and
@@ -27,7 +31,13 @@ import { SheetSourcesGroup } from './SheetSourcesGroup';
 
 export function SourcesSection() {
   const t = useT();
-  const order = useSettingsStore((s) => s.settings!.sources.order);
+  const sources = useSettingsStore((s) => s.settings!.sources);
+  const { order } = sources;
+  // The eShop images come from the Switch catalogue, with its icons on.
+  const switchImages = useSettingsStore((s) => {
+    const c = s.settings!.catalogs.switch;
+    return c.enabled && c.icons;
+  });
   const update = useSettingsStore((s) => s.update);
   const orderError = useFieldError('sources.order');
   const [status, setStatus] = useState<CredentialStatus | null>(null);
@@ -77,6 +87,8 @@ export function SourcesSection() {
             // Only a source with fields has a card to configure.
             const account = integrationForSource(e.id);
             const configurable = (account?.fields.length ?? 0) > 0;
+            const needsCatalog =
+              e.id === 'titledb' && built(e.id) && !switchImages;
             const hint =
               info === null
                 ? null
@@ -88,9 +100,13 @@ export function SourcesSection() {
                           ? 'integrations.missingAccount'
                           : 'integrations.missingKey',
                       )
-                    : e.id === 'embedded'
+                    : HINTED.includes(e.id)
                       ? // A source with no key or account says what it uses.
-                        t('settings.sources.hint.embedded')
+                        t(
+                          needsCatalog
+                            ? 'settings.sources.titledbUnmet'
+                            : `settings.sources.hint.${e.id}`,
+                        )
                       : null;
             const sid = `source-${e.id}`;
             const up = t('settings.sources.up', { name: name(e.id) });
@@ -105,11 +121,7 @@ export function SourcesSection() {
                     disabled={!usable}
                     aria-describedby={hint ? `${sid}-hint` : undefined}
                     onCheckedChange={(on) =>
-                      save(
-                        order.map((x) =>
-                          x.id === e.id ? { ...x, enabled: on } : x,
-                        ),
-                      )
+                      void update(sourcePatch(sources, e.id, on))
                     }
                   />
                   <Label
@@ -129,6 +141,14 @@ export function SourcesSection() {
                     <IntegrationLink
                       id={account.id}
                       describedBy={`${sid}-name`}
+                    >
+                      {t('integrations.configureIn')}
+                    </IntegrationLink>
+                  )}
+                  {needsCatalog && (
+                    <IntegrationLink
+                      id="switch-catalog"
+                      describedBy={`${sid}-hint`}
                     >
                       {t('integrations.configureIn')}
                     </IntegrationLink>

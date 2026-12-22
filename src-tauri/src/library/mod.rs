@@ -9,6 +9,7 @@ pub mod export;
 pub mod extras;
 pub mod extras_media;
 pub mod identify;
+pub mod ids_pass;
 pub mod integrity;
 pub mod open;
 pub mod player;

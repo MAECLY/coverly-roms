@@ -44,6 +44,8 @@ export interface ViewProps extends EntryListProps {
   onPreview(id: number): void;
   /** Mounts: Enter on a slot. */
   onOpenArt?(id: number, media: Media): void;
+  /** The art types to show a slot of (Art slots, N18); absent, its three. */
+  artTypes?: readonly Media[] | undefined;
   /** The games behind `entries`; absent, the view shows entries only. */
   content?: ViewContent | undefined;
 }

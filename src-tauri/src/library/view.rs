@@ -24,7 +24,7 @@ pub enum ArtMark {
     Kept,
 }
 
-/// State of every media for one entry. The five new media are left out
+/// State of every media for one entry. Every other media is left out
 /// when the layout has no slot and nothing is kept (an old entry keeps its
 /// shape).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -42,10 +42,22 @@ pub struct ArtMarks {
     pub logo: Option<ArtMark>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<ArtMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marquee: Option<ArtMark>,
+    #[serde(rename = "box-back", skip_serializing_if = "Option::is_none")]
+    pub box_back: Option<ArtMark>,
+    #[serde(rename = "box-spine", skip_serializing_if = "Option::is_none")]
+    pub box_spine: Option<ArtMark>,
+    #[serde(rename = "box-3d", skip_serializing_if = "Option::is_none")]
+    pub box_3d: Option<ArtMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub physical: Option<ArtMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bezel: Option<ArtMark>,
 }
 
 impl ArtMarks {
-    /// Only the three legacy marks (the five new ones left out).
+    /// Only the three legacy marks (the others left out).
     pub fn legacy(cover: ArtMark, screenshot: ArtMark, title: ArtMark) -> ArtMarks {
         ArtMarks {
             cover,
@@ -56,6 +68,12 @@ impl ArtMarks {
             background: None,
             logo: None,
             icon: None,
+            marquee: None,
+            box_back: None,
+            box_spine: None,
+            box_3d: None,
+            physical: None,
+            bezel: None,
         }
     }
 
@@ -73,6 +91,12 @@ impl ArtMarks {
             background: new(Media::Background),
             logo: new(Media::Logo),
             icon: new(Media::Icon),
+            marquee: new(Media::Marquee),
+            box_back: new(Media::BoxBack),
+            box_spine: new(Media::BoxSpine),
+            box_3d: new(Media::Box3d),
+            physical: new(Media::Physical),
+            bezel: new(Media::Bezel),
             ..ArtMarks::legacy(
                 mark(Media::Cover),
                 mark(Media::Screenshot),
@@ -93,6 +117,12 @@ impl ArtMarks {
             Media::Background => opt(self.background),
             Media::Logo => opt(self.logo),
             Media::Icon => opt(self.icon),
+            Media::Marquee => opt(self.marquee),
+            Media::BoxBack => opt(self.box_back),
+            Media::BoxSpine => opt(self.box_spine),
+            Media::Box3d => opt(self.box_3d),
+            Media::Physical => opt(self.physical),
+            Media::Bezel => opt(self.bezel),
         }
     }
 
@@ -107,6 +137,12 @@ impl ArtMarks {
             Media::Background => &mut self.background,
             Media::Logo => &mut self.logo,
             Media::Icon => &mut self.icon,
+            Media::Marquee => &mut self.marquee,
+            Media::BoxBack => &mut self.box_back,
+            Media::BoxSpine => &mut self.box_spine,
+            Media::Box3d => &mut self.box_3d,
+            Media::Physical => &mut self.physical,
+            Media::Bezel => &mut self.bezel,
             // Legacy media are never kept (D26).
             Media::Cover | Media::Screenshot | Media::Title => return,
         };
@@ -126,6 +162,12 @@ impl ArtMarks {
             Media::Background => self.background = Some(ArtMark::Kept),
             Media::Logo => self.logo = Some(ArtMark::Kept),
             Media::Icon => self.icon = Some(ArtMark::Kept),
+            Media::Marquee => self.marquee = Some(ArtMark::Kept),
+            Media::BoxBack => self.box_back = Some(ArtMark::Kept),
+            Media::BoxSpine => self.box_spine = Some(ArtMark::Kept),
+            Media::Box3d => self.box_3d = Some(ArtMark::Kept),
+            Media::Physical => self.physical = Some(ArtMark::Kept),
+            Media::Bezel => self.bezel = Some(ArtMark::Kept),
         }
     }
 }

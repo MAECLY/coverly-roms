@@ -218,7 +218,9 @@
       "noLimit": "Sin límite",
       "maxWidth": "{profile}: ancho máximo",
       "maxHeight": "{profile}: alto máximo",
-      "mediaHint": "Solo se escriben en los diseños que tienen carpeta para ese tipo; en los demás, Coverly guarda tu elección y la muestra en la ficha."
+      "mediaHint": "Solo se escriben en los diseños que tienen carpeta para ese tipo; en los demás, Coverly guarda tu elección y la muestra en la ficha.",
+      "boxGroup": "Caja, soporte y arcade",
+      "boxGroupCount": "({n} de {total})"
     },
     "matching": {
       "strategy": "Cómo se elige el arte",
@@ -244,11 +246,16 @@
         "libretro": "libretro-thumbnails",
         "steamgriddb": "SteamGridDB",
         "screenscraper": "ScreenScraper",
-        "embedded": "Imagen incluida en el juego"
+        "embedded": "Imagen incluida en el juego",
+        "gametdb": "GameTDB",
+        "titledb": "Imágenes de la eShop (Switch)"
       },
       "hint": {
-        "embedded": "Usa el icono que traen algunos juegos: primero en PS4, PS5, Xbox One y Xbox Series; en PS3, PS Vita, Wii U, 3DS y Xbox 360, cuando no hay carátula en otra fuente"
+        "embedded": "Usa el icono que traen algunos juegos: primero en PS4, PS5, Xbox One y Xbox Series; en PS3, PS Vita, Wii U, 3DS y Xbox 360, cuando no hay carátula en otra fuente",
+        "gametdb": "Cajas y discos de Wii, GameCube, Wii U, 3DS, DS y PS3. Pide una imagen cada 30 segundos: un relleno grande tarda horas",
+        "titledb": "Icono, banner y capturas de los juegos de Switch. Usa el catálogo de Switch"
       },
+      "titledbUnmet": "Icono, banner y capturas de los juegos de Switch. No encuentra nada hasta que actives el catálogo de Switch y su opción «Iconos de Switch»",
       "notBuilt": "No disponible en esta versión",
       "up": "Subir {name}",
       "down": "Bajar {name}"
@@ -433,14 +440,15 @@
     },
     "sheetSources": {
       "title": "Fichas de juego",
-      "local": "GameTDB y libretro: datos que Coverly ya tiene en tu equipo.",
+      "local": "Siempre activos: las listas de libretro y las de GameTDB que libretro publica.",
       "screenscraperLabel": "Sinopsis, fechas y clasificaciones",
       "screenscraper": "De ScreenScraper, con tu cuenta.",
       "igdb": "IGDB",
       "igdbNote": "Gratis para uso no comercial con tu cuenta de Twitch. Los datos de IGDB se muestran pero no se guardan.",
       "igdbNeedsKeys": "Necesita el Client ID y el Client Secret.",
       "igdbKeys": "Client ID y Client Secret en Integraciones",
-      "igdbCredit": "Acerca de IGDB"
+      "igdbCredit": "Acerca de IGDB",
+      "more": "Más datos por el ID de cada juego, si los activas en Integraciones:"
     }
   },
   "about": {
@@ -546,7 +554,13 @@
       "logo": "Logo",
       "icon": "Icono",
       "screenshot": "Captura",
-      "title": "Pantalla de título"
+      "title": "Pantalla de título",
+      "marquee": "Marquesina",
+      "box-back": "Trasera",
+      "box-spine": "Lomo",
+      "box-3d": "Caja 3D",
+      "physical": "Cartucho o disco",
+      "bezel": "Marco"
     },
     "mark": {
       "present": "presente",
@@ -557,7 +571,18 @@
     "none": {
       "cover": "Sin portada",
       "screenshot": "Sin captura",
-      "title": "Sin pantalla de título"
+      "title": "Sin pantalla de título",
+      "cover-wide": "Sin portada ancha",
+      "cover-square": "Sin portada cuadrada",
+      "background": "Sin fondo",
+      "logo": "Sin logo",
+      "icon": "Sin icono",
+      "marquee": "Sin marquesina",
+      "box-back": "Sin trasera",
+      "box-spine": "Sin lomo",
+      "box-3d": "Sin caja 3D",
+      "physical": "Sin cartucho ni disco",
+      "bezel": "Sin marco"
     },
     "style": {
       "alternate": "Alternativa",
@@ -569,6 +594,12 @@
       "white": "Blanco",
       "black": "Negro",
       "custom": "Personal"
+    },
+    "origin": {
+      "from": "De {source}",
+      "fromBy": "De {source}, por {author}",
+      "changed": "Cambiada después: esta ya no es la imagen que escribió Coverly.",
+      "open": "Ver el origen"
     }
   },
   "errors": {
@@ -1182,11 +1213,22 @@
     "art": "Arte",
     "artOptions": {
       "all": "Todas",
-      "missing-any": "Le falta algún arte",
+      "missing-any": "Le falta portada, captura o título",
       "missing-cover": "Sin portada",
       "missing-screenshot": "Sin captura",
       "missing-title": "Sin pantalla de título",
-      "complete": "Con todo el arte"
+      "missing-cover-wide": "Sin portada ancha",
+      "missing-cover-square": "Sin portada cuadrada",
+      "missing-background": "Sin fondo",
+      "missing-logo": "Sin logo",
+      "missing-icon": "Sin icono",
+      "missing-marquee": "Sin marquesina",
+      "missing-box-back": "Sin trasera",
+      "missing-box-spine": "Sin lomo",
+      "missing-box-3d": "Sin caja 3D",
+      "missing-physical": "Sin cartucho ni disco",
+      "missing-bezel": "Sin marco",
+      "complete": "Con portada, captura y título"
     },
     "systems": "Sistema",
     "exts": "Extensión",
@@ -1280,6 +1322,7 @@
     "method": {
       "hash": "Hash del contenido",
       "arcade-dat": "Nombre de set arcade",
+      "serial": "Por número de serie",
       "name": "Nombre de archivo",
       "unknown": "Desconocido",
       "manual": "Elegida por ti"
@@ -1607,7 +1650,8 @@
     "errors": {
       "slotsOrder": "O todas las plantillas usan {rel_dir} o ninguna.",
       "slotsRequired": "Activa al menos un hueco."
-    }
+    },
+    "bezelRatio": "Forma del marco"
   },
   "organize": {
     "action": {
@@ -2178,20 +2222,24 @@
       "downloading": "Descargando",
       "ready": "Listo",
       "on-launch": "Al abrir",
-      "manual": "Manual"
+      "manual": "Manual",
+      "on": "Activado"
     },
     "stateLine": {
       "off": {
         "fill": "Actívalo para usarlo al rellenar portadas.",
         "organize": "Actívalo para usar sus nombres al organizar.",
         "sheet": "Actívalo en Fuentes para usarlo en las fichas de juego.",
+        "sheetHere": "Actívalo para usarlo en las fichas de juego.",
         "achievements": "Actívalo para ver los logros en las fichas de juego."
       },
       "missing": {
         "api-key": "Falta la clave de API.",
         "account": "Falta la cuenta.",
         "user": "Falta el usuario.",
-        "password": "Falta la contraseña."
+        "password": "Falta la contraseña.",
+        "client-id": "Falta el Client ID.",
+        "secret": "Falta la clave secreta."
       },
       "saved": "Sin comprobar en esta sesión.",
       "connected": "Comprobado {time}.",
@@ -2225,7 +2273,7 @@
       "check": "Buscar actualización",
       "remove": "Borrar catálogo",
       "icons": "Iconos de Switch",
-      "iconsHint": "Se descargan solo cuando se ven y solo se muestran en Coverly.",
+      "iconsHint": "Se descargan solo cuando se ven y solo se muestran en Coverly. La fuente «Imágenes de la eShop (Switch)» también necesita esta opción para rellenar arte.",
       "fallback": "Respaldo en línea",
       "fallbackUrl": "Dirección del respaldo",
       "fallbackHint": "Si un juego no está en el catálogo, se envía su title ID a este servicio para preguntar el nombre.",
@@ -2250,22 +2298,22 @@
       "switchOff": "Los nombres de Switch salen del archivo; activa el catálogo de Switch para usar los oficiales."
     },
     "keywords": {
-      "planned": "próximamente, igdb, retroachievements, thegamesdb, rawg, microsoft store, gametdb, wikidata, twitch",
+      "planned": "próximamente, thegamesdb, rawg, microsoft store",
       "fallback": "nlib, api.nlib.cc, title ID, respaldo"
     },
     "service": {
       "steamgriddb": {
         "use": "Portadas hechas por la comunidad para juegos que libretro no tiene.",
-        "unlocks": "Portadas verticales; más adelante, anchas, fondos, logos e iconos.",
+        "unlocks": "Portadas verticales, anchas y cuadradas, fondos, logos e iconos.",
         "steps": "Inicia sesión con Steam, abre Preferencias › API y genera una clave.",
-        "privacy": "Se envía el nombre del juego que buscas y tu clave. Nunca rutas, hashes ni el resto de tu biblioteca.",
+        "privacy": "Se envía el nombre del juego que buscas, o su id, y tu clave. Nunca rutas, hashes ni el resto de tu biblioteca.",
         "keywords": "api key, clave de api, clave, token, steam"
       },
       "screenscraper": {
         "use": "Medios e identificación por hash en Organizar, con tu cuenta.",
-        "unlocks": "Capturas, pantallas de título e identificación exacta de ROMs.",
+        "unlocks": "Capturas, pantallas de título, cajas, discos, marquesinas, bezels e identificación exacta de ROMs.",
         "steps": "Crea una cuenta gratuita y usa aquí tu usuario y contraseña.",
-        "privacy": "Se envían el nombre del archivo, su tamaño, sus hashes CRC, MD5 y SHA-1 y el sistema (o el título, si no hay hash), con tu usuario y contraseña cifrados por HTTPS. Nunca la ruta completa ni el contenido de los archivos.",
+        "privacy": "Se envían el nombre del archivo, su tamaño, sus hashes CRC, MD5 y SHA-1 y el sistema (o el serial o el título, si no hay hash), con tu usuario y contraseña cifrados por HTTPS. Nunca la ruta completa ni el contenido de los archivos.",
         "keywords": "usuario, contraseña, cuenta, password, login, cuota, hilos"
       },
       "switch-catalog": {
@@ -2296,19 +2344,31 @@
         "keywords": "retroachievements, logros, trofeos, hash, web api key, hardcore"
       },
       "thegamesdb": {
-        "use": "Fanart, logos y fichas"
+        "use": "En revisión: no publica sus condiciones de uso"
       },
       "rawg": {
-        "use": "Fondos y fichas, solo para ver"
+        "use": "En revisión: fondos y fichas, solo para ver"
       },
       "microsoft-store": {
-        "use": "Arte y nombres por ID de la tienda"
+        "use": "Sus condiciones no permiten copiar su catálogo"
       },
       "gametdb": {
-        "use": "Cajas, discos y nombres por ID de juego"
+        "use": "Nombres, fechas, portadas, cajas 3D y discos de Wii, GameCube, Wii U, 3DS, DS y PS3.",
+        "unlocks": "Descarga una lista por consola (hasta 60 MB) como mucho cada 30 días y pide las imágenes de una en una, cada 30 segundos.",
+        "privacy": "Se descargan listas públicas; no se envía nada de tu biblioteca. Al pedir una imagen, GameTDB ve el ID de ese juego.",
+        "keywords": "gametdb, wii, gamecube, wii u, 3ds, ds, ps3, caja 3d, disco, contraportada, lomo"
       },
       "wikidata": {
-        "use": "Puente entre los IDs de cada servicio"
+        "use": "Encuentra cada juego en los demás servicios por el ID que trae el propio juego.",
+        "unlocks": "Fondos y logos exactos en SteamGridDB para juegos de Switch, PS3, PS4, PS5 y PS Vita, y título, editora y fecha en la ficha.",
+        "privacy": "Se envían los ID de los juegos (title ID de Switch e ID de PlayStation Store), en grupos. Nunca nombres de archivo, rutas ni hashes.",
+        "keywords": "wikidata, puente, id, ids, playstation store, title id, cc0"
+      },
+      "x360db": {
+        "use": "Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360.",
+        "unlocks": "Datos de ficha de juegos de Xbox 360 por su title ID. Solo texto: sus imágenes no se usan.",
+        "privacy": "Se descarga un archivo público por juego desde GitHub, que ve el title ID de ese juego. Nunca nombres de archivo, rutas ni hashes.",
+        "keywords": "x360db, xbox 360, title id, ficha"
       }
     },
     "ra": {
@@ -2318,7 +2378,8 @@
       "keyLabel": "Clave web",
       "saveAndTest": "Guardar y probar",
       "testKey": "Probar clave"
-    }
+    },
+    "errorsToday": "Sin resultado: {used} de {max}"
   },
   "content": {
     "filters": {

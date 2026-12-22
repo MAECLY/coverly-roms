@@ -293,6 +293,12 @@ const BOXES = {
   background: [1920, 1080],
   logo: [800, 400],
   icon: [256, 256],
+  marquee: [1280, 400],
+  'box-back': [1024, 1024],
+  'box-spine': [256, 1024],
+  'box-3d': [1024, 1024],
+  physical: [1024, 1024],
+  bezel: [1920, 1080],
 } as const;
 const boxed = (media: keyof typeof BOXES, template: string) => ({
   template,
@@ -604,6 +610,18 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
           'background',
           '{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png',
         ),
+        'box-back': boxed(
+          'box-back',
+          '{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png',
+        ),
+        'box-3d': boxed(
+          'box-3d',
+          '{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png',
+        ),
+        physical: boxed(
+          'physical',
+          '{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png',
+        ),
       },
     },
     builtin: true,
@@ -631,6 +649,9 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
           'background',
           '{system_dir}/images/{stem}-fanart.png',
         ),
+        'box-back': boxed('box-back', '{system_dir}/images/{stem}-boxback.png'),
+        physical: boxed('physical', '{system_dir}/images/{stem}-cartridge.png'),
+        bezel: boxed('bezel', '{system_dir}/images/{stem}-bezel.png'),
       },
     },
     builtin: true,
@@ -693,6 +714,27 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
         ),
         logo: boxed('logo', '{system_dir}/{rel_dir}/.media/{stem}-logo.png'),
         icon: boxed('icon', '{system_dir}/{rel_dir}/.media/{stem}-icon.png'),
+        marquee: boxed(
+          'marquee',
+          '{system_dir}/{rel_dir}/.media/{stem}-marquee.png',
+        ),
+        'box-back': boxed(
+          'box-back',
+          '{system_dir}/{rel_dir}/.media/{stem}-box-back.png',
+        ),
+        'box-spine': boxed(
+          'box-spine',
+          '{system_dir}/{rel_dir}/.media/{stem}-box-spine.png',
+        ),
+        'box-3d': boxed(
+          'box-3d',
+          '{system_dir}/{rel_dir}/.media/{stem}-box-3d.png',
+        ),
+        physical: boxed(
+          'physical',
+          '{system_dir}/{rel_dir}/.media/{stem}-physical.png',
+        ),
+        bezel: boxed('bezel', '{system_dir}/{rel_dir}/.media/{stem}-bezel.png'),
       },
     },
     builtin: true,
@@ -1489,6 +1531,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     setGameExtId: sheet.setGameExtId,
     revertGameExtId: sheet.revertGameExtId,
     openExtId: sheet.openExtId,
+    openArtOrigin: sheet.openArtOrigin,
     async readKeptArt(gen, id, media) {
       const e = entryOf(gen, id);
       if (!sheet.keptOf(e).includes(media)) {

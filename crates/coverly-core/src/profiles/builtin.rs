@@ -673,6 +673,18 @@ pub fn builtin_profiles() -> Vec<Profile> {
                         Media::Background,
                         "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png",
                     ),
+                    (
+                        Media::BoxBack,
+                        "{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png",
+                    ),
+                    (
+                        Media::Box3d,
+                        "{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png",
+                    ),
+                    (
+                        Media::Physical,
+                        "{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png",
+                    ),
                 ],
                 None,
             )
@@ -698,6 +710,9 @@ pub fn builtin_profiles() -> Vec<Profile> {
                     (Media::Title, "{system_dir}/images/{stem}-titleshot.png"),
                     (Media::Logo, "{system_dir}/images/{stem}-marquee.png"),
                     (Media::Background, "{system_dir}/images/{stem}-fanart.png"),
+                    (Media::BoxBack, "{system_dir}/images/{stem}-boxback.png"),
+                    (Media::Physical, "{system_dir}/images/{stem}-cartridge.png"),
+                    (Media::Bezel, "{system_dir}/images/{stem}-bezel.png"),
                 ],
                 None,
             )
@@ -826,6 +841,30 @@ fn library_profile() -> Profile {
                 ),
                 (Media::Logo, "{system_dir}/{rel_dir}/.media/{stem}-logo.png"),
                 (Media::Icon, "{system_dir}/{rel_dir}/.media/{stem}-icon.png"),
+                (
+                    Media::Marquee,
+                    "{system_dir}/{rel_dir}/.media/{stem}-marquee.png",
+                ),
+                (
+                    Media::BoxBack,
+                    "{system_dir}/{rel_dir}/.media/{stem}-box-back.png",
+                ),
+                (
+                    Media::BoxSpine,
+                    "{system_dir}/{rel_dir}/.media/{stem}-box-spine.png",
+                ),
+                (
+                    Media::Box3d,
+                    "{system_dir}/{rel_dir}/.media/{stem}-box-3d.png",
+                ),
+                (
+                    Media::Physical,
+                    "{system_dir}/{rel_dir}/.media/{stem}-physical.png",
+                ),
+                (
+                    Media::Bezel,
+                    "{system_dir}/{rel_dir}/.media/{stem}-bezel.png",
+                ),
             ],
             None,
         )
@@ -883,6 +922,7 @@ fn profile(
                     } else {
                         media.default_box()
                     },
+                    bezel_ratio: None,
                 };
                 (media, slot)
             })
@@ -968,8 +1008,19 @@ mod tests {
         );
         let mut legacy_logo_bg = Media::LEGACY.to_vec();
         legacy_logo_bg.extend([Media::Logo, Media::Background]);
-        assert_eq!(keys("esde"), set(&legacy_logo_bg));
-        assert_eq!(keys("batocera"), set(&legacy_logo_bg));
+        let with = |more: &[Media]| {
+            let mut v = legacy_logo_bg.clone();
+            v.extend(more);
+            set(&v)
+        };
+        assert_eq!(
+            keys("esde"),
+            with(&[Media::BoxBack, Media::Box3d, Media::Physical])
+        );
+        assert_eq!(
+            keys("batocera"),
+            with(&[Media::BoxBack, Media::Physical, Media::Bezel])
+        );
         let mut legacy_logo = Media::LEGACY.to_vec();
         legacy_logo.push(Media::Logo);
         assert_eq!(keys("retroarch"), set(&legacy_logo));
@@ -1003,6 +1054,12 @@ mod tests {
             (Media::Background, "background"),
             (Media::Logo, "logo"),
             (Media::Icon, "icon"),
+            (Media::Marquee, "marquee"),
+            (Media::BoxBack, "box-back"),
+            (Media::BoxSpine, "box-spine"),
+            (Media::Box3d, "box-3d"),
+            (Media::Physical, "physical"),
+            (Media::Bezel, "bezel"),
         ] {
             assert_eq!(
                 slot_path_in("coverly-library", m, "Zelda"),
@@ -1018,6 +1075,57 @@ mod tests {
                     assert_eq!(slot.format, ImageFormat::Png, "{} {m:?}", p.id);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn esde_and_batocera_paths_of_the_new_slots() {
+        for (id, media, path) in [
+            (
+                "esde",
+                Media::BoxBack,
+                "downloaded_media/snes/backcovers/Hacks/Zelda (USA).png",
+            ),
+            (
+                "esde",
+                Media::Box3d,
+                "downloaded_media/snes/3dboxes/Hacks/Zelda (USA).png",
+            ),
+            (
+                "esde",
+                Media::Physical,
+                "downloaded_media/snes/physicalmedia/Hacks/Zelda (USA).png",
+            ),
+            (
+                "batocera",
+                Media::BoxBack,
+                "roms/SFC/images/Zelda (USA)-boxback.png",
+            ),
+            (
+                "batocera",
+                Media::Physical,
+                "roms/SFC/images/Zelda (USA)-cartridge.png",
+            ),
+            (
+                "batocera",
+                Media::Bezel,
+                "roms/SFC/images/Zelda (USA)-bezel.png",
+            ),
+        ] {
+            assert_eq!(
+                slot_path_in(id, media, "Hacks"),
+                Path::new("/sd").join(path),
+                "{id} {media:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn esde_has_no_marquee_slot_and_marquees_is_the_logo() {
+        for id in ["esde", "batocera"] {
+            let p = profile(id);
+            assert!(p.slot(Media::Marquee).is_none(), "{id}");
+            assert!(p.slot(Media::Logo).unwrap().template.contains("marquee"));
         }
     }
 
@@ -1067,7 +1175,7 @@ mod tests {
     fn esde_mirrors_subfolders_under_downloaded_media() {
         let p = profile("esde");
         assert!(p.mirror_subdirs);
-        assert_eq!(p.slots.len(), 5);
+        assert_eq!(p.slots.len(), 8);
         assert_eq!(
             cover_path("esde", "Hacks"),
             PathBuf::from("/sd/downloaded_media/snes/covers/Hacks/Zelda (USA).png")

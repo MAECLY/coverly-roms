@@ -888,6 +888,9 @@ fn run_test(
                 "quota: {} of {} requests today, {} threads\n",
                 q.requests_today, q.max_requests_per_day, q.max_threads
             ));
+            if let (Some(n), Some(max)) = (q.errors_today, q.max_errors_per_day) {
+                text.push_str(&format!("without an answer: {n} of {max} today\n"));
+            }
         }
         text
     };

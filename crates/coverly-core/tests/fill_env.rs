@@ -74,6 +74,11 @@ fn world() -> World {
             libretro: server.base(),
             libretro_raw: server.url("/raw"),
             database: server.base(),
+            gametdb: server.base(),
+            gametdb_art: server.base(),
+            wikidata: server.base(),
+            wikidata_sparql: server.base(),
+            x360db: server.base(),
             ..Endpoints::default()
         },
         http: PoliteHttp::new(UreqHttp::new(&cfg), &cfg),
@@ -759,6 +764,7 @@ fn saved_legacy_media_never_writes_new_slots() {
             template: "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png".into(),
             format: coverly_core::profiles::ImageFormat::Png,
             max_size: Media::Logo.default_box(),
+            bezel_ratio: None,
         },
     );
     let settings = coverly_core::settings::Settings::default();

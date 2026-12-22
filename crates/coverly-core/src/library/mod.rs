@@ -11,11 +11,13 @@
 //! most once a day (D3).
 
 pub mod achievements;
+pub mod art_origins;
 pub mod art_store;
 pub mod check;
 pub mod choices_sync;
 pub mod collections;
 pub mod export;
+pub mod ext_ids_of;
 pub mod import;
 pub mod integrity;
 pub mod job_disks;

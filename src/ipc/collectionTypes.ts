@@ -43,8 +43,19 @@ export type CollectionColor = (typeof COLLECTION_COLORS)[number];
 export const RULE_ART_VALUES = [
   'missing-any',
   'missing-cover',
+  'missing-cover-wide',
+  'missing-cover-square',
+  'missing-background',
+  'missing-logo',
+  'missing-icon',
   'missing-screenshot',
   'missing-title',
+  'missing-marquee',
+  'missing-box-back',
+  'missing-box-spine',
+  'missing-box-3d',
+  'missing-physical',
+  'missing-bezel',
   'complete',
 ] as const;
 export type RuleArtValue = (typeof RULE_ART_VALUES)[number];
@@ -293,6 +304,8 @@ export interface RuleSubject {
     cover_missing: boolean;
     screenshot_missing: boolean;
     title_missing: boolean;
+    /** The other types the layout stores and the game lacks. */
+    missing?: readonly string[];
   } | null;
   ext: string;
   favorite: boolean;

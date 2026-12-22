@@ -251,6 +251,7 @@ pub fn run() {
             ipc::open_config_folder,
             ipc::open_logs_folder,
             ipc::open_link,
+            ipc::open_art_origin,
             ipc::open_credit,
             ipc::catalog_status,
             ipc::catalog_update,

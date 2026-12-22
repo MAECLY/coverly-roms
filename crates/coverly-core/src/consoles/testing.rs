@@ -1440,6 +1440,42 @@ pub fn xbe(tid: u32, name: &str) -> Vec<u8> {
     h
 }
 
+/// An `XPR0` container with one texture of format `format`, `1 << log_w`
+/// by `1 << log_h` pixels, and `data` as its pixels.
+pub fn xpr0(format: u32, log_w: u32, log_h: u32, data: &[u8]) -> Vec<u8> {
+    let mut b = b"XPR0".to_vec();
+    b.extend(le32((0x20 + data.len()) as u32));
+    b.extend(le32(0x20));
+    b.extend([0u8; 12]);
+    b.extend(le32((format << 8) | (log_w << 20) | (log_h << 24)));
+    b.extend([0u8; 4]);
+    b.extend(data);
+    b
+}
+
+/// [`xbe`] with `sections` (name, bytes) after a 0x2000-byte header.
+pub fn xbe_with_sections(tid: u32, sections: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    const TABLE: usize = 0x800;
+    const NAMES: usize = 0x1800;
+    let mut h = xbe(tid, "Section Test");
+    h.resize(0x2000, 0);
+    h[0x108..0x10C].copy_from_slice(&le32(0x2000));
+    h[0x11C..0x120].copy_from_slice(&le32(sections.len() as u32));
+    h[0x120..0x124].copy_from_slice(&le32(XBE_BASE + TABLE as u32));
+    let mut name_at = NAMES;
+    for (i, (name, bytes)) in sections.iter().enumerate() {
+        let s = TABLE + i * 0x38;
+        let raw = h.len() as u32;
+        h[s + 0x0C..s + 0x10].copy_from_slice(&le32(raw));
+        h[s + 0x10..s + 0x14].copy_from_slice(&le32(bytes.len() as u32));
+        h[s + 0x14..s + 0x18].copy_from_slice(&le32(XBE_BASE + name_at as u32));
+        h[name_at..name_at + name.len()].copy_from_slice(name.as_bytes());
+        name_at += name.len() + 1;
+        h.extend(bytes);
+    }
+    h
+}
+
 /// The XBE `AllowedMedia` bits (xboxdevwiki «XBE»).
 pub const XBE_MEDIA_HARD_DISK: u32 = 0x0000_0001;
 pub const XBE_MEDIA_DVD_X2: u32 = 0x0000_0002;

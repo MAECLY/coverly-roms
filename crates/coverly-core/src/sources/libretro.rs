@@ -45,7 +45,7 @@ pub fn named_dir(media: Media) -> Option<&'static str> {
         Media::Screenshot => Some("Named_Snaps"),
         Media::Title => Some("Named_Titles"),
         Media::Logo => Some("Named_Logos"),
-        Media::CoverWide | Media::CoverSquare | Media::Background | Media::Icon => None,
+        _ => None,
     }
 }
 
@@ -599,7 +599,9 @@ mod tests {
                     file_name: stem,
                     rom_path: None,
                     ext_ids: &[],
+                    ids: None,
                     max_assets: 5,
+                    bezel: Default::default(),
                 })
                 .unwrap();
             let has = src.has_name(nds, Media::Cover, stem).unwrap();

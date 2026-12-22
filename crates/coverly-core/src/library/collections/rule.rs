@@ -5,6 +5,8 @@
 
 use serde_json::{Map, Value};
 
+use crate::profiles::Media;
+
 use super::model::name_norm;
 use super::CollectionError;
 
@@ -17,11 +19,22 @@ pub const MAX_VALUES: usize = 64;
 /// The longest value, in characters.
 pub const MAX_VALUE_CHARS: usize = 128;
 /// The art values a rule accepts (the `ArtFilter` values except `all`).
-pub const ART_VALUES: [&str; 5] = [
+pub const ART_VALUES: [&str; 16] = [
     "missing-any",
     "missing-cover",
+    "missing-cover-wide",
+    "missing-cover-square",
+    "missing-background",
+    "missing-logo",
+    "missing-icon",
     "missing-screenshot",
     "missing-title",
+    "missing-marquee",
+    "missing-box-back",
+    "missing-box-spine",
+    "missing-box-3d",
+    "missing-physical",
+    "missing-bezel",
     "complete",
 ];
 
@@ -171,14 +184,18 @@ pub struct Rule {
 }
 
 /// What the library knows of a game's art (the scan's states).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct ArtFacts {
     pub cover_missing: bool,
     pub screenshot_missing: bool,
     pub title_missing: bool,
+    /// The other types the layout stores and the game lacks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<Media>,
 }
 
 impl ArtFacts {
+    /// One of the three every view knows is missing.
     fn missing_any(&self) -> bool {
         self.cover_missing || self.screenshot_missing || self.title_missing
     }
@@ -190,7 +207,9 @@ impl ArtFacts {
             "missing-screenshot" => self.screenshot_missing,
             "missing-title" => self.title_missing,
             "complete" => !self.missing_any(),
-            _ => false,
+            other => other
+                .strip_prefix("missing-")
+                .is_some_and(|m| self.missing.iter().any(|x| x.key() == m)),
         }
     }
 }
@@ -547,7 +566,7 @@ fn clause_eval(c: &Clause, s: &Subject) -> Option<bool> {
     let positive = match (&c.values, c.field) {
         (ClauseValues::Flag(b), _) => return Some(s.favorite == *b),
         (ClauseValues::Ids(ids), RuleField::Art) => {
-            let art = s.art?;
+            let art = s.art.as_ref()?;
             ids.iter().any(|v| art.has(v))
         }
         (ClauseValues::Ids(ids), field) => {

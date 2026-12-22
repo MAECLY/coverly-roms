@@ -7,7 +7,18 @@
     "region": "US",
     "iconUrl": "https://img-eshop.cdn.nintendo.net/i/0000000000000000000000000000000000000000000000000000000000000001.jpg",
     "description": "Never stored.",
-    "screenshots": ["https://img-eshop.cdn.nintendo.net/i/shot.jpg"],
+    "bannerUrl": "https://img-eshop.cdn.nintendo.net/i/banner.jpg",
+    "screenshots": [
+      "https://img-eshop.cdn.nintendo.net/i/shot1.jpg",
+      "https://example.com/other-host.jpg",
+      7,
+      "https://img-eshop.cdn.nintendo.net/i/shot2.jpg",
+      "https://img-eshop.cdn.nintendo.net/i/shot3.jpg",
+      "https://img-eshop.cdn.nintendo.net/i/shot4.jpg",
+      "https://img-eshop.cdn.nintendo.net/i/shot5.jpg",
+      "https://img-eshop.cdn.nintendo.net/i/shot6.jpg",
+      "https://img-eshop.cdn.nintendo.net/i/shot7.jpg"
+    ],
     "languages": ["en"],
     "key": null
   },
@@ -38,6 +49,8 @@
     "releaseDate": 20211399,
     "region": "EU",
     "iconUrl": "https://example.com/not-the-eshop.jpg",
+    "bannerUrl": "https://img-eshop.cdn.nintendo.net.evil/i/b.jpg",
+    "screenshots": "not a list",
     "rightsId": "0100000000CC00000000000000000000",
     "description": "Synthetic description, never stored.",
     "rating": 12,
@@ -51,6 +64,8 @@
     "releaseDate": 20190101,
     "region": null,
     "iconUrl": null,
+    "bannerUrl": null,
+    "screenshots": null,
     "nsuId": 70010000000007,
     "ids": ["0100000000DD0000"],
     "key": null

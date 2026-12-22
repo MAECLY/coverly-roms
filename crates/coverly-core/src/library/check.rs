@@ -828,6 +828,44 @@ pub fn ra_pass(
     Ok(hashed)
 }
 
+/// The post-scan ids pass (block 3.1, tanda 2 §5.1): reads the serial and
+/// title id of the games of location `root_id` whose system has a header
+/// reader, in path order, into the memo the next identification uses.
+/// Makes no request; a file that cannot be read is skipped. Stops as soon
+/// as `stop` says so, and the next pass goes on from the memo. How many
+/// games were looked at.
+pub fn ids_pass(
+    db: &LibraryDb,
+    cache: &Cache,
+    systems: &crate::systems::SystemDb,
+    resolver: &dyn VolumeResolver,
+    root_id: &str,
+    stop: &dyn Fn() -> bool,
+) -> Result<usize, LibraryDbError> {
+    let roots = online_roots(db, resolver)?;
+    let Some((root_path, _)) = roots.get(root_id) else {
+        return Ok(0);
+    };
+    let mut seen = 0;
+    for game in games_in(db, &CheckScope::Location(root_id.to_string()))? {
+        if stop() {
+            break;
+        }
+        let Some(system) = systems.get(&game.system_id) else {
+            continue;
+        };
+        if !crate::identify::title_ids::has_reader(system) {
+            continue;
+        }
+        let Some(path) = under(root_path, &game.rel_path) else {
+            continue;
+        };
+        crate::identify::title_ids::read_title_ids(&path, system, cache);
+        seen += 1;
+    }
+    Ok(seen)
+}
+
 /// What [`ra_sync`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RaSyncReport {

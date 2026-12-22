@@ -9,12 +9,14 @@ use coverly_core::net::testing::{png_bytes, MockResponse, MockServer};
 use coverly_core::net::{NetConfig, NetError, PoliteHttp, UreqHttp};
 use coverly_core::organize::evidence::OnlineLookup;
 use coverly_core::organize::online::ScreenScraperLookup;
-use coverly_core::profiles::Media;
+use coverly_core::profiles::{BezelRatio, ImageFormat, Media};
 use coverly_core::sources::screenscraper::{
-    check_account, media_type, media_types, AccountCheck, ScreenScraperSource, SsConfig,
-    QUERY_VALUE, SOFTNAME,
+    check_account, media_type, media_types, romtype_of, AccountCheck, ScreenScraperSource,
+    SsConfig, QUERY_VALUE, SOFTNAME,
 };
-use coverly_core::sources::{ArtQuery, ArtSource, KeyCheck, MatchKind, SourceError};
+use coverly_core::sources::{
+    ArtQuery, ArtSource, ExtId, ExtIdKind, FetchHint, KeyCheck, MatchKind, SourceError,
+};
 use coverly_core::systems::SystemDb;
 use percent_encoding::utf8_percent_encode;
 
@@ -112,7 +114,9 @@ fn run(
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     })
 }
 
@@ -202,10 +206,6 @@ fn without_hashes_it_searches_by_title() {
     assert_eq!(c[0].kind, MatchKind::TitleExact);
 }
 
-fn jeu_infos_path_for(file: &str) -> String {
-    jeu_infos_path().replace(&enc("Golden Sun (USA, Europe).gba"), &enc(file))
-}
-
 #[test]
 fn requests_are_spaced_by_the_min_interval() {
     let mut w = w();
@@ -213,13 +213,18 @@ fn requests_are_spaced_by_the_min_interval() {
     let src = ScreenScraperSource::new(&w.http, &w.cache, dev(), Some(user()), w.cfg.clone());
     let db = SystemDb::builtin();
     let rom = parse_name("x", false);
-    let h = hashes();
     let started = Instant::now();
-    for file in ["a.gba", "b.gba", "c.gba"] {
-        w.server.serve_json(
-            &jeu_infos_path_for(file),
-            &fixture("jeu_infos_golden_sun.json"),
-        );
+    w.server.mock_prefix(
+        "/ss/jeuInfos.php",
+        MockResponse::ok(fixture("jeu_infos_golden_sun.json")),
+    );
+    // Three games: the same one twice would be remembered.
+    for (n, file) in ["a.gba", "b.gba", "c.gba"].into_iter().enumerate() {
+        let HashOutcome::Content(mut h) = hashes() else {
+            unreachable!()
+        };
+        h.full.sha1.replace_range(..1, &n.to_string());
+        let h = HashOutcome::Content(h);
         src.candidates(&ArtQuery {
             system: db.get("gba").unwrap(),
             media: Media::Cover,
@@ -235,7 +240,9 @@ fn requests_are_spaced_by_the_min_interval() {
             file_name: file,
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
+            bezel: Default::default(),
         })
         .unwrap();
     }
@@ -276,7 +283,9 @@ fn maxthreads_from_ssuser_set_the_thread_count() {
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     })
     .unwrap();
     assert_eq!(src.threads(), 3);
@@ -325,7 +334,9 @@ fn a_reached_quota_skips_screenscraper_for_the_run() {
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     };
     src.candidates(&q).unwrap();
     // A cached game needs no request; a title search does, and is refused.
@@ -413,7 +424,9 @@ fn a_system_without_a_screenscraper_id_is_unavailable() {
             file_name: "x.p8",
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
+            bezel: Default::default(),
         })
         .unwrap_err();
     assert!(matches!(e, SourceError::SystemUnavailable { .. }));
@@ -460,6 +473,7 @@ fn the_account_check_reads_the_quota_from_ssuser() {
                 requests_today: 1234,
                 max_requests_per_day: 20000,
                 max_threads: 1,
+                ..SsQuota::default()
             }),
         }
     );
@@ -545,7 +559,9 @@ fn odd_run(w: &W) -> SourceError {
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     })
     .unwrap_err()
 }
@@ -630,7 +646,9 @@ fn the_last_quota_is_what_the_latest_answer_said() {
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     })
     .unwrap();
     assert_eq!(
@@ -639,6 +657,7 @@ fn the_last_quota_is_what_the_latest_answer_said() {
             requests_today: 10,
             max_requests_per_day: 20000,
             max_threads: 3,
+            ..SsQuota::default()
         })
     );
 }
@@ -695,7 +714,9 @@ fn the_lookup_asks_at_most_three_systems_and_never_when_quota_is_gone() {
         .collect();
     // Unknown systems and systems without a ScreenScraper id are skipped;
     // only the first three with one are asked (gba is fourth: never).
-    assert!(lookup.lookup(&systems, inner, "abcd1234", 16).is_empty());
+    assert!(lookup
+        .lookup(&systems, inner, "abcd1234", 16, None)
+        .is_empty());
     let paths: Vec<String> = w1.server.requests().into_iter().map(|r| r.path).collect();
     assert_eq!(
         paths,
@@ -711,12 +732,13 @@ fn the_lookup_asks_at_most_three_systems_and_never_when_quota_is_gone() {
         inner,
         "abcd1234",
         16,
+        None,
     );
     assert_eq!(found, vec![("gba".to_string(), "Golden Sun".to_string())]);
     assert_eq!(w1.server.hits(&zip_entry_path(12, inner)), 1);
     assert_eq!(w1.server.requests().len(), 4);
     // No candidate systems: nothing to bound the question, nothing asked.
-    assert!(lookup.lookup(&[], inner, "abcd1234", 16).is_empty());
+    assert!(lookup.lookup(&[], inner, "abcd1234", 16, None).is_empty());
     assert_eq!(w1.server.requests().len(), 4);
 
     // A used-up quota: the first answer stops the source, the rest of the
@@ -727,12 +749,261 @@ fn the_lookup_asks_at_most_three_systems_and_never_when_quota_is_gone() {
     let src = ScreenScraperSource::new(&w.http, &w.cache, dev(), Some(user()), w.cfg.clone());
     let lookup = ScreenScraperLookup::new(&src, &db);
     let gb_gbc = ["gb".to_string(), "gbc".to_string()];
-    assert!(lookup.lookup(&gb_gbc, inner, "abcd1234", 16).is_empty());
-    assert_eq!(w.server.requests().len(), 1);
     assert!(lookup
-        .lookup(&gb_gbc, "other.gb", "1234abcd", 16)
+        .lookup(&gb_gbc, inner, "abcd1234", 16, None)
         .is_empty());
     assert_eq!(w.server.requests().len(), 1);
+    assert!(lookup
+        .lookup(&gb_gbc, "other.gb", "1234abcd", 16, None)
+        .is_empty());
+    assert_eq!(w.server.requests().len(), 1);
+}
+
+#[test]
+fn organize_sends_md5_and_sha1() {
+    let w = w();
+    let db = SystemDb::builtin();
+    w.server
+        .serve_json(&jeu_infos_path(), &fixture("jeu_infos_golden_sun.json"));
+    let src = ScreenScraperSource::new(&w.http, &w.cache, dev(), Some(user()), w.cfg.clone());
+    let HashOutcome::Content(h) = hashes() else {
+        unreachable!()
+    };
+    let found = ScreenScraperLookup::new(&src, &db).lookup(
+        &["gba".to_string()],
+        "Golden Sun (USA, Europe).gba",
+        "abcd1234",
+        16,
+        Some(&h),
+    );
+    assert_eq!(found, [("gba".to_string(), "Golden Sun".to_string())]);
+    assert_eq!(w.server.requests()[0].path, jeu_infos_path());
+}
+
+/// A cover question for a PS2 disc whose header gave `serial`.
+fn run_ps2(
+    w: &W,
+    serial: Option<&str>,
+    gameid: Option<&str>,
+) -> Result<Vec<coverly_core::sources::Candidate>, SourceError> {
+    let db = SystemDb::builtin();
+    let src = ScreenScraperSource::new(&w.http, &w.cache, dev(), Some(user()), w.cfg.clone());
+    let rom = parse_name("Game (USA)", false);
+    let ids = coverly_core::identify::title_ids::TitleIds {
+        serials: serial.into_iter().map(String::from).collect(),
+        ..Default::default()
+    };
+    let ext: Vec<ExtId> = gameid
+        .into_iter()
+        .map(|v| ExtId {
+            kind: ExtIdKind::Screenscraper,
+            value: v.into(),
+        })
+        .collect();
+    src.candidates(&ArtQuery {
+        system: db.get("ps2").unwrap(),
+        media: Media::Cover,
+        canonical: None,
+        rom: &rom,
+        stem: "Game (USA)",
+        by_name: false,
+        fuzzy: false,
+        min_score: 65,
+        max_candidates: 5,
+        hash: None,
+        size: 16,
+        file_name: "Game (USA).iso",
+        rom_path: None,
+        ext_ids: &ext,
+        ids: Some(&ids),
+        max_assets: 5,
+        bezel: Default::default(),
+    })
+}
+
+fn ps2_answer(system: &str) -> MockResponse {
+    MockResponse::ok(golden_sun_with(|j| {
+        j["systeme"]["id"] = system.into();
+    }))
+}
+
+#[test]
+fn known_gameid_is_asked_first() {
+    let w = w();
+    w.server.mock_prefix("/ss/jeuInfos.php", ps2_answer("58"));
+    assert!(!run_ps2(&w, Some("SLUS-20002"), Some("3"))
+        .unwrap()
+        .is_empty());
+    let reqs = w.server.requests();
+    assert_eq!(reqs.len(), 1);
+    assert!(reqs[0].path.ends_with("&systemeid=58&gameid=3"));
+}
+
+#[test]
+fn serial_is_asked_without_a_hash_and_its_game_id_is_remembered() {
+    let w = w();
+    w.server.mock_prefix("/ss/jeuInfos.php", ps2_answer("58"));
+    let found = run_ps2(&w, Some("SLUS-20002"), None).unwrap();
+    assert!(found
+        .iter()
+        .all(|c| c.kind == MatchKind::Canonical && c.score == 100));
+    assert!(!found.is_empty());
+    let first = w.server.requests()[0].path.clone();
+    assert!(
+        first.contains("&romtype=iso&") && first.contains("&serialnum=SLUS-20002"),
+        "{first}"
+    );
+    assert!(!first.contains("crc="));
+    // Another image of the same game asks nothing; once that answer is
+    // gone, the game itself is asked for.
+    run_ps2(&w, Some("SLUS-20002"), None).unwrap();
+    assert_eq!(w.server.requests().len(), 1);
+    w.cache.purge_kv("ss-game-3", None).unwrap();
+    run_ps2(&w, Some("SLUS-20002"), None).unwrap();
+    let reqs = w.server.requests();
+    assert_eq!(reqs.len(), 2);
+    assert!(reqs[1].path.ends_with("&gameid=3"), "{}", reqs[1].path);
+}
+
+#[test]
+fn serial_answer_of_another_system_is_refused() {
+    let w = w();
+    w.server.mock_prefix("/ss/jeuInfos.php", ps2_answer("12"));
+    assert!(run_ps2(&w, Some("SLUS-20002"), None).unwrap().is_empty());
+    // An odd serial is never sent.
+    let before = w.server.requests().len();
+    assert!(run_ps2(&w, Some("A&b=1"), None).unwrap().is_empty());
+    assert_eq!(w.server.requests().len(), before);
+}
+
+#[test]
+fn romtype_by_container() {
+    for (name, dir, want) in [
+        ("a.iso", false, "iso"),
+        ("a.CHD", false, "iso"),
+        ("a.sfc", false, "rom"),
+        ("BLUS30443", true, "dossier"),
+        ("noext", false, "rom"),
+    ] {
+        assert_eq!(romtype_of(name, dir), want, "{name}");
+    }
+}
+
+fn with_errors(used: u64) -> String {
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fixture("jeu_infos_golden_sun.json")).unwrap();
+    v["response"]["ssuser"]["requestskotoday"] = used.to_string().into();
+    v["response"]["ssuser"]["maxrequestskoperday"] = "2000".into();
+    v.to_string()
+}
+
+fn title_search(src: &ScreenScraperSource) -> Result<usize, SourceError> {
+    let db = SystemDb::builtin();
+    let rom = parse_name("Metroid Fusion (USA)", false);
+    src.candidates(&ArtQuery {
+        system: db.get("gba").unwrap(),
+        media: Media::Cover,
+        canonical: None,
+        rom: &rom,
+        stem: "Metroid Fusion (USA)",
+        by_name: true,
+        fuzzy: false,
+        min_score: 65,
+        max_candidates: 5,
+        hash: None,
+        size: 16,
+        file_name: "Metroid Fusion (USA).gba",
+        rom_path: None,
+        ext_ids: &[],
+        ids: None,
+        max_assets: 5,
+        bezel: Default::default(),
+    })
+    .map(|c| c.len())
+}
+
+#[test]
+fn near_the_error_limit_only_exact_questions_are_sent() {
+    for (used, searches) in [(1_900, 1), (1_995, 0)] {
+        let w = w();
+        w.server
+            .mock_prefix("/ss/jeuInfos.php", MockResponse::ok(with_errors(used)));
+        let src = ScreenScraperSource::new(&w.http, &w.cache, dev(), Some(user()), w.cfg.clone());
+        src.identify_by_hash(12, "Golden Sun (USA, Europe).gba", &hashes())
+            .unwrap();
+        let q = src.last_quota().unwrap();
+        assert_eq!(
+            (q.errors_today, q.max_errors_per_day),
+            (Some(used), Some(2000))
+        );
+        match title_search(&src) {
+            Ok(n) => assert_eq!((n, searches), (0, 1)),
+            Err(e) => {
+                assert!(matches!(e, SourceError::NotAsked { .. }), "{e}");
+                assert_eq!(searches, 0);
+            }
+        }
+        assert_eq!(w.server.requests().len(), 1 + searches, "{used}");
+    }
+}
+
+#[test]
+fn error_quota_used_up_stops_the_run() {
+    let w = w();
+    w.server
+        .mock_prefix("/ss/jeuInfos.php", MockResponse::ok(with_errors(1_994)));
+    let src = ScreenScraperSource::new(&w.http, &w.cache, dev(), Some(user()), w.cfg.clone());
+    src.identify_by_hash(12, "Golden Sun (USA, Europe).gba", &hashes())
+        .unwrap();
+    // A 404 carries no numbers: they are counted here.
+    assert_eq!(title_search(&src).unwrap(), 0);
+    assert_eq!(src.last_quota().unwrap().errors_today, Some(1_995));
+
+    let w = w2(1_999);
+    let src = ScreenScraperSource::new(&w.http, &w.cache, dev(), Some(user()), w.cfg.clone());
+    src.identify_by_hash(12, "Golden Sun (USA, Europe).gba", &hashes())
+        .unwrap();
+    assert!(!src.is_exhausted());
+    let HashOutcome::Content(mut other) = hashes() else {
+        unreachable!()
+    };
+    other.full.sha1 = "f".repeat(40);
+    w.server
+        .mock_prefix("/ss/jeuInfos.php", MockResponse::status(404));
+    src.identify_by_hash(12, "x.gba", &HashOutcome::Content(other))
+        .unwrap();
+    assert!(src.is_exhausted());
+}
+
+/// A server whose answers say `used` questions had no answer today.
+fn w2(used: u64) -> W {
+    let w = w();
+    w.server
+        .mock_prefix("/ss/jeuInfos.php", MockResponse::ok(with_errors(used)));
+    w
+}
+
+#[test]
+fn a_429_is_retried_then_pauses() {
+    let busy = || MockResponse::status(429).header("Retry-After", "0");
+    let run = |answers: Vec<MockResponse>| {
+        let w = w();
+        let net = NetConfig {
+            retries: 3,
+            ..NetConfig::default()
+        };
+        let http = PoliteHttp::new(UreqHttp::new(&net), &net);
+        w.server.mock_seq(&jeu_infos_path(), answers);
+        let src = ScreenScraperSource::new(&http, &w.cache, dev(), Some(user()), w.cfg.clone());
+        let r = src.identify_by_hash(12, "Golden Sun (USA, Europe).gba", &hashes());
+        (r, w.server.requests().len())
+    };
+    let ok = MockResponse::ok(fixture("jeu_infos_golden_sun.json"));
+    let (found, asked) = run(vec![busy(), busy(), ok]);
+    assert_eq!((found.unwrap().as_deref(), asked), (Some("Golden Sun"), 3));
+    let (paused, asked) = run(vec![busy()]);
+    assert!(matches!(paused, Err(SourceError::Net(e)) if e.pauses()));
+    assert_eq!(asked, 4);
 }
 
 /// The Golden Sun answer with `jeu` edited by `edit`.
@@ -922,7 +1193,9 @@ fn a_typex_cover_is_the_flyer() {
             file_name: "Raiden IV (Type X)",
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
+            bezel: Default::default(),
         })
         .unwrap();
     assert_eq!(c.len(), 1, "{c:?}");
@@ -938,7 +1211,10 @@ fn a_typex_cover_is_the_flyer() {
 
 #[test]
 fn wheel_hd_then_wheel_then_fanart_and_steamgrid_map() {
-    assert_eq!(media_types(Media::Logo, false), ["wheel-hd", "wheel"]);
+    assert_eq!(
+        media_types(Media::Logo, false, BezelRatio::R16x9),
+        ["wheel-hd", "wheel"]
+    );
     assert_eq!(media_type(Media::Background, false), Some("fanart"));
     assert_eq!(media_type(Media::CoverWide, false), Some("steamgrid"));
     assert_eq!(media_type(Media::CoverSquare, false), None);
@@ -962,6 +1238,84 @@ fn wheel_hd_then_wheel_then_fanart_and_steamgrid_map() {
     let logos = run(&w2, Media::Logo, Some(&hashes())).unwrap();
     assert_eq!(logos.len(), 1);
     assert!(logos[0].url.contains("media=wheel") && !logos[0].url.contains("wheel-hd"));
+}
+
+/// The answer of `jeuInfos.php` listing only `types`.
+fn w_listing(types: &[&str]) -> W {
+    let w = w();
+    let body = golden_sun_with(|j| {
+        j["medias"] = types
+            .iter()
+            .map(|t| serde_json::json!({"type": t, "parent": "jeu", "region": "wor"}))
+            .collect();
+    });
+    w.server.serve_json(&jeu_infos_path(), &body);
+    w
+}
+
+#[test]
+fn box_support_and_bezel_types_map() {
+    let w = w_listing(&[
+        "box-2D-back",
+        "box-2D-side",
+        "support-texture",
+        "marquee",
+        "bezel-16-9",
+    ]);
+    for (media, want) in [
+        (Media::BoxBack, "box-2D-back"),
+        (Media::BoxSpine, "box-2D-side"),
+        (Media::Physical, "support-texture"),
+        (Media::Bezel, "bezel-16-9"),
+    ] {
+        let c = run(&w, media, Some(&hashes())).unwrap();
+        assert_eq!(c.len(), 1, "{media:?}");
+        assert!(c[0]
+            .url
+            .ends_with(&format!("&media={}", enc(&format!("{want}(wor)")))));
+    }
+    // Not listed: nothing is made up. A cabinet's marquee is not asked for
+    // on a console.
+    for media in [Media::Box3d, Media::Marquee] {
+        assert!(run(&w, media, Some(&hashes())).unwrap().is_empty());
+    }
+    let r = BezelRatio::R4x3;
+    assert_eq!(media_types(Media::Bezel, false, r), ["bezel-4-3"]);
+    assert_eq!(
+        media_types(Media::Marquee, true, r),
+        ["marquee", "screenmarquee"]
+    );
+}
+
+#[test]
+fn size_and_format_go_on_the_request_and_apart_in_the_store() {
+    let w = w_listing(&["box-2D"]);
+    let c = run(&w, Media::Cover, Some(&hashes())).unwrap().remove(0);
+    let src = ScreenScraperSource::new(&w.http, &w.cache, dev(), Some(user()), w.cfg.clone());
+    let at = |w, h, format| {
+        src.at_size(
+            &c,
+            &FetchHint {
+                max_size: (w, h),
+                format,
+            },
+        )
+        .unwrap()
+    };
+    let small = at(320, 240, ImageFormat::Png);
+    assert_ne!(small.url, c.url);
+    assert_ne!(small.url, at(640, 480, ImageFormat::Png).url);
+    assert_ne!(small.url, at(320, 240, ImageFormat::Jpg).url);
+    w.server
+        .mock_prefix("/ss/mediaJeu.php", MockResponse::ok(png_bytes(4, 4)));
+    src.fetch(&small).unwrap();
+    let sent = w.server.requests().pop().unwrap().path;
+    assert!(
+        sent.contains("&maxwidth=320&maxheight=240&outputformat=png&devid="),
+        "{sent}"
+    );
+    src.fetch(&c).unwrap();
+    assert!(!w.server.requests().pop().unwrap().path.contains("maxwidth"));
 }
 
 fn super_w_without_hd() -> W {

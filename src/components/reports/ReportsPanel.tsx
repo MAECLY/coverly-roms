@@ -19,11 +19,17 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
-import type { ExportFormat, LibraryView } from '@/ipc/types';
+import {
+  LEGACY_MEDIA,
+  type ExportFormat,
+  type LibraryView,
+  type Media,
+} from '@/ipc/types';
 import { auditSummary, type AuditRow } from '@/lib/audit';
 import { awayLocations, multiLocation } from '@/lib/locations';
 import { nameList } from '@/lib/storage';
 import { useJobStore } from '@/stores/jobStore';
+import { useSettingsStore } from '@/stores/settingsStore';
 
 /** What the audit file holds when the library has several locations
  * (storage spec S31). */
@@ -66,7 +72,10 @@ export function ReportsPanel({
   const n = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const job = useJobStore((s) => s.job);
   const exportReport = useJobStore((s) => s.exportReport);
-  const summary = useMemo(() => auditSummary(view), [view]);
+  const active = useSettingsStore(
+    (s) => s.settings?.art.media ?? (LEGACY_MEDIA as readonly Media[]),
+  );
+  const summary = useMemo(() => auditSummary(view, active), [view, active]);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<BackendError | null>(null);
   // Opened from the toolbar, not a DialogTrigger: remember the opener so

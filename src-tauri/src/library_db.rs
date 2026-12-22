@@ -1085,6 +1085,7 @@ impl AppState {
             Ok(outcome) => {
                 self.reconcile_after_sync(db, root, &outcome);
                 self.spawn_ra_pass(&root.id);
+                self.spawn_ids_pass(&root.id);
             }
             Err(e) => log::warn!("root {}: snapshot not saved: {e}", root.id),
         }

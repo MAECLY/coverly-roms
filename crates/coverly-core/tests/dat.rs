@@ -382,6 +382,51 @@ fn parses_serial_from_rom_line_and_game_block() {
     assert_eq!(games[1].roms[0].serial.as_deref(), Some("SLUS-01161"));
 }
 
+/// The DATs of Redump, No-Intro and TOSEC reach Coverly through
+/// libretro-database: identification by hash and by serial already covers
+/// them, so sources tanda 2 adds no source of its own.
+#[test]
+fn redump_and_no_intro_answer_by_hash_and_serial() {
+    let cache = Cache::in_memory().unwrap();
+    let redump = parse_clrmamepro(REDUMP_DAT).unwrap();
+    let ps1 = "metadat/redump/Sony - PlayStation.dat";
+    cache.replace_dat_games(ps1, &redump).unwrap();
+    let nointro = parse_clrmamepro(
+        r#"game (
+	name "Golden Sun (USA, Europe)"
+	rom ( name "Golden Sun (USA, Europe).gba" size 4 crc 606A5F35 serial "AGSE" )
+)
+"#,
+    )
+    .unwrap();
+    let gba = "metadat/no-intro/Nintendo - Game Boy Advance.dat";
+    cache.replace_dat_games(gba, &nointro).unwrap();
+    let by_crc = |dat: &str, crc: &str| {
+        let hits = cache.dat_by_crc(dat, crc).unwrap();
+        hits.first().map(|h| h.game.clone())
+    };
+    let by_serial = |dat: &str, serial: &str| {
+        let hits = cache.dat_by_serial(dat, serial).unwrap();
+        hits.first().map(|h| h.game.clone())
+    };
+    let crash = Some("Crash Bash (USA)".to_string());
+    assert_eq!(by_crc(ps1, "BBBBBBBB"), crash);
+    assert_eq!(by_serial(ps1, "SCUS-94570"), crash);
+    let sun = Some("Golden Sun (USA, Europe)".to_string());
+    assert_eq!(by_crc(gba, "606A5F35"), sun);
+    assert_eq!(by_serial(gba, "AGSE"), sun);
+}
+
+#[test]
+fn systems_without_no_intro_use_tosec() {
+    let db = SystemDb::builtin();
+    for id in ["amstradcpc", "pc88"] {
+        let dats = &db.get(id).unwrap_or_else(|| panic!("{id}")).dats;
+        assert!(dats[0].starts_with("metadat/tosec/"), "{id}: {dats:?}");
+        assert!(!dats.iter().any(|d| d.contains("no-intro")), "{id}");
+    }
+}
+
 #[test]
 fn parses_cloneof_and_region() {
     let dat = r#"game (

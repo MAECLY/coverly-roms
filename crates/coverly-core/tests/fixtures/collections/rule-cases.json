@@ -36,7 +36,8 @@
       "art": {
         "cover_missing": true,
         "screenshot_missing": false,
-        "title_missing": false
+        "title_missing": false,
+        "missing": ["background", "box-back"]
       },
       "ext": "sfc",
       "favorite": false,
@@ -421,6 +422,48 @@
         ]
       },
       "match": ["smw", "mzm"],
+      "unknown": ["ff7", "ctr"]
+    },
+    {
+      "name": "art_missing_background",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["missing-background"]
+          }
+        ]
+      },
+      "match": ["smw"],
+      "unknown": ["ff7", "ctr"]
+    },
+    {
+      "name": "art_missing_box_back",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["missing-box-back"]
+          }
+        ]
+      },
+      "match": ["smw"],
+      "unknown": ["ff7", "ctr"]
+    },
+    {
+      "name": "art_missing_a_type_nobody_lacks",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "art",
+            "in": ["missing-bezel"]
+          }
+        ]
+      },
+      "match": [],
       "unknown": ["ff7", "ctr"]
     },
     {

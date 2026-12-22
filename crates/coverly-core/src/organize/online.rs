@@ -1,10 +1,10 @@
 //! Optional online identification for organise (Task 24): ScreenScraper
-//! asked by CRC when the offline levels leave a file below Auto. Built by
+//! asked by its hashes when the offline levels leave a file below Auto. Built by
 //! the planner only when the source is available, enabled, the user
 //! account exists and the run is not offline.
 
 use super::evidence::OnlineLookup;
-use crate::identify::hash::HashOutcome;
+use crate::identify::hash::{HashOutcome, RomHashes};
 use crate::sources::screenscraper::ScreenScraperSource;
 use crate::systems::SystemDb;
 
@@ -35,12 +35,16 @@ impl OnlineLookup for ScreenScraperLookup<'_> {
         file_name: &str,
         crc32: &str,
         size: u64,
+        hashes: Option<&RomHashes>,
     ) -> Vec<(String, String)> {
-        let hash = HashOutcome::ZipEntry {
-            crc32: crc32.to_string(),
-            size,
-            inner_name: file_name.to_string(),
-            payload_sha1: None,
+        let hash = match hashes {
+            Some(h) => HashOutcome::Content(h.clone()),
+            None => HashOutcome::ZipEntry {
+                crc32: crc32.to_string(),
+                size,
+                inner_name: file_name.to_string(),
+                payload_sha1: None,
+            },
         };
         let asked = systems
             .iter()

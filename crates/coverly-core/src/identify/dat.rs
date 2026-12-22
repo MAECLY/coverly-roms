@@ -560,18 +560,56 @@ impl<'a> DatStore<'a> {
         dats: &[String],
         prefix: &str,
     ) -> Result<Option<String>, DatError> {
+        Ok(self.games_by_name_prefix(dats, prefix)?.into_iter().next())
+    }
+
+    /// Every game of the first DAT with a ROM named after `prefix`: the
+    /// add-ons of one game share theirs.
+    pub fn games_by_name_prefix(
+        &self,
+        dats: &[String],
+        prefix: &str,
+    ) -> Result<Vec<String>, DatError> {
         for dat in dats {
             if self.ensure(dat)? == DatStatus::Missing {
                 continue;
             }
-            if let Some(game) = dat_by_name_prefix(self.cache, dat, prefix)
-                .into_iter()
-                .next()
-            {
-                return Ok(Some(game));
+            let games = dat_by_name_prefix(self.cache, dat, prefix);
+            if !games.is_empty() {
+                return Ok(games);
             }
         }
-        Ok(None)
+        Ok(Vec::new())
+    }
+
+    /// The games of `system` with this serial, each name once: the first
+    /// DAT with hits answers, under the first of [`serial_keys`] it knows.
+    pub fn by_serial(
+        &self,
+        dats: &[String],
+        system: &str,
+        serial: &str,
+    ) -> Result<Vec<String>, DatError> {
+        let keys = serial_keys(system, serial);
+        for dat in dats {
+            if self.ensure(dat)? == DatStatus::Missing {
+                continue;
+            }
+            for key in &keys {
+                let mut games: Vec<String> = self
+                    .cache
+                    .dat_by_serial(dat, key)?
+                    .into_iter()
+                    .map(|r| r.game)
+                    .collect();
+                games.sort();
+                games.dedup();
+                if !games.is_empty() {
+                    return Ok(games);
+                }
+            }
+        }
+        Ok(Vec::new())
     }
 
     /// The DAT game (description) whose ROM set is `short_name`, ignoring case.

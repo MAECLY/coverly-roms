@@ -125,7 +125,8 @@ pub enum ProfileFolder {
 /// A kind of game art.
 ///
 /// The serde names are a wire contract (`cover`, `cover-wide`,
-/// `cover-square`, `background`, `logo`, `icon`, `screenshot`, `title`):
+/// `cover-square`, `background`, `logo`, `icon`, `screenshot`, `title`,
+/// `marquee`, `box-back`, `box-spine`, `box-3d`, `physical`, `bezel`):
 /// settings, the webview and the library store read them. Never rename.
 /// The declaration order is the display order and the `BTreeMap` order.
 #[derive(
@@ -150,11 +151,25 @@ pub enum Media {
     Screenshot,
     /// Title screen.
     Title,
+    /// The lit sign of an arcade cabinet (block 3.1, tanda 2). ES-DE's
+    /// `marquees` folder holds [`Media::Logo`], not this.
+    Marquee,
+    /// Back of the box.
+    BoxBack,
+    /// Spine of the box.
+    BoxSpine,
+    /// The box drawn in perspective.
+    #[serde(rename = "box-3d")]
+    Box3d,
+    /// The cartridge or disc itself.
+    Physical,
+    /// Frame around the picture of the game.
+    Bezel,
 }
 
 impl Media {
     /// Every media type, in display order.
-    pub const ALL: [Media; 8] = [
+    pub const ALL: [Media; 14] = [
         Media::Cover,
         Media::CoverWide,
         Media::CoverSquare,
@@ -163,6 +178,12 @@ impl Media {
         Media::Icon,
         Media::Screenshot,
         Media::Title,
+        Media::Marquee,
+        Media::BoxBack,
+        Media::BoxSpine,
+        Media::Box3d,
+        Media::Physical,
+        Media::Bezel,
     ];
 
     /// The three media every version before the art slots knew: the
@@ -180,6 +201,12 @@ impl Media {
             Media::Icon => "icon",
             Media::Screenshot => "screenshot",
             Media::Title => "title",
+            Media::Marquee => "marquee",
+            Media::BoxBack => "box-back",
+            Media::BoxSpine => "box-spine",
+            Media::Box3d => "box-3d",
+            Media::Physical => "physical",
+            Media::Bezel => "bezel",
         }
     }
 
@@ -197,6 +224,10 @@ impl Media {
             Media::Background => Some((1920, 1080)),
             Media::Logo => Some((800, 400)),
             Media::Icon => Some((256, 256)),
+            Media::Marquee => Some((1280, 400)),
+            Media::BoxBack | Media::Box3d | Media::Physical => Some((1024, 1024)),
+            Media::BoxSpine => Some((256, 1024)),
+            Media::Bezel => Some((1920, 1080)),
             Media::Cover | Media::Screenshot | Media::Title => None,
         }
     }
@@ -209,14 +240,24 @@ impl Media {
             Media::Background => Some(SgdbFamily::Heroes),
             Media::Logo => Some(SgdbFamily::Logos),
             Media::Icon => Some(SgdbFamily::Icons),
-            Media::Screenshot | Media::Title => None,
+            Media::Screenshot
+            | Media::Title
+            | Media::Marquee
+            | Media::BoxBack
+            | Media::BoxSpine
+            | Media::Box3d
+            | Media::Physical
+            | Media::Bezel => None,
         }
     }
 
     /// Always written as PNG whatever the output format: it carries
     /// transparency.
     pub fn needs_alpha(self) -> bool {
-        matches!(self, Media::Logo | Media::Icon)
+        matches!(
+            self,
+            Media::Logo | Media::Icon | Media::Box3d | Media::Physical | Media::Bezel
+        )
     }
 }
 
@@ -230,6 +271,16 @@ pub enum ImageFormat {
     Jpg,
 }
 
+/// Shape of the bezels a layout wants: which screen they frame.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum BezelRatio {
+    #[serde(rename = "4:3")]
+    R4x3,
+    #[default]
+    #[serde(rename = "16:9")]
+    R16x9,
+}
+
 /// Where and how a profile stores one media type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MediaSlot {
@@ -240,6 +291,9 @@ pub struct MediaSlot {
     pub format: ImageFormat,
     /// Largest size the frontend displays well, as `(width, height)`.
     pub max_size: Option<(u32, u32)>,
+    /// Shape of the bezel to look for ([`Media::Bezel`] only); `None` =
+    /// 16:9.
+    pub bezel_ratio: Option<BezelRatio>,
 }
 
 /// A layout definition.
@@ -380,6 +434,12 @@ mod tests {
             (Media::Icon, "icon"),
             (Media::Screenshot, "screenshot"),
             (Media::Title, "title"),
+            (Media::Marquee, "marquee"),
+            (Media::BoxBack, "box-back"),
+            (Media::BoxSpine, "box-spine"),
+            (Media::Box3d, "box-3d"),
+            (Media::Physical, "physical"),
+            (Media::Bezel, "bezel"),
         ];
         for (m, n) in names {
             assert_eq!(serde_json::to_value(m).unwrap(), n);
@@ -403,6 +463,12 @@ mod tests {
                 Media::Icon,
                 Media::Screenshot,
                 Media::Title,
+                Media::Marquee,
+                Media::BoxBack,
+                Media::BoxSpine,
+                Media::Box3d,
+                Media::Physical,
+                Media::Bezel,
             ]
         );
         assert_eq!(
@@ -421,11 +487,24 @@ mod tests {
         assert_eq!(Media::Background.default_box(), Some((1920, 1080)));
         assert_eq!(Media::Logo.default_box(), Some((800, 400)));
         assert_eq!(Media::Icon.default_box(), Some((256, 256)));
+        // Block 3.1, tanda 2 §4.6.
+        assert_eq!(Media::Marquee.default_box(), Some((1280, 400)));
+        assert_eq!(Media::BoxBack.default_box(), Some((1024, 1024)));
+        assert_eq!(Media::BoxSpine.default_box(), Some((256, 1024)));
+        assert_eq!(Media::Box3d.default_box(), Some((1024, 1024)));
+        assert_eq!(Media::Physical.default_box(), Some((1024, 1024)));
+        assert_eq!(Media::Bezel.default_box(), Some((1920, 1080)));
         for m in Media::LEGACY {
             assert_eq!(m.default_box(), None);
         }
         for m in Media::ALL {
-            assert_eq!(m.needs_alpha(), matches!(m, Media::Logo | Media::Icon));
+            assert_eq!(
+                m.needs_alpha(),
+                matches!(
+                    m,
+                    Media::Logo | Media::Icon | Media::Box3d | Media::Physical | Media::Bezel
+                )
+            );
         }
     }
 }

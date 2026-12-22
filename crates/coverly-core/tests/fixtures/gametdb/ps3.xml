@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-made for the tests. -->
+<datafile>
+  <PS3TDB version="20261101000000" games="1"/>
+  <game name="Test Orbit (USA)">
+    <id>BLUS99901</id>
+    <region>NTSC-U</region>
+    <languages>EN</languages>
+    <locale lang="EN"><title>Test Orbit</title></locale>
+    <developer>Sample Works</developer>
+    <date year="2011" month="2" day="8"/>
+    <rating type="ESRB" value="T"/>
+    <input players="1"/>
+  </game>
+</datafile>

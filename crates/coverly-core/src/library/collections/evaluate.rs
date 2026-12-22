@@ -248,7 +248,6 @@ pub fn disk_art(
     systems: &SystemDb,
 ) -> Result<HashMap<String, ArtFacts>, CollectionError> {
     let mut out = HashMap::new();
-    let media = [Media::Cover, Media::Screenshot, Media::Title];
     for root in roots.iter().filter(|r| r.state == RootState::Online) {
         let Some(path) = root.path.as_deref() else {
             continue;
@@ -257,6 +256,10 @@ pub fn disk_art(
         let mut flat = layout.clone();
         flat.roms_root = String::new();
         let fitted = fit_to_root(&flat, path, systems);
+        let media: Vec<Media> = Media::ALL
+            .into_iter()
+            .filter(|m| fitted.slot(*m).is_some())
+            .collect();
         let scan = scan_library(path, &fitted, systems, &ScanOptions::default());
         for system in resolve_art(&scan, &fitted, systems, &media) {
             for rom in system.roms {
@@ -271,6 +274,11 @@ pub fn disk_art(
                         cover_missing: missing(Media::Cover),
                         screenshot_missing: missing(Media::Screenshot),
                         title_missing: missing(Media::Title),
+                        missing: media
+                            .iter()
+                            .copied()
+                            .filter(|m| !m.is_legacy() && missing(*m))
+                            .collect(),
                     },
                 );
             }
@@ -314,7 +322,7 @@ pub fn evaluate_all(
     } else {
         HashMap::new()
     };
-    let lookup = |g: &str| art.get(g).copied();
+    let lookup = |g: &str| art.get(g).cloned();
     let ctx = EvalCtx {
         roots,
         facts: &facts,

@@ -66,6 +66,7 @@ pub const KNOWN_TABLES: &[&str] = &[
     "art_assets",
     "art_assets_one_chosen",
     "art_assets_game",
+    "art_origins",
     "save_files",
     "imports",
     "game_fields",

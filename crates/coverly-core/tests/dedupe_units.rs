@@ -755,6 +755,7 @@ fn pile_units_come_from_organise_facts() {
             folder_game: None,
         },
         raw_crcs: Vec::new(),
+        hashes: None,
         hashed: false,
     };
     let items = vec![

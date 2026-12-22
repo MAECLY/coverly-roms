@@ -69,7 +69,9 @@ fn real_m6_steamgriddb_key_finds_voted_covers() {
                 file_name: title,
                 rom_path: None,
                 ext_ids: &[],
+                ids: None,
                 max_assets: 5,
+                bezel: Default::default(),
             })
             .unwrap();
         eprintln!(
@@ -123,7 +125,9 @@ fn real_m6_screenscraper_dev_credentials_find_box_art() {
             file_name: "Sonic The Hedgehog (USA, Europe).md",
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
+            bezel: Default::default(),
         })
         .unwrap();
     eprintln!("{} covers; threads {}", c.len(), src.threads());
@@ -176,7 +180,9 @@ fn every_family_has_variants() {
                     file_name: title,
                     rom_path: None,
                     ext_ids: &[],
+                    ids: None,
                     max_assets: 50,
+                    bezel: Default::default(),
                 })
                 .unwrap();
             let styles: std::collections::BTreeSet<&str> =

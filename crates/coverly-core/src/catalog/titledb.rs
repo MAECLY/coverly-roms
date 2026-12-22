@@ -1,9 +1,9 @@
 //! Streaming reducer of a `blawar/titledb` region file (adjustments D5).
 //!
 //! The file is a top-level map `nsuId → entry`. Per entry only `id`,
-//! `name`, `publisher`, `releaseDate`, `region` and (with icons on) an
-//! eShop `iconUrl` are kept; every other field (`rightsId`, `description`,
-//! `screenshots`, ratings…) is skipped as [`IgnoredAny`] and never held.
+//! `name`, `publisher`, `releaseDate`, `region` and (with icons on) the
+//! eShop addresses of its icon, banner and first screenshots are kept;
+//! every other field (`rightsId`, `description`, ratings…) is skipped as [`IgnoredAny`] and never held.
 //! `key` is only tested for null: a non-null `key` abandons the whole
 //! import (§13 Q11) without its content ever being kept. Errors carry only
 //! a byte offset and a field name, never catalogue text (D1).
@@ -21,6 +21,9 @@ use crate::net::hosts::ESHOP_ICONS;
 /// Longest name, publisher or region kept, in characters.
 pub(crate) const MAX_TEXT_CHARS: usize = 256;
 
+/// Screenshots kept of one title.
+pub(crate) const MAX_SCREENSHOTS: usize = 6;
+
 /// One kept entry of a region file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TitleRow {
@@ -30,6 +33,8 @@ pub(crate) struct TitleRow {
     pub release: Option<String>,
     pub region: Option<String>,
     pub icon_url: Option<String>,
+    pub banner_url: Option<String>,
+    pub screenshots: Vec<String>,
 }
 
 /// Reduces a region file read from `reader`, handing each kept row to
@@ -108,6 +113,8 @@ impl<'de> Visitor<'de> for EntrySeed<'_, '_> {
         let mut release = None;
         let mut region = None;
         let mut icon = None;
+        let mut banner = None;
+        let mut shots = Vec::new();
         while let Some(field) = map.next_key::<Field>()? {
             self.ctl.field.set(field.name());
             match field {
@@ -117,12 +124,16 @@ impl<'de> Visitor<'de> for EntrySeed<'_, '_> {
                 Field::ReleaseDate => release = map.next_value::<Lenient>()?.into_uint(),
                 Field::Region => region = map.next_value::<Lenient>()?.into_str(),
                 Field::IconUrl if self.keep_icons => icon = map.next_value::<Lenient>()?.into_str(),
+                Field::BannerUrl if self.keep_icons => {
+                    banner = map.next_value::<Lenient>()?.into_str();
+                }
+                Field::Screenshots if self.keep_icons => shots = map.next_value::<Shots>()?.0,
                 Field::Key => {
                     if map.next_value::<Nullness>()? == Nullness::NotNull {
                         return Err(self.ctl.stop(Stop::Rejected));
                     }
                 }
-                Field::IconUrl | Field::Other => {
+                Field::IconUrl | Field::BannerUrl | Field::Screenshots | Field::Other => {
                     map.next_value::<IgnoredAny>()?;
                 }
             }
@@ -141,6 +152,8 @@ impl<'de> Visitor<'de> for EntrySeed<'_, '_> {
             release: release.and_then(iso_date),
             region: region.as_deref().and_then(clean_text),
             icon_url: icon.filter(|u| is_eshop_icon(u)),
+            banner_url: banner.filter(|u| is_eshop_icon(u)),
+            screenshots: shots,
         }))
     }
 
@@ -181,6 +194,8 @@ enum Field {
     ReleaseDate,
     Region,
     IconUrl,
+    BannerUrl,
+    Screenshots,
     Key,
     Other,
 }
@@ -194,6 +209,8 @@ impl Field {
             Field::ReleaseDate => "releaseDate",
             Field::Region => "region",
             Field::IconUrl => "iconUrl",
+            Field::BannerUrl => "bannerUrl",
+            Field::Screenshots => "screenshots",
             Field::Key => "key",
             Field::Other => return None,
         })
@@ -216,12 +233,62 @@ impl<'de> Deserialize<'de> for Field {
                     "releaseDate" => Field::ReleaseDate,
                     "region" => Field::Region,
                     "iconUrl" => Field::IconUrl,
+                    "bannerUrl" => Field::BannerUrl,
+                    "screenshots" => Field::Screenshots,
                     "key" => Field::Key,
                     _ => Field::Other,
                 })
             }
         }
         d.deserialize_identifier(V)
+    }
+}
+
+/// The first [`MAX_SCREENSHOTS`] eShop addresses of a list; the rest is
+/// drained. A value that is not a list gives none.
+struct Shots(Vec<String>);
+
+impl<'de> Deserialize<'de> for Shots {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Shots;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a list of addresses")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Shots, A::Error> {
+                let mut out: Vec<String> = Vec::new();
+                while let Some(v) = seq.next_element::<Lenient>()? {
+                    if out.len() < MAX_SCREENSHOTS {
+                        out.extend(v.into_str().filter(|u| is_eshop_icon(u)));
+                    }
+                }
+                Ok(Shots(out))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Shots, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Shots(Vec::new()))
+            }
+            fn visit_unit<E>(self) -> Result<Shots, E> {
+                Ok(Shots(Vec::new()))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Shots, E> {
+                Ok(Shots(Vec::new()))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Shots, E> {
+                Ok(Shots(Vec::new()))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Shots, E> {
+                Ok(Shots(Vec::new()))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Shots, E> {
+                Ok(Shots(Vec::new()))
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Shots, E> {
+                Ok(Shots(Vec::new()))
+            }
+        }
+        d.deserialize_any(V)
     }
 }
 

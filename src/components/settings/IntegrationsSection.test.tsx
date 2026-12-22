@@ -95,7 +95,10 @@ describe('integrations tab', () => {
     ).toEqual([
       'SteamGridDB',
       'ScreenScraper',
+      'GameTDB',
       'IGDB',
+      'Wikidata',
+      'x360db',
       'RetroAchievements',
       'Switch catalogue',
       'Coverly updates',
@@ -133,6 +136,19 @@ describe('integrations tab', () => {
     expect(legacy).not.toHaveBeenCalled();
   });
 
+  it('says why each planned service is not here', async () => {
+    await open();
+    const list = document.getElementById('integrations-planned')!;
+    const items = within(list).getAllByRole('listitem');
+    const text = (name: string) =>
+      items.find((i) => i.textContent.includes(name));
+    expect(text('Microsoft Store')).toHaveTextContent(
+      'Its terms do not allow copying its catalogue',
+    );
+    expect(text('TheGamesDB')).toHaveTextContent('Under review');
+    expect(text('RAWG')).toHaveTextContent('Under review');
+  });
+
   it('lists the planned services with what they will need, and only «See the plan»', async () => {
     await open();
     const list = document.getElementById('integrations-planned')!;
@@ -149,7 +165,7 @@ describe('integrations tab', () => {
     const uses = items.map((li) => li.querySelector('span span')?.textContent);
     expect(new Set(uses).size).toBe(PLANNED.length);
     expect(
-      items.find((li) => li.textContent?.startsWith('Wikidata')),
+      items.find((li) => li.textContent?.startsWith('Microsoft Store')),
     ).toHaveTextContent('no account');
     const section = list.closest('section')!;
     expect(section.querySelectorAll('input')).toHaveLength(0);

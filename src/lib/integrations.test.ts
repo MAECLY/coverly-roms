@@ -27,18 +27,15 @@ describe('integrations registry', () => {
       'updates',
       'igdb',
       'retroachievements',
+      'gametdb',
+      'wikidata',
+      'x360db',
     ]);
   });
 
   it('lists the planned services, none with fields or a test', () => {
     expect(PLANNED.map((e) => e.name)).toEqual(
-      expect.arrayContaining([
-        'TheGamesDB',
-        'RAWG',
-        'Microsoft Store',
-        'GameTDB',
-        'Wikidata',
-      ]),
+      expect.arrayContaining(['TheGamesDB', 'RAWG', 'Microsoft Store']),
     );
     for (const e of PLANNED) {
       expect(e.fields, e.id).toHaveLength(0);

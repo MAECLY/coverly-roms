@@ -160,6 +160,7 @@ time {
 .cover-grid,
 .entry-table,
 .mounts {
+  container: mounts / inline-size;
   height: 100%;
   overflow: auto;
   outline: none;
@@ -990,6 +991,20 @@ time {
   order: 3;
 }
 
+.mount-slot--extra {
+  order: 4;
+}
+
+.mount-slot--extra:not([data-media='background'], [data-media='cover-wide'])
+  .art-thumb:not(.art-placeholder) {
+  object-fit: contain;
+}
+
+.mount-slot--extra:is([data-media='background'], [data-media='cover-wide'])
+  .art-thumb:not(.art-placeholder) {
+  object-fit: cover;
+}
+
 .mount-slot .art-thumb {
   width: 100%;
   height: 100%;
@@ -1034,12 +1049,69 @@ time {
   flex: 1;
   flex-direction: column;
   gap: 0.25rem;
-  order: 4;
+  order: 5;
   min-width: 0;
   align-self: stretch;
   justify-content: center;
   padding: 0 0.5rem;
   border-radius: var(--cr-radius-sm);
+}
+
+.mount-row[data-wide] .mount-slot {
+  scroll-margin-inline: 1rem 14rem;
+}
+
+/* More slots than fit: the names stay in sight while the slots scroll. */
+.mount-row[data-wide] .mount-row__name {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  min-width: 13rem;
+  background: var(--cr-bg);
+}
+
+/* Little room (the game panel open in a small window): a narrower name, so
+   it never covers the slot the keyboard is on. */
+@container mounts (max-width: 40rem) {
+  .mount-row[data-wide] .mount-slot {
+    scroll-margin-inline: 1rem 8.5rem;
+  }
+
+  .mount-row[data-wide] .mount-row__name {
+    flex: 0 0 7.5rem;
+    min-width: 0;
+    margin-left: auto;
+  }
+
+  /* Icon and region fit; the rest is still read aloud. */
+  .mount-row[data-wide] .system-label {
+    flex: none;
+  }
+
+  .mount-row[data-wide] :is(.system-label__name, .mount-row__size) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .mount-row[data-wide] .mount-row__fact {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mount-row[data-wide] .mount-row__fact::before {
+    content: none;
+  }
+}
+
+.mount-row[data-wide]:hover .mount-row__name {
+  background: color-mix(in srgb, var(--cr-text) 4%, var(--cr-bg));
+}
+
+.mount-row[data-wide][data-selected='true'] .mount-row__name {
+  background: color-mix(in srgb, var(--cr-accent) 8%, var(--cr-bg));
 }
 
 .mount-row__title {
@@ -3846,6 +3918,20 @@ time {
   font-weight: 600;
 }
 
+/* Where the open slot's image came from. */
+.art-origin {
+  display: grid;
+  gap: 0.125rem;
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.art-origin p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .art-ws__confirm p {
   margin: 0;
   font-size: 0.8125rem;
@@ -4017,8 +4103,36 @@ time {
   --ar: 4 / 3;
 }
 
+/* The back is the cover's sheet seen from behind; a spine is a strip, a
+   box in perspective nearly square, a cartridge or disc square. */
+.art-ws__shape[data-shape='box-spine'] {
+  --ar: 1 / 3;
+}
+
+.art-ws__shape[data-shape='box-spine'] .art-placeholder {
+  padding: 0;
+}
+
+.art-ws__shape[data-shape='box-3d'] {
+  --ar: 5 / 6;
+}
+
+.art-ws__shape[data-shape='physical'] {
+  --ar: 1 / 1;
+}
+
+.art-ws__shape[data-shape='marquee'] {
+  --ar: 3 / 1;
+}
+
+.art-ws__shape[data-shape='bezel'] {
+  --ar: 16 / 9;
+}
+
 /* Wider than tall: fill the width and let the height follow. */
 .art-ws__shape:is(
+  [data-shape='marquee'],
+  [data-shape='bezel'],
   [data-shape='cover-wide'],
   [data-shape='background'],
   [data-shape='logo']
@@ -4038,6 +4152,13 @@ time {
   object-fit: cover;
 }
 
+.art-ws__shape:is(
+    [data-shape='box-3d'],
+    [data-shape='physical'],
+    [data-shape='marquee'],
+    [data-shape='bezel']
+  )
+  img.art-thumb,
 .art-ws__shape[data-shape='logo'] img.art-thumb,
 .art-ws__shape[data-shape='icon'] img.art-thumb {
   object-fit: contain;
@@ -4246,6 +4367,22 @@ time {
   --ar: 8 / 3;
 }
 
+.art-gal__pic[data-shape='box-3d'] {
+  --ar: 5 / 6;
+}
+
+.art-gal__pic[data-shape='physical'] {
+  --ar: 1 / 1;
+}
+
+.art-gal__pic[data-shape='marquee'] {
+  --ar: 3 / 1;
+}
+
+.art-gal__pic[data-shape='bezel'] {
+  --ar: 16 / 9;
+}
+
 .art-gal__pic[data-mount='dark'] {
   background: var(--cr-greyboard-dark-4);
 }
@@ -4265,7 +4402,16 @@ time {
   object-fit: cover;
 }
 
-.art-gal__pic:is([data-shape='logo'], [data-shape='icon']) .art-gal__img {
+.art-gal__pic:is(
+    [data-shape='logo'],
+    [data-shape='icon'],
+    [data-shape='box-spine'],
+    [data-shape='box-3d'],
+    [data-shape='physical'],
+    [data-shape='marquee'],
+    [data-shape='bezel']
+  )
+  .art-gal__img {
   padding: 0.375rem;
   object-fit: contain;
 }
@@ -6384,6 +6530,10 @@ time {
 
 .game-sheet__more[open] > summary {
   margin-bottom: 0.25rem;
+}
+
+.game-sheet__more--art {
+  margin-top: 0.5rem;
 }
 
 .game-sheet__add {

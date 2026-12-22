@@ -36,6 +36,9 @@ const ENTRY_LEN: usize = 32;
 pub const MAX_ENTRIES: u32 = 64;
 const ENTRY_PARAM_SFO: u32 = 0x1000;
 const ENTRY_ICON0: u32 = 0x1200;
+/// The two backgrounds: `pic1` is the plain one, `pic0` may carry text.
+const ENTRY_PIC1: u32 = 0x1006;
+const ENTRY_PIC0: u32 = 0x1220;
 const ENCRYPTED: u32 = 0x8000_0000;
 const CT_GD: u32 = 0x1A;
 const CT_AC: u32 = 0x1B;
@@ -116,12 +119,13 @@ pub fn cnt_pkg(b: &mut Budgeted) -> Option<ConsoleId> {
         .as_deref()
         .and_then(super::region_from_content_id);
     let len = b.len();
-    id.art.extend(
+    // Only an entry the package itself leaves readable.
+    let plain = |id: u32, max: u64| {
         entries
             .iter()
-            .find(|e| e.id == ENTRY_ICON0)
+            .find(|e| e.id == id)
             .filter(|e| e.flags1 & ENCRYPTED == 0)
-            .filter(|e| e.size > 0 && u64::from(e.size) <= MAX_DECODED)
+            .filter(|e| e.size > 0 && u64::from(e.size) <= max)
             .filter(|e| {
                 u64::from(e.offset)
                     .checked_add(u64::from(e.size))
@@ -131,8 +135,17 @@ pub fn cnt_pkg(b: &mut Budgeted) -> Option<ConsoleId> {
                 offset: e.offset.into(),
                 len: e.size.into(),
                 format: ArtFormat::Png,
-            }),
-    );
+            })
+    };
+    id.art.extend(plain(ENTRY_ICON0, MAX_DECODED));
+    id.backgrounds.extend(plain(
+        ENTRY_PIC1,
+        crate::sources::embedded::MAX_BANNER_BYTES,
+    ));
+    id.backgrounds.extend(plain(
+        ENTRY_PIC0,
+        crate::sources::embedded::MAX_BANNER_BYTES,
+    ));
     Some(id)
 }
 

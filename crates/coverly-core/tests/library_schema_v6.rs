@@ -88,12 +88,12 @@ fn v5_migrates_and_keeps_rows() {
             .collect()
     };
     let db = LibraryDb::open(dir.path()).unwrap();
-    assert_eq!(SCHEMA_VERSION, 6);
+    const { assert!(SCHEMA_VERSION >= 6) };
     let version: i32 = db
         .conn()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 6);
+    assert_eq!(version, SCHEMA_VERSION);
     for (table, (cols, rows)) in tables.iter().zip(&before) {
         assert_eq!(&dump(db.conn(), table, cols), rows, "{table}");
     }
@@ -103,16 +103,16 @@ fn v5_migrates_and_keeps_rows() {
 }
 
 #[test]
-fn v7_file_is_refused() {
+fn newer_file_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     v5_file(dir.path());
     Connection::open(LibraryDb::path_in(dir.path()))
         .unwrap()
-        .pragma_update(None, "user_version", 7)
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
         .unwrap();
     assert!(matches!(
         LibraryDb::open(dir.path()),
-        Err(LibraryDbError::Newer { found: 7 })
+        Err(LibraryDbError::Newer { found }) if found == SCHEMA_VERSION + 1
     ));
 }
 

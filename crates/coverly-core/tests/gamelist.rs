@@ -521,3 +521,24 @@ fn marquee_and_fanart_tags_only_when_written() {
     );
     assert!(!out.contains("<marquee>"), "{out}");
 }
+
+#[test]
+fn gamelist_writes_boxback_cartridge_bezel() {
+    let game = GameArt {
+        rom: "./Zelda.sfc".into(),
+        name: "Zelda".into(),
+        art: vec![
+            (Media::BoxBack, "./images/Zelda-boxback.png".into()),
+            (Media::Physical, "./images/Zelda-cartridge.png".into()),
+            (Media::Bezel, "./images/Zelda-bezel.png".into()),
+        ],
+    };
+    let out = merge(None, &[game], false, &no).unwrap().unwrap();
+    for tag in ["boxback", "cartridge", "bezel"] {
+        assert!(
+            out.contains(&format!("<{tag}>./images/Zelda-{tag}.png</{tag}>")),
+            "{tag}: {out}"
+        );
+    }
+    assert!(!out.contains("<image>"), "{out}");
+}

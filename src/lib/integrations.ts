@@ -105,6 +105,8 @@ const SOURCES = allOf<SourceId>({
   steamgriddb: true,
   screenscraper: true,
   embedded: true,
+  gametdb: true,
+  titledb: true,
 });
 
 function optString(v: unknown): boolean {
@@ -233,7 +235,7 @@ export interface CardState {
   state: IntegrationState;
   /** A word that replaces the generic tag: the catalogue's («Pendiente»,
    * «Descargando», «Listo») or the updater's («Al abrir», «Manual»). */
-  label?: 'pending' | 'downloading' | 'ready' | 'on-launch' | 'manual';
+  label?: 'pending' | 'downloading' | 'ready' | 'on-launch' | 'manual' | 'on';
   progress?: { done: number; total: number | null };
   /** The failed catalogue state; its existing copy says why and what to do. */
   reason?: 'failed-old' | 'failed-none' | 'rejected' | 'remove-failed';
@@ -272,6 +274,16 @@ export function integrationName(
   const key = `integrations.service.${entry.id}.name`;
   const text = t(key);
   return text === key ? entry.name : text;
+}
+
+/** A public service with nothing to store has no «Guardada»: on is on. */
+export function publicCardState(
+  entry: Integration,
+  state: IntegrationState,
+): CardState {
+  return entry.fields.length === 0 && state === 'saved'
+    ? { state: 'connected', label: 'on' }
+    : { state };
 }
 
 /** The Actualizaciones card's tag: it has nothing to connect to or store,

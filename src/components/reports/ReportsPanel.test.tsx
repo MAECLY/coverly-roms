@@ -13,6 +13,7 @@ import {
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
 import { BackendError } from '@/ipc/errors';
+import { LEGACY_MEDIA } from '@/ipc/types';
 import { auditSummary } from '@/lib/audit';
 import { DEFAULT_REGION_ORDER } from '@/lib/fill';
 import { useJobStore } from '@/stores/jobStore';
@@ -59,7 +60,7 @@ describe('Reports panel', () => {
       'Missing art per system, and exports of the audit and the last fill job.',
     );
     const table = within(dialog).getByRole('table', { name: 'Art audit' });
-    const first = auditSummary(view).systems[0]!;
+    const first = auditSummary(view, LEGACY_MEDIA).systems[0]!;
     expect(
       within(table).getByRole('row', {
         name: new RegExp(`^${escapeRe(first.name)} ${first.roms} `),
@@ -85,7 +86,7 @@ describe('Reports panel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reports' }));
     const dialog = await screen.findByRole('dialog', { name: 'Reports' });
     const table = within(dialog).getByRole('table', { name: 'Art audit' });
-    const first = auditSummary(view).systems[0]!;
+    const first = auditSummary(view, LEGACY_MEDIA).systems[0]!;
     const row = within(table).getByRole('row', {
       name: new RegExp(`^${escapeRe(first.name)} ${first.roms} `),
     });

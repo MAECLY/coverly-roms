@@ -285,3 +285,94 @@ fn online_organize_names_a_switch_file_from_the_catalogue() {
     assert_eq!(item["catalogue_name"], "Synthetic Quest", "{report}");
     assert_eq!(server.hits("/US.en.json"), 1);
 }
+
+// ---- GameTDB's own lists (block 3.1, tanda 2) ---------------------------
+
+fn gametdb_settings(dir: &Path, on: bool) -> std::path::PathBuf {
+    let path = dir.join("settings.json");
+    let json = serde_json::json!({ "sources": { "metadata": { "gametdb": on } } });
+    fs::write(&path, json.to_string()).unwrap();
+    path
+}
+
+fn gametdb(settings: &Path, cache: &Path, args: &[&str]) -> Command {
+    let mut cmd = common::coverly();
+    cmd.env(SETTINGS_ENV, settings)
+        .args(["catalog", "gametdb"])
+        .args(args)
+        .arg("--cache-dir")
+        .arg(cache);
+    cmd
+}
+
+fn list_zip() -> Vec<u8> {
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    z.start_file("ps3tdb.xml", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    std::io::Write::write_all(
+        &mut z,
+        include_bytes!("../../coverly-core/tests/fixtures/gametdb/ps3.xml"),
+    )
+    .unwrap();
+    z.finish().unwrap().into_inner()
+}
+
+#[test]
+fn gametdb_update_off_says_how_to_turn_it_on() {
+    let (cfg, cache) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let s = gametdb_settings(cfg.path(), false);
+    let server = MockServer::start();
+    gametdb(
+        &s,
+        cache.path(),
+        &["update", "--gametdb-url", &server.base()],
+    )
+    .assert()
+    .code(2)
+    .stderr(contains("GameTDB is off"))
+    .stderr(contains("sources.metadata.gametdb"));
+    assert!(server.requests().is_empty());
+    assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+    gametdb(&s, cache.path(), &["status"])
+        .assert()
+        .success()
+        .stdout("off\n");
+}
+
+#[test]
+fn gametdb_lists_download_show_and_go() {
+    let (cfg, cache) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let s = gametdb_settings(cfg.path(), true);
+    let server = MockServer::start();
+    server.mock("/ps3tdb.zip", MockResponse::ok(list_zip()));
+    let url = server.base();
+    gametdb(&s, cache.path(), &["status"])
+        .assert()
+        .success()
+        .stdout("no GameTDB list downloaded\n");
+    gametdb(
+        &s,
+        cache.path(),
+        &["update", "--system", "ps3", "--gametdb-url", &url],
+    )
+    .assert()
+    .success()
+    .stdout(contains("ps3tdb: 1 games, updated 20"));
+    assert_eq!(server.requests().len(), 1);
+    gametdb(
+        &s,
+        cache.path(),
+        &["update", "--system", "snes", "--gametdb-url", &url],
+    )
+    .assert()
+    .code(2)
+    .stderr(contains("no list for snes"));
+    gametdb(&s, cache.path(), &["remove"])
+        .assert()
+        .success()
+        .stdout("removed\n");
+    gametdb(&s, cache.path(), &["status"])
+        .assert()
+        .success()
+        .stdout("no GameTDB list downloaded\n");
+}

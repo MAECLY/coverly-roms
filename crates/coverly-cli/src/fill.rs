@@ -3,6 +3,7 @@
 //! (with `--apply`) write the art. Source keys come from the environment,
 //! then from the keys the app saved in the system keychain (`keys`).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufWriter, IsTerminal, Write};
@@ -16,7 +17,7 @@ use coverly_core::credentials::{DevCredentials, SGDB_KEY_ENV};
 use coverly_core::fill::{Endpoints, FillEnv, FillSettings};
 use coverly_core::gather::Scope;
 use coverly_core::identify::dat::DATABASE_BASE;
-use coverly_core::identify::MatchMethod;
+use coverly_core::identify::{IdMethod, MatchMethod};
 use coverly_core::jobs::{ApplyOptions, ItemErrorKind, ItemStatus, JobReport};
 use coverly_core::matching::{parse_region_order, StrategyKind};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
@@ -329,6 +330,7 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
             .screenscraper_url
             .clone()
             .unwrap_or_else(|| SCREENSCRAPER_BASE.into()),
+        ..Endpoints::default()
     };
     let enabled = |id: &str| fill.sources.iter().any(|s| s == id);
     let steamgriddb = enabled("steamgriddb");
@@ -486,6 +488,9 @@ fn emit(
             let mut v = serde_json::json!({
                 "mode": if job.is_some() { "apply" } else { "dry-run" },
                 "plan": plan,
+                "identified": identified(plan)
+                    .into_iter()
+                    .collect::<BTreeMap<_, _>>(),
             });
             if let Some(job) = job {
                 v["job"] = serde_json::to_value(job).map_err(fail)?;
@@ -508,6 +513,27 @@ pub(crate) fn write_file(path: &Path, text: &str) -> Result<(), Failure> {
     let mut file = BufWriter::new(File::create(path).map_err(cannot)?);
     file.write_all(text.as_bytes()).map_err(cannot)?;
     file.flush().map_err(cannot)
+}
+
+/// Games per identification method, surest first; methods with none are
+/// left out. A game counts once, whatever its number of images.
+fn identified(plan: &Plan) -> Vec<(&'static str, usize)> {
+    let mut games: BTreeMap<(&str, &Path), IdMethod> = BTreeMap::new();
+    for i in &plan.items {
+        games.insert((&i.folder, &i.rel_path), i.identity_method);
+    }
+    [
+        ("manual", IdMethod::Manual),
+        ("hash", IdMethod::Hash),
+        ("arcade set", IdMethod::ArcadeDat),
+        ("serial", IdMethod::Serial),
+        ("name", IdMethod::Name),
+        ("unknown", IdMethod::Unknown),
+    ]
+    .into_iter()
+    .map(|(name, method)| (name, games.values().filter(|m| **m == method).count()))
+    .filter(|(_, n)| *n > 0)
+    .collect()
 }
 
 fn item_label(item: &PlanItem) -> String {
@@ -617,6 +643,13 @@ fn render_table(chosen: &Chosen, plan: &Plan, job: Option<&JobReport>, all: bool
         t.none.to_string(),
     ]);
     out.push_str(&table::render(&rows));
+    let by_method: Vec<String> = identified(plan)
+        .into_iter()
+        .map(|(method, n)| format!("{n} {method}"))
+        .collect();
+    if !by_method.is_empty() {
+        let _ = writeln!(out, "\nidentified: {}", by_method.join(", "));
+    }
 
     let mut review = Vec::new();
     let mut none = Vec::new();

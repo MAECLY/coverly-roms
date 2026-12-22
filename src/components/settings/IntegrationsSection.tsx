@@ -50,6 +50,7 @@ export function IntegrationsSection() {
   const t = useT();
   const locale = useContext(LocaleContext);
   const order = useSettingsStore((s) => s.settings!.sources.order);
+  const metadata = useSettingsStore((s) => s.settings!.sources.metadata);
   const catalogOn = useSettingsStore(
     (s) => s.settings!.catalogs.switch.enabled,
   );
@@ -82,7 +83,7 @@ export function IntegrationsSection() {
     return () => {
       alive = false;
     };
-  }, [order, catalogOn]);
+  }, [order, metadata, catalogOn]);
 
   useEffect(() => {
     let alive = true;

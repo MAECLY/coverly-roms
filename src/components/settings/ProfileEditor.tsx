@@ -303,6 +303,28 @@ export function ProfileEditor({
                         <option value="jpg">JPEG</option>
                       </NativeSelect>
                     </div>
+                    {m === 'bezel' && (
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="slot-bezel-ratio">
+                          {t('profiles.bezelRatio')}
+                        </Label>
+                        <NativeSelect
+                          id="slot-bezel-ratio"
+                          name="slot-bezel-ratio"
+                          className="max-w-40"
+                          value={slot.bezel_ratio ?? '16:9'}
+                          onChange={(e) =>
+                            setSlot(m, {
+                              ...slot,
+                              bezel_ratio: e.target.value as '4:3' | '16:9',
+                            })
+                          }
+                        >
+                          <option value="16:9">16:9</option>
+                          <option value="4:3">4:3</option>
+                        </NativeSelect>
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-3">
                       {(['max_width', 'max_height'] as const).map((f) => {
                         const field = `slots.${m}.${f}`;

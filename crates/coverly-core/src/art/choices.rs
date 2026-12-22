@@ -51,6 +51,9 @@ pub struct ArtChoice {
     pub animated: bool,
     #[serde(default)]
     pub author: Option<String>,
+    /// Two-letter language of the image, when its source says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// The kept bytes (`art-choices/<sha1>.<ext>`), when the layout lacks
     /// the slot or the image is animated.
     #[serde(default)]

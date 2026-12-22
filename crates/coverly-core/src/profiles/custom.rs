@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::naming::validate_folder_override;
 use super::{
-    builtin_profiles, render, DiscLayout, FolderNaming, ImageFormat, Media, MediaSlot, Profile,
-    ProfileFolder, TemplateVars, LIBRARY_PROFILE_ID,
+    builtin_profiles, render, BezelRatio, DiscLayout, FolderNaming, ImageFormat, Media, MediaSlot,
+    Profile, ProfileFolder, TemplateVars, LIBRARY_PROFILE_ID,
 };
 pub use super::{default_accepts_containers, default_container_overrides};
 use crate::archive::ContainerKind;
@@ -48,6 +48,9 @@ pub struct SlotFile {
     pub max_width: Option<u32>,
     #[serde(default)]
     pub max_height: Option<u32>,
+    /// `4:3` or `16:9`, for the bezel slot; written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bezel_ratio: Option<BezelRatio>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +170,7 @@ impl ProfileFile {
                                 format: s.format,
                                 max_width: s.max_size.map(|(w, _)| w),
                                 max_height: s.max_size.map(|(_, h)| h),
+                                bezel_ratio: s.bezel_ratio,
                             },
                         )
                     })
@@ -217,6 +221,7 @@ impl ProfileFile {
                             template: s.template.clone(),
                             format: s.format,
                             max_size: size,
+                            bezel_ratio: s.bezel_ratio,
                         },
                     )
                 })

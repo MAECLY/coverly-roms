@@ -92,6 +92,11 @@ impl Fx {
             libretro: base.clone(),
             libretro_raw: base.clone(),
             database: base.clone(),
+            gametdb: base.clone(),
+            gametdb_art: base.clone(),
+            wikidata: base.clone(),
+            wikidata_sparql: base.clone(),
+            x360db: base.clone(),
             steamgriddb: base.clone(),
             screenscraper: base,
         };

@@ -5,9 +5,10 @@
 //! drawer (a local image, a picked candidate, removing art). Every write is
 //! journaled, so `undo` reverts it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::art::choices::{
     animated_limits, keep_animated, keep_bytes, sniff_animated, ArtChoice, ArtChoices,
@@ -19,16 +20,26 @@ use crate::credentials::SourceKeys;
 use crate::gamelist::{merge_into, rel_slash, GameArt};
 use crate::gather::{gather, select_targets, GatherOptions, Scope, TargetFilter};
 use crate::identify::dat::{DatStore, DATABASE_BASE};
-use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
+use crate::identify::overrides::{rom_key, Overrides, OVERRIDES_FILE};
+use crate::identify::title_ids::read_title_ids;
 use crate::identify::{IdMethod, Identifier, IdentifyOptions, MatchMethod};
 use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec, ProcessedImage};
 use crate::jobs::{apply_plan, ApplyOptions, ArtStore, JobReport};
+use crate::library::ext_ids_of::{stored_ext_ids, StoredIds};
 use crate::matching::{default_region_order, RegionPref, StrategyKind};
-use crate::net::Http;
+use crate::metadata::gametdb_store::{
+    gametdb_db, limiter_for as gametdb_limiter, needs_list, GametdbStore, StoreStatus, LIST_TIMEOUT,
+};
+use crate::metadata::gametdb_xml::GametdbError;
+use crate::metadata::libretro_meta::MetadatStore;
+use crate::metadata::source::GameIdKind;
+use crate::metadata::wikidata::{has_bridge, WikidataAsk, WikidataConfig, WikidataSource};
+use crate::net::{hosts, Http};
 use crate::plan::{build_plan, Plan, PlanAction, PlanItem, PlanOptions};
 use crate::profiles::{Media, Profile};
 use crate::progress::{NoProgress, ProgressSink};
 use crate::sources::embedded::{self, EmbeddedSource};
+use crate::sources::gametdb::{self, GametdbSource};
 use crate::sources::libretro::{
     LibretroConfig, LibretroSource, INDEX_TTL_SECS, LIBRETRO_BASE, LIBRETRO_RAW_BASE,
 };
@@ -36,6 +47,7 @@ use crate::sources::screenscraper::{
     self, ScreenScraperSource, SsConfig, GAME_TTL_SECS, SCREENSCRAPER_BASE,
 };
 use crate::sources::steamgriddb::{self, SgdbConfig, SteamGridDbSource, STEAMGRIDDB_BASE};
+use crate::sources::titledb::{self, TitledbSource};
 use crate::sources::{sort_candidates, ArtQuery, ArtSource, Candidate, SourceError};
 use crate::systems::{System, SystemDb};
 use crate::write::{
@@ -62,6 +74,13 @@ pub struct Endpoints {
     pub database: String,
     pub steamgriddb: String,
     pub screenscraper: String,
+    /// GameTDB's lists and its images (block 3.1, tanda 2).
+    pub gametdb: String,
+    pub gametdb_art: String,
+    /// Wikidata's API and its SPARQL endpoint (whole URLs).
+    pub wikidata: String,
+    pub wikidata_sparql: String,
+    pub x360db: String,
 }
 
 impl Default for Endpoints {
@@ -72,6 +91,11 @@ impl Default for Endpoints {
             database: DATABASE_BASE.to_string(),
             steamgriddb: STEAMGRIDDB_BASE.to_string(),
             screenscraper: SCREENSCRAPER_BASE.to_string(),
+            gametdb: hosts::GAMETDB_BASE.to_string(),
+            gametdb_art: hosts::GAMETDB_ART_BASE.to_string(),
+            wikidata: hosts::WIKIDATA_API.to_string(),
+            wikidata_sparql: hosts::WIKIDATA_SPARQL.to_string(),
+            x360db: hosts::X360DB_BASE.to_string(),
         }
     }
 }
@@ -114,6 +138,15 @@ pub struct FillSettings {
     /// The library whose uploads and picks without URL are pinned too
     /// (tanda 3.3 §12.2); `None` = only `art-choices.json`.
     pub library_dir: Option<PathBuf>,
+    /// Ask Wikidata for the SteamGridDB and Steam ids of the games whose
+    /// header holds an id it knows (block 3.1, tanda 2 §5.2).
+    pub wikidata: bool,
+    /// The Switch catalogue and its images are on: the `titledb` source
+    /// may offer them.
+    pub switch_images: bool,
+    /// How long a GameTDB list may take to come before its games are
+    /// planned without it.
+    pub list_wait: Duration,
 }
 
 impl Default for FillSettings {
@@ -139,6 +172,9 @@ impl Default for FillSettings {
             sgdb: crate::settings::SgdbSettings::default(),
             max_assets: crate::gather::DEFAULT_MAX_ASSETS,
             library_dir: None,
+            wikidata: false,
+            switch_images: false,
+            list_wait: LIST_TIMEOUT,
         }
     }
 }
@@ -203,6 +239,8 @@ pub struct Sources<'e> {
     steamgriddb: SteamGridDbSource<'e>,
     sgdb_has_key: bool,
     screenscraper: Option<ScreenScraperSource<'e>>,
+    gametdb: GametdbSource<'e>,
+    titledb: TitledbSource<'e>,
     /// The library's kept art (never asked for candidates).
     library: Option<crate::sources::library::LibraryArtSource>,
 }
@@ -215,6 +253,8 @@ impl Sources<'_> {
             steamgriddb::SOURCE_ID => Some(&self.steamgriddb),
             screenscraper::SOURCE_ID => self.screenscraper.as_ref().map(|s| s as &dyn ArtSource),
             embedded::ID => Some(&self.embedded),
+            gametdb::ID => Some(&self.gametdb),
+            titledb::ID => Some(&self.titledb),
             crate::sources::library::LIBRARY_SOURCE_ID => {
                 self.library.as_ref().map(|s| s as &dyn ArtSource)
             }
@@ -257,6 +297,8 @@ impl Sources<'_> {
             steamgriddb::SOURCE_ID,
             screenscraper::SOURCE_ID,
             embedded::ID,
+            gametdb::ID,
+            titledb::ID,
             crate::sources::library::LIBRARY_SOURCE_ID,
         ]
         .iter()
@@ -391,6 +433,7 @@ fn pinned_candidate(c: &ArtChoice, media: Media, name: &str) -> Candidate {
         size: c.size,
         animated: c.animated,
         author: c.author.clone(),
+        language: c.language.clone(),
         asset_id: c.asset_id,
         origin: Some("pinned".into()),
         ..Candidate::default()
@@ -433,6 +476,14 @@ impl FillEnv<'_> {
             ),
             sgdb_has_key: self.keys.steamgriddb.is_some(),
             library: None,
+            titledb: TitledbSource::new(self.http, self.data_dir),
+            gametdb: GametdbSource::new(
+                self.http,
+                self.cache_dir,
+                gametdb_limiter(&self.endpoints.gametdb_art),
+                &self.endpoints.gametdb_art,
+                &default_region_order(),
+            ),
             screenscraper: self.keys.screenscraper_dev.clone().map(|dev| {
                 let cfg = SsConfig {
                     base: self.endpoints.screenscraper.clone(),
@@ -496,22 +547,48 @@ impl FillEnv<'_> {
             },
         )
         .with_overrides(&overrides);
+        let serials = MetadatStore::new(self.http, self.cache, self.endpoints.database.clone());
         let choices = ArtChoices::read(&overrides_dir.join(CHOICES_FILE));
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
+        all.gametdb.set_regions(&settings.regions);
+        all.titledb.set_on(settings.switch_images);
         let (sources, skipped) = all.enabled(&settings.sources);
-        // The user's SteamGridDB game (D8) skips the search.
+        // Only ScreenScraper takes the serial of a cartridge.
+        let identifier = if sources.iter().any(|s| s.id() == screenscraper::SOURCE_ID) {
+            identifier.with_serials(&serials)
+        } else {
+            identifier
+        };
+        let lists = self.gametdb_lists(&targets, systems, settings, cancel);
+        // Exact ids skip the title search: the user's SteamGridDB game (D8)
+        // first, then what the library keeps for the game.
+        let stored = settings
+            .library_dir
+            .as_deref()
+            .map(|dir| stored_ext_ids(dir, root, &crate::volumes::OsVolumeResolver))
+            .unwrap_or_default();
+        let (bridged, bridge_warning) = self.bridge(&targets, systems, settings, &stored, cancel);
         let ext_ids = targets
             .iter()
             .filter_map(|t| {
-                let g = choices.get(&t.rom.path)?.sgdb_game.as_ref()?;
-                Some((
-                    t.rom.path.clone(),
-                    vec![crate::sources::ExtId {
+                let picked = choices.get(&t.rom.path).and_then(|c| c.sgdb_game.as_ref());
+                let mut ids: Vec<crate::sources::ExtId> = picked
+                    .map(|g| crate::sources::ExtId {
                         kind: crate::sources::ExtIdKind::SteamGridDb,
                         value: g.id.to_string(),
-                    }],
-                ))
+                    })
+                    .into_iter()
+                    .collect();
+                let kept = stored.get(&rom_key(&t.rom.path));
+                for more in [kept, bridged.get(&t.rom.path)].into_iter().flatten() {
+                    for id in more.art_ids() {
+                        if !ids.iter().any(|i| i.kind == id.kind) {
+                            ids.push(id);
+                        }
+                    }
+                }
+                (!ids.is_empty()).then(|| (t.rom.path.clone(), ids))
             })
             .collect();
         let gopts = GatherOptions {
@@ -521,6 +598,10 @@ impl FillEnv<'_> {
             ttl_secs: settings.index_ttl_secs,
             ext_ids,
             max_assets: settings.max_assets.max(1),
+            bezel: profile
+                .slot(Media::Bezel)
+                .and_then(|s| s.bezel_ratio)
+                .unwrap_or_default(),
             ..GatherOptions::default()
         };
         let gathered = gather(
@@ -548,7 +629,8 @@ impl FillEnv<'_> {
                 ..PlanOptions::default()
             },
         );
-        plan.warnings.splice(0..0, skipped);
+        plan.warnings
+            .splice(0..0, skipped.into_iter().chain(lists).chain(bridge_warning));
         // The library's uploads and picks without URL (§12.2): a slot the
         // JSON does not pin, or pins with an older choice.
         let library = settings.library_dir.as_deref().map(|dir| {
@@ -571,10 +653,154 @@ impl FillEnv<'_> {
                 }
             });
         }
-        if library.is_some() {
-            plan.library_dir = settings.library_dir.clone();
-        }
+        // Also where the job notes the origin of what it writes.
+        plan.library_dir = settings.library_dir.clone();
         plan
+    }
+
+    /// Downloads the GameTDB lists these targets cannot do without: those
+    /// that complete a four-character code into the one its images are
+    /// filed under. A warning for each that is not here and did not come.
+    fn gametdb_lists(
+        &self,
+        targets: &[crate::gather::GatherTarget],
+        systems: &SystemDb,
+        settings: &FillSettings,
+        cancel: &AtomicBool,
+    ) -> Vec<String> {
+        let stop = || cancel.load(std::sync::atomic::Ordering::Relaxed);
+        if !settings.sources.iter().any(|s| s == gametdb::ID) {
+            return Vec::new();
+        }
+        let mut wanted: BTreeMap<&'static str, &System> = BTreeMap::new();
+        for t in targets {
+            if stop() {
+                return Vec::new();
+            }
+            let Some(list) = gametdb_db(&t.system_id).filter(|l| !wanted.contains_key(l)) else {
+                continue;
+            };
+            let has_images = t
+                .media
+                .iter()
+                .any(|m| gametdb::has_images(&t.system_id, *m));
+            let Some(system) = systems.get(&t.system_id).filter(|_| has_images) else {
+                continue;
+            };
+            let ids = read_title_ids(&t.rom.path, system, self.cache);
+            if needs_list(&t.system_id, &ids) {
+                wanted.insert(list, system);
+            }
+        }
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let missing = |system: &System, why: String| {
+            format!(
+                "gametdb: no list for {}, so some of its games were not searched: {why}. \
+                 `coverly catalog gametdb update` downloads it",
+                system.name
+            )
+        };
+        let store = match GametdbStore::open(self.cache_dir, &self.endpoints.gametdb) {
+            Ok(s) => s,
+            Err(e) => return wanted.values().map(|s| missing(s, e.to_string())).collect(),
+        };
+        let mut warnings = Vec::new();
+        for (list, system) in wanted {
+            let now = crate::time::now_unix();
+            let why = match store.ensure_unless(
+                self.http,
+                &system.id,
+                now,
+                false,
+                settings.list_wait,
+                &stop,
+            ) {
+                Err(GametdbError::Stopped) if stop() => break,
+                Err(GametdbError::Stopped) => "GameTDB was busy with another request".into(),
+                Err(e) => e.to_string(),
+                Ok(StoreStatus::Waiting) => "the last download failed a moment ago".into(),
+                Ok(_) => continue,
+            };
+            // An older list still serves.
+            let here = store
+                .status()
+                .is_ok_and(|all| all.iter().any(|l| l.db == list));
+            if !here {
+                warnings.push(missing(system, why));
+            }
+        }
+        warnings
+    }
+
+    /// The ids Wikidata gives for the targets that have none yet, and a
+    /// warning when it could not be asked. Never stops a plan: without
+    /// its answer a game is searched by title, as before.
+    fn bridge(
+        &self,
+        targets: &[crate::gather::GatherTarget],
+        systems: &SystemDb,
+        settings: &FillSettings,
+        stored: &BTreeMap<String, StoredIds>,
+        cancel: &AtomicBool,
+    ) -> (BTreeMap<PathBuf, StoredIds>, Option<String>) {
+        let mut out = BTreeMap::new();
+        // Only SteamGridDB takes these ids.
+        let useful = settings.sources.iter().any(|s| s == steamgriddb::SOURCE_ID)
+            && self.keys.steamgriddb.is_some();
+        if !settings.wikidata || !useful {
+            return (out, None);
+        }
+        let mut asks: Vec<(&Path, WikidataAsk)> = Vec::new();
+        for t in targets.iter().filter(|t| has_bridge(&t.system_id)) {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return (out, None);
+            }
+            let known = stored.get(&rom_key(&t.rom.path));
+            let settled = known.is_some_and(|s| {
+                s.blocked.contains(&GameIdKind::Steamgriddb)
+                    || s.blocked.contains(&GameIdKind::Wikidata)
+                    || s.ids.iter().any(|(k, _)| *k == GameIdKind::Steamgriddb)
+            });
+            let Some(system) = systems.get(&t.system_id).filter(|_| !settled) else {
+                continue;
+            };
+            let ids = read_title_ids(&t.rom.path, system, self.cache);
+            if let Some(ask) = WikidataAsk::of(&t.system_id, &ids) {
+                asks.push((&t.rom.path, ask));
+            }
+        }
+        if asks.is_empty() {
+            return (out, None);
+        }
+        let mut cfg = WikidataConfig {
+            api: self.endpoints.wikidata.clone(),
+            sparql: self.endpoints.wikidata_sparql.clone(),
+            ..WikidataConfig::default()
+        };
+        if settings.refresh {
+            cfg.ttl_secs = 0;
+        }
+        let questions: Vec<WikidataAsk> = asks.iter().map(|(_, a)| a.clone()).collect();
+        let found = WikidataSource::new(self.http, self.cache, cfg).find_many(&questions);
+        for (path, ask) in asks {
+            if let Some(g) = found.games.get(&ask.id) {
+                let ids = StoredIds {
+                    ids: g.ids.clone(),
+                    // «No id» of the person's own holds here too.
+                    blocked: stored
+                        .get(&rom_key(path))
+                        .map(|s| s.blocked.clone())
+                        .unwrap_or_default(),
+                };
+                out.insert(path.to_path_buf(), ids);
+            }
+        }
+        let warning = found.failed.map(|e| {
+            format!("wikidata: {e}; the games it had not answered yet are searched by title")
+        });
+        (out, warning)
     }
 
     /// Phase two: applies `plan`, then keeps the newest `opts.keep_jobs`
@@ -619,6 +845,15 @@ impl FillEnv<'_> {
         if let Some(max) = opts.cache_max_bytes {
             let _ = crate::jobs::trim_art_store(self.cache_dir, max);
         }
+        if let Some(dir) = &plan.library_dir {
+            // A note about what was written: failing is not an error.
+            let _ = crate::library::art_origins::record(
+                dir,
+                &plan.root,
+                &report.written,
+                &crate::volumes::OsVolumeResolver,
+            );
+        }
         Ok(report)
     }
 
@@ -635,6 +870,8 @@ impl FillEnv<'_> {
         let q = clean_query(query)?;
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
+        all.gametdb.set_regions(&settings.regions);
+        all.titledb.set_on(settings.switch_images);
         let (sources, _) = all.enabled(&settings.sources);
         if sources.is_empty() {
             return Ok(Vec::new());
@@ -655,7 +892,9 @@ impl FillEnv<'_> {
             file_name: &q,
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
+            bezel: Default::default(),
         };
         let mut found = Vec::new();
         for source in &sources {
@@ -851,6 +1090,7 @@ impl FillEnv<'_> {
             size: c.size,
             animated: c.animated,
             author: c.author.clone(),
+            language: c.language.clone(),
             sha1: Some(sha1),
             ext: Some(ext),
             chosen_at: crate::time::now_unix(),

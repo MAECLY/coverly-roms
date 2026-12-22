@@ -132,6 +132,31 @@ fn media_option_restricts_columns() {
 }
 
 #[test]
+fn a_new_type_is_counted_where_the_layout_stores_it() {
+    let lib = TempDir::new().unwrap();
+    write(lib.path(), "ROMs/snes/Zelda (USA).sfc", "zelda-rom");
+    write(lib.path(), "ROMs/snes/Mario (USA).sfc", "mario-rom");
+    write(
+        lib.path(),
+        "downloaded_media/snes/fanart/Zelda (USA).png",
+        "png",
+    );
+    let text = stdout_of(
+        coverly()
+            .args(["audit", "--format", "csv", "--profile", "esde"])
+            .args(["--media", "background,box-back"])
+            .arg(lib.path()),
+    );
+    let mut lines = text.lines();
+    assert!(lines.next().unwrap().ends_with(",background,box-back"));
+    let mut rows: Vec<&str> = lines.collect();
+    rows.sort_unstable();
+    assert_eq!(rows.len(), 2, "{text}");
+    assert!(rows[0].contains("Mario") && rows[0].ends_with("missing,missing"));
+    assert!(rows[1].contains("Zelda") && rows[1].ends_with("present,missing"));
+}
+
+#[test]
 fn explicit_profile_skips_detection() {
     let dir = TempDir::new().unwrap();
     write(dir.path(), "ROMs/snes/Zelda (USA).sfc", "rom");

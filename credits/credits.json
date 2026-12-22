@@ -176,7 +176,8 @@
       },
       "required": true,
       "endpoints": ["https://raw.githubusercontent.com/blawar/titledb/"],
-      "datasets": ["titledb", "titledb-ncas"]
+      "datasets": ["titledb", "titledb-ncas"],
+      "sources": ["titledb"]
     },
     {
       "id": "nlib",
@@ -224,8 +225,8 @@
       "name": "GameTDB",
       "url": "https://www.gametdb.com/",
       "use": {
-        "es": "Los ID de GameCube, Wii, Wii U y PS3 que trae libretro-database, y desarrolladora, editora, fecha, jugadores y clasificación en la ficha del juego.",
-        "en": "The GameCube, Wii, Wii U and PS3 IDs that libretro-database carries, and the developer, publisher, date, players and rating on the game sheet."
+        "es": "Los ID de GameCube, Wii, Wii U y PS3 que trae libretro-database. Si lo activas, también sus listas de Wii, GameCube, Wii U, 3DS, DS y PS3 y sus imágenes de cajas y discos, guardadas solo en tu equipo.",
+        "en": "The GameCube, Wii, Wii U and PS3 IDs that libretro-database carries. If you turn it on, also its Wii, GameCube, Wii U, 3DS, DS and PS3 lists and its box and disc images, kept only on your computer."
       },
       "license": {
         "name": {
@@ -237,7 +238,47 @@
         "es": "Datos de juegos de GameTDB (https://www.gametdb.com/), donde puedes añadir juegos y arte nuevos.",
         "en": "Game data from GameTDB (https://www.gametdb.com/), where you can add new game entries and artwork."
       },
-      "required": true
+      "required": true,
+      "endpoints": ["https://www.gametdb.com/", "https://art.gametdb.com/"],
+      "sources": ["gametdb"]
+    },
+    {
+      "id": "wikidata",
+      "group": "databases",
+      "name": "Wikidata",
+      "url": "https://www.wikidata.org/",
+      "use": {
+        "es": "Puente entre el ID que trae un juego y sus fichas en otros servicios, y su título, editora y fecha. Solo si lo activas.",
+        "en": "Links the ID a game carries to its entries in other services, and gives its title, publisher and date. Only if you turn it on."
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "required": false,
+      "endpoints": [
+        "https://www.wikidata.org/w/",
+        "https://query.wikidata.org/"
+      ]
+    },
+    {
+      "id": "x360db",
+      "group": "databases",
+      "name": "x360db",
+      "url": "https://github.com/xenia-manager/x360db",
+      "use": {
+        "es": "Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360. Solo texto, y solo si lo activas.",
+        "en": "Name, developer, publisher and genres of Xbox 360 games. Text only, and only if you turn it on."
+      },
+      "license": {
+        "name": {
+          "es": "Sin licencia publicada; solo texto",
+          "en": "No published licence; text only"
+        }
+      },
+      "required": false,
+      "endpoints": ["https://raw.githubusercontent.com/xenia-manager/x360db/"]
     },
     {
       "id": "no-intro",

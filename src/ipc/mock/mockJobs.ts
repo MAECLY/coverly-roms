@@ -85,6 +85,12 @@ const MEDIA_SEEDS: readonly Media[] = [
   'background',
   'logo',
   'icon',
+  'marquee',
+  'box-back',
+  'box-spine',
+  'box-3d',
+  'physical',
+  'bezel',
 ];
 const mediaSeed = (media: Media) => MEDIA_SEEDS.indexOf(media);
 

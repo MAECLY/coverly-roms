@@ -103,6 +103,7 @@ describe('Tauri backend', () => {
     await b.setGameExtId(3, 9, 'wikidata', 'Q42');
     await b.revertGameExtId(3, 9, 'wikidata');
     await b.openExtId('steam', '620');
+    await b.openArtOrigin(3, 9, 'cover');
     expect((await b.readKeptArt(3, 9, 'logo')).mime).toBe('image/png');
     expect(calls).toEqual([
       ['game_sheet', { generation: 3, entryId: 9, request: 7 }],
@@ -137,6 +138,7 @@ describe('Tauri backend', () => {
       ],
       ['revert_game_ext_id', { generation: 3, entryId: 9, kind: 'wikidata' }],
       ['open_ext_id', { kind: 'steam', value: '620' }],
+      ['open_art_origin', { generation: 3, entryId: 9, media: 'cover' }],
       ['read_kept_art', { generation: 3, entryId: 9, media: 'logo' }],
     ]);
   });

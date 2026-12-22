@@ -138,6 +138,10 @@ pub struct KeptArt {
     /// SteamGridDB asset id.
     pub asset_id: Option<u64>,
     pub author: Option<String>,
+    /// Two-letter language of the image, when its source says.
+    pub language: Option<String>,
+    /// Size of the kept file.
+    pub bytes: Option<u64>,
     pub style: Option<String>,
     pub size: Option<(u32, u32)>,
     pub animated: bool,
@@ -155,6 +159,8 @@ impl KeptArt {
             url: None,
             asset_id: None,
             author: None,
+            language: None,
+            bytes: None,
             style: None,
             size: None,
             animated: false,
@@ -163,11 +169,11 @@ impl KeptArt {
     }
 }
 
-fn media_of(key: &str) -> Option<Media> {
+pub(super) fn media_of(key: &str) -> Option<Media> {
     Media::ALL.into_iter().find(|m| m.key() == key)
 }
 
-fn clip(s: &Option<String>, max: usize) -> Option<String> {
+pub(super) fn clip(s: &Option<String>, max: usize) -> Option<String> {
     s.as_deref()
         .and_then(|t| crate::sources::clean_text(t, max))
 }
@@ -193,8 +199,8 @@ impl LibraryDb {
         )?;
         tx.execute(
             "INSERT INTO art_assets (game_id, slot, store_sha1, source, chosen, added_at, ext, url,
-                asset_id, author, style, width, height, animated, chosen_at)
-             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                asset_id, author, style, width, height, animated, chosen_at, language, bytes)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 game_id,
                 art.slot.key(),
@@ -210,6 +216,8 @@ impl LibraryDb {
                 art.size.map(|s| s.1),
                 art.animated,
                 art.chosen_at.unwrap_or(now),
+                clip(&art.language, 16),
+                art.bytes.and_then(|b| i64::try_from(b).ok()),
             ],
         )?;
         // Earlier unchosen rows of the slot are history nobody reads.
@@ -237,7 +245,7 @@ impl LibraryDb {
     pub fn chosen_art(&self, game_id: &str) -> Result<Vec<KeptArt>, LibraryDbError> {
         let mut st = self.conn().prepare(
             "SELECT slot, store_sha1, ext, source, url, asset_id, author, style, width, height,
-                    animated, chosen_at
+                    animated, chosen_at, language, bytes
              FROM art_assets WHERE game_id = ?1 AND chosen = 1",
         )?;
         let rows = st.query_map([game_id], |r| {
@@ -254,11 +262,28 @@ impl LibraryDb {
                 r.get::<_, Option<u32>>(9)?,
                 r.get::<_, bool>(10)?,
                 r.get::<_, Option<i64>>(11)?,
+                r.get::<_, Option<String>>(12)?,
+                r.get::<_, Option<i64>>(13)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (slot, sha1, ext, source, url, asset_id, author, style, w, h, animated, at) = row?;
+            let (
+                slot,
+                sha1,
+                ext,
+                source,
+                url,
+                asset_id,
+                author,
+                style,
+                w,
+                h,
+                animated,
+                at,
+                language,
+                bytes,
+            ) = row?;
             // A row this version cannot read is skipped, not an error.
             let Some(slot) = media_of(&slot) else {
                 continue;
@@ -271,6 +296,8 @@ impl LibraryDb {
                 url,
                 asset_id: asset_id.and_then(|a| u64::try_from(a).ok()),
                 author,
+                language,
+                bytes: bytes.and_then(|b| u64::try_from(b).ok()),
                 style,
                 size: w.zip(h),
                 animated,

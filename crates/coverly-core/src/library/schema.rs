@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 6;
+pub const SCHEMA_VERSION: i32 = 7;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -353,6 +353,30 @@ CREATE TABLE IF NOT EXISTS import_games (
 CREATE INDEX IF NOT EXISTS import_games_game ON import_games (game_id);
 ";
 
+/// v6 → v7 (sources tanda 2 §4.5): where every image came from. A row is
+/// of one written file: an undo that puts an older image back finds the
+/// row of that image again.
+pub(crate) const SCHEMA_V7: &str = "
+ALTER TABLE art_assets ADD COLUMN language TEXT;
+ALTER TABLE art_assets ADD COLUMN bytes INTEGER;
+
+CREATE TABLE IF NOT EXISTS art_origins (
+  game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  slot        TEXT NOT NULL,
+  sha1        TEXT NOT NULL,
+  source      TEXT NOT NULL,
+  url         TEXT,
+  author      TEXT,
+  language    TEXT,
+  format      TEXT NOT NULL,
+  width       INTEGER NOT NULL,
+  height      INTEGER NOT NULL,
+  bytes       INTEGER NOT NULL,
+  written_at  INTEGER NOT NULL,
+  PRIMARY KEY (game_id, slot, sha1)
+);
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -362,6 +386,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         3 => Some(SCHEMA_V4),
         4 => Some(SCHEMA_V5),
         5 => Some(SCHEMA_V6),
+        6 => Some(SCHEMA_V7),
         _ => None,
     }
 }

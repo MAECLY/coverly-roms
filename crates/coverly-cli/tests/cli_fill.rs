@@ -6,6 +6,7 @@ mod common;
 use std::fs;
 
 use assert_cmd::Command;
+use coverly_core::consoles::testing as con;
 use coverly_core::image::probe_dimensions;
 use coverly_core::net::testing::{png_bytes, MockResponse, MockServer};
 use predicates::prelude::*;
@@ -446,4 +447,56 @@ fn fill_uses_library_upload_pin() {
         ),
         0
     );
+}
+
+/// How many games each method identified, once per game whatever the
+/// number of images asked for (sources tanda 2 §8).
+#[test]
+fn the_summary_counts_the_games_of_each_method() {
+    let f = fixture();
+    fs::write(f.lib.path().join("ROMS/GBA/Nobody Knows.gba"), b"homebrew").unwrap();
+    fs::create_dir_all(f.lib.path().join("ROMS/WII")).unwrap();
+    fs::write(
+        f.lib.path().join("ROMS/WII/whatever.iso"),
+        con::gc_disc("RMGE01", true).head_bytes(),
+    )
+    .unwrap();
+    f.server.serve_dat(
+        "metadat/redump/Nintendo - Wii.dat",
+        "game (\n name \"Real Name (USA)\"\n serial \"RVL-RMGE-USA\"\n rom ( name \"r.iso\" size 1 crc 00000001 )\n)\n",
+    );
+    fill(&f)
+        .assert()
+        .success()
+        .stdout(contains("identified: 1 hash, 1 serial, 1 name\n"));
+    let out = fill(&f).args(["--report", "json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v["identified"],
+        serde_json::json!({ "hash": 1, "serial": 1, "name": 1 })
+    );
+}
+
+#[test]
+fn the_box_types_are_accepted_by_a_layout_that_stores_them() {
+    let f = fixture();
+    let mut cmd = fill_cmd();
+    fill_opts(&f, &mut cmd);
+    cmd.args([
+        "--profile",
+        "esde",
+        "--media",
+        "box-back,bezel",
+        "--report",
+        "json",
+    ])
+    .arg(f.lib.path());
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    // The stock card's layout has one image per game: it says so.
+    fill(&f)
+        .args(["--media", "box-back"])
+        .assert()
+        .code(2)
+        .stderr(contains("cannot store the requested media"));
 }

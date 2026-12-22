@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    clean_text, sort_candidates, ArtQuery, ArtSource, Candidate, KeyCheck, MatchKind, SourceError,
+    clean_text, sort_candidates, ArtQuery, ArtSource, Candidate, ExtIdKind, FetchHint, KeyCheck,
+    MatchKind, SourceError,
 };
 use crate::cache::{now_unix, Cache};
 use crate::credentials::{DevCredentials, UserCredentials};
@@ -23,7 +24,7 @@ use crate::identify::hash::HashOutcome;
 use crate::identify::names::{parse_name, Region};
 use crate::integrations::SsQuota;
 use crate::net::{host_of, Http, HttpRequest, HttpResponse, Limiter, NetError};
-use crate::profiles::Media;
+use crate::profiles::{BezelRatio, ImageFormat, Media};
 use crate::systems::{Family, System};
 
 pub const SCREENSCRAPER_BASE: &str = crate::net::hosts::SCREENSCRAPER_BASE;
@@ -35,14 +36,22 @@ const MAX_JSON_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_NAME_CHARS: usize = 200;
 const MAX_THREADS: u64 = 6;
+/// Unanswered questions left for the day from which only exact ones are
+/// sent (spec §5.3).
+const ERRORS_KEPT: u64 = 5;
 // Keys carry the base, the system and the request parameters (never a
 // credential), so another server or ROM never reuses an answer.
-// 2: the game keeps wheels, fanart and steamgrid media (art slots D6).
-const NS_GAME: &str = "ss-game-2";
+// 3: the game keeps backs, spines, supports, marquees and bezels (block
+// 3.1, tanda 2).
+const NS_GAME: &str = "ss-game-3";
+/// The `gameid` an exact answer gave, by the ROM's hash or serial: the
+/// next question goes straight to the game.
+const NS_GAMEID: &str = "ss-gameid-1";
+const GAMEID_TTL_SECS: i64 = 30 * 24 * 3600;
 /// Game sheets (tanda B B9): a namespace of their own, so art answers
 /// cached before them need no migration.
 const NS_SHEET: &str = "ss-sheet";
-const MEDIA_TYPES: [&str; 8] = [
+const MEDIA_TYPES: [&str; 17] = [
     "box-2D",
     "flyer",
     "ss",
@@ -51,6 +60,15 @@ const MEDIA_TYPES: [&str; 8] = [
     "wheel",
     "fanart",
     "steamgrid",
+    "box-2D-back",
+    "box-2D-side",
+    "box-3D",
+    "support-texture",
+    "support-2D",
+    "marquee",
+    "screenmarquee",
+    "bezel-16-9",
+    "bezel-4-3",
 ];
 /// Bodies `mediaJeu.php` sends instead of an image.
 const NO_IMAGE_BODIES: [&[u8]; 4] = [b"NOMEDIA", b"CRCOK", b"MD5OK", b"SHA1OK"];
@@ -82,13 +100,15 @@ impl Default for SsConfig {
 /// those of the arcade family (Type X), are flyers. `None` for a media
 /// ScreenScraper is not asked for (no request is made).
 pub fn media_type(media: Media, arcade: bool) -> Option<&'static str> {
-    media_types(media, arcade).first().copied()
+    media_types(media, arcade, BezelRatio::default())
+        .first()
+        .copied()
 }
 
 /// Every ScreenScraper media type for a Coverly media, preferred first:
 /// the first one the game has is used (a logo is `wheel-hd`, else
 /// `wheel`). Empty when ScreenScraper is not asked for it.
-pub fn media_types(media: Media, arcade: bool) -> &'static [&'static str] {
+pub fn media_types(media: Media, arcade: bool, bezel: BezelRatio) -> &'static [&'static str] {
     match media {
         Media::Cover if arcade => &["flyer"],
         Media::Cover => &["box-2D"],
@@ -97,35 +117,56 @@ pub fn media_types(media: Media, arcade: bool) -> &'static [&'static str] {
         Media::Logo => &["wheel-hd", "wheel"],
         Media::Background => &["fanart"],
         Media::CoverWide => &["steamgrid"],
-        Media::CoverSquare | Media::Icon => &[],
+        Media::BoxBack => &["box-2D-back"],
+        Media::BoxSpine => &["box-2D-side"],
+        Media::Box3d => &["box-3D"],
+        Media::Physical => &["support-texture", "support-2D"],
+        Media::Marquee if arcade => &["marquee", "screenmarquee"],
+        Media::Bezel => match bezel {
+            BezelRatio::R16x9 => &["bezel-16-9"],
+            BezelRatio::R4x3 => &["bezel-4-3"],
+        },
+        _ => &[],
     }
 }
 
+/// ScreenScraper's region codes, which release dates also use.
+const REGION_CODES: &[(&str, Region)] = &[
+    ("wor", Region::World),
+    ("us", Region::Usa),
+    ("eu", Region::Europe),
+    ("jp", Region::Japan),
+    ("asi", Region::Asia),
+    ("au", Region::Australia),
+    ("br", Region::Brazil),
+    ("ca", Region::Canada),
+    ("cn", Region::China),
+    ("fr", Region::France),
+    ("de", Region::Germany),
+    ("it", Region::Italy),
+    ("kr", Region::Korea),
+    ("nl", Region::Netherlands),
+    ("ru", Region::Russia),
+    ("sp", Region::Spain),
+    ("se", Region::Sweden),
+    ("tw", Region::Taiwan),
+    ("uk", Region::UnitedKingdom),
+];
+
 /// A ScreenScraper region code as a Coverly region (`None` = unknown).
 pub fn ss_region(code: &str) -> Option<Region> {
-    use Region::*;
-    Some(match code {
-        "wor" => World,
-        "us" => Usa,
-        "eu" => Europe,
-        "jp" => Japan,
-        "asi" => Asia,
-        "au" => Australia,
-        "br" => Brazil,
-        "ca" => Canada,
-        "cn" => China,
-        "fr" => France,
-        "de" => Germany,
-        "it" => Italy,
-        "kr" => Korea,
-        "nl" => Netherlands,
-        "ru" => Russia,
-        "sp" => Spain,
-        "se" => Sweden,
-        "tw" => Taiwan,
-        "uk" => UnitedKingdom,
-        _ => return None,
-    })
+    REGION_CODES
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, r)| *r)
+}
+
+/// The code of a region, when it has one.
+pub fn region_code(region: Region) -> Option<&'static str> {
+    REGION_CODES
+        .iter()
+        .find(|(_, r)| *r == region)
+        .map(|(c, _)| *c)
 }
 
 fn enc(v: &str) -> String {
@@ -447,11 +488,13 @@ pub fn parse_sheet(v: &Value) -> Option<SsSheet> {
 }
 
 impl SsSheet {
-    /// The sheet rows (source `screenscraper`) and the ids it gives. Values
-    /// that do not fit their field are dropped.
+    /// The sheet rows (source `screenscraper`) and the ids it gives. The
+    /// name is the one of the first of `regions` that has one. Values that
+    /// do not fit their field are dropped.
     pub fn rows(
         &self,
         now: i64,
+        regions: &[String],
     ) -> (
         Vec<crate::metadata::FieldRow>,
         Vec<(crate::metadata::GameIdKind, String)>,
@@ -468,8 +511,10 @@ impl SsSheet {
                 }
             }
         };
-        let name = ["wor", "us", "eu"]
+        let name = regions
             .iter()
+            .map(String::as_str)
+            .chain(["wor", "us", "eu"])
             .find_map(|r| self.names.iter().find(|(nr, _)| nr == r))
             .or_else(|| self.names.first());
         push(
@@ -573,12 +618,65 @@ impl SsSheet {
 /// Most ROM CRCs kept from one answer (hostile-safe bound).
 const MAX_ROM_CRCS: usize = 64;
 
+/// ScreenScraper's kind of file: a game folder, a disc image or a ROM.
+pub fn romtype_of(file_name: &str, is_dir: bool) -> &'static str {
+    if is_dir {
+        return "dossier";
+    }
+    let ext = file_name.rsplit_once('.').map_or("", |(_, e)| e);
+    match ext.to_ascii_lowercase().as_str() {
+        "iso" | "bin" | "cue" | "chd" | "cso" | "rvz" | "wbfs" | "gdi" | "pbp" => "iso",
+        _ => "rom",
+    }
+}
+
+/// Query parameters that identify a ROM by its serial (`SLUS-20062`);
+/// `None` for one of an odd shape, which is never sent.
+fn serial_params(
+    file_name: &str,
+    is_dir: bool,
+    serial: &str,
+) -> Option<Vec<(&'static str, String)>> {
+    let plain = (4..=24).contains(&serial.len())
+        && serial
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then(|| {
+        vec![
+            ("romtype", romtype_of(file_name, is_dir).into()),
+            ("romnom", file_name.into()),
+            ("serialnum", serial.to_ascii_uppercase()),
+        ]
+    })
+}
+
+/// What an exact answer is remembered under: the bytes, else the serial.
+fn memo_key(sid: u32, hash: Option<&HashOutcome>, serial: Option<&str>) -> Option<String> {
+    let id = match hash {
+        Some(HashOutcome::Content(r)) => format!("sha1:{}", r.full.sha1.to_ascii_lowercase()),
+        Some(HashOutcome::ZipEntry { crc32, size, .. }) => {
+            format!("crc:{}:{size}", crc32.to_ascii_lowercase())
+        }
+        _ => format!("serial:{}", serial?.to_ascii_uppercase()),
+    };
+    Some(format!("{sid}/{id}"))
+}
+
+fn id_params(sid: u32, gameid: &str) -> [(&'static str, String); 2] {
+    [("systemeid", sid.to_string()), ("gameid", gameid.into())]
+}
+
+fn valid_gameid(g: &str) -> Option<&str> {
+    let g = g.trim();
+    ((1..=12).contains(&g.len()) && g.bytes().all(|b| b.is_ascii_digit())).then_some(g)
+}
+
 /// Query parameters that identify a ROM by its hashes; `None` when it was
 /// not hashed (too large or name-only: search by title instead).
 fn hash_params(file_name: &str, h: &HashOutcome) -> Option<Vec<(&'static str, String)>> {
     match h {
         HashOutcome::Content(r) => Some(vec![
-            ("romtype", "rom".into()),
+            ("romtype", romtype_of(file_name, false).into()),
             ("romnom", file_name.into()),
             ("romtaille", r.full.size.to_string()),
             ("crc", r.full.crc32.to_ascii_uppercase()),
@@ -591,7 +689,7 @@ fn hash_params(file_name: &str, h: &HashOutcome) -> Option<Vec<(&'static str, St
             inner_name,
             ..
         } => Some(vec![
-            ("romtype", "rom".into()),
+            ("romtype", romtype_of(inner_name, false).into()),
             ("romnom", inner_name.clone()),
             ("romtaille", size.to_string()),
             ("crc", crc32.to_ascii_uppercase()),
@@ -767,6 +865,7 @@ impl<'a> ScreenScraperSource<'a> {
     /// The JSON of an answer (`None` for a 404), noting the account limits.
     fn read_json(&self, resp: &HttpResponse) -> Result<Option<Value>, SourceError> {
         if resp.status == 404 {
+            self.note_unanswered();
             return Ok(None);
         }
         let v: Value = serde_json::from_slice(&resp.body).map_err(|_| bad("not JSON"))?;
@@ -784,16 +883,42 @@ impl<'a> ScreenScraperSource<'a> {
                     Limiter::new(n, Duration::ZERO);
             }
         }
-        let today = user.get("requeststoday").and_then(num);
-        let max = user.get("maxrequestsperday").and_then(num);
-        if let (Some(today), Some(max)) = (today, max) {
-            if max > 0 && today >= max {
-                self.exhausted.store(true, Ordering::SeqCst);
+        if let Some(q) = quota_of(user) {
+            self.note_quota(q);
+        } else {
+            let n = |k: &str| user.get(k).and_then(num);
+            if let (Some(today), Some(max)) = (n("requeststoday"), n("maxrequestsperday")) {
+                if max > 0 && today >= max {
+                    self.exhausted.store(true, Ordering::SeqCst);
+                }
             }
         }
-        if let Some(q) = quota_of(user) {
-            *self.last_quota.lock().unwrap_or_else(|p| p.into_inner()) = Some(q);
+    }
+
+    fn note_quota(&self, q: SsQuota) {
+        if q.used_up() {
+            self.exhausted.store(true, Ordering::SeqCst);
         }
+        *self.last_quota.lock().unwrap_or_else(|p| p.into_inner()) = Some(q);
+    }
+
+    /// A question had no answer: the service counts it, and its 404 does
+    /// not repeat the numbers, so they are kept here.
+    fn note_unanswered(&self) {
+        let Some(mut q) = self.last_quota() else {
+            return;
+        };
+        q.requests_today = q.requests_today.saturating_add(1);
+        q.errors_today = q.errors_today.map(|n| n.saturating_add(1));
+        self.note_quota(q);
+    }
+
+    /// So near the limit of unanswered questions that only the ones sure
+    /// to find their game are sent.
+    fn careful(&self) -> bool {
+        self.last_quota()
+            .and_then(|q| q.errors_left())
+            .is_some_and(|left| left <= ERRORS_KEPT)
     }
 
     /// A fresh cached answer, if any (stale or unreadable = a miss).
@@ -804,12 +929,56 @@ impl<'a> ScreenScraperSource<'a> {
         }
     }
 
-    /// The game for `q`: by hash (canonical, 100) when the ROM was hashed,
-    /// else by title when names may be used (title-exact, 95).
+    /// The game for `q`, by the most exact question it allows: its
+    /// ScreenScraper id, its hashes, the serial in its header (all
+    /// canonical, 100), or its title when names may be used (title-exact,
+    /// 95). A ROM whose hashes nobody knows is only looked for by the
+    /// serial of the game its DAT names: a hack would find the original.
     fn game(&self, sid: u32, q: &ArtQuery) -> Result<Option<(SsGame, MatchKind, u8)>, SourceError> {
-        if let Some(h) = q.hash.filter(|h| hash_params(q.file_name, h).is_some()) {
-            let found = self.game_by_hash(sid, q.file_name, h)?;
-            return Ok(found.map(|g| (g, MatchKind::Canonical, 100)));
+        let exact = |g: SsGame| (g, MatchKind::Canonical, 100);
+        let hash = q.hash.filter(|h| hash_params(q.file_name, h).is_some());
+        let serial = q.ids.and_then(|i| i.serials.first()).map(String::as_str);
+        let known = q
+            .ext_ids
+            .iter()
+            .find(|i| i.kind == ExtIdKind::Screenscraper)
+            .map(|i| i.value.clone());
+        let memo = memo_key(sid, hash, serial);
+        let remembered = || {
+            let s = self
+                .cache
+                .get_json::<String>(NS_GAMEID, memo.as_ref()?)
+                .ok()??;
+            (now_unix() - s.fetched_at < GAMEID_TTL_SECS).then_some(s.value)
+        };
+        if let Some(id) = known.or_else(remembered) {
+            if let Some(g) = self.game_by_id(sid, &id)? {
+                return Ok(Some(exact(g)));
+            }
+        }
+        let remember = |g: &SsGame| {
+            if let Some(k) = &memo {
+                let _ = self.cache.put_json(NS_GAMEID, k, &g.id, None);
+                // The answer in hand is that game's: not asked again now.
+                let key = self.question("jeuInfos.php", &id_params(sid, &g.id), "");
+                let _ = self.cache.put_json(NS_GAME, &key, &Some(g), None);
+            }
+        };
+        if let Some(h) = hash {
+            if let Some(g) = self.game_by_hash(sid, q.file_name, h)? {
+                remember(&g);
+                return Ok(Some(exact(g)));
+            }
+        }
+        if let Some(s) = serial.filter(|_| hash.is_none() || q.canonical.is_some()) {
+            let is_dir = q.rom_path.is_some_and(std::path::Path::is_dir);
+            if let Some(g) = self.game_by_serial(sid, q.file_name, is_dir, s)? {
+                remember(&g);
+                return Ok(Some(exact(g)));
+            }
+        }
+        if hash.is_some() {
+            return Ok(None);
         }
         let mut params = vec![("systemeid", sid.to_string())];
         if !q.by_name {
@@ -824,7 +993,8 @@ impl<'a> ScreenScraperSource<'a> {
             return Ok(None);
         }
         params.push(("recherche", title));
-        let found = self.lookup("jeuRecherche.php", &params, &wanted.key, |v| {
+        let key = &wanted.key;
+        let found = self.unsure("jeuRecherche.php", &params, key, |v| {
             v["response"]
                 .get("jeux")
                 .and_then(Value::as_array)
@@ -838,6 +1008,47 @@ impl<'a> ScreenScraperSource<'a> {
                 })
         })?;
         Ok(found.map(|g| (g, MatchKind::TitleExact, 95)))
+    }
+
+    /// The game with ScreenScraper's id `gameid`, when it is of system
+    /// `sid`.
+    fn game_by_id(&self, sid: u32, gameid: &str) -> Result<Option<SsGame>, SourceError> {
+        let Some(id) = valid_gameid(gameid) else {
+            return Ok(None);
+        };
+        self.exact_game(sid, &id_params(sid, id), true)
+    }
+
+    /// The game whose serial is `serial`. The server may match across
+    /// systems, so an answer for another system is refused.
+    fn game_by_serial(
+        &self,
+        sid: u32,
+        file_name: &str,
+        is_dir: bool,
+        serial: &str,
+    ) -> Result<Option<SsGame>, SourceError> {
+        let Some(s) = serial_params(file_name, is_dir, serial) else {
+            return Ok(None);
+        };
+        let mut params = vec![("systemeid", sid.to_string())];
+        params.extend(s);
+        self.exact_game(sid, &params, false)
+    }
+
+    fn exact_game(
+        &self,
+        sid: u32,
+        params: &[(&str, String)],
+        sure: bool,
+    ) -> Result<Option<SsGame>, SourceError> {
+        let pick = |v: &Value| v["response"].get("jeu").and_then(parse_game);
+        let game = if sure {
+            self.lookup("jeuInfos.php", params, "", pick)?
+        } else {
+            self.unsure("jeuInfos.php", params, "", pick)?
+        };
+        Ok(game.filter(|g| g.system == Some(sid)))
     }
 
     /// The game `jeuInfos.php` names for a hashed ROM on system `sid`
@@ -890,6 +1101,33 @@ impl<'a> ScreenScraperSource<'a> {
     }
 
     /// A cached or fresh answer of `endpoint`, read by `pick`.
+    fn question(&self, endpoint: &str, params: &[(&str, String)], wanted: &str) -> String {
+        format!(
+            "{}/{endpoint}?{}|{wanted}",
+            self.cfg.base,
+            Self::query(params)
+        )
+    }
+
+    /// [`lookup`](Self::lookup) for a question that may have no answer.
+    /// Those have a daily limit of their own: near it nothing is sent, and
+    /// the error says so instead of «no such game».
+    fn unsure(
+        &self,
+        endpoint: &str,
+        params: &[(&str, String)],
+        wanted: &str,
+        pick: impl Fn(&Value) -> Option<SsGame>,
+    ) -> Result<Option<SsGame>, SourceError> {
+        if self.careful() {
+            let key = self.question(endpoint, params, wanted);
+            return self.cached(&key).ok_or_else(|| SourceError::NotAsked {
+                source: SOURCE_ID.into(),
+            });
+        }
+        self.lookup(endpoint, params, wanted, pick)
+    }
+
     fn lookup(
         &self,
         endpoint: &str,
@@ -897,11 +1135,7 @@ impl<'a> ScreenScraperSource<'a> {
         wanted: &str,
         pick: impl Fn(&Value) -> Option<SsGame>,
     ) -> Result<Option<SsGame>, SourceError> {
-        let key = format!(
-            "{}/{endpoint}?{}|{wanted}",
-            self.cfg.base,
-            Self::query(params)
-        );
+        let key = self.question(endpoint, params, wanted);
         if let Some(g) = self.cached(&key) {
             return Ok(g);
         }
@@ -912,8 +1146,8 @@ impl<'a> ScreenScraperSource<'a> {
     }
 
     /// The sheet of a game on system `sid`: by its ScreenScraper `gameid`
-    /// when known, else by the ROM's hashes. Needs the person's account
-    /// (`None` without it, and no request). Answers for another system,
+    /// when known, else by the ROM's hashes, else by its serial. Needs the
+    /// person's account (`None` without it, and no request). Answers for another system,
     /// or that name other ROMs than the hashed one, are refused like
     /// [`Self::identify_by_hash`]. Cached in its own namespace.
     pub fn sheet(
@@ -922,15 +1156,18 @@ impl<'a> ScreenScraperSource<'a> {
         file_name: &str,
         hash: Option<&HashOutcome>,
         gameid: Option<&str>,
+        serial: Option<&str>,
     ) -> Result<Option<SsSheet>, SourceError> {
         if self.user.is_none() {
             return Ok(None);
         }
         let mut params = vec![("systemeid", sid.to_string())];
         let by_id = gameid.map(str::trim).filter(|g| !g.is_empty());
+        let hash = hash.filter(|h| hash_params(file_name, h).is_some());
+        let mut by_serial = false;
         let crc = match (by_id, hash) {
             (Some(g), _) => {
-                if g.len() > 12 || !g.bytes().all(|b| b.is_ascii_digit()) {
+                if valid_gameid(g).is_none() {
                     return Ok(None);
                 }
                 params.push(("gameid", g.to_string()));
@@ -947,7 +1184,14 @@ impl<'a> ScreenScraperSource<'a> {
                     _ => None,
                 }
             }
-            (None, None) => return Ok(None),
+            (None, None) => {
+                let Some(s) = serial.and_then(|s| serial_params(file_name, false, s)) else {
+                    return Ok(None);
+                };
+                params.extend(s);
+                by_serial = true;
+                None
+            }
         };
         let key = format!("{}/jeuInfos.php?{}", self.cfg.base, Self::query(&params));
         let sheet = match self.cache.get_json::<Option<SsSheet>>(NS_SHEET, &key) {
@@ -963,7 +1207,7 @@ impl<'a> ScreenScraperSource<'a> {
             }
         };
         Ok(sheet.filter(|s| {
-            s.system.is_none_or(|got| got == sid)
+            s.system.map_or(!by_serial, |got| got == sid)
                 && crc
                     .as_ref()
                     .is_none_or(|c| s.rom_crcs.is_empty() || s.rom_crcs.contains(c))
@@ -996,6 +1240,7 @@ impl ArtSource for ScreenScraperSource<'_> {
         let types = media_types(
             q.media,
             q.system.arcade || q.system.family == Family::Arcade,
+            q.bezel,
         );
         if types.is_empty() {
             return Ok(Vec::new());
@@ -1047,6 +1292,22 @@ impl ArtSource for ScreenScraperSource<'_> {
         Ok(out)
     }
 
+    /// Our own way to write a size after the address: never sent as such.
+    fn at_size(&self, c: &Candidate, hint: &FetchHint) -> Option<Candidate> {
+        let (w, h) = hint.max_size;
+        let format = match hint.format {
+            ImageFormat::Png => "png",
+            ImageFormat::Jpg => "jpg",
+        };
+        Some(Candidate {
+            url: format!(
+                "{}#&maxwidth={w}&maxheight={h}&outputformat={format}",
+                c.url
+            ),
+            ..c.clone()
+        })
+    }
+
     fn has_name(&self, _: &System, _: Media, _: &str) -> Result<bool, SourceError> {
         Ok(false)
     }
@@ -1056,7 +1317,11 @@ impl ArtSource for ScreenScraperSource<'_> {
         if !c.url.starts_with(&prefix) {
             return Err(SourceError::NotFound(c.url.clone()));
         }
-        let resp = self.send(&format!("{}&{}", c.url, self.creds()), MAX_IMAGE_BYTES)?;
+        let (address, size) = c.url.split_once('#').unwrap_or((&c.url, ""));
+        let resp = self.send(
+            &format!("{address}{size}&{}", self.creds()),
+            MAX_IMAGE_BYTES,
+        )?;
         let body = resp.body.trim_ascii();
         if !(200..300).contains(&resp.status) || body.is_empty() || NO_IMAGE_BODIES.contains(&body)
         {
@@ -1066,12 +1331,14 @@ impl ArtSource for ScreenScraperSource<'_> {
     }
 }
 
-/// The quota an `ssuser` object reports: all three numbers, or `None`.
+/// The quota an `ssuser` object reports: its three main numbers, or `None`.
 fn quota_of(user: &Value) -> Option<SsQuota> {
     Some(SsQuota {
         requests_today: user.get("requeststoday").and_then(num)?,
         max_requests_per_day: user.get("maxrequestsperday").and_then(num)?,
         max_threads: user.get("maxthreads").and_then(num)?,
+        errors_today: user.get("requestskotoday").and_then(num),
+        max_errors_per_day: user.get("maxrequestskoperday").and_then(num),
     })
 }
 

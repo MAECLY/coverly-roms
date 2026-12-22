@@ -218,8 +218,9 @@ pub struct Plan {
     /// The sources that answered the gather (from [`Gathered::answered`]).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub answered: BTreeSet<String>,
-    /// The library whose kept art some items pin (`library:` URLs, tanda
-    /// 3.3 §12.2): apply reads those images from its store.
+    /// The library of the fill: apply reads the kept art some items pin
+    /// (`library:` URLs, tanda 3.3 §12.2) from its store, and notes there
+    /// where each image it writes came from.
     #[serde(skip)]
     pub library_dir: Option<PathBuf>,
 }

@@ -60,7 +60,9 @@ Las imágenes de disco y los comprimidos se identifican por lo que llevan
 dentro. Los juegos de GameCube, Wii, Wii U, 3DS, Switch, PS Vita, PS3, PS4,
 PS5, Xbox, Xbox 360 y Xbox One se reconocen por la cabecera en claro de su
 propio formato, leyendo unos pocos kilobytes; no se lee nada cifrado, y Coverly
-nunca lee, pide, descarga ni incluye claves de consola. Los nombres de Switch
+nunca lee, pide, descarga ni incluye claves de consola. Si su hash no está en ningún
+catálogo, un juego se nombra por el serial o el title ID que lleva dentro, se
+llame como se llame el archivo. Los nombres de Switch
 salen del title ID, sin claves, con un catálogo opcional (blawar/titledb, MIT)
 que está apagado hasta que lo activas en Configuración → Integraciones; sin red se
 usa el nombre del archivo, y un juego cuyo nombre no se puede leer sin claves
@@ -181,7 +183,10 @@ de la que viene. Los datos salen de lo que Coverly ya tiene en tu equipo
 cuenta y, solo si lo activas con tus claves de Twitch, de IGDB, que se muestra
 en vivo y no se guarda. Edita cualquier campo en el sitio: tu valor manda sobre
 todas las fuentes, sobrevive a un nuevo escaneo o a un cambio de nombre, y
-«Volver a GameTDB» (o a la fuente que sea) recupera el de la fuente. Los ids
+«Volver a GameTDB» (o a la fuente que sea) recupera el de la fuente. Las listas
+completas de GameTDB, Wikidata y x360db añaden más datos si las activas. Cada
+imagen dice de dónde viene: fuente, autor, idioma, formato y tamaño, con un
+enlace al original. Los ids
 externos (ScreenScraper, SteamGridDB, IGDB, Wikidata, Steam, RetroAchievements,
 Microsoft Store) se corrigen a mano y abren la página del juego en ese sitio.
 «Ver ficha completa» muestra el fondo del juego a todo el ancho con su logo
@@ -199,7 +204,8 @@ arrastrándolos a una colección del lateral. Todo se puede deshacer.
 con cada biblioteca; los ocultos salen de todas las vistas, la búsqueda y los
 recuentos hasta que activas «Mostrar ocultos» en Opciones de vista o abres
 Ocultos. Una **colección inteligente** es un filtro guardado: sistema, género,
-región, idioma, año, ubicación, jugadores, arte que falta o favorito, con «o»
+región, idioma, año, ubicación, jugadores, arte que falta (cualquier tipo
+que uses, de la portada al fondo o la caja 3D) o favorito, con «o»
 dentro de un campo y «no es», y el número de juegos en vivo mientras la
 editas. «Guardar este filtro como colección» convierte los filtros activos en
 una. Cada colección tiene su propio orden y las manuales se pueden ordenar a

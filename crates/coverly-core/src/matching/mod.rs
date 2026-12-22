@@ -68,6 +68,27 @@ pub fn default_region_order() -> Vec<RegionPref> {
     ]
 }
 
+/// The person's order as the two or three letter codes of release dates and
+/// ScreenScraper (`wor`, `us`, `eu`…), each once; `rom` stands for the
+/// game's own regions.
+pub fn region_codes(order: &[RegionPref], rom: &[Region]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |r: Region| {
+        if let Some(code) = crate::sources::screenscraper::region_code(r) {
+            if !out.iter().any(|c| c == code) {
+                out.push(code.to_string());
+            }
+        }
+    };
+    for pref in order {
+        match pref {
+            RegionPref::RomOwn => rom.iter().copied().for_each(&mut push),
+            RegionPref::Region(r) => push(*r),
+        }
+    }
+    out
+}
+
 /// Parses a comma-separated order such as `rom,world,usa,eu,jp`.
 pub fn parse_region_order(s: &str) -> Result<Vec<RegionPref>, String> {
     s.split(',')
