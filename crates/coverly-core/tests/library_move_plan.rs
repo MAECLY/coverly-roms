@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use coverly_core::library::moves::{MovePreview, MoveRefusal};
 use coverly_core::library::snapshot::{self, ScannedRoot};
+#[cfg(unix)]
 use coverly_core::library::LibraryDbError;
 use coverly_core::organize::{ItemKind, OnTaken, SourceFp, TransferMode};
 use move_fx::{fx, tree};
