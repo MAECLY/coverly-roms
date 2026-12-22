@@ -82,7 +82,8 @@ impl Fx {
         let data = self.base.join("data");
         let mut w = Writer::begin_with(to, &data, meta).unwrap();
         set_copy_fault(Some(|s, _| {
-            (s == CopyStage::Rename).then(|| std::io::Error::from_raw_os_error(18))
+            (s == CopyStage::Rename)
+                .then(|| std::io::Error::from(std::io::ErrorKind::CrossesDevices))
         }));
         for (n, g) in games.iter().enumerate() {
             let rel = format!("GBA/{g}/{g}.gba");

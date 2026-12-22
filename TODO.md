@@ -717,7 +717,7 @@ Queda para más adelante:
 - [ ] Confirmar por sus juegos, y no solo por la ruta, un disco sin identidad del sistema justo antes de empezar un movimiento (deshacer y reanudar ya lo hacen).
 - [ ] Distinguir dos tarjetas sin identidad que son copia exacta una de otra (la misma imagen clonada): por sus archivos son la misma, y solo se nota en lo que un trabajo dejó en una de ellas.
 - [ ] Deshacer en una tarjeta sin identidad de la que queda muy poco: con menos de tres archivos que ningún trabajo haya tocado, en la raíz de la tarjeta, puede pedir confirmar el disco aunque sea el bueno (no cambia nada; se devuelven con «Mover a…»).
-- [ ] En Windows no hay número de archivo en el diario: si Coverly se cierra justo entre anotar un cambio de nombre y hacerlo, y hay un gemelo con el mismo tamaño y fecha en el destino, no se distingue cuál es.
+- [ ] En Windows, una tarjeta FAT no da un número fijo a cada archivo: si Coverly se cierra justo entre anotar un cambio de nombre y hacerlo, y hay un gemelo con el mismo tamaño y fecha en el destino, la ficha puede quedar en el gemelo (los archivos no se tocan).
 - [ ] En Linux y Windows, dos tarjetas sin identidad rellenadas igual se dan por un solo archivo y sus duplicados no se tocan (en macOS ya se distinguen).
 - [ ] Si se borra un juego y otro ocupa su misma ruta, una mudanza a medias puede dejar sus etiquetas en el que está ahora en esa ruta (los archivos no se pierden).
 - [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.

@@ -20,7 +20,9 @@ use super::moves::check_place;
 use super::{LibraryDb, LibraryDbError};
 use crate::dedupe::{keepers_elsewhere, DedupePlan};
 use crate::volumes::VolumeResolver;
-use crate::write::{crc_of, mtime_ns, same_mtime, DiskId, JobDisks, JobSummary, SeenFile};
+use crate::write::{
+    crc_of, file_number, mtime_ns, same_mtime, DiskId, JobDisks, JobSummary, SeenFile,
+};
 
 /// How many files of a volume without an identity a journal keeps.
 const SAMPLE: usize = 64;
@@ -53,15 +55,8 @@ fn disk_of(r: &dyn VolumeResolver, path: &Path, first: &[PathBuf]) -> Option<Dis
     })
 }
 
-#[cfg(unix)]
 fn folder_number(path: &Path) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    fs::metadata(path).ok().map(|m| m.ino())
-}
-
-#[cfg(not(unix))]
-fn folder_number(_: &Path) -> Option<u64> {
-    None
+    file_number(&fs::canonicalize(path).ok()?)
 }
 
 /// When the folder `path` was made (nanoseconds); `None` where the volume

@@ -602,7 +602,44 @@ pub(crate) fn file_number(path: &Path) -> Option<u64> {
     fs::symlink_metadata(path).ok().map(|m| m.ino())
 }
 
-#[cfg(not(unix))]
+/// NTFS and ReFS keep it for as long as the file lives. FAT, whose number
+/// changes with the name, says nothing.
+#[cfg(windows)]
+pub(crate) fn file_number(path: &Path) -> Option<u64> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileIdInfo, GetFileInformationByHandleEx, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
+    };
+
+    // No access asked for: only what the folder says of it.
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let mut info = std::mem::MaybeUninit::<FILE_ID_INFO>::zeroed();
+    // SAFETY: the handle is open for the whole call and `info` is writable
+    // memory of the size given; it is read only on success.
+    let info = unsafe {
+        let ok = GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileIdInfo,
+            info.as_mut_ptr().cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        );
+        if ok == 0 {
+            return None;
+        }
+        info.assume_init()
+    };
+    let (low, _) = info.FileId.Identifier.split_at(8);
+    Some(u64::from_le_bytes(low.try_into().ok()?))
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(crate) fn file_number(_: &Path) -> Option<u64> {
     None
 }
