@@ -114,6 +114,7 @@ pub fn fx() -> Fx {
             games,
             readable: true,
             unread: Vec::new(),
+            sizes: Default::default(),
         },
         100,
     )

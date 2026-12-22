@@ -22,6 +22,7 @@ pub mod pins;
 pub mod play;
 pub mod roots;
 mod schema;
+pub mod sizes;
 pub mod snapshot;
 pub mod structure;
 pub mod tags;

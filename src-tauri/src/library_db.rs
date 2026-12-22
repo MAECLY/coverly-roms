@@ -1027,7 +1027,12 @@ impl AppState {
         } else {
             path.to_path_buf()
         };
-        let scanned = ScannedRoot::from_scan(scan, path, &roms);
+        let scanned = ScannedRoot::from_scan(scan, path, &roms).with_sizes(
+            scan,
+            path,
+            profile,
+            &SystemDb::builtin(),
+        );
         let result = snapshot::sync_checked(db, root, &scanned, &*self.resolver(), now_unix());
         match result {
             Ok(outcome) => {

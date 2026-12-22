@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use super::sizes::{self, link_key, SizeIndex};
 use super::{new_id, LibraryDb, LibraryDbError, RootState, RootStatus};
 use crate::cache::mtime_ns;
 use crate::game_folder::ChildRole;
@@ -164,6 +165,9 @@ pub struct ScannedRoot {
     /// file inside), relative to the root and `/`-separated: games under
     /// them are never marked missing (library A.2 D36).
     pub unread: Vec<String>,
+    /// What each game takes, part by part (storage spec S2–S5), and its
+    /// hard links; not measured for a scan that only wants the games.
+    pub sizes: SizeIndex,
 }
 
 /// A game that kept its id while its primary path changed (a rename or a
@@ -190,7 +194,7 @@ pub enum SyncOutcome {
 }
 
 /// `path` relative to `root`, `/`-separated.
-fn rel(path: &Path, root: &Path) -> String {
+pub(crate) fn rel(path: &Path, root: &Path) -> String {
     let rest = path.strip_prefix(root).unwrap_or(path);
     rest.components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -198,14 +202,22 @@ fn rel(path: &Path, root: &Path) -> String {
         .join("/")
 }
 
-fn meta_size_mtime(path: &Path) -> (u64, i64) {
-    std::fs::metadata(path)
-        .map(|m| (m.len(), m.modified().map(mtime_ns).unwrap_or(0)))
-        .unwrap_or((0, 0))
+/// Size and mtime of the file at `path`, whose path in the location is
+/// `rel_path`; a hard link is noted in `links`.
+fn meta_size_mtime(path: &Path, rel_path: &str, links: &mut Links) -> (u64, i64) {
+    let Ok(m) = std::fs::metadata(path) else {
+        return (0, 0);
+    };
+    if let Some(key) = link_key(&m) {
+        links.insert(rel_path.to_string(), key);
+    }
+    (m.len(), m.modified().map(mtime_ns).unwrap_or(0))
 }
 
+type Links = std::collections::BTreeMap<String, String>;
+
 /// Every regular file below `dir` (metadata only, no symlinks).
-fn files_below(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(crate) fn files_below(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -225,7 +237,7 @@ fn files_below(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn game_of(entry: &RomEntry, system_id: &str, root: &Path) -> ScannedGame {
+fn game_of(entry: &RomEntry, system_id: &str, root: &Path, links: &mut Links) -> ScannedGame {
     let kind = if entry.role.is_some() {
         GameKind::Unknown
     } else if entry.is_demo {
@@ -246,9 +258,14 @@ fn game_of(entry: &RomEntry, system_id: &str, root: &Path) -> ScannedGame {
         files_below(&entry.path, &mut inside);
         inside.sort();
         for path in inside {
-            let (size, mtime) = meta_size_mtime(&path);
+            // An update or DLC inside is listed below, with its own role.
+            if entry.children.iter().any(|c| path.starts_with(&c.path)) {
+                continue;
+            }
+            let rel_path = rel(&path, root);
+            let (size, mtime) = meta_size_mtime(&path, &rel_path, links);
             files.push(ScannedFile {
-                rel_path: rel(&path, root),
+                rel_path,
                 role: primary_role,
                 size,
                 mtime_ns: mtime,
@@ -257,9 +274,10 @@ fn game_of(entry: &RomEntry, system_id: &str, root: &Path) -> ScannedGame {
             });
         }
     } else {
-        let (size, _) = meta_size_mtime(&entry.path);
+        let rel_path = rel(&entry.path, root);
+        let (size, _) = meta_size_mtime(&entry.path, &rel_path, links);
         files.push(ScannedFile {
-            rel_path: rel(&entry.path, root),
+            rel_path,
             role: primary_role,
             size,
             mtime_ns: mtime_ns(entry.modified),
@@ -268,9 +286,10 @@ fn game_of(entry: &RomEntry, system_id: &str, root: &Path) -> ScannedGame {
         });
     }
     for companion in &entry.companions {
-        let (size, mtime) = meta_size_mtime(companion);
+        let rel_path = rel(companion, root);
+        let (size, mtime) = meta_size_mtime(companion, &rel_path, links);
         files.push(ScannedFile {
-            rel_path: rel(companion, root),
+            rel_path,
             role: FileRole::DiscMember,
             size,
             mtime_ns: mtime,
@@ -279,8 +298,16 @@ fn game_of(entry: &RomEntry, system_id: &str, root: &Path) -> ScannedGame {
         });
     }
     for child in &entry.children {
+        let rel_path = rel(&child.path, root);
+        if let Some(key) = std::fs::metadata(&child.path)
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| link_key(&m))
+        {
+            links.insert(rel_path.clone(), key);
+        }
         files.push(ScannedFile {
-            rel_path: rel(&child.path, root),
+            rel_path,
             role: match child.role {
                 ChildRole::Update => FileRole::Update,
                 ChildRole::Dlc => FileRole::Dlc,
@@ -313,12 +340,13 @@ impl ScannedRoot {
         let readable =
             root.is_dir() && roms_dir.is_dir() && !scan.warnings.iter().any(|w| w.path == roms_dir);
         let mut games = Vec::new();
+        let mut sizes = SizeIndex::default();
         for system in &scan.systems {
             let Some(system_id) = &system.system_id else {
                 continue;
             };
             for entry in &system.roms {
-                games.push(game_of(entry, system_id, root));
+                games.push(game_of(entry, system_id, root, &mut sizes.links));
             }
         }
         let mut unread: Vec<String> = scan
@@ -343,7 +371,22 @@ impl ScannedRoot {
             games,
             readable,
             unread,
+            sizes,
         }
+    }
+
+    /// The same scan with what each game takes, part by part (storage spec
+    /// S3). `scan` is the one these games come from, `profile` the one it
+    /// used. Metadata only.
+    pub fn with_sizes(
+        mut self,
+        scan: &LibraryScan,
+        root: &Path,
+        profile: &Profile,
+        systems: &SystemDb,
+    ) -> ScannedRoot {
+        self.sizes = sizes::measure(scan, &self, root, profile, systems);
+        self
     }
 
     /// Whether `rel_path` sits in a folder the scan could not read.
@@ -386,6 +429,7 @@ pub fn scan_root(
     let fitted = fit_to_root(&flat, root, systems);
     let scan = scan_library(root, &fitted, systems, opts);
     ScannedRoot::from_scan(&scan, root, &roms_dir(root, &fitted))
+        .with_sizes(&scan, root, &fitted, systems)
 }
 
 /// The ROMs folder of `root` for a profile already fitted to it (what a
@@ -560,6 +604,7 @@ pub fn sync(
             }
         }
     }
+    let mut ids: Vec<String> = Vec::with_capacity(scanned.games.len());
     for (game, hit) in scanned.games.iter().zip(&matched) {
         let id = match hit {
             Some(i) => {
@@ -624,8 +669,8 @@ pub fn sync(
                 continue;
             }
             tx.execute(
-                "INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, crc32, version, last_seen_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                "INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, crc32, version, last_seen_at, link_key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT (root_id, rel_path) DO UPDATE SET game_id = excluded.game_id,
                     role = excluded.role,
                     crc32 = CASE WHEN files.size <> excluded.size OR files.mtime_ns <> excluded.mtime_ns
@@ -634,7 +679,8 @@ pub fn sync(
                                  THEN excluded.last_seen_at ELSE files.changed_at END,
                     size = excluded.size, mtime_ns = excluded.mtime_ns,
                     version = COALESCE(excluded.version, version),
-                    last_seen_at = excluded.last_seen_at, missing_since = NULL",
+                    last_seen_at = excluded.last_seen_at, missing_since = NULL,
+                    link_key = excluded.link_key",
                 params![
                     id,
                     root_id,
@@ -644,10 +690,15 @@ pub fn sync(
                     file.mtime_ns,
                     file.crc32,
                     file.version,
-                    now
+                    now,
+                    scanned.sizes.links.get(&file.rel_path)
                 ],
             )?;
         }
+        ids.push(id);
+    }
+    if scanned.sizes.measured {
+        sizes::store(&tx, root_id, scanned, &ids)?;
     }
     let mut missing = 0usize;
     for (i, row) in rows.iter().enumerate() {
@@ -828,6 +879,7 @@ pub fn load(db: &LibraryDb, root_id: &str) -> Result<ScannedRoot, LibraryDbError
         games,
         readable: true,
         unread: Vec::new(),
+        sizes: SizeIndex::default(),
     })
 }
 

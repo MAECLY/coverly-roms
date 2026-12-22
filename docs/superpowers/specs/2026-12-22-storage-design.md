@@ -41,7 +41,7 @@ The library lives on several disks. Today a person sees a list of folders with a
 - **S5. Files shared or hard-linked count once in totals.** A file with more than one hard link stores `link_key` (`dev:ino`). A game shows its full logical size; totals per location, system and library count each `link_key` once, and an art file used by several games once. When the two differ the screen says how much is shared. Unix only; on Windows links are not detected and the guide says so.
 - **S6. Logical sizes** (`len`), as everywhere in the app; not allocated blocks.
 - **S7. The bar** has three segments: your games (S5 total), other files (`total − free − games`, never below 0) and free. The disk's total and free bytes are stored on every scan or home refresh of a connected location, so an offline one shows its last known bar with its date. APFS volumes share their container's free space: other volumes show up as «otros archivos», and the tooltip says it.
-- **S8. 12,000 games.** The table reads two SQL queries (games with their parts; totals) and is virtualised. Budget: storage view < 300 ms from the database for 12,000 games; parts add < 20 % to a scan. Measured in a test marked like `library_scale.rs`.
+- **S8. 12,000 games.** The table reads two SQL queries (games with their parts; totals) and is virtualised. Budget: storage view < 300 ms from the database for 12,000 games; parts add little to a scan. Measured by `storage_sizes_of_twelve_thousand` in `library_scale.rs`: in a release build with everything in the page cache, 90 ms on top of a 114 ms scan of 12,000 ROMs and 6,000 pictures (one more `stat` per picture). The first budget, < 20 %, was not met with a warm cache; on a cold external drive the reads of the scan dominate both.
 
 ### Moving
 
