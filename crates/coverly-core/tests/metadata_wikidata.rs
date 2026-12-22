@@ -348,6 +348,7 @@ fn gather(f: &Fx, w: Option<&WikidataSource>) -> coverly_core::metadata::gather:
         igdb: None,
         gametdb: None,
         wikidata: w,
+        x360db: None,
         offline: false,
     };
     let keys = GameKeys {

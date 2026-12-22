@@ -15,6 +15,7 @@ use super::libretro_meta::{cached_rows, MetadatStore};
 use super::source::{FieldRow, GameIdKind, SourceId, SourceNote};
 use super::titledb::rows_from_catalog;
 use super::wikidata::{WikidataAsk, WikidataSource};
+use super::x360db::X360dbSource;
 use crate::cache::Cache;
 use crate::catalog::TitleNames;
 use crate::consoles::TitleKind;
@@ -143,6 +144,8 @@ pub struct GatherEnv<'a> {
     pub gametdb: Option<GametdbLists<'a>>,
     /// Wikidata, when on.
     pub wikidata: Option<&'a WikidataSource<'a>>,
+    /// x360db, when on.
+    pub x360db: Option<&'a X360dbSource<'a>>,
     /// No network at all (the app's offline switch, `--offline`).
     pub offline: bool,
 }
@@ -305,6 +308,7 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
         (env.screenscraper.is_some(), SourceId::Screenscraper),
         (env.igdb.is_some(), SourceId::Igdb),
         (env.wikidata.is_some(), SourceId::Wikidata),
+        (env.x360db.is_some(), SourceId::X360db),
     ] {
         let note = match (on, env.offline) {
             (false, _) => SourceNote::Off,
@@ -355,6 +359,21 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
     }
     if let (Some(ss), Some(system)) = (env.screenscraper, system) {
         screenscraper(&mut g, ss, system, keys, now);
+    }
+    if let Some(x) = env.x360db {
+        let id = keys.title_id.as_deref();
+        match id
+            .filter(|_| keys.system_id == "xbox360")
+            .map_or(Ok(None), |id| x.find(id))
+        {
+            Ok(Some(game)) => g.put(SourceId::X360db, game.rows(now)),
+            Ok(None) => {
+                g.notes.insert(SourceId::X360db, SourceNote::NotFound);
+            }
+            Err(e) => {
+                g.notes.insert(SourceId::X360db, SourceNote::of_error(&e));
+            }
+        }
     }
     // Before IGDB, which is then asked by an exact id.
     let slug = env.wikidata.and_then(|w| wikidata(&mut g, w, keys, now));

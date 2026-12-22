@@ -32,6 +32,7 @@ use coverly_core::metadata::sheet::{
     ext_id_views, fields_of, sheet_data, ExtIdView, KeptArtView, SheetData, SheetFieldView,
 };
 use coverly_core::metadata::wikidata::{WikidataConfig, WikidataSource};
+use coverly_core::metadata::x360db::X360dbSource;
 use coverly_core::metadata::{
     validate, FieldId, FieldRow, FieldValue, GameIdKind, GameRow, ResolvePrefs, SourceId,
 };
@@ -630,6 +631,12 @@ impl AppState {
                 },
             )
         });
+        let x360db = cfg
+            .settings
+            .sources
+            .metadata
+            .x360db
+            .then(|| X360dbSource::new(&http, &cache, &cfg.endpoints.x360db));
         let env = GatherEnv {
             http: &http,
             cache: &cache,
@@ -643,6 +650,7 @@ impl AppState {
                 http: &list_http,
             }),
             wikidata: wikidata.as_ref(),
+            x360db: x360db.as_ref(),
             offline: false,
         };
         let now = now_unix();

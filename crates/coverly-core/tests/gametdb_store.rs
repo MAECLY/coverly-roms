@@ -269,6 +269,7 @@ fn native_rows_win_over_the_libretro_dat() {
         igdb: None,
         gametdb,
         wikidata: None,
+        x360db: None,
         offline: false,
     };
     // Off: the list is never asked for.
@@ -310,6 +311,7 @@ fn a_failed_list_leaves_the_libretro_rows_and_a_note() {
             http: &f.http,
         }),
         wikidata: None,
+        x360db: None,
         offline: false,
     };
     // Neither the list nor the DAT is there: nothing is replaced.

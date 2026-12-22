@@ -10,20 +10,34 @@ use serde::Serialize;
 use super::fields::{FieldId, FieldValue};
 use super::source::{FieldRow, SourceId};
 
-use SourceId::{Gametdb, Igdb, Libretro, Nointro, Scan, Screenscraper, Titledb, Wikidata};
+use SourceId::{Gametdb, Igdb, Libretro, Nointro, Scan, Screenscraper, Titledb, Wikidata, X360db};
 
 /// The sources of `field`, best first, after `user` (§6.3). Code, not a
 /// setting, in tanda B (Q-B6).
 pub fn priority(field: FieldId) -> &'static [SourceId] {
     match field {
-        FieldId::Title => &[Nointro, Screenscraper, Titledb, Gametdb, Wikidata, Scan],
+        FieldId::Title => &[
+            Nointro,
+            Screenscraper,
+            Titledb,
+            Gametdb,
+            Wikidata,
+            X360db,
+            Scan,
+        ],
         FieldId::SortTitle => &[],
         FieldId::Description => &[Screenscraper, Gametdb, Igdb],
-        FieldId::Developer | FieldId::Publisher => {
-            &[Gametdb, Libretro, Screenscraper, Titledb, Wikidata, Igdb]
-        }
+        FieldId::Developer | FieldId::Publisher => &[
+            Gametdb,
+            Libretro,
+            Screenscraper,
+            Titledb,
+            Wikidata,
+            X360db,
+            Igdb,
+        ],
         FieldId::ReleaseDate => &[Screenscraper, Titledb, Gametdb, Wikidata, Igdb, Libretro],
-        FieldId::Genres => &[Screenscraper, Libretro, Gametdb, Igdb],
+        FieldId::Genres => &[Screenscraper, Libretro, Gametdb, X360db, Igdb],
         FieldId::Players => &[Screenscraper, Libretro, Gametdb, Igdb],
         FieldId::Rating => &[Screenscraper, Igdb],
         FieldId::AgeRating => &[Gametdb, Screenscraper, Igdb, Libretro],

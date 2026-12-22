@@ -1,0 +1,24 @@
+{
+  "id": "4D5307E6",
+  "title": { "full": "Test Ring: Third Edition", "reduced": "Test Ring 3" },
+  "genre": ["Shooter", "Action & Adventure"],
+  "developer": "Example Studios",
+  "publisher": "Example Publisher",
+  "release_date": "2010-07-06",
+  "user_rating": "4.50",
+  "description": { "full": "Never kept.", "short": "Never kept either." },
+  "media": [
+    {
+      "media_id": "7CC94155",
+      "title": "Test Ring 3",
+      "edition": "Original",
+      "region": "Spain"
+    }
+  ],
+  "artwork": {
+    "background": "http://download.example.org/background.jpg",
+    "boxart": "http://download.example.org/boxartlg.jpg",
+    "gallery": ["http://download.example.org/screenlg1.jpg"]
+  },
+  "products": { "parent": [], "related": [] }
+}

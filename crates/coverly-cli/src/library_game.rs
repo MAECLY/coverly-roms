@@ -24,10 +24,12 @@ use coverly_core::metadata::gather::{
 use coverly_core::metadata::igdb::IgdbSource;
 use coverly_core::metadata::sheet::{sheet_data, SheetData};
 use coverly_core::metadata::wikidata::{WikidataConfig, WikidataSource};
+use coverly_core::metadata::x360db::X360dbSource;
 use coverly_core::metadata::{
     validate, FieldId, FieldValue, GameIdKind, GameRow, PartialDate, ResolvePrefs,
 };
 use coverly_core::net::hosts::GAMETDB_BASE;
+use coverly_core::net::hosts::X360DB_BASE;
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::paths::AppDirs;
 use coverly_core::sources::embedded::console_on_disk;
@@ -993,6 +995,11 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
             .metadata
             .wikidata
             .then(|| WikidataSource::new(&http, &cache, WikidataConfig::default()));
+        let x360db = settings
+            .sources
+            .metadata
+            .x360db
+            .then(|| X360dbSource::new(&http, &cache, X360DB_BASE));
         let env = GatherEnv {
             http: &http,
             cache: &cache,
@@ -1006,6 +1013,7 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
                 http: &list_http,
             }),
             wikidata: wikidata.as_ref(),
+            x360db: x360db.as_ref(),
             offline: false,
         };
         gather_online(&keys, &env, now)

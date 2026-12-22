@@ -249,6 +249,7 @@ mod resolution {
                 SourceId::Screenscraper,
                 SourceId::Titledb,
                 SourceId::Wikidata,
+                SourceId::X360db,
                 SourceId::Igdb
             ]
         );

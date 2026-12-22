@@ -363,6 +363,7 @@ mod corrected_ids {
             igdb: Some(&src),
             gametdb: None,
             wikidata: None,
+            x360db: None,
             offline: false,
         };
         gather_online(&keys, &env, 5)

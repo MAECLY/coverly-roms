@@ -300,6 +300,7 @@ mod gather {
             igdb: None,
             gametdb: None,
             wikidata: None,
+            x360db: None,
             offline,
         }
     }
