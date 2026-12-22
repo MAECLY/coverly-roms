@@ -2233,7 +2233,9 @@
         "api-key": "The API key is missing.",
         "account": "The account is missing.",
         "user": "The user name is missing.",
-        "password": "The password is missing."
+        "password": "The password is missing.",
+        "client-id": "The Client ID is missing.",
+        "secret": "The secret key is missing."
       },
       "saved": "Not checked in this session.",
       "connected": "Checked {time}.",
@@ -2298,16 +2300,16 @@
     "service": {
       "steamgriddb": {
         "use": "Community-made covers for games libretro does not have.",
-        "unlocks": "Vertical covers; later, wide covers, backgrounds, logos and icons.",
+        "unlocks": "Vertical, wide and square covers, backgrounds, logos and icons.",
         "steps": "Sign in with Steam, open Preferences › API and generate a key.",
-        "privacy": "The name of the game being looked up and your key are sent. Never paths, hashes or the rest of your library.",
+        "privacy": "The name of the game being looked up, or its id, and your key are sent. Never paths, hashes or the rest of your library.",
         "keywords": "api key, key, token, steam"
       },
       "screenscraper": {
         "use": "Media and hash identification in Organise, with your account.",
-        "unlocks": "Screenshots, title screens and exact ROM identification.",
+        "unlocks": "Screenshots, title screens, boxes, discs, marquees, bezels and exact ROM identification.",
         "steps": "Create a free account and use its user name and password here.",
-        "privacy": "The file name, its size, its CRC, MD5 and SHA-1 hashes and the system (or the title when there is no hash) are sent, with your user name and password, over HTTPS. Never the full path or the file contents.",
+        "privacy": "The file name, its size, its CRC, MD5 and SHA-1 hashes and the system (or its serial or title when there is no hash) are sent, with your user name and password, over HTTPS. Never the full path or the file contents.",
         "keywords": "user, password, account, login, quota, threads"
       },
       "switch-catalog": {

@@ -2233,7 +2233,9 @@
         "api-key": "Falta la clave de API.",
         "account": "Falta la cuenta.",
         "user": "Falta el usuario.",
-        "password": "Falta la contraseña."
+        "password": "Falta la contraseña.",
+        "client-id": "Falta el Client ID.",
+        "secret": "Falta la clave secreta."
       },
       "saved": "Sin comprobar en esta sesión.",
       "connected": "Comprobado {time}.",
@@ -2298,16 +2300,16 @@
     "service": {
       "steamgriddb": {
         "use": "Portadas hechas por la comunidad para juegos que libretro no tiene.",
-        "unlocks": "Portadas verticales; más adelante, anchas, fondos, logos e iconos.",
+        "unlocks": "Portadas verticales, anchas y cuadradas, fondos, logos e iconos.",
         "steps": "Inicia sesión con Steam, abre Preferencias › API y genera una clave.",
-        "privacy": "Se envía el nombre del juego que buscas y tu clave. Nunca rutas, hashes ni el resto de tu biblioteca.",
+        "privacy": "Se envía el nombre del juego que buscas, o su id, y tu clave. Nunca rutas, hashes ni el resto de tu biblioteca.",
         "keywords": "api key, clave de api, clave, token, steam"
       },
       "screenscraper": {
         "use": "Medios e identificación por hash en Organizar, con tu cuenta.",
-        "unlocks": "Capturas, pantallas de título e identificación exacta de ROMs.",
+        "unlocks": "Capturas, pantallas de título, cajas, discos, marquesinas, bezels e identificación exacta de ROMs.",
         "steps": "Crea una cuenta gratuita y usa aquí tu usuario y contraseña.",
-        "privacy": "Se envían el nombre del archivo, su tamaño, sus hashes CRC, MD5 y SHA-1 y el sistema (o el título, si no hay hash), con tu usuario y contraseña cifrados por HTTPS. Nunca la ruta completa ni el contenido de los archivos.",
+        "privacy": "Se envían el nombre del archivo, su tamaño, sus hashes CRC, MD5 y SHA-1 y el sistema (o el serial o el título, si no hay hash), con tu usuario y contraseña cifrados por HTTPS. Nunca la ruta completa ni el contenido de los archivos.",
         "keywords": "usuario, contraseña, cuenta, password, login, cuota, hilos"
       },
       "switch-catalog": {
