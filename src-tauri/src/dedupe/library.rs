@@ -14,7 +14,8 @@ use coverly_core::dedupe::{
     GroupAction,
 };
 use coverly_core::jobs::ItemErrorKind;
-use coverly_core::library::moves::{check_place, job_disks};
+use coverly_core::library::job_disks::{check_keepers, dedupe_disks};
+use coverly_core::library::moves::check_place;
 use coverly_core::library::{location_names, LibraryDbError, RootState};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::profiles::Profile;
@@ -76,10 +77,12 @@ pub(crate) struct PartEnd {
 }
 
 impl PartEnd {
-    /// The location of `part` is where the plan saw it.
-    fn check(&self, part: &DedupePlan) -> Result<(), LibraryDbError> {
+    /// The location of `part`, and those with the copies that stay, are
+    /// where the plan `whole` saw them.
+    fn check(&self, whole: &DedupePlan, part: &DedupePlan) -> Result<(), LibraryDbError> {
         let db = self.lib.open()?;
-        check_place(&db, &*self.lib.resolver, &self.root_id, &part.root)
+        check_place(&db, &*self.lib.resolver, &self.root_id, &part.root)?;
+        check_keepers(&db, &*self.lib.resolver, whole, part)
     }
 
     pub fn finish(&self, plan: &DedupePlan, report: &DedupeReport) {
@@ -153,6 +156,7 @@ fn not_done(out: &mut DedupeReport, part: &DedupePlan, status: &DedupeItemStatus
 }
 
 struct Run {
+    plan: DedupePlan,
     parts: Vec<(DedupePlan, PartEnd, JournalTag)>,
     watch: Arc<Parts>,
 }
@@ -178,7 +182,7 @@ impl Run {
             );
             // The disk as it is now: another one may be mounted where the
             // plan saw this location.
-            if let Err(e) = end.check(part) {
+            if let Err(e) = end.check(&self.plan, part) {
                 log::warn!("duplicates of {}: {e}", part.root.display());
                 let status = DedupeItemStatus::Failed {
                     kind: ItemErrorKind::VolumeGone,
@@ -316,6 +320,7 @@ impl AppState {
         let (db, library) = self.require_library_db()?;
         for (id, part) in &split {
             check_place(&db, &*self.resolver(), id, &part.root)?;
+            check_keepers(&db, &*self.resolver(), &plan, part)?;
         }
         drop(db);
         let layout = self.library_layout(&library)?;
@@ -351,7 +356,7 @@ impl AppState {
                             library_id: library.id.clone(),
                             root_id: root_id.clone(),
                         }),
-                        disks: job_disks(&*lib.resolver, &part.root, None),
+                        disks: dedupe_disks(&*lib.resolver, &plan, &part),
                     };
                     let end = PartEnd {
                         lib: lib.clone(),
@@ -361,6 +366,7 @@ impl AppState {
                     (part, end, tag)
                 })
                 .collect(),
+            plan,
             watch,
         };
         Ok(self

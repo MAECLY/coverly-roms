@@ -34,7 +34,7 @@ use coverly_core::identify::overrides::{
     forget_manual, remember_manual, Overrides, OVERRIDES_FILE,
 };
 use coverly_core::jobs::{write_report_csv, ApplyOptions, ItemErrorKind, ItemStatus};
-use coverly_core::library::moves::job_disks;
+use coverly_core::library::job_disks::{check_kept_disks, job_disks};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::organize::evidence::OnlineLookup;
 use coverly_core::organize::online::ScreenScraperLookup;
@@ -1282,6 +1282,8 @@ impl AppState {
                     return Err(offline());
                 }
             }
+            // A drive without an identity is told by what is in it.
+            self.check_job_places(m)?;
         }
         let reports = undo_group(&data_dir, &job.job)?;
         // A gallery pick written by those jobs goes with them (its
@@ -3871,6 +3873,7 @@ impl AppState {
         }
         check_organize_data_dir(&cfg, &[&plan.root, &plan.quarantine])?;
         self.check_job_places(&summary)?;
+        check_kept_disks(&*self.resolver(), &summary, &plan)?;
         let guard = self.organize_guard()?;
         self.dedupe.forget_all();
         let after = summary

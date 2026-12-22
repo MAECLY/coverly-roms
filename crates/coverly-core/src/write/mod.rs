@@ -38,6 +38,7 @@ pub(crate) use noclobber::rename_noclobber_indexed;
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
 #[doc(hidden)]
 pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
+pub(crate) use transfer::crc_of;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
@@ -312,9 +313,26 @@ pub struct DiskId {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub weak: bool,
     /// The number the file system gives the job's folder, where it has
-    /// one: what tells two weak ones apart.
+    /// one. FAT gives the same ones on every card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<u64>,
+    /// When that folder was made, for a weak one that says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub born: Option<i64>,
+    /// Some of the files a weak one had when the job began: what tells
+    /// two of them apart. Read back without those that some job has moved
+    /// since ([`list_jobs`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<SeenFile>,
+}
+
+/// A file of a disk without an identity, `path` below the job's folder
+/// with `/`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenFile {
+    pub path: String,
+    pub size: u64,
+    pub mtime_ns: i64,
 }
 
 /// The disks of a job: the one of its root, and the one its files came
@@ -325,6 +343,29 @@ pub struct JobDisks {
     pub root: Option<DiskId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<DiskId>,
+    /// Where the copies that stay are, for a duplicates job that leaves
+    /// them on other disks, by the folder of their location.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keepers: Vec<(PathBuf, DiskId)>,
+}
+
+impl JobDisks {
+    /// Every disk with the folder it was at.
+    fn weak_mut<'d>(
+        &'d mut self,
+        root: &'d Path,
+        source: &'d Path,
+    ) -> impl Iterator<Item = (&'d Path, &'d mut DiskId)> {
+        let ends = [(root, self.root.as_mut()), (source, self.source.as_mut())];
+        ends.into_iter()
+            .filter_map(|(at, disk)| Some((at, disk?)))
+            .chain(
+                self.keepers
+                    .iter_mut()
+                    .map(|(at, disk)| (at.as_path(), disk)),
+            )
+            .filter(|(_, disk)| disk.weak)
+    }
 }
 
 /// Ties a journal to the user-visible job it is one location of, and to
@@ -1676,6 +1717,51 @@ pub struct JobSummary {
     /// The disks it wrote on, when the journal says (storage spec S20).
     #[serde(skip)]
     pub disks: Option<JobDisks>,
+    /// What it left in its root when that disk has no identity, the
+    /// smallest first: its bytes tell the disk ([`DiskId::files`]).
+    #[serde(skip)]
+    pub left: Vec<(PathBuf, Fingerprint)>,
+}
+
+impl JobSummary {
+    /// Whether one of its disks has no identity.
+    fn is_weak(&self) -> bool {
+        self.disks.as_ref().is_some_and(|d| {
+            let ends = d.root.iter().chain(&d.source);
+            ends.chain(d.keepers.iter().map(|(_, k)| k)).any(|k| k.weak)
+        })
+    }
+}
+
+/// The paths some job wrote, moved or took, compared as FAT does.
+#[derive(Default)]
+struct Touched(std::collections::HashSet<String>);
+
+impl Touched {
+    fn note(&mut self, source_root: &Path, entries: &[Line]) {
+        for line in entries {
+            let Line::Entry { target, op, .. } = line else {
+                continue;
+            };
+            let from = match op {
+                Op::Moved { from, .. }
+                | Op::DirMoved { from }
+                | Op::ArchiveTrash { from }
+                | Op::ArchiveTrashed { from, .. } => Some(from),
+                _ => None,
+            };
+            for path in from.into_iter().chain([target]) {
+                let path = absolute_from(source_root, path.clone());
+                self.0.insert(name_key(&path.to_string_lossy()));
+            }
+        }
+    }
+
+    /// `path`, or a folder above it, is one of them.
+    fn has(&self, path: &Path) -> bool {
+        path.ancestors()
+            .any(|p| self.0.contains(&name_key(&p.to_string_lossy())))
+    }
 }
 
 /// A parsed journal file.
@@ -2108,7 +2194,8 @@ fn has_unresolved_trash(path: &Path) -> bool {
 
 /// All journaled jobs, newest first.
 pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
-    let mut out = Vec::new();
+    let mut out: Vec<JobSummary> = Vec::new();
+    let mut touched = Touched::default();
     for journal in journals(data_dir)? {
         let summary = match parse(&journal.path) {
             Ok((
@@ -2124,20 +2211,27 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 },
                 entries,
                 done,
-            )) => JobSummary {
-                job: journal.job,
-                root,
-                created_at,
-                entries: entries.len(),
-                complete: done,
-                undone: journal.undone,
-                kind,
-                source_root,
-                undoable: entries_undoable(&entries),
-                group,
-                location,
-                disks: disks.map(|d| *d),
-            },
+            )) => {
+                touched.note(source_root.as_deref().unwrap_or(&root), &entries);
+                JobSummary {
+                    job: journal.job,
+                    root,
+                    created_at,
+                    entries: entries.len(),
+                    complete: done,
+                    undone: journal.undone,
+                    kind,
+                    source_root,
+                    undoable: entries_undoable(&entries),
+                    group,
+                    location,
+                    left: match &disks {
+                        Some(d) if d.root.as_ref().is_some_and(|r| r.weak) => left_by(&entries),
+                        _ => Vec::new(),
+                    },
+                    disks: disks.map(|d| *d),
+                }
+            }
             _ => JobSummary {
                 job: journal.job,
                 root: PathBuf::new(),
@@ -2151,11 +2245,51 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 group: None,
                 location: None,
                 disks: None,
+                left: Vec::new(),
             },
         };
         out.push(summary);
     }
+    // A file that a job took away does not say that its disk did.
+    for job in out.iter_mut().filter(|j| j.is_weak()) {
+        let source = job.source_root.as_deref().unwrap_or(&job.root);
+        for (at, disk) in job
+            .disks
+            .iter_mut()
+            .flat_map(|d| d.weak_mut(&job.root, source))
+        {
+            disk.files.retain(|f| {
+                let path = f.path.split('/').fold(at.to_path_buf(), |p, c| p.join(c));
+                !touched.has(&path)
+            });
+        }
+    }
     Ok(out)
+}
+
+/// The files a job left at their targets, the smallest first.
+fn left_by(entries: &[Line]) -> Vec<(PathBuf, Fingerprint)> {
+    let mut left: std::collections::BTreeMap<&Path, Fingerprint> = Default::default();
+    for line in entries {
+        match line {
+            Line::Entry {
+                target,
+                op:
+                    Op::Moved { .. } | Op::Copied { .. } | Op::Extracted { .. } | Op::CopiedIn { .. },
+                fp: Some(fp),
+                ..
+            } => {
+                left.insert(target, *fp);
+            }
+            _ => {}
+        }
+    }
+    let mut left: Vec<_> = left
+        .into_iter()
+        .map(|(p, fp)| (p.to_path_buf(), fp))
+        .collect();
+    left.sort_by_key(|(_, fp)| fp.size);
+    left
 }
 
 /// Undoes the newest job that is not undone yet (archives come back from

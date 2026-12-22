@@ -1509,7 +1509,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// CRC-32 of the file at `path`, read in 1 MiB chunks.
-pub(super) fn crc_of(path: &Path) -> Result<u32, WriteError> {
+pub(crate) fn crc_of(path: &Path) -> Result<u32, WriteError> {
     let mut file = File::open(path).map_err(|e| map_io(e, path))?;
     let mut hasher = crc32fast::Hasher::new();
     let mut buf = vec![0u8; CHUNK];

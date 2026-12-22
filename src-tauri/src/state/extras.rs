@@ -132,15 +132,19 @@ impl AppState {
         let dir = game_dir(&session, local)?.ok_or(IpcError::NothingToUndo)?;
         let root = absolute_root(&session)?;
         let game = absolute(&dir)?;
-        let ours = list_jobs(&cfg.data_dir)?
+        let summary = list_jobs(&cfg.data_dir)?
+            .into_iter()
+            .find(|j| j.job == job && !j.undone && j.kind == JobKind::Extras && j.root == root)
+            .ok_or(IpcError::NothingToUndo)?;
+        let ours = job_targets(&cfg.data_dir, job)?
             .iter()
-            .any(|j| j.job == job && !j.undone && j.kind == JobKind::Extras && j.root == root)
-            && job_targets(&cfg.data_dir, job)?
-                .iter()
-                .any(|t| t.starts_with(&game));
+            .any(|t| t.starts_with(&game));
         if !ours {
             return Err(IpcError::NothingToUndo);
         }
+        // Another disk may be where this one was, with a game of the same
+        // name.
+        self.check_job_places(&summary)?;
         let report = undo_job_with(&cfg.data_dir, job, self.trash.as_ref())?;
         log::info!("undid extras job {job} for entry {id}");
         let listing = self.relist(generation, &session, id, local)?;

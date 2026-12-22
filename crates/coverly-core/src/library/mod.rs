@@ -18,6 +18,7 @@ pub mod collections;
 pub mod export;
 pub mod import;
 pub mod integrity;
+pub mod job_disks;
 pub mod moves;
 pub mod pins;
 pub mod play;

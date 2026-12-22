@@ -891,13 +891,15 @@ fn resume_of_a_removed_location_asks_for_its_own_disk() {
 }
 
 /// A volume the system cannot name has the id of whatever is mounted
-/// there: the job's folder tells it from another one.
+/// there: its games tell it from another one.
 #[cfg(unix)]
 #[test]
-fn undo_on_a_volume_without_identity_needs_its_folder_or_its_games() {
+fn undo_on_a_volume_without_identity_needs_its_games() {
     let f = Fx::new(&["A", "B", "C"]);
     gba(&f, "A", "Alpha", 1);
-    gba(&f, "C", "Gamma", 3);
+    for (n, g) in ["Gamma", "Delta", "Sigma"].iter().enumerate() {
+        gba(&f, "C", g, n as u8 + 3);
+    }
     let id = format!("path:{}", f.base.join("C").display());
     f.resolver.unmount(&f.base.join("C"));
     f.resolver.mount(&f.base.join("C"), &id);
@@ -1007,4 +1009,95 @@ fn undo_of_an_extras_job_asks_for_its_own_disk() {
         "{undone:?}"
     );
     assert!(f.root("C").join(&made).is_dir());
+}
+
+/// The toast's «Deshacer» asks for the disk too: another one there may
+/// have a game folder of the same name.
+#[test]
+fn undo_from_the_extras_panel_asks_for_its_own_disk() {
+    use coverly_roms_lib::library::extras::ExtrasAction;
+    let f = Fx::new(&["A", "C"]);
+    gba(&f, "A", "Beta", 2);
+    let dir = "3DS/Alpha (USA)";
+    write(&f.root("C"), &format!("{dir}/Alpha (USA).cia"), &[1; 64]);
+    write(&f.root("C"), &format!("{dir}/Extras/note.txt"), b"hi");
+    let st = f.library(&["A", "C"]);
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let alpha = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    let rev = st.extras_list(view.generation, alpha).unwrap().rev;
+    let action = ExtrasAction::CategoryCreate {
+        name: "Mapas".into(),
+    };
+    st.extras_write(view.generation, alpha, rev, action)
+        .unwrap();
+    let history = st.job_history().unwrap();
+    let job = history
+        .iter()
+        .find(|j| j.kind == coverly_core::write::JobKind::Extras)
+        .unwrap()
+        .job
+        .clone();
+    let made = format!("{dir}/Extras/Mapas");
+    f.unplug("C");
+    write(&f.root("C"), &format!("{dir}/Alpha (USA).cia"), &[1; 64]);
+    fs::create_dir_all(f.root("C").join(&made)).unwrap();
+    f.resolver.mount(&f.base.join("C"), "uuid:OTHER");
+    let undone = st.extras_undo(view.generation, alpha, &job).map(|u| u.job);
+    assert!(undone.is_err(), "{undone:?}");
+    assert!(f.root("C").join(&made).is_dir());
+}
+
+fn tagged(f: &Fx, st: &Arc<AppState>, id: &str) {
+    let sql = format!(
+        "INSERT INTO tags SELECT 'tt', id, 'tt', 'tt', 1, 1 FROM libraries;
+         INSERT INTO game_tags VALUES ('{id}', 'tt', 1);"
+    );
+    f.db(st).conn().execute_batch(&sql).unwrap();
+}
+
+/// Location, missing and tags of every row of the game.
+fn rows(f: &Fx, st: &Arc<AppState>, title: &str) -> Vec<(String, bool, i64)> {
+    let db = f.db(st);
+    let sql = "SELECT g.root_id, g.missing_since IS NOT NULL,
+                      (SELECT count(*) FROM game_tags t WHERE t.game_id = g.id)
+               FROM games g WHERE g.title LIKE ?1 || '%'";
+    let mut q = db.conn().prepare(sql).unwrap();
+    q.query_map([title], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Two moves of one game undone together: its row goes back with it.
+#[test]
+fn a_chain_of_moves_undone_at_once_keeps_the_tags() {
+    let (f, st) = three();
+    tagged(&f, &st, &game(&st, "Alpha").0);
+    let first = moved(&f, &st, &["Alpha"], "B").job.unwrap();
+    moved(&f, &st, &["Alpha"], "C");
+    st.organize_undo(&first, true).unwrap();
+    st.open_my_library(&mut |_| {}).unwrap();
+    assert!(at(&f, "A", "Alpha"));
+    assert_eq!(rows(&f, &st, "Alpha"), [(f.id(&st, "A"), false, 1)]);
+}
+
+/// A crash before the library knew which job the move was.
+#[test]
+fn a_move_the_library_lost_the_job_of_is_undone_with_its_tags() {
+    let (f, st) = three();
+    tagged(&f, &st, &game(&st, "Alpha").0);
+    let stop = "CREATE TRIGGER s BEFORE UPDATE OF job_id ON imports
+                WHEN OLD.status = 'applying' AND NEW.job_id IS NOT NULL
+                 AND NEW.status = 'applying'
+                BEGIN SELECT RAISE(ABORT, 'x'); END";
+    f.db(&st).conn().execute_batch(stop).unwrap();
+    let job = moved(&f, &st, &["Alpha"], "C").job.unwrap();
+    f.db(&st).conn().execute_batch("DROP TRIGGER s").unwrap();
+    let st = f.state();
+    st.open_my_library(&mut |_| {}).unwrap();
+    assert_eq!(rows(&f, &st, "Alpha"), [(f.id(&st, "C"), false, 1)]);
+    st.organize_undo(&job, false).unwrap();
+    st.open_my_library(&mut |_| {}).unwrap();
+    assert!(at(&f, "A", "Alpha"));
+    assert_eq!(rows(&f, &st, "Alpha"), [(f.id(&st, "A"), false, 1)]);
 }

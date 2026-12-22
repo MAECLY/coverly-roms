@@ -15,12 +15,16 @@ use std::time::SystemTime;
 use clap::{Args, Subcommand, ValueEnum};
 use coverly_core::art::choices::{ArtChoices, CHOICES_FILE};
 use coverly_core::cache::{Cache, CACHE_FILE};
+use coverly_core::dedupe::DedupePlan;
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::library::import::{
     self, check_source, ImportCounts, ImportMode, ImportRow, ImportStatus,
 };
-use coverly_core::library::moves::{check_job_disks, job_disks, settle_moved_games, Settled};
+use coverly_core::library::job_disks::{
+    check_job_disks, check_keepers, check_kept_disks, job_disks,
+};
+use coverly_core::library::moves::{settle_moved_games, Settled};
 use coverly_core::library::snapshot::{self, SyncOutcome};
 use coverly_core::library::{
     location_names, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
@@ -692,6 +696,16 @@ impl WholeLibrary {
             .map_err(library_failure)
     }
 
+    /// The copies of `plan` that stay, on other disks, for those that leave
+    /// `part` are still there.
+    pub(crate) fn check_keepers(
+        &self,
+        plan: &DedupePlan,
+        part: &DedupePlan,
+    ) -> Result<(), Failure> {
+        check_keepers(&self.db, &OsVolumeResolver, plan, part).map_err(library_failure)
+    }
+
     /// Reads the location `id` again after a job set `aside` files of it,
     /// which are not missing.
     pub(crate) fn rescan(&mut self, id: &str, aside: &[String]) -> Result<(), Failure> {
@@ -1232,6 +1246,22 @@ pub(crate) fn check_resumed_places(
 ) -> Result<(), Failure> {
     let jobs = list_jobs(data_dir).map_err(fail)?;
     check_places(flag, data_dir, jobs.iter().filter(|j| j.job == job))
+}
+
+/// [`check_resumed_places`] for a duplicates job, with the disks of the
+/// copies that stay too.
+pub(crate) fn check_resumed_dedupe(
+    flag: Option<&Path>,
+    data_dir: &Path,
+    job: &str,
+    plan: &DedupePlan,
+) -> Result<(), Failure> {
+    check_resumed_places(flag, data_dir, job)?;
+    let jobs = list_jobs(data_dir).map_err(fail)?;
+    match jobs.iter().find(|j| j.job == job) {
+        Some(job) => check_kept_disks(&OsVolumeResolver, job, plan).map_err(library_failure),
+        None => Ok(()),
+    }
 }
 
 /// After an undo that stopped at `job`: when it is a move, the library

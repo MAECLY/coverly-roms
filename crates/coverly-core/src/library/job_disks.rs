@@ -1,0 +1,407 @@
+//! The disks of a job, kept in its journal and asked again before it is
+//! undone or resumed (storage spec S20): what it says to do is only right
+//! on the disk it was done on.
+//!
+//! A volume with an identity of its own is known by it. One without (a
+//! memory card formatted by a console, a network share) answers to
+//! whatever is mounted at its path, and the numbers its file system gives
+//! are no help: FAT counts them again on every card, so the first folder
+//! of all of them has the same one. Such a volume is known by what was in
+//! it: some of its files, written down when the job began, and what the
+//! job itself left there.
+
+use std::collections::VecDeque;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use super::import::ImportMode;
+use super::moves::check_place;
+use super::{LibraryDb, LibraryDbError};
+use crate::dedupe::{keepers_elsewhere, DedupePlan};
+use crate::volumes::VolumeResolver;
+use crate::write::{crc_of, mtime_ns, same_mtime, DiskId, JobDisks, JobSummary, SeenFile};
+
+/// How many files of a volume without an identity a journal keeps.
+const SAMPLE: usize = 64;
+/// How many names are read to choose them.
+const LOOK_AT: usize = 6_000;
+/// Fewer files than these say nothing on their own: two cards may well
+/// have one game in common.
+const ENOUGH: usize = 3;
+/// How many of the files looked for have to be there.
+const SAME_DISK_PERCENT: usize = 80;
+/// What is read at most to compare what a job left with what is there,
+/// when the rest already says that it is the disk.
+const READ_AT_MOST: u64 = 64 << 20;
+
+/// The disk of `path` as a journal keeps it; `first` are files to look
+/// for before any other.
+fn disk_of(r: &dyn VolumeResolver, path: &Path, first: &[PathBuf]) -> Option<DiskId> {
+    let v = r.identity(path)?;
+    let files = if v.weak {
+        sample(path, first)
+    } else {
+        Vec::new()
+    };
+    Some(DiskId {
+        id: v.id,
+        weak: v.weak,
+        folder: folder_number(path),
+        born: v.weak.then(|| born(path)).flatten(),
+        files,
+    })
+}
+
+#[cfg(unix)]
+fn folder_number(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).ok().map(|m| m.ino())
+}
+
+#[cfg(not(unix))]
+fn folder_number(_: &Path) -> Option<u64> {
+    None
+}
+
+/// When the folder `path` was made (nanoseconds); `None` where the volume
+/// does not say: the root of a FAT card has no date, which reads as 1970
+/// or 1980.
+fn born(path: &Path) -> Option<i64> {
+    const NO_DATE: u64 = 10 * 366 * 86_400;
+    let made = fs::metadata(path).ok()?.created().ok()?;
+    (made.duration_since(UNIX_EPOCH).ok()?.as_secs() > NO_DATE).then(|| mtime_ns(made))
+}
+
+/// Some files of `root`, from all over it: those of `first`, then others
+/// evenly among the ones found.
+fn sample(root: &Path, first: &[PathBuf]) -> Vec<SeenFile> {
+    let stat = |path: &Path| {
+        let meta = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
+        let rel = path.strip_prefix(root).ok()?;
+        Some(SeenFile {
+            path: rel
+                .iter()
+                .map(|c| c.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+            size: meta.len(),
+            mtime_ns: meta.modified().map_or(0, mtime_ns),
+        })
+    };
+    let spread = |files: &[PathBuf], most: usize| -> Vec<SeenFile> {
+        let step = files.len().div_ceil(most.max(1)).max(1);
+        files.iter().step_by(step).filter_map(|p| stat(p)).collect()
+    };
+    let mut out = spread(first, SAMPLE / 2);
+    for file in spread(&files_around(root), SAMPLE - out.len()) {
+        if !out.contains(&file) {
+            out.push(file);
+        }
+    }
+    out
+}
+
+/// Files below `root`, one folder of each branch at a time so that no
+/// system takes all the places; at most [`LOOK_AT`] names are read.
+fn files_around(root: &Path) -> Vec<PathBuf> {
+    const BRANCHES: usize = 8;
+    let mut files = Vec::new();
+    let mut seen = 0;
+    let mut branches: VecDeque<VecDeque<PathBuf>> = VecDeque::from([[root.to_path_buf()].into()]);
+    while let Some(mut branch) = branches.pop_front() {
+        let Some(dir) = branch.pop_front() else {
+            continue;
+        };
+        let mut inside: Vec<_> = fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .take(LOOK_AT - seen)
+            .collect();
+        seen += inside.len();
+        inside.sort_by_key(fs::DirEntry::file_name);
+        for entry in inside {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            // The system's own files come and go.
+            if name.starts_with('.') || name == "System Volume Information" || name.starts_with('$')
+            {
+                continue;
+            }
+            match entry.file_type() {
+                Ok(t) if t.is_dir() && branches.len() < BRANCHES => {
+                    branches.push_back([entry.path()].into());
+                }
+                Ok(t) if t.is_dir() => branch.push_back(entry.path()),
+                Ok(t) if t.is_file() => files.push(entry.path()),
+                _ => {}
+            }
+        }
+        branches.push_back(branch);
+        if seen >= LOOK_AT {
+            break;
+        }
+    }
+    files
+}
+
+/// The disks a job that writes in `root` and takes from `source` is about
+/// to use, for its journal's tag.
+pub fn job_disks(r: &dyn VolumeResolver, root: &Path, source: Option<&Path>) -> Option<JobDisks> {
+    Some(JobDisks {
+        root: disk_of(r, root, &[]),
+        source: source
+            .filter(|s| *s != root)
+            .and_then(|s| disk_of(r, s, &[])),
+        keepers: Vec::new(),
+    })
+}
+
+/// The disks of a duplicates job over `part`, one location of `plan`: the
+/// one it takes copies from, and those with the copies that stay.
+pub fn dedupe_disks(
+    r: &dyn VolumeResolver,
+    plan: &DedupePlan,
+    part: &DedupePlan,
+) -> Option<JobDisks> {
+    let keepers = keepers_elsewhere(plan, part)
+        .into_iter()
+        .map(|(place, files)| {
+            let disk = disk_of(r, &place.root, &files).unwrap_or_default();
+            (place.root, disk)
+        })
+        .collect();
+    Some(JobDisks {
+        keepers,
+        ..job_disks(r, &part.root, None)?
+    })
+}
+
+/// The copies that stay for those that leave `part` are on the disks where
+/// `plan` saw them, right before the first one goes: with another disk
+/// there, the only good copy could be the one set aside.
+pub fn check_keepers(
+    db: &LibraryDb,
+    r: &dyn VolumeResolver,
+    plan: &DedupePlan,
+    part: &DedupePlan,
+) -> Result<(), LibraryDbError> {
+    keepers_elsewhere(plan, part)
+        .iter()
+        .try_for_each(|(place, _)| check_place(db, r, &place.root_id, &place.root))
+}
+
+/// The time a volume gives a file, which on FAT is the clock on the wall:
+/// it reads some hours off when the time zone changes.
+fn same_time(now: i64, then: i64) -> bool {
+    const QUARTER: i64 = 15 * 60 * 1_000_000_000;
+    const DAY: i64 = 26 * 4 * QUARTER;
+    let gap = now.saturating_sub(then);
+    if same_mtime(now, then) {
+        return true;
+    }
+    let quarters = (gap + QUARTER / 2).div_euclid(QUARTER) * QUARTER;
+    gap.abs() <= DAY && same_mtime(now, then.saturating_add(quarters))
+}
+
+fn is_there(root: &Path, file: &SeenFile) -> bool {
+    let path = file
+        .path
+        .split('/')
+        .fold(root.to_path_buf(), |p, c| p.join(c));
+    fs::symlink_metadata(path).is_ok_and(|m| {
+        m.is_file()
+            && m.len() == file.size
+            && m.modified()
+                .is_ok_and(|t| same_time(mtime_ns(t), file.mtime_ns))
+    })
+}
+
+/// Whether what the job left is what is there, byte for byte; `None` when
+/// nothing of it is as it was left. Reads the smallest file whatever its
+/// size when `must`, and more while they are small.
+fn left_there(job: &JobSummary, must: bool) -> Option<bool> {
+    const FILES: usize = 4;
+    let mut read = 0;
+    let mut sure = None;
+    let mut seen = 0;
+    for (path, fp) in &job.left {
+        let Some(crc) = fp.crc32 else { continue };
+        if seen == FILES || (read + fp.size > READ_AT_MOST && !(must && sure.is_none())) {
+            break;
+        }
+        let untouched = fs::symlink_metadata(path).is_ok_and(|m| {
+            m.is_file()
+                && m.len() == fp.size
+                && m.modified()
+                    .is_ok_and(|t| same_time(mtime_ns(t), fp.mtime_ns))
+        });
+        if !untouched {
+            continue;
+        }
+        (read, seen) = (read + fp.size, seen + 1);
+        match crc_of(path) {
+            Ok(now) if now == crc => sure = Some(true),
+            Ok(_) => return Some(false),
+            Err(_) => {}
+        }
+    }
+    sure
+}
+
+/// Where a disk was, and what is known of it besides its journal.
+struct Place<'p> {
+    path: &'p Path,
+    /// The library has it there: its last scan can tell too.
+    location: Option<(&'p LibraryDb, &'p str)>,
+    /// The job that left files in it.
+    left: Option<&'p JobSummary>,
+}
+
+/// The disk at `at` is `disk`, the one a journal names.
+fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, LibraryDbError> {
+    let path = at.path;
+    if !path.is_dir() || r.identity(path).is_none_or(|v| v.id != disk.id) {
+        return Ok(false);
+    }
+    if !disk.weak {
+        return Ok(true);
+    }
+    let there = disk.files.iter().filter(|f| is_there(path, f)).count();
+    let most = there * 100 >= disk.files.len() * SAME_DISK_PERCENT;
+    let mut sure = disk.files.len() >= ENOUGH && most;
+    if let (false, Some((db, id))) = (sure, at.location) {
+        let (found, sampled) = db.sample_counts(id, path)?;
+        sure = sampled >= ENOUGH && found * 100 >= sampled * SAME_DISK_PERCENT;
+    }
+    match at.left.and_then(|job| left_there(job, !sure)) {
+        // Another file of the same name, size and time.
+        Some(false) => return Ok(false),
+        Some(true) if disk.files.len() < ENOUGH && most => return Ok(true),
+        _ => {}
+    }
+    if sure {
+        return Ok(true);
+    }
+    // Nothing there now, and nothing but what the jobs took before: there
+    // is nothing to mistake.
+    if disk.files.is_empty()
+        && at.left.is_none_or(|job| job.left.is_empty())
+        && files_around(path).is_empty()
+    {
+        return Ok(true);
+    }
+    // Too few files to tell: the folder itself, by its number and the
+    // moment it was made, with something of what the job left in it.
+    let left = at.left.map_or(&[][..], |job| &job.left);
+    let folder = most
+        && (left.is_empty() || left.iter().any(|(p, _)| fs::symlink_metadata(p).is_ok()))
+        && disk.born.is_some()
+        && disk.folder.is_some()
+        && disk.born == born(path)
+        && disk.folder == folder_number(path);
+    Ok(folder)
+}
+
+/// The disks job `job` wrote in or took from are the ones mounted where
+/// its journal says, before it is resumed or undone. Its locations are
+/// asked first, for as long as the library has them; the disks its journal
+/// names decide in any case, so a location that was removed, or removed
+/// and added again, changes nothing. A job of a library whose journal
+/// names no disk (made before they were kept) needs its locations: without
+/// them it is refused. A job of no library is not checked. `db` is `None`
+/// when there is no library.
+pub fn check_job_disks(
+    db: Option<&LibraryDb>,
+    r: &dyn VolumeResolver,
+    job: &JobSummary,
+) -> Result<(), LibraryDbError> {
+    let row = db
+        .map(|db| db.import_by_job(&job.job))
+        .transpose()?
+        .flatten();
+    if job.location.is_none() && row.is_none() && job.disks.is_none() {
+        return Ok(());
+    }
+    let disks = job.disks.clone().unwrap_or_default();
+    let to = job
+        .location
+        .as_ref()
+        .map(|tag| tag.root_id.as_str())
+        .or_else(|| row.as_ref().and_then(|r| r.root_id.as_deref()));
+    let from = row.as_ref().and_then(|r| r.from_root.as_deref());
+    let moved = row.as_ref().is_some_and(|r| r.mode == ImportMode::Move);
+    // Where an import takes its files from is no location of the library:
+    // only a journal that names its disk can tell it. A copy left them
+    // there, so nothing goes back to that disk.
+    let mut ends = vec![(to, &job.root, disks.root, true)];
+    if let Some(source) = job.source_root.as_ref().filter(|s| **s != job.root) {
+        ends.push((from, source, disks.source, moved));
+    }
+    for (id, path, disk, needed) in ends {
+        let known = match (db, id) {
+            (Some(db), Some(id)) => match check_place(db, r, id, path) {
+                Ok(()) => true,
+                Err(LibraryDbError::DiskUnconfirmed { .. }) => false,
+                Err(e) => return Err(e),
+            },
+            _ => false,
+        };
+        let sure = match &disk {
+            Some(disk) => {
+                let at = Place {
+                    path,
+                    location: db.zip(id).filter(|_| known),
+                    left: (*path == job.root).then_some(job),
+                };
+                is_disk(r, &at, disk)?
+            }
+            None => known || !needed,
+        };
+        if !sure {
+            return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
+        }
+    }
+    Ok(())
+}
+
+/// The copies that stay for those that `plan` still has to set aside are
+/// on the disks the journal of `job` names, before that job goes on. An
+/// undo does not need them.
+pub fn check_kept_disks(
+    r: &dyn VolumeResolver,
+    job: &JobSummary,
+    plan: &DedupePlan,
+) -> Result<(), LibraryDbError> {
+    let named = job.disks.as_ref().map_or(&[][..], |d| &d.keepers);
+    for (path, disk) in named {
+        let at = Place {
+            path,
+            location: None,
+            left: None,
+        };
+        if !is_disk(r, &at, disk)? {
+            return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
+        }
+    }
+    // A copy that stays on a disk the journal does not name.
+    match plan
+        .keepers_outside()
+        .find(|k| !named.iter().any(|(p, _)| k.starts_with(p)))
+    {
+        Some(keeper) => Err(LibraryDbError::DiskUnconfirmed {
+            path: keeper.to_path_buf(),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// [`check_job_disks`] with the library's database at hand.
+pub fn check_job_places(
+    db: &LibraryDb,
+    r: &dyn VolumeResolver,
+    job: &JobSummary,
+) -> Result<(), LibraryDbError> {
+    check_job_disks(Some(db), r, job)
+}

@@ -32,7 +32,7 @@ use coverly_core::dedupe::{
     ReportWhy, TravelKind,
 };
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
-use coverly_core::library::moves::job_disks;
+use coverly_core::library::job_disks::dedupe_disks;
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::paths::AppDirs;
@@ -565,6 +565,7 @@ fn apply_library(
     let mut paused = None;
     for (root_id, part) in &split {
         whole.check_place(root_id, &part.root)?;
+        whole.check_keepers(plan, part)?;
         let env = DedupeApplyEnv {
             tag: JournalTag {
                 group: group.clone(),
@@ -572,7 +573,7 @@ fn apply_library(
                     library_id: whole.library.id.clone(),
                     root_id: root_id.clone(),
                 }),
-                disks: job_disks(&OsVolumeResolver, &part.root, None),
+                disks: dedupe_disks(&OsVolumeResolver, plan, part),
             },
             ..*env
         };
@@ -626,7 +627,7 @@ fn resume(
         }
         _ => {}
     }
-    crate::library::check_resumed_places(args.library_dir.as_deref(), &dirs.data, job)?;
+    crate::library::check_resumed_dedupe(args.library_dir.as_deref(), &dirs.data, job, &plan)?;
     let tty = io::stderr().is_terminal();
     let progress = move |done: usize, total: usize| {
         if tty {
