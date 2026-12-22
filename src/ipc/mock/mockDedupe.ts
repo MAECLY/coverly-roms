@@ -442,7 +442,9 @@ export function createMockDedupe(
         m.id === 0
           ? m
           : (JSON.parse(
-              JSON.stringify(m).replaceAll(view.roms_dir, second.path),
+              JSON.stringify(m)
+                .replaceAll(view.roms_dir, second.path)
+                .replaceAll(view.quarantine, join(second.path, '_Duplicados')),
             ) as MemberView),
       );
     }

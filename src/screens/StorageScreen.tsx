@@ -17,6 +17,7 @@ import { useAddLocation } from '@/components/start/useAddLocation';
 import { DiskNotice } from '@/components/storage/DiskNotice';
 import { GamesSection } from '@/components/storage/GamesSection';
 import { LocationList } from '@/components/storage/LocationList';
+import { ReclaimBlock } from '@/components/storage/ReclaimBlock';
 import {
   RemoveLocationDialog,
   type RemovedLocation,
@@ -242,6 +243,7 @@ function Content({
         />
       </section>
       <RulesBlock view={view} onMove={useStorageJobStore.getState().openMove} />
+      {view.games.length > 0 && <ReclaimBlock view={view} />}
       {view.games.length > 0 ? (
         <GamesSection
           scroller={scroller}

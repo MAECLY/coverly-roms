@@ -4370,6 +4370,7 @@ fn storage_views_match_the_shared_sample() {
             to: "r2".into(),
             games: vec!["g1".into()],
         }],
+        without_trash: Vec::new(),
     };
     let refused = |why| RefusedGame {
         game_id: "g2".into(),

@@ -1062,7 +1062,9 @@
       "titleIdTip": "The game id and version were read from each copy's content; their bytes were not compared.",
       "folderTree": "Same folder",
       "folderTreeTip": "Every copy holds the same files at the same sizes; none was read."
-    }
+    },
+    "inPlaces": "In {names}",
+    "summaryBytesLibrary": "{bytes} would leave the library."
   },
   "toolbar": {
     "search": "Search by name",
@@ -1562,7 +1564,10 @@
     "exportAuditJson": "Export audit (JSON)",
     "jobReport": "Last job report",
     "noJob": "No job has run yet.",
-    "close": "Close"
+    "close": "Close",
+    "auditPlaces": "One file with {names}: the location column says where each game is.",
+    "auditAway": "{names} is not connected and is left out of the report.",
+    "auditAwayMany": "{names} are not connected and are left out of the report."
   },
   "profiles": {
     "hint": "Built-in layouts cannot be changed; duplicate one to adapt it. Custom layouts are saved as files in the profiles folder.",
@@ -3581,8 +3586,10 @@
       "doneOne": "1 item set aside",
       "pausedNote": "What was set aside can be undone, and the rest is still in its place.",
       "whenTrash": "The space comes back when you empty the Trash.",
-      "whenKept": "The space comes back when you delete the _Duplicados folder on the drive.",
-      "whenBoth": "The space comes back when you empty the Trash and delete the _Duplicados folder on the drive."
+      "whenKept": "The space comes back when you delete the {folder} folder on the drive.",
+      "whenBoth": "The space comes back when you empty the Trash and delete the {folder} folder on the drive.",
+      "changed": "{n} were left alone: they changed since the last read.",
+      "changedOne": "1 was left alone: it changed since the last read."
     },
     "taken": {
       "title": "That drive already has a location",
@@ -3614,6 +3621,42 @@
       "addHint": "Add a system…",
       "cancel": "Cancel",
       "save": "Save"
+    },
+    "free": {
+      "title": "Free up space",
+      "duplicates": "Duplicates",
+      "duplicatesHint": "The same game more than once, in any of your locations",
+      "find": "Find",
+      "updates": "Old updates",
+      "demos": "Demos of games you have",
+      "files": "{n} files, {size}",
+      "filesOne": "1 file, {size}",
+      "count": "{n} demos, {size}",
+      "countOne": "1 demo, {size}",
+      "none": "None",
+      "loading": "Looking…",
+      "review": "Review…",
+      "notLooked": "{names} were not looked at: they are not connected.",
+      "notLookedOne": "{names} was not looked at: it is not connected.",
+      "updatesBody": "There is a newer one for the same game, and that one stays. Only Switch, 3DS and Wii U updates whose versions can be compared are suggested.",
+      "demosBody": "You have the full game in the same location.",
+      "all": "Select all",
+      "keeps": "{name} stays",
+      "linked": "Frees no space: the file has another name on the drive.",
+      "where": "Where they go",
+      "trash": "To the Trash",
+      "trashNote": "The space comes back when you empty the Trash.",
+      "keep": "To the {folder} folder on their drive",
+      "keepNote": "The space doesn't come back until you delete that folder.",
+      "folders": "Demos that are a folder always go to {folder}. That space comes back when you delete it.",
+      "noTrash": "The drive of {names} has no Trash.",
+      "picked": "{n} selected, {size}",
+      "pickedOne": "1 selected, {size}",
+      "pickedNone": "Nothing selected",
+      "undoNote": "You can undo this from History.",
+      "cancel": "Cancel",
+      "applyTrash": "Send to the Trash",
+      "applyKeep": "Set aside"
     }
   }
 }

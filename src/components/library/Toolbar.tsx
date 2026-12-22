@@ -34,6 +34,7 @@ import { useDedupeStore } from '@/stores/dedupeStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { WHOLE_LIBRARY } from '@/stores/navStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { Tip } from './Tip';
@@ -87,7 +88,9 @@ export function Toolbar({
   const active = activeFilterCount(
     offline ? { ...filters, art: 'all' } : filters,
   );
-  const dupCount = useDedupeStore((s) => s.counts[view.root] ?? 0);
+  const dupCount = useDedupeStore(
+    (s) => s.counts[view.library ? WHOLE_LIBRARY : view.root] ?? 0,
+  );
   const dupLabel =
     dupCount > 0
       ? t('dedupe.entry.count', { count: dupCount })

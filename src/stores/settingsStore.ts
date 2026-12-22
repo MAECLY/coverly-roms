@@ -180,6 +180,13 @@ useLibraryStore.subscribe((now, before) => {
     useSettingsStore.setState({ reopen: false });
 });
 
+/** The folder copies and old files are set aside in, on each disk. */
+export function useQuarantineName(): string {
+  return useSettingsStore(
+    (s) => s.settings?.dedupe.quarantine_name?.trim() || '_Duplicados',
+  );
+}
+
 /** Tests only. */
 export function resetSettingsStore(): void {
   saveSeq = 0;

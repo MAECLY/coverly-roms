@@ -23,6 +23,8 @@ export interface StorageJob {
   to: string;
   /** Titles by plan item; empty for a job resumed from the history. */
   names: ReadonlyMap<number, string>;
+  /** How many suggestions were asked for (`reclaim`). */
+  asked?: number;
 }
 
 export type StorageJobStatus =
@@ -53,11 +55,7 @@ interface StorageJobState {
   openMove(games: readonly string[], to?: string): void;
   closeMove(): void;
   move(preview: MovePreview, to: string): Promise<boolean>;
-  reclaim(
-    ids: string[],
-    trash: boolean,
-    names: ReadonlyMap<number, string>,
-  ): Promise<boolean>;
+  reclaim(ids: string[], trash: boolean): Promise<boolean>;
   resume(from?: JobHistoryItem): Promise<void>;
   stop(): Promise<void>;
   undo(): Promise<void>;
@@ -197,9 +195,12 @@ export const useStorageJobStore = create<StorageJobState>()((set, get) => {
         return ok;
       });
     },
-    reclaim: (ids, trash, names) =>
-      start({ kind: 'reclaim', to: '', names }, (b) =>
-        b.applyReclaim(ids, trash),
+    // Its items are named by their files: the backend leaves out what
+    // changed since the scan, so their numbers are its own.
+    reclaim: (ids, trash) =>
+      start(
+        { kind: 'reclaim', to: '', names: new Map(), asked: ids.length },
+        (b) => b.applyReclaim(ids, trash),
       ),
     async resume(from) {
       const id = from?.job ?? get().id;

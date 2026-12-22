@@ -8,6 +8,8 @@ import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { CopyFacts } from '@/components/dedupe/CopyFacts';
+import { useMemberPlace } from '@/components/dedupe/planLocations';
+import { CopyPlace } from '@/components/dedupe/CopyPlace';
 import { RevealButton } from '@/components/dedupe/RevealButton';
 import { CopyNumber } from '@/components/dedupe/KeeperRow';
 import { Badge } from '@/components/ui/badge';
@@ -101,7 +103,7 @@ export function TrayRow({
   interactive,
   pickable = interactive,
   showRelation,
-  quarantine,
+  quarantine: folderOfPlan,
   system,
   copyNumber,
   art,
@@ -111,6 +113,9 @@ export function TrayRow({
   idPrefix,
 }: TrayRowProps) {
   const t = useT();
+  const at = useMemberPlace(member);
+  // Each location keeps its own quarantine.
+  const quarantine = at.quarantine ?? folderOfPlan;
   const name = fileName(member.unit.primary);
   const keepId = `${idPrefix}-keep`;
   const nameId = `${idPrefix}-name`;
@@ -164,6 +169,7 @@ export function TrayRow({
       </span>
       <span className="dup-row__meta">
         {art}
+        <CopyPlace member={member} />
         {showRelation && <RelationBadge member={member} />}
         {onReveal && (
           <RevealButton path={place} name={name} onReveal={onReveal} shortcut />

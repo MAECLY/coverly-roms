@@ -21,7 +21,38 @@ import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import type { ExportFormat, LibraryView } from '@/ipc/types';
 import { auditSummary, type AuditRow } from '@/lib/audit';
+import { awayLocations, multiLocation } from '@/lib/locations';
+import { nameList } from '@/lib/storage';
 import { useJobStore } from '@/stores/jobStore';
+
+/** What the audit file holds when the library has several locations
+ * (storage spec S31). */
+function AuditPlaces({ view }: { view: LibraryView }) {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  if (!multiLocation(view)) return null;
+  const away = awayLocations(view).map((l) => l.label);
+  const here = view.locations
+    .filter((l) => l.state === 'online')
+    .map((l) => l.label);
+  return (
+    <div className="text-ui text-cr-text-secondary">
+      {here.length > 0 && (
+        <p className="m-0">
+          {t('reports.auditPlaces', { names: nameList(here, locale) })}
+        </p>
+      )}
+      {away.length > 0 && (
+        <p className="m-0 text-cr-manila-text">
+          {t(
+            away.length === 1 ? 'reports.auditAway' : 'reports.auditAwayMany',
+            { names: nameList(away, locale) },
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function ReportsPanel({
   view,
@@ -134,6 +165,7 @@ export function ReportsPanel({
                 </tr>
               </tbody>
             </table>
+            <AuditPlaces view={view} />
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => void exportAudit('csv')}>
                 <Download aria-hidden />

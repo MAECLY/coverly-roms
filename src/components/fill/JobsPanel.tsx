@@ -52,7 +52,7 @@ import { etaKey, etaSeconds } from '@/lib/rate';
 import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useDedupeStore } from '@/stores/dedupeStore';
-import { useNavStore } from '@/stores/navStore';
+import { useNavStore, WHOLE_LIBRARY } from '@/stores/navStore';
 import { counted } from '@/lib/storage';
 import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
@@ -215,8 +215,9 @@ export function JobsPanel({
    * duplicates one on the duplicates screen of its library. */
   function resumeOrganize(h: JobHistoryItem) {
     if (h.kind === 'dedupe') {
-      void useDedupeStore.getState().resumeJob(h.job, h.root);
-      useNavStore.getState().openDuplicates(h.root);
+      const at = view.library ? WHOLE_LIBRARY : h.root;
+      void useDedupeStore.getState().resumeJob(h.job, at);
+      useNavStore.getState().openDuplicates(at);
       return;
     }
     if (h.moved) {

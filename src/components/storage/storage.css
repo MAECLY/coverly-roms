@@ -568,3 +568,51 @@
   padding: 0.5rem 2px;
   border-top: 1px solid var(--cr-border);
 }
+
+/* What can go. */
+.storage-free {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--cr-type-app-base);
+}
+.storage-free li {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  min-height: 44px;
+  border-top: 1px solid var(--cr-border);
+}
+.storage-free li:first-child {
+  border-top: 0;
+}
+.storage-free__note {
+  color: var(--cr-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.reclaim-list {
+  max-height: 17rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.reclaim-row {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) minmax(0, max-content) 5rem;
+  align-items: start;
+  gap: 0.875rem;
+  padding: 0.5rem 2px;
+  border-top: 1px solid var(--cr-border);
+}
+.reclaim-row--all {
+  border-top: 0;
+  align-items: center;
+}
+.reclaim-row__size {
+  grid-column: -2;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -566,6 +566,26 @@ fn reclaim_sends_old_updates_to_the_trash_and_undo_brings_them_back() {
 }
 
 #[test]
+fn connected_locations_without_a_trash_are_named() {
+    let f = Fx::new(&["A", "B"]);
+    let st = f.library(&["A", "B"]);
+    assert_eq!(
+        st.library_storage().unwrap().without_trash,
+        Vec::<String>::new()
+    );
+    let b = f.id(&st, "B");
+    drop(st);
+    let st = AppState::new(
+        f.base.join("config"),
+        FillConfig::new(f.base.join("cache"), f.base.join("data")),
+    )
+    .with_volume_resolver(f.resolver.clone())
+    .with_trash(Arc::new(FakeTrash::unavailable(f.base.join("trash"))));
+    f.unplug("A");
+    assert_eq!(st.library_storage().unwrap().without_trash, [b]);
+}
+
+#[test]
 fn a_suggestion_that_is_gone_is_refused() {
     let f = Fx::new(&["A"]);
     updates(&f);

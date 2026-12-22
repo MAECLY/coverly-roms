@@ -20,11 +20,13 @@ import { DedupeOptions } from '@/components/dedupe/DedupeOptions';
 import { DedupeResult } from '@/components/dedupe/DedupeResult';
 import { GroupNavList } from '@/components/dedupe/GroupNavList';
 import { dialogOpen } from '@/components/dedupe/groupNav';
+import { PlanLocationsContext } from '@/components/dedupe/planLocations';
 import { SetAsideScene } from '@/components/dedupe/SetAsideScene';
 import { SystemSection } from '@/components/dedupe/SystemSection';
 import { UnchangedList } from '@/components/dedupe/UnchangedList';
 import { SettingsLink } from '@/components/settings/SettingsLink';
 import { useLaterJobs } from '@/components/organize/laterJobs';
+import { folderName } from '@/components/start/home';
 import { WorkReadout } from '@/components/progress/WorkReadout';
 import { Alert } from '@/components/ui/alert';
 import {
@@ -55,12 +57,14 @@ import {
   type DedupeReportView,
   type DupGroupView,
   type OrganizeUndoView,
+  type PlanLocationView,
   type ProfileInfo,
   type SystemInfo,
 } from '@/ipc/types';
 import { fileName, formatBytes, sortGroups } from '@/lib/dedupe';
 import { etaKey, etaSeconds } from '@/lib/rate';
 import { isTyping, modKeyLabel } from '@/lib/keyboard';
+import { nameList } from '@/lib/storage';
 import { dedupeStamp } from '@/lib/settingsStamp';
 import {
   applyConfirm,
@@ -69,7 +73,8 @@ import {
   type DedupeLaunch,
 } from '@/stores/dedupeStore';
 import { useLibraryStore } from '@/stores/libraryStore';
-import { useNavStore } from '@/stores/navStore';
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
+import { useNavStore, WHOLE_LIBRARY } from '@/stores/navStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 import '@/components/dedupe/dedupe.css';
@@ -126,7 +131,9 @@ function useNames() {
 /** What the open library tells the screen (the 25 % rule, the empty state). */
 function launchFromLibrary(root: string): DedupeLaunch {
   const view = useLibraryStore.getState().view;
-  if (!view || view.root !== root) return { libraryBytes: null };
+  const same =
+    root === WHOLE_LIBRARY ? Boolean(view?.library) : view?.root === root;
+  if (!view || !same) return { libraryBytes: null };
   return {
     libraryBytes: view.entries.reduce((n, e) => n + e.size, 0),
     systems: view.systems.length,
@@ -150,6 +157,7 @@ export interface DuplicatesScreenProps {
 export function DuplicatesScreen({ launch }: DuplicatesScreenProps) {
   const t = useT();
   const root = useNavStore((s) => s.duplicatesRoot);
+  const toStorage = useNavStore((s) => s.taskFrom === 'storage');
   const status = useDedupeStore((s) => s.status);
   const plan = useDedupeStore((s) => s.plan);
   const job = useDedupeStore((s) => s.job);
@@ -233,7 +241,7 @@ export function DuplicatesScreen({ launch }: DuplicatesScreenProps) {
         <header className="settings-header">
           <Button disabled={applying} onClick={back}>
             <ArrowLeft aria-hidden />
-            {t('dedupe.back')}
+            {t(toStorage ? 'storage.back' : 'dedupe.back')}
           </Button>
           <h1 className="dup-screen__title">{t('dedupe.title')}</h1>
           <SettingsLink
@@ -249,12 +257,16 @@ export function DuplicatesScreen({ launch }: DuplicatesScreenProps) {
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-6 py-6">
           {root && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p
-                className="m-0 min-w-0 flex-1 truncate font-mono text-caption text-cr-text-secondary"
-                title={root}
-              >
-                {root}
-              </p>
+              {root === WHOLE_LIBRARY ? (
+                <LibraryPlaces />
+              ) : (
+                <p
+                  className="m-0 min-w-0 flex-1 truncate font-mono text-caption text-cr-text-secondary"
+                  title={root}
+                >
+                  {root}
+                </p>
+              )}
               {canReplan && (
                 <SimpleTooltip
                   side="bottom"
@@ -465,6 +477,44 @@ function Planning({ t }: { t: TFunction }) {
   );
 }
 
+const NO_LOCATIONS: readonly PlanLocationView[] = [];
+
+/** The locations a plan over the library looks at, and the ones it
+ * cannot (S30). */
+function LibraryPlaces() {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const home = useMyLibraryStore((s) => s.home);
+  useEffect(() => {
+    void useMyLibraryStore.getState().load();
+  }, []);
+  const names = (online: boolean) =>
+    (home?.roots ?? [])
+      .filter((r) => (r.state === 'online') === online)
+      .map((r) => r.label ?? folderName(r.path));
+  const away = names(false);
+  const here = names(true);
+  return (
+    <div className="min-w-0 flex-1 text-ui text-cr-text-secondary">
+      {here.length > 0 && (
+        <p className="m-0">
+          {t('dedupe.inPlaces', { names: nameList(here, locale) })}
+        </p>
+      )}
+      {away.length > 0 && (
+        <p className="m-0 text-cr-manila-text">
+          {t(
+            away.length === 1
+              ? 'storage.free.notLookedOne'
+              : 'storage.free.notLooked',
+            { names: nameList(away, locale) },
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface ProposalProps {
   plan: DedupePlanView;
   launch: DedupeLaunch;
@@ -515,6 +565,7 @@ function Proposal({
   const roms = `${fileName(plan.roms_dir)}/`;
   const folder = `${fileName(plan.quarantine)}/`;
   const trash = plan.trash;
+  const several = (plan.locations?.length ?? 0) > 1;
   const countLine =
     extras === 1
       ? t('dedupe.summaryCountOne')
@@ -572,7 +623,9 @@ function Proposal({
         <p className="dup-screen__count">{countLine}</p>
         {extras > 0 && (
           <p className="text-ui tabular-nums text-cr-text">
-            {t('dedupe.summaryBytes', { bytes, folder: roms })}
+            {several
+              ? t('dedupe.summaryBytesLibrary', { bytes })
+              : t('dedupe.summaryBytes', { bytes, folder: roms })}
           </p>
         )}
         <p className="text-caption text-cr-text-secondary">
@@ -643,40 +696,42 @@ function Proposal({
           className="rounded-lg border border-dashed border-cr-border-strong"
         />
       ) : (
-        <GroupNavList className="grid gap-3">
-          {systems.map(([system, list]) => (
-            <SystemSection
-              key={`${system}:${epoch}`}
-              system={system}
-              name={systemName(system)}
-              groups={list}
+        <PlanLocationsContext.Provider value={plan.locations ?? NO_LOCATIONS}>
+          <GroupNavList className="grid gap-3">
+            {systems.map(([system, list]) => (
+              <SystemSection
+                key={`${system}:${epoch}`}
+                system={system}
+                name={systemName(system)}
+                groups={list}
+                quarantine={plan.quarantine}
+                profileName={profileName}
+                planId={plan.plan_id}
+                skipped={skipped}
+                onKeeperChange={(group, member) =>
+                  void store().setKeeper(group, member)
+                }
+                onSkipChange={(group, skip) =>
+                  void store().skipGroup(group, skip)
+                }
+                onSkipSystem={(s) => void store().skipSystem(s, true)}
+                onResetSystem={(s) => void store().resetRules(s)}
+                onReveal={(path) => void store().reveal(path)}
+                outcomes={outcomes}
+              />
+            ))}
+            <UnchangedList
+              groups={groups}
+              skipped={skipped}
+              systemName={systemName}
               quarantine={plan.quarantine}
               profileName={profileName}
               planId={plan.plan_id}
-              skipped={skipped}
-              onKeeperChange={(group, member) =>
-                void store().setKeeper(group, member)
-              }
-              onSkipChange={(group, skip) =>
-                void store().skipGroup(group, skip)
-              }
-              onSkipSystem={(s) => void store().skipSystem(s, true)}
-              onResetSystem={(s) => void store().resetRules(s)}
               onReveal={(path) => void store().reveal(path)}
               outcomes={outcomes}
             />
-          ))}
-          <UnchangedList
-            groups={groups}
-            skipped={skipped}
-            systemName={systemName}
-            quarantine={plan.quarantine}
-            profileName={profileName}
-            planId={plan.plan_id}
-            onReveal={(path) => void store().reveal(path)}
-            outcomes={outcomes}
-          />
-        </GroupNavList>
+          </GroupNavList>
+        </PlanLocationsContext.Provider>
       )}
 
       {/* The action bar sits on the page, ruled off like a shelf edge
@@ -707,7 +762,11 @@ function Proposal({
           {t('dedupe.cancel')}
         </Button>
         <FreedBytes
-          text={(value) => t('dedupe.freed', { folder: roms, bytes: value })}
+          text={(value) =>
+            several
+              ? t('dedupe.freedLibrary', { bytes: value })
+              : t('dedupe.freed', { folder: roms, bytes: value })
+          }
           bytes={bytes}
         />
         {extras === 0 && (

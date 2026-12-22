@@ -237,6 +237,11 @@
   justify-self: end;
 }
 
+.dup-row__place {
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-base);
+}
+
 .dup-row__size {
   grid-row: 1;
   grid-column: 4;

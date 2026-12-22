@@ -116,6 +116,8 @@ export interface StorageView {
   notices: DiskNotice[];
   rules: LocationRule[];
   misplaced: Misplaced[];
+  /** Connected locations whose disk has no Trash; absent when all do. */
+  without_trash?: string[];
 }
 
 export interface ProblemFile {

@@ -46,6 +46,9 @@ pub struct StorageScreenView {
     pub storage: StorageView,
     pub rules: Vec<LocationRule>,
     pub misplaced: Vec<Misplaced>,
+    /// Ids of the connected locations whose disk has no Trash (S29).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub without_trash: Vec<String>,
 }
 
 /// The games that leave one location.
@@ -514,10 +517,19 @@ fn at_recorded_place(root: &RootStatus, recorded: &Path) -> Result<(), IpcError>
 
 impl AppState {
     fn screen(&self, db: &mut LibraryDb) -> Result<StorageScreenView, IpcError> {
+        let storage = db.storage_view(&*self.resolver())?;
+        let trash = self.trash_backend();
+        let without_trash = storage
+            .locations
+            .iter()
+            .filter(|l| l.root.path.as_ref().is_some_and(|p| !trash.available(p)))
+            .map(|l| l.root.id.clone())
+            .collect();
         Ok(StorageScreenView {
-            storage: db.storage_view(&*self.resolver())?,
+            storage,
             rules: db.rules()?,
             misplaced: db.misplaced()?,
+            without_trash,
         })
     }
 

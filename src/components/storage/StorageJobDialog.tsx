@@ -17,6 +17,7 @@ import { useT } from '@/i18n/useT';
 import { errorKey } from '@/ipc/errors';
 import type { OrganizeItemOutcome } from '@/ipc/types';
 import { counted } from '@/lib/storage';
+import { useQuarantineName } from '@/stores/settingsStore';
 import { useStorageJobStore } from '@/stores/storageJobStore';
 
 const PAUSES = ['volume-gone', 'disk-full', 'write-denied'];
@@ -33,6 +34,7 @@ export function StorageJobDialog(): JSX.Element | null {
   const t = useT();
   const locale = useContext(LocaleContext);
   const s = useStorageJobStore();
+  const folder = useQuarantineName();
   if (!s.job) return null;
   const { job, status, report } = s;
   const n = new Intl.NumberFormat(locale);
@@ -42,6 +44,11 @@ export function StorageJobDialog(): JSX.Element | null {
   const left = report?.items.filter((o) => !placed(o)) ?? [];
   const notRemoved = done.filter((o) => o.status === 'copied-not-removed');
   const reclaim = job.kind === 'reclaim';
+  /** Suggestions that were no longer as the last scan saw them. */
+  const changed =
+    status === 'done' && report && job.asked
+      ? job.asked - report.items.length
+      : 0;
 
   const title =
     status === 'undone'
@@ -148,7 +155,13 @@ export function StorageJobDialog(): JSX.Element | null {
                         ? 'storage.reclaim.whenBoth'
                         : 'storage.reclaim.whenTrash'
                       : 'storage.reclaim.whenKept',
+                    { folder },
                   )}
+                </p>
+              )}
+              {changed > 0 && (
+                <p className="m-0">
+                  {counted(t, 'storage.reclaim.changed', changed, locale)}
                 </p>
               )}
               {notRemoved.length > 0 && (

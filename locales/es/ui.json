@@ -1062,7 +1062,9 @@
       "titleIdTip": "El id de juego y la versión se han leído del contenido de cada copia; sus bytes no se han comparado.",
       "folderTree": "Misma carpeta",
       "folderTreeTip": "Cada copia tiene los mismos archivos con el mismo tamaño; no se ha leído ninguno."
-    }
+    },
+    "inPlaces": "En {names}",
+    "summaryBytesLibrary": "Quitarías {bytes} de la biblioteca."
   },
   "toolbar": {
     "search": "Buscar por nombre",
@@ -1562,7 +1564,10 @@
     "exportAuditJson": "Exportar auditoría (JSON)",
     "jobReport": "Informe del último trabajo",
     "noJob": "Todavía no se ha ejecutado ningún trabajo.",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "auditPlaces": "Un solo archivo con {names}: la columna de ubicación dice dónde está cada juego.",
+    "auditAway": "{names} no está conectada y no entra en el informe.",
+    "auditAwayMany": "{names} no están conectadas y no entran en el informe."
   },
   "profiles": {
     "hint": "Las estructuras integradas no se pueden cambiar; duplica una para adaptarla. Las personalizadas se guardan como archivos en la carpeta de perfiles.",
@@ -3581,8 +3586,10 @@
       "doneOne": "1 elemento apartado",
       "pausedNote": "Lo ya apartado se puede deshacer y el resto sigue en su sitio.",
       "whenTrash": "El espacio vuelve al vaciar la Papelera.",
-      "whenKept": "El espacio vuelve al borrar la carpeta _Duplicados del disco.",
-      "whenBoth": "El espacio vuelve al vaciar la Papelera y borrar la carpeta _Duplicados del disco."
+      "whenKept": "El espacio vuelve al borrar la carpeta {folder} del disco.",
+      "whenBoth": "El espacio vuelve al vaciar la Papelera y borrar la carpeta {folder} del disco.",
+      "changed": "{n} no se han tocado: han cambiado desde la última lectura.",
+      "changedOne": "1 no se ha tocado: ha cambiado desde la última lectura."
     },
     "taken": {
       "title": "Ese disco ya tiene una ubicación",
@@ -3614,6 +3621,42 @@
       "addHint": "Añadir un sistema…",
       "cancel": "Cancelar",
       "save": "Guardar"
+    },
+    "free": {
+      "title": "Liberar espacio",
+      "duplicates": "Duplicados",
+      "duplicatesHint": "El mismo juego más de una vez, en cualquiera de tus ubicaciones",
+      "find": "Buscar",
+      "updates": "Actualizaciones antiguas",
+      "demos": "Demos con el juego completo",
+      "files": "{n} archivos, {size}",
+      "filesOne": "1 archivo, {size}",
+      "count": "{n} demos, {size}",
+      "countOne": "1 demo, {size}",
+      "none": "Ninguna",
+      "loading": "Buscando…",
+      "review": "Revisar…",
+      "notLooked": "No se ha mirado en {names}, que no están conectadas.",
+      "notLookedOne": "No se ha mirado en {names}, que no está conectada.",
+      "updatesBody": "Hay otra más nueva del mismo juego, y esa se queda. Solo se proponen las de Switch, 3DS y Wii U cuyas versiones se pueden comparar.",
+      "demosBody": "Tienes el juego completo en la misma ubicación.",
+      "all": "Seleccionar todo",
+      "keeps": "Se queda {name}",
+      "linked": "No libera espacio: el archivo tiene otro nombre en el disco.",
+      "where": "Adónde van",
+      "trash": "A la Papelera",
+      "trashNote": "El espacio vuelve al vaciar la Papelera.",
+      "keep": "A la carpeta {folder} de su disco",
+      "keepNote": "El espacio no vuelve hasta que borres esa carpeta.",
+      "folders": "Las demos que son una carpeta van siempre a {folder}. Ese espacio vuelve al borrarla.",
+      "noTrash": "El disco de {names} no tiene Papelera.",
+      "picked": "{n} seleccionados, {size}",
+      "pickedOne": "1 seleccionado, {size}",
+      "pickedNone": "Nada seleccionado",
+      "undoNote": "Puedes deshacerlo en Historial.",
+      "cancel": "Cancelar",
+      "applyTrash": "Enviar a la Papelera",
+      "applyKeep": "Apartar"
     }
   }
 }

@@ -10,6 +10,7 @@ import { useContext, useId, type KeyboardEvent } from 'react';
 
 import { CopyFacts } from '@/components/dedupe/CopyFacts';
 import { GroupHead, StateStamp } from '@/components/dedupe/DupGroup';
+import { CopyPlace } from '@/components/dedupe/CopyPlace';
 import { GroupCover } from '@/components/dedupe/GroupCover';
 import { RevealButton } from '@/components/dedupe/RevealButton';
 import { Button } from '@/components/ui/button';
@@ -121,6 +122,7 @@ export function ConflictGroup({
               <span className="dup-row__pick" />
               <span className="dup-row__name">{fileName(m.unit.primary)}</span>
               <span className="dup-row__meta">
+                <CopyPlace member={m} />
                 {onReveal && (
                   <RevealButton
                     path={m.unit.primary}

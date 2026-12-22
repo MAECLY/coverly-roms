@@ -7,6 +7,7 @@ import type {
   LocationView,
   OfflineInfo,
 } from '@/ipc/types';
+import { WHOLE_LIBRARY } from '@/stores/navStore';
 
 /** The one location of a folder opened with «Abrir carpeta». */
 export function folderLocation(
@@ -95,16 +96,16 @@ export function looseFilesLocations(
 }
 
 /**
- * Where «Duplicados» looks: the main location when it is connected, else
- * the first connected one (duplicates across locations come later); the
- * folder itself in folder mode. `null` when no location is connected.
+ * Where «Duplicados» looks: every connected location of a library at once
+ * (storage spec S30), the folder itself in folder mode. `null` when no
+ * location is connected.
  */
 export function duplicatesRoot(
   view: LibraryView | null | undefined,
 ): string | null {
   if (!view) return null;
   if (!view.library) return view.root;
-  const online = view.locations.filter((l) => l.state === 'online');
-  const at = online.find((l) => l.main) ?? online[0];
-  return at ? at.path : null;
+  return view.locations.some((l) => l.state === 'online')
+    ? WHOLE_LIBRARY
+    : null;
 }

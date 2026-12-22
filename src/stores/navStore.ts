@@ -87,7 +87,8 @@ interface NavState {
   /** The folder the organise screen was opened for. */
   organizeSource: string | null;
   organizeLaunch: OrganizeLaunch | null;
-  /** The library the duplicates screen was opened for. */
+  /** The folder the duplicates screen was opened for, or
+   * `WHOLE_LIBRARY`. */
   duplicatesRoot: string | null;
   /** The screen «Organizar» or «Duplicados» was opened from. */
   taskFrom: 'main' | 'storage';
@@ -122,6 +123,10 @@ const INITIAL = {
   openFolds: [] as readonly string[],
   focusSetting: null as string | null,
 };
+
+/** `openDuplicates` over every connected location of the library (storage
+ * spec S30) instead of one folder. Never a path. */
+export const WHOLE_LIBRARY = 'library:';
 
 const known = (s: SettingsSection | undefined): s is SettingsSection =>
   s !== undefined && SETTINGS_SECTIONS.includes(s);
