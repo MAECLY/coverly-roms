@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
 import {
   useEffect,
   useId,
@@ -20,6 +20,11 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { SlotMark, type SlotState } from '@/components/ui/slot-mark';
 import { Spinner } from '@/components/ui/spinner';
@@ -28,6 +33,7 @@ import { useT } from '@/i18n/useT';
 import { getBackend, type Backend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import {
+  BOX_MEDIA,
   LEGACY_MEDIA,
   MEDIA,
   type ArtMark,
@@ -46,6 +52,7 @@ import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useSheetStore } from '@/stores/sheetStore';
+import { MAIN_MEDIA, countBox } from '@/lib/artGroups';
 import { artMark } from '@/lib/artMarks';
 import { cn } from '@/lib/utils';
 
@@ -55,10 +62,15 @@ import {
   SgdbKeyNotice,
   sgdbFamily,
 } from './ArtGallery';
+import { ArtOrigin } from './ArtOrigin';
 import { ArtThumb } from './ArtThumb';
 
 /** SteamGridDB pages a slot can show: the first and three more (D22). */
 const MAX_PAGES = 4;
+
+/** Four mini mounts a row, instead of the tab strip. */
+const SLOT_GRID =
+  'grid grid-cols-4 gap-1 data-[orientation=horizontal]:items-stretch data-[orientation=horizontal]:gap-1 data-[orientation=horizontal]:border-b-0';
 
 const isLegacy = (m: Media) => (LEGACY_MEDIA as readonly Media[]).includes(m);
 
@@ -155,6 +167,11 @@ export function ArtWorkspace({
       : undefined,
   );
   const keptOf = (m: Media) => keptArt?.find((k) => k.slot === m) ?? null;
+  const artOrigins = useSheetStore((st) =>
+    st.key === `${view.generation}:${entry.id}`
+      ? st.sheet?.art_origins
+      : undefined,
+  );
   const hasArt = (m: Media) => {
     const mark = markOf(m);
     return mark === 'present' || mark === 'kept';
@@ -196,6 +213,7 @@ export function ArtWorkspace({
     seq: number;
     index: number;
   } | null>(null);
+  const [boxOpen, setBoxOpen] = useState<boolean | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [writing, setWriting] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -652,7 +670,79 @@ export function ArtWorkspace({
     }
   }
 
+  // The box, media and arcade types stay folded for a game (and settings)
+  // that uses none of them.
+  const boxShown =
+    (active !== null && BOX_MEDIA.includes(active)) ||
+    (boxOpen ?? BOX_MEDIA.some((m) => hasArt(m) || artMedia.includes(m)));
+  const slotTab = (m: Media) => {
+    const mark = markOf(m);
+    const open = actionable(m);
+    // A legacy type the layout lacks stays unsupported; a new one is
+    // kept in Coverly (D26) and reads as such once it has an image.
+    const shownMark: ArtMark = canWrite(m)
+      ? mark
+      : mark === 'kept'
+        ? 'kept'
+        : isKept(m)
+          ? 'missing'
+          : 'unsupported';
+    const stateId = `${uid}-state-${m}`;
+    return (
+      <TabsTrigger
+        key={m}
+        value={m}
+        ref={(el) => {
+          if (el) tabRefs.current.set(m, el);
+          else tabRefs.current.delete(m);
+        }}
+        data-mark={shownMark}
+        aria-label={mediaName(m)}
+        aria-describedby={stateId}
+        disabled={!open}
+        className={cn(
+          'grid h-auto min-w-0 content-start justify-items-stretch gap-0.5 whitespace-normal rounded-lg border border-transparent px-1 pb-1.5 pt-1.5 text-left font-normal text-cr-text after:hidden',
+          'hover:bg-cr-hover disabled:text-cr-text disabled:opacity-50',
+          'data-[state=active]:border-[color:var(--ws-edge)] data-[state=active]:bg-[var(--ws-tint)]',
+        )}
+      >
+        <span className="art-ws__mount" aria-hidden="true">
+          <span
+            className="art-ws__thumb art-ws__shape"
+            data-shape={m}
+            data-mark={shownMark}
+          >
+            <ArtThumb
+              generation={view.generation}
+              entry={entry}
+              media={m}
+              placeholder=""
+            />
+          </span>
+        </span>
+        <span className="mt-1 hyphens-auto text-caption font-semibold leading-tight [overflow-wrap:break-word]">
+          {mediaName(m)}
+        </span>
+        <span
+          id={stateId}
+          className="flex items-center gap-1.5 text-caption leading-tight text-cr-text-secondary"
+        >
+          <SlotMark state={SLOT_STATE[shownMark]} size={11} />
+          {shownMark === 'unsupported'
+            ? t('drawer.slotUnsupported')
+            : shownMark === 'kept'
+              ? t('drawer.gallery.keptShort')
+              : t(`art.mark.${shownMark}`)}
+        </span>
+      </TabsTrigger>
+    );
+  };
+
   const panelClass = 'art-ws__panel';
+  const origin =
+    active !== null && hasArt(active)
+      ? artOrigins?.find((o) => o.slot === active)
+      : undefined;
   const activeKept = active !== null && isKept(active);
   const offline =
     error?.code === 'network' && /steamgriddb/i.test(error.detail ?? '');
@@ -668,73 +758,42 @@ export function ArtWorkspace({
         onValueChange={(v) => activate(v as Media)}
         className="gap-0"
       >
-        <TabsList
-          aria-label={t('drawer.art')}
-          className="grid grid-cols-4 gap-1 data-[orientation=horizontal]:items-stretch data-[orientation=horizontal]:gap-1 data-[orientation=horizontal]:border-b-0"
-        >
-          {MEDIA.map((m) => {
-            const mark = markOf(m);
-            const open = actionable(m);
-            // A legacy type the layout lacks stays unsupported; a new one is
-            // kept in Coverly (D26) and reads as such once it has an image.
-            const shownMark: ArtMark = canWrite(m)
-              ? mark
-              : mark === 'kept'
-                ? 'kept'
-                : isKept(m)
-                  ? 'missing'
-                  : 'unsupported';
-            const stateId = `${uid}-state-${m}`;
-            return (
-              <TabsTrigger
-                key={m}
-                value={m}
-                ref={(el) => {
-                  if (el) tabRefs.current.set(m, el);
-                  else tabRefs.current.delete(m);
-                }}
-                data-mark={shownMark}
-                aria-label={mediaName(m)}
-                aria-describedby={stateId}
-                disabled={!open}
-                className={cn(
-                  'grid h-auto min-w-0 content-start justify-items-stretch gap-0.5 whitespace-normal rounded-lg border border-transparent px-1 pb-1.5 pt-1.5 text-left font-normal text-cr-text after:hidden',
-                  'hover:bg-cr-hover disabled:text-cr-text disabled:opacity-50',
-                  'data-[state=active]:border-[color:var(--ws-edge)] data-[state=active]:bg-[var(--ws-tint)]',
-                )}
-              >
-                <span className="art-ws__mount" aria-hidden="true">
-                  <span
-                    className="art-ws__thumb art-ws__shape"
-                    data-shape={m}
-                    data-mark={shownMark}
-                  >
-                    <ArtThumb
-                      generation={view.generation}
-                      entry={entry}
-                      media={m}
-                      placeholder=""
-                    />
-                  </span>
-                </span>
-                <span className="mt-1 hyphens-auto text-caption font-semibold leading-tight [overflow-wrap:break-word]">
-                  {mediaName(m)}
-                </span>
-                <span
-                  id={stateId}
-                  className="flex items-center gap-1.5 text-caption leading-tight text-cr-text-secondary"
-                >
-                  <SlotMark state={SLOT_STATE[shownMark]} size={11} />
-                  {shownMark === 'unsupported'
-                    ? t('drawer.slotUnsupported')
-                    : shownMark === 'kept'
-                      ? t('drawer.gallery.keptShort')
-                      : t(`art.mark.${shownMark}`)}
-                </span>
-              </TabsTrigger>
-            );
-          })}
+        <TabsList aria-label={t('drawer.art')} className={SLOT_GRID}>
+          {MAIN_MEDIA.map(slotTab)}
         </TabsList>
+        <Collapsible
+          open={boxShown}
+          onOpenChange={setBoxOpen}
+          className="mt-1.5 grid gap-1"
+        >
+          <CollapsibleTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="group justify-self-start px-1"
+            >
+              <ChevronRight
+                aria-hidden
+                className="transition-transform duration-fast ease-standard group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+              />
+              {t('settings.art.boxGroup')}{' '}
+              <span className="font-normal text-cr-text-secondary">
+                {t('settings.art.boxGroupCount', {
+                  n: countBox(hasArt),
+                  total: BOX_MEDIA.length,
+                })}
+              </span>
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <TabsList
+              aria-label={t('settings.art.boxGroup')}
+              className={SLOT_GRID}
+            >
+              {BOX_MEDIA.map(slotTab)}
+            </TabsList>
+          </CollapsibleContent>
+        </Collapsible>
 
         {!active ? (
           <div className={panelClass}>
@@ -763,6 +822,15 @@ export function ArtWorkspace({
                 </Button>
               </div>
             </div>
+
+            {origin && (
+              <ArtOrigin
+                key={`${entry.id}:${active}`}
+                generation={view.generation}
+                entryId={entry.id}
+                origin={origin}
+              />
+            )}
 
             {activeKept && (
               <p className="art-ws__note">

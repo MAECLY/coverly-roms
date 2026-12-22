@@ -104,6 +104,53 @@ describe('Detail drawer', () => {
     expect(icon).toHaveAttribute('height', '20');
   });
 
+  it('box, media and arcade types are folded, and open with the keyboard', async () => {
+    const view = await setup();
+    const drawer = show(view.entries[0]!);
+    const art = within(drawer).getByRole('region', { name: 'Art' });
+    expect(within(art).queryByRole('tab', { name: 'Back cover' })).toBeNull();
+    const fold = within(art).getByRole('button', {
+      name: 'Box, media and arcade (0 of 6)',
+    });
+    fold.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(
+      within(art)
+        .getByRole('tablist', { name: 'Box, media and arcade' })
+        .querySelectorAll('[role="tab"]'),
+    ).toHaveLength(6);
+    await userEvent.tab();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(document.activeElement).toHaveAccessibleName('Spine');
+    expect(
+      within(art).getByRole('tabpanel', { name: 'Spine' }),
+    ).toBeInTheDocument();
+    // The open type is never folded away.
+    await userEvent.click(fold);
+    expect(within(art).getByRole('tab', { name: 'Spine' })).toBeInTheDocument();
+  });
+
+  it('says where the open image came from', async () => {
+    const view = await setup();
+    const entry = view.entries.find(
+      (e) => e.art.cover === 'present' && e.id % 3 === 1 && e.id % 7 !== 5,
+    )!;
+    const drawer = show(entry);
+    await userEvent.click(within(drawer).getByRole('tab', { name: 'Cover' }));
+    expect(
+      await within(drawer).findByText('From GameTDB · English · JPEG'),
+    ).toBeInTheDocument();
+    const missing = within(drawer)
+      .getAllByRole('tab')
+      .find((x) => x.dataset.mark === 'missing');
+    if (missing) {
+      await userEvent.click(missing);
+      expect(
+        within(drawer).queryByText('From GameTDB · English · JPEG'),
+      ).toBeNull();
+    }
+  });
+
   it('shows a placeholder for missing art and loads present art', async () => {
     const view = await setup();
     const entry = view.entries.find(
@@ -149,6 +196,9 @@ describe('Detail drawer', () => {
     const view = await setup();
     const entry = view.entries[5]!;
     const drawer = show(entry);
+    await userEvent.click(
+      within(drawer).getByRole('button', { name: /^Box, media and arcade/ }),
+    );
     const tabs = within(drawer).getAllByRole('tab');
     expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual([
       'Cover',
@@ -159,11 +209,11 @@ describe('Detail drawer', () => {
       'Icon',
       'Screenshot',
       'Title screen',
-      'Arcade marquee',
       'Back cover',
       'Spine',
       '3D box',
       'Cartridge or disc',
+      'Arcade marquee',
       'Bezel',
     ]);
     const active = tabs.find(
@@ -288,10 +338,9 @@ describe('Detail drawer', () => {
     act(() => cover.focus());
     expect(cover).toHaveAttribute('tabindex', '0');
     await userEvent.keyboard('{End}');
-    const last = within(drawer).getByRole('tab', { name: 'Bezel' });
+    const last = within(drawer).getByRole('tab', { name: 'Title screen' });
     expect(last).toHaveFocus();
-    // Past the other box types and the title screen to the screenshot.
-    await userEvent.keyboard('{ArrowLeft>7/}');
+    await userEvent.keyboard('{ArrowLeft}');
     const shot = within(drawer).getByRole('tab', { name: 'Screenshot' });
     expect(shot).toHaveFocus();
     expect(shot).toHaveAttribute('aria-selected', 'true');

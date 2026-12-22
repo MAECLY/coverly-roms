@@ -582,6 +582,12 @@
       "white": "Blanco",
       "black": "Negro",
       "custom": "Personal"
+    },
+    "origin": {
+      "from": "De {source}",
+      "fromBy": "De {source}, por {author}",
+      "changed": "Cambiada después: esta ya no es la imagen que escribió Coverly.",
+      "open": "Ver el origen"
     }
   },
   "errors": {

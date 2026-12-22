@@ -582,6 +582,12 @@
       "white": "White",
       "black": "Black",
       "custom": "Custom"
+    },
+    "origin": {
+      "from": "From {source}",
+      "fromBy": "From {source}, by {author}",
+      "changed": "Changed since: this is no longer the image Coverly wrote.",
+      "open": "See the original"
     }
   },
   "errors": {
