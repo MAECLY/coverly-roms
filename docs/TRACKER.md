@@ -1027,7 +1027,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - La regla de RetroAchievements al sincronizar (bloque 4).
   - 3.2 y la tanda 2 de 3.1.
 
-### 2026-12-22 — 3.2 Almacenamiento (PR #NNN)
+### 2026-12-22 — 3.2 Almacenamiento (PR #82)
 
 - **Rama:** `feat/storage` (worktree `../coverly-roms-storage`). Diseño: [spec](superpowers/specs/2026-12-22-storage-design.md) (decisiones S1–S31), [plan](superpowers/plans/2026-12-22-storage.md).
 - **Estado:** tareas 1–26 hechas; PR abierto, falta la revisión.
