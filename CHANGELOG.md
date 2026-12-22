@@ -10,6 +10,29 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **RetroAchievements.** Connect your account in Settings → Integrations (your
+  user name and web API key, kept in the OS keychain) and each game's sheet
+  shows its achievements, the ones you earned (normal and hardcore), your
+  points and the last unlock. Covers show a badge for «has achievements», «all
+  earned» and «version not supported», and the sheet names the supported
+  versions. New filters and smart collection fields, for example «with
+  achievements left». An optional rule in Duplicates, off by default, keeps the
+  copy RetroAchievements supports. Everything is off without an account;
+  answers are cached and asked for slowly.
+- **Check the library.** Compares every game with its catalogue: good, bad or unknown, with the reason. It reads each file once, writes nothing on your
+  drives, looks inside a zipped game, skips the drives that are away, and can
+  be cancelled; the next run only reads what changed. The sheet, the filters
+  and smart collections show the result, and files that are missing or changed
+  since the last scan. A disc whose catalogue lists only its first track is
+  «unknown», with that track compared.
+- **Export and import the library.** One `.coverly-library` file with the
+  library's database and the art you chose, never games, console keys or
+  passwords. The import shows what is in it and where each location is before
+  anything changes, goes only into a new or empty library, and can be undone.
+- On the command line: `coverly library check`, `library export`, `library
+import FILE.coverly-library` (a preview unless `--apply`), and `library game
+achievements|integrity`.
+
 - **Collections.** Group games however you like; a collection is a label and
   never moves a file. Add games from a game's menu, from the new selection
   bar (⌘/Ctrl-click or Shift-click several) or by dragging them onto a
@@ -174,6 +197,10 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 
 ### Fixed
 
+- A disc that lost one of its tracks kept every missing file of its folder from
+  being noticed by the scan. They are now marked as missing.
+- The filter panel no longer makes the window scroll, and the toolbar fits a
+  narrow window while filters are on.
 - A drive that came back while a job ran no longer stays read-only until the
   library is reopened.
 - Applying or resuming a fill checks that its drive is still there and is the
@@ -198,8 +225,9 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 
 ### Changed
 
-- **The library file moves to schema v3** for collections. An older build
-  refuses to open it; the backup taken before the migration stays at v2.
+- **The library file moves to schema v5** (collections, tags, player state,
+  achievements and integrity) and the cache to v5. An older build refuses to
+  open the library; the backup taken before each migration keeps its version.
 - The group of Doom, ScummVM, PICO-8 and friends is now called «Game
   engines» everywhere.
 - Filling missing art, in the app and with `coverly fill`, keeps art you

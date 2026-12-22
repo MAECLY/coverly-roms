@@ -64,6 +64,14 @@ coverly library tag undo 7
 coverly library play import ~/RetroArch/playlists/logs --from retroarch-logs   # dry run: nothing is written
 coverly library play import ~/ES-DE/gamelists --from esde --apply              # import it; the files are only read
 coverly library play undo 3
+coverly library check                                         # compare every game with the DATs (the games are only read)
+coverly library check --location ID --offline                 # one location, with the catalogues already on this computer
+coverly library check --ra                                    # also find each game on RetroAchievements (needs your account)
+coverly library game integrity --game GAME_ID                 # the last check of one game: good, bad or unknown, and why
+coverly library game achievements --game GAME_ID --refresh    # its achievements and yours, asked again
+coverly library export ~/Desktop/my-library                   # writes my-library.coverly-library; --no-art for a small file
+coverly library import ~/Desktop/my-library.coverly-library   # preview: what is in it and where its locations are
+coverly library import ~/Desktop/my-library.coverly-library --apply   # into a new or empty library
 coverly undo --list
 coverly undo                                  # undo the last job
 ```
@@ -111,6 +119,28 @@ DIR]` continues a paused import and records it in the library. The tanda A
 spellings `--root` and `add-root` still work. Exit codes: 0 ok, 1 failed, 2 bad
 usage, 3 the location is not connected or is on two identical drives.
 
+**`library check`:** `--game ID` (repeatable), `--location ID`,
+`--no-integrity` (only with `--ra`), `--ra`, `--offline` (no request at all),
+`--json`, `--cache-dir DIR`. It reads each file once and writes nothing in your
+locations. A zipped game is judged by the file inside. **Good**: every file
+matches one game of the catalogue. **Bad**: the name says one game and the
+content is another, the name marks a bad dump, or a file is missing.
+**Unknown**: everything else, with the reason; for a disc whose catalogue lists
+only the first track, that track is compared and the rest is not proved. A
+second run only reads what changed. Downloading a catalogue happens once per
+system.
+
+**`library export FILE`:** `--no-art`, `--force` (replace the file), `--json`.
+The file holds the library's database (games, sheets, collections, tags, player
+state, checks, achievements) and the art you chose. It never holds games,
+console keys or licences, or the accounts and keys of your services.
+**`library import FILE.coverly-library`:** a preview unless `--apply`; `--json`.
+Only into a new or empty library: export first if yours has games. A location
+is found again by its drive, or by its name and a sample of its files; the
+others stay as not connected until you update their path. The library that was
+there is kept beside the new one as `library.sqlite3.replaced-…`; to go back,
+close Coverly and rename that file to `library.sqlite3`.
+
 **`undo`:** `--list`, `--job ID`, `--include-later` (with `--job`: also undo
 the newer jobs that touched the same folder, newest first).
 
@@ -123,7 +153,8 @@ key, missing, service down) or the keychain refused, 2 bad usage, 5 offline or
 rate limited.
 
 **Environment:** `COVERLY_SGDB_KEY` (SteamGridDB key), `COVERLY_SS_USER` and
-`COVERLY_SS_PASSWORD` (ScreenScraper account, used by `organize`). A variable
+`COVERLY_SS_PASSWORD` (ScreenScraper account, used by `organize`),
+`COVERLY_RA_USER` and `COVERLY_RA_KEY` (RetroAchievements). A variable
 that is set wins; otherwise the CLI uses the key the app saved in the OS
 keychain, and only towards the service's own address (never with
 `--steamgriddb-url` or another custom endpoint). `COVERLY_NO_KEYCHAIN=1`

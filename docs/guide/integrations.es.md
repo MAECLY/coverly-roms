@@ -11,6 +11,7 @@ las opcionales y activas o desactivas los servicios en línea:
 | ----------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | SteamGridDB                   | Portadas de la comunidad al rellenar, y los votos de Popularidad | Tu propia clave de API, de la [página de API de SteamGridDB](https://www.steamgriddb.com/profile/preferences/api)    |
 | ScreenScraper                 | Identificar archivos por hash al organizar                       | Una cuenta gratuita, de la [página de registro de ScreenScraper](https://www.screenscraper.fr/membreinscription.php) |
+| RetroAchievements | Los logros de cada juego y los que ya has conseguido | Tu usuario y tu clave web, de [tu página de ajustes](https://retroachievements.org/settings) |
 | Catálogo de nombres de Switch | Nombres, editora y fecha de los juegos de Switch por title ID    | Nada; está apagado hasta que lo activas                                                                              |
 | Actualizaciones de Coverly    | Comprueba si hay una versión nueva de Coverly ROMs en GitHub     | Nada; se desactiva en Configuración → General                                                                        |
 
@@ -30,7 +31,8 @@ cuota diaria se ha usado.
 **Qué se envía.** Cada tarjeta lo dice. A SteamGridDB, el nombre del juego que
 buscas y tu clave; a ScreenScraper, el nombre del archivo, su tamaño, sus
 hashes y el sistema, con tu cuenta, por HTTPS (nunca la ruta completa ni el
-contenido de los archivos); el catálogo de Switch y la comprobación de
+contenido de los archivos); a RetroAchievements, el hash de cada juego, tu id
+de usuario y tu clave (nunca tus archivos, etiquetas ni notas); el catálogo de Switch y la comprobación de
 actualizaciones descargan archivos públicos y no envían nada de tu biblioteca,
 salvo los iconos de la eShop (se piden juego a juego) y el respaldo en línea
 (el title ID que falta) si los activas.
@@ -51,6 +53,8 @@ coverly integrations set steamgriddb               # pide la clave sin mostrar l
 coverly integrations set steamgriddb --from-env COVERLY_SGDB_KEY  # o la lee de una variable
 coverly integrations set screenscraper --field user
 coverly integrations set screenscraper --field password
+coverly integrations set retroachievements-api-key  # primero la clave web
+coverly integrations set retroachievements-user     # después tu usuario
 coverly integrations test steamgriddb              # una petición con la clave guardada
 coverly integrations forget steamgriddb            # pregunta antes; --yes sin terminal
 ```

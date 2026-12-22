@@ -66,6 +66,14 @@ coverly library tag undo 7
 coverly library play import ~/RetroArch/playlists/logs --from retroarch-logs   # simulación: no escribe nada
 coverly library play import ~/ES-DE/gamelists --from esde --apply              # lo importa; los archivos solo se leen
 coverly library play undo 3
+coverly library check                                         # compara cada juego con los DAT (los juegos solo se leen)
+coverly library check --location ID --offline                 # una ubicación, con los catálogos que ya están en el equipo
+coverly library check --ra                                    # busca además cada juego en RetroAchievements (con tu cuenta)
+coverly library game integrity --game GAME_ID                 # la última comprobación de un juego: good, bad o unknown, y por qué
+coverly library game achievements --game GAME_ID --refresh    # sus logros y los tuyos, pedidos otra vez
+coverly library export ~/Desktop/mi-biblioteca                # escribe mi-biblioteca.coverly-library; --no-art para un archivo pequeño
+coverly library import ~/Desktop/mi-biblioteca.coverly-library   # vista previa: qué lleva y dónde están sus ubicaciones
+coverly library import ~/Desktop/mi-biblioteca.coverly-library --apply   # en una biblioteca nueva o vacía
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```
@@ -115,6 +123,29 @@ anota en la biblioteca. Las formas de la tanda A, `--root` y `add-root`, siguen
 funcionando. Códigos de salida: 0 bien, 1 fallo, 2 uso incorrecto, 3 la
 ubicación no está conectada o está en dos discos iguales.
 
+**`library check`:** `--game ID` (repetible), `--location ID`,
+`--no-integrity` (solo con `--ra`), `--ra`, `--offline` (ninguna petición),
+`--json`, `--cache-dir CARPETA`. Lee cada archivo una vez y no escribe nada en
+tus ubicaciones. De un juego en zip se comprueba el archivo que lleva dentro.
+**Good** (correcto): todos los archivos coinciden con un mismo juego del
+catálogo. **Bad** (defectuoso): el nombre dice un juego y el contenido es otro,
+el nombre lo marca como mal volcado, o falta un archivo. **Unknown** (desconocido): todo lo demás, con el motivo; si el catálogo solo lleva la primera
+pista de un disco, se compara esa pista y el resto queda sin demostrar. La
+segunda vez solo se lee lo que cambió. Cada catálogo se descarga una vez por
+sistema.
+
+**`library export ARCHIVO`:** `--no-art`, `--force` (reemplaza el archivo),
+`--json`. El archivo lleva la base de datos de la biblioteca (juegos, fichas,
+colecciones, etiquetas, estado del jugador, comprobaciones, logros) y el arte
+que elegiste. Nunca lleva juegos, claves ni licencias de consola, ni las cuentas
+y claves de tus servicios. **`library import ARCHIVO.coverly-library`:** vista
+previa salvo con `--apply`; `--json`. Solo en una biblioteca nueva o vacía:
+exporta antes si la tuya tiene juegos. Cada ubicación se reconoce por su unidad,
+o por su nombre y una muestra de sus archivos; las demás quedan sin conectar
+hasta que actualices su ruta. La biblioteca que había se guarda junto a la nueva
+como `library.sqlite3.replaced-…`; para volver a ella, cierra Coverly y cambia
+el nombre de ese archivo a `library.sqlite3`.
+
 **`undo`:** `--list`, `--job ID`, `--include-later` (con `--job`: deshace
 también los trabajos posteriores que tocaron la misma carpeta, del más nuevo al
 más antiguo).
@@ -129,7 +160,7 @@ incorrecta, falta, servicio caído) o el llavero lo rechazó, 2 uso incorrecto,
 
 **Variables de entorno:** `COVERLY_SGDB_KEY` (clave de SteamGridDB),
 `COVERLY_SS_USER` y `COVERLY_SS_PASSWORD` (cuenta de ScreenScraper, para
-`organize`). Si la variable está definida, manda; si no, la CLI usa la clave
+`organize`), `COVERLY_RA_USER` y `COVERLY_RA_KEY` (RetroAchievements). Si la variable está definida, manda; si no, la CLI usa la clave
 que la app guardó en el llavero del sistema, y solo hacia la dirección del
 propio servicio (nunca con `--steamgriddb-url` ni otro destino propio).
 `COVERLY_NO_KEYCHAIN=1` desactiva el llavero.

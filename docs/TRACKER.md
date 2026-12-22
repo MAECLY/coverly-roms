@@ -998,3 +998,30 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Pendiente:**
   - Favoritos de RetroArch desde `content_favorites.lpl` como estado (ya se importan a Favoritos en 3.3).
   - Tanda D, 3.2 y la tanda 2 de 3.1.
+
+### 2026-12-22 — Bloque 3, tanda D: RetroAchievements, integridad y exportar / importar (PR #XX)
+
+- **Rama:** `feat/library-d` (worktree `../coverly-roms-library-d`). Diseño: [spec](superpowers/specs/2026-12-20-library-d-design.md) (decisiones T1–T29), [plan](superpowers/plans/2026-12-20-library-d.md), [nota legal](09-legal/retroachievements.md).
+- **Estado:** 🟡 tareas 1–27 hechas; falta el PR.
+- **Hecho:**
+  - Esquema v5 de la biblioteca (integridad, logros, `files.changed_at`) y v5 de la caché (hashes de RetroAchievements).
+  - RetroAchievements: hash por sistema portado de rcheevos (MIT) a Rust, cliente con caché y una petición por segundo, cuenta en el llavero (se guarda el ULID), bloque «Logros» en la ficha, insignias, filtros, reglas y una regla opcional en Duplicados.
+  - «Comprobar la biblioteca…»: solo lectura, con progreso y cancelar; correcto, defectuoso o desconocido con su motivo; archivos que faltan o cambiaron.
+  - Exportar / importar `.coverly-library`: vista previa, ubicaciones reconocidas por unidad o por muestra, solo en una biblioteca nueva o vacía, con deshacer. La caducidad de la vista previa la mide Coverly con su propio registro, no con la fecha del archivo.
+  - CLI `library check|export|import` y `library game achievements|integrity`. Guía (es/en) y CHANGELOG.
+- **Decisiones principales:**
+  - Nada de RetroAchievements sin cuenta; al escanear solo cartuchos de hasta 64 MiB, los discos en «Comprobar» (T1, T2).
+  - La lógica de los logros (`MemAddr`) y los enlaces a parches no se guardan nunca.
+  - Un disco cuyo DAT solo lleva la primera pista queda «desconocido» aunque coincida (`dat-partial`).
+- **Evidencia (datos reales, `target/tanda-d-real`):**
+  - 26 juegos copiados con `cp -RXp` desde `/Volumes/TinyExt/ROMs-Downloaded/ROMS`: 23 correctos, 0 defectuosos, 3 desconocidos. Segunda pasada en 0,1 s.
+  - Encontró fallos que los fixtures no veían, corregidos con su test: se leía el zip y no el juego de dentro (0 correctos y 3 falsos defectuosos); una pista borrada impedía marcar archivos que faltan en su carpeta; `--ra --offline` hacía una petición; el veredicto de un archivo que falta salía caducado.
+  - Pista borrada: `bad (missing-file)` con su nombre. 25 hashes de RetroAchievements calculados sin red.
+  - Disco real en solo lectura: 162 juegos, 145 correctos, 0 defectuosos, 17 desconocidos; `ls -lR` idéntico antes y después; 0 `._`.
+  - Exportar e importar en otra carpeta: `library status --json` idéntico.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/library-d/`, 29 pantallas en es/en, claro/oscuro, 1440×900 y 900×700 (232), sin errores de consola ni desbordes.
+- **Sin verificar:** la API real de RetroAchievements (no hay clave; todo con respuestas grabadas): la forma de la URL de los iconos y si `API_GetUserProgress` acepta el ULID.
+- **Pendiente:**
+  - Sets de arcade, hashes de GameTDB, contraste con ScreenScraper y las pistas 2 en adelante de los discos.
+  - La regla de RetroAchievements al sincronizar (bloque 4).
+  - 3.2 y la tanda 2 de 3.1.

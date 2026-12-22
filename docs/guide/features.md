@@ -182,6 +182,26 @@ and reorder shelves, each with its own sort. When the newest game of the
 first shelf has a background, it opens the page with its logo on it.
 Pinning a collection puts it in the sidebar and on the Showcase.
 
+**Achievements.** Connect your RetroAchievements account in Settings →
+Integrations and the sheet shows how many achievements a game has, how many
+you have earned (normal and hardcore), your points and the last one you
+unlocked. Covers carry a small trophy when a game has achievements, when you
+have them all, or when your version of the game is not the one
+RetroAchievements supports; the sheet then names the versions that are. Filter
+and build smart collections with them, for example the ones with achievements
+left. Without an account nothing is asked and nothing is shown.
+
+**Integrity.** «Check the library…» in the status bar compares every game with
+its catalogue and says which are good, bad or unknown, and why. It only
+reads, it can be cancelled, and it skips the drives that are not connected.
+The sheet also says when a file is missing or changed since the last scan.
+
+**Take your library with you.** Settings → Library exports it to one
+`.coverly-library` file: games, sheets, the art you chose, collections, tags
+and player state, never games, console keys or passwords. On another computer,
+«Import an exported library…» shows what is in the file and where each
+location is before anything changes.
+
 **System icons.** Every system name in the app has its icon beside it: a plain
 silhouette of the hardware (from RetroArch's Monochrome theme, CC BY 4.0), or
 a short label where no neutral drawing exists.
@@ -197,8 +217,8 @@ Duplicates and Organise screens open their own tab and come back with your
 choices kept. Custom layout profiles have a live path preview.
 
 **Integrations.** Settings → Integrations has one card per service Coverly
-talks to on your behalf: SteamGridDB (API key), ScreenScraper (account), the
-Switch name catalogue and a link to Updates. Each card says what the service
+talks to on your behalf: SteamGridDB (API key), ScreenScraper (account),
+RetroAchievements (account), the Switch name catalogue and a link to Updates. Each card says what the service
 is for, shows its status (not set up, saved, connected, error with what to do,
 daily quota used up, off), and has "Test connection", "How to get the key"
 (the service's own account page), turn off without deleting, and "Forget
