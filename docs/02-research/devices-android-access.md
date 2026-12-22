@@ -10,6 +10,8 @@ How claims are marked:
 - **[inference]**: a conclusion of ours. Check it before relying on it.
 - **[unconfirmed]**: found in a weak source, or not found.
 
+> **Updated the same day.** Miguel chose the cable with the console in debug mode. [devices-adb](devices-adb.md) studies that route and replaces points 2 and 4 below, «ADB» in section 9 and the order in section 11. What this dossier says of MTP still holds for the later route without debug mode. The file on the card (section 8, point 5) is designed in [devices-card-index](devices-card-index.md).
+
 ## 1. Short answer
 
 1. **Treat the SD card in a reader as the first-class route.** It is an ordinary volume, so it uses the disk, identity, undo and resume code Coverly already has. It is also the only route here that needs no new dependency.
@@ -225,7 +227,7 @@ The two serials differ, which the maintainer confirmed on a Galaxy S23 Ultra. On
 ### ADB
 
 - **Better than MTP technically**: real paths, hashes computed on the device, and no `ptpcamerad`. adbd's shell belongs to the group for external app data ([adbd source](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/daemon/main.cpp)) **[code]**, though one user reported "permission denied" on Samsung with Android 14 **[unconfirmed]**.
-- **The licence depends on where the binary comes from.** The source is Apache-2.0 ([NOTICE](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/NOTICE)). Google's ready-made download is covered by the SDK terms, which forbid redistribution (3.4) and limit use to developing Android apps (3.1), but leave open-source components to their own licences (3.5) ([terms](https://developer.android.com/studio/terms)). Do not bundle Google's download. The clean options are building from source, or `adb_client` 4.0.1 (MIT, pure Rust; not evaluated here).
+- **The licence depends on where the binary comes from.** The source is Apache-2.0 ([NOTICE](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/NOTICE)). Google's ready-made download is covered by the SDK terms, which forbid redistribution (3.4) and limit use to developing Android apps (3.1), but leave open-source components to their own licences (3.5) ([terms](https://developer.android.com/studio/terms)). Do not bundle Google's download. The clean options are building from source, or a Rust client. `adb_client` 4.0.1 was named here as pure Rust without evaluating it; it is not, and it was rejected ([devices-adb](devices-adb.md), section 4).
 - **The cost falls on the user**: tap "Build number" seven times, enable USB debugging, and accept the computer's key ([steps](https://developer.android.com/studio/debug/dev-options)). That gives the computer a shell on the device, far more than file access. On Windows it may need a manufacturer's driver ([Google](https://developer.android.com/studio/run/win-usb)).
 - Wireless debugging (Android 11+) works without a cable after pairing.
 - An `adb` server can also block MTP, so both routes must never run together.
