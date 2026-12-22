@@ -1024,6 +1024,7 @@ mod tests {
                 size,
                 sources: vec![rel.clone().into()],
                 target: Some(rel.clone().into()),
+                action: OrganizeAction::Auto,
                 ..OrganizeItem::new(id, ItemKind::File)
             });
             games.push(coverly_core::library::moves::MovedUnit {
