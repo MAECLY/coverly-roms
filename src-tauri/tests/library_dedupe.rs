@@ -250,7 +250,11 @@ impl TrashBackend for LeavingTrash {
 
     fn trash(&self, path: &Path) -> Result<Option<PathBuf>, TrashError> {
         let done = self.inner.trash(path);
-        if path.to_string_lossy().contains("/B/R/") && !self.left.swap(true, Ordering::SeqCst) {
+        if path
+            .parent()
+            .is_some_and(|d| d.parent().is_some_and(|r| r.ends_with("B/R")))
+            && !self.left.swap(true, Ordering::SeqCst)
+        {
             let (st, id) = self.app.get().unwrap();
             st.upgrade().unwrap().location_gone(id);
         }
