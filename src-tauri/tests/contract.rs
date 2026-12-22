@@ -782,7 +782,7 @@ fn organise_views_match_the_shared_sample() {
             broad_root: false,
             truncated: false,
         },
-        "organize_plan_view": OrganizePlanView { plan_id: 3, plan: organize_plan_sample(), drop_rest: Some(coverly_roms_lib::organize::view::DropRestView { count: 1, folder: "/Users/me/Desktop/More".into() }) },
+        "organize_plan_view": OrganizePlanView { plan_id: 3, plan: organize_plan_sample(), drop_rest: Some(coverly_roms_lib::organize::view::DropRestView { count: 1, folder: "/Users/me/Desktop/More".into() }), rule_legs: vec![coverly_core::organize::RuleLeg { root_id: "019f3a4b-0000-7000-8000-000000000003".into(), systems: vec!["ps2".into()], items: 2, bytes: 9_400_000_000 }] },
         "organize_progress": progress,
         "organize_job": OrganizeJobView {
             job: Some(job.into()),
@@ -1640,6 +1640,8 @@ fn adjustment_values_match_the_shared_sample() {
                 title_id: Some("PCSE00120".into()),
             },
             LeftReason::NotConfirmed,
+            LeftReason::OtherLocation { root_id: Some("019f3a4b-0000-7000-8000-000000000003".into()) },
+            LeftReason::OtherLocation { root_id: None },
         ],
         "adjustments_notes": [
             ItemNote::Homebrew,

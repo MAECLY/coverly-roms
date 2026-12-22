@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::roots::is_within;
 use super::{is_new_id, new_id, Library, LibraryDb, LibraryDbError};
-use crate::organize::{OrganizeOptions, OrganizeReport, TransferMode};
+use crate::organize::{ImportRules, OrganizeOptions, OrganizeReport, TransferMode};
 use crate::settings::OrganizeDedupeMode;
 
 /// How an import takes files from its source.
@@ -239,6 +239,23 @@ pub fn preset(
         game_folders: None,
         ..base
     }
+}
+
+/// The library's rules for an import into location `here` (S25).
+pub fn rules_for(
+    db: &LibraryDb,
+    here: &str,
+    only_here: bool,
+) -> Result<ImportRules, LibraryDbError> {
+    Ok(ImportRules {
+        here: here.to_string(),
+        by_system: db
+            .rules()?
+            .into_iter()
+            .map(|r| (r.system_id, r.root_id))
+            .collect(),
+        only_here,
+    })
 }
 
 /// Refuses a source that is a root or inside one, or that holds a root

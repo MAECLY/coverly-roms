@@ -430,8 +430,8 @@ fn end_state(report: &OrganizeReport) -> OrganizeJobState {
 }
 
 /// The options a survey depends on: everything but the transfer mode, the
-/// names, the duplicates step, game folders and the emulators with their
-/// data folders, which only the plan reads (layout, target, flat, offline,
+/// names, the duplicates step, game folders, the library's rules and the
+/// emulators with their data folders, which only the plan reads (layout, target, flat, offline,
 /// thresholds, folders…).
 fn survey_key(opts: &OrganizeOptions) -> OrganizeOptions {
     OrganizeOptions {
@@ -441,6 +441,7 @@ fn survey_key(opts: &OrganizeOptions) -> OrganizeOptions {
         game_folders: None,
         emulators: Default::default(),
         emulator_data: Default::default(),
+        rules: None,
         ..opts.clone()
     }
 }

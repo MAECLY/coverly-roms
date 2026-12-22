@@ -3098,6 +3098,7 @@ impl AppState {
         );
         Ok(OrganizePlanView {
             plan_id,
+            rule_legs: coverly_core::organize::rule_legs(&stored.plan),
             plan: stored.plan.clone(),
             drop_rest,
         })

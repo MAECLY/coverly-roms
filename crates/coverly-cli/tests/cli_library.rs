@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 use coverly_core::identify::sniff::fixtures as fx;
+use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 use tempfile::TempDir;
 
@@ -378,4 +379,56 @@ fn organize_resume_of_an_import_records_it_in_the_library() {
     let v = f.status();
     assert_eq!(v["imports"][0]["status"], "done", "{v}");
     assert_eq!(v["roots"][0]["games"], 2, "the location is rescanned");
+}
+
+/// Without --location an import follows the rules (storage spec S25) and
+/// says how to bring in the rest; a location given by hand takes all.
+#[test]
+fn import_prints_the_command_for_the_other_location() {
+    let f = Fx::new();
+    f.create();
+    let other = f.base.join("Otra");
+    fs::create_dir_all(&other).unwrap();
+    f.library(&["location", "add"])
+        .env(MANY_PER_DISK_ENV, "1")
+        .arg(&other)
+        .assert()
+        .success();
+    let status = f.status();
+    let id = |i: usize| status["roots"][i]["id"].as_str().unwrap().to_string();
+    coverly_core::library::LibraryDb::open_existing(&f.db())
+        .unwrap()
+        .unwrap()
+        .set_rule("gba", &id(1))
+        .unwrap();
+    let pile = pile(&f.base);
+    let command = format!(
+        "coverly library import \"{}\" --location {} --ruled-only",
+        pile.display(),
+        id(1)
+    );
+    f.import(&["--location", &id(0)])
+        .arg(&pile)
+        .assert()
+        .success()
+        .stdout(contains("--ruled-only").not());
+    f.import(&["--apply"])
+        .arg(&pile)
+        .assert()
+        .success()
+        .stdout(contains(format!("{command} --apply")));
+    let here = files(&f.root());
+    assert!(
+        here.len() == 1 && here[0].ends_with("Game B.gb"),
+        "{here:?}"
+    );
+    f.import(&["--apply", "--ruled-only", "--location", &id(1)])
+        .arg(&pile)
+        .assert()
+        .success();
+    let there = files(&other);
+    assert!(
+        there.len() == 1 && there[0].ends_with("Game A.gba"),
+        "{there:?}"
+    );
 }

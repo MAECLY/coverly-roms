@@ -1586,6 +1586,9 @@ export type LeftReason =
     }
   /** A huge item the user said «No» to: it stays where it is. */
   | { kind: 'not-confirmed' }
+  /** Its system goes to another location of the library (storage spec
+   * S25); no `root_id` when this import only takes its own location's. */
+  | { kind: 'other-location'; root_id?: string }
   /** A file inside a fixed folder of a game folder (`of`: the game
    * folder's name): it belongs to its game and stays for now. */
   | { kind: 'game-folder-content'; folder: FixedFolder; of: string }
@@ -2175,7 +2178,12 @@ export interface OrganizeRequest {
   /** An import into this library root (library spec D23): Rust then
    * ignores `layout`, `target`, `flat`, `game_folders` and `duplicates`
    * and takes them from the library; `mode` is copy unless it says move. */
-  import?: { root_id: string } | null;
+  import?: {
+    root_id: string;
+    /** What the rules per system do (storage spec S25): `follow` when
+     * absent. */
+    rules?: 'follow' | 'ignore' | 'only';
+  } | null;
   /** The files of an OS drop on an empty system (library A.2 D52): the
    * token of the `extras://drop` event. Only they (and their companions)
    * are planned; `source` is ignored. */
@@ -2210,6 +2218,8 @@ export interface OrganizePlanView {
   plan: OrganizePlan;
   /** Dropped files under another folder, left for another import. */
   drop_rest?: DropRest;
+  /** What an import left for other locations (storage spec S25). */
+  rule_legs?: RuleLeg[];
 }
 
 /** «Importa {n} más desde {carpeta}» (library A.2 D52). */
@@ -2432,6 +2442,14 @@ export type OrganizePlanWire = Omit<
   duplicates?: DupGroupView[];
   set_aside_trash?: boolean;
 };
+
+/** Items an import left for another location of the library. */
+export interface RuleLeg {
+  root_id: string;
+  systems: string[];
+  items: number;
+  bytes: number;
+}
 
 export interface OrganizePlanViewWire {
   plan_id: number;

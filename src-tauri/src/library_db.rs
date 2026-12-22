@@ -158,6 +158,22 @@ pub struct BackupView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct ImportRequest {
     pub root_id: String,
+    /// What the rules per system do in this import (storage spec S25).
+    #[serde(default)]
+    pub rules: RulesRequest,
+}
+
+/// `ImportRequest.rules`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RulesRequest {
+    /// A system with a rule for another location stays in the pile.
+    #[default]
+    Follow,
+    /// «Importar aquí igualmente».
+    Ignore,
+    /// «Importar estos N en …»: only the systems with a rule for here.
+    Only,
 }
 
 impl From<&ImportRow> for ImportView {
@@ -1154,6 +1170,14 @@ impl AppState {
         base.layout = layout.id.clone();
         let mut opts = coverly_core::library::import::preset(base, &library, &path, mode);
         opts.game_folders = Some(layout.game_folders);
+        opts.rules = match import.rules {
+            RulesRequest::Ignore => None,
+            r => Some(coverly_core::library::import::rules_for(
+                &db,
+                &root.id,
+                r == RulesRequest::Only,
+            )?),
+        };
         Ok((opts, layout))
     }
 

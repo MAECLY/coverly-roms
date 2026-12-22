@@ -456,7 +456,7 @@ const PROBE_KEYS = [
   'broad_root',
   'truncated',
 ] as const;
-const PLAN_VIEW_KEYS = ['plan_id', 'plan', 'drop_rest'] as const;
+const PLAN_VIEW_KEYS = ['plan_id', 'plan', 'drop_rest', 'rule_legs'] as const;
 const PATH_CHECK_KEYS = [
   'found',
   'sampled',
@@ -2047,6 +2047,11 @@ describe('adjustments contract', () => {
         title_id: 'PCSE00120',
       },
       { kind: 'not-confirmed' },
+      {
+        kind: 'other-location',
+        root_id: '019f3a4b-0000-7000-8000-000000000003',
+      },
+      { kind: 'other-location' },
     ]);
     const notes = sample.adjustments_notes as ItemNote[];
     expect(notes.map((n) => n.kind)).toEqual([

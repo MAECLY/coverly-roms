@@ -1733,6 +1733,8 @@
       "licenceOf": "Licencia de {title}: va con su juego; Coverly no la abre",
       "emulatorData": "Está dentro de los datos de un emulador ({folder}); se deja tal cual",
       "gameOverlay": "Carpeta de mods o parches de {title}: se deja donde está",
+      "otherLocation": "Los juegos de esta consola van a otra ubicación",
+      "noRuleHere": "No es de las consolas que van a esta ubicación",
       "notConfirmed": "No confirmado; se queda donde está",
       "gameFolderContent": "La carpeta {folder} de {title} se queda donde está por ahora",
       "title": "Se quedan donde están",

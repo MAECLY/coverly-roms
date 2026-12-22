@@ -1329,6 +1329,12 @@ pub(crate) fn left_text_for(item: &OrganizeItem, reason: &LeftReason) -> String 
 
 fn left_reason_text(reason: &LeftReason, system: Option<&str>) -> String {
     match reason {
+        LeftReason::OtherLocation { root_id: Some(id) } => {
+            format!("its system goes to location {}", table::one_line(id))
+        }
+        LeftReason::OtherLocation { root_id: None } => {
+            "its system has no rule for this location".into()
+        }
         LeftReason::PartialDownload => "download not finished".into(),
         LeftReason::RecentlyModified => "modified moments ago, may still be written".into(),
         LeftReason::CloudOnly => "in the cloud, not on this disk".into(),

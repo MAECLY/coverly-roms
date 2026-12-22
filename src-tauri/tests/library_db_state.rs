@@ -13,14 +13,14 @@ use std::time::{Duration, SystemTime};
 use common::write;
 use coverly_core::identify::sniff::fixtures;
 use coverly_core::library::import::{ImportMode, ImportStatus};
-use coverly_core::library::{RootState, LIBRARY_FILE};
+use coverly_core::library::{LibraryDb, RootState, LIBRARY_FILE};
 use coverly_core::organize::TransferMode;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::FillConfig;
 use coverly_roms_lib::library::view::ArtMark;
-use coverly_roms_lib::library_db::ImportRequest;
+use coverly_roms_lib::library_db::{ImportRequest, RulesRequest};
 use coverly_roms_lib::organize::view::{
     OrganizeJobState, OrganizeJobView, OrganizeProgressEvent, OrganizeRequest,
 };
@@ -153,6 +153,7 @@ fn import_request(source: &Path, root_id: &str) -> OrganizeRequest {
         offline: Some(true),
         import: Some(ImportRequest {
             root_id: root_id.into(),
+            rules: RulesRequest::Follow,
         }),
         ..OrganizeRequest::default()
     }
@@ -416,4 +417,60 @@ fn import_apply_then_undo_updates_snapshot_and_row() {
     assert_eq!(home.recent_imports[0].status, ImportStatus::Undone);
     assert_eq!(home.roots[0].games, 0, "snapshot synced after undo");
     assert!(files(&f.root()).is_empty());
+}
+
+/// S25: what a rule sends elsewhere stays in the pile, apply runs the same
+/// plan, and the offer brings in exactly that.
+#[test]
+fn an_import_follows_the_rules_and_offers_the_rest() {
+    let f = Fx::new();
+    let two = f.base.join("TWO");
+    fs::create_dir_all(two.join("ROMS")).unwrap();
+    f.resolver.mount(&two, "uuid:TWO");
+    let pile = f.base.join("pile");
+    write_old(&pile, "Alpha (USA).gba", &fixtures::gba_tagged(1));
+    write_old(&pile, "Beta (USA).gb", &fixtures::gb_tagged(0, 2));
+    let st = f.state();
+    create(&st, &f);
+    let home = st
+        .add_library_root(&two.join("ROMS").display().to_string())
+        .unwrap();
+    let ids: Vec<String> = home.roots.iter().map(|r| r.id.clone()).collect();
+    LibraryDb::open_existing(&f.base.join("data/library"))
+        .unwrap()
+        .unwrap()
+        .set_rule("gba", &ids[1])
+        .unwrap();
+
+    let run = |root: &str, rules: RulesRequest| {
+        let mut req = import_request(&pile, root);
+        req.import.as_mut().unwrap().rules = rules;
+        let events = Arc::new(Recorder::default());
+        let view = st.organize_plan(&req, &[], events.clone()).unwrap();
+        (view, events)
+    };
+    let (ignored, _) = run(&ids[0], RulesRequest::Ignore);
+    assert_eq!(ignored.plan.counts.roms, 2);
+    assert!(ignored.rule_legs.is_empty());
+    let (view, events) = run(&ids[0], RulesRequest::Follow);
+    assert_eq!(view.plan.counts.roms, 1);
+    assert_eq!(view.rule_legs.len(), 1);
+    assert_eq!(
+        (view.rule_legs[0].root_id.as_str(), view.rule_legs[0].items),
+        (ids[1].as_str(), 1)
+    );
+    st.organize_apply(view.plan_id, &[], None, events.clone())
+        .unwrap();
+    assert_eq!(events.wait_end().report.unwrap().copied, 1);
+    assert_eq!(files(&f.root()).len(), 1);
+
+    let (rest, events) = run(&ids[1], RulesRequest::Only);
+    assert_eq!(rest.plan.counts.roms, 1);
+    st.organize_apply(rest.plan_id, &[], None, events.clone())
+        .unwrap();
+    events.wait_end();
+    let there = files(&two.join("ROMS"));
+    assert_eq!(there.len(), 1, "{there:?}");
+    assert!(there[0].ends_with("Alpha (USA).gba"));
+    assert_eq!(files(&f.root()).len(), 1);
 }

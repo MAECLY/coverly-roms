@@ -184,6 +184,10 @@ struct ImportArgs {
     /// The location to import into (default: the main location).
     #[arg(long = "location", alias = "root", value_name = "LOCATION_ID")]
     root: Option<String>,
+    /// Only the systems whose rule names the given location (what an
+    /// import without --location left for it).
+    #[arg(long, requires = "root")]
+    ruled_only: bool,
     /// Move the files instead of copying them (undoable).
     #[arg(long = "move")]
     move_: bool,
@@ -694,7 +698,12 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         };
     }
     base.offline = args.offline;
-    let opts = import::preset(base, &library, &root_path, mode);
+    let mut opts = import::preset(base, &library, &root_path, mode);
+    // A location picked by hand takes everything (storage spec S25).
+    if args.root.is_none() || args.ruled_only {
+        opts.rules =
+            Some(import::rules_for(&db, &root.id, args.ruled_only).map_err(library_failure)?);
+    }
 
     let data = crate::settings::data_dir(args.data_dir.as_deref(), s);
     let dirs = AppDirs::resolve(args.cache_dir.as_deref(), data.as_deref()).ok_or_else(|| {
@@ -740,6 +749,23 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         }
     );
     text.push_str(&render_table(&plan, &systems, &opts, !args.apply));
+    for leg in coverly_core::organize::rule_legs(&plan) {
+        let names: Vec<&str> = leg
+            .systems
+            .iter()
+            .map(|s| systems.get(s).map_or(s.as_str(), |s| s.name.as_str()))
+            .collect();
+        let _ = writeln!(
+            text,
+            "{} left for another location ({}): coverly library import \"{}\" --location {} --ruled-only{}{}",
+            leg.items,
+            names.join(", "),
+            table::one_line(&source.display().to_string()),
+            leg.root_id,
+            if args.move_ { " --move" } else { "" },
+            if args.apply { " --apply" } else { "" },
+        );
+    }
     if !args.apply {
         return print_stdout(&text);
     }

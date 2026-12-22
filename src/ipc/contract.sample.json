@@ -2185,7 +2185,15 @@
       ]
     },
     "plan_id": 3,
-    "drop_rest": { "count": 1, "folder": "/Users/me/Desktop/More" }
+    "drop_rest": { "count": 1, "folder": "/Users/me/Desktop/More" },
+    "rule_legs": [
+      {
+        "root_id": "019f3a4b-0000-7000-8000-000000000003",
+        "systems": ["ps2"],
+        "items": 2,
+        "bytes": 9400000000
+      }
+    ]
   },
   "organize_progress": {
     "done": 1,
@@ -3003,6 +3011,13 @@
     },
     {
       "kind": "not-confirmed"
+    },
+    {
+      "kind": "other-location",
+      "root_id": "019f3a4b-0000-7000-8000-000000000003"
+    },
+    {
+      "kind": "other-location"
     }
   ],
   "adjustments_notes": [

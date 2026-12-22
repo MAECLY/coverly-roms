@@ -128,10 +128,101 @@ pub enum ItemKind {
     Folder,
 }
 
+/// Which systems this run may bring in (storage spec S25): an import goes
+/// to one location, and a system with a rule for another one stays in the
+/// pile for that one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImportRules {
+    /// The location this run writes into.
+    pub here: String,
+    /// System id → its location.
+    pub by_system: BTreeMap<String, String>,
+    /// Only the systems with a rule for `here`: the second import of a
+    /// pile, after the one that left them.
+    pub only_here: bool,
+}
+
+/// What a plan left for another location.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleLeg {
+    pub root_id: String,
+    pub systems: Vec<String>,
+    pub items: usize,
+    pub bytes: u64,
+}
+
+/// Leaves in the pile the items `rules` send to another location. An
+/// update, a mod or an extra follows its game; a copy set aside follows
+/// the pile copy it repeats, and stays set aside when the library has it.
+pub fn apply_rules(items: &mut [OrganizeItem], rules: &ImportRules, target_root: &Path) {
+    let link: HashMap<usize, (Option<String>, Option<usize>)> = items
+        .iter()
+        .map(|i| {
+            let of = i.game.as_ref().and_then(|g| g.of);
+            (i.id, (i.system_id.clone(), of.filter(|&of| of != i.id)))
+        })
+        .collect();
+    let system_of = |item: &OrganizeItem| {
+        let (own, of) = &link[&item.id];
+        of.and_then(|of| link.get(&of))
+            .and_then(|(system, _)| system.clone())
+            .or_else(|| own.clone())
+    };
+    for item in items.iter_mut() {
+        match &item.action {
+            OrganizeAction::Auto | OrganizeAction::Review => {}
+            OrganizeAction::SetAside { keeper, .. } if !target_root.join(keeper).exists() => {}
+            _ => continue,
+        }
+        let rule = system_of(item).and_then(|s| rules.by_system.get(&s));
+        let root_id = match rule {
+            Some(root) if *root == rules.here => continue,
+            // The import before this one brought in what has no rule for
+            // here, or offered it.
+            _ if rules.only_here => None,
+            Some(root) => Some(root.clone()),
+            None => continue,
+        };
+        item.leave(LeftReason::OtherLocation { root_id });
+    }
+}
+
+/// What `plan` left for other locations, by location.
+pub fn rule_legs(plan: &OrganizePlan) -> Vec<RuleLeg> {
+    let mut legs: BTreeMap<&str, RuleLeg> = BTreeMap::new();
+    for item in &plan.items {
+        let OrganizeAction::Left {
+            reason: LeftReason::OtherLocation { root_id: Some(id) },
+        } = &item.action
+        else {
+            continue;
+        };
+        let leg = legs.entry(id).or_insert_with(|| RuleLeg {
+            root_id: id.clone(),
+            systems: Vec::new(),
+            items: 0,
+            bytes: 0,
+        });
+        leg.items += 1;
+        leg.bytes += item.size;
+        if let Some(system) = item.system_id.as_ref().filter(|s| !leg.systems.contains(s)) {
+            leg.systems.push(system.clone());
+        }
+    }
+    legs.into_values().collect()
+}
+
 /// Why a file stays where it is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum LeftReason {
+    /// Its system goes to another location of the library (storage spec
+    /// S25); no `root_id` when this import only takes the systems of its
+    /// own location.
+    OtherLocation {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root_id: Option<String>,
+    },
     /// Still being downloaded (`.crdownload`, `.part` sibling, zero bytes).
     PartialDownload,
     /// Modified within the last `recent` seconds: may still be written.
@@ -970,6 +1061,8 @@ pub struct OrganizeOptions {
     /// plus their companions (library A.2 D42: a drop import). `None` =
     /// the whole source.
     pub only: Option<Vec<PathBuf>>,
+    /// The library's rules (storage spec S25): set only by an import.
+    pub rules: Option<ImportRules>,
 }
 
 impl Default for OrganizeOptions {
@@ -997,6 +1090,7 @@ impl Default for OrganizeOptions {
             emulator_data: BTreeMap::new(),
             descend_sorted: false,
             only: None,
+            rules: None,
         }
     }
 }
@@ -4455,6 +4549,10 @@ pub fn plan_from_survey(
             title_source: None,
             game: None,
         });
+    }
+
+    if let Some(rules) = &opts.rules {
+        apply_rules(&mut items, rules, &target_root);
     }
 
     // Warnings, counts.

@@ -26,11 +26,12 @@ pub use apply::{
 };
 pub use plan::{
     count_library_loose_roms, count_loose_roms, plan_from_survey, plan_organize, probe_folder,
-    survey, ArchiveAfter, Choice, Companion, Counts, Decision, ExtractEntry, ExtractSource,
-    FolderProbe, GameLink, GameRole, ImportTag, ItemKind, ItemNote, LeftReason, LooseDiscSet,
-    NameMode, OnTaken, OrganizeAction, OrganizeEnv, OrganizeError, OrganizeItem, OrganizeOptions,
-    OrganizePhase, OrganizePlan, OrganizeProgress, PlanWarning, Playlist, RenameReason, SheetCheck,
-    SourceFp, Survey, SurveyEntry, Transfer, TransferMode, DEFAULT_LAYOUT, PROBE_LIMIT,
+    rule_legs, survey, ArchiveAfter, Choice, Companion, Counts, Decision, ExtractEntry,
+    ExtractSource, FolderProbe, GameLink, GameRole, ImportRules, ImportTag, ItemKind, ItemNote,
+    LeftReason, LooseDiscSet, NameMode, OnTaken, OrganizeAction, OrganizeEnv, OrganizeError,
+    OrganizeItem, OrganizeOptions, OrganizePhase, OrganizePlan, OrganizeProgress, PlanWarning,
+    Playlist, RenameReason, RuleLeg, SheetCheck, SourceFp, Survey, SurveyEntry, Transfer,
+    TransferMode, DEFAULT_LAYOUT, PROBE_LIMIT,
 };
 pub use target::{assign_targets, file_system_is_fat32, folder_dir, DirIndex, TargetLayout};
 pub use walk::{is_broad_root, MetaProbe, OsMetaProbe, WalkCandidate, WalkOptions, Walked};
