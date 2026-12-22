@@ -255,21 +255,21 @@ fn show_has_the_ids_of_the_file_and_the_origin_of_each_image() {
     let mut db = LibraryDb::open_existing(&f.base.join("app/library"))
         .unwrap()
         .unwrap();
-    let origin = |sha1: &str, source: &str, at: i64| ArtOrigin {
+    let origin = |bytes: &[u8], source: &str, at: i64| ArtOrigin {
         slot: Media::BoxBack,
-        sha1: sha1.repeat(40),
+        sha1: coverly_core::write::sha1_hex(bytes).to_ascii_lowercase(),
         source: source.into(),
         url: Some("https://art.gametdb.com/wii/coverfull/EN/RMGE01.png".into()),
         author: None,
         language: Some("en".into()),
         format: "jpg".into(),
         size: (1024, 717),
-        bytes: 217_000,
+        bytes: bytes.len() as u64,
         written_at: at,
     };
-    db.set_art_origins(&[(game.clone(), origin("a", "libretro", 1))])
+    db.set_art_origins(&[(game.clone(), origin(b"first", "libretro", 1))])
         .unwrap();
-    db.set_art_origins(&[(game.clone(), origin("b", "gametdb", 2))])
+    db.set_art_origins(&[(game.clone(), origin(b"second", "gametdb", 2))])
         .unwrap();
     drop(db);
 
@@ -279,9 +279,31 @@ fn show_has_the_ids_of_the_file_and_the_origin_of_each_image() {
     assert_eq!(rows[0]["slot"], "box-back");
     assert_eq!(rows[0]["source"], "gametdb");
     assert_eq!(rows[0]["size"], serde_json::json!([1024, 717]));
-    f.game("show", &[]).assert().success().stdout(contains(
-        "image box-back: from GameTDB, en, jpg, 1024x717, 217000 bytes",
-    ));
+    assert_eq!(rows[0]["state"], "missing", "no such file in the folder");
+    let says = |text: &str| {
+        f.game("show", &[])
+            .assert()
+            .success()
+            .stdout(contains(text));
+    };
+    says("image box-back: no longer there; the last one written was from GameTDB, en, jpg, 1024x717, 6 bytes");
+    // The image itself, one put there by hand, and an undo that brought
+    // the one before back.
+    let image = f.base.join("ROMS/GBA/.media/Alpha (USA)-box-back.png");
+    fs::create_dir_all(image.parent().unwrap()).unwrap();
+    for (bytes, state, text) in [
+        (&b"second"[..], "current", "image box-back: from GameTDB,"),
+        (
+            b"by hand",
+            "changed",
+            "image box-back: changed since; the last one written was from GameTDB,",
+        ),
+        (b"first", "current", "image box-back: from libretro,"),
+    ] {
+        fs::write(&image, bytes).unwrap();
+        assert_eq!(f.json()["art_origins"][0]["state"], state);
+        says(text);
+    }
 
     let iso = f.base.join("ROMS/WII/whatever.iso");
     fs::create_dir_all(iso.parent().unwrap()).unwrap();

@@ -6,22 +6,24 @@
 //! `tag`, `state` and `variants`, and `show` prints a game's tags, variant
 //! labels and player state with their sources.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
+use coverly_core::art::{resolve_art, ArtState};
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::credentials::DevCredentials;
 use coverly_core::identify::dat::DATABASE_BASE;
 use coverly_core::identify::hash::{hash_rom, HashOutcome};
 use coverly_core::identify::names::parse_name;
 use coverly_core::identify::title_ids::{read_title_ids, TitleIds};
-use coverly_core::library::art_origins::ArtOrigin;
+use coverly_core::library::art_origins::{origin_of_file, ArtOrigin, FileOrigin};
 use coverly_core::library::{LibraryDb, RootState, RootStatus};
 use coverly_core::matching::region_codes;
-use coverly_core::metadata::gametdb_store::{list_net, GametdbLists, GametdbStore, GAMETDB_FILE};
+use coverly_core::metadata::gametdb_store::{GametdbLists, GametdbStore, GAMETDB_FILE};
 use coverly_core::metadata::gather::{
-    gather_offline, gather_online, store_gathered, GameKeys, GatherEnv,
+    add_cartridge_serial, gather_offline, gather_online, store_gathered, GameKeys, GatherEnv,
 };
 use coverly_core::metadata::igdb::IgdbSource;
 use coverly_core::metadata::sheet::{sheet_data, SheetData};
@@ -34,6 +36,8 @@ use coverly_core::net::hosts::GAMETDB_BASE;
 use coverly_core::net::hosts::X360DB_BASE;
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::paths::AppDirs;
+use coverly_core::profiles::{Media, Profile};
+use coverly_core::scan::{scan_systems, ScanOptions};
 use coverly_core::sources::embedded::console_on_disk;
 use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::systems::SystemDb;
@@ -401,6 +405,13 @@ fn sheet_json(game: &GameRow, root: &RootStatus, data: &SheetData) -> serde_json
     v
 }
 
+/// The game's file in its location at `base`.
+fn file_of(game: &GameRow, base: &Path) -> PathBuf {
+    game.rel_path
+        .split('/')
+        .fold(base.to_path_buf(), |p, part| p.join(part))
+}
+
 /// What the game's own headers say; nothing for a game that is away. Reads
 /// the game, writes nothing.
 fn file_ids(game: &GameRow, root: &RootStatus) -> TitleIds {
@@ -408,10 +419,7 @@ fn file_ids(game: &GameRow, root: &RootStatus) -> TitleIds {
     let (Some(base), Some(system)) = (root.path.as_deref(), systems.get(&game.system_id)) else {
         return TitleIds::default();
     };
-    let path = game
-        .rel_path
-        .split('/')
-        .fold(base.to_path_buf(), |p, part| p.join(part));
+    let path = file_of(game, base);
     match Cache::in_memory() {
         Ok(cache) => read_title_ids(&path, system, &cache),
         Err(_) => TitleIds::default(),
@@ -429,19 +437,90 @@ fn ids_text(ids: &TitleIds) -> String {
     format!("in the file: {}\n", parts.join(", "))
 }
 
-/// The last image Coverly wrote in each slot.
-fn last_origins(db: &LibraryDb, game: &str) -> Result<Vec<ArtOrigin>, Failure> {
-    let mut rows = db
-        .art_origins(game)
-        .map_err(super::library::library_failure)?;
-    // Newest first within a slot.
-    rows.dedup_by_key(|o| o.slot);
-    Ok(rows)
+/// What the file of a slot is today, next to what Coverly wrote there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OriginState {
+    /// The very image: the origin is its own.
+    Current,
+    /// Another image; the origin is of the last one Coverly wrote.
+    Changed,
+    /// No image is there any more.
+    Missing,
+    /// Not looked at: the location is away, or its layout has no such slot.
+    Unknown,
 }
 
-fn origins_text(rows: &[ArtOrigin]) -> String {
+impl OriginState {
+    fn key(self) -> &'static str {
+        match self {
+            OriginState::Current => "current",
+            OriginState::Changed => "changed",
+            OriginState::Missing => "missing",
+            OriginState::Unknown => "unknown",
+        }
+    }
+}
+
+/// The game's image of each slot in `slots`, as its folder has it now;
+/// `None` when the location is away or cannot be read.
+fn art_now(
+    db: &LibraryDb,
+    game: &GameRow,
+    root: &RootStatus,
+    slots: &[Media],
+) -> Option<BTreeMap<Media, ArtState>> {
+    let base = root.path.as_deref()?;
+    let layout = super::library::layout_of(&db.library().ok()??).ok()?;
+    let systems = SystemDb::builtin();
+    let fitted = Profile {
+        roms_root: String::new(),
+        ..layout
+    };
+    let only = [game.system_id.clone()];
+    let scan = scan_systems(base, &fitted, &systems, &ScanOptions::default(), &only);
+    let path = file_of(game, base);
+    resolve_art(&scan, &fitted, &systems, slots)
+        .into_iter()
+        .flat_map(|s| s.roms)
+        .find(|r| r.rom.path == path)
+        .map(|r| r.art)
+}
+
+/// Where the image of each slot came from: the row of the image in the
+/// folder, else the last one Coverly wrote and why it is not that one.
+fn origins_now(
+    db: &LibraryDb,
+    game: &GameRow,
+    root: &RootStatus,
+) -> Result<Vec<(ArtOrigin, OriginState)>, Failure> {
+    let rows = db
+        .art_origins(&game.id)
+        .map_err(super::library::library_failure)?;
+    // Newest first within a slot.
+    let mut newest = rows.clone();
+    newest.dedup_by_key(|o| o.slot);
+    if newest.is_empty() {
+        return Ok(Vec::new());
+    }
+    let slots: Vec<Media> = newest.iter().map(|o| o.slot).collect();
+    let art = art_now(db, game, root, &slots).unwrap_or_default();
+    Ok(newest
+        .into_iter()
+        .map(|last| match art.get(&last.slot) {
+            Some(ArtState::Present { path }) => match origin_of_file(&rows, last.slot, path) {
+                Some(FileOrigin::Known(o)) => (o, OriginState::Current),
+                Some(FileOrigin::Changed) => (last, OriginState::Changed),
+                None => (last, OriginState::Unknown),
+            },
+            Some(ArtState::Missing) => (last, OriginState::Missing),
+            Some(ArtState::Unsupported) | None => (last, OriginState::Unknown),
+        })
+        .collect())
+}
+
+fn origins_text(rows: &[(ArtOrigin, OriginState)]) -> String {
     let mut out = String::new();
-    for o in rows {
+    for (o, state) in rows {
         let mut facts = vec![match &o.author {
             Some(a) => format!("from {}, by {a}", source_name(&o.source)),
             None => format!("from {}", source_name(&o.source)),
@@ -450,7 +529,14 @@ fn origins_text(rows: &[ArtOrigin]) -> String {
         facts.push(o.format.clone());
         facts.push(format!("{}x{}", o.size.0, o.size.1));
         facts.push(format!("{} bytes", o.bytes));
-        let line = format!("image {}: {}", o.slot.key(), facts.join(", "));
+        let facts = facts.join(", ");
+        let what = match state {
+            OriginState::Current => facts,
+            OriginState::Changed => format!("changed since; the last one written was {facts}"),
+            OriginState::Missing => format!("no longer there; the last one written was {facts}"),
+            OriginState::Unknown => format!("not checked; the last one written was {facts}"),
+        };
+        let line = format!("image {}: {what}", o.slot.key());
         let _ = writeln!(out, "{}", crate::table::terminal_safe(&line));
     }
     out
@@ -462,15 +548,16 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
         .map_err(super::library::library_failure)?;
     let offset = local_offset_secs().unwrap_or(0);
     let ids = file_ids(&game, &root);
-    let origins = last_origins(&db, &game.id)?;
+    let origins = origins_now(&db, &game, &root)?;
     if args.json {
         let mut v = sheet_json(&game, &root, &data);
         v["ids"] = serde_json::to_value(&ids).map_err(|e| fail(e.to_string()))?;
         v["art_origins"] = origins
             .iter()
-            .map(|o| {
+            .map(|(o, state)| {
                 serde_json::json!({
                     "slot": o.slot,
+                    "state": state.key(),
                     "source": o.source,
                     "url": o.url,
                     "author": o.author,
@@ -935,10 +1022,7 @@ fn keys_of(game: &GameRow, root: &RootStatus, known: Vec<(GameIdKind, String)>) 
     let Some(base) = root.path.as_deref() else {
         return keys;
     };
-    let path = game
-        .rel_path
-        .split('/')
-        .fold(base.to_path_buf(), |p, part| p.join(part));
+    let path = file_of(game, base);
     if !path.is_file() {
         return keys;
     }
@@ -1012,6 +1096,7 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
     let mut keys = keys_of(&game, &root, known);
     keys.blocked_ids = blocked;
     let systems = SystemDb::builtin();
+    add_cartridge_serial(&mut keys, &systems, &cache, None);
     let now = now_unix();
     let gathered = if args.offline {
         gather_offline(
@@ -1069,14 +1154,13 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
             coverly_core::metadata::igdb::forget_cached(&cache);
         }
         let gametdb = gametdb_store(&cache_dir, true);
-        let list_net = list_net(&net);
-        let list_http = PoliteHttp::new(UreqHttp::new(&list_net), &list_net);
-        let wikidata = cli
-            .settings
-            .sources
-            .metadata
-            .wikidata
-            .then(|| WikidataSource::new(&http, &cache, WikidataConfig::default()));
+        let wikidata = cli.settings.sources.metadata.wikidata.then(|| {
+            let cfg = WikidataConfig {
+                ui_lang: crate::catalog::ui_locale(settings).into(),
+                ..WikidataConfig::default()
+            };
+            WikidataSource::new(&http, &cache, cfg)
+        });
         let x360db = settings
             .sources
             .metadata
@@ -1090,10 +1174,9 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
             database_base: DATABASE_BASE,
             screenscraper: screenscraper.as_ref(),
             igdb: igdb.as_ref(),
-            gametdb: gametdb.as_ref().map(|store| GametdbLists {
-                store,
-                http: &list_http,
-            }),
+            gametdb: gametdb
+                .as_ref()
+                .map(|store| GametdbLists { store, http: &http }),
             wikidata: wikidata.as_ref(),
             x360db: x360db.as_ref(),
             offline: false,
