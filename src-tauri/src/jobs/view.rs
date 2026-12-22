@@ -589,6 +589,7 @@ mod tests {
             source_root: None,
             disks: None,
             left: Vec::new(),
+            trace: Default::default(),
             undoable: true,
             group: None,
             location: None,

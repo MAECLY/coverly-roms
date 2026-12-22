@@ -20,6 +20,7 @@ use coverly_core::credentials::{DevCredentials, SourceKeys};
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
 use coverly_core::identify::evidence::{Evidence, IdLevel};
 use coverly_core::identify::sniff::NotARom;
+use coverly_core::library::job_disks::{job_disks, still_the_disks};
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::online::ScreenScraperLookup;
 use coverly_core::organize::{
@@ -37,7 +38,9 @@ use coverly_core::profiles::Profile;
 use coverly_core::settings::{OrganizeDedupeMode, Settings};
 use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig, SCREENSCRAPER_BASE};
 use coverly_core::systems::SystemDb;
+use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
+use coverly_core::write::{JobDisks, JournalTag};
 
 use crate::catalog::{catalog_http, ui_locale};
 use crate::dedupe::{reason_text, relation_text};
@@ -907,6 +910,9 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
         now: SystemTime::now(),
     };
 
+    // The disks the plan is made for.
+    let target = opts.target.clone().unwrap_or_else(|| source.clone());
+    let disks = job_disks(&OsVolumeResolver, &target, Some(&source));
     let found = survey(&source, &opts, &env, &progress, &cancel).map_err(organize_failure)?;
     // The optional Switch catalogue (plan P-2): fetched or refreshed only
     // when it is on, the run is online and the pile has a Switch item.
@@ -963,9 +969,26 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
             dirs.data.display()
         ))
     })?;
+    if let Some(disks) = &disks {
+        still_the_disks(
+            &OsVolumeResolver,
+            disks,
+            &plan.target_root,
+            &plan.source_root,
+        )
+        .map_err(crate::library::library_failure)?;
+    }
     let env = ApplyEnv {
         volume_lost: None,
-        tag: Default::default(),
+        // It is undone and resumed on these disks only; a copy leaves its
+        // source alone, so that one may go.
+        tag: JournalTag {
+            disks: disks.map(|d| JobDisks {
+                source: d.source.filter(|_| plan.mode == TransferMode::Move),
+                ..d
+            }),
+            ..JournalTag::default()
+        },
         overrides_dir: None,
         data_dir: &dirs.data,
         progress: &progress,

@@ -299,13 +299,57 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
     Ok(folder)
 }
 
+/// What job `job` did can be seen at `path`, one of its folders. A copy of
+/// the disk has its identity too, and tells itself by this: nothing the job
+/// left is there, or everything it took still is.
+fn shows_the_job(job: &JobSummary, path: &Path) -> bool {
+    let there = |p: &PathBuf| fs::symlink_metadata(p).is_ok();
+    let trace = &job.trace;
+    if trace.undo_began {
+        return true;
+    }
+    let wrote = *path == job.root;
+    let source = job.source_root.as_ref().unwrap_or(&job.root);
+    let took = path == source;
+    let nothing_left = wrote && !trace.made.is_empty() && !trace.made.iter().any(there);
+    let all_back = took && !trace.took.is_empty() && trace.took.iter().all(there);
+    !nothing_left && !all_back
+}
+
+/// The disks at `root` and `source` are still the ones `then` names, with
+/// most of what was in them: asked right before a plan made with them is
+/// applied.
+pub fn still_the_disks(
+    r: &dyn VolumeResolver,
+    then: &JobDisks,
+    root: &Path,
+    source: &Path,
+) -> Result<(), LibraryDbError> {
+    for (path, disk) in [(root, &then.root), (source, &then.source)] {
+        // A folder that is gone is told by the apply itself.
+        let Some(disk) = disk.as_ref().filter(|_| path.is_dir()) else {
+            continue;
+        };
+        let there = disk.files.iter().filter(|f| is_there(path, f)).count();
+        if r.identity(path).is_none_or(|v| v.id != disk.id)
+            || there * 100 < disk.files.len() * SAME_DISK_PERCENT
+        {
+            return Err(LibraryDbError::DiskUnconfirmed {
+                path: path.to_path_buf(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// The disks job `job` wrote in or took from are the ones mounted where
 /// its journal says, before it is resumed or undone. Its locations are
 /// asked first, for as long as the library has them; the disks its journal
 /// names decide in any case, so a location that was removed, or removed
 /// and added again, changes nothing. A job of a library whose journal
 /// names no disk (made before they were kept) needs its locations: without
-/// them it is refused. A job of no library is not checked. `db` is `None`
+/// them it is refused. A job of no library whose journal names no disk is
+/// not checked. `db` is `None`
 /// when there is no library.
 pub fn check_job_disks(
     db: Option<&LibraryDb>,
@@ -316,7 +360,8 @@ pub fn check_job_disks(
         .map(|db| db.import_by_job(&job.job))
         .transpose()?
         .flatten();
-    if job.location.is_none() && row.is_none() && job.disks.is_none() {
+    let in_library = job.location.is_some() || row.is_some();
+    if !in_library && job.disks.is_none() {
         return Ok(());
     }
     let disks = job.disks.clone().unwrap_or_default();
@@ -352,9 +397,9 @@ pub fn check_job_disks(
                 };
                 is_disk(r, &at, disk)?
             }
-            None => known || !needed,
+            None => known || !needed || !in_library,
         };
-        if !sure {
+        if !sure || (job.disks.is_some() && !shows_the_job(job, path)) {
             return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
         }
     }

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use common::write;
+use coverly_core::consoles::testing::nsp;
 use coverly_core::identify::sniff::fixtures;
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::library::moves::MoveRefusal;
@@ -561,7 +562,7 @@ fn updates(f: &Fx) {
         write(
             &f.root("A"),
             &format!("{g}/Updates/Aurora [v{v}].nsp"),
-            &vec![2; n],
+            &nsp(&[("a.nca", &vec![2; n])]).bytes(),
         );
     }
 }
@@ -573,7 +574,8 @@ fn reclaim_sends_old_updates_to_the_trash_and_undo_brings_them_back() {
     let st = f.library(&["A"]);
     let items = st.reclaim_suggestions().unwrap();
     assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0].bytes, 300);
+    let old = nsp(&[("a.nca", &[2; 300])]).bytes();
+    assert_eq!(items[0].bytes, old.len() as u64);
     let old = f.root("A").join(&items[0].files[0]);
     let rec = Arc::new(Recorder::default());
     st.apply_reclaim(&[items[0].id.clone()], true, rec.clone())

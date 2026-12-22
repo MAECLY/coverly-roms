@@ -227,3 +227,29 @@ fn the_clock_of_the_wall_does_not_make_it_another() {
         assert_eq!(f.is_it(&job), same, "{hours}");
     }
 }
+
+/// Every disk made from one image has its identity: the one the job used
+/// is told by what the job did.
+#[test]
+fn a_copy_of_the_card_is_not_the_disk() {
+    let cards = NAMES.map(|n| (n, &b"a game"[..]));
+    for weak in [false, true] {
+        for to_card in [true, false] {
+            let f = Fx::new();
+            if !weak {
+                f.fake.mount(&f.card(), "uuid:CARD");
+            }
+            for (game, bytes) in cards {
+                f.put(&f.card(), game, bytes);
+            }
+            f.put(&f.mac(), "Zulu", b"another");
+            let job = match to_card {
+                true => f.moved(&["Zulu"], &f.mac(), &f.card()),
+                false => f.moved(&["Alpha"], &f.card(), &f.mac()),
+            };
+            assert!(f.is_it(&job), "{weak} {to_card}");
+            f.swap(&cards);
+            assert!(!f.is_it(&job), "{weak} {to_card}");
+        }
+    }
+}

@@ -1010,6 +1010,7 @@ fn dedupe_plan_sample() -> coverly_core::dedupe::DedupePlan {
         },
         relation: Relation::Exact,
         size: 4_194_304,
+        sums: Vec::new(),
         travels: Vec::new(),
         stays: Vec::new(),
         dest: dest.map(Into::into),

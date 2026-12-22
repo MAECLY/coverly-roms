@@ -34,7 +34,7 @@ use coverly_core::identify::overrides::{
     forget_manual, remember_manual, Overrides, OVERRIDES_FILE,
 };
 use coverly_core::jobs::{write_report_csv, ApplyOptions, ItemErrorKind, ItemStatus};
-use coverly_core::library::job_disks::{check_kept_disks, job_disks};
+use coverly_core::library::job_disks::{check_kept_disks, job_disks, still_the_disks};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::organize::evidence::OnlineLookup;
 use coverly_core::organize::online::ScreenScraperLookup;
@@ -58,8 +58,8 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
-    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_until_error, JobKind,
-    JobSummary, JournalTag, LocationTag, OverwritePolicy,
+    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_until_error,
+    JobDisks, JobKind, JobSummary, JournalTag, LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
@@ -3146,8 +3146,26 @@ impl AppState {
         } else {
             self.organize.survey_for(&source, &opts, &layout, online)
         };
+        // What was read of another disk at the same place says nothing.
+        let kept = kept.filter(|(_, disk)| {
+            let then = JobDisks {
+                source: disk.clone(),
+                ..JobDisks::default()
+            };
+            still_the_disks(&*self.resolver(), &then, &source, &source).is_ok()
+        });
+        let target = opts.target.clone().unwrap_or_else(|| source.clone());
+        let mut disks = job_disks(&*self.resolver(), &target, Some(&source));
         let survey = match kept {
-            Some(kept) => kept,
+            Some((kept, disk)) => {
+                if let Some(now) = &mut disks {
+                    match target == source {
+                        true => now.root = disk,
+                        false => now.source = disk,
+                    }
+                }
+                kept
+            }
             None => {
                 let cancel = self.organize.begin(plan_id);
                 let throttle = Throttle::new(plan_id, events);
@@ -3200,6 +3218,7 @@ impl AppState {
                 layout,
                 online,
                 survey,
+                disks,
                 plan,
                 drop_rest: drop_rest.clone(),
             },
@@ -3334,6 +3353,15 @@ impl AppState {
         check_organize_data_dir(&cfg, &[&plan.source_root, &plan.target_root])?;
         let guard = self.organize_guard()?;
         fs::create_dir_all(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
+        // Another disk may be there since the plan was made.
+        if let Some(disks) = &stored.disks {
+            still_the_disks(
+                &*self.resolver(),
+                disks,
+                &plan.target_root,
+                &plan.source_root,
+            )?;
+        }
         // An import claims its row last, once nothing else can refuse it
         // (library spec §9): the tag goes into the journal header.
         let hook = match &stored.request.import {
@@ -3344,26 +3372,23 @@ impl AppState {
                     }
                     _ => coverly_core::library::import::ImportMode::Copy,
                 };
-                let (tag, hook) = self.claim_import(&import.root_id, &plan.source_root, mode)?;
+                let (tag, hook) = self.claim_import(&import.root_id, &plan, mode)?;
                 plan.import = Some(tag);
                 Some(hook)
             }
             None => None,
         };
         let in_library = plan.counts.in_library;
-        // An import is undone and resumed on its own disks only; a copy
-        // leaves its source alone, so that one may go.
-        let tag = match &hook {
-            Some(_) => JournalTag {
-                disks: job_disks(
-                    &*self.resolver(),
-                    &plan.target_root,
-                    (plan.mode == coverly_core::organize::TransferMode::Move)
-                        .then_some(&*plan.source_root),
-                ),
-                ..JournalTag::default()
-            },
-            None => JournalTag::default(),
+        // It is undone and resumed on its own disks only; a copy leaves its
+        // source alone, so that one may go.
+        let tag = JournalTag {
+            disks: job_disks(
+                &*self.resolver(),
+                &plan.target_root,
+                (plan.mode == coverly_core::organize::TransferMode::Move)
+                    .then_some(&*plan.source_root),
+            ),
+            ..JournalTag::default()
         };
         self.organize.forget_all();
         log::info!(
@@ -4114,6 +4139,7 @@ mod tests {
             relation: Relation::Exact,
             size: 32,
             travels: Vec::new(),
+            sums: Vec::new(),
             stays: Vec::new(),
             dest: None,
             catalogue_name: None,
@@ -4423,6 +4449,7 @@ mod tests {
                 layout: builtin_profiles().remove(0),
                 online: false,
                 drop_rest: None,
+                disks: None,
                 survey: Arc::new(Survey {
                     source_root: source.to_path_buf(),
                     target_root: target.to_path_buf(),

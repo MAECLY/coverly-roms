@@ -1797,6 +1797,61 @@ pub struct JobSummary {
     /// smallest first: its bytes tell the disk ([`DiskId::files`]).
     #[serde(skip)]
     pub left: Vec<(PathBuf, Fingerprint)>,
+    /// What tells the disks of the job from a copy of one of them.
+    #[serde(skip)]
+    pub trace: JobTrace,
+}
+
+/// The files and folders a job is sure to have moved, less the ones a
+/// newer job moved again. The disk it wrote on has some of `made`, and the
+/// one it took from has not all of `took`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JobTrace {
+    pub made: Vec<PathBuf>,
+    pub took: Vec<PathBuf>,
+    /// An undo of it began, so both may say anything.
+    pub undo_began: bool,
+}
+
+impl JobTrace {
+    fn of(source_root: &Path, entries: &[Line], done: bool) -> JobTrace {
+        // The line of a rename is written before it: the last one of a job
+        // that did not end may not have happened.
+        let sure = match entries.last() {
+            Some(Line::Entry { op, .. }) if !done && op.is_rename() => {
+                &entries[..entries.len() - 1]
+            }
+            _ => entries,
+        };
+        let mut moved: std::collections::BTreeMap<PathBuf, Option<PathBuf>> = Default::default();
+        let mut trashed = Vec::new();
+        for line in sure {
+            let Line::Entry { target, op, fp, .. } = line else {
+                continue;
+            };
+            match op {
+                Op::Moved { from, .. } | Op::DirMoved { from } if fp.is_some() => {
+                    let from = absolute_from(source_root, from.clone());
+                    moved.insert(target.clone(), Some(from));
+                }
+                Op::Copied { .. } | Op::Extracted { .. } if fp.is_some() => {
+                    moved.insert(target.clone(), None);
+                }
+                Op::RolledBack { temp } if temp.is_empty() => {
+                    moved.remove(target);
+                }
+                Op::ArchiveTrashed { from, .. } => {
+                    trashed.push(absolute_from(source_root, from.clone()));
+                }
+                _ => {}
+            }
+        }
+        JobTrace {
+            took: moved.values().flatten().cloned().chain(trashed).collect(),
+            made: moved.into_keys().collect(),
+            undo_began: false,
+        }
+    }
 }
 
 impl JobSummary {
@@ -2272,6 +2327,7 @@ fn has_unresolved_trash(path: &Path) -> bool {
 pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
     let mut out: Vec<JobSummary> = Vec::new();
     let mut touched = Touched::default();
+    let mut newer = Touched::default();
     for journal in journals(data_dir)? {
         let summary = match parse(&journal.path) {
             Ok((
@@ -2288,7 +2344,18 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 entries,
                 done,
             )) => {
-                touched.note(source_root.as_deref().unwrap_or(&root), &entries);
+                let from = source_root.as_deref().unwrap_or(&root);
+                touched.note(from, &entries);
+                let mut trace = JobTrace::default();
+                if disks.is_some() && !journal.undone {
+                    trace = JobTrace::of(from, &entries, done);
+                    trace.made.retain(|p| !newer.has(p));
+                    trace.took.retain(|p| !newer.has(p));
+                    trace.undo_began = undo_log::began(data_dir, &journal.job);
+                }
+                if !journal.undone {
+                    newer.note(from, &entries);
+                }
                 JobSummary {
                     job: journal.job,
                     root,
@@ -2305,6 +2372,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                         Some(d) if d.root.as_ref().is_some_and(|r| r.weak) => left_by(&entries),
                         _ => Vec::new(),
                     },
+                    trace,
                     disks: disks.map(|d| *d),
                 }
             }
@@ -2322,6 +2390,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 location: None,
                 disks: None,
                 left: Vec::new(),
+                trace: JobTrace::default(),
             },
         };
         out.push(summary);

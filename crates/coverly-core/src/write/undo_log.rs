@@ -132,6 +132,11 @@ pub(super) fn log_path(data_dir: &Path, job: &str) -> PathBuf {
     data_dir.join("jobs").join(format!("{job}.returned.jsonl"))
 }
 
+/// An undo of `job` began.
+pub(super) fn began(data_dir: &Path, job: &str) -> bool {
+    log_path(data_dir, job).exists()
+}
+
 /// The notes of `path`; a torn or strange line is no note.
 fn read(path: &Path) -> Vec<Note> {
     fs::read(path)
