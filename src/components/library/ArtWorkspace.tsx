@@ -813,7 +813,8 @@ export function ArtWorkspace({
               </span>
             </Button>
           </CollapsibleTrigger>
-          <CollapsibleContent>
+          {/* Room for the focus ring, which the fold would cut. */}
+          <CollapsibleContent className="-m-1 p-1">
             <TabsList
               aria-label={t('settings.art.boxGroup')}
               className={SLOT_GRID}
