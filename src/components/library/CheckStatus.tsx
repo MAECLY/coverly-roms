@@ -18,47 +18,56 @@ export function CheckStatus(): JSX.Element {
   const running = useCheckStore((s) => s.running);
   const open = useCheckStore((s) => s.open);
   const cancel = useCheckStore((s) => s.cancel);
-  if (!running)
-    return (
-      <span className="check-status" aria-live="off">
-        <Button
-          variant="link"
-          size="sm"
-          className="check-status__link"
-          onClick={() => open()}
-        >
-          {t('check.menu')}
-        </Button>
-      </span>
-    );
   const n = new Intl.NumberFormat(locale);
-  const text = t('check.progress', {
-    done: n.format(running.done),
+  const counts = running !== null && running.total > 0;
+  const values = running && {
+    // A catalogue is counted while it downloads, a game once it is read.
+    done: n.format(
+      running.phase === 'dats'
+        ? Math.min(running.done + 1, running.total)
+        : running.done,
+    ),
     total: n.format(running.total),
-  });
+  };
+  const text =
+    running?.phase === 'achievements'
+      ? t('check.achievements')
+      : !counts
+        ? t('check.starting')
+        : running.phase === 'dats'
+          ? t('check.dats', values!)
+          : t('check.progress', values!);
+  // The bar measures the games; the catalogues and RetroAchievements take
+  // the time the network takes.
+  const measured = counts && running.phase !== 'dats';
   return (
     <span className="check-status" aria-live="off">
-      <span className="check-status__text">
-        {running.total > 0 ? text : t('check.starting')}
-      </span>
-      <Progress
-        size="sm"
-        className="check-status__bar"
-        aria-label={t('check.title')}
-        value={
-          running.total > 0
-            ? Math.round((running.done / running.total) * 100)
-            : null
-        }
-      />
+      {running && (
+        <>
+          <span className="check-status__text">{text}</span>
+          <Progress
+            size="sm"
+            className="check-status__bar"
+            aria-label={t('check.title')}
+            value={
+              measured ? Math.round((running.done / running.total) * 100) : null
+            }
+          />
+        </>
+      )}
+      {/* One button that stays: the focus is not lost when a check starts
+          or ends. */}
       <Button
         variant="link"
         size="sm"
-        className="check-status__link"
-        disabled={running.cancelling}
-        onClick={() => void cancel()}
+        className="check-status__link aria-disabled:opacity-60"
+        aria-disabled={running?.cancelling || undefined}
+        onClick={() => {
+          if (!running) open();
+          else if (!running.cancelling) void cancel();
+        }}
       >
-        {t('check.cancel')}
+        {running ? t('check.cancel') : t('check.menu')}
       </Button>
     </span>
   );

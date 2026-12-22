@@ -1,4 +1,11 @@
-import { useContext, useEffect, useId, useState, type JSX } from 'react';
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 
 import { IntegrationLink } from '@/components/settings/IntegrationLink';
 import { Button } from '@/components/ui/button';
@@ -17,7 +24,11 @@ import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import type { AchievementsView, AchievementView } from '@/ipc/libraryDTypes';
 import type { EntryView, LibraryView } from '@/ipc/types';
 import { formatDate, formatRelative } from '@/lib/format';
+import { cn, focusRing } from '@/lib/utils';
+import { useCheckStore } from '@/stores/checkStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+
+import { RaBadge } from './RaBadge';
 
 /** Stored progress older than this is asked again when the sheet opens
  * (spec T4), only with an account, achievements on and the drive here. */
@@ -57,6 +68,10 @@ export function AchievementsBlock({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<BackendError | null>(null);
   const [listing, setListing] = useState(false);
+  // A check, or the pass after a scan, may have changed what is stored.
+  const rev = useCheckStore((s) => s.rev);
+  /** The sheet asks RetroAchievements by itself once, not on every rev. */
+  const asked = useRef(false);
 
   useEffect(() => {
     if (gameId === null) return;
@@ -72,14 +87,23 @@ export function AchievementsBlock({
         const stale =
           v.account &&
           v.enabled &&
+          !asked.current &&
           !v.offline &&
           !away &&
           v.state === 'has-achievements' &&
           (v.progress_at === undefined || now - v.progress_at > STALE_SECS);
         if (stale) {
+          asked.current = true;
           setBusy(true);
-          const fresh = await b.refreshAchievements(gameId);
-          if (live) setData(fresh);
+          try {
+            const fresh = await b.refreshAchievements(gameId);
+            if (live) setData(fresh);
+          } catch (e) {
+            // Nobody asked for it: without a network the stored progress
+            // and its date are the answer.
+            const { code } = toBackendError(e);
+            if (code !== 'offline' && code !== 'rate-limited') throw e;
+          }
         }
       } catch (e) {
         if (live) setError(toBackendError(e));
@@ -90,12 +114,12 @@ export function AchievementsBlock({
     return () => {
       live = false;
     };
-  }, [gameId, away]);
+  }, [gameId, away, rev]);
 
   if (gameId === null) return null;
 
   async function refresh(): Promise<AchievementsView | null> {
-    if (gameId === null) return null;
+    if (gameId === null || busy) return null;
     setBusy(true);
     setError(null);
     try {
@@ -121,11 +145,18 @@ export function AchievementsBlock({
 
   const H = headingLevel === 3 ? 'h3' : 'h4';
   const nf = new Intl.NumberFormat(locale);
-  const offline = away || data?.offline === true;
+  // Only a game whose hash is not known yet needs its file.
+  const needsDrive =
+    data?.state === 'not-hashed' &&
+    data.hashed !== true &&
+    (away || data.offline === true);
   const ago = (at: number) => formatRelative(at * 1000, locale);
 
   let body: JSX.Element | null = null;
-  if (data && !data.account) {
+  if (data?.state === 'unknown-system') {
+    // No account changes this one.
+    body = <p className="ra-block__line">{t('ra.state.unknown-system')}</p>;
+  } else if (data && !data.account) {
     // The account comes first: achievements cannot be turned on without it.
     body = (
       <p className="ra-block__line">
@@ -165,7 +196,10 @@ export function AchievementsBlock({
   }
 
   const canRefresh = data !== null && data.account && data.enabled;
-  const checked = data?.progress_at ?? data?.resolved_at;
+  const checked =
+    data?.state === 'not-hashed'
+      ? undefined
+      : (data?.progress_at ?? data?.resolved_at);
 
   return (
     <section className="ra-block" aria-labelledby={headingId}>
@@ -179,7 +213,7 @@ export function AchievementsBlock({
       {data?.source === 'user' && (
         <p className="ra-block__line ra-block__quiet">{t('ra.userId')}</p>
       )}
-      {offline && location && (
+      {canRefresh && needsDrive && location && (
         <p className="ra-block__offline">
           {t('integrity.offlineNote', { volume: location.label })}
         </p>
@@ -194,8 +228,11 @@ export function AchievementsBlock({
           <Button
             variant="ghost"
             size="sm"
-            disabled={offline || busy}
-            loading={busy}
+            // While it asks, the button keeps the keyboard focus.
+            disabled={needsDrive}
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+            className="aria-disabled:opacity-60"
             onClick={() => void refresh()}
           >
             {busy ? t('ra.refreshing') : t('ra.refresh')}
@@ -271,11 +308,9 @@ function HasAchievements({
       {data.last_unlock && (
         <p className="ra-block__last">
           {badges && data.last_unlock.badge_url && (
-            <img
-              src={data.last_unlock.badge_url}
-              alt=""
-              className="ra-badge ra-badge--small"
-              draggable={false}
+            <RaBadge
+              url={data.last_unlock.badge_url}
+              className="ra-badge--small"
             />
           )}
           <span className="ra-block__last-title">
@@ -297,8 +332,8 @@ function HasAchievements({
             <Button
               variant="link"
               size="sm"
-              className="ra-block__all"
-              disabled={busy}
+              className="ra-block__all aria-disabled:opacity-60"
+              aria-disabled={busy || undefined}
               onClick={onSeeAll}
             >
               {t('ra.seeAll', { count: nf.format(total) })}
@@ -316,14 +351,7 @@ function Badge({ a }: { a: AchievementView }) {
   if (!a.badge_url) return null;
   return (
     <li>
-      <img
-        src={a.badge_url}
-        alt={a.title}
-        title={a.title}
-        className="ra-badge"
-        data-earned={earned}
-        draggable={false}
-      />
+      <RaBadge url={a.badge_url} alt={a.title} earned={earned} />
       {!earned && <span className="sr-only">{t('ra.notEarned')}</span>}
     </li>
   );
@@ -344,26 +372,28 @@ function AchievementList({
   onClose(): void;
 }) {
   const t = useT();
+  const name = t('ra.list', { title });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="md" aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle>{t('ra.list', { title })}</DialogTitle>
+          <DialogTitle>{name}</DialogTitle>
         </DialogHeader>
-        <DialogBody>
+        {/* Nothing inside takes the focus: the list itself scrolls with
+            the keyboard. */}
+        <DialogBody
+          tabIndex={0}
+          role="region"
+          aria-label={name}
+          className={cn('rounded-sm', focusRing)}
+        >
           <ul className="ra-list">
             {ordered(items).map((a) => {
               const earned = a.earned_at !== undefined;
               return (
                 <li key={a.id} className="ra-list__item" data-earned={earned}>
                   {badges && a.badge_url ? (
-                    <img
-                      src={a.badge_url}
-                      alt=""
-                      className="ra-badge"
-                      data-earned={earned}
-                      draggable={false}
-                    />
+                    <RaBadge url={a.badge_url} earned={earned} />
                   ) : (
                     <span aria-hidden className="ra-list__nobadge" />
                   )}
@@ -381,6 +411,9 @@ function AchievementList({
                             })
                           : t('ra.notEarned')}
                       </span>
+                      {a.earned_hardcore_at !== undefined && (
+                        <span>{t('ra.hardcore')}</span>
+                      )}
                     </p>
                   </div>
                 </li>

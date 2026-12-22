@@ -93,6 +93,8 @@ function CheckForm({
     count === 1 ? t(`${key}One`) : t(key, { count: n.format(count) });
 
   const withRa = account === 'ready' && ra;
+  // Not the one this dialog is starting.
+  const waiting = busyElsewhere && !busy;
   const nothing = (!integrity && !withRa) || games === 0;
 
   async function go() {
@@ -178,10 +180,16 @@ function CheckForm({
               {t('check.readOnly')}
             </p>
           </div>
-          {error && (
+          {error ? (
             <p role="alert" className="ra-block__error">
               {error}
             </p>
+          ) : (
+            waiting && (
+              <p id={`${id}-busy`} className="m-0 text-ui">
+                {t('errors.busy')}
+              </p>
+            )
           )}
         </DialogBody>
         <DialogFooter>
@@ -191,6 +199,7 @@ function CheckForm({
           <Button
             variant="primary"
             disabled={nothing || busyElsewhere}
+            aria-describedby={waiting && !error ? `${id}-busy` : undefined}
             loading={busy}
             onClick={() => void go()}
           >

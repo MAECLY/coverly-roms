@@ -59,7 +59,9 @@ describe('LibraryBackupGroup', () => {
     });
     expect(art).toBeChecked();
     expect(
-      screen.getByText(/Nunca juegos, claves de consola ni contraseñas/),
+      screen.getByText(
+        /Nunca los archivos de los juegos, claves de consola ni contraseñas/,
+      ),
     ).toBeInTheDocument();
     await userEvent.click(art);
     await userEvent.click(

@@ -84,7 +84,7 @@ export function IntegrityBlock({
   if (gameId === null) return null;
 
   async function check() {
-    if (gameId === null) return;
+    if (gameId === null || running) return;
     setError(null);
     try {
       await start(
@@ -162,7 +162,10 @@ export function IntegrityBlock({
         <Button
           variant="ghost"
           size="sm"
-          disabled={away || running}
+          disabled={away}
+          // Another check runs, maybe this one: it keeps the focus.
+          aria-disabled={running || undefined}
+          className="aria-disabled:opacity-60"
           onClick={() => void check()}
         >
           {t('integrity.checkNow')}

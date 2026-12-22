@@ -6,11 +6,12 @@ import { toast, Toaster } from '@/components/ui/toaster';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { setBackend } from '@/ipc/backend';
 import { BackendError } from '@/ipc/errors';
-import type { CheckSummary } from '@/ipc/libraryDTypes';
+import type { CheckDoneEvent, CheckSummary } from '@/ipc/libraryDTypes';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
 import type { LibraryView } from '@/ipc/types';
 import { resetCheckStore, useCheckStore } from '@/stores/checkStore';
+import { useCollectionsStore } from '@/stores/collectionsStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useNavStore } from '@/stores/navStore';
@@ -200,6 +201,149 @@ describe('CheckDialog', () => {
     expect(f.integrity).toEqual(['bad']);
     expect(f.query).toBe('');
     expect(useNavStore.getState().screen).toBe('main');
+  });
+
+  it('the_catalogues_and_retroachievements_have_their_own_words', () => {
+    inEs(<CheckStatus />);
+    const at = (phase: 'dats' | 'achievements', done: number, total: number) =>
+      act(() =>
+        useCheckStore.getState().onProgress({ task: 5, done, total, phase }),
+      );
+    at('dats', 2, 12);
+    expect(
+      screen.getByText('Descargando catálogos: 3 de 12'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute(
+      'aria-valuenow',
+    );
+    at('achievements', 0, 0);
+    expect(
+      screen.getByText('Consultando RetroAchievements…'),
+    ).toBeInTheDocument();
+  });
+
+  it('the_status_button_keeps_the_focus_from_start_to_end', () => {
+    inEs(<CheckStatus />);
+    const button = screen.getByRole('button');
+    button.focus();
+    act(() =>
+      useCheckStore
+        .getState()
+        .onProgress({ task: 5, done: 1, total: 9, phase: 'files' }),
+    );
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+    act(() => useCheckStore.getState().onDone({ task: 5, summary: SUMMARY }));
+    expect(
+      screen.getByRole('button', { name: 'Comprobar la biblioteca…' }),
+    ).toHaveFocus();
+  });
+
+  it('dialog_says_why_it_cannot_start_while_one_runs', () => {
+    act(() => {
+      useCheckStore.getState().open();
+      useCheckStore
+        .getState()
+        .onProgress({ task: 5, done: 1, total: 9, phase: 'files' });
+    });
+    inEs(<CheckDialog view={view} />);
+    const go = screen.getByRole('button', { name: 'Comprobar' });
+    expect(go).toBeDisabled();
+    expect(go).toHaveAccessibleDescription('Ya hay una comprobación en curso.');
+  });
+
+  describe('the end is said as it was asked', () => {
+    async function ends(
+      asked: { ids: string[] | null; integrity: boolean },
+      e: Partial<CheckSummary>,
+      ra_error?: string,
+    ) {
+      let done: ((e: CheckDoneEvent) => void) | null = null;
+      vi.spyOn(b, 'onLibraryCheck').mockImplementation(async (_p, d) => {
+        done = d;
+        return () => undefined;
+      });
+      vi.spyOn(b, 'startLibraryCheck').mockResolvedValue({ task: 9 });
+      inEs(
+        <>
+          <LibraryCheckEvents />
+          <Toaster />
+        </>,
+      );
+      await waitFor(() => expect(done).not.toBeNull());
+      await act(() =>
+        useCheckStore
+          .getState()
+          .start(
+            asked.ids ? { kind: 'games', ids: asked.ids } : { kind: 'all' },
+            { integrity: asked.integrity, ra: true, downloadDats: false },
+          ),
+      );
+      act(() =>
+        done!({
+          task: 9,
+          summary: {
+            checked: 1,
+            good: 0,
+            bad: 0,
+            unknown: 0,
+            offline_skipped: 0,
+            ra_hashed: 0,
+            cancelled: false,
+            ...e,
+          },
+          ...(ra_error ? { ra_error } : {}),
+        }),
+      );
+    }
+
+    it('only achievements, with what is missing', async () => {
+      await ends({ ids: null, integrity: false }, { checked: 40 }, 'bad-key');
+      expect(
+        await screen.findByText('Logros comprobados en 40 juegos'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Faltan logros por consultar\./),
+      ).toBeInTheDocument();
+    });
+
+    it('one game says its verdict and offers nothing to see', async () => {
+      await ends({ ids: ['g'], integrity: true }, { bad: 1 });
+      expect(
+        await screen.findByText('Comprobado: defectuoso'),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Ver defectuosos' }),
+      ).toBeNull();
+    });
+
+    it('one of each is singular', async () => {
+      await ends(
+        { ids: null, integrity: true },
+        { checked: 3, good: 1, bad: 1, unknown: 1 },
+      );
+      expect(
+        await screen.findByText(
+          'Comprobados 3: 1 correcto, 1 defectuoso, 1 desconocido',
+        ),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('achievements_of_a_scan_reload_the_facts', async () => {
+    let changed: (() => void) | null = null;
+    vi.spyOn(b, 'onAchievementsChanged').mockImplementation(async (cb) => {
+      changed = cb;
+      return () => undefined;
+    });
+    const facts = vi.spyOn(b, 'libraryGameFacts');
+    act(() => useCollectionsStore.setState({ library: 'lib' }));
+    inEs(<LibraryCheckEvents />);
+    await waitFor(() => expect(changed).not.toBeNull());
+    const rev = useCheckStore.getState().rev;
+    act(() => changed!());
+    await waitFor(() => expect(facts).toHaveBeenCalled());
+    expect(useCheckStore.getState().rev).toBe(rev + 1);
+    act(() => useCollectionsStore.getState().reset());
   });
 
   it('a_late_start_answer_does_not_revive_a_finished_check', async () => {

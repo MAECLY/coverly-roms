@@ -696,7 +696,9 @@
     "bad-key": "The service doesn't accept that user or key.",
     "offline": "The service could not be reached. Check your connection and try again.",
     "rate-limited": "The service asked to slow down. Try again in a few minutes.",
-    "busy": "A check is already running."
+    "busy": "A check is already running.",
+    "export-too-large": "The library is too large for one copy ({detail}). Try exporting it without the art. Nothing was written.",
+    "file-unreadable": "The game's file can't be read: {detail}. Scan the location in case it moved."
   },
   "sidebar": {
     "moreShort": "More",
@@ -2260,7 +2262,7 @@
       },
       "retroachievements": {
         "use": "Achievements per game",
-        "unlocks": "Each game's achievements and the ones you've earned, in the sheet, on the grid tiles and in the filters.",
+        "unlocks": "Each game's achievements and the ones you've earned, in the game's sheet, on the grid covers and in the filters.",
         "steps": "On retroachievements.org, Settings → Keys, copy the «Web API Key». Paste your user name and that key here.",
         "privacy": "Sent: each game's hash and your user id. Never: your files, tags or notes.",
         "keywords": "retroachievements, achievements, trophies, hash, web api key, hardcore"
@@ -2282,8 +2284,6 @@
       }
     },
     "ra": {
-      "how": "On retroachievements.org, Settings → Keys, copy the «Web API Key».",
-      "privacy": "Sent: each game's hash and your user id. Never: your files, tags or notes.",
       "connectedAs": "Connected as {name}",
       "showBadges": "Show achievement icons",
       "enable": "Turn on achievements",
@@ -3241,13 +3241,12 @@
     "notEarned": "Not earned",
     "earnedOn": "Earned on {date}",
     "checkedAt": "Checked {when}",
-    "offline": "offline",
     "list": "Achievements of {title}",
     "pointsShort": "{points} points",
-    "allEarned": "All earned",
     "tileHas": "Has achievements",
     "tileComplete": "All achievements earned",
-    "tileUnsupported": "Version not supported by RetroAchievements"
+    "tileUnsupported": "Version not supported by RetroAchievements",
+    "hardcore": "in hardcore"
   },
   "integrity": {
     "title": "Integrity",
@@ -3296,7 +3295,7 @@
     "start": "Check",
     "cancel": "Cancel",
     "progress": "Checking {done} of {total}",
-    "done": "Checked {total}: {good} good, {bad} bad, {unknown} unknown",
+    "done": "{total}: {good}, {bad}, {unknown}",
     "cancelled": "Check cancelled",
     "seeBad": "Show bad ones",
     "scope": "{games} in {locations}",
@@ -3306,11 +3305,30 @@
     "nLocationsOne": "1 connected location",
     "noneOnline": "No location is connected: there are no files to check.",
     "failed": "The library couldn't be checked",
-    "starting": "Getting ready to check…"
+    "starting": "Getting ready to check…",
+    "nChecked": "Checked {count}",
+    "nCheckedOne": "Checked 1",
+    "nGood": "{count} good",
+    "nGoodOne": "1 good",
+    "nBad": "{count} bad",
+    "nBadOne": "1 bad",
+    "nUnknown": "{count} unknown",
+    "nUnknownOne": "1 unknown",
+    "doneRa": "Achievements checked in {count} games",
+    "doneRaOne": "Achievements checked in 1 game",
+    "doneGame": "Checked: {status}",
+    "game": {
+      "good": "good",
+      "bad": "bad",
+      "unknown": "unknown"
+    },
+    "raMissing": "Some achievements are still to be asked for.",
+    "dats": "Downloading catalogues: {done} of {total}",
+    "achievements": "Asking RetroAchievements…"
   },
   "backup": {
     "title": "Library copy",
-    "body": "One file with your library: games, sheets, chosen art, collections, tags and status. Never games, console keys or passwords.",
+    "body": "One file with your library's data: the list of games, sheets, chosen art, collections, tags, play status and achievement progress. Never the game files, console keys or passwords.",
     "withArt": "Include the chosen art ({size})",
     "withArtOnly": "Include the chosen art",
     "export": "Export library…",

@@ -696,7 +696,9 @@
     "bad-key": "El servicio no acepta ese usuario o esa clave.",
     "offline": "No se ha podido conectar con el servicio. Revisa la conexión e inténtalo de nuevo.",
     "rate-limited": "El servicio pide ir más despacio. Inténtalo en unos minutos.",
-    "busy": "Ya hay una comprobación en curso."
+    "busy": "Ya hay una comprobación en curso.",
+    "export-too-large": "La biblioteca es demasiado grande para una sola copia ({detail}). Prueba a exportarla sin el arte. No se ha escrito nada.",
+    "file-unreadable": "No se puede leer el archivo del juego: {detail}. Escanea la ubicación por si se movió."
   },
   "sidebar": {
     "moreShort": "Más",
@@ -2260,7 +2262,7 @@
       },
       "retroachievements": {
         "use": "Logros por juego",
-        "unlocks": "Los logros de cada juego y los que ya has conseguido, en la ficha, en las fichas de la cuadrícula y en los filtros.",
+        "unlocks": "Los logros de cada juego y los que ya has conseguido, en la ficha del juego, en las portadas de la cuadrícula y en los filtros.",
         "steps": "En retroachievements.org, Ajustes → Keys, copia la «Web API Key». Pega aquí tu nombre de usuario y esa clave.",
         "privacy": "Se envía: el hash de cada juego y tu id de usuario. Nunca: tus archivos, tus etiquetas ni tus notas.",
         "keywords": "retroachievements, logros, trofeos, hash, web api key, hardcore"
@@ -2282,8 +2284,6 @@
       }
     },
     "ra": {
-      "how": "En retroachievements.org, Ajustes → Keys, copia la «Web API Key».",
-      "privacy": "Se envía: el hash de cada juego y tu id de usuario. Nunca: tus archivos, tus etiquetas ni tus notas.",
       "connectedAs": "Conectado como {name}",
       "showBadges": "Mostrar los iconos de los logros",
       "enable": "Activar logros",
@@ -3241,13 +3241,12 @@
     "notEarned": "Sin conseguir",
     "earnedOn": "Conseguido el {date}",
     "checkedAt": "Comprobado {when}",
-    "offline": "sin conexión",
     "list": "Logros de {title}",
     "pointsShort": "{points} puntos",
-    "allEarned": "Todos conseguidos",
     "tileHas": "Tiene logros",
     "tileComplete": "Todos los logros conseguidos",
-    "tileUnsupported": "Versión no compatible con RetroAchievements"
+    "tileUnsupported": "Versión no compatible con RetroAchievements",
+    "hardcore": "en hardcore"
   },
   "integrity": {
     "title": "Integridad",
@@ -3296,7 +3295,7 @@
     "start": "Comprobar",
     "cancel": "Cancelar",
     "progress": "Comprobando {done} de {total}",
-    "done": "Comprobados {total}: {good} correctos, {bad} defectuosos, {unknown} desconocidos",
+    "done": "{total}: {good}, {bad}, {unknown}",
     "cancelled": "Comprobación cancelada",
     "seeBad": "Ver defectuosos",
     "scope": "{games} en {locations}",
@@ -3306,11 +3305,30 @@
     "nLocationsOne": "1 ubicación conectada",
     "noneOnline": "Ninguna ubicación está conectada: no hay archivos que comprobar.",
     "failed": "No se pudo comprobar la biblioteca",
-    "starting": "Preparando la comprobación…"
+    "starting": "Preparando la comprobación…",
+    "nChecked": "Comprobados {count}",
+    "nCheckedOne": "Comprobado 1",
+    "nGood": "{count} correctos",
+    "nGoodOne": "1 correcto",
+    "nBad": "{count} defectuosos",
+    "nBadOne": "1 defectuoso",
+    "nUnknown": "{count} desconocidos",
+    "nUnknownOne": "1 desconocido",
+    "doneRa": "Logros comprobados en {count} juegos",
+    "doneRaOne": "Logros comprobados en 1 juego",
+    "doneGame": "Comprobado: {status}",
+    "game": {
+      "good": "correcto",
+      "bad": "defectuoso",
+      "unknown": "desconocido"
+    },
+    "raMissing": "Faltan logros por consultar.",
+    "dats": "Descargando catálogos: {done} de {total}",
+    "achievements": "Consultando RetroAchievements…"
   },
   "backup": {
     "title": "Copia de la biblioteca",
-    "body": "Un archivo con tu biblioteca: juegos, fichas, arte elegido, colecciones, etiquetas y estado. Nunca juegos, claves de consola ni contraseñas.",
+    "body": "Un archivo con los datos de tu biblioteca: lista de juegos, fichas, arte elegido, colecciones, etiquetas, estado de juego y progreso de logros. Nunca los archivos de los juegos, claves de consola ni contraseñas.",
     "withArt": "Incluir el arte elegido ({size})",
     "withArtOnly": "Incluir el arte elegido",
     "export": "Exportar biblioteca…",
