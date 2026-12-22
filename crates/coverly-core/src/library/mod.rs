@@ -21,6 +21,7 @@ pub mod integrity;
 pub mod moves;
 pub mod pins;
 pub mod play;
+pub mod reclaim;
 pub mod roots;
 mod schema;
 pub mod sizes;

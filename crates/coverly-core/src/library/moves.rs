@@ -180,7 +180,7 @@ impl Place {
     }
 }
 
-fn join(root: &Path, rel: &str) -> PathBuf {
+pub(super) fn join(root: &Path, rel: &str) -> PathBuf {
     let mut path = root.to_path_buf();
     path.extend(rel.split('/').filter(|c| !c.is_empty()));
     path

@@ -179,6 +179,19 @@ impl Fx {
         })
     }
 
+    /// Applies a plan as it is.
+    pub fn apply_plan(
+        &self,
+        plan: &coverly_core::organize::OrganizePlan,
+    ) -> Result<OrganizeReport, ApplyError> {
+        self.with_env(|e| apply_organize(plan, e))
+    }
+
+    pub fn undo_job(&self, job: &str) {
+        let trash = FakeTrash::new(self.base.join("trash"));
+        coverly_core::write::undo_job_with(&self.data(), job, &trash).unwrap();
+    }
+
     /// Claims and applies a leg as the app does, without settling it:
     /// what a crash right after the job leaves.
     pub fn apply(&mut self, leg: &MoveLeg, now: i64) -> Result<OrganizeReport, ApplyError> {
