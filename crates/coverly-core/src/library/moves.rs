@@ -1274,9 +1274,7 @@ impl LibraryDb {
         away: bool,
     ) -> Result<(), LibraryDbError> {
         let rename = Rename::between(&from.unit, &to.unit);
-        let tx = self
-            .conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let tx = self.conn.savepoint()?;
         clear_place(&tx, game, to, started_at, now)?;
         tx.execute(
             "UPDATE games SET root_id = ?2, rel_path = ?3, missing_since = NULL, last_seen_at = ?4
@@ -1409,7 +1407,7 @@ const KEPT_WITH_A_GAME: [&str; 9] = [
 /// stays with the game (its own data wins); an older one is a game that is
 /// missing, which is parked aside and keeps its data (S18).
 fn clear_place(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     game: &str,
     to: &Side,
     started_at: i64,
@@ -1471,6 +1469,27 @@ pub fn settle_moved_games(
     overrides: &mut Overrides,
     now: i64,
 ) -> Result<Settled, LibraryDbError> {
+    let out = settle_pending(db, data_dir, r, choices, overrides, now);
+    if out.is_err() && !db.conn.is_autocommit() {
+        // The games of the open batch are looked at again next time.
+        let _ = db.conn.execute_batch("ROLLBACK");
+    }
+    out
+}
+
+/// How many games follow their files in one transaction: each game is all
+/// or nothing, a commit is a slow write to the disk, and other writers of
+/// the library wait for one.
+const SETTLE_BATCH: usize = 200;
+
+fn settle_pending(
+    db: &mut LibraryDb,
+    data_dir: &Path,
+    r: &dyn VolumeResolver,
+    choices: &mut ArtChoices,
+    overrides: &mut Overrides,
+    now: i64,
+) -> Result<Settled, LibraryDbError> {
     use super::import::ImportStatus;
     let mut out = Settled::default();
     db.note_undone_moves(data_dir, now)?;
@@ -1490,6 +1509,7 @@ pub fn settle_moved_games(
         .collect();
     let mut finished: HashMap<String, HashSet<usize>> = HashMap::new();
     let mut open: HashSet<String> = HashSet::new();
+    let mut in_batch = 0;
     for p in &pending {
         let (Some((from_path, from_online)), Some((to_path, to_online))) =
             (places.get(&p.from_root), places.get(&p.to_root))
@@ -1584,6 +1604,10 @@ pub fn settle_moved_games(
             continue;
         }
         if is_at(gone) || missing || (!away && to_dest && coarser_times(db, p, &to)?) {
+            if in_batch == 0 {
+                db.conn.execute_batch("BEGIN IMMEDIATE")?;
+            }
+            in_batch += 1;
             db.repoint(&p.game, gone, here, (p.started_at, now), away)?;
         }
         if is_at(gone) {
@@ -1598,6 +1622,13 @@ pub fn settle_moved_games(
         let (old, new) = (join(&gone.path, &gone.rel), join(&here.path, &here.rel));
         choices.rekey(&old, &new);
         overrides.rekey(&old, &new);
+        if in_batch == SETTLE_BATCH {
+            db.conn.execute_batch("COMMIT")?;
+            in_batch = 0;
+        }
+    }
+    if in_batch > 0 {
+        db.conn.execute_batch("COMMIT")?;
     }
     // Before the moves are settled: a crash here leaves them to be looked
     // at again, totals included.

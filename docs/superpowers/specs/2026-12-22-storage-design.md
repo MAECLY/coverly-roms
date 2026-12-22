@@ -81,6 +81,7 @@ The library lives on several disks. Today a person sees a list of folders with a
 ### Changed by the review
 
 - **S15, S20.** Every resume and undo, from the screen or the command line, first checks that each disk of the group is where the journal left it. The plan is checked again before each part.
+- **S16.** Rows follow their files in transactions of 200 games, each game all or nothing: one commit per game took half a minute for 2,000 games on Windows.
 - **S16.** Undo never overwrites: a game whose old place is taken stays at the new one, and its row says so. An undo that fails partway records what it did.
 - **S20.** A paused job keeps a strip and a notice on the screen until it is resumed or undone; «Ahora no» hides the notice only.
 - **S28.** A demo with a licence file inside is never set aside; the list names the file.

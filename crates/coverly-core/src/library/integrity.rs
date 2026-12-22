@@ -689,7 +689,7 @@ type NewPlace<'a> = dyn Fn(&str, u64, i64) -> Option<(String, u64, i64)> + 'a;
 /// `place` tells where each stamped file is now. The bytes were verified
 /// by the copy, so what was good stays good.
 pub(super) fn follow_move(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     game_id: &str,
     place: &NewPlace<'_>,
 ) -> Result<(), LibraryDbError> {
