@@ -29,6 +29,7 @@ use coverly_core::metadata::igdb::IgdbSource;
 use coverly_core::metadata::sheet::{
     ext_id_views, fields_of, sheet_data, ExtIdView, KeptArtView, SheetData, SheetFieldView,
 };
+use coverly_core::metadata::wikidata::{WikidataConfig, WikidataSource};
 use coverly_core::metadata::{
     validate, FieldId, FieldRow, FieldValue, GameIdKind, GameRow, ResolvePrefs, SourceId,
 };
@@ -218,6 +219,8 @@ pub fn game_keys(
     if let Some(console) = super::details::read_console(session, &entry.rom.path, Some(cache)) {
         keys.serials.extend(console.serial);
         keys.title_id = console.title_id;
+        keys.content_id = console.content_id;
+        keys.title_kind = console.kind;
     }
     keys
 }
@@ -507,6 +510,18 @@ impl AppState {
         let gametdb = self.gametdb_store(true);
         let list_net = list_net(&cfg.net);
         let list_http = PoliteHttp::new(UreqHttp::new(&list_net), &list_net);
+        let wikidata = cfg.settings.sources.metadata.wikidata.then(|| {
+            WikidataSource::new(
+                &http,
+                &cache,
+                WikidataConfig {
+                    api: cfg.endpoints.wikidata.clone(),
+                    sparql: cfg.endpoints.wikidata_sparql.clone(),
+                    ui_lang: self.sheet_prefs().ui_lang,
+                    ..WikidataConfig::default()
+                },
+            )
+        });
         let env = GatherEnv {
             http: &http,
             cache: &cache,
@@ -519,6 +534,7 @@ impl AppState {
                 store,
                 http: &list_http,
             }),
+            wikidata: wikidata.as_ref(),
             offline: false,
         };
         let now = now_unix();

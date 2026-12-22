@@ -54,6 +54,9 @@ pub struct HttpRequest {
     /// tanda D T3): appended only to the URL put on the wire, so `url`,
     /// `Debug`, every [`NetError`] and log line never carry them.
     pub query_secrets: Vec<(&'static str, Secret)>,
+    /// Added to the `User-Agent` of this request only (Wikimedia asks
+    /// programs for an address of the project).
+    pub agent_suffix: Option<&'static str>,
 }
 
 /// Most redirects followed by a [`HttpRequest::same_host_redirects`] request.
@@ -190,6 +193,7 @@ impl HttpRequest {
             post: None,
             headers: Vec::new(),
             query_secrets: Vec::new(),
+            agent_suffix: None,
         }
     }
     /// A POST of `body` (`content_type`) to `url`.
@@ -247,6 +251,12 @@ impl HttpRequest {
     /// Redirects are followed only to the same host (spec D8).
     pub fn same_host_redirects(mut self) -> HttpRequest {
         self.same_host_redirects = true;
+        self
+    }
+    /// Adds `s` to the program's name on this request. A fixed text of the
+    /// project: never anything about the person.
+    pub fn agent_suffix(mut self, s: &'static str) -> HttpRequest {
+        self.agent_suffix = Some(s);
         self
     }
     pub fn max_bytes(mut self, n: u64) -> HttpRequest {
@@ -538,6 +548,9 @@ impl UreqHttp {
             }
             if let Some(key) = &req.bearer {
                 builder = builder.header("Authorization", format!("Bearer {}", key.expose()));
+            }
+            if let Some(s) = req.agent_suffix {
+                builder = builder.header("User-Agent", format!("{USER_AGENT} {s}"));
             }
             for (name, value) in &req.headers {
                 builder = builder.header(*name, value.expose());

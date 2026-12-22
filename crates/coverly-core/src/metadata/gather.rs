@@ -14,8 +14,10 @@ use super::igdb::IgdbSource;
 use super::libretro_meta::{cached_rows, MetadatStore};
 use super::source::{FieldRow, GameIdKind, SourceId, SourceNote};
 use super::titledb::rows_from_catalog;
+use super::wikidata::{WikidataAsk, WikidataSource};
 use crate::cache::Cache;
 use crate::catalog::TitleNames;
+use crate::consoles::TitleKind;
 use crate::identify::dat::{DatError, DatStore};
 use crate::identify::hash::HashOutcome;
 use crate::identify::names::{parse_name, Region};
@@ -42,6 +44,10 @@ pub struct GameKeys {
     pub serials: Vec<String>,
     /// Switch title id (hex), when read.
     pub title_id: Option<String>,
+    /// PlayStation content id, when read.
+    pub content_id: Option<String>,
+    /// What the header says the file is (a game, an update, a DLC).
+    pub title_kind: TitleKind,
     /// The title parsed from the file name.
     pub file_title: String,
     pub regions: Vec<Region>,
@@ -130,6 +136,8 @@ pub struct GatherEnv<'a> {
     pub igdb: Option<&'a IgdbSource<'a>>,
     /// GameTDB's own lists, when on.
     pub gametdb: Option<GametdbLists<'a>>,
+    /// Wikidata, when on.
+    pub wikidata: Option<&'a WikidataSource<'a>>,
     /// No network at all (the app's offline switch, `--offline`).
     pub offline: bool,
 }
@@ -291,6 +299,7 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
     for (on, source) in [
         (env.screenscraper.is_some(), SourceId::Screenscraper),
         (env.igdb.is_some(), SourceId::Igdb),
+        (env.wikidata.is_some(), SourceId::Wikidata),
     ] {
         let note = match (on, env.offline) {
             (false, _) => SourceNote::Off,
@@ -342,6 +351,8 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
     if let (Some(ss), Some(system)) = (env.screenscraper, system) {
         screenscraper(&mut g, ss, system, keys, now);
     }
+    // Before IGDB, which is then asked by an exact id.
+    let slug = env.wikidata.and_then(|w| wikidata(&mut g, w, keys, now));
     if env.igdb.is_some() && keys.blocked_ids.contains(&GameIdKind::Igdb) {
         // «No id» of the person's own: IGDB is not asked to guess.
         g.notes.insert(SourceId::Igdb, SourceNote::NotFound);
@@ -364,7 +375,15 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
                     .cloned(),
             );
         }
-        match igdb.find(system, &title, &known) {
+        let by_slug = match &slug {
+            Some(s) if !known.iter().any(|(k, _)| *k == GameIdKind::Igdb) => igdb.id_of_slug(s),
+            _ => Ok(None),
+        };
+        let found = by_slug.and_then(|id| {
+            known.extend(id.map(|id| (GameIdKind::Igdb, id.to_string())));
+            igdb.find(system, &title, &known)
+        });
+        match found {
             Ok(Some(game)) => {
                 g.notes.insert(SourceId::Igdb, SourceNote::Ok);
                 g.live = game.fields;
@@ -379,6 +398,37 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
         }
     }
     g
+}
+
+/// What Wikidata has about the game; returns its IGDB slug. The ids of
+/// its answer never replace the person's own (see [`known_ids`]).
+fn wikidata(g: &mut Gathered, w: &WikidataSource<'_>, keys: &GameKeys, now: i64) -> Option<String> {
+    let ids = TitleIds {
+        title_id: keys.title_id.clone(),
+        content_id: keys.content_id.clone(),
+        kind: keys.title_kind,
+        ..TitleIds::default()
+    };
+    let blocked = keys.blocked_ids.contains(&GameIdKind::Wikidata);
+    let Some(ask) = WikidataAsk::of(&keys.system_id, &ids).filter(|_| !blocked) else {
+        g.notes.insert(SourceId::Wikidata, SourceNote::NotFound);
+        return None;
+    };
+    match w.find(&ask) {
+        Ok(Some(game)) => {
+            g.put(SourceId::Wikidata, game.rows(w.lang(), now));
+            g.ext_ids.push((SourceId::Wikidata, game.ids));
+            game.igdb_slug
+        }
+        Ok(None) => {
+            g.notes.insert(SourceId::Wikidata, SourceNote::NotFound);
+            None
+        }
+        Err(e) => {
+            g.notes.insert(SourceId::Wikidata, SourceNote::of_error(&e));
+            None
+        }
+    }
 }
 
 fn screenscraper(

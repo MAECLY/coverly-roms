@@ -22,6 +22,7 @@ use coverly_core::metadata::gather::{
 };
 use coverly_core::metadata::igdb::IgdbSource;
 use coverly_core::metadata::sheet::{sheet_data, SheetData};
+use coverly_core::metadata::wikidata::{WikidataConfig, WikidataSource};
 use coverly_core::metadata::{
     validate, FieldId, FieldValue, GameIdKind, GameRow, PartialDate, ResolvePrefs,
 };
@@ -869,6 +870,8 @@ fn keys_of(game: &GameRow, root: &RootStatus, known: Vec<(GameIdKind, String)>) 
         if console.title_id.is_some() {
             keys.title_id = console.title_id;
         }
+        keys.content_id = console.content_id;
+        keys.title_kind = console.kind;
     }
     keys
 }
@@ -968,6 +971,12 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
         let gametdb = gametdb_store(&cache_dir, true);
         let list_net = list_net(&net);
         let list_http = PoliteHttp::new(UreqHttp::new(&list_net), &list_net);
+        let wikidata = cli
+            .settings
+            .sources
+            .metadata
+            .wikidata
+            .then(|| WikidataSource::new(&http, &cache, WikidataConfig::default()));
         let env = GatherEnv {
             http: &http,
             cache: &cache,
@@ -980,6 +989,7 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
                 store,
                 http: &list_http,
             }),
+            wikidata: wikidata.as_ref(),
             offline: false,
         };
         gather_online(&keys, &env, now)

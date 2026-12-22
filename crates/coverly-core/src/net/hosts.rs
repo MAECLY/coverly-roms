@@ -163,6 +163,9 @@ pub const GAMETDB_BASE: &str = "https://www.gametdb.com";
 pub const GAMETDB_ART_BASE: &str = "https://art.gametdb.com";
 pub const WIKIDATA_API: &str = "https://www.wikidata.org/w/api.php";
 pub const WIKIDATA_SPARQL: &str = "https://query.wikidata.org/sparql";
+/// What Wikimedia's policy asks a program to name itself with: the public
+/// address of the project, nothing about the person.
+pub const WIKIDATA_AGENT: &str = "(https://github.com/MAECLY/coverly-roms)";
 pub const X360DB_BASE: &str = "https://raw.githubusercontent.com/xenia-manager/x360db/main";
 pub const UPDATE_STABLE: &str =
     "https://github.com/MAECLY/coverly-roms/releases/latest/download/latest.json";

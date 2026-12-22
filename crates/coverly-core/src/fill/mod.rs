@@ -5,6 +5,7 @@
 //! drawer (a local image, a picked candidate, removing art). Every write is
 //! journaled, so `undo` reverts it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
@@ -20,12 +21,15 @@ use crate::gamelist::{merge_into, rel_slash, GameArt};
 use crate::gather::{gather, select_targets, GatherOptions, Scope, TargetFilter};
 use crate::identify::dat::{DatStore, DATABASE_BASE};
 use crate::identify::overrides::{rom_key, Overrides, OVERRIDES_FILE};
+use crate::identify::title_ids::read_title_ids;
 use crate::identify::{IdMethod, Identifier, IdentifyOptions, MatchMethod};
 use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec, ProcessedImage};
 use crate::jobs::{apply_plan, ApplyOptions, ArtStore, JobReport};
-use crate::library::ext_ids_of::stored_ext_ids;
+use crate::library::ext_ids_of::{stored_ext_ids, StoredIds};
 use crate::matching::{default_region_order, RegionPref, StrategyKind};
 use crate::metadata::gametdb_store::limiter_for as gametdb_limiter;
+use crate::metadata::source::GameIdKind;
+use crate::metadata::wikidata::{has_bridge, WikidataAsk, WikidataConfig, WikidataSource};
 use crate::net::{hosts, Http};
 use crate::plan::{build_plan, Plan, PlanAction, PlanItem, PlanOptions};
 use crate::profiles::{Media, Profile};
@@ -129,6 +133,9 @@ pub struct FillSettings {
     /// The library whose uploads and picks without URL are pinned too
     /// (tanda 3.3 §12.2); `None` = only `art-choices.json`.
     pub library_dir: Option<PathBuf>,
+    /// Ask Wikidata for the SteamGridDB and Steam ids of the games whose
+    /// header holds an id it knows (block 3.1, tanda 2 §5.2).
+    pub wikidata: bool,
 }
 
 impl Default for FillSettings {
@@ -154,6 +161,7 @@ impl Default for FillSettings {
             sgdb: crate::settings::SgdbSettings::default(),
             max_assets: crate::gather::DEFAULT_MAX_ASSETS,
             library_dir: None,
+            wikidata: false,
         }
     }
 }
@@ -533,6 +541,7 @@ impl FillEnv<'_> {
             .as_deref()
             .map(|dir| stored_ext_ids(dir, root, &crate::volumes::OsVolumeResolver))
             .unwrap_or_default();
+        let (bridged, bridge_warning) = self.bridge(&targets, systems, settings, &stored, cancel);
         let ext_ids = targets
             .iter()
             .filter_map(|t| {
@@ -544,8 +553,9 @@ impl FillEnv<'_> {
                     })
                     .into_iter()
                     .collect();
-                if let Some(s) = stored.get(&rom_key(&t.rom.path)) {
-                    for id in s.art_ids() {
+                let kept = stored.get(&rom_key(&t.rom.path));
+                for more in [kept, bridged.get(&t.rom.path)].into_iter().flatten() {
+                    for id in more.art_ids() {
                         if !ids.iter().any(|i| i.kind == id.kind) {
                             ids.push(id);
                         }
@@ -588,7 +598,8 @@ impl FillEnv<'_> {
                 ..PlanOptions::default()
             },
         );
-        plan.warnings.splice(0..0, skipped);
+        plan.warnings
+            .splice(0..0, skipped.into_iter().chain(bridge_warning));
         // The library's uploads and picks without URL (§12.2): a slot the
         // JSON does not pin, or pins with an older choice.
         let library = settings.library_dir.as_deref().map(|dir| {
@@ -615,6 +626,72 @@ impl FillEnv<'_> {
             plan.library_dir = settings.library_dir.clone();
         }
         plan
+    }
+
+    /// The ids Wikidata gives for the targets that have none yet, and a
+    /// warning when it could not be asked. Never stops a plan: without
+    /// its answer a game is searched by title, as before.
+    fn bridge(
+        &self,
+        targets: &[crate::gather::GatherTarget],
+        systems: &SystemDb,
+        settings: &FillSettings,
+        stored: &BTreeMap<String, StoredIds>,
+        cancel: &AtomicBool,
+    ) -> (BTreeMap<PathBuf, StoredIds>, Option<String>) {
+        let mut out = BTreeMap::new();
+        // Only SteamGridDB takes these ids.
+        let useful = settings.sources.iter().any(|s| s == steamgriddb::SOURCE_ID)
+            && self.keys.steamgriddb.is_some();
+        if !settings.wikidata || !useful {
+            return (out, None);
+        }
+        let mut asks: Vec<(&Path, WikidataAsk)> = Vec::new();
+        for t in targets.iter().filter(|t| has_bridge(&t.system_id)) {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return (out, None);
+            }
+            let known = stored.get(&rom_key(&t.rom.path));
+            let settled = known.is_some_and(|s| {
+                s.blocked.contains(&GameIdKind::Steamgriddb)
+                    || s.blocked.contains(&GameIdKind::Wikidata)
+                    || s.ids.iter().any(|(k, _)| *k == GameIdKind::Steamgriddb)
+            });
+            let Some(system) = systems.get(&t.system_id).filter(|_| !settled) else {
+                continue;
+            };
+            let ids = read_title_ids(&t.rom.path, system, self.cache);
+            if let Some(ask) = WikidataAsk::of(&t.system_id, &ids) {
+                asks.push((&t.rom.path, ask));
+            }
+        }
+        if asks.is_empty() {
+            return (out, None);
+        }
+        let mut cfg = WikidataConfig {
+            api: self.endpoints.wikidata.clone(),
+            sparql: self.endpoints.wikidata_sparql.clone(),
+            ..WikidataConfig::default()
+        };
+        if settings.refresh {
+            cfg.ttl_secs = 0;
+        }
+        let questions: Vec<WikidataAsk> = asks.iter().map(|(_, a)| a.clone()).collect();
+        match WikidataSource::new(self.http, self.cache, cfg).find_many(&questions) {
+            Ok(games) => {
+                for (path, ask) in asks {
+                    if let Some(g) = games.get(&ask.id) {
+                        let ids = StoredIds {
+                            ids: g.ids.clone(),
+                            blocked: Vec::new(),
+                        };
+                        out.insert(path.to_path_buf(), ids);
+                    }
+                }
+                (out, None)
+            }
+            Err(e) => (out, Some(format!("wikidata: {e}; skipped"))),
+        }
     }
 
     /// Phase two: applies `plan`, then keeps the newest `opts.keep_jobs`

@@ -1,0 +1,43 @@
+{
+  "entities": {
+    "Q8093": {
+      "type": "item",
+      "id": "Q8093",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo"
+        }
+      }
+    },
+    "Q20972825": {
+      "type": "item",
+      "id": "Q20972825",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo Entertainment Planning & Development"
+        },
+        "es": {
+          "language": "es",
+          "value": "Nintendo Entertainment Planning & Development"
+        }
+      }
+    },
+    "Q1239326": {
+      "type": "item",
+      "id": "Q1239326",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Monolith Soft Inc."
+        },
+        "es": {
+          "language": "es",
+          "value": "Monolith Soft"
+        }
+      }
+    }
+  },
+  "success": 1
+}

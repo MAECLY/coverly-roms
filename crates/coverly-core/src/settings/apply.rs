@@ -80,6 +80,7 @@ impl Settings {
                 .collect(),
             index_ttl_secs: i64::from(self.network.index_refresh_hours) * 3600,
             sgdb: self.sources.steamgriddb.clone(),
+            wikidata: self.sources.metadata.wikidata,
             ..FillSettings::default()
         }
     }

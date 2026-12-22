@@ -248,6 +248,7 @@ mod resolution {
                 SourceId::Libretro,
                 SourceId::Screenscraper,
                 SourceId::Titledb,
+                SourceId::Wikidata,
                 SourceId::Igdb
             ]
         );

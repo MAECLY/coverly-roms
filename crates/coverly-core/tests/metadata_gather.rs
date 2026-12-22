@@ -299,6 +299,7 @@ mod gather {
             screenscraper: None,
             igdb: None,
             gametdb: None,
+            wikidata: None,
             offline,
         }
     }

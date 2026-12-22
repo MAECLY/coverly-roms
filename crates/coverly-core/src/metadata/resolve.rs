@@ -10,19 +10,19 @@ use serde::Serialize;
 use super::fields::{FieldId, FieldValue};
 use super::source::{FieldRow, SourceId};
 
-use SourceId::{Gametdb, Igdb, Libretro, Nointro, Scan, Screenscraper, Titledb};
+use SourceId::{Gametdb, Igdb, Libretro, Nointro, Scan, Screenscraper, Titledb, Wikidata};
 
 /// The sources of `field`, best first, after `user` (§6.3). Code, not a
 /// setting, in tanda B (Q-B6).
 pub fn priority(field: FieldId) -> &'static [SourceId] {
     match field {
-        FieldId::Title => &[Nointro, Screenscraper, Titledb, Gametdb, Scan],
+        FieldId::Title => &[Nointro, Screenscraper, Titledb, Gametdb, Wikidata, Scan],
         FieldId::SortTitle => &[],
         FieldId::Description => &[Screenscraper, Gametdb, Igdb],
         FieldId::Developer | FieldId::Publisher => {
-            &[Gametdb, Libretro, Screenscraper, Titledb, Igdb]
+            &[Gametdb, Libretro, Screenscraper, Titledb, Wikidata, Igdb]
         }
-        FieldId::ReleaseDate => &[Screenscraper, Titledb, Gametdb, Igdb, Libretro],
+        FieldId::ReleaseDate => &[Screenscraper, Titledb, Gametdb, Wikidata, Igdb, Libretro],
         FieldId::Genres => &[Screenscraper, Libretro, Gametdb, Igdb],
         FieldId::Players => &[Screenscraper, Libretro, Gametdb, Igdb],
         FieldId::Rating => &[Screenscraper, Igdb],
