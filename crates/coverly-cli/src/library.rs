@@ -20,7 +20,7 @@ use coverly_core::library::import::{
 };
 use coverly_core::library::snapshot::{self, SyncOutcome};
 use coverly_core::library::{
-    ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
+    location_label, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
 };
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::{
@@ -37,7 +37,7 @@ use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
 
 /// Seconds since the Unix epoch.
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
@@ -75,6 +75,12 @@ enum LibraryCommand {
     /// Scan the online locations and save what they hold (read-only on
     /// disk).
     Scan(ScanArgs),
+    /// What each location, system or game takes, connected or not.
+    Storage(crate::library_storage::StorageArgs),
+    /// Old updates and demos of games that are here (dry run unless
+    /// --apply): set aside in the location, or sent to the Trash with
+    /// --trash. Undo with `coverly undo --job JOB_ID`.
+    Reclaim(crate::library_storage::ReclaimArgs),
     /// Import a folder or a device into the library: copies unless --move
     /// (dry run unless --apply). Undo with `coverly undo --job JOB_ID`.
     /// A `.coverly-library` file instead imports a library copy into a new
@@ -113,6 +119,15 @@ enum LocationCommand {
     /// disk is imported into it. A folder holding an offline location's
     /// games is refused: update that location's path instead.
     Add(AddRootArgs),
+    /// Make a location the main one: new games go there when no rule says
+    /// otherwise.
+    Main(crate::library_storage::LocationIdArgs),
+    /// Where the new games of each system go: list, set, remove.
+    #[command(subcommand)]
+    Rule(crate::library_storage::RuleCommand),
+    /// Read a location again and list what is missing or changed (exit
+    /// code 1 when anything is).
+    Verify(crate::library_storage::VerifyArgs),
     /// Remove a location from the library (its files are not touched).
     Remove(RemoveLocationArgs),
     /// A location whose drive cannot be found by its identity now lives
@@ -125,6 +140,10 @@ enum LocationCommand {
 struct RemoveLocationArgs {
     /// The location id (see `coverly library list`).
     id: String,
+    /// Also when it has games: their tags, status, collections and
+    /// achievements are forgotten (a backup of the database is made).
+    #[arg(long)]
+    forget_games: bool,
 }
 
 #[derive(Debug, Args)]
@@ -237,7 +256,8 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         | LibraryDbError::LocationOnline { .. }
         | LibraryDbError::LocationReadOnly { .. }
         | LibraryDbError::LocationMatches { .. }
-        | LibraryDbError::DiskHasLocation { .. } => 2,
+        | LibraryDbError::DiskHasLocation { .. }
+        | LibraryDbError::LocationBusy { .. } => 2,
         LibraryDbError::RootMissing
         | LibraryDbError::RootAmbiguous
         | LibraryDbError::LocationOffline { .. } => 3,
@@ -296,13 +316,13 @@ pub(crate) fn open_db(dir: &Path) -> Result<LibraryDb, Failure> {
     Ok(db)
 }
 
-fn open_existing(dir: &Path) -> Result<LibraryDb, Failure> {
+pub(crate) fn open_existing(dir: &Path) -> Result<LibraryDb, Failure> {
     LibraryDb::open_existing(dir)
         .map_err(library_failure)?
         .ok_or_else(|| fail("no library yet; create one with `coverly library create`"))
 }
 
-fn require_library(db: &LibraryDb) -> Result<Library, Failure> {
+pub(crate) fn require_library(db: &LibraryDb) -> Result<Library, Failure> {
     db.library()
         .map_err(library_failure)?
         .ok_or_else(|| fail("no library yet; create one with `coverly library create`"))
@@ -344,9 +364,18 @@ pub fn run(args: &LibraryArgs) -> Result<(), Failure> {
         LibraryCommand::AddRoot(a) => add_root(&dir, a),
         LibraryCommand::Location(LocationCommand::List) => list(&dir),
         LibraryCommand::Location(LocationCommand::Add(a)) => add_root(&dir, a),
+        LibraryCommand::Location(LocationCommand::Main(a)) => {
+            crate::library_storage::set_main(&dir, a)
+        }
+        LibraryCommand::Location(LocationCommand::Rule(c)) => crate::library_storage::rule(&dir, c),
+        LibraryCommand::Location(LocationCommand::Verify(a)) => {
+            crate::library_storage::verify(&dir, a)
+        }
         LibraryCommand::Location(LocationCommand::Remove(a)) => remove_location(&dir, a),
         LibraryCommand::Location(LocationCommand::UpdatePath(a)) => update_path(&dir, a),
         LibraryCommand::Scan(a) => scan(&dir, a),
+        LibraryCommand::Storage(a) => crate::library_storage::storage(&dir, a),
+        LibraryCommand::Reclaim(a) => crate::library_storage::reclaim(&dir, a),
         LibraryCommand::Import(a) => import_dispatch(&dir, a),
         LibraryCommand::Export(a) => crate::library_export::export(&dir, a),
         LibraryCommand::Game(c) => crate::library_game::run(&dir, c),
@@ -389,7 +418,7 @@ fn create(dir: &Path, args: &CreateArgs) -> Result<(), Failure> {
     print_stdout(&text)
 }
 
-fn state_name(state: RootState) -> &'static str {
+pub(crate) fn state_name(state: RootState) -> &'static str {
     match state {
         RootState::Online => "online",
         RootState::Offline => "offline",
@@ -398,7 +427,7 @@ fn state_name(state: RootState) -> &'static str {
     }
 }
 
-fn roots_table(roots: &[RootStatus]) -> String {
+pub(crate) fn roots_table(roots: &[RootStatus]) -> String {
     let mut rows = vec![vec![
         "ID".to_string(),
         "STATE".to_string(),
@@ -533,9 +562,48 @@ fn add_root(dir: &Path, args: &AddRootArgs) -> Result<(), Failure> {
 fn remove_location(dir: &Path, args: &RemoveLocationArgs) -> Result<(), Failure> {
     let mut db = open_existing(dir)?;
     require_library(&db)?;
-    db.remove_root(&args.id).map_err(library_failure)?;
+    let before = db.roots(&OsVolumeResolver).map_err(library_failure)?;
+    let root = location_in(&before, &args.id)?;
+    let removed = db
+        .remove_location(&args.id, args.forget_games)
+        .map_err(|e| match e {
+            LibraryDbError::RootHasGames => Failure::usage(format!(
+                "{} has {} in the library; pass --forget-games to forget them with their tags, \
+                 status, collections and achievements (no file is deleted)",
+                table::one_line(&location_label(root)),
+                games_text(root.games)
+            )),
+            e => library_failure(e),
+        })?;
+    let mut text = format!(
+        "Removed {} from the library; its files are still there\n",
+        table::one_line(&location_label(root))
+    );
+    if let Some(backup) = &removed.backup {
+        let _ = writeln!(
+            text,
+            "Forgot {} (backup of the database: {backup})",
+            games_text(removed.games)
+        );
+    }
     let roots = db.roots(&OsVolumeResolver).map_err(library_failure)?;
-    print_stdout(&roots_table(&roots))
+    text.push_str(&roots_table(&roots));
+    print_stdout(&text)
+}
+
+pub(crate) fn games_text(n: u64) -> String {
+    format!("{n} game{}", if n == 1 { "" } else { "s" })
+}
+
+/// The location `id` of `roots`, or a usage error.
+pub(crate) fn location_in<'a>(
+    roots: &'a [RootStatus],
+    id: &str,
+) -> Result<&'a RootStatus, Failure> {
+    roots
+        .iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| Failure::usage("no such location (see `coverly library list`)"))
 }
 
 fn update_path(dir: &Path, args: &UpdatePathArgs) -> Result<(), Failure> {
@@ -549,7 +617,7 @@ fn update_path(dir: &Path, args: &UpdatePathArgs) -> Result<(), Failure> {
 }
 
 /// Scans an online root and saves its snapshot; `None` when skipped.
-fn sync_root(
+pub(crate) fn sync_root(
     db: &mut LibraryDb,
     root: &RootStatus,
     layout: &Profile,
@@ -565,7 +633,7 @@ fn sync_root(
         .map_err(library_failure)
 }
 
-fn layout_of(library: &Library) -> Result<Profile, Failure> {
+pub(crate) fn layout_of(library: &Library) -> Result<Profile, Failure> {
     let cli = crate::settings::load_cli_settings();
     all_profiles(&cli.custom)
         .into_iter()
@@ -847,7 +915,7 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
 }
 
 /// How an apply ended, for the imports table.
-fn import_status(report: &OrganizeReport) -> ImportStatus {
+pub(crate) fn import_status(report: &OrganizeReport) -> ImportStatus {
     if report.paused.is_some() {
         ImportStatus::Paused
     } else if report.failed > 0 && report.copied + report.moved == 0 {

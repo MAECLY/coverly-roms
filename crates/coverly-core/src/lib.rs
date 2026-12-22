@@ -44,6 +44,8 @@ pub mod update;
 pub mod volumes;
 pub mod write;
 
+pub use time::utc_date;
+
 /// Version of the core library, taken from the workspace package version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
