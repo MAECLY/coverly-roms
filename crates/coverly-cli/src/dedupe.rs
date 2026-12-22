@@ -835,7 +835,7 @@ fn report_text(why: &ReportWhy) -> String {
         ReportWhy::TitleId => "report only: same title id, contents not compared".into(),
         ReportWhy::FolderGame => "report only: game folders are never set aside".into(),
         ReportWhy::SameFile => {
-            "report only: one file seen through two locations, there is no other copy".into()
+            "report only: one file seen in two places, there is no other copy".into()
         }
         ReportWhy::HasChildren => {
             "report only: has updates or DLC in its folder, never removed".into()
@@ -1154,10 +1154,9 @@ fn render_table(plan: &DedupePlan, db: &SystemDb, dry_run: bool) -> String {
 fn skip_text(reason: &DedupeSkip) -> String {
     match reason {
         DedupeSkip::KeeperChanged => "the copy that stays changed since the plan".into(),
-        DedupeSkip::SameFile => "it is the copy that stays, seen through another location".into(),
+        DedupeSkip::SameFile => "it is the copy that stays, seen in another place".into(),
         DedupeSkip::MayBeSameFile => {
-            "it may be the copy that stays, seen through another location, so it was left alone"
-                .into()
+            "it may be the copy that stays, seen in another place, so it was left alone".into()
         }
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),

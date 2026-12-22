@@ -861,14 +861,14 @@
       "titleId": "Mismo id de juego; el contenido no se ha comparado",
       "folderGame": "Carpeta de juego: solo se informa, no se aparta",
       "hasChildren": "Tiene actualizaciones o DLC en su carpeta: no se quita",
-      "sameFile": "Es un solo archivo visto desde dos ubicaciones: no hay otra copia"
+      "sameFile": "Es un solo archivo visto en dos sitios: no hay otra copia"
     },
     "notRom": "No es una ROM",
     "skip": {
       "destinationLimit": "{folder} no admite este archivo ({why}); sigue en su sitio.",
       "keeperChanged": "El archivo que se queda ha cambiado; no se ha movido nada de este juego.",
-      "sameFile": "Es el mismo archivo que se queda, visto desde otra ubicación; no se ha movido.",
-      "mayBeSameFile": "No se puede saber si es otra copia o el mismo archivo que se queda, visto desde otra ubicación; no se ha movido.",
+      "sameFile": "Es el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
+      "mayBeSameFile": "No se puede saber si es otra copia o el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
       "changed": "Ha cambiado desde la propuesta; sigue en su sitio.",
       "sourceMissing": "Ya no estaba en su sitio; no se ha movido.",
       "excluded": "Lo has dejado fuera; sigue en su sitio.",

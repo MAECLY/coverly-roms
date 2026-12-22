@@ -185,7 +185,7 @@ export type ReportWhyView =
   | { kind: 'folder-game' }
   /** A game whose folder holds updates, DLC or saves (game folders D9): never removed. */
   | { kind: 'has-children' }
-  /** One file seen through two locations (a share mounted twice). */
+  /** One file seen in two places (a share mounted twice, a linked folder). */
   | { kind: 'same-file' };
 
 export type SaveKeyView = 'stem' | 'serial' | 'set';
@@ -440,7 +440,7 @@ export type DedupeSkipView =
   | { kind: 'cancelled' }
   /** A file of the set already sits in the quarantine under that name. */
   | { kind: 'taken' }
-  /** It is the copy that stays, seen through another location. */
+  /** It is the copy that stays, seen in another place. */
   | { kind: 'same-file' }
   /** Nothing tells it from the copy that stays: it may be the only one. */
   | { kind: 'may-be-same-file' };

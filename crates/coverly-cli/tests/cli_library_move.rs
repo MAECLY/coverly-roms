@@ -451,7 +451,7 @@ fn one_folder_under_two_names_keeps_its_games() {
     dedupe(&t, &[])
         .assert()
         .success()
-        .stdout(contains("one file seen through two locations"));
+        .stdout(contains("one file seen in two places"));
     dedupe(&t, &["--apply"]).assert().success();
     assert_eq!(tree(&t.root("Uno")), before);
 }
