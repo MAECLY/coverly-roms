@@ -459,3 +459,36 @@ fn a_mount_folder_left_behind_is_not_the_disk() {
     assert_eq!(names(&f, "A").len(), 3, "an original went");
     assert_eq!(names(&f, "B"), Vec::<String>::new());
 }
+
+/// The app is killed after an undo took a game back on one volume, and
+/// another game of its size and date takes the place it left.
+#[test]
+fn another_game_where_an_undo_was_killed_gets_no_tags() {
+    let (mut f, id) = tagged(&["A", "B"], FOLDER, "PS/N/N.cue");
+    dated(f.root("A").join("PS/N/N.cue"));
+    f.rescan("A", 11);
+    let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+    f.apply(&leg, 100).unwrap();
+    open_and_scan(&mut f, 101, &["A", "B"]);
+    let job = f.db.recent_imports(1).unwrap().remove(0).job_id.unwrap();
+    f.undo_job(&job);
+    // Killed right after the rename: nothing after its line was written.
+    let jobs = f.data().join("jobs");
+    std::fs::rename(
+        jobs.join(format!("{job}.undone.jsonl")),
+        jobs.join(format!("{job}.jsonl")),
+    )
+    .unwrap();
+    let log = jobs.join(format!("{job}.returned.jsonl"));
+    let text = std::fs::read_to_string(&log).unwrap();
+    let end = text.find("\"moving\"").unwrap();
+    let end = end + text[end..].find('\n').unwrap() + 1;
+    std::fs::write(&log, &text[..end]).unwrap();
+    for (rel, body) in FOLDER {
+        f.put("B", rel, body);
+    }
+    dated(f.root("B").join("PS/N/N.cue"));
+    open_and_scan(&mut f, 200, &["A", "B"]);
+    assert_eq!(tags_at(&f, "A", "PS/N/N.cue"), ["mine"]);
+    assert_eq!(tags_at(&f, "B", "PS/N/N.cue"), Vec::<String>::new());
+}

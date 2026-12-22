@@ -146,11 +146,16 @@ fn read(path: &Path) -> Vec<Note> {
         .collect()
 }
 
-/// A rename that was announced happened: the file that was at `target` is
-/// the one at `from`.
+/// The file announced with `stamp` is at `from` and no longer at `target`,
+/// where another file may be by now. The disk may have come back since, so
+/// its device says nothing.
 fn went(from: &Path, target: &Path, stamp: &Stamp) -> bool {
-    fs::symlink_metadata(target).is_err_and(|e| e.kind() == ErrorKind::NotFound)
-        && Stamp::of(from).as_ref() == Some(stamp)
+    let is_it = |at: &Path| {
+        Stamp::of(at).is_some_and(|s| {
+            (s.ino(), s.size, s.mtime_ns) == (stamp.ino(), stamp.size, stamp.mtime_ns)
+        })
+    };
+    is_it(from) && !is_it(target)
 }
 
 /// The log of one undo while it runs.
