@@ -79,7 +79,7 @@ A **unit** is what is compared: a single ROM (raw file or single-ROM archive of 
 4. A group is one connected component inside one system. Each member's relation to the keeper is the **weakest link** on the path (`exact` < `format` < `version`).
 5. One-member groups are dropped.
 
-`GroupAction` is `act`, `report-only { why: ReportWhy }` or `conflict`. `ReportWhy`: `level-two-off`, `unconfirmed`, `header-differs`, `build-differs`, `partial-set`, `serial-conflict`, `modified`, `arcade-no-dat`, `big-group`, `user-skipped`, `chd-metadata-differs`, `title-id` (same console title id, contents not compared; systems batch 2 P-6), `folder-game` (a folder game is in the group, never set aside; D28).
+`GroupAction` is `act`, `report-only { why: ReportWhy }` or `conflict`. `ReportWhy`: `level-two-off`, `unconfirmed`, `header-differs`, `build-differs`, `partial-set`, `serial-conflict`, `modified`, `arcade-no-dat`, `big-group`, `user-skipped`, `chd-metadata-differs`, `title-id` (same console title id, contents not compared; systems batch 2 P-6), `folder-game` (a folder game is in the group, never set aside; D28), `not-comparable` (nothing Coverly can read says that one copy has all of the other: a CHD and another one, an NSP and an XCI, two dumps that only share a title id).
 
 ## Saves and conflicts (`dedupe/saves.rs`)
 
@@ -141,7 +141,7 @@ The default quarantine is **inside the library root**, never inside a system fol
 1. **Decisions** (`DedupeDecisions { keepers, skipped_groups, skipped_systems }`) are applied to a copy of the plan. Every acting group must keep exactly one member that does not move. A decision set that would move every member is an error before any write.
 2. **Journal.** `Writer::begin_with(root, data_dir, JobMeta { kind: Dedupe, source_root })`. The plan with the decisions applied is saved as `jobs/<job>.plan.json` before the first move (the header has no quarantine field, DD-10).
 3. **Preflight**, once per destination folder, before any copy: free space against the bytes that will cross volumes (`no-space`); FAT32 files over 4 GiB, names FAT/exFAT/NTFS reject, path length and case-only collisions → `destination-limit { fat32-size | bad-name | path-too-long | case-collision }`. For the Trash, `available(path)` once per volume → `trash-unavailable`.
-4. **Per group, in plan order:** the keeper is revalidated (exists, same size and mtime), else the whole group is skipped (`keeper-changed`); every file of each extra is revalidated (`changed-since-plan`, `source-missing`). A set is checked whole and moves **all or nothing**: an error halfway moves its moved files back in the same run, by copy when it crossed volumes.
+4. **Per group, in plan order:** the keeper is revalidated (exists, same size and mtime), else the whole group is skipped (`keeper-changed`); every file of each extra is revalidated (`changed-since-plan`, `source-missing`). Then every byte of the extra is looked for in the keeper (`dedupe/proof.rs`), read again from both; what is not all there stays (`not-in-keeper`). Files that a game that stays uses, through a link or another name, stay too (`dedupe/bystanders.rs`). A set is checked whole and moves **all or nothing**: an error halfway moves its moved files back in the same run, by copy when it crossed volumes.
 5. **Quarantine:** `ensure_dir` + `move_file_indexed` with `Collision::Rename` (`" (2)"`), never over a file; companions, art and `._` twins follow into the same relative places. A failed companion is reported and never fails the item. The extra's `gamelist.xml` entry is removed with `OverwritePolicy::Backup` when the gamelist is inside the writer root.
 6. **Trash** (`dedupe.action = "trash"`, `--trash`): `trash_file` for the extra and each travelling file (below).
 7. **Cache:** moved files' `content_keys` rows follow them to the new path. `dedupe_choices` are untouched.
@@ -149,7 +149,7 @@ The default quarantine is **inside the library root**, never inside a system fol
 
 `resume_dedupe(job, env)` reloads the saved plan, reads what the journal shows done (`job_transfers`, `job_archive_steps`), revalidates the rest and finishes **the same job**. An undone job is refused.
 
-Outcomes: `DedupeItemStatus` is `quarantined { to }`, `trashed { location }`, `skipped { reason }` or `failed { kind, detail }`. `DedupeSkip`: `keeper-changed`, `changed-since-plan`, `source-missing`, `destination-limit`, `trash-unavailable`, `conflict`, `report-only`, `excluded`, `cancelled`. `DedupeReport` adds `bytes_out`, `art_left` and notes.
+Outcomes: `DedupeItemStatus` is `quarantined { to }`, `trashed { location }`, `skipped { reason }` or `failed { kind, detail }`. `DedupeSkip`: `keeper-changed`, `not-in-keeper`, `changed-since-plan`, `source-missing`, `destination-limit`, `trash-unavailable`, `conflict`, `report-only`, `excluded`, `cancelled`. `DedupeReport` adds `bytes_out`, `art_left` and notes.
 
 ## Safety rules (spec §8.1, each one tested in core)
 

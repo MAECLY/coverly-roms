@@ -117,6 +117,23 @@ PR #82 was attacked twice more, on what an undo takes back and on which disk it 
 - **S30 (links).** A copy and the one that stays are one file when any of their files leads to the same place, in one location as well as in two, or when they have a file in common by a hard link. A save, patch or picture that the copy that stays uses through a link stays. An undo puts files back in a folder that is a link inside the location.
 - **S30 (two cards).** On macOS, two FAT, exFAT or HFS+ volumes with different devices are two disks, however alike. On Linux and Windows two alike cards without identity are still reported as one file, and nothing moves.
 
+### Changed after the third check
+
+Attacked again before the first use on real games. Most of what was found came from guessing (by size, date, path or row) what a job or a file really was. Now the job's own record decides, or the bytes do; when neither can, nothing changes and Coverly says so.
+
+- **S30 (the copy that stays is whole).** A plan groups by what is cheap to know: hashes kept from another day, a title id, the serial of a disc, the names and sizes of a folder. None of that says that the copy that stays is whole. So just before a copy leaves, every byte of it is looked for in the one that stays (`dedupe/proof.rs`): byte by byte, by the hash of the ROM read again from both, sector by sector for a disc, or file by file for a folder. If it is not all there, that copy stays (`not-in-keeper`). This also holds for a resume, and for a copy that «Organise loose files» sets aside (`keeper-unproven`). A Wii U `.wua` over the folder it was made from is taken as whole by its footer.
+- **S30 (what cannot be compared).** Copies that only share a title id or a serial, and formats Coverly cannot read inside (a CHD against another one, an NSP against an XCI), are only reported (`not-comparable`). This changes D19 of the adjustments spec: title-id copies with different bytes no longer act on their own.
+- **S30 (links).** A save, patch, track or playlist that a game that stays uses, through a link or by another name of the same file, stays (`dedupe/bystanders.rs`). Before, only the copy that stays was asked.
+- **S28 (Free up space).** An update is old only when a newer one of the same game is whole by its own header. One that is empty, cut short, or of a format whose header does not say how long it is does not make another one old.
+- **S17 (whose row).** A scan never gives the row of a game that is on the move to another file that looks like it: where that game is, only its move says. When both places have a file, the copy is the game only if it has the bytes the job copied (CRC in the journal). A row that was put aside comes back when the move says that its game is there. After an undo that was killed, the number of the file (`ino`) says if it went back, whatever took its place since.
+- **S17 (several undos).** The library is told of each undo as it ends, so a chain that stops at an error keeps the tags of those that ended.
+- **S17 (rolling back).** A copy that could not be deleted is never written down as rolled back. A game of several files that fails halfway is put back across disks too. A save or picture that could not be copied is reported (`companions_left`).
+- **S17 (names).** An undo only takes back the file the job put there, never another one of that size and date. Renames work on disks that spell accents their own way (FAT32 on macOS), and on disks where two names differ only in case.
+- **S20 (a disk that leaves).** Some systems keep the folder of a disk that left. A job looks at the disk of each path, not only at the folder, and pauses when it changed.
+- **S20 (which disk).** A clone of a disk has its identity. So undo and resume also look for what the job did: something it made has to be there, and not everything it took. This is not asked once an undo began. «Organise loose files» also writes the disks of its job and checks them, between plan and apply and before an undo, in the app and on the command line; and so does the import of a dropped folder.
+
+Two random tests with a judge that reads the files stay in the suite: `tests/library_move_random.rs` and `tests/dedupe_random.rs`. `SEED` and `SECS` look for more.
+
 ## 5. Data model: schema v6 (additive)
 
 ```sql

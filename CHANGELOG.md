@@ -61,13 +61,15 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     memory card with no identity of its own is recognised by what is in it. If
     another game took the old place, both games keep their files and
     everything you said about them, and undoing several moves of one game
-    together takes it, with its tags, back to where it was.
+    together takes it, with its tags, back to where it was. A copy of a disk
+    is told from the disk the job used by what the job left there.
   - **Where new games go.** Choose the main location and, if you like, another
     one for some systems. Rules never move the games you already have; the
     screen offers to.
   - **Free up space.** Old updates (Switch, 3DS and Wii U, when their versions
     can be compared) and demos of games you have, to the Trash or set aside,
-    always with a list to confirm and an undo.
+    always with a list to confirm and an undo. An update is old only when a
+    newer one is whole.
   - **Verify a location.** Reads it again and lists what is missing or
     changed.
   - On the command line: `coverly library storage`, `move`, `reclaim`, and
@@ -75,7 +77,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - **Duplicates and audit for the whole library.** Duplicates compares every
   connected location in one plan and says where each copy is, and never sets
   aside a file that two places both show (a linked folder, a shared save or
-  cover), or one it can't tell from the copy that stays; the audit exports every connected location to one file
+  cover), or one it can't tell from the copy that stays. Right before a copy
+  leaves, Coverly reads both and checks that the one that stays has all of it;
+  if it is cut short or damaged, nothing moves. The audit exports every connected location to one file
   with a `location` column. On the command line, `coverly dedupe --library` and `coverly audit --library`.
 - **RetroAchievements.** Connect your account in Settings → Integrations (your
   user name and web API key, kept in the OS keychain) and each game's sheet
@@ -266,6 +270,19 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 
 ### Fixed
 
+- Duplicates and «Organise loose files» no longer set aside a good copy when
+  the one that would stay is cut short, empty, damaged or gone. Copies that
+  can't be compared (two CHD files, an NSP and an XCI, or two dumps that only
+  share a title ID) are now only reported.
+- Duplicates keeps the saves, patches and disc tracks that another game still
+  uses through a link.
+- «Organise loose files» remembers which disks it used. Applying or undoing on
+  another disk at the same path changes nothing and says so.
+- A job pauses when its disk leaves, even if the system keeps its folder.
+- «Organise loose files» says which saves and pictures could not go with their
+  game.
+- Renaming works on FAT32 cards on macOS when a name has accents, and on disks
+  that tell capitals apart.
 - A disc that lost one of its tracks kept every missing file of its folder from
   being noticed by the scan. They are now marked as missing.
 - The filter panel no longer makes the window scroll, and the toolbar fits a
