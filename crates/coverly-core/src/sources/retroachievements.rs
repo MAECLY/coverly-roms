@@ -159,7 +159,9 @@ impl RaError {
 /// Keeps what is stored of an account and its forgetting apart: a
 /// [`RaPass`] taken before the account was read stores nothing once the
 /// account was forgotten. The lock is held only while something is stored
-/// or cleared, never during a request.
+/// or cleared, never during a request. It works inside one process: an
+/// account forgotten by the command line does not end the app's passes, nor
+/// the other way round.
 #[derive(Debug, Default)]
 pub struct RaGate(Mutex<u64>);
 

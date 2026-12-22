@@ -534,6 +534,7 @@ Tareas:
 - [x] En la biblioteca: insignia «tiene logros» / «sin logros» / «versión no compatible» (cuando el hash no coincide con ninguna versión soportada, avisar y proponer la versión buena), filtro por logros y colección inteligente «con logros pendientes». (PR #80)
 - [x] Al elegir qué copia se conserva en duplicados, preferir la versión compatible con RetroAchievements como regla opcional (apagada por defecto). (PR #80)
 - [ ] La misma regla al sincronizar: llega con el bloque 4.
+- [ ] Olvidar o cambiar la cuenta desde la CLI mientras la app (u otra terminal) está pidiendo logros: el otro proceso no se entera y puede volver a guardar datos de la cuenta anterior. Dentro de un mismo proceso ya está resuelto; entre procesos hace falta una marca compartida en la base de datos. Mientras tanto, cerrar la app antes de usar `coverly integrations forget retroachievements`.
 - [x] Respetar los límites de uso de la API: caché local, sin peticiones masivas, y todo opcional y desactivado sin clave. (PR #80)
 
 ## 3.1. Fuentes de nombres y arte por title ID
