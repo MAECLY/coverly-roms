@@ -97,6 +97,14 @@ export const ERROR_CODES = [
   'too-many-tags',
   'bad-play-value',
   'bad-variant',
+  'bad-key',
+  'offline',
+  'rate-limited',
+  'no-ra-account',
+  'busy',
+  'library-not-empty',
+  'export-too-large',
+  'file-unreadable',
   'unknown',
 ] as const;
 

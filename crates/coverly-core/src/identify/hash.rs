@@ -18,7 +18,7 @@ pub const DEFAULT_HASH_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Formats identified by name: multi-file sets, compressed discs, 7z (deferred),
 /// and the current-generation images and packages, which are never hashed
 /// whole (systems batch 3 D24).
-const NAME_ONLY_EXTS: [&str; 35] = [
+pub(crate) const NAME_ONLY_EXTS: [&str; 35] = [
     "cue", "gdi", "m3u", "ccd", "chd", "7z", "pbp", "cso", "rvz", "zso", "gcz", "wia", "wbfs",
     "ciso", "cia", "zcci", "zcia", "wua", "wux", "wud", "nsp", "nsz", "xci", "xcz", "vpk", "pkg",
     "zar", "ps4", "ffpkg", "ffpfs", "ffpfsc", "exfat", "xvc", "xvd", "msixvc",
@@ -294,6 +294,46 @@ fn zip_outcome(file: &mut File) -> Option<(HashOutcome, Option<usize>)> {
         )),
         None => name_only,
     }
+}
+
+/// What a `.zip` holds, from its central directory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ZipContent {
+    /// One file: its size and CRC as the directory says.
+    Single { size: u64, crc32: String },
+    /// None or several files: nothing says which one is the game.
+    Other,
+    /// Not a readable zip, whatever its name says.
+    NotAZip,
+}
+
+/// Reads the central directory of `path` only.
+pub fn zip_content(path: &Path) -> io::Result<ZipContent> {
+    let mut file = crate::consoles::open_rom(path)?;
+    Ok(match zip_outcome(&mut file) {
+        None => ZipContent::NotAZip,
+        Some((HashOutcome::ZipEntry { crc32, size, .. }, _)) => ZipContent::Single { size, crc32 },
+        Some(_) => ZipContent::Other,
+    })
+}
+
+/// Decodes the only file of a zip and hashes it whole. An entry that is not
+/// what the directory says (its size or CRC) is an error.
+pub fn hash_zip_single(path: &Path, rule: HeaderRule) -> io::Result<RomHashes> {
+    let mut file = crate::consoles::open_rom(path)?;
+    let Some((HashOutcome::ZipEntry { crc32, size, .. }, Some(index))) = zip_outcome(&mut file)
+    else {
+        return Err(io::Error::other("not a zip with a single file"));
+    };
+    file.seek(SeekFrom::Start(0))?;
+    let mut archive = zip::ZipArchive::new(&mut file).map_err(io::Error::other)?;
+    let entry = archive.by_index(index).map_err(io::Error::other)?;
+    // One byte past `size` shows an entry that inflates to more than it says.
+    let h = hash_stream(entry.take(size.saturating_add(1)), size, rule)?;
+    if h.full.size != size || !h.full.crc32.eq_ignore_ascii_case(&crc32) {
+        return Err(io::Error::other("the zip entry is damaged"));
+    }
+    Ok(h)
 }
 
 struct Hasher {

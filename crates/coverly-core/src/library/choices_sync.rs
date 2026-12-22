@@ -44,7 +44,7 @@ fn present_games(db: &LibraryDb, root_id: &str) -> Result<Vec<(String, String)>,
 
 /// A rel path from the database joined under the location, refused when
 /// it could leave it (absolute, `..`).
-fn under(root: &Path, rel: &str) -> Option<PathBuf> {
+pub(super) fn under(root: &Path, rel: &str) -> Option<PathBuf> {
     let rel = Path::new(rel);
     let plain = rel
         .components()

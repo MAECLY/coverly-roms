@@ -20,7 +20,7 @@ pub const MAX_ART_STORE: u64 = 2 * 1024 * 1024 * 1024;
 /// Image types the store keeps.
 const EXTS: [&str; 4] = ["png", "jpg", "webp", "gif"];
 /// Largest single image kept (an animated SteamGridDB original).
-const MAX_IMAGE_BYTES: usize = crate::art::choices::MAX_ANIMATED_BYTES;
+pub(super) const MAX_IMAGE_BYTES: usize = crate::art::choices::MAX_ANIMATED_BYTES;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ArtStoreError {
@@ -87,6 +87,14 @@ fn used(store: &Path) -> u64 {
         .sum()
 }
 
+/// Whether `bytes` are an image the store keeps: a known type, no larger
+/// than [`MAX_IMAGE_BYTES`].
+pub(super) fn is_image(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && bytes.len() <= MAX_IMAGE_BYTES
+        && crate::image::probe_dimensions(bytes).is_some()
+}
+
 /// [`keep`] with the cap given (tests).
 pub fn keep_capped(
     library_dir: &Path,
@@ -94,10 +102,7 @@ pub fn keep_capped(
     ext: &str,
     cap: u64,
 ) -> Result<String, ArtStoreError> {
-    if bytes.is_empty()
-        || bytes.len() > MAX_IMAGE_BYTES
-        || crate::image::probe_dimensions(bytes).is_none()
-    {
+    if !is_image(bytes) {
         return Err(ArtStoreError::BadImage);
     }
     let sha1: String = Sha1::digest(bytes)

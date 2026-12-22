@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { LibraryBackupGroup } from '@/components/library/backup/LibraryBackupGroup';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { NativeSelect } from '@/components/ui/select';
@@ -144,6 +145,7 @@ export function LibrarySection() {
           toPatch={(l) => ({ library: { ignored_exts: l } })}
         />
       </AdvancedFold>
+      <LibraryBackupGroup />
       <h2 className={sectionTitle}>{t('settings.library.recent')}</h2>
       {recents.length === 0 ? (
         <EmptyState

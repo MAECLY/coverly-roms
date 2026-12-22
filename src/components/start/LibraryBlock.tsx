@@ -19,6 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { ImportLibraryButton } from '@/components/library/backup/ImportLibraryDialog';
 import { Tip } from '@/components/library/Tip';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
@@ -161,6 +162,15 @@ export function LibraryBlock({
     </Button>
   );
 
+  const importLink = (
+    <ImportLibraryButton
+      variant="link"
+      size="sm"
+      label={t('backup.importStart')}
+      disabled={opening}
+    />
+  );
+
   if (status === 'idle' || status === 'loading')
     return (
       <Surface label={heading}>
@@ -200,6 +210,8 @@ export function LibraryBlock({
             addLocation();
           }}
         />
+        {/* Another way to start: a copy from another computer. */}
+        {!library && guide === null && <div>{importLink}</div>}
       </Surface>
     );
 
@@ -255,7 +267,10 @@ export function LibraryBlock({
           )}
         </div>
         <ChangeError error={error} />
-        <div>{guideLink}</div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {guideLink}
+          {importLink}
+        </div>
       </Surface>
     );
 

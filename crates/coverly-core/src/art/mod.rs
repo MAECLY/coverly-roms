@@ -290,7 +290,11 @@ fn take_failures(
 ) {
     for (path, message) in index.failures.drain(..) {
         if !walked_by_scan(scan, profile, &path) {
-            warnings.push(ScanWarning { path, message });
+            warnings.push(ScanWarning {
+                path,
+                message,
+                missing_reference: false,
+            });
         }
     }
 }

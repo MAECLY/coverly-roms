@@ -1,0 +1,26 @@
+{
+  "1": {
+    "NumPossibleAchievements": 23,
+    "PossibleScore": 251,
+    "NumAchieved": 23,
+    "ScoreAchieved": 251,
+    "NumAchievedHardcore": 23,
+    "ScoreAchievedHardcore": 251
+  },
+  "2": {
+    "NumPossibleAchievements": 22,
+    "PossibleScore": 320,
+    "NumAchieved": 12,
+    "ScoreAchieved": 150,
+    "NumAchievedHardcore": 8,
+    "ScoreAchievedHardcore": 90
+  },
+  "3": {
+    "NumPossibleAchievements": 23,
+    "PossibleScore": 335,
+    "NumAchieved": 0,
+    "ScoreAchieved": 0,
+    "NumAchievedHardcore": 0,
+    "ScoreAchievedHardcore": 0
+  }
+}

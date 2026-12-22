@@ -11,6 +11,10 @@ import { SystemIcon } from '@/components/system/SystemIcon';
 import { LocaleContext } from '@/i18n/core';
 
 import { useT } from '@/i18n/useT';
+import {
+  RULE_ACHIEVEMENT_VALUES,
+  RULE_INTEGRITY_VALUES,
+} from '@/ipc/collectionTypes';
 import { REGIONS, type LibraryView } from '@/ipc/types';
 import {
   ART_FILTERS,
@@ -173,6 +177,8 @@ export function FilterPanel({
   const toggleVariant = useFilterStore((s) => s.toggleVariant);
   const setHideVariants = useFilterStore((s) => s.setHideVariants);
   const toggleStatus = useFilterStore((s) => s.toggleStatus);
+  const toggleAchievement = useFilterStore((s) => s.toggleAchievement);
+  const toggleIntegrity = useFilterStore((s) => s.toggleIntegrity);
   const tags = useTagsStore((s) => s.tags);
   const [tagQuery, setTagQuery] = useState('');
   const library = view.library !== null && view.library !== undefined;
@@ -191,6 +197,20 @@ export function FilterPanel({
   const variants = VARIANTS.filter(
     (v) => (facets.variants?.get(v) ?? 0) > 0 || (f.variants ?? []).includes(v),
   );
+  // The same for achievements and integrity (tanda D §8.4), and «Sin
+  // comprobar» always, so the group is never empty.
+  const achievements = RULE_ACHIEVEMENT_VALUES.filter(
+    (v) =>
+      v === 'unchecked' ||
+      (facets.achievements?.get(v) ?? 0) > 0 ||
+      (f.achievements ?? []).includes(v),
+  );
+  const integrity = RULE_INTEGRITY_VALUES.filter(
+    (v) =>
+      v === 'unchecked' ||
+      (facets.integrity?.get(v) ?? 0) > 0 ||
+      (f.integrity ?? []).includes(v),
+  );
   const exts = useMemo(
     () => [...new Set(view.entries.map((e) => e.ext))].sort(),
     [view.entries],
@@ -206,7 +226,9 @@ export function FilterPanel({
   return (
     <section
       id="filter-panel"
-      className="flex max-h-[40vh] flex-wrap items-start gap-4 overflow-auto border-b border-cr-border bg-cr-surface px-4 py-3"
+      // `relative` keeps Radix's hidden absolute inputs inside the panel's
+      // own scroll; without it they stretched the whole window.
+      className="relative flex max-h-[40vh] flex-wrap items-start gap-4 overflow-auto border-b border-cr-border bg-cr-surface px-4 py-3"
       aria-label={t('toolbar.filters')}
     >
       {/* A form so the Radix radios and checkboxes carry named native
@@ -383,6 +405,48 @@ export function FilterPanel({
                 }
                 label={t(`player.statusOptions.${st}`)}
                 count={n.format(facets.statuses?.get(st) ?? 0)}
+              />
+            ))}
+          </Group>
+        )}
+        {library && (
+          <Group legend={t('filters.achievements')}>
+            {achievements.map((v) => (
+              <Option
+                key={v}
+                id={id('ach', v)}
+                control={
+                  <Checkbox
+                    id={id('ach', v)}
+                    name="achievements"
+                    value={v}
+                    checked={(f.achievements ?? []).includes(v)}
+                    onCheckedChange={() => toggleAchievement(v)}
+                  />
+                }
+                label={t(`filters.ach.${v}`)}
+                count={n.format(facets.achievements?.get(v) ?? 0)}
+              />
+            ))}
+          </Group>
+        )}
+        {library && (
+          <Group legend={t('filters.integrity')}>
+            {integrity.map((v) => (
+              <Option
+                key={v}
+                id={id('int', v)}
+                control={
+                  <Checkbox
+                    id={id('int', v)}
+                    name="integrity"
+                    value={v}
+                    checked={(f.integrity ?? []).includes(v)}
+                    onCheckedChange={() => toggleIntegrity(v)}
+                  />
+                }
+                label={t(`filters.int.${v}`)}
+                count={n.format(facets.integrity?.get(v) ?? 0)}
               />
             ))}
           </Group>

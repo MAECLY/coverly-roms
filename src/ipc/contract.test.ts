@@ -4,6 +4,20 @@ import { MOCK_BUILTIN_PROFILES } from '@/ipc/mock/mockBackend';
 import { BUILTIN_LAYOUTS, DEFAULT_SETTINGS, RANGES } from '@/lib/settingsRules';
 
 import requests from './contract.requests.json';
+import {
+  RA_STATES,
+  type AchievementsView,
+  type AchievementView,
+  type CheckDoneEvent,
+  type CheckProgressEvent,
+  type CheckScope,
+  type CheckStarted,
+  type ImportAppliedView,
+  type IntegrityView,
+  type LibraryExportView,
+  type LibraryImportPreviewView,
+  type RaConnected,
+} from './libraryDTypes';
 import { ERROR_CODES, toBackendError } from './errors';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
@@ -2423,6 +2437,7 @@ describe('integrations contract', () => {
       'switch-catalog',
       'updates',
       'igdb',
+      'retroachievements',
     ]);
     for (const v of mine) {
       for (const k of Object.keys(v))
@@ -3105,5 +3120,110 @@ describe('tags, player state and play import (tanda C §7.2)', () => {
     expect(requests.game_variants_revert.variants).toBeNull();
     expect(PLAY_IMPORT_KINDS).toContain(requests.play_import_preview.kind);
     expect(requests.play_import_apply.include).toEqual(['g-3']);
+  });
+});
+
+describe('the tanda D sample', () => {
+  it('achievements views have the documented shape', () => {
+    const full = sample.achievements_view as AchievementsView;
+    expect(RA_STATES).toContain(full.state);
+    expect(Object.keys(full).sort()).toEqual(
+      [
+        'account',
+        'enabled',
+        'state',
+        'ra_game_id',
+        'ra_title',
+        'source',
+        'total',
+        'points_total',
+        'earned',
+        'earned_hardcore',
+        'points_earned',
+        'points_earned_hardcore',
+        'last_unlock',
+        'achievements',
+        'resolved_at',
+        'progress_at',
+        'hashed',
+      ].sort(),
+    );
+    const a: AchievementView = full.achievements![0]!;
+    expect(Object.keys(a).sort()).toEqual(
+      ['id', 'title', 'description', 'points', 'badge_url', 'earned_at'].sort(),
+    );
+    const version = sample.achievements_view_version as AchievementsView;
+    expect(version.offline).toBe(true);
+    expect(version.compatible).toHaveLength(1);
+    expect(sample.achievements_view_none).toEqual({
+      account: false,
+      enabled: false,
+      state: 'not-hashed',
+    });
+    expect((sample.ra_connected as RaConnected).name).toBe('MaxMilyin');
+  });
+
+  it('integrity and check views have the documented shape', () => {
+    const bad = sample.integrity_view_bad as IntegrityView;
+    expect(bad.files[0]).toEqual({
+      rel_path: 'SFC/Chrono Test (USA).sfc',
+      state: 'mismatch',
+      crc32: '1a2b3c4d',
+      expected_crc32: 'deadbeef',
+    });
+    expect((sample.integrity_view_stale as IntegrityView).stale).toBe(true);
+    expect(sample.integrity_view_unchecked).toEqual({
+      files: [{ rel_path: 'GBA/Zelda.gba', state: 'unknown' }],
+    });
+    const progress = sample.check_progress as CheckProgressEvent;
+    expect(progress.phase).toBe('files');
+    const done = sample.check_done as CheckDoneEvent;
+    expect(Object.keys(done.summary).sort()).toEqual(
+      [
+        'checked',
+        'good',
+        'bad',
+        'unknown',
+        'offline_skipped',
+        'ra_hashed',
+        'cancelled',
+      ].sort(),
+    );
+    expect(done.ra_error).toBe('offline');
+    expect((sample.check_started as CheckStarted).task).toBe(3);
+    const scopes = requests.library_check_start.scopes as CheckScope[];
+    expect(scopes.map((s) => s.kind)).toEqual(['all', 'games', 'location']);
+  });
+
+  it('library copy views have the documented shape', () => {
+    const preview = sample.library_import_preview as LibraryImportPreviewView;
+    expect(Object.keys(preview).sort()).toEqual(
+      [
+        'token',
+        'library_name',
+        'created_at',
+        'app_version',
+        'counts',
+        'locations',
+        'art_bad',
+      ].sort(),
+    );
+    expect(preview.locations.map((l) => l.state)).toEqual([
+      'connected',
+      'found',
+      'offline',
+    ]);
+    expect(preview.locations[1]!.path).toBe('/Volumes/SD/Roms');
+    const applied = sample.library_import_applied as ImportAppliedView;
+    expect(applied.aside).toContain('.replaced-');
+    const exported = sample.library_export as LibraryExportView;
+    expect(Object.keys(exported).sort()).toEqual(
+      ['path', 'bytes', 'games', 'art'].sort(),
+    );
+  });
+
+  it('its errors are known codes', () => {
+    for (const e of sample.library_d_errors)
+      expect(ERROR_CODES).toContain(e.code);
   });
 });

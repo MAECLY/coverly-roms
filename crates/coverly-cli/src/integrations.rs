@@ -60,6 +60,8 @@ pub enum IntegrationsCommand {
         steamgriddb_url: Option<String>,
         #[arg(long, hide = true)]
         screenscraper_url: Option<String>,
+        #[arg(long, hide = true)]
+        ra_url: Option<String>,
         #[arg(hide = true)]
         stray: Vec<String>,
     },
@@ -73,6 +75,8 @@ pub enum IntegrationsCommand {
         /// Read the value from this environment variable instead of stdin.
         #[arg(long, value_name = "VAR")]
         from_env: Option<String>,
+        #[arg(long, hide = true)]
+        ra_url: Option<String>,
         /// Caught here so a secret typed after the id is refused without
         /// clap repeating it on stderr.
         #[arg(hide = true)]
@@ -137,6 +141,7 @@ pub fn run(args: &IntegrationsArgs) -> Result<(), Failure> {
             json,
             steamgriddb_url,
             screenscraper_url,
+            ra_url,
             stray,
         } => no_stray(stray).and_then(|()| {
             run_test(
@@ -144,14 +149,19 @@ pub fn run(args: &IntegrationsArgs) -> Result<(), Failure> {
                 *json,
                 steamgriddb_url.as_deref(),
                 screenscraper_url.as_deref(),
+                ra_url.as_deref(),
             )
         }),
         IntegrationsCommand::Set {
             id,
             field,
             from_env,
+            ra_url,
             stray,
-        } => no_stray(stray).and_then(|()| run_set(id, *field, from_env.as_deref())),
+        } => no_stray(stray).and_then(|()| match ra_target(id, *field)? {
+            Some(target) => run_set_ra(target, from_env.as_deref(), ra_url.as_deref()),
+            None => run_set(id, *field, from_env.as_deref()),
+        }),
         IntegrationsCommand::Forget { id, yes, stray } => {
             no_stray(stray).and_then(|()| run_forget(id, *yes))
         }
@@ -373,6 +383,37 @@ pub fn forget_keys(store: &dyn CredentialStore, id: &str) -> Result<(), Failure>
     Ok(())
 }
 
+/// The app's cache database, if there is one.
+fn app_cache_file() -> Option<std::path::PathBuf> {
+    coverly_core::paths::AppDirs::resolve(None, None)
+        .map(|d| d.cache.join(coverly_core::cache::CACHE_FILE))
+        .filter(|f| f.is_file())
+}
+
+/// Clears the person's achievement progress from the library in `library`
+/// and every cached RetroAchievements answer (spec T7), as the app does;
+/// the hashes and the game ids stay. Creates neither.
+pub fn clear_ra_person(
+    library: Option<&std::path::Path>,
+    cache: Option<&std::path::Path>,
+) -> Result<(), Failure> {
+    if let Some(dir) = library {
+        let db = coverly_core::library::LibraryDb::open_existing(dir)
+            .map_err(crate::library::library_failure)?;
+        if let Some(mut db) = db {
+            db.clear_progress()
+                .map_err(crate::library::library_failure)?;
+        }
+    }
+    if let Some(file) = cache {
+        let cache =
+            coverly_core::cache::Cache::open(file).map_err(|e| failed(format!("cache: {e}")))?;
+        coverly_core::sources::retroachievements::forget_cached(&cache)
+            .map_err(|e| failed(format!("cache: {e}")))?;
+    }
+    Ok(())
+}
+
 fn run_forget(id: &str, yes: bool) -> Result<(), Failure> {
     with_credentials(id)?;
     let stdin = io::stdin();
@@ -393,6 +434,12 @@ fn run_forget(id: &str, yes: bool) -> Result<(), Failure> {
         }
     }
     forget_keys(store.as_ref(), id)?;
+    if id == "retroachievements" {
+        clear_ra_person(
+            crate::library::library_dir(None).ok().as_deref(),
+            app_cache_file().as_deref(),
+        )?;
+    }
     print_stdout(&format!(
         "{id}: credentials deleted from the system keychain\n"
     ))
@@ -536,6 +583,11 @@ fn verdict_word(check: KeyCheck) -> &'static str {
 fn verdict_hint(id: &str, check: KeyCheck, built: bool) -> String {
     let vars = match id {
         "screenscraper" => format!("{SS_USER_ENV} and {SS_PASSWORD_ENV}"),
+        "retroachievements" => format!(
+            "{} and {}",
+            crate::keys::RA_USER_ENV,
+            crate::keys::RA_KEY_ENV
+        ),
         _ => SGDB_KEY_ENV.to_string(),
     };
     match check {
@@ -564,11 +616,146 @@ fn verdict_hint(id: &str, check: KeyCheck, built: bool) -> String {
     }
 }
 
+/// Which RetroAchievements credential `set` writes, if it is one: the
+/// user (read as a name, stored as the account's ULID) or the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RaTarget {
+    User,
+    Key,
+}
+
+fn ra_target(id: &str, field: Option<FieldArg>) -> Result<Option<RaTarget>, Failure> {
+    match (id, field) {
+        ("retroachievements-user", None) => Ok(Some(RaTarget::User)),
+        ("retroachievements-api-key", None) => Ok(Some(RaTarget::Key)),
+        ("retroachievements", Some(FieldArg::User)) => Ok(Some(RaTarget::User)),
+        ("retroachievements", Some(FieldArg::ApiKey)) => Ok(Some(RaTarget::Key)),
+        ("retroachievements", _) => Err(Failure::usage(
+            "«retroachievements» has two credentials: save the key with \
+             `coverly integrations set retroachievements-api-key`, then the user with \
+             `coverly integrations set retroachievements-user`",
+        )),
+        ("retroachievements-user" | "retroachievements-api-key", Some(_)) => Err(Failure::usage(
+            format!("«{id}» is one credential already; drop --field"),
+        )),
+        _ => Ok(None),
+    }
+}
+
+/// Saves a RetroAchievements credential in `store`. The user needs the
+/// key saved first (`needs-key`, exit 2); its profile is asked at `api`
+/// and the account's ULID is stored, never the typed name. Returns the
+/// current user name for the user. Errors never hold a value.
+pub fn set_ra_value(
+    store: &dyn CredentialStore,
+    target: RaTarget,
+    value: &str,
+    http: &dyn coverly_core::net::Http,
+    api: &str,
+) -> Result<Option<String>, Failure> {
+    use coverly_core::sources::retroachievements::{RaAccount, RaClient};
+    match target {
+        RaTarget::Key => {
+            store_secret(store, CredentialKey::RetroachievementsApiKey, value)
+                .map_err(|e| failed(keychain_message(&e)))?;
+            Ok(None)
+        }
+        RaTarget::User => {
+            let key = store
+                .get(CredentialKey::RetroachievementsApiKey)
+                .map_err(|e| failed(keychain_message(&e)))?
+                .filter(|k| !k.trim().is_empty())
+                .ok_or_else(|| {
+                    Failure::usage(
+                        "needs-key: save the key first with \
+                         `coverly integrations set retroachievements-api-key`",
+                    )
+                })?;
+            let cache = coverly_core::cache::Cache::in_memory()
+                .map_err(|e| failed(format!("cache: {e}")))?;
+            let probe = RaAccount {
+                ulid: coverly_core::credentials::Secret::new(""),
+                key: coverly_core::credentials::Secret::new(key),
+            };
+            let profile = RaClient::new(http, &cache, Some(&probe))
+                .with_base(api)
+                .profile(value)
+                .map_err(crate::library_check::ra_failure)?;
+            store_secret(store, CredentialKey::RetroachievementsUser, &profile.ulid)
+                .map_err(|e| failed(keychain_message(&e)))?;
+            Ok(Some(profile.user))
+        }
+    }
+}
+
+fn run_set_ra(
+    target: RaTarget,
+    from_env: Option<&str>,
+    ra_url: Option<&str>,
+) -> Result<(), Failure> {
+    let store = cli_store().ok_or_else(keychain_off)?;
+    let word = match target {
+        RaTarget::User => "user",
+        RaTarget::Key => "api-key",
+    };
+    let stdin = io::stdin();
+    let typed = from_env.is_none() && stdin.is_terminal();
+    let guard = if typed {
+        eprint!("Value for retroachievements {word} (input hidden): ");
+        let _ = io::stderr().flush();
+        Some(EchoOff::stdin().map_err(|e| {
+            failed(format!(
+                "cannot hide the input on this terminal ({e}); pipe the value in or use --from-env"
+            ))
+        })?)
+    } else {
+        None
+    };
+    let value = match from_env {
+        Some(var) => match std::env::var(var) {
+            Ok(v) if !v.trim().is_empty() => Ok(v.trim().to_string()),
+            _ => Err(failed(format!("the variable {var} is not set or is empty"))),
+        },
+        None => read_line(&mut stdin.lock()),
+    };
+    drop(guard);
+    if typed && cfg!(windows) {
+        eprintln!();
+    }
+    let value = value?;
+    let http = crate::library_check::ra_http();
+    let api = ra_url.unwrap_or(crate::library_check::RA_API);
+    let stored = || {
+        store
+            .get(CredentialKey::RetroachievementsUser)
+            .map_err(|e| failed(keychain_message(&e)))
+    };
+    let before = stored()?;
+    let name = set_ra_value(store.as_ref(), target, &value, &http, api)?;
+    if target == RaTarget::User && stored()? != before {
+        // Another person: the stored progress is not theirs.
+        clear_ra_person(
+            crate::library::library_dir(None).ok().as_deref(),
+            app_cache_file().as_deref(),
+        )?;
+    }
+    match name {
+        Some(name) => print_stdout(&format!(
+            "retroachievements: connected as {name}; the account id is saved in the system keychain\n"
+        )),
+        None => print_stdout(
+            "retroachievements api-key: saved in the system keychain; now save the user with \
+             `coverly integrations set retroachievements-user`\n",
+        ),
+    }
+}
+
 fn run_test(
     id: &str,
     as_json: bool,
     steamgriddb_url: Option<&str>,
     screenscraper_url: Option<&str>,
+    ra_url: Option<&str>,
 ) -> Result<(), Failure> {
     let e = working(id)?;
     let Some(kind) = e.test else {
@@ -595,6 +782,13 @@ fn run_test(
             steamgriddb: false,
             screenscraper: false,
             igdb: true,
+            default_endpoints: true,
+        },
+        // Its own account, read apart from the art keys.
+        TestKind::Retroachievements => KeyPlan {
+            steamgriddb: false,
+            screenscraper: false,
+            igdb: false,
             default_endpoints: true,
         },
     };
@@ -640,6 +834,38 @@ fn run_test(
             (None, _) => (KeyCheck::Missing, None),
             (_, Err(_)) => (KeyCheck::Unavailable, None),
         },
+        // The profile of the account (a name in the environment is asked
+        // as is).
+        TestKind::Retroachievements => {
+            let account = crate::keys::ra_account(
+                |name| std::env::var(name).ok(),
+                keychain.as_deref(),
+                ra_url.is_none(),
+                &mut |m| eprintln!("note: {m}"),
+            );
+            match (account, coverly_core::cache::Cache::in_memory()) {
+                (None, _) => (KeyCheck::Missing, None),
+                (_, Err(_)) => (KeyCheck::Unavailable, None),
+                (Some(a), Ok(cache)) => {
+                    let client = coverly_core::sources::retroachievements::RaClient::new(
+                        &http,
+                        &cache,
+                        Some(&a),
+                    )
+                    .with_base(ra_url.unwrap_or(crate::library_check::RA_API));
+                    use coverly_core::sources::retroachievements::RaError;
+                    let verdict = match client.profile(a.ulid.expose()) {
+                        Ok(_) => KeyCheck::Ok,
+                        Err(RaError::BadKey) => KeyCheck::Invalid,
+                        Err(RaError::NoAccount) => KeyCheck::Missing,
+                        Err(RaError::Offline) => KeyCheck::Offline,
+                        Err(RaError::RateLimited) => KeyCheck::RateLimited,
+                        Err(_) => KeyCheck::Unavailable,
+                    };
+                    (verdict, None)
+                }
+            }
+        }
     };
     let out = if as_json {
         let mut v = json!({ "id": id, "verdict": verdict_word(verdict) });
@@ -813,6 +1039,45 @@ mod tests {
     }
 
     #[test]
+    fn ra_user_needs_the_key_and_stores_the_ulid_not_the_name() {
+        use coverly_core::net::testing::{MockResponse, MockServer};
+        let server = MockServer::start();
+        server.mock_prefix(
+            "/API/API_GetUserProfile.php",
+            MockResponse::ok(
+                r#"{"User":"MaxMilyin","ULID":"00003EMFWR7XB8SDPEHB3K56ZQ","ID":16446}"#,
+            ),
+        );
+        let net = coverly_core::net::NetConfig {
+            retries: 0,
+            ..coverly_core::net::NetConfig::default()
+        };
+        let http = PoliteHttp::new(UreqHttp::new(&net), &net);
+        let api = server.url("/API/");
+        let store = MemoryStore::default();
+        let err = set_ra_value(&store, RaTarget::User, "typed", &http, &api).unwrap_err();
+        assert_eq!(err.code, 2);
+        assert!(err.message.starts_with("needs-key"));
+        assert!(server.requests().is_empty());
+        set_ra_value(&store, RaTarget::Key, "k-123", &http, &api).unwrap();
+        let name = set_ra_value(&store, RaTarget::User, "typed", &http, &api).unwrap();
+        assert_eq!(name.as_deref(), Some("MaxMilyin"));
+        assert_eq!(
+            store
+                .get(CredentialKey::RetroachievementsUser)
+                .unwrap()
+                .as_deref(),
+            Some("00003EMFWR7XB8SDPEHB3K56ZQ")
+        );
+        assert_eq!(
+            ra_target("retroachievements-user", None).unwrap(),
+            Some(RaTarget::User)
+        );
+        assert_eq!(ra_target("retroachievements", None).unwrap_err().code, 2);
+        assert_eq!(ra_target("steamgriddb", None).unwrap(), None);
+    }
+
+    #[test]
     fn forget_clears_every_field() {
         let store = MemoryStore::default();
         store.set(CredentialKey::ScreenscraperUser, "me").unwrap();
@@ -828,10 +1093,17 @@ mod tests {
             Ok(Some("sk".into()))
         );
         assert_eq!(forget_keys(&store, "updates").unwrap_err().code, 2);
-        assert_eq!(
-            forget_keys(&store, "retroachievements").unwrap_err().code,
-            2
-        );
+        assert_eq!(forget_keys(&store, "rawg").unwrap_err().code, 2);
+        // RetroAchievements is a working entry since tanda D: both go.
+        store
+            .set(CredentialKey::RetroachievementsUser, "me")
+            .unwrap();
+        store
+            .set(CredentialKey::RetroachievementsApiKey, "k")
+            .unwrap();
+        forget_keys(&store, "retroachievements").unwrap();
+        assert_eq!(store.get(CredentialKey::RetroachievementsUser), Ok(None));
+        assert_eq!(store.get(CredentialKey::RetroachievementsApiKey), Ok(None));
         // IGDB is a working entry since tanda B: both of its fields go.
         store.set(CredentialKey::IgdbClientId, "id").unwrap();
         store.set(CredentialKey::IgdbClientSecret, "sec").unwrap();
@@ -874,7 +1146,11 @@ mod tests {
             text.contains("igdb  off  client-id: not set, secret: not set\n"),
             "{text}"
         );
-        assert!(text.contains("coming later: RetroAchievements"), "{text}");
+        assert!(
+            text.contains("retroachievements  off  user: not set, secret: not set\n"),
+            "{text}"
+        );
+        assert!(text.contains("coming later: TheGamesDB"), "{text}");
         for secret in ["sk-saved", "me-saved", "proxy-pass", "proxy.example"] {
             assert!(!text.contains(secret), "{secret} in {text}");
         }
@@ -915,6 +1191,10 @@ mod tests {
         assert!(v["planned"]
             .as_array()
             .unwrap()
+            .contains(&json!("thegamesdb")));
+        assert!(!v["planned"]
+            .as_array()
+            .unwrap()
             .contains(&json!("retroachievements")));
         let text = v.to_string();
         for secret in ["sk-saved", "me-saved", "proxy-pass"] {
@@ -953,5 +1233,47 @@ mod tests {
                 assert!(!keychain_message_on(&e, os).is_empty());
             }
         }
+    }
+
+    /// «forget retroachievements»: the person's progress and the cached
+    /// answers go too; the hash and the state stay, and nothing is made
+    /// where there is nothing.
+    #[test]
+    fn forgetting_retroachievements_clears_the_person() {
+        use coverly_core::cache::{Cache, CACHE_FILE};
+        use coverly_core::library::LibraryDb;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let lib = tmp.path().join("library");
+        super::clear_ra_person(Some(&lib), None).unwrap();
+        assert!(!LibraryDb::path_in(&lib).exists());
+
+        let db = LibraryDb::open(&lib).unwrap();
+        db.conn()
+            .execute_batch(
+                "PRAGMA foreign_keys = OFF;
+                 INSERT INTO game_achievements (game_id, state, ra_hash, ra_game_id, total,
+                     earned, resolved_at, progress_at, last_unlock_title, last_unlock_at)
+                 VALUES ('g', 'has-achievements', 'h', 2, 5, 3, 1, 1, 'First', 1);",
+            )
+            .unwrap();
+        drop(db);
+        let file = tmp.path().join(CACHE_FILE);
+        Cache::open(&file)
+            .unwrap()
+            .put_json("ra-progress", "ULID:x", &1, None)
+            .unwrap();
+        super::clear_ra_person(Some(&lib), Some(&file)).unwrap();
+        let row = LibraryDb::open(&lib)
+            .unwrap()
+            .achievements("g")
+            .unwrap()
+            .unwrap();
+        assert_eq!((row.earned, row.last_unlock_title), (None, None));
+        assert_eq!((row.ra_hash.as_deref(), row.total), (Some("h"), Some(5)));
+        let left = Cache::open(&file).unwrap();
+        assert!(left
+            .get_json::<i32>("ra-progress", "ULID:x")
+            .unwrap()
+            .is_none());
     }
 }

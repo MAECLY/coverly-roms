@@ -5,6 +5,7 @@ pub mod evidence;
 pub mod hash;
 pub mod names;
 pub mod overrides;
+pub mod rahash;
 pub mod sniff;
 
 use serde::{Deserialize, Serialize};

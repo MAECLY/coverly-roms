@@ -1030,7 +1030,10 @@ impl AppState {
         let scanned = ScannedRoot::from_scan(scan, path, &roms);
         let result = snapshot::sync_checked(db, root, &scanned, &*self.resolver(), now_unix());
         match result {
-            Ok(outcome) => self.reconcile_after_sync(db, root, &outcome),
+            Ok(outcome) => {
+                self.reconcile_after_sync(db, root, &outcome);
+                self.spawn_ra_pass(&root.id);
+            }
             Err(e) => log::warn!("root {}: snapshot not saved: {e}", root.id),
         }
     }

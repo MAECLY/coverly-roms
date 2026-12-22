@@ -215,6 +215,9 @@ struct Base {
     session: Mutex<Vec<usize>>,
     /// Groups you chose to skip.
     skipped: Mutex<HashSet<u64>>,
+    /// Per unit, whether RetroAchievements supports its copy (tanda D T12),
+    /// read from the memo and the cached console list only.
+    ra_compatible: Vec<Option<bool>>,
 }
 
 /// What the keeper rules know about one unit.
@@ -368,6 +371,7 @@ pub fn plan_dedupe(
         .collect();
 
     let index = stem_index(&units);
+    let ra_compatible = ra_compatible_of(&units, env.cache, volume.as_deref());
     let base = Arc::new(Base {
         root: root.clone(),
         roms_dir: spot.roms_dir.clone(),
@@ -389,6 +393,7 @@ pub fn plan_dedupe(
         remembered,
         session: Mutex::new(Vec::new()),
         skipped: Mutex::new(HashSet::new()),
+        ra_compatible,
     });
     let mut plan = DedupePlan {
         version: PLAN_VERSION,
@@ -410,6 +415,45 @@ pub fn plan_dedupe(
         }),
     );
     Ok(plan)
+}
+
+/// Whether RetroAchievements supports each unit's copy (tanda D T12): its
+/// memoised RA hash is in the cached console list. Never hashes, never
+/// asks: a unit without a memo or a list is `None` and the rule does not
+/// decide for it.
+pub fn ra_compatible_of(units: &[Unit], cache: &Cache, volume: Option<&str>) -> Vec<Option<bool>> {
+    use crate::identify::rahash::{ra_console, RA_HASH_VERSION};
+    use crate::sources::retroachievements::RaGame;
+    let mut lists: HashMap<u16, Option<HashSet<String>>> = HashMap::new();
+    units
+        .iter()
+        .map(|u| {
+            let volume = volume?;
+            if u.files.len() != 1 {
+                return None;
+            }
+            let console = ra_console(&u.system)?;
+            let row = cache
+                .ra_hash(volume, &u.primary, u.size, u.mtime_ns, RA_HASH_VERSION)
+                .ok()
+                .flatten()?;
+            let hashes = lists.entry(console.0).or_insert_with(|| {
+                cache
+                    .get_json::<Vec<RaGame>>("ra-gamelist", &console.0.to_string())
+                    .ok()
+                    .flatten()
+                    .map(|s| {
+                        s.value
+                            .into_iter()
+                            .filter(|g| g.achievements > 0)
+                            .flat_map(|g| g.hashes)
+                            .collect()
+                    })
+            });
+            let hashes = hashes.as_ref()?;
+            Some(row.hash.is_some_and(|h| hashes.contains(&h)))
+        })
+        .collect()
 }
 
 /// What [`group_units`] reads with: the library the units are compared
@@ -506,6 +550,7 @@ pub fn group_units(
         spot,
         system_dirs: Vec::new(),
         stem_index: stem_index(&units),
+        ra_compatible: ra_compatible_of(&units, env.cache, env.volume_uuid),
         units,
         l1,
         l2,
@@ -835,6 +880,7 @@ impl Base {
                 headered_functional: f.headered_functional,
                 console_version: f.console_version.as_deref(),
                 region: f.region,
+                ra_compatible: self.ra_compatible.get(*u).copied().flatten(),
             })
             .collect()
     }

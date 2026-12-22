@@ -37,6 +37,8 @@ impl AppState {
                 keys.screenscraper_user.is_some()
             }
             CredentialKey::IgdbClientId | CredentialKey::IgdbClientSecret => keys.igdb.is_some(),
+            // Not an art source: RetroAchievements has its own account.
+            CredentialKey::RetroachievementsUser | CredentialKey::RetroachievementsApiKey => false,
         };
         KNOWN_SOURCES
             .iter()

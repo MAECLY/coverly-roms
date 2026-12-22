@@ -1067,6 +1067,8 @@ export interface Settings {
     steamgriddb: SgdbSettings;
     /** Sheet sources (tanda B): IGDB off until turned on. */
     metadata: { igdb: boolean; screenscraper_text: boolean };
+    /** Tanda D: RetroAchievements off until turned on. */
+    achievements: { retroachievements: boolean; show_badges: boolean };
   };
   network: {
     concurrency: number;
@@ -1201,13 +1203,17 @@ export type CredentialKey =
   | 'screenscraper-user'
   | 'screenscraper-password'
   | 'igdb-client-id'
-  | 'igdb-client-secret';
+  | 'igdb-client-secret'
+  | 'retroachievements-user'
+  | 'retroachievements-api-key';
 export const CREDENTIAL_KEYS: readonly CredentialKey[] = [
   'steamgriddb-api-key',
   'screenscraper-user',
   'screenscraper-password',
   'igdb-client-id',
   'igdb-client-secret',
+  'retroachievements-user',
+  'retroachievements-api-key',
 ];
 
 /** What "Test key" found (never the key itself). */

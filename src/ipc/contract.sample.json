@@ -158,7 +158,8 @@
         "humor": false,
         "epilepsy": false
       },
-      "metadata": { "igdb": false, "screenscraper_text": true }
+      "metadata": { "igdb": false, "screenscraper_text": true },
+      "achievements": { "retroachievements": false, "show_badges": true }
     },
     "network": {
       "concurrency": 4,
@@ -219,6 +220,7 @@
         { "rule": "played", "on": true },
         { "rule": "in_library", "on": true },
         { "rule": "verified", "on": true },
+        { "rule": "ra_compatible", "on": false },
         { "rule": "retail", "on": true },
         { "rule": "region", "on": true },
         { "rule": "revision", "on": true },
@@ -558,7 +560,9 @@
       "screenscraper-user": false,
       "screenscraper-password": false,
       "igdb-client-id": false,
-      "igdb-client-secret": false
+      "igdb-client-secret": false,
+      "retroachievements-user": false,
+      "retroachievements-api-key": false
     }
   },
   "profile_info": {
@@ -5340,5 +5344,204 @@
     {
       "code": "bad-variant"
     }
-  ]
+  ],
+  "achievements_view": {
+    "account": true,
+    "achievements": [
+      {
+        "badge_url": "https://media.retroachievements.org/Badge/12345.png",
+        "description": "Clear 1-1",
+        "earned_at": 1766000000,
+        "id": 1,
+        "points": 5,
+        "title": "First Steps"
+      },
+      {
+        "description": "Find a warp zone",
+        "id": 2,
+        "points": 10,
+        "title": "Warp Zone"
+      }
+    ],
+    "earned": 12,
+    "earned_hardcore": 8,
+    "enabled": true,
+    "last_unlock": {
+      "at": 1766000000,
+      "badge_url": "https://media.retroachievements.org/Badge/12345.png",
+      "title": "First Steps"
+    },
+    "points_earned": 150,
+    "points_earned_hardcore": 90,
+    "points_total": 340,
+    "progress_at": 1766000100,
+    "ra_game_id": 1446,
+    "ra_title": "Super Mario Bros.",
+    "resolved_at": 1765990000,
+    "source": "hash",
+    "hashed": true,
+    "state": "has-achievements",
+    "total": 32
+  },
+  "achievements_view_none": {
+    "account": false,
+    "enabled": false,
+    "state": "not-hashed"
+  },
+  "achievements_view_version": {
+    "account": true,
+    "compatible": ["Super Mario Bros. (World)"],
+    "enabled": true,
+    "offline": true,
+    "points_total": 340,
+    "ra_game_id": 1446,
+    "ra_title": "Super Mario Bros.",
+    "resolved_at": 1765990000,
+    "source": "hash",
+    "state": "unsupported-version",
+    "total": 32
+  },
+  "library_d_errors": [
+    {
+      "code": "bad-key"
+    },
+    {
+      "code": "offline"
+    },
+    {
+      "code": "rate-limited"
+    },
+    {
+      "code": "no-ra-account"
+    },
+    {
+      "code": "busy"
+    },
+    {
+      "code": "library-not-empty"
+    },
+    {
+      "code": "export-too-large",
+      "detail": "too many images"
+    },
+    {
+      "code": "file-unreadable",
+      "detail": "SFC/Chrono Test (USA).sfc"
+    }
+  ],
+  "ra_connected": {
+    "name": "MaxMilyin"
+  },
+  "check_done": {
+    "ra_error": "offline",
+    "summary": {
+      "bad": 4,
+      "cancelled": false,
+      "checked": 800,
+      "good": 700,
+      "offline_skipped": 12,
+      "ra_hashed": 0,
+      "unknown": 96
+    },
+    "task": 3
+  },
+  "check_progress": {
+    "current": "SFC/Chrono Test (USA).sfc",
+    "done": 41,
+    "phase": "files",
+    "task": 3,
+    "total": 812
+  },
+  "check_started": {
+    "task": 3
+  },
+  "integrity_view_bad": {
+    "checked_at": 1766000000,
+    "dat": "dat/Nintendo - Super Nintendo Entertainment System.dat",
+    "dat_game": "Chrono Test (USA)",
+    "files": [
+      {
+        "crc32": "1a2b3c4d",
+        "expected_crc32": "deadbeef",
+        "rel_path": "SFC/Chrono Test (USA).sfc",
+        "state": "mismatch"
+      }
+    ],
+    "reason": "dat-mismatch",
+    "status": "bad"
+  },
+  "integrity_view_stale": {
+    "checked_at": 1766000000,
+    "dat": "dat/Nintendo - Super Nintendo Entertainment System.dat",
+    "dat_game": "Chrono Test (USA)",
+    "files": [
+      {
+        "rel_path": "PS1/Disc (USA).cue",
+        "state": "ok"
+      },
+      {
+        "rel_path": "PS1/Disc (USA).bin",
+        "state": "changed"
+      }
+    ],
+    "reason": "dat-match",
+    "stale": true,
+    "status": "good"
+  },
+  "integrity_view_unchecked": {
+    "files": [
+      {
+        "rel_path": "GBA/Zelda.gba",
+        "state": "unknown"
+      }
+    ]
+  },
+  "library_export": {
+    "art": 640,
+    "bytes": 48000000,
+    "games": 812,
+    "path": "/Users/me/Desktop/Mi biblioteca.coverly-library"
+  },
+  "library_import_applied": {
+    "art_copied": 639,
+    "art_skipped": 1,
+    "aside": "/Users/me/Library/Application Support/coverly/library/library.sqlite3.replaced-1766000100",
+    "offline": 1,
+    "rebound": 1
+  },
+  "library_import_preview": {
+    "app_version": "0.9.0",
+    "art_bad": 1,
+    "counts": {
+      "art": 640,
+      "collections": 5,
+      "games": 812,
+      "locations": 3,
+      "tags": 4
+    },
+    "created_at": 1766000000,
+    "library_name": "Mi biblioteca",
+    "locations": [
+      {
+        "games": 700,
+        "id": "r-1",
+        "label": "TinyExt",
+        "state": "connected"
+      },
+      {
+        "games": 100,
+        "id": "r-2",
+        "label": "SD",
+        "path": "/Volumes/SD/Roms",
+        "state": "found"
+      },
+      {
+        "games": 12,
+        "id": "r-3",
+        "label": "System",
+        "state": "offline"
+      }
+    ],
+    "token": "0123456789abcdef0123456789abcdef"
+  }
 }

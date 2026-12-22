@@ -15,7 +15,9 @@ import type { Scope } from '@/lib/scope';
 import { toast } from '@/components/ui/toaster';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError } from '@/ipc/errors';
+import { useCheckStore } from '@/stores/checkStore';
 import {
+  gameIdsOf,
   isFavoriteGame,
   useCollectionsStore,
   type Membership,
@@ -319,6 +321,11 @@ export function CollectionsSurface({
                 }
                 onHide={() =>
                   void actions.toggleHidden(selectedGames, membership)
+                }
+                onCheck={() =>
+                  useCheckStore
+                    .getState()
+                    .open(selectedGames.flatMap((g) => gameIdsOf(g)))
                 }
                 onClear={() => useSelectionStore.getState().clear()}
               />

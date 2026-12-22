@@ -922,6 +922,7 @@ fn defaults_match_the_spec() {
             KeepRule::Played,
             KeepRule::InLibrary,
             KeepRule::Verified,
+            KeepRule::RaCompatible,
             KeepRule::Retail,
             KeepRule::Region,
             KeepRule::Revision,
@@ -930,7 +931,11 @@ fn defaults_match_the_spec() {
             KeepRule::CatalogueName,
         ]
     );
-    assert!(d.keep_rules.iter().all(|t| t.on));
+    // Every rule on, except the optional RetroAchievements one (tanda D).
+    assert!(d
+        .keep_rules
+        .iter()
+        .all(|t| t.on == (t.rule != KeepRule::RaCompatible)));
     assert_eq!(d.exclude_systems, ["ports", "bios", "apps"]);
     assert_eq!(d.max_dat_downloads, 12);
     assert_eq!(d.organize_step, OrganizeDedupeMode::SetAside);
@@ -943,7 +948,11 @@ fn defaults_match_the_spec() {
         v["keep_rules"][0],
         json!({ "rule": "has_save", "on": true })
     );
-    assert_eq!(v["keep_rules"][9]["rule"], json!("catalogue_name"));
+    assert_eq!(
+        v["keep_rules"][4],
+        json!({ "rule": "ra_compatible", "on": false })
+    );
+    assert_eq!(v["keep_rules"][10]["rule"], json!("catalogue_name"));
     assert_eq!(v["organize_step"], json!("set-aside"));
     assert_eq!(
         serde_json::to_value(DedupeActionSetting::Trash).unwrap(),
@@ -1007,7 +1016,8 @@ fn duplicate_rule_is_rejected() {
         .with_patch(&patch, &known())
         .unwrap_err();
     assert_eq!(err[0].field, "dedupe.keep_rules");
-    // A rule left out of a reordered list comes back at the end, on.
+    // A rule left out of a reordered list comes back at the end, on (the
+    // optional RetroAchievements rule comes back off).
     let patch = json!({ "dedupe": { "keep_rules": [
         { "rule": "cover", "on": false },
         { "rule": "has_save", "on": true }
@@ -1020,7 +1030,9 @@ fn duplicate_rule_is_rejected() {
         [KeepRule::Cover, KeepRule::HasSave, KeepRule::Played]
     );
     assert!(!s.dedupe.keep_rules[0].on);
-    assert!(s.dedupe.keep_rules[2..].iter().all(|t| t.on));
+    assert!(s.dedupe.keep_rules[2..]
+        .iter()
+        .all(|t| t.on == (t.rule != KeepRule::RaCompatible)));
     // A duplicate in a file is fixed back to the default order.
     let dir = tempfile::tempdir().unwrap();
     write(

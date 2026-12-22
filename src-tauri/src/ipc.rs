@@ -2412,3 +2412,160 @@ pub async fn apply_play_import(
 pub async fn undo_play_import(app: AppHandle, undo: i64) -> Result<(), IpcError> {
     blocking(move || app.state::<AppState>().undo_play_import(undo)).await
 }
+
+// ---------------------------------------------------------------- tanda D
+
+use crate::library::achievements::{AchievementsView, RaConnected};
+
+/// «Guardar y probar» of RetroAchievements; `user` and `key` are never
+/// logged and the typed name is never stored.
+#[tauri::command]
+pub async fn ra_connect(
+    app: AppHandle,
+    user: String,
+    key: String,
+) -> Result<RaConnected, IpcError> {
+    blocking(move || app.state::<AppState>().ra_connect(&user, &key)).await
+}
+
+/// The sheet's «Logros» block (no request).
+#[tauri::command]
+pub async fn game_achievements(app: AppHandle, game: String) -> Result<AchievementsView, IpcError> {
+    blocking(move || app.state::<AppState>().game_achievements(&game)).await
+}
+
+/// «Actualizar logros» on one game.
+#[tauri::command]
+pub async fn refresh_achievements(
+    app: AppHandle,
+    game: String,
+) -> Result<AchievementsView, IpcError> {
+    blocking(move || app.state::<AppState>().refresh_achievements(&game)).await
+}
+
+use crate::library::integrity::{
+    CheckDoneEvent, CheckEvents, CheckProgressEvent, CheckStarted, IntegrityView, ScopeArg,
+    CHECK_DONE_EVENT, CHECK_PROGRESS_EVENT,
+};
+
+/// A library check's progress and end as Tauri events.
+struct TauriCheckEvents(AppHandle);
+
+impl CheckEvents for TauriCheckEvents {
+    fn progress(&self, event: CheckProgressEvent) {
+        let _ = self.0.emit(CHECK_PROGRESS_EVENT, event);
+    }
+
+    fn done(&self, event: CheckDoneEvent) {
+        let _ = self.0.emit(CHECK_DONE_EVENT, event);
+    }
+}
+
+/// «Comprobar la biblioteca»: `library-check-progress` while it runs,
+/// `library-check-done` at the end.
+#[tauri::command]
+pub async fn start_library_check(
+    app: AppHandle,
+    scope: ScopeArg,
+    integrity: bool,
+    ra: bool,
+    download_dats: bool,
+) -> Result<CheckStarted, IpcError> {
+    blocking(move || {
+        let events = Arc::new(TauriCheckEvents(app.clone()));
+        app.state::<AppState>()
+            .start_library_check(scope, integrity, ra, download_dats, events)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn cancel_library_check(state: State<'_, AppState>, task: u64) {
+    state.cancel_library_check(task);
+}
+
+/// The webview event after a scan's background pass over achievements.
+pub const ACHIEVEMENTS_EVENT: &str = "library-achievements-changed";
+
+/// The image of one badge the sheet shows (only RetroAchievements' own
+/// badge URLs, only while badges are on).
+#[tauri::command]
+pub async fn achievement_badge(
+    app: AppHandle,
+    url: String,
+) -> Result<tauri::ipc::Response, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .achievement_badge(&url)
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+/// The sheet's «Integridad» block.
+#[tauri::command]
+pub async fn game_integrity(app: AppHandle, game: String) -> Result<IntegrityView, IpcError> {
+    blocking(move || app.state::<AppState>().game_integrity(&game)).await
+}
+
+use crate::library::export::{ImportAppliedView, LibraryExportView, LibraryImportPreviewView};
+
+/// About how many bytes «Exportar biblioteca…» would write.
+#[tauri::command]
+pub async fn library_export_size(app: AppHandle, with_art: bool) -> Result<u64, IpcError> {
+    blocking(move || app.state::<AppState>().library_export_size(with_art)).await
+}
+
+/// «Exportar biblioteca…»: the save dialog (which asks before replacing a
+/// file), then the export; `null` when the dialog is cancelled.
+#[tauri::command]
+pub async fn export_library(
+    app: AppHandle,
+    with_art: bool,
+) -> Result<Option<LibraryExportView>, IpcError> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let name = state.library_export_name()?;
+        let ext = coverly_core::library::export::EXPORT_EXT;
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(&name)
+            .add_filter("Coverly", &[ext])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let picked = file.into_path().map_err(|e| IpcError::Io(e.to_string()))?;
+        let (dest, overwrite) = crate::library::export::export_dest(picked);
+        state.export_library(&dest, with_art, overwrite).map(Some)
+    })
+    .await
+}
+
+/// «Importar biblioteca…»: checks the file picked and gives its preview.
+#[tauri::command]
+pub async fn inspect_library_import(
+    app: AppHandle,
+    path: String,
+) -> Result<LibraryImportPreviewView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .inspect_library_import(Path::new(&path))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apply_library_import(
+    app: AppHandle,
+    token: String,
+) -> Result<ImportAppliedView, IpcError> {
+    blocking(move || app.state::<AppState>().apply_library_import(&token)).await
+}
+
+/// «Deshacer» of the last import of this session.
+#[tauri::command]
+pub async fn undo_library_import(app: AppHandle) -> Result<LibraryHomeView, IpcError> {
+    blocking(move || app.state::<AppState>().undo_library_import()).await
+}

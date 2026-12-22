@@ -615,6 +615,7 @@ describe('mock integrations', () => {
       'switch-catalog',
       'updates',
       'igdb',
+      'retroachievements',
     ]);
     // Off in Fuentes by default (D6: `off` comes first).
     expect(card(v, 'steamgriddb')).toEqual({
@@ -687,7 +688,10 @@ describe('mock integrations', () => {
     expect(await m.testIntegration('screenscraper')).toEqual({
       verdict: 'unavailable',
     });
-    for (const id of ['switch-catalog', 'updates', 'retroachievements', 'nope'])
+    expect(await m.testIntegration('retroachievements')).toEqual({
+      verdict: 'missing',
+    });
+    for (const id of ['switch-catalog', 'updates', 'rawg', 'nope'])
       await expect(m.testIntegration(id)).rejects.toMatchObject({
         code: 'bad-request',
       });
@@ -718,6 +722,8 @@ describe('mock integrations', () => {
       false,
       false,
       false,
+      false,
+      false,
     ]);
   });
 
@@ -725,7 +731,15 @@ describe('mock integrations', () => {
     window.history.replaceState(null, '', '/?mockIntegrations=saved');
     const m = backend();
     const st = await m.credentialStatus();
-    expect(Object.values(st.set)).toEqual([true, true, true, true, true]);
+    expect(Object.values(st.set)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
     const v = await m.integrationsView();
     expect(card(v, 'steamgriddb').state).toBe('saved');
     expect(card(v, 'screenscraper')).toMatchObject({
@@ -846,6 +860,8 @@ describe('mock integrations', () => {
         false,
         false,
         false,
+        false,
+        false,
       ]);
       await expect(
         m.setCredential('steamgriddb-api-key', 'x'),
@@ -884,7 +900,7 @@ describe('mock integrations', () => {
 
   it('forget refuses planned, unknown and field-less integrations', async () => {
     const m = backend();
-    for (const id of ['retroachievements', 'nope', 'switch-catalog', 'updates'])
+    for (const id of ['rawg', 'nope', 'switch-catalog', 'updates'])
       await expect(m.forgetIntegration(id)).rejects.toMatchObject({
         code: 'bad-request',
       });

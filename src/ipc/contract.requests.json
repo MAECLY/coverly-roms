@@ -57,7 +57,9 @@
     "screenscraper-user",
     "screenscraper-password",
     "igdb-client-id",
-    "igdb-client-secret"
+    "igdb-client-secret",
+    "retroachievements-user",
+    "retroachievements-api-key"
   ],
   "preview_example": {
     "system_folder": "SFC",
@@ -435,5 +437,15 @@
     "token": "play-1-0000abcd",
     "exclude": ["g-2"],
     "include": ["g-3"]
+  },
+  "library_check_start": {
+    "scopes": [
+      { "kind": "all" },
+      { "kind": "games", "ids": ["g-1", "g-2"] },
+      { "kind": "location", "id": "r-1" }
+    ],
+    "integrity": true,
+    "ra": false,
+    "download_dats": true
   }
 }

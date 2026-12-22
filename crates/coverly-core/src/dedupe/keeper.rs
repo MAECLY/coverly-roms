@@ -82,6 +82,8 @@ pub enum KeepReason {
     /// archive can bundle the update and the DLC the folder may lack
     /// (owner decision 2026-11-02). Not one of the user's rules.
     WuaOverFolder,
+    /// The copy RetroAchievements supports (tanda D T12).
+    RaCompatible,
     Tie,
 }
 
@@ -204,6 +206,9 @@ pub struct Candidate<'a> {
     /// batch 3 D8): weighed by the region rule when the name has no region
     /// tag.
     pub region: Option<Region>,
+    /// RetroAchievements supports this copy (tanda D T12); `None` when not
+    /// known (no memoised hash or no cached console list).
+    pub ra_compatible: Option<bool>,
 }
 
 impl Candidate<'_> {
@@ -296,6 +301,10 @@ fn rule(r: KeepRule, a: &Candidate, b: &Candidate, ctx: &Ctx) -> Option<Verdict>
             KeepReason::InLibrary
         }),
         KeepRule::Verified => verified(a, b, versions),
+        // Unknown on either side never decides.
+        KeepRule::RaCompatible => prefer(a.ra_compatible?, b.ra_compatible?, |_| {
+            KeepReason::RaCompatible
+        }),
         KeepRule::Retail if versions => {
             let (ta, tb) = (a.tags?, b.tags?);
             // Lower class is better.

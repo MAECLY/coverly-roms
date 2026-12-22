@@ -168,6 +168,10 @@ pub struct ScanWarning {
     pub path: PathBuf,
     /// Human-readable description.
     pub message: String,
+    /// The entry was read, but it names a file that is not there (a cue
+    /// without one of its tracks): nothing was left unread.
+    #[serde(skip)]
+    pub missing_reference: bool,
 }
 
 /// Progress of [`scan_library_with_progress`]: one event before the first
@@ -308,6 +312,7 @@ fn scan_filtered(
         scan.warnings.push(ScanWarning {
             path: root.join(&profile.roms_root),
             message: format!("ROMs folder `{}` not found", profile.roms_root),
+            missing_reference: false,
         });
         return scan;
     };
@@ -512,7 +517,11 @@ fn scan_system(
                     Some(io) => io.to_string(),
                     None => err.to_string(),
                 };
-                warnings.push(ScanWarning { path, message });
+                warnings.push(ScanWarning {
+                    path,
+                    message,
+                    missing_reference: false,
+                });
                 continue;
             }
         };
@@ -1091,6 +1100,7 @@ fn kind(
             warnings.push(ScanWarning {
                 path: path.to_path_buf(),
                 message: format!("broken symlink: {err}"),
+                missing_reference: false,
             });
             Kind::Other
         }
@@ -1124,6 +1134,7 @@ fn io_warning(path: &Path, err: &std::io::Error) -> ScanWarning {
     ScanWarning {
         path: path.to_path_buf(),
         message: err.to_string(),
+        missing_reference: false,
     }
 }
 

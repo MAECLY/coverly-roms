@@ -6,6 +6,7 @@
 pub mod embedded;
 pub mod library;
 pub mod libretro;
+pub mod retroachievements;
 pub mod screenscraper;
 pub mod steamgriddb;
 

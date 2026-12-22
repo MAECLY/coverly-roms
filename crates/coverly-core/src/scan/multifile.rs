@@ -205,6 +205,7 @@ impl Sets {
                 warnings.push(ScanWarning {
                     path: path.to_path_buf(),
                     message: format!("cannot read: {err}"),
+                    missing_reference: false,
                 });
                 Vec::new()
             }
@@ -217,6 +218,7 @@ impl Sets {
                 None => warnings.push(ScanWarning {
                     path: path.to_path_buf(),
                     message: format!("referenced file `{name}` not found"),
+                    missing_reference: true,
                 }),
             }
         }

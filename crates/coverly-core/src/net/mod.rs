@@ -50,6 +50,10 @@ pub struct HttpRequest {
     pub post: Option<(&'static str, Secret)>,
     /// Extra headers (IGDB's `Client-ID`), values redacted in `Debug`.
     pub headers: Vec<(&'static str, Secret)>,
+    /// Query parameters that hold a secret (RetroAchievements' `y` key,
+    /// tanda D T3): appended only to the URL put on the wire, so `url`,
+    /// `Debug`, every [`NetError`] and log line never carry them.
+    pub query_secrets: Vec<(&'static str, Secret)>,
 }
 
 /// Most redirects followed by a [`HttpRequest::same_host_redirects`] request.
@@ -185,6 +189,7 @@ impl HttpRequest {
             same_host_redirects: false,
             post: None,
             headers: Vec::new(),
+            query_secrets: Vec::new(),
         }
     }
     /// A POST of `body` (`content_type`) to `url`.
@@ -198,6 +203,46 @@ impl HttpRequest {
     pub fn header(mut self, name: &'static str, value: Secret) -> HttpRequest {
         self.headers.push((name, value));
         self
+    }
+    /// One more query parameter holding a secret; it is appended only when
+    /// the request is sent and never shows in `url`, `Debug` or errors.
+    pub fn query_secret(mut self, name: &'static str, value: Secret) -> HttpRequest {
+        self.query_secrets.push((name, value));
+        self
+    }
+    /// The URL as sent: `url` plus the secret query parameters,
+    /// percent-encoded. Never stored, logged or put in an error.
+    fn wire_url(&self, url: &str) -> String {
+        if self.query_secrets.is_empty() {
+            return url.to_string();
+        }
+        let (base, fragment) = match url.split_once('#') {
+            Some((b, f)) => (b, Some(f)),
+            None => (url, None),
+        };
+        let mut out = base.to_string();
+        for (name, value) in &self.query_secrets {
+            out.push(if out.contains('?') { '&' } else { '?' });
+            out.push_str(name);
+            out.push('=');
+            out.push_str(&percent_encode(value.expose()));
+        }
+        if let Some(f) = fragment {
+            out.push('#');
+            out.push_str(f);
+        }
+        out
+    }
+    /// Replaces every secret query value in `text` (an error message from
+    /// the transport) with `***`.
+    fn scrub(&self, text: String) -> String {
+        self.query_secrets.iter().fold(text, |t, (_, v)| {
+            let raw = v.expose();
+            if raw.is_empty() {
+                return t;
+            }
+            t.replace(&percent_encode(raw), "***").replace(raw, "***")
+        })
     }
     /// Redirects are followed only to the same host (spec D8).
     pub fn same_host_redirects(mut self) -> HttpRequest {
@@ -254,6 +299,19 @@ pub fn proxy_from(lookup: impl Fn(&str) -> Option<String>) -> Option<ureq::Proxy
             ureq::ProxyProtocol::Http | ureq::ProxyProtocol::Https
         )
         .then_some(proxy)
+    })
+}
+
+/// RFC 3986 unreserved characters kept, everything else `%XX`.
+fn percent_encode(value: &str) -> String {
+    use std::fmt::Write;
+    value.bytes().fold(String::new(), |mut out, b| {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+        out
     })
 }
 
@@ -464,6 +522,10 @@ impl UreqHttp {
         manual: bool,
     ) -> Result<(ureq::http::Response<ureq::Body>, HttpResponse), NetError> {
         let agent = self.agent_for(url, manual)?;
+        // Secret query parameters join the URL here only; an error that
+        // could echo it is scrubbed below.
+        let wire = req.wire_url(url);
+        let url = wire.as_str();
         fn with_headers<B>(
             mut builder: ureq::RequestBuilder<B>,
             req: &HttpRequest,
@@ -488,7 +550,11 @@ impl UreqHttp {
                 .send(body.expose().as_bytes()),
             None => with_headers(agent.get(url), req).call(),
         }
-        .map_err(transport)?;
+        .map_err(|e| match transport(e) {
+            NetError::Offline(m) => NetError::Offline(req.scrub(m)),
+            NetError::Invalid(m) => NetError::Invalid(req.scrub(m)),
+            other => other,
+        })?;
         let header = |name: &str| {
             resp.headers()
                 .get(name)

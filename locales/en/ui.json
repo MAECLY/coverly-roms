@@ -372,7 +372,8 @@
         "revision": "Newer revision",
         "container": "The profile's preferred format",
         "cover": "Has a cover",
-        "catalogue_name": "Named as in the catalogue"
+        "catalogue_name": "Named as in the catalogue",
+        "ra_compatible": "Prefer the RetroAchievements-compatible version"
       }
     },
     "keywords": {
@@ -386,7 +387,8 @@
       "switchCatalog": "titledb, names, Nintendo Switch, title ID, nlib",
       "symlinks": "symlink, alias, shortcut",
       "trash": "trash, bin, delete, papelera",
-      "nsfw": "nsfw, adult, nudity, mature"
+      "nsfw": "nsfw, adult, nudity, mature",
+      "backup": "export import backup restore another computer"
     },
     "credits": {
       "intro": "Coverly builds on the work of these projects. Here is what it uses from each, its licence and the credit it asks for.",
@@ -532,7 +534,9 @@
     "name": "Name",
     "system": "System",
     "size": "Size",
-    "modified": "Modified"
+    "modified": "Modified",
+    "achievements": "Achievements",
+    "integrity": "Integrity"
   },
   "art": {
     "status": "{media}: {state}",
@@ -686,7 +690,15 @@
     "unknown-tag": "That tag no longer exists",
     "too-many-tags": "Too many tags",
     "bad-play-value": "That value is not valid",
-    "bad-variant": "That variant does not exist"
+    "bad-variant": "That variant does not exist",
+    "library-not-empty": "Your library already has games. Export a copy first; import only goes into a new or empty library.",
+    "no-ra-account": "The RetroAchievements account is missing",
+    "bad-key": "The service doesn't accept that user or key.",
+    "offline": "The service could not be reached. Check your connection and try again.",
+    "rate-limited": "The service asked to slow down. Try again in a few minutes.",
+    "busy": "A check is already running.",
+    "export-too-large": "The library is too large for one copy ({detail}). Try exporting it without the art. Nothing was written.",
+    "file-unreadable": "The game's file can't be read: {detail}. Scan the location in case it moved."
   },
   "sidebar": {
     "moreShort": "More",
@@ -785,7 +797,8 @@
       "catalogueName": "Stays: named as in the catalogue.",
       "wuaOverFolder": "Stays: a .wua can bundle the update and DLC the folder may lack.",
       "tie": "They are identical; the oldest stays. Pick another if you prefer.",
-      "tieSettled": "They are identical; the oldest stays."
+      "tieSettled": "They are identical; the oldest stays.",
+      "raCompatible": "It's the version RetroAchievements supports."
     },
     "quality": {
       "kept": {
@@ -1015,7 +1028,8 @@
       "catalogueName": "Catalogue name",
       "wuaOverFolder": ".wua archive",
       "tie": "Tie",
-      "runnerUp": "Otherwise {name} would win on {rule}"
+      "runnerUp": "Otherwise {name} would win on {rule}",
+      "raCompatible": "RetroAchievements-compatible"
     },
     "cover": {
       "media": {
@@ -1125,7 +1139,9 @@
       "mtime": "Modified",
       "cover": "Cover",
       "title": "Title screen",
-      "screenshot": "Screenshot"
+      "screenshot": "Screenshot",
+      "achievements": "Achievements",
+      "integrity": "Integrity"
     },
     "columnMoveLeft": "Move left",
     "columnMoveRight": "Move right",
@@ -1179,7 +1195,25 @@
     "saveAsCollection": "Save this filter as a collection",
     "tags": "Tags",
     "variants": "Variant",
-    "status": "Status"
+    "status": "Status",
+    "achievements": "Achievements",
+    "integrity": "Integrity",
+    "ach": {
+      "has": "Has achievements",
+      "pending": "With achievements left",
+      "complete": "All earned",
+      "none": "No achievements",
+      "unsupported-version": "Unsupported version",
+      "unchecked": "Not checked"
+    },
+    "int": {
+      "good": "Good",
+      "bad": "Bad",
+      "unknown": "Unknown",
+      "unchecked": "Not checked",
+      "missing": "Missing files",
+      "changed": "Changed"
+    }
   },
   "regions": {
     "world": "World",
@@ -2122,7 +2156,8 @@
       "off": {
         "fill": "Turn it on to use it when filling covers.",
         "organize": "Turn it on to use its names when organising.",
-        "sheet": "Turn it on in Sources to use it in game sheets."
+        "sheet": "Turn it on in Sources to use it in game sheets.",
+        "achievements": "Turn it on to see achievements in game sheets."
       },
       "missing": {
         "api-key": "The API key is missing.",
@@ -2226,7 +2261,11 @@
         "keywords": "twitch, client id, client secret, metadata, sheet, summary, rating"
       },
       "retroachievements": {
-        "use": "Achievements per game"
+        "use": "Achievements per game",
+        "unlocks": "Each game's achievements and the ones you've earned, in the game's sheet, on the grid covers and in the filters.",
+        "steps": "On retroachievements.org, Settings → Keys, copy the «Web API Key». Paste your user name and that key here.",
+        "privacy": "Sent: each game's hash and your user id. Never: your files, tags or notes.",
+        "keywords": "retroachievements, achievements, trophies, hash, web api key, hardcore"
       },
       "thegamesdb": {
         "use": "Fanart, logos and game details"
@@ -2243,6 +2282,14 @@
       "wikidata": {
         "use": "A bridge between each service's IDs"
       }
+    },
+    "ra": {
+      "connectedAs": "Connected as {name}",
+      "showBadges": "Show achievement icons",
+      "enable": "Turn on achievements",
+      "keyLabel": "Web key",
+      "saveAndTest": "Save and test",
+      "testKey": "Test key"
     }
   },
   "content": {
@@ -2966,7 +3013,9 @@
       "variant": "Variant",
       "status": "Status",
       "rating": "Rating",
-      "played": "Played"
+      "played": "Played",
+      "achievements": "Achievements",
+      "integrity": "Integrity"
     },
     "is": "is",
     "isNot": "is not",
@@ -3166,5 +3215,154 @@
     "history": "Number {n} in the history",
     "times": "{count} times",
     "timesOne": "Once"
+  },
+  "ra": {
+    "title": "Achievements",
+    "source": "RetroAchievements",
+    "earned": "{earned} of {total} achievements earned ({hardcore} in hardcore)",
+    "points": "{earned} of {total} points",
+    "last": "Latest: {title}",
+    "seeAll": "See all {count}",
+    "refresh": "Refresh achievements",
+    "refreshing": "Refreshing achievements…",
+    "connect": "Connect your RetroAchievements account to see your achievements.",
+    "enable": "Turn on achievements in Integrations to see them here.",
+    "state": {
+      "has-achievements": "Has achievements",
+      "no-achievements": "No achievements",
+      "unsupported-version": "Unsupported version",
+      "not-hashed": "Not checked",
+      "unsupported": "Coverly can't hash this system yet",
+      "unknown-system": "RetroAchievements doesn't cover this system"
+    },
+    "unsupportedVersion": "This version isn't supported by RetroAchievements.",
+    "compatible": "Compatible versions: {names}. Coverly doesn't download games.",
+    "userId": "Id set by you",
+    "notEarned": "Not earned",
+    "earnedOn": "Earned on {date}",
+    "checkedAt": "Checked {when}",
+    "list": "Achievements of {title}",
+    "pointsShort": "{points} points",
+    "tileHas": "Has achievements",
+    "tileComplete": "All achievements earned",
+    "tileUnsupported": "Version not supported by RetroAchievements",
+    "hardcore": "in hardcore"
+  },
+  "integrity": {
+    "title": "Integrity",
+    "status": {
+      "good": "Good",
+      "bad": "Bad",
+      "unknown": "Unknown"
+    },
+    "reason": {
+      "dat-match": "Matches the {dat} catalogue",
+      "dat-mismatch": "Doesn't match «{game}»",
+      "name-flag": "The name marks it as a bad dump",
+      "missing-file": "A file of the game is missing",
+      "no-dat": "No catalogue for this system",
+      "dat-partial": "The catalogue has only part of its tracks; that part matches",
+      "not-in-dat": "Not in the catalogue",
+      "too-large": "Too large to check",
+      "name-only": "This format can't be compared with the catalogue",
+      "arcade": "Arcade sets will be checked later",
+      "folder": "Game folders aren't compared",
+      "unreadable": "Couldn't be read"
+    },
+    "stale": "Not checked since it changed",
+    "never": "Not checked",
+    "missing": "{count} files missing",
+    "missingOne": "1 file missing",
+    "changed": "{count} files changed since the last scan",
+    "changedOne": "1 file changed since the last scan",
+    "checkNow": "Check now",
+    "checkedAt": "Checked {when}",
+    "fileCrc": "CRC {crc}, expected {expected}",
+    "fileMissing": "Missing",
+    "offlineNote": "Connect {volume} to check it"
+  },
+  "check": {
+    "title": "Check the library",
+    "menu": "Check the library…",
+    "selection": "Check integrity",
+    "integrity": "Integrity against the catalogues (reads every file)",
+    "downloadDats": "Download missing catalogues",
+    "ra": "RetroAchievements",
+    "raNoAccount": "no account",
+    "readOnly": "Coverly only reads the files; it changes none.",
+    "offlineSkipped": "{count} games on «{volume}» not connected: skipped",
+    "offlineSkippedOne": "1 game on «{volume}» not connected: skipped",
+    "start": "Check",
+    "cancel": "Cancel",
+    "progress": "Checking {done} of {total}",
+    "done": "{total}: {good}, {bad}, {unknown}",
+    "cancelled": "Check cancelled",
+    "seeBad": "Show bad ones",
+    "scope": "{games} in {locations}",
+    "nGames": "{count} games",
+    "nGamesOne": "1 game",
+    "nLocations": "{count} connected locations",
+    "nLocationsOne": "1 connected location",
+    "noneOnline": "No location is connected: there are no files to check.",
+    "failed": "The library couldn't be checked",
+    "starting": "Getting ready to check…",
+    "nChecked": "Checked {count}",
+    "nCheckedOne": "Checked 1",
+    "nGood": "{count} good",
+    "nGoodOne": "1 good",
+    "nBad": "{count} bad",
+    "nBadOne": "1 bad",
+    "nUnknown": "{count} unknown",
+    "nUnknownOne": "1 unknown",
+    "doneRa": "Achievements checked in {count} games",
+    "doneRaOne": "Achievements checked in 1 game",
+    "doneGame": "Checked: {status}",
+    "game": {
+      "good": "good",
+      "bad": "bad",
+      "unknown": "unknown"
+    },
+    "raMissing": "Some achievements are still to be asked for.",
+    "dats": "Downloading catalogues: {done} of {total}",
+    "achievements": "Asking RetroAchievements…"
+  },
+  "backup": {
+    "title": "Library copy",
+    "body": "One file with your library's data: the list of games, sheets, chosen art, collections, tags, play status and achievement progress. Never the game files, console keys or passwords.",
+    "withArt": "Include the chosen art ({size})",
+    "withArtOnly": "Include the chosen art",
+    "export": "Export library…",
+    "import": "Import library…",
+    "importStart": "Import an exported library…",
+    "preview": "Import «{name}»",
+    "exportedOn": "Exported on {date} with Coverly {version}",
+    "counts": {
+      "games": "Games",
+      "collections": "Collections",
+      "tags": "Tags",
+      "art": "Art"
+    },
+    "locations": "Locations",
+    "loc": {
+      "connected": "Connected",
+      "found": "Found at {path}",
+      "offline": "Not connected: shown in grey"
+    },
+    "aside": "Your current library is empty: it's kept aside.",
+    "artBad": "{count} images fail the check and won't be copied.",
+    "artBadOne": "1 image fails the check and won't be copied.",
+    "confirm": "Import",
+    "cancel": "Cancel",
+    "done": "Imported {count} games",
+    "doneOne": "Imported 1 game",
+    "exported": "Library exported: {size}",
+    "undo": "Undo",
+    "undone": "Import undone",
+    "newer": "This copy is from a newer Coverly.",
+    "badFile": "That file isn't a Coverly library copy, or it's damaged.",
+    "exportFirst": "Export first",
+    "noLibrary": "There's no library to export yet.",
+    "offlineCount": "{count} locations not connected: their games show in grey.",
+    "offlineCountOne": "1 location not connected: its games show in grey."
   }
 }

@@ -27,6 +27,11 @@ pub const NLIB: &str = "https://api.nlib.cc/";
 pub const IGDB: &str = "https://api.igdb.com/";
 pub const TWITCH_OAUTH: &str = "https://id.twitch.tv/oauth2/";
 pub const MAECLY_GITHUB: &str = "https://github.com/MAECLY/";
+/// RetroAchievements' web API (tanda D T4): the user's own key, as a
+/// secret query parameter.
+pub const RETROACHIEVEMENTS_API: &str = "https://retroachievements.org/API/";
+/// RetroAchievements' images (badges, game icons): no credentials.
+pub const RETROACHIEVEMENTS_MEDIA: &str = "https://media.retroachievements.org/";
 
 pub const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
@@ -85,6 +90,18 @@ pub const ENDPOINTS: &[Endpoint] = &[
         prefix: TWITCH_OAUTH,
         credit: Some("igdb"),
         credentials: true,
+    },
+    // RetroAchievements (tanda D T4): the API with the user's own key, and
+    // the media host for badges and icons.
+    Endpoint {
+        prefix: RETROACHIEVEMENTS_API,
+        credit: Some("retroachievements"),
+        credentials: true,
+    },
+    Endpoint {
+        prefix: RETROACHIEVEMENTS_MEDIA,
+        credit: Some("retroachievements"),
+        credentials: false,
     },
     // The updater: Coverly's own releases, nothing to credit.
     Endpoint {

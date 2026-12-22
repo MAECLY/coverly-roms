@@ -703,3 +703,129 @@ fn folder_game_matches_by_its_largest_file() {
     snapshot::sync(&mut f.db, &r, &root(vec![b]), 200).unwrap();
     assert_eq!(id_of(&f.db, &r, "PSX/Game B"), id);
 }
+
+fn file_row(db: &LibraryDb, rel: &str) -> (Option<String>, Option<i64>) {
+    db.conn()
+        .query_row(
+            "SELECT crc32, changed_at FROM files WHERE rel_path = ?1",
+            [rel],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+}
+
+#[test]
+fn changed_file_clears_crc_and_marks_changed_at() {
+    let mut f = fx(1);
+    snapshot::sync(
+        &mut f.db,
+        &f.roots[0],
+        &root(vec![game("snes", "SFC/a.sfc", 10)]),
+        100,
+    )
+    .unwrap();
+    f.db.conn()
+        .execute(
+            "UPDATE files SET crc32 = 'AAAAAAAA' WHERE rel_path = 'SFC/a.sfc'",
+            [],
+        )
+        .unwrap();
+    // Same name, new size: the stored CRC belongs to the old bytes.
+    snapshot::sync(
+        &mut f.db,
+        &f.roots[0],
+        &root(vec![game("snes", "SFC/a.sfc", 11)]),
+        200,
+    )
+    .unwrap();
+    assert_eq!(file_row(&f.db, "SFC/a.sfc"), (None, Some(200)));
+    // New mtime only also counts as a change.
+    f.db.conn()
+        .execute(
+            "UPDATE files SET crc32 = 'BBBBBBBB', changed_at = NULL WHERE rel_path = 'SFC/a.sfc'",
+            [],
+        )
+        .unwrap();
+    snapshot::sync(
+        &mut f.db,
+        &f.roots[0],
+        &root(vec![game_at("snes", "SFC/a.sfc", 11, 9)]),
+        300,
+    )
+    .unwrap();
+    assert_eq!(file_row(&f.db, "SFC/a.sfc"), (None, Some(300)));
+}
+
+#[test]
+fn unchanged_file_keeps_crc_and_no_mark() {
+    let mut f = fx(1);
+    snapshot::sync(
+        &mut f.db,
+        &f.roots[0],
+        &root(vec![game("snes", "SFC/a.sfc", 10)]),
+        100,
+    )
+    .unwrap();
+    f.db.conn()
+        .execute(
+            "UPDATE files SET crc32 = 'AAAAAAAA' WHERE rel_path = 'SFC/a.sfc'",
+            [],
+        )
+        .unwrap();
+    snapshot::sync(
+        &mut f.db,
+        &f.roots[0],
+        &root(vec![game("snes", "SFC/a.sfc", 10)]),
+        200,
+    )
+    .unwrap();
+    assert_eq!(
+        file_row(&f.db, "SFC/a.sfc"),
+        (Some("AAAAAAAA".into()), None)
+    );
+}
+
+/// Found with real data: the warning about a cue that names a deleted track
+/// made its whole folder «not readable», so nothing in it was ever missing.
+#[test]
+fn a_deleted_track_is_marked_missing() {
+    let mut f = fx(1);
+    let dir = tempfile::TempDir::new().unwrap();
+    let ps = dir.path().join("PS");
+    std::fs::create_dir_all(&ps).unwrap();
+    std::fs::write(
+        ps.join("Game (USA).cue"),
+        "FILE \"Game (USA) (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n\
+         FILE \"Game (USA) (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    for n in ["Game (USA) (Track 1).bin", "Game (USA) (Track 2).bin"] {
+        std::fs::write(ps.join(n), n).unwrap();
+    }
+    std::fs::write(ps.join("Other (USA).iso"), "other").unwrap();
+    let systems = coverly_core::systems::SystemDb::builtin();
+    let layout = coverly_core::profiles::builtin_profiles()
+        .into_iter()
+        .find(|p| p.id == "coverly-library")
+        .unwrap();
+    let read = || snapshot::scan_root(dir.path(), &layout, &systems, &Default::default());
+    snapshot::sync(&mut f.db, &f.roots[0], &read(), 100).unwrap();
+    std::fs::remove_file(ps.join("Game (USA) (Track 2).bin")).unwrap();
+    std::fs::remove_file(ps.join("Other (USA).iso")).unwrap();
+    let scanned = read();
+    assert!(scanned.unread.is_empty(), "{:?}", scanned.unread);
+    snapshot::sync(&mut f.db, &f.roots[0], &scanned, 200).unwrap();
+    let mut stmt =
+        f.db.conn()
+            .prepare("SELECT rel_path FROM files WHERE missing_since IS NOT NULL ORDER BY rel_path")
+            .unwrap();
+    let missing: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .filter_map(Result::ok)
+        .collect();
+    assert_eq!(
+        missing,
+        ["PS/Game (USA) (Track 2).bin", "PS/Other (USA).iso"]
+    );
+}

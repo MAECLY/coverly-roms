@@ -61,6 +61,20 @@ describe('settings sections', () => {
     setBackend(null);
   });
 
+  it('duplicates: the RetroAchievements keeper rule is listed, off', async () => {
+    act(() => useNavStore.getState().setFold('duplicates-advanced', true));
+    const panel = await open('duplicates');
+    const rule = within(panel).getByRole('switch', {
+      name: 'Use: Prefer the RetroAchievements-compatible version',
+    });
+    expect(rule).not.toBeChecked();
+    await userEvent.click(rule);
+    expect(
+      (await saved()).dedupe.keep_rules.find((r) => r.rule === 'ra_compatible')
+        ?.on,
+    ).toBe(true);
+  });
+
   it('about: the no-telemetry line names the data sources, the Switch catalogue and the update server', async () => {
     const panel = await open('about');
     expect(
@@ -912,11 +926,11 @@ describe('settings sections', () => {
       within(panel).getByRole('button', { name: 'Move Has a cover up' }),
     );
     expect(
-      within(panel).getByText('Has a cover: position 8 of 10'),
+      within(panel).getByText('Has a cover: position 9 of 11'),
     ).toBeInTheDocument();
     await waitFor(async () =>
       expect(
-        (await saved()).dedupe.keep_rules.map((r) => r.rule).slice(6, 9),
+        (await saved()).dedupe.keep_rules.map((r) => r.rule).slice(7, 10),
       ).toEqual(['revision', 'cover', 'container']),
     );
     await userEvent.click(

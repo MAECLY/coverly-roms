@@ -196,6 +196,26 @@ Añade, quita y reordena estantes, cada uno con su orden. Cuando el juego más
 reciente del primer estante tiene fondo, abre la página con su logo encima.
 Fijar una colección la pone en el lateral y en la Vitrina.
 
+**Logros.** Conecta tu cuenta de RetroAchievements en Configuración →
+Integraciones y la ficha enseña cuántos logros tiene un juego, cuántos has
+conseguido (normal y hardcore), tus puntos y el último que desbloqueaste. Las
+portadas llevan un trofeo pequeño cuando el juego tiene logros, cuando ya los
+tienes todos o cuando tu versión no es la que admite RetroAchievements; la
+ficha dice entonces cuáles sí valen. Puedes filtrar y crear colecciones
+inteligentes con ellos, por ejemplo la de juegos con logros pendientes. Sin
+cuenta no se pide ni se enseña nada.
+
+**Integridad.** «Comprobar la biblioteca…», en la barra de estado, compara cada
+juego con su catálogo y dice cuáles están bien, cuáles son defectuosos y cuáles son desconocidos, con el motivo. Solo lee, se puede cancelar y se salta los
+discos que no están conectados. La ficha avisa además si falta un archivo o si
+cambió desde el último escaneo.
+
+**Llévate tu biblioteca.** Configuración → Biblioteca la exporta a un único
+archivo `.coverly-library`: juegos, fichas, el arte que elegiste, colecciones,
+etiquetas y estado del jugador; nunca juegos, claves de consola ni contraseñas.
+En otro ordenador, «Importar una biblioteca exportada…» enseña qué lleva el
+archivo y dónde está cada ubicación antes de cambiar nada.
+
 **Iconos de sistema.** Cada nombre de sistema en la app lleva su icono al lado:
 una silueta sencilla del hardware (del tema Monochrome de RetroArch,
 CC BY 4.0) o una etiqueta corta cuando no hay un dibujo neutro.
@@ -214,7 +234,7 @@ tienen vista previa de las rutas.
 
 **Integraciones.** Configuración → Integraciones tiene una tarjeta por cada
 servicio con el que Coverly habla en tu nombre: SteamGridDB (clave de API),
-ScreenScraper (cuenta), el catálogo de nombres de Switch y un enlace a
+ScreenScraper (cuenta), RetroAchievements (cuenta), el catálogo de nombres de Switch y un enlace a
 Actualizaciones. Cada tarjeta dice para qué sirve el servicio, muestra su
 estado (sin configurar, guardada, conectado, error con qué hacer, cuota
 agotada, desactivado) y tiene «Probar conexión», «Cómo conseguir la clave» (la

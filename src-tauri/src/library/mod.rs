@@ -1,12 +1,15 @@
 //! An opened library: scanning a folder into a [`LibraryView`] for the UI,
 //! and keeping, per entry, the paths only the backend may touch.
 
+pub mod achievements;
 pub mod art;
 pub mod collections;
 pub mod details;
+pub mod export;
 pub mod extras;
 pub mod extras_media;
 pub mod identify;
+pub mod integrity;
 pub mod open;
 pub mod player;
 pub mod refresh;

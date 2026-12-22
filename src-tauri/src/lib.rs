@@ -75,6 +75,15 @@ pub fn run() {
                 .with_credentials(std::sync::Arc::new(keychain::KeychainStore::new()));
             logging::init(&state.logs_dir(), state.settings().advanced.log_level);
             log::info!("Coverly ROMs {} started", env!("CARGO_PKG_VERSION"));
+            // Staging folders of library imports a closed app never applied.
+            coverly_core::library::export::remove_expired_staging(
+                state.library_dir(),
+                state::now_unix(),
+            );
+            let changed = app.handle().clone();
+            state.on_achievements_changed(std::sync::Arc::new(move || {
+                let _ = changed.emit(ipc::ACHIEVEMENTS_EVENT, ());
+            }));
             app.manage(state);
             let emitter = app.handle().clone();
             let monitor = locations::LocationMonitor::start(
@@ -164,6 +173,18 @@ pub fn run() {
             ipc::preview_play_import,
             ipc::apply_play_import,
             ipc::undo_play_import,
+            ipc::ra_connect,
+            ipc::achievement_badge,
+            ipc::game_achievements,
+            ipc::refresh_achievements,
+            ipc::start_library_check,
+            ipc::cancel_library_check,
+            ipc::game_integrity,
+            ipc::library_export_size,
+            ipc::export_library,
+            ipc::inspect_library_import,
+            ipc::apply_library_import,
+            ipc::undo_library_import,
             ipc::revert_game_field,
             ipc::set_game_ext_id,
             ipc::revert_game_ext_id,

@@ -40,6 +40,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { errorText, hintText, settingId, useFieldError } from './Field';
 import { IntegrationStatusTag } from './IntegrationStatusTag';
 import { keychainMessageKey } from './keychainMessage';
+import { RaAccountFields, RaSwitches } from './RaAccountFields';
 import { SecretField } from './SecretField';
 
 /** An app icon per kind: no service logos (D25). */
@@ -54,10 +55,15 @@ const ICON: Record<IntegrationKind, LucideIcon> = {
  * (D26) only until the user decides otherwise. */
 const touched = new Set<string>();
 
+/** The RetroAchievements name of this session's last good test: the
+ * keychain keeps the account's id, never the name (spec §8.5). */
+const raSession = new Map<'name', string>();
+
 /** Tests: forget which cards the user folded. */
 // eslint-disable-next-line react-refresh/only-export-components -- test reset beside the component it belongs to
 export function resetIntegrationCardMemory() {
   touched.clear();
+  raSession.clear();
 }
 
 /** The per-OS copy of a keychain error (D16, §7.3). */
@@ -76,7 +82,8 @@ function errorMessage(t: TFunction, e: BackendError, platform: string) {
 type Result =
   | { kind: 'check'; verdict: KeyCheck }
   | { kind: 'error'; error: BackendError }
-  | { kind: 'saved'; input: FieldInput };
+  | { kind: 'saved'; input: FieldInput }
+  | { kind: 'connected'; name: string };
 
 /**
  * One service of «Integraciones» (spec §5.2, §6.1–§6.4, D8–D14, D22,
@@ -137,6 +144,12 @@ export function IntegrationCard({
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const ra = id === 'retroachievements';
+  const [raUser, setRaUser] = useState(() =>
+    ra ? (raSession.get('name') ?? '') : '',
+  );
+  const [raKey, setRaKey] = useState('');
+  const [connecting, setConnecting] = useState(false);
   const [forgetError, setForgetError] = useState<BackendError | null>(null);
   const forgetRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -210,11 +223,38 @@ export function IntegrationCard({
     }
   }
 
+  /** «Guardar y probar»: asks the profile with what was typed and keeps
+   * both only when it answers. A failure keeps the fields to fix them. */
+  async function connect() {
+    const mine = ++generation.current;
+    const current = () => generation.current === mine;
+    setConnecting(true);
+    setResult(null);
+    try {
+      const r = await (await getBackend()).raConnect(raUser.trim(), raKey);
+      if (!current()) return;
+      raSession.set('name', r.name);
+      setRaUser(r.name);
+      setRaKey('');
+      setResult({ kind: 'connected', name: r.name });
+      await refresh();
+    } catch (e) {
+      if (current()) setResult({ kind: 'error', error: toBackendError(e) });
+    } finally {
+      if (current()) setConnecting(false);
+    }
+  }
+
   async function forget() {
     fresh();
     setForgetError(null);
     try {
       onView(await (await getBackend()).forgetIntegration(id));
+      if (ra) {
+        raSession.clear();
+        setRaUser('');
+        setRaKey('');
+      }
       setConfirming(false);
       headerRef.current?.focus();
     } catch (e) {
@@ -340,18 +380,32 @@ export function IntegrationCard({
           )}
           {t(unlocks) !== unlocks && <p className={hintText}>{t(unlocks)}</p>}
           {toggle}
-          {entry.fields.map((f) => (
-            <SecretField
-              key={f.key}
-              k={f.key}
-              input={f.input}
-              set={view.fields.some((v) => v.key === f.key && v.set)}
-              // A keychain that is not there cannot store anything; a
-              // locked or refusing one may work on the next try.
+          {ra ? (
+            <RaAccountFields
+              view={view}
+              user={raUser}
+              secret={raKey}
               disabled={keychainKind === 'unavailable'}
-              onSave={(value) => save(f.key, f.input, value)}
+              busy={connecting}
+              onUser={setRaUser}
+              onSecret={setRaKey}
+              onSubmit={() => void connect()}
+              describedBy={line ? stateId : undefined}
             />
-          ))}
+          ) : null}
+          {!ra &&
+            entry.fields.map((f) => (
+              <SecretField
+                key={f.key}
+                k={f.key}
+                input={f.input}
+                set={view.fields.some((v) => v.key === f.key && v.set)}
+                // A keychain that is not there cannot store anything; a
+                // locked or refusing one may work on the next try.
+                disabled={keychainKind === 'unavailable'}
+                onSave={(value) => save(f.key, f.input, value)}
+              />
+            ))}
           {(entry.test || (entry.fields.length > 0 && anySet)) &&
             (confirming ? (
               <div
@@ -386,6 +440,23 @@ export function IntegrationCard({
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
+                {ra && (
+                  <Button
+                    size="sm"
+                    disabled={
+                      keychainKind === 'unavailable' ||
+                      connecting ||
+                      !raUser.trim() ||
+                      !raKey.trim()
+                    }
+                    loading={connecting}
+                    onClick={() => void connect()}
+                  >
+                    {connecting
+                      ? t('integrations.testing')
+                      : t('integrations.ra.saveAndTest')}
+                  </Button>
+                )}
                 {entry.test && (
                   <Button
                     size="sm"
@@ -397,7 +468,9 @@ export function IntegrationCard({
                   >
                     {testing
                       ? t('integrations.testing')
-                      : t('integrations.test')}
+                      : ra
+                        ? t('integrations.ra.testKey')
+                        : t('integrations.test')}
                   </Button>
                 )}
                 {entry.fields.length > 0 && anySet && (
@@ -435,6 +508,7 @@ export function IntegrationCard({
               className={cn(
                 'm-0 text-caption font-medium empty:sr-only',
                 result?.kind === 'saved' ||
+                  result?.kind === 'connected' ||
                   (result?.kind === 'check' && result.verdict === 'ok')
                   ? 'text-cr-success'
                   : 'text-cr-danger',
@@ -448,7 +522,9 @@ export function IntegrationCard({
                     ? t('integrations.savedAnnounce', {
                         field: t(`integrations.field.${result.input}.label`),
                       })
-                    : null}
+                    : result?.kind === 'connected'
+                      ? t('integrations.ra.connectedAs', { name: result.name })
+                      : null}
             </p>
           )}
           {quota && (
@@ -514,6 +590,7 @@ export function IntegrationCard({
               <dd className={cn(hintText, 'ml-0')}>{t(privacy)}</dd>
             </dl>
           )}
+          {ra && <RaSwitches ready={view.built && allSet} />}
           {entry.credits[0] && (
             <Button
               variant="link"
@@ -662,6 +739,8 @@ function stateLine({
         return t('integrations.stateLine.off.organize');
       if (entry.powers.includes('sheet'))
         return t('integrations.stateLine.off.sheet');
+      if (entry.powers.includes('achievements'))
+        return t('integrations.stateLine.off.achievements');
       return null;
     case 'unavailable':
       return t('integrations.ssUnavailable');

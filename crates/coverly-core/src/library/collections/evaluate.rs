@@ -129,6 +129,14 @@ pub fn subject_of(
             .and_then(|f| f.play.as_ref())
             .and_then(|p| p.last_played),
         now,
+        achievements: facts
+            .and_then(|f| f.ra.as_ref())
+            .map(super::facts::RaFacts::values)
+            .unwrap_or_default(),
+        integrity: facts
+            .and_then(|f| f.integrity.as_ref())
+            .map(super::facts::IntegrityFacts::values)
+            .unwrap_or_default(),
     }
 }
 

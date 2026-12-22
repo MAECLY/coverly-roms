@@ -2332,8 +2332,11 @@ time {
     gap: 0.25rem;
   }
 
+  /* It shrinks a little more while the filter button shows its count. */
   .toolbar-search {
+    flex-shrink: 1;
     width: 6.5rem;
+    min-width: 5rem;
   }
 
   /* A library root adds «Importar…» and the root switcher: the name and
@@ -7376,4 +7379,350 @@ time {
 
 .player-notes__label {
   color: var(--cr-text-secondary);
+}
+
+/* ---------- Tanda D: achievements and integrity in the sheet ------------- */
+
+/* «Logros» and «Integridad»: two short lines of type, counts in the data
+   face, no cards (spec §8.1). */
+.ra-block,
+.integrity-block {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.ra-block__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ra-block__head > .game-sheet__h {
+  margin-bottom: 0.125rem;
+}
+
+.ra-block__source {
+  color: var(--cr-text-secondary);
+  font-size: 0.75rem;
+}
+
+.ra-block__line,
+.integrity-block__line {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ra-block__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-block__quiet,
+.integrity-block__quiet {
+  color: var(--cr-text-secondary);
+}
+
+.ra-block__last {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+  min-width: 0;
+}
+
+.ra-block__last-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ra-block__when {
+  margin-left: auto;
+  color: var(--cr-text-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.ra-block__strip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.375rem;
+}
+
+.ra-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* RetroAchievements' own images: earned at full opacity, the rest at
+   40 % (never a colour filter: grey reads as disabled). */
+.ra-badge {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--cr-radius-sm);
+  object-fit: cover;
+}
+
+.ra-badge[data-earned='false'] {
+  opacity: 0.4;
+}
+
+.ra-badge--empty {
+  box-shadow: inset 0 0 0 1px var(--cr-border);
+}
+
+.ra-badge--small {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+}
+
+.ra-block__all {
+  margin-left: auto;
+}
+
+.ra-block__actions,
+.integrity-block__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.ra-block__actions > .ra-block__when,
+.integrity-block__actions > .ra-block__when {
+  margin-left: 0;
+}
+
+.ra-block__offline {
+  margin: 0.25rem 0 0;
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--cr-radius-md);
+  background: color-mix(in srgb, var(--cr-manila) 18%, var(--cr-surface));
+  color: var(--cr-text);
+  font-size: 0.8125rem;
+}
+
+.ra-block__error {
+  margin: 0;
+  color: var(--cr-danger);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.ra-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ra-list__item {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.ra-list__nobadge {
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--cr-radius-sm);
+  box-shadow: inset 0 0 0 1px var(--cr-border);
+}
+
+.ra-list__text > p {
+  margin: 0;
+}
+
+.ra-list__title {
+  font-weight: 600;
+}
+
+.ra-list__item[data-earned='false'] .ra-list__title {
+  color: var(--cr-text-secondary);
+}
+
+.ra-list__desc {
+  font-size: 0.875rem;
+}
+
+.ra-list__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  color: var(--cr-text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The achievements mark on a tile (T9): one 12 px glyph in the completed
+   check's slot; the warning in the «needs attention» manila. */
+.achievement-glyph {
+  display: inline-flex;
+  color: var(--cr-text-secondary);
+}
+
+.achievement-glyph[data-mark='complete'] {
+  color: var(--cr-primary);
+}
+
+.achievement-glyph[data-mark='unsupported-version'] {
+  color: var(--cr-manila-text);
+}
+
+.achievement-glyph svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+/* The files that do not match or are missing: name, then the fact in the
+   data face, wrapping under the name when narrow. */
+.integrity-files {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.125rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+
+.integrity-files > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.integrity-files__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.integrity-files__fact {
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+/* «Comprobar la biblioteca»: the status bar's end, the way in or the
+   progress of the one that runs. */
+.check-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-left: auto;
+}
+
+.check-status__text {
+  font-variant-numeric: tabular-nums;
+}
+
+.check-status__bar {
+  width: 7rem;
+}
+
+.check-status__link {
+  height: auto;
+  font-size: inherit;
+}
+
+.check-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.check-option--sub {
+  margin-left: 1.5rem;
+}
+
+.check-option__text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.75rem;
+}
+
+.check-away {
+  margin: 0;
+  padding: 0.25rem 0.625rem;
+  border-radius: var(--cr-radius-md);
+  background: color-mix(in srgb, var(--cr-manila) 18%, var(--cr-surface));
+}
+
+/* The preview of a library import: four counts in one row, label above
+   and number below, then where each location is. */
+.backup-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.backup-counts dt {
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.backup-counts dd {
+  margin: 0;
+  font-family: var(--cr-font-mono);
+  font-size: 1rem;
+}
+
+.backup-locations {
+  display: grid;
+  margin: 0.375rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--cr-border);
+  list-style: none;
+}
+
+.backup-locations > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--cr-border);
+  font-size: 0.875rem;
+}
+
+.backup-locations__name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backup-locations__games {
+  font-family: var(--cr-font-mono);
+  font-size: 0.8125rem;
+}
+
+.backup-locations__state {
+  grid-column: 1 / -1;
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.backup-locations__state[data-state='offline'] {
+  color: var(--cr-manila-text);
 }

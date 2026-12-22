@@ -21,15 +21,21 @@ pub enum CredentialKey {
     /// The user's own Twitch app (IGDB, tanda B B10).
     IgdbClientId,
     IgdbClientSecret,
+    /// The RetroAchievements user's ULID (never the name, tanda D T3).
+    RetroachievementsUser,
+    /// The RetroAchievements web API key.
+    RetroachievementsApiKey,
 }
 
 impl CredentialKey {
-    pub const ALL: [CredentialKey; 5] = [
+    pub const ALL: [CredentialKey; 7] = [
         CredentialKey::SteamgriddbApiKey,
         CredentialKey::ScreenscraperUser,
         CredentialKey::ScreenscraperPassword,
         CredentialKey::IgdbClientId,
         CredentialKey::IgdbClientSecret,
+        CredentialKey::RetroachievementsUser,
+        CredentialKey::RetroachievementsApiKey,
     ];
 
     /// Account name in the store (also the wire name).
@@ -40,6 +46,8 @@ impl CredentialKey {
             CredentialKey::ScreenscraperPassword => "screenscraper-password",
             CredentialKey::IgdbClientId => "igdb-client-id",
             CredentialKey::IgdbClientSecret => "igdb-client-secret",
+            CredentialKey::RetroachievementsUser => "retroachievements-user",
+            CredentialKey::RetroachievementsApiKey => "retroachievements-api-key",
         }
     }
 
@@ -300,7 +308,8 @@ impl SourceKeys {
                 .zip(values.iter().map(Option::is_some))
                 .collect()),
         };
-        let [sgdb, user, password, igdb_id, igdb_secret] = values;
+        // The RetroAchievements account is read on its own (`RaAccount`).
+        let [sgdb, user, password, igdb_id, igdb_secret, _, _] = values;
         (
             SourceKeys::assemble(sgdb, user, password, igdb_id, igdb_secret),
             presence,
@@ -351,7 +360,9 @@ mod tests {
                 "screenscraper-user",
                 "screenscraper-password",
                 "igdb-client-id",
-                "igdb-client-secret"
+                "igdb-client-secret",
+                "retroachievements-user",
+                "retroachievements-api-key"
             ]
         );
     }
@@ -435,6 +446,8 @@ mod tests {
                 (CredentialKey::ScreenscraperPassword, false),
                 (CredentialKey::IgdbClientId, false),
                 (CredentialKey::IgdbClientSecret, false),
+                (CredentialKey::RetroachievementsUser, false),
+                (CredentialKey::RetroachievementsApiKey, false),
             ]
         );
         let (_, failed) = SourceKeys::read_with_presence(&MemoryStore::unavailable());

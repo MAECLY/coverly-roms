@@ -7,6 +7,8 @@ import { useT } from '@/i18n/useT';
 import type { Game, GameCounts } from '@/lib/games';
 import { useViewStore } from '@/stores/viewStore';
 
+import { CheckStatus } from './CheckStatus';
+
 /** `key` or `keyOne` for a count, numbers formatted and set in mono. */
 type Counted = (key: string, n: number) => ReactNode;
 
@@ -24,6 +26,7 @@ export function StatusBar({
   filtered,
   games,
   scanMs,
+  library = false,
 }: {
   /** The whole library. */
   total: GameCounts;
@@ -34,6 +37,8 @@ export function StatusBar({
   /** The games «sin portada» counts, by their default file. */
   games: readonly Game[];
   scanMs: number;
+  /** Library mode: the library check's place (tanda D §8.3). */
+  library?: boolean;
 }) {
   const t = useT();
   const tr = useRichT();
@@ -125,6 +130,7 @@ export function StatusBar({
       <span className="text-cr-text-secondary">
         {t('status.scan', { ms: n.format(scanMs) })}
       </span>
+      {library && <CheckStatus />}
     </footer>
   );
 }

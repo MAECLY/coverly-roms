@@ -329,6 +329,27 @@ pub struct SourcesSettings {
     /// Sources of the game sheets (tanda B §7.3); apart from `order`, which
     /// is the art order.
     pub metadata: MetadataSourcesSettings,
+    /// RetroAchievements (tanda D T3): off until the person turns it on.
+    pub achievements: AchievementsSettings,
+}
+
+/// RetroAchievements switches (tanda D T3, Q-T2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AchievementsSettings {
+    /// «Activar logros»: nothing is hashed or asked without it.
+    pub retroachievements: bool,
+    /// «Mostrar los iconos de los logros» (RA's own badge images).
+    pub show_badges: bool,
+}
+
+impl Default for AchievementsSettings {
+    fn default() -> Self {
+        AchievementsSettings {
+            retroachievements: false,
+            show_badges: true,
+        }
+    }
 }
 
 /// The sheet sources that need the user's say (tanda B B10).
@@ -363,6 +384,7 @@ impl Default for SourcesSettings {
                 .collect(),
             steamgriddb: SgdbSettings::default(),
             metadata: MetadataSourcesSettings::default(),
+            achievements: AchievementsSettings::default(),
         }
     }
 }
@@ -598,6 +620,9 @@ pub enum KeepRule {
     Played,
     InLibrary,
     Verified,
+    /// Prefer the copy whose RetroAchievements hash RA supports (tanda D
+    /// T12). Off by default and appended off.
+    RaCompatible,
     Retail,
     Region,
     Revision,
@@ -608,11 +633,12 @@ pub enum KeepRule {
 
 impl KeepRule {
     /// Every rule, in the default order.
-    pub const ALL: [KeepRule; 10] = [
+    pub const ALL: [KeepRule; 11] = [
         KeepRule::HasSave,
         KeepRule::Played,
         KeepRule::InLibrary,
         KeepRule::Verified,
+        KeepRule::RaCompatible,
         KeepRule::Retail,
         KeepRule::Region,
         KeepRule::Revision,
@@ -620,6 +646,12 @@ impl KeepRule {
         KeepRule::Cover,
         KeepRule::CatalogueName,
     ];
+
+    /// Whether a new or missing rule starts on: every rule but the optional
+    /// RetroAchievements one (tanda D T12, Q-T10).
+    pub fn on_by_default(self) -> bool {
+        self != KeepRule::RaCompatible
+    }
 }
 
 /// One keeper rule in the user's order, on or off.
@@ -738,7 +770,10 @@ impl Default for DedupeSettings {
             quarantine_dir: None,
             quarantine_name: None,
             keep_rules: KeepRule::ALL
-                .map(|rule| RuleToggle { rule, on: true })
+                .map(|rule| RuleToggle {
+                    rule,
+                    on: rule.on_by_default(),
+                })
                 .to_vec(),
             container_order: default_container_order(),
             exclude_systems: ["ports", "bios", "apps"].map(String::from).to_vec(),
@@ -761,7 +796,8 @@ impl DedupeSettings {
         container_order_for(&self.container_order, profile, system, class)
     }
 
-    /// Spelling and duplicates of the lists; missing rules appended, on.
+    /// Spelling and duplicates of the lists; missing rules appended with
+    /// their default (on, except the optional RetroAchievements rule).
     fn normalise(&mut self) {
         let mut excluded: Vec<String> = Vec::new();
         for e in &self.exclude_systems {
@@ -776,7 +812,10 @@ impl DedupeSettings {
         }
         for rule in KeepRule::ALL {
             if !self.keep_rules.iter().any(|t| t.rule == rule) {
-                self.keep_rules.push(RuleToggle { rule, on: true });
+                self.keep_rules.push(RuleToggle {
+                    rule,
+                    on: rule.on_by_default(),
+                });
             }
         }
     }

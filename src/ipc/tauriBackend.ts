@@ -31,6 +31,17 @@ import type {
   VariantsView,
 } from './playerTypes';
 import type {
+  AchievementsView,
+  CheckDoneEvent,
+  CheckProgressEvent,
+  CheckStarted,
+  ImportAppliedView,
+  IntegrityView,
+  LibraryExportView,
+  LibraryImportPreviewView,
+  RaConnected,
+} from './libraryDTypes';
+import type {
   AddFinishedEvent,
   AddFinishedEventWire,
   AddPlanView,
@@ -107,6 +118,10 @@ export const ORGANIZE_PROGRESS_EVENT = 'organize-progress';
 export const ORGANIZE_CHANGED_EVENT = 'organize-changed';
 export const DEDUPE_PROGRESS_EVENT = 'dedupe-progress';
 export const DEDUPE_CHANGED_EVENT = 'dedupe-changed';
+/** Tanda D: a library check's progress and end. */
+export const LIBRARY_CHECK_PROGRESS_EVENT = 'library-check-progress';
+export const LIBRARY_CHECK_DONE_EVENT = 'library-check-done';
+export const ACHIEVEMENTS_CHANGED_EVENT = 'library-achievements-changed';
 export const CATALOG_PROGRESS_EVENT = 'catalog-progress';
 /** An OS drop Rust recorded under a token (part D D11). */
 export const EXTRAS_DROP_EVENT = 'extras://drop';
@@ -399,6 +414,46 @@ export function createTauriBackend(): Backend {
     applyPlayImport: (token, exclude, include) =>
       call<PlayApplyView>('apply_play_import', { token, exclude, include }),
     undoPlayImport: (undo) => call<void>('undo_play_import', { undo }),
+    raConnect: (user, key) => call<RaConnected>('ra_connect', { user, key }),
+    gameAchievements: (game) =>
+      call<AchievementsView>('game_achievements', { game }),
+    refreshAchievements: (game) =>
+      call<AchievementsView>('refresh_achievements', { game }),
+    achievementBadge: (url) => call<ArrayBuffer>('achievement_badge', { url }),
+    onAchievementsChanged: (cb) =>
+      listen(ACHIEVEMENTS_CHANGED_EVENT, () => cb()),
+    startLibraryCheck: (scope, integrity, ra, downloadDats) =>
+      call<CheckStarted>('start_library_check', {
+        scope,
+        integrity,
+        ra,
+        downloadDats,
+      }),
+    cancelLibraryCheck: (task) => call<void>('cancel_library_check', { task }),
+    onLibraryCheck: async (progress, done) => {
+      const offProgress = await listen<CheckProgressEvent>(
+        LIBRARY_CHECK_PROGRESS_EVENT,
+        (e) => progress(e.payload),
+      );
+      const offDone = await listen<CheckDoneEvent>(
+        LIBRARY_CHECK_DONE_EVENT,
+        (e) => done(e.payload),
+      );
+      return () => {
+        offProgress();
+        offDone();
+      };
+    },
+    gameIntegrity: (game) => call<IntegrityView>('game_integrity', { game }),
+    libraryExportSize: (withArt) =>
+      call<number>('library_export_size', { withArt }),
+    exportLibrary: (withArt) =>
+      call<LibraryExportView | null>('export_library', { withArt }),
+    inspectLibraryImport: (path) =>
+      call<LibraryImportPreviewView>('inspect_library_import', { path }),
+    applyLibraryImport: (token) =>
+      call<ImportAppliedView>('apply_library_import', { token }),
+    undoLibraryImport: () => call<LibraryHome>('undo_library_import'),
     onFolderDrop: (cb) =>
       getCurrentWebview().onDragDropEvent((event) => {
         if (event.payload.type !== 'drop') return;

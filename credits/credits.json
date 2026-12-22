@@ -94,6 +94,27 @@
       "endpoints": ["https://api.igdb.com/", "https://id.twitch.tv/oauth2/"]
     },
     {
+      "id": "retroachievements",
+      "group": "art-sources",
+      "name": "RetroAchievements",
+      "url": "https://retroachievements.org/",
+      "use": {
+        "es": "Logros de cada juego con tu propia cuenta.",
+        "en": "Per-game achievements with your own account."
+      },
+      "license": {
+        "name": {
+          "es": "Términos de RetroAchievements; los datos de logros se pueden citar",
+          "en": "RetroAchievements terms; achievement data may be referenced"
+        }
+      },
+      "required": false,
+      "endpoints": [
+        "https://retroachievements.org/API/",
+        "https://media.retroachievements.org/"
+      ]
+    },
+    {
       "id": "embedded-art",
       "group": "art-sources",
       "name": {
@@ -967,6 +988,22 @@
       "license": {
         "spdx": "MIT OR Apache-2.0",
         "name": "MIT OR Apache-2.0"
+      },
+      "required": false
+    },
+    {
+      "id": "rcheevos",
+      "group": "libraries",
+      "name": "rcheevos",
+      "url": "https://github.com/RetroAchievements/rcheevos",
+      "use": {
+        "es": "Cálculo del hash de RetroAchievements (portado a Rust).",
+        "en": "RetroAchievements hash (ported to Rust)."
+      },
+      "license": {
+        "spdx": "MIT",
+        "name": "MIT",
+        "url": "https://spdx.org/licenses/MIT.html"
       },
       "required": false
     },

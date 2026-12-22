@@ -33,7 +33,7 @@ struct StoredOutcomeRef<'a> {
 pub use crate::time::now_unix;
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 5;
 /// File name of the cache database inside the app cache dir.
 pub const CACHE_FILE: &str = "coverly.sqlite3";
 
@@ -96,6 +96,30 @@ CREATE TABLE IF NOT EXISTS metadat_rows (dat TEXT NOT NULL, crc32 TEXT, serial T
 CREATE INDEX IF NOT EXISTS metadat_rows_crc ON metadat_rows (dat, crc32);
 CREATE INDEX IF NOT EXISTS metadat_rows_serial ON metadat_rows (dat, serial);
 ";
+
+/// v4 → v5 (tanda D §6.2): the RetroAchievements hash of a file, keyed
+/// like `content_keys` (volume UUID + path) and valid for one size, mtime
+/// and port version (`RA_HASH_VERSION`).
+const SCHEMA_V5: &str = "
+CREATE TABLE IF NOT EXISTS ra_hashes (volume_uuid TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL,
+  mtime_ns INTEGER NOT NULL, console INTEGER NOT NULL, version INTEGER NOT NULL, hash TEXT, outcome TEXT NOT NULL,
+  PRIMARY KEY (volume_uuid, path));
+CREATE INDEX IF NOT EXISTS ra_hashes_hash ON ra_hashes (hash);
+";
+
+/// A memoised RetroAchievements hash (`outcome`: `hashed`, `unsupported`,
+/// `not-console-rom`, `unreadable`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RaHashRow {
+    pub volume_uuid: String,
+    pub path: PathBuf,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub console: u16,
+    pub version: u32,
+    pub hash: Option<String>,
+    pub outcome: String,
+}
 
 /// Why the cache could not be used.
 #[derive(Debug, thiserror::Error)]
@@ -526,6 +550,12 @@ impl Cache {
         self.dat_query(DatFilter::Stem, dat, &stem.to_lowercase())
     }
 
+    /// Rows of `dat` with this SHA1 (any case), ordered by game. No index:
+    /// only for the few files a CRC cannot find (byte-swapped N64 images).
+    pub fn dat_by_sha1(&self, dat: &str, sha1: &str) -> Result<Vec<DatRow>, CacheError> {
+        self.dat_query(DatFilter::Sha1, dat, &sha1.to_uppercase())
+    }
+
     /// Rows of `dat` with this normalised serial
     /// ([`crate::identify::dat::normalise_serial`]), ordered by game.
     pub fn dat_by_serial(&self, dat: &str, serial: &str) -> Result<Vec<DatRow>, CacheError> {
@@ -563,6 +593,7 @@ impl Cache {
         let conn = self.conn();
         let column = match filter {
             DatFilter::Crc => "crc32",
+            DatFilter::Sha1 => "sha1",
             DatFilter::Stem => "rom_stem",
             DatFilter::Serial => "serial",
         };
@@ -683,6 +714,69 @@ impl Cache {
             params![crc32.to_uppercase(), size as i64, system_id],
         )?;
         Ok(())
+    }
+
+    /// The memoised RA hash of `path` on `volume_uuid`, only when its size,
+    /// mtime and the port version all match.
+    pub fn ra_hash(
+        &self,
+        volume_uuid: &str,
+        path: &Path,
+        size: u64,
+        mtime_ns: i64,
+        version: u32,
+    ) -> Result<Option<RaHashRow>, CacheError> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT volume_uuid, path, size, mtime_ns, console, version, hash, outcome FROM ra_hashes \
+                 WHERE volume_uuid = ?1 AND path = ?2 AND size = ?3 AND mtime_ns = ?4 AND version = ?5",
+                params![volume_uuid, path.to_string_lossy(), size as i64, mtime_ns, version],
+                |r| {
+                    Ok(RaHashRow {
+                        volume_uuid: r.get(0)?,
+                        path: PathBuf::from(r.get::<_, String>(1)?),
+                        size: r.get::<_, i64>(2)?.max(0) as u64,
+                        mtime_ns: r.get(3)?,
+                        console: u16::try_from(r.get::<_, i64>(4)?).unwrap_or(0),
+                        version: u32::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
+                        hash: r.get(6)?,
+                        outcome: r.get(7)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Stores `row`, replacing the older row of its path.
+    pub fn put_ra_hash(&self, row: &RaHashRow) -> Result<(), CacheError> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO ra_hashes (volume_uuid, path, size, mtime_ns, console, version, hash, outcome) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                row.volume_uuid,
+                row.path.to_string_lossy(),
+                row.size as i64,
+                row.mtime_ns,
+                i64::from(row.console),
+                i64::from(row.version),
+                row.hash,
+                row.outcome
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// `(volume_uuid, path)` of every file memoised with `hash`, ordered.
+    pub fn paths_with_ra_hash(&self, hash: &str) -> Result<Vec<(String, PathBuf)>, CacheError> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT volume_uuid, path FROM ra_hashes WHERE hash = ?1 ORDER BY volume_uuid, path",
+        )?;
+        let rows = stmt.query_map(params![hash], |r| {
+            Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?)))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// The content row of `path` on `volume_uuid`, only if its size and
@@ -962,6 +1056,7 @@ fn with_index_keys(conn: &Connection, mut row: ContentRow) -> Result<ContentRow,
 #[derive(Clone, Copy)]
 enum DatFilter {
     Crc,
+    Sha1,
     Stem,
     Serial,
 }
@@ -995,7 +1090,7 @@ fn prepare(conn: Connection) -> Result<Connection, CacheError> {
     let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     match version {
         SCHEMA_VERSION => {}
-        0..=3 => migrate(&conn)?,
+        0..=4 => migrate(&conn)?,
         _ => return Err(CacheError::Sql(rusqlite::Error::InvalidQuery)),
     }
     // Touch a table so a garbage file fails here, not on first use.
@@ -1012,7 +1107,7 @@ fn prepare(conn: Connection) -> Result<Connection, CacheError> {
     Ok(conn)
 }
 
-/// Brings a v0 (empty), v1, v2 or v3 database to `SCHEMA_VERSION` in one write
+/// Brings a v0 (empty), v1 … v4 database to `SCHEMA_VERSION` in one write
 /// transaction. The version is read again under the lock, so a second
 /// process that raced here finds the work done and changes nothing.
 fn migrate(conn: &Connection) -> Result<(), CacheError> {
@@ -1020,8 +1115,8 @@ fn migrate(conn: &Connection) -> Result<(), CacheError> {
     let result = (|| -> Result<(), CacheError> {
         let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         match version {
-            0..=3 => {
-                let steps = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4];
+            0..=4 => {
+                let steps = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5];
                 for step in steps.iter().skip(usize::try_from(version).unwrap_or(0)) {
                     conn.execute_batch(step)?;
                 }

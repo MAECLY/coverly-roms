@@ -32,8 +32,10 @@ import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import {
   MAX_WITHIN_DAYS,
+  RULE_ACHIEVEMENT_VALUES,
   RULE_ART_VALUES,
   RULE_FIELDS,
+  RULE_INTEGRITY_VALUES,
   type CollectionRule,
   type CollectionView,
   type GameFactsView,
@@ -49,7 +51,7 @@ import {
   isListField,
   MAX_CLAUSES,
   ruleProblem,
-  ruleUsesFacts,
+  ruleUsesSheet,
   systemIdOf,
   YEAR_MAX,
   YEAR_MIN,
@@ -145,6 +147,14 @@ function useOptions(
         value: st,
         label: t(`player.statusOptions.${st}`),
       })),
+      achievements: RULE_ACHIEVEMENT_VALUES.map((v) => ({
+        value: v,
+        label: t(`filters.ach.${v}`),
+      })),
+      integrity: RULE_INTEGRITY_VALUES.map((v) => ({
+        value: v,
+        label: t(`filters.int.${v}`),
+      })),
     };
   }, [view, facts, locale, t, tags]);
 }
@@ -220,7 +230,7 @@ export function RuleEditor({
     () => games.filter((g) => g.entry.game_id && facts[g.entry.game_id]).length,
     [games, facts],
   );
-  const usesFacts = ruleUsesFacts({ v: 1, all: settled });
+  const usesSheet = ruleUsesSheet({ v: 1, all: settled });
   const nf = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const droppedText = useMemo(() => {
     if (dropped.length === 0) return null;
@@ -359,7 +369,7 @@ export function RuleEditor({
               >
                 {countText}
               </p>
-              {usesFacts && (
+              {usesSheet && (
                 <p className="m-0 text-caption text-cr-text-secondary">
                   {t('rules.sheetNote', {
                     with: nf.format(withFacts),

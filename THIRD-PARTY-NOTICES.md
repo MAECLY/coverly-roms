@@ -95,6 +95,11 @@ use), and none of the 89 source SVGs carries licence or author metadata.
 - **shadcn/ui** (https://github.com/shadcn-ui/ui), Copyright (c) 2023 shadcn.
   The primitives in `src/components/ui/` start from its component code, adapted
   to Coverly's tokens. Licence: MIT, full text in `LICENSES/MIT-shadcn-ui.txt`.
+- **rcheevos** (https://github.com/RetroAchievements/rcheevos), Copyright (c)
+  2018 RetroAchievements.org. The RetroAchievements hash rules in
+  `crates/coverly-core/src/identify/rahash.rs` and their test vectors are a
+  Rust port of its `src/hash/` code and `test/hash/` data, read at commit
+  `5af87f64`. Licence: MIT, full text in `LICENSES/MIT-rcheevos.txt`.
 
 ## Own artwork
 

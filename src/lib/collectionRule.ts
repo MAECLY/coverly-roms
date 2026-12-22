@@ -13,13 +13,19 @@ import type {
 } from '@/ipc/collectionTypes';
 import {
   MAX_WITHIN_DAYS,
+  RULE_ACHIEVEMENT_VALUES,
   RULE_ART_VALUES,
   RULE_FIELDS,
+  RULE_INTEGRITY_VALUES,
 } from '@/ipc/collectionTypes';
 import { PLAY_STATUSES, VARIANTS } from '@/ipc/playerTypes';
 import type { EntryView, LibraryView } from '@/ipc/types';
 
-import type { Filters } from './filters';
+import {
+  achievementValuesOf,
+  integrityValuesOf,
+  type Filters,
+} from './filters';
 
 export const MAX_CLAUSES = 12;
 export const MAX_VALUES = 64;
@@ -40,6 +46,8 @@ const LIST_FIELDS: readonly RuleField[] = [
   'tag',
   'variant',
   'status',
+  'achievements',
+  'integrity',
 ];
 
 export function isListField(f: RuleField): boolean {
@@ -151,6 +159,16 @@ export function ruleProblem(value: unknown): string | null {
           !(PLAY_STATUSES as readonly string[]).includes(s)
         )
           return 'status: unknown value';
+        if (
+          field === 'achievements' &&
+          !(RULE_ACHIEVEMENT_VALUES as readonly string[]).includes(s)
+        )
+          return 'achievements: unknown value';
+        if (
+          field === 'integrity' &&
+          !(RULE_INTEGRITY_VALUES as readonly string[]).includes(s)
+        )
+          return 'integrity: unknown value';
       }
     }
   }
@@ -217,7 +235,15 @@ function clauseEval(c: RuleClause, s: RuleSubject): boolean | null {
                     ? (s.variants ?? [])
                     : c.field === 'status'
                       ? [s.status ?? 'not-played']
-                      : s.languages.map(nameNorm);
+                      : c.field === 'achievements'
+                        ? (s.achievements ?? []).length > 0
+                          ? (s.achievements ?? [])
+                          : ['unchecked']
+                        : c.field === 'integrity'
+                          ? (s.integrity ?? []).length > 0
+                            ? (s.integrity ?? [])
+                            : ['unchecked']
+                          : s.languages.map(nameNorm);
     const have = raw.filter((v) => v !== '');
     const wanted: readonly string[] = 'in' in c ? c.in : [];
     positive =
@@ -239,21 +265,12 @@ export function ruleMatches(rule: CollectionRule, s: RuleSubject): RuleEval {
   return unknown ? 'unknown' : 'match';
 }
 
-/** Whether any clause reads library facts (genre, language, year,
- * players; tags, variants, player state). */
-export function ruleUsesFacts(rule: CollectionRule): boolean {
+/** Whether any clause reads the game sheet (the editor then says how
+ * many games have one). Tags, player state, achievements and integrity do
+ * not come from it. */
+export function ruleUsesSheet(rule: CollectionRule): boolean {
   return rule.all.some((c) =>
-    [
-      'genre',
-      'language',
-      'year',
-      'players',
-      'tag',
-      'variant',
-      'status',
-      'rating',
-      'played',
-    ].includes(c.field),
+    ['genre', 'language', 'year', 'players'].includes(c.field),
   );
 }
 
@@ -304,6 +321,8 @@ export function subjectOf(
       ? { last_played: facts.play.last_played }
       : {}),
     now,
+    achievements: facts?.ra ? achievementValuesOf(facts) : [],
+    integrity: facts?.integrity ? integrityValuesOf(facts) : [],
   };
 }
 
@@ -349,6 +368,10 @@ export function filtersToRule(
     all.push({ field: 'variant', in: [...VARIANTS], not: true });
   if ((f.statuses ?? []).length > 0)
     all.push({ field: 'status', in: [...f.statuses] });
+  if ((f.achievements ?? []).length > 0)
+    all.push({ field: 'achievements', in: [...f.achievements] });
+  if ((f.integrity ?? []).length > 0)
+    all.push({ field: 'integrity', in: [...f.integrity] });
   const dropped: DroppedPart[] = [];
   if (f.query.trim() !== '') dropped.push('query');
   if (f.modifiedFrom !== null || f.modifiedTo !== null) dropped.push('dates');

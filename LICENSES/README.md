@@ -10,6 +10,8 @@ build as `LICENSES/`.
   MIT notice).
 - `MIT-shadcn-ui.txt`: the shadcn/ui component code that the primitives in
   `src/components/ui/` start from.
+- `MIT-rcheevos.txt`: rcheevos, whose RetroAchievements hash rules Coverly
+  ports to Rust (`identify/rahash.rs`).
 - `Apache-2.0.txt`: pdf.js (`pdfjs-dist`), the PDF viewer.
 - `BSD-3-Clause-Adobe-CMaps.txt`: the Adobe CMaps bundled with pdf.js.
 - `BSD-3-Clause-PDFium-Foxit.txt`: the Foxit standard fonts bundled with

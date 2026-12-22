@@ -65,6 +65,7 @@ fn cand<'a>(member: usize, unit: &'a Unit) -> Candidate<'a> {
         headered_functional: None,
         console_version: None,
         region: None,
+        ra_compatible: None,
     }
 }
 

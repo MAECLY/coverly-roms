@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LibraryCheckEvents } from './components/library/LibraryCheckEvents';
 import { PlayerHost } from './components/media/PlayerHost';
 import { Toaster } from './components/ui/toaster';
 import { I18nProvider } from './i18n/I18nProvider';
@@ -37,6 +38,8 @@ export function Root() {
       {/* Transient confirmations of any screen (Organizar's «nothing
           was moved»). */}
       <Toaster />
+      {/* The library check goes on, and says how it ended, on any screen. */}
+      <LibraryCheckEvents />
       {/* The extras mini player's one <audio>, outside the game panel
           that unmounts, so music goes on across games (D19). */}
       <PlayerHost />

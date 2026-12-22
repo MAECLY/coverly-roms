@@ -249,6 +249,17 @@ impl AppState {
     /// keys. The verdict and any quota become the card's health.
     pub fn test_integration(&self, id: &str) -> Result<TestResult, IpcError> {
         let entry = working(id)?;
+        if entry.test == Some(coverly_core::integrations::TestKind::Retroachievements) {
+            // The profile of the stored ULID (tanda D §7.1).
+            let started = self.key_generation();
+            let verdict = self.check_ra()?;
+            self.record_check(id, started, verdict, None);
+            log::info!("{}", checked_line(id, verdict));
+            return Ok(TestResult {
+                verdict,
+                quota: None,
+            });
+        }
         let source = match (entry.test, &entry.source) {
             (Some(_), Some(source)) => source.as_str(),
             // A sheet source, not an art one: tested by its own id.
@@ -319,6 +330,9 @@ impl AppState {
         self.integration_book().forget(id);
         for f in &entry.fields {
             self.forget_igdb_answers_of(f.key);
+        }
+        if id == "retroachievements" {
+            self.forget_ra_data();
         }
         if let Some(e) = first_error {
             return Err(e.into());
@@ -486,7 +500,8 @@ mod tests {
                 "screenscraper",
                 "switch-catalog",
                 "updates",
-                "igdb"
+                "igdb",
+                "retroachievements"
             ]
         );
         assert_eq!(card(&view, "switch-catalog").state, State::Off);
@@ -597,7 +612,7 @@ mod tests {
         );
         let view = st.forget_integration("screenscraper").unwrap();
         assert!(card(&view, "screenscraper").fields.iter().all(|f| !f.set));
-        for id in ["retroachievements", "nope", "switch-catalog", "updates"] {
+        for id in ["rawg", "nope", "switch-catalog", "updates"] {
             assert!(
                 matches!(st.forget_integration(id), Err(IpcError::BadRequest(_))),
                 "{id}"
@@ -644,7 +659,13 @@ mod tests {
         assert_eq!(sgdb.state, State::Error);
         assert_eq!(sgdb.reason, Some(Reason::Check(KeyCheck::Invalid)));
 
-        for id in ["nope", "retroachievements", "switch-catalog", "updates"] {
+        // RetroAchievements answers from its profile; without an account
+        // nothing is asked (tanda D §7.1).
+        assert_eq!(
+            st.test_integration("retroachievements").unwrap().verdict,
+            KeyCheck::Missing
+        );
+        for id in ["nope", "switch-catalog", "updates"] {
             assert!(
                 matches!(st.test_integration(id), Err(IpcError::BadRequest(_))),
                 "{id}"

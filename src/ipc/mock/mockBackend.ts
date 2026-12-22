@@ -6,6 +6,7 @@ import type { Backend } from '../backend';
 import { dropIsNotALibrary } from '../dropTarget';
 import { BackendError } from '../errors';
 import { createMockCollections } from './mockCollections';
+import { createMockLibraryD } from './mockLibraryD';
 import { createMockPlayer } from './mockPlayer';
 import { MOCK_DOWNLOADS } from './mockOrganize';
 import type {
@@ -949,6 +950,22 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const player = createMockPlayer({
     view: () => (current?.library ? current : null),
   });
+  const libraryD = createMockLibraryD({
+    view: () => (current?.library ? current : null),
+    async account() {
+      const s = await settings.credentialStatus();
+      return (
+        s.set['retroachievements-user'] && s.set['retroachievements-api-key']
+      );
+    },
+    async achievementSettings() {
+      const a = (await settings.getSettings()).settings.sources.achievements;
+      return { enabled: a.retroachievements, showBadges: a.show_badges };
+    },
+    setCredential: (key, value) => settings.setCredential(key, value),
+    recordConnected: () => settings.testIntegration('retroachievements'),
+    home: () => libraryDb.libraryHome(),
+  });
 
   /** Like Rust's `resolve_drop` (library A.2 D52): a dropped-files import
    * reads the first folder of the drop and counts the rest. Names that
@@ -1464,12 +1481,26 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     previewPlayImport: player.previewPlayImport,
     applyPlayImport: player.applyPlayImport,
     undoPlayImport: player.undoPlayImport,
+    raConnect: libraryD.raConnect,
+    gameAchievements: libraryD.gameAchievements,
+    refreshAchievements: libraryD.refreshAchievements,
+    achievementBadge: libraryD.achievementBadge,
+    onAchievementsChanged: libraryD.onAchievementsChanged,
+    startLibraryCheck: libraryD.startLibraryCheck,
+    cancelLibraryCheck: libraryD.cancelLibraryCheck,
+    onLibraryCheck: libraryD.onLibraryCheck,
+    gameIntegrity: libraryD.gameIntegrity,
+    libraryExportSize: libraryD.libraryExportSize,
+    exportLibrary: libraryD.exportLibrary,
+    inspectLibraryImport: libraryD.inspectLibraryImport,
+    applyLibraryImport: libraryD.applyLibraryImport,
+    undoLibraryImport: libraryD.undoLibraryImport,
     async libraryGameFacts() {
       const base = await collections.libraryGameFacts();
-      const extra = player.facts();
       const out = { ...base };
-      for (const [g, f] of Object.entries(extra))
-        out[g] = { ...(out[g] ?? {}), ...f };
+      for (const extra of [player.facts(), libraryD.facts()])
+        for (const [g, f] of Object.entries(extra))
+          out[g] = { ...(out[g] ?? {}), ...f };
       return out;
     },
     pickFile: (extensions) =>

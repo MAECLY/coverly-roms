@@ -519,7 +519,7 @@ impl AppState {
 
     /// Every location's paths, now and last seen: an export never writes
     /// into one.
-    fn location_paths(&self, db: &LibraryDb) -> Result<Vec<PathBuf>, IpcError> {
+    pub(crate) fn location_paths(&self, db: &LibraryDb) -> Result<Vec<PathBuf>, IpcError> {
         let mut out = Vec::new();
         for r in db.roots(&*self.resolver())? {
             if let Some(p) = r.path {

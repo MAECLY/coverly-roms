@@ -1,5 +1,9 @@
 import { create } from 'zustand';
 
+import type {
+  RuleAchievementValue,
+  RuleIntegrityValue,
+} from '@/ipc/collectionTypes';
 import type { PlayStatus, VariantKey } from '@/ipc/playerTypes';
 import type { Region } from '@/ipc/types';
 import {
@@ -30,6 +34,9 @@ interface FilterState {
   toggleVariant(v: VariantKey): void;
   setHideVariants(on: boolean): void;
   toggleStatus(s: PlayStatus): void;
+  /** Tanda D: an achievement or integrity value in or out of its facet. */
+  toggleAchievement(v: RuleAchievementValue): void;
+  toggleIntegrity(v: RuleIntegrityValue): void;
   setDates(from: number | null, to: number | null): void;
   setSizes(min: number | null, max: number | null): void;
   /** Presses or releases a «Mostrar juegos que» chip (D14). Kept in
@@ -86,6 +93,20 @@ export const useFilterStore = create<FilterState>()((set) => {
         filters: {
           ...s.filters,
           statuses: toggle(s.filters.statuses ?? [], st),
+        },
+      })),
+    toggleAchievement: (v) =>
+      set((s) => ({
+        filters: {
+          ...s.filters,
+          achievements: toggle(s.filters.achievements ?? [], v),
+        },
+      })),
+    toggleIntegrity: (v) =>
+      set((s) => ({
+        filters: {
+          ...s.filters,
+          integrity: toggle(s.filters.integrity ?? [], v),
         },
       })),
     setDates: (modifiedFrom, modifiedTo) => patch({ modifiedFrom, modifiedTo }),

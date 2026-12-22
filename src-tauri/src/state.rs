@@ -180,6 +180,15 @@ pub struct AppState {
     import_previews: Mutex<crate::library::collections::ImportPreviews>,
     /// Play-import previews, kept ten minutes (tanda C C11).
     play_previews: Mutex<crate::library::player::PlayPreviews>,
+    /// RetroAchievements: its API base (tests point it elsewhere), the
+    /// one-request-a-second limiter, the account read once per key
+    /// generation, and the background post-scan pass (tanda D).
+    pub(crate) ra: crate::library::achievements::RaRuntime,
+    /// The running library check (tanda D §7.1): one at a time.
+    pub(crate) checks: Arc<crate::library::integrity::CheckManager>,
+    /// Library import previews by token, kept ten minutes, and the last
+    /// import of this session (tanda D T22, T23).
+    pub(crate) library_imports: Mutex<crate::library::export::LibraryImports>,
 }
 
 /// A snapshot of the stored keys, dropped when a credential is saved or
@@ -489,6 +498,9 @@ impl AppState {
             resolver: Arc::new(coverly_core::volumes::OsVolumeResolver),
             import_previews: Mutex::new(Default::default()),
             play_previews: Mutex::new(Default::default()),
+            ra: Default::default(),
+            checks: Default::default(),
+            library_imports: Mutex::new(Default::default()),
             base,
         }
     }
@@ -2482,6 +2494,12 @@ impl AppState {
         self.forget_keys();
         self.forget_health_of(key);
         self.forget_igdb_answers_of(key);
+        if matches!(
+            key,
+            CredentialKey::RetroachievementsUser | CredentialKey::RetroachievementsApiKey
+        ) {
+            self.forget_ra_data();
+        }
         cleared?;
         log::info!("credential cleared: {}", key.account());
         Ok(self.credential_status())

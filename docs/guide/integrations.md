@@ -11,6 +11,7 @@ the optional ones, and turn the online services on or off:
 | --------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | SteamGridDB           | Community covers in Fill, and the votes behind Popularity | Your own API key, from [SteamGridDB's API page](https://www.steamgriddb.com/profile/preferences/api)    |
 | ScreenScraper         | Identifying files by hash when organising                 | A free account, from [ScreenScraper's sign-up page](https://www.screenscraper.fr/membreinscription.php) |
+| RetroAchievements     | Each game's achievements and the ones you have earned     | Your user name and web API key, from [your settings page](https://retroachievements.org/settings)       |
 | Switch name catalogue | Switch game names, publisher and date from the title ID   | Nothing; it stays off until you turn it on                                                              |
 | Coverly updates       | Checks GitHub for a new version of Coverly ROMs           | Nothing; turn it off in Settings → General                                                              |
 
@@ -30,7 +31,8 @@ used.
 **What is sent.** Each card says it. SteamGridDB gets the name of the game
 being looked up and your key; ScreenScraper gets the file name, its size, its
 hashes and the system, with your account, over HTTPS (never the full path or
-the file contents); the Switch catalogue and the update check download public
+the file contents); RetroAchievements gets each game's
+hash, your user id and your key (never your files, tags or notes); the Switch catalogue and the update check download public
 files and send nothing from your library, except the eShop icons (requested one
 game at a time) and the online fallback (the missing title ID) when you turn
 them on.
@@ -50,6 +52,8 @@ coverly integrations set steamgriddb               # asks for the key, without s
 coverly integrations set steamgriddb --from-env COVERLY_SGDB_KEY  # or reads it from a variable
 coverly integrations set screenscraper --field user
 coverly integrations set screenscraper --field password
+coverly integrations set retroachievements-api-key  # the web API key first
+coverly integrations set retroachievements-user     # then your user name
 coverly integrations test steamgriddb              # one request with the saved key
 coverly integrations forget steamgriddb            # asks first; --yes without a terminal
 ```
@@ -70,7 +74,8 @@ with `--from-env`. The flags and exit codes are under
 - **Images are re-encoded** before they are written, so they carry no metadata.
 - **Your keys stay in the OS keychain.** The SteamGridDB key is sent only to
   SteamGridDB, as an `Authorization: Bearer` header, and the ScreenScraper
-  account only to ScreenScraper. Nothing shows a saved key again, and logs
+  account only to ScreenScraper, and the RetroAchievements key only to
+  RetroAchievements. Nothing shows a saved key again, and logs
   only say whether one is set. Settings, their export and their import never
   carry a key or a password, and `coverly integrations` never prints one.
   Opening Settings sends nothing; "Test connection" makes one request when you

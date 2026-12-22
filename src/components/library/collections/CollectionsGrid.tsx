@@ -2,6 +2,7 @@ import {
   Clock,
   MoreHorizontal,
   Plus,
+  ShieldCheck,
   Sparkles,
   Tags,
   Upload,
@@ -25,6 +26,7 @@ import {
   type Membership,
 } from '@/stores/collectionsStore';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
+import { useCheckStore } from '@/stores/checkStore';
 import { usePlayImportStore } from '@/stores/playImportStore';
 import { useTagsStore } from '@/stores/tagsStore';
 import { useViewStore } from '@/stores/viewStore';
@@ -116,6 +118,12 @@ export function CollectionsGrid({
               >
                 <Clock aria-hidden />
                 {t('playImport.open')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => useCheckStore.getState().open()}
+              >
+                <ShieldCheck aria-hidden />
+                {t('check.menu')}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => useTagsStore.getState().openManager()}

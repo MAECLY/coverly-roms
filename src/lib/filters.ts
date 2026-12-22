@@ -1,4 +1,8 @@
-import type { GameFactsView } from '@/ipc/collectionTypes';
+import type {
+  GameFactsView,
+  RuleAchievementValue,
+  RuleIntegrityValue,
+} from '@/ipc/collectionTypes';
 import type { PlayStatus, VariantKey } from '@/ipc/playerTypes';
 import type { EntryView, Region } from '@/ipc/types';
 
@@ -69,6 +73,10 @@ export interface Filters {
   hideVariants: boolean;
   /** Player statuses; empty = any. */
   statuses: readonly PlayStatus[];
+  /** Tanda D: achievement values (the rule's); empty = any. */
+  achievements: readonly RuleAchievementValue[];
+  /** Tanda D: integrity values (the rule's); empty = any. */
+  integrity: readonly RuleIntegrityValue[];
 }
 
 /** An entry's library facts (tanda C filters), absent in folder mode. */
@@ -97,6 +105,8 @@ export const EMPTY_FILTERS: Filters = {
   variants: [],
   hideVariants: false,
   statuses: [],
+  achievements: [],
+  integrity: [],
 };
 
 export type FacetField =
@@ -107,7 +117,43 @@ export type FacetField =
   | 'locations'
   | 'tags'
   | 'variants'
-  | 'statuses';
+  | 'statuses'
+  | 'achievements'
+  | 'integrity';
+
+/** The achievement values that hold for a game (a game never resolved is
+ * `unchecked`), like the rule's (tanda D T10). */
+export function achievementValuesOf(
+  facts: GameFactsView | undefined,
+): RuleAchievementValue[] {
+  const ra = facts?.ra;
+  if (!ra) return ['unchecked'];
+  const out: RuleAchievementValue[] =
+    ra.state === 'has-achievements'
+      ? ['has']
+      : ra.state === 'unsupported-version'
+        ? ['unsupported-version']
+        : ra.state === 'not-hashed'
+          ? ['unchecked']
+          : ['none'];
+  if (ra.pending) out.push('pending');
+  if (ra.complete) out.push('complete');
+  return out;
+}
+
+/** The integrity values that hold for a game (never checked or stale is
+ * `unchecked`; file marks add `missing` and `changed`). */
+export function integrityValuesOf(
+  facts: GameFactsView | undefined,
+): RuleIntegrityValue[] {
+  const i = facts?.integrity;
+  if (!i) return ['unchecked'];
+  const out: RuleIntegrityValue[] =
+    i.status && !i.stale ? [i.status] : ['unchecked'];
+  if (i.missing > 0) out.push('missing');
+  if (i.changed > 0) out.push('changed');
+  return out;
+}
 
 /** Any media the layout supports is missing (unsupported never counts). */
 export function isMissingAny(e: EntryView): boolean {
@@ -192,6 +238,20 @@ export function matches(
       skip !== 'statuses' &&
       statuses.length > 0 &&
       !statuses.includes(facts?.play?.status ?? 'not-played')
+    )
+      return false;
+    const ach = f.achievements ?? [];
+    if (
+      skip !== 'achievements' &&
+      ach.length > 0 &&
+      !achievementValuesOf(facts).some((v) => ach.includes(v))
+    )
+      return false;
+    const integ = f.integrity ?? [];
+    if (
+      skip !== 'integrity' &&
+      integ.length > 0 &&
+      !integrityValuesOf(facts).some((v) => integ.includes(v))
     )
       return false;
   }
@@ -284,6 +344,9 @@ export interface Facets {
   /** Games without any variant label («Ocultar variantes»). */
   plain: number;
   statuses: Map<PlayStatus, number>;
+  /** Tanda D: games per achievement and integrity value. */
+  achievements: Map<RuleAchievementValue, number>;
+  integrity: Map<RuleIntegrityValue, number>;
 }
 
 function bump<K>(map: Map<K, number>, key: K): void {
@@ -301,6 +364,8 @@ export function computeFacets(
   const tags = new Map<string, number>();
   const variants = new Map<VariantKey, number>();
   const statuses = new Map<PlayStatus, number>();
+  const achievements = new Map<RuleAchievementValue, number>();
+  const integrity = new Map<RuleIntegrityValue, number>();
   let plain = 0;
   const art = Object.fromEntries(ART_FILTERS.map((a) => [a, 0])) as Record<
     ArtFilter,
@@ -332,6 +397,10 @@ export function computeFacets(
       }
       if (matches(e, key, f, tokens, 'statuses', factsOf))
         bump(statuses, facts?.play?.status ?? 'not-played');
+      if (matches(e, key, f, tokens, 'achievements', factsOf))
+        for (const v of achievementValuesOf(facts)) bump(achievements, v);
+      if (matches(e, key, f, tokens, 'integrity', factsOf))
+        for (const v of integrityValuesOf(facts)) bump(integrity, v);
     }
   }
   return {
@@ -344,6 +413,8 @@ export function computeFacets(
     variants,
     plain,
     statuses,
+    achievements,
+    integrity,
   };
 }
 
@@ -359,6 +430,8 @@ export function activeFilterCount(f: Filters): number {
     (f.tags?.length ?? 0) > 0,
     (f.variants?.length ?? 0) > 0 || f.hideVariants === true,
     (f.statuses?.length ?? 0) > 0,
+    (f.achievements?.length ?? 0) > 0,
+    (f.integrity?.length ?? 0) > 0,
     f.modifiedFrom !== null || f.modifiedTo !== null,
     f.sizeMin !== null || f.sizeMax !== null,
   ].filter(Boolean).length;

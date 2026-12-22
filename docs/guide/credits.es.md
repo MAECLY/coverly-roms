@@ -22,6 +22,7 @@ Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada
 
   > Datos de juegos de IGDB.com (https://www.igdb.com/).
 
+- [RetroAchievements](https://retroachievements.org/). Logros de cada juego con tu propia cuenta. Licencia: Términos de RetroAchievements; los datos de logros se pueden citar.
 - Arte dentro de los juegos. Iconos y arte que traen los propios archivos de juego (SMDH, NACP, ICON0…), leídos en local. Licencia: © los titulares de cada juego.
 - Iconos de la Nintendo eShop. Iconos de los juegos de Switch, solo si los activas; se guardan en tu caché local y nunca se redistribuyen. Licencia: © Nintendo.
 
@@ -100,6 +101,7 @@ Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada
 - [ureq](https://github.com/algesten/ureq). Las peticiones de red. Licencia: MIT OR Apache-2.0.
 - [rustls](https://github.com/rustls/rustls). Las conexiones HTTPS. Licencia: Apache-2.0 OR ISC OR MIT.
 - [serde](https://serde.rs/). Leer y escribir ajustes y datos. Licencia: MIT OR Apache-2.0.
+- [rcheevos](https://github.com/RetroAchievements/rcheevos). Cálculo del hash de RetroAchievements (portado a Rust). Licencia: [MIT](https://spdx.org/licenses/MIT.html).
 - [zip](https://github.com/zip-rs/zip2). Leer y extraer archivos zip. Licencia: [MIT](https://spdx.org/licenses/MIT.html).
 - [sevenz-rust2](https://github.com/hasenbanck/sevenz-rust2). Leer y extraer archivos 7z. Licencia: [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html).
 - [image](https://github.com/image-rs/image). Decodificar y redimensionar las imágenes. Licencia: MIT OR Apache-2.0.

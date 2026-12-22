@@ -63,6 +63,8 @@ export const COLUMN_DEFS: Readonly<Record<DetailsColumnId, Def>> =
     cover: def('cover', 88, 48),
     title: def('title', 88, 48),
     screenshot: def('screenshot', 88, 48),
+    achievements: def('achievements', 152, 72),
+    integrity: def('integrity', 128, 72),
   });
 
 /** Rows per density; compact still meets the 24px target size (WCAG 2.5.8). */

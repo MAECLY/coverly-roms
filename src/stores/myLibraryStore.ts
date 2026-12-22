@@ -8,6 +8,7 @@ import { create } from 'zustand';
 
 import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
+import type { ImportAppliedView } from '@/ipc/libraryDTypes';
 import type { LibraryHome, PathCheck, StructureUndo } from '@/ipc/types';
 
 import { useLibraryStore } from './libraryStore';
@@ -48,10 +49,23 @@ interface MyLibraryState {
   /** Opens a root in the library screen. */
   openRoot(id: string): Promise<void>;
   restore(name: string): Promise<boolean>;
+  /** Applies the library import previewed as `token` (tanda D §8.6) and
+   * loads the new home; throws its refusal. An open library is closed: its
+   * view was of the database just set aside. */
+  applyImport(token: string): Promise<ImportAppliedView>;
+  /** «Deshacer» of this session's last import; throws its refusal. */
+  undoImport(): Promise<void>;
   clearError(): void;
 }
 
 let seq = 0;
+
+/** The library changed under its open view: back to Inicio. A plain folder
+ * stays open. */
+function closeLibraryView(): void {
+  const open = useLibraryStore.getState();
+  if (open.view?.library) open.close();
+}
 
 const initial = {
   home: null as LibraryHome | null,
@@ -150,6 +164,19 @@ export const useMyLibraryStore = create<MyLibraryState>()((set, get) => {
       const ok = await change((b) => b.restoreLibraryBackup(name));
       if (ok) void get().load();
       return ok;
+    },
+    async applyImport(token) {
+      const done = await (await getBackend()).applyLibraryImport(token);
+      closeLibraryView();
+      await get().load();
+      return done;
+    },
+    async undoImport() {
+      const home = await (await getBackend()).undoLibraryImport();
+      closeLibraryView();
+      seq += 1;
+      set({ home, status: 'ready', error: null });
+      void get().load();
     },
     clearError: () => set({ error: null }),
   };

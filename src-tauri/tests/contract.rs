@@ -4017,3 +4017,258 @@ fn rust_reads_the_shared_player_requests() {
     assert!(apply["token"].is_string() && apply["exclude"].is_array());
     assert!(apply["include"].is_array());
 }
+
+#[test]
+fn rust_reads_the_shared_library_d_requests() {
+    use coverly_roms_lib::library::integrity::ScopeArg;
+    let req: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
+    let start = &req["library_check_start"];
+    for scope in start["scopes"].as_array().unwrap() {
+        serde_json::from_value::<ScopeArg>(scope.clone()).expect("a scope Rust reads");
+    }
+    for k in ["integrity", "ra", "download_dats"] {
+        assert!(start[k].is_boolean(), "{k}");
+    }
+}
+
+/// RetroAchievements, the library check and the library copy (tanda D
+/// spec §7.1, §7.2).
+fn library_d_samples() -> Value {
+    use coverly_roms_lib::library::achievements::{
+        AchievementView, AchievementsView, LastUnlockView, RaConnected,
+    };
+    let full = AchievementsView {
+        account: true,
+        enabled: true,
+        state: "has-achievements".into(),
+        ra_game_id: Some(1446),
+        ra_title: Some("Super Mario Bros.".into()),
+        source: Some("hash"),
+        total: Some(32),
+        points_total: Some(340),
+        earned: Some(12),
+        earned_hardcore: Some(8),
+        points_earned: Some(150),
+        points_earned_hardcore: Some(90),
+        last_unlock: Some(LastUnlockView {
+            title: "First Steps".into(),
+            badge_url: Some("https://media.retroachievements.org/Badge/12345.png".into()),
+            at: 1_766_000_000,
+        }),
+        compatible: None,
+        achievements: Some(vec![
+            AchievementView {
+                id: 1,
+                title: "First Steps".into(),
+                description: "Clear 1-1".into(),
+                points: 5,
+                badge_url: Some("https://media.retroachievements.org/Badge/12345.png".into()),
+                earned_at: Some(1_766_000_000),
+                earned_hardcore_at: None,
+            },
+            AchievementView {
+                id: 2,
+                title: "Warp Zone".into(),
+                description: "Find a warp zone".into(),
+                points: 10,
+                badge_url: None,
+                earned_at: None,
+                earned_hardcore_at: None,
+            },
+        ]),
+        resolved_at: Some(1_765_990_000),
+        progress_at: Some(1_766_000_100),
+        hashed: true,
+        offline: false,
+    };
+    let version = AchievementsView {
+        account: true,
+        enabled: true,
+        state: "unsupported-version".into(),
+        ra_game_id: Some(1446),
+        ra_title: Some("Super Mario Bros.".into()),
+        source: Some("hash"),
+        total: Some(32),
+        points_total: Some(340),
+        compatible: Some(vec!["Super Mario Bros. (World)".into()]),
+        resolved_at: Some(1_765_990_000),
+        offline: true,
+        ..AchievementsView::default()
+    };
+    let none = AchievementsView {
+        state: "not-hashed".into(),
+        ..AchievementsView::default()
+    };
+    use coverly_core::library::check::{CheckPhase, CheckSummary};
+    use coverly_roms_lib::library::integrity::{
+        CheckDoneEvent, CheckProgressEvent, CheckStarted, IntegrityFileView, IntegrityView,
+    };
+    let bad = IntegrityView {
+        status: Some("bad"),
+        reason: Some("dat-mismatch"),
+        dat: Some("dat/Nintendo - Super Nintendo Entertainment System.dat".into()),
+        dat_game: Some("Chrono Test (USA)".into()),
+        checked_at: Some(1_766_000_000),
+        stale: false,
+        files: vec![IntegrityFileView {
+            rel_path: "SFC/Chrono Test (USA).sfc".into(),
+            state: "mismatch",
+            crc32: Some("1a2b3c4d".into()),
+            expected_crc32: Some("deadbeef".into()),
+        }],
+    };
+    let stale = IntegrityView {
+        status: Some("good"),
+        reason: Some("dat-match"),
+        dat: Some("dat/Nintendo - Super Nintendo Entertainment System.dat".into()),
+        dat_game: Some("Chrono Test (USA)".into()),
+        checked_at: Some(1_766_000_000),
+        stale: true,
+        files: vec![
+            IntegrityFileView {
+                rel_path: "PS1/Disc (USA).cue".into(),
+                state: "ok",
+                crc32: None,
+                expected_crc32: None,
+            },
+            IntegrityFileView {
+                rel_path: "PS1/Disc (USA).bin".into(),
+                state: "changed",
+                crc32: None,
+                expected_crc32: None,
+            },
+        ],
+    };
+    let unchecked = IntegrityView {
+        files: vec![IntegrityFileView {
+            rel_path: "GBA/Zelda.gba".into(),
+            state: "unknown",
+            crc32: None,
+            expected_crc32: None,
+        }],
+        ..IntegrityView::default()
+    };
+    use coverly_roms_lib::library::export::{
+        ImportAppliedView, ImportCountsView, ImportLocationView, LibraryExportView,
+        LibraryImportPreviewView,
+    };
+    let preview = LibraryImportPreviewView {
+        token: "0123456789abcdef0123456789abcdef".into(),
+        library_name: "Mi biblioteca".into(),
+        created_at: 1_766_000_000,
+        app_version: "0.9.0".into(),
+        counts: ImportCountsView {
+            games: 812,
+            locations: 3,
+            collections: 5,
+            tags: 4,
+            art: 640,
+        },
+        locations: vec![
+            ImportLocationView {
+                id: "r-1".into(),
+                label: "TinyExt".into(),
+                games: 700,
+                state: "connected",
+                path: None,
+            },
+            ImportLocationView {
+                id: "r-2".into(),
+                label: "SD".into(),
+                games: 100,
+                state: "found",
+                path: Some("/Volumes/SD/Roms".into()),
+            },
+            ImportLocationView {
+                id: "r-3".into(),
+                label: "System".into(),
+                games: 12,
+                state: "offline",
+                path: None,
+            },
+        ],
+        art_bad: 1,
+    };
+    json!({
+        "library_export": LibraryExportView {
+            path: "/Users/me/Desktop/Mi biblioteca.coverly-library".into(),
+            bytes: 48_000_000,
+            games: 812,
+            art: 640,
+        },
+        "library_import_preview": preview,
+        "library_import_applied": ImportAppliedView {
+            rebound: 1,
+            offline: 1,
+            art_copied: 639,
+            art_skipped: 1,
+            aside: Some(
+                "/Users/me/Library/Application Support/coverly/library/library.sqlite3.replaced-1766000100"
+                    .into(),
+            ),
+        },
+        "integrity_view_bad": bad,
+        "integrity_view_stale": stale,
+        "integrity_view_unchecked": unchecked,
+        "check_started": CheckStarted { task: 3 },
+        "check_progress": CheckProgressEvent {
+            task: 3,
+            done: 41,
+            total: 812,
+            current: Some("SFC/Chrono Test (USA).sfc".into()),
+            phase: CheckPhase::Files,
+        },
+        "check_done": CheckDoneEvent {
+            task: 3,
+            summary: CheckSummary {
+                checked: 800,
+                good: 700,
+                bad: 4,
+                unknown: 96,
+                offline_skipped: 12,
+                ra_hashed: 0,
+                cancelled: false,
+            },
+            ra_error: Some("offline"),
+        },
+        "achievements_view": full,
+        "achievements_view_version": version,
+        "achievements_view_none": none,
+        "ra_connected": RaConnected { name: "MaxMilyin".into() },
+        "library_d_errors": [
+            IpcError::BadKey,
+            IpcError::Offline,
+            IpcError::RateLimited,
+            IpcError::NoRaAccount,
+            IpcError::Busy,
+            IpcError::LibraryNotEmpty,
+            IpcError::ExportTooLarge("too many images".into()),
+            IpcError::FileUnreadable("SFC/Chrono Test (USA).sfc".into()),
+        ],
+    })
+}
+
+#[test]
+fn library_d_views_match_the_shared_sample() {
+    let expected: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
+    for (key, value) in library_d_samples().as_object().unwrap() {
+        assert_eq!(
+            value,
+            &expected[key.as_str()],
+            "sample `{key}`:\n{}",
+            serde_json::to_string_pretty(value).unwrap()
+        );
+    }
+}
+
+/// Prints the tanda D samples (run with `--ignored --nocapture`).
+#[test]
+#[ignore]
+fn print_library_d_samples() {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&library_d_samples()).unwrap()
+    );
+}

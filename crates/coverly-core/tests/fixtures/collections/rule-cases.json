@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared conformance fixture for smart collection rules (tanda 3.3 spec K4). Read by crates/coverly-core/tests/collections_rule.rs and src/lib/collectionRule.test.ts. art null = unknown (an offline location seen from the CLI). Tanda C adds tag, variant, status, rating and played (subject fields tags, variants, status, rating, last_played, now).",
+  "_comment": "Shared conformance fixture for smart collection rules (tanda 3.3 spec K4). Read by crates/coverly-core/tests/collections_rule.rs and src/lib/collectionRule.test.ts. art null = unknown (an offline location seen from the CLI). Tanda C adds tag, variant, status, rating and played (subject fields tags, variants, status, rating, last_played, now). Tanda D adds achievements and integrity (subject fields achievements, integrity: the values that hold; empty = unchecked).",
   "subjects": {
     "ct": {
       "system_id": "snes",
@@ -21,7 +21,9 @@
       "variants": [],
       "status": "completed",
       "rating": 5,
-      "last_played": 1796827200
+      "last_played": 1796827200,
+      "achievements": ["has", "complete"],
+      "integrity": ["good"]
     },
     "smw": {
       "system_id": "snes",
@@ -43,7 +45,9 @@
       "variants": ["hack"],
       "status": "played",
       "rating": 3,
-      "last_played": 1793544000
+      "last_played": 1793544000,
+      "achievements": ["has", "pending"],
+      "integrity": ["bad", "changed"]
     },
     "ff6j": {
       "system_id": "snes",
@@ -62,7 +66,9 @@
       "favorite": false,
       "now": 1797000000,
       "tags": [],
-      "variants": ["translation"]
+      "variants": ["translation"],
+      "achievements": ["none"],
+      "integrity": ["unchecked", "missing"]
     },
     "mzm": {
       "system_id": "gba",
@@ -81,7 +87,9 @@
       "favorite": true,
       "now": 1797000000,
       "variants": [],
-      "status": "not-played"
+      "status": "not-played",
+      "achievements": ["unsupported-version"],
+      "integrity": ["unknown"]
     },
     "pkmn": {
       "system_id": "gba",
@@ -759,6 +767,133 @@
       },
       "match": ["ct"],
       "unknown": []
+    },
+    {
+      "name": "ach-pending",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "achievements",
+            "in": ["pending"]
+          }
+        ]
+      },
+      "match": ["smw"],
+      "unknown": []
+    },
+    {
+      "name": "ach-complete",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "achievements",
+            "in": ["complete"]
+          }
+        ]
+      },
+      "match": ["ct"],
+      "unknown": []
+    },
+    {
+      "name": "ach-has",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "achievements",
+            "in": ["has"]
+          }
+        ]
+      },
+      "match": ["ct", "smw"],
+      "unknown": []
+    },
+    {
+      "name": "ach-unchecked-no-facts",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "achievements",
+            "in": ["unchecked"]
+          }
+        ]
+      },
+      "match": ["bare", "ctr", "ff7", "pkmn"],
+      "unknown": []
+    },
+    {
+      "name": "ach-not-pending",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "achievements",
+            "in": ["pending"],
+            "not": true
+          }
+        ]
+      },
+      "match": ["bare", "ct", "ctr", "ff6j", "ff7", "mzm", "pkmn"],
+      "unknown": []
+    },
+    {
+      "name": "ach-unsupported-version",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "achievements",
+            "in": ["unsupported-version", "none"]
+          }
+        ]
+      },
+      "match": ["ff6j", "mzm"],
+      "unknown": []
+    },
+    {
+      "name": "int-bad",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "integrity",
+            "in": ["bad"]
+          }
+        ]
+      },
+      "match": ["smw"],
+      "unknown": []
+    },
+    {
+      "name": "int-stale-is-unchecked",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "integrity",
+            "in": ["unchecked"]
+          }
+        ]
+      },
+      "match": ["bare", "ctr", "ff6j", "ff7", "pkmn"],
+      "unknown": []
+    },
+    {
+      "name": "int-missing-and-changed",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "integrity",
+            "in": ["missing", "changed"]
+          }
+        ]
+      },
+      "match": ["ff6j", "smw"],
+      "unknown": []
     }
   ],
   "invalid": [
@@ -1150,6 +1285,32 @@
           {
             "field": "tag",
             "in": []
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "unknown-value-is-bad-rule",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "achievements",
+            "in": ["lots"]
+          }
+        ]
+      },
+      "error": "bad-rule"
+    },
+    {
+      "name": "integrity-unknown-value",
+      "rule": {
+        "v": 1,
+        "all": [
+          {
+            "field": "integrity",
+            "in": ["perfect"]
           }
         ]
       },
