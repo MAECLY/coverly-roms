@@ -559,6 +559,8 @@ fn reclaim_sends_old_updates_to_the_trash_and_undo_brings_them_back() {
     // What the user set aside is not a missing file.
     let a = f.id(&st, "A");
     assert!(st.location_problems(&a).unwrap().is_empty());
+    let history = st.job_history().unwrap();
+    assert_eq!((history[0].reclaimed, &history[0].moved), (Some(1), &None));
 
     st.organize_undo(&end.job.unwrap(), false).unwrap();
     assert!(old.is_file());

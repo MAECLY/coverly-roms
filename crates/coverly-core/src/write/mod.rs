@@ -1849,6 +1849,27 @@ pub fn job_targets(data_dir: &Path, job: &str) -> Result<Vec<PathBuf>, WriteErro
         .collect())
 }
 
+/// How many items job `job` moved or sent to the Trash, undone or not.
+pub fn job_items_moved(data_dir: &Path, job: &str) -> Result<usize, WriteError> {
+    let journal = journals(data_dir)?
+        .into_iter()
+        .find(|j| j.job == job)
+        .ok_or(WriteError::NothingToUndo)?;
+    let (_, entries, _) = parse(&journal.path)?;
+    let items: std::collections::HashSet<usize> = entries
+        .into_iter()
+        .filter_map(|line| match line {
+            Line::Entry {
+                op: Op::Moved { .. } | Op::DirMoved { .. } | Op::ArchiveTrashed { .. },
+                item,
+                ..
+            } => item,
+            _ => None,
+        })
+        .collect();
+    Ok(items.len())
+}
+
 /// `from` made absolute against the source root (journals written by
 /// hand or by a later format may keep it relative).
 fn absolute_from(source_root: &Path, from: PathBuf) -> PathBuf {

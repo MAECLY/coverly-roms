@@ -132,6 +132,8 @@ interface Journal {
   before: Game[];
   complete: boolean;
   undone: boolean;
+  /** Suggestions set aside (`reclaim`). */
+  setAside: number;
   pausedOnce: boolean;
   location: string;
 }
@@ -610,6 +612,7 @@ export function createMockStorage(host: MockStorageHost): MockStorageApi {
       before: [],
       complete: false,
       undone: false,
+      setAside: 0,
       pausedOnce: false,
       ...j,
     };
@@ -685,6 +688,7 @@ export function createMockStorage(host: MockStorageHost): MockStorageApi {
             games: j.done.length,
           },
         }),
+        ...(j.kind === 'reclaim' && { reclaimed: j.setAside }),
       })),
     async libraryStorage() {
       await host.tick();
@@ -890,6 +894,7 @@ export function createMockStorage(host: MockStorageHost): MockStorageApi {
                 : p,
             );
           }
+          j.setAside += 1;
           out.push({
             item: i,
             status: trash && !s.folder ? 'trashed' : 'quarantined',

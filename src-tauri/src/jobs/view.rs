@@ -523,6 +523,9 @@ pub struct JobHistoryView {
     /// Games moved between two locations of the library (storage spec).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<MovedHistoryView>,
+    /// What a job of «Liberar espacio» set aside (storage spec S28).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaimed: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -544,6 +547,7 @@ impl From<JobSummary> for JobHistoryView {
         JobHistoryView {
             game: None,
             moved: None,
+            reclaimed: None,
             group: s.group.clone(),
             location: s.location.as_ref().map(|l| HistoryLocationView {
                 id: l.root_id.clone(),

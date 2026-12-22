@@ -2271,6 +2271,7 @@
         "entries": 1,
         "job": "20261017T104500Z-1bfb-0001",
         "kind": "fill",
+        "reclaimed": 2,
         "root": "/Users/me/ROMs-Downloaded",
         "undoable": true,
         "undone": false

@@ -926,6 +926,8 @@ export interface JobHistoryItem {
   location?: { id: string; label: string };
   /** Games moved between two locations of the library (storage S19). */
   moved?: MovedHistory;
+  /** Set aside to free space («Liberar espacio», S28): how many. */
+  reclaimed?: number;
 }
 
 /** What a job did: fill art, organise a pile, set duplicates aside or

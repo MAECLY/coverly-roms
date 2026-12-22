@@ -2011,9 +2011,18 @@ impl AppState {
                 let moved = (s.kind == JobKind::Organize && s.location.is_some())
                     .then(|| moved(&s))
                     .flatten();
+                // An import names its import; nothing else organises in a
+                // location.
+                let reclaimed = (s.kind == JobKind::Organize
+                    && s.location.is_some()
+                    && moved.is_none()
+                    && matches!(coverly_core::write::job_import(&data_dir, &s.job), Ok(None)))
+                .then(|| coverly_core::write::job_items_moved(&data_dir, &s.job).ok())
+                .flatten();
                 let mut view = JobHistoryView {
                     game,
                     moved,
+                    reclaimed,
                     ..JobHistoryView::from(s)
                 };
                 if let Some(l) = view.location.as_mut() {

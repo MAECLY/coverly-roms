@@ -31,6 +31,7 @@ export function foldHistory(items: readonly JobHistoryItem[]): HistoryRow[] {
       into.undone &&= h.undone;
       into.undoable &&= h.undoable;
       if (into.moved && h.moved) into.moved = joinMoves(into.moved, h.moved);
+      if (into.reclaimed !== undefined) into.reclaimed += h.reclaimed ?? 0;
       if (into.location?.id !== h.location?.id) into.locations += 1;
       continue;
     }

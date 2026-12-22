@@ -251,6 +251,32 @@ describe('Jobs panel', () => {
     expect(useNavStore.getState().screen).toBe('main');
   });
 
+  it('a_job_that_frees_space_says_so_and_resumes_in_its_own_dialog', async () => {
+    const { backend } = await running();
+    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
+    const [real] = await backend.jobHistory();
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([
+      {
+        ...real!,
+        job: 'storage-0002',
+        kind: 'organize',
+        complete: false,
+        undone: false,
+        reclaimed: 2,
+      },
+    ]);
+    const resume = vi
+      .spyOn(backend, 'organizeResume')
+      .mockRejectedValue(new BackendError('job-running'));
+    const dialog = await openPanel();
+    const row = (
+      await within(dialog).findByText('Space: 2 items set aside')
+    ).closest('li')!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(resume).toHaveBeenCalledWith('storage-0002'));
+    expect(useNavStore.getState().screen).toBe('main');
+  });
+
   it('labels organise jobs and resumes an interrupted one', async () => {
     const { backend } = await running();
     await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));

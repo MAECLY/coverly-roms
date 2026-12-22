@@ -213,6 +213,7 @@ fn rust_serialises_the_shared_sample() {
         "undo": UndoView { job: "20261016T050401Z-1bfb-0000".into(), removed: 2, restored: 1, kept: 0, entries: vec![] },
         "history_item": JobHistoryView {
             moved: None,
+            reclaimed: None,
             job: "20261016T050401Z-1bfb-0000".into(),
             root: "/Volumes/SD".into(),
             created_at: "2026-10-16T05:04:01Z".into(),
@@ -857,6 +858,7 @@ fn organise_views_match_the_shared_sample() {
             }],
             later_jobs: vec![JobHistoryView {
                 moved: None,
+                reclaimed: Some(2),
                 job: "20261017T104500Z-1bfb-0001".into(),
                 root: "/Users/me/ROMs-Downloaded".into(),
                 created_at: "2026-10-17T10:45:00Z".into(),
@@ -2749,6 +2751,7 @@ fn extras_views_match_the_shared_sample() {
     };
     let history = JobHistoryView {
         moved: None,
+        reclaimed: None,
         job: "20261114T120000Z-1bfb-0000".into(),
         root: "/Volumes/SD".into(),
         created_at: "2026-11-14T12:00:00Z".into(),

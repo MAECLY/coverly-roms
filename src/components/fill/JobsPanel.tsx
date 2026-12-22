@@ -220,7 +220,7 @@ export function JobsPanel({
       useNavStore.getState().openDuplicates(at);
       return;
     }
-    if (h.moved) {
+    if (h.moved || h.reclaimed !== undefined) {
       onClose();
       void useStorageJobStore.getState().resume(h);
       return;
@@ -273,6 +273,8 @@ export function JobsPanel({
         from: h.moved.from,
         to: h.moved.to,
       });
+    if (h.reclaimed !== undefined)
+      return counted(t, 'jobs.reclaimed', h.reclaimed, locale);
     return h.kind === 'extras' && h.game
       ? t('jobs.extrasOf', { game: h.game })
       : t(`jobs.kind.${h.kind}`);
