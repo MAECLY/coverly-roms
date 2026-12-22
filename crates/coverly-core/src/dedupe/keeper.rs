@@ -278,6 +278,9 @@ struct Ctx<'r> {
     rules: &'r [RuleToggle],
     regions: &'r [Region],
     order: &'r ContainerOrder,
+    /// The place of a member's location in the library, main first (all
+    /// the same for one location): the tie looks at it before the times.
+    place: &'r dyn Fn(usize) -> usize,
 }
 
 fn rule(r: KeepRule, a: &Candidate, b: &Candidate, ctx: &Ctx) -> Option<Verdict> {
@@ -457,11 +460,11 @@ fn verified(a: &Candidate, b: &Candidate, versions: bool) -> Option<Verdict> {
     prefer(ha.0, hb.0, |w| pair(w, ha.1, hb.1))
 }
 
-/// Oldest modified time, then path order.
-fn tie(a: &Candidate, b: &Candidate) -> Ordering {
-    b.unit
-        .mtime_ns
-        .cmp(&a.unit.mtime_ns)
+/// The main location, then oldest modified time, then path order.
+fn tie(a: &Candidate, b: &Candidate, ctx: &Ctx) -> Ordering {
+    (ctx.place)(b.member)
+        .cmp(&(ctx.place)(a.member))
+        .then_with(|| b.unit.mtime_ns.cmp(&a.unit.mtime_ns))
         .then_with(|| b.unit.primary.cmp(&a.unit.primary))
         .then_with(|| b.member.cmp(&a.member))
 }
@@ -508,14 +511,14 @@ fn compare(a: &Candidate, b: &Candidate, ctx: &Ctx) -> Verdict {
             .unwrap_or(wua);
     }
     on.find_map(|t| rule(t.rule, a, b, ctx))
-        .unwrap_or_else(|| (tie(a, b), KeepReason::Tie))
+        .unwrap_or_else(|| (tie(a, b, ctx), KeepReason::Tie))
 }
 
 /// The best of `cands` by the rules (a running tournament over candidates
 /// in tie order, so the input order never matters).
 fn best<'c, 'a>(cands: &[&'c Candidate<'a>], ctx: &Ctx) -> Option<&'c Candidate<'a>> {
     let mut sorted: Vec<&Candidate> = cands.to_vec();
-    sorted.sort_by(|a, b| tie(b, a));
+    sorted.sort_by(|a, b| tie(b, a, ctx));
     let mut it = sorted.into_iter();
     let first = it.next()?;
     Some(it.fold(first, |w, c| {
@@ -540,10 +543,26 @@ pub fn choose(
     user: Option<usize>,
     forced: Option<usize>,
 ) -> (usize, KeepReason, Option<(usize, KeepReason)>, bool) {
+    choose_at(cands, rules, regions, order, user, forced, &|_| 0)
+}
+
+/// [`choose`] over copies in several locations: `place` gives a member's
+/// location, main first, and a tie keeps the copy of the first one
+/// (storage spec S30).
+pub fn choose_at(
+    cands: &[Candidate],
+    rules: &[RuleToggle],
+    regions: &[Region],
+    order: &ContainerOrder,
+    user: Option<usize>,
+    forced: Option<usize>,
+    place: &dyn Fn(usize) -> usize,
+) -> (usize, KeepReason, Option<(usize, KeepReason)>, bool) {
     let ctx = Ctx {
         rules,
         regions,
         order,
+        place,
     };
     let all: Vec<&Candidate> = cands.iter().collect();
     let chosen = [forced, user]

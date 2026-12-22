@@ -32,13 +32,14 @@ use crate::write::{name_key, on_removable_volume, same_volume};
 use super::companions::{art_slots, companions_with, CompanionCtx, DirListings, MemberCompanions};
 use super::group::{build_groups, GroupOpts, RawGroup};
 use super::keeper::{
-    choose, container_name, played_from_gamelist, region_order, remembered_pick_holds,
+    choose_at, container_name, played_from_gamelist, region_order, remembered_pick_holds,
     saves_fingerprint, Candidate, ContainerOrder, Played,
 };
 use super::keys::{
     catalogue_crcs, level_one, level_three, level_two, title_region, workers_for, ExactKey,
     FileBytes, FormatKey, KeyCtx, KeyedUnit, VersionKey,
 };
+use super::locations::PlanLocation;
 use super::saves::{conflict, off_card, OffCard, SaveIndex, SaveInfo};
 use super::source::{CacheDats, DatHit, DatLookup, DiscProbe, EntryListing};
 use super::units::{units_from_scan, Exclusion, Unit, UnitKind, UnitOptions};
@@ -106,6 +107,9 @@ pub enum DedupeError {
     /// games.
     #[error("the duplicates folder {} is inside or around a system folder", .0.display())]
     QuarantineInSystemFolder(PathBuf),
+    /// A plan over several locations is applied one location at a time.
+    #[error("a plan over several locations is applied one location at a time")]
+    SeveralLocations,
     /// Applying would set aside every copy of a group, or move the copy
     /// that stays (hard rule 4): nothing is written.
     #[error("duplicates group {0} would keep no copy")]
@@ -186,12 +190,10 @@ struct PlanState {
 
 /// Everything read once: units, keys, catalogue answers, saves.
 struct Base {
-    root: PathBuf,
-    roms_dir: PathBuf,
-    spot: QuarantineSpot,
-    /// The scanned system folders a quarantine may not overlap (empty when
-    /// the units did not come from one library scan).
-    system_dirs: Vec<PathBuf>,
+    /// The folders the units come from: one, or each location (S30).
+    places: Vec<Place>,
+    /// Unit → its place.
+    place_of: Vec<usize>,
     units: Vec<Unit>,
     l1: Vec<KeyedUnit>,
     l2: Vec<Option<VersionKey>>,
@@ -199,10 +201,10 @@ struct Base {
     /// The catalogue answers the grouping got.
     dats: Snapshot,
     db: SystemDb,
-    profile: Profile,
     companion_exts: Vec<String>,
     regions: Vec<Region>,
-    saves: SaveIndex,
+    /// What a pick of each unit is remembered by.
+    choice_keys: Vec<Option<String>>,
     facts: Mutex<HashMap<usize, Arc<UnitFacts>>>,
     /// Units with a remembered pick → the saves fingerprint stored with it.
     remembered: HashMap<usize, String>,
@@ -218,6 +220,82 @@ struct Base {
     /// Per unit, whether RetroAchievements supports its copy (tanda D T12),
     /// read from the memo and the cached console list only.
     ra_compatible: Vec<Option<bool>>,
+}
+
+/// A library folder, or one location of the library.
+struct Place {
+    /// Its location; `None` for a plan of one folder.
+    location: Option<(String, String)>,
+    root: PathBuf,
+    roms_dir: PathBuf,
+    spot: QuarantineSpot,
+    /// The scanned system folders a quarantine may not overlap (empty when
+    /// the units did not come from one library scan).
+    system_dirs: Vec<PathBuf>,
+    profile: Profile,
+    saves: SaveIndex,
+    volume: Option<String>,
+}
+
+impl Place {
+    fn new(scan: &LibraryScan, profile: &Profile, name: &str) -> Place {
+        let spot = default_quarantine(&scan.root, &profile.roms_root, name);
+        Place {
+            location: None,
+            root: scan.root.clone(),
+            roms_dir: spot.roms_dir.clone(),
+            spot,
+            system_dirs: scan.systems.iter().map(|s| s.dir.clone()).collect(),
+            profile: profile.clone(),
+            saves: SaveIndex::new(&profile.id, &scan.root),
+            volume: crate::volumes::volume_uuid(&scan.root),
+        }
+    }
+}
+
+/// Refuses the quarantine of `choice` when it overlaps a system folder of
+/// any of `places`.
+fn check_quarantines(places: &[Place], choice: &QuarantineChoice) -> Result<(), DedupeError> {
+    let dirs: Vec<&Path> = places
+        .iter()
+        .flat_map(|p| p.system_dirs.iter().map(PathBuf::as_path))
+        .collect();
+    places
+        .iter()
+        .try_for_each(|p| check_quarantine(&quarantine_dir(&p.spot, choice), &dirs))
+}
+
+/// The keys picks are remembered by. Two disks can give one file id to two
+/// copies of one content: then each key names its location too.
+fn choice_keys(
+    places: &[Place],
+    place_of: &[usize],
+    units: &[Unit],
+    l1: &[KeyedUnit],
+    l2: &[Option<VersionKey>],
+    l3: &[Option<FormatKey>],
+) -> Vec<Option<String>> {
+    let mut keys: Vec<Option<String>> = units
+        .iter()
+        .enumerate()
+        .map(|(i, u)| content_key(u, &l1[i], l2[i].as_ref(), l3[i].as_ref()))
+        .collect();
+    if places.len() < 2 {
+        return keys;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for key in keys.iter().flatten() {
+        *seen.entry(key.clone()).or_default() += 1;
+    }
+    for (key, place) in keys.iter_mut().zip(place_of) {
+        if let (Some(k), Some((id, _))) = (key.as_mut(), &places[*place].location) {
+            if seen[k.as_str()] > 1 {
+                k.push('@');
+                k.push_str(id);
+            }
+        }
+    }
+    keys
 }
 
 /// What the keeper rules know about one unit.
@@ -254,6 +332,19 @@ pub fn plan_dedupe(
     opts: &DedupeOptions,
     env: &DedupeEnv,
 ) -> Result<DedupePlan, DedupeError> {
+    plan_places(&[(scan, env.profile, None)], opts, env)
+}
+
+/// A scan, its layout and, for a location of the library, its id and name.
+pub(super) type PlaceInput<'a> = (&'a LibraryScan, &'a Profile, Option<(String, String)>);
+
+/// [`plan_dedupe`] over one or more folders: each is listed on its own,
+/// then everything is compared and grouped together.
+pub(super) fn plan_places(
+    inputs: &[PlaceInput],
+    opts: &DedupeOptions,
+    env: &DedupeEnv,
+) -> Result<DedupePlan, DedupeError> {
     let report = |phase, done, total| {
         (env.progress)(DedupeProgress {
             phase,
@@ -269,7 +360,6 @@ pub fn plan_dedupe(
             Ok(())
         }
     };
-    let root = scan.root.clone();
     let name = env
         .settings
         .dedupe
@@ -278,21 +368,43 @@ pub fn plan_dedupe(
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .unwrap_or(DEFAULT_QUARANTINE_NAME);
-    let spot = default_quarantine(&root, &env.profile.roms_root, name);
-    let quarantine = quarantine_dir(&spot, &opts.quarantine);
-    let system_dirs: Vec<&Path> = scan.systems.iter().map(|s| s.dir.as_path()).collect();
-    check_quarantine(&quarantine, &system_dirs)?;
+    let places: Vec<Place> = inputs
+        .iter()
+        .map(|(scan, profile, location)| Place {
+            location: location.clone(),
+            ..Place::new(scan, profile, name)
+        })
+        .collect();
+    let Some(first) = places.first() else {
+        return Err(DedupeError::NoState);
+    };
+    let root = first.root.clone();
+    check_quarantines(&places, &opts.quarantine)?;
 
     // Units.
-    let folders = scan.systems.len();
+    let folders = inputs.iter().map(|(scan, ..)| scan.systems.len()).sum();
+    let mut listed = 0;
+    let mut units: Vec<Unit> = Vec::new();
+    let mut place_of: Vec<usize> = Vec::new();
+    let mut excluded = Vec::new();
     report(DedupePhase::Listing, 0, folders);
-    let scoped = scoped(scan, opts, &env.settings.dedupe.exclude_systems);
-    let mut unit_opts = UnitOptions::for_profile(env.profile);
-    unit_opts.quarantine = Some(quarantine.clone());
-    let set = units_from_scan(&scoped, env.db, &unit_opts, env.listing);
-    report(DedupePhase::Listing, folders, folders);
-    check()?;
-    let units = set.units;
+    for (at, ((scan, profile, _), place)) in inputs.iter().zip(&places).enumerate() {
+        let scoped = scoped(scan, opts, &env.settings.dedupe.exclude_systems);
+        let mut unit_opts = UnitOptions::for_profile(profile);
+        unit_opts.quarantine = Some(quarantine_dir(&place.spot, &opts.quarantine));
+        let set = units_from_scan(&scoped, env.db, &unit_opts, env.listing);
+        for u in set.units {
+            units.push(Unit {
+                id: units.len(),
+                ..u
+            });
+            place_of.push(at);
+        }
+        excluded.extend(set.excluded);
+        listed += scan.systems.len();
+        report(DedupePhase::Listing, listed, folders);
+        check()?;
+    }
     let systems: BTreeSet<String> = units.iter().map(|u| u.system.clone()).collect();
     if opts.reset_choices {
         env.cache
@@ -300,15 +412,24 @@ pub fn plan_dedupe(
     }
 
     // Level 1.
-    let volume = crate::volumes::volume_uuid(&root);
+    let volume_of = |path: &Path| -> Option<&str> {
+        let place = places.iter().find(|p| path.starts_with(&p.root))?;
+        place.volume.as_deref()
+    };
     let ctx = KeyCtx {
         db: env.db,
         listing: env.listing,
         bytes: env.bytes,
         cache: Some(env.cache),
-        volume_uuid: volume.as_deref(),
+        volume_uuid: None,
+        volume_of: Some(&volume_of),
         max_hash_bytes: u64::from(env.settings.matching.max_hash_mb) * 1024 * 1024,
-        workers: workers_for(&root),
+        // As many as the slowest disk takes.
+        workers: places
+            .iter()
+            .map(|p| workers_for(&p.root))
+            .min()
+            .unwrap_or(1),
     };
     let mut l1 = level_one(&units, &ctx, &report, env.cancel);
     check()?;
@@ -336,6 +457,7 @@ pub fn plan_dedupe(
         (l2, l3, raw)
     };
 
+    let choice_keys = choice_keys(&places, &place_of, &units, &l1, &l2, &l3);
     let remembered = if opts.reset_choices {
         HashMap::new()
     } else {
@@ -343,8 +465,8 @@ pub fn plan_dedupe(
             .iter()
             .enumerate()
             .filter_map(|(i, u)| {
-                let key = content_key(u, &l1[i], l2[i].as_ref(), l3[i].as_ref())?;
-                let choice = env.cache.dedupe_choice(&u.system, &key).ok()??;
+                let key = choice_keys[i].as_ref()?;
+                let choice = env.cache.dedupe_choice(&u.system, key).ok()??;
                 Some((i, choice.saves_fp))
             })
             .collect()
@@ -352,7 +474,7 @@ pub fn plan_dedupe(
 
     let mut not_roms = Vec::new();
     let mut unreadable = Vec::new();
-    for (path, why) in set.excluded {
+    for (path, why) in excluded {
         match why {
             Exclusion::NotARom => not_roms.push(path),
             Exclusion::Unreadable => unreadable.push(path),
@@ -371,20 +493,24 @@ pub fn plan_dedupe(
         .collect();
 
     let index = stem_index(&units);
-    let ra_compatible = ra_compatible_of(&units, env.cache, volume.as_deref());
+    // The units of a place are together, in place order.
+    let ra_compatible = units
+        .chunk_by(|a, b| place_of[a.id] == place_of[b.id])
+        .flat_map(|own| {
+            let volume = places[place_of[own[0].id]].volume.as_deref();
+            ra_compatible_of(own, env.cache, volume)
+        })
+        .collect();
     let base = Arc::new(Base {
-        root: root.clone(),
-        roms_dir: spot.roms_dir.clone(),
-        saves: SaveIndex::new(&env.profile.id, &root),
-        spot,
-        system_dirs: scan.systems.iter().map(|s| s.dir.clone()).collect(),
+        places,
+        place_of,
         units,
         l1,
         l2,
         l3,
         dats: snapshot,
         db: env.db.clone(),
-        profile: env.profile.clone(),
+        choice_keys,
         companion_exts: env.settings.organize.companion_exts.clone(),
         regions: region_order(&env.settings.matching.regions),
         facts: Mutex::new(HashMap::new()),
@@ -398,8 +524,8 @@ pub fn plan_dedupe(
     let mut plan = DedupePlan {
         version: PLAN_VERSION,
         root,
-        roms_dir: base.roms_dir.clone(),
-        profile_id: env.profile.id.clone(),
+        roms_dir: base.places[0].roms_dir.clone(),
+        profile_id: base.places[0].profile.id.clone(),
         not_roms,
         unreadable,
         no_catalogue,
@@ -513,6 +639,7 @@ pub fn group_units(
         bytes: &super::keys::DiskBytes,
         cache: Some(env.cache),
         volume_uuid: env.volume_uuid,
+        volume_of: None,
         max_hash_bytes: crate::identify::hash::DEFAULT_HASH_MAX_BYTES,
         workers: workers_for(env.root),
     };
@@ -533,22 +660,30 @@ pub fn group_units(
     for (_, group) in &mut raw {
         library_keeps(&units, group);
     }
+    let place_of = vec![0; units.len()];
+    let choice_keys = choice_keys(&[], &place_of, &units, &l1, &l2, &l3);
     let remembered = units
         .iter()
         .enumerate()
         .filter_map(|(i, u)| {
-            let key = content_key(u, &l1[i], l2[i].as_ref(), l3[i].as_ref())?;
-            let choice = env.cache.dedupe_choice(&u.system, &key).ok()??;
+            let key = choice_keys[i].as_ref()?;
+            let choice = env.cache.dedupe_choice(&u.system, key).ok()??;
             Some((i, choice.saves_fp))
         })
         .collect();
     let spot = default_quarantine(env.root, &env.profile.roms_root, DEFAULT_QUARANTINE_NAME);
     let base = Base {
-        root: env.root.to_path_buf(),
-        roms_dir: env.roms_dir.to_path_buf(),
-        saves: SaveIndex::new(&env.profile.id, env.root),
-        spot,
-        system_dirs: Vec::new(),
+        places: vec![Place {
+            location: None,
+            root: env.root.to_path_buf(),
+            roms_dir: env.roms_dir.to_path_buf(),
+            saves: SaveIndex::new(&env.profile.id, env.root),
+            spot,
+            system_dirs: Vec::new(),
+            profile: env.profile.clone(),
+            volume: None,
+        }],
+        place_of,
         stem_index: stem_index(&units),
         ra_compatible: ra_compatible_of(&units, env.cache, env.volume_uuid),
         units,
@@ -557,7 +692,7 @@ pub fn group_units(
         l3,
         dats: snapshot,
         db: env.db.clone(),
-        profile: env.profile.clone(),
+        choice_keys,
         companion_exts: env.companion_exts.to_vec(),
         regions: region_order(env.regions),
         facts: Mutex::new(HashMap::new()),
@@ -608,8 +743,7 @@ pub fn regroup(plan: &DedupePlan, opts: &DedupeOptions) -> Result<DedupePlan, De
         return Ok(plan.clone());
     };
     let base = Arc::clone(&state.base);
-    let dirs: Vec<&Path> = base.system_dirs.iter().map(PathBuf::as_path).collect();
-    check_quarantine(&quarantine_dir(&base.spot, &opts.quarantine), &dirs)?;
+    check_quarantines(&base.places, &opts.quarantine)?;
     let raw = raw_groups(
         &base.units,
         &base.l1,
@@ -735,9 +869,13 @@ pub fn skip_group(plan: &mut DedupePlan, group: u64, skip: bool) {
                     .iter_mut()
                     .filter(|m| (quarantine || m.unit.kind == UnitKind::Folder) && m.id != keeper)
                 {
+                    let place = plan
+                        .locations
+                        .iter()
+                        .find(|l| m.unit.primary.starts_with(&l.root));
                     m.dest = Some(dest_for(
-                        &plan.roms_dir,
-                        &plan.quarantine,
+                        place.map_or(&plan.roms_dir, |l| &l.roms_dir),
+                        place.map_or(&plan.quarantine, |l| &l.quarantine),
                         &m.unit.primary,
                         &g.system,
                     ));
@@ -752,17 +890,37 @@ pub fn skip_group(plan: &mut DedupePlan, group: u64, skip: bool) {
 /// options and the totals.
 fn fill(plan: &mut DedupePlan, state: Arc<PlanState>) {
     let base = &state.base;
-    plan.quarantine = quarantine_dir(&base.spot, &state.opts.quarantine);
-    plan.trash = state.opts.quarantine == QuarantineChoice::Trash;
-    plan.same_volume = state.opts.quarantine != QuarantineChoice::Trash
-        && same_volume(&base.root, &plan.quarantine);
-    plan.removable = on_removable_volume(&base.root);
+    let choice = &state.opts.quarantine;
+    let at = |p: &Place| {
+        let quarantine = quarantine_dir(&p.spot, choice);
+        let same = *choice != QuarantineChoice::Trash && same_volume(&p.root, &quarantine);
+        (quarantine, same, on_removable_volume(&p.root))
+    };
+    (plan.quarantine, plan.same_volume, plan.removable) = at(&base.places[0]);
+    plan.trash = *choice == QuarantineChoice::Trash;
+    plan.locations = base
+        .places
+        .iter()
+        .filter_map(|p| {
+            let (root_id, label) = p.location.clone()?;
+            let (quarantine, same_volume, removable) = at(p);
+            Some(PlanLocation {
+                root_id,
+                label,
+                root: p.root.clone(),
+                roms_dir: p.roms_dir.clone(),
+                quarantine,
+                same_volume,
+                removable,
+            })
+        })
+        .collect();
     plan.groups = state
         .raw
         .iter()
         .map(|(id, raw)| base.build_group(*id, raw, &state.opts))
         .collect();
-    plan.off_card_saves = if off_card(&base.profile.id) == OffCard::Internal {
+    plan.off_card_saves = if off_card(&base.places[0].profile.id) == OffCard::Internal {
         let systems: BTreeSet<String> = plan.groups.iter().map(|g| g.system.clone()).collect();
         systems.into_iter().collect()
     } else {
@@ -787,7 +945,8 @@ impl Base {
             .as_ref()
             .map(|k| k.serials.clone())
             .unwrap_or_default();
-        let played = if self.profile.gamelist {
+        let place = self.place(i);
+        let played = if place.profile.gamelist {
             let dir = system_dir(u);
             u.primary
                 .strip_prefix(&dir)
@@ -797,9 +956,9 @@ impl Base {
             None
         };
         UnitFacts {
-            saves: self.saves.saves_for(u, &serials),
+            saves: place.saves.saves_for(u, &serials),
             played,
-            art: art_slots(u, &self.companion_ctx()),
+            art: art_slots(u, &self.companion_ctx(place)),
             tags: self.l2[i]
                 .as_ref()
                 .map(|k| k.tags.clone())
@@ -814,10 +973,14 @@ impl Base {
         }
     }
 
-    fn companion_ctx(&self) -> CompanionCtx<'_> {
+    fn place(&self, unit: usize) -> &Place {
+        &self.places[self.place_of[unit]]
+    }
+
+    fn companion_ctx<'s>(&'s self, place: &'s Place) -> CompanionCtx<'s> {
         CompanionCtx {
-            root: &self.root,
-            profile: &self.profile,
+            root: &place.root,
+            profile: &place.profile,
             db: &self.db,
             companion_exts: &self.companion_exts,
         }
@@ -845,22 +1008,29 @@ impl Base {
             links: Vec::new(),
             ..raw.clone()
         };
-        companions_with(
-            &local,
-            at(keeper),
-            &units,
-            &self.companion_ctx(),
-            &mut lock(&self.dirs),
-        )
+        // The layout of each member's own location finds its companions; a
+        // copy never shares a file with another disk.
+        let mut out: Vec<MemberCompanions> = vec![Default::default(); raw.members.len()];
+        let used: BTreeSet<usize> = members.iter().map(|&u| self.place_of[u]).collect();
+        for place in used {
+            let found = companions_with(
+                &local,
+                at(keeper),
+                &units,
+                &self.companion_ctx(&self.places[place]),
+                &mut lock(&self.dirs),
+            );
+            for (m, (u, _)) in raw.members.iter().enumerate() {
+                if self.place_of[*u] == place {
+                    out[m] = found[m].clone();
+                }
+            }
+        }
+        out
     }
 
     fn content_key(&self, i: usize) -> Option<String> {
-        content_key(
-            &self.units[i],
-            &self.l1[i],
-            self.l2[i].as_ref(),
-            self.l3[i].as_ref(),
-        )
+        self.choice_keys[i].clone()
     }
 
     fn candidates<'s>(&'s self, raw: &RawGroup, facts: &'s [Arc<UnitFacts>]) -> Vec<Candidate<'s>> {
@@ -931,10 +1101,21 @@ impl Base {
             Some(s) if s.multi_file => ContainerClass::Disc,
             _ => ContainerClass::Cart,
         };
-        let order =
-            ContainerOrder::resolve(&opts.container_order, &self.profile.id, &raw.system, class);
-        let (keeper, reason, runner_up, tie) =
-            choose(&allowed, &opts.rules, &self.regions, &order, user, forced);
+        let order = ContainerOrder::resolve(
+            &opts.container_order,
+            &self.places[0].profile.id,
+            &raw.system,
+            class,
+        );
+        let (keeper, reason, runner_up, tie) = choose_at(
+            &allowed,
+            &opts.rules,
+            &self.regions,
+            &order,
+            user,
+            forced,
+            &|m| self.place_of[raw.members[m].0],
+        );
 
         let keeper_unit = raw.members[keeper].0;
         let relations = raw.relations_to(keeper_unit);
@@ -968,10 +1149,6 @@ impl Base {
                 why: ReportWhy::UserSkipped,
             };
         }
-        let quarantine = match &opts.quarantine {
-            QuarantineChoice::Trash => None,
-            choice => Some(quarantine_dir(&self.spot, choice)),
-        };
 
         let members: Vec<Member> = raw
             .members
@@ -982,11 +1159,18 @@ impl Base {
                 let unit = &self.units[*u];
                 // A folder game goes to the quarantine even when the
                 // copies go to the Trash (the Trash takes files only).
-                let folder_q = (unit.kind == UnitKind::Folder)
-                    .then(|| quarantine_dir(&self.spot, &QuarantineChoice::NextToRoms));
-                let dest = match quarantine.as_ref().or(folder_q.as_ref()) {
+                let place = self.place(*u);
+                let quarantine = match &opts.quarantine {
+                    QuarantineChoice::Trash if unit.kind == UnitKind::Folder => {
+                        Some(&QuarantineChoice::NextToRoms)
+                    }
+                    QuarantineChoice::Trash => None,
+                    choice => Some(choice),
+                }
+                .map(|choice| quarantine_dir(&place.spot, choice));
+                let dest = match &quarantine {
                     Some(q) if m != keeper && action == GroupAction::Act => {
-                        Some(dest_for(&self.roms_dir, q, &unit.primary, &unit.system))
+                        Some(dest_for(&place.roms_dir, q, &unit.primary, &unit.system))
                     }
                     _ => None,
                 };

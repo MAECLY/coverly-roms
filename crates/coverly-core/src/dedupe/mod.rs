@@ -23,6 +23,7 @@ pub mod facts;
 pub mod group;
 pub mod keeper;
 pub mod keys;
+pub mod locations;
 pub mod plan;
 pub mod saves;
 pub mod source;
@@ -31,11 +32,12 @@ pub mod testing;
 pub mod units;
 
 pub use apply::{
-    apply_dedupe, load_dedupe_plan, resume_dedupe, DedupeApplyEnv, DedupeApplyNote,
+    apply_dedupe, load_dedupe_plan, resume_dedupe, with_decisions, DedupeApplyEnv, DedupeApplyNote,
     DedupeItemStatus, DedupeOutcome, DedupeReport, DedupeSkip, DestLimit,
 };
 pub use companions::{ArtLeaves, GamelistEntry, SharedStay, Travel, TravelKind};
 pub use keeper::{DumpQuality, KeepReason};
+pub use locations::{plan_dedupe_locations, split_by_location, DedupePart, PlanLocation};
 pub use plan::{
     default_quarantine, group_units, plan_dedupe, regroup, set_keeper, skip_group, DedupeEnv,
     DedupeError, DedupeProgress, GroupEnv, PlanInternals, QuarantineSpot, DEFAULT_QUARANTINE_NAME,
@@ -357,6 +359,12 @@ pub struct DedupePlan {
     /// member has a `dest`). Left out of the JSON when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trash: bool,
+    /// The locations of a plan over the library, main first (storage spec
+    /// S30). One of several is applied per location
+    /// ([`split_by_location`]): then it is the only one here, and only its
+    /// copies move. Left out of the JSON for a plan of one folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locations: Vec<PlanLocation>,
     /// What the planner knew, so options and picks can change without
     /// reading the library again. Not serialised: a plan read back from
     /// disk has none.
@@ -384,6 +392,7 @@ impl Default for DedupePlan {
             off_card_saves: Vec::new(),
             totals: Totals::default(),
             trash: false,
+            locations: Vec::new(),
             internals: PlanInternals::default(),
         }
     }

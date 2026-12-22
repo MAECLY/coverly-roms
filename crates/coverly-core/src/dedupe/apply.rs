@@ -182,8 +182,10 @@ pub fn apply_dedupe(
     decisions: &DedupeDecisions,
     env: &DedupeApplyEnv,
 ) -> Result<DedupeReport, ApplyError> {
-    let mut plan = plan.clone();
-    decide(&mut plan, decisions, env.cache)?;
+    if plan.locations.len() > 1 {
+        return Err(DedupeError::SeveralLocations.into());
+    }
+    let plan = with_decisions(plan, decisions, env.cache)?;
     check_plan(&plan)?;
     let works = works(&plan);
     let mut report = DedupeReport::default();
@@ -296,6 +298,24 @@ fn save_plan(data_dir: &Path, job: &str, plan: &DedupePlan) -> Result<(), WriteE
     io::Write::write_all(&mut file, &text)?;
     file.sync_all()?;
     Ok(())
+}
+
+/// `plan` with the user's decisions: what a plan over several locations
+/// needs before it is split.
+pub fn with_decisions(
+    plan: &DedupePlan,
+    decisions: &DedupeDecisions,
+    cache: &Cache,
+) -> Result<DedupePlan, DedupeError> {
+    let mut plan = plan.clone();
+    decide(&mut plan, decisions, cache)?;
+    Ok(plan)
+}
+
+/// Whether `m` is this plan's to set aside: any copy, but in the part of a
+/// plan over several locations only the copies of its own location.
+fn is_ours(plan: &DedupePlan, m: &Member) -> bool {
+    plan.locations.is_empty() || m.unit.primary.starts_with(&plan.root)
 }
 
 /// The user's decisions applied to the plan: picks first (remembered by
@@ -413,7 +433,8 @@ fn works(plan: &DedupePlan) -> Vec<Work> {
         if group.action != GroupAction::Act {
             continue;
         }
-        for m in (0..group.members.len()).filter(|&m| m != group.keeper) {
+        let extra = |m: &usize| *m != group.keeper && is_ours(plan, &group.members[*m]);
+        for m in (0..group.members.len()).filter(extra) {
             let item = out.len();
             out.push(Work { g, m, item });
         }
@@ -432,7 +453,8 @@ fn left_alone(plan: &DedupePlan, report: &mut DedupeReport) {
             } => DedupeSkip::Excluded,
             GroupAction::ReportOnly { .. } => DedupeSkip::ReportOnly,
         };
-        for m in g.members.iter().filter(|m| m.id != g.keeper) {
+        let extras = g.members.iter().filter(|m| m.id != g.keeper);
+        for m in extras.filter(|m| is_ours(plan, m)) {
             report.outcomes.push(DedupeOutcome {
                 group: g.id,
                 member: m.id,
@@ -885,7 +907,6 @@ impl<'a> Run<'a> {
         let plan = self.plan;
         let g = &plan.groups[batch[0].g];
         let keeper = &g.members[g.keeper];
-        let mut keeper_ok: Option<bool> = None;
         for (n, w) in batch.iter().enumerate() {
             let m = &g.members[w.m];
             // A folder game goes to the quarantine whole, one journaled
@@ -900,7 +921,9 @@ impl<'a> Run<'a> {
                     self.finish_started(w, &g.system, m)
                 }
             } else {
-                let ok = *keeper_ok.get_or_insert_with(|| check_unit(keeper) == Check::Same);
+                // Looked at before every copy: it may be on a disk that
+                // leaves halfway.
+                let ok = check_unit(keeper) == Check::Same;
                 if !ok && !plan.root.is_dir() {
                     return Some((ItemErrorKind::VolumeGone, n));
                 }
