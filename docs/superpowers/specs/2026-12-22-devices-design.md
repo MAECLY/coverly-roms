@@ -119,7 +119,7 @@ What is missing or does not serve:
 
 **V5. The profile is detected and can always be corrected.** Detection is `detect` plus a table of **markers**: files or folders that only one firmware has, with their sources in the [layouts dossier](../../02-research/devices-storage-layouts.md) (§10). It includes the ES-DE marks that live in the ROM folder (`systems.txt`, `<system>/systeminfo.txt`), because its `ES-DE` folder is often in internal memory. `detect_with_fallback` is **not** used: with system folders and no marker it answers Anbernic stock, which would be a guess. An `Android` folder at the root says only that the card was used in an Android console: it is shown as a reason to choose ES-DE, RetroArch or «Anbernic con Android», and never as Anbernic stock. No marker means «No sabemos qué usa». Two markers that disagree mean «No estamos seguros». In both cases the user chooses. The user can also correct, per system, whether it is accepted, its folder and its emulator (`device_systems`).
 
-**«Anbernic» is not one profile.** The RG SP runs Linux and the RG Rotate runs Android 12, as sold ([maker, RG SP](https://win.anbernic.com/product/749.html), [maker, RG Rotate](https://win.anbernic.com/product/699.html), read 2026-12-22). `anbernic-stock` is shown as «Anbernic (Linux, de fábrica)» and describes only the first kind. The second gets its own profile in B1 (V19). Until then its folders are chosen by hand.
+**«Anbernic» is not one profile.** The RG SP runs Linux and the RG Rotate runs Android 12, as sold ([maker, RG SP](https://win.anbernic.com/product/749.html), [maker, RG Rotate](https://win.anbernic.com/product/699.html), read 2026-12-22). `anbernic-stock` is shown as «Anbernic (Linux, de fábrica)» and describes only the first kind. The second gets its own profile, `anbernic-android`, **from A1 and for reading only** (V19), so that the RG Rotate can be added from the first day.
 
 A console card can show several disks. A partition with boot marks (label `BATOCERA`, `boot/knulli.board`, `knulli-boot.conf`, or a small one with `bootlogo.bmp` and no system folder) is listed without a button: «Es la partición de arranque. Los juegos están en otra».
 
@@ -631,11 +631,16 @@ Copying to the wrong folder is worse than not copying. The [layouts dossier](../
 - **Art folders** are a separate table, because ES-DE and muOS name them apart (dossier §3.2, §3.3). A system without a confirmed name copies no art and says so. On muOS, several systems share one catalogue folder: two games that would write the same picture are listed, and the second keeps the first one's.
 - **Art and lists can live in another root.** ES-DE reads `ES-DE/downloaded_media/<system>` and `ES-DE/gamelists/<system>/gamelist.xml`, and RetroArch on Android reads `RetroArch/thumbnails`. By default those folders are in the console's internal memory, not on the card. The slots render from the device's `art` and `gamelists` places. If that place is not known or not connected, no art is copied and it is left out of the total: «Las carátulas de esta consola están en su memoria interna. Se copiarán con el cable».
 - Covers Coverly already wrote in the wrong folder are found and offered as a move with undo. They are never moved unasked.
-- **On Miguel's Android consoles** ES-DE's own folder is likely in the internal memory, so the cover arrives with the cable (tanda F), not with the card.
+- **On Miguel's Android consoles** ES-DE's own folder, **if he uses ES-DE,** is likely in the internal memory, so the cover arrives with the cable (tanda F), not with the card. Which program opens his games on each one is asked in §16.2.
+- The text about the internal memory is shown only for profiles whose art place is known (ES-DE, RetroArch). For any other, the text is that of V19.
 
 **V19. Knulli becomes its own profile,** separate from Batocera, whose names changed in recent versions. A device of the shared profile is detected again, and asks when that is not clear.
 
-**«Anbernic con Android» is another new profile.** The launcher it comes with has no fixed folder names: each system is pointed at a folder by hand ([guide](https://joeysretrohandhelds.com/guides/anbernics-rglauncher-setup-guide/), read 2026-12-22, about Anbernic's Android consoles in general). So the profile uses the folders that are there, by the names Coverly knows, and asks for the rest once (`device_systems`). It creates no folder for a new system without saying which, because the user must then point the launcher at it.
+**«Anbernic con Android» is another new profile.** The launcher it comes with has no fixed folder names: each system is pointed at a folder by hand ([guide](https://joeysretrohandhelds.com/guides/anbernics-rglauncher-setup-guide/), read 2026-12-22, about Anbernic's Android consoles in general). So the profile uses the folders that are there, by the names Coverly knows, and asks for the rest once (`device_systems`).
+
+- **In A1 it only reads.** The window says «Hay 4 carpetas que no reconocemos» [Decir qué sistema es cada una], so a full card never shows «0 juegos» without a reason. It is a profile of devices only: it is not offered for organising or filling a folder.
+- **B1 adds formats and copying.** It creates no folder for a new system without saying which, because the user must then point the launcher at it.
+- **It has no known place for art.** Nothing was found about where that launcher keeps its pictures. So covers are not copied to it, they take no space in the figure, and the part shows a dash with «Todavía no sabemos dónde guarda las carátulas esta consola». Miguel's answer was that each new game brings its cover, so this is one of the first things to find out (§16.2). If he opens his games there with ES-DE or RetroArch, the profile is that one, and V18 applies.
 
 **V20. Formats and playlists only where they work.** Each profile gets a table of formats its frontend does **not** list, per system (dossier §4): for example `cia` for 3DS, `nsz` for Switch and `vpk` for Vita on ES-DE for Android, or `cue` for PS2 on Knulli. A game that only exists in one of them is not copied, and the reason is shown. Where nothing is known (Anbernic with Linux, as sold), it is copied and says «No sabemos si esta consola lo abre». The same table says where an `.m3u` is not listed: there none is written and the discs are copied as they are.
 
@@ -661,7 +666,7 @@ Copying to the wrong folder is worse than not copying. The [layouts dossier](../
 | `demo` | No | |
 | `mods` | No | |
 | `cheats` | No | |
-| `art` | Yes, in the frontend's place | |
+| `art` | Yes, in the frontend's place | Where that place is not known, a dash and why (V19) |
 | `extras:soundtrack`, `extras:manuals`, `extras:artwork`, `extras:videos`, `extras:themes`, `extras:guides` | No | One tick for all of `extras` that opens into them |
 | `extras:user:<name>`, `extras:root` | No | The user's own categories and the files directly in `Extras/`. «Otras categorías tuyas» for device and system, each by name in a game. The general tick includes them |
 | `saves` | Cannot be chosen yet | «Llegará con las partidas» |
@@ -898,8 +903,10 @@ An answer can be used for all of the same kind («Hacer lo mismo con los otros 1
 |---|---|---|
 | muOS | ROMs of all cards are shown together. Each `MUOS/<x>` folder is taken whole from the second card if it exists there, even if empty | From C1 on, it never creates a missing `MUOS/<x>` folder without asking. On a second card it would hide the one on the first. The default is to copy the games without art and say why. With only one card connected, it says that the other may have the art that is shown |
 | Knulli | One card at a time, each complete | A second card is another device. «Añadir otra tarjeta» is not offered |
-| Anbernic with Linux, as sold | It has two slots and mounts both, but whether it joins their games is not confirmed (§16.2) | One storage until Miguel's check answers |
+| Anbernic with Linux, as sold | It has two slots and mounts both, but whether it joins their games is not confirmed (§16.2) | Each card is added apart until Miguel's check answers. The window says so (11.2) |
 | ES-DE and RetroArch on Android | One folder of ROMs, and the app's data elsewhere | Two places of one device (V18), and two storages by cable: the internal memory and the card |
+
+**V52. A profile says whether somebody tried it on a console.** Miguel approved the order Anbernic, muOS, Knulli, but none of his consoles is known to run muOS or Knulli, and Knulli on the RG SP is doubtful: its latest stable version has no image for it ([consoles](../../02-research/devices-consoles.md) §2.2). Building them in that order still holds; saying they work would not. Each profile starts as «Sin probar en una consola», and becomes «Probado en una RG SP» with the model when Miguel's list passes. It is shown when choosing it (11.2) and in the preview of a copy (11.4): «Nadie ha probado todavía Coverly en una consola con muOS. Empieza con pocos juegos». The table of §16.2 says what each check proves.
 
 With several storages:
 
@@ -1238,7 +1245,7 @@ They live in `locales/{es,en}/ui.json` under `devices.*`, with the plural forms 
 
 Facts and sources: [devices-adb](../../02-research/devices-adb.md) for debug mode, [devices-android-access](../../02-research/devices-android-access.md) for MTP. All read on 2026-12-22. Nothing was tried on an Android console.
 
-Of Miguel's consoles, the published specifications say that the Ayaneo Pocket DS runs Android 13 and the RG Rotate Android 12, so the cable should serve both. They say that the RG SP runs Linux: for that one, the card.
+As sold, and to be confirmed with his cards, the Ayaneo Pocket DS runs Android 13 and the RG Rotate Android 12, so the cable should serve both. The RG SP, as sold, runs Linux: for that one, the card.
 
 **V37. The main route is the console in debug mode (ADB), as Miguel asked on 2026-12-22.** The evidence supports him. Against MTP, ADB gives real paths, sizes over 4 GB, a checksum worked out **on the console** (so a copy is proved without bringing it back through the cable), renaming, and the card's own id. The reason this spec gave against it was wrong: Google's program is not needed. The protocol is public, and Coverly can speak it on its own.
 
@@ -1254,18 +1261,22 @@ Of Miguel's consoles, the published specifications say that the Ayaneo Pocket DS
 - **Nothing is touched before the user says so.** Coverly sees that something with debug mode is plugged in from what the USB port announces, without opening it. It opens it when the user presses «Añadir», or by itself when it is one they already added.
 - **Identity.** The serial number of the USB port, stored only as a hash with a salt of this installation. Known placeholders are ignored. It says which console; the volume, its content and Coverly's own file say which card (V7). It is never logged or exported in clear.
 - **What it reads.** One request per folder for the listing, with sizes over 4 GB. If the console cannot give those, it asks file by file, and never trusts the old short sizes. Then 128 KiB of what is new or changed. The whole read of step 5 is done by the console itself with `sha256sum`, and compared with the library's file, read here with the same sum. (`sha2` is already in `Cargo.lock` through others; E makes it a direct dependency.)
-- **An unreadable folder makes the read incomplete** (V11). «No deja entrar» is never «vacío».
-- **Both storages of the console are looked at:** the internal memory and the card, each with its own file and read. `ES-DE` and `RetroArch` are looked for in both. That answers where Miguel's `ES-DE` folder is without him having to know.
+- **An unreadable folder inside the chosen places makes the read incomplete** (V11). «No deja entrar» is never «vacío». Any other folder is not even tried.
+- **Both storages of the console are looked at:** the internal memory and the card, each with its own file and read. The folders of V5 are looked for in both **by name, one by one**, without listing what else is there (V11). That answers where Miguel's `ES-DE` folder is without him having to know.
+- **What the volume says of itself by cable** (id, size, file system) is kept apart from what the reader said, and never compared with it (V7).
 - **Coverly's own file** is read, and written with the rules of V46, straight over the older copy: the good one is still there if the cable is pulled.
-- `Android/data` should be reachable on Android 12 and 13 as they come, and a maker can close it. It is found out by trying, never from the version.
+- `Android/data` should be reachable on Android 12 and 13 as they come, and a maker can close it. It is tried only when the user turns on a part that needs it (V24), never from the version.
 
 **V49. Debug mode gives the computer much more than Coverly needs, so Coverly limits itself.** Android does not enforce this limit; Coverly does, and a test guards it.
 
-- **It says so before the user accepts:** «Con la depuración activada, este ordenador puede hacer mucho más que copiar juegos: instalar aplicaciones, leer datos y cambiar ajustes. Coverly solo mira y copia en las carpetas que elijas. Apágala cuando termines». When a job ends, one line reminds it.
-- **Two services only:** files, and a closed list of commands: `sha256sum`, `head -c`, `mv -n -T`, `mv -f -T`, `rm -f`, `rmdir`, `mkdir -p`, `stat`, `stat -f`, `sync`, and `getprop` for the model and the Android version. Each is a function with its arguments. There is no «run this».
-- **Paths** only inside the chosen folders, quoted, without line breaks, with links resolved and checked again.
+- **It says so before the user accepts:** «Con la depuración activada, este ordenador puede hacer mucho más que copiar juegos: instalar aplicaciones, leer datos y cambiar ajustes. Coverly busca por su nombre las carpetas de juegos, mira y copia solo en las que elijas, y guarda allí su ficha si la aceptas. Apágala cuando termines».
+- **It reminds the user to turn it off** whenever the console disconnects and when a comparison or a job ends, not only after copying. While it is connected, its screen shows «Depuración activada».
+- **Two services only:** files, and a closed list of commands: `sha256sum`, `head -c`, `mv -n -T`, `mv -f -T`, `rm -f`, `rmdir`, `mkdir -p`, `stat`, `stat -f`, `sync`, and `getprop` for the model and the Android version. Each is a function with its arguments. There is no «run this». `mv -f -T`, which replaces, accepts only game lists and pictures of Coverly's, never a game.
+- **Paths** only inside the chosen folders, quoted and without line breaks. The exceptions are exactly these: `stat` over the fixed list of names of V11 at the root of each storage; `stat -f` of each storage; one level of the root, when the user presses [Elegir carpeta]; and the three files of `.coverly`. A test fails on any other.
+- **A link is refused, not followed,** as on a disk (§8.3): `stat` tells one, and no command to resolve it is needed.
 - **Never:** installing or removing apps, settings, screen, logs, administrator mode, restarting the console, other ports, or debugging without a cable.
-- **A key for each console,** made by Coverly and kept in its data folder, readable only by the user. Never the one of other programs (`~/.android/adbkey`), never in an export, a log or the card. Forgetting the console deletes it.
+- **A key for each console,** made by Coverly. Whoever has it can do on that console all that debug mode allows, so it is kept in the system's own store (Keychain, Credential Manager, Secret Service), with the `keyring` crate the app already uses for the keys of its sources. Only if there is none does it go to a file that only the user can read, left out of the system's backups where that is possible, and the screen says so: «Este ordenador no tiene un almacén de claves. La guardamos en un archivo». Never the one of other programs (`~/.android/adbkey`), never in an export, a log or the card.
+- **The key does not last for ever.** Coverly deletes it when the console is forgotten and after 90 days without use; the next time, the console asks again. «Olvidar» explains that deleting it here does not cut access to a copy of it: «Para quitar el permiso del todo, usa «Revocar autorizaciones» en la consola».
 - **The console asks once.** Coverly first asks in silence whether it is known, and the console shows its question only after the user presses [Conectar]. Android forgets a computer after 7 days without connecting: seeing the question again is normal, and the screen says so.
 - **It never starts or stops an `adb` program.** If another one has the console, it says so (V39).
 
@@ -1294,8 +1305,8 @@ Conectar una consola Android                                          [x]
  3. Conéctala con un cable que pase datos, y desbloquéala.
 
  Con la depuración activada, este ordenador puede hacer mucho más que
- copiar juegos. Coverly solo mira y copia en las carpetas que elijas.
- Apágala cuando termines.
+ copiar juegos. Coverly busca las carpetas de juegos por su nombre, y
+ mira y copia solo en las que elijas. Apágala cuando termines.
 
  Buscando la consola…                [Usar la tarjeta]  [Conectar]
 ```
@@ -1304,22 +1315,27 @@ The names of the menus are Android's own in Spanish; a maker can change them, an
 
 **V40. Tanda F: copying by cable, with its own record.** `Writer` needs paths of the computer, so a cable job keeps its own list of steps here: before each step it writes what it is about to do, and after it what happened. The plan, the preview and the texts are those of C1.
 
-1. It checks that the name is free and that there is room.
-2. It uploads with a temporary name in the same folder. **Never straight over a file:** Android's service deletes the old one before it starts, so a pulled cable would lose both.
-3. The console works out the `sha256sum`, and it must be the library's. The message «copied» of the protocol is never enough.
-4. It renames without overwriting, and looks again: that command says nothing when the name was taken.
-5. It asks the console to save everything (`sync`) before saying that it ended.
+The unit is the game (V28), and these steps are done whole for each one before the next:
 
-- **After a cut,** the temporary is deleted and sent again.
-- What was checked this way is stored with `verified = 1`: it is the sum of the bytes on the console.
+1. It checks that the names are free and that there is room.
+2. It uploads its files with temporary names in the same folder. **Never straight over a file:** Android's service deletes the old one before it starts, so a pulled cable would lose both.
+3. It asks the console to save (`sync`).
+4. The console works out the `sha256sum` of each, and it must be the library's. The message «copied» of the protocol is never enough.
+5. It renames without overwriting, and looks again: that command says nothing when the name was taken.
+6. It asks to save again (`sync`), and only when that ends well does the record say «done», with `verified = 1`.
+
+- **The sum may come from the console's memory,** not from the card, and nothing in the closed list avoids it. So `verified = 1` means that the console received it well and was told to save it. What finds a card that did not keep it is the second look of V32, at the next connection. No old version and nothing set aside is ever deleted before the second `sync`.
+- **After any cut,** of the cable or of the console, everything recorded since the last `sync` that was seen to end is summed again before continuing. What differs is sent again. Temporaries are deleted and sent again.
+- **The console is on, and its frontend may be open.** It could write its game list over Coverly's entries, or lose a favourite saved in between. (What ES-DE keeps in memory and when it saves was not checked.) So the preview asks to close the frontend and any game, and asks again before the step of the lists. Each list is read and prepared, and its sum is asked for again just before replacing it: if it changed, that list starts again. The previous one is kept on the computer. When the job ends, and at the next connection, Coverly looks whether its entries are still there: «La consola volvió a escribir su lista. Faltan 3 juegos en ella» [Añadirlos otra vez].
 - **Undo, and from C2 removing and changing a version,** compare that sum before deleting or replacing. If it cannot be done, the file stays and is listed. A change of version puts the old one aside, renames the new one and deletes the old one last.
-- What must be kept on the computer (V33) is brought back and checked with the same sum before it is removed there.
+- What must be kept on the computer (V33) is brought back and checked with the same sum before it is removed there, in the order of V33.
+- The same `sha256` is stored for what the reader copied, so a game that arrived with the card can be undone or removed by cable, and the reverse.
 - Each job is tied to the console, the storage and its sample. On another one it refuses, even with the same games.
 - Archives are extracted and art is prepared on the computer first, and its space is checked.
 - No speed is promised. The only figure found is of the library's author (18.7 MB/s up, 40.5 down, USB 2.0). The screen shows what it measures.
 - If a Knulli or muOS console offers a cable, it is not used: the card is.
 
-**V50. Tanda G: the cable without debug mode (MTP), last.** Asking everyone for debug mode only to copy games is too much, so the usual «Transferencia de archivos» stays in the plan with `mtp-rs`, the library Miguel asked about (question 1). It comes last, reads first, and only writes when reading works. What the research says of it still rules:
+**V50. Tanda G: the cable without debug mode (MTP), last.** Asking everyone for debug mode only to copy games is too much, so the usual «Transferencia de archivos» stays in the plan with `mtp-rs`, the library Miguel asked about (his answer and the explanation are in §20.1). It comes last, reads first, and only writes when reading works. What the research says of it still rules:
 
 - One maintainer, no stable version: an exact version and one file, as with `libadb`.
 - `DeviceFs::list` counts what it could not read, built on `collect_objects`. Every call has a time limit, and the USB device is never reset.
