@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use common::write;
 use coverly_core::cache::DatRow;
-use coverly_core::credentials::{CredentialKey, CredentialStore, MemoryStore};
+use coverly_core::credentials::{CredentialError, CredentialKey, CredentialStore, MemoryStore};
 use coverly_core::fill::Endpoints;
 use coverly_core::identify::dat::dat_sources;
 use coverly_core::identify::hash::{hash_stream, HeaderRule};
@@ -469,6 +469,112 @@ fn forgetting_during_a_check_leaves_nothing() {
         // Stopped, not failed.
         assert_eq!(events.done.lock().unwrap()[0].ra_error, None);
     }
+}
+
+type Before = Box<dyn Fn() + Send + Sync>;
+
+/// A keychain that runs something before each change.
+#[derive(Default)]
+struct WatchedStore {
+    inner: MemoryStore,
+    before: Mutex<Option<Before>>,
+}
+
+impl WatchedStore {
+    fn tell(&self) {
+        if let Some(f) = &*self.before.lock().unwrap() {
+            f();
+        }
+    }
+}
+
+impl CredentialStore for WatchedStore {
+    fn available(&self) -> bool {
+        self.inner.available()
+    }
+    fn get(&self, key: CredentialKey) -> Result<Option<String>, CredentialError> {
+        self.inner.get(key)
+    }
+    fn set(&self, key: CredentialKey, value: &str) -> Result<(), CredentialError> {
+        self.tell();
+        self.inner.set(key, value)
+    }
+    fn clear(&self, key: CredentialKey) -> Result<(), CredentialError> {
+        self.tell();
+        self.inner.clear(key)
+    }
+}
+
+/// Connecting another person while the first one's achievements are asked
+/// for, before each change of the keychain: nothing of the first stays.
+#[test]
+fn connecting_another_account_leaves_no_window_for_the_old_one() {
+    let f = Fx::new();
+    f.ra_answers();
+    f.server.mock_prefix(
+        "/API/API_GetUserProfile.php",
+        MockResponse::ok(r#"{"User":"B","ULID":"00003EMFWR7XB8SDPEHB3K56ZR"}"#),
+    );
+    let (st, game) = f.library();
+    let store = Arc::new(WatchedStore::default());
+    let st = Arc::new(st.with_credentials(store.clone()));
+    f.connect(&st);
+    enable(&st);
+    st.refresh_achievements(&game).unwrap();
+    let (app, id) = (Arc::downgrade(&st), game.clone());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    *store.before.lock().unwrap() = Some(Box::new(move || {
+        let out = app.upgrade().unwrap().refresh_achievements(&id);
+        seen.lock().unwrap().push(out.map(|_| ()));
+    }));
+    st.ra_connect("b", KEY).unwrap();
+    *store.before.lock().unwrap() = None;
+    assert_forgotten(&st, &game, "connected");
+    // The old account worked until it was dropped, never after.
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked[0], Ok(()));
+    assert!(asked.len() > 1);
+    assert!(asked[1..].iter().all(|r| *r == Err(IpcError::NoRaAccount)));
+}
+
+/// The old account cannot be dropped: it stays whole, with its data.
+#[test]
+fn a_keychain_that_refuses_keeps_the_account_and_its_data() {
+    struct Stuck(MemoryStore);
+    impl CredentialStore for Stuck {
+        fn available(&self) -> bool {
+            true
+        }
+        fn get(&self, key: CredentialKey) -> Result<Option<String>, CredentialError> {
+            self.0.get(key)
+        }
+        fn set(&self, _: CredentialKey, _: &str) -> Result<(), CredentialError> {
+            Err(CredentialError::Locked)
+        }
+        fn clear(&self, _: CredentialKey) -> Result<(), CredentialError> {
+            Err(CredentialError::Locked)
+        }
+    }
+    let f = Fx::new();
+    f.ra_answers();
+    f.server.mock_prefix(
+        "/API/API_GetUserProfile.php",
+        MockResponse::ok(r#"{"User":"B","ULID":"00003EMFWR7XB8SDPEHB3K56ZR"}"#),
+    );
+    let (st, game) = f.library();
+    let inner = MemoryStore::default();
+    inner
+        .set(CredentialKey::RetroachievementsUser, ULID)
+        .unwrap();
+    inner
+        .set(CredentialKey::RetroachievementsApiKey, KEY)
+        .unwrap();
+    let st = st.with_credentials(Arc::new(Stuck(inner)));
+    enable(&st);
+    st.refresh_achievements(&game).unwrap();
+    assert!(st.ra_connect("b", KEY).is_err());
+    assert_eq!(st.game_achievements(&game).unwrap().earned, Some(12));
 }
 
 #[test]

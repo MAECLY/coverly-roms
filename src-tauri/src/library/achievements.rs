@@ -355,7 +355,10 @@ impl AppState {
 
     /// «Guardar y probar» (spec T5): asks the profile of `user` with
     /// `key`, then stores the account's ULID and the key; the typed name is
-    /// never stored nor logged. Nothing is stored when the test fails.
+    /// never stored nor logged. Nothing is stored nor lost when the test
+    /// fails. Another person's account goes first, then its data, and only
+    /// then the new one is stored: at no point can the old one be used
+    /// once its data is gone.
     pub fn ra_connect(&self, user: &str, key: &str) -> Result<RaConnected, IpcError> {
         if !self.credentials().available() {
             return Err(IpcError::KeychainUnavailable);
@@ -371,7 +374,11 @@ impl AppState {
             .credentials()
             .get(CredentialKey::RetroachievementsUser)?;
         if before.as_deref().map(str::trim) != Some(profile.ulid.as_str()) {
-            // Another person: what is stored is not theirs.
+            // Another person: what is stored is not theirs. Without its
+            // ULID the old account is no account.
+            self.credentials()
+                .clear(CredentialKey::RetroachievementsUser)?;
+            self.forget_keys();
             self.forget_ra_data();
         }
         let stored = store_secret(
