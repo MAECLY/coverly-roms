@@ -15,6 +15,8 @@ use coverly_core::credentials::DevCredentials;
 use coverly_core::identify::dat::DATABASE_BASE;
 use coverly_core::identify::hash::{hash_rom, HashOutcome};
 use coverly_core::identify::names::parse_name;
+use coverly_core::identify::title_ids::{read_title_ids, TitleIds};
+use coverly_core::library::art_origins::ArtOrigin;
 use coverly_core::library::{LibraryDb, RootState, RootStatus};
 use coverly_core::matching::region_codes;
 use coverly_core::metadata::gametdb_store::{list_net, GametdbLists, GametdbStore, GAMETDB_FILE};
@@ -311,6 +313,10 @@ fn source_name(id: &str) -> &'static str {
         "titledb" => "titledb",
         "screenscraper" => "ScreenScraper",
         "igdb" => "IGDB",
+        "steamgriddb" => "SteamGridDB",
+        "wikidata" => "Wikidata",
+        "x360db" => "x360db",
+        "embedded" => "the game itself",
         "scan" => "file name",
         "user" => "edited",
         _ => "source",
@@ -395,13 +401,87 @@ fn sheet_json(game: &GameRow, root: &RootStatus, data: &SheetData) -> serde_json
     v
 }
 
+/// What the game's own headers say; nothing for a game that is away. Reads
+/// the game, writes nothing.
+fn file_ids(game: &GameRow, root: &RootStatus) -> TitleIds {
+    let systems = SystemDb::builtin();
+    let (Some(base), Some(system)) = (root.path.as_deref(), systems.get(&game.system_id)) else {
+        return TitleIds::default();
+    };
+    let path = game
+        .rel_path
+        .split('/')
+        .fold(base.to_path_buf(), |p, part| p.join(part));
+    match Cache::in_memory() {
+        Ok(cache) => read_title_ids(&path, system, &cache),
+        Err(_) => TitleIds::default(),
+    }
+}
+
+fn ids_text(ids: &TitleIds) -> String {
+    let mut parts: Vec<String> = ids.serials.iter().map(|s| format!("serial {s}")).collect();
+    parts.extend(ids.title_id.iter().map(|t| format!("title id {t}")));
+    parts.extend(ids.content_id.iter().map(|c| format!("content id {c}")));
+    parts.extend(ids.disc_no.iter().map(|n| format!("disc {n}")));
+    if ids.is_empty() {
+        return String::new();
+    }
+    format!("in the file: {}\n", parts.join(", "))
+}
+
+/// The last image Coverly wrote in each slot.
+fn last_origins(db: &LibraryDb, game: &str) -> Result<Vec<ArtOrigin>, Failure> {
+    let mut rows = db
+        .art_origins(game)
+        .map_err(super::library::library_failure)?;
+    // Newest first within a slot.
+    rows.dedup_by_key(|o| o.slot);
+    Ok(rows)
+}
+
+fn origins_text(rows: &[ArtOrigin]) -> String {
+    let mut out = String::new();
+    for o in rows {
+        let mut facts = vec![match &o.author {
+            Some(a) => format!("from {}, by {a}", source_name(&o.source)),
+            None => format!("from {}", source_name(&o.source)),
+        }];
+        facts.extend(o.language.clone());
+        facts.push(o.format.clone());
+        facts.push(format!("{}x{}", o.size.0, o.size.1));
+        facts.push(format!("{} bytes", o.bytes));
+        let line = format!("image {}: {}", o.slot.key(), facts.join(", "));
+        let _ = writeln!(out, "{}", crate::table::terminal_safe(&line));
+    }
+    out
+}
+
 fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
     let (db, game, root) = open_game(dir, &args.select)?;
     let data = sheet_data(&db, &game.id, &[], &sheet_prefs(&game))
         .map_err(super::library::library_failure)?;
     let offset = local_offset_secs().unwrap_or(0);
+    let ids = file_ids(&game, &root);
+    let origins = last_origins(&db, &game.id)?;
     if args.json {
         let mut v = sheet_json(&game, &root, &data);
+        v["ids"] = serde_json::to_value(&ids).map_err(|e| fail(e.to_string()))?;
+        v["art_origins"] = origins
+            .iter()
+            .map(|o| {
+                serde_json::json!({
+                    "slot": o.slot,
+                    "source": o.source,
+                    "url": o.url,
+                    "author": o.author,
+                    "language": o.language,
+                    "format": o.format,
+                    "size": o.size,
+                    "bytes": o.bytes,
+                    "written_at": o.written_at,
+                })
+            })
+            .collect();
         v["tags"] = tags_json(&db, &game.id)?;
         v["variants"] = variants_json(&db, &game.id)?;
         v["player"] = player_json(&db, &game.id)?;
@@ -411,6 +491,8 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
         return print_stdout(&format!("{text}\n"));
     }
     let mut out = render(&game, &root, &data);
+    out.push_str(&ids_text(&ids));
+    out.push_str(&origins_text(&origins));
     out.push_str(&tags_text(&db, &game.id)?);
     out.push_str(&variants_text(&db, &game.id)?);
     out.push_str(&player_block(&db, &game.id, offset)?);
