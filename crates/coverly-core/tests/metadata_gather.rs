@@ -314,6 +314,41 @@ mod gather {
     }
 
     #[test]
+    fn a_refresh_brings_the_serial_of_a_cartridge() {
+        use coverly_core::identify::hash::HashOutcome;
+        use coverly_core::metadata::gather::add_cartridge_serial;
+
+        let server = MockServer::start();
+        let name = "Nintendo - Super Nintendo Entertainment System.dat";
+        server.serve_dat(
+            &format!("metadat/serial/{name}"),
+            "game ( comment \"x\" serial \"SNS-3N-USA\" rom ( crc F2EE11F9 ) )\n",
+        );
+        let cache = Cache::in_memory().unwrap();
+        let systems = SystemDb::builtin();
+        let mut keys = GameKeys {
+            hash: Some(HashOutcome::ZipEntry {
+                crc32: "f2ee11f9".into(),
+                size: 1024,
+                inner_name: "a.sfc".into(),
+                payload_sha1: None,
+            }),
+            ..keys_snes()
+        };
+        add_cartridge_serial(&mut keys, &systems, &cache, None);
+        assert!(keys.serials.is_empty(), "opening a sheet asks nothing");
+        let cfg = NetConfig {
+            retries: 0,
+            ..NetConfig::default()
+        };
+        let http = PoliteHttp::new(UreqHttp::new(&cfg), &cfg);
+        let base = server.base();
+        gather_online(&keys, &env(&http, &cache, &systems, &base, false), 5);
+        add_cartridge_serial(&mut keys, &systems, &cache, None);
+        assert_eq!(keys.serials, ["SNS-3N-USA"]);
+    }
+
+    #[test]
     fn gather_offline_makes_no_request() {
         let cache = Cache::in_memory().unwrap();
         cache

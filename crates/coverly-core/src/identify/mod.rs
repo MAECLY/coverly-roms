@@ -9,10 +9,13 @@ pub mod rahash;
 pub mod sniff;
 pub mod title_ids;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::{Deserialize, Serialize};
 
 use crate::cache::Cache;
 use crate::consoles::TitleKind;
+use crate::metadata::libretro_meta::{cartridge_serial, MetadatStore};
 use crate::scan::RomEntry;
 use crate::systems::System;
 use dat::{DatError, DatStore};
@@ -102,6 +105,11 @@ pub struct Identifier<'a> {
     dats: &'a DatStore<'a>,
     opts: IdentifyOptions,
     overrides: Option<&'a overrides::Overrides>,
+    /// Downloads the serial lists of cartridges; the cached ones serve
+    /// without it.
+    serials: Option<&'a MetadatStore<'a>>,
+    /// The list could not be asked for: not tried again for every ROM.
+    serials_failed: AtomicBool,
 }
 
 impl<'a> Identifier<'a> {
@@ -111,7 +119,16 @@ impl<'a> Identifier<'a> {
             dats,
             opts,
             overrides: None,
+            serials: None,
+            serials_failed: AtomicBool::new(false),
         }
+    }
+
+    /// Cartridges get their serial from these lists, downloaded when
+    /// needed (block 3.1, tanda 2 §4.2).
+    pub fn with_serials(mut self, serials: &'a MetadatStore<'a>) -> Self {
+        self.serials = Some(serials);
+        self
     }
 
     /// Manual identities (D32) win over every other method.
@@ -126,6 +143,26 @@ impl<'a> Identifier<'a> {
     /// falls back to the parsed name; under hash-only every miss (arcade,
     /// no DAT, not in the DAT) is `Unknown` and never matched by name.
     pub fn identify(
+        &self,
+        rom: &RomEntry,
+        system: &System,
+        strip_numbering: bool,
+    ) -> Result<Identity, DatError> {
+        let mut found = self.identify_rom(rom, system, strip_numbering)?;
+        if let Some(hash) = found.hash.as_ref().filter(|_| found.ids.is_empty()) {
+            let store = self
+                .serials
+                .filter(|_| !self.serials_failed.load(Ordering::Relaxed));
+            // One more way to ask, never a reason to stop.
+            match cartridge_serial(self.cache, store, system, hash) {
+                Ok(serial) => found.ids.serials.extend(serial),
+                Err(_) => self.serials_failed.store(true, Ordering::Relaxed),
+            }
+        }
+        Ok(found)
+    }
+
+    fn identify_rom(
         &self,
         rom: &RomEntry,
         system: &System,

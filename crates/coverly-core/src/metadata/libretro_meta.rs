@@ -15,6 +15,8 @@ use crate::identify::dat::{
     block_end, crc_hex, encode_path, normalise_serial, tokenize, DatError, DatStatus, Tok,
     DAT_TTL_SECS,
 };
+use crate::identify::hash::HashOutcome;
+use crate::identify::title_ids::has_reader;
 use crate::net::{Http, HttpRequest, NetError};
 use crate::sources::clean_text;
 use crate::systems::{is_safe_repo_path, System};
@@ -344,6 +346,41 @@ pub fn cached_serial(cache: &Cache, system: &System, crc32: &str) -> Option<Stri
         .ok()?
         .into_iter()
         .next()
+}
+
+/// The serial of a hashed cartridge whose header carries none (GBA, SNES,
+/// N64…), by its CRC32: from the lists already here, or with `store`
+/// downloading the system's when needed. `None` for a system whose games
+/// say their own ids, and for a CRC the list does not have.
+pub fn cartridge_serial(
+    cache: &Cache,
+    store: Option<&MetadatStore<'_>>,
+    system: &System,
+    hash: &HashOutcome,
+) -> Result<Option<String>, DatError> {
+    if has_reader(system) {
+        return Ok(None);
+    }
+    let crcs: Vec<&str> = match hash {
+        HashOutcome::Content(h) => h
+            .headerless
+            .iter()
+            .chain(std::iter::once(&h.full))
+            .map(|d| d.crc32.as_str())
+            .collect(),
+        HashOutcome::ZipEntry { crc32, .. } => vec![crc32],
+        HashOutcome::TooLarge { .. } | HashOutcome::NameOnly => return Ok(None),
+    };
+    for crc in crcs {
+        let serial = match store {
+            Some(s) => s.serial_of(system, crc)?,
+            None => cached_serial(cache, system, crc),
+        };
+        if serial.is_some() {
+            return Ok(serial);
+        }
+    }
+    Ok(None)
 }
 
 /// The value of `field` for the game from the cache only: by CRC32 first,

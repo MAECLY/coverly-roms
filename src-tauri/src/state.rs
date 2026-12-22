@@ -9,7 +9,7 @@ use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use coverly_core::art::children::{ChildMedia, ChildOrigin, SkipWhy};
 use coverly_core::art::choices::{ArtChoice, CHOICES_DIR};
@@ -1579,6 +1579,9 @@ impl AppState {
                 scope: Scope::All,
                 overrides_dir: Some(cfg.overrides_dir.clone()),
                 max_assets: GALLERY_MAX_ASSETS,
+                // Someone is looking at the gallery: a slow GameTDB must
+                // not hold the other sources back.
+                list_wait: Duration::from_secs(15),
                 ..cfg.settings.fill_settings()
             };
             Ok(env.plan(

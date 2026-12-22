@@ -23,9 +23,10 @@ use coverly_core::library::art_origins::{origin_of_file, ArtOrigin, FileOrigin};
 use coverly_core::library::art_store::{self, ArtStoreError, KeptArt};
 use coverly_core::library::LibraryDb;
 use coverly_core::matching::region_codes;
-use coverly_core::metadata::gametdb_store::{list_net, GametdbLists, GametdbStore, GAMETDB_FILE};
+use coverly_core::metadata::gametdb_store::{GametdbLists, GametdbStore, GAMETDB_FILE};
 use coverly_core::metadata::gather::{
-    gather_offline, gather_online, store_gathered, GameKeys, GatherEnv, Gathered,
+    add_cartridge_serial, gather_offline, gather_online, store_gathered, GameKeys, GatherEnv,
+    Gathered,
 };
 use coverly_core::metadata::igdb::IgdbSource;
 use coverly_core::metadata::sheet::{
@@ -276,6 +277,7 @@ pub fn game_keys(
         keys.content_id = console.content_id;
         keys.title_kind = console.kind;
     }
+    add_cartridge_serial(&mut keys, systems, cache, None);
     keys
 }
 
@@ -617,8 +619,6 @@ impl AppState {
         }
         let catalog = self.local_catalog();
         let gametdb = self.gametdb_store(true);
-        let list_net = list_net(&cfg.net);
-        let list_http = PoliteHttp::new(UreqHttp::new(&list_net), &list_net);
         let wikidata = cfg.settings.sources.metadata.wikidata.then(|| {
             WikidataSource::new(
                 &http,
@@ -645,16 +645,17 @@ impl AppState {
             database_base: &cfg.endpoints.database,
             screenscraper: screenscraper.as_ref(),
             igdb: igdb.as_ref(),
-            gametdb: gametdb.as_deref().map(|store| GametdbLists {
-                store,
-                http: &list_http,
-            }),
+            gametdb: gametdb
+                .as_deref()
+                .map(|store| GametdbLists { store, http: &http }),
             wikidata: wikidata.as_ref(),
             x360db: x360db.as_ref(),
             offline: false,
         };
         let now = now_unix();
         let g = gather_online(&keys, &env, now);
+        // The refresh may have brought the list of its cartridge's serial.
+        add_cartridge_serial(&mut keys, &systems, &cache, None);
         store_gathered(&mut db, &game.id, &g, now, true)?;
         let data = sheet_data(&db, &game.id, &g.live, &self.sheet_prefs(&keys.regions))?;
         let mut view = GameSheetView::of(request, Some(game.id), data);

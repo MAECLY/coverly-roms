@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::art::choices::{
     animated_limits, keep_animated, keep_bytes, sniff_animated, ArtChoice, ArtChoices,
@@ -27,7 +27,11 @@ use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec, Proc
 use crate::jobs::{apply_plan, ApplyOptions, ArtStore, JobReport};
 use crate::library::ext_ids_of::{stored_ext_ids, StoredIds};
 use crate::matching::{default_region_order, RegionPref, StrategyKind};
-use crate::metadata::gametdb_store::limiter_for as gametdb_limiter;
+use crate::metadata::gametdb_store::{
+    gametdb_db, limiter_for as gametdb_limiter, needs_list, GametdbStore, StoreStatus, LIST_TIMEOUT,
+};
+use crate::metadata::gametdb_xml::GametdbError;
+use crate::metadata::libretro_meta::MetadatStore;
 use crate::metadata::source::GameIdKind;
 use crate::metadata::wikidata::{has_bridge, WikidataAsk, WikidataConfig, WikidataSource};
 use crate::net::{hosts, Http};
@@ -140,6 +144,9 @@ pub struct FillSettings {
     /// The Switch catalogue and its images are on: the `titledb` source
     /// may offer them.
     pub switch_images: bool,
+    /// How long a GameTDB list may take to come before its games are
+    /// planned without it.
+    pub list_wait: Duration,
 }
 
 impl Default for FillSettings {
@@ -167,6 +174,7 @@ impl Default for FillSettings {
             library_dir: None,
             wikidata: false,
             switch_images: false,
+            list_wait: LIST_TIMEOUT,
         }
     }
 }
@@ -539,12 +547,20 @@ impl FillEnv<'_> {
             },
         )
         .with_overrides(&overrides);
+        let serials = MetadatStore::new(self.http, self.cache, self.endpoints.database.clone());
         let choices = ArtChoices::read(&overrides_dir.join(CHOICES_FILE));
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
         all.gametdb.set_regions(&settings.regions);
         all.titledb.set_on(settings.switch_images);
         let (sources, skipped) = all.enabled(&settings.sources);
+        // Only ScreenScraper takes the serial of a cartridge.
+        let identifier = if sources.iter().any(|s| s.id() == screenscraper::SOURCE_ID) {
+            identifier.with_serials(&serials)
+        } else {
+            identifier
+        };
+        let lists = self.gametdb_lists(&targets, systems, settings, cancel);
         // Exact ids skip the title search: the user's SteamGridDB game (D8)
         // first, then what the library keeps for the game.
         let stored = settings
@@ -614,7 +630,7 @@ impl FillEnv<'_> {
             },
         );
         plan.warnings
-            .splice(0..0, skipped.into_iter().chain(bridge_warning));
+            .splice(0..0, skipped.into_iter().chain(lists).chain(bridge_warning));
         // The library's uploads and picks without URL (§12.2): a slot the
         // JSON does not pin, or pins with an older choice.
         let library = settings.library_dir.as_deref().map(|dir| {
@@ -640,6 +656,82 @@ impl FillEnv<'_> {
         // Also where the job notes the origin of what it writes.
         plan.library_dir = settings.library_dir.clone();
         plan
+    }
+
+    /// Downloads the GameTDB lists these targets cannot do without: those
+    /// that complete a four-character code into the one its images are
+    /// filed under. A warning for each that is not here and did not come.
+    fn gametdb_lists(
+        &self,
+        targets: &[crate::gather::GatherTarget],
+        systems: &SystemDb,
+        settings: &FillSettings,
+        cancel: &AtomicBool,
+    ) -> Vec<String> {
+        let stop = || cancel.load(std::sync::atomic::Ordering::Relaxed);
+        if !settings.sources.iter().any(|s| s == gametdb::ID) {
+            return Vec::new();
+        }
+        let mut wanted: BTreeMap<&'static str, &System> = BTreeMap::new();
+        for t in targets {
+            if stop() {
+                return Vec::new();
+            }
+            let Some(list) = gametdb_db(&t.system_id).filter(|l| !wanted.contains_key(l)) else {
+                continue;
+            };
+            let has_images = t
+                .media
+                .iter()
+                .any(|m| gametdb::has_images(&t.system_id, *m));
+            let Some(system) = systems.get(&t.system_id).filter(|_| has_images) else {
+                continue;
+            };
+            let ids = read_title_ids(&t.rom.path, system, self.cache);
+            if needs_list(&t.system_id, &ids) {
+                wanted.insert(list, system);
+            }
+        }
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let missing = |system: &System, why: String| {
+            format!(
+                "gametdb: no list for {}, so some of its games were not searched: {why}. \
+                 `coverly catalog gametdb update` downloads it",
+                system.name
+            )
+        };
+        let store = match GametdbStore::open(self.cache_dir, &self.endpoints.gametdb) {
+            Ok(s) => s,
+            Err(e) => return wanted.values().map(|s| missing(s, e.to_string())).collect(),
+        };
+        let mut warnings = Vec::new();
+        for (list, system) in wanted {
+            let now = crate::time::now_unix();
+            let why = match store.ensure_unless(
+                self.http,
+                &system.id,
+                now,
+                false,
+                settings.list_wait,
+                &stop,
+            ) {
+                Err(GametdbError::Stopped) if stop() => break,
+                Err(GametdbError::Stopped) => "GameTDB was busy with another request".into(),
+                Err(e) => e.to_string(),
+                Ok(StoreStatus::Waiting) => "the last download failed a moment ago".into(),
+                Ok(_) => continue,
+            };
+            // An older list still serves.
+            let here = store
+                .status()
+                .is_ok_and(|all| all.iter().any(|l| l.db == list));
+            if !here {
+                warnings.push(missing(system, why));
+            }
+        }
+        warnings
     }
 
     /// The ids Wikidata gives for the targets that have none yet, and a
@@ -691,21 +783,24 @@ impl FillEnv<'_> {
             cfg.ttl_secs = 0;
         }
         let questions: Vec<WikidataAsk> = asks.iter().map(|(_, a)| a.clone()).collect();
-        match WikidataSource::new(self.http, self.cache, cfg).find_many(&questions) {
-            Ok(games) => {
-                for (path, ask) in asks {
-                    if let Some(g) = games.get(&ask.id) {
-                        let ids = StoredIds {
-                            ids: g.ids.clone(),
-                            blocked: Vec::new(),
-                        };
-                        out.insert(path.to_path_buf(), ids);
-                    }
-                }
-                (out, None)
+        let found = WikidataSource::new(self.http, self.cache, cfg).find_many(&questions);
+        for (path, ask) in asks {
+            if let Some(g) = found.games.get(&ask.id) {
+                let ids = StoredIds {
+                    ids: g.ids.clone(),
+                    // «No id» of the person's own holds here too.
+                    blocked: stored
+                        .get(&rom_key(path))
+                        .map(|s| s.blocked.clone())
+                        .unwrap_or_default(),
+                };
+                out.insert(path.to_path_buf(), ids);
             }
-            Err(e) => (out, Some(format!("wikidata: {e}; skipped"))),
         }
+        let warning = found.failed.map(|e| {
+            format!("wikidata: {e}; the games it had not answered yet are searched by title")
+        });
+        (out, warning)
     }
 
     /// Phase two: applies `plan`, then keeps the newest `opts.keep_jobs`

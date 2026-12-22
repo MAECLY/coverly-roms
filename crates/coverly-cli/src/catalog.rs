@@ -12,7 +12,7 @@ use std::time::{Instant, SystemTime};
 use clap::{Args, Subcommand};
 use coverly_core::catalog::{CatalogStatus, SwitchCatalog, CATALOG_FILE};
 use coverly_core::metadata::gametdb_store::{
-    gametdb_db, list_net, GametdbStore, ListInfo, GAMETDB_FILE, GAMETDB_SYSTEMS,
+    gametdb_db, GametdbStore, ListInfo, GAMETDB_FILE, GAMETDB_SYSTEMS,
 };
 use coverly_core::net::hosts::GAMETDB_BASE;
 use coverly_core::net::{PoliteHttp, UreqHttp};
@@ -243,7 +243,7 @@ fn run_gametdb(args: &GametdbArgs) -> Result<(), Failure> {
                     .collect(),
             };
             let store = open(gametdb_url.as_deref().unwrap_or(GAMETDB_BASE))?;
-            let net = list_net(&s.net_config());
+            let net = s.net_config();
             let http = PoliteHttp::new(UreqHttp::new(&net), &net);
             let mut failed = Vec::new();
             for one in systems {

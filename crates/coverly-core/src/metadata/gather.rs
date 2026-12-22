@@ -11,7 +11,7 @@ use super::gametdb::{lookup_gametdb, region_name, rows_from_dat_meta, sheet_dat}
 use super::gametdb_store::{gametdb_db, rows_from_game, GametdbLists, GametdbStore};
 use super::gametdb_xml::GametdbError;
 use super::igdb::IgdbSource;
-use super::libretro_meta::{cached_rows, MetadatStore};
+use super::libretro_meta::{cached_rows, cartridge_serial, MetadatStore};
 use super::source::{FieldRow, GameIdKind, SourceId, SourceNote};
 use super::titledb::rows_from_catalog;
 use super::wikidata::{WikidataAsk, WikidataSource};
@@ -298,10 +298,34 @@ fn note_of_list(e: &GametdbError) -> SourceNote {
     }
 }
 
+/// Completes `keys` with the serial of a cartridge, which its CRC32 names
+/// and its header does not: from the lists already here, or with `store`
+/// downloading the system's.
+pub fn add_cartridge_serial(
+    keys: &mut GameKeys,
+    systems: &SystemDb,
+    cache: &Cache,
+    store: Option<&MetadatStore<'_>>,
+) {
+    if !keys.serials.is_empty() || keys.title_id.is_some() {
+        return;
+    }
+    if let (Some(system), Some(hash)) = (systems.get(&keys.system_id), &keys.hash) {
+        // The sheet does without it when the list cannot be read.
+        let serial = cartridge_serial(cache, store, system, hash);
+        keys.serials.extend(serial.ok().flatten());
+    }
+}
+
 /// «Actualizar desde las fuentes»: the offline gather, plus the missing
 /// DAT and `metadat/` files, ScreenScraper and IGDB when they are on. With
 /// `env.offline` nothing is requested and the network sources say so.
 pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
+    let metadat = MetadatStore::new(env.http, env.cache, env.database_base);
+    let mut keys = keys.clone();
+    let online = (!env.offline).then_some(&metadat);
+    add_cartridge_serial(&mut keys, env.systems, env.cache, online);
+    let keys = &keys;
     let store = env.gametdb.map(|l| l.store);
     let mut g = gather_offline(keys, env.systems, env.cache, env.catalog, store, now);
     for (on, source) in [
@@ -345,12 +369,7 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
         }
     }
     if let Some(system) = system {
-        match MetadatStore::new(env.http, env.cache, env.database_base).fetch_rows(
-            system,
-            keys.crc32.as_deref(),
-            &keys.serials,
-            now,
-        ) {
+        match metadat.fetch_rows(system, keys.crc32.as_deref(), &keys.serials, now) {
             Ok(rows) => g.put(SourceId::Libretro, rows),
             Err(e) => {
                 g.notes.insert(SourceId::Libretro, note_of_dat(&e));
@@ -478,13 +497,14 @@ fn screenscraper(
         .iter()
         .find(|(k, _)| *k == GameIdKind::Screenscraper)
         .map(|(_, v)| v.as_str());
-    let answer: Result<_, SourceError> = ss.sheet(
-        sid,
-        &keys.file_name,
-        keys.hash.as_ref(),
-        gameid,
-        keys.serials.first().map(String::as_str),
-    );
+    let serial = keys.serials.first().map(String::as_str);
+    let mut answer: Result<_, SourceError> =
+        ss.sheet(sid, &keys.file_name, keys.hash.as_ref(), gameid, serial);
+    // Its DAT knows this dump and ScreenScraper does not: by the serial.
+    let known_dump = gameid.is_none() && keys.hash.is_some() && keys.canonical.is_some();
+    if matches!(answer, Ok(None)) && known_dump && serial.is_some() {
+        answer = ss.sheet(sid, &keys.file_name, None, None, serial);
+    }
     match answer {
         Ok(Some(sheet)) => {
             let flags: Vec<Variant> = sheet
