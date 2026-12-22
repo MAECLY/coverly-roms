@@ -417,6 +417,7 @@ pub fn run_check_hooked(
         let mut checks: Vec<FileCheck> = Vec::new();
         let mut stamp: Vec<(String, u64, i64)> = Vec::new();
         let mut fresh: Vec<(String, u64, i64, String)> = Vec::new();
+        let mut gone: Vec<String> = Vec::new();
         let mut ra: Option<RaHash> = None;
         let mut ra_done = false;
         for f in &files {
@@ -435,8 +436,8 @@ pub fn run_check_hooked(
                 state: FileState::Read,
             };
             if f.missing {
+                // Not in the stamp, which holds the files that are there.
                 check.state = FileState::Missing;
-                stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
                 checks.push(check);
                 continue;
             }
@@ -583,12 +584,13 @@ pub fn run_check_hooked(
                     Err(e) => {
                         // Gone since the last scan, with its location still
                         // there; a drive pulled out reads as unreadable.
-                        check.state = if e.kind() == io::ErrorKind::NotFound && root_path.is_dir() {
-                            FileState::Missing
+                        if e.kind() == io::ErrorKind::NotFound && root_path.is_dir() {
+                            check.state = FileState::Missing;
+                            gone.push(f.rel_path.clone());
                         } else {
-                            FileState::Unreadable
-                        };
-                        stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
+                            check.state = FileState::Unreadable;
+                            stamp.push((f.rel_path.clone(), f.size, f.mtime_ns));
+                        }
                         if wants_ra {
                             ra_done = true;
                         }
@@ -620,6 +622,13 @@ pub fn run_check_hooked(
             current: Some(game.rel_path.clone()),
             phase: CheckPhase::Saving,
         });
+        for rel in &gone {
+            db.conn().execute(
+                "UPDATE files SET missing_since = ?3
+                 WHERE root_id = ?1 AND rel_path = ?2 AND missing_since IS NULL",
+                params![game.root_id, rel, now],
+            )?;
+        }
         for (rel, size, mtime, crc) in &fresh {
             db.conn().execute(
                 "UPDATE files SET crc32 = ?3, size = ?4, mtime_ns = ?5, changed_at = NULL

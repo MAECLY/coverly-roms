@@ -580,4 +580,30 @@ fn a_file_gone_since_the_scan_is_missing() {
         verdict(&f, "SFC/A (USA).sfc"),
         (IntegrityStatus::Bad, IntegrityReason::MissingFile)
     );
+    assert!(!stale(&f, "SFC/A (USA).sfc"), "just checked");
+    // A scan knows it is missing (a track of a disc: the game stays).
+    f.db.conn()
+        .execute("UPDATE files SET missing_since = 5", [])
+        .unwrap();
+    assert_eq!(check(&mut f, &cache, opts()).bad, 1);
+    assert!(!stale(&f, "SFC/A (USA).sfc"));
+    // It came back: the verdict no longer does.
+    put(&f.roots[0], "SFC/A (USA).sfc", b"aaaa");
+    scan(&mut f, 0, &[("snes", "SFC/A (USA).sfc")]);
+    assert!(stale(&f, "SFC/A (USA).sfc"));
+}
+
+/// Whether the stored verdict is out of date, as the sheet asks it: with
+/// the files that are present.
+fn stale(f: &Fx, rel: &str) -> bool {
+    let id = game_id(f, rel);
+    let row = f.db.integrity(&id).unwrap().unwrap();
+    let present: Vec<_> =
+        f.db.file_lines(&id)
+            .unwrap()
+            .into_iter()
+            .filter(|l| !l.4)
+            .map(|(p, s, m, c, _)| (p, s, m, c))
+            .collect();
+    coverly_core::library::integrity::is_stale(&row, &present)
 }
