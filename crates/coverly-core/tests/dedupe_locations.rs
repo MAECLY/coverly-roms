@@ -478,10 +478,10 @@ mod seen_twice {
         }
     }
 
-    /// Nothing told: the copy that stays went with the first one, which
-    /// comes back, and no other leaves.
+    /// Nothing tells the two apart, so nothing leaves: not even to the
+    /// Trash, which an undo may not empty back.
     #[test]
-    fn a_copy_that_took_the_other_comes_back() {
+    fn nothing_leaves_when_they_cannot_be_told_apart() {
         for trash in [false, true] {
             let f = one_disk_twice();
             let mut opts = f.opts();
@@ -491,25 +491,148 @@ mod seen_twice {
             set_blind(2);
             let p = f.plan_opts(&["A", "B"], &opts);
             let parts = split_by_location(&p);
-            let before = games(&f);
+            let before = tree(&f.root("A"));
             let r = f.apply(&parts[0].1);
             set_blind(0);
-            let left = r
-                .outcomes
-                .iter()
-                .filter(|o| !matches!(o.status, DedupeItemStatus::Skipped { .. }))
-                .count();
-            assert_eq!(left, usize::from(trash), "{:?}", r.outcomes);
-            if trash {
-                // The Trash cannot be put back halfway: undo does.
-                undo_job_with(&f.base.join("data"), r.job.as_ref().unwrap(), &f.trash()).unwrap();
+            assert!(!r.outcomes.is_empty());
+            for o in &r.outcomes {
+                assert_eq!(
+                    o.status,
+                    DedupeItemStatus::Skipped {
+                        reason: DedupeSkip::MayBeSameFile
+                    }
+                );
             }
-            assert_eq!(games(&f), before);
+            assert_eq!(r.job, None);
+            assert_eq!(tree(&f.root("A")), before);
         }
     }
 
-    fn games(f: &Fx) -> [bool; 2] {
-        ["GBA/Wario.gba", "SNES/Aurora.sfc"].map(|g| f.root("A").join("ROMS").join(g).is_file())
+    /// The folder of the copy that stays takes no file, and the one made
+    /// beside the other copy is not there: that is not yet two folders.
+    #[test]
+    fn a_folder_that_takes_no_file_cannot_be_told_apart() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = two_disks();
+        set_blind(1);
+        let p = f.plan(&["A", "B"]);
+        let (_, part) = &split_by_location(&p)[0];
+        let kept = stays(part, 0).parent().unwrap().to_path_buf();
+        let mode = |m| fs::set_permissions(&kept, fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        let r = f.apply(part);
+        mode(0o755);
+        set_blind(0);
+        assert_eq!(
+            r.outcomes[0].status,
+            DedupeItemStatus::Skipped {
+                reason: DedupeSkip::MayBeSameFile
+            }
+        );
+    }
+
+    /// Two locations, each with its own folders, and one system folder of
+    /// the second is a link to the first's.
+    #[test]
+    fn a_linked_system_folder_is_only_reported() {
+        let f = fx_new();
+        f.put("A", "GBA/Wario.gba", &fx::gba());
+        f.put("B", "SNES/Aurora.sfc", b"aurora");
+        std::os::unix::fs::symlink(f.root("A").join("ROMS/GBA"), f.root("B").join("ROMS/GBA"))
+            .unwrap();
+        for trash in [false, true] {
+            let mut opts = f.opts();
+            if trash {
+                opts.quarantine = QuarantineChoice::Trash;
+            }
+            for order in [["A", "B"], ["B", "A"]] {
+                let p = plan_following(&f, &order, &opts);
+                assert_eq!(p.groups.len(), 1);
+                assert_eq!(
+                    p.groups[0].action,
+                    GroupAction::ReportOnly {
+                        why: ReportWhy::SameFile
+                    }
+                );
+                assert_eq!(p.totals.extras, 0);
+            }
+        }
+    }
+
+    /// The same inside one location: two folders of a system, one a link.
+    #[test]
+    fn a_linked_system_folder_of_one_location_is_no_copy() {
+        let f = fx_new();
+        f.put("A", "GBA/Wario.gba", &fx::gba());
+        let roms = f.root("A").join("ROMS");
+        std::os::unix::fs::symlink(roms.join("GBA"), roms.join("Game Boy Advance")).unwrap();
+        let p = plan_following(&f, &["A"], &f.opts());
+        assert_eq!(p.totals.extras, 0, "{:?}", p.groups);
+    }
+
+    fn plan_following(f: &Fx, disks: &[&str], opts: &DedupeOptions) -> DedupePlan {
+        let how = ScanOptions {
+            follow_symlinks: true,
+            ..ScanOptions::default()
+        };
+        let scans: Vec<LibraryScan> = disks
+            .iter()
+            .map(|d| scan_library(&f.root(d), &f.profile, &f.db, &how))
+            .collect();
+        let parts: Vec<DedupePart> = disks
+            .iter()
+            .zip(&scans)
+            .map(|(d, scan)| DedupePart {
+                root_id: format!("id-{d}"),
+                label: d.to_string(),
+                scan,
+                profile: &f.profile,
+            })
+            .collect();
+        let cancel = AtomicBool::new(false);
+        plan_dedupe_locations(&parts, opts, &f.env(&cancel)).unwrap()
+    }
+
+    /// One file with a name in each location takes its space once: setting
+    /// a name aside frees nothing.
+    #[test]
+    fn a_hard_link_in_the_other_location_is_no_copy() {
+        let f = fx_new();
+        let a = f.put("A", "GBA/Wario.gba", &fx::gba());
+        f.put("B", "SNES/Aurora.sfc", b"aurora");
+        fs::create_dir_all(f.root("B").join("ROMS/GBA")).unwrap();
+        fs::hard_link(&a, f.root("B").join("ROMS/GBA/Wario.gba")).unwrap();
+        let p = f.plan(&["A", "B"]);
+        assert!(p.groups.is_empty(), "{:?}", p.groups);
+        assert_eq!((p.totals.extras, p.totals.bytes), (0, 0));
+        // A real copy in a third one still is.
+        f.put("C", "GBA/Wario.gba", &fx::gba());
+        let p = f.plan(&["A", "B", "C"]);
+        assert_eq!(p.groups[0].members.len(), 2);
+        assert_eq!(p.totals.extras, 1);
+    }
+
+    /// The copy became another name of the one that stays after the plan.
+    #[test]
+    fn a_hard_link_made_since_the_plan_stays() {
+        let f = two_disks();
+        for disk in ["A", "B"] {
+            testing::pin_mtime(&f.root(disk).join("ROMS/GBA/Wario.gba"), 500);
+        }
+        let p = f.plan(&["A", "B"]);
+        let (_, part) = &split_by_location(&p)[0];
+        let g = &part.groups[0];
+        let extra = &g.members[1 - g.keeper].unit.primary;
+        fs::remove_file(extra).unwrap();
+        fs::hard_link(stays(part, 0), extra).unwrap();
+        let r = f.apply(part);
+        assert_eq!(
+            r.outcomes[0].status,
+            DedupeItemStatus::Skipped {
+                reason: DedupeSkip::SameFile
+            }
+        );
+        assert!(extra.is_file());
     }
 
     /// Two disks with a copy each stay two copies.

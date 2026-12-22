@@ -7,9 +7,10 @@
 //! Two mounts of a share have two devices, so there the inode, the size
 //! and the time are compared, and before anything moves a file with a
 //! name nobody uses is made beside the copy and looked for beside the one
-//! that stays.
+//! that stays. When that says nothing either, nothing moves.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::volumes::volume_identity;
@@ -78,22 +79,65 @@ fn same_across_mounts(_: &Path, _: &Path) -> bool {
     false
 }
 
-/// The folders of `a` and `b` are one: an empty file named `name`, made in
-/// the first and removed at once, is seen in the second. Only for a run
-/// that is about to write in the first; `false` when it cannot be made.
-pub(super) fn same_by_probe(a: &Path, b: &Path, name: &str) -> bool {
+/// `a` and `b` are two names of one file (a hard link): setting one aside
+/// frees nothing.
+#[cfg(unix)]
+pub(super) fn hard_linked(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    blind() == 0
+        && matches!(
+            (fs::symlink_metadata(a), fs::symlink_metadata(b)),
+            (Ok(x), Ok(y)) if x.is_file() && x.nlink() > 1
+                && (x.dev(), x.ino()) == (y.dev(), y.ino())
+        )
+}
+
+#[cfg(not(unix))]
+pub(super) fn hard_linked(_: &Path, _: &Path) -> bool {
+    false
+}
+
+/// What is known of a copy and the one that stays, in another location.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Seen {
+    /// Two copies.
+    Apart,
+    /// One file seen twice.
+    Same,
+    /// Nothing says which: it is taken for the only copy.
+    Unknown,
+}
+
+/// Whether the folders of `a` and `b` are one: an empty file named `name`,
+/// made in the first, is looked for in the second. Not to see it proves
+/// nothing (a share keeps what it listed a moment ago), so the same name
+/// has to be free there too: a server makes a file of one name once.
+/// Both are removed at once. Only for a run that is about to write.
+pub(super) fn probe(a: &Path, b: &Path, name: &str) -> Seen {
     let (Some(here), Some(there)) = (a.parent(), b.parent()) else {
-        return false;
+        return Seen::Unknown;
     };
     if blind() > 1 {
-        return false;
+        return Seen::Unknown;
     }
-    let probe = here.join(name);
-    if fs::symlink_metadata(there.join(name)).is_ok() || fs::File::create_new(&probe).is_err() {
-        return false;
+    let (mine, other) = (here.join(name), there.join(name));
+    if fs::symlink_metadata(&other).is_ok() || fs::File::create_new(&mine).is_err() {
+        return Seen::Unknown;
     }
-    let seen = fs::symlink_metadata(there.join(name)).is_ok();
-    let _ = fs::remove_file(&probe);
-    remove_apple_doubles(&[probe]);
+    let (seen, made) = if fs::symlink_metadata(&other).is_ok() {
+        (Seen::Same, false)
+    } else {
+        match fs::File::create_new(&other) {
+            Ok(_) => (Seen::Apart, true),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => (Seen::Same, false),
+            Err(_) => (Seen::Unknown, false),
+        }
+    };
+    let _ = fs::remove_file(&mine);
+    remove_apple_doubles(&[mine]);
+    if made {
+        let _ = fs::remove_file(&other);
+        remove_apple_doubles(&[other]);
+    }
     seen
 }

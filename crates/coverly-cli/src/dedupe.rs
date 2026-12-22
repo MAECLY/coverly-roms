@@ -1154,6 +1154,10 @@ fn skip_text(reason: &DedupeSkip) -> String {
     match reason {
         DedupeSkip::KeeperChanged => "the copy that stays changed since the plan".into(),
         DedupeSkip::SameFile => "it is the copy that stays, seen through another location".into(),
+        DedupeSkip::MayBeSameFile => {
+            "it may be the copy that stays, seen through another location, so it was left alone"
+                .into()
+        }
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),
         DedupeSkip::DestinationLimit { why } => match why {

@@ -225,6 +225,10 @@ pub struct UnitSet {
     pub units: Vec<Unit>,
     /// What was set aside and why, sorted by path.
     pub excluded: Vec<(PathBuf, Exclusion)>,
+    /// Device and inode of the units with more than one name on the disk,
+    /// by id: another scan may hold the other name.
+    #[serde(skip)]
+    pub links: HashMap<usize, (u64, u64)>,
 }
 
 /// What [`units_from_scan`] leaves out.
@@ -582,6 +586,7 @@ fn finish(
     link_targets: &HashSet<PathBuf>,
 ) -> UnitSet {
     let mut seen: HashSet<(u64, u64)> = HashSet::new();
+    let mut links = HashMap::new();
     let mut units = Vec::new();
     for draft in drafts {
         if let Some(id) = draft.dev_ino {
@@ -602,11 +607,18 @@ fn finish(
         }
         let mut unit = draft.unit;
         unit.id = units.len();
+        if let Some(id) = draft.dev_ino {
+            links.insert(unit.id, id);
+        }
         units.push(unit);
     }
     excluded.sort();
     excluded.dedup();
-    UnitSet { units, excluded }
+    UnitSet {
+        units,
+        excluded,
+        links,
+    }
 }
 
 /// The checks every candidate file passes, whatever its source. `Err(None)`

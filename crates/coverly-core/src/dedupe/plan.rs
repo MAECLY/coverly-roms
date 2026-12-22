@@ -27,7 +27,7 @@ use crate::profiles::{Media, Profile};
 use crate::scan::LibraryScan;
 use crate::settings::{ContainerClass, Settings};
 use crate::systems::SystemDb;
-use crate::write::{name_key, on_removable_volume, same_volume};
+use crate::write::{name_key, on_removable_volume, same_entry, same_volume};
 
 use super::companions::{art_slots, companions_with, CompanionCtx, DirListings, MemberCompanions};
 use super::group::{build_groups, GroupOpts, RawGroup};
@@ -391,6 +391,7 @@ pub(super) fn plan_places(
     let mut units: Vec<Unit> = Vec::new();
     let mut place_of: Vec<usize> = Vec::new();
     let mut excluded = Vec::new();
+    let mut names: HashMap<(u64, u64), PathBuf> = HashMap::new();
     report(DedupePhase::Listing, 0, folders);
     for (at, ((scan, profile, _), place)) in inputs.iter().zip(&places).enumerate() {
         let scoped = scoped(scan, opts, &env.settings.dedupe.exclude_systems);
@@ -398,6 +399,15 @@ pub(super) fn plan_places(
         unit_opts.quarantine = Some(quarantine_dir(&place.spot, &opts.quarantine));
         let set = units_from_scan(&scoped, env.db, &unit_opts, env.listing);
         for u in set.units {
+            // A name of a file another location has too: setting it aside
+            // frees nothing. The same name seen twice is reported below.
+            if let Some(link) = set.links.get(&u.id) {
+                let first = names.entry(*link).or_insert_with(|| u.primary.clone());
+                if *first != u.primary && !same_entry(first, &u.primary) {
+                    excluded.push((u.primary, Exclusion::HardLinkTwin));
+                    continue;
+                }
+            }
             units.push(Unit {
                 id: units.len(),
                 ..u

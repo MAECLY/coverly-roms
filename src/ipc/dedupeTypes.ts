@@ -423,6 +423,7 @@ export const DEDUPE_SKIP_KINDS = [
   'cancelled',
   'taken',
   'same-file',
+  'may-be-same-file',
 ] as const;
 
 /** Why an extra copy stayed where it was. */
@@ -440,7 +441,9 @@ export type DedupeSkipView =
   /** A file of the set already sits in the quarantine under that name. */
   | { kind: 'taken' }
   /** It is the copy that stays, seen through another location. */
-  | { kind: 'same-file' };
+  | { kind: 'same-file' }
+  /** Nothing tells it from the copy that stays: it may be the only one. */
+  | { kind: 'may-be-same-file' };
 
 export type DedupeItemStatusView =
   /** `to`: where its primary file landed in the quarantine. */

@@ -868,6 +868,7 @@
       "destinationLimit": "{folder} can't hold this file ({why}); still in place.",
       "keeperChanged": "The file that stays has changed; nothing in this game was moved.",
       "sameFile": "It is the same file as the one that stays, seen through another location; it was not moved.",
+      "mayBeSameFile": "Coverly can't tell if it is another copy or the file that stays, seen through another location; it was not moved.",
       "changed": "Changed since the proposal; still in place.",
       "sourceMissing": "It was no longer there; not moved.",
       "excluded": "You left it out; still in place.",

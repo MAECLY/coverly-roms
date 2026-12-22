@@ -1455,7 +1455,8 @@ fn too_many_collisions(dir: &Path, name: &str) -> WriteError {
 }
 
 /// Whether `a` and `b` name the same directory entry: the same file in
-/// the same folder (a hard link elsewhere is another entry).
+/// the same folder (a hard link elsewhere is another entry). The folders
+/// are compared through links: a system folder may be one.
 pub(crate) fn same_entry(a: &Path, b: &Path) -> bool {
     let (Some(pa), Some(pb)) = (a.parent(), b.parent()) else {
         return false;
@@ -1466,7 +1467,15 @@ pub(crate) fn same_entry(a: &Path, b: &Path) -> bool {
     ) else {
         return false;
     };
-    name_key(na) == name_key(nb) && same_file(pa, pb) && same_file(a, b)
+    name_key(na) == name_key(nb) && same_folder(pa, pb) && same_file(a, b)
+}
+
+/// Whether two existing paths lead to the same folder, links followed.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y || same_file(&x, &y),
+        _ => false,
+    }
 }
 
 /// Whether two existing paths are the same file (or folder) on disk.
