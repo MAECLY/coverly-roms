@@ -38,8 +38,7 @@ export function GamesSection({
 }: {
   /** The element that scrolls the page. */
   scroller: RefObject<HTMLElement | null>;
-  /** Null: there is nowhere to move games to. */
-  onMove: ((ids: string[]) => void) | null;
+  onMove(ids: string[]): void;
   onShow(game: GameStorage): void;
 }): JSX.Element | null {
   const t = useT();
@@ -103,7 +102,7 @@ export function GamesSection({
         </SegmentedControl>
         {view.locations.length > 1 && (
           <NativeSelect
-            className="w-[12.5rem]"
+            className="w-[11rem]"
             aria-label={t('storage.games.location')}
             value={location ?? ''}
             onChange={(e) => store().setLocation(e.target.value || null)}
@@ -119,7 +118,7 @@ export function GamesSection({
         {by === 'games' && (
           <>
             <NativeSelect
-              className="w-[12.5rem]"
+              className="w-[11rem]"
               aria-label={t('storage.games.system')}
               value={system ?? ''}
               onChange={(e) => store().setSystem(e.target.value || null)}
@@ -196,14 +195,12 @@ export function GamesSection({
           <Button variant="ghost" onClick={store().clearPicked}>
             {t('storage.games.clear')}
           </Button>
-          {onMove && (
-            <Button
-              variant="primary"
-              onClick={() => onMove(picked.map((g) => g.id))}
-            >
-              {t('storage.games.move')}
-            </Button>
-          )}
+          <Button
+            variant="primary"
+            onClick={() => onMove(picked.map((g) => g.id))}
+          >
+            {t('storage.games.move')}
+          </Button>
         </section>
       )}
     </section>

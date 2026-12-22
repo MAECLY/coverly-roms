@@ -28,10 +28,15 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useT } from '@/i18n/useT';
 import { errorKey, type BackendError } from '@/ipc/errors';
-import type { DiskNotice as Notice, StorageView } from '@/ipc/types';
+import type {
+  DiskNotice as Notice,
+  LocationStorage,
+  StorageView,
+} from '@/ipc/types';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 import { showGame } from '@/stores/showGame';
+import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useStorageStore } from '@/stores/storageStore';
 
 import '@/components/storage/storage.css';
@@ -169,6 +174,14 @@ function Content({
   } | null>(null);
   const [removing, setRemoving] = useState<RemovedLocation | null>(null);
 
+  const askRemove = (l: LocationStorage) =>
+    setRemoving({
+      id: l.root.id,
+      name: l.label,
+      games: l.games,
+      offline: l.root.state !== 'online',
+    });
+
   function notice(n: Notice) {
     const [keep, ...others] = view.locations.filter((l) =>
       n.roots.includes(l.root.id),
@@ -189,15 +202,14 @@ function Content({
         other={other.label}
         onMove={
           movable
-            ? () => {
-                store().clearPicked();
-                store().pick(
+            ? () =>
+                useStorageJobStore.getState().openMove(
                   games.map((g) => g.id),
-                  true,
-                );
-              }
+                  keep.root.id,
+                )
             : null
         }
+        onRemove={games.length === 0 ? () => askRemove(other) : null}
         onDismiss={() => void store().dismissNotice(n.volume_id)}
       />
     );
@@ -225,20 +237,13 @@ function Content({
               .pick(l.root.id, path)
               .then(onChanged)
           }
-          onRemove={(l) =>
-            setRemoving({
-              id: l.root.id,
-              name: l.label,
-              games: l.games,
-              offline: l.root.state !== 'online',
-            })
-          }
+          onRemove={askRemove}
         />
       </section>
       {view.games.length > 0 ? (
         <GamesSection
           scroller={scroller}
-          onMove={null}
+          onMove={useStorageJobStore.getState().openMove}
           onShow={(g) => void showGame(g)}
         />
       ) : (

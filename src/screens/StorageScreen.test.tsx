@@ -13,6 +13,7 @@ import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
 import { resetMyLibraryStore } from '@/stores/myLibraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
 import { resetSettingsStore } from '@/stores/settingsStore';
+import { resetStorageJobStore } from '@/stores/storageJobStore';
 import { resetStorageStore, useStorageStore } from '@/stores/storageStore';
 
 let backend: Backend;
@@ -51,6 +52,7 @@ describe('StorageScreen', () => {
     resetSettingsStore();
     resetNavStore();
     resetStorageStore();
+    resetStorageJobStore();
     resetCheckStore();
   });
   afterEach(() => {
@@ -154,8 +156,13 @@ describe('StorageScreen', () => {
         name: `Pasar los juegos a ${main!.label}`,
       }),
     );
-    // Every game of the other one is picked for the move.
-    expect(useStorageStore.getState().selected.size).toBe(other!.games);
+    const dialog = await screen.findByRole('dialog', {
+      name: `Mover ${other!.games} juegos`,
+    });
+    expect(
+      within(dialog).getByRole('radio', { name: new RegExp('ROMS') }),
+    ).toBeChecked();
+    expect(await within(dialog).findByText(/mismo disco/)).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     await userEvent.click(
       within(screen.getByRole('region', { name: /mismo disco/ })).getByRole(
@@ -165,6 +172,25 @@ describe('StorageScreen', () => {
     );
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: /mismo disco/ })).toBeNull(),
+    );
+  });
+
+  it('an emptied location of the pair can be removed from the notice', async () => {
+    await open('one-disk-two-locations');
+    const [main, other] = useStorageStore.getState().view!.locations;
+    act(() =>
+      useStorageStore.setState((s) => ({
+        view: {
+          ...s.view!,
+          games: s.view!.games.filter((g) => g.root_id === main!.root.id),
+        },
+      })),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: `Quitar ${other!.label}` }),
+    );
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'No se borra ningún archivo',
     );
   });
 

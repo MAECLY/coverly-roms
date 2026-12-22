@@ -11,12 +11,15 @@ export function DiskNotice({
   keep,
   other,
   onMove,
+  onRemove,
   onDismiss,
 }: {
   keep: string;
   other: string;
   /** Null when there is nothing to move, or no way to now. */
   onMove: (() => void) | null;
+  /** Set once the other one is empty. */
+  onRemove: (() => void) | null;
   onDismiss(): void;
 }): JSX.Element {
   const t = useT();
@@ -29,13 +32,18 @@ export function DiskNotice({
           {t('storage.notice.title', names)}
         </h2>
         <p className="m-0 max-w-[70ch] text-ui">
-          {t('storage.notice.body', names)}
+          {t(onRemove ? 'storage.notice.empty' : 'storage.notice.body', names)}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
         {onMove && (
           <Button size="sm" onClick={onMove}>
             {t('storage.notice.move', names)}
+          </Button>
+        )}
+        {onRemove && (
+          <Button size="sm" onClick={onRemove}>
+            {t('storage.notice.remove', names)}
           </Button>
         )}
         <Button size="sm" variant="ghost" onClick={onDismiss}>

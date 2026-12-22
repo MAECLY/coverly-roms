@@ -1,4 +1,12 @@
-import { EyeOff, FolderPlus, ShieldCheck, Star, Tags, X } from 'lucide-react';
+import {
+  EyeOff,
+  FolderOutput,
+  FolderPlus,
+  ShieldCheck,
+  Star,
+  Tags,
+  X,
+} from 'lucide-react';
 import type { JSX } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -14,6 +22,8 @@ export interface SelectionBarProps {
   onTag?: ((anchor: HTMLElement) => void) | undefined;
   /** «Comprobar integridad» (tanda D §8.3); drives away are skipped. */
   onCheck?: (() => void) | undefined;
+  /** «Mover a otra ubicación…»; with two locations or more. */
+  onMove?: (() => void) | undefined;
   onFavorite(): void;
   onHide(): void;
   onClear(): void;
@@ -29,6 +39,7 @@ export function SelectionBar({
   onAddTo,
   onTag,
   onCheck,
+  onMove,
   onFavorite,
   onHide,
   onClear,
@@ -99,6 +110,12 @@ export function SelectionBar({
         <Button variant="outline" size="sm" onClick={onCheck}>
           <ShieldCheck aria-hidden className="size-4" />
           {t('check.selection')}
+        </Button>
+      )}
+      {onMove && (
+        <Button variant="outline" size="sm" onClick={onMove}>
+          <FolderOutput aria-hidden className="size-4" />
+          {t('storage.games.move')}
         </Button>
       )}
       <Button variant="ghost" size="sm" onClick={onClear}>

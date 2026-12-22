@@ -53,6 +53,8 @@ import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useNavStore } from '@/stores/navStore';
+import { counted } from '@/lib/storage';
+import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 
 /** Covers done before a rate or a time left shows (spec §6.4, D12). */
@@ -217,6 +219,11 @@ export function JobsPanel({
       useNavStore.getState().openDuplicates(h.root);
       return;
     }
+    if (h.moved) {
+      onClose();
+      void useStorageJobStore.getState().resume(h);
+      return;
+    }
     void useOrganizeStore.getState().resumeJob(h.job, h.root);
     useNavStore.getState().openOrganize(h.root);
   }
@@ -260,6 +267,11 @@ export function JobsPanel({
 
   /** A history row's kind; an Extras job names its game (extras D10). */
   function kindLabel(h: JobHistoryItem) {
+    if (h.moved)
+      return counted(t, 'jobs.moved', h.moved.games, locale, {
+        from: h.moved.from,
+        to: h.moved.to,
+      });
     return h.kind === 'extras' && h.game
       ? t('jobs.extrasOf', { game: h.game })
       : t(`jobs.kind.${h.kind}`);

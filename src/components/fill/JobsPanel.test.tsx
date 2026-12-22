@@ -221,6 +221,34 @@ describe('Jobs panel', () => {
     expect(within(history).getAllByText('Unknown date')).toHaveLength(2);
   });
 
+  it('a_move_says_from_and_to_and_resumes_in_its_own_dialog', async () => {
+    const { backend } = await running();
+    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
+    const [real] = await backend.jobHistory();
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([
+      {
+        ...real!,
+        job: 'storage-0001',
+        kind: 'organize',
+        complete: false,
+        undone: false,
+        moved: { from: 'Macintosh HD', to: 'TinyExt', games: 12 },
+      },
+    ]);
+    const resume = vi
+      .spyOn(backend, 'organizeResume')
+      .mockRejectedValue(new BackendError('job-running'));
+    const dialog = await openPanel();
+    const row = (
+      await within(dialog).findByText(
+        '12 games moved from Macintosh HD to TinyExt',
+      )
+    ).closest('li')!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(resume).toHaveBeenCalledWith('storage-0001'));
+    expect(useNavStore.getState().screen).toBe('main');
+  });
+
   it('labels organise jobs and resumes an interrupted one', async () => {
     const { backend } = await running();
     await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));

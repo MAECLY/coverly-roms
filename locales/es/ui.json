@@ -1495,7 +1495,9 @@
       "skipped": "Sin hacer"
     },
     "locationsTitle": "{kind} en {n} ubicaciones",
-    "offlineNotPlanned": "{n} juegos de {volume} no se incluyen: no está conectado."
+    "offlineNotPlanned": "{n} juegos de {volume} no se incluyen: no está conectado.",
+    "moved": "{n} juegos movidos de {from} a {to}",
+    "movedOne": "1 juego movido de {from} a {to}"
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -3441,7 +3443,9 @@
       "title": "{a} y {b} están en el mismo disco",
       "body": "Coverly usa ahora una ubicación por disco. Las dos siguen funcionando; si quieres, pasa los juegos de {b} a {a} y quita la que quede vacía.",
       "move": "Pasar los juegos a {a}",
-      "dismiss": "Dejarlo así"
+      "dismiss": "Dejarlo así",
+      "empty": "{b} ya no tiene juegos. Puedes quitarla: la carpeta se queda en el disco.",
+      "remove": "Quitar {b}"
     },
     "games": {
       "title": "Juegos",
@@ -3485,6 +3489,87 @@
       "mods": "Mods y trucos",
       "extras": "Extras",
       "art": "Arte"
+    },
+    "move": {
+      "title": "Mover {n} juegos",
+      "titleOne": "Mover {name}",
+      "to": "Mover a",
+      "left": "quedan {size}",
+      "here": "Ya están aquí",
+      "one": "Añade otra ubicación para mover juegos entre discos.",
+      "planning": "Comprobando qué se puede mover",
+      "summary": "{size} desde {from}. Al terminar quedarán {left} libres en {to}.",
+      "summaryNoFree": "{size} desde {from}.",
+      "sameDisk": "Está en el mismo disco: los juegos cambian de carpeta sin copiarse.",
+      "along": "También se mueven {names}, que comparten carpeta con ellos.",
+      "gamelist": "El gamelist.xml de {systems} no se actualiza.",
+      "space": "No caben: hacen falta {needed} y en {to} quedan {free}.",
+      "refused": "{n} juegos no se moverán",
+      "refusedOne": "1 juego no se moverá",
+      "none": "Ninguno de estos juegos se puede mover a {to}.",
+      "reason": {
+        "taken": "Ya hay algo en {path}",
+        "changed": "Ha cambiado desde la última lectura; verifica la ubicación",
+        "missing": "No se encuentra",
+        "offline": "{label} no está conectada",
+        "read-only": "{label} es de solo lectura",
+        "same-location": "Ya está en esa ubicación",
+        "symlink": "Contiene un enlace simbólico",
+        "too-big-fat32": "{file} pasa de 4 GB y ese disco es FAT32",
+        "licence": "Tiene un archivo de licencia ({files}), y Coverly no los lee ni los copia a otro disco"
+      },
+      "how": "Coverly copia, comprueba la copia y solo entonces borra el original. Puedes deshacerlo al terminar o más tarde en Trabajos.",
+      "cancel": "Cancelar",
+      "go": "Mover {n} juegos",
+      "goOne": "Mover 1 juego",
+      "goNone": "Mover",
+      "running": "Moviendo a {to}",
+      "runningReclaim": "Apartando archivos",
+      "count": "{done} de {total}",
+      "starting": "Preparando",
+      "stop": "Detener",
+      "stopping": "Se detendrá al terminar este juego.",
+      "background": "Seguir en segundo plano",
+      "show": "Ver",
+      "close": "Cerrar",
+      "moved": "{n} juegos movidos a {to}",
+      "movedOne": "1 juego movido a {to}",
+      "movedNone": "No se ha movido ningún juego",
+      "stopped": "Detenido. Lo que no se movió sigue en su sitio.",
+      "resume": "Reanudar",
+      "undo": "Deshacer",
+      "undoing": "Deshaciendo",
+      "onHold": "En pausa",
+      "undone": "Movimiento deshecho",
+      "undoneBody": "Los juegos han vuelto a su ubicación.",
+      "undoneLeft": "{n} archivos no han vuelto porque cambiaron o su sitio está ocupado.",
+      "undoneLeftOne": "1 archivo no ha vuelto porque cambió o su sitio está ocupado.",
+      "notRemoved": "{n} juegos se copiaron, pero el original no se pudo borrar.",
+      "notRemovedOne": "1 juego se copió, pero el original no se pudo borrar.",
+      "notMoved": "{n} juegos no se movieron",
+      "notMovedOne": "1 juego no se movió",
+      "failed": "No se pudo mover: {reason}",
+      "skipped": "Cambió o su sitio se ocupó mientras tanto",
+      "notStarted": "No se llegó a mover",
+      "paused": {
+        "volume-gone": "Se ha desconectado un disco. Conéctalo y reanuda.",
+        "disk-full": "El disco de destino está lleno. Libera espacio y reanuda.",
+        "write-denied": "El disco no admite cambios. Quita la protección y reanuda.",
+        "other": "El movimiento está en pausa. Revisa los discos y reanuda."
+      },
+      "pausedNote": "Los juegos ya movidos están en su sitio nuevo y el resto sigue en el antiguo."
+    },
+    "actionMove": "Mover a otra ubicación…",
+    "reclaim": {
+      "undone": "Archivos devueltos",
+      "undoneBody": "Los archivos han vuelto a su sitio.",
+      "none": "No se ha apartado nada",
+      "done": "{n} elementos apartados",
+      "doneOne": "1 elemento apartado",
+      "pausedNote": "Lo ya apartado se puede deshacer y el resto sigue en su sitio.",
+      "whenTrash": "El espacio vuelve al vaciar la Papelera.",
+      "whenKept": "El espacio vuelve al borrar la carpeta _Duplicados del disco.",
+      "whenBoth": "El espacio vuelve al vaciar la Papelera y borrar la carpeta _Duplicados del disco."
     }
   }
 }

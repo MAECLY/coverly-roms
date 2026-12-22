@@ -19,6 +19,7 @@ import {
   MOCK_LIBRARY_HOME,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
+import { resetStorageJobStore } from '@/stores/storageJobStore';
 import { useCollectionsStore } from '@/stores/collectionsStore';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
@@ -69,6 +70,7 @@ describe('collections in the library screen (tanda 3.3)', () => {
   beforeEach(() => {
     backend = createMockBackend({ delayMs: 0, now: FIXTURE_NOW });
     setBackend(backend);
+    resetStorageJobStore();
     resetLibraryStore();
     resetMyLibraryStore();
     resetSettingsStore();
@@ -115,6 +117,38 @@ describe('collections in the library screen (tanda 3.3)', () => {
       screen.getByRole('button', { name: 'Quitar selección' }),
     );
     expect(useSelectionStore.getState().selected.size).toBe(1);
+  });
+
+  it('game_menu_moves_to_another_location', async () => {
+    await openLibrary();
+    const tile = onlineTiles()[1]!;
+    fireEvent.click(tile);
+    const viewRoot = document.querySelector<HTMLElement>('[data-view-root]')!;
+    viewRoot.focus();
+    fireEvent.keyDown(viewRoot, { key: 'F10', shiftKey: true });
+    const menu = await screen.findByRole('menu');
+    await userEvent.click(
+      within(menu).getByRole('menuitem', {
+        name: 'Mover a otra ubicación…',
+      }),
+    );
+    expect(await screen.findByRole('dialog')).toHaveTextContent(/^Mover /);
+  });
+
+  it('folder_mode_has_no_move_action', async () => {
+    render(
+      <I18nProvider locale="es">
+        <App />
+      </I18nProvider>,
+    );
+    await act(() => useLibraryStore.getState().open('/mock/Small library'));
+    const [tile] = await screen.findAllByRole('gridcell');
+    fireEvent.click(tile!);
+    fireEvent.contextMenu(tile!);
+    expect(
+      screen.queryByRole('menuitem', { name: 'Mover a otra ubicación…' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Almacenamiento' })).toBeNull();
   });
 
   it('game_menu_by_keyboard', async () => {
