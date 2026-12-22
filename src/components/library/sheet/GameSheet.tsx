@@ -33,6 +33,7 @@ import { useSheetStore } from '@/stores/sheetStore';
 import { HeroImage } from '../HeroImage';
 import { GameLibraryBlock } from '../player/GameLibraryBlock';
 import { AchievementsBlock } from './AchievementsBlock';
+import { IntegrityBlock } from './IntegrityBlock';
 import { ReadonlyNote } from './SheetSection';
 import { SheetField } from './SheetField';
 import { SheetNotes } from './SheetNotes';
@@ -437,6 +438,7 @@ export function GameSheet({
             )}
             <GameLibraryBlock view={view} entry={entry} headingLevel={3} />
             <AchievementsBlock view={view} entry={entry} headingLevel={3} />
+            <IntegrityBlock view={view} entry={entry} headingLevel={3} />
           </div>
         </div>
       )}

@@ -3289,8 +3289,6 @@
     "ra": "RetroAchievements",
     "raNoAccount": "no account",
     "readOnly": "Coverly only reads the files; it changes none.",
-    "games": "{count} games in {locations} connected locations",
-    "gamesOne": "1 game in {locations} connected locations",
     "offlineSkipped": "{count} games on «{volume}» not connected: skipped",
     "offlineSkippedOne": "1 game on «{volume}» not connected: skipped",
     "start": "Check",
@@ -3298,7 +3296,15 @@
     "progress": "Checking {done} of {total}",
     "done": "Checked {total}: {good} good, {bad} bad, {unknown} unknown",
     "cancelled": "Check cancelled",
-    "seeBad": "Show bad ones"
+    "seeBad": "Show bad ones",
+    "scope": "{games} in {locations}",
+    "nGames": "{count} games",
+    "nGamesOne": "1 game",
+    "nLocations": "{count} connected locations",
+    "nLocationsOne": "1 connected location",
+    "noneOnline": "No location is connected: there are no files to check.",
+    "failed": "The library couldn't be checked",
+    "starting": "Getting ready to check…"
   },
   "backup": {
     "title": "Library copy",

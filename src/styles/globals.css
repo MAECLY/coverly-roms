@@ -7582,3 +7582,80 @@ time {
   width: 0.75rem;
   height: 0.75rem;
 }
+
+/* The files that do not match or are missing: name, then the fact in the
+   data face, wrapping under the name when narrow. */
+.integrity-files {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.125rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+
+.integrity-files > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.integrity-files__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.integrity-files__fact {
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+/* «Comprobar la biblioteca»: the status bar's end, the way in or the
+   progress of the one that runs. */
+.check-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-left: auto;
+}
+
+.check-status__text {
+  font-variant-numeric: tabular-nums;
+}
+
+.check-status__bar {
+  width: 7rem;
+}
+
+.check-status__link {
+  height: auto;
+  font-size: inherit;
+}
+
+.check-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.check-option--sub {
+  margin-left: 1.5rem;
+}
+
+.check-option__text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.75rem;
+}
+
+.check-away {
+  margin: 0;
+  padding: 0.25rem 0.625rem;
+  border-radius: var(--cr-radius-md);
+  background: color-mix(in srgb, var(--cr-manila) 18%, var(--cr-surface));
+}

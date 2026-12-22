@@ -10,6 +10,7 @@ import {
 import { FillWizard } from '@/components/fill/FillWizard';
 import { JobsPanel } from '@/components/fill/JobsPanel';
 import { ReviewQueue } from '@/components/fill/ReviewQueue';
+import { CheckDialog } from '@/components/library/CheckDialog';
 import { ContentFilters } from '@/components/library/ContentFilters';
 import { DetailDrawer } from '@/components/library/DetailDrawer';
 import { GameSheet } from '@/components/library/sheet/GameSheet';
@@ -556,6 +557,7 @@ export function LibraryScreen() {
         </div>
         {view.library && <CollectionsDialogs view={view} games={games} />}
         {view.library && <LibraryPlayDialogs />}
+        {view.library && <CheckDialog view={view} />}
       </CollectionMarksContext.Provider>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}
@@ -568,6 +570,7 @@ export function LibraryScreen() {
         filtered={!orphansOpen && visibleGames.length !== counts.games}
         games={orphansOpen ? games : visibleGames}
         scanMs={view.scan_ms}
+        library={Boolean(view.library)}
       />
       <QuickLook
         entries={visible}

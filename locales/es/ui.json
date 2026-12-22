@@ -3289,8 +3289,6 @@
     "ra": "Logros de RetroAchievements",
     "raNoAccount": "sin cuenta",
     "readOnly": "Coverly solo lee los archivos; no cambia ninguno.",
-    "games": "{count} juegos en {locations} ubicaciones conectadas",
-    "gamesOne": "1 juego en {locations} ubicaciones conectadas",
     "offlineSkipped": "{count} juegos en «{volume}» sin conectar: se saltan",
     "offlineSkippedOne": "1 juego en «{volume}» sin conectar: se salta",
     "start": "Comprobar",
@@ -3298,7 +3296,15 @@
     "progress": "Comprobando {done} de {total}",
     "done": "Comprobados {total}: {good} correctos, {bad} defectuosos, {unknown} desconocidos",
     "cancelled": "Comprobación cancelada",
-    "seeBad": "Ver defectuosos"
+    "seeBad": "Ver defectuosos",
+    "scope": "{games} en {locations}",
+    "nGames": "{count} juegos",
+    "nGamesOne": "1 juego",
+    "nLocations": "{count} ubicaciones conectadas",
+    "nLocationsOne": "1 ubicación conectada",
+    "noneOnline": "Ninguna ubicación está conectada: no hay archivos que comprobar.",
+    "failed": "No se pudo comprobar la biblioteca",
+    "starting": "Preparando la comprobación…"
   },
   "backup": {
     "title": "Copia de la biblioteca",
