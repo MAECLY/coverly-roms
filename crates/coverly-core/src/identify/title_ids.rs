@@ -253,7 +253,9 @@ fn stamp(path: &Path, meta: &fs::Metadata) -> Option<(u64, i64)> {
     };
     for entry in fs::read_dir(path).ok()?.take(MAX_STAMPED) {
         count += 1;
-        see(entry.ok()?.metadata());
+        // Asked again by path: on Windows a listing gives the times the
+        // folder's index remembers, which lag behind the real ones.
+        see(fs::symlink_metadata(entry.ok()?.path()));
     }
     for probe in PROBES {
         let file: std::path::PathBuf = probe.iter().collect();
