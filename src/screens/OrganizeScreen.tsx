@@ -24,6 +24,7 @@ import { HugeItemDialog } from '@/components/organize/HugeItemDialog';
 import { LargeTransferDialog } from '@/components/organize/LargeTransferDialog';
 import { LeftInPlace } from '@/components/organize/LeftInPlace';
 import type { IsNew } from '@/components/organize/NewMarks';
+import { ImportLegs, ImportPlace } from '@/components/organize/ImportPlace';
 import { ImportModeControl } from '@/components/organize/ImportModeControl';
 import { OptionsBar } from '@/components/organize/OptionsBar';
 import { OrganizeResult } from '@/components/organize/OrganizeResult';
@@ -541,6 +542,9 @@ export function OrganizeScreen() {
             onResume={() => void useOrganizeStore.getState().resume()}
           />
         )}
+        {showResult && status === 'done' && !undo && (
+          <ImportLegs after systemName={systemName} />
+        )}
         {proposing && plan && (
           <Proposal
             plan={plan}
@@ -703,6 +707,7 @@ function Proposal({
   }, [lastRefresh]);
   return (
     <>
+      {importing && <ImportPlace disabled={busy} />}
       {importing && (
         <ImportModeControl
           mode={plan.mode}
@@ -712,6 +717,7 @@ function Proposal({
           onChange={(mode) => onOption({ mode })}
         />
       )}
+      {importing && <ImportLegs systemName={systemName} disabled={busy} />}
       <OptionsBar
         plan={plan}
         duplicates={duplicates}

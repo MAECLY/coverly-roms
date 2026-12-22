@@ -2035,7 +2035,19 @@
       "move": "Move: files leave the source",
       "moveNote": "Files will be moved from {source}. You can undo it from the history.",
       "inLibrary": "Already in the library: not copied",
-      "undo": "Undo import"
+      "undo": "Undo import",
+      "place": {
+        "label": "Location",
+        "away": "{name} (not connected)",
+        "mainAway": "{name}, your main location, is not connected. Choose where these games go.",
+        "only": "Only the games that go to {name} are imported.",
+        "leg": "{n} {systems} games go to {name}, so they are not part of this import.",
+        "legOne": "1 {systems} game goes to {name}, so it is not part of this import.",
+        "offline": "{name} is not connected: connect it to import them there.",
+        "there": "Import them into {name}",
+        "thereOne": "Import it into {name}",
+        "here": "Import here anyway"
+      }
     },
     "dropMore": "Import {n} more from {folder}: those files were in another folder and aren't part of this import.",
     "looseIn": "Organise loose files in {location}",
@@ -3581,6 +3593,27 @@
       "update": "Update path…",
       "cancel": "Cancel",
       "readOnly": "It is read only right now, so no games can be imported into it."
+    },
+    "rules": {
+      "title": "Where new games go",
+      "all": "All of them go to {name}.",
+      "some": "{systems} go to {name}.",
+      "someOne": "{systems} goes to {name}.",
+      "rest": "Everything else goes to {name}.",
+      "change": "Change…",
+      "away": "{name} is not connected. When you import, those games stay in their folder until you connect it, unless you choose another location.",
+      "mainAway": "{name} is not connected. When you import you can choose another location.",
+      "misplaced": "{n} {system} games are on {from}.",
+      "misplacedOne": "1 {system} game is on {from}.",
+      "move": "Move them…",
+      "moveOne": "Move it…",
+      "body": "This applies to what you import from now on. The games you already have never move by themselves.",
+      "none": "There are no rules yet: everything goes to {name}.",
+      "main": "The main one ({name})",
+      "add": "Add a system",
+      "addHint": "Add a system…",
+      "cancel": "Cancel",
+      "save": "Save"
     }
   }
 }

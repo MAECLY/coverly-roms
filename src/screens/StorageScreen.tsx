@@ -21,6 +21,7 @@ import {
   RemoveLocationDialog,
   type RemovedLocation,
 } from '@/components/storage/RemoveLocationDialog';
+import { RulesBlock } from '@/components/storage/RulesBlock';
 import { VerifyDialog } from '@/components/storage/VerifyDialog';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -240,6 +241,7 @@ function Content({
           onRemove={askRemove}
         />
       </section>
+      <RulesBlock view={view} onMove={useStorageJobStore.getState().openMove} />
       {view.games.length > 0 ? (
         <GamesSection
           scroller={scroller}

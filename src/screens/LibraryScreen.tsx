@@ -380,7 +380,11 @@ export function LibraryScreen() {
   /** «Importar…» (library spec §8.5): a folder into this root. */
   async function importHere() {
     const library = view?.library;
-    const main = view?.locations.find((l) => l.main) ?? view?.locations[0];
+    // The main one is away: into another, which the import lets change.
+    const main =
+      view?.locations.find((l) => l.main && l.state === 'online') ??
+      view?.locations.find((l) => l.state === 'online') ??
+      view?.locations[0];
     if (!view || !library || !main?.id) return;
     const path = await (await getBackend()).pickFolder().catch(() => null);
     if (!path) return;

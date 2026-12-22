@@ -529,3 +529,42 @@
   box-shadow: var(--cr-shadow-overlay);
   font: var(--cr-type-app-base);
 }
+
+/* Where new games go. */
+.storage-rules {
+  display: grid;
+  gap: 0.375rem;
+  max-width: 70ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--cr-type-app-base);
+}
+.storage-rules p {
+  margin: 0.125rem 0 0;
+  color: var(--cr-manila-text);
+}
+.storage-misplaced {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+  font: var(--cr-type-app-base);
+  font-variant-numeric: tabular-nums;
+}
+.storage-rule-rows {
+  display: grid;
+  max-height: 20rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.storage-rule-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 14rem);
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 2px;
+  border-top: 1px solid var(--cr-border);
+}

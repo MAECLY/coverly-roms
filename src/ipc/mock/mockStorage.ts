@@ -18,6 +18,7 @@ import type {
   MovePreview,
   OrganizeItemOutcome,
   OrganizeJobView,
+  OrganizePlan,
   OrganizeProgressEvent,
   OrganizeReport,
   OrganizeUndoReport,
@@ -25,6 +26,7 @@ import type {
   PartSize,
   ReclaimItem,
   RefusedGame,
+  RuleLeg,
   StoragePart,
   StorageView,
 } from '../types';
@@ -75,11 +77,36 @@ export type MockStorageApi = Pick<
 > & {
   isMoving(): boolean;
   owns(job: string): boolean;
+  /** The rules per system, for an import. */
+  rules(): Map<string, string>;
   history(): JobHistoryItem[];
   resume(job: string): Promise<OrganizeJobView>;
   undo(job: string): OrganizeUndoView;
   cancel(): void;
 };
+
+/** `organize::plan::rule_legs`: what an import left for each location. */
+export function ruleLegs(plan: OrganizePlan): RuleLeg[] {
+  const legs = new Map<string, RuleLeg>();
+  for (const item of plan.items) {
+    if (item.action !== 'left' || item.reason.kind !== 'other-location')
+      continue;
+    const id = item.reason.root_id;
+    if (!id) continue;
+    const leg = legs.get(id) ?? {
+      root_id: id,
+      systems: [],
+      items: 0,
+      bytes: 0,
+    };
+    leg.items += 1;
+    leg.bytes += item.size;
+    if (item.system_id && !leg.systems.includes(item.system_id))
+      leg.systems.push(item.system_id);
+    legs.set(id, leg);
+  }
+  return [...legs.values()];
+}
 
 interface Game extends GameStorage {
   /** Its place in the list, so an undo gives the same view. */
@@ -629,6 +656,7 @@ export function createMockStorage(host: MockStorageHost): MockStorageApi {
 
   return {
     isMoving: () => applying !== null,
+    rules: () => new Map(rules),
     owns: (job) => journals.some((j) => j.job === job),
     cancel() {
       if (applying) applying.cancel = true;

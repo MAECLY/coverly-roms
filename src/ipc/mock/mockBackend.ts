@@ -74,7 +74,7 @@ import {
   readMockUpdateScenario,
   type MockUpdateScenario,
 } from './mockUpdates';
-import { createMockStorage } from './mockStorage';
+import { createMockStorage, ruleLegs } from './mockStorage';
 import { mockShapeImage } from './mockGallery';
 import { escapeXml } from './svg';
 import { RETROARCH_SYSTEMS } from '../../lib/emulators';
@@ -784,6 +784,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
       now,
       exports: jobs.exports,
+      locationRules: () => moves.rules(),
       integrationNotices: (offline, hasSwitch) =>
         organizeNotices(settings.integrationViews(), offline, hasSwitch),
     },
@@ -1072,7 +1073,12 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       const req = libraryDb.importRequest(dropped);
       const view = await organize.organizePlan(req, decisions);
       libraryDb.notePlan(view.plan_id, dropped);
-      return rest ? { ...view, drop_rest: rest } : view;
+      const legs = req.import ? ruleLegs(view.plan) : [];
+      return {
+        ...view,
+        ...(rest && { drop_rest: rest }),
+        ...(legs.length > 0 && { rule_legs: legs }),
+      };
     },
     async organizeApply(planId, decisions, confirm) {
       libraryDb.claimImport(planId);

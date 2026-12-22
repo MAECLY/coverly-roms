@@ -2035,7 +2035,19 @@
       "move": "Mover: los archivos salen del origen",
       "moveNote": "Los archivos se moverán desde {source}. Podrás deshacerlo desde el historial.",
       "inLibrary": "Ya en la biblioteca: no se copian",
-      "undo": "Deshacer importación"
+      "undo": "Deshacer importación",
+      "place": {
+        "label": "Ubicación",
+        "away": "{name} (no conectada)",
+        "mainAway": "{name}, tu ubicación principal, no está conectada. Elige dónde van estos juegos.",
+        "only": "Solo se importan los juegos que van a {name}.",
+        "leg": "{n} juegos de {systems} van a {name}, así que no entran en esta importación.",
+        "legOne": "1 juego de {systems} va a {name}, así que no entra en esta importación.",
+        "offline": "{name} no está conectada: conéctala para importarlos allí.",
+        "there": "Importarlos en {name}",
+        "thereOne": "Importarlo en {name}",
+        "here": "Importar aquí igualmente"
+      }
     },
     "dropMore": "Importa {n} más desde {folder}: esos archivos estaban en otra carpeta y no entran en esta importación.",
     "looseIn": "Organizar sueltos en {location}",
@@ -3581,6 +3593,27 @@
       "update": "Actualizar ruta…",
       "cancel": "Cancelar",
       "readOnly": "Ahora es de solo lectura, así que no se pueden importar juegos a ella."
+    },
+    "rules": {
+      "title": "Dónde van los juegos nuevos",
+      "all": "Todos van a {name}.",
+      "some": "{systems} van a {name}.",
+      "someOne": "{systems} va a {name}.",
+      "rest": "Todo lo demás va a {name}.",
+      "change": "Cambiar…",
+      "away": "{name} no está conectada. Al importar, esos juegos se quedan en su carpeta hasta que la conectes, salvo que elijas otra ubicación.",
+      "mainAway": "{name} no está conectada. Al importar podrás elegir otra ubicación.",
+      "misplaced": "{n} juegos de {system} están en {from}.",
+      "misplacedOne": "1 juego de {system} está en {from}.",
+      "move": "Moverlos…",
+      "moveOne": "Moverlo…",
+      "body": "Se aplica a lo que importes a partir de ahora. Los juegos que ya tienes no se mueven solos.",
+      "none": "Todavía no hay ninguna regla: todos van a {name}.",
+      "main": "La principal ({name})",
+      "add": "Añadir un sistema",
+      "addHint": "Añadir un sistema…",
+      "cancel": "Cancelar",
+      "save": "Guardar"
     }
   }
 }

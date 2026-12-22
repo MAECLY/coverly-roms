@@ -172,3 +172,9 @@ export function breakdownHeight(game: GameStorage): number {
   const shared = parts.filter((p) => p.shared > 0).length;
   return HEAD + (parts.length + shared) * LINE + FOOT;
 }
+
+/** «PS3, PS4 y Switch», sorted by name. */
+export function nameList(names: readonly string[], locale: string): string {
+  const sorted = [...names].sort((a, b) => a.localeCompare(b, locale));
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(sorted);
+}

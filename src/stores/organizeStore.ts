@@ -19,6 +19,7 @@ import type {
   OrganizeProgressEvent,
   OrganizeRequest,
   OrganizeUndoView,
+  RuleLeg,
 } from '@/ipc/types';
 import {
   acceptedBytes,
@@ -69,6 +70,8 @@ interface OrganizeState {
   importing: NonNullable<OrganizeLaunch['import']> | null;
   /** Dropped files under another folder, left out of this import. */
   dropRest: DropRest | null;
+  /** What the library's rules keep for other locations (S25). */
+  ruleLegs: readonly RuleLeg[];
   /** The change summary of the last refresh; cleared by any other edit. */
   lastRefresh: OrganizeRefresh | null;
   /** The plan in flight is a refresh (the button shows it is busy). */
@@ -93,6 +96,12 @@ interface OrganizeState {
   submitting: boolean;
   start(source: string, launch?: OrganizeLaunch): Promise<void>;
   setOption(patch: Partial<OrganizeRequest>): Promise<void>;
+  /** The same folder into location `root`: before the import, keeping
+   * what was decided; after it, as a new one (storage spec S25). */
+  importInto(
+    root: { id: string; path: string },
+    rules?: 'ignore' | 'only',
+  ): Promise<void>;
   /** The emulator `system` is laid out for in this run (mods spec D16):
    * `null` takes the layout's default and sends nothing. Kept in the
    * request for the session only, never in settings (Q14). */
@@ -144,6 +153,7 @@ const initial = {
   locked: false,
   importing: null as NonNullable<OrganizeLaunch['import']> | null,
   dropRest: null as DropRest | null,
+  ruleLegs: [] as readonly RuleLeg[],
   lastRefresh: null,
   refreshing: false,
   settingsStamp: null as string | null,
@@ -270,6 +280,7 @@ export const useOrganizeStore = create<OrganizeState>()((set, get) => {
       lastRefresh,
       refreshing: false,
       dropRest: view.drop_rest ?? null,
+      ruleLegs: view.rule_legs ?? [],
     });
   }
 
@@ -533,6 +544,29 @@ export const useOrganizeStore = create<OrganizeState>()((set, get) => {
         delete next.duplicates;
       if (Object.keys(next).length === 0) return;
       set({ request: { ...request, ...next }, lastRefresh: null });
+      await plan();
+    },
+    async importInto(root, rules) {
+      const { request, importing, job, status, source } = get();
+      if (!request || !importing || status === 'applying') return;
+      const next: OrganizeRequest = {
+        ...request,
+        import: { root_id: root.id, ...(rules && { rules }) },
+      };
+      const place = { ...importing, rootId: root.id, rootPath: root.path };
+      if (job) {
+        unfollow();
+        set({
+          ...initial,
+          status: 'planning',
+          source,
+          request: next,
+          locked: true,
+          importing: place,
+        });
+      } else {
+        set({ request: next, importing: place, lastRefresh: null });
+      }
       await plan();
     },
     async setEmulator(system, choice) {
