@@ -331,12 +331,15 @@ impl AppState {
         for f in &entry.fields {
             self.forget_igdb_answers_of(f.key);
         }
-        if id == "retroachievements" {
-            self.forget_ra_data();
-        }
+        let data = if id == "retroachievements" {
+            self.forget_ra_data()
+        } else {
+            Ok(())
+        };
         if let Some(e) = first_error {
             return Err(e.into());
         }
+        data?;
         log::info!("{}", forgotten_line(id));
         Ok(self.integrations_view())
     }

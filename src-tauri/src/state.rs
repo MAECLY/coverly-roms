@@ -2494,13 +2494,16 @@ impl AppState {
         self.forget_keys();
         self.forget_health_of(key);
         self.forget_igdb_answers_of(key);
-        if matches!(
+        let data = if matches!(
             key,
             CredentialKey::RetroachievementsUser | CredentialKey::RetroachievementsApiKey
         ) {
-            self.forget_ra_data();
-        }
+            self.forget_ra_data()
+        } else {
+            Ok(())
+        };
         cleared?;
+        data?;
         log::info!("credential cleared: {}", key.account());
         Ok(self.credential_status())
     }

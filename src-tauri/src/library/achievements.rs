@@ -358,7 +358,7 @@ impl AppState {
     /// never stored nor logged. Nothing is stored nor lost when the test
     /// fails. Another person's account goes first, then its data, and only
     /// then the new one is stored: at no point can the old one be used
-    /// once its data is gone.
+    /// once its data is gone, nor the new one while that data stays.
     pub fn ra_connect(&self, user: &str, key: &str) -> Result<RaConnected, IpcError> {
         if !self.credentials().available() {
             return Err(IpcError::KeychainUnavailable);
@@ -379,7 +379,9 @@ impl AppState {
             self.credentials()
                 .clear(CredentialKey::RetroachievementsUser)?;
             self.forget_keys();
-            self.forget_ra_data();
+            self.forget_health_of(CredentialKey::RetroachievementsUser);
+            // Not cleared: no account stays, so the next try clears again.
+            self.forget_ra_data()?;
         }
         let stored = store_secret(
             self.credentials(),
@@ -507,18 +509,27 @@ impl AppState {
     /// «Olvidar credenciales» of RetroAchievements: the person's progress
     /// and every cached RA answer go too (spec T7). Called once the
     /// credentials are gone: what is under way for them stores nothing more.
-    pub(crate) fn forget_ra_data(&self) {
-        self.ra.gate.forget(|| {
-            if let Ok(Some(mut db)) = self.open_library_db() {
-                if let Err(e) = db.clear_progress() {
-                    log::warn!("retroachievements: progress not cleared: {e}");
-                }
-            }
-            if let Ok(cache) = self.cache() {
-                let _ = forget_cached(&cache);
-            }
+    /// Both are tried; the first error comes back, as some data stays.
+    pub(crate) fn forget_ra_data(&self) -> Result<(), IpcError> {
+        let (progress, answers) = self.ra.gate.forget(|| {
+            let progress = self.open_library_db().and_then(|db| match db {
+                Some(mut db) => Ok(db.clear_progress().map(|_| ())?),
+                None => Ok(()),
+            });
+            let answers = self.cache().and_then(|cache| {
+                forget_cached(&cache)
+                    .map(|_| ())
+                    .map_err(|e| IpcError::Io(e.to_string()))
+            });
+            (progress, answers)
         });
         *self.ra.account.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        for (what, out) in [("progress", &progress), ("answers", &answers)] {
+            if let Err(e) = out {
+                log::warn!("retroachievements: {what} not cleared: {e}");
+            }
+        }
+        progress.and(answers)
     }
 
     /// After a scan of location `root_id` (spec T2): hashes its games in

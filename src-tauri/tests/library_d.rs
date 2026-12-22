@@ -538,6 +538,77 @@ fn connecting_another_account_leaves_no_window_for_the_old_one() {
     assert!(asked[1..].iter().all(|r| *r == Err(IpcError::NoRaAccount)));
 }
 
+/// Makes the library refuse to change: its daily backup, taken before the
+/// progress is cleared, has no folder to go to. Gives the file in the way.
+fn block_backups(st: &AppState) -> PathBuf {
+    let dir = st.library_dir().join("backups");
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::write(&dir, b"in the way").unwrap();
+    dir
+}
+
+/// The first person's data cannot be cleared: the second is not stored
+/// over it, and the next try clears it.
+#[test]
+fn data_that_cannot_be_cleared_lets_nobody_else_connect() {
+    let f = Fx::new();
+    f.ra_answers();
+    f.server.mock_prefix(
+        "/API/API_GetUserProfile.php",
+        MockResponse::ok(r#"{"User":"B","ULID":"00003EMFWR7XB8SDPEHB3K56ZR"}"#),
+    );
+    let (st, game) = f.library();
+    f.connect(&st);
+    enable(&st);
+    st.refresh_achievements(&game).unwrap();
+    let blocked = block_backups(&st);
+    for _ in 0..2 {
+        assert!(st.ra_connect("b", KEY).is_err());
+        assert_eq!(
+            f.store.get(CredentialKey::RetroachievementsUser).unwrap(),
+            None
+        );
+        assert_eq!(
+            st.refresh_achievements(&game).map(|_| ()),
+            Err(IpcError::NoRaAccount)
+        );
+    }
+    fs::remove_file(blocked).unwrap();
+    st.ra_connect("b", KEY).unwrap();
+    assert_forgotten(&st, &game, "connected");
+}
+
+/// Forgetting says so when the data stays; the credentials and the cached
+/// answers go anyway, and forgetting again ends it.
+#[test]
+fn forgetting_says_when_the_data_stays() {
+    type Forget = fn(&AppState) -> Result<(), IpcError>;
+    let ways: [Forget; 2] = [
+        |st| st.forget_integration("retroachievements").map(|_| ()),
+        |st| st.clear_credential("retroachievements-user").map(|_| ()),
+    ];
+    for forget in ways {
+        let f = Fx::new();
+        f.ra_answers();
+        let (st, game) = f.library();
+        f.connect(&st);
+        enable(&st);
+        st.refresh_achievements(&game).unwrap();
+        let blocked = block_backups(&st);
+        assert!(forget(&st).is_err());
+        assert_eq!(
+            f.store.get(CredentialKey::RetroachievementsUser).unwrap(),
+            None
+        );
+        assert_eq!(forget_cached(&st.cache().unwrap()).unwrap(), 0);
+        fs::remove_file(blocked).unwrap();
+        forget(&st).unwrap();
+        assert_forgotten(&st, &game, "forgotten again");
+    }
+}
+
 /// The old account cannot be dropped: it stays whole, with its data.
 #[test]
 fn a_keychain_that_refuses_keeps_the_account_and_its_data() {
