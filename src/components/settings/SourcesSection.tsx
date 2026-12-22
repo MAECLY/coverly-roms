@@ -33,6 +33,11 @@ export function SourcesSection() {
   const t = useT();
   const sources = useSettingsStore((s) => s.settings!.sources);
   const { order } = sources;
+  // The eShop images come from the Switch catalogue, with its icons on.
+  const switchImages = useSettingsStore((s) => {
+    const c = s.settings!.catalogs.switch;
+    return c.enabled && c.icons;
+  });
   const update = useSettingsStore((s) => s.update);
   const orderError = useFieldError('sources.order');
   const [status, setStatus] = useState<CredentialStatus | null>(null);
@@ -82,6 +87,8 @@ export function SourcesSection() {
             // Only a source with fields has a card to configure.
             const account = integrationForSource(e.id);
             const configurable = (account?.fields.length ?? 0) > 0;
+            const needsCatalog =
+              e.id === 'titledb' && built(e.id) && !switchImages;
             const hint =
               info === null
                 ? null
@@ -95,7 +102,11 @@ export function SourcesSection() {
                       )
                     : HINTED.includes(e.id)
                       ? // A source with no key or account says what it uses.
-                        t(`settings.sources.hint.${e.id}`)
+                        t(
+                          needsCatalog
+                            ? 'settings.sources.titledbUnmet'
+                            : `settings.sources.hint.${e.id}`,
+                        )
                       : null;
             const sid = `source-${e.id}`;
             const up = t('settings.sources.up', { name: name(e.id) });
@@ -130,6 +141,14 @@ export function SourcesSection() {
                     <IntegrationLink
                       id={account.id}
                       describedBy={`${sid}-name`}
+                    >
+                      {t('integrations.configureIn')}
+                    </IntegrationLink>
+                  )}
+                  {needsCatalog && (
+                    <IntegrationLink
+                      id="switch-catalog"
+                      describedBy={`${sid}-hint`}
                     >
                       {t('integrations.configureIn')}
                     </IntegrationLink>

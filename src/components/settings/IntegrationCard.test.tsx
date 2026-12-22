@@ -356,6 +356,8 @@ describe('IntegrationCard', () => {
       await setup(id);
       await openCard(id);
       expect(header(new RegExp(id, 'i'))).toHaveTextContent('Desactivado');
+      expect(body(id)).toHaveTextContent('Actívalo para');
+      expect(body(id)).not.toHaveTextContent('en Fuentes');
       const before = useSettingsStore.getState().settings!.sources;
       expect(before.metadata[id]).toBe(false);
       await userEvent.click(

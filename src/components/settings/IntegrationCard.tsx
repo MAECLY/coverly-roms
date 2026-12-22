@@ -784,7 +784,12 @@ function stateLine({
       if (entry.powers.includes('organize-names'))
         return t('integrations.stateLine.off.organize');
       if (entry.powers.includes('sheet'))
-        return t('integrations.stateLine.off.sheet');
+        // Its own switch is right below, unless Fuentes has it.
+        return t(
+          sheetSwitch(entry.id, entry.source)
+            ? 'integrations.stateLine.off.sheetHere'
+            : 'integrations.stateLine.off.sheet',
+        );
       if (entry.powers.includes('achievements'))
         return t('integrations.stateLine.off.achievements');
       return null;
