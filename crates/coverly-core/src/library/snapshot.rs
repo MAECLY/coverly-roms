@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use super::integrity::is_litter;
 use super::sizes::{self, link_key, SizeIndex};
 use super::{new_id, LibraryDb, LibraryDbError, RootState, RootStatus};
 use crate::cache::mtime_ns;
@@ -665,7 +666,8 @@ pub fn sync(
             }
         };
         for file in &game.files {
-            if !seen_files.insert(file.rel_path.clone()) {
+            // The system's own files come and go, and are not the game's.
+            if is_litter(&file.rel_path) || !seen_files.insert(file.rel_path.clone()) {
                 continue;
             }
             tx.execute(
@@ -712,18 +714,24 @@ pub fn sync(
         missing += 1;
     }
     {
-        let mut stmt = tx.prepare(
-            "SELECT id, rel_path FROM files WHERE root_id = ?1 AND missing_since IS NULL",
-        )?;
-        let stale: Vec<i64> = stmt
+        let mut stmt =
+            tx.prepare("SELECT id, rel_path, missing_since IS NULL FROM files WHERE root_id = ?1")?;
+        let unseen: Vec<(i64, String, bool)> = stmt
             .query_map([root_id], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?))
             })?
             .filter_map(Result::ok)
-            .filter(|(_, p)| !seen_files.contains(p) && !scanned.under_unread(p))
-            .map(|(id, _)| id)
+            .filter(|(_, p, _)| !seen_files.contains(p) && !scanned.under_unread(p))
             .collect();
-        for id in stale {
+        for (id, rel, present) in unseen {
+            if is_litter(&rel) {
+                // Recorded by an earlier version.
+                tx.execute("DELETE FROM files WHERE id = ?1", [id])?;
+                continue;
+            }
+            if !present {
+                continue;
+            }
             tx.execute(
                 "UPDATE files SET missing_since = ?2 WHERE id = ?1",
                 params![id, now],

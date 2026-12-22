@@ -36,10 +36,10 @@ pub(crate) use noclobber::rename_noclobber_indexed;
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
 #[doc(hidden)]
 pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
-pub(crate) use transfer::mtime_ns;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
+pub(crate) use transfer::{is_junk_name, mtime_ns};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_organize::file_matches_fp;
 pub(crate) use undo_organize::same_mtime;

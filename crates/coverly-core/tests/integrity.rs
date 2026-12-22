@@ -366,6 +366,9 @@ fn stale_stamp_reads_unchecked() {
         ("b.sfc".to_string(), 20, 6, Some(50)),
     ];
     assert!(!is_stale(&row, &same));
+    let mut finder = same.clone();
+    finder.push(("PS3/Game/.DS_Store".into(), 6148, 9, Some(i64::MAX)));
+    assert!(!is_stale(&row, &finder), "Finder's file is not the game's");
     let mut resized = same.clone();
     resized[0].1 = 11;
     assert!(is_stale(&row, &resized));

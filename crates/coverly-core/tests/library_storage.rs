@@ -530,3 +530,32 @@ fn misplaced_counts_present_games_only() {
     assert_eq!((m[0].system_id.as_str(), &m[0].to), ("ps2", &ids[1]));
     assert_eq!(m[0].games.len(), 1);
 }
+
+/// Finder's and Explorer's own files come and go: they are not a game's.
+#[test]
+fn system_litter_is_never_missing_nor_changed() {
+    let mut f = fx(&["A"]);
+    let litter = [".DS_Store", "content/._a.bin", "content/Thumbs.db"];
+    let with = |names: &[&str]| {
+        let mut s = measured(&[("wiiu", "WIIU/Game", 10)]);
+        let base = s.games[0].files[0].clone();
+        for n in names {
+            let mut file = base.clone();
+            file.rel_path = format!("WIIU/Game/{n}");
+            s.games[0].files.push(file);
+        }
+        s
+    };
+    f.sync(0, with(&litter), 100);
+    let count = "SELECT count(*) FROM files";
+    let files = |f: &Fx| -> i64 { f.db.conn().query_row(count, [], |r| r.get(0)).unwrap() };
+    assert_eq!(files(&f), 1);
+    // Recorded by an earlier version.
+    f.sql(
+        "INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, last_seen_at)
+         SELECT game_id, root_id, 'WIIU/Game/.DS_Store', role, 1, 1, 1 FROM files",
+    );
+    f.sync(0, with(&[]), 200);
+    assert!(f.db.location_problems(&f.id(0)).unwrap().is_empty());
+    assert_eq!(files(&f), 1);
+}

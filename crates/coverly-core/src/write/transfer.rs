@@ -1109,7 +1109,7 @@ fn not_a_folder(path: &Path) -> WriteError {
 /// Files the OS leaves in folders, never copied and deleted with the
 /// folder: Finder's `.DS_Store`, AppleDouble `._*`, Windows' `Thumbs.db`
 /// and `desktop.ini`.
-pub(super) fn is_junk_name(name: &str) -> bool {
+pub(crate) fn is_junk_name(name: &str) -> bool {
     name == ".DS_Store"
         || name.starts_with("._")
         || name.eq_ignore_ascii_case("Thumbs.db")
