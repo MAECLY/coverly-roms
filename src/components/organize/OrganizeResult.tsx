@@ -147,6 +147,9 @@ export function OrganizeResult({
   // Licences whose rename failed stay beside the pile (game folders D17).
   const licencesLeft =
     report?.items.flatMap((o) => o.licences_left ?? []) ?? [];
+  // Saves, art and other companions that did not make it.
+  const companionsLeft =
+    report?.items.flatMap((o) => o.companions_left ?? []) ?? [];
   const allLost = (undo?.report ?? []).flatMap((r) => r.archive_lost);
   // Duplicates sent to the Trash are not archives with extracted files.
   const lostCopies = lostTrashedCopies(allLost, report, plan);
@@ -240,6 +243,16 @@ export function OrganizeResult({
             <li key={path} className={hintText}>
               <span className={pathText}>{baseName(path)}</span>
               {` · ${t('organize.licenceLeft')}`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {companionsLeft.length > 0 && (
+        <ul className="m-0 grid list-none gap-0.5 p-0">
+          {companionsLeft.map((path) => (
+            <li key={path} className={hintText}>
+              <span className={pathText}>{baseName(path)}</span>
+              {` · ${t('organize.companionLeft')}`}
             </li>
           ))}
         </ul>

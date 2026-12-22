@@ -2298,7 +2298,8 @@ export type OrganizeItemOutcome = OrganizeItemStatus & {
   /** Its licences that stayed where they were (absolute): their rename
    * failed, so they were never copied. Rust leaves it out when none did. */
   licences_left?: string[];
-  /** Companions that stayed because their name is taken there. */
+  /** Its other companions (saves, art) that stayed (absolute): they could
+   * not be read or written, or their name is taken there. */
   companions_left?: string[];
 };
 
