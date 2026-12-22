@@ -47,7 +47,7 @@ interface StorageState {
   /** The open library is out of date: it is read again on the way back. */
   markChanged(): void;
   /** Reads the open library again when something of it changed. */
-  leave(): void;
+  leave(): Promise<void>;
   clearError(): void;
 }
 
@@ -138,11 +138,12 @@ export const useStorageStore = create<StorageState>()((set, get) => {
       }),
     clearPicked: () => set({ selected: new Set() }),
     markChanged: () => set({ changed: true }),
-    leave() {
+    async leave() {
       const { changed } = get();
       set({ changed: false, error: null });
       const open = useLibraryStore.getState();
-      if (changed && open.view?.library) void open.openRoot('', open.view.root);
+      if (changed && open.view?.library)
+        await open.openRoot('', open.view.root);
     },
     clearError: () => set({ error: null }),
   };

@@ -4,10 +4,18 @@
  * files goes through a preview and can be undone.
  */
 import { ArrowLeft, FolderPlus } from 'lucide-react';
-import { useCallback, useEffect, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type RefObject,
+} from 'react';
 
 import { useAddLocation } from '@/components/start/useAddLocation';
 import { DiskNotice } from '@/components/storage/DiskNotice';
+import { GamesSection } from '@/components/storage/GamesSection';
 import { LocationList } from '@/components/storage/LocationList';
 import {
   RemoveLocationDialog,
@@ -23,6 +31,7 @@ import { errorKey, type BackendError } from '@/ipc/errors';
 import type { DiskNotice as Notice, StorageView } from '@/ipc/types';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
+import { showGame } from '@/stores/showGame';
 import { useStorageStore } from '@/stores/storageStore';
 
 import '@/components/storage/storage.css';
@@ -53,9 +62,10 @@ export function StorageScreen(): JSX.Element {
     void store().load();
   }, [store]);
   const locations = useAddLocation(changed);
+  const scroller = useRef<HTMLDivElement>(null);
 
   function back() {
-    store().leave();
+    void store().leave();
     useMyLibraryStore.getState().clearError();
     useNavStore.getState().closeStorage();
   }
@@ -80,7 +90,7 @@ export function StorageScreen(): JSX.Element {
             </Button>
           )}
         </header>
-        <div className="storage-body">
+        <div className="storage-body" ref={scroller}>
           <div className="storage-page">
             <Refusal error={view ? (error ?? homeError) : null} />
             {status === 'none' && (
@@ -116,6 +126,7 @@ export function StorageScreen(): JSX.Element {
             {view && (
               <Content
                 view={view}
+                scroller={scroller}
                 onUpdatePath={locations.updatePath}
                 onChanged={changed}
               />
@@ -141,10 +152,12 @@ function Refusal({ error }: { error: BackendError | null }) {
 
 function Content({
   view,
+  scroller,
   onUpdatePath,
   onChanged,
 }: {
   view: StorageView;
+  scroller: RefObject<HTMLElement | null>;
   onUpdatePath: ReturnType<typeof useAddLocation>['updatePath'];
   onChanged(): void;
 }): JSX.Element {
@@ -222,6 +235,20 @@ function Content({
           }
         />
       </section>
+      {view.games.length > 0 ? (
+        <GamesSection
+          scroller={scroller}
+          onMove={null}
+          onShow={(g) => void showGame(g)}
+        />
+      ) : (
+        <EmptyState
+          titleAs="h2"
+          size="sm"
+          title={t('storage.empty.title')}
+          description={t('storage.empty.body')}
+        />
+      )}
       {verifying && (
         <VerifyDialog
           {...verifying}

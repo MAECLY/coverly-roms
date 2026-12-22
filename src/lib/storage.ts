@@ -159,3 +159,16 @@ export function counted(
     ? t(`${key}One`, vars)
     : t(key, { ...vars, n: new Intl.NumberFormat(locale).format(n) });
 }
+
+const HEAD = 28;
+const LINE = 26;
+const FOOT = 48;
+
+/** The height of an opened row's breakdown: the list is virtual, so it is
+ * worked out instead of measured. */
+export function breakdownHeight(game: GameStorage): number {
+  if (!game.measured) return LINE + FOOT;
+  const parts = shownParts(game.parts);
+  const shared = parts.filter((p) => p.shared > 0).length;
+  return HEAD + (parts.length + shared) * LINE + FOOT;
+}
