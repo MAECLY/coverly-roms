@@ -166,6 +166,19 @@ describe('AchievementsBlock', () => {
     expect(region.querySelectorAll('img')).toHaveLength(0);
   });
 
+  it('without_an_account_it_asks_for_the_account_first', async () => {
+    const region = block({
+      account: false,
+      enabled: false,
+      state: 'not-hashed',
+    });
+    await waitFor(() =>
+      expect(region).toHaveTextContent(
+        'Conecta tu cuenta de RetroAchievements para ver tus logros.',
+      ),
+    );
+  });
+
   it('not_earned_badges_have_sr_label', async () => {
     const region = block(HAS);
     await waitFor(() =>

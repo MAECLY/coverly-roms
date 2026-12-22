@@ -125,16 +125,17 @@ export function AchievementsBlock({
   const ago = (at: number) => formatRelative(at * 1000, locale);
 
   let body: JSX.Element | null = null;
-  if (data && !data.enabled) {
-    body = (
-      <p className="ra-block__line">
-        {t('ra.enable')} <IntegrationLink id="retroachievements" />
-      </p>
-    );
-  } else if (data && !data.account) {
+  if (data && !data.account) {
+    // The account comes first: achievements cannot be turned on without it.
     body = (
       <p className="ra-block__line">
         {t('ra.connect')} <IntegrationLink id="retroachievements" />
+      </p>
+    );
+  } else if (data && !data.enabled) {
+    body = (
+      <p className="ra-block__line">
+        {t('ra.enable')} <IntegrationLink id="retroachievements" />
       </p>
     );
   } else if (data?.state === 'has-achievements') {
@@ -175,6 +176,9 @@ export function AchievementsBlock({
         <span className="ra-block__source">{t('ra.source')}</span>
       </div>
       {body}
+      {data?.source === 'user' && (
+        <p className="ra-block__line ra-block__quiet">{t('ra.userId')}</p>
+      )}
       {offline && location && (
         <p className="ra-block__offline">
           {t('integrity.offlineNote', { volume: location.label })}
@@ -314,7 +318,7 @@ function Badge({ a }: { a: AchievementView }) {
     <li>
       <img
         src={a.badge_url}
-        alt={earned ? a.title : `${a.title}, ${t('ra.notEarned')}`}
+        alt={a.title}
         title={a.title}
         className="ra-badge"
         data-earned={earned}
