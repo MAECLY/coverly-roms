@@ -550,6 +550,12 @@ impl Cache {
         self.dat_query(DatFilter::Stem, dat, &stem.to_lowercase())
     }
 
+    /// Rows of `dat` with this SHA1 (any case), ordered by game. No index:
+    /// only for the few files a CRC cannot find (byte-swapped N64 images).
+    pub fn dat_by_sha1(&self, dat: &str, sha1: &str) -> Result<Vec<DatRow>, CacheError> {
+        self.dat_query(DatFilter::Sha1, dat, &sha1.to_uppercase())
+    }
+
     /// Rows of `dat` with this normalised serial
     /// ([`crate::identify::dat::normalise_serial`]), ordered by game.
     pub fn dat_by_serial(&self, dat: &str, serial: &str) -> Result<Vec<DatRow>, CacheError> {
@@ -587,6 +593,7 @@ impl Cache {
         let conn = self.conn();
         let column = match filter {
             DatFilter::Crc => "crc32",
+            DatFilter::Sha1 => "sha1",
             DatFilter::Stem => "rom_stem",
             DatFilter::Serial => "serial",
         };
@@ -1049,6 +1056,7 @@ fn with_index_keys(conn: &Connection, mut row: ContentRow) -> Result<ContentRow,
 #[derive(Clone, Copy)]
 enum DatFilter {
     Crc,
+    Sha1,
     Stem,
     Serial,
 }

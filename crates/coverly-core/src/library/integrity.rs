@@ -5,7 +5,7 @@
 //! [`judge`] is pure over the cache's DAT rows: it never reads a file.
 //! Console keys and licences are never part of a verdict (skipped by name).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ use super::snapshot::FileRole;
 use super::{LibraryDb, LibraryDbError};
 use crate::cache::{Cache, DatRow};
 use crate::identify::dat::dat_sources;
-use crate::identify::hash::Digests;
+use crate::identify::hash::{Digests, NAME_ONLY_EXTS};
 use crate::identify::names::{parse_tags, ModClass};
 use crate::systems::System;
 
@@ -130,7 +130,24 @@ pub struct FileCheck {
     pub mtime_ns: i64,
     pub full: Option<Digests>,
     pub headerless: Option<Digests>,
+    /// SHA1 of the content in big-endian N64 order
+    /// ([`crate::identify::hash::RomHashes::payload_sha1`]).
+    pub payload_sha1: Option<String>,
     pub state: FileState,
+}
+
+impl FileCheck {
+    /// The SHA1 and size of a byte-swapped N64 image put in the DAT's
+    /// order; `None` when the digests as stored already are it.
+    fn swapped(&self) -> Option<(&str, u64)> {
+        let full = self.full.as_ref()?;
+        let sha1 = self.payload_sha1.as_deref()?;
+        let same = [Some(full), self.headerless.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|d| d.sha1.eq_ignore_ascii_case(sha1));
+        (!same).then_some((sha1, full.size))
+    }
 }
 
 /// A per-file line of a bad or missing verdict.
@@ -208,6 +225,13 @@ fn games_of(cache: &Cache, dat: &str, f: &FileCheck) -> BTreeSet<String> {
             }
         }
     }
+    if let Some((sha1, size)) = f.swapped() {
+        for row in cache.dat_by_sha1(dat, sha1).unwrap_or_default() {
+            if row.size.is_none_or(|s| s == size) {
+                out.insert(row.game);
+            }
+        }
+    }
     out
 }
 
@@ -259,6 +283,10 @@ pub fn judge(
         .into_iter()
         .filter(|d| cached.contains(d))
         .collect();
+    let discs = files
+        .iter()
+        .any(|f| ext_of(&f.rel_path) == "m3u")
+        .then(|| DiscSheets::of(&files));
     // A sheet beside its read tracks is a pointer, not a dump.
     let any_read = files.iter().any(|f| f.state == FileState::Read);
     let files: Vec<&FileCheck> = files
@@ -269,6 +297,143 @@ pub fn judge(
                 && SHEET_EXTS.contains(&ext_of(&f.rel_path).as_str()))
         })
         .collect();
+    if let Some(sheets) = discs {
+        return judge_playlist(game_title_stem, &files, &sheets, &dats, cache);
+    }
+    judge_set(game_title_stem, false, &files, &dats, cache)
+}
+
+/// The sheets of a playlist's discs: `(folder, stem)`.
+struct DiscSheets(Vec<(String, String)>);
+
+fn parent_of(rel: &str) -> &str {
+    rel.rsplit_once(['/', '\\']).map_or("", |(p, _)| p)
+}
+
+impl DiscSheets {
+    fn of(files: &[&FileCheck]) -> DiscSheets {
+        DiscSheets(
+            files
+                .iter()
+                .filter(|f| {
+                    let ext = ext_of(&f.rel_path);
+                    ext != "m3u" && SHEET_EXTS.contains(&ext.as_str())
+                })
+                .map(|f| {
+                    (
+                        parent_of(&f.rel_path).to_string(),
+                        stem_of(&f.rel_path).to_string(),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    /// The disc a file belongs to, `(folder, name)`: the sheet its name
+    /// starts with, the only sheet of its folder, or its own name without
+    /// the track number.
+    fn disc_of(&self, f: &FileCheck) -> (String, String) {
+        let dir = parent_of(&f.rel_path);
+        let stem = stem_of(&f.rel_path);
+        let low = stem.to_lowercase();
+        let here: Vec<&(String, String)> = self.0.iter().filter(|(d, _)| d == dir).collect();
+        let by_name = here
+            .iter()
+            .filter(|(_, s)| low.starts_with(&s.to_lowercase()))
+            .max_by_key(|(_, s)| s.len());
+        if let Some(s) = by_name {
+            return (*s).clone();
+        }
+        let ext = ext_of(&f.rel_path);
+        if here.len() == 1 && !NAME_ONLY_EXTS.contains(&ext.as_str()) {
+            return here[0].clone();
+        }
+        let name = match stem.rsplit_once('(') {
+            Some((disc, tag)) if tag.to_lowercase().starts_with("track") => disc.trim_end(),
+            _ => stem,
+        };
+        (dir.to_string(), name.to_string())
+    }
+}
+
+/// A multi-disc game (`.m3u`): the DAT has one game per disc, so each disc
+/// is judged on its own. Good when every disc is, bad when any is.
+fn judge_playlist(
+    title_stem: &str,
+    files: &[&FileCheck],
+    sheets: &DiscSheets,
+    dats: &[String],
+    cache: &Cache,
+) -> Verdict {
+    use IntegrityReason as R;
+    use IntegrityStatus as S;
+    let modified = parse_tags(title_stem).modification != ModClass::Original;
+    let mut discs: BTreeMap<(String, String), Vec<&FileCheck>> = BTreeMap::new();
+    for f in files {
+        discs.entry(sheets.disc_of(f)).or_default().push(f);
+    }
+    let mut verdicts: Vec<Verdict> = Vec::new();
+    for ((_, stem), members) in &discs {
+        let mut v = judge_set(stem, modified, members, dats, cache);
+        // A copy of another disc under this one's name.
+        let repeated = v.status == S::Good
+            && verdicts
+                .iter()
+                .any(|o| o.status == S::Good && o.dat == v.dat && o.dat_game == v.dat_game);
+        if repeated {
+            if let Some((dat, (game, rows))) = dats
+                .iter()
+                .find_map(|d| Some((d, named_game(cache, d, stem, members)?)))
+                .filter(|(_, (g, _))| Some(g) != v.dat_game.as_ref())
+            {
+                v = Verdict::new(S::Bad, R::DatMismatch);
+                v.dat = Some(dat.clone());
+                v.dat_game = Some(game);
+                v.detail = mismatches(members, &rows);
+            }
+        }
+        verdicts.push(v);
+    }
+    // A disc whose sheet names no file Coverly saw proves nothing.
+    if sheets.0.iter().any(|s| !discs.contains_key(s)) {
+        verdicts.push(Verdict::new(S::Unknown, R::NameOnly));
+    }
+    if verdicts.iter().any(|v| v.status == S::Bad) {
+        let mut bad = verdicts.into_iter().filter(|v| v.status == S::Bad);
+        let mut first = bad
+            .next()
+            .unwrap_or_else(|| Verdict::new(S::Bad, R::DatMismatch));
+        first.detail.extend(bad.flat_map(|v| v.detail));
+        first.detail.truncate(MAX_DETAIL);
+        return first;
+    }
+    if let Some(v) = verdicts.iter().find(|v| v.status != S::Good) {
+        return v.clone();
+    }
+    let Some(first) = verdicts.first() else {
+        return Verdict::new(S::Unknown, R::NotInDat);
+    };
+    let names: Vec<&str> = verdicts
+        .iter()
+        .filter_map(|v| v.dat_game.as_deref())
+        .collect();
+    let mut v = first.clone();
+    v.dat_game = Some(names.join(" + "));
+    v
+}
+
+/// The verdict of the files of one DAT game (one disc, one cartridge).
+/// `modified`: the game as a whole is a hack or a translation, so its
+/// names prove nothing.
+fn judge_set(
+    stem: &str,
+    modified: bool,
+    files: &[&FileCheck],
+    dats: &[String],
+    cache: &Cache,
+) -> Verdict {
+    use IntegrityReason as R;
+    use IntegrityStatus as S;
     for (state, reason) in [
         (FileState::Unreadable, R::Unreadable),
         (FileState::TooLarge, R::TooLarge),
@@ -285,9 +450,9 @@ pub fn judge(
         return Verdict::new(S::Unknown, R::NoDat);
     }
     // Good: every file is a row of one and the same DAT game.
-    for dat in &dats {
+    for dat in dats {
         let mut common: Option<BTreeSet<String>> = None;
-        for f in &files {
+        for f in files {
             let g = games_of(cache, dat, f);
             common = Some(match common {
                 None => g,
@@ -306,8 +471,8 @@ pub fn judge(
     }
     // The DAT lists fewer files than the game has, and those match: true as
     // far as it goes, but the rest is not proved.
-    for dat in &dats {
-        if let Some(game) = partial_game(cache, dat, &files) {
+    for dat in dats {
+        if let Some(game) = partial_game(cache, dat, files) {
             let mut v = Verdict::new(S::Unknown, R::DatPartial);
             v.dat = Some(dat.clone());
             v.dat_game = Some(game);
@@ -315,14 +480,14 @@ pub fn judge(
         }
     }
     // A modified program (hack, translation…) names no retail game.
-    let tags = parse_tags(game_title_stem);
-    if tags.modification == ModClass::Original {
-        for dat in &dats {
-            if let Some((game, rows)) = named_game(cache, dat, game_title_stem, &files) {
+    let tags = parse_tags(stem);
+    if !modified && tags.modification == ModClass::Original {
+        for dat in dats {
+            if let Some((game, rows)) = named_game(cache, dat, stem, files) {
                 let mut v = Verdict::new(S::Bad, R::DatMismatch);
                 v.dat = Some(dat.clone());
                 v.dat_game = Some(game);
-                v.detail = mismatches(&files, &rows);
+                v.detail = mismatches(files, &rows);
                 return v;
             }
         }
@@ -331,6 +496,18 @@ pub fn judge(
         return Verdict::new(S::Bad, R::NameFlag);
     }
     Verdict::new(S::Unknown, R::NotInDat)
+}
+
+/// Whether the name of `f` is a ROM of exactly one DAT game: generic
+/// names (`track02.bin`) point nowhere.
+fn listed_elsewhere(cache: &Cache, dat: &str, f: &FileCheck) -> bool {
+    let games: BTreeSet<String> = cache
+        .dat_by_rom_stem(dat, stem_of(&f.rel_path))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| r.game)
+        .collect();
+    games.len() == 1
 }
 
 /// Whether one of `rows` is this file's: by its name, whatever its content.
@@ -353,6 +530,13 @@ fn is_row(f: &FileCheck, row: &DatRow) -> bool {
                     .as_ref()
                     .is_some_and(|c| c.eq_ignore_ascii_case(&d.crc32))
         })
+        || f.swapped().is_some_and(|(sha1, size)| {
+            row.size.is_none_or(|s| s == size)
+                && row
+                    .sha1
+                    .as_ref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(sha1))
+        })
 }
 
 /// The DAT game every one of whose rows is one of `files`, when the other
@@ -368,9 +552,10 @@ fn partial_game(cache: &Cache, dat: &str, files: &[&FileCheck]) -> Option<String
             .collect();
         !rows.is_empty()
             && rows.iter().all(|r| files.iter().any(|f| is_row(f, r)))
-            && files
-                .iter()
-                .all(|f| rows.iter().any(|r| is_row(f, r)) || !listed(f, &rows))
+            && files.iter().all(|f| {
+                rows.iter().any(|r| is_row(f, r))
+                    || !(listed(f, &rows) || listed_elsewhere(cache, dat, f))
+            })
     })
 }
 
@@ -416,7 +601,8 @@ fn mismatches(files: &[&FileCheck], rows: &[DatRow]) -> Vec<FileDetail> {
             let matches = [Some(full), f.headerless.as_ref()]
                 .into_iter()
                 .flatten()
-                .any(|d| crcs.contains(&d.crc32.to_ascii_uppercase()));
+                .any(|d| crcs.contains(&d.crc32.to_ascii_uppercase()))
+                || rows.iter().any(|r| is_row(f, r));
             if matches {
                 return None;
             }

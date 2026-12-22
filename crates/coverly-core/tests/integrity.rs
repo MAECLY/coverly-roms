@@ -36,6 +36,7 @@ fn read(rel: &str, crc: &str, size: u64) -> FileCheck {
         mtime_ns: 1,
         full: Some(d(crc, size)),
         headerless: None,
+        payload_sha1: None,
         state: FileState::Read,
     }
 }
@@ -48,6 +49,7 @@ fn with_state(rel: &str, state: FileState) -> FileCheck {
         mtime_ns: 1,
         full: None,
         headerless: None,
+        payload_sha1: None,
         state,
     }
 }
@@ -498,4 +500,123 @@ fn a_dat_that_lists_only_the_first_track_proves_only_that_one() {
     assert_eq!(v.detail.len(), 1);
     assert!(v.detail[0].rel_path.ends_with("(Track 1).bin"));
     assert_eq!(v.detail[0].expected_crc32.as_deref(), Some("77777777"));
+}
+
+// ---- multi-disc games (.m3u) ----
+
+fn two_disc_cache() -> Cache {
+    cache_with(
+        "psx",
+        &[
+            row("G (Disc 1)", "G (Disc 1) (Track 1).bin", "11111111", 1000),
+            row("G (Disc 1)", "G (Disc 1) (Track 2).bin", "12121212", 100),
+            row("G (Disc 2)", "G (Disc 2).bin", "22222222", 2000),
+        ],
+    )
+}
+
+/// The playlist, both sheets and every track; `disc2` is the CRC of the
+/// second disc.
+fn playlist(disc2: &str) -> Vec<FileCheck> {
+    let mut m3u = with_state("PS/G.m3u", FileState::NameOnly);
+    m3u.role = FileRole::Rom;
+    let mut files = vec![m3u];
+    for cue in ["PS/G (Disc 1).cue", "PS/G (Disc 2).cue"] {
+        files.push(with_state(cue, FileState::NameOnly));
+    }
+    files.push(read("PS/G (Disc 1) (Track 1).bin", "11111111", 1000));
+    files.push(read("PS/G (Disc 1) (Track 2).bin", "12121212", 100));
+    files.push(read("PS/G (Disc 2).bin", disc2, 2000));
+    for f in &mut files[1..] {
+        f.role = FileRole::DiscMember;
+    }
+    files
+}
+
+#[test]
+fn playlist_is_judged_disc_by_disc() {
+    let c = two_disc_cache();
+    let good = judge(&sys("psx"), "G", false, &playlist("22222222"), &c);
+    assert_eq!((good.status, good.reason), (S::Good, R::DatMatch));
+    assert_eq!(good.dat_game.as_deref(), Some("G (Disc 1) + G (Disc 2)"));
+
+    let bad = judge(&sys("psx"), "G", false, &playlist("99999999"), &c);
+    assert_eq!((bad.status, bad.reason), (S::Bad, R::DatMismatch));
+    assert_eq!(bad.dat_game.as_deref(), Some("G (Disc 2)"));
+    assert_eq!(bad.detail.len(), 1);
+    assert_eq!(bad.detail[0].rel_path, "PS/G (Disc 2).bin");
+    assert_eq!(bad.detail[0].expected_crc32.as_deref(), Some("22222222"));
+
+    // Disc 1 again under the name of disc 2.
+    let mut twice = playlist("22222222");
+    twice.truncate(5);
+    twice.push(read("PS/G (Disc 2) (Track 1).bin", "11111111", 1000));
+    twice.push(read("PS/G (Disc 2).bin", "12121212", 100));
+    let v = judge(&sys("psx"), "G", false, &twice, &c);
+    assert_eq!((v.status, v.reason), (S::Bad, R::DatMismatch));
+
+    // A hack of a two-disc game is never bad by its name.
+    let hack = judge(&sys("psx"), "G (Hack)", false, &playlist("99999999"), &c);
+    assert_eq!(hack.status, S::Unknown);
+}
+
+#[test]
+fn playlist_with_an_unlisted_or_unseen_disc_is_unknown() {
+    let only_first = cache_with(
+        "psx",
+        &[
+            row("G (Disc 1)", "G (Disc 1) (Track 1).bin", "11111111", 1000),
+            row("G (Disc 1)", "G (Disc 1) (Track 2).bin", "12121212", 100),
+        ],
+    );
+    let v = judge(&sys("psx"), "G", false, &playlist("22222222"), &only_first);
+    assert_eq!((v.status, v.reason), (S::Unknown, R::NotInDat));
+    // The second sheet names no file the library knows.
+    let mut unseen = playlist("22222222");
+    unseen.truncate(5);
+    let v = judge(&sys("psx"), "G", false, &unseen, &two_disc_cache());
+    assert_eq!((v.status, v.reason), (S::Unknown, R::NameOnly));
+}
+
+/// Without a playlist too: a file named like a ROM of another DAT game is
+/// not «one the DAT does not list».
+#[test]
+fn a_file_the_dat_lists_elsewhere_is_not_partial() {
+    let files = vec![
+        read("PS/G (Disc 1) (Track 1).bin", "11111111", 1000),
+        read("PS/G (Disc 1) (Track 2).bin", "12121212", 100),
+        read("PS/G (Disc 2).bin", "99999999", 2000),
+    ];
+    let v = judge(&sys("psx"), "G", false, &files, &two_disc_cache());
+    assert_ne!(v.reason, R::DatPartial);
+}
+
+#[test]
+fn a_little_endian_n64_image_matches_the_big_endian_row() {
+    use coverly_core::identify::hash::{hash_stream, HeaderRule};
+    let mut z64 = vec![0x80, 0x37, 0x12, 0x40];
+    z64.extend((0..4092u32).map(|i| (i % 253) as u8));
+    let n64: Vec<u8> = z64
+        .chunks(4)
+        .flat_map(|w| [w[3], w[2], w[1], w[0]])
+        .collect();
+    let hash = |b: &[u8]| hash_stream(b, b.len() as u64, HeaderRule::N64).unwrap();
+    let want = hash(&z64).full;
+    let mut dat = row("Game (USA)", "Game (USA).z64", &want.crc32, 4096);
+    dat.sha1 = Some(want.sha1.clone());
+    let c = cache_with("n64", &[dat]);
+    let check = |bytes: &[u8]| {
+        let h = hash(bytes);
+        let mut f = read("N64/Game (USA).n64", &h.full.crc32, 4096);
+        f.full = Some(h.full);
+        f.headerless = h.headerless;
+        f.payload_sha1 = h.payload_sha1;
+        judge(&sys("n64"), "Game (USA)", false, &[f], &c)
+    };
+    let v = check(&n64);
+    assert_eq!((v.status, v.reason), (S::Good, R::DatMatch));
+    let mut damaged = n64.clone();
+    damaged[2000] ^= 1;
+    let v = check(&damaged);
+    assert_eq!((v.status, v.reason), (S::Bad, R::DatMismatch));
 }

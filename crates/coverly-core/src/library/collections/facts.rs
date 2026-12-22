@@ -277,9 +277,11 @@ impl LibraryDb {
         let marks = self.file_marks()?;
         let mut files: HashMap<String, Vec<FileStamp>> = HashMap::new();
         if !checks.is_empty() {
-            let mut st = self
-                .conn
-                .prepare("SELECT game_id, rel_path, size, mtime_ns, changed_at FROM files")?;
+            let mut st = self.conn.prepare(
+                // As the check's stamp: the files that are there.
+                "SELECT game_id, rel_path, size, mtime_ns, changed_at FROM files
+                     WHERE missing_since IS NULL",
+            )?;
             let rows = st.query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
