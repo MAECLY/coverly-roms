@@ -5,7 +5,7 @@
 - **Scope:** all of block 4 of [TODO.md](../../../TODO.md) («Sincronizar con dispositivos»), plus the RetroAchievements rule that [TRACKER.md](../../TRACKER.md) leaves for this block. Saves are block 5: this spec keeps their place and designs nothing else about them.
 - **Reads:** [what exists in the code](../../02-research/devices-code-map.md), [how other programs do it](../../02-research/devices-sync-ux.md), [what each frontend expects](../../02-research/devices-storage-layouts.md), [his three consoles](../../02-research/devices-consoles.md), [the file on the card](../../02-research/devices-card-index.md), [the cable with ADB](../../02-research/devices-adb.md), [the cable with MTP](../../02-research/devices-android-access.md), and the [storage spec](2026-12-22-storage-design.md) (S1–S31), whose safety rules apply here. Its rule for telling disks apart is made stricter (§4).
 - **Plan of the first tanda:** [2026-12-22-devices-1.md](../plans/2026-12-22-devices-1.md)
-- **Written against:** PR #83 and PR #84, both now merged in `main` (`0e09bd79`). Names marked **new** do not exist; every other type, function and file was looked up in a local merge of the two, which was not compiled. A further branch, `fix/storage-safety-2`, is changing the disk checks and the undo this block builds on. Tanda A starts after it is merged, and begins by checking §2 again.
+- **Written against:** `main` at `0e09bd79`, with PR #83 and PR #84 merged. Names marked **new** do not exist; the types and functions of §2 and of the plan were looked up there on 2026-12-22, and they exist. The branch `fix/storage-safety-2` is not merged. It already changes the disk checks, the undo and the duplicates this block builds on (points 9 and 10 of §2, among others), and brings `Disks` and `is_whole`, used in V8 and V51. Tanda A1 starts after it is merged, and begins by checking §2 again.
 - **Not tested on hardware.** Nothing here has been tried on a console, a card or a phone. The external facts live in the research documents with their URL and reading date; the few repeated here link to them.
 
 ## 1. What the user gets
@@ -16,39 +16,44 @@ Words used in the app: **dispositivo** (a console or card the user added), **qu�
 
 ### Tandas
 
-Each one can be merged alone and is useful alone. They are listed in the order of work. Nothing removes or replaces a file of the user's on a device until C2.
+Each one can be merged alone and is useful alone. They are listed in the order of work. Nothing removes or replaces a file of the user's on a device until C2. In this document «A», «C1» and «D» without a number after them mean their two halves together; «from C1» means from C1a.
 
 | Tanda | What it adds | Writes on the device? | Useful alone because |
 |---|---|---|---|
 | **0. Trials** | Two scripts for Miguel, outside the app: one analyses his cards, one tries the cable (§16.2) | The first, nothing. The second, one test folder | They answer what no document can |
-| **A. Devices and comparison** | Add a card or folder, nickname, icon, profile, recognition, comparison and its view, CLI | **Only Coverly's own file** (V10), and nothing if the user says no | Answers «what do I have there?» |
+| **A1. Devices and comparison** | Add a card or folder, nickname, icon, profile, recognition, comparison and its view, CLI, with what the database remembers | **No, nothing at all** | Answers «what do I have there?» |
+| **A2. The card's own file** | `.coverly`: write, read, update, delete; its clues for the identity | **Only Coverly's own file** (V10), and nothing if the user says no | A second computer knows the card and does not read it whole |
 | **B1. Correct frontends** | ROM and art folder tables, formats, Knulli and Android Anbernics apart, playlists, move misplaced covers | No (only today's fills change) | Today's fills go to the right folder |
 | **B2. Choose** | Which games go, followed collections; updates, DLC and cover for all or game by game; space | No | Answers «does it fit?» |
-| **C1. Copy** | Add games, art and list entries; undo, pause, continue | Yes, only adds | The main use |
+| **C1a. Copy games** | Add games; undo, pause, continue at the same place, eject | Yes, only adds | The main use |
+| **C1b. Copy the rest** | Covers and list entries, archives with a licence inside, continue at another path | Yes, only adds | The games look right on the console |
 | **E. Android by cable, reading** | Connect in debug mode, recognise, compare | Only Coverly's own file | No need to take the card out; reaches the internal memory |
 | **F. Android by cable, copying** | What C1 does, with its own record of steps | Yes, only adds | Games and ES-DE's covers in one go |
 | **B3. Choose, in detail** | System level, single mods and extras, templates | No | Fine control |
 | **C2. Change and remove** | Another version, remove, RetroAchievements rule; by card and by cable | Yes | Making room, updating |
-| **D. Bring back, both ways, several devices and cards** | Import, conflicts, overview, library filter, second card, devices in the library export | Yes | Two consoles, one library |
+| **D1. Bring back, both ways** | Import, conflicts, both directions in one preview | Yes | A game of one console reaches the library |
+| **D2. Several devices and cards** | Second card, joining two devices, overview, library filter, devices in the library export | No, beyond what D1 does | Two consoles, one library |
 | **G. Android by cable without debug mode** | MTP: reading first, then copying | Yes, at the end | For whoever does not want debug mode |
 
-**Where the cable goes, and why there.** It was in the last two tandas. It moves up, right after C1, because two of Miguel's three consoles run Android ([consoles](../../02-research/devices-consoles.md) §2) and because he asked for it. It does not go earlier for two reasons. Copying by cable is C1's plan with another way of writing, so building it first would mean building it twice. And the order he approved starts with the cards. What does start now is the **trial** of the cable, before or beside tanda A, so that a console that refuses is known while it is still cheap. E needs only A, so if the trial goes well and Miguel wants to look at a console by cable sooner, E can go before B1 without changing anything else.
+**Where the cable goes, and why there.** It was in the last two tandas. It moves up, right after C1, because, as sold, two of Miguel's three consoles run Android ([consoles](../../02-research/devices-consoles.md) §2; to be confirmed with his cards) and because he asked for it. It does not go earlier for two reasons. Copying by cable is C1's plan with another way of writing, so building it first would mean building it twice. And the order he approved starts with the cards. What does start now is the **trial** of the cable, before or beside tanda A, so that a console that refuses is known while it is still cheap. E needs only A1, so if the trial goes well and Miguel wants to look at a console by cable sooner, E can go before B1 without changing anything else.
 
 Everything after F works on both routes from the start.
 
-E does not start until the cable trial has passed on the Ayaneo. If it fails there and passes on the RG Rotate, E starts with that one. If both fail, §16.2 says what comes next, and the card reader still carries the **games**. It does not always carry the art: ES-DE and RetroArch on Android keep it in internal memory by default (V18).
+E does not start until the cable trial has passed on at least one Android console, and starts with that one. If both fail, §16.2 says what comes next, and the card reader still carries the **games**. It does not always carry the art: ES-DE and RetroArch on Android keep it in internal memory by default (V18).
 
-Until D, a device has one card. A console with two is added as the card that holds its games, or as two devices. An Android console by cable is the exception: from E it brings its internal memory and its card together.
+**Why A, C1 and D are split.** Each was too much to review as one. A1 is what Miguel can use first and writes nothing on a card. C1a is the first copy, and does not wait for covers or for a card that changes its path.
+
+Until D2, each card is one device. A console with two, as the RG SP can be, is added as two devices, and the window says so and proposes «Mi Anbernic, tarjeta 1» and «tarjeta 2» (11.2). Until they are joined in D2, a game that is on the other one is marked «Está en Mi Anbernic, tarjeta 2», so it is not copied twice without noticing. An Android console by cable is the exception: from E it brings its internal memory and its card together.
 
 ### Every open task of block 4, and where it goes
 
 | Task in TODO.md | Tanda | Section |
 |---|---|---|
-| Add a device: path | A | §3, §11.2 |
+| Add a device: path | A1 | §3, §11.2 |
 | Add a device: Android over USB-C | E (debug mode), G (without) | §12 |
 | Nickname, only in Coverly | A | V3 |
 | Icon | A | V4 |
-| Recognise it again (volume, own file, USB id) | A; E | §4; V38 |
+| Recognise it again (volume, own file, USB id) | A1 (volume, content), A2 (own file), E | §4; V38 |
 | Profile per device, detected and corrected by hand | A | V5 |
 | Where it keeps saves | A stores the folder, block 5 uses it | V6 |
 | Android over MTP, permissions per system | G; permissions from E | §12, V39, V50 |
@@ -111,7 +116,7 @@ What is missing or does not serve:
 
 **V1. Devices have their own tables; a device is never a row of `roots`.** A root is part of the library: its games count in totals, duplicates and collections. A device's copy is not one more game.
 
-**V2. A device has one or more storages** (`device_storages`), each with its own read, its own «missing» and its own completeness. Nothing is «of the device» that is really of one card. The interface offers one storage until tanda D (V42), except by cable, where a console shows its internal memory and its card from E.
+**V2. A device has one or more storages** (`device_storages`), each with its own read, its own «missing» and its own completeness. Nothing is «of the device» that is really of one card. The interface offers one storage until tanda D2 (V42), except by cable, where a console shows its internal memory and its card from E.
 
 **V3. The nickname lives only in Coverly.** The volume, folder and console are never renamed. The volume label is proposed as the first name.
 
@@ -954,7 +959,7 @@ Dispositivos                                        [Añadir dispositivo]
 | Same as last time | «Igual que en la última lectura», with its date |
 | No library | «Primero elige tu biblioteca», with its button |
 
-Disks with games go first. Under the list, one line: «Si tu ordenador ofrece inicializar o formatear la tarjeta, di que no». In tanda A the column «12 por copiar» says how many games there are instead («903 juegos»).
+Disks with games go first. Under the list, one line: «Si tu ordenador ofrece inicializar o formatear la tarjeta, di que no». In tanda A the column «12 por copiar» says how many games there are instead («903 juegos»). A game on another device of the same profile shows its name in the opened row.
 
 Connecting a card or a known console only notifies and reads. It never opens a window, never copies, and writes nothing, not even the card's own file (V46). The line of the cable appears from E. Importing from a disk and opening it on its own stay where they are today.
 
@@ -974,20 +979,27 @@ Añadir dispositivo                                                    [x]
  Partidas   MUOS/save      Coverly no las toca todavía.
 
  [x] Guardar una ficha en la tarjeta
-     Un archivo pequeño, de 1 o 2 MB, para reconocerla y no leer todos
-     los juegos cada vez. Es lo único que Coverly escribe ahora. Puedes
-     borrarlo cuando quieras.
+     Una carpeta pequeña, de 4 MB como mucho, para reconocerla y no leer
+     todos los juegos cada vez. Guarda la lista de los juegos que hay en
+     la tarjeta. Es lo único que Coverly escribe ahora. Puedes borrarla
+     cuando quieras.
 
  Encontrado: 903 juegos de 14 sistemas.
                                           [Cancelar]  [Añadir y comparar]
 ```
+
+The tick and its text arrive with A2. In A1 its place says «Coverly no escribe nada en la tarjeta».
 
 | State | What it shows |
 |---|---|
 | Tick of the file off | «Coverly no escribirá nada en la tarjeta. Al conectarla en otro ordenador tardará más y puede preguntarte cuál es.» |
 | The card already has a file of Coverly's | «Ya tiene una ficha de otro ordenador con Coverly. Usaremos la misma.» The tick stays, and off means not writing it |
 | Read-only card | The tick is off and disabled: «La tarjeta está protegida contra escritura» |
-| The user chooses «Anbernic» in «Usa» | «¿Tu Anbernic lleva Android?» [Sí] [No, Linux] [No lo sé], with the model as an example: «La RG Rotate lleva Android; la RG SP, Linux» |
+| The user chooses «Anbernic» in «Usa» | «¿Tu Anbernic lleva Android?» [Sí] [No, Linux] [No lo sé], with the model as an example: «La RG Rotate lleva Android; la RG SP, Linux». [Sí] chooses «Anbernic con Android», [No, Linux] «Anbernic (Linux, de fábrica)», and [No lo sé] chooses the first when the card has an `Android` folder and otherwise explains how to find out. The device can be added after any of the three |
+| Folders without a known system | «Hay 4 carpetas que no reconocemos» [Decir qué sistema es cada una]: one line per folder with a list of systems and «No es de juegos». The button does not wait for it, and the count says «y 4 carpetas sin mirar» |
+| A profile nobody tried (V52) | «Nadie ha probado todavía Coverly en una consola con muOS» |
+| Another device has the same profile | «De momento cada tarjeta se añade por separado», with the names «Mi Anbernic, tarjeta 1» and «tarjeta 2» proposed |
+| The games of a known one on another card | «Tiene los juegos de Mi Anbernic, pero es otra tarjeta, o la misma formateada» [Es otra] [Es la de Mi Anbernic] (V7) |
 | Frontend not recognised | «No sabemos qué usa. Elígelo para copiar cada cosa en su sitio.» The button waits |
 | Two possible | Both, with why |
 | Empty card | «No hay juegos todavía.» It can be added |
@@ -1032,18 +1044,20 @@ At 900 the two «En…» columns move into the opened row:
  v [ ] Final Fantasy VII     Mismo juego, otro formato               1,3 GB
        En la biblioteca   3 discos en PBP, 1,3 GB
        En Mi Anbernic     3 discos en CUE y BIN, 2,1 GB
-       (o) Dejar los dos como están
-       ( ) Usar el de la biblioteca. Del otro guardamos una copia aquí.
+       Se quedan los dos como están.        [Cambiar por el de la biblioteca…]
        [Comprobar del todo]   [No son el mismo juego]
 ```
 
-«Más» holds «Puede ser el mismo», «Otro formato», «Cambió en Mi Anbernic», «Lo quitaste», «Sin comprobar», «Su lista de discos no cuadra», «En la otra tarjeta» and «En un disco sin conectar». Each «Al día» row says how it is known (V13).
+[Cambiar por el de la biblioteca…] arrives with C2 and opens its own confirmation (V30).
 
-**In tanda A** the screen has no ticks, no space to be added and no «Qué pasará»: only «Comparar ahora», the filters «Solo en la biblioteca», «Solo en Mi Anbernic», «Al día», «Otra versión», «Otro formato», «Puede ser el mismo» and «Sin comprobar», the opened row, «Comprobar del todo» and pairing by hand. «Por copiar», «Por actualizar» and the line of missing parts arrive with B2, and the copy button with C1.
+«Más» holds «Parece incompleto», «Puede ser el mismo», «Otro formato», «Cambió en Mi Anbernic», «Lo quitaste», «Sin comprobar», «Su lista de discos no cuadra», «En la otra tarjeta» and «En un disco sin conectar». Each «Al día» row says how it is known (V13).
+
+**In tanda A** the screen has no ticks, no space to be added and no «Qué pasará»: only «Comparar ahora», the filters «Solo en la biblioteca», «Solo en Mi Anbernic», «Al día», «Otra versión», «Otro formato», «Puede ser el mismo», «Parece incompleto» and «Sin comprobar», the opened row, «Comprobar del todo» and pairing by hand. «Por copiar», «Por actualizar» and the line of missing parts arrive with B2, and the copy button with C1.
 
 | State | What it shows |
 |---|---|
 | Same as last time | «Igual que en la última lectura, el 14 de diciembre.» |
+| It seems incomplete | «En Mi Anbernic parece incompleto: tiene 1,2 GB y debería tener 3,6 GB.» and what each side has |
 | From the file of another computer | «Según la ficha de la tarjeta» in each such row (V47) |
 | The file is missing | One line: «La ficha ya no está en la tarjeta» [Crearla otra vez] [No usar ficha] |
 | First read | The table fills by system; «Leyendo SNES, 3 de 14 sistemas» [Parar] |
@@ -1065,8 +1079,7 @@ Copiar a Mi Anbernic                                                  [x]
 
  Se copiarán 12 juegos y 9 carátulas, 6 GB. Quedarán 18 GB libres.
  3 juegos ya tienen otra carátula. Se quedan como están.
- Se cambiará 1 juego de versión. El anterior pasa a este ordenador.
- No se quitará nada más.
+ No se quitará ni se cambiará nada de lo que hay.
 
  v SNES, 8 juegos                  a ROMS/SNES                       22 MB
  > PlayStation, 4 juegos           a ROMS/PS                         5,9 GB
@@ -1079,9 +1092,16 @@ Copiar a Mi Anbernic                                                  [x]
 
 | State | What it shows |
 |---|---|
+| The card was recognised by an answer | «Vas a escribir en esta tarjeta de 64 GB. Tiene Juego A, Juego B y Juego C. ¿Es Mi Anbernic?» [Sí, es esta] [No], above everything (V7) |
+| A profile nobody tried (V52) | Its line, with «Empieza con pocos juegos» |
+| Some seem incomplete | «No se copiarán 2: parecen incompletos en tu biblioteca» [Verlos], each with [Copiarlo de todas formas] |
+| By cable | «Cierra el juego y el menú de juegos de la consola antes de seguir», and again before the lists (V40) |
 | Copying | `ApplyProgress`: game, count, bytes, time left once there is a measure. [Parar] «No desconectes la tarjeta» |
 | Card removed | «Se desconectó Mi Anbernic. Se copiaron 7 de 12 juegos.» [Continuar] (when it returns) [Deshacer] |
 | Card full | «No queda sitio. Se copiaron 7 de 12.» [Continuar] [Deshacer] |
+| The job is not of this card, or it changed a lot (V8) | «Este trabajo no se hizo en esta tarjeta, o ha cambiado mucho desde entonces.» [Ver los archivos] |
+| Undone in part | «Deshecho en 9 de 12 juegos. 3 ya no están en la tarjeta.» [Verlos] [Darlo por terminado] |
+| What was written does not read the same (V32) | «Esta tarjeta no guarda bien lo que se copia. No borres esos juegos de tu biblioteca.» [Ver qué juegos] |
 | Does not fit | «Faltan 3 GB. Lo que más ocupa: PlayStation, 5,9 GB.» [Cambiar qué se lleva] |
 | The plan expired | «Mi Anbernic cambió. Esta es la lista nueva.» with what changed marked |
 | Finished | «12 juegos copiados. Ya puedes expulsar la tarjeta.» [Expulsar] [Deshacer] [Ver detalles], and the step to do on the console, if the profile has one (V32) |
@@ -1178,9 +1198,9 @@ The same panel for games to take, for what is new and for what is missing. It ta
 
 ```
 Quitar 5 juegos de Mi Anbernic                                         [x]
- Se liberan 2,1 GB. Puedes deshacerlo.
- 3 están iguales en tu biblioteca.
- De 2 guardamos una copia en este ordenador (900 MB).
+ Se liberan 2,1 GB.
+ 3 están iguales en tu biblioteca. Puedes deshacerlo mientras sigan en ella.
+ De 2 guardamos una copia en este ordenador (900 MB). Puedes deshacerlo.
    1 no está en tu biblioteca: es la única copia que conocemos.
  Lo que Coverly no reconoce se queda en la tarjeta. Pueden ser partidas.
  > No se quitará 1 más: su carpeta tiene 3 archivos que no conocemos.
@@ -1195,13 +1215,14 @@ Todos los dispositivos                              [Buscar…] [Sistema v]
  Final Fantasy VII        Otro formato         No está
 ```
 
-The «...» menu of a device has: Nombre e icono, Qué usa, Carpetas, Sistemas y emuladores, Añadir otra tarjeta (tanda D), Leer todo otra vez, Ficha de la tarjeta, Historial, Quitar juegos…, Olvidar este dispositivo…. The history uses `JobHistoryView` filtered by the device.
+The «...» menu of a device has: Nombre e icono, Qué usa, Carpetas, Sistemas y emuladores, Añadir otra tarjeta (tanda D2), Leer todo otra vez, Ficha de la tarjeta, Historial, Quitar juegos…, Olvidar este dispositivo…. The history uses `JobHistoryView` filtered by the device.
 
 ```
 Ficha de la tarjeta
  Actualizada hoy a las 18:20. Ocupa 1,2 MB.
  Sirve para reconocer la tarjeta y no leer todos los juegos cada vez.
- No guarda tu nombre, tus partidas ni el nombre de tu consola.
+ Guarda la lista de los juegos que hay en la tarjeta. No guarda tu nombre,
+ tus partidas ni el nombre de tu consola.
  [Actualizar]   [Borrar la ficha]
  [ ] No usar ficha en esta tarjeta
 ```
@@ -1220,6 +1241,13 @@ They live in `locales/{es,en}/ui.json` under `devices.*`, with the plural forms 
 | Otra versión / Otro formato | Different version / Different format |
 | Solo en la biblioteca / Solo en {name} | Only in the library / Only on {name} |
 | Al día, comprobado / Al día, sin comprobar del todo | Up to date, checked / Up to date, not fully checked |
+| Al día, copia igual | Up to date, identical copy |
+| Parece incompleto en {name} / en la biblioteca | Seems incomplete on {name} / in the library |
+| Cambiar por el de la biblioteca… | Replace with the library's… |
+| Anbernic con Android / Anbernic (Linux, de fábrica) | Anbernic with Android / Anbernic (Linux, as sold) |
+| Decir qué sistema es cada una | Say which system each one is |
+| Darlo por terminado | Mark as finished |
+| Sin probar en una consola | Not tried on a console yet |
 | Al día, según el propio archivo | Up to date, according to the file itself |
 | Mismo juego y versión, sin comprobar | Same game and version, not checked |
 | Igual que en la última lectura | Same as the last time it was read |
@@ -1349,31 +1377,32 @@ The unit is the game (V28), and these steps are done whole for each one before t
 
 ## 13. Command line
 
-Everything is a dry run until `--apply`, as today. `--json` everywhere. New group `coverly device`:
+**No command writes on a device without `--apply`, or without naming that write.** Those that only change Coverly's database (`add`, `set`, `forget`, `pair`, `split`, `pick`, `rules`, `template`) act at once and say so; `--json` everywhere. New group `coverly device`:
 
 | Command | Does | Tanda |
 |---|---|---|
-| `device list` | Devices, connected or not, last read | A |
-| `device add PATH [--name N] [--profile ID] [--icon ID] [--no-card-file]` | Adds it and leaves Coverly's own file, or not; without a sure profile it refuses and lists the possible ones | A |
-| `device set ID [--name] [--icon] [--profile] [--folder SYSTEM=NAME]` | Corrects it | A |
-| `device forget ID` | Deletes it from Coverly only | A |
-| `device compare ID [--status S] [--system X] [--check] [--stored] [--fresh] [--read-only]` | Reads the card and shows the table; `--check` reads whole files, `--stored` shows the last read, `--fresh` ignores what is stored. It updates the card's own file at the end, unless `--read-only` | A |
-| `device card-file ID [--update] [--delete] [--off] [--on]` | Shows, updates or deletes it | A |
-| `device pair ID GAME LIBRARY-GAME`, `device split ID GAME` | They are, or are not, the same game | A |
+| `device list` | Devices, connected or not, last read | A1 |
+| `device add PATH [--name N] [--profile ID] [--icon ID] [--folder SYSTEM=NAME]…` | Adds it, in the database only; without a sure profile it refuses and lists the possible ones | A1 |
+| `device set ID [--name] [--icon] [--profile] [--folder SYSTEM=NAME]` | Corrects it, in the database | A1 |
+| `device forget ID` | Deletes it from Coverly only | A1 |
+| `device compare ID [--status S] [--system X] [--check] [--stored] [--fresh]` | Reads the card and shows the table; `--check` reads whole files, `--stored` shows the last read, `--fresh` ignores what is stored. It writes nothing on the card. From A2, `--update-card-file` updates Coverly's own file at the end | A1 |
+| `device pair ID GAME LIBRARY-GAME`, `device split ID GAME` | They are, or are not, the same game | A1 |
+| `device card-file ID [--create \| --update \| --delete \| --off] [--apply]` | Shows it. With an option, prints what it would write or delete, and does it only with `--apply` | A2 |
 | `device pick ID (--game G… \| --system X \| --collection C \| --search T) [--no] [--updates latest\|all\|none] [--dlc all\|none] [--art yes\|no] [--item PATH=yes\|no]` | One game or many, with what goes with them (V48) | B2 |
 | `device missing ID [--take updates,dlc,art] [--game G…]` | What the games there lack, and takes it for all or for some | B2 |
 | `device rules ID [--system X] [--game G] [--take PART] [--skip PART] [--inherit PART]` | Reads or changes what goes; `--system` from B3 | B2 |
 | `device template list`, `apply ID NAME`, `save ID NAME` | Templates | B3 |
-| `device sync ID [--apply] [--resume JOB] [--large]` | Copies. Conflicts stay as they are; it never removes | C1 |
+| `device sync ID [--apply] [--resume JOB] [--large]` | Copies. Conflicts stay as they are; it never removes and never changes a version | C1a |
+| `device change ID --game G… [--apply]` | Changes a version for the library's (V30) | C2 |
 | `device remove ID --game G… [--apply]` | Removes; what the library does not have is copied to the computer first | C2 |
-| `device import ID --game G… [--apply]` | Brings to the library | D |
+| `device import ID --game G… [--apply]` | Brings to the library | D1 |
 | `device connect` | Consoles with debug mode, and connects one | E |
 
 Undo is the existing `coverly undo`. Exit codes are the ones in use: 2 for a wrong command, 3 for not connected. A device that needs an answer (V7, §8.3) ends with an error and says which option answers it (`--same-as ID`, `--is-copy`, `--other-folder`, `--accept-missing`); no command assumes it, and the answer is only for that command.
 
 ### App commands (new, in `src-tauri/src/devices.rs`)
 
-Tanda A: `list_devices`, `probe_device`, `add_device`, `update_device`, `forget_device`, `read_device`, `stop_device_read`, `check_device_game`, `answer_device`, `device_comparison`, `pair_device_game`, `device_card_file`. Later: `pick_device_games`, `device_choice` (the panel of 11.5.1), `device_rules`, `set_device_rule`, `device_space`, `device_templates`, `plan_device_sync`, `apply_device_sync`, `plan_device_removal`, `devices_overview`. Every one enters `contract.sample.json`, `contract.requests.json` and the mock (`src/ipc/mock/mockDevices.ts`, new). Card arrivals reuse `LocationMonitor`. The table travels in pages, already filtered and sorted by the core.
+Tanda A1: `list_devices`, `probe_device`, `add_device`, `update_device`, `forget_device`, `read_device`, `stop_device_read`, `check_device_game`, `answer_device`, `device_comparison`, `pair_device_game`. A2: `device_card_file`. Later: `pick_device_games`, `device_choice` (the panel of 11.5.1), `device_rules`, `set_device_rule`, `device_space`, `device_templates`, `plan_device_sync`, `apply_device_sync`, `plan_device_removal`, `devices_overview`. Every one enters `contract.sample.json`, `contract.requests.json` and the mock (`src/ipc/mock/mockDevices.ts`, new). Card arrivals reuse `LocationMonitor`. The table travels in pages, already filtered and sorted by the core.
 
 ## 14. Errors
 
@@ -1393,6 +1422,7 @@ Tanda A: `list_devices`, `probe_device`, `add_device`, `update_device`, `forget_
 | `ReadOnly` | «La tarjeta está protegida contra escritura. Mira su pestaña de bloqueo.» |
 | `CardFile` | «La ficha de la tarjeta no se pudo actualizar. Tus juegos están bien.» It is a notice, never stops anything |
 | `ConsoleRefused`, `ConsoleBusy`, `ConsoleNoPermission` (E) | The texts of V39 |
+| `NotDoneHere` (C1a) | «Este trabajo no se hizo en esta tarjeta, o ha cambiado mucho desde entonces.» (V8) |
 | `NoSpace` | «Faltan {size}.» |
 | `NoRoomToKeep` | «Este ordenador no tiene sitio para guardar la copia. No hemos quitado {count} juegos.» |
 | `PlanExpired` | The new list is shown, not an error |
@@ -1407,9 +1437,10 @@ Targets for 12,000 games and 40,000 files. They are goals, **not measurements**;
 | Open a known device, not connected | 300 ms | Stored rows, one page |
 | Compare facts already in memory (`compare`) | 500 ms | Hash maps, never pairs against pairs |
 | Filter, sort or search | 100 ms | In SQL, by pages |
-| Read again with no changes | The listing plus 2 s until the table is usable; **at most 35 files opened** | The 3 of Coverly and 32 at random (V47), for 12,000 games as for 100 |
+| Read again with no changes | The listing plus 2 s until the table is usable; **at most 32 game files opened**, and from A2 the 3 of Coverly | The 32 at random (V47), for 12,000 games as for 100 |
 | Read again with 50 games changed | The same, plus those games' files | V12 |
-| Write the card's own file | 1 s and under 2 MB for 12,000 files, once per operation | V46 |
+| The second look after a job | Under 48 MB read, apart from the 32 | V32 |
+| Write the card's own file | 1 s per copy; for 40,000 files under 2 MB each copy and under 4 MB in all | V46 |
 | First read on a second computer | As «read again», if the card brings its file | V47 |
 | First read | Usable after the listing; at most 1.5 GB in the background | V16 |
 | Resolve what goes for everything | 200 ms | Rules once in memory, pure function |
