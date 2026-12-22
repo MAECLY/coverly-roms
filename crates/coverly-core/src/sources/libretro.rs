@@ -5,8 +5,9 @@
 //! are matched case-insensitively after the libretro sanitising; images come
 //! from thumbnails.libretro.com with raw.githubusercontent.com as fallback.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use percent_encoding::{percent_decode_str, utf8_percent_encode};
 use unicode_normalization::UnicodeNormalization;
@@ -19,7 +20,7 @@ use crate::identify::names::{
 };
 use crate::net::{Http, HttpRequest, NetError};
 use crate::profiles::Media;
-use crate::systems::System;
+use crate::systems::{System, SystemDb};
 
 pub const LIBRETRO_BASE: &str = crate::net::hosts::LIBRETRO_BASE;
 pub const LIBRETRO_RAW_BASE: &str = crate::net::hosts::LIBRETRO_RAW_BASE;
@@ -159,6 +160,31 @@ pub fn parse_apache_dirs(html: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `folders` can be the server's root: it names at least one system
+/// folder this build knows. An empty page, or one from something else that
+/// answered in its place (a proxy, a login page), does not.
+fn is_root(folders: &[String]) -> bool {
+    static KNOWN: LazyLock<HashSet<String>> = LazyLock::new(|| {
+        SystemDb::builtin()
+            .all()
+            .iter()
+            .filter_map(|s| s.libretro.as_deref())
+            .map(str::to_lowercase)
+            .collect()
+    });
+    folders.iter().any(|f| KNOWN.contains(&f.to_lowercase()))
+}
+
+/// The folders of a root listing; none when the page is not the root.
+fn parse_root(html: &str) -> Vec<String> {
+    let folders = parse_apache_dirs(html);
+    if is_root(&folders) {
+        folders
+    } else {
+        Vec::new()
+    }
+}
+
 /// Where libretro-thumbnails lives, and how long a listing stays fresh.
 #[derive(Clone, Debug)]
 pub struct LibretroConfig {
@@ -188,6 +214,15 @@ struct Entry {
 struct Index {
     entries: Vec<Entry>,
     by_key: HashMap<String, usize>,
+}
+
+/// What the server said about one listing.
+enum Answer {
+    Names(Vec<String>),
+    /// A page without names.
+    Empty,
+    /// A 404.
+    NotFound,
 }
 
 /// Why a listing could not be read, remembered for the rest of the run.
@@ -244,6 +279,8 @@ pub struct LibretroSource<'a> {
     cfg: LibretroConfig,
     root: Mutex<Option<Remembered<Vec<String>>>>,
     live_root: Mutex<Option<Remembered<Vec<String>>>>,
+    /// A folder and the root both failed: nothing else is asked in this run.
+    server_down: AtomicBool,
     indexes: Mutex<IndexMap>,
 }
 
@@ -262,6 +299,7 @@ impl<'a> LibretroSource<'a> {
             cfg,
             root: Mutex::default(),
             live_root: Mutex::default(),
+            server_down: AtomicBool::new(false),
             indexes: Mutex::default(),
         }
     }
@@ -277,10 +315,16 @@ impl<'a> LibretroSource<'a> {
         now_unix() - fetched_at < self.cfg.ttl_secs
     }
 
+    /// The kept root. A page that was not the root, kept by an older
+    /// version, is not one either.
+    fn kept_root(&self) -> Result<Option<Stored<Vec<String>>>, SourceError> {
+        Ok(self.kept(NS_ROOT, ROOT_KEY)?.filter(|s| is_root(&s.value)))
+    }
+
     /// Asks for one listing, conditionally when `kept` has an ETag: a 304
-    /// refreshes the kept names, a listing with names replaces them. `None`
-    /// for a 404 or a listing without names, which changes nothing here:
-    /// the caller tells a missing folder from a server that is down.
+    /// refreshes the kept names, a listing with names replaces them. A 404
+    /// or a listing without names changes nothing here: the caller tells a
+    /// missing folder from a server that is down.
     fn ask(
         &self,
         ns: &str,
@@ -288,7 +332,7 @@ impl<'a> LibretroSource<'a> {
         url: &str,
         parse: fn(&str) -> Vec<String>,
         kept: Option<&Stored<Vec<String>>>,
-    ) -> Result<Option<Vec<String>>, SourceError> {
+    ) -> Result<Answer, SourceError> {
         let req = HttpRequest::get(url)
             .max_bytes(MAX_INDEX_BYTES)
             .if_none_match(kept.and_then(|s| s.etag.clone()));
@@ -296,16 +340,16 @@ impl<'a> LibretroSource<'a> {
         match (resp.status, kept) {
             (304, Some(kept)) => {
                 self.cache.touch_json(ns, key)?;
-                Ok(Some(kept.value.clone()))
+                Ok(Answer::Names(kept.value.clone()))
             }
-            (404, _) => Ok(None),
+            (404, _) => Ok(Answer::NotFound),
             (200..=299, _) => {
                 let names = parse(&String::from_utf8_lossy(&resp.body));
                 if names.is_empty() {
-                    return Ok(None);
+                    return Ok(Answer::Empty);
                 }
                 self.cache.put_json(ns, key, &names, resp.etag.as_deref())?;
-                Ok(Some(names))
+                Ok(Answer::Names(names))
             }
             (status, _) => Err(NetError::Status {
                 status,
@@ -315,29 +359,27 @@ impl<'a> LibretroSource<'a> {
         }
     }
 
-    /// The root as the server gives it now, asked once per run. A root
-    /// without folders, a 404 or a server error is an outage: seen on
-    /// 2026-12-22, a 200 with an empty listing and a 404 for every folder.
-    fn live_root(&self) -> Result<Arc<Vec<String>>, SourceError> {
+    /// The root as the server gives it now. A root without folders, a 404
+    /// or a server error is an outage: seen on 2026-12-22, a 200 with an
+    /// empty listing and a 404 for every folder. A failure is remembered for
+    /// the run; a good answer is asked for again when `again`, because the
+    /// server can go down after it.
+    fn live_root(&self, again: bool) -> Result<Arc<Vec<String>>, SourceError> {
         let mut live = lock(&self.live_root);
-        if let Some(r) = live.as_ref() {
+        if let Some(r) = live.as_ref().filter(|r| r.is_err() || !again) {
             return r.clone().map_err(SourceError::from);
         }
-        let kept = self.kept(NS_ROOT, ROOT_KEY)?;
+        let kept = self.kept_root()?;
         let url = format!("{}/", self.cfg.base);
-        let list = match self.ask(NS_ROOT, ROOT_KEY, &url, parse_apache_dirs, kept.as_ref()) {
-            Ok(Some(names)) => Ok(Arc::new(names)),
-            Ok(None) | Err(SourceError::Net(NetError::Status { .. })) => Err(down()),
+        let list = match self.ask(NS_ROOT, ROOT_KEY, &url, parse_root, kept.as_ref()) {
+            Ok(Answer::Names(names)) => Ok(Arc::new(names)),
+            Ok(Answer::Empty | Answer::NotFound)
+            | Err(SourceError::Net(NetError::Status { .. })) => Err(down()),
             Err(e) => Err(e),
         };
         let (result, keep) = remember(list);
         *live = keep;
         result
-    }
-
-    /// Whether this run already saw that the server is down.
-    fn known_down(&self) -> bool {
-        matches!(lock(&self.live_root).as_ref(), Some(Err(Miss::Down)))
     }
 
     /// The system folders: the kept list while fresh, else the live one,
@@ -347,9 +389,9 @@ impl<'a> LibretroSource<'a> {
         if let Some(r) = root.as_ref() {
             return r.clone().map_err(SourceError::from);
         }
-        let list = match self.kept(NS_ROOT, ROOT_KEY)? {
+        let list = match self.kept_root()? {
             Some(k) if self.fresh(k.fetched_at) => Ok(Arc::new(k.value)),
-            kept => or_kept(self.live_root(), kept.map(|k| Arc::new(k.value))),
+            kept => or_kept(self.live_root(false), kept.map(|k| Arc::new(k.value))),
         };
         let (result, keep) = remember(list);
         if keep.is_some() {
@@ -366,17 +408,17 @@ impl<'a> LibretroSource<'a> {
         if let Some(k) = kept.as_ref().filter(|k| self.fresh(k.fetched_at)) {
             return Ok(k.value.clone());
         }
-        let missing = self.cache.get_json::<bool>(NS_MISSING, &key)?;
+        // A folder that had names was never missing: they are kept instead.
+        let missing = match kept {
+            Some(_) => None,
+            None => self.cache.get_json::<bool>(NS_MISSING, &key)?,
+        };
         if missing.as_ref().is_some_and(|m| self.fresh(m.fetched_at)) {
             return Ok(Vec::new());
         }
         let result = self.ask_files(server, dir, &key, kept.as_ref());
         // What was last known for certain, whatever its age.
-        let known = match (kept, missing) {
-            (Some(k), Some(m)) if k.fetched_at > m.fetched_at => Some(k.value),
-            (_, Some(_)) => Some(Vec::new()),
-            (kept, None) => kept.map(|k| k.value),
-        };
+        let known = kept.map(|k| k.value).or(missing.map(|_| Vec::new()));
         or_kept(result, known)
     }
 
@@ -387,20 +429,32 @@ impl<'a> LibretroSource<'a> {
         key: &str,
         kept: Option<&Stored<Vec<String>>>,
     ) -> Result<Vec<String>, SourceError> {
-        if self.known_down() {
+        if self.server_down.load(Ordering::Relaxed) {
             return Err(down());
         }
         let url = format!("{}/{}/{dir}/", self.cfg.base, encode_segment(server));
-        if let Some(names) = self.ask(NS_INDEX, key, &url, parse_apache_files, kept)? {
-            return Ok(names);
+        let answer = match self.ask(NS_INDEX, key, &url, parse_apache_files, kept) {
+            Ok(Answer::Names(names)) => return Ok(names),
+            Err(e) if !matches!(e, SourceError::Net(NetError::Status { .. })) => return Err(e),
+            other => other,
+        };
+        // Nothing there. Only a root read after that answer can tell a
+        // missing folder from a server that went down.
+        let root = self.live_root(true);
+        if matches!(root, Err(SourceError::NotResponding { .. })) {
+            self.server_down.store(true, Ordering::Relaxed);
         }
-        // Nothing there. Only a server that lists the system right now can
-        // say that this one folder does not exist.
-        if self.live_root()?.iter().any(|s| s == server) {
-            self.cache.put_json(NS_MISSING, key, &true, None)?;
-            return Ok(Vec::new());
+        let listed = root?.iter().any(|s| s == server);
+        match answer? {
+            _ if !listed => Err(unlisted(server)),
+            Answer::NotFound if kept.is_none() => {
+                self.cache.put_json(NS_MISSING, key, &true, None)?;
+                Ok(Vec::new())
+            }
+            // The server keeps no empty folder, and one that had names does
+            // not vanish while its system stays: it is not well yet.
+            _ => Err(down()),
         }
-        Err(unlisted(server))
     }
 
     /// The server folder for `system`, matched case-insensitively against the live root.

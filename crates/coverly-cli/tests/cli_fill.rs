@@ -524,3 +524,28 @@ fn an_outage_of_libretro_says_so_and_the_same_command_works_later() {
         .success()
         .stdout(contains("filled 1"));
 }
+
+/// A 5xx everywhere while the root list is still fresh is the same outage.
+#[test]
+fn a_server_error_of_libretro_is_said_as_an_outage() {
+    let f = fixture();
+    let index = "/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/";
+    // The first run keeps the root, and its folder fails alone.
+    f.server.mock(index, MockResponse::status(503));
+    fill(&f).assert().success();
+    f.server.mock("/", MockResponse::status(503));
+    fill(&f)
+        .arg("--apply")
+        .assert()
+        .success()
+        .stderr(contains(
+            "warning: libretro is not responding right now; try again later",
+        ))
+        .stdout(contains("HTTP 503").not());
+    serve_gba(&f.server);
+    fill(&f)
+        .arg("--apply")
+        .assert()
+        .success()
+        .stdout(contains("filled 1"));
+}
