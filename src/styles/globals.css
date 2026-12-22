@@ -2332,8 +2332,11 @@ time {
     gap: 0.25rem;
   }
 
+  /* It shrinks a little more while the filter button shows its count. */
   .toolbar-search {
+    flex-shrink: 1;
     width: 6.5rem;
+    min-width: 5rem;
   }
 
   /* A library root adds «Importar…» and the root switcher: the name and
