@@ -75,6 +75,8 @@ enum Note {
     Left { from: PathBuf },
     /// The undo ended: every rename it announced happened.
     Done,
+    /// The library looked at what is above.
+    Seen,
 }
 
 /// Where an undo left a file, or a game.
@@ -227,7 +229,7 @@ fn open_renames(notes: &[Note]) -> Vec<(PathBuf, Open)> {
                 open.retain(|(f, _)| f != from);
             }
             Note::Done => open.clear(),
-            Note::Run { .. } => {}
+            Note::Run { .. } | Note::Seen => {}
         }
     }
     open
@@ -266,6 +268,7 @@ pub(super) fn outcomes(data_dir: &Path, job: &str, entries: &[Line]) -> HashMap<
                 out.remove(from);
                 continue;
             }
+            Note::Seen => continue,
             Note::Done => {
                 for (from, at) in announced.drain() {
                     out.insert(from, (Back::Returned { at, same: false }, run));
@@ -305,7 +308,7 @@ pub(super) fn outcomes(data_dir: &Path, job: &str, entries: &[Line]) -> HashMap<
 }
 
 /// The jobs an undo began with and did not end: some of their files may be
-/// back.
+/// back. Not the ones the library has looked at since.
 pub(crate) fn half_undone_jobs(data_dir: &Path) -> Vec<String> {
     let jobs = data_dir.join("jobs");
     let mut out: Vec<String> = fs::read_dir(&jobs)
@@ -317,9 +320,24 @@ pub(crate) fn half_undone_jobs(data_dir: &Path) -> Vec<String> {
             Some(name.to_str()?.strip_suffix(".returned.jsonl")?.to_string())
         })
         .filter(|job| jobs.join(format!("{job}.jsonl")).is_file())
+        .filter(|job| {
+            !matches!(
+                read(&log_path(data_dir, job)).last(),
+                None | Some(Note::Seen)
+            )
+        })
         .collect();
     out.sort();
     out
+}
+
+/// The library knows that the undo of `job` stopped halfway. When this is
+/// not written it only looks once more.
+pub(crate) fn half_undone_seen(data_dir: &Path, job: &str) {
+    let _ = OpenOptions::new()
+        .append(true)
+        .open(log_path(data_dir, job))
+        .and_then(|mut f| f.write_all(b"\n{\"type\":\"seen\"}\n"));
 }
 
 /// A file a job moved, by its last line in the journal.

@@ -1513,6 +1513,8 @@ impl LibraryDb {
     fn note_half_undone_moves(&mut self, data_dir: &Path) -> Result<(), LibraryDbError> {
         for job in crate::write::half_undone_jobs(data_dir) {
             self.unsettle_move(&job)?;
+            // Once is enough: the next undo writes after this.
+            crate::write::half_undone_seen(data_dir, &job);
         }
         Ok(())
     }

@@ -43,7 +43,7 @@ pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
 pub use transfer::set_copy_fault;
 pub(crate) use transfer::{is_junk_name, mtime_ns, same_entry};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
-pub(crate) use undo_log::{half_undone_jobs, Back, MoveTrace};
+pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace};
 pub(crate) use undo_organize::file_matches_fp;
 pub(crate) use undo_organize::same_mtime;
 

@@ -480,8 +480,7 @@ fn history_names_both_locations() {
     assert_eq!(moved.games, 2);
 }
 
-#[test]
-fn default_revision_follows() {
+fn default_follows(stopped: bool) {
     let f = Fx::new(&["A", "B"]);
     for (rev, tag) in [("", 1), (" (Rev 1)", 2)] {
         write(
@@ -517,13 +516,41 @@ fn default_revision_follows() {
         .map(|g| g.id)
         .collect();
     let preview = st.plan_move(&games, &f.id(&st, "B")).unwrap();
+    if stopped {
+        // The rows are written and the end of the move is not, as when
+        // the disk of the library fills up between them.
+        f.db(&st)
+            .conn()
+            .execute_batch(
+                "CREATE TRIGGER stop BEFORE UPDATE OF settled ON imports WHEN NEW.settled = 1
+                 BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+            )
+            .unwrap();
+    }
     let rec = Arc::new(Recorder::default());
     st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
     assert_eq!(rec.end().state, OrganizeJobState::Done);
+    if stopped {
+        assert_eq!(st.settings().revision_default(&f.root("B"), &group), None);
+        f.db(&st).conn().execute_batch("DROP TRIGGER stop").unwrap();
+        st.open_my_library(&mut |_| {}).unwrap();
+    }
     assert_eq!(
         st.settings().revision_default(&f.root("B"), &group),
         Some(chosen)
     );
+}
+
+#[test]
+fn default_revision_follows() {
+    default_follows(false);
+}
+
+/// The games were committed by a run that stopped before it told the
+/// settings: the next one does.
+#[test]
+fn default_revision_follows_after_a_settle_that_stopped() {
+    default_follows(true);
 }
 
 /// A game with two updates whose names only differ in the version.

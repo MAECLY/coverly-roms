@@ -149,7 +149,7 @@ impl LibraryHandle {
     pub fn settle(&self, db: &mut LibraryDb) -> Result<(), LibraryDbError> {
         let choices_at = self.overrides_dir.join(CHOICES_FILE);
         let ids_at = self.overrides_dir.join(OVERRIDES_FILE);
-        let moved = {
+        let settled = {
             let _one = self
                 .choices_lock
                 .lock()
@@ -172,11 +172,15 @@ impl LibraryHandle {
             if ids != before.1 {
                 ids.save(&ids_at).map_err(io)?;
             }
-            settled.moved
+            settled
         };
-        if !moved.is_empty() {
-            log::info!("{} games changed location", moved.len());
-            self.follow_defaults(&db.roots(&*self.resolver)?, &moved);
+        if !settled.moved.is_empty() {
+            log::info!("{} games changed location", settled.moved.len());
+        }
+        // A run that stopped after it wrote some rows did not get here.
+        let followed: Vec<SettledGame> = settled.moved.into_iter().chain(settled.placed).collect();
+        if !followed.is_empty() {
+            self.follow_defaults(&db.roots(&*self.resolver)?, &followed);
         }
         Ok(())
     }
