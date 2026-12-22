@@ -500,3 +500,27 @@ fn the_box_types_are_accepted_by_a_layout_that_stores_them() {
         .code(2)
         .stderr(contains("cannot store the requested media"));
 }
+
+/// libretro down (an empty root, 2026-12-22): said as such, and the same
+/// command later finds the cover.
+#[test]
+fn an_outage_of_libretro_says_so_and_the_same_command_works_later() {
+    let f = fixture();
+    f.server
+        .mock("/", MockResponse::ok(b"<html>Index of /</html>".to_vec()));
+    fill(&f)
+        .arg("--apply")
+        .assert()
+        .success()
+        .stderr(contains(
+            "warning: libretro is not responding right now; try again later",
+        ))
+        .stdout(contains("is not available on libretro").not());
+    assert!(!cover(&f).exists());
+    serve_gba(&f.server);
+    fill(&f)
+        .arg("--apply")
+        .assert()
+        .success()
+        .stdout(contains("filled 1"));
+}

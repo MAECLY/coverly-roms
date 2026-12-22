@@ -190,6 +190,9 @@ pub enum ArtError {
     Source(String),
     #[error("{0}")]
     Paused(String),
+    /// The source is down for now, and nothing else was found.
+    #[error("{} is not responding right now; try again later", .0)]
+    NotResponding(String),
     #[error(transparent)]
     Image(#[from] ImageError),
     #[error(transparent)]
@@ -202,6 +205,7 @@ impl From<SourceError> for ArtError {
     fn from(e: SourceError) -> Self {
         match e {
             SourceError::Net(n) if n.pauses() => ArtError::Paused(n.to_string()),
+            SourceError::NotResponding { source } => ArtError::NotResponding(source),
             other => ArtError::Source(other.to_string()),
         }
     }
@@ -897,16 +901,21 @@ impl FillEnv<'_> {
             bezel: Default::default(),
         };
         let mut found = Vec::new();
+        let mut down = None;
         for source in &sources {
             match source.candidates(&query) {
                 Ok(c) => found.extend(c),
                 Err(SourceError::Net(e)) if e.pauses() => {
                     return Err(ArtError::Paused(e.to_string()))
                 }
+                Err(SourceError::NotResponding { source }) => down = Some(source),
                 // A refused key, a bad answer or a missing listing only
                 // loses that source's candidates.
                 Err(_) => {}
             }
+        }
+        if let (true, Some(source)) = (found.is_empty(), down) {
+            return Err(ArtError::NotResponding(source));
         }
         sort_candidates(&mut found);
         let mut seen = std::collections::BTreeSet::new();
