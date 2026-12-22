@@ -191,6 +191,8 @@ pub struct AppState {
     /// one-request-a-second limiter, the account read once per key
     /// generation, and the background post-scan pass (tanda D).
     pub(crate) ra: crate::library::achievements::RaRuntime,
+    /// GameTDB's own lists, opened on first use (block 3.1, tanda 2).
+    pub(crate) gametdb: Mutex<Option<Arc<coverly_core::metadata::gametdb_store::GametdbStore>>>,
     /// The background reading of serials and title ids after a scan
     /// (block 3.1, tanda 2).
     pub(crate) ids: crate::library::ids_pass::IdsRuntime,
@@ -518,6 +520,7 @@ impl AppState {
             import_previews: Mutex::new(Default::default()),
             play_previews: Mutex::new(Default::default()),
             ra: Default::default(),
+            gametdb: Mutex::new(None),
             ids: Default::default(),
             checks: Default::default(),
             library_imports: Mutex::new(Default::default()),

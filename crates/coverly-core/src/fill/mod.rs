@@ -25,7 +25,7 @@ use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec, Proc
 use crate::jobs::{apply_plan, ApplyOptions, ArtStore, JobReport};
 use crate::library::ext_ids_of::stored_ext_ids;
 use crate::matching::{default_region_order, RegionPref, StrategyKind};
-use crate::net::Http;
+use crate::net::{hosts, Http};
 use crate::plan::{build_plan, Plan, PlanAction, PlanItem, PlanOptions};
 use crate::profiles::{Media, Profile};
 use crate::progress::{NoProgress, ProgressSink};
@@ -63,6 +63,13 @@ pub struct Endpoints {
     pub database: String,
     pub steamgriddb: String,
     pub screenscraper: String,
+    /// GameTDB's lists and its images (block 3.1, tanda 2).
+    pub gametdb: String,
+    pub gametdb_art: String,
+    /// Wikidata's API and its SPARQL endpoint (whole URLs).
+    pub wikidata: String,
+    pub wikidata_sparql: String,
+    pub x360db: String,
 }
 
 impl Default for Endpoints {
@@ -73,6 +80,11 @@ impl Default for Endpoints {
             database: DATABASE_BASE.to_string(),
             steamgriddb: STEAMGRIDDB_BASE.to_string(),
             screenscraper: SCREENSCRAPER_BASE.to_string(),
+            gametdb: hosts::GAMETDB_BASE.to_string(),
+            gametdb_art: hosts::GAMETDB_ART_BASE.to_string(),
+            wikidata: hosts::WIKIDATA_API.to_string(),
+            wikidata_sparql: hosts::WIKIDATA_SPARQL.to_string(),
+            x360db: hosts::X360DB_BASE.to_string(),
         }
     }
 }

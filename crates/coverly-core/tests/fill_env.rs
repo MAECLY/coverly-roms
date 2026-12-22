@@ -74,6 +74,11 @@ fn world() -> World {
             libretro: server.base(),
             libretro_raw: server.url("/raw"),
             database: server.base(),
+            gametdb: server.base(),
+            gametdb_art: server.base(),
+            wikidata: server.base(),
+            wikidata_sparql: server.base(),
+            x360db: server.base(),
             ..Endpoints::default()
         },
         http: PoliteHttp::new(UreqHttp::new(&cfg), &cfg),

@@ -1,8 +1,8 @@
 //! Sheet rows from the GameTDB DATs hosted by libretro-database (tanda B
 //! B5): the four DATs identification already downloads (GameCube, Wii,
 //! Wii U, PS3) plus 3DS, DS and Switch, fetched for sheets only. Matched
-//! by the identity's DAT game name, else by serial. Never GameTDB's own
-//! XML or zips (its robots.txt).
+//! by the identity's DAT game name, else by serial. GameTDB's own lists
+//! are read by [`super::gametdb_store`], only when the person turns them on.
 
 use super::fields::{validate, FieldId, FieldValue};
 use super::source::{FieldRow, SourceId};

@@ -329,6 +329,7 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
             .screenscraper_url
             .clone()
             .unwrap_or_else(|| SCREENSCRAPER_BASE.into()),
+        ..Endpoints::default()
     };
     let enabled = |id: &str| fill.sources.iter().any(|s| s == id);
     let steamgriddb = enabled("steamgriddb");

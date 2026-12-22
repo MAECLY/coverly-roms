@@ -16,6 +16,7 @@ use coverly_core::identify::dat::DATABASE_BASE;
 use coverly_core::identify::hash::{hash_rom, HashOutcome};
 use coverly_core::identify::names::parse_name;
 use coverly_core::library::{LibraryDb, RootState, RootStatus};
+use coverly_core::metadata::gametdb_store::{list_net, GametdbLists, GametdbStore, GAMETDB_FILE};
 use coverly_core::metadata::gather::{
     gather_offline, gather_online, store_gathered, GameKeys, GatherEnv,
 };
@@ -24,6 +25,7 @@ use coverly_core::metadata::sheet::{sheet_data, SheetData};
 use coverly_core::metadata::{
     validate, FieldId, FieldValue, GameIdKind, GameRow, PartialDate, ResolvePrefs,
 };
+use coverly_core::net::hosts::GAMETDB_BASE;
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::paths::AppDirs;
 use coverly_core::sources::embedded::console_on_disk;
@@ -871,6 +873,23 @@ fn keys_of(game: &GameRow, root: &RootStatus, known: Vec<(GameIdKind, String)>) 
     keys
 }
 
+/// GameTDB's own lists when the setting is on. `create`: also when none
+/// has been downloaded yet.
+fn gametdb_store(cache_dir: &Path, create: bool) -> Option<GametdbStore> {
+    let cli = crate::settings::load_cli_settings();
+    if !cli.settings.sources.metadata.gametdb || !(create || cache_dir.join(GAMETDB_FILE).exists())
+    {
+        return None;
+    }
+    match GametdbStore::open(cache_dir, GAMETDB_BASE) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("note: {e}");
+            None
+        }
+    }
+}
+
 fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
     let (mut db, game, root) = open_game(dir, &args.select)?;
     require_online(&root)?;
@@ -892,7 +911,14 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
     let systems = SystemDb::builtin();
     let now = now_unix();
     let gathered = if args.offline {
-        gather_offline(&keys, &systems, &cache, None, now)
+        gather_offline(
+            &keys,
+            &systems,
+            &cache,
+            None,
+            gametdb_store(&cache_dir, false).as_ref(),
+            now,
+        )
     } else {
         let cli = crate::settings::load_cli_settings();
         let net = coverly_core::net::NetConfig::default();
@@ -939,6 +965,9 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
             // Off or without keys: nothing of IGDB stays stored (B10).
             coverly_core::metadata::igdb::forget_cached(&cache);
         }
+        let gametdb = gametdb_store(&cache_dir, true);
+        let list_net = list_net(&net);
+        let list_http = PoliteHttp::new(UreqHttp::new(&list_net), &list_net);
         let env = GatherEnv {
             http: &http,
             cache: &cache,
@@ -947,6 +976,10 @@ fn refresh(dir: &Path, args: &RefreshArgs) -> Result<(), Failure> {
             database_base: DATABASE_BASE,
             screenscraper: screenscraper.as_ref(),
             igdb: igdb.as_ref(),
+            gametdb: gametdb.as_ref().map(|store| GametdbLists {
+                store,
+                http: &list_http,
+            }),
             offline: false,
         };
         gather_online(&keys, &env, now)

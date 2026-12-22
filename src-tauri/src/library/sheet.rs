@@ -21,6 +21,7 @@ use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::identify::{Identifier, IdentifyOptions};
 use coverly_core::library::art_store::{self, ArtStoreError, KeptArt};
 use coverly_core::library::LibraryDb;
+use coverly_core::metadata::gametdb_store::{list_net, GametdbLists, GametdbStore, GAMETDB_FILE};
 use coverly_core::metadata::gather::{
     gather_offline, gather_online, store_gathered, GameKeys, GatherEnv, Gathered,
 };
@@ -307,6 +308,23 @@ impl AppState {
         self.switch_catalog(&cfg.data_dir).ok()
     }
 
+    /// GameTDB's own lists when the person turned them on. `create`: also
+    /// when none has been downloaded yet.
+    pub(crate) fn gametdb_store(&self, create: bool) -> Option<Arc<GametdbStore>> {
+        let cfg = self.fill_config();
+        if !cfg.settings.sources.metadata.gametdb {
+            return None;
+        }
+        let mut open = self.gametdb.lock().unwrap_or_else(|e| e.into_inner());
+        if open.is_none() && (create || cfg.cache_dir.join(GAMETDB_FILE).exists()) {
+            match GametdbStore::open(&cfg.cache_dir, &cfg.endpoints.gametdb) {
+                Ok(s) => *open = Some(Arc::new(s)),
+                Err(e) => log::warn!("GameTDB lists: {e}"),
+            }
+        }
+        open.clone()
+    }
+
     /// The game row of `r`, when the library has recorded it.
     fn game_row(&self, r: &GameRef) -> Result<Option<(LibraryDb, GameRow)>, IpcError> {
         let Some(location) = r.location_id.as_deref() else {
@@ -350,6 +368,7 @@ impl AppState {
                     &systems,
                     &cache,
                     catalog.as_deref().map(|c| c as &dyn TitleNames),
+                    self.gametdb_store(false).as_deref(),
                     now_unix(),
                 );
                 data.fields = fields_of(&flat(&g), &[], &prefs);
@@ -392,6 +411,7 @@ impl AppState {
                     &systems,
                     &cache,
                     catalog.as_deref().map(|c| c as &dyn TitleNames),
+                    self.gametdb_store(false).as_deref(),
                     now,
                 );
                 store_gathered(&mut db, &game.id, &g, now, false)?;
@@ -484,6 +504,9 @@ impl AppState {
             coverly_core::metadata::igdb::forget_cached(&cache);
         }
         let catalog = self.local_catalog();
+        let gametdb = self.gametdb_store(true);
+        let list_net = list_net(&cfg.net);
+        let list_http = PoliteHttp::new(UreqHttp::new(&list_net), &list_net);
         let env = GatherEnv {
             http: &http,
             cache: &cache,
@@ -492,6 +515,10 @@ impl AppState {
             database_base: &cfg.endpoints.database,
             screenscraper: screenscraper.as_ref(),
             igdb: igdb.as_ref(),
+            gametdb: gametdb.as_deref().map(|store| GametdbLists {
+                store,
+                http: &list_http,
+            }),
             offline: false,
         };
         let now = now_unix();

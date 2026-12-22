@@ -298,6 +298,7 @@ mod gather {
             database_base: base,
             screenscraper: None,
             igdb: None,
+            gametdb: None,
             offline,
         }
     }
@@ -320,7 +321,7 @@ mod gather {
             )
             .unwrap();
         let systems = SystemDb::builtin();
-        let g = gather_offline(&keys_3ds(), &systems, &cache, None, 3);
+        let g = gather_offline(&keys_3ds(), &systems, &cache, None, None, 3);
         assert_eq!(
             value(&rows_of(&g, SourceId::Gametdb), FieldId::Publisher, ""),
             Some(list(&["Konami"]))
@@ -391,7 +392,7 @@ mod gather {
         let systems = SystemDb::builtin();
         // Nothing cached: GameTDB has nothing to say yet (not «not found»
         // rows that would wipe stored ones).
-        let g = gather_offline(&keys_3ds(), &systems, &cache, None, 1);
+        let g = gather_offline(&keys_3ds(), &systems, &cache, None, None, 1);
         assert_eq!(g.notes[&SourceId::Gametdb], SourceNote::NotFound);
         assert!(g.by_source.iter().all(|(s, _)| *s != SourceId::Gametdb));
         assert_eq!(g.notes[&SourceId::Scan], SourceNote::Ok);

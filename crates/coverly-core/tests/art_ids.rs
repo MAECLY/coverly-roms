@@ -137,6 +137,11 @@ impl Fx {
         let endpoints = Endpoints {
             steamgriddb: self.server.url("/sgdb"),
             database: self.server.base(),
+            gametdb: self.server.base(),
+            gametdb_art: self.server.base(),
+            wikidata: self.server.base(),
+            wikidata_sparql: self.server.base(),
+            x360db: self.server.base(),
             ..Endpoints::default()
         };
         let keys = SourceKeys {

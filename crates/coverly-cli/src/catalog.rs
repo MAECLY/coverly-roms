@@ -1,4 +1,5 @@
-//! `coverly catalog switch status|update|remove`: the optional Switch name
+//! `coverly catalog gametdb status|update|remove`: GameTDB's own lists
+//! (block 3.1, tanda 2). `coverly catalog switch status|update|remove`: the optional Switch name
 //! catalogue (`blawar/titledb`, adjustments spec D2–D5). The CLI never
 //! changes the setting that turns it on: `update` with the setting off is
 //! an error that says how to turn it on.
@@ -10,6 +11,10 @@ use std::time::{Instant, SystemTime};
 
 use clap::{Args, Subcommand};
 use coverly_core::catalog::{CatalogStatus, SwitchCatalog, CATALOG_FILE};
+use coverly_core::metadata::gametdb_store::{
+    gametdb_db, list_net, GametdbStore, ListInfo, GAMETDB_FILE, GAMETDB_SYSTEMS,
+};
+use coverly_core::net::hosts::GAMETDB_BASE;
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::paths::AppDirs;
 use coverly_core::settings::{LanguageChoice, Settings};
@@ -28,7 +33,43 @@ enum CatalogKind {
     /// The optional Switch name catalogue (blawar/titledb, MIT), off unless
     /// the «Catálogo de Switch» setting is on.
     Switch(SwitchArgs),
+    /// GameTDB's own lists (Wii, GameCube, Wii U, 3DS, DS, PS3), off unless
+    /// GameTDB is on in the settings.
+    Gametdb(GametdbArgs),
 }
+
+#[derive(Debug, Args)]
+pub struct GametdbArgs {
+    #[command(subcommand)]
+    action: GametdbAction,
+    /// Cache folder holding `gametdb.sqlite` (default: the app's).
+    #[arg(long, value_name = "DIR", global = true)]
+    cache_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+enum GametdbAction {
+    /// Show the lists downloaded and how old they are.
+    Status,
+    /// Download the lists now, one every 30 seconds.
+    Update {
+        /// Only the list of this system.
+        #[arg(long, value_name = "ID")]
+        system: Option<String>,
+        #[arg(long, hide = true)]
+        gametdb_url: Option<String>,
+    },
+    /// Delete the downloaded lists.
+    Remove {
+        /// Only the list of this system.
+        #[arg(long, value_name = "ID")]
+        system: Option<String>,
+    },
+}
+
+/// Where the setting lives, for the `update` refusal.
+const GAMETDB_HINT: &str = "turn on GameTDB in the app's Integrations settings \
+(`sources.metadata.gametdb: true` in the settings file)";
 
 #[derive(Debug, Args)]
 pub struct SwitchArgs {
@@ -134,6 +175,105 @@ pub fn status_text(status: &CatalogStatus) -> String {
 pub fn run(args: &CatalogArgs) -> Result<(), Failure> {
     match &args.catalog {
         CatalogKind::Switch(sw) => run_switch(sw),
+        CatalogKind::Gametdb(g) => run_gametdb(g),
+    }
+}
+
+/// One line per downloaded list.
+fn lists_text(lists: &[ListInfo]) -> String {
+    if lists.is_empty() {
+        return "no GameTDB list downloaded\n".into();
+    }
+    lists
+        .iter()
+        .map(|l| {
+            let day = coverly_core::time::utc_date(l.fetched_at);
+            format!("{}: {} games, updated {day}\n", l.db, l.rows)
+        })
+        .collect()
+}
+
+fn known_list(system: &str) -> Result<(), Failure> {
+    gametdb_db(system).map(|_| ()).ok_or_else(|| {
+        Failure::usage(format!(
+            "GameTDB has no list for {system}; one of: {}",
+            GAMETDB_SYSTEMS.join(", ")
+        ))
+    })
+}
+
+fn run_gametdb(args: &GametdbArgs) -> Result<(), Failure> {
+    let cli = crate::settings::load_cli_settings();
+    let s = &cli.settings;
+    let on = s.sources.metadata.gametdb;
+    let cache = AppDirs::resolve(args.cache_dir.as_deref(), None)
+        .map(|d| d.cache)
+        .ok_or_else(|| fail("cannot find the app cache folder; pass --cache-dir"))?;
+    let here = cache.join(GAMETDB_FILE).exists();
+    let open = |base: &str| GametdbStore::open(&cache, base).map_err(fail);
+    match &args.action {
+        GametdbAction::Status => {
+            if !on {
+                return print_stdout("off\n");
+            }
+            let lists = if here {
+                open(GAMETDB_BASE)?.status().map_err(fail)?
+            } else {
+                Vec::new()
+            };
+            print_stdout(&lists_text(&lists))
+        }
+        GametdbAction::Update {
+            system,
+            gametdb_url,
+        } => {
+            if !on {
+                return Err(Failure::usage(format!("GameTDB is off; {GAMETDB_HINT}")));
+            }
+            let systems: Vec<&str> = match system {
+                Some(one) => {
+                    known_list(one)?;
+                    vec![one.as_str()]
+                }
+                // The Wii list holds GameCube: asked for once.
+                None => GAMETDB_SYSTEMS
+                    .iter()
+                    .copied()
+                    .filter(|s| *s != "gamecube")
+                    .collect(),
+            };
+            let store = open(gametdb_url.as_deref().unwrap_or(GAMETDB_BASE))?;
+            let net = list_net(&s.net_config());
+            let http = PoliteHttp::new(UreqHttp::new(&net), &net);
+            let mut failed = Vec::new();
+            for one in systems {
+                if io::stderr().is_terminal() {
+                    eprintln!("asking GameTDB for the {one} list");
+                }
+                let now = coverly_core::time::now_unix();
+                if let Err(e) = store.ensure(&http, one, now, true) {
+                    failed.push(format!("{one}: {e}"));
+                }
+            }
+            print_stdout(&lists_text(&store.status().map_err(fail)?))?;
+            if failed.is_empty() {
+                Ok(())
+            } else {
+                Err(fail(format!("GameTDB: {}", failed.join("; "))))
+            }
+        }
+        GametdbAction::Remove { system } => {
+            if let Some(one) = system {
+                known_list(one)?;
+            }
+            if !here {
+                return print_stdout("no GameTDB list to remove\n");
+            }
+            open(GAMETDB_BASE)?
+                .remove(system.as_deref())
+                .map_err(fail)?;
+            print_stdout("removed\n")
+        }
     }
 }
 

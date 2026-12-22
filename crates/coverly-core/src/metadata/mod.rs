@@ -4,6 +4,7 @@
 
 pub mod fields;
 pub mod gametdb;
+pub mod gametdb_store;
 pub mod gametdb_xml;
 pub mod gather;
 pub mod igdb;

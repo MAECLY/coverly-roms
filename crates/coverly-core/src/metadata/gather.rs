@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 
 use super::fields::{validate, FieldId, FieldValue};
 use super::gametdb::{lookup_gametdb, region_name, rows_from_dat_meta, sheet_dat};
+use super::gametdb_store::{gametdb_db, rows_from_game, GametdbLists, GametdbStore};
+use super::gametdb_xml::GametdbError;
 use super::igdb::IgdbSource;
 use super::libretro_meta::{cached_rows, MetadatStore};
 use super::source::{FieldRow, GameIdKind, SourceId, SourceNote};
@@ -17,6 +19,7 @@ use crate::catalog::TitleNames;
 use crate::identify::dat::{DatError, DatStore};
 use crate::identify::hash::HashOutcome;
 use crate::identify::names::{parse_name, Region};
+use crate::identify::title_ids::TitleIds;
 use crate::library::variants::{variants_of_name, Variant, VariantSource};
 use crate::library::{LibraryDb, LibraryDbError};
 use crate::net::Http;
@@ -125,6 +128,8 @@ pub struct GatherEnv<'a> {
     pub screenscraper: Option<&'a ScreenScraperSource<'a>>,
     /// IGDB with the user's Twitch app, when on.
     pub igdb: Option<&'a IgdbSource<'a>>,
+    /// GameTDB's own lists, when on.
+    pub gametdb: Option<GametdbLists<'a>>,
     /// No network at all (the app's offline switch, `--offline`).
     pub offline: bool,
 }
@@ -180,7 +185,31 @@ fn titledb_rows(keys: &GameKeys, catalog: Option<&dyn TitleNames>, now: i64) -> 
         .unwrap_or_default()
 }
 
-fn gametdb_rows(cache: &Cache, keys: &GameKeys, now: i64) -> Vec<FieldRow> {
+/// GameTDB's rows: from its own list when there is one, and what only the
+/// DAT libretro-database hosts has (a description) beside them.
+fn gametdb_rows(
+    cache: &Cache,
+    store: Option<&GametdbStore>,
+    keys: &GameKeys,
+    now: i64,
+) -> Vec<FieldRow> {
+    let ids = TitleIds {
+        serials: keys.serials.clone(),
+        ..TitleIds::default()
+    };
+    let mut rows = store
+        .and_then(|s| s.lookup(&keys.system_id, &ids))
+        .map(|g| rows_from_game(&g, now))
+        .unwrap_or_default();
+    for r in dat_rows(cache, keys, now) {
+        if !rows.iter().any(|x| x.field == r.field) {
+            rows.push(r);
+        }
+    }
+    rows
+}
+
+fn dat_rows(cache: &Cache, keys: &GameKeys, now: i64) -> Vec<FieldRow> {
     lookup_gametdb(
         cache,
         &keys.system_id,
@@ -194,11 +223,13 @@ fn gametdb_rows(cache: &Cache, keys: &GameKeys, now: i64) -> Vec<FieldRow> {
 }
 
 /// The sheet from local data only: never a request (opening a panel).
+/// `gametdb`: GameTDB's own lists, when the person turned them on.
 pub fn gather_offline(
     keys: &GameKeys,
     systems: &SystemDb,
     cache: &Cache,
     catalog: Option<&dyn TitleNames>,
+    gametdb: Option<&GametdbStore>,
     now: i64,
 ) -> Gathered {
     let mut g = Gathered::default();
@@ -221,7 +252,7 @@ pub fn gather_offline(
     }
     g.put(SourceId::Scan, scan);
     if sheet_dat(&keys.system_id).is_some() {
-        g.put_found(SourceId::Gametdb, gametdb_rows(cache, keys, now));
+        g.put_found(SourceId::Gametdb, gametdb_rows(cache, gametdb, keys, now));
     }
     if let Some(system) = systems.get(&keys.system_id) {
         g.put_found(
@@ -243,11 +274,20 @@ fn note_of_dat(e: &DatError) -> SourceNote {
     }
 }
 
+fn note_of_list(e: &GametdbError) -> SourceNote {
+    use crate::net::NetError;
+    match e {
+        GametdbError::Net(NetError::Offline(_) | NetError::Timeout) => SourceNote::Offline,
+        _ => SourceNote::Error,
+    }
+}
+
 /// «Actualizar desde las fuentes»: the offline gather, plus the missing
 /// DAT and `metadat/` files, ScreenScraper and IGDB when they are on. With
 /// `env.offline` nothing is requested and the network sources say so.
 pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
-    let mut g = gather_offline(keys, env.systems, env.cache, env.catalog, now);
+    let store = env.gametdb.map(|l| l.store);
+    let mut g = gather_offline(keys, env.systems, env.cache, env.catalog, store, now);
     for (on, source) in [
         (env.screenscraper.is_some(), SourceId::Screenscraper),
         (env.igdb.is_some(), SourceId::Igdb),
@@ -263,13 +303,27 @@ pub fn gather_online(keys: &GameKeys, env: &GatherEnv, now: i64) -> Gathered {
         return g;
     }
     let system = env.systems.get(&keys.system_id);
-    // GameTDB: its DAT, then the same cached lookup.
+    // GameTDB: its own list when on and its DAT, then the same lookup.
     if let Some(dat) = sheet_dat(&keys.system_id) {
-        match DatStore::new(env.http, env.cache, env.database_base).ensure(dat) {
-            Ok(_) => g.put(SourceId::Gametdb, gametdb_rows(env.cache, keys, now)),
-            Err(e) => {
-                g.notes.insert(SourceId::Gametdb, note_of_dat(&e));
+        let list = match env.gametdb {
+            Some(l) if gametdb_db(&keys.system_id).is_some() => l
+                .store
+                .ensure(l.http, &keys.system_id, now, false)
+                .err()
+                .map(|e| note_of_list(&e)),
+            _ => None,
+        };
+        let dat = DatStore::new(env.http, env.cache, env.database_base)
+            .ensure(dat)
+            .err()
+            .map(|e| note_of_dat(&e));
+        let rows = gametdb_rows(env.cache, store, keys, now);
+        match list.or(dat) {
+            // Failed with nothing local: the stored rows stay.
+            Some(note) if rows.is_empty() => {
+                g.notes.insert(SourceId::Gametdb, note);
             }
+            _ => g.put(SourceId::Gametdb, rows),
         }
     }
     if let Some(system) = system {

@@ -28,7 +28,7 @@ pub mod icons;
 pub mod latest;
 mod ncas;
 mod nlib;
-mod store;
+pub(crate) mod store;
 mod titledb;
 
 use std::cell::Cell;

@@ -361,6 +361,7 @@ mod corrected_ids {
             database_base: &base,
             screenscraper: None,
             igdb: Some(&src),
+            gametdb: None,
             offline: false,
         };
         gather_online(&keys, &env, 5)

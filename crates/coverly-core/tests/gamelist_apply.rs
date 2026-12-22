@@ -88,6 +88,11 @@ fn run_with(
         libretro: server.base(),
         libretro_raw: server.url("/raw"),
         database: server.base(),
+        gametdb: server.base(),
+        gametdb_art: server.base(),
+        wikidata: server.base(),
+        wikidata_sparql: server.base(),
+        x360db: server.base(),
         ..Endpoints::default()
     };
     let cache_dir = tempfile::tempdir().unwrap();
@@ -236,6 +241,11 @@ fn a_profile_without_the_gamelist_flag_never_touches_one() {
             libretro: server.base(),
             libretro_raw: server.url("/raw"),
             database: server.base(),
+            gametdb: server.base(),
+            gametdb_art: server.base(),
+            wikidata: server.base(),
+            wikidata_sparql: server.base(),
+            x360db: server.base(),
             ..Endpoints::default()
         };
         let cache_dir = tempfile::tempdir().unwrap();
@@ -315,6 +325,11 @@ fn a_symlinked_gamelist_is_never_followed() {
             libretro: server.base(),
             libretro_raw: server.url("/raw"),
             database: server.base(),
+            gametdb: server.base(),
+            gametdb_art: server.base(),
+            wikidata: server.base(),
+            wikidata_sparql: server.base(),
+            x360db: server.base(),
             ..Endpoints::default()
         };
         let cache_dir = tempfile::tempdir().unwrap();
