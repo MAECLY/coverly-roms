@@ -6,7 +6,7 @@
 //! a folder opened with «Abrir carpeta» shows what local data says, with
 //! nothing stored.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use coverly_core::art::choices::SgdbGameRef;
@@ -19,6 +19,7 @@ use coverly_core::identify::hash::HashOutcome;
 use coverly_core::identify::names::parse_name;
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::identify::{Identifier, IdentifyOptions};
+use coverly_core::library::art_origins::{origin_of_file, ArtOrigin, FileOrigin};
 use coverly_core::library::art_store::{self, ArtStoreError, KeptArt};
 use coverly_core::library::LibraryDb;
 use coverly_core::metadata::gametdb_store::{list_net, GametdbLists, GametdbStore, GAMETDB_FILE};
@@ -83,6 +84,56 @@ pub struct GameSheetView {
     pub refreshed_at: Option<i64>,
     pub notes: std::collections::BTreeMap<SourceId, coverly_core::metadata::SourceNote>,
     pub kept_art: Vec<KeptArtView>,
+    /// Where the images in the game's folder came from (sources tanda 2
+    /// §7), for those Coverly wrote.
+    pub art_origins: Vec<ArtOriginView>,
+}
+
+/// Where the image of one slot came from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ArtOriginView {
+    pub slot: Media,
+    pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// `png` or `jpg`.
+    pub format: String,
+    pub size: (u32, u32),
+    pub bytes: u64,
+    pub written_at: i64,
+    /// The file is another one now: the rest is what Coverly last wrote.
+    pub changed: bool,
+    /// The image's page can be opened (`open_art_origin`).
+    pub link: bool,
+}
+
+/// The origins of the files in `art` among a game's stored `rows`.
+fn origin_views(
+    rows: &[ArtOrigin],
+    art: &std::collections::BTreeMap<Media, PathBuf>,
+) -> Vec<ArtOriginView> {
+    art.iter()
+        .filter_map(|(slot, path)| {
+            let (o, changed) = match origin_of_file(rows, *slot, path)? {
+                FileOrigin::Known(o) => (o, false),
+                FileOrigin::Changed => (rows.iter().find(|o| o.slot == *slot)?.clone(), true),
+            };
+            Some(ArtOriginView {
+                slot: *slot,
+                link: !changed && o.url.as_deref().is_some_and(crate::prefs::is_art_page),
+                source: o.source,
+                author: o.author,
+                language: o.language,
+                format: o.format,
+                size: o.size,
+                bytes: o.bytes,
+                written_at: o.written_at,
+                changed,
+            })
+        })
+        .collect()
 }
 
 impl GameSheetView {
@@ -100,6 +151,7 @@ impl GameSheetView {
             refreshed_at: data.refreshed_at,
             notes: data.notes,
             kept_art: data.kept_art,
+            art_origins: Vec::new(),
         }
     }
 }
@@ -424,6 +476,19 @@ impl AppState {
         let mut view = GameSheetView::of(request, Some(game.id.clone()), data);
         view.serial = serial;
         view.title_id = title_id;
+        if let Some((session, local)) = &r.live {
+            if let Some(entry) = session.entries.get(*local as usize) {
+                view.art_origins = origin_views(&db.art_origins(&game.id)?, &entry.art);
+            }
+            // An image the user put there is theirs, not a changed one.
+            view.art_origins.retain(|o| {
+                !(o.changed
+                    && view
+                        .kept_art
+                        .iter()
+                        .any(|k| k.slot == o.slot && k.source == "upload"))
+            });
+        }
         if r.live.is_none() {
             view.readonly_reason = Some(ReadonlyReason::Offline);
         } else if game.system_id.is_empty() {
@@ -432,6 +497,33 @@ impl AppState {
             view.editable = true;
         }
         Ok(view)
+    }
+
+    /// The address of the image in slot `media` of entry `id`, when it is
+    /// still the one Coverly wrote and its host is a known art server.
+    pub fn art_origin_url(
+        &self,
+        generation: u64,
+        id: u32,
+        media: Media,
+    ) -> Result<String, IpcError> {
+        let missing = || IpcError::NotFound("art origin".into());
+        let open = self.open_library(generation)?;
+        let r = game_ref(&open, id)?;
+        let (session, local) = r.live.as_ref().ok_or_else(missing)?;
+        let entry = session
+            .entries
+            .get(*local as usize)
+            .ok_or(IpcError::UnknownEntry(id))?;
+        let path = entry.art.get(&media).ok_or_else(missing)?;
+        let (db, game) = self.game_row(&r)?.ok_or_else(missing)?;
+        match origin_of_file(&db.art_origins(&game.id)?, media, path) {
+            Some(FileOrigin::Known(o)) => o
+                .url
+                .filter(|u| crate::prefs::is_art_page(u))
+                .ok_or_else(missing),
+            _ => Err(missing()),
+        }
     }
 
     /// The editable game of entry `id`: `location-offline` when its drive
@@ -760,6 +852,8 @@ impl AppState {
                 .filter(|u| !u.is_empty()),
             asset_id: choice.as_ref().and_then(|c| c.asset_id),
             author: choice.as_ref().and_then(|c| c.author.clone()),
+            language: choice.as_ref().and_then(|c| c.language.clone()),
+            bytes: u64::try_from(bytes.len()).ok(),
             style: choice.as_ref().and_then(|c| c.style.clone()),
             size: coverly_core::image::probe_dimensions(&bytes)
                 .or_else(|| choice.as_ref().and_then(|c| c.size)),

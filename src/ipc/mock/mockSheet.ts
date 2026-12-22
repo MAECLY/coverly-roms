@@ -337,6 +337,7 @@ export function createMockSheet(
       ...(s.refreshed_at ? { refreshed_at: s.refreshed_at } : {}),
       notes: s.notes,
       kept_art: s.kept,
+      art_origins: [],
     };
   };
   const editable = (gen: number, id: number): EntryView => {
@@ -460,6 +461,14 @@ export function createMockSheet(
       if (!checked || !LINKED_KINDS.has(kind))
         return Promise.reject(new BackendError('bad-ext-id', kind));
       deps.opened.push(`ext:${kind}:${checked}`);
+      return Promise.resolve();
+    },
+    openArtOrigin(gen: number, id: number, media: Media) {
+      const e = editable(gen, id);
+      const o = view(e, 0).art_origins.find((x) => x.slot === media);
+      if (!o?.link)
+        return Promise.reject(new BackendError('not-found', 'art origin'));
+      deps.opened.push(`art-origin:${media}`);
       return Promise.resolve();
     },
     /** The kept slots of a game, for the mock's art reads. */

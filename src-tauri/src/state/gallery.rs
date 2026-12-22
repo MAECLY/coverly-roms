@@ -91,6 +91,7 @@ pub(super) fn choice_of(c: &Candidate) -> ArtChoice {
         size: c.size,
         animated: c.animated,
         author: c.author.clone(),
+        language: c.language.clone(),
         chosen_at: super::now_unix(),
         ..ArtChoice::default()
     }

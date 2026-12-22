@@ -3403,7 +3403,7 @@ fn game_sheet_views_match_the_shared_sample() {
         FieldId, FieldValue, GameIdKind, PartialDate, SourceId, SourceNote,
     };
     use coverly_core::profiles::Media;
-    use coverly_roms_lib::library::sheet::{GameSheetView, ReadonlyReason};
+    use coverly_roms_lib::library::sheet::{ArtOriginView, GameSheetView, ReadonlyReason};
 
     let text = |s: &str| FieldValue::Text { text: s.into() };
     let list = |items: &[&str]| FieldValue::List {
@@ -3520,9 +3520,37 @@ fn game_sheet_views_match_the_shared_sample() {
             author: Some("lantern".into()),
             size: Some((1600, 600)),
             chosen_at: Some(1_766_100_100),
+            language: Some("en".into()),
+            bytes: Some(48_213),
             animated: false,
             stored: true,
         }],
+        art_origins: vec![
+            ArtOriginView {
+                slot: Media::Cover,
+                source: "gametdb".into(),
+                author: None,
+                language: Some("en".into()),
+                format: "jpg".into(),
+                size: (160, 224),
+                bytes: 24_576,
+                written_at: 1_766_100_200,
+                changed: false,
+                link: true,
+            },
+            ArtOriginView {
+                slot: Media::Logo,
+                source: "steamgriddb".into(),
+                author: Some("lantern".into()),
+                language: None,
+                format: "png".into(),
+                size: (1600, 600),
+                bytes: 90_112,
+                written_at: 1_766_100_210,
+                changed: true,
+                link: false,
+            },
+        ],
     };
     let offline = GameSheetView {
         request: 5,
@@ -3537,6 +3565,7 @@ fn game_sheet_views_match_the_shared_sample() {
         refreshed_at: None,
         notes: Default::default(),
         kept_art: vec![],
+        art_origins: vec![],
     };
     let actual = json!({
         "game_sheet": sheet,

@@ -287,9 +287,30 @@ export interface KeptArtView {
   /** `[width, height]`. */
   size?: [number, number];
   chosen_at?: number;
+  language?: string;
+  /** Size of the kept file. */
+  bytes?: number;
   animated: boolean;
   /** The bytes are in the library (shown with the drive away). */
   stored: boolean;
+}
+
+/** Where the image of one slot came from (sources tanda 2 §7). */
+export interface ArtOriginView {
+  slot: Media;
+  source: string;
+  author?: string;
+  /** Two-letter language of the image. */
+  language?: string;
+  format: 'png' | 'jpg';
+  /** `[width, height]`. */
+  size: [number, number];
+  bytes: number;
+  written_at: number;
+  /** The file is another one now: the rest is what Coverly last wrote. */
+  changed: boolean;
+  /** `openArtOrigin` can open the image. */
+  link: boolean;
 }
 
 /** Why a sheet cannot be edited. */
@@ -313,6 +334,8 @@ export interface GameSheetView {
   refreshed_at?: number;
   notes: Partial<Record<SheetSource, SourceNote>>;
   kept_art: KeptArtView[];
+  /** Where the images in the game's folder came from, when Coverly wrote them. */
+  art_origins: ArtOriginView[];
 }
 
 /** Why «Leer el arte incluido» wrote nothing for a child (Rust `SkipWhy`). */

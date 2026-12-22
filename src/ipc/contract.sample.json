@@ -4936,12 +4936,38 @@
     ],
     "game_id": "g-7f3a",
     "gathered_at": 1766100000,
+    "art_origins": [
+      {
+        "bytes": 24576,
+        "changed": false,
+        "format": "jpg",
+        "language": "en",
+        "link": true,
+        "size": [160, 224],
+        "slot": "cover",
+        "source": "gametdb",
+        "written_at": 1766100200
+      },
+      {
+        "author": "lantern",
+        "bytes": 90112,
+        "changed": true,
+        "format": "png",
+        "link": false,
+        "size": [1600, 600],
+        "slot": "logo",
+        "source": "steamgriddb",
+        "written_at": 1766100210
+      }
+    ],
     "kept_art": [
       {
         "animated": false,
         "asset_id": 7001,
         "author": "lantern",
+        "bytes": 48213,
         "chosen_at": 1766100100,
+        "language": "en",
         "size": [1600, 600],
         "slot": "logo",
         "source": "steamgriddb",
@@ -4970,6 +4996,7 @@
     "ext_ids": [],
     "fields": [],
     "game_id": "g-7f3a",
+    "art_origins": [],
     "kept_art": [],
     "notes": {},
     "readonly_reason": "offline",

@@ -19,6 +19,7 @@ use crate::cache::Cache;
 use crate::csv_util::{media_name, write_row};
 use crate::gamelist::{merge_into, rel_slash, GameArt, GAMELIST_FILE};
 use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec};
+use crate::library::art_origins::ArtOrigin;
 use crate::plan::{Plan, PlanAction, PlanItem};
 use crate::profiles::{ImageFormat, Media, Profile};
 use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
@@ -236,6 +237,14 @@ pub struct ItemResult {
     pub status: ItemStatus,
 }
 
+/// One image a job wrote and where it came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    /// The ROM, absolute.
+    pub rom: PathBuf,
+    pub origin: ArtOrigin,
+}
+
 /// The outcome of [`apply_plan`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct JobReport {
@@ -248,6 +257,9 @@ pub struct JobReport {
     pub no_art: usize,
     pub failed: usize,
     pub items: Vec<ItemResult>,
+    /// Where each image written by this run came from, for the library.
+    #[serde(skip)]
+    pub written: Vec<Written>,
     /// Why the job stopped early, when it did.
     pub paused: Option<String>,
     /// The kind of `paused`.
@@ -362,6 +374,7 @@ pub fn apply_plan(
         let next = AtomicUsize::new(0);
         let stop: Mutex<Option<(String, PauseKind)>> = Mutex::new(None);
         let done = Mutex::new(Vec::<(usize, ItemStatus)>::new());
+        let written = Mutex::new(Vec::new());
         let total = todo.len();
         progress.event(ProgressEvent::Started {
             phase: Phase::Apply,
@@ -376,6 +389,7 @@ pub fn apply_plan(
             opts,
             stop: &stop,
             cancel,
+            written: &written,
         };
         std::thread::scope(|s| {
             for _ in 0..opts.concurrency.clamp(1, 6) {
@@ -401,6 +415,7 @@ pub fn apply_plan(
         for (n, st) in done.into_inner().unwrap_or_else(|p| p.into_inner()) {
             results[n] = Some(st);
         }
+        report.written = written.into_inner().unwrap_or_else(|p| p.into_inner());
         report.cancelled = cancel.load(Ordering::SeqCst);
         let stopped = stop.into_inner().unwrap_or_else(|p| p.into_inner());
         report.paused = stopped.as_ref().map(|(why, _)| why.clone());
@@ -583,6 +598,7 @@ impl JobReport {
         self.pause_kind = other.pause_kind;
         self.cancelled = other.cancelled;
         self.warnings.extend(other.warnings);
+        self.written.extend(other.written);
         if self.job_id.is_none() {
             self.job_id = other.job_id;
         }
@@ -623,6 +639,7 @@ struct Ctx<'a, 's> {
     /// Why the queue stopped (the first reason wins).
     stop: &'a Mutex<Option<(String, PauseKind)>>,
     cancel: &'a AtomicBool,
+    written: &'a Mutex<Vec<Written>>,
 }
 
 impl Ctx<'_, '_> {
@@ -767,7 +784,17 @@ impl Ctx<'_, '_> {
                 // with a 200 is downloaded again next time.
                 let _ = self.store.put(&asked.url, &bytes);
             }
-            return self.write(item, c, &img.bytes);
+            let status = self.write(item, c, &img.bytes);
+            if matches!(
+                status,
+                ItemStatus::Filled { .. } | ItemStatus::Replaced { .. }
+            ) {
+                lock(self.written).push(Written {
+                    rom: item.system_dir.join(&item.rel_path),
+                    origin: ArtOrigin::of(c, item.media, spec.format, &img),
+                });
+            }
+            return status;
         }
         failed(last.0, last.1)
     }

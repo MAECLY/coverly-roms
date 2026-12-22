@@ -1569,6 +1569,27 @@ pub fn open_ext_id(app: AppHandle, kind: String, value: String) -> Result<(), Ip
         .map_err(|e| IpcError::Io(e.to_string()))
 }
 
+/// Opens the image of a slot at the server it came from. The address is
+/// the one stored when Coverly wrote it, checked against the art servers.
+#[tauri::command]
+pub async fn open_art_origin(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    media: Media,
+) -> Result<(), IpcError> {
+    let handle = app.clone();
+    let url = blocking(move || {
+        handle
+            .state::<AppState>()
+            .art_origin_url(generation, entry_id, media)
+    })
+    .await?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| IpcError::Io(e.to_string()))
+}
+
 /// Opens the site (`which = "site"`) or licence (`"license"`) of credit
 /// entry `id` in the browser. The URL comes from the compiled-in
 /// `credits/credits.json`, never from the webview (adjustments D27).

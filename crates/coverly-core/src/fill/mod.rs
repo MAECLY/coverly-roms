@@ -417,6 +417,7 @@ fn pinned_candidate(c: &ArtChoice, media: Media, name: &str) -> Candidate {
         size: c.size,
         animated: c.animated,
         author: c.author.clone(),
+        language: c.language.clone(),
         asset_id: c.asset_id,
         origin: Some("pinned".into()),
         ..Candidate::default()
@@ -626,9 +627,8 @@ impl FillEnv<'_> {
                 }
             });
         }
-        if library.is_some() {
-            plan.library_dir = settings.library_dir.clone();
-        }
+        // Also where the job notes the origin of what it writes.
+        plan.library_dir = settings.library_dir.clone();
         plan
     }
 
@@ -739,6 +739,15 @@ impl FillEnv<'_> {
         );
         if let Some(max) = opts.cache_max_bytes {
             let _ = crate::jobs::trim_art_store(self.cache_dir, max);
+        }
+        if let Some(dir) = &plan.library_dir {
+            // A note about what was written: failing is not an error.
+            let _ = crate::library::art_origins::record(
+                dir,
+                &plan.root,
+                &report.written,
+                &crate::volumes::OsVolumeResolver,
+            );
         }
         Ok(report)
     }
@@ -975,6 +984,7 @@ impl FillEnv<'_> {
             size: c.size,
             animated: c.animated,
             author: c.author.clone(),
+            language: c.language.clone(),
             sha1: Some(sha1),
             ext: Some(ext),
             chosen_at: crate::time::now_unix(),

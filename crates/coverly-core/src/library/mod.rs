@@ -11,6 +11,7 @@
 //! most once a day (D3).
 
 pub mod achievements;
+pub mod art_origins;
 pub mod art_store;
 pub mod check;
 pub mod choices_sync;

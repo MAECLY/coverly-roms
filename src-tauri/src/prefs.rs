@@ -139,6 +139,23 @@ fn base36(mut n: u64) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// Whether `url` is an image a browser may open: one of the public art
+/// servers of the credits. ScreenScraper's need the user's account, so
+/// they are never opened.
+pub fn is_art_page(url: &str) -> bool {
+    use coverly_core::net::hosts;
+    hosts::allowed(url, &[])
+        && [
+            hosts::LIBRETRO_THUMBNAILS,
+            hosts::LIBRETRO_THUMBNAILS_RAW,
+            hosts::GAMETDB_ART,
+            hosts::STEAMGRIDDB_CDN,
+            hosts::ESHOP_ICONS,
+        ]
+        .iter()
+        .any(|p| url.starts_with(p))
+}
+
 /// The link `which` of credit entry `id`, from the compiled-in
 /// `credits/credits.json` (adjustments D27): the webview names an id,
 /// never a URL. An unknown id, or an entry without that link (emulator
@@ -154,6 +171,22 @@ pub fn credit_url(id: &str, which: CreditLink) -> Result<&'static str, IpcError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_public_art_servers_open() {
+        assert!(is_art_page(
+            "https://art.gametdb.com/wii/cover/EN/GTSE01.png"
+        ));
+        for bad in [
+            "https://api.screenscraper.fr/api2/mediaJeu.php?gameid=1",
+            "https://art.gametdb.com.evil/x.png",
+            "http://art.gametdb.com/x.png",
+            "https://raw.githubusercontent.com/other/x.png",
+            "file:///etc/hosts",
+        ] {
+            assert!(!is_art_page(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn found_tools_are_listed_with_kind_version_and_path() {

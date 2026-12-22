@@ -1390,7 +1390,7 @@ impl LibraryDb {
 
 /// What the user or a source said about a game, one row per thing, keyed
 /// by the game: what a second row of the same game leaves to the first.
-const KEPT_WITH_A_GAME: [&str; 9] = [
+const KEPT_WITH_A_GAME: [&str; 10] = [
     "game_tags",
     "collection_members",
     "game_play",
@@ -1400,6 +1400,7 @@ const KEPT_WITH_A_GAME: [&str; 9] = [
     "game_sheet_state",
     "game_achievements",
     "art_assets",
+    "art_origins",
 ];
 
 /// Makes room for a game at `to`: a row first seen after its move began is

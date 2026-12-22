@@ -1531,6 +1531,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     setGameExtId: sheet.setGameExtId,
     revertGameExtId: sheet.revertGameExtId,
     openExtId: sheet.openExtId,
+    openArtOrigin: sheet.openArtOrigin,
     async readKeptArt(gen, id, media) {
       const e = entryOf(gen, id);
       if (!sheet.keptOf(e).includes(media)) {

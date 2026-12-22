@@ -1756,6 +1756,8 @@ impl AppState {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         self.art_store_room(generation, id)?;
         let mut plan = self.picked(generation, id, media)?;
+        plan.library_dir
+            .get_or_insert_with(|| self.library_dir.clone());
         let kept = self.picked_kept(generation, id, media);
         let chosen = plan
             .items

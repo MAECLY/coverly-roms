@@ -2985,11 +2985,21 @@ describe('game sheet (tanda B §7.2)', () => {
       source: 'steamgriddb',
       asset_id: 7001,
       author: 'lantern',
+      language: 'en',
+      bytes: 48213,
       size: [1600, 600],
       chosen_at: 1766100100,
       animated: false,
       stored: true,
     });
+    expect(sheet.art_origins[0]).toMatchObject({
+      slot: 'cover',
+      source: 'gametdb',
+      language: 'en',
+      changed: false,
+      link: true,
+    });
+    expect(sheet.art_origins[1]!.changed).toBe(true);
     expect(sheet.notes).toEqual({
       gametdb: 'ok',
       libretro: 'not-found',
