@@ -125,9 +125,49 @@ describe('Detail drawer', () => {
     expect(
       within(art).getByRole('tabpanel', { name: 'Spine' }),
     ).toBeInTheDocument();
-    // The open type is never folded away.
+    // Folding hides the types, not the one being worked on.
     await userEvent.click(fold);
-    expect(within(art).getByRole('tab', { name: 'Spine' })).toBeInTheDocument();
+    expect(within(art).queryByRole('tab', { name: 'Spine' })).toBeNull();
+    expect(
+      within(art).getByRole('tabpanel', { name: 'Spine' }),
+    ).toBeInTheDocument();
+  });
+
+  it('tabbing through both lists of types reaches the panel of the open one', async () => {
+    const view = await setup();
+    const calls = spyCandidates();
+    const drawer = show(view.entries[0]!);
+    const art = within(drawer).getByRole('region', { name: 'Art' });
+    const cover = within(art).getByRole('tab', { name: 'Cover' });
+    await userEvent.click(cover);
+    const group = within(art).getByRole('button', { name: /^Box, media/ });
+    await userEvent.click(group);
+    act(() => cover.focus());
+    await userEvent.tab();
+    expect(group).toHaveFocus();
+    await userEvent.tab();
+    const back = within(art).getByRole('tab', { name: 'Back cover' });
+    expect(back).toHaveFocus();
+    expect(back).toHaveAttribute('aria-selected', 'false');
+    await userEvent.tab();
+    expect(cover).toHaveAttribute('aria-selected', 'true');
+    expect(within(art).getByRole('tabpanel', { name: 'Cover' })).toHaveFocus();
+    await new Promise((r) => setTimeout(r, AUTO_LOAD_DELAY_MS * 2));
+    expect(calls.filter((m) => m !== 'cover')).toEqual([]);
+    // Enter opens the one the focus is on.
+    act(() => back.focus());
+    await userEvent.keyboard('{Enter}');
+    expect(
+      within(art).getByRole('tabpanel', { name: 'Back cover' }),
+    ).toBeInTheDocument();
+    // The group folds with one of its types open, and keeps its panel.
+    await userEvent.click(group);
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      within(art).getByRole('tabpanel', { name: 'Back cover' }),
+    ).toBeInTheDocument();
+    await userEvent.click(group);
+    expect(group).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('says where the open image came from', async () => {

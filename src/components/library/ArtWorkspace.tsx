@@ -220,6 +220,10 @@ export function ArtWorkspace({
   const [error, setError] = useState<BackendError | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const focusAt = useRef<number | null>(null);
+  /** The next focus on a slot comes from an arrow key. */
+  const arrowed = useRef(false);
+  /** The slot to focus as soon as it is on screen. */
+  const focusSlot = useRef<Media | null>(null);
 
   // Whether SteamGridDB has its key (Integrations); unknown reads as no.
   useEffect(() => {
@@ -349,6 +353,7 @@ export function ArtWorkspace({
   function goTo(m: Media, kind: ListKind = 'entry', q = '') {
     activeRef.current = m;
     setActive(m);
+    if (BOX_MEDIA.includes(m)) setBoxOpen(true);
     setConfirmRemove(false);
     setApplied(null);
     startLookup(m, kind, q, AUTO_LOAD_DELAY_MS);
@@ -384,7 +389,9 @@ export function ArtWorkspace({
     if (!next) return false;
     goTo(next, kind, q);
     setStatus(`${done} ${t('drawer.nextSlot', { next: mediaName(next) })}`);
-    tabRefs.current.get(next)?.focus();
+    const tab = tabRefs.current.get(next);
+    if (tab) tab.focus();
+    else focusSlot.current = next; // folded: once its group is open
     return true;
   }
 
@@ -671,10 +678,10 @@ export function ArtWorkspace({
   }
 
   // The box, media and arcade types stay folded for a game (and settings)
-  // that uses none of them.
+  // that uses none of them, until the person folds or opens them.
   const boxShown =
-    (active !== null && BOX_MEDIA.includes(active)) ||
-    (boxOpen ?? BOX_MEDIA.some((m) => hasArt(m) || artMedia.includes(m)));
+    boxOpen ??
+    BOX_MEDIA.some((m) => m === active || hasArt(m) || artMedia.includes(m));
   const slotTab = (m: Media) => {
     const mark = markOf(m);
     const open = actionable(m);
@@ -693,8 +700,20 @@ export function ArtWorkspace({
         key={m}
         value={m}
         ref={(el) => {
-          if (el) tabRefs.current.set(m, el);
-          else tabRefs.current.delete(m);
+          if (!el) {
+            tabRefs.current.delete(m);
+            return;
+          }
+          tabRefs.current.set(m, el);
+          if (focusSlot.current === m) {
+            focusSlot.current = null;
+            el.focus();
+          }
+        }}
+        onFocus={() => {
+          if (!arrowed.current) return;
+          arrowed.current = false;
+          activate(m);
         }}
         data-mark={shownMark}
         aria-label={mediaName(m)}
@@ -756,6 +775,15 @@ export function ArtWorkspace({
       <Tabs
         value={active ?? ''}
         onValueChange={(v) => activate(v as Media)}
+        // Two lists share the panel: tabbing through the second one on the
+        // way to it must not open (and search for) another type. Only the
+        // arrows open what they reach; elsewhere, Enter does.
+        activationMode="manual"
+        onKeyDownCapture={(e) => {
+          arrowed.current =
+            /^(Arrow|Home$|End$)/.test(e.key) &&
+            (e.target as Element).getAttribute('role') === 'tab';
+        }}
         className="gap-0"
       >
         <TabsList aria-label={t('drawer.art')} className={SLOT_GRID}>
@@ -800,7 +828,13 @@ export function ArtWorkspace({
             <p className="art-ws__note">{t('art.mark.unsupported')}</p>
           </div>
         ) : (
-          <TabsContent value={active} className={panelClass}>
+          <TabsContent
+            value={active}
+            // Its tab may be folded away: the name does not depend on it.
+            aria-labelledby={undefined}
+            aria-label={mediaName(active)}
+            className={panelClass}
+          >
             <div className="art-ws__head">
               <h3 className="art-ws__title">{mediaName(active)}</h3>
               <div className="flex flex-wrap gap-1.5">
