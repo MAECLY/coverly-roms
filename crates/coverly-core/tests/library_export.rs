@@ -734,6 +734,19 @@ fn hostile_archives_refused_and_nothing_changes() {
     assert!(staging_dirs(&target).is_empty());
 }
 
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
 #[test]
 fn locations_rebound_connected_found_offline() {
     let f = fx();
@@ -742,13 +755,7 @@ fn locations_rebound_connected_found_offline() {
     // Found: the card is now another volume with the same label elsewhere.
     let moved = f.base.join("Mnt").join("CARD");
     std::fs::create_dir_all(&moved).unwrap();
-    let status = std::process::Command::new("cp")
-        .arg("-R")
-        .arg(&f.root)
-        .arg(&moved)
-        .status()
-        .unwrap();
-    assert!(status.success());
+    copy_tree(&f.root, &moved.join("ROMS"));
     let elsewhere = FakeResolver::new([(f.base.as_path(), "uuid:DISK")]);
     elsewhere.mount(&moved, "uuid:CARD-CLONE");
     let target = f.base.join("Found");
