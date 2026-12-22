@@ -2484,6 +2484,24 @@ pub fn cancel_library_check(state: State<'_, AppState>, task: u64) {
     state.cancel_library_check(task);
 }
 
+/// The webview event after a scan's background pass over achievements.
+pub const ACHIEVEMENTS_EVENT: &str = "library-achievements-changed";
+
+/// The image of one badge the sheet shows (only RetroAchievements' own
+/// badge URLs, only while badges are on).
+#[tauri::command]
+pub async fn achievement_badge(
+    app: AppHandle,
+    url: String,
+) -> Result<tauri::ipc::Response, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .achievement_badge(&url)
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
 /// The sheet's «Integridad» block.
 #[tauri::command]
 pub async fn game_integrity(app: AppHandle, game: String) -> Result<IntegrityView, IpcError> {
@@ -2518,14 +2536,8 @@ pub async fn export_library(
         else {
             return Ok(None);
         };
-        let mut dest = file.into_path().map_err(|e| IpcError::Io(e.to_string()))?;
-        if dest.extension().and_then(|e| e.to_str()) != Some(ext) {
-            let mut n = dest.as_os_str().to_owned();
-            n.push(format!(".{ext}"));
-            dest = PathBuf::from(n);
-        }
-        // The dialog asked before replacing the very file it returned.
-        let overwrite = dest.exists();
+        let picked = file.into_path().map_err(|e| IpcError::Io(e.to_string()))?;
+        let (dest, overwrite) = crate::library::export::export_dest(picked);
         state.export_library(&dest, with_art, overwrite).map(Some)
     })
     .await

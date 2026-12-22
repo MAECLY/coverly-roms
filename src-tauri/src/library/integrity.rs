@@ -27,8 +27,9 @@ pub const CHECK_PROGRESS_EVENT: &str = "library-check-progress";
 /// The end event's name.
 pub const CHECK_DONE_EVENT: &str = "library-check-done";
 
-/// At most one progress event in this time (the first and the phase
-/// changes always go).
+/// At most one progress event in this time (the first, the change from
+/// the catalogues to the files and to RetroAchievements, and the end
+/// always go).
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
 /// Which games a check covers, as the webview sends it.
@@ -69,6 +70,9 @@ pub struct CheckProgressEvent {
 pub struct CheckDoneEvent {
     pub task: u64,
     pub summary: CheckSummary,
+    /// Why some achievements could not be asked (`offline`, `bad-key`, …).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ra_error: Option<&'static str>,
 }
 
 /// Where a check's events go (Tauri events in the app, a recorder in
@@ -211,7 +215,8 @@ pub(crate) fn integrity_view(db: &LibraryDb, game: &str) -> Result<IntegrityView
     Ok(view)
 }
 
-/// Sends progress at most every [`PROGRESS_EVERY`], phase changes always.
+/// Sends progress at most every [`PROGRESS_EVERY`]. Each game saves after
+/// its files, so that change is no news of its own.
 struct Throttle {
     task: u64,
     events: Arc<dyn CheckEvents>,
@@ -221,9 +226,17 @@ struct Throttle {
 impl Throttle {
     fn send(&self, p: &CheckProgress) {
         let mut last = lock(&self.last);
+        // The files of a game and its saving are one step here.
+        let step = |c: CheckPhase| match c {
+            CheckPhase::Saving => CheckPhase::Files,
+            other => other,
+        };
+        let end = p.phase == CheckPhase::Saving && p.done == p.total;
         let due = match *last {
             None => true,
-            Some((at, phase)) => phase != p.phase || at.elapsed() >= PROGRESS_EVERY,
+            Some((at, phase)) => {
+                end || step(phase) != step(p.phase) || at.elapsed() >= PROGRESS_EVERY
+            }
         };
         if !due {
             return;
@@ -254,9 +267,10 @@ impl AppState {
     ) -> Result<CheckStarted, IpcError> {
         // The library must exist before a task id is taken.
         drop(self.collections_db()?);
-        let ra = ra
-            && self.settings().sources.achievements.retroachievements
-            && matches!(self.ra_account(), Ok(Some(_)));
+        let net = (ra && self.settings().sources.achievements.retroachievements)
+            .then(|| self.ra_net())
+            .flatten();
+        let ra = net.is_some();
         let opts = CheckOptions {
             integrity,
             ra,
@@ -274,6 +288,7 @@ impl AppState {
                 events: Arc::clone(&events),
                 last: Mutex::new(None),
             };
+            let mut ra_error = None;
             let summary = (|| -> Option<CheckSummary> {
                 let mut db = LibraryDb::open_existing(&dir).ok()??;
                 std::fs::create_dir_all(&cfg.cache_dir).ok()?;
@@ -281,7 +296,7 @@ impl AppState {
                     Cache::open(&cfg.cache_dir.join(coverly_core::cache::CACHE_FILE)).ok()?;
                 let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
                 let dats = DatStore::new(&http, &cache, cfg.endpoints.database.clone());
-                run_check(
+                let summary = run_check(
                     &mut db,
                     &cache,
                     Some(&dats),
@@ -292,7 +307,19 @@ impl AppState {
                     &cancel,
                 )
                 .map_err(|e| log::warn!("library check {task}: {e}"))
-                .ok()
+                .ok()?;
+                if let (Some(net), false) = (&net, summary.cancelled) {
+                    throttle.send(&CheckProgress {
+                        done: 0,
+                        total: 0,
+                        current: None,
+                        phase: CheckPhase::Achievements,
+                    });
+                    ra_error = net
+                        .sync(&mut db, &cache, &scope, true, &cancel)
+                        .map(|e| e.code());
+                }
+                Some(summary)
             })();
             let summary = summary.unwrap_or(CheckSummary {
                 cancelled: cancel.load(Ordering::Relaxed),
@@ -306,7 +333,11 @@ impl AppState {
                 if summary.cancelled { ", cancelled" } else { "" }
             );
             checks.finish(task);
-            events.done(CheckDoneEvent { task, summary });
+            events.done(CheckDoneEvent {
+                task,
+                summary,
+                ra_error,
+            });
         });
         *lock(&self.checks.thread) = Some(handle);
         Ok(CheckStarted { task })

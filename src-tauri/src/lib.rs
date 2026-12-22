@@ -80,6 +80,10 @@ pub fn run() {
                 state.library_dir(),
                 state::now_unix(),
             );
+            let changed = app.handle().clone();
+            state.on_achievements_changed(std::sync::Arc::new(move || {
+                let _ = changed.emit(ipc::ACHIEVEMENTS_EVENT, ());
+            }));
             app.manage(state);
             let emitter = app.handle().clone();
             let monitor = locations::LocationMonitor::start(
@@ -170,6 +174,7 @@ pub fn run() {
             ipc::apply_play_import,
             ipc::undo_play_import,
             ipc::ra_connect,
+            ipc::achievement_badge,
             ipc::game_achievements,
             ipc::refresh_achievements,
             ipc::start_library_check,

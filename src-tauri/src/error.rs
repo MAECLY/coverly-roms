@@ -269,6 +269,14 @@ pub enum IpcError {
     /// (tanda D T22).
     #[error("the library already has games")]
     LibraryNotEmpty,
+    /// The library does not fit in one copy that could be imported again
+    /// (tanda D T19); nothing was written.
+    #[error("the library is too large for one copy: {0}")]
+    ExportTooLarge(String),
+    /// A game's file is not there, or cannot be read, with its location
+    /// connected; `detail` is its path in the location.
+    #[error("the file of that game cannot be read: {0}")]
+    FileUnreadable(String),
 }
 
 impl From<coverly_core::sources::retroachievements::RaError> for IpcError {
@@ -294,6 +302,7 @@ impl From<coverly_core::library::export::ExportError> for IpcError {
             E::Format(why) => IpcError::ImportFormat(why),
             E::Expired => IpcError::ImportExpired,
             E::ForbiddenDir => IpcError::ForbiddenDir,
+            E::TooLarge(what) => IpcError::ExportTooLarge(what),
             E::Io(m) => IpcError::Io(m),
             E::Db(e) => e.into(),
         }

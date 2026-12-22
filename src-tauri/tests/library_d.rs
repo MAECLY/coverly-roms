@@ -319,12 +319,153 @@ fn post_scan_pass_off_without_account() {
     let cache = st.cache().unwrap();
     assert!(cache.paths_with_ra_hash(&rom_hash()).unwrap().is_empty());
 
-    // With an account the pass hashes in the background (no request).
+    assert!(f.server.requests().is_empty());
+
+    // With an account the pass hashes in the background, then asks for
+    // the console's list and the person's progress (spec T4).
+    f.ra_answers();
     f.connect(&st);
+    let told = Arc::new(Mutex::new(0));
+    let count = told.clone();
+    st.on_achievements_changed(Arc::new(move || *count.lock().unwrap() += 1));
     st.open_my_library(&mut |_| {}).unwrap();
     st.wait_ra_pass();
     assert_eq!(cache.paths_with_ra_hash(&rom_hash()).unwrap().len(), 1);
+    assert_eq!(f.server.requests().len(), 2);
+    assert_eq!(*told.lock().unwrap(), 1);
+    let facts = serde_json::to_value(st.library_game_facts().unwrap()).unwrap();
+    let ra = facts.as_object().unwrap().values().next().unwrap()["ra"].clone();
+    assert_eq!(ra["state"], "has-achievements");
+    assert_eq!(ra["pending"], true);
+}
+
+/// «Comprobar la biblioteca» with «Logros»: every game ends resolved and
+/// with its progress, without opening its sheet.
+#[test]
+fn a_check_with_achievements_resolves_every_game() {
+    let f = Fx::new();
+    f.ra_answers();
+    let (st, game) = f.library();
+    f.connect(&st);
+    enable(&st);
+    let events = Arc::new(Recorder::default());
+    st.start_library_check(ScopeArg::All, false, true, false, events.clone())
+        .unwrap();
+    st.wait_library_check();
+    let done = events.done.lock().unwrap();
+    assert_eq!((done[0].summary.checked, done[0].ra_error), (1, None));
+    let v = st.game_achievements(&game).unwrap();
+    assert_eq!(v.state, "has-achievements");
+    assert_eq!((v.total, v.earned), (Some(22), Some(12)));
+    assert!(v.hashed);
+    assert_eq!(f.server.requests().len(), 2);
+}
+
+#[test]
+fn a_check_says_why_achievements_are_missing() {
+    let f = Fx::new();
+    f.server.mock_prefix("/API/", MockResponse::status(401));
+    let (st, game) = f.library();
+    f.connect(&st);
+    enable(&st);
+    let events = Arc::new(Recorder::default());
+    st.start_library_check(ScopeArg::All, false, true, false, events.clone())
+        .unwrap();
+    st.wait_library_check();
+    assert_eq!(events.done.lock().unwrap()[0].ra_error, Some("bad-key"));
+    // The hash is kept for the next time.
+    let v = st.game_achievements(&game).unwrap();
+    assert_eq!((v.state.as_str(), v.hashed), ("not-hashed", true));
+}
+
+/// Another account: the first person's progress is not the second's.
+#[test]
+fn connecting_another_account_clears_the_progress() {
+    let f = Fx::new();
+    f.ra_answers();
+    f.server.mock_prefix(
+        "/API/API_GetUserProfile.php",
+        MockResponse::ok(fixture("profile.json")),
+    );
+    let (st, game) = f.library();
+    st.ra_connect("a", KEY).unwrap();
+    enable(&st);
+    st.refresh_achievements(&game).unwrap();
+    assert_eq!(st.game_achievements(&game).unwrap().earned, Some(12));
+    // The same person again (a new key): it stays.
+    st.ra_connect("a", "AnotherKeyNotReal").unwrap();
+    assert_eq!(st.game_achievements(&game).unwrap().earned, Some(12));
+    f.server.mock_prefix(
+        "/API/API_GetUserProfile.php",
+        MockResponse::ok(r#"{"User":"B","ULID":"00003EMFWR7XB8SDPEHB3K56ZR"}"#),
+    );
+    st.ra_connect("b", KEY).unwrap();
+    let v = st.game_achievements(&game).unwrap();
+    assert_eq!(
+        (v.earned, v.last_unlock, v.achievements),
+        (None, None, None)
+    );
+}
+
+#[test]
+fn badges_come_through_coverly_and_only_while_on() {
+    let f = Fx::new();
+    let png = coverly_core::net::testing::png_bytes(2, 2);
+    f.server
+        .mock_prefix("/Badge/00138.png", MockResponse::ok(png.clone()));
+    f.server
+        .mock_prefix("/Badge/00139.png", MockResponse::ok("not an image"));
+    let st = f.state();
+    let url = |b: &str| format!("https://media.retroachievements.org/Badge/{b}.png");
+    // Off, then without an account: no request.
+    assert!(st.achievement_badge(&url("00138")).is_err());
+    enable(&st);
+    assert_eq!(
+        st.achievement_badge(&url("00138")).unwrap_err(),
+        IpcError::NoRaAccount
+    );
+    f.connect(&st);
+    for other in [
+        "https://example.com/Badge/00138.png",
+        "https://media.retroachievements.org/Images/000001.png",
+        "https://media.retroachievements.org/Badge/../x.png",
+    ] {
+        assert!(st.achievement_badge(other).is_err());
+    }
     assert!(f.server.requests().is_empty());
+    assert_eq!(st.achievement_badge(&url("00138")).unwrap(), png);
+    // Kept: not asked twice.
+    assert_eq!(st.achievement_badge(&url("00138")).unwrap(), png);
+    assert_eq!(f.server.requests().len(), 1);
+    assert!(st.achievement_badge(&url("00139")).is_err());
+}
+
+#[test]
+fn a_system_retroachievements_lacks_is_said_without_an_account() {
+    let f = Fx::new();
+    let (st, game) = f.library();
+    coverly_core::library::LibraryDb::open(st.library_dir())
+        .unwrap()
+        .conn()
+        .execute("UPDATE games SET system_id = 'switch'", [])
+        .unwrap();
+    let v = st.game_achievements(&game).unwrap();
+    assert_eq!((v.account, v.state.as_str()), (false, "unknown-system"));
+}
+
+#[test]
+fn a_completed_export_name_never_replaces() {
+    use coverly_roms_lib::library::export::export_dest;
+    let tmp = TempDir::new().unwrap();
+    let there = tmp.path().join("backup.coverly-library");
+    fs::write(&there, b"old").unwrap();
+    assert_eq!(export_dest(there.clone()), (there.clone(), true));
+    assert_eq!(
+        export_dest(tmp.path().join("backup")),
+        (there.clone(), false)
+    );
+    let new = tmp.path().join("new.coverly-library");
+    assert_eq!(export_dest(new.clone()), (new, false));
 }
 
 // ------------------------------------------------------------ the check
@@ -649,4 +790,30 @@ fn undo_restores_previous_home() {
     assert!(names.iter().any(|n| n.contains(".replaced-")), "{names:?}");
     // Once.
     assert_eq!(st.undo_library_import().unwrap_err(), IpcError::UndoExpired);
+}
+
+/// Two events a game would flood the webview: a second run (all memo)
+/// sends a handful.
+#[test]
+fn progress_is_throttled() {
+    let f = Fx::new();
+    for i in 0..300 {
+        write(
+            &f.main(),
+            &format!("SFC/Game {i:03} (USA).sfc"),
+            &[i as u8; 64],
+        );
+    }
+    let (st, _) = f.library();
+    check(&st);
+    let events = Arc::new(Recorder::default());
+    let start = std::time::Instant::now();
+    st.start_library_check(ScopeArg::All, true, false, false, events.clone())
+        .unwrap();
+    st.wait_library_check();
+    let most = 3 + start.elapsed().as_millis() as usize / 100;
+    let sent = events.progress.lock().unwrap();
+    assert!(sent.len() <= most, "{} events, {most} at most", sent.len());
+    let last = sent.last().unwrap();
+    assert_eq!((last.done, last.total), (301, 301));
 }

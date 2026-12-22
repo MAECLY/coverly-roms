@@ -3,22 +3,26 @@
 //! the sheet's «Logros» block, «Actualizar logros», «Probar conexión» and
 //! the background post-scan hashing pass.
 
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use coverly_core::cache::Cache;
 use coverly_core::credentials::{store_secret, CredentialKey, Secret};
+use coverly_core::identify::rahash::ra_console;
+use coverly_core::jobs::ArtStore;
 use coverly_core::library::achievements::{AchRow, RaState as RaGameState};
 use coverly_core::library::check::{
-    games_of_location, ra_pass, refresh_achievements, RefreshError,
+    games_of_location, ra_pass, ra_sync, refresh_achievements, CheckScope, RaSyncReport,
+    RefreshError,
 };
 use coverly_core::library::LibraryDb;
 use coverly_core::metadata::{GameIdKind, SourceId};
-use coverly_core::net::{Limiter, PoliteHttp, UreqHttp};
+use coverly_core::net::{Http, HttpRequest, Limiter, NetConfig, NetError, PoliteHttp, UreqHttp};
 use coverly_core::sources::retroachievements::{
-    badge_url, forget_cached, RaAccount, RaClient, RaError, RaGameDetail, RA_MIN_INTERVAL,
-    RA_NAMESPACES,
+    badge_of_url, badge_url, forget_cached, RaAccount, RaClient, RaError, RaGameDetail,
+    RA_MIN_INTERVAL, RA_NAMESPACES,
 };
 use coverly_core::sources::KeyCheck;
 use coverly_core::volumes::VolumeResolver;
@@ -35,8 +39,74 @@ pub struct RaRuntime {
     limiter: Arc<Limiter>,
     /// The account read for a key generation (`None` inside: no account).
     account: Mutex<Option<(u64, Option<RaAccount>)>>,
-    /// The last background hashing pass.
+    /// The last background pass after a scan.
     pass: Mutex<Option<JoinHandle<()>>>,
+    /// Moves when the account changes or goes: a pass or a check started
+    /// for the one before stores nothing more.
+    epoch: Arc<AtomicU64>,
+    /// Badge images: another host, a little faster than the API.
+    media_limiter: Arc<Limiter>,
+    /// Tells the webview that a background pass changed the achievements.
+    notify: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+}
+
+/// Badge images: at most this many bytes.
+const BADGE_MAX_BYTES: u64 = 512 * 1024;
+/// Between two badge downloads (two at a time).
+const BADGE_MIN_INTERVAL: Duration = Duration::from_millis(100);
+
+/// What a thread needs to ask RetroAchievements as one account.
+pub(crate) struct RaNet {
+    net: NetConfig,
+    base: Option<String>,
+    limiter: Arc<Limiter>,
+    account: RaAccount,
+    epoch: Arc<AtomicU64>,
+    started: u64,
+}
+
+impl RaNet {
+    /// [`ra_sync`] over `scope`; stops when `cancel` is set or the
+    /// account is no longer this one.
+    pub(crate) fn sync(
+        &self,
+        db: &mut LibraryDb,
+        cache: &Cache,
+        scope: &CheckScope,
+        refresh: bool,
+        cancel: &AtomicBool,
+    ) -> Option<RaError> {
+        let http = PoliteHttp::with_limiter(
+            UreqHttp::new(&self.net),
+            Arc::clone(&self.limiter),
+            &self.net,
+        );
+        let mut client = RaClient::new(&http, cache, Some(&self.account));
+        if let Some(base) = &self.base {
+            client = client.with_base(base.clone());
+        }
+        let stop =
+            || cancel.load(Ordering::Relaxed) || self.epoch.load(Ordering::SeqCst) != self.started;
+        match ra_sync(db, &client, scope, refresh, now_unix(), &stop) {
+            Ok(RaSyncReport {
+                resolved,
+                progress,
+                error,
+            }) => {
+                log::info!(
+                    "retroachievements: {resolved} games resolved, {progress} with progress"
+                );
+                if let Some(e) = &error {
+                    log::warn!("retroachievements: some answers are missing: {e}");
+                }
+                error
+            }
+            Err(e) => {
+                log::warn!("retroachievements: answers not stored: {e}");
+                None
+            }
+        }
+    }
 }
 
 impl Default for RaRuntime {
@@ -46,6 +116,9 @@ impl Default for RaRuntime {
             limiter: Limiter::new(1, RA_MIN_INTERVAL),
             account: Mutex::new(None),
             pass: Mutex::new(None),
+            epoch: Arc::default(),
+            media_limiter: Limiter::new(2, BADGE_MIN_INTERVAL),
+            notify: OnceLock::new(),
         }
     }
 }
@@ -116,6 +189,9 @@ pub struct AchievementsView {
     pub resolved_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress_at: Option<i64>,
+    /// The hash is stored: a refresh does not need the file.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hashed: bool,
     /// The game's location is not connected (a refresh needing the file
     /// would be refused).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -141,6 +217,7 @@ fn view_of(
     enabled: bool,
     show_badges: bool,
     user: bool,
+    known_system: bool,
 ) -> AchievementsView {
     let badge = |b: &str| show_badges.then(|| badge_url(b)).flatten();
     let mut v = AchievementsView {
@@ -150,10 +227,14 @@ fn view_of(
         ..AchievementsView::default()
     };
     let Some(row) = row else {
+        if !known_system {
+            v.state = RaGameState::UnknownSystem.as_str().to_string();
+        }
         return v;
     };
     let state = row.state.unwrap_or(RaGameState::NotHashed);
     v.state = state.as_str().to_string();
+    v.hashed = row.ra_hash.is_some();
     v.ra_game_id = row.ra_game_id;
     v.ra_title = row.ra_title.clone();
     v.source = row.ra_game_id.map(|_| if user { "user" } else { "hash" });
@@ -287,6 +368,13 @@ impl AppState {
         let cache = self.cache()?;
         let http = self.ra_http();
         let profile = self.ra_client(&http, &cache, Some(&probe)).profile(user)?;
+        let before = self
+            .credentials()
+            .get(CredentialKey::RetroachievementsUser)?;
+        if before.as_deref().map(str::trim) != Some(profile.ulid.as_str()) {
+            // Another person: what is stored is not theirs.
+            self.forget_ra_data();
+        }
         let stored = store_secret(
             self.credentials(),
             CredentialKey::RetroachievementsApiKey,
@@ -364,6 +452,7 @@ impl AppState {
             settings.sources.achievements.retroachievements,
             settings.sources.achievements.show_badges,
             user_set(&db, game),
+            known_system(&db, game),
         );
         view.offline = root_offline(&db, &root, &*self.resolver());
         Ok(view)
@@ -387,6 +476,7 @@ impl AppState {
             .map_err(|e| match e {
             RefreshError::UnknownGame(id) => IpcError::UnknownGame(id),
             RefreshError::LocationOffline(volume) => IpcError::LocationOffline { volume },
+            RefreshError::Unreadable(path) => IpcError::FileUnreadable(path),
             RefreshError::Ra(e) => e.into(),
             RefreshError::Db(e) => e.into(),
         })?;
@@ -398,6 +488,7 @@ impl AppState {
             true,
             settings.sources.achievements.show_badges,
             user_set(&db, game),
+            known_system(&db, game),
         );
         view.offline = root_offline(&db, &root, &*resolver);
         Ok(view)
@@ -406,6 +497,8 @@ impl AppState {
     /// «Olvidar credenciales» of RetroAchievements: the person's progress
     /// and every cached RA answer go too (spec T7).
     pub(crate) fn forget_ra_data(&self) {
+        // First: a pass under way must not store the old answers again.
+        self.ra.epoch.fetch_add(1, Ordering::SeqCst);
         if let Ok(Some(mut db)) = self.open_library_db() {
             if let Err(e) = db.clear_progress() {
                 log::warn!("retroachievements: progress not cleared: {e}");
@@ -419,14 +512,16 @@ impl AppState {
 
     /// After a scan of location `root_id` (spec T2): hashes its games in
     /// the background when achievements are on and an account is
-    /// connected. Memoised, never asks RetroAchievements.
+    /// connected, then asks for the console lists not cached yet and the
+    /// progress of the games found (spec T4).
     pub(crate) fn spawn_ra_pass(&self, root_id: &str) {
         if !self.settings().sources.achievements.retroachievements {
             return;
         }
-        if !matches!(self.ra_account(), Ok(Some(_))) {
+        let Some(net) = self.ra_net() else {
             return;
-        }
+        };
+        let notify = self.ra.notify.get().cloned();
         let dir = self.library_dir().to_path_buf();
         let cache_file = self.base_dirs().0.join(coverly_core::cache::CACHE_FILE);
         let resolver = self.resolver();
@@ -442,6 +537,16 @@ impl AppState {
                 Ok(n) => log::info!("retroachievements: {n} games hashed after a scan"),
                 Err(e) => log::warn!("retroachievements: post-scan pass failed: {e}"),
             }
+            net.sync(
+                &mut db,
+                &cache,
+                &CheckScope::Location(root),
+                false,
+                &AtomicBool::new(false),
+            );
+            if let Some(notify) = notify {
+                notify();
+            }
         });
         let previous = self
             .ra
@@ -450,6 +555,71 @@ impl AppState {
             .unwrap_or_else(|e| e.into_inner())
             .replace(handle);
         drop(previous);
+    }
+
+    /// The connected account ready for a thread; `None` without one.
+    pub(crate) fn ra_net(&self) -> Option<RaNet> {
+        // Read before the account, so a change in between stops the thread.
+        let started = self.ra.epoch.load(Ordering::SeqCst);
+        let account = self.ra_account().ok().flatten()?;
+        Some(RaNet {
+            net: self.fill_config().net.clone(),
+            base: self.ra.base.clone(),
+            limiter: Arc::clone(&self.ra.limiter),
+            account,
+            epoch: Arc::clone(&self.ra.epoch),
+            started,
+        })
+    }
+
+    /// What to call when a background pass changed the achievements (the
+    /// app sends an event; once, at start).
+    pub fn on_achievements_changed(&self, notify: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.ra.notify.set(notify);
+    }
+
+    /// The bytes of a badge the sheet shows, from the art cache or
+    /// RetroAchievements' image host. The webview never asks that host
+    /// itself; only an exact badge URL is taken, and nothing is asked while
+    /// achievements or their badges are off or without an account.
+    pub fn achievement_badge(&self, url: &str) -> Result<Vec<u8>, IpcError> {
+        let a = &self.settings().sources.achievements;
+        if !a.retroachievements || !a.show_badges {
+            return Err(IpcError::BadRequest("badges are off".into()));
+        }
+        let badge = badge_of_url(url).ok_or(IpcError::BadRequest("not a badge".into()))?;
+        if !self.ra_account_present() {
+            return Err(IpcError::NoRaAccount);
+        }
+        let cfg = self.fill_config();
+        let cache = self.cache()?;
+        let store = ArtStore::new(&cfg.cache_dir, &cache);
+        if let Some(bytes) = store.get(url) {
+            return Ok(bytes);
+        }
+        let from = match &self.ra.base {
+            // The tests' mock server.
+            Some(base) => format!("{}Badge/{badge}.png", base.trim_end_matches("API/")),
+            None => url.to_string(),
+        };
+        let http = PoliteHttp::with_limiter(
+            UreqHttp::new(&cfg.net),
+            Arc::clone(&self.ra.media_limiter),
+            &cfg.net,
+        );
+        let resp = http
+            .get(&HttpRequest::get(from).max_bytes(BADGE_MAX_BYTES))
+            .map_err(|e| match e {
+                NetError::Offline(_) | NetError::Timeout => IpcError::Offline,
+                NetError::RateLimited { .. } => IpcError::RateLimited,
+                other => IpcError::Network(other.to_string()),
+            })?;
+        if resp.status != 200 || coverly_core::image::probe_dimensions(&resp.body).is_none() {
+            return Err(IpcError::Network("not an image".into()));
+        }
+        // Not kept (a full disk): asked again next time.
+        let _ = store.put(url, &resp.body);
+        Ok(resp.body)
     }
 
     /// Waits for the background hashing pass (tests).
@@ -465,6 +635,15 @@ impl AppState {
             let _ = h.join();
         }
     }
+}
+
+/// Whether RetroAchievements has the system of `game` at all.
+fn known_system(db: &LibraryDb, game: &str) -> bool {
+    db.conn()
+        .query_row("SELECT system_id FROM games WHERE id = ?1", [game], |r| {
+            r.get::<_, String>(0)
+        })
+        .is_ok_and(|s| ra_console(&s).is_some())
 }
 
 /// The location id of `game`; `unknown-game` unless the library has it.

@@ -4079,6 +4079,7 @@ fn library_d_samples() -> Value {
         ]),
         resolved_at: Some(1_765_990_000),
         progress_at: Some(1_766_000_100),
+        hashed: true,
         offline: false,
     };
     let version = AchievementsView {
@@ -4229,6 +4230,7 @@ fn library_d_samples() -> Value {
                 ra_hashed: 0,
                 cancelled: false,
             },
+            ra_error: Some("offline"),
         },
         "achievements_view": full,
         "achievements_view_version": version,
@@ -4241,6 +4243,8 @@ fn library_d_samples() -> Value {
             IpcError::NoRaAccount,
             IpcError::Busy,
             IpcError::LibraryNotEmpty,
+            IpcError::ExportTooLarge("too many images".into()),
+            IpcError::FileUnreadable("SFC/Chrono Test (USA).sfc".into()),
         ],
     })
 }

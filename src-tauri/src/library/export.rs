@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use coverly_core::library::export::{
-    apply_import, discard_preview, inspect, undo_import, ImportPreview, MatchState,
+    apply_import, discard_preview, inspect, undo_import, ImportPreview, MatchState, EXPORT_EXT,
     IMPORT_TOKEN_SECS,
 };
 use serde::Serialize;
@@ -56,6 +56,19 @@ impl LibraryImports {
     }
 }
 
+/// Where an export goes and whether it may replace what is there: the
+/// dialog asked only about the very name it returned, so a name Coverly
+/// completes with the extension never replaces another copy.
+pub fn export_dest(picked: PathBuf) -> (PathBuf, bool) {
+    if picked.extension().and_then(|e| e.to_str()) == Some(EXPORT_EXT) {
+        let overwrite = picked.exists();
+        return (picked, overwrite);
+    }
+    let mut name = picked.into_os_string();
+    name.push(format!(".{EXPORT_EXT}"));
+    (PathBuf::from(name), false)
+}
+
 /// What an export wrote.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LibraryExportView {
@@ -100,7 +113,7 @@ pub struct LibraryImportPreviewView {
 
 impl From<&ImportPreview> for LibraryImportPreviewView {
     fn from(p: &ImportPreview) -> Self {
-        let c = &p.manifest.counts;
+        let c = &p.counts;
         LibraryImportPreviewView {
             token: p.token.clone(),
             library_name: p.manifest.library.name.clone(),

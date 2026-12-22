@@ -5379,6 +5379,7 @@
     "ra_title": "Super Mario Bros.",
     "resolved_at": 1765990000,
     "source": "hash",
+    "hashed": true,
     "state": "has-achievements",
     "total": 32
   },
@@ -5418,12 +5419,21 @@
     },
     {
       "code": "library-not-empty"
+    },
+    {
+      "code": "export-too-large",
+      "detail": "too many images"
+    },
+    {
+      "code": "file-unreadable",
+      "detail": "SFC/Chrono Test (USA).sfc"
     }
   ],
   "ra_connected": {
     "name": "MaxMilyin"
   },
   "check_done": {
+    "ra_error": "offline",
     "summary": {
       "bad": 4,
       "cancelled": false,
