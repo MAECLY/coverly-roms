@@ -104,10 +104,8 @@ pub fn reduce_zip(
             .map_err(zip_err)?
             .to_ascii_lowercase()
             .ends_with(".xml");
-        if entry.is_file() && is_xml {
-            if xml.replace(i).is_some() {
-                return Err(GametdbError::NotOneXml);
-            }
+        if entry.is_file() && is_xml && xml.replace(i).is_some() {
+            return Err(GametdbError::NotOneXml);
         }
     }
     let entry = zip

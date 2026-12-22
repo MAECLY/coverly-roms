@@ -159,6 +159,12 @@ describe('Detail drawer', () => {
       'Icon',
       'Screenshot',
       'Title screen',
+      'Arcade marquee',
+      'Back cover',
+      'Spine',
+      '3D box',
+      'Cartridge or disc',
+      'Bezel',
     ]);
     const active = tabs.find(
       (t) => t.getAttribute('aria-selected') === 'true',
@@ -282,9 +288,10 @@ describe('Detail drawer', () => {
     act(() => cover.focus());
     expect(cover).toHaveAttribute('tabindex', '0');
     await userEvent.keyboard('{End}');
-    const title = within(drawer).getByRole('tab', { name: 'Title screen' });
-    expect(title).toHaveFocus();
-    await userEvent.keyboard('{ArrowLeft}');
+    const last = within(drawer).getByRole('tab', { name: 'Bezel' });
+    expect(last).toHaveFocus();
+    // Past the other box types and the title screen to the screenshot.
+    await userEvent.keyboard('{ArrowLeft>7/}');
     const shot = within(drawer).getByRole('tab', { name: 'Screenshot' });
     expect(shot).toHaveFocus();
     expect(shot).toHaveAttribute('aria-selected', 'true');

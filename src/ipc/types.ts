@@ -21,7 +21,13 @@ export type Media =
   | 'logo'
   | 'icon'
   | 'screenshot'
-  | 'title';
+  | 'title'
+  | 'marquee'
+  | 'box-back'
+  | 'box-spine'
+  | 'box-3d'
+  | 'physical'
+  | 'bezel';
 /** Every slot in display order (art slots spec D1): the panel, Ajustes,
  * the profile editor and the art cache use it. */
 export const MEDIA: readonly Media[] = [
@@ -33,6 +39,12 @@ export const MEDIA: readonly Media[] = [
   'icon',
   'screenshot',
   'title',
+  'marquee',
+  'box-back',
+  'box-spine',
+  'box-3d',
+  'physical',
+  'bezel',
 ];
 /** The three slots the views know (Galería, Estanterías, filters, Huecos
  * de arte): those views look exactly as before the art slots (D27). */
@@ -58,6 +70,12 @@ export interface ArtMarks {
   background?: ArtMark;
   logo?: ArtMark;
   icon?: ArtMark;
+  marquee?: ArtMark;
+  'box-back'?: ArtMark;
+  'box-spine'?: ArtMark;
+  'box-3d'?: ArtMark;
+  physical?: ArtMark;
+  bezel?: ArtMark;
 }
 
 export type Region =
@@ -1340,6 +1358,8 @@ export interface SlotFile {
   format: 'png' | 'jpg';
   max_width: number | null;
   max_height: number | null;
+  /** Shape of the bezel to look for (`bezel` slot); absent = 16:9. */
+  bezel_ratio?: '4:3' | '16:9';
 }
 
 export interface ProfileFile {

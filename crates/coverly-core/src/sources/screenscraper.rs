@@ -97,7 +97,7 @@ pub fn media_types(media: Media, arcade: bool) -> &'static [&'static str] {
         Media::Logo => &["wheel-hd", "wheel"],
         Media::Background => &["fanart"],
         Media::CoverWide => &["steamgrid"],
-        Media::CoverSquare | Media::Icon => &[],
+        _ => &[],
     }
 }
 

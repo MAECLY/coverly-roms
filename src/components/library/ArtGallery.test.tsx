@@ -93,11 +93,11 @@ describe('Art gallery', () => {
     setBackend(null);
   });
 
-  it('picker_is_four_by_two_with_full_names', async () => {
+  it('picker_lists_every_type_with_full_names', async () => {
     const view = await setup();
     const drawer = show(view.entries[0]!);
     const tabs = within(drawer).getAllByRole('tab');
-    expect(tabs).toHaveLength(8);
+    expect(tabs).toHaveLength(14);
     expect(tabs.map((t) => t.textContent)).toEqual(
       expect.arrayContaining([
         expect.stringContaining('Square cover'),

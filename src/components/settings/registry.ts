@@ -246,6 +246,42 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     hint: 'settings.art.media',
   },
   {
+    id: 'setting-art-media-marquee',
+    section: 'art',
+    label: 'art.media.marquee',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-box-back',
+    section: 'art',
+    label: 'art.media.box-back',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-box-spine',
+    section: 'art',
+    label: 'art.media.box-spine',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-box-3d',
+    section: 'art',
+    label: 'art.media.box-3d',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-physical',
+    section: 'art',
+    label: 'art.media.physical',
+    hint: 'settings.art.media',
+  },
+  {
+    id: 'setting-art-media-bezel',
+    section: 'art',
+    label: 'art.media.bezel',
+    hint: 'settings.art.media',
+  },
+  {
     id: 'setting-art-single-slot-media',
     section: 'art',
     label: 'settings.art.singleSlot',

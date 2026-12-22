@@ -550,7 +550,13 @@
       "logo": "Logo",
       "icon": "Icon",
       "screenshot": "Screenshot",
-      "title": "Title screen"
+      "title": "Title screen",
+      "marquee": "Arcade marquee",
+      "box-back": "Back cover",
+      "box-spine": "Spine",
+      "box-3d": "3D box",
+      "physical": "Cartridge or disc",
+      "bezel": "Bezel"
     },
     "mark": {
       "present": "present",

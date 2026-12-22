@@ -1541,6 +1541,24 @@
         "gamelist": false,
         "system_folder": "id",
         "slots": {
+          "box-back": {
+            "template": "{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
+          "box-3d": {
+            "template": "{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
+          "physical": {
+            "template": "{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
           "background": {
             "template": "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png",
             "format": "png",
@@ -1779,6 +1797,24 @@
         "gamelist": true,
         "system_folder": "id",
         "slots": {
+          "box-back": {
+            "template": "{system_dir}/images/{stem}-boxback.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
+          "physical": {
+            "template": "{system_dir}/images/{stem}-cartridge.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
+          "bezel": {
+            "template": "{system_dir}/images/{stem}-bezel.png",
+            "format": "png",
+            "max_width": 1920,
+            "max_height": 1080
+          },
           "background": {
             "template": "{system_dir}/images/{stem}-fanart.png",
             "format": "png",
@@ -1971,6 +2007,42 @@
         },
         "game_folders": true,
         "slots": {
+          "marquee": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-marquee.png",
+            "format": "png",
+            "max_width": 1280,
+            "max_height": 400
+          },
+          "box-back": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-back.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
+          "box-spine": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-spine.png",
+            "format": "png",
+            "max_width": 256,
+            "max_height": 1024
+          },
+          "box-3d": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-3d.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
+          "physical": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-physical.png",
+            "format": "png",
+            "max_width": 1024,
+            "max_height": 1024
+          },
+          "bezel": {
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-bezel.png",
+            "format": "png",
+            "max_width": 1920,
+            "max_height": 1080
+          },
           "background": {
             "template": "{system_dir}/{rel_dir}/.media/{stem}-background.png",
             "format": "png",
@@ -4557,7 +4629,13 @@
     "cover-square": "missing",
     "background": "missing",
     "logo": "kept",
-    "icon": "present"
+    "icon": "present",
+    "marquee": "missing",
+    "box-back": "present",
+    "box-spine": "missing",
+    "box-3d": "present",
+    "physical": "missing",
+    "bezel": "kept"
   },
   "art_marks_legacy": {
     "cover": "present",

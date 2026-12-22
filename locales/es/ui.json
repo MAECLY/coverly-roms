@@ -550,7 +550,13 @@
       "logo": "Logo",
       "icon": "Icono",
       "screenshot": "Captura",
-      "title": "Pantalla de título"
+      "title": "Pantalla de título",
+      "marquee": "Marquesina",
+      "box-back": "Trasera",
+      "box-spine": "Lomo",
+      "box-3d": "Caja 3D",
+      "physical": "Cartucho o disco",
+      "bezel": "Marco"
     },
     "mark": {
       "present": "presente",

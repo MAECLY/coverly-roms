@@ -51,13 +51,13 @@ pub enum Fit {
 }
 
 /// The fit of a slot of `media`: backgrounds take `background` (contain
-/// or a 16:9 crop), logos and icons are always contained (they carry
-/// transparency and must never be stretched, art slots spec D7), the rest
+/// or a 16:9 crop), slots with transparency are always contained (they
+/// must never be stretched, art slots spec D7), the rest
 /// follow `fit` ("keep aspect").
 pub fn fit_for_media(fit: Fit, background: Fit, media: Media) -> Fit {
     match media {
         Media::Background => background,
-        Media::Logo | Media::Icon => Fit::Contain,
+        _ if media.needs_alpha() => Fit::Contain,
         _ => fit,
     }
 }

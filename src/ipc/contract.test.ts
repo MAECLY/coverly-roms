@@ -427,6 +427,12 @@ const ART_MARK_ALL_KEYS = [
   'background',
   'logo',
   'icon',
+  'marquee',
+  'box-back',
+  'box-spine',
+  'box-3d',
+  'physical',
+  'bezel',
 ] as const;
 const SGDB_GAME_KEYS = ['id', 'name', 'year', 'verified', 'current'] as const;
 const JOB_PROGRESS_KEYS = ['job', 'phase', 'done', 'total', 'label'] as const;

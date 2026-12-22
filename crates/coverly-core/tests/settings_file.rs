@@ -1957,12 +1957,13 @@ fn new_art_types_stay_off_in_fills_by_default() {
     // Confirmed by Miguel (art follow-ups, item 3): wide, square,
     // background, logo and icon are never filled until the user turns
     // them on, neither on a fresh install nor on a settings file written
-    // before they existed. The gallery still offers them.
+    // before they existed; nor are the six slots of block 3.1, tanda 2.
+    // The gallery still offers them.
     let new: Vec<Media> = Media::ALL
         .into_iter()
         .filter(|m| !Media::LEGACY.contains(m))
         .collect();
-    assert_eq!(new.len(), 5);
+    assert_eq!(new.len(), 11);
     let fresh = Settings::default().fill_settings();
     assert!(new.iter().all(|m| !fresh.media.contains(m)), "{fresh:?}");
     let dir = tempfile::tempdir().unwrap();

@@ -255,6 +255,12 @@ fn rust_serialises_the_shared_sample() {
             background: Some(ArtMark::Missing),
             logo: Some(ArtMark::Kept),
             icon: Some(ArtMark::Present),
+            marquee: Some(ArtMark::Missing),
+            box_back: Some(ArtMark::Present),
+            box_spine: Some(ArtMark::Missing),
+            box_3d: Some(ArtMark::Present),
+            physical: Some(ArtMark::Missing),
+            bezel: Some(ArtMark::Kept),
             ..ArtMarks::legacy(ArtMark::Present, ArtMark::Missing, ArtMark::Unsupported)
         },
         "art_marks_legacy": ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),

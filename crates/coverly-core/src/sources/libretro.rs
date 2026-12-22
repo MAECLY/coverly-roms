@@ -45,7 +45,7 @@ pub fn named_dir(media: Media) -> Option<&'static str> {
         Media::Screenshot => Some("Named_Snaps"),
         Media::Title => Some("Named_Titles"),
         Media::Logo => Some("Named_Logos"),
-        Media::CoverWide | Media::CoverSquare | Media::Background | Media::Icon => None,
+        _ => None,
     }
 }
 

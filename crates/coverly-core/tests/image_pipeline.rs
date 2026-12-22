@@ -205,3 +205,25 @@ fn fit_for_media_follows_the_slot_kind() {
         assert_eq!(fit_for_media(Fit::Stretch, crop, m), Fit::Stretch);
     }
 }
+
+#[test]
+fn transparent_slots_keep_alpha() {
+    let mut clear = image::RgbaImage::new(40, 40);
+    clear.put_pixel(20, 20, image::Rgba([200, 10, 10, 255]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    clear.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let library = builtin_profiles()
+        .into_iter()
+        .find(|p| p.id == "coverly-library")
+        .unwrap();
+    for media in [Media::Box3d, Media::Physical, Media::Bezel] {
+        let slot = library.slot(media).unwrap();
+        let fit = coverly_core::image::fit_for_media(Fit::Stretch, Fit::Contain, media);
+        assert_eq!(fit, Fit::Contain, "{media:?} is never stretched");
+        let spec = OutputSpec::for_slot(slot, fit, 90);
+        let out = process_image(png.get_ref(), &spec, &ImageLimits::default()).unwrap();
+        let back = image::load_from_memory(&out.bytes).unwrap().to_rgba8();
+        assert_eq!(back.get_pixel(0, 0).0[3], 0, "{media:?}");
+        assert_eq!(back.get_pixel(20, 20).0[3], 255, "{media:?}");
+    }
+}
