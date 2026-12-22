@@ -160,6 +160,7 @@ time {
 .cover-grid,
 .entry-table,
 .mounts {
+  container: mounts / inline-size;
   height: 100%;
   overflow: auto;
   outline: none;
@@ -1067,6 +1068,20 @@ time {
   z-index: 1;
   min-width: 13rem;
   background: var(--cr-bg);
+}
+
+/* Little room (the game panel open in a small window): a narrower name, so
+   it never covers the slot the keyboard is on. */
+@container mounts (max-width: 40rem) {
+  .mount-row[data-wide] .mount-slot {
+    scroll-margin-inline: 1rem 8.5rem;
+  }
+
+  .mount-row[data-wide] .mount-row__name {
+    flex: 0 0 7.5rem;
+    min-width: 0;
+    margin-left: auto;
+  }
 }
 
 .mount-row[data-wide]:hover .mount-row__name {
