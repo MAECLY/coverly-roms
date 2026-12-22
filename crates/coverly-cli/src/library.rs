@@ -109,8 +109,9 @@ enum LocationCommand {
     /// List the locations with their state (same as `coverly library list`).
     List,
     /// Add a location: a folder that holds system folders, often on an
-    /// external drive. A folder holding an offline location's games is
-    /// refused: update that location's path instead.
+    /// external drive. One location per disk: another folder of the same
+    /// disk is imported into it. A folder holding an offline location's
+    /// games is refused: update that location's path instead.
     Add(AddRootArgs),
     /// Remove a location from the library (its files are not touched).
     Remove(RemoveLocationArgs),
@@ -230,7 +231,8 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         | LibraryDbError::SourceInsideLibrary
         | LibraryDbError::LibraryInsideSource
         | LibraryDbError::LocationOnline { .. }
-        | LibraryDbError::LocationMatches { .. } => 2,
+        | LibraryDbError::LocationMatches { .. }
+        | LibraryDbError::DiskHasLocation { .. } => 2,
         LibraryDbError::RootMissing
         | LibraryDbError::RootAmbiguous
         | LibraryDbError::LocationOffline { .. } => 3,
@@ -247,6 +249,11 @@ pub(crate) fn library_failure(e: LibraryDbError) -> Failure {
         LibraryDbError::LocationMatches { id, label } => format!(
             "that folder holds the games of location {label} ({id}); update its path with \
              `coverly library location update-path {id} <DIR>` instead of adding it"
+        ),
+        LibraryDbError::DiskHasLocation { label, path, .. } => format!(
+            "Coverly keeps one location per disk, and {} already has one at {}",
+            table::one_line(label),
+            table::one_line(&path.display().to_string())
         ),
         LibraryDbError::RootMismatch => {
             "that folder does not hold most of the location's games".to_string()
@@ -500,7 +507,18 @@ fn add_root(dir: &Path, args: &AddRootArgs) -> Result<(), Failure> {
     let path = std::path::absolute(&args.dir)?;
     let root = db
         .add_location(&path, &forbidden(dir), &OsVolumeResolver)
-        .map_err(library_failure)?;
+        .map_err(|e| {
+            let import = match &e {
+                LibraryDbError::DiskHasLocation { id, .. } => Some(format!(
+                    "; import the folder into it with `coverly library import \"{}\" --location {id}`",
+                    table::one_line(&path.display().to_string())
+                )),
+                _ => None,
+            };
+            let mut failure = library_failure(e);
+            failure.message.push_str(import.as_deref().unwrap_or_default());
+            failure
+        })?;
     print_stdout(&roots_table(&[root]))
 }
 

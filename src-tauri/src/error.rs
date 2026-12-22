@@ -173,6 +173,15 @@ pub enum IpcError {
     /// games: update its path instead (A.2 D37).
     #[error("that folder looks like location {label}")]
     LocationMatches { id: String, label: String },
+    /// «Añadir ubicación» on a disk that has a location (storage spec
+    /// S22): import the folder into it instead. `id` is empty while the
+    /// library is being created.
+    #[error("{label} already has a location at {path}")]
+    DiskHasLocation {
+        id: String,
+        label: String,
+        path: String,
+    },
     /// «Empiezo de cero» on a folder that already has files (A.2 D41).
     #[error("that folder already has files")]
     StructureExists,
@@ -407,6 +416,11 @@ impl From<coverly_core::library::LibraryDbError> for IpcError {
             },
             L::LocationOffline { label } => IpcError::LocationOffline { volume: label },
             L::LocationMatches { id, label } => IpcError::LocationMatches { id, label },
+            L::DiskHasLocation { id, label, path } => IpcError::DiskHasLocation {
+                id,
+                label,
+                path: path.display().to_string(),
+            },
             L::Io(m) => IpcError::Io(m),
         }
     }

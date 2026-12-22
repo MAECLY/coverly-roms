@@ -38,6 +38,9 @@ pub use roots::{
     location_label, validate_name, ForbiddenDirs, Library, LocationRow, PathCheck, RootState,
     RootStatus,
 };
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub use roots::{set_many_per_disk_override, MANY_PER_DISK_ENV};
 pub use schema::SCHEMA_VERSION;
 
 /// How many rolling backups are kept (D3).
@@ -136,6 +139,15 @@ pub enum LibraryDbError {
     /// games (A.2 D37): update that location's path instead.
     #[error("that folder looks like location {label}")]
     LocationMatches { id: String, label: String },
+    /// One location per disk (storage spec S22): `path`, on the same disk,
+    /// is one already. `id` is empty when both folders were given at once
+    /// (creating the library).
+    #[error("{label} already has a location at {}", .path.display())]
+    DiskHasLocation {
+        id: String,
+        label: String,
+        path: std::path::PathBuf,
+    },
     #[error("library database: {0}")]
     Io(String),
 }
