@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 5;
+pub const SCHEMA_VERSION: i32 = 6;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -311,6 +311,48 @@ CREATE TABLE IF NOT EXISTS game_achievements (
 CREATE INDEX IF NOT EXISTS game_achievements_ra ON game_achievements (ra_game_id);
 ";
 
+/// v5 → v6 (storage spec §5): the size of each part of a game, the last
+/// known size of each location's disk, hard-link keys, the full game of a
+/// demo, one rule per system and the games an import moves between two
+/// locations. Only adds: no v5 row is rewritten. `game_parts.shared` holds
+/// bytes another game already counts (S5).
+pub(crate) const SCHEMA_V6: &str = "
+ALTER TABLE roots ADD COLUMN disk_total INTEGER;
+ALTER TABLE roots ADD COLUMN disk_free INTEGER;
+ALTER TABLE roots ADD COLUMN disk_seen_at INTEGER;
+ALTER TABLE files ADD COLUMN link_key TEXT;
+ALTER TABLE games ADD COLUMN demo_of TEXT;
+ALTER TABLE imports ADD COLUMN from_root TEXT REFERENCES roots(id) ON DELETE SET NULL;
+ALTER TABLE imports ADD COLUMN settled INTEGER NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS game_parts (
+  game_id  TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  part     TEXT NOT NULL CHECK (part IN ('base','updates','dlc','demo','mods','cheats','extras','art')),
+  bytes    INTEGER NOT NULL,
+  files    INTEGER NOT NULL,
+  shared   INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (game_id, part)
+);
+
+CREATE TABLE IF NOT EXISTS location_rules (
+  system_id  TEXT PRIMARY KEY,
+  root_id    TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS import_games (
+  import_id  TEXT NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+  game_id    TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  item       INTEGER NOT NULL,
+  from_rel   TEXT NOT NULL,
+  to_rel     TEXT NOT NULL,
+  unit_from  TEXT NOT NULL,
+  unit_to    TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  PRIMARY KEY (import_id, game_id)
+);
+CREATE INDEX IF NOT EXISTS import_games_game ON import_games (game_id);
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -319,6 +361,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         2 => Some(SCHEMA_V3),
         3 => Some(SCHEMA_V4),
         4 => Some(SCHEMA_V5),
+        5 => Some(SCHEMA_V6),
         _ => None,
     }
 }
