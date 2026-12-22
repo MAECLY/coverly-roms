@@ -335,3 +335,60 @@ fn check_ra_offline_makes_no_request() {
         .stdout(contains("1 RetroAchievements hashes computed"));
     assert!(server.requests().is_empty());
 }
+
+/// With the network: the console's list and the person's progress of
+/// every game with achievements, after its file was hashed.
+#[test]
+fn check_ra_reads_lists_and_progress() {
+    use coverly_core::identify::rahash::{algo_of, hash_buffer, ra_console};
+    let f = Fx::new(&crc_of(&rom()));
+    let server = MockServer::start();
+    let algo = algo_of(ra_console("snes").unwrap(), "sfc").unwrap();
+    let hash = hash_buffer(algo, &rom()).hash().unwrap().to_string();
+    server.mock_prefix(
+        "/API/API_GetGameList.php",
+        MockResponse::ok(
+            serde_json::json!([{ "Title": "Chrono Test", "ID": 2, "ConsoleID": 3,
+                "NumAchievements": 5, "Points": 50, "Hashes": [hash] }])
+            .to_string(),
+        ),
+    );
+    server.mock_prefix(
+        "/API/API_GetUserProgress.php",
+        MockResponse::ok(
+            r#"{"2":{"NumPossibleAchievements":5,"PossibleScore":50,"NumAchieved":3,
+                "ScoreAchieved":30,"NumAchievedHardcore":1,"ScoreAchievedHardcore":10}}"#,
+        ),
+    );
+    let run = |server: &MockServer| {
+        f.check(&["--ra", "--json", "--ra-url", &server.url("/API/")])
+            .args(["--no-integrity"])
+            .env("COVERLY_RA_USER", ULID)
+            .env("COVERLY_RA_KEY", KEY)
+            .output()
+            .unwrap()
+    };
+    let out = run(&server);
+    assert!(out.status.success(), "{out:?}");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let a = &v["games"][0]["achievements"];
+    assert_eq!(a["state"], "has-achievements");
+    assert_eq!((&a["total"], &a["earned"]), (&5.into(), &3.into()));
+    assert_eq!(server.requests().len(), 2);
+}
+
+/// A refused key: what was hashed is kept and printed, and the exit code
+/// says the rest is missing.
+#[test]
+fn check_ra_with_a_refused_key_keeps_the_hashes() {
+    let f = Fx::new(&crc_of(&rom()));
+    let server = MockServer::start();
+    server.mock_prefix("/API/", MockResponse::status(401));
+    f.check(&["--ra", "--ra-url", &server.url("/API/")])
+        .env("COVERLY_RA_USER", ULID)
+        .env("COVERLY_RA_KEY", KEY)
+        .assert()
+        .code(1)
+        .stdout(contains("checked 1 games"))
+        .stderr(contains("refused the user or the key").and(contains(KEY).not()));
+}

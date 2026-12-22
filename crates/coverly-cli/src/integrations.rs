@@ -383,6 +383,37 @@ pub fn forget_keys(store: &dyn CredentialStore, id: &str) -> Result<(), Failure>
     Ok(())
 }
 
+/// The app's cache database, if there is one.
+fn app_cache_file() -> Option<std::path::PathBuf> {
+    coverly_core::paths::AppDirs::resolve(None, None)
+        .map(|d| d.cache.join(coverly_core::cache::CACHE_FILE))
+        .filter(|f| f.is_file())
+}
+
+/// Clears the person's achievement progress from the library in `library`
+/// and every cached RetroAchievements answer (spec T7), as the app does;
+/// the hashes and the game ids stay. Creates neither.
+pub fn clear_ra_person(
+    library: Option<&std::path::Path>,
+    cache: Option<&std::path::Path>,
+) -> Result<(), Failure> {
+    if let Some(dir) = library {
+        let db = coverly_core::library::LibraryDb::open_existing(dir)
+            .map_err(crate::library::library_failure)?;
+        if let Some(mut db) = db {
+            db.clear_progress()
+                .map_err(crate::library::library_failure)?;
+        }
+    }
+    if let Some(file) = cache {
+        let cache =
+            coverly_core::cache::Cache::open(file).map_err(|e| failed(format!("cache: {e}")))?;
+        coverly_core::sources::retroachievements::forget_cached(&cache)
+            .map_err(|e| failed(format!("cache: {e}")))?;
+    }
+    Ok(())
+}
+
 fn run_forget(id: &str, yes: bool) -> Result<(), Failure> {
     with_credentials(id)?;
     let stdin = io::stdin();
@@ -403,6 +434,12 @@ fn run_forget(id: &str, yes: bool) -> Result<(), Failure> {
         }
     }
     forget_keys(store.as_ref(), id)?;
+    if id == "retroachievements" {
+        clear_ra_person(
+            crate::library::library_dir(None).ok().as_deref(),
+            app_cache_file().as_deref(),
+        )?;
+    }
     print_stdout(&format!(
         "{id}: credentials deleted from the system keychain\n"
     ))
@@ -688,7 +725,21 @@ fn run_set_ra(
     let value = value?;
     let http = crate::library_check::ra_http();
     let api = ra_url.unwrap_or(crate::library_check::RA_API);
-    match set_ra_value(store.as_ref(), target, &value, &http, api)? {
+    let stored = || {
+        store
+            .get(CredentialKey::RetroachievementsUser)
+            .map_err(|e| failed(keychain_message(&e)))
+    };
+    let before = stored()?;
+    let name = set_ra_value(store.as_ref(), target, &value, &http, api)?;
+    if target == RaTarget::User && stored()? != before {
+        // Another person: the stored progress is not theirs.
+        clear_ra_person(
+            crate::library::library_dir(None).ok().as_deref(),
+            app_cache_file().as_deref(),
+        )?;
+    }
+    match name {
         Some(name) => print_stdout(&format!(
             "retroachievements: connected as {name}; the account id is saved in the system keychain\n"
         )),
@@ -1182,5 +1233,47 @@ mod tests {
                 assert!(!keychain_message_on(&e, os).is_empty());
             }
         }
+    }
+
+    /// «forget retroachievements»: the person's progress and the cached
+    /// answers go too; the hash and the state stay, and nothing is made
+    /// where there is nothing.
+    #[test]
+    fn forgetting_retroachievements_clears_the_person() {
+        use coverly_core::cache::{Cache, CACHE_FILE};
+        use coverly_core::library::LibraryDb;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let lib = tmp.path().join("library");
+        super::clear_ra_person(Some(&lib), None).unwrap();
+        assert!(!LibraryDb::path_in(&lib).exists());
+
+        let db = LibraryDb::open(&lib).unwrap();
+        db.conn()
+            .execute_batch(
+                "PRAGMA foreign_keys = OFF;
+                 INSERT INTO game_achievements (game_id, state, ra_hash, ra_game_id, total,
+                     earned, resolved_at, progress_at, last_unlock_title, last_unlock_at)
+                 VALUES ('g', 'has-achievements', 'h', 2, 5, 3, 1, 1, 'First', 1);",
+            )
+            .unwrap();
+        drop(db);
+        let file = tmp.path().join(CACHE_FILE);
+        Cache::open(&file)
+            .unwrap()
+            .put_json("ra-progress", "ULID:x", &1, None)
+            .unwrap();
+        super::clear_ra_person(Some(&lib), Some(&file)).unwrap();
+        let row = LibraryDb::open(&lib)
+            .unwrap()
+            .achievements("g")
+            .unwrap()
+            .unwrap();
+        assert_eq!((row.earned, row.last_unlock_title), (None, None));
+        assert_eq!((row.ra_hash.as_deref(), row.total), (Some("h"), Some(5)));
+        let left = Cache::open(&file).unwrap();
+        assert!(left
+            .get_json::<i32>("ra-progress", "ULID:x")
+            .unwrap()
+            .is_none());
     }
 }

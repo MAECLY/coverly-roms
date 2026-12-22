@@ -438,6 +438,9 @@ fn achievements(dir: &Path, args: &AchievementsArgs) -> Result<(), Failure> {
             Err(coverly_core::library::check::RefreshError::LocationOffline(_)) => {
                 require_online(&root)?;
             }
+            Err(e @ coverly_core::library::check::RefreshError::Unreadable(_)) => {
+                return Err(fail(e.to_string()))
+            }
             Err(coverly_core::library::check::RefreshError::Ra(e)) => {
                 return Err(lc::ra_failure(e))
             }

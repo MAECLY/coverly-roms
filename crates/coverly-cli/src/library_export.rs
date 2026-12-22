@@ -55,6 +55,9 @@ pub(crate) fn export_failure(e: ExportError) -> Failure {
         ExportError::ForbiddenDir => Failure::usage(
             "forbidden-dir: a library copy never goes inside a location or Coverly's own folders",
         ),
+        ExportError::TooLarge(what) => fail(format!(
+            "export-too-large: {what} do not fit in one copy; export without the images (--no-art)"
+        )),
         ExportError::Io(m) => fail(m),
         ExportError::Db(e) => crate::library::library_failure(e),
     }
@@ -120,7 +123,7 @@ pub(crate) fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
 
 fn preview_text(p: &ImportPreview) -> String {
     let m = &p.manifest;
-    let c = &m.counts;
+    let c = &p.counts;
     let mut out = format!(
         "«{}», exported by Coverly {} (unix {})\n",
         m.library.name, m.app_version, m.created_at
@@ -147,7 +150,7 @@ fn preview_text(p: &ImportPreview) -> String {
     if p.art_bad > 0 {
         let _ = writeln!(
             out,
-            "{} images are damaged and will not be copied",
+            "{} images are damaged or not images, and will not be copied",
             p.art_bad
         );
     }
@@ -159,7 +162,7 @@ fn preview_json(p: &ImportPreview) -> serde_json::Value {
         "library": p.manifest.library,
         "created_at": p.manifest.created_at,
         "app_version": p.manifest.app_version,
-        "counts": p.manifest.counts,
+        "counts": p.counts,
         "locations": p.locations,
         "art_bad": p.art_bad,
     })

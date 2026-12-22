@@ -5,7 +5,6 @@
 //! hashes (it needs an account); `--offline` uses cached DATs and cached
 //! RetroAchievements answers only.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -13,10 +12,9 @@ use std::sync::atomic::AtomicBool;
 use clap::Args;
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
-use coverly_core::identify::rahash::ra_console;
 use coverly_core::library::achievements::{AchRow, RaState};
 use coverly_core::library::check::{
-    games_listed, ra_pass, run_check, CheckOptions, CheckScope, CheckSummary,
+    games_listed, ra_sync, run_check, CheckOptions, CheckScope, CheckSummary,
 };
 use coverly_core::library::integrity::{is_stale, IntegrityRow};
 use coverly_core::library::LibraryDb;
@@ -185,24 +183,7 @@ pub(crate) fn run(dir: &Path, args: &CheckArgs) -> Result<(), Failure> {
         &cache,
         args.database_url.as_deref().unwrap_or(DATABASE_BASE),
     );
-    let now = now_unix();
     let listed = games_listed(&db, &scope).map_err(crate::library::library_failure)?;
-    if let Some(account) = &account {
-        if !args.offline {
-            // The console lists first, so the hashes resolve as they come.
-            let client = RaClient::new(&ra_http, &cache, Some(account))
-                .with_base(args.ra_url.as_deref().unwrap_or(RA_API));
-            let consoles: BTreeSet<u16> = listed
-                .iter()
-                .filter_map(|(_, _, sys)| ra_console(sys).map(|c| c.0))
-                .collect();
-            for c in consoles {
-                client
-                    .game_list(coverly_core::identify::rahash::RaConsole(c), now)
-                    .map_err(ra_failure)?;
-            }
-        }
-    }
     let opts = CheckOptions {
         integrity: !args.no_integrity,
         ra: args.ra,
@@ -226,11 +207,16 @@ pub(crate) fn run(dir: &Path, args: &CheckArgs) -> Result<(), Failure> {
         &cancel,
     )
     .map_err(crate::library::library_failure)?;
-    if args.ra {
-        // Resolutions of games hashed before the lists were cached.
-        let ids: Vec<String> = listed.iter().map(|(id, _, _)| id.clone()).collect();
-        ra_pass(&mut db, &cache, &OsVolumeResolver, &ids, &cancel)
+    // After the files, so only the consoles with a hashed game are asked.
+    let mut ra_error = None;
+    let mut progress_of = 0;
+    if let (Some(account), false) = (&account, args.offline) {
+        let client = RaClient::new(&ra_http, &cache, Some(account))
+            .with_base(args.ra_url.as_deref().unwrap_or(RA_API));
+        let report = ra_sync(&mut db, &client, &scope, true, now_unix(), &|| false)
             .map_err(crate::library::library_failure)?;
+        progress_of = report.progress;
+        ra_error = report.error;
     }
     if args.json {
         let games = listed
@@ -239,9 +225,16 @@ pub(crate) fn run(dir: &Path, args: &CheckArgs) -> Result<(), Failure> {
             .collect::<Result<Vec<_>, _>>()?;
         let v = json!({ "summary": summary, "games": games });
         let text = serde_json::to_string_pretty(&v).map_err(|e| fail(e.to_string()))?;
-        return print_stdout(&format!("{text}\n"));
+        print_stdout(&format!("{text}\n"))?;
+    } else {
+        let mut out = summary_text(&summary);
+        if progress_of > 0 {
+            let _ = writeln!(out, "achievement progress read for {progress_of} games");
+        }
+        print_stdout(&out)?;
     }
-    print_stdout(&summary_text(&summary))
+    // What was read and hashed is kept; the exit code says what is missing.
+    ra_error.map_or(Ok(()), |e| Err(ra_failure(e)))
 }
 
 fn summary_text(s: &CheckSummary) -> String {
