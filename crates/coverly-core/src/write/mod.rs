@@ -2271,17 +2271,14 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
 fn left_by(entries: &[Line]) -> Vec<(PathBuf, Fingerprint)> {
     let mut left: std::collections::BTreeMap<&Path, Fingerprint> = Default::default();
     for line in entries {
-        match line {
-            Line::Entry {
-                target,
-                op:
-                    Op::Moved { .. } | Op::Copied { .. } | Op::Extracted { .. } | Op::CopiedIn { .. },
-                fp: Some(fp),
-                ..
-            } => {
-                left.insert(target, *fp);
-            }
-            _ => {}
+        if let Line::Entry {
+            target,
+            op: Op::Moved { .. } | Op::Copied { .. } | Op::Extracted { .. } | Op::CopiedIn { .. },
+            fp: Some(fp),
+            ..
+        } = line
+        {
+            left.insert(target, *fp);
         }
     }
     let mut left: Vec<_> = left
