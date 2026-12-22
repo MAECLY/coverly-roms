@@ -253,8 +253,9 @@
       "hint": {
         "embedded": "Usa el icono que traen algunos juegos: primero en PS4, PS5, Xbox One y Xbox Series; en PS3, PS Vita, Wii U, 3DS y Xbox 360, cuando no hay carátula en otra fuente",
         "gametdb": "Cajas y discos de Wii, GameCube, Wii U, 3DS, DS y PS3. Pide una imagen cada 30 segundos: un relleno grande tarda horas",
-        "titledb": "Icono, banner y capturas de los juegos de Switch. Necesita el catálogo de Switch"
+        "titledb": "Icono, banner y capturas de los juegos de Switch. Usa el catálogo de Switch"
       },
+      "titledbUnmet": "Icono, banner y capturas de los juegos de Switch. No encuentra nada hasta que actives el catálogo de Switch y su opción «Iconos de Switch»",
       "notBuilt": "No disponible en esta versión",
       "up": "Subir {name}",
       "down": "Bajar {name}"
@@ -1212,7 +1213,7 @@
     "art": "Arte",
     "artOptions": {
       "all": "Todas",
-      "missing-any": "Le falta algún arte",
+      "missing-any": "Le falta portada, captura o título",
       "missing-cover": "Sin portada",
       "missing-screenshot": "Sin captura",
       "missing-title": "Sin pantalla de título",
@@ -1227,7 +1228,7 @@
       "missing-box-3d": "Sin caja 3D",
       "missing-physical": "Sin cartucho ni disco",
       "missing-bezel": "Sin marco",
-      "complete": "Con todo el arte"
+      "complete": "Con portada, captura y título"
     },
     "systems": "Sistema",
     "exts": "Extensión",
@@ -2229,6 +2230,7 @@
         "fill": "Actívalo para usarlo al rellenar portadas.",
         "organize": "Actívalo para usar sus nombres al organizar.",
         "sheet": "Actívalo en Fuentes para usarlo en las fichas de juego.",
+        "sheetHere": "Actívalo para usarlo en las fichas de juego.",
         "achievements": "Actívalo para ver los logros en las fichas de juego."
       },
       "missing": {
@@ -2271,7 +2273,7 @@
       "check": "Buscar actualización",
       "remove": "Borrar catálogo",
       "icons": "Iconos de Switch",
-      "iconsHint": "Se descargan solo cuando se ven y solo se muestran en Coverly.",
+      "iconsHint": "Se descargan solo cuando se ven y solo se muestran en Coverly. La fuente «Imágenes de la eShop (Switch)» también necesita esta opción para rellenar arte.",
       "fallback": "Respaldo en línea",
       "fallbackUrl": "Dirección del respaldo",
       "fallbackHint": "Si un juego no está en el catálogo, se envía su title ID a este servicio para preguntar el nombre.",

@@ -91,7 +91,9 @@ describe('FilterPanel art types', () => {
   it('does not on a layout with one image per game', async () => {
     await show(['cover'], ['cover', 'background']);
     expect(screen.queryByRole('radio', { name: /^Sin fondo/ })).toBeNull();
-    expect(screen.getByRole('radio', { name: /^Sin portada/ })).toBeVisible();
+    expect(
+      screen.getByRole('radio', { name: /^Sin portada\s*\d/ }),
+    ).toBeVisible();
     expect(screen.queryByRole('radio', { name: /^Sin captura/ })).toBeNull();
   });
 

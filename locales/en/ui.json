@@ -253,8 +253,9 @@
       "hint": {
         "embedded": "Uses the icon some games carry: first for PS4, PS5, Xbox One and Xbox Series; for PS3, PS Vita, Wii U, 3DS and Xbox 360, when no other source has a cover",
         "gametdb": "Boxes and discs for Wii, GameCube, Wii U, 3DS, DS and PS3. Asks for one image every 30 seconds: a large fill takes hours",
-        "titledb": "Icon, banner and screenshots of Switch games. Needs the Switch catalogue"
+        "titledb": "Icon, banner and screenshots of Switch games. Uses the Switch catalogue"
       },
+      "titledbUnmet": "Icon, banner and screenshots of Switch games. Finds nothing until the Switch catalogue and its “Switch icons” option are on",
       "notBuilt": "Not available in this build",
       "up": "Move {name} up",
       "down": "Move {name} down"
@@ -1212,7 +1213,7 @@
     "art": "Art",
     "artOptions": {
       "all": "All",
-      "missing-any": "Missing any art",
+      "missing-any": "Missing cover, screenshot or title",
       "missing-cover": "Missing cover",
       "missing-screenshot": "Missing screenshot",
       "missing-title": "Missing title screen",
@@ -1227,7 +1228,7 @@
       "missing-box-3d": "Missing 3D box",
       "missing-physical": "Missing cartridge or disc",
       "missing-bezel": "Missing bezel",
-      "complete": "Has all art"
+      "complete": "Has cover, screenshot and title"
     },
     "systems": "System",
     "exts": "Extension",
@@ -2229,6 +2230,7 @@
         "fill": "Turn it on to use it when filling covers.",
         "organize": "Turn it on to use its names when organising.",
         "sheet": "Turn it on in Sources to use it in game sheets.",
+        "sheetHere": "Turn it on to use it in game sheets.",
         "achievements": "Turn it on to see achievements in game sheets."
       },
       "missing": {
@@ -2271,7 +2273,7 @@
       "check": "Check for update",
       "remove": "Delete catalogue",
       "icons": "Switch icons",
-      "iconsHint": "Fetched only when shown, and shown only in Coverly.",
+      "iconsHint": "Fetched only when shown, and shown only in Coverly. The “eShop images (Switch)” source also needs this on to fill art.",
       "fallback": "Online fallback",
       "fallbackUrl": "Fallback address",
       "fallbackHint": "When a game is not in the catalogue, its title ID is sent to this service to ask for the name.",

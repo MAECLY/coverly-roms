@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 
-import { REGIONS, type EntryView } from '@/ipc/types';
+import { LEGACY_MEDIA, REGIONS, type EntryView } from '@/ipc/types';
+import { shownArtTypes } from '@/lib/artGroups';
 import {
   applyFilters,
   applyGameFilters,
@@ -36,6 +37,7 @@ import { useT } from '@/i18n/useT';
 import { collectionName, COLLECTION_GROUP_VIEWS } from '@/lib/collectionName';
 import { isRunning, useJobStore } from './jobStore';
 import { useLibraryStore } from './libraryStore';
+import { useSettingsStore } from './settingsStore';
 import { useViewStore } from './viewStore';
 import { multiLocation, viewOffline } from '@/lib/locations';
 
@@ -259,7 +261,18 @@ export function useVisibleEntries(): VisibleEntries {
 
   // Art groups stay as they were when a fill started, so applied art does
   // not move games under the cursor; they are recomputed when it ends.
-  const artMedia = view?.profile.media;
+  // The types that count are the ones «Huecos de arte» counts: on in
+  // Ajustes › Arte and stored by this layout.
+  const artOn = useSettingsStore((s) => s.settings?.art.media);
+  const profile = view?.profile;
+  const artMedia = useMemo(
+    () =>
+      profile &&
+      shownArtTypes({ profile }, artOn ?? LEGACY_MEDIA).filter((m) =>
+        profile.media.includes(m),
+      ),
+    [profile, artOn],
+  );
   const freeze = running && groupBy === 'art';
   const [frozen, setFrozen] = useState<FrozenArt | null>(null);
   if (freeze && !frozen) {
