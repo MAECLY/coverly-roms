@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -293,6 +300,80 @@ describe('IntegrationCard', () => {
     expect(within(line).getByText('20.000').closest('.mono')).not.toBeNull();
     expect(within(line).getByText('1234').closest('.mono')).not.toBeNull();
     expect(within(line).getByText('1').closest('.mono')).not.toBeNull();
+  });
+
+  it('the quota line counts the lookups with no result, only when told', async () => {
+    const quota = {
+      requests_today: 1234,
+      max_requests_per_day: 20_000,
+      max_threads: 1,
+    };
+    const { first } = await setup('screenscraper', {
+      backend: { integrations: 'dev' },
+      over: {
+        quota: { ...quota, errors_today: 37, max_errors_per_day: 2000 },
+      },
+    });
+    expect(first).not.toHaveLength(0);
+    await openCard('screenscraper');
+    expect(
+      screen.getByTestId('integration-screenscraper-quota'),
+    ).toHaveTextContent('Sin resultado: 37 de 2000');
+    cleanup();
+    await setup('screenscraper', {
+      backend: { integrations: 'dev' },
+      over: { quota },
+    });
+    expect(
+      screen.getByTestId('integration-screenscraper-quota'),
+    ).not.toHaveTextContent('Sin resultado');
+  });
+
+  it('GameTDB: says its size and pace, and one switch turns on images and facts', async () => {
+    await setup('gametdb');
+    await openCard('gametdb');
+    expect(body('gametdb')).toHaveTextContent(
+      /hasta 60 MB.*30 días.*30 segundos/,
+    );
+    const sources = () => useSettingsStore.getState().settings!.sources;
+    const on = () => [
+      sources().order.find((e) => e.id === 'gametdb')!.enabled,
+      sources().metadata.gametdb,
+    ];
+    expect(on()).toEqual([false, false]);
+    const toggle = within(body('gametdb')).getByRole('switch', {
+      name: 'Activado',
+    });
+    await userEvent.click(toggle);
+    await waitFor(() => expect(on()).toEqual([true, true]));
+    await userEvent.click(toggle);
+    await waitFor(() => expect(on()).toEqual([false, false]));
+  });
+
+  it.each(['wikidata', 'x360db'] as const)(
+    '%s: its switch turns on its facts and nothing else',
+    async (id) => {
+      await setup(id);
+      await openCard(id);
+      expect(header(new RegExp(id, 'i'))).toHaveTextContent('Desactivado');
+      const before = useSettingsStore.getState().settings!.sources;
+      expect(before.metadata[id]).toBe(false);
+      await userEvent.click(
+        within(body(id)).getByRole('switch', { name: 'Activado' }),
+      );
+      await waitFor(() =>
+        expect(useSettingsStore.getState().settings!.sources).toEqual({
+          ...before,
+          metadata: { ...before.metadata, [id]: true },
+        }),
+      );
+    },
+  );
+
+  it('a public service that is on says so, never «Guardada»', async () => {
+    await setup('wikidata', { over: { state: 'saved', enabled: true } });
+    expect(header(/Wikidata/)).toHaveTextContent('Activado');
+    expect(header(/Wikidata/)).not.toHaveTextContent('Guardada');
   });
 
   it('quota in English uses its own grouping', async () => {

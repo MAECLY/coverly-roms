@@ -136,6 +136,19 @@ describe('integrations tab', () => {
     expect(legacy).not.toHaveBeenCalled();
   });
 
+  it('says why each planned service is not here', async () => {
+    await open();
+    const list = document.getElementById('integrations-planned')!;
+    const items = within(list).getAllByRole('listitem');
+    const text = (name: string) =>
+      items.find((i) => i.textContent.includes(name));
+    expect(text('Microsoft Store')).toHaveTextContent(
+      'Its terms do not allow copying its catalogue',
+    );
+    expect(text('TheGamesDB')).toHaveTextContent('Under review');
+    expect(text('RAWG')).toHaveTextContent('Under review');
+  });
+
   it('lists the planned services with what they will need, and only «See the plan»', async () => {
     await open();
     const list = document.getElementById('integrations-planned')!;

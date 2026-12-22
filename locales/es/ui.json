@@ -218,7 +218,9 @@
       "noLimit": "Sin límite",
       "maxWidth": "{profile}: ancho máximo",
       "maxHeight": "{profile}: alto máximo",
-      "mediaHint": "Solo se escriben en los diseños que tienen carpeta para ese tipo; en los demás, Coverly guarda tu elección y la muestra en la ficha."
+      "mediaHint": "Solo se escriben en los diseños que tienen carpeta para ese tipo; en los demás, Coverly guarda tu elección y la muestra en la ficha.",
+      "boxGroup": "Caja, soporte y arcade",
+      "boxGroupCount": "({n} de {total})"
     },
     "matching": {
       "strategy": "Cómo se elige el arte",
@@ -437,14 +439,15 @@
     },
     "sheetSources": {
       "title": "Fichas de juego",
-      "local": "GameTDB y libretro: datos que Coverly ya tiene en tu equipo.",
+      "local": "Siempre activos: las listas de libretro y las de GameTDB que libretro publica.",
       "screenscraperLabel": "Sinopsis, fechas y clasificaciones",
       "screenscraper": "De ScreenScraper, con tu cuenta.",
       "igdb": "IGDB",
       "igdbNote": "Gratis para uso no comercial con tu cuenta de Twitch. Los datos de IGDB se muestran pero no se guardan.",
       "igdbNeedsKeys": "Necesita el Client ID y el Client Secret.",
       "igdbKeys": "Client ID y Client Secret en Integraciones",
-      "igdbCredit": "Acerca de IGDB"
+      "igdbCredit": "Acerca de IGDB",
+      "more": "Más datos por el ID de cada juego, si los activas en Integraciones:"
     }
   },
   "about": {
@@ -1616,7 +1619,8 @@
     "errors": {
       "slotsOrder": "O todas las plantillas usan {rel_dir} o ninguna.",
       "slotsRequired": "Activa al menos un hueco."
-    }
+    },
+    "bezelRatio": "Forma del marco"
   },
   "organize": {
     "action": {
@@ -2187,7 +2191,8 @@
       "downloading": "Descargando",
       "ready": "Listo",
       "on-launch": "Al abrir",
-      "manual": "Manual"
+      "manual": "Manual",
+      "on": "Activado"
     },
     "stateLine": {
       "off": {
@@ -2308,7 +2313,7 @@
         "use": "En revisión: no publica sus condiciones de uso"
       },
       "rawg": {
-        "use": "Fondos y fichas, solo para ver"
+        "use": "En revisión: fondos y fichas, solo para ver"
       },
       "microsoft-store": {
         "use": "Sus condiciones no permiten copiar su catálogo"
@@ -2322,11 +2327,11 @@
       "wikidata": {
         "use": "Encuentra cada juego en los demás servicios por el ID que trae el propio juego.",
         "unlocks": "Fondos y logos exactos en SteamGridDB para juegos de Switch, PS3, PS4, PS5 y PS Vita, y título, editora y fecha en la ficha.",
-        "privacy": "Se envían los ID de los juegos (title ID de Switch e ID de PlayStation Store), hasta 20 por petición. Nunca nombres de archivo, rutas ni hashes.",
+        "privacy": "Se envían los ID de los juegos (title ID de Switch e ID de PlayStation Store), en grupos. Nunca nombres de archivo, rutas ni hashes.",
         "keywords": "wikidata, puente, id, ids, playstation store, title id, cc0"
       },
       "x360db": {
-        "use": "Nombre, desarrolladora, editora, fecha y géneros de los juegos de Xbox 360.",
+        "use": "Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360.",
         "unlocks": "Datos de ficha de juegos de Xbox 360 por su title ID. Solo texto: sus imágenes no se usan.",
         "privacy": "Se descarga un archivo público por juego desde GitHub, que ve el title ID de ese juego. Nunca nombres de archivo, rutas ni hashes.",
         "keywords": "x360db, xbox 360, title id, ficha"
@@ -2339,7 +2344,8 @@
       "keyLabel": "Clave web",
       "saveAndTest": "Guardar y probar",
       "testKey": "Probar clave"
-    }
+    },
+    "errorsToday": "Sin resultado: {used} de {max}"
   },
   "content": {
     "filters": {

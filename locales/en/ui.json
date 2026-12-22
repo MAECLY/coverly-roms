@@ -218,7 +218,9 @@
       "noLimit": "No limit",
       "maxWidth": "{profile}: maximum width",
       "maxHeight": "{profile}: maximum height",
-      "mediaHint": "Only written to layouts with a folder for that type; for the others, Coverly keeps your choice and shows it in the game panel."
+      "mediaHint": "Only written to layouts with a folder for that type; for the others, Coverly keeps your choice and shows it in the game panel.",
+      "boxGroup": "Box, media and arcade",
+      "boxGroupCount": "({n} of {total})"
     },
     "matching": {
       "strategy": "How the art is picked",
@@ -437,14 +439,15 @@
     },
     "sheetSources": {
       "title": "Game sheets",
-      "local": "GameTDB and libretro: data Coverly already has on your computer.",
+      "local": "Always on: libretro's lists and the GameTDB ones libretro publishes.",
       "screenscraperLabel": "Synopses, dates and ratings",
       "screenscraper": "From ScreenScraper, with your account.",
       "igdb": "IGDB",
       "igdbNote": "Free for non-commercial use with your Twitch account. IGDB data is shown but not saved.",
       "igdbNeedsKeys": "Needs the Client ID and the Client Secret.",
       "igdbKeys": "Client ID and Client Secret in Integrations",
-      "igdbCredit": "About IGDB"
+      "igdbCredit": "About IGDB",
+      "more": "More facts by the ID of each game, if you turn them on in Integrations:"
     }
   },
   "about": {
@@ -1616,7 +1619,8 @@
     "errors": {
       "slotsOrder": "Either every slot template uses {rel_dir} or none does.",
       "slotsRequired": "Turn on at least one slot."
-    }
+    },
+    "bezelRatio": "Bezel shape"
   },
   "organize": {
     "action": {
@@ -2187,7 +2191,8 @@
       "downloading": "Downloading",
       "ready": "Ready",
       "on-launch": "On launch",
-      "manual": "Manual"
+      "manual": "Manual",
+      "on": "On"
     },
     "stateLine": {
       "off": {
@@ -2308,7 +2313,7 @@
         "use": "Under review: it publishes no terms of use"
       },
       "rawg": {
-        "use": "Backgrounds and details, view only"
+        "use": "Under review: backgrounds and details, view only"
       },
       "microsoft-store": {
         "use": "Its terms do not allow copying its catalogue"
@@ -2322,11 +2327,11 @@
       "wikidata": {
         "use": "Finds each game in the other services by the ID the game itself carries.",
         "unlocks": "Exact heroes and logos on SteamGridDB for Switch, PS3, PS4, PS5 and PS Vita games, and title, publisher and date on the game sheet.",
-        "privacy": "The games' IDs are sent (Switch title ID and PlayStation Store ID), up to 20 per request. Never file names, paths or hashes.",
+        "privacy": "Game IDs are sent (Switch title IDs and PlayStation Store IDs), in groups. Never file names, paths or hashes.",
         "keywords": "wikidata, bridge, id, ids, playstation store, title id, cc0"
       },
       "x360db": {
-        "use": "Name, developer, publisher, date and genres of Xbox 360 games.",
+        "use": "Name, developer, publisher and genres of Xbox 360 games.",
         "unlocks": "Game sheet facts for Xbox 360 games by title ID. Text only: its images are not used.",
         "privacy": "One public file per game is downloaded from GitHub, which sees that game's title ID. Never file names, paths or hashes.",
         "keywords": "x360db, xbox 360, title id, sheet"
@@ -2339,7 +2344,8 @@
       "keyLabel": "Web key",
       "saveAndTest": "Save and test",
       "testKey": "Test key"
-    }
+    },
+    "errorsToday": "No match: {used} of {max}"
   },
   "content": {
     "filters": {

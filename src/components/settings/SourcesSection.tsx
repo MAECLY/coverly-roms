@@ -11,6 +11,7 @@ import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import type { CredentialStatus, SourceId, SourceInfo } from '@/ipc/types';
 import { integrationForSource } from '@/lib/integrations';
+import { sourcePatch } from '@/lib/serviceSwitch';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 import { errorText, hintText, useFieldError } from './Field';
@@ -30,7 +31,8 @@ const HINTED: readonly SourceId[] = ['embedded', 'gametdb', 'titledb'];
 
 export function SourcesSection() {
   const t = useT();
-  const order = useSettingsStore((s) => s.settings!.sources.order);
+  const sources = useSettingsStore((s) => s.settings!.sources);
+  const { order } = sources;
   const update = useSettingsStore((s) => s.update);
   const orderError = useFieldError('sources.order');
   const [status, setStatus] = useState<CredentialStatus | null>(null);
@@ -108,11 +110,7 @@ export function SourcesSection() {
                     disabled={!usable}
                     aria-describedby={hint ? `${sid}-hint` : undefined}
                     onCheckedChange={(on) =>
-                      save(
-                        order.map((x) =>
-                          x.id === e.id ? { ...x, enabled: on } : x,
-                        ),
-                      )
+                      void update(sourcePatch(sources, e.id, on))
                     }
                   />
                   <Label

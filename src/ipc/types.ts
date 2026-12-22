@@ -46,6 +46,16 @@ export const MEDIA: readonly Media[] = [
   'physical',
   'bezel',
 ];
+/** The six of the box, the media and the arcade cabinet (sources tanda 2
+ * §4.6): grouped apart wherever every type is listed. */
+export const BOX_MEDIA: readonly Media[] = [
+  'box-back',
+  'box-spine',
+  'box-3d',
+  'physical',
+  'marquee',
+  'bezel',
+];
 /** The three slots the views know (Galería, Estanterías, filters, Huecos
  * de arte): those views look exactly as before the art slots (D27). */
 export type LegacyMedia = 'cover' | 'screenshot' | 'title';

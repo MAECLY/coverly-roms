@@ -24,15 +24,18 @@ import type {
   IntegrationView,
   KeyCheck,
   KeychainKind,
+  Settings,
 } from '@/ipc/types';
 import { formatRelative } from '@/lib/format';
 import {
   integrationDomId,
   integrationName,
+  publicCardState,
   type CardState,
   type Integration,
   type IntegrationKind,
 } from '@/lib/integrations';
+import { sheetSwitch, sourcePatch } from '@/lib/serviceSwitch';
 import { cn, focusRing } from '@/lib/utils';
 import { useNavStore } from '@/stores/navStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -129,7 +132,7 @@ export function IntegrationCard({
   const setFold = useNavStore((s) => s.setFold);
   const openSettings = useNavStore((s) => s.openSettings);
   const name = integrationName(entry, t);
-  const state = card ?? { state: view.state };
+  const state = card ?? publicCardState(entry, view.state);
   const Icon = ICON[entry.kind];
 
   // A problem is never hidden (D26), unless the user folded it away.
@@ -287,6 +290,7 @@ export function IntegrationCard({
     locale,
   });
 
+  const sheetKey = sheetSwitch(id, entry.source);
   const toggle = entry.source ? (
     <SourceToggle
       entry={entry}
@@ -299,6 +303,8 @@ export function IntegrationCard({
         openSettings('sources', { focus: `source-${entry.source}` })
       }
     />
+  ) : sheetKey ? (
+    <SheetToggle entry={entry} domId={domId} setting={sheetKey} />
   ) : null;
 
   const quota = view.quota;
@@ -542,6 +548,19 @@ export function IntegrationCard({
                   ['used', 'max'],
                 )}
               </span>
+              {quota.errors_today !== undefined &&
+                quota.max_errors_per_day !== undefined && (
+                  <span>
+                    {tr(
+                      'integrations.errorsToday',
+                      {
+                        used: number.format(quota.errors_today),
+                        max: number.format(quota.max_errors_per_day),
+                      },
+                      ['used', 'max'],
+                    )}
+                  </span>
+                )}
               <span>
                 {tr(
                   'integrations.threads',
@@ -634,7 +653,8 @@ function SourceToggle({
 }) {
   const t = useT();
   const tr = useRichT();
-  const sources = useSettingsStore((s) => s.settings?.sources.order);
+  const settings = useSettingsStore((s) => s.settings?.sources);
+  const sources = settings?.order;
   const update = useSettingsStore((s) => s.update);
   const orderError = useFieldError('sources.order');
   const id = settingId(entry.setting ?? `integrations.${entry.id}.enabled`);
@@ -657,14 +677,7 @@ function SourceToggle({
           aria-describedby={description}
           aria-invalid={orderError ? true : undefined}
           onCheckedChange={(on) =>
-            sources &&
-            void update({
-              sources: {
-                order: sources.map((x) =>
-                  x.id === entry.source ? { ...x, enabled: on } : x,
-                ),
-              },
-            })
+            settings && void update(sourcePatch(settings, entry.source!, on))
           }
         />
         <Label htmlFor={id} className="font-normal">
@@ -693,6 +706,39 @@ function SourceToggle({
           {orderError}
         </p>
       )}
+    </div>
+  );
+}
+
+/** The «Activado» switch of a service that only gives facts. */
+function SheetToggle({
+  entry,
+  domId,
+  setting,
+}: {
+  entry: Integration;
+  domId: string;
+  setting: keyof Settings['sources']['metadata'];
+}) {
+  const t = useT();
+  const metadata = useSettingsStore((s) => s.settings?.sources.metadata);
+  const update = useSettingsStore((s) => s.update);
+  const id = `${domId}-enabled`;
+  return (
+    <div className="flex items-center gap-2.5">
+      <Switch
+        id={id}
+        name={`integration-${entry.id}-enabled`}
+        checked={metadata?.[setting] === true}
+        disabled={!metadata}
+        onCheckedChange={(on) =>
+          metadata &&
+          void update({ sources: { metadata: { ...metadata, [setting]: on } } })
+        }
+      />
+      <Label htmlFor={id} className="font-normal">
+        {t('integrations.enabled')}
+      </Label>
     </div>
   );
 }

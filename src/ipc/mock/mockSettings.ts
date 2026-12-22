@@ -535,7 +535,11 @@ export function createMockSettings(opts: {
         ? settings.catalogs.switch.enabled
         : e.id === 'igdb'
           ? settings.sources.metadata.igdb
-          : true;
+          : e.id === 'wikidata'
+            ? settings.sources.metadata.wikidata
+            : e.id === 'x360db'
+              ? settings.sources.metadata.x360db
+              : true;
   /** Like Rust's `view_of`, field order and left-out optionals included. */
   const view = (): IntegrationView[] =>
     WORKING.map((e) => {
