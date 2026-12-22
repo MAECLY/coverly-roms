@@ -9,7 +9,7 @@
 //! live only in the keychain.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -34,8 +34,9 @@ pub const MAX_EXPORT_ENTRIES: usize = 200_000;
 /// Largest archive, and most bytes inflated from one (the art store cap
 /// plus room for the database).
 pub const MAX_EXPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024 + 64 * 1024 * 1024;
-/// Largest `manifest.json`.
-pub const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+/// Largest `manifest.json`: room for [`MAX_EXPORT_ENTRIES`] images of
+/// about 180 bytes each and the locations.
+pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 /// Largest inflated/compressed ratio of one entry (a zip bomb is refused).
 pub const MAX_RATIO: u64 = 100;
 
@@ -176,6 +177,9 @@ pub enum ExportError {
     /// The destination is inside a location or an app folder.
     #[error("that folder cannot hold the copy")]
     ForbiddenDir,
+    /// The copy would pass a limit of the import: nothing is written.
+    #[error("the library is too large for one copy: {0}")]
+    TooLarge(String),
     #[error("{0}")]
     Io(String),
     #[error(transparent)]
@@ -191,6 +195,7 @@ impl ExportError {
             ExportError::Format(_) => "import-format",
             ExportError::Expired => "import-expired",
             ExportError::ForbiddenDir => "forbidden-dir",
+            ExportError::TooLarge(_) => "export-too-large",
             ExportError::Io(_) => "io",
             ExportError::Db(LibraryDbError::Newer { .. }) => "library-newer",
             ExportError::Db(LibraryDbError::Busy) => "library-busy",
@@ -359,7 +364,7 @@ impl LibraryDb {
         )));
         self.conn()
             .execute("VACUUM INTO ?1", [snap.0.to_string_lossy().as_ref()])?;
-        let (db_sha1, _) = sha1_of_file(&snap.0)?;
+        let (db_sha1, db_bytes) = sha1_of_file(&snap.0)?;
         let schema: i32 = self
             .conn()
             .pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -406,25 +411,22 @@ impl LibraryDb {
             locations: locs,
         };
         let manifest_json =
-            serde_json::to_vec_pretty(&manifest).map_err(|e| ExportError::Io(e.to_string()))?;
+            serde_json::to_vec(&manifest).map_err(|e| ExportError::Io(e.to_string()))?;
+        check_export_limits(
+            listed.len() + 2,
+            manifest_json.len() as u64,
+            db_bytes,
+            listed.iter().map(|(a, _)| a.bytes).sum(),
+        )?;
         let path = write_atomic_with(dest, forbidden, locations, overwrite, |f| {
-            let mut zip = zip::ZipWriter::new(&mut *f);
-            let deflated = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated)
-                .large_file(true);
-            let stored = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored)
-                .large_file(true);
-            let zerr = |e: zip::result::ZipError| std::io::Error::other(e.to_string());
-            zip.start_file(MANIFEST_NAME, deflated).map_err(zerr)?;
-            zip.write_all(&manifest_json)?;
-            zip.start_file(LIBRARY_FILE, deflated).map_err(zerr)?;
-            std::io::copy(&mut std::fs::File::open(&snap.0)?, &mut zip)?;
-            for (a, src) in &listed {
-                zip.start_file(a.path.as_str(), stored).map_err(zerr)?;
-                std::io::copy(&mut std::fs::File::open(src)?, &mut zip)?;
+            write_archive(f, &manifest_json, &snap.0, &listed, true)?;
+            if !ratios_accepted(f)? {
+                // A database of mostly empty pages packs better than an
+                // import believes: it goes in as it is.
+                f.set_len(0)?;
+                f.seek(SeekFrom::Start(0))?;
+                write_archive(f, &manifest_json, &snap.0, &listed, false)?;
             }
-            zip.finish().map_err(zerr)?;
             Ok(())
         })
         .map_err(|e| match e {
@@ -439,6 +441,82 @@ impl LibraryDb {
             games: counts.games as usize,
         })
     }
+}
+
+/// The limits [`inspect`] applies, checked before an export writes: a copy
+/// that could not be imported is never made.
+fn check_export_limits(
+    entries: usize,
+    manifest: u64,
+    db: u64,
+    art: u64,
+) -> Result<(), ExportError> {
+    let too_large = |what: &str| Err(ExportError::TooLarge(what.into()));
+    if entries > MAX_EXPORT_ENTRIES {
+        return too_large("too many images");
+    }
+    if manifest > MAX_MANIFEST_BYTES {
+        return too_large("the list of images");
+    }
+    // The archive itself: every byte stored, plus its directory (about
+    // 300 bytes an entry).
+    let total = manifest
+        .saturating_add(db)
+        .saturating_add(art)
+        .saturating_add(entries as u64 * 300);
+    if total > MAX_EXPORT_BYTES {
+        return too_large("the database and the images");
+    }
+    Ok(())
+}
+
+/// Writes the zip of an export; `deflate`: compress the manifest and the
+/// database (images are stored as they are).
+fn write_archive(
+    f: &mut std::fs::File,
+    manifest: &[u8],
+    db: &Path,
+    art: &[(ManifestArt, PathBuf)],
+    deflate: bool,
+) -> std::io::Result<()> {
+    let mut zip = zip::ZipWriter::new(f);
+    let stored = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .large_file(true);
+    let packed = if deflate {
+        stored.compression_method(zip::CompressionMethod::Deflated)
+    } else {
+        stored
+    };
+    let zerr = |e: zip::result::ZipError| std::io::Error::other(e.to_string());
+    zip.start_file(MANIFEST_NAME, packed).map_err(zerr)?;
+    zip.write_all(manifest)?;
+    zip.start_file(LIBRARY_FILE, packed).map_err(zerr)?;
+    std::io::copy(&mut std::fs::File::open(db)?, &mut zip)?;
+    for (a, src) in art {
+        zip.start_file(a.path.as_str(), stored).map_err(zerr)?;
+        std::io::copy(&mut std::fs::File::open(src)?, &mut zip)?;
+    }
+    zip.finish().map_err(zerr)?;
+    Ok(())
+}
+
+/// Whether an entry inflates more than an import accepts.
+fn inflates_too_much(size: u64, compressed: u64) -> bool {
+    size > compressed.max(1).saturating_mul(MAX_RATIO)
+}
+
+/// Whether every entry of the archive just written passes [`MAX_RATIO`].
+fn ratios_accepted(f: &mut std::fs::File) -> std::io::Result<bool> {
+    let zerr = |e: zip::result::ZipError| std::io::Error::other(e.to_string());
+    let mut zip = zip::ZipArchive::new(f).map_err(zerr)?;
+    for i in 0..zip.len().min(2) {
+        let e = zip.by_index_raw(i).map_err(zerr)?;
+        if inflates_too_much(e.size(), e.compressed_size()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 // ------------------------------------------------------------------ import
@@ -478,8 +556,11 @@ struct PreviewRecord {
 pub struct ImportPreview {
     pub token: String,
     pub manifest: Manifest,
+    /// What the checked database holds and the images that will be copied:
+    /// counted here, never taken from the manifest.
+    pub counts: ManifestCounts,
     pub locations: Vec<LocationMatch>,
-    /// Images that passed their SHA-1 check.
+    /// Images that passed their SHA-1 check and are ones the store keeps.
     pub art_ok: usize,
     /// Images that did not, and will not be copied.
     pub art_bad: usize,
@@ -601,15 +682,18 @@ fn extract_bounded(
         h.update(&buf[..read]);
         out.write_all(&buf[..read])?;
     }
-    out.sync_all()?;
     *budget -= n;
     Ok((hex(&h.finalize()), n))
 }
 
 /// Opens a staged database read-only and checks it (T22): schema not
 /// newer, `quick_check`, foreign keys, only known tables and indexes, one
-/// library. Returns its locations.
-fn check_staged_db(path: &Path, schema: i32) -> Result<Vec<ManifestLocation>, ExportError> {
+/// library, no path that leaves its location. Returns what it holds and
+/// its locations.
+fn check_staged_db(
+    path: &Path,
+    schema: i32,
+) -> Result<(ManifestCounts, Vec<ManifestLocation>), ExportError> {
     let conn = rusqlite::Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -661,7 +745,36 @@ fn check_staged_db(path: &Path, schema: i32) -> Result<Vec<ManifestLocation>, Ex
     if libraries != 1 {
         return Err(bad("the database must hold exactly one library"));
     }
-    read_counts(&conn).map(|(_, locations)| locations)
+    // Coverly joins these to a location and reads there.
+    for (sql, root) in [
+        ("SELECT rel_path FROM games", false),
+        ("SELECT rel_path FROM files", false),
+        ("SELECT rel_path FROM roots", true),
+    ] {
+        let mut st = conn.prepare(sql).map_err(fail)?;
+        let mut rows = st.query([]).map_err(fail)?;
+        while let Some(r) = rows.next().map_err(fail)? {
+            let rel: String = r.get(0).map_err(fail)?;
+            if !stays_inside(&rel, root) {
+                return Err(bad("a path leaves its location"));
+            }
+        }
+    }
+    read_counts(&conn)
+}
+
+/// Whether `rel` names something below the folder it is joined to: plain
+/// names only, neither absolute nor with `..`. The folder itself (`root`)
+/// only for a location at the top of its volume.
+fn stays_inside(rel: &str, root: bool) -> bool {
+    use std::path::Component;
+    (root || !rel.is_empty())
+        && !rel.contains('\0')
+        && Path::new(rel).components().all(|c| match c {
+            Component::Normal(_) => true,
+            Component::CurDir => root,
+            _ => false,
+        })
 }
 
 /// Whether `real` holds ≥ 80 % of location `id`'s sampled snapshot files
@@ -848,7 +961,7 @@ pub fn inspect(
         if e.is_dir() || e.is_symlink() {
             return Err(bad(format!("{name} is not a plain file")));
         }
-        if e.size() > e.compressed_size().max(1).saturating_mul(MAX_RATIO) {
+        if inflates_too_much(e.size(), e.compressed_size()) {
             return Err(bad(format!("{name} inflates too much")));
         }
         declared = declared.saturating_add(e.size());
@@ -920,6 +1033,12 @@ pub fn inspect(
         let mut e = zip.by_index(db_at)?;
         let size = e.size();
         let (sha1, _) = extract_bounded(&mut e, size, &staged, &mut budget)?;
+        // Only the database: thousands of images synced one by one take
+        // minutes, and an image lost to a crash is chosen again.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&staged)?
+            .sync_all()?;
         if sha1 != manifest.db_sha1 {
             return Err(bad("the database is not the one the manifest names"));
         }
@@ -931,26 +1050,34 @@ pub fn inspect(
         std::fs::create_dir_all(dest.parent().unwrap_or(&staging.path))?;
         let mut e = zip.by_index(*i)?;
         let size = e.size();
+        if size > art_store::MAX_IMAGE_BYTES as u64 {
+            // The store never keeps one this large.
+            art_bad += 1;
+            continue;
+        }
         let (sha1, n) = extract_bounded(&mut e, size, &dest, &mut budget)?;
         let file_sha = name
             .rsplit('/')
             .next()
             .and_then(|f| f.split_once('.'))
             .map(|(s, _)| s);
-        if sha1 == want.sha1 && Some(sha1.as_str()) == file_sha && n == want.bytes {
+        let image = std::fs::read(&dest).is_ok_and(|b| art_store::is_image(&b));
+        if sha1 == want.sha1 && Some(sha1.as_str()) == file_sha && n == want.bytes && image {
             art_ok += 1;
         } else {
             let _ = std::fs::remove_file(&dest);
             art_bad += 1;
         }
     }
-    let locations = check_staged_db(&staged, manifest.schema)?;
+    let (mut counts, locations) = check_staged_db(&staged, manifest.schema)?;
+    counts.art = art_ok as u64;
     let locations = match_locations(&staged, &locations, resolver)?;
     let mut staging = staging;
     staging.keep = true;
     Ok(ImportPreview {
         token,
         manifest,
+        counts,
         locations,
         art_ok,
         art_bad,
@@ -995,13 +1122,23 @@ pub fn apply_import(
         return Err(bad("the staged database changed"));
     }
     let aside = set_aside(library_dir, now)?;
-    std::fs::rename(&staged, LibraryDb::path_in(library_dir))?;
+    // The library as it was, when the copy cannot take its place.
+    let put_back = || {
+        let _ = match &aside {
+            Some(aside) => undo_import(library_dir, aside, now),
+            None => set_aside(library_dir, now)
+                .map(|_| ())
+                .map_err(ExportError::from),
+        };
+    };
+    if let Err(e) = std::fs::rename(&staged, LibraryDb::path_in(library_dir)) {
+        put_back();
+        return Err(e.into());
+    }
     let mut db = match LibraryDb::open(library_dir) {
         Ok(db) => db,
         Err(e) => {
-            if let Some(aside) = &aside {
-                let _ = undo_import(library_dir, aside, now);
-            }
+            put_back();
             return Err(e.into());
         }
     };
@@ -1019,7 +1156,10 @@ pub fn apply_import(
         }
     }
     drop(db);
+    // The library is in place from here on: an image that cannot be copied
+    // is counted, never an error that would hide the import and its undo.
     let (mut art_copied, mut art_skipped) = (0, 0);
+    let mut used = art_store::store_used(library_dir);
     for a in &preview.manifest.art {
         let src = a
             .path
@@ -1035,10 +1175,13 @@ pub fn apply_import(
             continue;
         }
         if !dest.is_file() {
-            if let Some(parent) = dest.parent() {
-                std::fs::create_dir_all(parent)?;
+            if used.saturating_add(a.bytes) > art_store::MAX_ART_STORE
+                || put_image(&src, &dest).is_err()
+            {
+                art_skipped += 1;
+                continue;
             }
-            std::fs::rename(&src, &dest).or_else(|_| std::fs::copy(&src, &dest).map(|_| ()))?;
+            used += a.bytes;
         }
         art_copied += 1;
     }
@@ -1048,6 +1191,20 @@ pub fn apply_import(
         offline,
         art_copied,
         art_skipped,
+    })
+}
+
+/// Moves (or copies) a staged image to its place in the store; a failed
+/// copy leaves nothing behind.
+fn put_image(src: &Path, dest: &Path) -> std::io::Result<()> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if std::fs::rename(src, dest).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(src, dest).map(|_| ()).inspect_err(|_| {
+        let _ = std::fs::remove_file(dest);
     })
 }
 

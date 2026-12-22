@@ -486,6 +486,8 @@ pub fn write_atomic_with(
     }
     let result = (|| {
         let mut f = std::fs::OpenOptions::new()
+            // `write` may read back what it wrote (an archive's check).
+            .read(true)
             .write(true)
             .create_new(true)
             .open(&tmp)?;

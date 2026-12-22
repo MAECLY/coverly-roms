@@ -951,3 +951,142 @@ fn expired_staging_folders_are_removed() {
     assert_eq!(remove_expired_staging(&target, t0 + 601), 1);
     assert_eq!(staging_dirs(&target), ["import-notes"]);
 }
+
+// ---- found in review ----
+
+/// Every image an export writes can be imported again: many of them.
+#[test]
+fn seven_thousand_images_round_trip() {
+    const N: usize = 7_001;
+    let f = fx();
+    let base = png(9);
+    let tx = f.db.conn().unchecked_transaction().unwrap();
+    for i in 0..N {
+        // A PNG with a different tail each: still an image, its own SHA-1.
+        let mut bytes = base.clone();
+        bytes.extend_from_slice(&(i as u32).to_le_bytes());
+        let sha1 = sha1_hex(&bytes);
+        let p = art_store::path_of(&f.lib, &sha1, "png").unwrap();
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, &bytes).unwrap();
+        tx.execute(
+            "INSERT INTO art_assets (game_id, slot, store_sha1, ext, source, chosen, added_at)
+             VALUES (?1, 'cover', ?2, 'png', 'upload', 0, 1)",
+            rusqlite::params![f.games[1], sha1],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    let preview = import_into(&f, &file, &target);
+    assert_eq!((preview.art_ok, preview.art_bad), (N + 1, 0));
+    let report =
+        apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    assert_eq!((report.art_copied, report.art_skipped), (N + 1, 0));
+}
+
+/// A database that packs better than an import accepts goes in unpacked.
+#[test]
+fn a_database_that_compresses_too_well_still_imports() {
+    let f = fx();
+    f.db.conn()
+        .execute(
+            "INSERT INTO meta (key, value) VALUES ('filler', ?1)",
+            ["a".repeat(20 * 1024 * 1024)],
+        )
+        .unwrap();
+    let file = export(&f, true);
+    let preview = import_into(&f, &file, &f.base.join("New"));
+    assert_eq!(preview.counts.games, 2);
+}
+
+#[test]
+fn paths_that_leave_the_location_are_refused() {
+    let f = fx();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    for (i, sql) in [
+        "UPDATE games SET rel_path = '../secret.txt' WHERE rel_path = 'SFC/Alpha.sfc'",
+        "UPDATE files SET rel_path = 'SFC/../../secret.txt' WHERE rel_path = 'SFC/Alpha.sfc'",
+        "UPDATE files SET rel_path = '/dev/zero' WHERE rel_path = 'SFC/Alpha.sfc'",
+        "UPDATE games SET rel_path = '' WHERE rel_path = 'SFC/Alpha.sfc'",
+        "UPDATE roots SET rel_path = '../..'",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let out = f.base.join(format!("crafted{i}.coverly-library"));
+        rezip(&file, &out, false, |e| edit_db(e, sql));
+        let err = inspect(&out, &target, &f.fake, now()).unwrap_err();
+        assert_eq!(err.code(), "import-format", "{sql}");
+        assert!(staging_dirs(&target).is_empty());
+    }
+}
+
+/// The preview counts what the database holds, whatever the manifest says.
+#[test]
+fn preview_counts_come_from_the_database() {
+    let f = fx();
+    let file = export(&f, true);
+    let out = f.base.join("lies.coverly-library");
+    rezip(&file, &out, false, |e| {
+        edit_manifest(e, |m| {
+            m["counts"]["games"] = 0.into();
+            m["counts"]["art"] = 99.into();
+        })
+    });
+    let p = import_into(&f, &out, &f.base.join("New"));
+    assert_eq!(
+        (p.counts.games, p.counts.tags, p.counts.collections),
+        (2, 1, 1)
+    );
+    assert_eq!(p.counts.art, 1);
+}
+
+/// Bytes that are no image never enter the store, whatever their name.
+#[test]
+fn art_that_is_not_an_image_is_not_copied() {
+    let f = fx();
+    let file = export(&f, true);
+    let out = f.base.join("noise.coverly-library");
+    let noise: Vec<u8> = (0..4096u32).map(|i| (i * 31 % 251) as u8).collect();
+    let sha1 = sha1_hex(&noise);
+    let name = format!("art/{}/{sha1}.png", &sha1[..2]);
+    rezip(&file, &out, false, |e| {
+        e.push((name.clone(), noise.clone()));
+        edit_manifest(e, |m| {
+            m["art"].as_array_mut().unwrap().push(serde_json::json!({
+                "path": name, "sha1": sha1, "bytes": noise.len()
+            }));
+        })
+    });
+    let target = f.base.join("New");
+    let p = import_into(&f, &out, &target);
+    assert_eq!((p.art_ok, p.art_bad), (1, 1));
+    let r = apply_import(&target, &p, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    assert_eq!((r.art_copied, r.art_skipped), (1, 1));
+    assert!(!art_store::path_of(&target, &sha1, "png").unwrap().exists());
+}
+
+/// The library is in place before its images: a store that cannot be
+/// written is counted, and the import (with its undo) is still reported.
+#[cfg(unix)]
+#[test]
+fn a_store_that_cannot_be_written_does_not_hide_the_import() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fx();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    drop(LibraryDb::open(&target).unwrap());
+    let store = target.join(art_store::ART_DIR);
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let p = import_into(&f, &file, &target);
+    let r = apply_import(&target, &p, &f.fake, &ForbiddenDirs::default(), now());
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let r = r.unwrap();
+    assert_eq!((r.art_copied, r.art_skipped), (0, 1));
+    assert!(r.aside.is_some());
+    assert!(!library_is_empty(&target).unwrap());
+}
