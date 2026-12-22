@@ -59,12 +59,12 @@ No source here needs an answer before the others can ship.
 
 ## Microsoft Store catalogue
 
-- https://www.microsoft.com/en-us/legal/terms-of-use: «You may not modify, copy, distribute, transmit, display … any information … obtained from the Services»; «No logo, graphic, sound or image from any Microsoft website may be copied …»; content may not be obtained by means not intentionally made available.
+- https://www.microsoft.com/en-us/legal/terms-of-use: «You may not modify, copy, distribute, transmit, display … any information … obtained from the Services»; «No logo, graphic, sound or image from any Microsoft website may be copied or retransmitted unless expressly permitted by Microsoft»; content may not be obtained by means not intentionally made available.
 - **Not built**, not even off by default with a notice. The Store id from Wikidata (CC0) is still kept.
 
 ## Steam `library_hero`
 
-- https://store.steampowered.com/subscriber_agreement/ §2.G: no copying of content and services without Valve's prior written consent. The Web API terms do not cover the images on the CDN.
+- https://store.steampowered.com/subscriber_agreement/ §2.G: without Valve's consent one may not «copy, photocopy, reproduce, publish, distribute …» the content and services. The Web API terms do not cover the images on the CDN.
 - **Not built.** The Steam app id from Wikidata finds the game in SteamGridDB instead, whose heroes are what its community made for that purpose.
 
 ## TheGamesDB
@@ -88,7 +88,7 @@ No source here needs an answer before the others can ship.
 
 ## No-Intro, Redump, TOSEC
 
-- No-Intro data usage licence (2026-09-11): the data may be used for any lawful purpose, attribution not required. This closes the pending check in `TODO.md`.
+- No-Intro data usage licence (2026-09-11): the data «may be freely used, copied, reproduced, modified … by anyone for any lawful purpose», with no attribution required. This closes the pending check in `TODO.md`.
 - Redump: redump.org did not answer; redump.info disallows `/datfile/`, `/downloads/` and `/api/` to robots. Coverly keeps reading the DATs that libretro-database publishes. **Disc keys are never downloaded, read or linked.**
 - TOSEC: «All Rights Reserved» on its site. Only what libretro-database publishes is used.
 
