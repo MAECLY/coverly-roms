@@ -4,6 +4,7 @@
 //! document type that declares anything and no entity but the predefined
 //! ones. The entry's name never becomes a path.
 
+use std::cell::Cell;
 use std::io::{self, BufReader, Read, Seek};
 
 use quick_xml::events::{BytesStart, Event};
@@ -41,7 +42,7 @@ pub struct GametdbLimits {
     pub max_unpacked: u64,
     pub max_ratio: u64,
     pub max_depth: usize,
-    /// Longest run of bytes between two tags, tag included.
+    /// Longest text, tag, comment or CDATA section.
     pub max_text: usize,
     pub max_games: usize,
 }
@@ -74,6 +75,9 @@ pub enum GametdbError {
     Xml(String),
     #[error("GameTDB does not list this system")]
     NoList,
+    /// The person stopped the job that wanted the list.
+    #[error("stopped")]
+    Stopped,
     #[error(transparent)]
     Net(#[from] crate::net::NetError),
     #[error("GameTDB's local list: {0}")]
@@ -119,31 +123,37 @@ pub fn reduce_zip(
     let cap = limits
         .max_unpacked
         .min(packed.saturating_mul(limits.max_ratio).max(1 << 20));
+    let run = Cell::new(0);
     let mut guard = Guard {
         inner: entry,
         left: cap,
-        run: 0,
-        max_run: limits.max_text,
+        run: &run,
+        max_run: limits.max_text + READ_AHEAD,
         broke: None,
     };
-    let read = reduce_xml(BufReader::new(&mut guard), limits, sink);
+    let reader = BufReader::with_capacity(READ_AHEAD, &mut guard);
+    let read = reduce_xml(reader, &run, limits, sink);
     match guard.broke {
         Some(what) => Err(GametdbError::TooLarge(what)),
         None => read,
     }
 }
 
-/// Caps the unpacked bytes and the distance between two `<`, so the XML
-/// reader never gathers an endless text, comment or attribute.
-struct Guard<R> {
+/// Bytes read from the ZIP ahead of what the XML reader has used.
+const READ_AHEAD: usize = 8 * 1024;
+
+/// Caps the unpacked bytes and those read since the XML reader last gave
+/// an event ([`reduce_xml`] sets `run` back), so one text, comment, CDATA
+/// section or tag never gathers more, whatever characters it is made of.
+struct Guard<'a, R> {
     inner: R,
     left: u64,
-    run: usize,
+    run: &'a Cell<usize>,
     max_run: usize,
     broke: Option<&'static str>,
 }
 
-impl<R: Read> Read for Guard<R> {
+impl<R: Read> Read for Guard<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
         let mut stop = |what| {
@@ -154,11 +164,9 @@ impl<R: Read> Read for Guard<R> {
             return stop("unpacked size");
         }
         self.left -= n as u64;
-        for &b in buf.iter().take(n) {
-            self.run = if b == b'<' { 0 } else { self.run + 1 };
-            if self.run > self.max_run {
-                return stop("one text");
-            }
+        self.run.set(self.run.get() + n);
+        if self.run.get() > self.max_run {
+            return stop("one text");
         }
         Ok(n)
     }
@@ -193,6 +201,7 @@ fn attr(e: &BytesStart<'_>, key: &str) -> Result<Option<String>, GametdbError> {
 
 fn reduce_xml(
     reader: impl io::BufRead,
+    run: &Cell<usize>,
     limits: &GametdbLimits,
     sink: &mut dyn FnMut(GametdbGame) -> Result<(), GametdbError>,
 ) -> Result<usize, GametdbError> {
@@ -206,7 +215,9 @@ fn reduce_xml(
     let (mut games, mut rooted) = (0usize, false);
     loop {
         buf.clear();
-        match reader.read_event_into(&mut buf).map_err(xml_err)? {
+        let event = reader.read_event_into(&mut buf).map_err(xml_err)?;
+        run.set(0);
+        match event {
             Event::DocType(d) => {
                 // `<!DOCTYPE datafile>` and nothing else: no internal
                 // subset, no external identifier.

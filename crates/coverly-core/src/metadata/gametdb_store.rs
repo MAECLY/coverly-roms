@@ -7,7 +7,7 @@
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -15,7 +15,7 @@ use super::fields::{validate, FieldId, FieldValue};
 use super::gametdb_xml::{reduce_zip, GametdbError, GametdbGame, GametdbLimits};
 use super::source::{FieldRow, SourceId};
 use crate::identify::title_ids::TitleIds;
-use crate::net::{Http, HttpRequest, Limiter, NetConfig, NetError};
+use crate::net::{Http, HttpRequest, Limiter, NetError};
 
 pub const GAMETDB_FILE: &str = "gametdb.sqlite";
 /// Schema version in this file's own `PRAGMA user_version`.
@@ -27,7 +27,7 @@ const RETRY_SECS: i64 = 60 * 60;
 /// GameTDB asks programs to wait this long between two requests.
 pub const REQUEST_INTERVAL: Duration = Duration::from_secs(30);
 /// The longest one list may take to arrive.
-const LIST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+pub const LIST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 const SCHEMA: &str = "
 CREATE TABLE meta (
@@ -77,14 +77,6 @@ pub fn limiter_for(base: &str) -> Arc<Limiter> {
     limiter()
 }
 
-/// Network settings for a list: it is large, so it may take minutes.
-pub fn list_net(net: &NetConfig) -> NetConfig {
-    NetConfig {
-        timeout: net.timeout.max(LIST_TIMEOUT),
-        ..net.clone()
-    }
-}
-
 /// The ids to look `ids` up with, in GameTDB's form, best first: ID6 or
 /// ID4 for Nintendo, `BLUS30443` for PS3.
 pub fn gametdb_ids(system: &str, ids: &TitleIds) -> Vec<String> {
@@ -104,6 +96,15 @@ pub fn gametdb_ids(system: &str, ids: &TitleIds) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether `system`'s images are filed under a longer code than `ids`
+/// hold, so only the list can say which (Wii U product codes, WADs).
+pub fn needs_list(system: &str, ids: &TitleIds) -> bool {
+    matches!(gametdb_db(system), Some("wiitdb" | "wiiutdb"))
+        && gametdb_ids(system, ids)
+            .first()
+            .is_some_and(|i| i.len() == 4)
 }
 
 /// What [`GametdbStore::ensure`] did.
@@ -186,32 +187,69 @@ impl GametdbStore {
         now: i64,
         force: bool,
     ) -> Result<StoreStatus, GametdbError> {
+        self.ensure_unless(http, system, now, force, LIST_TIMEOUT, &|| false)
+    }
+
+    /// [`ensure`](Self::ensure), given up with [`GametdbError::Stopped`]
+    /// soon after `stop` says so, while waiting or downloading. The wait
+    /// for a turn and the download take at most `within` each.
+    pub fn ensure_unless(
+        &self,
+        http: &dyn Http,
+        system: &str,
+        now: i64,
+        force: bool,
+        within: Duration,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<StoreStatus, GametdbError> {
         let db = gametdb_db(system).ok_or(GametdbError::NoList)?;
         let (etag, fetched_at, tried_at, rows) = self.meta(db)?;
         // A clock set back must not keep a list for ever.
-        let within = |at: i64, ttl: i64| (0..ttl).contains(&(now - at));
+        let recent = |at: i64, ttl: i64| (0..ttl).contains(&(now - at));
         if !force {
-            if rows > 0 && within(fetched_at, LIST_TTL_SECS) {
+            if rows > 0 && recent(fetched_at, LIST_TTL_SECS) {
                 return Ok(StoreStatus::Fresh);
             }
-            if within(tried_at, RETRY_SECS) {
+            if recent(tried_at, RETRY_SECS) {
                 return Ok(StoreStatus::Waiting);
             }
         }
-        self.conn().execute(
-            "INSERT INTO meta (db, tried_at) VALUES (?1, ?2)
-             ON CONFLICT(db) DO UPDATE SET tried_at = ?2",
-            params![db, now],
-        )?;
         let limits = GametdbLimits::default();
+        // One attempt: a repeat would skip the queue of this host.
         let req = HttpRequest::get(format!("{}/{db}.zip", self.base))
             .same_host_redirects()
+            .single_attempt()
+            .timeout(within)
             .max_bytes(limits.max_packed)
             .if_none_match(etag.filter(|_| rows > 0));
+        let mut body = Vec::new();
         let resp = {
-            let _turn = self.limiter.acquire();
-            http.get(&req)?
+            let since = Instant::now();
+            let turn = self
+                .limiter
+                .acquire_unless(&|| stop() || since.elapsed() > within);
+            let _turn = turn.ok_or(GametdbError::Stopped)?;
+            self.note_try(db, now)?;
+            http.get_stream(&req, &mut |_, from| {
+                let mut chunk = [0; 16 * 1024];
+                loop {
+                    if stop() {
+                        return Err(NetError::Timeout);
+                    }
+                    match from.read(&mut chunk) {
+                        Ok(0) => return Ok(()),
+                        Ok(n) => body.extend_from_slice(&chunk[..n]),
+                        Err(e) => return Err(NetError::Offline(e.to_string())),
+                    }
+                }
+            })
         };
+        if resp.is_err() && stop() {
+            // The person's stop is not a failure of GameTDB to wait for.
+            self.note_try(db, tried_at)?;
+            return Err(GametdbError::Stopped);
+        }
+        let resp = resp?;
         match resp.status {
             304 => {
                 self.conn().execute(
@@ -221,7 +259,7 @@ impl GametdbStore {
                 Ok(StoreStatus::NotModified)
             }
             200..=299 => self
-                .import(db, Cursor::new(resp.body), &limits, resp.etag, now)
+                .import(db, Cursor::new(body), &limits, resp.etag, now)
                 .map(StoreStatus::Updated),
             status => Err(NetError::Status {
                 status,
@@ -229,6 +267,16 @@ impl GametdbStore {
             }
             .into()),
         }
+    }
+
+    /// Remembers when the list of `db` was last asked for.
+    fn note_try(&self, db: &str, at: i64) -> Result<(), GametdbError> {
+        self.conn().execute(
+            "INSERT INTO meta (db, tried_at) VALUES (?1, ?2)
+             ON CONFLICT(db) DO UPDATE SET tried_at = ?2",
+            params![db, at],
+        )?;
+        Ok(())
     }
 
     /// Replaces the rows of `db` by the list in `zip`, or changes nothing.

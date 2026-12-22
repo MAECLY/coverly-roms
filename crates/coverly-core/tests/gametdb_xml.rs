@@ -168,3 +168,23 @@ fn an_id_that_is_not_letters_and_digits_is_left_out() {
     let ids: Vec<String> = read_xml(x).unwrap().into_iter().map(|g| g.id).collect();
     assert_eq!(ids, ["RTKE01"]);
 }
+
+#[test]
+fn a_long_token_made_of_angle_brackets_is_refused() {
+    let many = "<".repeat(200_000);
+    for inside in [
+        format!("<!--{many}-->"),
+        format!("<developer><![CDATA[{many}]]></developer>"),
+        format!("<rating type=\"{many}\" value=\"E\"/>"),
+    ] {
+        let x = format!("<datafile><game><id>RTKE01</id>{inside}</game></datafile>");
+        assert!(
+            matches!(read_xml(&x), Err(GametdbError::TooLarge("one text"))),
+            "{}…",
+            inside.chars().take(20).collect::<String>()
+        );
+    }
+    // Short ones of the same kinds are read.
+    let x = "<datafile><game><id>RTKE01</id><!-- a < b --><developer><![CDATA[<]]></developer></game></datafile>";
+    assert_eq!(read_xml(x).unwrap().len(), 1);
+}

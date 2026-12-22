@@ -9,8 +9,9 @@ use coverly_core::identify::dat::parse_clrmamepro;
 use coverly_core::identify::title_ids::TitleIds;
 use coverly_core::metadata::gametdb::sheet_dat;
 use coverly_core::metadata::gametdb_store::{
-    GametdbLists, GametdbStore, StoreStatus, GAMETDB_FILE,
+    GametdbLists, GametdbStore, StoreStatus, GAMETDB_FILE, LIST_TIMEOUT,
 };
+use coverly_core::metadata::gametdb_xml::GametdbError;
 use coverly_core::metadata::gather::{gather_offline, gather_online, GameKeys, GatherEnv};
 use coverly_core::metadata::{FieldId, FieldValue, SourceId, SourceNote};
 use coverly_core::net::testing::{MockResponse, MockServer};
@@ -326,4 +327,55 @@ fn a_failed_list_leaves_the_libretro_rows_and_a_note() {
         .unwrap();
     let g = gather_online(&keys(), &env, NOW + 2 * DAY);
     assert_eq!(publisher(&g), one("Someone Else"));
+}
+
+/// A client as the app has it: three repeats after a failure.
+fn eager() -> PoliteHttp<UreqHttp> {
+    let cfg = NetConfig {
+        retries: 3,
+        min_interval: Duration::ZERO,
+        backoff_base: Duration::ZERO,
+        ..NetConfig::default()
+    };
+    PoliteHttp::new(UreqHttp::new(&cfg), &cfg)
+}
+
+#[test]
+fn a_failing_server_is_asked_once_and_not_again_for_an_hour() {
+    let f = Fx::new();
+    f.server.mock("/wiitdb.zip", MockResponse::status(503));
+    let s = f.store();
+    assert!(s.ensure(&eager(), "wii", NOW, false).is_err());
+    assert_eq!(
+        f.server.requests().len(),
+        1,
+        "a repeat would skip the queue"
+    );
+    assert_eq!(
+        s.ensure(&eager(), "wii", NOW + 60, false).unwrap(),
+        StoreStatus::Waiting
+    );
+    assert_eq!(f.server.requests().len(), 1);
+}
+
+#[test]
+fn a_stopped_list_is_asked_for_again_at_once() {
+    let f = Fx::new();
+    f.serve("wiitdb", zip_of("wii.xml"));
+    let s = f.store();
+    let stopped = s.ensure_unless(&f.http, "wii", NOW, false, LIST_TIMEOUT, &|| true);
+    assert!(matches!(stopped, Err(GametdbError::Stopped)));
+    assert!(f.server.requests().is_empty());
+    // Stopped once the answer is on its way: no failure to wait an hour for.
+    let looks = std::cell::Cell::new(0);
+    let later = || {
+        looks.set(looks.get() + 1);
+        looks.get() > 2
+    };
+    let stopped = s.ensure_unless(&f.http, "wii", NOW, false, LIST_TIMEOUT, &later);
+    assert!(matches!(stopped, Err(GametdbError::Stopped)), "{stopped:?}");
+    assert_eq!(
+        s.ensure(&f.http, "wii", NOW, false).unwrap(),
+        StoreStatus::Updated(3)
+    );
 }
