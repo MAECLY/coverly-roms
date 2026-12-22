@@ -26,7 +26,7 @@ pub struct LibraryPins {
 
 /// `path` below `base` as plain parts, compared like the library compares
 /// locations (case-insensitive where the file system is).
-fn below(path: &Path, base: &Path) -> Option<PathBuf> {
+pub(super) fn below(path: &Path, base: &Path) -> Option<PathBuf> {
     if !is_within(path, base) {
         return None;
     }
@@ -34,6 +34,37 @@ fn below(path: &Path, base: &Path) -> Option<PathBuf> {
     rest.components()
         .all(|c| matches!(c, Component::Normal(_)))
         .then_some(rest)
+}
+
+/// The connected locations that overlap a folder.
+pub(super) struct Under {
+    /// The folder, absolute, and with its links resolved.
+    pub root: PathBuf,
+    pub croot: PathBuf,
+    /// Location id and path.
+    pub locations: Vec<(String, PathBuf)>,
+}
+
+/// The locations inside `root`, or that hold it.
+pub(super) fn locations_under(
+    db: &LibraryDb,
+    root: &Path,
+    resolver: &dyn VolumeResolver,
+) -> Option<Under> {
+    let root = std::path::absolute(root).ok()?;
+    let croot = root.canonicalize().unwrap_or_else(|_| root.clone());
+    let locations = db
+        .roots(resolver)
+        .ok()?
+        .into_iter()
+        .filter_map(|loc| Some((loc.id.clone(), loc.path.clone()?)))
+        .filter(|(_, lp)| is_within(lp, &croot) || is_within(&croot, lp))
+        .collect();
+    Some(Under {
+        root,
+        croot,
+        locations,
+    })
 }
 
 impl LibraryPins {
@@ -53,17 +84,14 @@ impl LibraryPins {
         resolver: &dyn VolumeResolver,
     ) -> Option<LibraryPins> {
         let db = LibraryDb::open_existing(library_dir).ok()??;
-        let root = std::path::absolute(root).ok()?;
-        let croot = root.canonicalize().unwrap_or_else(|_| root.clone());
+        let Under {
+            root,
+            croot,
+            locations,
+        } = locations_under(&db, root, resolver)?;
         let mut by_rom: HashMap<String, Vec<KeptArt>> = HashMap::new();
-        for loc in db.roots(resolver).ok()? {
-            let Some(lp) = loc.path.as_deref() else {
-                continue;
-            };
-            if !is_within(lp, &croot) && !is_within(&croot, lp) {
-                continue;
-            }
-            for (game_id, rel) in games_with_kept_art(&db, &loc.id).ok()? {
+        for (loc, lp) in locations {
+            for (game_id, rel) in games_with_kept_art(&db, &loc).ok()? {
                 let Some(inside) = below(&lp.join(&rel), &croot) else {
                     continue;
                 };

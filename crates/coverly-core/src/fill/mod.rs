@@ -19,10 +19,11 @@ use crate::credentials::SourceKeys;
 use crate::gamelist::{merge_into, rel_slash, GameArt};
 use crate::gather::{gather, select_targets, GatherOptions, Scope, TargetFilter};
 use crate::identify::dat::{DatStore, DATABASE_BASE};
-use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
+use crate::identify::overrides::{rom_key, Overrides, OVERRIDES_FILE};
 use crate::identify::{IdMethod, Identifier, IdentifyOptions, MatchMethod};
 use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec, ProcessedImage};
 use crate::jobs::{apply_plan, ApplyOptions, ArtStore, JobReport};
+use crate::library::ext_ids_of::stored_ext_ids;
 use crate::matching::{default_region_order, RegionPref, StrategyKind};
 use crate::net::Http;
 use crate::plan::{build_plan, Plan, PlanAction, PlanItem, PlanOptions};
@@ -500,18 +501,32 @@ impl FillEnv<'_> {
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
         let (sources, skipped) = all.enabled(&settings.sources);
-        // The user's SteamGridDB game (D8) skips the search.
+        // Exact ids skip the title search: the user's SteamGridDB game (D8)
+        // first, then what the library keeps for the game.
+        let stored = settings
+            .library_dir
+            .as_deref()
+            .map(|dir| stored_ext_ids(dir, root, &crate::volumes::OsVolumeResolver))
+            .unwrap_or_default();
         let ext_ids = targets
             .iter()
             .filter_map(|t| {
-                let g = choices.get(&t.rom.path)?.sgdb_game.as_ref()?;
-                Some((
-                    t.rom.path.clone(),
-                    vec![crate::sources::ExtId {
+                let picked = choices.get(&t.rom.path).and_then(|c| c.sgdb_game.as_ref());
+                let mut ids: Vec<crate::sources::ExtId> = picked
+                    .map(|g| crate::sources::ExtId {
                         kind: crate::sources::ExtIdKind::SteamGridDb,
                         value: g.id.to_string(),
-                    }],
-                ))
+                    })
+                    .into_iter()
+                    .collect();
+                if let Some(s) = stored.get(&rom_key(&t.rom.path)) {
+                    for id in s.art_ids() {
+                        if !ids.iter().any(|i| i.kind == id.kind) {
+                            ids.push(id);
+                        }
+                    }
+                }
+                (!ids.is_empty()).then(|| (t.rom.path.clone(), ids))
             })
             .collect();
         let gopts = GatherOptions {
@@ -655,6 +670,7 @@ impl FillEnv<'_> {
             file_name: &q,
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
         };
         let mut found = Vec::new();

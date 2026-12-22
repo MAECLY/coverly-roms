@@ -16,6 +16,7 @@ pub mod check;
 pub mod choices_sync;
 pub mod collections;
 pub mod export;
+pub mod ext_ids_of;
 pub mod import;
 pub mod integrity;
 pub mod moves;

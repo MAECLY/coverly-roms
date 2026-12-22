@@ -16,6 +16,7 @@ use crate::art::{ArtState, SystemArt};
 use crate::cache::{now_unix, Cache};
 use crate::identify::dat::DatError;
 use crate::identify::names::{self, Region};
+use crate::identify::title_ids::TitleIds;
 use crate::identify::{IdMethod, Identifier, Identity};
 use crate::profiles::Media;
 use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
@@ -29,11 +30,10 @@ use crate::systems::{System, SystemDb};
 /// and bumped for M6: votes became `Votes`, `origin` added, consensus counts
 /// other sources.
 /// Gathered candidate lists (4: candidates carry thumbnails, styles and
-/// sizes; art slots spec D24).
+/// sizes; art slots spec D24. 5: asked with the ids of the game's headers).
+pub const CANDIDATES_NS: &str = "candidates-5";
 /// Images listed per source and game in a fill (D22).
 pub const DEFAULT_MAX_ASSETS: usize = 5;
-
-pub const CANDIDATES_NS: &str = "candidates-4";
 const NS: &str = CANDIDATES_NS;
 
 /// Which ROMs get art: only those missing it, or every one (overwrite).
@@ -411,6 +411,7 @@ fn source_candidates(
             .unwrap_or(&t.rom.stem),
         rom_path: Some(&t.rom.path),
         ext_ids: ext_ids_of(opts, &t.rom.path),
+        ids: Some(&identity.ids).filter(|i| !i.is_empty()),
         max_assets: opts.max_assets,
     };
     let mut found = src.candidates(&q)?;
@@ -447,7 +448,7 @@ fn cache_key(
         .map(|e| format!("{:?}={}", e.kind, e.value))
         .collect();
     format!(
-        "{src}\u{1f}{}\u{1f}{media:?}\u{1f}{who}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        "{src}\u{1f}{}\u{1f}{media:?}\u{1f}{who}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
         system.id,
         identity.method,
         opts.fuzzy,
@@ -455,7 +456,23 @@ fn cache_key(
         opts.max_candidates,
         opts.consensus,
         opts.max_assets,
-        pinned.join(",")
+        pinned.join(","),
+        ids_key(&identity.ids)
+    )
+}
+
+/// The header ids as part of a cache key; empty without any.
+fn ids_key(ids: &TitleIds) -> String {
+    let one = |v: &Option<String>| v.clone().unwrap_or_default();
+    if ids.is_empty() {
+        return String::new();
+    }
+    format!(
+        "{}/{}/{}/{}",
+        ids.serials.join("+"),
+        one(&ids.title_id),
+        one(&ids.content_id),
+        one(&ids.stfs_prefix)
     )
 }
 

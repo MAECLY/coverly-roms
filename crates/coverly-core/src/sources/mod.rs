@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::cache::CacheError;
 use crate::identify::hash::HashOutcome;
 use crate::identify::names::{ParsedName, Region};
+use crate::identify::title_ids::TitleIds;
 use crate::net::NetError;
 use crate::profiles::Media;
 use crate::systems::System;
@@ -111,14 +112,16 @@ pub enum ExtIdKind {
     Uplay,
     Flashpoint,
     Eshop,
+    /// A ScreenScraper `gameid` (no SteamGridDB platform).
+    Screenscraper,
 }
 
 impl ExtIdKind {
     /// The SteamGridDB platform name (`/games/{platform}/{id}`); `None`
-    /// for a SteamGridDB game id itself.
+    /// for a SteamGridDB game id itself and for another site's id.
     pub fn platform(self) -> Option<&'static str> {
         match self {
-            ExtIdKind::SteamGridDb => None,
+            ExtIdKind::SteamGridDb | ExtIdKind::Screenscraper => None,
             ExtIdKind::Steam => Some("steam"),
             ExtIdKind::Origin => Some("origin"),
             ExtIdKind::Egs => Some("egs"),
@@ -168,6 +171,9 @@ pub struct ArtQuery<'a> {
     /// Exact ids of the game (D10): a source that knows one of them skips
     /// its name search.
     pub ext_ids: &'a [ExtId],
+    /// Serial, title id and content id from the game's own headers (block
+    /// 3.1, tanda 2); `None` when nothing was read.
+    pub ids: Option<&'a TitleIds>,
     /// Most images per game a source with many per game (SteamGridDB)
     /// keeps: 5 for fills, 50 for the gallery (D22).
     pub max_assets: usize,
@@ -541,6 +547,7 @@ mod tests {
     fn ext_id_platforms_are_the_api_enum() {
         use ExtIdKind::*;
         assert_eq!(SteamGridDb.platform(), None);
+        assert_eq!(Screenscraper.platform(), None);
         let all = [Steam, Origin, Egs, Bnet, Uplay, Flashpoint, Eshop];
         let names: Vec<&str> = all.iter().filter_map(|k| k.platform()).collect();
         assert_eq!(

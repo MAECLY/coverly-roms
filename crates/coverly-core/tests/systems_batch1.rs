@@ -454,6 +454,7 @@ fn cover_lookup_finds_batch_systems() {
             file_name: stem,
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
         })
         .unwrap();
@@ -998,6 +999,7 @@ fn model2_and_model3_covers_use_the_mame_folder() {
                 file_name: stem,
                 rom_path: None,
                 ext_ids: &[],
+                ids: None,
                 max_assets: 5,
             })
             .unwrap();

@@ -112,6 +112,7 @@ fn run(
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
     })
 }
@@ -235,6 +236,7 @@ fn requests_are_spaced_by_the_min_interval() {
             file_name: file,
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
         })
         .unwrap();
@@ -276,6 +278,7 @@ fn maxthreads_from_ssuser_set_the_thread_count() {
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
     })
     .unwrap();
@@ -325,6 +328,7 @@ fn a_reached_quota_skips_screenscraper_for_the_run() {
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
     };
     src.candidates(&q).unwrap();
@@ -413,6 +417,7 @@ fn a_system_without_a_screenscraper_id_is_unavailable() {
             file_name: "x.p8",
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
         })
         .unwrap_err();
@@ -545,6 +550,7 @@ fn odd_run(w: &W) -> SourceError {
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
     })
     .unwrap_err()
@@ -630,6 +636,7 @@ fn the_last_quota_is_what_the_latest_answer_said() {
         file_name: "Golden Sun (USA, Europe).gba",
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
     })
     .unwrap();
@@ -922,6 +929,7 @@ fn a_typex_cover_is_the_flyer() {
             file_name: "Raiden IV (Type X)",
             rom_path: None,
             ext_ids: &[],
+            ids: None,
             max_assets: 5,
         })
         .unwrap();

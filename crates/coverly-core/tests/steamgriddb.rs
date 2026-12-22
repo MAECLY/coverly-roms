@@ -86,6 +86,7 @@ fn cover_query<'a>(
         file_name: stem,
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
     }
 }
@@ -593,6 +594,7 @@ fn query_for<'a>(
     ArtQuery {
         media,
         ext_ids,
+        ids: None,
         max_assets: 50,
         ..cover_query(system, rom, stem)
     }

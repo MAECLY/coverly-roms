@@ -599,6 +599,7 @@ mod tests {
                     file_name: stem,
                     rom_path: None,
                     ext_ids: &[],
+                    ids: None,
                     max_assets: 5,
                 })
                 .unwrap();

@@ -361,6 +361,7 @@ mod embedded {
                 file_name: &file_name,
                 rom_path: Some(path),
                 ext_ids: &[],
+                ids: None,
                 max_assets: 5,
             })
             .unwrap()
@@ -523,6 +524,7 @@ mod embedded {
                 file_name: "Game.vpk",
                 rom_path: None,
                 ext_ids: &[],
+                ids: None,
                 max_assets: 5,
             })
             .unwrap();
