@@ -127,7 +127,7 @@ A console card can show several disks. A partition with boot marks (label `BATOC
 
 ### Schema v8
 
-PR #83 leaves the schema at 6 and PR #84 at 7; this is the next one. It holds only what tanda A uses. Each later tanda adds its tables in its own version, so that nothing is fixed before it is tried. All tables are new and no existing data changes.
+PR #83 leaves the schema at 6 and PR #84 at 7; this is the next one. It holds only what tanda A1 uses. Each later tanda adds its tables in its own version, so that nothing is fixed before it is tried. All tables are new and no existing data changes.
 
 ```sql
 -- A device of the user: a console or a card, by the name they give it.
@@ -150,11 +150,7 @@ CREATE TABLE IF NOT EXISTS device_storages (
   volume_id      TEXT NOT NULL,
   volume_weak    INTEGER NOT NULL,
   volume_shared  INTEGER NOT NULL DEFAULT 0, -- a clone was seen: always ask
-  volume_label   TEXT,
-  card_file      TEXT NOT NULL DEFAULT 'on' CHECK (card_file IN ('on','off')), -- V10
-  card_id        TEXT,                      -- the id in its card.coverly
-  card_index_no  INTEGER,                   -- last index this computer wrote or used
-  card_index_sha TEXT,                      -- and its SHA-1
+  volume_label   TEXT,                      -- these, disk_total and fat32: as the computer sees it (V7)
   rel_path       TEXT NOT NULL,             -- from the volume's root
   last_path      TEXT NOT NULL,             -- shown, never trusted
   sample_json    TEXT NOT NULL DEFAULT '[]', -- up to 64 game files (V7)
@@ -219,7 +215,6 @@ CREATE TABLE IF NOT EXISTS device_files (
   size           INTEGER NOT NULL,
   mtime_ns       INTEGER NOT NULL,
   evidence_json  TEXT,                      -- V12, valid for size + mtime
-  evidence_from  TEXT NOT NULL DEFAULT 'read' CHECK (evidence_from IN ('read','card')), -- V47
   UNIQUE (device_game_id, rel_path)
 );
 
@@ -239,12 +234,22 @@ CREATE TABLE IF NOT EXISTS file_evidence (
 Drafts; each one is settled in its tanda.
 
 ```sql
+-- A2. The card's own file (V10). 'ask': added before A2, still to be asked.
+ALTER TABLE device_storages ADD COLUMN card_file TEXT NOT NULL DEFAULT 'ask'
+  CHECK (card_file IN ('ask','on','off'));
+ALTER TABLE device_storages ADD COLUMN card_id TEXT;           -- the id in its card.coverly
+ALTER TABLE device_storages ADD COLUMN card_index_no INTEGER;  -- last index this computer wrote or used
+ALTER TABLE device_storages ADD COLUMN card_index_sha TEXT;    -- and its SHA-1
+ALTER TABLE device_files ADD COLUMN evidence_from TEXT NOT NULL DEFAULT 'read'
+  CHECK (evidence_from IN ('read','card'));                    -- V47
 -- E. A storage can be reached by more than one route (V9).
 CREATE TABLE IF NOT EXISTS device_routes (
   storage_id     TEXT NOT NULL REFERENCES device_storages(id) ON DELETE CASCADE,
   kind           TEXT NOT NULL CHECK (kind IN ('adb','mtp')),
   console_hash   TEXT NOT NULL,             -- salted hash of the serial number
   volume         TEXT NOT NULL,             -- 'internal' or the card's id as Android shows it
+  disk_total     INTEGER,                   -- as this route shows them, never against the reader's
+  fat32          INTEGER,
   rel_path       TEXT NOT NULL,
   PRIMARY KEY (storage_id, kind)
 );
@@ -282,7 +287,9 @@ CREATE TABLE IF NOT EXISTS device_left (
   size           INTEGER NOT NULL,
   mtime_ns       INTEGER NOT NULL,
   crc32          TEXT NOT NULL,
-  verified       INTEGER NOT NULL,          -- 0: only its size was checked (MTP, V50)
+  sha256         TEXT NOT NULL,             -- both worked out in the same pass, by any route (V40)
+  verified       INTEGER NOT NULL,          -- 0: only its size was checked (MTP, V50), or not read back yet
+  job            TEXT NOT NULL,             -- to read some of them again later (V32)
   PRIMARY KEY (storage_id, rel_path)
 );
 CREATE TABLE IF NOT EXISTS device_held (
@@ -314,7 +321,9 @@ Rules around them:
 - Every table and index name joins `KNOWN_TABLES` in `library/export.rs`, or importing a library would refuse the file.
 - All rows of one read are written in one transaction, in batches.
 - `evidence_json` holds a list of `Evidence` (**new**, §5) and is ignored when size or date differ from the row's.
-- `evidence_from = 'card'` means that Coverly took it from the card's own file and did not read it here. It becomes `read` when this computer reads the file.
+- `evidence_from = 'card'` (A2) means that Coverly took it from the card's own file and did not read it here. It becomes `read` when this computer reads the file.
+- **Which sum each route compares:** by reader, `crc32` with the size, as the rest of Coverly; by cable, `sha256`, which the console works out itself. A game copied by one route can then be undone or removed by the other. With neither sum available, the file stays.
+- An unknown kind of evidence in `evidence_json` is skipped, not an error, so that a later tanda can add one.
 - An older Coverly cannot open a v8 library; that is how `SCHEMA_VERSION` works today.
 - Every path read from these tables passes `stays_inside` each time a path is built from it, not only when it is stored.
 
@@ -480,7 +489,7 @@ In the device's menu, «Ficha de la tarjeta» says when it was last updated and 
 **V11. Reading a device never changes its files, and a read that is not complete changes nothing in the database.** The scan alone cannot say whether it is complete (§2), so `read_storage` does this:
 
 1. It resolves the identity (V7), with Coverly's own file as one of the clues.
-2. It lists the storage itself, once, and notes **every** error of listing or of reading a size (`devices/listing.rs`, **new**). `.coverly` is left out of the games and of what is unknown. A file whose size is unknown is unknown, never 0.
+2. It lists **the places of the device, not the whole storage** (`devices/listing.rs`, **new**): the `roms` folder, and from C1b `art` and `gamelists`. Of the root it reads only one level, for the markers of V5. It notes **every** error of listing or of reading a size inside those places. A file whose size is unknown is unknown, never 0.
 3. It scans for games with the same profile, and checks the result against the listing. Each file of a game must be in the listing with the same size, and a folder game must have exactly the files the listing has below it.
 4. It resolves the identity again. If the volume left, or is another one, the read is thrown away.
 
@@ -488,7 +497,13 @@ The scan walks the folders a second time. That second walk is kept because the t
 
 **A read opens only what is new, changed or doubtful, and the 32 of V47.** The scan opens sheets and the small files that tell a folder game each time (§2), so it is given a memory of what they said (`ScanMemory`, **new**, from the database and the card's index), valid while their size and date are the same. For a folder, the whole list of its files must be the same.
 
-Any error or difference makes the read incomplete, and so does a storage that had games and now lists none. The last complete read then stays and the screen says why. «No se pudo leer» and «está vacío» are different states.
+Any error or difference **inside the places** makes the read incomplete, and so does a storage that had games and now lists none. The last complete read then stays and the screen says why. «No se pudo leer» and «está vacío» are different states. A closed folder anywhere else, such as `Android/data`, never makes a read incomplete.
+
+**What is outside is not Coverly's business.** A card used in a phone or an Android console also holds photos, downloads, chats and documents.
+
+- Names outside the places are never stored, logged, put in an error or returned by `--json`. At most, a count.
+- On a storage with an `Android` folder, and on any internal memory, the root is not even listed: Coverly asks for each name of a fixed list (`ROMs`, `Roms`, `roms`, `ES-DE`, `RetroArch`…). If none is there, the first level is shown only after the user presses [Elegir carpeta].
+- When the games folder **is** the root of the storage, only the folders of known systems, or those the user pointed at, are entered.
 
 **Sheets from a card are not trusted.** A name inside a `.cue`, `.m3u` or `.gdi` counts only if it leads, without links, to a file inside the same system folder (`ScanOptions.confine_references`, **new**). A sheet that names anything else, or a file that is not there, marks its game with `odd_sheet`: «Su lista de discos nombra archivos que no están en su carpeta». It is compared, and never copied, removed or imported. Nothing outside the storage is opened. The readers that run on card data have limits of size, number of entries and depth.
 
@@ -516,13 +531,33 @@ Rules:
 
 Step 5 runs when the user asks («Comprobar del todo»), and always on the files about to be replaced or removed, and on the ones an undo would delete.
 
+**V51. Being equal is not being whole.** A file cut at a third keeps its name, its title id and its version, and two copies cut in the same place are equal byte by byte. So each side also has an answer to another question, **is it whole?**: yes, no, or unknown.
+
+| Content | How it is known |
+|---|---|
+| NSP, NSZ, XCI, XCZ, CIA, 3DS, WUA | Every part its own table names ends inside the file, and the last bytes are not all zero (`consoles/whole.rs`, which `fix/storage-safety-2` brings) |
+| CHD | The file reaches the end of its map and of its metadata |
+| zip, 7z | The directory at the end can be read, and no entry goes past it |
+| ISO and data tracks | The size the volume declares against the real one, with 300 sectors of tolerance (a proposal to check in A1: some good dumps are a little short) |
+| `.cue`, `.gdi`, `.m3u` | Every track and disc they name is there (`odd_sheet` says no) |
+| A checksum that is in the catalogue | Yes |
+| Anything else: loose cartridge ROMs, folder games, RVZ… | Unknown, and it is not said to be whole |
+
+- **«No» on either side takes the game out of «Al día»** and gives it its own state, «Parece incompleto en la biblioteca» or «en {dispositivo}», whatever the proof says.
+- **An incomplete game is never chosen by itself:** not for a copy (C1), a change of version (C2) or an import (D). The preview lists it apart with [Copiarlo de todas formas]. It never replaces one that is whole or unknown, and it never counts as the library's copy that allows removing without keeping one (V33).
+- **Two files with the same title and version and different sizes** are «al día» only if both are whole. Otherwise, «Puede ser el mismo».
+- **«Comprobado» is said only of a whole one.** When the bytes are the same and nobody knows if the original is whole, the text is «Al día, copia igual».
+- It reads a few KB per file, in the same pass as step 3, and is stored with the evidence.
+
 **V13. What each pair is.** The first rule that applies wins.
 
 | State | Rule | Text |
 |---|---|---|
-| Same, checked | Step 5 agrees | «Al día, comprobado» |
+| Seems incomplete | V51 says no on either side | «Parece incompleto en {dónde}» with how much is missing, if known |
+| Same, checked | Step 5 agrees and it is whole | «Al día, comprobado» |
+| Same, equal | Step 5 agrees and whether it is whole is unknown | «Al día, copia igual» |
 | Same, declared | Step 3 agrees with a checksum or a complete CHD | «Al día, según el propio archivo» |
-| Same, by title | Title id and version agree | «Mismo juego y versión, sin comprobar» |
+| Same, by title | Title id and version agree, and the sizes too or both are whole | «Mismo juego y versión, sin comprobar» |
 | Same, by its start | Only step 4 agrees | «Al día, sin comprobar del todo» |
 | Other format | Same disc or same content in another container (`FormatKey`, or the listed checksum of a zip against the loose ROM) | «Mismo juego, otro formato» with both |
 | Other version | Same game by catalogue or title id, other region, revision or number (`VersionKey`) | «Otra versión» with both |
@@ -530,7 +565,7 @@ Step 5 runs when the user asks («Comprobar del todo»), and always on the files
 | Unsure | Same system and same clean name, and nothing above settles it | «Puede ser el mismo» |
 | Only in the library, only on the device | No candidate | «Solo en la biblioteca», «Solo en {dispositivo}» |
 
-The four «same» states share one filter, «Al día», and each row says how it is known. A name alone never makes two games the same: it only suggests a candidate. The user can pair or split two rows by hand (`device_games.by_user`), and later reads respect it. A pair made by hand proves nothing about the bytes.
+The five «same» states share one filter, «Al día», and each row says how it is known. From C1, a game whose copy was left halfway is «Falta terminar» before any of these (V28). A name alone never makes two games the same: it only suggests a candidate. The user can pair or split two rows by hand (`device_games.by_user`), and later reads respect it. A pair made by hand proves nothing about the bytes.
 
 **V14. A game is compared by parts.** The base can match while the device lacks an update. From B2 the row says «Faltan una actualización y 2 DLC», counting only the parts the user wants there and the device can hold (§6). A part that stays in the library because the emulator installs it (V24) is never missing. **Art** is present when the slot has any image: `process_image` rewrites it, so its bytes are not compared with the library's. Art alone never makes a game «Por actualizar».
 
@@ -555,8 +590,8 @@ pub struct Device { pub id: String, pub nickname: String, pub icon: String,
 // devices/identity.rs  (new)
 pub enum StorageMatch { Sure { path: PathBuf }, Ask { why: AskWhy, path: PathBuf, options: Vec<String> },
     Offline }
-pub enum AskWhy { Alike, ChangedALot { found: usize, sample: usize }, IdAndContentDisagree,
-    SharedId, MaybeCopy, OlderCopy, Empty }
+pub enum AskWhy { Alike, OtherCard, ChangedALot { found: usize, sample: usize }, IdAndContentDisagree,
+    SharedId, Empty, MaybeCopy, OlderCopy, OtherBranch } // the last three from A2
 pub fn resolve_storage(db: &LibraryDb, r: &dyn VolumeResolver, storage_id: &str,
     answers: &Answers) -> Result<StorageMatch, DeviceError>;
 
@@ -569,7 +604,9 @@ pub fn write_index(root: &dyn CardStore, id: &CardId, files: &[IndexEntry]) -> R
 pub enum Evidence { Full { crc32: u32, read_at: i64 }, Listed { crc32: u32, size: u64 },
     Chd { sha1: String }, Title { id: String, version: Option<String> },
     Serial { id: String, disc: Option<u8> }, Prefix { crc32: u32 },
+    Whole { yes: bool },                                      // V51; not there: unknown
     Sheet { names: Vec<String> }, Folder { console: bool } } // these two: the scan's memory, never compared
+// From C1, `Full` also has `sha256: Option<String>`: the cable can only prove that sum (V40).
 pub fn cheap_evidence(system: &str, name: &str, bytes: &mut dyn ReadAt, size: u64) -> Vec<Evidence>;
 
 // devices/compare.rs  (new, pure: no disk and no database)
