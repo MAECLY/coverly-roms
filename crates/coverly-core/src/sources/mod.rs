@@ -4,6 +4,7 @@
 //! behind the same trait.
 
 pub mod embedded;
+pub mod gametdb;
 pub mod library;
 pub mod libretro;
 pub mod retroachievements;

@@ -325,7 +325,7 @@ fn screenscraper_is_skipped_in_a_build_without_dev_credentials() {
     assert!(sources.by_id("screenscraper").is_none());
     assert_eq!(
         sources.all().iter().map(|s| s.id()).collect::<Vec<_>>(),
-        ["libretro", "steamgriddb", "embedded"]
+        ["libretro", "steamgriddb", "embedded", "gametdb"]
     );
 }
 

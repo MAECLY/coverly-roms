@@ -25,11 +25,13 @@ use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec, Proc
 use crate::jobs::{apply_plan, ApplyOptions, ArtStore, JobReport};
 use crate::library::ext_ids_of::stored_ext_ids;
 use crate::matching::{default_region_order, RegionPref, StrategyKind};
+use crate::metadata::gametdb_store::limiter_for as gametdb_limiter;
 use crate::net::{hosts, Http};
 use crate::plan::{build_plan, Plan, PlanAction, PlanItem, PlanOptions};
 use crate::profiles::{Media, Profile};
 use crate::progress::{NoProgress, ProgressSink};
 use crate::sources::embedded::{self, EmbeddedSource};
+use crate::sources::gametdb::{self, GametdbSource};
 use crate::sources::libretro::{
     LibretroConfig, LibretroSource, INDEX_TTL_SECS, LIBRETRO_BASE, LIBRETRO_RAW_BASE,
 };
@@ -216,6 +218,7 @@ pub struct Sources<'e> {
     steamgriddb: SteamGridDbSource<'e>,
     sgdb_has_key: bool,
     screenscraper: Option<ScreenScraperSource<'e>>,
+    gametdb: GametdbSource<'e>,
     /// The library's kept art (never asked for candidates).
     library: Option<crate::sources::library::LibraryArtSource>,
 }
@@ -228,6 +231,7 @@ impl Sources<'_> {
             steamgriddb::SOURCE_ID => Some(&self.steamgriddb),
             screenscraper::SOURCE_ID => self.screenscraper.as_ref().map(|s| s as &dyn ArtSource),
             embedded::ID => Some(&self.embedded),
+            gametdb::ID => Some(&self.gametdb),
             crate::sources::library::LIBRARY_SOURCE_ID => {
                 self.library.as_ref().map(|s| s as &dyn ArtSource)
             }
@@ -270,6 +274,7 @@ impl Sources<'_> {
             steamgriddb::SOURCE_ID,
             screenscraper::SOURCE_ID,
             embedded::ID,
+            gametdb::ID,
             crate::sources::library::LIBRARY_SOURCE_ID,
         ]
         .iter()
@@ -446,6 +451,13 @@ impl FillEnv<'_> {
             ),
             sgdb_has_key: self.keys.steamgriddb.is_some(),
             library: None,
+            gametdb: GametdbSource::new(
+                self.http,
+                self.cache_dir,
+                gametdb_limiter(&self.endpoints.gametdb_art),
+                &self.endpoints.gametdb_art,
+                &default_region_order(),
+            ),
             screenscraper: self.keys.screenscraper_dev.clone().map(|dev| {
                 let cfg = SsConfig {
                     base: self.endpoints.screenscraper.clone(),
@@ -512,6 +524,7 @@ impl FillEnv<'_> {
         let choices = ArtChoices::read(&overrides_dir.join(CHOICES_FILE));
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
+        all.gametdb.set_regions(&settings.regions);
         let (sources, skipped) = all.enabled(&settings.sources);
         // Exact ids skip the title search: the user's SteamGridDB game (D8)
         // first, then what the library keeps for the game.
@@ -662,6 +675,7 @@ impl FillEnv<'_> {
         let q = clean_query(query)?;
         let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
         all.steamgriddb.set_languages(&settings.languages);
+        all.gametdb.set_regions(&settings.regions);
         let (sources, _) = all.enabled(&settings.sources);
         if sources.is_empty() {
             return Ok(Vec::new());
