@@ -421,6 +421,21 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     label: 'integrations.enabled',
     hint: `integrations.service.${e.id}.use`,
   })),
+  // …RetroAchievements' two switches (tanda D §8.5)…
+  {
+    id: 'setting-sources-achievements-retroachievements',
+    section: 'integrations',
+    fold: 'integration-retroachievements',
+    label: 'integrations.ra.enable',
+    keywords: 'integrations.service.retroachievements.keywords',
+  },
+  {
+    id: 'setting-sources-achievements-show-badges',
+    section: 'integrations',
+    fold: 'integration-retroachievements',
+    label: 'integrations.ra.showBadges',
+    keywords: 'integrations.service.retroachievements.keywords',
+  },
   // …and the Switch catalogue, moved here from Fuentes (D7, D23).
   {
     id: 'setting-integrations-switch-catalog',
