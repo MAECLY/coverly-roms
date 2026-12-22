@@ -18,6 +18,7 @@ use coverly_core::identify::hash::{hash_stream, HeaderRule};
 use coverly_core::identify::rahash::{algo_of, hash_buffer, ra_console};
 use coverly_core::net::testing::{MockResponse, MockServer};
 use coverly_core::net::NetConfig;
+use coverly_core::sources::retroachievements::forget_cached;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_roms_lib::error::IpcError;
@@ -405,6 +406,69 @@ fn connecting_another_account_clears_the_progress() {
         (v.earned, v.last_unlock, v.achievements),
         (None, None, None)
     );
+}
+
+/// Nothing of the person is left: no progress in the library, no cached
+/// answer.
+fn assert_forgotten(st: &AppState, game: &str, when: &str) {
+    let v = st.game_achievements(game).unwrap();
+    assert_eq!(
+        (v.earned, v.progress_at, v.last_unlock, v.achievements),
+        (None, None, None, None),
+        "{when}"
+    );
+    assert_eq!(forget_cached(&st.cache().unwrap()).unwrap(), 0, "{when}");
+}
+
+const ENDPOINTS: [&str; 3] = [
+    "/API/API_GetGameList.php",
+    "/API/API_GetUserProgress.php",
+    "/API/API_GetGameInfoAndUserProgress.php",
+];
+
+/// «Olvidar credenciales» while «Actualizar logros» waits for an answer:
+/// that answer is not stored.
+#[test]
+fn forgetting_during_a_refresh_leaves_nothing() {
+    for endpoint in ENDPOINTS {
+        let f = Fx::new();
+        f.ra_answers();
+        let (st, game) = f.library();
+        let st = Arc::new(st);
+        f.connect(&st);
+        enable(&st);
+        let app = st.clone();
+        f.server.during(endpoint, move || {
+            app.forget_integration("retroachievements").unwrap();
+        });
+        let out = st.refresh_achievements(&game);
+        assert_forgotten(&st, &game, endpoint);
+        assert_eq!(out.unwrap_err(), IpcError::NoRaAccount, "{endpoint}");
+    }
+}
+
+/// The same with a background check under way.
+#[test]
+fn forgetting_during_a_check_leaves_nothing() {
+    for endpoint in &ENDPOINTS[..2] {
+        let f = Fx::new();
+        f.ra_answers();
+        let (st, game) = f.library();
+        let st = Arc::new(st);
+        f.connect(&st);
+        enable(&st);
+        let app = st.clone();
+        f.server.during(endpoint, move || {
+            app.forget_integration("retroachievements").unwrap();
+        });
+        let events = Arc::new(Recorder::default());
+        st.start_library_check(ScopeArg::All, false, true, false, events.clone())
+            .unwrap();
+        st.wait_library_check();
+        assert_forgotten(&st, &game, endpoint);
+        // Stopped, not failed.
+        assert_eq!(events.done.lock().unwrap()[0].ra_error, None);
+    }
 }
 
 #[test]

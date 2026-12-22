@@ -845,7 +845,8 @@ pub struct RaSyncReport {
 /// that have none (with `refresh`, also those whose progress is older
 /// than six hours: a check asks for them, a scan does not), [`RA_BATCH`]
 /// ids a request. Reads no game file. `stop` is asked before every request and
-/// again before its answer is stored (the account may be gone by then).
+/// again before its answer is stored. An account forgotten meanwhile stops
+/// it too, and nothing more is stored ([`RaClient::store`]).
 pub fn ra_sync(
     db: &mut LibraryDb,
     client: &RaClient<'_>,
@@ -858,6 +859,7 @@ pub fn ra_sync(
     if !client.has_account() {
         return Ok(report);
     }
+    let stop = || stop() || !client.live();
     let rows = db.all_achievements()?;
     let mut by_console: BTreeMap<u16, Vec<(GameRef, Option<u32>)>> = BTreeMap::new();
     let games = games_in(db, scope)?;
@@ -875,7 +877,11 @@ pub fn ra_sync(
         if stop() {
             return Ok(report);
         }
-        let list = match client.game_list(RaConsole(*console), now) {
+        let list = client.game_list(RaConsole(*console), now);
+        if stop() {
+            return Ok(report);
+        }
+        let list = match list {
             Ok(list) => list,
             // One odd answer does not stop the other consoles.
             Err(e @ (RaError::Format | RaError::Net(_))) => {
@@ -887,9 +893,6 @@ pub fn ra_sync(
                 return Ok(report);
             }
         };
-        if stop() {
-            return Ok(report);
-        }
         for (game, user) in games {
             let before = rows.get(&game.id);
             let hash = before.and_then(|r| r.ra_hash.clone()).map(RaHash::Hashed);
@@ -904,7 +907,10 @@ pub fn ra_sync(
                 b.state == Some(r.state) && b.ra_game_id == r.ra_game_id && b.ra_title == r.ra_title
             });
             if !same {
-                db.put_resolution(&game.id, &r, now)?;
+                let Ok(stored) = client.store(|| db.put_resolution(&game.id, &r, now)) else {
+                    return Ok(report);
+                };
+                stored?;
                 report.resolved += 1;
             }
         }
@@ -925,19 +931,23 @@ pub fn ra_sync(
         if stop() {
             return Ok(report);
         }
-        let answers = match client.progress(chunk, now) {
+        let answers = client.progress(chunk, now);
+        if stop() {
+            return Ok(report);
+        }
+        let answers = match answers {
             Ok(a) => a,
             Err(e) => {
                 report.error = Some(e);
                 return Ok(report);
             }
         };
-        if stop() {
-            return Ok(report);
-        }
         for (ra, p) in &answers {
             for game in wanted.get(ra).into_iter().flatten() {
-                report.progress += usize::from(db.put_progress(game, p, now)?);
+                let Ok(stored) = client.store(|| db.put_progress(game, p, now)) else {
+                    return Ok(report);
+                };
+                report.progress += usize::from(stored?);
             }
         }
     }
@@ -967,6 +977,8 @@ pub enum RefreshError {
 /// the resolution, then the person's progress and the game's achievement
 /// list when it has achievements, or the compatible version names when
 /// its version is not supported. Returns the achievement list when asked.
+/// An account forgotten meanwhile is [`RaError::NoAccount`]: nothing asked
+/// for it is stored.
 pub fn refresh_achievements(
     db: &mut LibraryDb,
     cache: &Cache,
@@ -1021,14 +1033,14 @@ pub fn refresh_achievements(
         &title_key(&game.title),
         user,
     );
-    db.put_resolution(&game.id, &r, now)?;
+    client.store(|| db.put_resolution(&game.id, &r, now))??;
     let Some(ra_id) = r.ra_game_id else {
         return Ok(None);
     };
     match r.state {
         RaState::HasAchievements => {
             if let Some(p) = client.progress(&[ra_id], now)?.get(&ra_id) {
-                db.put_progress(&game.id, p, now)?;
+                client.store(|| db.put_progress(&game.id, p, now))??;
             }
             let detail = client.game_progress(ra_id, now)?;
             let last = detail
@@ -1043,7 +1055,7 @@ pub fn refresh_achievements(
                 })
                 .max_by_key(|(at, a)| (*at, a.id));
             if let Some((at, a)) = last {
-                db.put_last_unlock(&game.id, &a.title, &a.badge, at)?;
+                client.store(|| db.put_last_unlock(&game.id, &a.title, &a.badge, at))??;
             }
             Ok(Some(detail))
         }
@@ -1055,7 +1067,7 @@ pub fn refresh_achievements(
                     names.push(name);
                 }
             }
-            db.put_compatible(&game.id, &names)?;
+            client.store(|| db.put_compatible(&game.id, &names))??;
             Ok(None)
         }
         _ => Ok(None),

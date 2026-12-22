@@ -13,6 +13,7 @@
 //!   never exceeds total; hashes that are not 32 hex digits are dropped.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
@@ -155,6 +156,53 @@ impl RaError {
     }
 }
 
+/// Keeps what is stored of an account and its forgetting apart: a
+/// [`RaPass`] taken before the account was read stores nothing once the
+/// account was forgotten. The lock is held only while something is stored
+/// or cleared, never during a request.
+#[derive(Debug, Default)]
+pub struct RaGate(Mutex<u64>);
+
+impl RaGate {
+    fn epoch(&self) -> MutexGuard<'_, u64> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A pass for the account of now: take it before reading the account.
+    pub fn pass(self: &Arc<Self>) -> RaPass {
+        RaPass {
+            started: *self.epoch(),
+            gate: Arc::clone(self),
+        }
+    }
+
+    /// Ends every pass taken so far, then runs `clear`; a store under way
+    /// ends first, and none starts until `clear` is done.
+    pub fn forget<R>(&self, clear: impl FnOnce() -> R) -> R {
+        let mut epoch = self.epoch();
+        *epoch += 1;
+        clear()
+    }
+}
+
+/// See [`RaGate`].
+#[derive(Clone, Debug)]
+pub struct RaPass {
+    gate: Arc<RaGate>,
+    started: u64,
+}
+
+impl RaPass {
+    fn live(&self) -> bool {
+        *self.gate.epoch() == self.started
+    }
+
+    fn store<R>(&self, put: impl FnOnce() -> R) -> Option<R> {
+        let epoch = self.gate.epoch();
+        (*epoch == self.started).then(put)
+    }
+}
+
 /// The client: borrowed transport (a `PoliteHttp` with
 /// `Limiter::new(1, RA_MIN_INTERVAL)` in the app) and cache.
 pub struct RaClient<'a> {
@@ -162,6 +210,7 @@ pub struct RaClient<'a> {
     cache: &'a Cache,
     account: Option<&'a RaAccount>,
     api: String,
+    pass: Option<RaPass>,
 }
 
 impl<'a> RaClient<'a> {
@@ -171,6 +220,29 @@ impl<'a> RaClient<'a> {
             cache,
             account,
             api: RETROACHIEVEMENTS_API.to_string(),
+            pass: None,
+        }
+    }
+
+    /// Stores answers only while `pass` holds. Without one the account
+    /// cannot be forgotten in this process (the command line).
+    pub fn with_pass(mut self, pass: RaPass) -> Self {
+        self.pass = Some(pass);
+        self
+    }
+
+    /// Whether the account was not forgotten since the pass was taken.
+    pub fn live(&self) -> bool {
+        self.pass.as_ref().is_none_or(RaPass::live)
+    }
+
+    /// Runs `put`, which stores something asked for this account;
+    /// [`RaError::NoAccount`], and nothing stored, once it was forgotten.
+    /// `put` must not ask anything nor store through the client again.
+    pub fn store<R>(&self, put: impl FnOnce() -> R) -> Result<R, RaError> {
+        match &self.pass {
+            Some(p) => p.store(put).ok_or(RaError::NoAccount),
+            None => Ok(put()),
         }
     }
 
@@ -335,7 +407,8 @@ impl<'a> RaClient<'a> {
         self.store_or_stale(NS_GAME, &key, got)
     }
 
-    /// Stores a fresh answer; offline, the last stored answer stands in.
+    /// Stores a fresh answer (not for an account forgotten while it was
+    /// asked: [`RaError::NoAccount`]); offline, the last stored answer stands in.
     fn store_or_stale<T: Serialize + serde::de::DeserializeOwned>(
         &self,
         ns: &str,
@@ -344,7 +417,7 @@ impl<'a> RaClient<'a> {
     ) -> Result<T, RaError> {
         match got {
             Ok(v) => {
-                let _ = self.cache.put_json(ns, key, &v, None);
+                let _ = self.store(|| self.cache.put_json(ns, key, &v, None))?;
                 Ok(v)
             }
             Err(RaError::Offline) => self.stale(ns, key).ok_or(RaError::Offline),
@@ -608,4 +681,22 @@ pub fn parse_ra_date(s: &str) -> Option<i64> {
     }
     let days = crate::time::days_from_civil(i64::from(year), month, day);
     Some(days * 86_400 + i64::from(h) * 3600 + i64::from(m) * 60 + i64::from(sec))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nothing can be forgotten between the check of a pass and what it
+    /// stores, nor stored while the data is being cleared.
+    #[test]
+    fn storing_and_forgetting_never_interleave() {
+        let gate = Arc::new(RaGate::default());
+        let old = gate.pass();
+        assert_eq!(old.store(|| gate.0.try_lock().is_err()), Some(true));
+        assert!(gate.forget(|| gate.0.try_lock().is_err()));
+        assert!(!old.live());
+        assert_eq!(old.store(|| ()), None);
+        assert_eq!(gate.pass().store(|| ()), Some(()));
+    }
 }
