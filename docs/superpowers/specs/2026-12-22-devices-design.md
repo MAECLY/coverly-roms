@@ -373,8 +373,9 @@ Rules:
 - **Only step 5 gives «comprobado»,** and only while the card stays connected. Later it reads «comprobado el 14 de diciembre».
 - **Steps 1 to 4 never authorise** a replacement, a deletion, «ya está en la biblioteca», or leaving out the only-copy warning.
 - The first time a card is seen after it was away, or whenever the tolerance of dates was used, steps 3 and 4 run again in the background. Meanwhile the row says «Igual que en la última lectura».
-- **CHD.** The header survives a cut copy. Its SHA-1 counts only when the file also reaches the end of the map the header points to. Otherwise the file goes to step 4.
-- **Title id and version** also cover a repack or a modified build. They give their own proof, «mismo juego y versión». A title id without a version, or a disc serial, gives at most «Otra versión», «Mismo juego, otro formato» or «Puede ser el mismo», never «Al día». Revisions often share a serial.
+- **CHD.** The header survives a cut copy. Its SHA-1 counts only when the file also reaches the end of the map and the metadata the header points to ([MAME `chd.h`](https://github.com/mamedev/mame/blob/master/src/lib/util/chd.h), read 2026-12-22). Otherwise the file goes to step 4.
+- **Title id and version** also cover a repack or a modified build. They give their own proof, «mismo juego y versión». A title id without a version, or a disc serial, gives at most «Otra versión», «Mismo juego, otro formato» or «Puede ser el mismo», never «Al día». Revisions often share a serial. The disc reader gives no serial for a CHD today, so a CHD and a CUE of the same disc show «Puede ser el mismo» until the user pairs them.
+- **Folder games** are compared by the names and sizes of all their files and the first 128 KiB of the 8 largest. That is the proof of step 4, never more.
 - **Other version** needs a catalogue name on both sides (from a checksum that is already known) or a title id. With neither, two regions of one cartridge game show «Puede ser el mismo», until «Comprobar del todo» gives their checksums.
 - When only one side needs a full read, such as a zip on the card and the loose ROM in the library, the library side is read and never the card.
 
@@ -769,7 +770,7 @@ One table by game, not two file trees.
  [ ] Juego                 En la biblioteca  En Mi Anbernic   Qué pasará      Tamaño
  [x] Chrono Trigger        USA, zip          No está          Se copiará      3 MB
  [x] Metroid Fusion        Europa            Europa           Falta 1 DLC     8 MB
- [ ] Final Fantasy VII     3 discos, CHD     3 discos, CUE    Nada. Decidir…  1,3 GB
+ [ ] Final Fantasy VII     3 discos, PBP     3 discos, CUE    Nada. Decidir…  1,3 GB
  [ ] Mi homebrew           No está           nes              Nada. Traer…    40 KB
 
  12 juegos, 6 GB.                                        [Copiar 12 juegos…]
@@ -779,7 +780,7 @@ At 900 the two «En…» columns move into the opened row:
 
 ```
  v [ ] Final Fantasy VII     Mismo juego, otro formato               1,3 GB
-       En la biblioteca   3 discos en CHD, 1,3 GB
+       En la biblioteca   3 discos en PBP, 1,3 GB
        En Mi Anbernic     3 discos en CUE y BIN, 2,1 GB
        (o) Dejar los dos como están
        ( ) Usar el de la biblioteca. Del otro guardamos una copia aquí.
