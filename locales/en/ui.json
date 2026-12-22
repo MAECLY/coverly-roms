@@ -1278,6 +1278,7 @@
     "method": {
       "hash": "Content hash",
       "arcade-dat": "Arcade set name",
+      "serial": "By serial number",
       "name": "File name",
       "unknown": "Unknown",
       "manual": "Chosen by you"

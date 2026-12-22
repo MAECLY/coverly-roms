@@ -12,11 +12,13 @@ pub mod title_ids;
 use serde::{Deserialize, Serialize};
 
 use crate::cache::Cache;
+use crate::consoles::TitleKind;
 use crate::scan::RomEntry;
 use crate::systems::System;
 use dat::{DatError, DatStore};
 use hash::{HashOutcome, DEFAULT_HASH_MAX_BYTES};
 use names::ParsedName;
+use title_ids::TitleIds;
 
 /// How ROMs are identified (spec §9 "matching method").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +42,9 @@ pub enum IdMethod {
     Hash,
     /// Its arcade short name matched a MAME/FBNeo set.
     ArcadeDat,
+    /// The serial or package id in its own header named one DAT game
+    /// (block 3.1, tanda 2 N3).
+    Serial,
     /// Only its (parsed) file name is known.
     Name,
     /// Hash-only and not identified by a DAT (arcade sets included):
@@ -55,13 +60,21 @@ pub struct Identity {
     /// The DAT or arcade name, when identified.
     pub canonical: Option<String>,
     pub method: IdMethod,
-    /// 1.0 for a DAT hit, 0.0 otherwise.
+    /// 1.0 for a DAT hit, [`SERIAL_CONFIDENCE`] for a serial one, 0.0
+    /// otherwise.
     pub confidence: f32,
     /// The canonical name parsed, or else the ROM stem parsed.
     pub parsed: ParsedName,
     /// The hashes, when the ROM was hashed.
     pub hash: Option<HashOutcome>,
+    /// The ids the game's own headers carry (empty for a manual identity:
+    /// the file may be another game than the person says).
+    #[serde(default, skip_serializing_if = "TitleIds::is_empty")]
+    pub ids: TitleIds,
 }
+
+/// Confidence of a serial: it proves the game, not the dump.
+pub const SERIAL_CONFIDENCE: f32 = 0.95;
 
 /// Identification settings (spec §9 defaults).
 #[derive(Clone, Debug)]
@@ -125,10 +138,12 @@ impl<'a> Identifier<'a> {
                 method: IdMethod::Manual,
                 confidence: 1.0,
                 hash: None,
+                ids: TitleIds::default(),
             });
         }
         let parsed = names::parse_name(rom.title_stem(), strip_numbering);
         let dats = dat::dat_sources(system);
+        let mut hash = None;
         if system.arcade {
             // Arcade sets are never hashed: the short-name lookup is their
             // DAT identification.
@@ -140,10 +155,13 @@ impl<'a> Identifier<'a> {
                         method: IdMethod::ArcadeDat,
                         confidence: 1.0,
                         hash: None,
+                        ids: TitleIds::default(),
                     });
                 }
             }
-        } else if self.opts.method != MatchMethod::NameOnly && !dats.is_empty() && !rom.is_dir {
+            return Ok(self.unidentified(parsed));
+        }
+        if self.opts.method != MatchMethod::NameOnly && !dats.is_empty() && !rom.is_dir {
             // A folder game (systems batch 2 D26) is never opened as a
             // file: it is identified by name, so no hash reaches
             // ScreenScraper either.
@@ -170,6 +188,7 @@ impl<'a> Identifier<'a> {
                     method: IdMethod::Hash,
                     confidence: 1.0,
                     hash: Some(outcome),
+                    ids: title_ids::read_title_ids(&rom.path, system, self.cache),
                 });
             }
             if self.opts.method == MatchMethod::HashOnly {
@@ -179,10 +198,65 @@ impl<'a> Identifier<'a> {
                     confidence: 0.0,
                     parsed,
                     hash: Some(outcome),
+                    ids: TitleIds::default(),
                 });
             }
+            hash = Some(outcome);
         }
-        Ok(self.unidentified(parsed))
+        if self.opts.method != MatchMethod::HashThenName {
+            return Ok(self.unidentified(parsed));
+        }
+        let ids = title_ids::read_title_ids(&rom.path, system, self.cache);
+        if let Some(game) = self.by_ids(&dats, system, &ids, &parsed, rom.title_stem())? {
+            return Ok(Identity {
+                parsed: names::parse_name(&game, false),
+                canonical: Some(game),
+                method: IdMethod::Serial,
+                confidence: SERIAL_CONFIDENCE,
+                hash,
+                ids,
+            });
+        }
+        Ok(Identity {
+            hash,
+            ids,
+            ..self.unidentified(parsed)
+        })
+    }
+
+    /// The DAT game the ids name (N4): the package prefix, else the first
+    /// serial with hits. Several games are one answer only when they share
+    /// a title; then the one of the file's region and disc, else the first
+    /// by name. An update or DLC carries its game's serial, so it is never
+    /// named by it.
+    fn by_ids(
+        &self,
+        dats: &[String],
+        system: &System,
+        ids: &TitleIds,
+        parsed: &ParsedName,
+        stem: &str,
+    ) -> Result<Option<String>, DatError> {
+        let disc = ids.disc_no.or_else(|| names::parse_tags(stem).disc);
+        if let Some(prefix) = &ids.stfs_prefix {
+            let hits = self.dats.games_by_name_prefix(dats, prefix)?;
+            if !hits.is_empty() {
+                return Ok(one_title(hits, parsed, disc));
+            }
+        }
+        if matches!(
+            ids.kind,
+            TitleKind::Update | TitleKind::Dlc | TitleKind::System
+        ) {
+            return Ok(None);
+        }
+        for serial in &ids.serials {
+            let hits = self.dats.by_serial(dats, &system.id, serial)?;
+            if !hits.is_empty() {
+                return Ok(one_title(hits, parsed, disc));
+            }
+        }
+        Ok(None)
     }
 
     /// The identity of a ROM no DAT identified (or whose identification
@@ -200,6 +274,26 @@ impl<'a> Identifier<'a> {
             confidence: 0.0,
             parsed,
             hash: None,
+            ids: TitleIds::default(),
         }
     }
+}
+
+/// The game to take from `hits` (N4); `None` when they are different
+/// titles.
+fn one_title(mut hits: Vec<String>, file: &ParsedName, disc: Option<u8>) -> Option<String> {
+    hits.sort();
+    let key = names::parse_name(hits.first()?, false).key;
+    if hits.iter().any(|h| names::parse_name(h, false).key != key) {
+        return None;
+    }
+    let fit = |h: &String| {
+        let regions = names::parse_name(h, false).regions;
+        let region = regions.iter().any(|r| file.regions.contains(r));
+        let same_disc = disc.is_some() && names::parse_tags(h).disc == disc;
+        (region, same_disc)
+    };
+    // The first of the best: `max_by_key` alone would keep the last.
+    let best = hits.iter().map(fit).max()?;
+    hits.iter().find(|h| fit(h) == best).cloned()
 }

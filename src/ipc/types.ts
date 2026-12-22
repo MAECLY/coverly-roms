@@ -615,7 +615,8 @@ export interface LibrarySettings {
   ignored_dirs: string[];
 }
 
-export type IdMethod = 'hash' | 'arcade-dat' | 'name' | 'unknown' | 'manual';
+export type IdMethod =
+  'hash' | 'arcade-dat' | 'serial' | 'name' | 'unknown' | 'manual';
 
 export interface IdentityView {
   canonical: string | null;
