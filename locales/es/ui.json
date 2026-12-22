@@ -64,7 +64,7 @@
       "corruptNoBackup": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada.",
       "openRoot": "Abrir {name}",
       "removeTitle": "¿Quitar {name} de la biblioteca?",
-      "removeBody": "Sus archivos no se tocan. Se borran las etiquetas, valoraciones, notas, estado del jugador y ediciones de ficha de sus juegos, y no se puede deshacer.",
+      "removeBody": "Sus archivos no se tocan. Se borran las etiquetas, valoraciones, notas, estado del jugador y ediciones de ficha de sus juegos, y no se puede deshacer. Antes se guarda una copia de la biblioteca.",
       "removeConfirm": "Quitar"
     },
     "create": {
@@ -3369,5 +3369,79 @@
     "noLibrary": "Aún no hay biblioteca que exportar.",
     "offlineCount": "{count} ubicaciones sin conectar: sus juegos se ven en gris.",
     "offlineCountOne": "1 ubicación sin conectar: sus juegos se ven en gris."
+  },
+  "storage": {
+    "title": "Almacenamiento",
+    "open": "Almacenamiento",
+    "back": "Volver",
+    "addLocation": "Añadir ubicación…",
+    "nGames": "{n} juegos",
+    "nGamesOne": "1 juego",
+    "noLibrary": {
+      "title": "Todavía no tienes una biblioteca",
+      "body": "Créala en Inicio y aquí verás cuánto ocupa y en qué disco está cada juego.",
+      "action": "Ir a Inicio"
+    },
+    "empty": {
+      "title": "Aquí todavía no hay juegos",
+      "body": "Importa una carpeta desde Inicio y verás cuánto ocupa cada juego."
+    },
+    "retry": "Volver a intentar",
+    "loading": "Leyendo el almacenamiento",
+    "locations": "Ubicaciones",
+    "main": "Principal",
+    "offline": "No conectada",
+    "missing": "No se encuentra",
+    "readOnly": "Solo lectura",
+    "bar": {
+      "games": "Tus juegos",
+      "other": "Otros archivos",
+      "free": "Libre",
+      "freeOf": "{free} de {total}",
+      "seen": "visto el {date}",
+      "unknown": "No se sabe cuánto espacio tiene este disco.",
+      "otherHint": "Todo lo demás que hay en el disco, incluidas las partidas guardadas y los otros volúmenes que comparten su espacio.",
+      "alt": "{games} de tus juegos, {other} de otros archivos, {free} libres de {total}"
+    },
+    "unmeasured": "{n} juegos sin desglosar. Verifica la ubicación para ver qué ocupa cada parte.",
+    "unmeasuredOne": "1 juego sin desglosar. Verifica la ubicación para ver qué ocupa cada parte.",
+    "menu": "Acciones de {name}",
+    "verify": "Verificar…",
+    "makeMain": "Hacer principal",
+    "updatePath": "Actualizar ruta…",
+    "remove": "Quitar…",
+    "removeDialog": {
+      "title": "¿Quitar {name} de la biblioteca?",
+      "files": "No se borra ningún archivo: los juegos siguen en el disco.",
+      "forget": "Coverly olvidará las etiquetas, el estado, las colecciones y los logros de {games}. Antes guarda una copia de la biblioteca.",
+      "offline": "Si solo está desenchufada, puede quedarse: sus juegos vuelven al conectarla.",
+      "confirm": "Quitar ubicación",
+      "cancel": "Cancelar"
+    },
+    "verifyDialog": {
+      "title": "Verificar {name}",
+      "reading": "Leyendo los archivos de {name}",
+      "ok": "Todo está en su sitio.",
+      "okBody": "No falta ningún archivo y ninguno ha cambiado desde la última lectura.",
+      "missing": "Faltan {n} archivos",
+      "missingOne": "Falta 1 archivo",
+      "changed": "Han cambiado {n} archivos",
+      "changedOne": "Ha cambiado 1 archivo",
+      "missingHint": "Algo movido, renombrado o borrado desde la última lectura.",
+      "changedHint": "Su contenido ya no es el que Coverly comprobó o leyó.",
+      "more": "y {n} más",
+      "content": "Comprobar también el contenido",
+      "contentHint": "Lee cada juego entero y lo compara con los catálogos. Puede tardar mucho en un disco grande.",
+      "contentRunning": "Comprobando el contenido: {done} de {total}",
+      "contentStarting": "Comprobando el contenido",
+      "stop": "Detener",
+      "close": "Cerrar"
+    },
+    "notice": {
+      "title": "{a} y {b} están en el mismo disco",
+      "body": "Coverly usa ahora una ubicación por disco. Las dos siguen funcionando; si quieres, pasa los juegos de {b} a {a} y quita la que quede vacía.",
+      "move": "Pasar los juegos a {a}",
+      "dismiss": "Dejarlo así"
+    }
   }
 }

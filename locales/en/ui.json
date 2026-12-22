@@ -64,7 +64,7 @@
       "corruptNoBackup": "The library database can't be read. Nothing was deleted.",
       "openRoot": "Open {name}",
       "removeTitle": "Remove {name} from the library?",
-      "removeBody": "Its files are not touched. The tags, ratings, notes, player state and sheet edits of its games are deleted, and this can't be undone.",
+      "removeBody": "Its files are not touched. The tags, ratings, notes, player state and sheet edits of its games are deleted, and this can't be undone. A copy of the library is saved first.",
       "removeConfirm": "Remove"
     },
     "create": {
@@ -3369,5 +3369,79 @@
     "noLibrary": "There's no library to export yet.",
     "offlineCount": "{count} locations not connected: their games show in grey.",
     "offlineCountOne": "1 location not connected: its games show in grey."
+  },
+  "storage": {
+    "title": "Storage",
+    "open": "Storage",
+    "back": "Back",
+    "addLocation": "Add location…",
+    "nGames": "{n} games",
+    "nGamesOne": "1 game",
+    "noLibrary": {
+      "title": "You don't have a library yet",
+      "body": "Create it in Home, and here you'll see how much each game takes and which drive it is on.",
+      "action": "Go to Home"
+    },
+    "empty": {
+      "title": "No games here yet",
+      "body": "Import a folder from Home and you'll see how much each game takes."
+    },
+    "retry": "Try again",
+    "loading": "Reading the storage",
+    "locations": "Locations",
+    "main": "Main",
+    "offline": "Not connected",
+    "missing": "Not found",
+    "readOnly": "Read only",
+    "bar": {
+      "games": "Your games",
+      "other": "Other files",
+      "free": "Free",
+      "freeOf": "{free} of {total}",
+      "seen": "seen on {date}",
+      "unknown": "There is no way to tell how much space this drive has.",
+      "otherHint": "Everything else on the drive, including saves and the other volumes that share its space.",
+      "alt": "{games} of your games, {other} of other files, {free} free of {total}"
+    },
+    "unmeasured": "{n} games not broken down yet. Verify the location to see what each part takes.",
+    "unmeasuredOne": "1 game not broken down yet. Verify the location to see what each part takes.",
+    "menu": "Actions for {name}",
+    "verify": "Verify…",
+    "makeMain": "Make main",
+    "updatePath": "Update path…",
+    "remove": "Remove…",
+    "removeDialog": {
+      "title": "Remove {name} from the library?",
+      "files": "No file is deleted: the games stay on the drive.",
+      "forget": "Coverly will forget the tags, status, collections and achievements of {games}. It saves a copy of the library first.",
+      "offline": "If it's only unplugged, it can stay: its games come back when you connect it.",
+      "confirm": "Remove location",
+      "cancel": "Cancel"
+    },
+    "verifyDialog": {
+      "title": "Verify {name}",
+      "reading": "Reading the files of {name}",
+      "ok": "Everything is in place.",
+      "okBody": "No file is missing and none has changed since the last read.",
+      "missing": "{n} files are missing",
+      "missingOne": "1 file is missing",
+      "changed": "{n} files have changed",
+      "changedOne": "1 file has changed",
+      "missingHint": "Moved, renamed or deleted since the last read.",
+      "changedHint": "The content is no longer what Coverly checked or read.",
+      "more": "and {n} more",
+      "content": "Check the content too",
+      "contentHint": "Reads every game in full and compares it with the catalogues. It can take long on a big drive.",
+      "contentRunning": "Checking the content: {done} of {total}",
+      "contentStarting": "Checking the content",
+      "stop": "Stop",
+      "close": "Close"
+    },
+    "notice": {
+      "title": "{a} and {b} are on the same drive",
+      "body": "Coverly now uses one location per drive. Both keep working; if you want, move the games of {b} to {a} and remove the one left empty.",
+      "move": "Move the games to {a}",
+      "dismiss": "Leave it as it is"
+    }
   }
 }

@@ -435,6 +435,9 @@ export function LibraryScreen() {
         view={view}
         searchRef={searchRef}
         onSettings={() => useNavStore.getState().openSettings()}
+        onStorage={
+          view.library ? () => useNavStore.getState().openStorage() : undefined
+        }
         onFill={() => setOverlay('wizard')}
         onJobs={() => setOverlay('jobs')}
         onReports={() => setOverlay('reports')}

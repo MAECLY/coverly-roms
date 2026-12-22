@@ -1,4 +1,5 @@
 import {
+  ChartBar,
   FolderPlus,
   Import,
   LibraryBig,
@@ -30,13 +31,14 @@ import type { LibraryRoot } from '@/ipc/types';
 import { formatDate, formatRelative, formatSize } from '@/lib/format';
 import { onboardingSkipped, setOnboardingSkipped } from '@/lib/onboarding';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
+import { useNavStore } from '@/stores/navStore';
 
 import { LibraryShelf } from './LibraryShelf';
 import { CreateLibraryForm } from './CreateLibraryForm';
 import { importBlocked, importRoot, shortPath } from './home';
 import { Onboarding } from './Onboarding';
 import { RootList } from './RootList';
-import { UpdatePathDialog } from './UpdatePathDialog';
+import { useAddLocation } from './useAddLocation';
 
 export interface LibraryBlockProps {
   /** Opens the library, filtered to one system when given (`null` is
@@ -94,7 +96,6 @@ export function LibraryBlock({
   /** The guide stays up after it created the library (until *Listo* is
    * left), or was opened again as a tour. */
   const [guide, setGuide] = useState<'kept' | 'tour' | null>(null);
-  /** «Actualizar ruta» of this location with this folder (A.2 D48). */
   // Removing a location drops its games from collections (tanda 3.3
   // Q-K4): when it would, say how many first. When the count cannot be
   // read, ask anyway (`count: null`): never remove without asking when
@@ -114,37 +115,7 @@ export function LibraryBlock({
     // sheet edits of its games go with it (tanda C).
     setRemoving({ root, count });
   }
-  const [updating, setUpdating] = useState<{
-    root: LibraryRoot;
-    path: string;
-  } | null>(null);
-
-  /** Asks for a folder with the native picker, then runs `then`. */
-  async function withFolder(then: (path: string) => Promise<unknown>) {
-    let path: string | null;
-    try {
-      path = await (await getBackend()).pickFolder();
-    } catch {
-      return;
-    }
-    if (path) await then(path);
-  }
-
-  /** «Añadir ubicación…»; a folder that is an offline location's (A.2
-   * D49) opens its path update with that folder instead of a copy. */
-  function addLocation() {
-    void withFolder(async (path) => {
-      if (await store().addLocation(path)) return;
-      const refused = store().error;
-      if (refused?.code !== 'location-matches') return;
-      const root = store().home?.roots.find(
-        (r) => r.state !== 'online' && (r.label ?? r.path) === refused.detail,
-      );
-      if (!root) return;
-      store().clearError();
-      setUpdating({ root, path });
-    });
-  }
+  const { add: addLocation, updatePath, dialogs } = useAddLocation();
 
   /** «Ver la guía de primer uso». */
   function reopenGuide() {
@@ -314,14 +285,29 @@ export function LibraryBlock({
         />
       )}
       <div className="flex flex-col gap-1">
-        <h4 className="m-0 text-ui font-semibold text-cr-text">
-          {t('start.library.roots')}
-        </h4>
+        <div className="flex items-center justify-between gap-3">
+          <h4 className="m-0 text-ui font-semibold text-cr-text">
+            {t('start.library.roots')}
+          </h4>
+          <Button
+            variant="link"
+            size="sm"
+            disabled={opening}
+            onClick={() => useNavStore.getState().openStorage()}
+          >
+            <ChartBar aria-hidden />
+            {t('storage.open')}
+          </Button>
+        </div>
         <RootList
           roots={home.roots}
           busy={opening}
           onUpdatePath={(root) =>
-            void withFolder(async (path) => setUpdating({ root, path }))
+            updatePath({
+              id: root.id,
+              label: root.label ?? root.path,
+              path: root.path,
+            })
           }
           onPick={(root, path) => void store().pick(root.id, path)}
           onRemove={(root) => void askRemove(root)}
@@ -405,7 +391,7 @@ export function LibraryBlock({
               onClick={() => {
                 const id = removing?.root.id;
                 setRemoving(null);
-                if (id) void store().removeRoot(id);
+                if (id) void store().removeLocation(id);
               }}
             >
               {t('start.library.removeConfirm')}
@@ -413,20 +399,7 @@ export function LibraryBlock({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {updating && (
-        <UpdatePathDialog
-          open
-          location={{
-            id: updating.root.id,
-            label: updating.root.label ?? updating.root.path,
-            path: updating.root.path,
-          }}
-          initialPath={updating.path}
-          onOpenChange={(open) => {
-            if (!open) setUpdating(null);
-          }}
-        />
-      )}
+      {dialogs}
     </Surface>
   );
 }

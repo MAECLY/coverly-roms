@@ -1,4 +1,5 @@
 import {
+  ChartBar,
   ChevronDown,
   ChevronLeft,
   Copy,
@@ -44,6 +45,7 @@ export function Toolbar({
   view,
   searchRef,
   onSettings,
+  onStorage,
   onFill,
   onJobs,
   onReports,
@@ -54,6 +56,8 @@ export function Toolbar({
   view: LibraryView;
   searchRef: RefObject<HTMLInputElement | null>;
   onSettings(): void;
+  /** «Almacenamiento»; only the library has it. */
+  onStorage?: (() => void) | undefined;
   onFill(): void;
   onJobs(): void;
   onReports(): void;
@@ -286,6 +290,14 @@ export function Toolbar({
           <span className="toolbar-label">{t('toolbar.reports')}</span>
         </Button>
       </Tip>
+      {onStorage && (
+        <Tip content={t('storage.open')}>
+          <Button variant="outline" onClick={onStorage}>
+            <ChartBar aria-hidden className="toolbar-icon" />
+            <span className="toolbar-label">{t('storage.open')}</span>
+          </Button>
+        </Tip>
+      )}
       <Tip content={t('settings.open')}>
         <Button variant="outline" data-settings-opener onClick={onSettings}>
           <Settings aria-hidden className="toolbar-icon" />
