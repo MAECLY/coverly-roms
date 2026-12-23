@@ -1,7 +1,8 @@
 //! The disks a job began with. A folder where a disk is mounted can stay
 //! behind when the disk leaves, and is then a folder of the system disk:
 //! that it is there says nothing. The number the system gives the volume
-//! does.
+//! does, and where the system gives the same one to the next disk, the
+//! folder kept open does: it is dead once its disk left.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,16 +51,65 @@ fn volume_of(path: &Path) -> Option<u64> {
     volume_number(path)
 }
 
+/// The folder `path`, kept open: on macOS a card put in another's place
+/// has its volume number, and both have the same number for their folder.
+#[cfg(unix)]
+struct Held(Option<fs::File>);
+
+#[cfg(unix)]
+impl Held {
+    fn of(path: &Path) -> Held {
+        Held(fs::File::open(path).ok())
+    }
+
+    /// The folder at `path` is the one that was opened, on a disk that is
+    /// still there.
+    fn is(&self, path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let Some(open) = &self.0 else { return true };
+        match (open.metadata(), fs::metadata(path)) {
+            (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+            _ => false,
+        }
+    }
+}
+
+/// Windows gives a volume its serial number, and a folder kept open there
+/// would hold back the user who asks for the disk.
+#[cfg(not(unix))]
+struct Held;
+
+#[cfg(not(unix))]
+impl Held {
+    fn of(_: &Path) -> Held {
+        Held
+    }
+
+    fn is(&self, _: &Path) -> bool {
+        true
+    }
+}
+
+struct Root {
+    path: PathBuf,
+    volume: Option<u64>,
+    held: Held,
+}
+
 /// The folders a job works in and the volume each was on when it began.
-pub(crate) struct Disks(Vec<(PathBuf, Option<u64>)>);
+pub(crate) struct Disks(Vec<Root>);
 
 impl Disks {
     /// Of a folder that is not there yet nothing is asked later.
     pub(crate) fn of<'p>(roots: impl IntoIterator<Item = &'p Path>) -> Disks {
-        let mut out: Vec<(PathBuf, Option<u64>)> = Vec::new();
+        let mut out: Vec<Root> = Vec::new();
         for root in roots {
-            if root.is_dir() && !out.iter().any(|(r, _)| r == root) {
-                out.push((root.to_path_buf(), volume_of(root)));
+            if root.is_dir() && !out.iter().any(|r| r.path == root) {
+                out.push(Root {
+                    path: root.to_path_buf(),
+                    volume: volume_of(root),
+                    held: Held::of(root),
+                });
             }
         }
         Disks(out)
@@ -68,11 +118,33 @@ impl Disks {
     /// Every folder is still there, on the same volume.
     /// [`WriteError::Denied`] names the one that is not.
     pub(crate) fn still_there(&self) -> Result<(), WriteError> {
-        for (root, volume) in &self.0 {
-            if !root.is_dir() || volume_of(root) != *volume {
-                return Err(WriteError::Denied(root.clone()));
+        for root in &self.0 {
+            if !root.path.is_dir()
+                || volume_of(&root.path) != root.volume
+                || !root.held.is(&root.path)
+            {
+                return Err(WriteError::Denied(root.path.clone()));
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A card put in the place of another has its volume number on macOS.
+    #[test]
+    fn another_folder_at_the_same_path_is_not_the_disk() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let card = tmp.path().join("card");
+        fs::create_dir(&card).unwrap();
+        let disks = Disks::of([card.as_path()]);
+        assert!(disks.still_there().is_ok());
+        fs::rename(&card, tmp.path().join("away")).unwrap();
+        assert!(disks.still_there().is_err());
+        fs::create_dir(&card).unwrap();
+        assert!(disks.still_there().is_err());
     }
 }
