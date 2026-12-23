@@ -17,9 +17,10 @@ use super::noclobber::{
 };
 use super::undo_organize::{file_matches_fp, same_mtime};
 use super::{
-    apple_double, ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
+    ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
     rename_noclobber, safe_file_name, same_volume, Fingerprint, Op, Via, WriteError, Writer,
 };
+use crate::dedupe::saves::is_save_name;
 
 /// What to do when the target name (or a case/NFC twin of it) is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +72,8 @@ pub enum CopyStage {
     Verify,
     /// Deleting the source after a copy.
     Delete,
+    /// The source has its other name (the path) and is not deleted yet.
+    Aside,
 }
 
 /// A fault hook: an error to return instead of doing `stage` on the path.
@@ -117,16 +120,62 @@ pub(crate) fn mtime_ns(t: SystemTime) -> i64 {
 /// while it moves: a file written since is not the one that was copied,
 /// and is never deleted on the strength of that copy.
 #[derive(Clone, Copy, Debug)]
-struct Seen {
+pub(super) struct Seen {
     len: u64,
     mtime_ns: i64,
     crc32: u32,
+    /// It was written right before it was read: a disk that keeps times by
+    /// whole seconds gives the next write the same one, so its time says
+    /// nothing.
+    fresh: bool,
 }
 
 impl Seen {
     /// What a file up to this size is read again to be told: some disks
     /// keep times by whole seconds, and a save is written over at its size.
     const READ_AGAIN: u64 = 4 << 20;
+    /// A file written less than this before it was read is read again
+    /// whatever its size: twice the two seconds of FAT.
+    const FRESH_NS: i64 = 4_000_000_000;
+
+    /// The time `mtime_ns` is too near `began`, when the file was opened
+    /// (or later than it), to tell the next write.
+    fn is_fresh(mtime_ns: i64, began: SystemTime) -> bool {
+        mtime_ns.saturating_add(Self::FRESH_NS) >= self::mtime_ns(began)
+    }
+
+    /// The file at `path` as it is now, read whole.
+    pub(super) fn now(path: &Path) -> Result<Seen, WriteError> {
+        let began = SystemTime::now();
+        let (len, mtime_ns) =
+            Seen::before(path).ok_or_else(|| WriteError::NotAFile(path.to_path_buf()))?;
+        Ok(Seen {
+            len,
+            mtime_ns,
+            crc32: crc_of(path)?,
+            fresh: Seen::is_fresh(mtime_ns, began),
+        })
+    }
+
+    /// Its bytes are the ones of `other`.
+    pub(super) fn same_bytes(&self, other: &Seen) -> bool {
+        (self.len, self.crc32) == (other.len, other.crc32)
+    }
+
+    /// Waits until the next write of the file gets another time: FAT keeps
+    /// them by two seconds, exFAT by a hundredth. At most those.
+    fn let_its_time_pass(&self) {
+        const STEPS: [i64; 3] = [2_000_000_000, 1_000_000_000, 10_000_000];
+        let Some(step) = STEPS.into_iter().find(|s| self.mtime_ns % s == 0) else {
+            return;
+        };
+        let ends = self.mtime_ns.saturating_add(step);
+        let left = ends.saturating_sub(mtime_ns(SystemTime::now()));
+        if left > 0 {
+            let left = u64::try_from(left.min(step)).unwrap_or(0);
+            std::thread::sleep(std::time::Duration::from_nanos(left));
+        }
+    }
 
     /// `(length, time)` of the file at `path`, before it is read.
     fn before(path: &Path) -> Option<(u64, i64)> {
@@ -138,14 +187,76 @@ impl Seen {
 
     /// The file at `path` is still the one that was read. One that is gone
     /// was not written over.
-    fn still(&self, path: &Path) -> bool {
-        match Seen::before(path) {
-            None => fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound),
-            Some(now) => {
-                now == (self.len, self.mtime_ns)
-                    && (self.len > Self::READ_AGAIN
-                        || crc_of(path).is_ok_and(|crc| crc == self.crc32))
-            }
+    pub(super) fn still(&self, path: &Path) -> bool {
+        let as_it_was = || Seen::before(path) == Some((self.len, self.mtime_ns));
+        if Seen::before(path).is_none() {
+            return fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound);
+        }
+        if !as_it_was() {
+            return false;
+        }
+        if !self.fresh && self.len > Self::READ_AGAIN {
+            return true;
+        }
+        if self.fresh {
+            self.let_its_time_pass();
+        }
+        // Written while it was read again: its time says so by now.
+        crc_of(path).is_ok_and(|crc| crc == self.crc32) && as_it_was()
+    }
+}
+
+/// Deletes `path`, whose copy is elsewhere, unless it was written since it
+/// was read as `seen`: `false`, and it stays. It takes the name `aside`
+/// first: a game that had it open writes at once, and one that opens it
+/// from then on finds nothing. [`put_asides_back`] knows it by that name
+/// when the job stops here.
+pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Result<bool> {
+    if !seen.still(path) {
+        return Ok(false);
+    }
+    // A name with no room for it is deleted where it is.
+    let aside = aside_of(path, job);
+    match with_sharing_retries(|| rename_noclobber_indexed(path, &aside)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err(e),
+        Err(_) if !seen.still(path) => return Ok(false),
+        Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| true),
+    }
+    if let Some(e) = fault(CopyStage::Aside, &aside) {
+        return Err(e);
+    }
+    let save = is_save_name(path);
+    if save {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let as_read = Seen::before(&aside) == Some((seen.len, seen.mtime_ns));
+    if !as_read || (save && !seen.still(&aside)) {
+        return rename_noclobber(&aside, path).map(|()| false);
+    }
+    if let Err(e) = with_sharing_retries(|| fs::remove_file(&aside)) {
+        let _ = rename_noclobber(&aside, path);
+        return Err(e);
+    }
+    remove_apple_doubles(&[path.to_path_buf(), aside]);
+    Ok(true)
+}
+
+/// Where `path` waits to be deleted by `job`. No clean-up of temp files
+/// takes it for one: it may hold a save written at the last moment.
+fn aside_of(path: &Path, job: &str) -> PathBuf {
+    let mut name = std::ffi::OsString::from(format!(".coverly-{job}-aside-"));
+    name.push(path.file_name().unwrap_or_default());
+    path.with_file_name(name)
+}
+
+/// Gives the files of `paths` that `job` was about to delete when it
+/// stopped their names again. One whose name is taken by now stays.
+pub(crate) fn put_asides_back<'p>(job: &str, paths: impl IntoIterator<Item = &'p Path>) {
+    for path in paths {
+        let aside = aside_of(path, job);
+        if fs::symlink_metadata(&aside).is_ok_and(|m| m.file_type().is_file()) {
+            let _ = rename_noclobber(&aside, path);
         }
     }
 }
@@ -160,9 +271,9 @@ struct CopiedFile {
 
 /// How often a file (or a folder) that changes while it is copied is copied
 /// again before its game stays where it is.
-const TRIES: usize = 3;
+pub(super) const TRIES: usize = 3;
 
-fn keeps_changing(path: &Path) -> WriteError {
+pub(super) fn keeps_changing(path: &Path) -> WriteError {
     WriteError::Io(io::Error::new(
         ErrorKind::ResourceBusy,
         format!("{} changed while it was being copied", path.display()),
@@ -414,12 +525,13 @@ impl Writer {
             Err(e) if is_cross_device(&e) => {
                 let (_, seen) = self.stream_copy(&to, &from, true)?;
                 self.kept_on_its_disk(&from)?;
-                if !seen.still(&to) {
-                    let _ = fs::remove_file(&from);
+                if !remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))? {
+                    // A save written there too is not the copy: both stay.
+                    if crc_of(&from).is_ok_and(|crc| crc == seen.crc32) {
+                        let _ = fs::remove_file(&from);
+                    }
                     return Err(keeps_changing(&to));
                 }
-                with_sharing_retries(|| fs::remove_file(&to)).map_err(|e| map_io(e, &to))?;
-                remove_apple_doubles(&[to]);
                 Ok(())
             }
             Err(e) => Err(map_io(e, &to)),
@@ -589,6 +701,12 @@ impl Writer {
     /// in the middle of a copy leaves behind.
     pub fn clean_temps(&self, dirs: &[PathBuf]) {
         clean_job_temps(&self.job, dirs);
+    }
+
+    /// The folders earlier runs of this job made: where a crash may have
+    /// left a temp file of a tree it was copying.
+    pub(crate) fn made_before(&self) -> &HashSet<PathBuf> {
+        &self.prior_dirs
     }
 
     fn transfer(
@@ -792,12 +910,11 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<MoveOutcome, WriteError> {
         self.still_there()?;
-        let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, from) {
+        let deleted = match fault(CopyStage::Delete, from) {
             Some(e) => Err(e),
-            None if !seen.still(from) => Err(io::Error::from(ErrorKind::InvalidData)),
-            None => fs::remove_file(from),
-        });
-        if deleted.is_ok() {
+            None => remove_unwritten(from, seen, &self.job),
+        };
+        if deleted.is_ok_and(|deleted| deleted) {
             return Ok(MoveOutcome::Moved { to, renamed });
         }
         let op = Op::Copied {
@@ -1112,11 +1229,13 @@ impl Writer {
         for file in &copied {
             self.still_there()?;
             let source = &file.source;
-            let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, source) {
+            let deleted = match fault(CopyStage::Delete, source) {
                 Some(e) => Err(e),
-                None if !file.seen.still(source) => Err(io::Error::from(ErrorKind::InvalidData)),
-                None => fs::remove_file(source),
-            });
+                None => remove_unwritten(source, &file.seen, &self.job).and_then(|deleted| {
+                    let written = || io::Error::from(ErrorKind::InvalidData);
+                    deleted.then_some(()).ok_or_else(written)
+                }),
+            };
             let gone = |e: &io::Error| {
                 e.kind() == ErrorKind::NotFound
                     && fs::symlink_metadata(source).is_err_and(|e| e.kind() == ErrorKind::NotFound)
@@ -1232,6 +1351,7 @@ impl Writer {
         if from != source {
             return Ok(None);
         }
+        let began = SystemTime::now();
         let Some((len, mtime)) = Seen::before(source) else {
             return Ok(None);
         };
@@ -1239,6 +1359,7 @@ impl Writer {
             len,
             mtime_ns: mtime,
             crc32,
+            fresh: Seen::is_fresh(mtime, began),
         };
         // Equal in size and time is not enough: the source is deleted on
         // the strength of this copy.
@@ -1279,13 +1400,21 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<(), WriteError> {
         self.still_there()?;
-        if file_matches_fp(target, fp) {
+        if still_the_copy(target, fp) {
             with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
             remove_apple_doubles(&[target.to_path_buf()]);
             self.append_not_moved(target, item);
         }
         Ok(())
     }
+}
+
+/// `target` is the copy the job made, byte for byte: a save written over it
+/// in the same two seconds, which is what FAT tells apart, has its size and
+/// its time.
+fn still_the_copy(target: &Path, fp: &Fingerprint) -> bool {
+    let same = |crc| crc_of(target).is_ok_and(|now| now == crc);
+    file_matches_fp(target, fp) && fp.crc32.is_none_or(same)
 }
 
 enum DirRenamed {
@@ -1321,6 +1450,34 @@ struct Tree {
     files: Vec<(PathBuf, u64)>,
 }
 
+/// The names in `dir`. The standard library panics when it cannot close a
+/// folder it listed, which is what happens when the disk leaves meanwhile:
+/// that one is left open, and the error is the one of a disk that is gone.
+pub(super) fn names_in(dir: &Path) -> io::Result<Vec<std::ffi::OsString>> {
+    let mut listing = std::mem::ManuallyDrop::new(fs::read_dir(dir)?);
+    let mut names = Vec::new();
+    let mut failed = None;
+    for entry in listing.by_ref() {
+        match entry {
+            Ok(entry) => names.push(entry.file_name()),
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
+        }
+    }
+    let there = match failed {
+        Some(e) => Err(e),
+        None => fs::metadata(dir).map(|_| ()),
+    };
+    there?;
+    let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        drop(std::mem::ManuallyDrop::into_inner(listing));
+    }));
+    closed.map_err(|_| io::Error::from(ErrorKind::NotFound))?;
+    Ok(names)
+}
+
 /// Lists `root` with `symlink_metadata` (no link followed). A symlink or
 /// anything but a file or a folder inside refuses the whole tree before
 /// anything is written: a rename would move the link, a copy would not
@@ -1334,13 +1491,12 @@ fn list_tree(root: &Path) -> Result<Tree, WriteError> {
     while let Some(rel) = stack.pop() {
         let dir = root.join(&rel);
         let mut names: Vec<(String, fs::Metadata)> = Vec::new();
-        for entry in fs::read_dir(&dir).map_err(|e| map_io(e, &dir))? {
-            let entry = entry.map_err(|e| map_io(e, &dir))?;
-            let name = entry.file_name();
+        for name in names_in(&dir).map_err(|e| map_io(e, &dir))? {
+            let path = dir.join(&name);
             let Some(name) = name.to_str() else {
-                return Err(WriteError::NameInvalid(entry.path().display().to_string()));
+                return Err(WriteError::NameInvalid(path.display().to_string()));
             };
-            let meta = fs::symlink_metadata(entry.path()).map_err(|e| map_io(e, &entry.path()))?;
+            let meta = fs::symlink_metadata(&path).map_err(|e| map_io(e, &path))?;
             names.push((name.to_string(), meta));
         }
         names.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1374,7 +1530,7 @@ fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
         source, target, fp, ..
     } in copied
     {
-        if fs::symlink_metadata(source).is_ok() && file_matches_fp(target, fp) {
+        if fs::symlink_metadata(source).is_ok() && still_the_copy(target, fp) {
             let _ = with_sharing_retries(|| fs::remove_file(target));
             remove_apple_doubles(std::slice::from_ref(target));
         }
@@ -1395,17 +1551,18 @@ fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
 /// best effort: a folder that stays keeps its litter, since an
 /// AppleDouble `._x` there is the metadata of a file `x` that stays.
 fn remove_junk_in(dir: &Path) {
-    let Ok(read) = fs::read_dir(dir) else {
+    let Ok(names) = names_in(dir) else {
         return;
     };
     let mut junk = Vec::new();
-    for entry in read.flatten() {
-        let is_junk = entry.file_name().to_str().is_some_and(is_junk_name)
-            && entry.file_type().is_ok_and(|t| t.is_file());
+    for name in names {
+        let path = dir.join(&name);
+        let is_junk = name.to_str().is_some_and(is_junk_name)
+            && fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
         if !is_junk {
             return;
         }
-        junk.push(entry.path());
+        junk.push(path);
     }
     for path in junk {
         let _ = fs::remove_file(path);
@@ -1420,14 +1577,12 @@ pub(super) fn dir_fingerprint(root: &Path) -> io::Result<Fingerprint> {
     let mut newest = i64::MIN;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
-            let meta = fs::symlink_metadata(entry.path())?;
+        for name in names_in(&dir)? {
+            let path = dir.join(&name);
+            let meta = fs::symlink_metadata(&path)?;
             if meta.is_dir() {
-                stack.push(entry.path());
-            } else if meta.file_type().is_file()
-                && !entry.file_name().to_str().is_some_and(is_junk_name)
-            {
+                stack.push(path);
+            } else if meta.file_type().is_file() && !name.to_str().is_some_and(is_junk_name) {
                 size = size.saturating_add(meta.len());
                 newest = newest.max(meta.modified().map_or(0, mtime_ns));
             }
@@ -1491,15 +1646,16 @@ pub(super) fn clean_job_temps(job: &str, dirs: &[PathBuf]) {
 /// then a re-read that must give the same CRC. On any error nothing is
 /// left at `to` or in the temp file. `AlreadyExists` means `to` was taken
 /// meanwhile. `list_target: false` skips listing `to`'s folder for case
-/// twins (the caller's directory index checked it).
+/// twins (the caller's directory index checked it). What it returns says
+/// whether `from` was written since: ask it right before deleting it.
 pub(super) fn stream_copy(
     from: &Path,
     to: &Path,
     tmp_prefix: &str,
     counter: &mut u32,
     list_target: bool,
-) -> Result<Fingerprint, WriteError> {
-    stream_copy_with(from, to, tmp_prefix, counter, list_target, &mut |_| {}).map(|(fp, _)| fp)
+) -> Result<(Fingerprint, Seen), WriteError> {
+    stream_copy_with(from, to, tmp_prefix, counter, list_target, &mut |_| {})
 }
 
 /// [`stream_copy`], telling `progress` the bytes copied so far after each
@@ -1517,6 +1673,10 @@ fn stream_copy_with(
         let (fp, seen) = stream_copy_once(from, to, tmp_prefix, counter, list_target, progress)?;
         if seen.still(from) {
             return Ok((fp, seen));
+        }
+        // A save written there too is not the copy: both stay.
+        if crc_of(to)? != seen.crc32 {
+            break;
         }
         with_sharing_retries(|| fs::remove_file(to)).map_err(|e| map_io(e, to))?;
         remove_apple_doubles(&[to.to_path_buf()]);
@@ -1552,9 +1712,9 @@ fn stream_copy_once(
 
 /// The body of [`stream_copy`] once the source is open and the temp file
 /// `tmp` is created (`file`): streams the bytes with their CRC-32, keeps
-/// the source's modification time, fsyncs, renames the temp to `to`
-/// without replacing anything, and re-reads `to` to verify the CRC. On
-/// any error nothing is left at `to` or at `tmp`.
+/// the source's modification time, fsyncs, reads the temp again to verify
+/// the CRC and renames it to `to` without replacing anything. On any error
+/// `to` is as it was and nothing is left at `tmp`.
 fn copy_through(
     mut source: File,
     from: &Path,
@@ -1565,6 +1725,7 @@ fn copy_through(
     progress: &mut dyn FnMut(u64),
 ) -> Result<(Fingerprint, Seen), WriteError> {
     let copied = (|| {
+        let began = SystemTime::now();
         let modified = source
             .metadata()
             .and_then(|m| m.modified())
@@ -1590,21 +1751,37 @@ fn copy_through(
             len: total,
             mtime_ns: mtime_ns(modified),
             crc32: hasher.finalize(),
+            fresh: Seen::is_fresh(mtime_ns(modified), began),
         })
     })();
     drop(file);
-    let seen = match copied.and_then(|seen| {
+    // Read again before it has its name: from then on a game may save
+    // over it, and a copy that is wrong was never there.
+    let named = copied.and_then(|seen| {
+        let again = match fault(CopyStage::Verify, to) {
+            Some(e) => return Err(WriteError::Io(e)),
+            None => crc_of(&tmp)?,
+        };
+        if again != seen.crc32 {
+            return Err(WriteError::Io(io::Error::new(
+                ErrorKind::InvalidData,
+                "copy verification failed",
+            )));
+        }
+        let meta = fs::metadata(&tmp).map_err(|e| map_io(e, to))?;
+        let fp = fingerprint(&meta, Some(seen.crc32));
         let renamed = if list_target {
             rename_noclobber(&tmp, to)
         } else {
             rename_noclobber_indexed(&tmp, to)
         };
-        renamed.map(|()| seen).map_err(|e| match e.kind() {
+        renamed.map(|()| (fp, seen)).map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => WriteError::Io(e),
             _ => map_io(e, to),
         })
-    }) {
-        Ok(seen) => seen,
+    });
+    let done = match named {
+        Ok(done) => done,
         Err(e) => {
             let _ = fs::remove_file(&tmp);
             remove_apple_doubles(&[tmp]);
@@ -1614,28 +1791,7 @@ fn copy_through(
     remove_apple_doubles(&[tmp]);
     // `to` is new: its sidecar (if the volume made one) is ours.
     remove_apple_doubles(&[to.to_path_buf()]);
-    let verified = match fault(CopyStage::Verify, to) {
-        Some(e) => Err(WriteError::Io(e)),
-        None => crc_of(to).and_then(|again| {
-            if again == seen.crc32 {
-                Ok(())
-            } else {
-                Err(WriteError::Io(io::Error::new(
-                    ErrorKind::InvalidData,
-                    "copy verification failed",
-                )))
-            }
-        }),
-    };
-    if let Err(e) = verified {
-        let _ = fs::remove_file(to);
-        if let Some(sidecar) = apple_double(to) {
-            let _ = fs::remove_file(sidecar);
-        }
-        return Err(e);
-    }
-    let meta = fs::metadata(to).map_err(|e| map_io(e, to))?;
-    Ok((fingerprint(&meta, Some(seen.crc32)), seen))
+    Ok(done)
 }
 
 /// Opens `from` for reading without following a final symlink

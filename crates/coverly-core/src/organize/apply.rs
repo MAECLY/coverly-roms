@@ -37,9 +37,9 @@ use crate::organize::walk::{tree_summary, OsMetaProbe, WalkOptions};
 use crate::progress::PauseKind;
 use crate::write::trash::TrashBackend;
 use crate::write::{
-    file_matches_fp, job_archive_steps, job_transfers, remove_apple_doubles, rename_noclobber,
-    same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint, JobKind, JobMeta,
-    MoveOutcome, TransferRecord, WriteError, Writer,
+    file_matches_fp, job_archive_steps, job_transfers, put_asides_back, remove_apple_doubles,
+    rename_noclobber, same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint,
+    JobKind, JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
 };
 
 /// What happened to one item.
@@ -401,6 +401,10 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
     let mut report = OrganizeReport::default();
     not_decided(&plan, &mut report);
     let records = job_transfers(env.data_dir, job)?;
+    // Before what is where says how far the job went.
+    let both = |r: &TransferRecord| [r.from.clone(), r.target.clone()];
+    let paths: Vec<PathBuf> = records.iter().flat_map(both).collect();
+    put_asides_back(job, paths.iter().map(PathBuf::as_path));
     let steps = job_archive_steps(env.data_dir, job)?;
     let applicable: Vec<&OrganizeItem> = plan.items.iter().filter(|i| applicable(i)).collect();
     let mut pending = Vec::new();

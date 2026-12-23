@@ -50,7 +50,7 @@ pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
-pub(crate) use transfer::{mtime_ns, same_entry};
+pub(crate) use transfer::{mtime_ns, put_asides_back, same_entry};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_organize::file_matches_fp;
 
@@ -1479,17 +1479,15 @@ pub(crate) fn find_twin(dir: &Path, name: &str) -> Result<Option<PathBuf>, Write
     let key = name_key;
     let wanted = key(name);
     let mut found = None;
-    for entry in fs::read_dir(dir).map_err(|e| map_io(e, dir))? {
-        let entry = entry?;
-        let file_name = entry.file_name();
+    for file_name in transfer::names_in(dir).map_err(|e| map_io(e, dir))? {
         let Some(other) = file_name.to_str() else {
             continue;
         };
         if other == name {
-            return Ok(Some(entry.path()));
+            return Ok(Some(dir.join(name)));
         }
         if found.is_none() && key(other) == wanted {
-            found = Some(entry.path());
+            found = Some(dir.join(other));
         }
     }
     Ok(found)
@@ -2168,6 +2166,7 @@ fn undo_journal(
         settled_temps: Default::default(),
         unmade: unmade::unmade(&source_root, &entries),
     };
+    undo_organize::put_back_asides(&ctx, &entries);
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
     undo_organize::restore_archives(&mut ctx, &entries, trash, &mut report)?;

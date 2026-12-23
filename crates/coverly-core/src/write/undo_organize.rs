@@ -21,7 +21,8 @@ use std::path::{Component, Path, PathBuf};
 
 use super::noclobber::{is_cross_device, rename_dir_noclobber, with_sharing_retries};
 use super::transfer::{
-    clean_job_temps, crc_of, dir_matches_fp, fault, mtime_ns, same_entry, stream_copy,
+    clean_job_temps, crc_of, dir_matches_fp, fault, keeps_changing, mtime_ns, put_asides_back,
+    remove_unwritten, same_entry, stream_copy, Seen, TRIES,
 };
 use super::trash::TrashBackend;
 use super::unmade::Unmade;
@@ -190,6 +191,24 @@ pub(super) fn undo_entry(
         // Brought back before any entry is undone (`restore_archives`).
         Op::ArchiveTrash { .. } | Op::ArchiveTrashed { .. } | Op::ArchiveKept { .. } => Ok(()),
     }
+}
+
+/// What the job, or an undo of it that stopped, was about to delete is
+/// where it was again.
+pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
+    let mut paths: HashSet<PathBuf> = HashSet::new();
+    for line in entries {
+        if let Line::Entry {
+            target,
+            op: Op::Moved { from, .. } | Op::Copied { from },
+            ..
+        } = line
+        {
+            paths.extend(within_either(ctx, target));
+            paths.extend(source_path(ctx.source_root, from));
+        }
+    }
+    put_asides_back(ctx.job, paths.iter().map(PathBuf::as_path));
 }
 
 /// A line of the journal for something that did not happen, or that an
@@ -531,15 +550,12 @@ fn is_from_itself(occupant: &Path, from: &Path) -> bool {
     occupant == from || same_entry(occupant, from)
 }
 
-/// Two regular files with the same size and CRC-32.
-fn same_bytes(a: &Path, b: &Path) -> Result<bool, WriteError> {
+/// Two regular files of one size.
+fn same_size(a: &Path, b: &Path) -> bool {
     let (Ok(ma), Ok(mb)) = (fs::symlink_metadata(a), fs::symlink_metadata(b)) else {
-        return Ok(false);
+        return false;
     };
-    if !ma.file_type().is_file() || !mb.file_type().is_file() || ma.len() != mb.len() {
-        return Ok(false);
-    }
-    Ok(crc_of(a)? == crc_of(b)?)
+    ma.file_type().is_file() && mb.file_type().is_file() && ma.len() == mb.len()
 }
 
 /// Whether the source of a copy in is still a regular file of the copy's
@@ -556,6 +572,20 @@ fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
     with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
     remove_apple_doubles(&[target.to_path_buf()]);
     Ok(())
+}
+
+/// Deletes `target`, a file that is also at its old place, unless it was
+/// written since it was read as `seen`: `false`, and it stays. A game can
+/// save while its move is undone. One that is gone was not written over.
+fn delete_unless_written(ctx: &Ctx<'_>, target: &Path, seen: &Seen) -> Result<bool, WriteError> {
+    ctx.disks.still_there()?;
+    if let Some(e) = fault(CopyStage::Delete, target) {
+        return Err(map_io(e, target));
+    }
+    match remove_unwritten(target, seen, ctx.job) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
+        done => done.map_err(|e| map_io(e, target)),
+    }
 }
 
 /// The target is gone: only the temp files a crash may have left remain.
@@ -600,17 +630,15 @@ fn undo_move(
         // bytes is another file (a kept duplicate on a case-sensitive
         // volume), never the source: the target is then the only copy of
         // that file and stays.
-        if !is_spare_copy(&occupant, from, target, via)? {
+        let Some(seen) = spare_copy(&occupant, from, target, via)? else {
             if via == Via::Copy && !has_its_bytes(target, fp)? {
                 report.skipped_modified.push(target.to_path_buf());
                 return Ok(());
             }
             occupied(report, target);
             return Ok(());
-        }
-        delete_ours(ctx, target)?;
-        report.restored.push(from.to_path_buf());
-        return Ok(());
+        };
+        return drop_spare(ctx, target, from, &seen, true, report);
     }
     if via == Via::Copy && !has_its_bytes(target, fp)? {
         report.skipped_modified.push(target.to_path_buf());
@@ -624,15 +652,47 @@ fn undo_move(
     Ok(())
 }
 
-/// Whether `target` is a copy whose source is still at `from`: a move
-/// across volumes that stopped before it deleted it.
-fn is_spare_copy(
+/// `target` as it was compared, when it is a copy whose source is still at
+/// `from`: a move across volumes that stopped before it deleted it.
+fn spare_copy(
     occupant: &Path,
     from: &Path,
     target: &Path,
     via: Via,
-) -> Result<bool, WriteError> {
-    Ok(via == Via::Copy && is_from_itself(occupant, from) && same_bytes(occupant, target)?)
+) -> Result<Option<Seen>, WriteError> {
+    if via != Via::Copy || !is_from_itself(occupant, from) {
+        return Ok(None);
+    }
+    equal_copy(occupant, target)
+}
+
+/// `target` as it is, when it is a regular file with the bytes of `other`.
+fn equal_copy(other: &Path, target: &Path) -> Result<Option<Seen>, WriteError> {
+    if !same_size(other, target) {
+        return Ok(None);
+    }
+    let seen = Seen::now(target)?;
+    Ok(Seen::now(other)?.same_bytes(&seen).then_some(seen))
+}
+
+/// The copy at `target` goes, since `from` still has the file. One written
+/// since the two were compared stays, and is named.
+fn drop_spare(
+    ctx: &Ctx<'_>,
+    target: &Path,
+    from: &Path,
+    seen: &Seen,
+    moved: bool,
+    report: &mut UndoReport,
+) -> Result<(), WriteError> {
+    if !delete_unless_written(ctx, target, seen)? {
+        report.skipped_modified.push(target.to_path_buf());
+    } else if moved {
+        report.restored.push(from.to_path_buf());
+    } else {
+        report.removed.push(target.to_path_buf());
+    }
+    Ok(())
 }
 
 /// A folder the job removed while empty: created again (empty) when
@@ -717,23 +777,37 @@ fn put_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Write
     match renamed {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
-        Err(e) if is_cross_device(&e) => {
-            let prefix = format!(".coverly-undo-{}-", ctx.job);
-            match stream_copy(target, from, &prefix, &mut ctx.counter, false) {
-                Ok(_) => {}
-                Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
-                Err(e) => return Err(e),
-            }
-            // The disk of `from` left: the copy is on another one.
-            if let Err(e) = ctx.disks.still_there() {
-                let _ = fs::remove_file(from);
-                return Err(e);
-            }
-            delete_ours(ctx, target)?;
-            Ok(true)
-        }
+        Err(e) if is_cross_device(&e) => copy_back(ctx, target, from),
         Err(e) => Err(map_io(e, target)),
     }
+}
+
+/// [`put_back`] across volumes. A save written since it was copied is
+/// copied again: what goes back is the last one, and it is only deleted
+/// here once it is there.
+fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, WriteError> {
+    let prefix = format!(".coverly-undo-{}-", ctx.job);
+    for _ in 0..TRIES {
+        let (fp, seen) = match stream_copy(target, from, &prefix, &mut ctx.counter, false) {
+            Ok(done) => done,
+            Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        // The disk of `from` left: the copy is on another one.
+        if let Err(e) = ctx.disks.still_there() {
+            let _ = fs::remove_file(from);
+            return Err(e);
+        }
+        if delete_unless_written(ctx, target, &seen)? {
+            return Ok(true);
+        }
+        // Both were written: both stay, and the user says.
+        if !file_matches_fp(from, &fp) || !has_its_bytes(from, &fp)? {
+            return Ok(false);
+        }
+        delete_ours(ctx, from)?;
+    }
+    Err(keeps_changing(target))
 }
 
 /// An intent entry (journaled before a copy, never completed): a crash
@@ -761,15 +835,10 @@ fn undo_intent(
         occupied(report, target);
         return Ok(());
     }
-    if same_bytes(&occupant, target)? {
-        delete_ours(ctx, target)?;
-        if moved {
-            report.restored.push(from.to_path_buf());
-        } else {
-            report.removed.push(target.to_path_buf());
-        }
+    match equal_copy(&occupant, target)? {
+        Some(seen) => drop_spare(ctx, target, from, &seen, moved, report),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// A finished copy: remove it unless it changed.
@@ -782,7 +851,12 @@ fn undo_copy(
     let Some(meta) = target_meta(ctx, target)? else {
         return Ok(());
     };
-    if !meta.file_type().is_file() || !is_ours(target, &meta, fp)? {
+    // Looked at again once it was read: a save may be written meanwhile.
+    let as_it_was = || {
+        fs::symlink_metadata(target)
+            .is_ok_and(|now| (now.len(), now.modified().ok()) == (meta.len(), meta.modified().ok()))
+    };
+    if !meta.file_type().is_file() || !is_ours(target, &meta, fp)? || !as_it_was() {
         report.skipped_modified.push(target.to_path_buf());
         return Ok(());
     }
