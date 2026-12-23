@@ -451,6 +451,7 @@
     "disk-full": "El disco de la biblioteca está lleno.",
     "name-invalid": "Este nombre de archivo no es válido en tarjetas SD: {detail}",
     "volume-gone": "El volumen de la biblioteca se ha retirado o ya no está accesible: {detail}",
+    "disk-unconfirmed": "El disco conectado en {detail} no es el que usó este trabajo, así que no se ha cambiado nada. Conecta el disco original y vuelve a intentarlo.",
     "keychain-unavailable": "Este sistema no tiene un almacén de credenciales (llavero) que Coverly ROMs pueda usar.",
     "keychain-locked": "El llavero está bloqueado. Desbloquéalo y vuelve a intentarlo.",
     "keychain-denied": "El sistema no dio permiso para usar el llavero.",
@@ -648,7 +649,11 @@
       "chdMetadataDiffers": "Mismo contenido, metadatos del CHD distintos",
       "titleId": "Mismo id de juego; el contenido no se ha comparado",
       "folderGame": "Carpeta de juego: solo se informa, no se aparta",
-      "hasChildren": "Tiene actualizaciones o DLC en su carpeta: no se quita"
+      "hasChildren": "Tiene actualizaciones o DLC en su carpeta: no se quita",
+      "sameFile": "Es un solo archivo visto en dos sitios: no hay otra copia",
+      "notComparable": "No se puede comprobar que la que se queda lo tenga todo: no se mueve",
+      "otherGame": "La que se queda es de la carpeta de otro juego: cada juego conserva la suya",
+      "splitsSet": "Los demás discos del juego se quedan: no se separan"
     },
     "notRom": "No es una ROM",
     "skip": {
@@ -661,7 +666,10 @@
       "cancelled": "Cancelado antes de llegar a él; sigue en su sitio.",
       "trashUnavailable": "Su disco no tiene Papelera; sigue en su sitio.",
       "reportOnly": "Solo se informa de este juego; sigue en su sitio.",
-      "taken": "{folder} ya tiene un archivo con ese nombre; sigue en su sitio."
+      "taken": "{folder} ya tiene un archivo con ese nombre; sigue en su sitio.",
+      "sameFile": "Es el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
+      "mayBeSameFile": "No se puede saber si es otra copia o el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
+      "notInKeeper": "No todo lo de esta copia está en la que se queda, o no se pudo leer; no se ha movido."
     },
     "delta": "+{count} archivos",
     "bulk": {

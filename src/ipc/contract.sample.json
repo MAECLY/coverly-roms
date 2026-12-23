@@ -2522,6 +2522,10 @@
     {
       "code": "quarantine-in-system-folder",
       "detail": "/Volumes/SD/ROMS/GBA/dups"
+    },
+    {
+      "code": "disk-unconfirmed",
+      "detail": { "path": "/Volumes/SD" }
     }
   ],
   "organize_counts_set_aside": {

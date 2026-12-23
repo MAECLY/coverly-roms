@@ -76,6 +76,12 @@ function statusText(
       switch (s.reason.kind) {
         case 'keeper-changed':
           return t('dedupe.skip.keeperChanged');
+        case 'same-file':
+          return t('dedupe.skip.sameFile');
+        case 'may-be-same-file':
+          return t('dedupe.skip.mayBeSameFile');
+        case 'not-in-keeper':
+          return t('dedupe.skip.notInKeeper');
         case 'changed-since-plan':
           return t('dedupe.skip.changed');
         case 'source-missing':

@@ -1414,6 +1414,11 @@ describe('duplicates contract', () => {
       detail: '4194304/1000',
     });
     for (const e of sample.dedupe_errors) expect(ERROR_CODES).toContain(e.code);
+    // The folder of the wrong disk travels as data.
+    const otherDisk = toBackendError(
+      sample.dedupe_errors.find((e) => e.code === 'disk-unconfirmed'),
+    );
+    expect(otherDisk.detail).toBe('/Volumes/SD');
 
     // Facts: a member without any is written without the key.
     const [keeper, extra] = wire.groups[0]!.members;

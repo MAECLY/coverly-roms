@@ -11,6 +11,7 @@ use std::time::SystemTime;
 use assert_cmd::Command;
 use coverly_core::dedupe::testing::pin_mtime;
 use coverly_core::dedupe::{DedupePlan, GroupAction, Relation, PLAN_VERSION};
+use coverly_core::disc::testing as dt;
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 use serde_json::Value;
@@ -937,4 +938,36 @@ fn resume_is_idempotent_and_refuses_an_undone_job() {
         .code(1)
         .stderr(contains("undone").and(contains(jobs[0].as_str())));
     assert_eq!(files_under(&lib.root().join("ROMS")), before);
+}
+
+/// v0.5.2 kept a cut disc because it was the older file, and set the whole
+/// one aside.
+#[test]
+fn a_whole_disc_is_not_set_aside_for_a_cut_one() {
+    let lib = Library::new();
+    let trash = TempDir::new().unwrap();
+    let whole = dt::IsoBuilder::new("PLAYSTATION")
+        .file(
+            "SYSTEM.CNF;1",
+            b"BOOT = cdrom:\\SCUS_945.70;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFFF0\r\n",
+        )
+        .licence(dt::PSX_LICENCE)
+        .file("DATA.BIN;1", &vec![7; 600_000])
+        .build();
+    let cut = put(lib.root(), "ROMS/PS/Crash.iso", &whole[..whole.len() / 3]);
+    let full = put(lib.root(), "ROMS/PS/Crash (copy).iso", &whole);
+    pin_mtime(&cut, 20);
+    pin_mtime(&full, 21);
+
+    let plan = json_plan(&lib, &[]);
+    assert_eq!(keeper_of(&plan, "Crash"), "Crash.iso");
+    let text = stdout_of(&mut apply_cmd(&lib, trash.path(), &[]));
+    assert!(
+        text.lines().any(|l| l.starts_with("left ")
+            && l.contains("Crash (copy).iso")
+            && l.contains("not everything in it is in the copy that stays")),
+        "{text}"
+    );
+    assert_eq!(fs::read(&full).unwrap(), whole);
+    assert!(cut.is_file());
 }

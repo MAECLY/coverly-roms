@@ -2767,6 +2767,7 @@ mod tests {
             },
             relation: Relation::Exact,
             size: 32,
+            sums: Vec::new(),
             travels: Vec::new(),
             stays: Vec::new(),
             dest: None,

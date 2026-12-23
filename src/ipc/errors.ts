@@ -30,6 +30,7 @@ export const ERROR_CODES = [
   'disk-full',
   'name-invalid',
   'volume-gone',
+  'disk-unconfirmed',
   'keychain-unavailable',
   'keychain-locked',
   'keychain-denied',
@@ -126,6 +127,17 @@ export function toBackendError(e: unknown): BackendError {
           ? (detail as { why?: unknown }).why
           : detail;
       return new BackendError(code, typeof why === 'string' ? why : undefined);
+    }
+    if (code === 'disk-unconfirmed') {
+      // A struct variant: the folder where the other disk is connected.
+      const path =
+        typeof detail === 'object' && detail !== null
+          ? (detail as { path?: unknown }).path
+          : detail;
+      return new BackendError(
+        code,
+        typeof path === 'string' ? path : undefined,
+      );
     }
     if (isErrorCode(code)) {
       return new BackendError(

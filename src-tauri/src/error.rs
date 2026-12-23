@@ -65,6 +65,10 @@ pub enum IpcError {
     NameInvalid(String),
     #[error("the library volume is gone: {0}")]
     VolumeGone(String),
+    /// The disk at `path` is not the one a job used, so the job is neither
+    /// undone nor resumed there.
+    #[error("the disk at {path} is not the one this job used")]
+    DiskUnconfirmed { path: String },
     #[error("there is no credential store (keychain) on this system")]
     KeychainUnavailable,
     #[error("the keychain is locked")]
@@ -154,6 +158,9 @@ impl From<coverly_core::write::WriteError> for IpcError {
             W::Denied(p) => IpcError::WriteDenied(p.display().to_string()),
             W::DiskFull => IpcError::DiskFull,
             W::NothingToUndo => IpcError::NothingToUndo,
+            W::OtherDisk(p) => IpcError::DiskUnconfirmed {
+                path: p.display().to_string(),
+            },
             other @ (W::NotAFile(_)
             | W::NotEmpty(_)
             | W::CrossDevice(_)

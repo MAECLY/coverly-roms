@@ -922,6 +922,7 @@ fn dedupe_plan_sample() -> coverly_core::dedupe::DedupePlan {
         },
         relation: Relation::Exact,
         size: 4_194_304,
+        sums: Vec::new(),
         travels: Vec::new(),
         stays: Vec::new(),
         dest: dest.map(Into::into),
@@ -1101,6 +1102,7 @@ fn dedupe_contract_samples_match_views() {
             IpcError::NoDedupePlan,
             IpcError::KeeperRequired("duplicates group 17 would keep no copy".into()),
             IpcError::QuarantineInSystemFolder("/Volumes/SD/ROMS/GBA/dups".into()),
+            IpcError::DiskUnconfirmed { path: "/Volumes/SD".into() },
         ],
     });
     let expected: Value =

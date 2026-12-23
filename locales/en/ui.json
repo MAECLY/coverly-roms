@@ -451,6 +451,7 @@
     "disk-full": "The library disk is full.",
     "name-invalid": "This file name is not valid on SD cards: {detail}",
     "volume-gone": "The library volume was removed or is no longer reachable: {detail}",
+    "disk-unconfirmed": "The disk at {detail} is not the one this job used, so nothing changed. Connect the original disk and try again.",
     "keychain-unavailable": "This system has no credential store (keychain) Coverly ROMs can use.",
     "keychain-locked": "The keychain is locked. Unlock it and try again.",
     "keychain-denied": "The system did not allow access to the keychain.",
@@ -648,7 +649,11 @@
       "chdMetadataDiffers": "Same content, different CHD metadata",
       "titleId": "Same title id; the contents were not compared",
       "folderGame": "Game folder: reported only, never set aside",
-      "hasChildren": "Has updates or DLC in its folder: not removed"
+      "hasChildren": "Has updates or DLC in its folder: not removed",
+      "sameFile": "One file seen in two places: there is no other copy",
+      "notComparable": "Coverly can't check that the one that stays has everything: nothing moves",
+      "otherGame": "The one that stays is in another game's folder: each game keeps its own",
+      "splitsSet": "The other discs of the game stay: they are not split up"
     },
     "notRom": "Not a ROM",
     "skip": {
@@ -661,7 +666,10 @@
       "cancelled": "Cancelled before reaching it; still in place.",
       "trashUnavailable": "Its drive has no Trash; still in place.",
       "reportOnly": "This game is only reported; still in place.",
-      "taken": "{folder} already holds a file with that name; still in place."
+      "taken": "{folder} already holds a file with that name; still in place.",
+      "sameFile": "It is the same file as the one that stays, seen in another place; it was not moved.",
+      "mayBeSameFile": "Coverly can't tell if it is another copy or the file that stays, seen in another place; it was not moved.",
+      "notInKeeper": "Not everything in this copy is in the one that stays, or it could not be read; it was not moved."
     },
     "delta": "+{count} files",
     "bulk": {

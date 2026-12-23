@@ -160,6 +160,10 @@ export const REPORT_WHY_KINDS = [
   'title-id',
   'folder-game',
   'has-children',
+  'same-file',
+  'not-comparable',
+  'other-game',
+  'splits-set',
 ] as const;
 
 export type ReportWhyView =
@@ -179,7 +183,15 @@ export type ReportWhyView =
   /** A folder game (D28): reported, never set aside. */
   | { kind: 'folder-game' }
   /** A game whose folder holds updates, DLC or saves (game folders D9): never removed. */
-  | { kind: 'has-children' };
+  | { kind: 'has-children' }
+  /** One file seen in two places: there is no other copy. */
+  | { kind: 'same-file' }
+  /** Nothing can say that the one that stays has everything. */
+  | { kind: 'not-comparable' }
+  /** Updates or DLC in the folders of two different games. */
+  | { kind: 'other-game' }
+  /** Acting would leave the discs of one game in different places. */
+  | { kind: 'splits-set' };
 
 export type SaveKeyView = 'stem' | 'serial' | 'set';
 
@@ -401,6 +413,9 @@ export const DEDUPE_SKIP_KINDS = [
   'excluded',
   'cancelled',
   'taken',
+  'same-file',
+  'may-be-same-file',
+  'not-in-keeper',
 ] as const;
 
 /** Why an extra copy stayed where it was. */
@@ -416,7 +431,13 @@ export type DedupeSkipView =
   | { kind: 'excluded' }
   | { kind: 'cancelled' }
   /** A file of the set already sits in the quarantine under that name. */
-  | { kind: 'taken' };
+  | { kind: 'taken' }
+  /** It is the one that stays, seen in another place. */
+  | { kind: 'same-file' }
+  /** Nothing tells whether it is the one that stays. */
+  | { kind: 'may-be-same-file' }
+  /** Not all of it is in the one that stays, or it could not be read. */
+  | { kind: 'not-in-keeper' };
 
 export type DedupeItemStatusView =
   /** `to`: where its primary file landed in the quarantine. */

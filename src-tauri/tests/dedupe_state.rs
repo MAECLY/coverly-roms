@@ -17,7 +17,7 @@ use coverly_core::dedupe::{DedupePhase, DedupeProgress, GroupAction, KeepReason}
 use coverly_core::identify::sniff::fixtures;
 use coverly_core::settings::DedupeLevel;
 use coverly_core::write::trash::FakeTrash;
-use coverly_core::write::JobKind;
+use coverly_core::write::{set_disk_hook, JobKind};
 use coverly_roms_lib::dedupe::view::{
     DedupeEventPhase, DedupeJobState, DedupeJobView, DedupePlanView, DedupeProgressEvent,
     DedupeRequest,
@@ -422,6 +422,42 @@ fn undo_of_a_dedupe_job_goes_through_organize_undo() {
             .unwrap_err(),
         IpcError::BadRequest(format!("job {job} has nothing left to resume"))
     );
+}
+
+/// Another card at the same place: the app says so, and the job is still
+/// there for its own card.
+#[test]
+fn undo_on_another_disk_is_refused_and_works_on_its_own() {
+    let config = TempDir::new().unwrap();
+    let st = state(&config);
+    let lib = card();
+    let view = plan(&st, lib.path());
+    let g = alpha(&view);
+    let extra = g.members[1 - g.keeper].unit.primary.clone();
+    let (events, done) = Recorder::waiting();
+    st.dedupe_apply(view.plan_id, events).unwrap();
+    let job = done
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap()
+        .job
+        .unwrap();
+    assert!(!extra.exists());
+
+    // Its name for this thread only: the undo runs here.
+    set_disk_hook(Some(|_| Some("path:/another".into())));
+    let refused = st.organize_undo(&job, false);
+    set_disk_hook(None);
+    assert_eq!(
+        refused.unwrap_err(),
+        IpcError::DiskUnconfirmed {
+            path: lib.path().display().to_string()
+        }
+    );
+    assert!(!extra.exists());
+    assert!(!st.job_history().unwrap()[0].undone);
+
+    st.organize_undo(&job, false).unwrap();
+    assert!(extra.is_file(), "the copy is back");
 }
 
 #[test]
