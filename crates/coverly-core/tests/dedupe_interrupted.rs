@@ -378,6 +378,86 @@ fn a_disk_pulled_at_the_last_deletion_pauses_the_job() {
     }
 }
 
+/// Two discs of a game, each a CUE and its track, whole in two places; the
+/// job works to a quarantine on another disk and the one of the library is
+/// pulled at the `nth` deletion. Returns the paused job and what was to leave.
+fn discs_pulled_at(f: &Fx, nth: usize) -> (String, Vec<PathBuf>, PathBuf) {
+    for (place, n) in [("A", 1), ("A", 2), ("B", 1), ("B", 2)] {
+        let name = format!("Final (Disc {n})");
+        let cue =
+            format!("FILE \"{name}.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+        f.put(place, &format!("PS1/{name}.bin"), &[n; 4704]);
+        f.put(place, &format!("PS1/{name}.cue"), cue.as_bytes());
+    }
+    let quarantine = f.base.join("quarantine");
+    fs::create_dir(&quarantine).unwrap();
+    let plan = f.plan_to(Some(QuarantineChoice::Folder {
+        path: quarantine.clone(),
+    }));
+    let leaves: Vec<PathBuf> = (plan.groups.iter())
+        .flat_map(|g| g.members.iter().filter(|m| m.id != g.keeper))
+        .flat_map(|m| m.unit.files.clone())
+        .collect();
+    assert_eq!(leaves.len(), 4, "{:#?}", plan.groups);
+    let (at, to) = (f.root(), f.base.join("away"));
+    let mut seen = 0;
+    let pulled = move |stage, _: &Path| {
+        if stage == CopyStage::Delete {
+            seen += 1;
+            if seen == nth {
+                fs::rename(&at, &to).unwrap();
+                return Some(Error::from(ErrorKind::NotFound));
+            }
+        }
+        elsewhere(stage)
+    };
+    let report = during(pulled, || f.apply(&plan));
+    let gone = Some(ItemErrorKind::VolumeGone);
+    assert_eq!(report.paused, gone, "deletion {nth}: {report:#?}");
+    fs::rename(f.base.join("away"), f.root()).unwrap();
+    (report.job.unwrap(), leaves, quarantine)
+}
+
+/// The disk is pulled at each deletion of a set, that of the CUE too: the
+/// resume finishes it, with no second copy, and the undo brings it all back.
+#[test]
+fn a_disk_pulled_at_any_deletion_of_a_set_is_finished_by_resume() {
+    for nth in 1..=4 {
+        let f = fx_new();
+        let (job, leaves, quarantine) = discs_pulled_at(&f, nth);
+        let report = during(|stage, _: &Path| elsewhere(stage), || resume(&f, &job));
+        assert_eq!(report.paused, None);
+        let left: Vec<_> = leaves.iter().filter(|p| p.exists()).collect();
+        assert!(left.is_empty(), "deletion {nth}: {left:?} {report:#?}");
+        assert_eq!(files_below(&quarantine).len(), 4, "deletion {nth}");
+        undo(&f, &job).unwrap();
+        assert!(leaves.iter().all(|p| p.is_file()), "deletion {nth}");
+        assert!(files_below(&quarantine).is_empty(), "deletion {nth}");
+    }
+}
+
+/// The copy that was made is damaged when the disk is back: it is no copy,
+/// and the original of it stays, whichever file it is.
+#[test]
+fn a_set_whose_copy_is_damaged_keeps_its_original() {
+    for nth in 1..=4 {
+        let f = fx_new();
+        let (job, leaves, quarantine) = discs_pulled_at(&f, nth);
+        let original = leaves.iter().find(|p| p.exists()).unwrap();
+        let bytes = fs::read(original).unwrap();
+        let name = original.file_name().unwrap();
+        let copy = (files_below(&quarantine).into_iter())
+            .find(|p| p.file_name() == Some(name))
+            .unwrap();
+        let mut other = bytes.clone();
+        *other.last_mut().unwrap() ^= 1;
+        write_at_its_time(&copy, &other);
+        let report = during(|stage, _: &Path| elsewhere(stage), || resume(&f, &job));
+        assert_eq!(fs::read(original).unwrap(), bytes, "{nth}: {report:#?}");
+        assert_eq!(fs::read(&copy).unwrap(), other, "{nth}: {report:#?}");
+    }
+}
+
 /// The files below `dir`, the list of copies the job writes left out.
 fn files_below(dir: &Path) -> Vec<PathBuf> {
     let (mut out, mut todo) = (Vec::new(), vec![dir.to_path_buf()]);
