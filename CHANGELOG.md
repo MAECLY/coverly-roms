@@ -283,6 +283,18 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   game.
 - Renaming works on FAT32 cards on macOS when a name has accents, and on disks
   that tell capitals apart.
+- Moving a game while an emulator writes its save keeps the new save.
+- A moved game keeps its tags and state when its folder there is spelled
+  another way, when the move was stopped halfway, or when the drive it came
+  from is unplugged.
+- Undo and resume tell apart two memory cards that look alike by the files the
+  job left on them, also for the duplicates of an open folder. A card swapped
+  in the middle of a job stops it.
+- Duplicates never leaves a game in two halves: discs of one game in different
+  places, or an update away from its game, are only reported.
+- A save named `Game.gba.sav` goes with its game.
+- «Free up space» suggests nothing when the newest update found belongs to
+  another game.
 - **A short outage of libretro-thumbnails no longer hides its covers for two
   days.** When its server answered with an empty list, Coverly remembered it as
   «this system is not there». An empty list, a server error or a page that is

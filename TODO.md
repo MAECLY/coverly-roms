@@ -732,6 +732,13 @@ Queda para más adelante:
 - [ ] Volver a sugerir actualizaciones viejas de Wii U que no son `.wua`: no se puede saber si la nueva está entera, así que ya no se sugieren.
 - [ ] Deshacer o reanudar un trabajo cuyos archivos se devolvieron o borraron a mano: como no queda rastro suyo, no se distingue el disco de una copia y se rechaza sin cambiar nada.
 - [ ] Organizar en una tarjeta sin identidad en la que cambió más del 20 % de los archivos desde el plan: se rechaza y hay que volver a planificar.
+- [ ] Una tarjeta sin identidad añadida como ubicación mientras su gemela estaba puesta puede salir luego como desconectada: hay que usar «Actualizar ruta» (los archivos no se tocan).
+- [ ] Actualizaciones y DLC del mismo juego repetidos en dos ubicaciones: hoy solo se informan, para no separar una actualización de su juego.
+- [ ] Expulsar un disco sin forzar mientras un trabajo lo usa: el sistema dice que está en uso hasta que el trabajo acaba o se pausa.
+- [ ] Comprobar también el número de archivo al deshacer un «Organizar archivos sueltos» (hoy solo en movimientos e importaciones).
+- [ ] Anotar el disco al escribir carátulas y extras en una carpeta abierta sin biblioteca, para que deshacer rechace otra tarjeta en la misma ruta (hoy se comprueba cada archivo, no el disco).
+- [ ] Si Coverly se cierra en mitad de un movimiento, se reanuda y luego se deshacen varios seguidos, un juego puede perder el nombre y el arte elegidos a mano (los archivos no se tocan).
+- [ ] Si se juega una partida en la copia nueva tras un cierre a mitad de un movimiento y luego se deshace, quedan los dos juegos enteros, uno en cada disco (no se borra nada).
 - [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.
 
 ## 3.3. Colecciones y vista general de la biblioteca

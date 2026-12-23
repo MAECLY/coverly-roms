@@ -134,6 +134,18 @@ Attacked again before the first use on real games. Most of what was found came f
 
 Two random tests with a judge that reads the files stay in the suite: `tests/library_move_random.rs` and `tests/dedupe_random.rs`. `SEED` and `SECS` look for more.
 
+### Changed after the fourth check
+
+Attacked again, on what happens while a job runs, on games made of several parts and on cards that look alike.
+
+- **S17 (in use).** A save written while its game was being copied is copied again before the original is removed (up to three times; then the game stays and the item fails). A file that appears in a folder during its copy goes along. If the source changed between a stop and the resume, both copies stay.
+- **S17 (whose row).** A row follows its game when the target folder already had another spelling, when the job stopped between its files, and when the disk it came from is unplugged. A half-copied game never takes the row.
+- **S20 (which disk).** The disk of a job is the one with the files the job left there: name, size, date and, on the disks where it is stable, file number. macOS gives the second of two alike cards an identity made up for that session; Coverly does not take it for the card's own. A running job holds the folder of each disk open, so another card at the same path stops it.
+- **S20 (open folder).** Duplicates of an open folder also write their disk down, with the quarantine on another disk too, in the app and on the command line.
+- **S30 (halves).** Two copies are not acted on when that would leave a game in two halves: discs of one set kept in different places (`splits-set`), or updates and DLC that belong to two games or to the same game in two locations (`other-game`). A disc with its `.cue` stays over the bare track. A folder that another game links into stays. A copy left half set aside by a stop is reported as failed.
+- **Names.** A save named after the whole file (`Game.gba.sav`) counts as the game's save in duplicates, moves and «Organise loose files». Disc tracks match their sheet whichever way the disk spells accents.
+- **S28 (Free up space).** Nothing is suggested when the newest update found is of another title.
+
 ## 5. Data model: schema v6 (additive)
 
 ```sql

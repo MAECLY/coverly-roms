@@ -79,11 +79,11 @@ A **unit** is what is compared: a single ROM (raw file or single-ROM archive of 
 4. A group is one connected component inside one system. Each member's relation to the keeper is the **weakest link** on the path (`exact` < `format` < `version`).
 5. One-member groups are dropped.
 
-`GroupAction` is `act`, `report-only { why: ReportWhy }` or `conflict`. `ReportWhy`: `level-two-off`, `unconfirmed`, `header-differs`, `build-differs`, `partial-set`, `serial-conflict`, `modified`, `arcade-no-dat`, `big-group`, `user-skipped`, `chd-metadata-differs`, `title-id` (same console title id, contents not compared; systems batch 2 P-6), `folder-game` (a folder game is in the group, never set aside; D28), `not-comparable` (nothing Coverly can read says that one copy has all of the other: a CHD and another one, an NSP and an XCI, two dumps that only share a title id).
+`GroupAction` is `act`, `report-only { why: ReportWhy }` or `conflict`. `ReportWhy`: `level-two-off`, `unconfirmed`, `header-differs`, `build-differs`, `partial-set`, `serial-conflict`, `modified`, `arcade-no-dat`, `big-group`, `user-skipped`, `chd-metadata-differs`, `title-id` (same console title id, contents not compared; systems batch 2 P-6), `folder-game` (a folder game is in the group, never set aside; D28), `not-comparable` (nothing Coverly can read says that one copy has all of the other: a CHD and another one, an NSP and an XCI, two dumps that only share a title id), `other-game` (updates or DLC that belong to different games, or to one game in two locations), `splits-set` (acting would leave the discs of one game in different places).
 
 ## Saves and conflicts (`dedupe/saves.rs`)
 
-- A **save** is a companion with a save extension (`.sav .srm .rtc .eep .sra .fla .mpk .dsv .mcd .mcr .state*`) and the unit's stem, in the same folder or in the profile's save folders, per-core subfolders included.
+- A **save** is a companion with a save extension (`.sav .srm .rtc .eep .sra .fla .mpk .dsv .mcd .mcr .state*`) and the unit's stem or its whole file name (`Game.gba.sav`), in the same folder or in the profile's save folders, per-core subfolders included.
 - A **blank** save (all `0x00`, all `0xFF`, a PS1 memory card with the `MC` header and no used frames) counts as no save.
 - Saves keyed by serial or title (DuckStation `memcards/<serial>.mcd`, PPSSPP `SAVEDATA`) are shared by every member and always stay.
 - Off-card saves (`SAVE_LOCATIONS`, keyed by profile id, DD-5: `muos` keeps saves on internal storage) cannot be seen, so the screen shows a note once per system and `played` is the only evidence.
