@@ -47,4 +47,34 @@ describe('StorageJobDialog', () => {
     // Not the other reason as well.
     expect(screen.queryByText(/could not be deleted/)).toBeNull();
   });
+
+  it('says that a game was moved elsewhere since', () => {
+    useStorageJobStore.setState({
+      job: { kind: 'move', names: new Map([[0, 'Alpha']]), to: 'B' },
+      status: 'done',
+      report: {
+        job: 'organize-0001',
+        moved: 0,
+        copied: 0,
+        extracted: 0,
+        skipped: 1,
+        failed: 0,
+        set_aside: 0,
+        paused: null,
+        pause_reason: null,
+        resumable_items: [],
+        items: [
+          { item: 0, status: 'skipped', reason: 'moved-on', targets: [] },
+        ],
+      },
+    });
+    render(
+      <I18nProvider locale="en">
+        <StorageJobDialog />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('listitem')).toHaveTextContent(
+      /moved elsewhere since/,
+    );
+  });
 });
