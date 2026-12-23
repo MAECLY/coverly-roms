@@ -1412,13 +1412,21 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<(), WriteError> {
         self.still_there()?;
-        if file_matches_fp(target, fp) {
+        if still_the_copy(target, fp) {
             with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
             remove_apple_doubles(&[target.to_path_buf()]);
             self.append_not_moved(target, item);
         }
         Ok(())
     }
+}
+
+/// `target` is the copy the job made, byte for byte: a save written over it
+/// in the same two seconds, which is what FAT tells apart, has its size and
+/// its time.
+fn still_the_copy(target: &Path, fp: &Fingerprint) -> bool {
+    let same = |crc| crc_of(target).is_ok_and(|now| now == crc);
+    file_matches_fp(target, fp) && fp.crc32.is_none_or(same)
 }
 
 enum DirRenamed {
@@ -1534,7 +1542,7 @@ fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
         source, target, fp, ..
     } in copied
     {
-        if fs::symlink_metadata(source).is_ok() && file_matches_fp(target, fp) {
+        if fs::symlink_metadata(source).is_ok() && still_the_copy(target, fp) {
             let _ = with_sharing_retries(|| fs::remove_file(target));
             remove_apple_doubles(std::slice::from_ref(target));
         }

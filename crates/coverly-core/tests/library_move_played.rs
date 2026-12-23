@@ -573,3 +573,27 @@ fn a_save_written_where_a_copy_goes_stays() {
         assert_eq!(at(&f, b"old save").len(), 1, "undo {undo}");
     }
 }
+
+/// Played at both places while a folder is copied: the copy that has to be
+/// made again was saved over within one tick of FAT.
+#[test]
+fn a_save_over_a_copy_that_is_made_again_stays() {
+    let mut f = fx(&["A", "B", "C"]);
+    f.put("A", "SNES/Aurora/Aurora.sfc", &[b'r'; 5000]);
+    let old = f.put("A", "SNES/Aurora/Aurora.srm", b"old save");
+    f.put("A", "SNES/Aurora/zz.txt", b"notes");
+    scan(&mut f, 10);
+    let g = f.game("A", "SNES/Aurora/Aurora.sfc");
+    let leg = leg(&f, &g, "B");
+    let there = f.root("B").join("SNES/Aurora/Aurora.srm");
+    when(CopyStage::Verify, "zz.txt", move |_| {
+        let time = std::fs::metadata(&there).unwrap().modified().unwrap();
+        std::fs::write(&there, b"NEW save").unwrap();
+        stamp(&there, time);
+        std::fs::write(&old, b"other one").unwrap();
+    });
+    let _ = f.apply(&leg, 20);
+    set_copy_fault(None);
+    assert_eq!(at(&f, b"NEW save"), ["B/SNES/Aurora/Aurora.srm"]);
+    assert_eq!(at(&f, b"other one"), ["A/SNES/Aurora/Aurora.srm"]);
+}
