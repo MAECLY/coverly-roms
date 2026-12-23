@@ -425,3 +425,59 @@ fn a_game_stays_with_the_files_it_needs_beside_it() {
         }
     }
 }
+
+/// Where emulators and front ends keep the saves of a game.
+#[test]
+fn a_save_in_any_save_folder_counts() {
+    for at in [
+        "saves/Aria.srm",
+        "Saves/mGBA/Aria.srm",
+        "Saves/CurrentProfile/saves/mGBA/Aria.srm",
+        "saves/gba/mGBA/Aria.srm",
+        "RetroArch/saves/Aria.srm",
+        "MUOS/save/file/mGBA/Aria.srm",
+        "GBA/Saves/Aria.sav",
+        "GBA/New/saves/Aria.sav",
+        "memcards/Aria_1.mcd",
+    ] {
+        let f = fx_new();
+        f.put("A", "GBA/Aria (USA).gba", &sniff::gba_tagged(1));
+        f.put("A", "GBA/New/Aria.gba", &sniff::gba_tagged(1));
+        f.put("A", at, &[7; 600]);
+        let plan = f.plan_with(&["A"], false);
+        let g = &plan.groups[0];
+        let kept = &g.members[g.keeper].unit.primary;
+        assert_eq!(*kept, f.at("A", "GBA/New/Aria.gba"), "{at}");
+    }
+    // The save of another system's game is none of this one's.
+    let f = fx_new();
+    f.put("A", "GBA/Aria (USA).gba", &sniff::gba_tagged(1));
+    f.put("A", "GBA/New/Aria.gba", &sniff::gba_tagged(1));
+    f.put("A", "NDS/Aria.nds", &[9; 5000]);
+    f.put("A", "NDS/saves/Aria.sav", &[7; 600]);
+    let plan = f.plan_with(&["A"], false);
+    let g = &plan.groups[0];
+    let kept = &g.members[g.keeper];
+    assert_eq!(kept.unit.primary, f.at("A", "GBA/Aria (USA).gba"));
+}
+
+/// macOS writes an accent in two characters, other systems in one.
+#[test]
+fn a_save_whose_accents_are_written_otherwise_counts() {
+    let (one, two) = ("Pok\u{e9}mon", "Poke\u{301}mon");
+    for (rom, save) in [(one, two), (two, one)] {
+        let f = fx_new();
+        f.put("A", "GBA/Other.gba", &sniff::gba_tagged(1));
+        let played = f.put("B", &format!("GBA/{rom}.gba"), &sniff::gba_tagged(1));
+        f.put("B", &format!("GBA/{save}.sav"), &[7; 600]);
+        let plan = f.plan_with(&["A", "B"], false);
+        let g = &plan.groups[0];
+        assert_eq!(g.members[g.keeper].unit.primary, played);
+        f.put("A", "GBA/Other.sav", &[8; 600]);
+        let plan = f.plan_with(&["A", "B"], false);
+        assert!(matches!(
+            plan.groups[0].action,
+            GroupAction::Conflict { .. }
+        ));
+    }
+}

@@ -259,14 +259,16 @@ struct Place {
 impl Place {
     fn new(scan: &LibraryScan, profile: &Profile, name: &str) -> Place {
         let spot = default_quarantine(&scan.root, &profile.roms_root, name);
+        let games = scan.systems.iter().filter(|s| !s.roms.is_empty());
+        let with_games: Vec<PathBuf> = games.map(|s| s.dir.clone()).collect();
         Place {
             location: None,
             root: scan.root.clone(),
             roms_dir: spot.roms_dir.clone(),
             spot,
+            saves: SaveIndex::with_systems(&profile.id, &scan.root, &with_games),
             system_dirs: scan.systems.iter().map(|s| s.dir.clone()).collect(),
             profile: profile.clone(),
-            saves: SaveIndex::new(&profile.id, &scan.root),
             volume: crate::volumes::volume_uuid(&scan.root),
             unnamed: unnamed_volume(&scan.root),
         }
@@ -725,12 +727,18 @@ pub fn group_units(
         })
         .collect();
     let spot = default_quarantine(env.root, &env.profile.roms_root, DEFAULT_QUARANTINE_NAME);
+    let system_dirs: BTreeSet<PathBuf> = units
+        .iter()
+        .filter(|u| u.in_library)
+        .map(system_dir)
+        .collect();
+    let system_dirs: Vec<PathBuf> = system_dirs.into_iter().collect();
     let base = Base {
         places: vec![Place {
             location: None,
             root: env.root.to_path_buf(),
             roms_dir: env.roms_dir.to_path_buf(),
-            saves: SaveIndex::new(&env.profile.id, env.root),
+            saves: SaveIndex::with_systems(&env.profile.id, env.root, &system_dirs),
             spot,
             system_dirs: Vec::new(),
             profile: env.profile.clone(),

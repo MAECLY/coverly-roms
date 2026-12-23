@@ -18,8 +18,10 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
+use crate::write::name_key;
+
 use super::units::{mtime_ns, Unit};
-use super::UnitKind;
+use super::{UnitKind, DEFAULT_QUARANTINE_NAME};
 
 /// How a save was tied to its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -85,9 +87,24 @@ pub const SAVE_EXTS: [&str; 25] = [
 /// `ds1`, Mednafen `mc0`, ZSNES `zs1`, `st1`, Dolphin `s01`.
 const NUMBERED_EXTS: [&str; 6] = ["ss", "ds", "mc", "zs", "st", "s0"];
 
-/// Folders of the card root holding saves named after the ROM stem, flat
-/// or in per-core subfolders (RetroArch "sort by core").
-const STEM_DIRS: [&str; 2] = ["saves", "states"];
+/// Folders holding saves named after the ROM stem, flat or in folders per
+/// system, core or profile: of the card (`saves/`), of an emulator
+/// (`RetroArch/saves/`, `MUOS/save/`) or beside the ROMs (`NDS/saves/`).
+const STEM_DIRS: [&str; 9] = [
+    "saves",
+    "save",
+    "savefiles",
+    "states",
+    "savestates",
+    "save states",
+    "savestate",
+    "sram",
+    "saveram",
+];
+/// How deep under the root one of an emulator is looked for.
+const STEM_DIR_DEPTH: usize = 3;
+/// How deep its files are: `Saves/CurrentProfile/saves/<system>/<core>/`.
+const SAVES_DEPTH: usize = 5;
 
 /// Size of a PS1 memory card image.
 const PS_CARD_LEN: u64 = 128 * 1024;
@@ -226,8 +243,13 @@ type Hashed = (u64, i64, String);
 #[derive(Debug)]
 pub struct SaveIndex {
     off_card: OffCard,
-    /// `saves/`, `states/` and their subfolders.
+    /// The files of `saves/`, `states/` and the like.
     stems: StemMap,
+    /// The folders of the systems. A `saves/` inside one is only of the
+    /// games beside it or below.
+    systems: Vec<PathBuf>,
+    /// Folder of games → the files of its own `saves/`.
+    near: Mutex<HashMap<PathBuf, Arc<StemMap>>>,
     /// Name to match a serial against → files: `memcards/` files and the
     /// files inside each `PSP/SAVEDATA/` folder.
     serials: Vec<(String, Vec<PathBuf>)>,
@@ -241,20 +263,30 @@ pub struct SaveIndex {
 impl SaveIndex {
     /// Lists the save folders under `root` (the library root, the card).
     pub fn new(profile_id: &str, root: &Path) -> SaveIndex {
+        SaveIndex::with_systems(profile_id, root, &[])
+    }
+
+    /// [`SaveIndex::new`] of a root whose system folders are known.
+    pub fn with_systems(profile_id: &str, root: &Path, systems: &[PathBuf]) -> SaveIndex {
         let mut stems = StemMap::new();
-        for name in STEM_DIRS {
-            for dir in child_dirs_named(root, name) {
-                add_stems(&mut stems, &dir);
-                for sub in subdirs(&dir) {
-                    add_stems(&mut stems, &sub);
-                }
-            }
+        for dir in save_dirs(root, systems) {
+            add_stems_below(&mut stems, &dir);
         }
         let mut serials = Vec::new();
         for dir in child_dirs_named(root, "memcards") {
             for file in files_in(&dir) {
                 if let Some(stem) = file.file_stem() {
-                    serials.push((stem.to_string_lossy().into_owned(), vec![file.clone()]));
+                    let stem = stem.to_string_lossy().into_owned();
+                    // DuckStation's card of a title: `Game_1.mcd`.
+                    if let (Some(game), Some(ext)) = (
+                        stem.strip_suffix("_1").or_else(|| stem.strip_suffix("_2")),
+                        file.extension(),
+                    ) {
+                        let ext = ext.to_string_lossy().into_owned();
+                        let of_it = stems.entry(name_key(game)).or_default();
+                        of_it.push((file.clone(), ext));
+                    }
+                    serials.push((stem, vec![file.clone()]));
                 }
             }
         }
@@ -277,6 +309,8 @@ impl SaveIndex {
         SaveIndex {
             off_card: off_card(profile_id),
             stems,
+            systems: systems.to_vec(),
+            near: Mutex::new(HashMap::new()),
             serials,
             sets,
             folders: Mutex::new(HashMap::new()),
@@ -297,14 +331,15 @@ impl SaveIndex {
         for file in &unit.files {
             let mut candidates: Vec<&(PathBuf, String)> = Vec::new();
             let folder = file.parent().map(|dir| self.folder(dir));
+            let near = self.near(file);
             // `Game.sav` or, as some emulators write it, `Game.gba.sav`.
             for name in [file.file_stem(), file.file_name()].into_iter().flatten() {
-                let name = name.to_string_lossy().to_lowercase();
+                let name = name_key(&name.to_string_lossy());
                 if let Some(list) = folder.as_ref().and_then(|f| f.get(&name)) {
                     candidates.extend(list);
                 }
-                if let Some(list) = self.stems.get(&name) {
-                    candidates.extend(list);
+                for stems in near.iter().map(Arc::as_ref).chain([&self.stems]) {
+                    candidates.extend(stems.get(&name).into_iter().flatten());
                 }
             }
             found.extend(
@@ -342,6 +377,28 @@ impl SaveIndex {
                     sha1,
                     keyed_by,
                 })
+            })
+            .collect()
+    }
+
+    /// The saves in a `saves/` beside `file`, or beside a folder it is in up
+    /// to the one of its system.
+    fn near(&self, file: &Path) -> Vec<Arc<StemMap>> {
+        let parent = file.parent().unwrap_or(file);
+        let within = |dir: &Path| self.systems.iter().any(|s| dir.starts_with(s));
+        let mut near = self.near.lock().unwrap_or_else(|e| e.into_inner());
+        parent
+            .ancestors()
+            .take_while(|dir| within(dir))
+            .map(|dir| {
+                let own = near.entry(dir.to_path_buf()).or_insert_with(|| {
+                    let mut map = StemMap::new();
+                    for saves in subdirs(dir).iter().filter(|d| is_save_dir(d)) {
+                        add_stems_below(&mut map, saves);
+                    }
+                    Arc::new(map)
+                });
+                Arc::clone(own)
             })
             .collect()
     }
@@ -391,11 +448,44 @@ fn add_stems(map: &mut StemMap, dir: &Path) {
             continue;
         };
         for (at, _) in name.match_indices('.').filter(|(at, _)| *at > 0) {
-            map.entry(name[..at].to_lowercase())
+            map.entry(name_key(&name[..at]))
                 .or_default()
                 .push((file.clone(), name[at + 1..].to_string()));
         }
     }
+}
+
+/// [`add_stems`] of `dir` and of the folders in it.
+fn add_stems_below(map: &mut StemMap, dir: &Path) {
+    let mut level = vec![dir.to_path_buf()];
+    for _ in 0..SAVES_DEPTH {
+        for dir in &level {
+            add_stems(map, dir);
+        }
+        level = level.iter().flat_map(|dir| subdirs(dir)).collect();
+    }
+}
+
+fn is_save_dir(dir: &Path) -> bool {
+    STEM_DIRS.contains(&name_key(&dir_name(dir)).as_str())
+}
+
+/// The folders under `root` that hold saves by their name, but for the ones
+/// in a folder of `systems`. What is in the quarantine is of no game.
+fn save_dirs(root: &Path, systems: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut level = vec![root.to_path_buf()];
+    for _ in 0..STEM_DIR_DEPTH {
+        let (saves, other): (Vec<PathBuf>, Vec<PathBuf>) = level
+            .iter()
+            .flat_map(|dir| subdirs(dir))
+            .filter(|d| is_save_dir(d) || !systems.contains(d))
+            .filter(|d| !dir_name(d).eq_ignore_ascii_case(DEFAULT_QUARANTINE_NAME))
+            .partition(|d| is_save_dir(d));
+        out.extend(saves);
+        level = other;
+    }
+    out
 }
 
 /// Regular files of `dir`, hidden files (`._` twins, `.DS_Store`) left
@@ -439,8 +529,13 @@ fn entries(dir: &Path) -> Vec<(PathBuf, bool)> {
         .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| {
             let path = e.path();
-            let meta = fs::metadata(&path).ok()?;
-            Some((path, meta.is_dir()))
+            let kind = e.file_type().ok()?;
+            let is_dir = if kind.is_symlink() {
+                fs::metadata(&path).ok()?.is_dir()
+            } else {
+                kind.is_dir()
+            };
+            Some((path, is_dir))
         })
         .collect()
 }
