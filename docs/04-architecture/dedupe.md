@@ -149,6 +149,8 @@ The default quarantine is **inside the library root**, never inside a system fol
 
 `resume_dedupe(job, env)` reloads the saved plan, reads what the journal shows done (`job_transfers`, `job_archive_steps`), revalidates the rest, compares it again with the copy that stays, and finishes **the same job**, in the folder it had begun when a folder game was being copied to another disk. A copy whose game left while its save is still there, and was written since, comes back to it. So do the discs of a set when another one of it can't follow any more; plans saved by older versions name no sets. An undone job is refused. An undo leaves a whole set in the quarantine while one of its files is open there and would have to be copied. It also deletes the pieces an earlier undo of the same job was killed on (`.coverly-undo-<job>-<n>.tmp`).
 
+A disk that leaves right when an original is deleted after its copy pauses the job as if it had been killed there, and resuming it deletes the original instead of copying it again.
+
 Outcomes: `DedupeItemStatus` is `quarantined { to }`, `trashed { location }`, `skipped { reason }` or `failed { kind, detail }`. `DedupeSkip`: `keeper-changed`, `not-in-keeper`, `set-stays`, `in-use`, `changed-since-plan`, `source-missing`, `destination-limit`, `trash-unavailable`, `conflict`, `report-only`, `excluded`, `cancelled`. `DedupeReport` adds `bytes_out`, `art_left` and notes.
 
 ## Safety rules (spec §8.1, each one tested in core)

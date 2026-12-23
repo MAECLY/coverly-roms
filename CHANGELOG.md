@@ -328,6 +328,10 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 - One file that cannot be undone no longer stops the undo of all the others.
   What can go back goes back, the message names what is left, and the job can be
   undone again to finish it. This holds for every kind of job.
+- A duplicates, «Organise loose files», import, move or «Free up space» job
+  whose disk is pulled right when an original is deleted after its copy pauses,
+  instead of ending with failed files. Resuming the job deletes that original,
+  and no longer makes a second copy of it or leaves it behind.
 - **A short outage of libretro-thumbnails no longer hides its covers for two
   days.** When its server answered with an empty list, Coverly remembered it as
   «this system is not there». An empty list, a server error or a page that is

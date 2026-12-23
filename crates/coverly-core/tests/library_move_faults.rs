@@ -614,3 +614,56 @@ fn a_file_that_cannot_be_compared_keeps_only_its_game() {
     assert_eq!(std::fs::read(&taken).unwrap(), [4; 900]);
     assert_eq!(std::fs::read(&there).unwrap(), [9; 900]);
 }
+
+thread_local! {
+    /// The name of the original whose disk leaves as it is deleted.
+    static LAST: RefCell<&'static str> = const { RefCell::new("") };
+}
+
+fn leaves_at_the_deletion(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    if stage == CopyStage::Delete && path.ends_with(LAST.with(|l| *l.borrow())) {
+        if let Some((from, to)) = LEAVES.with(|l| l.borrow_mut().take()) {
+            std::fs::rename(from, to).unwrap();
+            return Some(io::Error::from(io::ErrorKind::NotFound));
+        }
+    }
+    across(stage, path)
+}
+
+/// The disk a game leaves is pulled between the copy of a file and the
+/// deletion of its original: the move waits, and ends with one of each.
+#[test]
+fn a_disk_pulled_at_the_last_deletion_pauses_the_move() {
+    const LOOSE: &[(&str, &[u8])] = &[("GBA/Mario.gba", &[1; 90]), ("GBA/Mario.sav", &[2; 40])];
+    const DISC: &[(&str, &[u8])] = &[("PS/N.bin", &[2; 2352]), ("PS/N.cue", CUE)];
+    for (files, main, last) in [
+        (LOOSE, "GBA/Mario.gba", "Mario.gba"),
+        (LOOSE, "GBA/Mario.gba", "Mario.sav"),
+        (DISC, "PS/N.cue", "N.bin"),
+        (DISC, "PS/N.cue", "N.cue"),
+        (FOLDER, "PS/N/N.cue", "N.bin"),
+        (FOLDER, "PS/N/N.cue", "N.cue"),
+        (FOLDER, "PS/N/N.cue", "N.srm"),
+    ] {
+        let (mut f, id) = tagged(&["A", "B", "C"], files, main);
+        let before = tree(&f.root("A"));
+        let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+        LAST.with(|l| *l.borrow_mut() = last);
+        LEAVES.with(|l| *l.borrow_mut() = Some((f.base.join("A"), f.base.join("A-away"))));
+        let report = with_fault(leaves_at_the_deletion, || f.apply(&leg, 100));
+        let report = report.unwrap().unwrap();
+        assert!(report.paused.is_some(), "{last}: {report:?}");
+        assert!(report.resumable_items.len() == 1, "{last}: {report:?}");
+        std::fs::rename(f.base.join("A-away"), f.base.join("A")).unwrap();
+        let job = report.job.unwrap();
+        let report = with_fault(across, || f.resume(105)).unwrap();
+        assert!(report.paused.is_none(), "{last}: {report:?}");
+        assert_eq!(names(&f, "A"), Vec::<String>::new(), "{last}: {report:?}");
+        assert_eq!(names(&f, "B").len(), files.len(), "{last}: {report:?}");
+        open_and_scan(&mut f, 110, &["A", "B"]);
+        assert_eq!(tags_at(&f, "B", main), ["mine"], "{last}");
+        undone(&mut f, &[job], 120);
+        assert_eq!(tree(&f.root("A")), before, "{last}");
+        assert_eq!(names(&f, "B"), Vec::<String>::new(), "{last}");
+    }
+}

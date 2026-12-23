@@ -1802,6 +1802,13 @@ impl<'a> Run<'a> {
         collision: Collision,
         id: usize,
     ) -> Result<MoveOutcome, WriteError> {
+        // The copy an earlier run made right before it stopped: its original
+        // goes, instead of being copied again under another name.
+        let made = (self.copy_made_before(from, id)).filter(|_| collision == Collision::Rename);
+        let (to, collision) = match &made {
+            Some(at) => (at.as_path(), Collision::Skip),
+            None => (to, collision),
+        };
         let outcome = match self.plan.mode {
             TransferMode::Move => self.writer.move_file_indexed(from, to, collision, Some(id)),
             TransferMode::Copy => self.writer.copy_file_indexed(from, to, collision, Some(id)),
@@ -1831,6 +1838,28 @@ impl<'a> Run<'a> {
         self.plan.on_taken == OnTaken::Refuse
             && split(to).is_none_or(|(dir, name)| self.index.taken(dir, name))
             && !self.writer.has_prior_copy(from, to)
+    }
+
+    /// Where an earlier run of this move copied `from`, when that copy still
+    /// has its bytes.
+    fn copy_made_before(&self, from: &Path, id: usize) -> Option<PathBuf> {
+        if self.plan.mode != TransferMode::Move {
+            return None;
+        }
+        self.copy_left(from, id)
+    }
+
+    /// [`Run::copy_made_before`] of a file that is set aside, which moves in
+    /// a copy plan too.
+    fn copy_left(&self, from: &Path, id: usize) -> Option<PathBuf> {
+        let mut records = self.records.iter().rev();
+        let copy = records.find(|r| {
+            r.item == Some(id)
+                && r.from == from
+                && r.finished
+                && self.writer.has_prior_copy(from, &r.target)
+        })?;
+        same_content(from, &copy.target).then(|| copy.target.clone())
     }
 
     /// The first free name for `want` in its folder by the index: itself,
@@ -2097,10 +2126,15 @@ impl<'a> Run<'a> {
 
     /// [`Run::apply_set_aside`], up to the first file that can't go.
     fn leave(&mut self, item: &OrganizeItem, paths: &[(PathBuf, PathBuf)]) -> Step {
-        let started = paths.iter().any(|(from, _)| {
-            record_of(&self.records, item.id, from).is_some()
-                || last_step(&self.archive_steps, item.id, from).is_some()
-        });
+        // The records of a folder are of the files in it.
+        let in_part = item.kind == ItemKind::Folder
+            && self.resumed
+            && self.records.iter().any(|r| r.item == Some(item.id));
+        let started = in_part
+            || paths.iter().any(|(from, _)| {
+                record_of(&self.records, item.id, from).is_some()
+                    || last_step(&self.archive_steps, item.id, from).is_some()
+            });
         if !started {
             if let Some(step) = self.revalidate(item) {
                 return step;
@@ -2136,6 +2170,7 @@ impl<'a> Run<'a> {
             && paths.iter().any(|(from, to)| {
                 record_of(&self.records, item.id, from).is_none()
                     && fs::symlink_metadata(to).is_ok()
+                    && !self.writer.has_prior_copy(from, to)
             })
         {
             return skipped(SkipReason::CollisionSet);
@@ -2151,10 +2186,7 @@ impl<'a> Run<'a> {
                 targets.push(record.target.clone());
                 continue;
             }
-            match self
-                .writer
-                .set_aside_file(from, to, collision, Some(item.id))
-            {
+            match self.set_file_aside(from, to, collision, item.id) {
                 Ok(
                     MoveOutcome::Moved { to, .. }
                     | MoveOutcome::Copied { to, .. }
@@ -2168,6 +2200,23 @@ impl<'a> Run<'a> {
             return pause;
         }
         Step::Done(ItemStatus::Quarantined, targets)
+    }
+
+    /// Sets one file aside; the copy an earlier run made right before it
+    /// stopped is the one that stays.
+    fn set_file_aside(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        collision: Collision,
+        id: usize,
+    ) -> Result<MoveOutcome, WriteError> {
+        let made = (self.copy_left(from, id)).filter(|_| collision == Collision::Rename);
+        let (to, collision) = match &made {
+            Some(at) => (at.as_path(), Collision::Skip),
+            None => (to, collision),
+        };
+        self.writer.set_aside_file(from, to, collision, Some(id))
     }
 
     /// Whether a file that an earlier run left at its place is not the one
@@ -2277,19 +2326,18 @@ impl<'a> Run<'a> {
                     }
                 })
             } else {
-                self.writer
-                    .set_aside_file(
-                        &from,
-                        &src.join(&companion.target),
-                        Collision::Rename,
-                        Some(item.id),
-                    )
-                    .map(|outcome| match outcome {
-                        MoveOutcome::Moved { to, .. }
-                        | MoveOutcome::Copied { to, .. }
-                        | MoveOutcome::CopiedNotRemoved { to, .. } => targets.push(to),
-                        MoveOutcome::SkippedExists { .. } => {}
-                    })
+                self.set_file_aside(
+                    &from,
+                    &src.join(&companion.target),
+                    Collision::Rename,
+                    item.id,
+                )
+                .map(|outcome| match outcome {
+                    MoveOutcome::Moved { to, .. }
+                    | MoveOutcome::Copied { to, .. }
+                    | MoveOutcome::CopiedNotRemoved { to, .. } => targets.push(to),
+                    MoveOutcome::SkippedExists { .. } => {}
+                })
             };
             if let Err(e) = result {
                 if let Step::Pause(reason) = self.on_error(&e) {
@@ -2611,7 +2659,7 @@ impl<'a> Run<'a> {
         }
         if let Some((dir, name)) = split(want) {
             if let Some(existing) = self.index.existing(dir, name) {
-                if same_content(from, &existing) {
+                if self.copy_made_before(from, id).is_none() && same_content(from, &existing) {
                     return skipped(SkipReason::AlreadyPresent);
                 }
             }
@@ -2644,7 +2692,8 @@ impl<'a> Run<'a> {
         if dests.len() != sources.len()
             || sources.iter().zip(dests).any(|(from, d)| {
                 split(d).is_none_or(|(dir, name)| self.index.taken(dir, name))
-                    && !(taken == SkipReason::TargetTaken && self.writer.has_prior_copy(from, d))
+                    && !((taken == SkipReason::TargetTaken || self.plan.mode == TransferMode::Move)
+                        && self.writer.has_prior_copy(from, d))
             })
         {
             return skipped(taken);

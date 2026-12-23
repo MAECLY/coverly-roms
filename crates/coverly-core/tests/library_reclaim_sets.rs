@@ -252,3 +252,64 @@ fn a_save_of_another_game_holds_no_demo() {
     let report = apply(&f, &plans(&f, false)[0]);
     assert_eq!((report.set_aside, gone(&f, "A")), (1, 2), "{report:#?}");
 }
+
+/// The set-aside folder is on another disk (a link), and the disk of the
+/// demo is pulled between the copy of a file and the deletion of its
+/// original: the rest waits, and resuming leaves one of each file.
+#[test]
+fn a_disk_pulled_at_the_last_deletion_pauses_the_demo() {
+    let elsewhere =
+        |stage| (stage == CopyStage::Rename).then(|| Error::from(ErrorKind::CrossesDevices));
+    const FOLDER: &[&str] = &["PS3/Night (Demo)"];
+    const LOOSE: &[&str] = &["GBA/Dawn (USA) (Demo).gba"];
+    for (files, last) in [
+        (&DEMO[..], "Night (USA) (Demo).cue"),
+        (&DEMO[..], "Night (USA) (Demo).bin"),
+        (LOOSE, "Dawn (USA) (Demo).gba"),
+        (FOLDER, "Night (Demo)/PS3_GAME/PARAM.SFO"),
+        (FOLDER, "Night (Demo)/PS3_GAME/USRDIR/x.bin"),
+    ] {
+        let mut f = fx(&["A"]);
+        if files == DEMO {
+            discs(&f, "A");
+        } else if files == FOLDER {
+            for dir in ["Night", "Night (Demo)"] {
+                f.put("A", &format!("PS3/{dir}/PS3_GAME/USRDIR/x.bin"), &[1; 50]);
+                let dir = f.root("A").join("PS3").join(dir);
+                coverly_core::consoles::testing::ps3_jb(&dir, "BLUS30443", "DG");
+            }
+        } else {
+            f.put("A", "GBA/Dawn (USA).gba", &[1; 4096]);
+            f.put("A", LOOSE[0], &[2; 4096]);
+        }
+        f.rescan("A", now() + 1);
+        let before = tree(&f.root("A"));
+        let plan = plans(&f, false).remove(0);
+        let (disk, away) = (f.base.join("A"), f.base.join("away"));
+        let (at, to) = (disk.clone(), away.clone());
+        let pulled = move |stage, path: &Path| {
+            if stage == CopyStage::Delete
+                && path.ends_with(last)
+                && std::fs::rename(&at, &to).is_ok()
+            {
+                return Some(Error::from(ErrorKind::NotFound));
+            }
+            elsewhere(stage)
+        };
+        let report = during(pulled, || apply(&f, &plan));
+        assert!(report.paused.is_some(), "{last}: {report:#?}");
+        std::fs::rename(&away, &disk).unwrap();
+        let job = report.job.unwrap();
+        let resumed = during(
+            move |stage, _: &Path| elsewhere(stage),
+            || with(&f, &bin(&f), |e| resume_organize(&job, e)).unwrap(),
+        );
+        let left = files.iter().filter(|rel| f.root("A").join(rel).exists());
+        assert_eq!(left.count(), 0, "{last}: {resumed:#?}");
+        let aside: Vec<_> = tree(&f.root("A").join(Q)).into_iter().collect();
+        let of_demo = before.iter().filter(|(rel, _)| rel.contains("(Demo)"));
+        assert_eq!(aside.len(), of_demo.count(), "{last}: {aside:#?}");
+        during(move |stage, _: &Path| elsewhere(stage), || f.undo_job(&job));
+        assert_eq!(tree(&f.root("A")), before, "{last}");
+    }
+}

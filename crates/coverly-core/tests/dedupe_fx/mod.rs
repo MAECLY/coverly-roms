@@ -32,6 +32,8 @@ pub struct Fx {
     pub listing: ArchiveEntryListing,
     pub discs: ReaderDiscProbe,
     pub follow: bool,
+    /// Where the copies go, instead of the default folder.
+    pub quarantine: Option<QuarantineChoice>,
     /// All is in location A: what is of another one is in a folder of it.
     pub one: bool,
 }
@@ -52,6 +54,7 @@ pub fn fx_new() -> Fx {
         listing: ArchiveEntryListing::new(Limits::default()),
         discs: ReaderDiscProbe::new(ArchiveEntryListing::new(Limits::default())),
         follow: false,
+        quarantine: None,
         one: false,
     }
 }
@@ -108,6 +111,9 @@ impl Fx {
             .collect();
         let cancel = AtomicBool::new(false);
         let mut opts = DedupeOptions::from_settings(&self.settings.dedupe);
+        if let Some(choice) = &self.quarantine {
+            opts.quarantine = choice.clone();
+        }
         if trash {
             opts.quarantine = QuarantineChoice::Trash;
         }

@@ -973,6 +973,87 @@ mod plans {
         assert!(pile.join("B.gb").exists());
     }
 
+    thread_local! {
+        /// The pile whose disk is pulled when an original is deleted, where
+        /// it is meanwhile, and the name of that original.
+        static PULLED: std::cell::RefCell<Option<(PathBuf, PathBuf, &'static str)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    fn other_disk(stage: CopyStage, _: &Path) -> Option<io::Error> {
+        (stage == CopyStage::Rename).then(|| io::Error::from(io::ErrorKind::CrossesDevices))
+    }
+
+    fn pulled_at_the_deletion(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        let last = PULLED.with_borrow(|p| p.as_ref().unwrap().2);
+        if stage == CopyStage::Delete && path.ends_with(last) {
+            PULLED.with_borrow(|p| {
+                let (at, away, _) = p.as_ref().unwrap();
+                fs::rename(at, away).unwrap();
+            });
+            return Some(io::Error::from(io::ErrorKind::NotFound));
+        }
+        other_disk(stage, path)
+    }
+
+    #[test]
+    fn a_disk_pulled_at_the_deletion_of_an_original_pauses() {
+        const LOOSE: [&str; 2] = ["Boy.gb", "Boy.sav"];
+        const DISC: [&str; 2] = ["Game.bin", "Game.cue"];
+        for (files, last) in [
+            (LOOSE, "Boy.gb"),
+            (LOOSE, "Boy.sav"),
+            (DISC, "Game.bin"),
+            (DISC, "Game.cue"),
+        ] {
+            let (tmp, pile, data) = pile();
+            if files == LOOSE {
+                put(&pile.join("Boy.gb"), &fx::gb_tagged(0x00, 1));
+                put(&pile.join("Boy.sav"), b"save");
+            } else {
+                put(
+                    &pile.join("Game.cue"),
+                    b"FILE \"Game.bin\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n",
+                );
+                put(&pile.join("Game.bin"), &fx::psx_iso(true, false));
+            }
+            let world = World::new();
+            let card = tmp.path().join("card");
+            fs::create_dir(&card).unwrap();
+            let options = OrganizeOptions {
+                target: Some(card.clone()),
+                mode: Some(TransferMode::Move),
+                ..offline()
+            };
+            let plan = world.plan(&pile, options);
+            let away = tmp.path().join("away");
+            PULLED.set(Some((pile.clone(), away.clone(), last)));
+            set_copy_fault(Some(pulled_at_the_deletion));
+            let report = apply(&plan, &data);
+            set_copy_fault(None);
+            let volume_gone = Some(ItemErrorKind::VolumeGone);
+            assert_eq!(report.pause_reason, volume_gone, "{last}: {report:?}");
+            assert_eq!(report.resumable_items.len(), 1, "{last}: {report:?}");
+            fs::rename(&away, &pile).unwrap();
+            assert!(pile.join(last).is_file());
+
+            let job = report.job.unwrap();
+            set_copy_fault(Some(other_disk));
+            let resumed = resume(&job, &data);
+            let (left, there) = (tree(&pile), tree(&card));
+            let undone = undo_job(&data, &job);
+            set_copy_fault(None);
+            assert!(resumed.paused.is_none(), "{last}: {resumed:?}");
+            assert_eq!(left, set(&[]), "{last}: {resumed:?}");
+            assert_eq!(there.len(), 2, "{last}: {there:?} {resumed:?}");
+            let named = |n: &&str| there.iter().any(|t| Path::new(t).ends_with(n));
+            assert!(files.iter().all(named), "{last}: {there:?}");
+            undone.unwrap();
+            assert_eq!(tree(&pile), set(&files), "{last}");
+            assert_eq!(tree(&card), set(&[]), "{last}");
+        }
+    }
+
     #[cfg(unix)]
     fn disk_full_on_sav(stage: CopyStage, path: &Path) -> Option<io::Error> {
         (stage == CopyStage::Rename && path.extension().is_some_and(|e| e == "sav"))
