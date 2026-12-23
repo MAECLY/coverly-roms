@@ -912,7 +912,8 @@
       "cancelled": "Cancelado antes de llegar a él; sigue en su sitio.",
       "trashUnavailable": "Su disco no tiene Papelera; sigue en su sitio.",
       "reportOnly": "Solo se informa de este juego; sigue en su sitio.",
-      "taken": "{folder} ya tiene un archivo con ese nombre; sigue en su sitio."
+      "taken": "{folder} ya tiene un archivo con ese nombre; sigue en su sitio.",
+      "setStays": "Otro disco del juego, o su actualización, se queda: van juntos, así que no se ha movido."
     },
     "delta": "+{count} archivos",
     "bulk": {

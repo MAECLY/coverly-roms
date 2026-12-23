@@ -912,7 +912,8 @@
       "cancelled": "Cancelled before reaching it; still in place.",
       "trashUnavailable": "Its drive has no Trash; still in place.",
       "reportOnly": "This game is only reported; still in place.",
-      "taken": "{folder} already holds a file with that name; still in place."
+      "taken": "{folder} already holds a file with that name; still in place.",
+      "setStays": "Another disc of the game, or its update, stays: they go together, so it was not moved."
     },
     "delta": "+{count} files",
     "bulk": {

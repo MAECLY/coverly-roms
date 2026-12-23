@@ -32,6 +32,8 @@ pub struct Fx {
     pub listing: ArchiveEntryListing,
     pub discs: ReaderDiscProbe,
     pub follow: bool,
+    /// All is in location A: what is of another one is in a folder of it.
+    pub one: bool,
 }
 pub fn fx_new() -> Fx {
     let tmp = TempDir::new().unwrap();
@@ -50,11 +52,28 @@ pub fn fx_new() -> Fx {
         listing: ArchiveEntryListing::new(Limits::default()),
         discs: ReaderDiscProbe::new(ArchiveEntryListing::new(Limits::default())),
         follow: false,
+        one: false,
     }
+}
+/// With the copies in one location, or each in its own.
+pub fn fx_of(one: bool) -> Fx {
+    let mut f = fx_new();
+    f.one = one;
+    f
 }
 impl Fx {
     pub fn at(&self, disk: &str, rel: &str) -> PathBuf {
-        self.base.join(disk).join(rel)
+        match rel.split_once('/') {
+            Some((system, rest)) if self.one && disk != "A" => {
+                self.base.join("A").join(system).join(disk).join(rest)
+            }
+            _ => self.base.join(disk).join(rel),
+        }
+    }
+    /// The locations there are of `disks`.
+    pub fn places<'d>(&self, disks: &[&'d str]) -> Vec<&'d str> {
+        let there = |d: &&&str| !self.one || **d == "A";
+        disks.iter().filter(there).copied().collect()
     }
     pub fn put(&self, disk: &str, rel: &str, b: &[u8]) -> PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
@@ -69,6 +88,7 @@ impl Fx {
             follow_symlinks: self.follow,
             ..Default::default()
         };
+        let disks = &self.places(disks)[..];
         let scans: Vec<LibraryScan> = disks
             .iter()
             .map(|d| scan_library(&self.base.join(d), &self.profile, &self.db, &so))

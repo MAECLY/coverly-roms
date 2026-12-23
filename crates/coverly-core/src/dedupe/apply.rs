@@ -116,6 +116,9 @@ pub enum DedupeSkip {
     /// Both copies were read, and something of this one is not in the copy
     /// that stays, or could not be read there.
     NotInKeeper,
+    /// Another disc of its game, or its update, stays: they leave together
+    /// or not at all.
+    SetStays,
 }
 
 /// What the destination cannot hold.
@@ -465,6 +468,51 @@ fn works(plan: &DedupePlan) -> Vec<Work> {
     out
 }
 
+/// The copies done in one go: the extras of a group, or a set that leaves
+/// whole.
+struct Batch {
+    works: Vec<Work>,
+    set: bool,
+    /// Some of the set does not leave: the plan was changed since.
+    short: bool,
+}
+
+/// `works` in the order they are done: a set all together, where its first
+/// one was.
+fn batches(plan: &DedupePlan, works: &[Work]) -> Vec<Batch> {
+    let by_id: HashMap<(u64, usize), Work> = works.iter().map(|w| (ids(plan, w), *w)).collect();
+    let mut set_of: HashMap<usize, usize> = HashMap::new();
+    for (n, set) in plan.together.iter().enumerate() {
+        let items = set.iter().filter_map(|id| by_id.get(id));
+        set_of.extend(items.map(|w| (w.item, n)));
+    }
+    let mut out: Vec<Batch> = Vec::new();
+    let mut done: BTreeSet<usize> = BTreeSet::new();
+    for w in works {
+        if let Some(&n) = set_of.get(&w.item) {
+            if done.insert(n) {
+                let of_it = |w: &&Work| set_of.get(&w.item) == Some(&n);
+                let works: Vec<Work> = works.iter().filter(of_it).copied().collect();
+                out.push(Batch {
+                    short: works.len() < plan.together[n].len(),
+                    works,
+                    set: true,
+                });
+            }
+            continue;
+        }
+        match out.last_mut() {
+            Some(b) if !b.set && b.works[0].g == w.g => b.works.push(*w),
+            _ => out.push(Batch {
+                works: vec![*w],
+                set: false,
+                short: false,
+            }),
+        }
+    }
+    out
+}
+
 /// The copies of groups that do not act, reported as skipped.
 fn left_alone(plan: &DedupePlan, report: &mut DedupeReport) {
     for g in &plan.groups {
@@ -648,6 +696,10 @@ fn split(path: &Path) -> Option<(&Path, &str)> {
     Some((path.parent()?, path.file_name()?.to_str()?))
 }
 
+fn exists(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
 fn is_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
 }
@@ -799,6 +851,7 @@ fn left_halfway(m: &Member, why: DedupeSkip) -> Step {
                 match why {
                     DedupeSkip::KeeperChanged => "the copy that stays changed",
                     DedupeSkip::NotInKeeper => "the copy that stays has not all of it",
+                    DedupeSkip::SetStays => "another disc of its game stays",
                     _ => "this copy changed",
                 }
             ),
@@ -1063,25 +1116,14 @@ impl<'a> Run<'a> {
             }
         }
         let total = works.len();
+        let batches = batches(self.plan, works);
+        let works: Vec<Work> = batches.iter().flat_map(|b| b.works.clone()).collect();
         let mut last: Option<Instant> = None;
         let mut stopped = false;
         let mut at = 0;
-        while at < works.len() {
-            let g = works[at].g;
-            let end = at + works[at..].iter().take_while(|w| w.g == g).count();
+        for batch in &batches {
             if self.env.cancel.load(Ordering::SeqCst) {
-                for w in &works[at..] {
-                    let (group, member) = ids(self.plan, w);
-                    report.outcomes.push(DedupeOutcome {
-                        group,
-                        member,
-                        status: DedupeItemStatus::Skipped {
-                            reason: DedupeSkip::Cancelled,
-                        },
-                        files: Vec::new(),
-                    });
-                    report.resumable.push((group, member));
-                }
+                self.cancelled(&works[at..], &mut report);
                 stopped = true;
                 break;
             }
@@ -1113,21 +1155,24 @@ impl<'a> Run<'a> {
                 last = Some(Instant::now());
                 (self.env.progress)(at, total);
             }
-            if let Some((stop, from)) = self.group(&works[at..end], &mut report) {
+            let stop = if batch.set {
+                self.set(batch, &mut report)
+            } else {
+                self.group(&batch.works, &mut report)
+            };
+            if let Some((stop, from)) = stop {
+                at += from;
                 let Some(kind) = stop else {
-                    // Said at the top of the loop, from this extra on.
-                    at += from;
-                    continue;
+                    self.cancelled(&works[at..], &mut report);
+                    stopped = true;
+                    break;
                 };
                 report.paused = Some(kind);
-                report.resumable = works[at + from..]
-                    .iter()
-                    .map(|w| ids(self.plan, w))
-                    .collect();
+                report.resumable = works[at..].iter().map(|w| ids(self.plan, w)).collect();
                 stopped = true;
                 break;
             }
-            at = end;
+            at += batch.works.len();
         }
         self.flush_gamelists(&mut report);
         if !stopped {
@@ -1157,6 +1202,261 @@ impl<'a> Run<'a> {
         report
     }
 
+    /// `rest` was not looked at: the user stopped the job.
+    fn cancelled(&self, rest: &[Work], report: &mut DedupeReport) {
+        for w in rest {
+            let (group, member) = ids(self.plan, w);
+            report.outcomes.push(DedupeOutcome {
+                group,
+                member,
+                status: DedupeItemStatus::Skipped {
+                    reason: DedupeSkip::Cancelled,
+                },
+                files: Vec::new(),
+            });
+            report.resumable.push((group, member));
+        }
+    }
+
+    /// The copy that stays, the copy `w` is of, and their system.
+    fn copies(&self, w: &Work) -> (&'a Member, &'a Member, &'a str) {
+        let g = &self.plan.groups[w.g];
+        (&g.members[g.keeper], &g.members[w.m], &g.system)
+    }
+
+    /// The copies of a set, all or none. Nothing of it moves before each
+    /// one was compared; what is found out after the first one left brings
+    /// it back. The result is as in [`Run::group`].
+    fn set(
+        &mut self,
+        batch: &Batch,
+        report: &mut DedupeReport,
+    ) -> Option<(Option<ItemErrorKind>, usize)> {
+        let works = &batch.works;
+        let started: Vec<bool> = works
+            .iter()
+            .map(|w| self.started(w, self.copies(w).1))
+            .collect();
+        let whole_left =
+            (works.iter().zip(&started)).all(|(w, s)| *s && !still_here(self.copies(w).1));
+        if !whole_left {
+            let mut refused = batch.short.then_some((None, DedupeSkip::SetStays));
+            // What takes no time first: reading the discs may take minutes.
+            for quick in [true, false] {
+                for (n, w) in works.iter().enumerate() {
+                    if refused.is_some() {
+                        break;
+                    }
+                    let step = self.why_not_in_a_set(w, started[n], quick);
+                    match step {
+                        None => {}
+                        Some(Step::Cancelled) => return Some((None, 0)),
+                        Some(Step::Pause(kind)) => return Some((Some(kind), 0)),
+                        Some(Step::Done(DedupeItemStatus::Skipped { reason }, _)) => {
+                            refused = Some((Some(n), reason));
+                        }
+                        Some(Step::Done(..)) => refused = Some((Some(n), DedupeSkip::NotInKeeper)),
+                    }
+                }
+            }
+            if let Some((n, reason)) = refused {
+                self.set_stays(works, n, &skipped(reason), report);
+                return None;
+            }
+        }
+        let mut done: Vec<(DedupeItemStatus, Vec<PathBuf>)> = Vec::new();
+        for (n, w) in works.iter().enumerate() {
+            let (keeper, m, system) = self.copies(w);
+            // The discs that are still to leave, and all that stay.
+            let changed = (!whole_left).then(|| self.set_changed(works, n)).flatten();
+            let step = match changed {
+                Some((at, reason)) => {
+                    if self.disk_left() {
+                        Step::Pause(ItemErrorKind::VolumeGone)
+                    } else {
+                        self.set_stays(works, Some(at), &skipped(reason), report);
+                        return None;
+                    }
+                }
+                None => {
+                    let step = self.move_away(w, m, keeper, system, started[n]);
+                    self.only_copy(step, m, keeper)
+                }
+            };
+            match step {
+                Step::Done(
+                    status @ (DedupeItemStatus::Quarantined { .. }
+                    | DedupeItemStatus::Trashed { .. }),
+                    files,
+                ) => done.push((status, files)),
+                step @ Step::Done(..) => {
+                    self.set_stays(works, Some(n), &step, report);
+                    return None;
+                }
+                Step::Cancelled => return Some((None, 0)),
+                // The disk is there: the set waits whole.
+                Step::Pause(kind) if kind != ItemErrorKind::VolumeGone => {
+                    self.all_back(works);
+                    return Some((Some(kind), 0));
+                }
+                Step::Pause(kind) => {
+                    self.say(works, done, report);
+                    return Some((Some(kind), n));
+                }
+            }
+        }
+        self.say(works, done, report);
+        None
+    }
+
+    /// Why `w`, of a set, does not leave, if so; `quick` reads no copy.
+    fn why_not_in_a_set(&mut self, w: &Work, started: bool, quick: bool) -> Option<Step> {
+        let (keeper, m, system) = self.copies(w);
+        let ok = check_unit(keeper) == Check::Same;
+        if !ok && self.disk_left() {
+            return Some(Step::Pause(ItemErrorKind::VolumeGone));
+        }
+        match (started, quick) {
+            (false, true) => self.ready(w, m, keeper, ok),
+            (false, false) => self.why_not(w, m, keeper, system, ok),
+            (true, true) if !ok => Some(skipped(DedupeSkip::KeeperChanged)),
+            (true, true) if changed_here(m) || (still_here(m) && self.played_since(m, keeper)) => {
+                Some(skipped(DedupeSkip::ChangedSincePlan))
+            }
+            (true, true) => None,
+            (true, false) => self.why_not_the_rest(w, m, keeper, system),
+        }
+    }
+
+    /// The first of `works` that is not as it was when it was compared, by
+    /// what the disk says: those before `from` left, so only their copies
+    /// are looked at.
+    fn set_changed(&mut self, works: &[Work], from: usize) -> Option<(usize, DedupeSkip)> {
+        for (n, w) in works.iter().enumerate() {
+            let (keeper, m, _) = self.copies(w);
+            if check_unit(keeper) != Check::Same {
+                return Some((n, DedupeSkip::KeeperChanged));
+            }
+            let here = if self.started(w, m) {
+                changed_here(m)
+            } else {
+                check_unit(m) != Check::Same
+            };
+            if n >= from && (here || (still_here(m) && self.played_since(m, keeper))) {
+                return Some((n, DedupeSkip::ChangedSincePlan));
+            }
+        }
+        None
+    }
+
+    /// Puts back what left of `works`, in this run or before it.
+    fn all_back(&mut self, works: &[Work]) {
+        let (dir, job) = (self.env.data_dir, self.writer.job_id());
+        if let (Ok(records), Ok(steps)) = (job_transfers(dir, job), job_archive_steps(dir, job)) {
+            self.records = by_item(records, |r| r.item);
+            self.steps = by_item(steps, |s| s.item);
+        }
+        for w in works.iter().rev() {
+            self.bring_back(w, self.copies(w).1);
+        }
+    }
+
+    /// The set does not leave, because of its `n`th copy (none when it is
+    /// not all there), which ended as `step`: what left comes back.
+    fn set_stays(
+        &mut self,
+        works: &[Work],
+        n: Option<usize>,
+        step: &Step,
+        report: &mut DedupeReport,
+    ) {
+        self.all_back(works);
+        for (i, w) in works.iter().enumerate() {
+            let m = self.copies(w).1;
+            let (group, member) = ids(self.plan, w);
+            let ended = match step {
+                Step::Done(DedupeItemStatus::Skipped { reason }, _) if n == Some(i) => {
+                    left_halfway(m, reason.clone())
+                }
+                Step::Done(status, files) if n == Some(i) => Step::Done(
+                    status.clone(),
+                    files.iter().filter(|f| exists(f)).cloned().collect(),
+                ),
+                _ => left_halfway(m, DedupeSkip::SetStays),
+            };
+            if let Step::Done(status, files) = ended {
+                report.outcomes.push(DedupeOutcome {
+                    group,
+                    member,
+                    status,
+                    files,
+                });
+            }
+        }
+    }
+
+    /// The first of `works` left, as `done` says.
+    fn say(
+        &mut self,
+        works: &[Work],
+        done: Vec<(DedupeItemStatus, Vec<PathBuf>)>,
+        report: &mut DedupeReport,
+    ) {
+        for (w, (status, files)) in works.iter().zip(done) {
+            let (keeper, m, system) = self.copies(w);
+            self.set_aside(system, keeper, m, report);
+            let (group, member) = ids(self.plan, w);
+            report.outcomes.push(DedupeOutcome {
+                group,
+                member,
+                status,
+                files,
+            });
+        }
+    }
+
+    /// Sets `m` aside, or what an earlier run left of it.
+    fn move_away(
+        &mut self,
+        w: &Work,
+        m: &Member,
+        keeper: &Member,
+        system: &str,
+        started: bool,
+    ) -> Step {
+        // A folder game goes to the quarantine whole, one journaled rename
+        // (spec D19): the Trash takes files only.
+        if m.unit.kind == UnitKind::Folder {
+            self.quarantine_folder(w, system, m)
+        } else if self.plan.trash {
+            self.trash_extra(w, m)
+        } else if started {
+            self.finish_started(w, system, m)
+        } else {
+            self.quarantine_extra(w, system, m, keeper)
+        }
+    }
+
+    /// `step`, unless `m` was the copy that stays seen in two places.
+    fn only_copy(&mut self, step: Step, m: &Member, keeper: &Member) -> Step {
+        match step {
+            Step::Done(
+                DedupeItemStatus::Quarantined { .. } | DedupeItemStatus::Trashed { .. },
+                files,
+            ) if self.took_the_keeper(keeper) => Step::Done(
+                DedupeItemStatus::Failed {
+                    kind: ItemErrorKind::Io,
+                    detail: format!(
+                        "{} was the only copy, seen in two places; undo brings it back",
+                        m.unit.primary.display()
+                    ),
+                },
+                files,
+            ),
+            step => step,
+        }
+    }
+
     /// The extras of one group. `Some((kind, n))` stops the run at its
     /// `n`th extra: a pause, or no kind when it was cancelled.
     fn group(
@@ -1169,9 +1469,6 @@ impl<'a> Run<'a> {
         let keeper = &g.members[g.keeper];
         for (n, w) in batch.iter().enumerate() {
             let m = &g.members[w.m];
-            // A folder game goes to the quarantine whole, one journaled
-            // rename (spec D19): the Trash takes files only.
-            let folder = m.unit.kind == UnitKind::Folder;
             // Looked at before every copy, also one that an earlier run
             // began: it may be on a disk that leaves halfway, or have gone
             // while the job waited.
@@ -1187,42 +1484,20 @@ impl<'a> Run<'a> {
             } else if started && still_here(m) && self.played_since(m, keeper) {
                 self.bring_back(w, m);
                 left_halfway(m, DedupeSkip::ChangedSincePlan)
-            } else if let Some(step) =
-                (started.then(|| self.why_not_the_rest(w, m, keeper, &g.system))).flatten()
-            {
-                step
-            } else if folder && started {
-                self.quarantine_folder(w, &g.system, m)
-            } else if started {
-                if plan.trash {
-                    self.trash_extra(w, m)
-                } else {
-                    self.finish_started(w, &g.system, m)
-                }
             } else {
-                match self.why_not(w, m, keeper, &g.system, ok) {
-                    Some(step) => step,
-                    None if folder => self.quarantine_folder(w, &g.system, m),
-                    None if plan.trash => self.trash_extra(w, m),
-                    None => self.quarantine_extra(w, &g.system, m, keeper),
-                }
+                let why = if !started {
+                    self.why_not(w, m, keeper, &g.system, ok)
+                } else if m.unit.files.iter().any(|f| exists(f)) {
+                    match self.why_not_the_rest(w, m, keeper, &g.system) {
+                        Some(Step::Done(..)) => Some(left_halfway(m, DedupeSkip::NotInKeeper)),
+                        why => why,
+                    }
+                } else {
+                    None
+                };
+                why.unwrap_or_else(|| self.move_away(w, m, keeper, &g.system, started))
             };
-            let step = match step {
-                Step::Done(
-                    DedupeItemStatus::Quarantined { .. } | DedupeItemStatus::Trashed { .. },
-                    files,
-                ) if self.took_the_keeper(keeper) => Step::Done(
-                    DedupeItemStatus::Failed {
-                        kind: ItemErrorKind::Io,
-                        detail: format!(
-                            "{} was the only copy, seen in two places; undo brings it back",
-                            m.unit.primary.display()
-                        ),
-                    },
-                    files,
-                ),
-                step => step,
-            };
+            let step = self.only_copy(step, m, keeper);
             match step {
                 Step::Pause(kind) => return Some((Some(kind), n)),
                 Step::Cancelled => return Some((None, n)),
@@ -1325,9 +1600,9 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Why what is left of `m`, which an earlier run began to set aside,
-    /// stays: the copy that stays was read then, and may have gone bad with
-    /// its size and its time as they were.
+    /// Why `m`, which an earlier run began to set aside, does not go on: the
+    /// copy that stays was read then, and may have gone bad with its size
+    /// and its time as they were.
     fn why_not_the_rest(
         &self,
         w: &Work,
@@ -1335,21 +1610,14 @@ impl<'a> Run<'a> {
         keeper: &Member,
         system: &str,
     ) -> Option<Step> {
-        if m.unit
-            .files
-            .iter()
-            .all(|f| fs::symlink_metadata(f).is_err())
-        {
-            return None;
-        }
         let now = |from: &PathBuf| {
-            if fs::symlink_metadata(from).is_ok() {
+            if exists(from) {
                 return Some(from.clone());
             }
             let moved = record_of(self.records_of(w.item), w.item, from);
             moved
                 .map(|r| r.target.clone())
-                .or_else(|| self.trashed_at(w.item, from))
+                .or_else(|| self.in_the_trash(w.item, from))
         };
         let files: Option<Vec<PathBuf>> = m.unit.files.iter().map(now).collect();
         let proof = match files {
@@ -1362,13 +1630,15 @@ impl<'a> Run<'a> {
                 };
                 self.proof(&unit, m, keeper, system)
             }
+            // The Trash was emptied: there is nothing to bring back.
+            None if !m.unit.files.iter().any(|f| exists(f)) => Proof::Held,
             None => Proof::NotHeld,
         };
         match proof {
             Proof::Held => None,
             Proof::Stopped => Some(Step::Cancelled),
             Proof::NotHeld if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
-            Proof::NotHeld => Some(left_halfway(m, DedupeSkip::NotInKeeper)),
+            Proof::NotHeld => Some(skipped(DedupeSkip::NotInKeeper)),
         }
     }
 

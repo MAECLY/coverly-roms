@@ -434,6 +434,7 @@ export const DEDUPE_SKIP_KINDS = [
   'same-file',
   'may-be-same-file',
   'not-in-keeper',
+  'set-stays',
 ] as const;
 
 /** Why an extra copy stayed where it was. */
@@ -455,7 +456,9 @@ export type DedupeSkipView =
   /** Nothing tells it from the copy that stays: it may be the only one. */
   | { kind: 'may-be-same-file' }
   /** Something of it is not in the copy that stays. */
-  | { kind: 'not-in-keeper' };
+  | { kind: 'not-in-keeper' }
+  /** Another disc of its game, or its update, stays. */
+  | { kind: 'set-stays' };
 
 export type DedupeItemStatusView =
   /** `to`: where its primary file landed in the quarantine. */

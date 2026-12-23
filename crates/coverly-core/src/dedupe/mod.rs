@@ -410,6 +410,10 @@ pub struct DedupePlan {
     /// an emulator on one disk plays the games of the others.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub save_places: Vec<SavePlace>,
+    /// Copies that leave all together or not at all, as `(group id, member
+    /// id)`: the discs of a game, a game and its update.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub together: Vec<Vec<(u64, usize)>>,
     /// What the planner knew, so options and picks can change without
     /// reading the library again. Not serialised: a plan read back from
     /// disk has none.
@@ -449,6 +453,7 @@ impl Default for DedupePlan {
             tools_outside: None,
             save_systems: None,
             save_places: Vec::new(),
+            together: Vec::new(),
             internals: PlanInternals::default(),
         }
     }
