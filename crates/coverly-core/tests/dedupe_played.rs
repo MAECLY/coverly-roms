@@ -250,3 +250,127 @@ fn a_game_that_left_comes_back_to_a_save_written_since() {
         assert!(game.is_file() && save.is_file(), "{undo:?}");
     }
 }
+
+/// The emulator is on one disk and plays the games of all of them: its
+/// saves folder is not the one of the disk the game is on.
+const EMULATORS: [&str; 3] = [
+    "saves/Aria (copy).srm",
+    "Saves/mGBA/Aria (copy).srm",
+    "RetroArch/states/Aria (copy).state1",
+];
+
+/// `Aria (copy).gba` alone on disk B, the copy that stays on A. The
+/// emulator is on `disk`: on A, or on C, where there is no game like it.
+fn elsewhere(f: &Fx) -> PathBuf {
+    f.put("A", "GBA/Aria.gba", &sniff::gba_tagged(1));
+    f.put("C", "GBA/Bolt.gba", &sniff::gba_tagged(2));
+    f.put("B", "GBA/Aria (copy).gba", &sniff::gba_tagged(1))
+}
+
+const ALL: [&str; 3] = ["A", "B", "C"];
+
+#[test]
+fn a_save_made_since_in_the_folder_of_another_location_keeps_its_game() {
+    for trash in [false, true] {
+        for disk in ["A", "C"] {
+            for at in EMULATORS {
+                let f = fx_new();
+                let game = elsewhere(&f);
+                let plan = f.plan_with(&ALL, trash);
+                acts(&plan, &game);
+                let save = f.put(disk, at, &[8; 600]);
+                changed(&f.apply(&plan));
+                assert!(game.is_file() && save.is_file(), "{disk} {at}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_save_known_in_another_location_and_written_since_keeps_its_game() {
+    for before in [&[7; 600][..], &[0xFF; 600]] {
+        for disk in ["A", "C"] {
+            for at in EMULATORS {
+                let f = fx_new();
+                let game = elsewhere(&f);
+                f.put("A", &kept(at), before);
+                let save = f.put(disk, at, before);
+                let plan = f.plan_with(&ALL, false);
+                acts(&plan, &game);
+                write_at_its_time(&save, &[8; 600]);
+                changed(&f.apply(&plan));
+                assert!(game.is_file() && save.is_file(), "{disk} {at}");
+            }
+        }
+    }
+}
+
+/// The copy played on another disk's emulator is the one that stays, unless
+/// a game of that disk has its name: then the save is of that one.
+#[test]
+fn the_copy_with_a_save_in_another_location_stays() {
+    for at in EMULATORS {
+        let f = fx_new();
+        let game = elsewhere(&f);
+        f.put("C", at, &[7; 600]);
+        let g = f.plan_with(&ALL, false).groups.remove(0);
+        assert_eq!(g.action, GroupAction::Act);
+        assert_eq!(g.members[g.keeper].unit.primary, game, "{at}");
+
+        let f = fx_new();
+        let game = elsewhere(&f);
+        f.put("C", "GBA/Aria (copy).gba", &sniff::gba_tagged(3));
+        f.put("C", at, &[7; 600]);
+        acts(&f.plan_with(&ALL, false), &game);
+    }
+}
+
+/// Playing the copy that stays, or a save that nobody touched, holds back
+/// no copy of the same name on another disk.
+#[test]
+fn the_saves_of_the_copy_that_stays_hold_nothing_back() {
+    for at in EMULATORS {
+        let at = &kept(at);
+        for known in [false, true] {
+            let f = fx_new();
+            f.put("A", "GBA/Aria.gba", &sniff::gba_tagged(1));
+            let game = f.put("B", "GBA/Aria.gba", &sniff::gba_tagged(1));
+            if known {
+                f.put("A", at, &[7; 600]);
+            }
+            let plan = f.plan_with(&["A", "B"], false);
+            acts(&plan, &game);
+            let save = f.put("A", at, &[8; 600]);
+            f.apply(&plan);
+            assert!(!game.exists() && save.is_file(), "{at} {known}");
+        }
+        // Both have the same save, and nobody plays.
+        let f = fx_new();
+        let game = elsewhere(&f);
+        f.put("A", at, &[7; 600]);
+        let save = f.put("C", &at.replace("Aria", "Aria (copy)"), &[7; 600]);
+        let plan = f.plan_with(&ALL, false);
+        acts(&plan, &game);
+        f.apply(&plan);
+        assert!(!game.exists() && save.is_file(), "{at}");
+    }
+}
+
+/// What one location set aside is in its quarantine, with its save: it is
+/// not a new save of the copy the next location sets aside.
+#[test]
+fn what_another_location_set_aside_is_no_new_save() {
+    for at in EMULATORS {
+        let f = fx_new();
+        f.put("A", "GBA/Aria.gba", &sniff::gba_tagged(1));
+        f.put("A", &kept(at), &[7; 600]);
+        let mut left = Vec::new();
+        for disk in ["B", "C"] {
+            left.push(f.put(disk, "GBA/Aria (copy).gba", &sniff::gba_tagged(1)));
+            f.put(disk, "GBA/Aria (copy).sav", &[7; 600]);
+        }
+        let plan = f.plan_with(&ALL, false);
+        f.apply_all(&plan);
+        assert!(left.iter().all(|g| !g.exists()), "{at}");
+    }
+}

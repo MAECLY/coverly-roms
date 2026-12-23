@@ -15,7 +15,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,8 @@ use super::units::{units_from_scan, Exclusion, Unit, UnitKind, UnitOptions};
 use super::whole::{Kept, SetKey};
 use super::{
     group_id, ArtSeen, DedupeOptions, DedupePhase, DedupePlan, DupGroup, GroupAction, Member,
-    MemberFacts, PlayedSeen, QuarantineChoice, ReportWhy, SavesSeen, Totals, PLAN_VERSION,
+    MemberFacts, PlayedSeen, QuarantineChoice, ReportWhy, SavePlace, SavesSeen, Totals,
+    PLAN_VERSION,
 };
 
 /// The quarantine folder's name until the app fixes one from its language
@@ -251,6 +252,8 @@ struct Place {
     system_dirs: Vec<PathBuf>,
     profile: Profile,
     saves: SaveIndex,
+    /// The saves of its own games, once another location asks.
+    owned: OnceLock<HashSet<PathBuf>>,
     volume: Option<String>,
     /// The system gives its volume no lasting identity (a network share).
     unnamed: bool,
@@ -267,6 +270,7 @@ impl Place {
             roms_dir: spot.roms_dir.clone(),
             spot,
             saves: SaveIndex::with_systems(&profile.id, &scan.root, &with_games),
+            owned: OnceLock::new(),
             system_dirs: scan.systems.iter().map(|s| s.dir.clone()).collect(),
             profile: profile.clone(),
             volume: crate::volumes::volume_uuid(&scan.root),
@@ -754,6 +758,7 @@ pub fn group_units(
             root: env.root.to_path_buf(),
             roms_dir: env.roms_dir.to_path_buf(),
             saves: SaveIndex::with_systems(&env.profile.id, env.root, &system_dirs),
+            owned: OnceLock::new(),
             spot,
             system_dirs: Vec::new(),
             profile: env.profile.clone(),
@@ -1082,6 +1087,14 @@ fn fill(plan: &mut DedupePlan, state: Arc<PlanState>) {
             })
         })
         .collect();
+    let several = plan.locations.len() > 1;
+    plan.save_places = (plan.locations.iter())
+        .filter(|_| several)
+        .map(|l| SavePlace {
+            root: l.root.clone(),
+            quarantine: l.quarantine.clone(),
+        })
+        .collect();
     plan.groups = state
         .raw
         .iter()
@@ -1123,7 +1136,7 @@ impl Base {
         } else {
             None
         };
-        let (saves, saves_seen) = place.saves.saves_of(u, &serials);
+        let (saves, saves_seen) = self.saves_of(i, &serials);
         UnitFacts {
             saves,
             saves_seen,
@@ -1141,6 +1154,48 @@ impl Base {
             region: title_region(&u.system, self.l1[i].exact.as_ref()),
             headered_functional: headered(u, &self.l1[i]),
         }
+    }
+
+    /// The saves of unit `i`, and all there are of it, blank ones too: the
+    /// ones of its location, and the ones by its name in the save folders
+    /// of the others, where the emulator may be. One that is there for a
+    /// game of that location is of that one.
+    fn saves_of(&self, i: usize, serials: &[String]) -> (Vec<SaveInfo>, Vec<SaveInfo>) {
+        let u = &self.units[i];
+        let (mut real, mut all) = self.place(i).saves.saves_of(u, serials);
+        for (n, place) in self.places.iter().enumerate() {
+            if n == self.place_of[i] {
+                continue;
+            }
+            let (saves, seen) = place.saves.saves_of(u, serials);
+            if seen.is_empty() {
+                continue;
+            }
+            let owned = place.owned.get_or_init(|| self.saves_in_use(n));
+            real.extend(saves.into_iter().filter(|s| !owned.contains(&s.path)));
+            all.extend(seen);
+        }
+        for saves in [&mut real, &mut all] {
+            saves.sort_by(|a, b| a.path.cmp(&b.path));
+            saves.dedup_by(|a, b| a.path == b.path);
+        }
+        (real, all)
+    }
+
+    /// The saves that the games of place `n` have in it.
+    fn saves_in_use(&self, n: usize) -> HashSet<PathBuf> {
+        let place = &self.places[n];
+        let units = self.units.iter().enumerate();
+        let own = units.filter(|(i, _)| self.place_of[*i] == n).map(|(i, u)| {
+            let serials = self.l3[i].as_ref().map(|k| k.serials.as_slice());
+            (u, serials.unwrap_or_default())
+        });
+        let beside = self.bystanders.iter();
+        let beside = beside.filter(|u| u.primary.starts_with(&place.root));
+        own.chain(beside.map(|u| (u, &[][..])))
+            .flat_map(|(u, serials)| place.saves.found(&u.files, u.kind, serials))
+            .map(|(path, _)| path)
+            .collect()
     }
 
     /// Units `a` and `b` are one file on the disk, or have one in common:

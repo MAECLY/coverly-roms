@@ -406,12 +406,24 @@ pub struct DedupePlan {
     /// before this was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_systems: Option<Vec<PathBuf>>,
+    /// The locations of a plan over several, all of them in each part too:
+    /// an emulator on one disk plays the games of the others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub save_places: Vec<SavePlace>,
     /// What the planner knew, so options and picks can change without
     /// reading the library again. Not serialised: a plan read back from
     /// disk has none.
     #[doc(hidden)]
     #[serde(skip)]
     pub internals: PlanInternals,
+}
+
+/// A location where saves are looked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavePlace {
+    pub root: PathBuf,
+    /// What is in it was set aside: it is of no game.
+    pub quarantine: PathBuf,
 }
 
 impl Default for DedupePlan {
@@ -436,6 +448,7 @@ impl Default for DedupePlan {
             locations: Vec::new(),
             tools_outside: None,
             save_systems: None,
+            save_places: Vec::new(),
             internals: PlanInternals::default(),
         }
     }

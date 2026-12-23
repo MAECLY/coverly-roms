@@ -41,7 +41,9 @@ use super::proof::{is_rom_name, proves, same_files, Proof, Tools};
 use super::same_file::{hard_linked, probe, same_by_metadata, share_a_file, unnamed_volume, Seen};
 use super::saves::{is_save_suffix, written_since, SaveIndex};
 use super::units::{mtime_ns, UnitKind};
-use super::{DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy, UnitRef};
+use super::{
+    DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy, SavePlace, UnitRef,
+};
 
 /// FAT32 cannot store a file of this size or larger.
 const FAT32_LIMIT: u64 = 4 << 30;
@@ -859,6 +861,14 @@ fn by_item<T>(lines: Vec<T>, item_of: impl Fn(&T) -> Option<usize>) -> HashMap<u
     out
 }
 
+/// The saves of the library as they were a moment ago.
+struct SavesNow {
+    places: Vec<(SavePlace, SaveIndex)>,
+    at: Instant,
+    /// How long it took to list them.
+    took: Duration,
+}
+
 struct Run<'a> {
     plan: &'a DedupePlan,
     env: &'a DedupeApplyEnv<'a>,
@@ -890,8 +900,7 @@ struct Run<'a> {
     /// A copy that left took the one that stays with it: no other copy of
     /// a keeper in another location goes.
     seen_twice: bool,
-    /// The saves of the library, when they were listed and how long it took.
-    saves: Option<(SaveIndex, Instant, Duration)>,
+    saves: Option<SavesNow>,
 }
 
 impl<'a> Run<'a> {
@@ -931,31 +940,62 @@ impl<'a> Run<'a> {
     }
 
     /// `m` was played since the plan: a save of it is not as it was, or it
-    /// has one that was not there.
-    fn played_since(&mut self, m: &Member) -> bool {
-        if m.saves_seen.iter().any(written_since) || has_a_new_save_beside(m) {
+    /// has one that was not there. A save in another location may be of
+    /// `keeper`, by its name: it was that one that was played.
+    fn played_since(&mut self, m: &Member, keeper: &Member) -> bool {
+        let here = |path: &Path| path.starts_with(&self.plan.root);
+        let mut written: Vec<PathBuf> = (m.saves_seen.iter())
+            .filter(|s| written_since(s))
+            .map(|s| s.path.clone())
+            .collect();
+        if written.iter().any(|p| here(p)) || has_a_new_save_beside(m) {
             return true;
         }
         let Some(systems) = &self.plan.save_systems else {
-            return false;
+            return !written.is_empty();
         };
-        let old =
-            |(_, at, took): &(_, Instant, Duration)| at.elapsed() > SAVES_EVERY.max(*took * 4);
+        let old = |now: &SavesNow| now.at.elapsed() > SAVES_EVERY.max(now.took * 4);
         if self.saves.as_ref().is_none_or(old) {
             let start = Instant::now();
-            let index = SaveIndex::with_systems(&self.plan.profile_id, &self.plan.root, systems);
-            self.saves = Some((index, Instant::now(), start.elapsed()));
+            let own = [SavePlace {
+                root: self.plan.root.clone(),
+                quarantine: self.plan.quarantine.clone(),
+            }];
+            let places = match &self.plan.save_places[..] {
+                [] => &own[..],
+                places => places,
+            };
+            let index = |p: &SavePlace| {
+                let index = SaveIndex::with_systems(&self.plan.profile_id, &p.root, systems);
+                (p.clone(), index)
+            };
+            self.saves = Some(SavesNow {
+                places: places.iter().map(index).collect(),
+                at: Instant::now(),
+                took: start.elapsed(),
+            });
         }
-        let Some((index, ..)) = &self.saves else {
-            return false;
+        let Some(now) = &self.saves else {
+            return !written.is_empty();
         };
-        let found = index.found(&m.unit.files, m.unit.kind, &m.serials);
-        found.iter().any(|(path, _)| {
-            // What this job set aside is in its folder.
-            !path.starts_with(&self.plan.quarantine)
-                && !m.saves_seen.iter().any(|s| s.path == *path)
-                && is_file(path)
-        })
+        let mut of_the_keeper = BTreeSet::new();
+        for (place, index) in &now.places {
+            let found = index.found(&m.unit.files, m.unit.kind, &m.serials);
+            let new = found.into_iter().map(|(path, _)| path).filter(|path| {
+                // What this job set aside is in its folder.
+                !path.starts_with(&place.quarantine)
+                    && !m.saves_seen.iter().any(|s| s.path == *path)
+                    && is_file(path)
+            });
+            written.extend(new);
+            if keeper.unit.primary.starts_with(&place.root) {
+                let found = index.found(&keeper.unit.files, keeper.unit.kind, &keeper.serials);
+                of_the_keeper.extend(found.into_iter().map(|(path, _)| path));
+            }
+        }
+        written
+            .iter()
+            .any(|p| here(p) || !of_the_keeper.contains(p))
     }
 
     /// Whether `m` and the copy that stays are two copies: in another
@@ -1144,7 +1184,7 @@ impl<'a> Run<'a> {
                 left_halfway(m, DedupeSkip::KeeperChanged)
             } else if started && changed_here(m) {
                 left_halfway(m, DedupeSkip::ChangedSincePlan)
-            } else if started && still_here(m) && self.played_since(m) {
+            } else if started && still_here(m) && self.played_since(m, keeper) {
                 self.bring_back(w, m);
                 left_halfway(m, DedupeSkip::ChangedSincePlan)
             } else if let Some(step) =
@@ -1215,7 +1255,7 @@ impl<'a> Run<'a> {
         system: &str,
         keeper_ok: bool,
     ) -> Option<Step> {
-        if let Some(step) = self.ready(w, m, keeper_ok) {
+        if let Some(step) = self.ready(w, m, keeper, keeper_ok) {
             return Some(step);
         }
         match self.apart(m, keeper) {
@@ -1236,7 +1276,7 @@ impl<'a> Run<'a> {
     fn why_not_now(&mut self, m: &Member, keeper: &Member) -> Option<Step> {
         let why = if check_unit(keeper) != Check::Same {
             DedupeSkip::KeeperChanged
-        } else if check_unit(m) != Check::Same || self.played_since(m) {
+        } else if check_unit(m) != Check::Same || self.played_since(m, keeper) {
             DedupeSkip::ChangedSincePlan
         } else {
             return None;
@@ -1333,7 +1373,7 @@ impl<'a> Run<'a> {
     }
 
     /// Why `m` cannot be set aside now, if it cannot.
-    fn ready(&mut self, w: &Work, m: &Member, keeper_ok: bool) -> Option<Step> {
+    fn ready(&mut self, w: &Work, m: &Member, keeper: &Member, keeper_ok: bool) -> Option<Step> {
         if !keeper_ok {
             return Some(skipped(DedupeSkip::KeeperChanged));
         }
@@ -1345,7 +1385,9 @@ impl<'a> Run<'a> {
             return Some(skipped(DedupeSkip::TrashUnavailable));
         }
         match check_unit(m) {
-            Check::Same if self.played_since(m) => Some(skipped(DedupeSkip::ChangedSincePlan)),
+            Check::Same if self.played_since(m, keeper) => {
+                Some(skipped(DedupeSkip::ChangedSincePlan))
+            }
             Check::Same => None,
             Check::Changed => Some(skipped(DedupeSkip::ChangedSincePlan)),
             Check::Missing if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
