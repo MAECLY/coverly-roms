@@ -1,0 +1,615 @@
+"""The whole program against disk images. Needs macOS and swiftc.
+
+A disk image is not a card in a reader: see README.md for what this leaves
+unproven. Every image is hashed before and after.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import unittest
+
+from tests.lab import HERE, Lab, Program, digest, patch, quiet
+
+UUID = r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-"
+BOOT = 2048 * 512  # where the first partition starts
+
+
+def write(root, path, size=1):
+    full = os.path.join(root, path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "wb") as file:
+        file.truncate(size)
+
+
+def games(root):
+    write(root, "Roms/GBA/One.gba")
+    write(root, "Roms/GBA/Imgs/One.png", 2000)
+    write(root, "Roms/Mis juegos/Two.zip")
+    write(root, "saves/Ana.srm")
+
+
+class Images(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.lab = Lab()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.lab.close()
+
+    def setUp(self):
+        self.programs = []
+
+    def tearDown(self):
+        for program in self.programs:
+            if program.process.poll() is None:
+                program.process.kill()
+                program.process.communicate()
+            program.process.stdin.close()
+            program.process.stdout.close()
+        for disk in list(self.lab.attached):
+            self.lab.detach(disk)
+        self.assertEqual(self.lab.attached, {})
+
+    def program(self, *faults, **more):
+        program = Program(self.lab, *faults, **more)
+        self.programs.append(program)
+        return program
+
+    def assertClean(self, program, disk=None, ejected=True):
+        """Nothing left behind: no blocker, no mount, no temporary folder."""
+        self.assertFalse(program.blocker_alive(), program.text)
+        mounts = quiet("/sbin/mount").stdout.decode("utf-8", "replace")
+        self.assertNotIn(self.lab.root, mounts)
+        left = [name for name in os.listdir(program.temp) if name.startswith("coverly-tarjeta-")]
+        self.assertEqual(left, [], program.text)
+        if disk:
+            self.assertEqual(self.lab.is_attached(disk), not ejected, program.text)
+
+    def to_end(self, program, names="1"):
+        program.until("Saca la tarjeta del lector")
+        program.type("")
+        if names:
+            program.until("¿Qué hago con ellos?")
+            program.type(names)
+        program.answer("¿Quieres analizar otra tarjeta?", "n")
+        return program.finish()
+
+    # -- cards that can be read --------------------------------------------------
+
+    def test_clean_card(self):
+        image = self.lab.card([("primary", 64, "ms", "exfat", "JUEGOSX"), ("boot-resource", 20, "ms", "16", "BOOTRES"),
+                               ("env", 4, "odd", None, ""), ("rootfs", 8, "linux", None, "")],
+                              {1: games, 2: lambda root: write(root, "bootlogo.bmp")})
+        patch(image, (2048 + (64 + 20 + 4) * 2048) * 512 + 1080, b"\x53\xef")  # ext4 magic
+        before = digest(image)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image)
+        program.to_confirm()
+        program.type("s")
+        self.assertEqual(self.to_end(program), 0, program.text)
+        self.assertClean(program, disk)
+        self.assertEqual(digest(image), before)
+        self.assertIn("Comprobado: 0 bytes escritos", program.flat())
+        self.assertIn("YA PUEDES SACAR LA TARJETA", program.flat())
+        data, text = program.result()
+        self.assertTrue(data["checks"]["valid"])
+        self.assertEqual(data["checks"]["bytes_changed"], 0)
+        self.assertEqual([(p["name"], p["status"]) for p in data["partitions"]],
+                         [("primary", "read"), ("boot-resource", "read"), ("env", "not-readable"), ("rootfs", "not-readable")])
+        self.assertEqual([p["filesystem"] for p in data["partitions"]], ["exfat", "msdos", None, None])
+        self.assertEqual(data["volumes"][0]["systems"][0]["games"], 1)
+        self.assertEqual(data["disk"]["scheme"], "GPT")
+        for private in ("Mis juegos", "Ana", "One", "Two", "JUEGOSX", self.lab.root):
+            self.assertNotIn(private, json.dumps(data) + text)
+        self.assertNotRegex(json.dumps(data) + text, UUID)
+        self.assertIn("nombre oculto", text)
+        folder = os.path.join(program.results, os.listdir(program.results)[0])
+        self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
+
+    def test_two_cards_in_one_session_share_ids(self):
+        image = self.lab.one_volume("BATOCERA", games)
+        twin = self.lab.path("twin.img")
+        with open(image, "rb") as one, open(twin, "wb") as two:
+            two.write(one.read())
+        program = self.program()
+        program.to_insert()
+        self.lab.attach(image)
+        program.to_confirm()
+        program.type("s")
+        program.answer("Saca la tarjeta del lector", "")
+        program.answer("¿Qué hago con ellos?", "2")
+        program.answer("¿Quieres analizar otra tarjeta?", "s")
+        program.to_insert()
+        self.lab.attach(twin)
+        program.to_confirm()
+        program.type("s")
+        self.assertEqual(self.to_end(program), 0, program.text)
+        self.assertClean(program)
+        shared = set()
+        for folder in os.listdir(program.results):
+            with open(os.path.join(program.results, folder, "datos.json")) as file:
+                data = json.load(file)
+                shared.add(data.get("shares_ids"))
+                self.assertIn("Mis juegos", [s["name"] for s in data["volumes"][0]["systems"]])
+        self.assertEqual(shared, {None, "sí (disco y volumen)"})
+
+    def test_strange_names_and_links(self):
+        def fill(root):
+            for name in ("a b.gba", "Pokémon ñ.gba", "new\nline.gba", "-rf.gba", "\x1b[2Jx.gba"):
+                write(root, "Roms/GBA/" + name)
+            write(root, "Roms/-rf\n\x1b[31m| x/A.zip")
+            os.symlink("/etc", os.path.join(root, "Roms/GBA/out"))
+            os.symlink("/", os.path.join(root, "Roms/NES"))
+        image = self.lab.one_volume("CAFÉ -X", fill)
+        before = digest(image)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image)
+        program.to_confirm()
+        program.type("s")
+        self.assertEqual(self.to_end(program, "2"), 0, program.text)
+        self.assertClean(program, disk)
+        self.assertEqual(digest(image), before)
+        self.assertNotIn("\x1b", program.text)
+        data, text = program.result()
+        self.assertNotIn("\x1b", text)
+        volume = data["volumes"][0]
+        self.assertEqual({s["name"]: s["games"] for s in volume["systems"]}, {"GBA": 5, "-rf\n\x1b[31m| x": 1})
+        self.assertEqual(volume["links"], 2)
+
+    def test_twelve_thousand_files(self):
+        def fill(root):
+            os.makedirs(os.path.join(root, "Roms/GBA"))
+            for number in range(12_000):
+                os.close(os.open(os.path.join(root, "Roms/GBA/Game %05d.gba" % number), os.O_CREAT | os.O_WRONLY))
+        image = self.lab.one_volume("ROMS", fill, mib=256)
+        before = digest(image)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image)
+        program.to_confirm()
+        program.type("s")
+        self.assertEqual(self.to_end(program, None), 0, program.text)
+        self.assertClean(program, disk)
+        self.assertEqual(digest(image), before)
+        self.assertEqual(program.result()[0]["volumes"][0]["systems"][0]["games"], 12_000)
+
+    # -- cards that are only described ------------------------------------------------
+
+    def test_unlocked_card_is_not_opened(self):
+        image = self.lab.one_volume("ROMS", games)
+        before = digest(image)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image, locked=False)
+        program.to_confirm()
+        program.type("s")
+        program.until("La tarjeta NO está protegida")
+        self.assertEqual(self.to_end(program, None), 0, program.text)
+        self.assertClean(program, disk)
+        self.assertEqual(digest(image), before)
+        data, _ = program.result()
+        self.assertEqual((data["volumes"], data["partitions"][0]["status"]), ([], "not-locked"))
+
+    def test_dirty_card(self):
+        for system, where, raw in (("exfat", BOOT + 106, b"\x02\0"), ("16", None, None)):
+            with self.subTest(system):
+                image = self.lab.one_volume("ROMS", games, system=system)
+                if system == "exfat":
+                    patch(image, where, raw)
+                else:
+                    with open(image, "rb") as file:
+                        file.seek(BOOT)
+                        reserved = int.from_bytes(file.read(16)[14:16], "little")
+                    patch(image, BOOT + reserved * 512 + 3, b"\x7f")  # FAT[1] without the clean bit
+                before = digest(image)
+                program = self.program()
+                program.to_insert()
+                disk = self.lab.attach(image)
+                program.to_confirm()
+                program.type("s")
+                self.assertEqual(self.to_end(program, "1"), 0, program.text)
+                self.assertClean(program, disk)
+                self.assertEqual(digest(image), before)
+                self.assertEqual(program.result()[0]["partitions"][0]["status"], "read")
+
+    def test_dirty_card_that_refuses_to_mount(self):
+        # On a device that could be written macOS refuses; it is not repaired.
+        image = self.lab.one_volume("ROMS", games)
+        patch(image, BOOT + 106, b"\x02\0")
+        before = digest(image)
+        program = self.program("pretend-locked")
+        program.to_insert()
+        disk = self.lab.attach(image, locked=False)
+        program.to_confirm()
+        program.type("s")
+        program.until("No se deja abrir")
+        self.assertEqual(self.to_end(program, None), 0, program.text)
+        self.assertClean(program, disk)
+        self.assertEqual(digest(image), before)
+        self.assertEqual(program.result()[0]["partitions"][0]["status"], "unmountable")
+
+    def test_only_linux_and_unknown(self):
+        image = self.lab.card([("rootfs", 8, "linux", None, ""), ("mine", 8, "odd", None, "")])
+        before = digest(image)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image)
+        program.to_confirm()
+        program.type("s")
+        program.until("El Mac no puede leer ninguna partición")
+        self.assertEqual(self.to_end(program), 0, program.text)
+        self.assertClean(program, disk)
+        self.assertEqual(digest(image), before)
+
+    # -- what stops it --------------------------------------------------------------------
+
+    def test_card_that_mounts_writable(self):
+        image = self.lab.one_volume("ROMS", games)
+        program = self.program("pretend-locked", "writable")
+        program.to_insert()
+        disk = self.lab.attach(image, locked=False)
+        program.to_confirm()
+        program.type("s")
+        program.until("La tarjeta no está abierta solo para leer")
+        program.answer("Saca la tarjeta del lector", "")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program, disk)
+        self.assertIn("SE HAN ESCRITO", program.flat())
+        data, text = program.result()
+        self.assertFalse(data["checks"]["valid"])
+        self.assertGreater(data["checks"]["bytes_changed"], 0)
+        self.assertEqual(data["volumes"], [])
+        self.assertIn("NO ES VÁLIDO", text)
+
+    def test_readonly_mount_of_an_unlocked_exfat_card_writes(self):
+        # Why an unlocked card is never opened: macOS rewrites the boot
+        # region when it unmounts, and the counter must catch it.
+        image = self.lab.one_volume("ROMS", games)
+        patch(image, BOOT + 112, b"\xff")
+        before = digest(image)
+        program = self.program("pretend-locked")
+        program.to_insert()
+        disk = self.lab.attach(image, locked=False)
+        program.to_confirm()
+        program.type("s")
+        program.answer("Saca la tarjeta del lector", "")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program, disk)
+        self.assertNotEqual(digest(image), before)
+        self.assertIn("SE HAN ESCRITO", program.flat())
+        self.assertFalse(program.result()[0]["checks"]["valid"])
+
+    def test_two_disks_at_once(self):
+        images = [self.lab.one_volume("ONE"), self.lab.one_volume("TWO")]
+        before = [digest(i) for i in images]
+        program = self.program()
+        program.to_insert()
+        disks = [self.lab.attach(i) for i in images]
+        program.until("Han aparecido 2 discos nuevos")
+        self.assertEqual(program.finish(), 1)
+        for disk in disks:
+            self.assertClean(program, disk, ejected=False)
+        self.assertEqual([digest(i) for i in images], before)
+        self.assertIsNone(program.result())
+
+    def test_a_second_disk_later(self):
+        image, other = self.lab.one_volume("ONE"), self.lab.one_volume("TWO")
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image)
+        program.to_confirm()
+        second = self.lab.attach(other)
+        program.type("s")
+        program.until("Ha aparecido otro disco")
+        program.answer("Saca la tarjeta del lector", "")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program, disk)
+        self.assertTrue(self.lab.is_attached(second))
+
+    def test_no_disk(self):
+        program = self.program(wait=3)
+        program.to_insert()
+        program.until("No ha aparecido ninguna tarjeta")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program)
+
+    def test_a_disk_that_was_already_there(self):
+        there = self.lab.attach(self.lab.one_volume("OLDONE"))
+        program = self.program(wait=3)
+        program.to_insert()
+        program.until("No ha aparecido ninguna tarjeta")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program, there, ejected=False)
+
+    def test_a_starting_disk_leaves(self):
+        there = self.lab.attach(self.lab.one_volume("OLDONE"))
+        program = self.program()
+        program.to_insert()
+        self.lab.detach(there)
+        # Its number is free now: the new one must not pass for the old one.
+        disk = self.lab.attach(self.lab.one_volume("NEWONE"))
+        program.until("Se ha desconectado un disco")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program, disk, ejected=False)
+
+    def test_names_of_his_disks(self):
+        there = self.lab.attach(self.lab.one_volume("MIDISCO"))
+        for volume in ("MIDISCO", "Disco Backup"):
+            with self.subTest(volume):
+                image = self.lab.one_volume(volume)
+                program = self.program()
+                program.to_insert()
+                disk = self.lab.attach(image)
+                program.until("se llama igual que uno de los tuyos")
+                self.assertEqual(program.finish(), 1)
+                self.assertClean(program, disk, ejected=False)
+                self.lab.detach(disk)
+        self.assertTrue(self.lab.is_attached(there))
+
+    def test_no_means_no(self):
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(self.lab.one_volume("ROMS"))
+        program.to_confirm()
+        program.type("n")
+        program.until("No he tocado ese disco")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program, disk, ejected=False)
+
+    def test_a_mac_disk_is_refused(self):
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(self.lab.card([("data", 40, "apfs", None, "")]))
+        program.until("formato de un disco de Mac")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program, disk, ejected=False)
+
+    def test_unplugged_in_the_middle(self):
+        def fill(root):
+            for number in range(3000):
+                write(root, "Roms/GBA/%d/Game.gba" % number)
+        image = self.lab.one_volume("ROMS", fill, mib=256)
+        before = digest(image)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image)
+        program.to_confirm()
+        program.type("s")
+        program.until("Mirando la partición 1")
+        self.wait_mounted(program)
+        self.lab.detach(disk, force=True)
+        self.assertEqual(program.finish(), 1)
+        self.assertIn("se desconectó sin avisar", program.flat())
+        self.assertNotIn("YA PUEDES SACAR", program.flat())
+        self.assertClean(program, disk)
+        self.assertEqual(digest(image), before)
+        self.assertFalse(program.result()[0]["checks"]["valid"])
+
+    def wait_mounted(self, program):
+        for _ in range(200):
+            if program.temp in quiet("/sbin/mount").stdout.decode("utf-8", "replace"):
+                return
+            time.sleep(0.02)
+        self.fail("never mounted: " + program.text)
+
+    def test_read_errors(self):
+        image = self.lab.one_volume("ROMS", lambda root: [write(root, "Roms/GBA/%d/A.gba" % n) for n in range(400)])
+        with open(image, "rb") as file:
+            file.seek(BOOT)
+            boot = file.read(512)
+        heap = BOOT + int.from_bytes(boot[88:92], "little") * 512
+        cluster = 512 << boot[109]
+        # Spoil the folders at the far end: their directory sets no longer add up.
+        for number in range(200, 330):
+            patch(image, heap + number * cluster, b"\x85\xff" * 256)
+        before = digest(image)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image)
+        program.to_confirm()
+        program.type("s")
+        program.until("Saca la tarjeta del lector")
+        program.type("")
+        program.until("analizar otra tarjeta")
+        program.type("n")
+        self.assertEqual(program.finish(), 0, program.text)
+        self.assertClean(program, disk)
+        self.assertEqual(digest(image), before)
+        volume = program.result()[0]["volumes"][0]
+        self.assertFalse(volume["complete"], volume)
+        self.assertIn("La lista está incompleta", program.flat())
+
+    def test_busy_card_is_not_forced(self):
+        image = self.lab.one_volume("ROMS", lambda root: [write(root, "Roms/GBA/%d/A.gba" % n) for n in range(2000)], mib=256)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image)
+        program.to_confirm()
+        program.type("s")
+        self.wait_mounted(program)
+        point = next(os.path.join(base, "mnt", disk + "s1") for base in
+                     (os.path.join(program.temp, n) for n in os.listdir(program.temp)) if os.path.isdir(os.path.join(base, "mnt")))
+        holder = os.open(os.path.join(point, "Roms"), os.O_RDONLY)
+        try:
+            self.assertEqual(program.finish(), 1)
+            self.assertIn("NO SAQUES LA TARJETA TODAVÍA", program.flat())
+            self.assertNotIn("YA PUEDES SACAR", program.flat())
+            self.assertFalse(program.blocker_alive())
+            self.assertTrue(self.lab.is_attached(disk))
+        finally:
+            os.close(holder)
+            quiet("/usr/sbin/diskutil", "unmount", disk + "s1")
+
+    # -- the blocker -------------------------------------------------------------------------
+
+    def test_blocker_refuses_ordinary_mounts(self):
+        image = self.lab.one_volume("ROMS")
+        before = digest(image)
+        point = self.lab.path("auto")
+        os.makedirs(point, exist_ok=True)
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(image, locked=False)
+        done = quiet("/usr/sbin/diskutil", "mount", "-mountPoint", point, disk + "s1")
+        self.assertNotEqual(done.returncode, 0)
+        # The mount macOS starts by itself when a disk arrives.
+        other = self.lab.one_volume("AUTO")
+        done = quiet("/usr/bin/hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage", "-mountpoint", point, other)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertFalse(os.path.ismount(point))
+        program.interrupt()
+        self.assertEqual(program.finish(), 130)
+        self.lab.detach(disk)
+        self.assertEqual(digest(image), before)
+
+    def test_blocker_dies(self):
+        for moment in ("waiting", "confirm", "reading"):
+            with self.subTest(moment):
+                image = self.lab.one_volume("ROMS", lambda root: [write(root, "Roms/GBA/%d/A.gba" % n) for n in range(1500)], mib=256)
+                before = digest(image)
+                program = self.program()
+                program.to_insert()
+                disk = None
+                if moment != "waiting":
+                    disk = self.lab.attach(image)
+                    program.to_confirm()
+                if moment == "reading":
+                    program.type("s")
+                    self.wait_mounted(program)
+                self.assertTrue(program.blocker_alive())
+                os.kill(program.blocker_pid(), signal.SIGKILL)
+                if moment == "confirm":
+                    program.type("s")
+                if disk:
+                    program.until("se ha parado")
+                    program.answer("Saca la tarjeta del lector", "")
+                else:
+                    program.until("NO metas la tarjeta")
+                self.assertEqual(program.finish(), 1)
+                self.assertClean(program, disk)
+                self.assertEqual(digest(image), before)
+
+    def test_frozen_blocker_counts_as_dead(self):
+        program = self.program()
+        program.to_insert()
+        os.kill(program.blocker_pid(), signal.SIGSTOP)
+        program.until("NO metas la tarjeta")
+        self.assertEqual(program.finish(), 1)
+        self.assertClean(program)
+
+    def test_blocker_ends_with_the_program(self):
+        program = self.program()
+        program.to_insert()
+        program.process.kill()
+        program.process.wait()
+        for _ in range(50):
+            if not program.blocker_alive():
+                return
+            time.sleep(0.1)
+        self.fail("the blocker outlived the program")
+
+    # -- Ctrl-C --------------------------------------------------------------------------------
+
+    def test_ctrl_c_at_every_question(self):
+        steps = [("Escribe el número", "4"), ("Escríbelo", "x"), ("Escribe s (sí)", "s"), ("METE AHORA", None),
+                 ("Escribe s (sí)", "s"), ("Mirando la partición 1", None), ("Saca la tarjeta del lector", ""),
+                 ("¿Qué hago con ellos?", "1"), ("¿Quieres analizar otra tarjeta?", None)]
+        image = self.lab.one_volume("ROMS", games)
+        before = digest(image)
+        for stop in range(len(steps)):
+            with self.subTest(steps[stop][0], step=stop):
+                program = self.program()
+                disk = None
+                for number, (words, reply) in enumerate(steps):
+                    program.until(words)
+                    if number == stop:
+                        break
+                    if words == "METE AHORA":
+                        disk = self.lab.attach(image)
+                    elif reply is not None:
+                        program.type(reply)
+                program.interrupt()
+                program.interrupt()  # impatient
+                self.assertEqual(program.finish(), 130, program.text)
+                # Not confirmed yet: it is not known to be the card.
+                self.assertClean(program, disk, ejected=stop != 4)
+                if stop in (5, 6):
+                    self.assertIn("YA PUEDES SACAR", program.flat())
+                self.assertIn("Cancelado", program.flat())
+                self.assertEqual(digest(image), before)
+                if disk:
+                    self.lab.detach(disk)
+
+    def test_ctrl_c_while_reading_and_closed_terminal(self):
+        image = self.lab.one_volume("ROMS", lambda root: [write(root, "Roms/GBA/%d/A.gba" % n) for n in range(2000)], mib=256)
+        before = digest(image)
+        for number in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+            with self.subTest(number):
+                program = self.program()
+                program.to_insert()
+                disk = self.lab.attach(image)
+                program.to_confirm()
+                program.type("s")
+                self.wait_mounted(program)
+                time.sleep(0.3)
+                os.killpg(program.process.pid, number)
+                self.assertEqual(program.finish(), 130)
+                self.assertClean(program, disk)
+                self.assertEqual(digest(image), before)
+
+    def test_no_more_input(self):
+        program = self.program()
+        program.to_insert()
+        disk = self.lab.attach(self.lab.one_volume("ROMS"))
+        program.to_confirm()
+        program.process.stdin.close()
+        self.assertEqual(program.process.wait(30), 130)
+        self.assertClean(program, disk, ejected=False)
+
+    # -- images are for the tests only ------------------------------------------------------------
+
+    def test_the_real_program_does_not_take_images(self):
+        from cardcheck import disks as d
+        real = d.PhysicalDisks()
+        disk = self.lab.attach(self.lab.one_volume("ROMS"))
+        described = self.lab.describe(disk)
+        self.assertIsNotNone(real.why_not(described, {"BusProtocol": "Disk Image", "Internal": False}))
+        self.assertIsNotNone(real.why_not(described, {"BusProtocol": "USB", "Internal": False}))
+        self.assertIsNotNone(real.why_not({"image": False}, {"BusProtocol": "Apple Fabric", "Internal": True}))
+        self.assertIsNone(real.why_not({"image": False}, {"BusProtocol": "Secure Digital", "Internal": True}))
+        self.assertIsNone(real.why_not({"image": False}, {"BusProtocol": "USB", "Internal": False}))
+        # The blocker he runs neither sees the image nor has the option.
+        blocker = self.lab.path("real_blocker")
+        quiet("/usr/bin/swiftc", os.path.join(os.path.dirname(HERE), "mount_blocker.swift"), "-o", blocker, check=True)
+        with open(blocker, "rb") as file:
+            self.assertNotIn(b"--lab", file.read())
+        answer = json.loads(quiet(blocker, "describe", disk, "--lab", self.lab.root).stdout)
+        self.assertEqual((answer["image"], answer["ours"]), (True, False))
+
+    def test_the_test_mode_refuses_physical_disks(self):
+        from tests.lab_run import ImagesInFolder
+        images = ImagesInFolder(self.lab.root, "", [])
+        self.assertIsNotNone(images.why_not({"image": False}, {"BusProtocol": "USB", "Internal": False}))
+        self.assertIsNotNone(images.why_not({"image": True, "imagePath": "/elsewhere/a.img"}, {"BusProtocol": "Disk Image"}))
+        self.assertIsNotNone(images.why_not({"image": True, "imagePath": self.lab.path("a.img")}, {"BusProtocol": "USB"}))
+        with self.assertRaises(SystemExit):
+            ImagesInFolder(os.path.dirname(HERE), "", [])
+
+    def test_the_entry_takes_no_options(self):
+        entry = os.path.join(os.path.dirname(os.path.dirname(HERE)), "analyze-card.sh")
+        for arguments in (["--lab", self.lab.root], ["x"]):
+            done = quiet(entry, *arguments)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("no admite opciones", done.stderr.decode())
+        self.assertIn("Terminal", quiet(entry, stdin=subprocess.DEVNULL).stderr.decode())
+
+
+if __name__ == "__main__":
+    sys.exit(unittest.main())
