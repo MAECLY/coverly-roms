@@ -22,7 +22,7 @@ use std::path::{Component, Path, PathBuf};
 use super::noclobber::{is_cross_device, rename_dir_noclobber, with_sharing_retries};
 use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, is_junk_name, keeps_changing, mtime_ns,
-    same_entry, stream_copy, Seen, TRIES,
+    remove_unwritten, same_entry, stream_copy, Seen, TRIES,
 };
 use super::trash::TrashBackend;
 use super::undo_log::{brought_back, UndoLog, Unmade};
@@ -840,18 +840,21 @@ fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
 /// Deletes `target`, a file that is also at its old place, unless it was
 /// written since it was read as `seen`: `false`, and it stays. A game can
 /// save while its move is undone. One that is gone was not written over.
-fn delete_unless_written(ctx: &Ctx<'_>, target: &Path, seen: &Seen) -> Result<bool, WriteError> {
+fn delete_unless_written(
+    ctx: &mut Ctx<'_>,
+    target: &Path,
+    seen: &Seen,
+) -> Result<bool, WriteError> {
     ctx.disks.still_there()?;
     if let Some(e) = fault(CopyStage::Delete, target) {
         return Err(map_io(e, target));
     }
-    if !seen.still(target) {
-        return Ok(false);
+    ctx.counter += 1;
+    let aside = format!(".coverly-undo-{}-{}.tmp", ctx.job, ctx.counter);
+    match remove_unwritten(target, seen, &aside) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
+        done => done.map_err(|e| map_io(e, target)),
     }
-    if fs::symlink_metadata(target).is_ok() {
-        delete_ours(ctx, target)?;
-    }
-    Ok(true)
 }
 
 /// The target is gone: only the temp files a crash may have left remain.

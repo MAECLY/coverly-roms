@@ -203,6 +203,34 @@ impl Seen {
     }
 }
 
+/// Deletes `path`, whose copy is elsewhere, unless it was written since it
+/// was read as `seen`: `false`, and it stays. It takes the name `aside`
+/// first: a game that had it open writes at once, and one that opens it
+/// from then on finds nothing.
+pub(super) fn remove_unwritten(path: &Path, seen: &Seen, aside: &str) -> io::Result<bool> {
+    if !seen.still(path) {
+        return Ok(false);
+    }
+    let aside = path.with_file_name(aside);
+    match with_sharing_retries(|| rename_noclobber_indexed(path, &aside)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err(e),
+        Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| true),
+    }
+    if seen.len <= Seen::READ_AGAIN {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    if Seen::before(&aside) != Some((seen.len, seen.mtime_ns)) {
+        return rename_noclobber(&aside, path).map(|()| false);
+    }
+    if let Err(e) = with_sharing_retries(|| fs::remove_file(&aside)) {
+        let _ = rename_noclobber(&aside, path);
+        return Err(e);
+    }
+    remove_apple_doubles(&[path.to_path_buf(), aside]);
+    Ok(true)
+}
+
 /// A file that a folder copy made.
 struct CopiedFile {
     source: PathBuf,
@@ -485,12 +513,11 @@ impl Writer {
             Err(e) if is_cross_device(&e) => {
                 let (_, seen) = self.stream_copy(&to, &from, true)?;
                 self.kept_on_its_disk(&from)?;
-                if !seen.still(&to) {
+                let aside = self.temp_name();
+                if !remove_unwritten(&to, &seen, &aside).map_err(|e| map_io(e, &to))? {
                     let _ = fs::remove_file(&from);
                     return Err(keeps_changing(&to));
                 }
-                with_sharing_retries(|| fs::remove_file(&to)).map_err(|e| map_io(e, &to))?;
-                remove_apple_doubles(&[to]);
                 Ok(())
             }
             Err(e) => Err(map_io(e, &to)),
@@ -863,12 +890,12 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<MoveOutcome, WriteError> {
         self.still_there()?;
-        let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, from) {
+        let aside = self.temp_name();
+        let deleted = match fault(CopyStage::Delete, from) {
             Some(e) => Err(e),
-            None if !seen.still(from) => Err(io::Error::from(ErrorKind::InvalidData)),
-            None => fs::remove_file(from),
-        });
-        if deleted.is_ok() {
+            None => remove_unwritten(from, seen, &aside),
+        };
+        if deleted.is_ok_and(|deleted| deleted) {
             return Ok(MoveOutcome::Moved { to, renamed });
         }
         let op = Op::Copied {
@@ -876,6 +903,12 @@ impl Writer {
         };
         self.append_entry(to.clone(), op, None, Some(fp), item)?;
         Ok(MoveOutcome::CopiedNotRemoved { to, renamed })
+    }
+
+    /// The next temp name of the job.
+    fn temp_name(&mut self) -> String {
+        self.counter += 1;
+        format!(".coverly-{}-{}.tmp", self.job, self.counter)
     }
 
     /// The copy just made at `at` is on the disk it was meant for: when a
@@ -1183,11 +1216,14 @@ impl Writer {
         for file in &copied {
             self.still_there()?;
             let source = &file.source;
-            let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, source) {
+            let aside = self.temp_name();
+            let deleted = match fault(CopyStage::Delete, source) {
                 Some(e) => Err(e),
-                None if !file.seen.still(source) => Err(io::Error::from(ErrorKind::InvalidData)),
-                None => fs::remove_file(source),
-            });
+                None => remove_unwritten(source, &file.seen, &aside).and_then(|deleted| {
+                    let written = || io::Error::from(ErrorKind::InvalidData);
+                    deleted.then_some(()).ok_or_else(written)
+                }),
+            };
             let gone = |e: &io::Error| {
                 e.kind() == ErrorKind::NotFound
                     && fs::symlink_metadata(source).is_err_and(|e| e.kind() == ErrorKind::NotFound)
