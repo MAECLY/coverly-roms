@@ -741,7 +741,8 @@ Queda para más adelante:
 - [ ] Si se juega una partida en la copia nueva tras un cierre a mitad de un movimiento y luego se deshace, quedan los dos juegos enteros, uno en cada disco (no se borra nada).
 - [ ] Si se juega en los dos discos con un movimiento de carpeta a medias, la reanudación no puede seguir y deja las dos partidas donde están; si entretanto se volvió a leer el disco de origen, las etiquetas, el nombre y el arte pueden quedarse en la ficha del destino, que sale como desaparecida (los archivos no se pierden).
 - [ ] Tras varios movimientos interrumpidos entre juegos que comparten nombre de archivo, las etiquetas o el arte elegido de uno pueden acabar en otro que ocupa ahora su ruta (uno de cada mil casos en las pruebas al azar; los archivos no se tocan).
-- [ ] Reconocer los discos de un juego con nombres de escena sin separación (`ff7d1`, `ff7d2`): hoy cuentan como juegos distintos.
+- [ ] «Liberar espacio» sabe que se jugó una demo por la fecha de su partida: una copiada de otro equipo con fecha antigua, guardada mientras se leía la ubicación, o de una tarjeta de memoria con nombre de serial, no la retiene (la demo se aparta y su partida se queda donde está; se deshace).
+- [ ] Las partidas de una carpeta propia de un sistema (`GBA/saves/`) de otra ubicación no cuentan para los juegos de esta; las de su `saves/` común sí.
 - [ ] Una partida en una carpeta común (`saves/`) cuenta para los juegos de ese nombre de todos los sistemas: puede quedarse la copia que no se jugó como preferida, y no se borra nada.
 - [ ] Las claves de PS3 (`.dkey`, `.key`) solo se comparan por nombre y tamaño, porque Coverly nunca las abre.
 - [ ] Un juego con un nombre de archivo tan largo que no admite el prefijo temporal: una partida escrita en el instante de borrar el original puede perderse (hoy se mira una vez más justo antes).

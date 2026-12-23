@@ -72,7 +72,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - **Free up space.** Old updates (Switch, 3DS and Wii U, when their versions
     can be compared) and demos of games you have, to the Trash or set aside,
     always with a list to confirm and an undo. An update is old only when a
-    newer one is whole.
+    newer one is whole. A demo of several files leaves whole or not at all,
+    and one played since the location was last read stays.
   - **Verify a location.** Reads it again and lists what is missing or
     changed.
   - On the command line: `coverly library storage`, `move`, `reclaim`, and
@@ -83,10 +84,15 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   cover), or one it can't tell from the copy that stays. Right before a copy
   leaves, Coverly reads both and checks that the one that stays has all of it;
   if it is cut short or damaged, even in its music, nothing moves. The
-  discs of one game (`CD1`, `(Disk 1 of 2)`, `disc2.iso`…), its update and
+  discs of one game (`CD1`, `(Disk 1 of 2)`, `(Disc One)`, `D1`, `disc2.iso`…), its update and
   DLC, and the files it needs beside it (a split Wii game, `.sbi`,
   `.sub`, `.lsd`, `.toc`, `.mdf`, MSU-1 music) are not left apart, and the copy you played stays, also when
-  your emulator keeps its saves in another folder. The audit exports every connected location to one file
+  your emulator keeps its saves in another folder. The discs of a game leave
+  together or not at all, also when one of them turns out damaged, changed,
+  played or open in a program at the last moment, or when a stopped job goes
+  on: the ones that had left come back. A game played since the list was made
+  stays, wherever its save is, in any location. An undo that was cut leaves no
+  hidden piece of a game behind once it is run again. The audit exports every connected location to one file
   with a `location` column. On the command line, `coverly dedupe --library` and `coverly audit --library`.
 - **RetroAchievements.** Connect your account in Settings → Integrations (your
   user name and web API key, kept in the OS keychain) and each game's sheet
