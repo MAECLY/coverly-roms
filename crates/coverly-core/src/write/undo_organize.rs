@@ -242,8 +242,8 @@ pub(super) fn undo_entry(
 }
 
 /// What the job, or an undo of it that stopped, was about to delete is
-/// where it was again.
-pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
+/// where it was again, or beside the file that took its name, which is named.
+pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line], report: &mut UndoReport) {
     let mut paths: HashSet<PathBuf> = HashSet::new();
     for line in entries {
         if let Line::Entry { target, op, .. } = line {
@@ -255,7 +255,11 @@ pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
             paths.extend(within_either(ctx, target));
         }
     }
-    put_asides_back(ctx.job, paths.iter().map(PathBuf::as_path));
+    let mut paths: Vec<PathBuf> = paths.into_iter().collect();
+    paths.sort();
+    for renamed in put_asides_back(ctx.job, &paths) {
+        occupied(report, &renamed);
+    }
     // The pieces of a copy an undo was making when it was killed: what it
     // copied is still whole where it was.
     let dirs: HashSet<PathBuf> = (paths.iter().filter_map(|p| p.parent()))

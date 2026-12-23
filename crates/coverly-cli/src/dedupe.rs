@@ -1086,6 +1086,13 @@ fn render_report(plan: &DedupePlan, report: &DedupeReport) -> String {
                     table::one_line(&keeper.display().to_string())
                 );
             }
+            DedupeApplyNote::OriginalRenamed { to } => {
+                let _ = writeln!(
+                    out,
+                    "Another file took the name of an original that was about to go; the original is now {}.",
+                    table::one_line(&to.display().to_string())
+                );
+            }
             _ => {}
         }
     }

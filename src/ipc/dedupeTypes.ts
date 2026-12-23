@@ -470,7 +470,10 @@ export type DedupeApplyNoteView =
    * into: its entries stay. */
   | { kind: 'gamelist-not-updated'; system: string }
   /** Art left with a copy and `keeper` has none in that slot now. */
-  | { kind: 'art-leaves'; keeper: string };
+  | { kind: 'art-leaves'; keeper: string }
+  /** Another file took the name of an original that a killed job was about
+   * to delete: the original is `to` now. */
+  | { kind: 'original-renamed'; to: string };
 
 /** What an apply (or a resume) did. */
 export interface DedupeReportView {
