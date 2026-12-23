@@ -40,6 +40,15 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - A save named `Game.gba.sav` goes with its game.
 - A save or a game written while Duplicates copies it to another disk, or while
   that job is undone, is kept, also a memory card over 4 MB on a FAT32 card.
+- A game that a program has open is no longer deleted after its copy to another
+  disk, where what it saved next was lost. Duplicates leaves it in place with
+  the other discs of its game, and says so; «Organise loose files» keeps the
+  original besides the copy and names the open file. Undoing a job leaves a game
+  that is open whole where it is.
+- Files dated in the future, from a console whose clock is ahead, no longer
+  take several seconds each to go to another disk on FAT32.
+- A stopped duplicates job that goes on says when it could not delete an
+  original, instead of counting it as set aside.
 - Undoing a duplicates job never deletes the only copy left of a game, nor a
   file that is not the one it set aside. A job stopped halfway resumes without
   leaving a disc apart from its tracks, compares again what is left before it
