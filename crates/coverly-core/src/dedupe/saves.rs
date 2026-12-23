@@ -267,17 +267,17 @@ impl SaveIndex {
     pub fn saves_for(&self, unit: &Unit, serials: &[String]) -> Vec<SaveInfo> {
         let mut found: Vec<(PathBuf, SaveKey)> = Vec::new();
         for file in &unit.files {
-            let Some(stem) = file.file_stem() else {
-                continue;
-            };
-            let stem = stem.to_string_lossy().to_lowercase();
             let mut candidates: Vec<&(PathBuf, String)> = Vec::new();
             let folder = file.parent().map(|dir| self.folder(dir));
-            if let Some(list) = folder.as_ref().and_then(|f| f.get(&stem)) {
-                candidates.extend(list);
-            }
-            if let Some(list) = self.stems.get(&stem) {
-                candidates.extend(list);
+            // `Game.sav` or, as some emulators write it, `Game.gba.sav`.
+            for name in [file.file_stem(), file.file_name()].into_iter().flatten() {
+                let name = name.to_string_lossy().to_lowercase();
+                if let Some(list) = folder.as_ref().and_then(|f| f.get(&name)) {
+                    candidates.extend(list);
+                }
+                if let Some(list) = self.stems.get(&name) {
+                    candidates.extend(list);
+                }
             }
             found.extend(
                 candidates

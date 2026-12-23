@@ -678,3 +678,17 @@ fn twin_file() {
 fn twin_folder() {
     twin(true);
 }
+
+/// Some emulators name the save after the whole file name.
+#[test]
+fn a_save_named_after_the_whole_file_goes_along() {
+    let mut f = fx(&["A", "B", "C"]);
+    f.put("A", "GBA/Aria.gba", &[1; 1000]);
+    f.put("A", "GBA/Aria.gba.sav", b"save");
+    f.rescan("A", 10);
+    let id = f.game("A", "GBA/Aria.gba");
+    let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+    f.apply(&leg, 20).unwrap();
+    let at: Vec<_> = everywhere(&f).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(at, ["B/GBA/Aria.gba", "B/GBA/Aria.gba.sav"]);
+}

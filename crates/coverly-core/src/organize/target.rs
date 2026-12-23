@@ -510,6 +510,8 @@ fn match_companions(
     let mut attached: Vec<Vec<Comp>> = items.iter().map(|_| Vec::new()).collect();
     let mut left = Vec::new();
     let mut by_stem: HashMap<(PathBuf, String), Vec<usize>> = HashMap::new();
+    // Some emulators name the save after the whole file: `Game.gba.sav`.
+    let mut by_name: HashMap<(PathBuf, String), Vec<usize>> = HashMap::new();
     let mut sources: HashSet<&Path> = HashSet::new();
     // Every `.wbfs` of the pile by stem, moving or not: a split part with
     // none is an incomplete set, one whose image stays stays with it.
@@ -530,6 +532,10 @@ fn match_companions(
         let stem = split_name(&file_name(primary)).0.to_string();
         by_stem
             .entry((parent(primary), name_key(&stem)))
+            .or_default()
+            .push(pos);
+        by_name
+            .entry((parent(primary), name_key(&file_name(primary))))
             .or_default()
             .push(pos);
     }
@@ -584,9 +590,11 @@ fn match_companions(
                 if !companion_ext_matches(&layout.companion_exts, ext) {
                     return None;
                 }
-                by_stem
-                    .get(&(folder.clone(), name_key(&name[..i])))
-                    .map(|matches| (ext, matches))
+                let key = (folder.clone(), name_key(&name[..i]));
+                by_stem.get(&key).map(|matches| (ext, matches)).or_else(|| {
+                    let stem = name[..i].rfind('.')?;
+                    Some((&name[stem + 1..], by_name.get(&key)?))
+                })
             });
         let Some((ext, matches)) = found else {
             continue;
@@ -646,6 +654,7 @@ pub(crate) fn attach_set_aside_companions(
         if staying.contains(&key) {
             continue;
         }
+        let whole = name_key(&file_name(primary));
         // The quarantine folder: `dest` without the primary's own path.
         let mut base = dest.clone();
         if !dest.ends_with(primary) || !primary.components().all(|_| base.pop()) {
@@ -664,7 +673,8 @@ pub(crate) fn attach_set_aside_companions(
                 .filter(|&i| i > 0 && i + 1 < name.len())
                 .any(|i| {
                     let ext = &name[i + 1..];
-                    name_key(&name[..i]) == key.1
+                    let of = name_key(&name[..i]);
+                    (of == key.1 || of == whole)
                         && if is_wbfs_part(ext) {
                             is_wbfs(primary)
                         } else {

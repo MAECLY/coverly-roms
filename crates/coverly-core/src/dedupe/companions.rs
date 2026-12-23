@@ -420,7 +420,8 @@ fn same_stem(
     out
 }
 
-/// The folder and the FAT-compared stem of each of `unit`'s files.
+/// The folder and the FAT-compared stem of each of `unit`'s files, and the
+/// whole name too: some emulators write `Game.gba.sav`.
 fn file_stems(unit: &Unit) -> Vec<(PathBuf, String)> {
     let mut stems: Vec<(PathBuf, String)> = unit
         .files
@@ -431,8 +432,10 @@ fn file_stems(unit: &Unit) -> Vec<(PathBuf, String)> {
                 Some(i) if i > 0 => &name[..i],
                 _ => name.as_str(),
             };
-            Some((f.parent()?.to_path_buf(), name_key(stem)))
+            let dir = f.parent()?.to_path_buf();
+            Some([(dir.clone(), name_key(stem)), (dir, name_key(&name))])
         })
+        .flatten()
         .collect();
     stems.sort();
     stems.dedup();
