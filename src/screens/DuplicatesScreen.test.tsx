@@ -260,6 +260,69 @@ describe('DuplicatesScreen', () => {
     });
   });
 
+  describe('an apply that fails', () => {
+    /** Presses apply and waits for the answer; what was scrolled to. */
+    async function applyAndFail(scroll: ReturnType<typeof vi.fn>) {
+      scroll.mockClear();
+      await userEvent.click(
+        screen.getByRole('button', { name: /^Apartar \d+ archivos$/ }),
+      );
+      const alert = await screen.findByRole('alert');
+      await waitFor(() => expect(alert).toHaveFocus());
+      expect(scroll.mock.contexts).toEqual([alert]);
+      return scroll.mock.calls[0]![0] as ScrollIntoViewOptions;
+    }
+
+    function spyOnScroll() {
+      const scroll = vi.fn();
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scroll);
+      return scroll;
+    }
+
+    it.each(['dedupe-plan-changed', 'job-running'] as const)(
+      'brings %s into view and focus, each time',
+      async (code) => {
+        vi.spyOn(b, 'dedupeApply').mockRejectedValue(new BackendError(code));
+        const scroll = spyOnScroll();
+        renderScreen({ libraryBytes: 1e12 });
+        await ready();
+        const first = await applyAndFail(scroll);
+        expect(first).toMatchObject({ behavior: 'smooth' });
+        await applyAndFail(scroll);
+        expect(b.dedupeApply).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('does not glide with reduced motion', async () => {
+      const real = window.matchMedia;
+      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+        ...real(query),
+        matches: query.includes('reduce'),
+      }));
+      vi.spyOn(b, 'dedupeApply').mockRejectedValue(
+        new BackendError('job-running'),
+      );
+      const scroll = spyOnScroll();
+      renderScreen({ libraryBytes: 1e12 });
+      await ready();
+      expect(await applyAndFail(scroll)).toMatchObject({ behavior: 'auto' });
+    });
+
+    it('a pick that fails leaves the focus on the game', async () => {
+      vi.spyOn(b, 'dedupeSetKeeper').mockRejectedValue(new BackendError('io'));
+      const scroll = spyOnScroll();
+      renderScreen({ libraryBytes: 1e12 });
+      await ready();
+      const ecco = screen.getByRole('group', { name: 'Ecco the Dolphin' });
+      await userEvent.click(
+        within(ecco).getByRole('radio', { name: /Quedarme con esta/ }),
+      );
+      const alert = await screen.findByRole('alert');
+      expect(alert).not.toHaveFocus();
+      expect(scroll.mock.contexts).not.toContain(alert);
+    });
+  });
+
   it('bulk_confirm_above_500_files', async () => {
     tweakPlans(b, (v) => {
       v.totals = { ...v.totals, extras: 600 };

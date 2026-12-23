@@ -334,7 +334,8 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   changes the copy of another one, both show it, and a pick or a «Leave this game
   alone» that could not be done is no longer shown as done. If the list on the
   screen is not the one Coverly would apply, nothing is moved and the list is
-  brought up to date.
+  brought up to date. When setting copies aside cannot start, the screen goes to
+  the message that says why.
 - If Coverly is closed by force right before it deletes an original, and another
   file takes its name, the original gets a name that can be seen beside it, and
   undoing or resuming the job says which. Known: when a job other than
