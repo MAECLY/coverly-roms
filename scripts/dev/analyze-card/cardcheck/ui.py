@@ -18,7 +18,8 @@ class Interrupts:
     """Ctrl-C raises Cancelled, except while a disk command is running (it
     waits for it) and while the card is being closed (it is not obeyed)."""
 
-    SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    # SIGQUIT is Ctrl-\, which would end the program with the card mounted.
+    SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
     def __init__(self):
         self.holding = 0
@@ -115,7 +116,8 @@ def choose(question, options):
 
 def free_text(question):
     say(question)
-    return rules.printable(read_answer("Escríbelo y pulsa Intro (o solo Intro para saltarlo): "))[:120] or "sin respuesta"
+    answer = rules.printable(read_answer("Escríbelo y pulsa Intro (o solo Intro para saltarlo): "))
+    return rules.without_serials(answer)[:120] or "sin respuesta"
 
 
 def enter(text):

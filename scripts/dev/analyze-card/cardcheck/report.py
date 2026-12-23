@@ -38,6 +38,9 @@ def build(card, approved):
         for system in volume["systems"]:
             system["known"] = rules.is_known(system["name"])
             system["name"] = shown(system["name"])
+    # What he typed: the path of a card on Android has its serial number.
+    for typed in ("asked", "answers"):
+        out[typed] = {question: rules.without_serials(answer) for question, answer in out.get(typed, {}).items()}
     out["hidden_names"] = len(hidden)
     return out
 
@@ -89,6 +92,14 @@ STATUS = {
 }
 
 
+# A protected card opens the same with the "not closed properly" mark or
+# without it, and reading the mark itself needs a password.
+CLOSED_WELL = {
+    None: "no se sabe. Con la tarjeta protegida el Mac la abre igual, y mirar esa marca pide contraseña",
+    "probably-not": "probablemente no: hay una partición que no se dejó abrir",
+}
+
+
 def markdown(result):
     lines = []
     add = lines.append
@@ -96,12 +107,21 @@ def markdown(result):
     add("# Análisis de una tarjeta")
     add("")
     if checks.get("valid"):
-        add("**Resultado válido.** No se escribió nada en la tarjeta (0 bytes).")
+        if checks.get("bytes_at_start"):
+            add("**Resultado válido, con una duda.** Desde que el programa vio la tarjeta no se escribió nada en ella. Pero el "
+                "contador del lector ya marcaba %d bytes en ese momento. Lo normal es que sean de otra tarjeta, y no se puede "
+                "demostrar." % checks["bytes_at_start"])
+        else:
+            add("**Resultado válido.** No se escribió nada en la tarjeta (0 bytes).")
         if not checks.get("locked"):
             add("")
             add("**Solo tiene la lista de particiones:** la tarjeta no estaba protegida y no se abrió.")
     else:
         add("**ESTE RESULTADO NO ES VÁLIDO.** " + cell(checks.get("why") or "No se completaron las comprobaciones."))
+    if "trial_passed" in result:
+        add("")
+        add("**La prueba del lector:** " + (
+            "superada." if result["trial_passed"] else "no ha servido. " + cell(result.get("trial_why") or "")))
     add("")
     add("Léelo antes de compartirlo. No contiene nombres de juegos ni de partidas, ni números de serie.")
     add("")
@@ -132,8 +152,11 @@ def markdown(result):
     add("- El Mac no la montó por su cuenta: %s" % yes(checks.get("not_mounted_by_mac")))
     add("- El interruptor LOCK funciona: %s" % yes(checks.get("locked")))
     add("- Se montó solo para leer: %s" % yes(checks.get("read_only")))
+    add("- El programa que impide montarla siguió en marcha hasta el final: %s" % yes(checks.get("blocker_alive")))
+    changed, start = checks.get("bytes_changed"), checks.get("bytes_at_start")
     add("- Bytes escritos: %s (contador al empezar: %s)" % (
-        cell(checks.get("bytes_changed", "no se pudo medir")), cell(checks.get("bytes_at_start", "no se pudo medir"))))
+        "no se pudo comprobar" if changed is None else changed, "no se pudo medir" if start is None else start))
+    add("- ¿Se cerró bien la última vez que se usó?: %s" % CLOSED_WELL.get(result.get("closed_properly"), "no se sabe"))
     for volume in result["volumes"]:
         add("")
         add("## Partición %s" % volume["partition"])
