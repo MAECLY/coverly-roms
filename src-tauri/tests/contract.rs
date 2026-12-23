@@ -732,6 +732,7 @@ fn archive_and_disc_views_match_the_shared_sample() {
                 ],
                 licences_left: Vec::new(),
                 companions_left: Vec::new(),
+                in_use: Vec::new(),
             }],
             paused: None,
             pause_reason: None,
@@ -812,6 +813,7 @@ fn organise_views_match_the_shared_sample() {
                         targets: vec!["/Users/me/ROMs-Downloaded/ROMS/GBA/Tetris Worlds (USA).zip".into()],
                         licences_left: Vec::new(),
                         companions_left: Vec::new(),
+                        in_use: Vec::new(),
                     },
                     ItemOutcome {
                         item: 1,
@@ -819,6 +821,7 @@ fn organise_views_match_the_shared_sample() {
                         targets: vec![],
                         licences_left: Vec::new(),
                         companions_left: Vec::new(),
+                        in_use: Vec::new(),
                     },
                 ],
                 paused: Some(PauseKind::Volume),
@@ -1341,6 +1344,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     targets: vec!["/Users/me/ROMs-Downloaded/_Duplicados/Tetris (1).gb".into()],
                     licences_left: Vec::new(),
                     companions_left: Vec::new(),
+                    in_use: Vec::new(),
                 },
                 ItemOutcome {
                     item: 5,
@@ -1348,6 +1352,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     targets: vec![],
                     licences_left: Vec::new(),
                     companions_left: Vec::new(),
+                    in_use: Vec::new(),
                 },
             ],
             ..OrganizeReport::default()

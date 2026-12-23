@@ -29,6 +29,7 @@ use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
 mod disks;
+mod in_use;
 mod noclobber;
 mod transfer;
 pub mod trash;
@@ -810,6 +811,8 @@ pub struct Writer {
     extra_roots: Vec<(PathBuf, PathBuf)>,
     /// The disks of the folders above, as this run found them.
     disks: Disks,
+    /// The files that go together with the one being moved.
+    together: transfer::Together,
 }
 
 impl Writer {
@@ -869,6 +872,7 @@ impl Writer {
             prior_copies: HashMap::new(),
             prior_dirs: HashSet::new(),
             created_roots: meta.created_roots.clone(),
+            together: Default::default(),
             disks: Disks::of(
                 [root, meta.source_root.as_deref().unwrap_or(root)]
                     .into_iter()
@@ -962,6 +966,7 @@ impl Writer {
         );
         Ok(Writer {
             disks,
+            together: Default::default(),
             root: root.to_path_buf(),
             source_root: source_root.unwrap_or_else(|| root.to_path_buf()),
             kind,

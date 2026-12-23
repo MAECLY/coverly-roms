@@ -19,10 +19,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
+use super::in_use::{is_open, open_among};
 use super::noclobber::{is_cross_device, rename_dir_noclobber, with_sharing_retries};
 use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, is_junk_name, keeps_changing, mtime_ns,
-    put_asides_back, remove_unwritten, same_entry, stream_copy, Seen, TRIES,
+    put_asides_back, remove_unwritten, same_entry, stream_copy, Removed, Seen, TRIES,
 };
 use super::trash::TrashBackend;
 use super::undo_log::{brought_back, UndoLog, Unmade};
@@ -332,14 +333,13 @@ fn files_below(dir: &Path, depth: u32) -> Vec<PathBuf> {
 pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
     let mut paths: HashSet<PathBuf> = HashSet::new();
     for line in entries {
-        if let Line::Entry {
-            target,
-            op: Op::Moved { from, .. } | Op::Copied { from },
-            ..
-        } = line
-        {
+        if let Line::Entry { target, op, .. } = line {
+            if let Op::Moved { from, .. } | Op::Copied { from } = op {
+                paths.extend(source_path(ctx.source_root, from));
+            } else if !matches!(op, Op::Extracted { .. } | Op::CopiedIn { .. }) {
+                continue;
+            }
             paths.extend(within_either(ctx, target));
-            paths.extend(source_path(ctx.source_root, from));
         }
     }
     put_asides_back(ctx.job, paths.iter().map(PathBuf::as_path));
@@ -399,6 +399,17 @@ pub(super) fn items_that_stay(
             out.insert(item, Stay::Changed);
         }
         report.skipped_modified.push(file);
+    }
+    // A game that is open where it is now is being played there. One that a
+    // rename takes back stays open, and loses nothing.
+    let copied = |(target, moved): (&&Path, &Option<Moved<'_>>)| {
+        let (item, _, via, ..) = (*moved)?;
+        let goes = via == Via::Copy && !halfway.contains(&item) && !out.contains_key(&item);
+        goes.then(|| Some((within_either(ctx, target).ok()?, item)))?
+    };
+    let copied: HashMap<PathBuf, usize> = last.iter().filter_map(copied).collect();
+    for path in open_among(copied.keys().map(PathBuf::as_path)) {
+        out.insert(copied[&path], Stay::Changed);
     }
     let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
     for (target, moved) in last {
@@ -460,9 +471,7 @@ fn keep_moved(
         }
         note_kept(ctx, from)?;
     }
-    if !report.skipped_modified.iter().any(|p| p == target) {
-        report.skipped_modified.push(target.to_path_buf());
-    }
+    modified(report, target);
     Ok(())
 }
 
@@ -819,6 +828,14 @@ fn occupied(report: &mut UndoReport, target: &Path) {
     }
 }
 
+/// Reports `target` as kept because it changed or is open, once: a copy has
+/// two lines, its intent and its end.
+fn modified(report: &mut UndoReport, target: &Path) {
+    if !report.skipped_modified.iter().any(|p| p == target) {
+        report.skipped_modified.push(target.to_path_buf());
+    }
+}
+
 /// Whether `occupant` (what [`occupant`] found for `from`) is the file at
 /// `from` itself, under any spelling the volume folds to it, rather than
 /// a case/NFC twin a case-sensitive volume keeps beside it.
@@ -856,8 +873,9 @@ fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
 }
 
 /// Deletes `target`, a file that is also at its old place, unless it was
-/// written since it was read as `seen`: `false`, and it stays. A game can
-/// save while its move is undone. One that is gone was not written over.
+/// written since it was read as `seen`, or is open: `false`, and it stays. A
+/// game can save while its move is undone. One that is gone was not written
+/// over.
 fn delete_unless_written(
     ctx: &mut Ctx<'_>,
     target: &Path,
@@ -869,7 +887,9 @@ fn delete_unless_written(
     }
     match remove_unwritten(target, seen, ctx.job) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
-        done => done.map_err(|e| map_io(e, target)),
+        done => done
+            .map(|done| done == Removed::Yes)
+            .map_err(|e| map_io(e, target)),
     }
 }
 
@@ -931,6 +951,11 @@ fn undo_move(
         report.skipped_modified.push(target.to_path_buf());
         return Ok(());
     }
+    if via == Via::Copy && is_open(target) {
+        note_kept(ctx, from)?;
+        modified(report, target);
+        return Ok(());
+    }
     if let Some(log) = &mut ctx.log {
         log.moving(target, from)?;
     }
@@ -988,7 +1013,7 @@ fn drop_spare(
         log.returned(from, true)?;
     }
     if !delete_unless_written(ctx, target, seen)? {
-        report.skipped_modified.push(target.to_path_buf());
+        modified(report, target);
     } else if moved {
         report.restored.push(from.to_path_buf());
     } else {
@@ -1155,9 +1180,9 @@ fn undo_intent(
     }
 }
 
-/// A finished copy: remove it unless it changed.
+/// A finished copy: remove it unless it changed or is open.
 fn undo_copy(
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     target: &Path,
     fp: &Fingerprint,
     report: &mut UndoReport,
@@ -1165,17 +1190,19 @@ fn undo_copy(
     let Some(meta) = target_meta(ctx, target)? else {
         return Ok(());
     };
-    // Looked at again once it was read: a save may be written meanwhile.
-    let as_it_was = || {
-        fs::symlink_metadata(target)
-            .is_ok_and(|now| (now.len(), now.modified().ok()) == (meta.len(), meta.modified().ok()))
+    // As it was read: a save may be written meanwhile.
+    let ours = if meta.file_type().is_file() && meta.len() == fp.size {
+        let seen = Seen::now(target)?;
+        seen.is_what(fp).then_some(seen)
+    } else {
+        None
     };
-    if !meta.file_type().is_file() || !is_ours(target, &meta, fp)? || !as_it_was() {
-        report.skipped_modified.push(target.to_path_buf());
-        return Ok(());
+    match ours {
+        Some(seen) if delete_unless_written(ctx, target, &seen)? => {
+            report.removed.push(target.to_path_buf());
+        }
+        _ => modified(report, target),
     }
-    delete_ours(ctx, target)?;
-    report.removed.push(target.to_path_buf());
     Ok(())
 }
 

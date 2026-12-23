@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use super::in_use::{is_open, open_among};
 use super::noclobber::{
     is_cross_device, rename_dir_noclobber, rename_noclobber_indexed, with_sharing_retries,
 };
@@ -40,7 +41,8 @@ pub enum MoveOutcome {
     /// A copy is at `to`; the source stays (asked for).
     Copied { to: PathBuf, renamed: bool },
     /// A move across volumes copied the file but could not delete the
-    /// source: both exist.
+    /// source, or a program has it open ([`Writer::take_in_use`]): both
+    /// exist.
     CopiedNotRemoved { to: PathBuf, renamed: bool },
     /// The target name is taken and the collision policy is
     /// [`Collision::Skip`].
@@ -56,8 +58,9 @@ pub enum DirOutcome {
     /// A copy of the tree is at `to`; the source stays (asked for).
     Copied { to: PathBuf, renamed: bool },
     /// Every file copied and verified, but the source tree could not be
-    /// removed (a file that is not the job's is still in it, or a delete
-    /// failed): what could not go stays at the source.
+    /// removed (a file that is not the job's is still in it, a program has
+    /// one open, or a delete failed): what could not go stays at the source.
+    /// With a file open ([`Writer::take_in_use`]) that is the whole tree.
     CopiedNotRemoved { to: PathBuf, renamed: bool },
     /// The target name is taken and the policy is [`Collision::Skip`].
     SkippedExists { existing: PathBuf },
@@ -157,6 +160,16 @@ impl Seen {
         })
     }
 
+    /// It is the file of `fp`: its bytes where they are known, else its
+    /// size and its time.
+    pub(super) fn is_what(&self, fp: &Fingerprint) -> bool {
+        self.len == fp.size
+            && match fp.crc32 {
+                Some(crc) => self.crc32 == crc,
+                None => same_mtime(self.mtime_ns, fp.mtime_ns),
+            }
+    }
+
     /// Its bytes are the ones of `other`.
     pub(super) fn same_bytes(&self, other: &Seen) -> bool {
         (self.len, self.crc32) == (other.len, other.crc32)
@@ -206,22 +219,55 @@ impl Seen {
     }
 }
 
+/// What [`remove_unwritten`] did with a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Removed {
+    Yes,
+    /// It was written since it was read: it stays.
+    Written,
+    /// A program has it open and may write in it at any time: it stays.
+    InUse,
+}
+
+/// The files of a game that move one by one: none of the originals goes
+/// while a program has one of them open.
+#[derive(Default)]
+pub(super) struct Together {
+    paths: Vec<PathBuf>,
+    /// Whether one was open when the first original was about to go.
+    held: Option<bool>,
+    /// The ones that were open.
+    open: Vec<PathBuf>,
+}
+
+impl Together {
+    fn found(&mut self, open: impl IntoIterator<Item = PathBuf>) {
+        for path in open {
+            if !self.open.contains(&path) {
+                self.open.push(path);
+            }
+        }
+    }
+}
+
 /// Deletes `path`, whose copy is elsewhere, unless it was written since it
-/// was read as `seen`: `false`, and it stays. It takes the name `aside`
-/// first: a game that had it open writes at once, and one that opens it
-/// from then on finds nothing. [`put_asides_back`] knows it by that name
-/// when the job stops here.
-pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Result<bool> {
+/// was read as `seen` or a program has it open: it stays then. It takes the
+/// name `aside` first, so whoever opens it from then on finds nothing, and
+/// who has it open is asked with that name. What was written before is told
+/// after that: nobody can write any more. [`put_asides_back`] knows it by
+/// that name when the job stops here.
+pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Result<Removed> {
     if !seen.still(path) {
-        return Ok(false);
+        return Ok(Removed::Written);
     }
     // A name with no room for it is deleted where it is.
     let aside = aside_of(path, job);
     match with_sharing_retries(|| rename_noclobber_indexed(path, &aside)) {
         Ok(()) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => return Err(e),
-        Err(_) if !seen.still(path) => return Ok(false),
-        Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| true),
+        Err(_) if is_open(path) => return Ok(Removed::InUse),
+        Err(_) if !seen.still(path) => return Ok(Removed::Written),
+        Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| Removed::Yes),
     }
     if let Some(e) = fault(CopyStage::Aside, &aside) {
         return Err(e);
@@ -230,16 +276,24 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Resul
     if save {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let as_read = Seen::before(&aside) == Some((seen.len, seen.mtime_ns));
-    if !as_read || (save && !seen.still(&aside)) {
-        return rename_noclobber(&aside, path).map(|()| false);
+    let stays = if is_open(&aside) {
+        Some(Removed::InUse)
+    } else if Seen::before(&aside) != Some((seen.len, seen.mtime_ns))
+        || (save && !seen.still(&aside))
+    {
+        Some(Removed::Written)
+    } else {
+        None
+    };
+    if let Some(why) = stays {
+        return rename_noclobber(&aside, path).map(|()| why);
     }
     if let Err(e) = with_sharing_retries(|| fs::remove_file(&aside)) {
         let _ = rename_noclobber(&aside, path);
         return Err(e);
     }
     remove_apple_doubles(&[path.to_path_buf(), aside]);
-    Ok(true)
+    Ok(Removed::Yes)
 }
 
 /// Where `path` waits to be deleted by `job`. No clean-up of temp files
@@ -337,6 +391,49 @@ struct Prepared {
 }
 
 impl Writer {
+    /// The next files to move are the ones of one game, `paths` (absolute):
+    /// while a program has one of them open, none of the originals goes
+    /// after its copy. [`Writer::take_in_use`] ends it.
+    pub(crate) fn move_together(&mut self, paths: Vec<PathBuf>) {
+        self.together = Together {
+            paths,
+            ..Together::default()
+        };
+    }
+
+    /// The files that a program had open since [`Writer::move_together`] (or
+    /// the last call), whose originals stay.
+    pub fn take_in_use(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.together).open
+    }
+
+    /// Whether the original `from`, or one that goes with it, is open.
+    fn held_open<'p>(&mut self, from: impl IntoIterator<Item = &'p Path>) -> bool {
+        if let Some(held) = self.together.held {
+            return held;
+        }
+        let alone = self.together.paths.is_empty();
+        let mut paths: HashSet<PathBuf> = self.together.paths.iter().cloned().collect();
+        paths.extend(from.into_iter().map(Path::to_path_buf));
+        let open = open_among(paths.iter().map(PathBuf::as_path));
+        let held = !open.is_empty();
+        self.together.found(open);
+        self.together.held = (!alone).then_some(held);
+        held
+    }
+
+    /// [`remove_unwritten`] of an original, noting the one that is open.
+    fn remove_original(&mut self, from: &Path, seen: &Seen) -> io::Result<Removed> {
+        let done = match fault(CopyStage::Delete, from) {
+            Some(e) => Err(e),
+            None => remove_unwritten(from, seen, &self.job),
+        }?;
+        if done == Removed::InUse {
+            self.together.found([from.to_path_buf()]);
+        }
+        Ok(done)
+    }
+
     /// Creates `dir` (inside the root) and its missing parents, journaling
     /// each folder before creating it so undo can remove the ones the job
     /// made. Folders that already exist are not journaled.
@@ -543,7 +640,8 @@ impl Writer {
             Err(e) if is_cross_device(&e) => {
                 let (_, seen) = self.stream_copy(&to, &from, true)?;
                 self.kept_on_its_disk(&from)?;
-                if !remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))? {
+                let done = remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))?;
+                if done != Removed::Yes {
                     // A save written there too is not the copy: both stay.
                     if crc_of(&from).is_ok_and(|crc| crc == seen.crc32) {
                         let _ = fs::remove_file(&from);
@@ -911,7 +1009,8 @@ impl Writer {
     }
 
     /// The end of a move by copy: the source goes, or the journal says
-    /// both stayed. One written since it was copied stays.
+    /// both stayed. One written since it was copied stays, and so does one
+    /// that a program has open, or whose game has a file open.
     fn remove_copied(
         &mut self,
         from: &Path,
@@ -922,11 +1021,9 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<MoveOutcome, WriteError> {
         self.still_there()?;
-        let deleted = match fault(CopyStage::Delete, from) {
-            Some(e) => Err(e),
-            None => remove_unwritten(from, seen, &self.job),
-        };
-        if deleted.is_ok_and(|deleted| deleted) {
+        let gone = !self.held_open([from])
+            && (self.remove_original(from, seen)).is_ok_and(|done| done == Removed::Yes);
+        if gone {
             return Ok(MoveOutcome::Moved { to, renamed });
         }
         let op = Op::Copied {
@@ -1238,14 +1335,15 @@ impl Writer {
             return Ok(DirOutcome::Copied { to, renamed });
         }
         let mut kept = false;
+        let held = self.held_open(copied.iter().map(|c| c.source.as_path()));
         for file in &copied {
             self.still_there()?;
             let source = &file.source;
-            let deleted = match fault(CopyStage::Delete, source) {
-                Some(e) => Err(e),
-                None => remove_unwritten(source, &file.seen, &self.job).and_then(|deleted| {
-                    let written = || io::Error::from(ErrorKind::InvalidData);
-                    deleted.then_some(()).ok_or_else(written)
+            let deleted = match held {
+                true => Err(io::Error::from(ErrorKind::ResourceBusy)),
+                false => self.remove_original(source, &file.seen).and_then(|done| {
+                    let stays = || io::Error::from(ErrorKind::ResourceBusy);
+                    (done == Removed::Yes).then_some(()).ok_or_else(stays)
                 }),
             };
             let gone = |e: &io::Error| {

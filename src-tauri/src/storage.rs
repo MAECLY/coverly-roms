@@ -435,6 +435,7 @@ fn outcome(item: usize, status: ItemStatus) -> ItemOutcome {
         targets: Vec::new(),
         licences_left: Vec::new(),
         companions_left: Vec::new(),
+        in_use: Vec::new(),
     }
 }
 
