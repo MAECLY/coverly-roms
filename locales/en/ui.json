@@ -892,11 +892,11 @@
       "chdMetadataDiffers": "Same content, different CHD metadata",
       "titleId": "Same title id; the contents were not compared",
       "folderGame": "Game folder: reported only, never set aside",
-      "hasChildren": "Has updates or DLC in its folder: not removed",
+      "hasChildren": "Has updates or DLC that would stay without it: not removed",
       "sameFile": "One file seen in two places: there is no other copy",
       "notComparable": "Coverly can't check that the one that stays has everything: nothing moves",
       "otherGame": "The one that stays is in another game's folder: each game keeps its own",
-      "splitsSet": "The other discs of the game stay: they are not split up"
+      "splitsSet": "The game has other discs or tracks: they are not split up"
     },
     "notRom": "Not a ROM",
     "skip": {

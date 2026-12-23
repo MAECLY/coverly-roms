@@ -463,6 +463,44 @@ fn write_export(
         .map_err(|e| IpcError::Io(e.to_string()))
 }
 
+/// Whether `there` is the game that was read as `rom`: by its kind, and by
+/// its size when it is one file.
+fn is_the_rom(there: &Path, rom: &coverly_core::scan::RomEntry) -> bool {
+    std::fs::metadata(there).is_ok_and(|m| {
+        if rom.is_dir {
+            m.is_dir()
+        } else {
+            m.is_file() && (!rom.companions.is_empty() || m.len() == rom.size)
+        }
+    })
+}
+
+fn most_of(found: usize, sampled: usize) -> bool {
+    found * 100 >= sampled * coverly_core::library::roots::LOCATE_PERCENT
+}
+
+/// The disk at `root` is `want`, the one the games of `session` were read
+/// from. A card without a serial answers to its path, as any other put
+/// there does: it is told by its games.
+fn same_disk(
+    r: &dyn coverly_core::volumes::VolumeResolver,
+    root: &Path,
+    want: &str,
+    session: &Session,
+) -> bool {
+    use coverly_core::library::roots::LOCATE_SAMPLE;
+    let Some(now) = r.identity(root).filter(|v| v.id == want) else {
+        return false;
+    };
+    let games = &session.entries;
+    if !now.weak || games.is_empty() {
+        return true;
+    }
+    let sample = || games.iter().step_by(games.len().div_ceil(LOCATE_SAMPLE));
+    let found = sample().filter(|e| is_the_rom(&e.rom.path, &e.rom));
+    most_of(found.count(), sample().count())
+}
+
 impl AppState {
     /// Loads the settings of `config_dir` once (a broken file never fails:
     /// defaults for the bad parts, a backup, a notice in [`Self::settings_view`]).
@@ -1062,8 +1100,7 @@ impl AppState {
                 return Err(offline());
             }
             if let Some(want) = &place.volume_id {
-                let now = resolver.identity(&place.root).map(|i| i.id);
-                if now.as_deref() != Some(want.as_str()) {
+                if !same_disk(&*resolver, &place.root, want, &place.session) {
                     // Another drive sits at the old path (two drives with
                     // one label): the job's own drive may be live at
                     // another mount path.
@@ -1120,9 +1157,8 @@ impl AppState {
     /// The checks and the rebind of A.2 §29. `Ok(false)` when a check
     /// fails (nothing was written anywhere).
     fn rebind_moved(&self, job: u64) -> Result<bool, IpcError> {
-        use coverly_core::library::roots::{LOCATE_PERCENT, LOCATE_SAMPLE};
-        let enough =
-            |found: usize, sampled: usize| sampled == 0 || found * 100 >= sampled * LOCATE_PERCENT;
+        use coverly_core::library::roots::LOCATE_SAMPLE;
+        let enough = |found, sampled| sampled == 0 || most_of(found, sampled);
         let place = self.jobs.place(job)?;
         // 1. A library location whose drive the job knows.
         let (Some(id), Some(want)) = (&place.location_id, &place.volume_id) else {
@@ -1162,14 +1198,7 @@ impl AppState {
                 continue;
             };
             sampled += 1;
-            let ok = std::fs::metadata(&there).is_ok_and(|m| {
-                if e.rom.is_dir {
-                    m.is_dir()
-                } else {
-                    m.is_file() && (!e.rom.companions.is_empty() || m.len() == e.rom.size)
-                }
-            });
-            if ok {
+            if is_the_rom(&there, &e.rom) {
                 found += 1;
             }
         }
@@ -1523,6 +1552,20 @@ impl AppState {
             return Err(IpcError::JobRunning);
         }
         let (session, local) = self.entry_for_write(generation, id)?;
+        // Another disk may be there since the library was opened.
+        let library = self.open_library(generation)?;
+        if let Some((k, _)) = library.slot_of(id) {
+            let at = &library.slots[k].part.location;
+            let there = at.volume_id.as_ref().is_none_or(|want| {
+                !session.root.is_dir()
+                    || same_disk(&*self.resolver(), &session.root, want, &session)
+            });
+            if !there {
+                return Err(IpcError::LocationOffline {
+                    volume: at.label.clone(),
+                });
+            }
+        }
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
         Ok((writing, session, local, cfg))
@@ -2258,6 +2301,7 @@ impl AppState {
             folder: String::new(),
             roms: 0,
         });
+        let volume = self.resolver().identity(path).map(|v| v.id);
         let (session, view, scan) = open_session_scan(
             &OpenRequest {
                 path,
@@ -2279,7 +2323,7 @@ impl AppState {
             }
         }
         let profile = session.profile.clone();
-        let part = Part::live(folder_location(path), session, view, true);
+        let part = Part::live(folder_location(path, volume), session, view, true);
         let (library, view) = OpenLibrary::build(generation, None, vec![Arc::new(part)]);
         self.install(library)?;
         log::info!(

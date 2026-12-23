@@ -244,6 +244,13 @@ impl UndoLog {
         })
     }
 
+    /// What was said of `from` last is not so.
+    pub fn left(&mut self, from: &Path) -> Result<(), WriteError> {
+        self.write(&Note::Left {
+            from: from.to_path_buf(),
+        })
+    }
+
     pub fn done(&mut self) -> Result<(), WriteError> {
         self.write(&Note::Done)
     }

@@ -27,14 +27,14 @@ use crate::identify::hash::hash_stream;
 use crate::identify::names::{parse_tags, NameTags, Region};
 use crate::profiles::{Media, Profile};
 use crate::scan::LibraryScan;
-use crate::settings::{ContainerClass, Settings};
+use crate::settings::{ContainerClass, ExternalTools, Settings};
 use crate::systems::SystemDb;
 use crate::write::{name_key, on_removable_volume, same_entry, same_volume};
 
 use super::bystanders::{bystanders, is_linked, links_in};
 use super::companions::{
-    art_slots, companions_with, leave_what_is_used, CompanionCtx, DirListings, MemberCompanions,
-    TravelKind,
+    art_slots, companions_with, leave_what_is_used, sides, CompanionCtx, DirListings,
+    MemberCompanions, TravelKind,
 };
 use super::group::{build_groups, GroupOpts, RawGroup};
 use super::keeper::{
@@ -51,6 +51,7 @@ use super::same_file::{same_by_metadata, share_a_file, unnamed_volume};
 use super::saves::{conflict, off_card, OffCard, SaveIndex, SaveInfo};
 use super::source::{CacheDats, DatHit, DatLookup, DiscProbe, EntryListing};
 use super::units::{units_from_scan, Exclusion, Unit, UnitKind, UnitOptions};
+use super::whole::{Kept, SetKey};
 use super::{
     group_id, ArtSeen, DedupeOptions, DedupePhase, DedupePlan, DupGroup, GroupAction, Member,
     MemberFacts, PlayedSeen, QuarantineChoice, ReportWhy, SavesSeen, Totals, PLAN_VERSION,
@@ -124,7 +125,7 @@ pub enum DedupeError {
     EveryMemberMoves(u64),
     /// Applying would set aside a game whose folder holds updates, DLC or
     /// another fixed folder (game folders spec D9): nothing is written.
-    #[error("duplicates group {0} would remove a game with updates or DLC in its folder")]
+    #[error("duplicates group {0} would remove a game whose updates or DLC would stay")]
     RemovesGameFolder(u64),
 }
 
@@ -223,11 +224,8 @@ struct Base {
     /// index.
     bystanders: Vec<Unit>,
     bystander_index: HashMap<String, Vec<usize>>,
-    /// The sets of loose discs with more than one, and what is of each: a
-    /// unit, or `None` for what stays beside them.
-    sets: Vec<(SetKey, Vec<Option<usize>>)>,
-    /// Unit → the set it is of, alone or not.
-    set_of: HashMap<usize, SetKey>,
+    /// What leaves all together or not at all.
+    kept: Vec<Kept>,
     /// What the links in the locations lead to: it stays.
     linked: HashSet<PathBuf>,
     /// Folder listings for companions, read once per plan.
@@ -261,14 +259,16 @@ struct Place {
 impl Place {
     fn new(scan: &LibraryScan, profile: &Profile, name: &str) -> Place {
         let spot = default_quarantine(&scan.root, &profile.roms_root, name);
+        let games = scan.systems.iter().filter(|s| !s.roms.is_empty());
+        let with_games: Vec<PathBuf> = games.map(|s| s.dir.clone()).collect();
         Place {
             location: None,
             root: scan.root.clone(),
             roms_dir: spot.roms_dir.clone(),
             spot,
+            saves: SaveIndex::with_systems(&profile.id, &scan.root, &with_games),
             system_dirs: scan.systems.iter().map(|s| s.dir.clone()).collect(),
             profile: profile.clone(),
-            saves: SaveIndex::new(&profile.id, &scan.root),
             volume: crate::volumes::volume_uuid(&scan.root),
             unnamed: unnamed_volume(&scan.root),
         }
@@ -549,21 +549,9 @@ pub(super) fn plan_places(
             ra_compatible_of(own, env.cache, volume)
         })
         .collect();
-    let set_of_unit: HashMap<usize, SetKey> = units
-        .iter()
-        .enumerate()
-        .filter_map(|(n, u)| Some((n, set_of(u)?)))
-        .collect();
-    let mut sets: BTreeMap<SetKey, Vec<Option<usize>>> = BTreeMap::new();
-    for (n, key) in &set_of_unit {
-        sets.entry(key.clone()).or_default().push(Some(*n));
-    }
-    for key in beside.iter().filter_map(set_of) {
-        if let Some(set) = sets.get_mut(&key) {
-            set.push(None);
-        }
-    }
-    let sets = sets.into_iter().filter(|(_, d)| d.len() > 1).collect();
+    let roots = |n: usize| places[place_of[n]].root.clone();
+    let [here, together] = Kept::families(&units, &l1, &roots);
+    let kept = vec![Kept::discs(&units, &beside), here, together];
     let base = Arc::new(Base {
         places,
         place_of,
@@ -579,8 +567,7 @@ pub(super) fn plan_places(
         facts: Mutex::new(HashMap::new()),
         stem_index: index,
         bystander_index: stem_index(&beside),
-        sets,
-        set_of: set_of_unit,
+        kept,
         bystanders: beside,
         linked,
         dirs: Mutex::new(DirListings::default()),
@@ -598,6 +585,7 @@ pub(super) fn plan_places(
         unreadable,
         no_catalogue,
         chd_unread,
+        tools_outside: (env.settings.organize.external_tools == ExternalTools::Auto).then(Vec::new),
         ..DedupePlan::default()
     };
     fill(
@@ -740,12 +728,18 @@ pub fn group_units(
         })
         .collect();
     let spot = default_quarantine(env.root, &env.profile.roms_root, DEFAULT_QUARANTINE_NAME);
+    let system_dirs: BTreeSet<PathBuf> = units
+        .iter()
+        .filter(|u| u.in_library)
+        .map(system_dir)
+        .collect();
+    let system_dirs: Vec<PathBuf> = system_dirs.into_iter().collect();
     let base = Base {
         places: vec![Place {
             location: None,
             root: env.root.to_path_buf(),
             roms_dir: env.roms_dir.to_path_buf(),
-            saves: SaveIndex::new(&env.profile.id, env.root),
+            saves: SaveIndex::with_systems(&env.profile.id, env.root, &system_dirs),
             spot,
             system_dirs: Vec::new(),
             profile: env.profile.clone(),
@@ -755,8 +749,7 @@ pub fn group_units(
         place_of,
         stem_index: stem_index(&units),
         bystander_index: HashMap::new(),
-        sets: Vec::new(),
-        set_of: HashMap::new(),
+        kept: Vec::new(),
         bystanders: Vec::new(),
         linked: HashSet::new(),
         ra_compatible: ra_compatible_of(&units, env.cache, env.volume_uuid),
@@ -964,28 +957,19 @@ pub fn skip_group(plan: &mut DedupePlan, group: u64, skip: bool) {
     plan.totals = totals(&plan.groups);
 }
 
-/// The set a disc is of: its system, and where and how it is named.
-type SetKey = (String, (PathBuf, String, String));
-
-fn set_of(unit: &Unit) -> Option<SetKey> {
-    Some((
-        unit.system.clone(),
-        crate::organize::discsets::set_place(&unit.primary)?,
-    ))
-}
-
-/// Discs of one game leave a folder all together and for one other place,
-/// or the ones whose copy stays elsewhere are only reported: a game with a
-/// disc on each disk plays from none.
+/// Discs of one game, and a game with its update, leave a folder all
+/// together and for one other place, or the ones whose copy stays elsewhere
+/// are only reported: a game with a disc on each disk plays from none.
 fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
     let base = &state.base;
     let raw: HashMap<u64, &RawGroup> = state.raw.iter().map(|(id, r)| (*id, r)).collect();
     // What held some back may have changed since.
     for g in &mut plan.groups {
-        let held = GroupAction::ReportOnly {
-            why: ReportWhy::SplitsSet,
-        };
-        if let (true, Some(raw)) = (g.action == held, raw.get(&g.id)) {
+        let held = matches!(
+            &g.action,
+            GroupAction::ReportOnly { why } if base.kept.iter().any(|k| k.why == *why)
+        );
+        if let (true, Some(raw)) = (held, raw.get(&g.id)) {
             *g = base.build_group(g.id, raw, &state.opts);
         }
     }
@@ -1000,28 +984,28 @@ fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
             let leave = raw.members.iter().map(|(u, _)| *u);
             goes.extend(leave.filter(|u| *u != keeper).map(|u| (u, (keeper, n))));
         }
-        let mut split: BTreeSet<usize> = BTreeSet::new();
-        for (key, discs) in &base.sets {
-            let away: Vec<(Option<&SetKey>, usize)> = discs
-                .iter()
-                .filter_map(|u| goes.get(u.as_ref()?))
-                .map(|(keeper, n)| (base.set_of.get(keeper), *n))
-                .filter(|(to, _)| *to != Some(key))
-                .collect();
-            let together = away.len() == discs.len()
-                && away.iter().all(|(to, _)| to.is_some() && *to == away[0].0);
-            if !together {
-                split.extend(away.into_iter().map(|(_, n)| n));
+        let mut split: BTreeMap<usize, ReportWhy> = BTreeMap::new();
+        for kept in &base.kept {
+            for (key, of_it) in &kept.sets {
+                let away: Vec<(Option<&SetKey>, usize)> = of_it
+                    .iter()
+                    .filter_map(|u| goes.get(u.as_ref()?))
+                    .map(|(keeper, n)| (kept.of.get(keeper), *n))
+                    .filter(|(to, _)| *to != Some(key))
+                    .collect();
+                let one_place = || away.iter().all(|(to, _)| to.is_some() && *to == away[0].0);
+                let together = away.len() == of_it.len() && (!kept.to_one_set || one_place());
+                if !together {
+                    split.extend(away.into_iter().map(|(_, n)| (n, kept.why.clone())));
+                }
             }
         }
         if split.is_empty() {
             break;
         }
-        for n in split {
+        for (n, why) in split {
             let g = &mut plan.groups[n];
-            g.action = GroupAction::ReportOnly {
-                why: ReportWhy::SplitsSet,
-            };
+            g.action = GroupAction::ReportOnly { why };
             for m in &mut g.members {
                 m.dest = None;
             }
@@ -1060,6 +1044,13 @@ fn fill(plan: &mut DedupePlan, state: Arc<PlanState>) {
     };
     (plan.quarantine, plan.same_volume, plan.removable) = at(&base.places[0]);
     plan.trash = *choice == QuarantineChoice::Trash;
+    if let Some(outside) = &mut plan.tools_outside {
+        *outside = base
+            .places
+            .iter()
+            .flat_map(|p| [p.root.clone(), at(p).0])
+            .collect();
+    }
     plan.locations = base
         .places
         .iter()
@@ -1372,7 +1363,10 @@ impl Base {
         if action == GroupAction::Act {
             let stays = self.units[keeper_unit].to_ref();
             let all = raw.members.iter().enumerate().all(|(m, (u, _))| {
-                m == keeper || comparable(&stays, &self.units[*u].to_ref(), relations[m].1)
+                let leaves = &self.units[*u];
+                m == keeper
+                    || (comparable(&stays, &leaves.to_ref(), relations[m].1)
+                        && sides(&stays.files, &leaves.files, &companions[m].0).is_some())
             });
             if !all {
                 action = GroupAction::ReportOnly {

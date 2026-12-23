@@ -22,9 +22,9 @@ use coverly_core::library::import::{
     self, check_source, ImportCounts, ImportMode, ImportRow, ImportStatus,
 };
 use coverly_core::library::job_disks::{
-    check_job_disks, check_keepers, check_kept_disks, job_disks,
+    check_job_disks, check_keepers, check_kept_disks, job_disks, still_the_disks,
 };
-use coverly_core::library::moves::{settle_moved_games, Settled};
+use coverly_core::library::moves::{check_place, settle_moved_games, Settled};
 use coverly_core::library::snapshot::{self, SyncOutcome};
 use coverly_core::library::{
     location_names, ForbiddenDirs, Library, LibraryDb, LibraryDbError, RootState, RootStatus,
@@ -946,6 +946,8 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         now: SystemTime::now(),
     };
     let cancel = AtomicBool::new(false);
+    // The disks the plan is made for.
+    let disks = job_disks(&OsVolumeResolver, &root_path, Some(&source));
     let mut plan =
         plan_organize(&source, &opts, &env, &|_| {}, &cancel).map_err(organize_failure)?;
     let mut text = format!(
@@ -988,6 +990,17 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         |import: &str, job: Option<&str>| import::resumable_job(&dirs.data, import, job);
     db.settle_interrupted(&resumable).map_err(library_failure)?;
     settle(&mut db, dir, &dirs.data)?;
+    // Another disk may be there since the plan was made.
+    check_place(&db, &OsVolumeResolver, &root.id, &root_path).map_err(library_failure)?;
+    if let Some(disks) = &disks {
+        still_the_disks(
+            &OsVolumeResolver,
+            disks,
+            &plan.target_root,
+            &plan.source_root,
+        )
+        .map_err(library_failure)?;
+    }
     // Held until the import is recorded below (§9).
     let (row, _lease) = db
         .claim_import(&root.id, &source, source_volume.as_deref(), mode, now)
@@ -1072,21 +1085,20 @@ pub(crate) fn settle(db: &mut LibraryDb, dir: &Path, data_dir: &Path) -> Result<
     let mut choices = ArtChoices::load_for_update(&choices_at);
     let mut ids = Overrides::load_for_update(&ids_at);
     let before = (choices.clone(), ids.clone());
-    let settled = settle_moved_games(
-        db,
-        data_dir,
-        &OsVolumeResolver,
-        &mut choices,
-        &mut ids,
-        now_unix(),
-    )
-    .map_err(library_failure)?;
+    let mut follow = |choices: &mut ArtChoices, ids: &mut Overrides| {
+        settle_moved_games(db, data_dir, &OsVolumeResolver, choices, ids, now_unix())
+            .map_err(library_failure)
+    };
+    let settled = follow(&mut choices, &mut ids)?;
     // Also when only the paths were left to follow (a crash in between).
     if choices != before.0 {
         choices.save(&choices_at).map_err(fail)?;
     }
     if ids != before.1 {
         ids.save(&ids_at).map_err(fail)?;
+    }
+    if settled.to_save {
+        follow(&mut choices, &mut ids)?;
     }
     Ok(settled)
 }

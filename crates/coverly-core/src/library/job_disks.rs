@@ -151,6 +151,27 @@ pub fn job_disks(r: &dyn VolumeResolver, root: &Path, source: Option<&Path>) -> 
             .filter(|s| *s != root)
             .and_then(|s| disk_of(r, s, &[])),
         keepers: Vec::new(),
+        extra: Vec::new(),
+    })
+}
+
+/// [`job_disks`] of an organise job that may also write in the emulator
+/// data folders `extra`.
+pub fn organize_disks(
+    r: &dyn VolumeResolver,
+    root: &Path,
+    source: Option<&Path>,
+    extra: &[&Path],
+) -> Option<JobDisks> {
+    let of = |dir: &&Path| {
+        // As its journal names it.
+        let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let disk = disk_of(r, &dir, &[]).unwrap_or_default();
+        (dir, disk)
+    };
+    Some(JobDisks {
+        extra: extra.iter().map(of).collect(),
+        ..job_disks(r, root, source)?
     })
 }
 
@@ -352,10 +373,19 @@ fn shows_the_job(job: &JobSummary, path: &Path) -> bool {
     if trace.undo_began {
         return true;
     }
-    let wrote = *path == job.root;
     let source = job.source_root.as_ref().unwrap_or(&job.root);
     let took = path == source;
-    let nothing_left = wrote && !trace.made.is_empty() && !trace.made.iter().any(there);
+    let elsewhere = |p: &&PathBuf| job.extra_roots.iter().any(|r| p.starts_with(r));
+    let made: Vec<&PathBuf> = if *path == job.root {
+        trace.made.iter().filter(|p| !elsewhere(p)).collect()
+    } else if job.extra_roots.iter().any(|r| r == path) {
+        (trace.made.iter())
+            .filter(|p| p.starts_with(path))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let nothing_left = !made.is_empty() && !made.into_iter().any(there);
     let all_back = took && !trace.took.is_empty() && trace.took.iter().all(there);
     !nothing_left && !all_back
 }
@@ -369,13 +399,12 @@ pub fn still_the_disks(
     root: &Path,
     source: &Path,
 ) -> Result<(), LibraryDbError> {
-    for (path, disk) in [(root, &then.root), (source, &then.source)] {
+    let extra = then.extra.iter().map(|(at, disk)| (&**at, Some(disk)));
+    let ends = [(root, then.root.as_ref()), (source, then.source.as_ref())];
+    for (path, disk) in ends.into_iter().chain(extra) {
         // A folder that is gone is told by the apply itself; one still to
         // be made would be made on any disk.
-        let Some(disk) = disk
-            .as_ref()
-            .filter(|d| path.is_dir() || d.folder.is_none())
-        else {
+        let Some(disk) = disk.filter(|d| path.is_dir() || d.folder.is_none()) else {
             continue;
         };
         let at = existing_ancestor(path).unwrap_or(path);
@@ -450,6 +479,34 @@ pub fn check_job_disks(
             None => known || !needed || !in_library,
         };
         if !sure || (job.disks.is_some() && !shows_the_job(job, path)) {
+            return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
+        }
+    }
+    // One that a job made before they were kept is known by what it left.
+    let named = job.disks.as_ref().map_or(&[][..], |d| &d.extra);
+    for path in &job.extra_roots {
+        let left = JobSummary {
+            left: (job.left.iter())
+                .filter(|(p, _)| p.starts_with(path))
+                .cloned()
+                .collect(),
+            ..job.clone()
+        };
+        let sure = match named.iter().find(|(at, _)| at == path) {
+            Some((_, disk)) => {
+                let at = Place {
+                    path,
+                    location: None,
+                    left: Some(&left),
+                    job: Some(job),
+                };
+                is_disk(r, &at, disk)?
+            }
+            None => true,
+        };
+        // A job that ended without writing there does not need it any more.
+        let needed = !job.complete || job.trace.made.iter().any(|p| p.starts_with(path));
+        if needed && (!sure || !shows_the_job(job, path)) {
             return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
         }
     }

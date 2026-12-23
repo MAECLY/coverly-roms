@@ -146,6 +146,26 @@ Attacked again, on what happens while a job runs, on games made of several parts
 - **Names.** A save named after the whole file (`Game.gba.sav`) counts as the game's save in duplicates, moves and «Organise loose files». Disc tracks match their sheet whichever way the disk spells accents.
 - **S28 (Free up space).** Nothing is suggested when the newest update found is of another title.
 
+### Changed after the fifth check
+
+Attacked again, on games in use while they move, on sets with other names, and on what is not a game's data.
+
+- **S17 (verified, then named).** A copy is read again under its temporary name and gets its own name only then. A save the game writes at that place is never taken for a bad copy, and a copy that is made again only goes when it still holds the bytes it was made with.
+- **S17 (set aside, then deleted).** The original of a copy first takes the name `.coverly-<job>-aside-<name>`, is looked at once more (a save, whole, 20 ms later) and only then is deleted; if it was written, it gets its name back. This holds for a move, an import and an undo. No clean-up of temporary files deletes such a file: a resume and an undo give it its name back first. A name with no room for the prefix is looked at once more and deleted where it is.
+- **S17 (played, then undone).** A first save or a new state made on the new disk keeps the game there whole, and the report names it. An old save only at the destination and a new one at the source both stay after a resume.
+- **S17 (whose row).** The library follows a game whose folder grew while it was copied, one stopped several times and taken back by hand, and one whose console folder is spelled in other case. Chosen names and art are saved before the move is written down as followed.
+- **S20 (a folder stopped half way).** Finished lines whose originals are all in place are a folder that was still being copied, not a clone of the disk: it can be resumed and undone.
+- **S20 (every disk of a job).** The disks of the emulator folders (`--emulator-data`) are written in the journal and checked like the others. `library import` looks at the disk again between the plan and the first file. Covers planned for one card are not written on another one, in an open folder or on a card without identity: most of the games of the plan have to be there.
+- **S20 (a disk that leaves).** Reading a folder of a disk that leaves pauses the job; it no longer stops the program.
+- **S30 (whole games).** The discs of a set are told by what is the same in their names (`CD1`, `Disk 1 of 2 Side A`, `[Disc 1]`, `game.iso` with `disc2.iso`, one folder per disc), and so are tracks without a sheet. A base game with its update or DLC loose beside it is only reported (`has-children`), like one with `Updates/` and `DLC/`.
+- **S30 (what a game needs beside it).** The other parts of a split WBFS, the `.mdf` of an `.mds`, `.sbi`, PS3 keys and MSU-1 packs have to be beside the copy that stays, equal; else nothing moves. They also travel on a move. A key is told by its name and size only: it is never opened.
+- **S30 (the whole disc).** A sector of music is compared whole (2,352 bytes). Two files of one format and size that differ are not one disc, wherever the difference is. A PBP stays over another format only when its table of contents lists its data and is as long as its disc.
+- **S30 (a resume compares again).** What is left of a copy that an earlier run began to set aside is compared again with the one that stays. If that one went bad meanwhile, the rest does not move and the copy is reported as failed.
+- **S30 (played since the plan).** A save that appeared beside a copy after the plan leaves that copy where it is (`changed-since-plan`).
+- **S30 (not read is not equal).** A file that could not be read whole is never taken as held by the one that stays.
+- **S30 (programs).** The comparison follows «External tools» and never runs a program that is inside a location or a quarantine. The plan says so (`tools_outside`); a saved plan that does not say runs none.
+- **Saves.** They are looked for in every save folder of the location, whatever its depth, with the names and endings of more emulators, and however their accents are written.
+
 ## 5. Data model: schema v6 (additive)
 
 ```sql
@@ -292,7 +312,7 @@ Dry run by default. Exit codes as `library`: 2 usage, 3 not connected. `library 
 | Case | Behaviour |
 |---|---|
 | Disk full mid-copy | Pause `disk-full`; source intact; resume or undo. |
-| Verification fails | That game fails and its copy is removed; source intact; the batch goes on. |
+| Verification fails | That game fails and its copy, which never had its name, is removed; source intact; the batch goes on. |
 | Disk ejected mid-copy | Pause `volume-gone`; settle waits until both locations are connected; no row is marked missing by it. |
 | Crash after deleting sources, before the database | Settled on next open, before the scan (S17). |
 | CLI scan during a move | The early row is replaced (S18). |

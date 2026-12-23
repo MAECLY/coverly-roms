@@ -56,6 +56,7 @@ fn keyed(unit: usize, exact: Option<ExactKey>) -> KeyedUnit {
         dat_crcs: Vec::new(),
         tree: None,
         title: None,
+        family: None,
     }
 }
 

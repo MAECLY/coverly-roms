@@ -892,11 +892,11 @@
       "chdMetadataDiffers": "Mismo contenido, metadatos del CHD distintos",
       "titleId": "Mismo id de juego; el contenido no se ha comparado",
       "folderGame": "Carpeta de juego: solo se informa, no se aparta",
-      "hasChildren": "Tiene actualizaciones o DLC en su carpeta: no se quita",
+      "hasChildren": "Tiene actualizaciones o DLC que se quedarían sin él: no se quita",
       "sameFile": "Es un solo archivo visto en dos sitios: no hay otra copia",
       "notComparable": "No se puede comprobar que la que se queda lo tenga todo: no se mueve",
       "otherGame": "La que se queda es de la carpeta de otro juego: cada juego conserva la suya",
-      "splitsSet": "Los demás discos del juego se quedan: no se separan"
+      "splitsSet": "El juego tiene otros discos o pistas: no se separan"
     },
     "notRom": "No es una ROM",
     "skip": {

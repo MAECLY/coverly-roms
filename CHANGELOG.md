@@ -63,6 +63,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     everything you said about them, and undoing several moves of one game
     together takes it, with its tags, back to where it was. A copy of a disk
     is told from the disk the job used by what the job left there.
+    A save written while its game moves, or while the move is undone, is
+    noticed and kept, and a game you played in its new place stays there with
+    its save.
   - **Where new games go.** Choose the main location and, if you like, another
     one for some systems. Rules never move the games you already have; the
     screen offers to.
@@ -79,7 +82,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   aside a file that two places both show (a linked folder, a shared save or
   cover), or one it can't tell from the copy that stays. Right before a copy
   leaves, Coverly reads both and checks that the one that stays has all of it;
-  if it is cut short or damaged, nothing moves. The audit exports every connected location to one file
+  if it is cut short or damaged, even in its music, nothing moves. The
+  discs of one game (`CD1`, `(Disk 1 of 2)`, `disc2.iso`…), its update and
+  DLC, and the files it needs beside it (a split Wii game, `.sbi`, `.mdf`,
+  MSU-1 music) are not left apart, and the copy you played stays, also when
+  your emulator keeps its saves in another folder. The audit exports every connected location to one file
   with a `location` column. On the command line, `coverly dedupe --library` and `coverly audit --library`.
 - **RetroAchievements.** Connect your account in Settings → Integrations (your
   user name and web API key, kept in the OS keychain) and each game's sheet

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::archive::{open_archive_with, FoundTool, Limits, ToolsOnDemand};
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::dedupe::apply::{trash_file, TrashStep};
-use crate::dedupe::proof::{looks_whole, proves_paths, Proof};
+use crate::dedupe::proof::{looks_whole, proves_paths, Proof, Tools};
 use crate::dedupe::Relation;
 use crate::disc::sheets::SheetKind;
 use crate::extras::index::{read_index, IndexRead};
@@ -41,9 +41,9 @@ use crate::progress::PauseKind;
 use crate::volumes::{disk_space, existing_ancestor};
 use crate::write::trash::TrashBackend;
 use crate::write::{
-    file_matches_fp, job_archive_steps, job_transfers, remove_apple_doubles, same_volume,
-    ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint, JobKind, JobMeta, MoveOutcome,
-    TransferRecord, WriteError, Writer,
+    file_matches_fp, job_archive_steps, job_transfers, put_asides_back, remove_apple_doubles,
+    same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint, JobKind, JobMeta,
+    MoveOutcome, TransferRecord, WriteError, Writer,
 };
 
 /// What happened to one item.
@@ -372,6 +372,10 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
     let mut report = OrganizeReport::default();
     not_decided(&plan, &mut report);
     let records = job_transfers(env.data_dir, job)?;
+    // Before what is where says how far the job went.
+    let both = |r: &TransferRecord| [r.from.clone(), r.target.clone()];
+    let paths: Vec<PathBuf> = records.iter().flat_map(both).collect();
+    put_asides_back(job, paths.iter().map(PathBuf::as_path));
     let steps = job_archive_steps(env.data_dir, job)?;
     let applicable: Vec<&OrganizeItem> = plan.items.iter().filter(|i| applicable(i)).collect();
     let mut pending = Vec::new();
@@ -1289,7 +1293,9 @@ fn trashes(plan: &OrganizePlan, after: ArchiveAfter) -> bool {
     after == ArchiveAfter::Trash && plan.mode == TransferMode::Move
 }
 
-/// Every folder the items' files go to (absolute, without repeats).
+/// Every folder the items' files go to (absolute, without repeats), and for
+/// a folder game the ones of its tree, where a copy that stopped may have
+/// left a temp file.
 fn target_dirs(plan: &OrganizePlan, items: &[&OrganizeItem]) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for item in items {
@@ -1313,8 +1319,24 @@ fn target_dirs(plan: &OrganizePlan, items: &[&OrganizeItem]) -> Vec<PathBuf> {
                 }
             }
         }
+        if let Some(target) = &item.target {
+            folders_from(&plan.target_root.join(target), 8, &mut dirs);
+        }
     }
     dirs
+}
+
+/// `dir`, when it is a folder, and the ones in it down to `depth` levels.
+fn folders_from(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    out.push(dir.to_path_buf());
+    if depth > 0 {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            folders_from(&entry.path(), depth - 1, out);
+        }
+    }
 }
 
 /// Bytes the target needs free for the extractions among `items`: every
@@ -2070,7 +2092,11 @@ impl<'a> Run<'a> {
             .iter()
             .map(|s| plan.source_root.join(s))
             .collect();
-        proves_paths(&keeper, &files, system, *relation, self.env.cancel)
+        let tools = Tools {
+            on: self.env.tools.is_none_or(|found| !found.is_empty()),
+            avoid: &[&plan.source_root, &plan.target_root],
+        };
+        proves_paths(&keeper, &files, system, *relation, tools, self.env.cancel)
     }
 
     /// Sets a folder game aside whole in the pile's quarantine (spec D19),

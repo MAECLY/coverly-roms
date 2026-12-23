@@ -15,6 +15,7 @@
 use std::io::{self, Read};
 use std::ops::Range;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::archive::cache::{Cache, CacheCaps, Listing};
@@ -112,6 +113,52 @@ impl ArchiveEntryListing {
         entry.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no entry {n}")))
     }
 
+    /// The SHA1 of file entry `n` of `path`, read to its end however long
+    /// it takes; only `cancel` stops it.
+    pub(crate) fn whole_sha1(
+        &self,
+        path: &Path,
+        n: usize,
+        rule: HeaderRule,
+        cancel: &AtomicBool,
+    ) -> io::Result<String> {
+        let e = self.entry(path, n)?;
+        self.hash_entry(path, &e, rule, Budget::apply(), Some(cancel))?
+            .ok_or_else(|| io::Error::other(format!("entry {} has no sum", e.name.as_str())))
+    }
+
+    fn hash_entry(
+        &self,
+        path: &Path,
+        e: &Entry,
+        rule: HeaderRule,
+        mut budget: Budget,
+        cancel: Option<&AtomicBool>,
+    ) -> io::Result<Option<String>> {
+        let mut reader = self
+            .open(path)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not an archive"))?;
+        let hashed = reader
+            .open_entry(e.index, &mut budget)
+            .map_err(io::Error::from)
+            // One byte past the size reaches the end, where the reader
+            // checks the size and CRC its listing states.
+            .and_then(|s| {
+                let s = s.take(e.size.saturating_add(1));
+                hash_stream(Until { inner: s, cancel }, e.size, rule)
+            });
+        let Some(h) = not_read_if_spent(hashed)? else {
+            return Ok(None);
+        };
+        if h.full.size != e.size {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("entry {} does not match its listing", e.name.as_str()),
+            ));
+        }
+        Ok(h.payload_sha1)
+    }
+
     /// Decoded bytes it costs to reach the start of file entry `n`: the
     /// earlier entries of its solid block (a 7z folder, a RAR solid group,
     /// a tar inside a compressor); nothing for an independent entry.
@@ -181,6 +228,22 @@ impl ArchiveEntryListing {
     }
 }
 
+/// A reader that fails once `cancel` is set.
+struct Until<'a, R> {
+    inner: R,
+    cancel: Option<&'a AtomicBool>,
+}
+
+impl<R: Read> Read for Until<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            // `Interrupted` would be tried again.
+            return Err(io::Error::other("cancelled"));
+        }
+        self.inner.read(buf)
+    }
+}
+
 /// Whether `path` starts with a RAR or a 7z signature: the only formats an
 /// external tool may open (the `may_need_tool` rule of organise).
 fn may_need_tool(path: &Path) -> bool {
@@ -227,30 +290,12 @@ impl EntryListing for ArchiveEntryListing {
         if e.size > budget {
             return Ok(None);
         }
-        let mut reader = self
-            .open(path)?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not an archive"))?;
         // The caller's byte budget with the plan's wall time.
-        let mut budget = Budget::plan_head(&Limits {
+        let budget = Budget::plan_head(&Limits {
             plan_head_budget: budget,
             ..self.limits.clone()
         });
-        let hashed = reader
-            .open_entry(e.index, &mut budget)
-            .map_err(io::Error::from)
-            // One byte past the size reaches the end, where the reader
-            // checks the size and CRC its listing states.
-            .and_then(|s| hash_stream(s.take(e.size.saturating_add(1)), e.size, rule));
-        let Some(h) = not_read_if_spent(hashed)? else {
-            return Ok(None);
-        };
-        if h.full.size != e.size {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("entry {} does not match its listing", e.name.as_str()),
-            ));
-        }
-        Ok(h.payload_sha1)
+        self.hash_entry(path, &e, rule, budget, None)
     }
 
     fn head(&self, path: &Path, entry: usize, len: usize) -> io::Result<Option<Vec<u8>>> {

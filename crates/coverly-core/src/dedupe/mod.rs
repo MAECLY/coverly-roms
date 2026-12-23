@@ -33,6 +33,7 @@ pub mod source;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 pub mod units;
+mod whole;
 
 pub use apply::{
     apply_dedupe, load_dedupe_plan, resume_dedupe, with_decisions, DedupeApplyEnv, DedupeApplyNote,
@@ -391,6 +392,11 @@ pub struct DedupePlan {
     /// copies move. Left out of the JSON for a plan of one folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locations: Vec<PlanLocation>,
+    /// External programs (7-Zip, unrar) may read the copies when they are
+    /// compared, but none that is inside these folders; `None`, as in the
+    /// plans saved before this was, when they may not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools_outside: Option<Vec<PathBuf>>,
     /// What the planner knew, so options and picks can change without
     /// reading the library again. Not serialised: a plan read back from
     /// disk has none.
@@ -419,6 +425,7 @@ impl Default for DedupePlan {
             totals: Totals::default(),
             trash: false,
             locations: Vec::new(),
+            tools_outside: None,
             internals: PlanInternals::default(),
         }
     }

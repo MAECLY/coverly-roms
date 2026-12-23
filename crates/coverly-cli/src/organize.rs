@@ -20,7 +20,7 @@ use coverly_core::credentials::{DevCredentials, SourceKeys};
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
 use coverly_core::identify::evidence::{Evidence, IdLevel};
 use coverly_core::identify::sniff::NotARom;
-use coverly_core::library::job_disks::{job_disks, still_the_disks};
+use coverly_core::library::job_disks::{organize_disks, still_the_disks};
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::online::ScreenScraperLookup;
 use coverly_core::organize::{
@@ -912,7 +912,8 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
 
     // The disks the plan is made for.
     let target = opts.target.clone().unwrap_or_else(|| source.clone());
-    let disks = job_disks(&OsVolumeResolver, &target, Some(&source));
+    let emulators: Vec<&Path> = opts.emulator_data.values().map(|p| &**p).collect();
+    let disks = organize_disks(&OsVolumeResolver, &target, Some(&source), &emulators);
     let found = survey(&source, &opts, &env, &progress, &cancel).map_err(organize_failure)?;
     // The optional Switch catalogue (plan P-2): fetched or refreshed only
     // when it is on, the run is online and the pile has a Switch item.

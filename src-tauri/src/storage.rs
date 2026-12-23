@@ -157,20 +157,20 @@ impl LibraryHandle {
             let mut choices = ArtChoices::load_for_update(&choices_at);
             let mut ids = Overrides::load_for_update(&ids_at);
             let before = (choices.clone(), ids.clone());
-            let settled = settle_moved_games(
-                db,
-                &self.data_dir,
-                &*self.resolver,
-                &mut choices,
-                &mut ids,
-                now_unix(),
-            )?;
+            let mut follow = |choices: &mut ArtChoices, ids: &mut Overrides| {
+                let r = &*self.resolver;
+                settle_moved_games(db, &self.data_dir, r, choices, ids, now_unix())
+            };
+            let settled = follow(&mut choices, &mut ids)?;
             let io = |e: std::io::Error| LibraryDbError::Io(e.to_string());
             if choices != before.0 {
                 choices.save(&choices_at).map_err(io)?;
             }
             if ids != before.1 {
                 ids.save(&ids_at).map_err(io)?;
+            }
+            if settled.to_save {
+                follow(&mut choices, &mut ids)?;
             }
             settled
         };
