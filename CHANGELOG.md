@@ -44,6 +44,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   file that is not the one it set aside. A job stopped halfway resumes without
   leaving a disc apart from its tracks, compares again what is left before it
   goes, and carries on in the folder it had begun instead of making another.
+  An undo that was cut leaves no hidden piece of a game behind once it is run
+  again.
 - A duplicates job pauses when its disk leaves, even if the system keeps its
   folder. Undoing or resuming it with another card at the same path changes
   nothing and says so.

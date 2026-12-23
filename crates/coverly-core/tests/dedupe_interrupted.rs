@@ -617,3 +617,30 @@ fn a_stop_right_before_a_file_is_deleted_loses_nothing() {
         }
     }
 }
+
+/// An undo killed while it copied a game back leaves the piece it wrote:
+/// the next one takes it away, and nothing that only looks like it.
+#[test]
+fn an_undo_takes_away_the_piece_a_killed_one_left() {
+    let f = fx_new();
+    f.put("A", "GBA/Aria (USA).gba", &fx::gba_tagged(1));
+    let game = f.put("B", "GBA/Aria.gba", &fx::gba_tagged(1));
+    let plan = f.plan_with(false);
+    let report = during(|stage, _: &Path| elsewhere(stage), || f.apply(&plan));
+    let job = report.job.unwrap();
+    let dir = game.parent().unwrap();
+    let piece = dir.join(format!(".coverly-undo-{job}-3.tmp"));
+    let not_ours = [
+        format!(".coverly-undo-{job}-x.tmp"),
+        format!(".coverly-undo-{job}-3.tmp.gba"),
+        ".coverly-undo-20200101T000000Z-0001-0000-3.tmp".to_string(),
+    ];
+    fs::write(&piece, b"half a game").unwrap();
+    for name in &not_ours {
+        fs::write(dir.join(name), b"half a game").unwrap();
+    }
+    undo(&f, &job).unwrap();
+    assert!(game.is_file());
+    assert!(!piece.exists(), "the piece is still there");
+    assert!(not_ours.iter().all(|name| dir.join(name).is_file()));
+}
