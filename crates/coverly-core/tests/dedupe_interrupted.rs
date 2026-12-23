@@ -687,6 +687,48 @@ fn a_stop_right_before_a_file_is_deleted_loses_nothing() {
     }
 }
 
+/// Killed right before the original is deleted, with a save in it that is
+/// nowhere else, and a new file takes its name meanwhile: the original gets a
+/// name that can be seen, and the undo, or the resume, says which.
+#[test]
+fn an_original_whose_name_was_taken_is_not_left_hidden() {
+    for go_on in [false, true] {
+        let f = fx_new();
+        let (plan, gone) = two(&f);
+        let numbered = |n: u8| {
+            let stem = gone.file_stem().unwrap().to_string_lossy();
+            gone.with_file_name(format!("{stem} ({n}).gba"))
+        };
+        fs::write(numbered(1), b"another game").unwrap();
+        let kill = |stage, path: &Path| {
+            if stage == CopyStage::Aside {
+                fs::write(path, b"level 9").unwrap();
+                panic!("killed");
+            }
+            elsewhere(stage)
+        };
+        killed(|| during(kill, || f.apply(&plan)));
+        assert!(!gone.exists());
+        fs::write(&gone, b"new").unwrap();
+        let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+        let across = |stage, _: &Path| elsewhere(stage);
+        if go_on {
+            let report = during(across, || resume(&f, &job));
+            let note = DedupeApplyNote::OriginalRenamed { to: numbered(2) };
+            assert!(report.notes.contains(&note), "{report:#?}");
+        } else {
+            let report = during(across, || undo(&f, &job)).unwrap();
+            assert!(
+                report.skipped_occupied.contains(&numbered(2)),
+                "{report:#?}"
+            );
+        }
+        assert_eq!(holds(&f, b"level 9"), [numbered(2)]);
+        assert_eq!(fs::read(&gone).unwrap(), b"new");
+        assert_eq!(fs::read(numbered(1)).unwrap(), b"another game");
+    }
+}
+
 /// An undo killed while it copied a game back leaves the piece it wrote:
 /// the next one takes it away, and nothing that only looks like it.
 #[test]

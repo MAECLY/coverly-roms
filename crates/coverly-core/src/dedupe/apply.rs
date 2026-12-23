@@ -149,6 +149,9 @@ pub enum DedupeApplyNote {
     GamelistNotUpdated { system: String },
     /// Art left with a copy and `keeper` has none in that slot now.
     ArtLeaves { keeper: PathBuf },
+    /// The job was killed right before it deleted an original, and another
+    /// file took its name since: the original is here now.
+    OriginalRenamed { to: PathBuf },
 }
 
 /// One extra copy and what happened to it.
@@ -285,7 +288,9 @@ pub fn resume_dedupe(job: &str, env: &DedupeApplyEnv) -> Result<DedupeReport, Ap
     // Before what is where says how far the job went.
     let both = |r: &TransferRecord| [r.from.clone(), r.target.clone()];
     let paths: Vec<PathBuf> = records.iter().flat_map(both).collect();
-    put_asides_back(job, paths.iter().map(PathBuf::as_path));
+    for to in put_asides_back(job, &paths) {
+        report.notes.push(DedupeApplyNote::OriginalRenamed { to });
+    }
     let steps = job_archive_steps(env.data_dir, job)?;
     let dirs: Vec<PathBuf> = quarantine_dirs(&plan, &works)
         .into_iter()

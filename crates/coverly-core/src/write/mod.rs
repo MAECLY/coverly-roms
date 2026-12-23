@@ -1920,7 +1920,8 @@ pub struct UndoReport {
     /// Files changed (or deleted) after the job: left as they are.
     pub skipped_modified: Vec<PathBuf>,
     /// Moved files whose original place is taken again by another file:
-    /// both are left as they are.
+    /// both are left as they are. Also an original that had not been deleted
+    /// yet when the job was killed, under the name it was given beside it.
     pub skipped_occupied: Vec<PathBuf>,
     /// Folders the job created and the undo removed (they held nothing
     /// of the user's).
@@ -2859,7 +2860,7 @@ fn undo_journal(
         denied: None,
         open: Vec::new(),
     };
-    undo_organize::put_back_asides(&ctx, &entries);
+    undo_organize::put_back_asides(&ctx, &entries, &mut report);
     let mut games = undo_organize::Games::read(&ctx, &entries);
     // What leaves together comes back together.
     let sets = match kind {

@@ -319,13 +319,35 @@ fn aside_of(path: &Path, job: &str) -> PathBuf {
 }
 
 /// Gives the files of `paths` that `job` was about to delete when it
-/// stopped their names again. One whose name is taken by now stays.
-pub(crate) fn put_asides_back<'p>(job: &str, paths: impl IntoIterator<Item = &'p Path>) {
+/// stopped their names again. One whose name is taken by now may hold a save
+/// that is nowhere else: it gets a name beside it that can be seen, none of
+/// `paths`. Returns where those are.
+pub(crate) fn put_asides_back(job: &str, paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut renamed = Vec::new();
     for path in paths {
         let aside = aside_of(path, job);
-        if fs::symlink_metadata(&aside).is_ok_and(|m| m.file_type().is_file()) {
-            let _ = rename_noclobber(&aside, path);
+        if !fs::symlink_metadata(&aside).is_ok_and(|m| m.file_type().is_file())
+            || rename_noclobber(&aside, path).is_ok()
+        {
+            continue;
         }
+        let seen = beside(path, paths).filter(|to| rename_noclobber(&aside, to).is_ok());
+        renamed.push(seen.unwrap_or(aside));
+    }
+    renamed
+}
+
+/// A free name beside `path`, and none of `taken`.
+fn beside(path: &Path, taken: &[PathBuf]) -> Option<PathBuf> {
+    let (dir, name) = (path.parent()?, path.file_name()?.to_str()?);
+    let mut n = 1;
+    loop {
+        let (free, at) = next_free(dir, name, n).ok()?;
+        let to = dir.join(free);
+        if !taken.contains(&to) {
+            return Some(to);
+        }
+        n = at + 1;
     }
 }
 

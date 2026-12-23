@@ -381,7 +381,8 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
     // Before what is where says how far the job went.
     let both = |r: &TransferRecord| [r.from.clone(), r.target.clone()];
     let paths: Vec<PathBuf> = records.iter().flat_map(both).collect();
-    put_asides_back(job, paths.iter().map(PathBuf::as_path));
+    // One whose name was taken is beside it, where the user sees it.
+    let _ = put_asides_back(job, &paths);
     let steps = job_archive_steps(env.data_dir, job)?;
     let applicable: Vec<&OrganizeItem> = plan.items.iter().filter(|i| applicable(i)).collect();
     let mut pending = Vec::new();
