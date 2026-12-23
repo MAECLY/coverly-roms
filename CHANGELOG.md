@@ -21,7 +21,7 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   `disc2.iso`), tracks without their CUE, a game whose update or DLC would stay
   without it, or an update in another game's folder, are only reported.
 - The files a game needs beside it (the other parts of a split `.wbfs`, `.mdf`,
-  `.sbi`, PS3 keys, MSU-1 music) count: a copy that has them does not leave when
+  `.sbi`, `.sub`, `.lsd`, `.toc`, PS3 keys, MSU-1 music) count: a copy that has them does not leave when
   the one that stays lacks them.
 - The copy you played stays also when your emulator keeps its saves in another
   folder (`NDS/saves/`, `RetroArch/saves/`, `Saves/CurrentProfile/`…), gives
