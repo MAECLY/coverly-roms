@@ -1289,7 +1289,9 @@ fn trashes(plan: &OrganizePlan, after: ArchiveAfter) -> bool {
     after == ArchiveAfter::Trash && plan.mode == TransferMode::Move
 }
 
-/// Every folder the items' files go to (absolute, without repeats).
+/// Every folder the items' files go to (absolute, without repeats), and for
+/// a folder game the ones of its tree, where a copy that stopped may have
+/// left a temp file.
 fn target_dirs(plan: &OrganizePlan, items: &[&OrganizeItem]) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for item in items {
@@ -1313,8 +1315,24 @@ fn target_dirs(plan: &OrganizePlan, items: &[&OrganizeItem]) -> Vec<PathBuf> {
                 }
             }
         }
+        if let Some(target) = &item.target {
+            folders_from(&plan.target_root.join(target), 8, &mut dirs);
+        }
     }
     dirs
+}
+
+/// `dir`, when it is a folder, and the ones in it down to `depth` levels.
+fn folders_from(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    out.push(dir.to_path_buf());
+    if depth > 0 {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            folders_from(&entry.path(), depth - 1, out);
+        }
+    }
 }
 
 /// Bytes the target needs free for the extractions among `items`: every
