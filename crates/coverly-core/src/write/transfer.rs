@@ -117,16 +117,62 @@ pub(crate) fn mtime_ns(t: SystemTime) -> i64 {
 /// while it moves: a file written since is not the one that was copied,
 /// and is never deleted on the strength of that copy.
 #[derive(Clone, Copy, Debug)]
-struct Seen {
+pub(super) struct Seen {
     len: u64,
     mtime_ns: i64,
     crc32: u32,
+    /// It was written right before it was read: a disk that keeps times by
+    /// whole seconds gives the next write the same one, so its time says
+    /// nothing.
+    fresh: bool,
 }
 
 impl Seen {
     /// What a file up to this size is read again to be told: some disks
     /// keep times by whole seconds, and a save is written over at its size.
     const READ_AGAIN: u64 = 4 << 20;
+    /// A file written less than this before it was read is read again
+    /// whatever its size: twice the two seconds of FAT.
+    const FRESH_NS: i64 = 4_000_000_000;
+
+    /// The time `mtime_ns` is too near `began`, when the file was opened
+    /// (or later than it), to tell the next write.
+    fn is_fresh(mtime_ns: i64, began: SystemTime) -> bool {
+        mtime_ns.saturating_add(Self::FRESH_NS) >= self::mtime_ns(began)
+    }
+
+    /// The file at `path` as it is now, read whole.
+    pub(super) fn now(path: &Path) -> Result<Seen, WriteError> {
+        let began = SystemTime::now();
+        let (len, mtime_ns) =
+            Seen::before(path).ok_or_else(|| WriteError::NotAFile(path.to_path_buf()))?;
+        Ok(Seen {
+            len,
+            mtime_ns,
+            crc32: crc_of(path)?,
+            fresh: Seen::is_fresh(mtime_ns, began),
+        })
+    }
+
+    /// Its bytes are the ones of `other`.
+    pub(super) fn same_bytes(&self, other: &Seen) -> bool {
+        (self.len, self.crc32) == (other.len, other.crc32)
+    }
+
+    /// Waits until the next write of the file gets another time: FAT keeps
+    /// them by two seconds, exFAT by a hundredth. At most those.
+    fn let_its_time_pass(&self) {
+        const STEPS: [i64; 3] = [2_000_000_000, 1_000_000_000, 10_000_000];
+        let Some(step) = STEPS.into_iter().find(|s| self.mtime_ns % s == 0) else {
+            return;
+        };
+        let ends = self.mtime_ns.saturating_add(step);
+        let left = ends.saturating_sub(mtime_ns(SystemTime::now()));
+        if left > 0 {
+            let left = u64::try_from(left.min(step)).unwrap_or(0);
+            std::thread::sleep(std::time::Duration::from_nanos(left));
+        }
+    }
 
     /// `(length, time)` of the file at `path`, before it is read.
     fn before(path: &Path) -> Option<(u64, i64)> {
@@ -138,15 +184,22 @@ impl Seen {
 
     /// The file at `path` is still the one that was read. One that is gone
     /// was not written over.
-    fn still(&self, path: &Path) -> bool {
-        match Seen::before(path) {
-            None => fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound),
-            Some(now) => {
-                now == (self.len, self.mtime_ns)
-                    && (self.len > Self::READ_AGAIN
-                        || crc_of(path).is_ok_and(|crc| crc == self.crc32))
-            }
+    pub(super) fn still(&self, path: &Path) -> bool {
+        let as_it_was = || Seen::before(path) == Some((self.len, self.mtime_ns));
+        if Seen::before(path).is_none() {
+            return fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound);
         }
+        if !as_it_was() {
+            return false;
+        }
+        if !self.fresh && self.len > Self::READ_AGAIN {
+            return true;
+        }
+        if self.fresh {
+            self.let_its_time_pass();
+        }
+        // Written while it was read again: its time says so by now.
+        crc_of(path).is_ok_and(|crc| crc == self.crc32) && as_it_was()
     }
 }
 
@@ -160,9 +213,9 @@ struct CopiedFile {
 
 /// How often a file (or a folder) that changes while it is copied is copied
 /// again before its game stays where it is.
-const TRIES: usize = 3;
+pub(super) const TRIES: usize = 3;
 
-fn keeps_changing(path: &Path) -> WriteError {
+pub(super) fn keeps_changing(path: &Path) -> WriteError {
     WriteError::Io(io::Error::new(
         ErrorKind::ResourceBusy,
         format!("{} changed while it was being copied", path.display()),
@@ -1250,6 +1303,7 @@ impl Writer {
         if from != source {
             return Ok(None);
         }
+        let began = SystemTime::now();
         let Some((len, mtime)) = Seen::before(source) else {
             return Ok(None);
         };
@@ -1257,6 +1311,7 @@ impl Writer {
             len,
             mtime_ns: mtime,
             crc32,
+            fresh: Seen::is_fresh(mtime, began),
         };
         // Equal in size and time is not enough: the source is deleted on
         // the strength of this copy.
@@ -1509,15 +1564,16 @@ pub(super) fn clean_job_temps(job: &str, dirs: &[PathBuf]) {
 /// then a re-read that must give the same CRC. On any error nothing is
 /// left at `to` or in the temp file. `AlreadyExists` means `to` was taken
 /// meanwhile. `list_target: false` skips listing `to`'s folder for case
-/// twins (the caller's directory index checked it).
+/// twins (the caller's directory index checked it). What it returns says
+/// whether `from` was written since: ask it right before deleting it.
 pub(super) fn stream_copy(
     from: &Path,
     to: &Path,
     tmp_prefix: &str,
     counter: &mut u32,
     list_target: bool,
-) -> Result<Fingerprint, WriteError> {
-    stream_copy_with(from, to, tmp_prefix, counter, list_target, &mut |_| {}).map(|(fp, _)| fp)
+) -> Result<(Fingerprint, Seen), WriteError> {
+    stream_copy_with(from, to, tmp_prefix, counter, list_target, &mut |_| {})
 }
 
 /// [`stream_copy`], telling `progress` the bytes copied so far after each
@@ -1583,6 +1639,7 @@ fn copy_through(
     progress: &mut dyn FnMut(u64),
 ) -> Result<(Fingerprint, Seen), WriteError> {
     let copied = (|| {
+        let began = SystemTime::now();
         let modified = source
             .metadata()
             .and_then(|m| m.modified())
@@ -1608,6 +1665,7 @@ fn copy_through(
             len: total,
             mtime_ns: mtime_ns(modified),
             crc32: hasher.finalize(),
+            fresh: Seen::is_fresh(mtime_ns(modified), began),
         })
     })();
     drop(file);

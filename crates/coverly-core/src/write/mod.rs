@@ -2653,7 +2653,7 @@ fn undo_journal(
             &journal.job,
             entries.len(),
         )?);
-        ctx.staying = undo_organize::items_that_stay(&ctx, &entries)?;
+        ctx.staying = undo_organize::items_that_stay(&ctx, &entries, &mut report)?;
     }
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
