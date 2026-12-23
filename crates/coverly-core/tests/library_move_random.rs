@@ -60,7 +60,10 @@ fn fault(stage: CopyStage, path: &Path) -> Option<io::Error> {
         Some(Fault::Error(kind)) => Some(kind.into()),
         Some(Fault::Killed) => std::panic::panic_any(Killed),
         Some(Fault::Leaves(from, to)) => {
-            std::fs::rename(from, to).unwrap();
+            // Windows moves no folder with a file open: the disk stays.
+            if std::fs::rename(from, to).is_err() {
+                return across(stage, path);
+            }
             // ENXIO: device not configured.
             Some(io::Error::from_raw_os_error(6))
         }

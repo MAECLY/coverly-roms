@@ -223,7 +223,7 @@ fn a_move_stopped_halfway_then_sent_to_another_disk_keeps_the_tags() {
 
 fn zelda_cannot_come_back(stage: CopyStage, path: &Path) -> Option<io::Error> {
     let text = path.to_string_lossy();
-    if stage == CopyStage::Rename && text.ends_with("Zelda.sfc") && text.contains("/B/") {
+    if stage == CopyStage::Rename && text.ends_with("Zelda.sfc") && path.iter().any(|c| c == "B") {
         return Some(io::Error::other("bad sector"));
     }
     across(stage, path)
