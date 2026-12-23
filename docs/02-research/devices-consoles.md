@@ -130,6 +130,8 @@ Two locks are used together:
 
 Written as [`scripts/dev/analyze-card.sh`](../../scripts/dev/analyze-card/README.md), and tried on disk images only. No real card has been read with it yet. It is stricter than the steps below in one point (step 11).
 
+The first card is a trial with nothing important on it. It counts only if it was locked, was mounted, read and unmounted, and 0 bytes were written; the script then says "PRUEBA SUPERADA". A card that was never mounted proves nothing about the reader.
+
 ### 4.1 Fixed rules
 
 - It only works on **the disk that appeared after starting**. It never touches one that was already there. "Disco Backup" must be unplugged or, if connected, is excluded by being in the starting list. If its name appears later, stop.
@@ -168,7 +170,7 @@ It may **count** these or say they exist. It never opens them, and their names n
 7. `diskutil info -plist` for the disk and each partition. Keep: total size, removable or not, scheme (GPT or MBR), and for each partition its number, name, type, size, file system and volume name.
 8. Show the size and ask: "Is this the card you just inserted?"
 9. Check that nothing of that disk is mounted. If something is, the blocker failed: eject and stop.
-10. Store the starting `Bytes (Write)` counter of that disk from `ioreg -r -c IOBlockStorageDriver -l -w0`. If it is not 0, record it and warn.
+10. The starting `Bytes (Write)` counter of that disk (`IOBlockStorageDriver` in the I/O registry) is stored **as soon as the disk appears**, before the question of step 8, which can stay open for minutes. If it has changed by now, stop. If it was not 0, record it, warn, and never say that nothing was written without that doubt. Here and again before closing, also when nothing was mounted: the blocker is alive and no other disk has appeared.
 11. Check `WritableMedia`. `false`: the switch works. `true`: **do not mount anything.** Keep the partition list, say so, and ask for another adapter or reader. A read-only mount is not enough: on exFAT, unmounting writes (section 3).
 
 **C. Mount read-only**
@@ -184,12 +186,12 @@ It may **count** these or say they exist. It never opens them, and their names n
 19. Time the listing: seconds, files and folders. This feeds the read/write strategy.
 
 **E. Close and prove it**
-20. Unmount, then read the counter again. **It must be the same as in step 10.** If it changed, say so first, in capitals, with the number of bytes.
+20. Unmount, then read the counter again. If it cannot be unmounted, the bytes are "not checked", never 0. **It must be the same as in step 10.** If it changed, say so first, in capitals, with the number of bytes.
 21. `diskutil eject`. Wait for the confirmation before saying "you can take it out".
 22. Stop the blocker, by the process the script started. It must also stop if the script fails or is cancelled.
 23. Next card, from step 1.
 
-**The result is valid only if** steps 9, 14 and 20 passed.
+**The result is valid only if** steps 9, 14 and 20 passed, the blocker lived until the card was let go, and macOS confirmed the ejection.
 
 ### 4.4 Linux partitions
 
@@ -227,7 +229,7 @@ Only if smaller than 64 KB, and only these: `boot/knulli.board`, `systems.txt` i
 2. Real size, free space, GPT or MBR, removable or not.
 3. Partition table: number, name, type, size, format, volume name.
 4. Does each volume have its own id? Do two of his cards share a volume id or a disk id? Answer yes or no, not the ids.
-5. Was it dirty? Did the switch work? Bytes written (must be 0).
+5. Was it dirty? On a locked card this is "not known": it mounts the same, and reading the mark needs a password. Did the switch work? Bytes written (must be 0).
 
 **For the profile**
 6. System detected, and by which signs.
@@ -248,7 +250,7 @@ Only if smaller than 64 KB, and only these: `boot/knulli.board`, `systems.txt` i
 17. The system version shown on the "About" screen, in a photo **with Wi-Fi, account and serial number covered**.
 18. Did he change the system of any console?
 19. RG SP: one card or two? With two, where are the games?
-20. Ayaneo and Rotate: which program opens his games, and where it says its folder is.
+20. Ayaneo and Rotate: which program opens his games, and where it says its folder is. Remove the serial number of the card from the path (`/storage/XXXX-XXXX`).
 21. Ayaneo: does he keep games inside, on the card, or on an external disk?
 
 **Order of the cards**: first the RG SP game card if there is one, then the RG SP system card, the Rotate and the Ayaneo. A spare card with nothing important should go first of all, to confirm section 3 on his reader.

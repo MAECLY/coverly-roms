@@ -8,17 +8,23 @@ One command, no options. It asks everything in Spanish, one step at a time, and 
 
 The specification is [devices-consoles.md](../../../docs/02-research/devices-consoles.md), sections 3 to 5.
 
+## The first card is a trial
+
+The first card must be one with nothing important on it, in the same reader and adapter as the others. The trial counts only if it ends with **PRUEBA SUPERADA: ESTE LECTOR SIRVE**, and the program asks for that sentence before any other card. It is said only when the card was locked, at least one partition was mounted, read without errors and unmounted, the counter started at 0 and stayed there, the blocker lived until the end and macOS let the card go. Anything else ends with "LA PRUEBA NO HA SERVIDO" and the reason.
+
 ## What happens
 
 1. It asks which card it is, and asks for an SD adapter with its tab on LOCK.
 2. It stores the list of connected disks. Those are never touched.
 3. It compiles `mount_blocker.swift` in a private temporary folder and starts it. macOS then cannot mount a new disk by itself.
-4. It waits for the card. Exactly one new disk must appear, and the user confirms its size.
-5. It checks that nothing was mounted, reads the counter of bytes written, and checks that the card is locked.
+4. It waits for the card and reads its counter of bytes written as soon as it appears. Exactly one new disk must appear, and the user confirms its size.
+5. It checks that nothing was mounted or written meanwhile, that no other disk has appeared, that the blocker is alive, and that the card is locked. It checks all but the lock again before closing, also when nothing was opened.
 6. It mounts each FAT or exFAT partition with `diskutil mount readOnly`, in its own folder, checks that it is read-only, lists it twice and unmounts it.
-7. It reads the counter again (it must be the same), ejects the card, waits for macOS to confirm it and for the user to take it out, and only then stops the blocker.
+7. It reads the counter again (it must be the same), ejects the card, waits for macOS to confirm it and for the user to take it out, and only then stops the blocker. If the blocker died at any moment before the card was let go, the result is not valid.
 
-When it fails, is cancelled with Ctrl-C or loses its terminal, it does step 7 all the same, without waiting for him to take it out. A disk he did not confirm is left alone, not ejected. If the card cannot be unmounted it is never forced: the program says not to take it out, and what to do.
+If the counter was not 0 when the card appeared, the bytes may be from another card used before in that reader, or not: the result says so and does not claim that nothing was written. If the card could not be unmounted, the bytes are "not checked", because macOS writes when it unmounts. If the program cannot ask whether the disk has left, it does not say that the card can be taken out.
+
+When it fails, is cancelled with Ctrl-C (or Ctrl-\) or loses its terminal, it does step 7 all the same, without waiting for him to take it out. A disk he did not confirm is left alone, not ejected. If the card cannot be unmounted it is never forced: the program says not to take it out, and what to do.
 
 **An unlocked card is not opened.** Only its partition list is kept. Tested on macOS 27.3.1: a `readOnly` mount of an exFAT volume on a device that can be written rewrites 6144 bytes, its boot region, when it is *unmounted*. The dossier's first version allowed this case.
 
@@ -26,7 +32,8 @@ When it fails, is cancelled with Ctrl-C or loses its terminal, it does step 7 al
 
 A new folder for each card in `~/Coverly-analisis-de-tarjetas/`, readable only by the user: `informe.md` for him and `datos.json` for the profiles. It is outside the repository, the Desktop and Documents, which iCloud may upload.
 
-- No game, save or personal folder name, no volume or disk id, no serial number. Personal and unknown folders at the root are counted, not listed.
+- No game, save or personal folder name, no volume or disk id, no serial number. Anything shaped like one is also removed from what he types, because Android shows the serial number of a card in its path (`/storage/1A2B-3C4D`). Personal and unknown folders at the root are counted, not listed. `Music`, `DCIM` and the like are not opened inside the games folder either.
+- Whether the card was closed properly the last time is **not known** for a locked card: macOS mounts it the same, and reading the mark needs a password. The result says "no se sabe".
 - System folders, volumes and partitions with a name that is not in the usual list are shown to the user, who decides whether they are kept.
 - The only files opened are the three of section 4.6. So the size of the art in pixels (section 5, point 9) is not measured: that needs opening the images. The result gives their size in bytes.
 - If any of the checks fails the result says it is not valid, and why.
@@ -50,7 +57,7 @@ A new folder for each card in `~/Coverly-analisis-de-tarjetas/`, readable only b
 
 ```sh
 scripts/dev/analyze-card/tests/run.sh          # rules and listing, seconds
-scripts/dev/analyze-card/tests/run.sh --images # everything, on disk images; about 7 minutes
+scripts/dev/analyze-card/tests/run.sh --images # everything, on disk images; about 15 minutes
 ```
 
 The image tests make their own disk images in one folder (`COVERLY_CARD_LAB`, or a temporary one), mount them only inside it, and touch a device only after the I/O registry says that its image file is in that folder. Each image is hashed whole before and after.
