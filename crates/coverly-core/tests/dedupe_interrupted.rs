@@ -768,6 +768,29 @@ fn a_stop_right_before_a_file_is_deleted_loses_nothing() {
     }
 }
 
+/// The same without a stop: the job says the new name itself.
+#[test]
+fn a_job_names_an_original_whose_name_was_taken() {
+    let f = fx_new();
+    let (plan, gone) = two(&f);
+    let stem = gone.file_stem().unwrap().to_string_lossy();
+    let to = gone.with_file_name(format!("{stem} (1).gba"));
+    let name = gone.clone();
+    let taken = move |stage, path: &Path| {
+        if stage == CopyStage::Aside {
+            fs::write(path, b"level 9").unwrap();
+            fs::write(&name, b"new").unwrap();
+            return None;
+        }
+        elsewhere(stage)
+    };
+    let report = during(taken, || f.apply(&plan));
+    assert_eq!(fs::read(&to).unwrap(), b"level 9");
+    assert_eq!(fs::read(&gone).unwrap(), b"new");
+    let note = DedupeApplyNote::OriginalRenamed { to };
+    assert!(report.notes.contains(&note), "{report:#?}");
+}
+
 /// Killed right before the original is deleted, with a save in it that is
 /// nowhere else, and a new file takes its name meanwhile: the original gets a
 /// name that can be seen, and the undo, or the resume, says which.

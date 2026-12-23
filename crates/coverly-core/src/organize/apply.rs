@@ -170,9 +170,8 @@ pub struct OrganizeReport {
     /// lists them as found. Left out of the JSON when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras_unwritten: Vec<PathBuf>,
-    /// Originals (absolute, under their new names) that a killed run was
-    /// about to delete and whose name another file took: a resume put them
-    /// beside it. Left out of the JSON when none.
+    /// Originals (absolute, under their new names) that were about to be
+    /// deleted and whose name another file took: they stay beside it. Left out of the JSON when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub originals_renamed: Vec<PathBuf>,
 }
@@ -1729,6 +1728,7 @@ impl<'a> Run<'a> {
             self.writer.move_together(self.files_of(item));
             let step = self.apply_item(item);
             let in_use = self.writer.take_in_use();
+            report.originals_renamed.extend(self.writer.take_renamed());
             match step {
                 Step::Done(mut status, targets) => {
                     // Its save, or another file that goes with it, stays.

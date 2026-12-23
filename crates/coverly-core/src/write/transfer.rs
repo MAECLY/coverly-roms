@@ -267,8 +267,14 @@ impl Together {
 /// name `aside` first, so whoever opens it from then on finds nothing, and
 /// who has it open is asked with that name. What was written before is told
 /// after that: nobody can write any more. [`put_asides_back`] knows it by
-/// that name when the job stops here.
-pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Result<Removed> {
+/// that name when the job stops here. One that stays and whose name another
+/// file took meanwhile gets another, which goes to `renamed`.
+pub(super) fn remove_unwritten(
+    path: &Path,
+    seen: &Seen,
+    job: &str,
+    renamed: &mut Vec<PathBuf>,
+) -> io::Result<Removed> {
     if !seen.still(path) {
         return Ok(Removed::Written);
     }
@@ -300,14 +306,23 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Resul
         None
     };
     if let Some(why) = stays {
-        return name_again(&aside, path, &[]).map(|_| why);
+        return name_back(&aside, path, renamed).map(|()| why);
     }
     if let Err(e) = with_sharing_retries(|| noclobber::remove_file(&aside)) {
-        let _ = name_again(&aside, path, &[]);
+        let _ = name_back(&aside, path, renamed);
         return Err(e);
     }
     remove_apple_doubles(&[path.to_path_buf(), aside]);
     Ok(Removed::Yes)
+}
+
+/// [`name_again`], noting in `renamed` a file that did not get its name.
+fn name_back(aside: &Path, path: &Path, renamed: &mut Vec<PathBuf>) -> io::Result<()> {
+    let to = name_again(aside, path, &[]).inspect_err(|_| renamed.push(aside.to_path_buf()))?;
+    if to != path {
+        renamed.push(to);
+    }
+    Ok(())
 }
 
 /// Where `path` waits to be deleted by `job`. No clean-up of temp files
@@ -458,6 +473,12 @@ impl Writer {
         std::mem::take(&mut self.together).open
     }
 
+    /// The originals that stay with another name, as another file took theirs
+    /// when they were about to go.
+    pub(crate) fn take_renamed(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.renamed)
+    }
+
     /// Whether the original `from`, or one that goes with it, is open.
     fn held_open<'p>(&mut self, from: impl IntoIterator<Item = &'p Path>) -> bool {
         if let Some(held) = self.together.held {
@@ -477,7 +498,7 @@ impl Writer {
     fn remove_original(&mut self, from: &Path, seen: &Seen) -> io::Result<Removed> {
         let done = match fault(CopyStage::Delete, from) {
             Some(e) => Err(e),
-            None => remove_unwritten(from, seen, &self.job),
+            None => remove_unwritten(from, seen, &self.job, &mut self.renamed),
         }?;
         if done == Removed::InUse {
             self.together.found([from.to_path_buf()]);
@@ -696,7 +717,9 @@ impl Writer {
         if !there.is_file() || same_entry(&from, &to) || !seen.is_what(fp) {
             return Err(keeps_changing(&to));
         }
-        match remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))? {
+        match remove_unwritten(&to, &seen, &self.job, &mut Vec::new())
+            .map_err(|e| map_io(e, &to))?
+        {
             Removed::Yes => self.append_not_moved(&to, item),
             Removed::Written | Removed::InUse => return Err(keeps_changing(&to)),
         }
@@ -720,7 +743,8 @@ impl Writer {
             Err(e) if is_cross_device(&e) => {
                 let (_, seen) = self.stream_copy(&to, &from, true)?;
                 self.kept_on_its_disk(&from)?;
-                let done = remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))?;
+                let done = remove_unwritten(&to, &seen, &self.job, &mut Vec::new())
+                    .map_err(|e| map_io(e, &to))?;
                 if done != Removed::Yes {
                     // A save written there too is not the copy: both stay.
                     if crc_of(&from).is_ok_and(|crc| crc == seen.crc32) {

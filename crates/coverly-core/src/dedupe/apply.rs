@@ -149,8 +149,8 @@ pub enum DedupeApplyNote {
     GamelistNotUpdated { system: String },
     /// Art left with a copy and `keeper` has none in that slot now.
     ArtLeaves { keeper: PathBuf },
-    /// The job was killed right before it deleted an original, and another
-    /// file took its name since: the original is here now.
+    /// Another file took the name of an original that was about to be
+    /// deleted, and it stays: it is here now.
     OriginalRenamed { to: PathBuf },
 }
 
@@ -1334,6 +1334,9 @@ impl<'a> Run<'a> {
                 break;
             }
             at += batch.works.len();
+        }
+        for to in self.writer.take_renamed() {
+            report.notes.push(DedupeApplyNote::OriginalRenamed { to });
         }
         self.flush_gamelists(&mut report);
         if !stopped {

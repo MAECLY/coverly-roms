@@ -205,6 +205,18 @@ export function StorageJobDialog(): JSX.Element | null {
                   ))}
                 </ul>
               )}
+              {!!report?.originals_renamed?.length && (
+                <ul className="m-0 grid list-none gap-1 p-0">
+                  {report.originals_renamed.map((path) => (
+                    <li key={path}>
+                      <span className="font-mono">
+                        {path.split(/[\\/]/).pop()}
+                      </span>
+                      {` · ${t('organize.originalRenamed')}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {!busy && status !== 'paused' && left.length > 0 && (
                 <section
                   aria-label={counted(

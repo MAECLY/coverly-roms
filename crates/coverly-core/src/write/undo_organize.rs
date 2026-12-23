@@ -1188,7 +1188,7 @@ fn delete_unless_written(
     if let Some(e) = fault(CopyStage::Delete, target) {
         return Err(map_io(e, target));
     }
-    match remove_unwritten(target, seen, ctx.job) {
+    match remove_unwritten(target, seen, ctx.job, &mut Vec::new()) {
         Err(e) if e.kind() == ErrorKind::NotFound && fs::symlink_metadata(target).is_err() => {
             Ok(true)
         }
@@ -1452,7 +1452,7 @@ fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Writ
         }
         let back = Seen::now(from)?;
         ctx.disks.still_there()?;
-        match remove_unwritten(from, &back, ctx.job) {
+        match remove_unwritten(from, &back, ctx.job, &mut Vec::new()) {
             Ok(Removed::Yes) => {}
             Ok(Removed::Written | Removed::InUse) => return Ok(false),
             Err(e) => return Err(map_io(e, from)),

@@ -2404,7 +2404,7 @@ export interface OrganizeReport {
   /** `Extras/` folders whose placed extras got no record (the index could
    * not be written); absent when none. */
   extras_unwritten?: string[];
-  /** Originals a resume gave another name, because another file took
+  /** Originals that stay under another name, because another file took
    * theirs; absent when none. */
   originals_renamed?: string[];
 }

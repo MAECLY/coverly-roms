@@ -1958,6 +1958,7 @@
     "copiedNotRemoved": "Copied; the original couldn't be removed",
     "copiedNotRemovedCount": "Copied without removing the original: {count}",
     "inUse": "A program had it open, so the original stays. What it saves from now on is only in the original: close it and move the game again",
+    "originalRenamed": "Another file took the name of this original just as it was about to go, so it stays under this new name",
     "companionLeft": "It stayed where it was: it could not go with its game",
     "licenceLeft": "The licence stayed where it was: it could not be moved with its game",
     "licenceStays": "Its licence stays where it was; Coverly does not open it",

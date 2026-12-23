@@ -870,6 +870,8 @@ pub struct Writer {
     disks: Disks,
     /// The files that go together with the one being moved.
     together: transfer::Together,
+    /// See [`Writer::take_renamed`].
+    renamed: Vec<PathBuf>,
     /// The saves beside the targets, for a library job.
     beside: Option<beside::BesideLog>,
 }
@@ -941,6 +943,7 @@ impl Writer {
             prior_dirs: HashSet::new(),
             created_roots: meta.created_roots.clone(),
             together: Default::default(),
+            renamed: Vec::new(),
             beside: meta.import.as_ref().map(|_| Default::default()),
             disks,
             extra_roots,
@@ -1033,6 +1036,7 @@ impl Writer {
         Ok(Writer {
             disks,
             together: Default::default(),
+            renamed: Vec::new(),
             beside: import.map(|_| beside::BesideLog::after(&entries)),
             root: root.to_path_buf(),
             source_root: source_root.unwrap_or_else(|| root.to_path_buf()),

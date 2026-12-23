@@ -1958,6 +1958,7 @@
     "copiedNotRemoved": "Copiado; el original no se pudo borrar",
     "copiedNotRemovedCount": "Copiados sin borrar el original: {count}",
     "inUse": "Un programa lo tenía abierto, así que el original se queda. Lo que guarde a partir de ahora solo estará en el original: ciérralo y vuelve a mover el juego",
+    "originalRenamed": "Otro archivo tomó el nombre de este original justo cuando iba a borrarse, así que se queda con este nombre nuevo",
     "companionLeft": "Se ha quedado donde estaba: no se pudo llevar con su juego",
     "licenceLeft": "La licencia se ha quedado donde estaba: no se pudo mover con su juego",
     "licenceStays": "Su licencia se queda donde estaba; Coverly no la abre",

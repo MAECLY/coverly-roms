@@ -338,9 +338,9 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   the message that says why.
 - If Coverly is closed by force right before it deletes an original, and another
   file takes its name, the original gets a name that can be seen beside it, and
-  undoing or resuming the job says which. Known: when a job other than
-  Duplicates is resumed only the command line says it, not the app. The same name is used when
-  a game saves twice in the moment its original goes.
+  undoing or resuming the job says which. The same happens when a game saves
+  twice in the moment its original goes, and the job says it then. Known: in the
+  app, only the window of a move shows the new name; the command line always does.
 - Undoing a move keeps both copies of a save, and names the one left behind, when
   one program has the returned one open and another writes the other.
 - When a game was open while it moved, and so is on both disks, its tags, notes,

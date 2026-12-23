@@ -1053,6 +1053,17 @@ mod tests {
     use clap::Parser;
     use coverly_core::organize::{ItemKind, OrganizeItem, OrganizePlan, TransferMode};
 
+    #[test]
+    fn a_move_names_the_originals_that_were_renamed() {
+        let report = OrganizeReport {
+            copied: 1,
+            originals_renamed: vec![PathBuf::from("Boy (1).gb")],
+            ..OrganizeReport::default()
+        };
+        let text = move_report_text(&report, 1);
+        assert!(text.contains("the original is now Boy (1).gb"), "{text}");
+    }
+
     #[derive(Parser)]
     struct Cli {
         #[command(flatten)]

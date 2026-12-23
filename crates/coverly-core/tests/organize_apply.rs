@@ -1094,6 +1094,39 @@ mod plans {
         assert_eq!(report.originals_renamed, [renamed], "{report:?}");
     }
 
+    /// Written, and its name taken, right before the original is deleted: it
+    /// stays with another name, and the move says which.
+    #[test]
+    fn a_move_names_an_original_whose_name_was_taken() {
+        fn taken(stage: CopyStage, path: &Path) -> Option<io::Error> {
+            if stage == CopyStage::Aside {
+                fs::write(path, b"level 9").unwrap();
+                fs::write(path.with_file_name("Boy.gb"), b"new").unwrap();
+                return None;
+            }
+            other_disk(stage, path)
+        }
+        let (tmp, pile, data) = pile();
+        put(&pile.join("Boy.gb"), &fx::gb_tagged(0x00, 1));
+        let world = World::new();
+        let card = tmp.path().join("card");
+        fs::create_dir(&card).unwrap();
+        let options = OrganizeOptions {
+            target: Some(card.clone()),
+            mode: Some(TransferMode::Move),
+            ..offline()
+        };
+        let plan = world.plan(&pile, options);
+        set_copy_fault(Some(taken));
+        let report = apply(&plan, &data);
+        set_copy_fault(None);
+        let renamed = pile.join("Boy (1).gb");
+        assert_eq!(fs::read(&renamed).unwrap(), b"level 9");
+        assert_eq!(fs::read(pile.join("Boy.gb")).unwrap(), b"new");
+        assert_eq!(report.items[0].status, ItemStatus::CopiedNotRemoved);
+        assert_eq!(report.originals_renamed, [renamed], "{report:?}");
+    }
+
     /// The original of a set changed while its disk was away, or its copy
     /// did: they are not the same any more, and both stay.
     #[test]
