@@ -669,7 +669,8 @@
       "taken": "{folder} ya tiene un archivo con ese nombre; sigue en su sitio.",
       "sameFile": "Es el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
       "mayBeSameFile": "No se puede saber si es otra copia o el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
-      "notInKeeper": "No todo lo de esta copia está en la que se queda, o no se pudo leer; no se ha movido."
+      "notInKeeper": "No todo lo de esta copia está en la que se queda, o no se pudo leer; no se ha movido.",
+      "setStays": "Otro disco del juego, o su actualización, se queda: van juntos, así que no se ha movido."
     },
     "delta": "+{count} archivos",
     "bulk": {

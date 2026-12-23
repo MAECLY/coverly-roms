@@ -669,7 +669,8 @@
       "taken": "{folder} already holds a file with that name; still in place.",
       "sameFile": "It is the same file as the one that stays, seen in another place; it was not moved.",
       "mayBeSameFile": "Coverly can't tell if it is another copy or the file that stays, seen in another place; it was not moved.",
-      "notInKeeper": "Not everything in this copy is in the one that stays, or it could not be read; it was not moved."
+      "notInKeeper": "Not everything in this copy is in the one that stays, or it could not be read; it was not moved.",
+      "setStays": "Another disc of the game, or its update, stays: they go together, so it was not moved."
     },
     "delta": "+{count} files",
     "bulk": {

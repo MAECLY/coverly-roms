@@ -776,9 +776,10 @@ fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
             *g = base.build_group(g.id, raw, &state.opts);
         }
     }
+    // Where each disc that leaves has its copy, and by which group.
+    let mut goes: HashMap<usize, (usize, usize)> = HashMap::new();
     loop {
-        // Where each disc that leaves has its copy, and by which group.
-        let mut goes: HashMap<usize, (usize, usize)> = HashMap::new();
+        goes.clear();
         for (n, g) in plan.groups.iter().enumerate() {
             let (GroupAction::Act, Some(raw)) = (&g.action, raw.get(&g.id)) else {
                 continue;
@@ -814,6 +815,34 @@ fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
             }
         }
     }
+    // The sets with a disc in common are one.
+    let mut together: Vec<BTreeSet<usize>> = Vec::new();
+    for kept in &base.kept {
+        for (key, of_it) in &kept.sets {
+            let leaves = |u: &usize| {
+                goes.get(u)
+                    .is_some_and(|(to, _)| kept.of.get(to) != Some(key))
+            };
+            let mut set: BTreeSet<usize> = of_it.iter().flatten().copied().filter(leaves).collect();
+            together.retain(|other| {
+                let one = !set.is_disjoint(other);
+                if one {
+                    set.extend(other);
+                }
+                !one
+            });
+            if set.len() > 1 {
+                together.push(set);
+            }
+        }
+    }
+    let id = |u: usize| {
+        let g = &plan.groups[goes.get(&u)?.1];
+        let member = raw.get(&g.id)?.members.iter().position(|(m, _)| *m == u)?;
+        Some((g.id, g.members[member].id))
+    };
+    let ids = |set: BTreeSet<usize>| set.into_iter().filter_map(id).collect();
+    plan.together = together.into_iter().map(ids).collect();
 }
 
 /// The game folder that has the update or DLC `unit` in one of its fixed

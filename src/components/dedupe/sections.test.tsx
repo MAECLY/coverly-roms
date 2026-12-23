@@ -647,6 +647,7 @@ describe('DedupeResult', () => {
       ['same-file', 'Es el mismo archivo que se queda, visto en otro sitio'],
       ['may-be-same-file', 'No se puede saber si es otra copia'],
       ['not-in-keeper', 'No todo lo de esta copia está en la que se queda'],
+      ['set-stays', 'Otro disco del juego, o su actualización, se queda'],
     ] as const) {
       const plan = dedupeFixture();
       const r = report(plan);

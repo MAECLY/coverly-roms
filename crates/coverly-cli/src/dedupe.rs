@@ -996,6 +996,9 @@ fn skip_text(reason: &DedupeSkip) -> String {
         DedupeSkip::NotInKeeper => {
             "not everything in it is in the copy that stays, or it could not be read".into()
         }
+        DedupeSkip::SetStays => {
+            "another disc of its game, or its update, stays: they go together".into()
+        }
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),
         DedupeSkip::DestinationLimit { why } => match why {

@@ -1,0 +1,604 @@
+//! The discs of a game, and a game with its update, leave all together or
+//! not at all, whatever is found out while they are being set aside, and
+//! when a job goes on.
+
+mod dedupe_fx;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{Error, ErrorKind};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use coverly_core::dedupe::*;
+use coverly_core::disc::testing as dt;
+use coverly_core::jobs::ItemErrorKind;
+use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
+use coverly_core::write::{list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint};
+use dedupe_fx::{fx_new, Fx};
+
+fn disc(raw: bool, serial: &str, fill: u8) -> Vec<u8> {
+    let cnf = format!("BOOT = cdrom:\\{serial};1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFFF0\r\n");
+    let disc = dt::IsoBuilder::new("PLAYSTATION").file("SYSTEM.CNF;1", cnf.as_bytes());
+    let disc = if raw {
+        disc.raw(true).licence(dt::PSX_LICENCE)
+    } else {
+        disc
+    };
+    disc.file("DATA.BIN;1", &vec![fill; 60_000]).build()
+}
+
+fn cue(bin: &str) -> Vec<u8> {
+    format!("FILE \"{bin}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n").into_bytes()
+}
+
+/// How a set is: cue and bin or iso, one serial for its discs, to the Trash.
+#[derive(Clone, Copy, Debug)]
+struct How {
+    raw: bool,
+    one_serial: bool,
+    trash: bool,
+}
+
+/// The ways in which the set leaves when nothing is wrong.
+fn ways_out() -> impl Iterator<Item = How> {
+    every_way().filter(|how| !how.one_serial)
+}
+
+fn every_way() -> impl Iterator<Item = How> {
+    (0..8).map(|n| How {
+        raw: n & 1 > 0,
+        one_serial: n & 2 > 0,
+        trash: n & 4 > 0,
+    })
+}
+
+const DISCS: u8 = 3;
+
+/// The file with the data of a disc.
+fn data(f: &Fx, how: How, place: &str, n: u8) -> PathBuf {
+    let ext = if how.raw { "bin" } else { "iso" };
+    f.at(place, &format!("PS1/FF/FF (Disc {n}).{ext}"))
+}
+
+fn serial(how: How, n: u8) -> String {
+    format!("SCUS_941.6{}", if how.one_serial { 3 } else { 2 + n })
+}
+
+/// A set of three discs that stays in `A` and one like it in `B`.
+fn sets(f: &Fx, how: How) {
+    for place in ["A", "B"] {
+        for n in 1..=DISCS {
+            let name = format!("PS1/FF/FF (Disc {n})");
+            let bytes = disc(how.raw, &serial(how, n), n);
+            if how.raw {
+                f.put(
+                    place,
+                    &format!("{name}.cue"),
+                    &cue(&format!("FF (Disc {n}).bin")),
+                );
+                f.put(place, &format!("{name}.bin"), &bytes);
+            } else {
+                f.put(place, &format!("{name}.iso"), &bytes);
+            }
+        }
+    }
+}
+
+/// Every file under the library with its bytes.
+fn tree(f: &Fx) -> BTreeMap<PathBuf, Vec<u8>> {
+    let (mut out, mut todo) = (BTreeMap::new(), vec![f.root()]);
+    while let Some(dir) = todo.pop() {
+        for e in fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                out.insert(p.clone(), fs::read(&p).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// Writes 64 other bytes in the middle, and the time it had.
+fn damage(path: &Path) {
+    let mut bytes = fs::read(path).unwrap();
+    let time = fs::metadata(path).unwrap().modified().unwrap();
+    let at = bytes.len() / 2;
+    bytes[at..at + 64].iter_mut().for_each(|b| *b ^= 0x55);
+    fs::write(path, bytes).unwrap();
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+fn grow(path: &Path) {
+    let mut bytes = fs::read(path).unwrap();
+    bytes.push(0);
+    fs::write(path, bytes).unwrap();
+}
+
+fn acting(plan: &DedupePlan) -> usize {
+    let act = plan.groups.iter().filter(|g| g.action == GroupAction::Act);
+    act.map(|g| g.members.len() - 1).sum()
+}
+
+fn left(report: &DedupeReport) -> usize {
+    let gone = |o: &&DedupeOutcome| {
+        matches!(
+            o.status,
+            DedupeItemStatus::Quarantined { .. } | DedupeItemStatus::Trashed { .. }
+        )
+    };
+    report.outcomes.iter().filter(gone).count()
+}
+
+fn bin(f: &Fx) -> FakeTrash {
+    FakeTrash::new(f.base.join("trash"))
+}
+
+fn apply(f: &Fx, plan: &DedupePlan) -> DedupeReport {
+    f.env(&Bin(bin(f)), |e| {
+        apply_dedupe(plan, &DedupeDecisions::default(), e).unwrap()
+    })
+}
+
+fn resume(f: &Fx, job: &str) -> DedupeReport {
+    f.env(&Bin(bin(f)), |e| resume_dedupe(job, e).unwrap())
+}
+
+type Hook = Box<dyn FnMut(&Path) -> Option<Error>>;
+
+thread_local! {
+    static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+}
+
+fn ask(path: &Path) -> Option<Error> {
+    // Not of what goes back.
+    let hook = HOOK.with(|h| h.borrow_mut().take());
+    let mut hook = hook?;
+    let out = hook(path);
+    HOOK.with(|h| *h.borrow_mut() = Some(hook));
+    out
+}
+
+/// Asks the hook before each file it takes.
+struct Bin(FakeTrash);
+
+impl TrashBackend for Bin {
+    fn trash(&self, path: &Path) -> Result<Option<PathBuf>, TrashError> {
+        if let Some(why) = ask(path) {
+            return Err(match why.kind() {
+                ErrorKind::StorageFull => TrashError::Io(why),
+                _ => TrashError::Refused {
+                    path: path.to_path_buf(),
+                    detail: why.to_string(),
+                },
+            });
+        }
+        self.0.trash(path)
+    }
+    fn find(&self, of: &Path, name: &str, fp: &Fingerprint) -> Option<PathBuf> {
+        self.0.find(of, name, fp)
+    }
+    fn available(&self, path: &Path) -> bool {
+        self.0.available(path)
+    }
+    fn holds(&self, of: &Path, at: &Path) -> bool {
+        self.0.holds(of, at)
+    }
+}
+
+/// Runs `job`, asking `hook` before each file leaves.
+fn during<T>(hook: impl FnMut(&Path) -> Option<Error> + 'static, job: impl FnOnce() -> T) -> T {
+    HOOK.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+    set_copy_fault(Some(|stage, path| {
+        let leaves = stage == CopyStage::Rename && !path.to_string_lossy().contains("_Duplicados");
+        leaves.then(|| ask(path)).flatten()
+    }));
+    let out = catch_unwind(AssertUnwindSafe(job));
+    set_copy_fault(None);
+    HOOK.with(|h| *h.borrow_mut() = None);
+    out.unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
+#[test]
+fn a_set_leaves_whole() {
+    for how in every_way() {
+        let f = fx_new();
+        sets(&f, how);
+        let before = tree(&f);
+        let plan = f.plan_with(how.trash);
+        let report = apply(&f, &plan);
+        if how.one_serial {
+            // One group for all the discs, and none has another one in it.
+            assert_eq!(tree(&f), before, "{how:?} {report:#?}");
+            continue;
+        }
+        assert_eq!(acting(&plan), 3, "{how:?}");
+        assert_eq!(left(&report), 3, "{how:?} {report:#?}");
+        for n in 1..=DISCS {
+            assert!(data(&f, how, "A", n).is_file());
+            assert!(!data(&f, how, "B", n).exists());
+        }
+        let job = report.job.unwrap();
+        undo_job_with(&f.base.join("data"), &job, &bin(&f)).unwrap();
+        assert_eq!(tree(&f), before, "{how:?}");
+    }
+}
+
+/// What a disc can turn out to be when it is about to leave.
+const TROUBLE: [&str; 6] = [
+    "damaged where it stays",
+    "cut short where it stays",
+    "gone where it stays",
+    "changed",
+    "gone",
+    "played",
+];
+
+fn trouble(f: &Fx, how: How, what: &str, n: u8) {
+    let (stays, leaves) = (data(f, how, "A", n), data(f, how, "B", n));
+    match what {
+        "damaged where it stays" => damage(&stays),
+        "cut short where it stays" => {
+            let bytes = fs::read(&stays).unwrap();
+            fs::write(&stays, &bytes[..bytes.len() / 2]).unwrap();
+        }
+        "gone where it stays" => fs::remove_file(&stays).unwrap(),
+        "changed" => grow(&leaves),
+        "gone" => fs::remove_file(&leaves).unwrap(),
+        _ => fs::write(leaves.with_extension("srm"), [7; 8192]).unwrap(),
+    }
+}
+
+#[test]
+fn a_set_stays_whole_when_one_disc_is_refused() {
+    for how in every_way() {
+        for what in TROUBLE {
+            for n in 1..=DISCS {
+                let f = fx_new();
+                sets(&f, how);
+                let plan = f.plan_with(how.trash);
+                trouble(&f, how, what, n);
+                let before = tree(&f);
+                let report = apply(&f, &plan);
+                assert_eq!(tree(&f), before, "{how:?} disc {n} {what} {report:#?}");
+                assert_eq!(left(&report), 0);
+                let said = format!("{report:?}");
+                if !how.one_serial {
+                    assert_eq!(said.matches("SetStays").count(), 2, "{said}");
+                }
+                // Nothing happened: there is no job.
+                assert_eq!(report.job, None);
+            }
+        }
+    }
+}
+
+/// The disc that stays was bad before the list was made.
+#[test]
+fn a_set_stays_whole_beside_a_bad_one() {
+    for how in every_way() {
+        for what in &TROUBLE[..2] {
+            let f = fx_new();
+            sets(&f, how);
+            trouble(&f, how, what, 2);
+            let before = tree(&f);
+            let report = apply(&f, &f.plan_with(how.trash));
+            assert_eq!(tree(&f), before, "{how:?} {what} {report:#?}");
+        }
+    }
+}
+
+#[test]
+fn a_game_stays_with_the_update_that_can_not_leave() {
+    use coverly_core::consoles::testing as ct;
+    let nsp = |tik: &str, n: u8| ct::nsp(&[(tik, &[1u8; 704]), ("a.nca", &vec![n; 5000])]).bytes();
+    let update = nsp("0100000000010800000000000000000a.tik", 5);
+    let base = nsp("0100000000010000000000000000000a.tik", 7);
+    for trash in [false, true] {
+        let f = fx_new();
+        for place in ["A", "B"] {
+            f.put(place, "Switch/O [0100000000010000][v0].nsp", &base);
+            f.put(place, "Switch/O [0100000000010800][v65536].nsp", &update);
+        }
+        let plan = f.plan_with(trash);
+        assert_eq!(acting(&plan), 2);
+        damage(&f.at("A", "Switch/O [0100000000010800][v65536].nsp"));
+        let before = tree(&f);
+        let report = apply(&f, &plan);
+        assert_eq!(tree(&f), before, "{report:#?}");
+        // And both leave when nothing is wrong.
+        let f = fx_new();
+        for place in ["A", "B"] {
+            f.put(place, "Switch/O [0100000000010000][v0].nsp", &base);
+            f.put(place, "Switch/O [0100000000010800][v65536].nsp", &update);
+        }
+        assert_eq!(left(&apply(&f, &f.plan_with(trash))), 2);
+    }
+}
+
+/// Something is found out once the first disc left: it comes back.
+#[test]
+fn a_disc_comes_back_to_the_one_that_can_not_follow() {
+    for how in ways_out() {
+        for what in ["changed", "gone where it stays", "played", "refused"] {
+            for n in 2..=DISCS {
+                let f = fx_new();
+                sets(&f, how);
+                let plan = f.plan_with(how.trash);
+                let (stays, leaves) = (data(&f, how, "A", n), data(&f, how, "B", n));
+                let before = tree(&f);
+                let last = leaves.clone();
+                let mut first = true;
+                let hook = move |path: &Path| {
+                    if what == "refused" {
+                        return (path == last).then(|| Error::other("no"));
+                    }
+                    if std::mem::take(&mut first) {
+                        match what {
+                            "changed" => grow(&last),
+                            "played" => fs::write(last.with_extension("srm"), [7; 900]).unwrap(),
+                            _ => fs::remove_file(&stays).unwrap(),
+                        }
+                    }
+                    None
+                };
+                let report = during(hook, || apply(&f, &plan));
+                let after = tree(&f);
+                let why = format!("{how:?} disc {n} {what} {report:#?}");
+                assert_eq!(left(&report), 0, "{why}");
+                for path in before.keys().filter(|p| p.starts_with(f.at("B", "PS1/FF"))) {
+                    let same = after.get(path) == before.get(path);
+                    assert!(same || (what == "changed" && *path == leaves), "{why}");
+                }
+                // Undoing the job that did nothing does nothing.
+                if let Some(job) = report.job {
+                    undo_job_with(&f.base.join("data"), &job, &bin(&f)).unwrap();
+                    assert_eq!(tree(&f), after, "{why}");
+                }
+            }
+        }
+    }
+}
+
+/// A full disk stops the job with the set whole, and it goes on later.
+#[test]
+fn a_full_disk_does_not_split_a_set() {
+    for how in ways_out() {
+        let f = fx_new();
+        sets(&f, how);
+        let plan = f.plan_with(how.trash);
+        let before = tree(&f);
+        let last = data(&f, how, "B", 3);
+        let full = move |path: &Path| (path == last).then(|| Error::from(ErrorKind::StorageFull));
+        let report = during(full, || apply(&f, &plan));
+        if !how.trash {
+            assert_eq!(report.paused, Some(ItemErrorKind::DiskFull), "{how:?}");
+            assert_eq!(report.resumable.len(), 3, "{how:?}");
+        }
+        for (path, bytes) in &before {
+            assert_eq!(
+                fs::read(path).ok().as_ref(),
+                Some(bytes),
+                "{how:?} {report:#?}"
+            );
+        }
+        if report.paused.is_some() {
+            let report = resume(&f, &report.job.unwrap());
+            assert_eq!(left(&report), 3, "{how:?} {report:#?}");
+            assert!(!data(&f, how, "B", 1).exists());
+        }
+    }
+}
+
+/// A job killed before the last disc left. The disc that turned out bad
+/// later may be of the ones that left, or of the others.
+#[test]
+fn a_job_that_goes_on_finishes_the_set_or_brings_it_back() {
+    for how in ways_out() {
+        for what in [""].into_iter().chain(TROUBLE) {
+            for n in 1..=DISCS {
+                // The journal can't tell a disc deleted by hand from one
+                // that left.
+                if what == "gone" {
+                    continue;
+                }
+                let gone_already = n < DISCS && !what.contains("stays");
+                if gone_already || (what.is_empty() && n > 1) {
+                    continue;
+                }
+                let f = fx_new();
+                sets(&f, how);
+                let plan = f.plan_with(how.trash);
+                let last = data(&f, how, "B", 3);
+                let mut before = tree(&f);
+                let kill = move |path: &Path| {
+                    assert!(path != last, "killed");
+                    None
+                };
+                let died = catch_unwind(AssertUnwindSafe(|| during(kill, || apply(&f, &plan))));
+                assert!(died.is_err());
+                set_copy_fault(None);
+                assert!(!data(&f, how, "B", 1).exists());
+                if !what.is_empty() {
+                    trouble(&f, how, what, n);
+                }
+                let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+                let report = resume(&f, &job);
+                let why = format!("{how:?} disc {n} {what} {report:#?}");
+                before.retain(|p, _| p.starts_with(f.at("B", "PS1/FF")));
+                if what.is_empty() {
+                    assert_eq!(left(&report), 3, "{why}");
+                    assert!(before.keys().all(|p| !p.exists()), "{why}");
+                    continue;
+                }
+                assert_eq!(left(&report), 0, "{why}");
+                let theirs = data(&f, how, "B", n);
+                for (path, bytes) in &before {
+                    let same = fs::read(path).ok().as_ref() == Some(bytes);
+                    let known = *path == theirs && ["changed", "gone"].contains(&what);
+                    assert!(same || known, "{why} {}", path.display());
+                }
+            }
+        }
+    }
+}
+
+/// A list read back from disk, with one of its groups left out after.
+#[test]
+fn a_set_stays_when_one_of_its_groups_is_left_out() {
+    let how = How {
+        raw: true,
+        one_serial: false,
+        trash: false,
+    };
+    let f = fx_new();
+    sets(&f, how);
+    let text = serde_json::to_string(&f.plan_with(false)).unwrap();
+    let mut plan: DedupePlan = serde_json::from_str(&text).unwrap();
+    let id = plan.groups[1].id;
+    skip_group(&mut plan, id, true);
+    let before = tree(&f);
+    let report = apply(&f, &plan);
+    assert_eq!(tree(&f), before, "{report:#?}");
+}
+
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as usize % n
+    }
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+}
+
+/// Sets in several folders under several names, some without a disc, some
+/// with a bad one, and copies the user picked: a game that had all its
+/// good discs in one folder still has them in one. `SEED`, `SECS`.
+#[test]
+fn random_sets_stay_whole() {
+    let env = |name: &str, or: u64| {
+        let set = std::env::var(name).ok().and_then(|v| v.parse().ok());
+        set.unwrap_or(or)
+    };
+    let (seed, secs) = (env("SEED", 1), env("SECS", 5));
+    let end = Instant::now() + Duration::from_secs(secs);
+    let (mut rounds, mut acted) = (0, 0);
+    for s in seed.. {
+        if Instant::now() > end {
+            break;
+        }
+        rounds += 1;
+        acted += random_set(s);
+    }
+    println!("seed {seed}: {rounds} rounds, {acted} copies left");
+    assert!(acted > 0);
+}
+
+fn random_set(seed: u64) -> usize {
+    let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    for _ in 0..5 {
+        r.below(3);
+    }
+    let mut f = fx_new();
+    f.settings.dedupe.one_game_one_rom = r.chance(20);
+    let discs = 2 + r.below(2) as u8;
+    let one_serial = r.chance(30);
+    let mut log = vec![format!("seed {seed}, one serial {one_serial}")];
+    // The good discs of each set that has them all, and every file by the
+    // folder of its set: two names of a disc in one folder are one disc.
+    let mut whole: Vec<(&str, Vec<Vec<u8>>)> = Vec::new();
+    let mut files: Vec<(&str, PathBuf)> = Vec::new();
+    for _ in 0..2 + r.below(3) {
+        let dir = ["", "FF/", "x/FF/", "bk/", "x/", "y/FF/"][r.below(6)];
+        let name = ["FF", "FF (USA)", "Final F"][r.below(3)];
+        let (raw, form, own) = (r.chance(50), r.below(9), r.chance(15));
+        let mut set = Vec::new();
+        for n in 1..=discs {
+            if r.chance(6) {
+                continue;
+            }
+            let file = match form {
+                0 => format!("{name} (Disc {n})"),
+                1 => format!("{name} CD{n}"),
+                2 => format!("{name} [Disc {n}]"),
+                3 => format!("{name} (Disc {n} of {discs})"),
+                4 => format!("{name} (USA) (Disc {n}) (v1.{n})"),
+                5 => format!("{name} - Disk {n}"),
+                6 => format!("{name}_{n}"),
+                7 => format!("{name} ({n})"),
+                _ => format!("{name} ({n} of {discs})"),
+            };
+            let sub = if own {
+                format!("{dir}{name} Disc {n}/")
+            } else {
+                dir.to_string()
+            };
+            let at = f.root().join(format!("PS1/{sub}{file}.bin"));
+            if at.exists() || at.with_extension("iso").exists() {
+                continue;
+            }
+            let k = if one_serial { 1 } else { n };
+            let mut bytes = disc(raw, &format!("SCUS_941.6{}", 2 + k), n);
+            let good = bytes.clone();
+            let bad = r.chance(8);
+            if bad {
+                let at = bytes.len() / 2;
+                bytes[at..at + 64].iter_mut().for_each(|b| *b ^= 0x55);
+            }
+            let path = if raw {
+                let sheet = cue(&format!("{file}.bin"));
+                f.put("A", &format!("PS1/{sub}{file}.cue"), &sheet);
+                f.put("A", &format!("PS1/{sub}{file}.bin"), &bytes)
+            } else {
+                f.put("A", &format!("PS1/{sub}{file}.iso"), &bytes)
+            };
+            log.push(format!("{} bad {bad}", path.display()));
+            files.push((dir, path));
+            set.push(good);
+        }
+        if set.len() == discs as usize {
+            whole.push((dir, set));
+        }
+    }
+    let is_whole = |(dir, set): &&(&str, Vec<Vec<u8>>)| {
+        set.iter().all(|good| {
+            let mut there = files.iter().filter(|(d, _)| d == dir);
+            there.any(|(_, p)| fs::read(p).is_ok_and(|b| b == *good))
+        })
+    };
+    let had = whole.iter().filter(is_whole).count();
+    let trash = r.chance(50);
+    let mut plan = f.plan_with(trash);
+    for g in plan.groups.clone() {
+        if g.action == GroupAction::Act && r.chance(25) {
+            let _ = set_keeper(&mut plan, g.id, r.below(g.members.len()), &f.cache);
+        } else if r.chance(8) {
+            skip_group(&mut plan, g.id, true);
+        }
+    }
+    let before = tree(&f);
+    let report = apply(&f, &plan);
+    let has = whole.iter().filter(is_whole).count();
+    let why = || format!("{}\n{:#?}\n{report:#?}", log.join("\n"), plan.groups);
+    assert!(had == 0 || has > 0, "{}", why());
+    if let Some(job) = &report.job {
+        undo_job_with(&f.base.join("data"), job, &bin(&f)).unwrap();
+        let mut now = tree(&f);
+        now.retain(|p, _| !p.starts_with(f.root().join("_Duplicados")));
+        assert_eq!(
+            now.keys().collect::<Vec<_>>(),
+            before.keys().collect::<Vec<_>>()
+        );
+    }
+    left(&report)
+}

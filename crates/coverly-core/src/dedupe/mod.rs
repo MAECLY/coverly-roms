@@ -395,6 +395,10 @@ pub struct DedupePlan {
     /// before this was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_systems: Option<Vec<PathBuf>>,
+    /// Copies that leave all together or not at all, as `(group id, member
+    /// id)`: the discs of a game, a game and its update.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub together: Vec<Vec<(u64, usize)>>,
     /// What the planner knew, so options and picks can change without
     /// reading the library again. Not serialised: a plan read back from
     /// disk has none.
@@ -424,6 +428,7 @@ impl Default for DedupePlan {
             trash: false,
             tools_outside: None,
             save_systems: None,
+            together: Vec::new(),
             internals: PlanInternals::default(),
         }
     }
