@@ -319,3 +319,59 @@ fn a_game_opened_before_its_turn_waits_whole() {
     set_copy_fault(None);
     assert_eq!(there(&pile), [true; 4]);
 }
+
+/// While the save goes back, a program opens the copy that just arrived and
+/// another one writes the one that was about to go: both have something of the
+/// user's, so both stay, and the undo says so.
+#[test]
+fn an_undo_keeps_both_saves_when_both_are_in_use() {
+    thread_local! {
+        static BOTH: RefCell<Option<[PathBuf; 2]>> = const { RefCell::new(None) };
+    }
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        let arrived = BOTH.with(|b| b.borrow().as_ref().is_some_and(|[a, _]| a.exists()));
+        if arrived && stage == CopyStage::Delete {
+            let [a, b] = BOTH.with(|b| b.borrow_mut().take()).unwrap();
+            HELD.with(|h| *h.borrow_mut() = Some((stage, open(&a))));
+            std::fs::write(b, b"written in B").unwrap();
+        }
+        across(stage, path)
+    }
+    let (mut f, game) = aurora("GBA");
+    set_copy_fault(Some(across));
+    assert_eq!(move_to_b(&mut f, &game).status, ItemStatus::Moved);
+    let saves = ["A", "B"].map(|d| f.root(d).join("GBA/Aurora.sav"));
+    BOTH.with(|b| *b.borrow_mut() = Some(saves.clone()));
+    set_copy_fault(Some(hook));
+    let job = list_jobs(&f.data()).unwrap()[0].job.clone();
+    let undone = undo_job(&f.data(), &job).unwrap();
+    set_copy_fault(None);
+    let (_, mut file) = HELD.with(|h| h.borrow_mut().take()).unwrap();
+    save(&mut file, b"written in A");
+    assert_eq!(std::fs::read(&saves[0]).unwrap(), b"written in A");
+    assert_eq!(std::fs::read(&saves[1]).unwrap(), b"written in B");
+    assert_eq!(undone.skipped_occupied, [saves[1].clone()]);
+}
+
+/// The program saves twice right as the original goes: in the file it had, and
+/// then in a new one. Neither is left under a hidden name.
+#[test]
+fn a_save_replaced_as_it_goes_is_not_left_hidden() {
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        if path.to_string_lossy().ends_with("Aurora.sav")
+            && STAGE.with(|s| s.borrow_mut().take_if(|s| *s == stage).is_some())
+        {
+            std::fs::write(path, b"save 0002").unwrap();
+            std::fs::write(path.with_file_name("Aurora.sav"), b"save 0003").unwrap();
+        }
+        across(stage, path)
+    }
+    let (mut f, game) = aurora("GBA");
+    STAGE.with(|s| *s.borrow_mut() = Some(CopyStage::Aside));
+    set_copy_fault(Some(hook));
+    let done = move_to_b(&mut f, &game);
+    set_copy_fault(None);
+    // Both stay where they were written, and both can be seen.
+    assert_eq!(at(&f, b"save 0003"), ["A/GBA/Aurora.sav"], "{done:#?}");
+    assert_eq!(at(&f, b"save 0002"), ["A/GBA/Aurora (1).sav"], "{done:#?}");
+}

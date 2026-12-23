@@ -329,7 +329,10 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   in two places until you resume or undo the job; the one that stays is whole.
 - If Coverly is closed by force right before it deletes an original, and another
   file takes its name, the original gets a name that can be seen beside it, and
-  undoing the job, or resuming Duplicates, says which.
+  undoing the job, or resuming Duplicates, says which. The same name is used when
+  a game saves twice in the moment its original goes.
+- Undoing a move keeps both copies of a save, and names the one left behind, when
+  one program has the returned one open and another writes the other.
 - A game you start while the undo of a large move is still taking others back
   stays whole where you play it. Its ROM went back without its save.
 - Duplicates that went to a folder you picked, outside the library, can be undone

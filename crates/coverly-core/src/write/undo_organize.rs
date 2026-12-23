@@ -1417,11 +1417,17 @@ fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Writ
         if let Some(log) = &mut ctx.log {
             log.left(from)?;
         }
-        // Both were written: both stay, and the user says.
+        // Both were written, or are open: both stay, and the user says.
         if !file_matches_fp(from, &fp) || !has_its_bytes(from, &fp)? {
             return Ok(false);
         }
-        delete_ours(ctx, from)?;
+        let back = Seen::now(from)?;
+        ctx.disks.still_there()?;
+        match remove_unwritten(from, &back, ctx.job) {
+            Ok(Removed::Yes) => {}
+            Ok(Removed::Written | Removed::InUse) => return Ok(false),
+            Err(e) => return Err(map_io(e, from)),
+        }
         gone?;
     }
     Err(keeps_changing(target))
