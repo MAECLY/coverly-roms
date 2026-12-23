@@ -738,7 +738,8 @@ fn resume_mid_part_rebases_its_journal_and_undo_follows() {
     let rows = list_jobs(&f.data()).unwrap();
     let row = rows.iter().find(|s| s.job == journal).unwrap();
     assert_eq!(row.root, moved, "the journal now names the new path");
-    assert!(pngs(&moved).len() > written_before);
+    // The drive may leave once every cover of it is written.
+    assert_eq!(pngs(&moved).len(), 2, "{written_before} before");
     let generation = st.open_my_library(&mut |_| {}).unwrap().generation;
     st.undo_last_job(generation).unwrap();
     assert!(pngs(&moved).is_empty(), "{:?}", pngs(&moved));

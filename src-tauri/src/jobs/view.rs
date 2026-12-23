@@ -579,6 +579,7 @@ mod tests {
     #[test]
     fn a_dedupe_job_reaches_the_history_as_kind_dedupe() {
         let view = JobHistoryView::from(JobSummary {
+            extra_roots: Vec::new(),
             job: "20261025T100000Z-0000-0000".into(),
             root: "/lib".into(),
             created_at: "2026-10-25T10:00:00Z".into(),
