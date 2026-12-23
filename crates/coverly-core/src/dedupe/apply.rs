@@ -35,8 +35,9 @@ use crate::write::{
     TransferRecord, WriteError, Writer,
 };
 
+use super::companions::sides;
 use super::plan::{set_keeper, skip_group};
-use super::proof::{proves, Proof};
+use super::proof::{proves, same_files, Proof};
 use super::same_file::{hard_linked, probe, same_by_metadata, share_a_file, unnamed_volume, Seen};
 use super::units::{mtime_ns, UnitKind};
 use super::{DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy};
@@ -1143,6 +1144,13 @@ impl<'a> Run<'a> {
             &keeper.sums,
             self.env.cancel,
         );
+        let proof = match proof {
+            Proof::Held => match sides(&keeper.unit.files, &m.unit.files, &m.travels) {
+                Some(pairs) => same_files(&pairs, self.env.cancel),
+                None => Proof::NotHeld,
+            },
+            other => other,
+        };
         match proof {
             Proof::Held => None,
             Proof::Stopped => Some(Step::Cancelled),

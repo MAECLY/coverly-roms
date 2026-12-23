@@ -289,6 +289,26 @@ pub(crate) fn proves(
     }
 }
 
+/// Whether the two files of each pair are the same, byte by byte. A key is
+/// never opened: being there is all that is known of it.
+pub(crate) fn same_files(pairs: &[(PathBuf, PathBuf)], cancel: &AtomicBool) -> Proof {
+    let look = Look {
+        rule: HeaderRule::Plain,
+        listing: ArchiveEntryListing::new(Limits::default()),
+        cancel,
+    };
+    let is_key = |p: &Path| {
+        let name = p.file_name().map(|n| n.to_string_lossy());
+        ext_of(p) == "key" || name.is_some_and(|n| crate::consoles::is_key_material(&n))
+    };
+    let same = |(a, b): &(PathBuf, PathBuf)| is_key(b) || look.same_bytes(a, b).unwrap_or(false);
+    let held = pairs.iter().all(same);
+    if cancel.load(Ordering::Relaxed) {
+        return Proof::Stopped;
+    }
+    Proof::when(held)
+}
+
 fn db() -> &'static SystemDb {
     static DB: OnceLock<SystemDb> = OnceLock::new();
     DB.get_or_init(SystemDb::builtin)

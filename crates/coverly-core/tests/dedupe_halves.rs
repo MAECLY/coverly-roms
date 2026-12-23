@@ -375,3 +375,53 @@ fn a_game_does_not_leave_its_update_behind() {
     let plan = f.plan_with(&["A", "B"], false);
     assert_eq!(whys(&plan), [&why(ReportWhy::HasChildren)]);
 }
+
+/// What a game needs beside it: the copy that stays has it too, or the
+/// other one does not leave.
+#[test]
+fn a_game_stays_with_the_files_it_needs_beside_it() {
+    let wii = {
+        let mut b = ct::gc_header("RSBE01", true);
+        b.resize(0x8000, 0);
+        ct::wbfs(&b).head_bytes()
+    };
+    let mds = [&b"MEDIA DESCRIPTOR\x01\x05"[..], &[3; 500]].concat();
+    let rom: Vec<u8> = (0..131_072u32).map(|n| (n * 7 % 251) as u8).collect();
+    for (system, main, bytes, sides) in [
+        ("Wii/B [RSBE01]", "RSBE01.wbfs", &wii, vec!["RSBE01.wbf1"]),
+        ("Saturn", "P.mds", &mds, vec!["P.mdf"]),
+        ("PS1", "M.bin", &disc("SCES_003.11", 4), vec!["M.sbi"]),
+        ("PS3", "G.iso", &vec![3; 80_000], vec!["G.dkey"]),
+        ("SNES", "Z.sfc", &rom, vec!["Z.msu", "Z-1.pcm"]),
+    ] {
+        let f = fx_new();
+        f.put("A", &format!("{system}/{main}"), bytes);
+        f.put("B", &format!("{system}/{main}"), bytes);
+        let at = |side: &str| format!("{system}/{side}");
+        for side in &sides {
+            f.put("B", &at(side), &[8; 900]);
+        }
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&why(ReportWhy::NotComparable)], "{main}");
+
+        // Both have it: it leaves with its game, if it is the same.
+        for side in &sides {
+            f.put("A", &at(side), &[8; 900]);
+        }
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&GroupAction::Act], "{main}");
+        let last = sides.last().unwrap();
+        // A key is never read.
+        if !last.ends_with("key") {
+            f.put("A", &at(last), &[9; 900]);
+            f.apply_all(&plan);
+            assert!(f.at("B", &format!("{system}/{main}")).exists(), "{main}");
+            f.put("A", &at(last), &[8; 900]);
+        }
+        f.apply_all(&plan);
+        assert!(!f.at("B", &format!("{system}/{main}")).exists(), "{main}");
+        for side in &sides {
+            assert!(!f.at("B", &at(side)).exists(), "{side}");
+        }
+    }
+}

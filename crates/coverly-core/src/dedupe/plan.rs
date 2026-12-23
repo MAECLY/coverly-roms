@@ -33,8 +33,8 @@ use crate::write::{name_key, on_removable_volume, same_entry, same_volume};
 
 use super::bystanders::{bystanders, is_linked, links_in};
 use super::companions::{
-    art_slots, companions_with, leave_what_is_used, CompanionCtx, DirListings, MemberCompanions,
-    TravelKind,
+    art_slots, companions_with, leave_what_is_used, sides, CompanionCtx, DirListings,
+    MemberCompanions, TravelKind,
 };
 use super::group::{build_groups, GroupOpts, RawGroup};
 use super::keeper::{
@@ -1347,7 +1347,10 @@ impl Base {
         if action == GroupAction::Act {
             let stays = self.units[keeper_unit].to_ref();
             let all = raw.members.iter().enumerate().all(|(m, (u, _))| {
-                m == keeper || comparable(&stays, &self.units[*u].to_ref(), relations[m].1)
+                let leaves = &self.units[*u];
+                m == keeper
+                    || (comparable(&stays, &leaves.to_ref(), relations[m].1)
+                        && sides(&stays.files, &leaves.files, &companions[m].0).is_some())
             });
             if !all {
                 action = GroupAction::ReportOnly {
