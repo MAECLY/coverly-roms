@@ -12,7 +12,7 @@ use coverly_core::dedupe::*;
 use coverly_core::identify::sniff::fixtures as sniff;
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
 use coverly_core::write::{set_copy_fault, undo_job_with, CopyStage, Fingerprint};
-use dedupe_fx::{fx_new, Fx};
+use dedupe_fx::{fx_new, is_sidecar, Fx};
 
 /// Where the save of `Aria (copy).gba` may be, by the root.
 const PLACES: [&str; 5] = [
@@ -234,7 +234,10 @@ fn a_game_that_left_comes_back_to_a_save_written_since() {
         let first = text.find("Aria (copy).sav").unwrap();
         let line = text[..first].rfind('\n').unwrap() + 1;
         fs::write(&journal, &text[..line]).unwrap();
-        fs::rename(&report.outcomes[0].files[1], &save).unwrap();
+        // FAT has a file of macOS beside each one.
+        let mut files = report.outcomes[0].files.iter();
+        let aside = files.find(|p| p.to_string_lossy().ends_with(".sav") && !is_sidecar(p));
+        fs::rename(aside.unwrap(), &save).unwrap();
         assert!(!game.exists());
 
         write_at_its_time(&save, &[8; 600]);

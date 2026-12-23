@@ -18,7 +18,7 @@ use coverly_core::disc::testing as dt;
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
 use coverly_core::write::{list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint};
-use dedupe_fx::{fx_new, Fx};
+use dedupe_fx::{fx_new, is_sidecar, Fx};
 
 fn disc(raw: bool, serial: &str, fill: u8) -> Vec<u8> {
     let cnf = format!("BOOT = cdrom:\\{serial};1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFFF0\r\n");
@@ -96,7 +96,7 @@ fn tree(f: &Fx) -> BTreeMap<PathBuf, Vec<u8>> {
             let p = e.path();
             if p.is_dir() {
                 todo.push(p);
-            } else {
+            } else if !is_sidecar(&p) {
                 out.insert(p.clone(), fs::read(&p).unwrap());
             }
         }
@@ -502,6 +502,7 @@ fn an_undo_leaves_a_set_whole_where_a_disc_is_open() {
             assert_eq!(aside(&f), there, "{how:?} disc {n} {undone:#?}");
             assert!((1..=DISCS).all(|n| !data(&f, how, "B", n).exists()));
             let mut named = undone.skipped_modified;
+            named.retain(|p| !is_sidecar(p));
             named.sort();
             assert_eq!(named, there, "{how:?} disc {n}");
         }

@@ -7,7 +7,7 @@
 mod common;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use coverly_core::archive::Limits;
@@ -34,6 +34,11 @@ pub struct Fx {
     pub listing: ArchiveEntryListing,
     pub discs: ReaderDiscProbe,
     pub follow: bool,
+}
+/// A file that macOS writes beside each one on FAT.
+pub fn is_sidecar(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("._"))
 }
 pub fn fx_new() -> Fx {
     let tmp = TempDir::new().unwrap();
