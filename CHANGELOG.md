@@ -319,8 +319,13 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   number, is known by the games on it: with the quarantine on the computer, a
   small library with games deleted or changed since may be refused too, and
   then nothing changes.
-- Duplicates never leaves a game in two halves: discs of one game in different
-  places, or an update away from its game, are only reported.
+- Duplicates no longer splits a game in two: discs of one game in different
+  places, or an update away from its game, are only reported. The discs of a
+  game leave together or not at all, also when their names are not known as
+  discs but differ in one short part (`FF7 pt1` and `FF7 pt2`), so a sequel in
+  the same folder may stay with a game that is refused. If the disk is pulled
+  or Coverly is closed by force between two discs, the copy that was leaving is
+  in two places until you resume or undo the job; the one that stays is whole.
 - A save named `Game.gba.sav` goes with its game.
 - «Free up space» suggests nothing when the newest update found belongs to
   another game.
@@ -340,8 +345,10 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   «this system is not there». An empty list, a server error or a page that is
   not the list, also in the middle of a fill, now counts as the server being
   down: it is never kept, the last good list is used instead, and lists
-  emptied by an earlier version are asked for again. The fill, the gallery, the title
-  search and `coverly fill` say that the source is not responding, and
+  emptied by an earlier version are asked for again. A game for which an
+  earlier version found nothing during the outage may take up to two days to
+  be looked for again; `coverly fill --refresh` does it at once. The fill, the gallery, the
+  title search and `coverly fill` say that the source is not responding, and
   repeating the fill later finds the art.
 - A libretro catalogue already downloaded is kept when its server answers once
   that it does not exist.
