@@ -154,6 +154,12 @@ pub enum ReportWhy {
     /// that stays: two containers of one title id, a disc with its music
     /// and an image without it (storage spec, third check).
     NotComparable,
+    /// An update or a DLC in the folder of a game, and the one that stays
+    /// in the folder of another: each game keeps its own.
+    OtherGame,
+    /// A disc of a set whose other discs stay, or go to another place: a
+    /// game never ends up with a disc here and a disc there.
+    SplitsSet,
 }
 
 /// What happens to a group's extras.

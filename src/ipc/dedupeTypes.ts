@@ -166,6 +166,8 @@ export const REPORT_WHY_KINDS = [
   'has-children',
   'same-file',
   'not-comparable',
+  'other-game',
+  'splits-set',
 ] as const;
 
 export type ReportWhyView =
@@ -189,7 +191,11 @@ export type ReportWhyView =
   /** One file seen in two places (a share mounted twice, a linked folder). */
   | { kind: 'same-file' }
   /** Nothing says byte by byte that the copy that stays has it all. */
-  | { kind: 'not-comparable' };
+  | { kind: 'not-comparable' }
+  /** An update or DLC whose copy that stays is in another game's folder. */
+  | { kind: 'other-game' }
+  /** A disc whose other discs stay or go to another place. */
+  | { kind: 'splits-set' };
 
 export type SaveKeyView = 'stem' | 'serial' | 'set';
 

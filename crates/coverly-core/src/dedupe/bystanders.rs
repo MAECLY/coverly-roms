@@ -25,13 +25,18 @@ pub(super) fn links_in(scan: &LibraryScan) -> Vec<(PathBuf, PathBuf)> {
         .collect()
 }
 
-/// One of `unit`'s files is what a link leads to.
+/// One of `unit`'s files, or one inside its folder, is what a link leads
+/// to.
 pub(super) fn is_linked(unit: &Unit, targets: &HashSet<PathBuf>) -> bool {
+    let is_target = |real: PathBuf| match unit.kind {
+        UnitKind::Folder => targets.iter().any(|t| t.starts_with(&real)),
+        _ => targets.contains(&real),
+    };
     !targets.is_empty()
         && unit
             .files
             .iter()
-            .any(|f| fs::canonicalize(f).is_ok_and(|real| targets.contains(&real)))
+            .any(|f| fs::canonicalize(f).is_ok_and(is_target))
 }
 
 /// The games of `scan`, and the links to one (`links`), that are in none of

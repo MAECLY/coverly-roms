@@ -201,6 +201,9 @@ pub(crate) fn comparable(keeper: &UnitRef, extra: &UnitRef, relation: Relation) 
         (_, UnitKind::Folder) => return by_extension(&ext_of(&keeper.primary)).is_some(),
         _ => {}
     }
+    if loses_its_sheet(&keeper.files, &extra.files) {
+        return false;
+    }
     if pairs(keeper, extra).is_some() {
         return true;
     }
@@ -215,6 +218,32 @@ pub(crate) fn comparable(keeper: &UnitRef, extra: &UnitRef, relation: Relation) 
         }
         _ => one_data_track(extra).is_some() && first_track(keeper).is_some(),
     }
+}
+
+/// The disc `extra` has a sheet that finds all its tracks, and `keeper` is
+/// the same bytes with none that does: many emulators open the sheet only.
+pub(super) fn loses_its_sheet(keeper: &[PathBuf], extra: &[PathBuf]) -> bool {
+    let raw = keeper
+        .iter()
+        .any(|f| matches!(ext_of(f).as_str(), "bin" | "img" | "raw"));
+    raw && !has_a_sheet(keeper) && has_a_sheet(extra)
+}
+
+fn has_a_sheet(files: &[PathBuf]) -> bool {
+    files.iter().filter(|f| is_sheet(f)).any(|sheet| {
+        if ext_of(sheet) == "ccd" {
+            return true;
+        }
+        read_sheet(sheet).is_some_and(|s| {
+            s.files.iter().all(|name| {
+                let name = name_key(name.rsplit(['/', '\\']).next().unwrap_or(name));
+                files.iter().any(|f| {
+                    f.file_name()
+                        .is_some_and(|n| name_key(&n.to_string_lossy()) == name)
+                })
+            })
+        })
+    })
 }
 
 /// What an archive may hold beside its ROM.
@@ -285,6 +314,9 @@ impl Look<'_> {
     }
 
     fn holds(&self, keeper: &UnitRef, extra: &UnitRef) -> io::Result<bool> {
+        if loses_its_sheet(&keeper.files, &extra.files) {
+            return Ok(false);
+        }
         if wua_of_folder(keeper, extra) {
             return crate::consoles::zarchive::is_whole(&keeper.primary);
         }

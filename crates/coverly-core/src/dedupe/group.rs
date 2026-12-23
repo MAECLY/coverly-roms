@@ -758,7 +758,9 @@ fn rank(why: &ReportWhy) -> u8 {
         ReportWhy::FolderGame
         | ReportWhy::HasChildren
         | ReportWhy::SameFile
-        | ReportWhy::NotComparable => 1,
+        | ReportWhy::NotComparable
+        | ReportWhy::OtherGame
+        | ReportWhy::SplitsSet => 1,
         ReportWhy::BigGroup { .. } => 0,
     }
 }

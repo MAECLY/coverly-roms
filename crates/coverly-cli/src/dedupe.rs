@@ -840,6 +840,12 @@ fn report_text(why: &ReportWhy) -> String {
         ReportWhy::NotComparable => {
             "report only: the copy that stays can't be checked against it".into()
         }
+        ReportWhy::OtherGame => {
+            "report only: an update or DLC of another game's folder, each game keeps its own".into()
+        }
+        ReportWhy::SplitsSet => {
+            "report only: the other discs of the game stay, it would be split in two places".into()
+        }
         ReportWhy::HasChildren => {
             "report only: has updates or DLC in its folder, never removed".into()
         }

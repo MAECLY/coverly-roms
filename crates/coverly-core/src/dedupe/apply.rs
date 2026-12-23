@@ -726,6 +726,35 @@ fn still_here(m: &Member) -> bool {
     files.any(|f| fs::symlink_metadata(f).is_ok())
 }
 
+/// A copy an earlier run began with does not go on. When some of its files
+/// went already it is not a copy left alone: it is in two halves.
+fn left_halfway(m: &Member, why: DedupeSkip) -> Step {
+    let gone = m
+        .unit
+        .files
+        .iter()
+        .filter(|f| fs::symlink_metadata(f).is_err())
+        .count();
+    if gone == 0 {
+        return skipped(why);
+    }
+    Step::Done(
+        DedupeItemStatus::Failed {
+            kind: ItemErrorKind::Io,
+            detail: format!(
+                "{gone} of the files of {} were set aside before the job stopped, and it can't \
+                 go on ({}); undo brings them back",
+                m.unit.primary.display(),
+                match why {
+                    DedupeSkip::KeeperChanged => "the copy that stays changed",
+                    _ => "this copy changed",
+                }
+            ),
+        },
+        Vec::new(),
+    )
+}
+
 /// A file of the set that is still at its place is not the one the plan
 /// saw: the ones that went first do not make it part of them.
 fn changed_here(m: &Member) -> bool {
@@ -1031,9 +1060,9 @@ impl<'a> Run<'a> {
             }
             let started = self.started(w, m);
             let step = if started && !ok && still_here(m) {
-                skipped(DedupeSkip::KeeperChanged)
+                left_halfway(m, DedupeSkip::KeeperChanged)
             } else if started && changed_here(m) {
-                skipped(DedupeSkip::ChangedSincePlan)
+                left_halfway(m, DedupeSkip::ChangedSincePlan)
             } else if folder && started {
                 self.quarantine_folder(w, &g.system, m)
             } else if started {
