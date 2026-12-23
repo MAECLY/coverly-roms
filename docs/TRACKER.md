@@ -1083,3 +1083,21 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - Los discos reales no tienen juegos de Switch, PS3, PS4, PS5 ni Xbox: esos lectores se prueban con archivos sintéticos.
 - **No hecho y por qué:** catálogo de la Microsoft Store (sus condiciones lo prohíben), Steam `library_hero` (permiso de Valve), TheGamesDB (sin condiciones), imágenes de RetroAchievements (tanda D), imágenes de IGDB (no se guardan), RAWG, xdb (ni licencia ni crédito enlazable) y las carátulas de x360db.
 - **Preguntas para Miguel:** spec §12 y §12.1, hechas con la opción segura.
+
+### 2026-12-22 — Corrección: una caída de libretro ocultaba las carátulas dos días
+
+- **Rama:** `fix/libretro-outage`, PR #85.
+- **Síntoma:** relleno por defecto con 162 juegos sin nada, todos con «… is not available on libretro». `thumbnails.libretro.com` respondía 200 con el índice vacío y 404 en cada carpeta. La v0.5.2 tiene el mismo fallo.
+- **Causa:** `listing()` guardaba `[]` ante un 404 o un índice sin nombres, encima de la lista buena, durante `INDEX_TTL_SECS`.
+- **Hecho:**
+  - Una raíz vacía, con 404 o con 5xx es una caída (`SourceError::NotResponding`): no se guarda y se usa la última lista buena, aunque esté caducada.
+  - Que falta una carpeta `Named_*` solo se recuerda tras un 404, si nunca tuvo nombres aquí y si la raíz, leída otra vez después de ese 404, lista el sistema (`libretro-missing-1`). Así una caída a mitad de un relleno no se recuerda.
+  - Una carpeta que tenía nombres los conserva aunque la raíz siga bien. Un 5xx en la carpeta y en la raíz es una caída aunque la raíz guardada sea reciente. Si solo falla la raíz, las carpetas se siguen pidiendo.
+  - Una página que no nombra ningún sistema conocido (un proxy, un inicio de sesión) no es la raíz: ni se guarda ni sustituye a la buena.
+  - Las listas vacías que guardó una versión anterior cuentan como no guardadas.
+  - Popularidad: un recuento hecho con listas que no se pudieron leer no se guarda.
+  - Aviso una vez por relleno, en el asistente, el panel de trabajos, la galería, la búsqueda por título (es/en) y la CLI. Repetir el relleno vuelve a preguntar.
+- **Otras fuentes:** los DAT y `metadat/` de libretro-database perdían un catálogo bueno por un 404: corregido. GameTDB y titledb ya rechazaban una lista vacía y conservaban la anterior: sin cambios.
+- **GitHub como lista de reserva, descartado:** `raw` no lista carpetas y `api.github.com` no está en la lista de direcciones permitidas. Medido: un árbol por sistema, 9–12 MB, sin truncar (DS, MAME, PlayStation), con 60 peticiones por hora.
+- **Comprobado con el servidor caído (18:20–18:45, UTC-5):** `coverly fill` dice que la fuente no responde y no deja nada de libretro en la caché.
+- **Sin verificar:** la vuelta del servidor real, solo con el servidor de pruebas. Si vuelve a medias (una raíz con parte de los sistemas), los que falten se dan por inexistentes hasta que caduque la lista.

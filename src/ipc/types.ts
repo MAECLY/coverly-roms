@@ -1384,10 +1384,10 @@ export interface IntegrationNotice {
   problem: IntegrationProblem;
 }
 
-/** A source that refused a run, and why (Rust `SourceTrouble`). */
+/** A source that refused a run or was down, and why (Rust `SourceTrouble`). */
 export interface SourceTrouble {
   source: SourceId;
-  kind: 'missing-key' | 'auth' | 'exhausted';
+  kind: 'missing-key' | 'auth' | 'exhausted' | 'not-responding';
 }
 
 export interface SlotFile {

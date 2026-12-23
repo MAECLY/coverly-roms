@@ -624,6 +624,7 @@
     "bad-request": "This cannot be done: {detail}",
     "nothing-to-undo": "There is nothing to undo.",
     "network": "The art source could not be reached: {detail}",
+    "source-down": "{detail} is not responding right now, so it is not known whether it has images for this game. Try again later.",
     "bad-image": "This file is not a usable image: {detail}",
     "write-denied": "Coverly ROMs cannot write to the library (read-only or no permission): {detail}",
     "disk-full": "The library disk is full.",
@@ -1444,6 +1445,7 @@
     "run": "Run ({n})",
     "discard": "Discard the plan",
     "failed": "The dry run failed: {detail}",
+    "sourceDown": "{source} is not responding right now, so art it does have may be missing here. Nothing is wrong with your games: repeat the fill later.",
     "pausedHint": "The dry run paused. Resume it when the connection is back."
   },
   "jobs": {

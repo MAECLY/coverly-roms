@@ -193,6 +193,11 @@ pub enum SourceError {
         source: String,
         system: String,
     },
+    /// The source answers, but as if it held nothing: it is down for now.
+    /// Says nothing about the system or the game, and is never kept.
+    NotResponding {
+        source: String,
+    },
     Net(NetError),
     Cache(CacheError),
     NotFound(String),
@@ -231,6 +236,9 @@ impl std::fmt::Display for SourceError {
         match self {
             SourceError::SystemUnavailable { source, system } => {
                 write!(f, "{system} is not available on {source}")
+            }
+            SourceError::NotResponding { source } => {
+                write!(f, "{source} is not responding right now; try again later")
             }
             SourceError::Net(e) => e.fmt(f),
             SourceError::Cache(e) => e.fmt(f),
@@ -303,9 +311,11 @@ pub enum TroubleKind {
     Auth,
     /// The daily quota is used up.
     Exhausted,
+    /// The source is down for now; a later run asks it again.
+    NotResponding,
 }
 
-/// A source that refused a run, and why.
+/// A source that refused a run or was down, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceTrouble {
     pub source: String,
@@ -313,13 +323,16 @@ pub struct SourceTrouble {
 }
 
 impl SourceError {
-    /// The trouble a source-wide error means; `None` for every other error
-    /// (exactly the errors [`SourceError::is_source_wide`] accepts have one).
+    /// The trouble an error about the source itself means; `None` for every
+    /// other error. All those [`SourceError::is_source_wide`] accepts have
+    /// one, and so has an outage, which does not stop the source: it still
+    /// answers for the systems whose lists are already here.
     pub fn trouble(&self) -> Option<TroubleKind> {
         match self {
             SourceError::MissingKey { .. } => Some(TroubleKind::MissingKey),
             SourceError::Auth { .. } => Some(TroubleKind::Auth),
             SourceError::Exhausted { .. } => Some(TroubleKind::Exhausted),
+            SourceError::NotResponding { .. } => Some(TroubleKind::NotResponding),
             _ => None,
         }
     }

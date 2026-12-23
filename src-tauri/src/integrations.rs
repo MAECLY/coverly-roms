@@ -373,7 +373,8 @@ impl AppState {
                 continue;
             };
             match t.kind {
-                TroubleKind::MissingKey => {}
+                // An outage says nothing about the key or the account.
+                TroubleKind::MissingKey | TroubleKind::NotResponding => {}
                 TroubleKind::Auth => {
                     book.health.insert(
                         e.id.clone(),

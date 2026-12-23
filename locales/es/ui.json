@@ -624,6 +624,7 @@
     "bad-request": "No se puede hacer: {detail}",
     "nothing-to-undo": "No hay nada que deshacer.",
     "network": "No se ha podido contactar con la fuente de arte: {detail}",
+    "source-down": "{detail} no responde ahora, así que no se sabe si tiene imágenes de este juego. Inténtalo más tarde.",
     "bad-image": "Este archivo no es una imagen válida: {detail}",
     "write-denied": "Coverly ROMs no puede escribir en la biblioteca (solo lectura o sin permiso): {detail}",
     "disk-full": "El disco de la biblioteca está lleno.",
@@ -1444,6 +1445,7 @@
     "run": "Ejecutar ({n})",
     "discard": "Descartar el plan",
     "failed": "La simulación ha fallado: {detail}",
+    "sourceDown": "{source} no responde ahora, así que aquí puede faltar arte que sí tiene. No pasa nada con tus juegos: repite el relleno más tarde.",
     "pausedHint": "La simulación se ha pausado. Reanúdala cuando vuelva la conexión."
   },
   "jobs": {
