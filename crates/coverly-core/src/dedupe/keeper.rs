@@ -614,6 +614,34 @@ pub fn choose_at(
     )
 }
 
+/// Whether only the dates, or the location, chose `keeper` over `other` (both `Member::id`): no
+/// enabled rule tells the two apart, nor prefers another copy to `other`. The
+/// reason of [`choose`] only speaks of the keeper and its runner-up.
+pub(super) fn only_dates_chose(
+    cands: &[Candidate],
+    rules: &[RuleToggle],
+    regions: &[Region],
+    order: &ContainerOrder,
+    keeper: usize,
+    other: usize,
+) -> bool {
+    let ctx = Ctx {
+        rules,
+        regions,
+        order,
+        // Which location is the main one is no rule either.
+        place: &|_| 0,
+    };
+    let Some(it) = cands.iter().find(|c| c.member == other) else {
+        return false;
+    };
+    let mut others = cands.iter().filter(|c| c.member != other);
+    others.all(|c| {
+        let (ord, reason) = compare(c, it, &ctx);
+        reason == KeepReason::Tie || (c.member != keeper && ord == Ordering::Less)
+    })
+}
+
 /// A fingerprint of every member's real saves (their contents, whatever
 /// their names or member ids, which a new copy joining may renumber),
 /// stored with a pick (spec §9.3).
