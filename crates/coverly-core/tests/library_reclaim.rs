@@ -398,3 +398,25 @@ fn a_resume_looks_again_at_what_stays() {
     let r = resume_organize(r.job.as_ref().unwrap(), &env(&trash)).unwrap();
     assert!(old.exists(), "no update is left: {r:?}");
 }
+
+/// The newest file is the update of another game under this one's name.
+#[test]
+fn a_newest_update_of_another_title_suggests_nothing() {
+    let update = |title: &str| {
+        let ticket = format!("{title}000000000000000a.tik");
+        nsp(&[(&ticket, &[1; 704]), ("b.nca", &[5; 3000])]).bytes()
+    };
+    for (other, n) in [("0100000000990800", 0), ("0100000000010800", 1)] {
+        let mut f = fx(&["A"]);
+        f.put("A", "Switch/Game/Game.nsp", b"base");
+        let dir = "Switch/Game/Updates";
+        f.put(
+            "A",
+            &format!("{dir}/Game [v65536].nsp"),
+            &update("0100000000010800"),
+        );
+        f.put("A", &format!("{dir}/Game [v131072].nsp"), &update(other));
+        f.rescan("A", 1);
+        assert_eq!(found(&f).len(), n, "{other}");
+    }
+}

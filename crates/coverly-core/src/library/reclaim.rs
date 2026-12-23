@@ -15,6 +15,7 @@ use super::snapshot::{files_below, rel, GameKind};
 use super::storage::location_writable;
 use super::{LibraryDb, LibraryDbError};
 use crate::catalog::latest::{newest, version_in_name};
+use crate::consoles;
 use crate::consoles::is_key_material;
 use crate::dedupe::keeper::{version_order, KeepReason};
 use crate::dedupe::Relation;
@@ -170,9 +171,10 @@ pub fn suggest(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem
         out.retain(|i| {
             i.root_id != root.id
                 || i.kind == ReclaimKind::Demo
-                || *whole
+                || (*whole
                     .entry((root.id.clone(), i.kept.clone()))
                     .or_insert_with(|| proven(&join(path, &i.kept)))
+                    && one_title(path, i))
         });
     }
     Ok(out)
@@ -198,7 +200,26 @@ fn candidates(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem>
 /// cut short has the name and the version of a good one. A format whose
 /// header does not say so proves nothing.
 fn proven(path: &std::path::Path) -> bool {
-    matches!(crate::consoles::whole::is_whole(path), Ok(Some(true)))
+    matches!(consoles::whole::is_whole(path), Ok(Some(true)))
+}
+
+/// The headers of the old update and of the one that stays do not name two
+/// games: a file can have the name of another one's update.
+fn one_title(root: &std::path::Path, item: &ReclaimItem) -> bool {
+    let of = |rel: &str| {
+        let path = join(root, rel);
+        let file = consoles::open_rom(&path).ok()?;
+        let len = file.metadata().ok()?.len();
+        let mut at = crate::identify::sniff::FileAt(file);
+        let ext = path.extension()?.to_string_lossy().to_lowercase();
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        let mut src = consoles::Budgeted::new(&mut at, len);
+        consoles::identify(&mut src, &ext, &name)?.title_id
+    };
+    match (of(&item.kept), item.files.first().and_then(|f| of(f))) {
+        (Some(kept), Some(old)) => kept.eq_ignore_ascii_case(&old),
+        _ => true,
+    }
 }
 
 /// The licences among `rels` and in the folders of them, by name only.
@@ -360,7 +381,8 @@ pub fn reclaim_plans(
         plan.set_aside_trash = trash;
         for item in items {
             if !still_there(db, &root.id, &path, &item.kept)?
-                || !(item.kind == ReclaimKind::Demo || proven(&join(&path, &item.kept)))
+                || !(item.kind == ReclaimKind::Demo
+                    || (proven(&join(&path, &item.kept)) && one_title(&path, item)))
             {
                 continue;
             }
