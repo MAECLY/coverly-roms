@@ -253,7 +253,11 @@ impl World {
             _ if !rows.is_empty() => {
                 let (id, at, _) = rows[self.r.n(rows.len())].clone();
                 let to = DISKS[self.r.n(3)];
-                let Ok(plan) = self.f.plan(&[&id], to) else {
+                let plan = match self.r.n(2) {
+                    0 => self.f.plan(&[&id], to),
+                    _ => self.f.plan_unaware(&id, to),
+                };
+                let Ok(plan) = plan else {
                     return;
                 };
                 let Some(leg) = plan.legs.into_iter().next() else {

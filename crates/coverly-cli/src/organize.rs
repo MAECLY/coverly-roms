@@ -2318,6 +2318,9 @@ fn skip_text(r: SkipReason) -> &'static str {
         SkipReason::Cancelled => "cancelled",
         SkipReason::ToolGone => "the archive tool the plan used is gone",
         SkipReason::TargetTaken => "something is already there: it stays where it was",
+        SkipReason::MovedOn => {
+            "the game was moved on since: what was left of it stays where it was"
+        }
         SkipReason::TrashUnavailable => "no Trash on its volume: it stays where it was",
     }
 }

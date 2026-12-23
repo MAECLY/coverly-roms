@@ -656,6 +656,9 @@ fn refusal_text(why: &MoveRefusal) -> String {
         MoveRefusal::Offline { label } => format!("{} is not connected", one_line(label)),
         MoveRefusal::ReadOnly { label } => format!("{} takes no changes", one_line(label)),
         MoveRefusal::SameLocation => "it is already there".into(),
+        MoveRefusal::Halfway => {
+            "an earlier move of it stopped halfway; resume or undo that one first".into()
+        }
         MoveRefusal::Symlink => "there is a symbolic link in it".into(),
         MoveRefusal::TooBigFat32 { file } => {
             format!("{} is too big for a FAT32 disk", one_line(file))
@@ -905,6 +908,7 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
         &layout,
         &SystemDb::builtin(),
         &cli.settings.organize.companion_exts,
+        &data,
         &MoveRequest { games, to },
     )
     .map_err(|e| match e {

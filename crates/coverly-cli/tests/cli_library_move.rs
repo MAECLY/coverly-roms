@@ -154,6 +154,7 @@ fn crashed_move(t: &Two, id: &str, to: &str) {
         &layout,
         &SystemDb::builtin(),
         &[],
+        &t.data(),
         &MoveRequest {
             games: vec![id.to_string()],
             to: to.to_string(),

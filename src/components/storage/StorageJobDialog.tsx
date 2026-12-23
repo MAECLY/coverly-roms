@@ -235,7 +235,10 @@ export function StorageJobDialog(): JSX.Element | null {
                                 o.status === 'skipped' &&
                                   o.reason === 'cancelled'
                                   ? 'storage.move.notStarted'
-                                  : 'storage.move.skipped',
+                                  : o.status === 'skipped' &&
+                                      o.reason === 'moved-on'
+                                    ? 'storage.move.movedOn'
+                                    : 'storage.move.skipped',
                               )}
                         </span>
                       </li>

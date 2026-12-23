@@ -103,6 +103,9 @@ pub enum SkipReason {
     /// Its place is taken and the plan refuses another name
     /// ([`OnTaken::Refuse`]).
     TargetTaken,
+    /// The game went on from where this job had put it, before the job
+    /// ended: the rest of it stays where it is.
+    MovedOn,
 }
 
 /// One item of the plan and what happened to it.
@@ -396,6 +399,16 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
     let mut in_place: u64 = 0;
     let crosses = crosses_volumes(&plan);
     for item in &applicable {
+        if moved_on(&plan, item, &records) {
+            let reason = SkipReason::MovedOn;
+            record_outcome(
+                &mut report,
+                item.id,
+                ItemStatus::Skipped { reason },
+                Vec::new(),
+            );
+            continue;
+        }
         if item.is_set_aside() {
             match set_aside_done(&plan, item, &records, &steps) {
                 Some((status, targets)) => record_outcome(&mut report, item.id, status, targets),
@@ -1111,6 +1124,71 @@ fn record_of<'r>(
                 fs::symlink_metadata(from).is_err()
             }
     })
+}
+
+/// What the job moved of the main file of `item`, or of its folder, and is no
+/// longer at its source.
+fn went<'r>(
+    plan: &OrganizePlan,
+    item: &OrganizeItem,
+    records: &'r [TransferRecord],
+) -> Vec<&'r TransferRecord> {
+    let Some(main) = item.sources.first().map(|s| plan.source_root.join(s)) else {
+        return Vec::new();
+    };
+    let of_it = |r: &&TransferRecord| {
+        r.item == Some(item.id)
+            && r.finished
+            && r.extracted.is_none()
+            && match item.kind {
+                ItemKind::Folder => r.from.starts_with(&main),
+                _ => r.from == main,
+            }
+            && fs::symlink_metadata(&r.from).is_err()
+    };
+    records.iter().filter(of_it).collect()
+}
+
+/// Something of `item` is still where it was.
+fn is_left(plan: &OrganizePlan, item: &OrganizeItem) -> bool {
+    let files = item
+        .sources
+        .iter()
+        .chain(item.companions.iter().map(|c| &c.source));
+    files
+        .map(|rel| plan.source_root.join(rel))
+        .any(|from| fs::symlink_metadata(from).is_ok())
+}
+
+/// A move of `item` that stopped halfway, and whose game (its main file, or
+/// all that went of a folder) is not where the job put it: the user moved it
+/// on. What is left would only be sent to a place without its game.
+fn moved_on(plan: &OrganizePlan, item: &OrganizeItem, records: &[TransferRecord]) -> bool {
+    if plan.mode != TransferMode::Move || item.is_set_aside() || !is_left(plan, item) {
+        return false;
+    }
+    let went = went(plan, item, records);
+    !went.is_empty() && (went.iter()).all(|r| fs::symlink_metadata(&r.target).is_err())
+}
+
+/// The items of the stopped move `job` that are split: a file of each left
+/// its old place, and another one did not.
+pub(crate) fn halfway_items(data_dir: &Path, job: &str) -> std::collections::HashSet<usize> {
+    let (Ok(plan), Ok(records)) = (load_plan(data_dir, job), job_transfers(data_dir, job)) else {
+        return Default::default();
+    };
+    let halfway = |item: &&OrganizeItem| {
+        applicable(item)
+            && is_left(&plan, item)
+            && records.iter().any(|r| {
+                r.item == Some(item.id)
+                    && r.finished
+                    && r.extracted.is_none()
+                    && fs::symlink_metadata(&r.from).is_err()
+                    && fs::symlink_metadata(&r.target).is_ok()
+            })
+    };
+    plan.items.iter().filter(halfway).map(|i| i.id).collect()
 }
 
 /// Set members or companions of a started item still at their source

@@ -65,6 +65,9 @@ pub enum MoveRefusal {
         label: String,
     },
     SameLocation,
+    /// An earlier move of it stopped halfway: part of it is at each place
+    /// until that one is resumed or undone. It can only go back.
+    Halfway,
     /// A symbolic link is in it, or on the way to it.
     Symlink,
     /// `file` is too big for the destination's file system.
@@ -735,7 +738,8 @@ fn unit_folder(source: &Place, row: &Row, alone: &dyn Fn(&str) -> bool) -> Optio
 
 /// What moving `req.games` to location `req.to` would do (S9–S13). A
 /// destination that is not connected or takes no files is an error; a game
-/// that cannot go is listed with its reason and the others go on. Reads
+/// that cannot go is listed with its reason and the others go on. The
+/// journals of `data_dir` say which ones a stopped move left halfway. Reads
 /// names and sizes only, and writes nothing.
 pub fn plan_move(
     db: &LibraryDb,
@@ -773,6 +777,7 @@ pub fn plan_move(
         refused: Vec::new(),
     };
 
+    let halfway = db.halfway(data_dir, &roots)?;
     let mut asked: BTreeMap<u32, Vec<(usize, usize)>> = BTreeMap::new();
     let mut seen: HashSet<&str> = HashSet::new();
     for (order, id) in req.games.iter().enumerate() {
@@ -793,6 +798,8 @@ pub fn plan_move(
             planner.refuse(order, row, MoveRefusal::Offline { label: label() });
         } else if row.missing {
             planner.refuse(order, row, MoveRefusal::Missing);
+        } else if halfway.get(id).is_some_and(|from| *from != to.id) {
+            planner.refuse(order, row, MoveRefusal::Halfway);
         } else if !location_writable(root) {
             planner.refuse(order, row, MoveRefusal::ReadOnly { label: label() });
         } else {
@@ -1294,6 +1301,37 @@ impl LibraryDb {
             .collect();
         rows.retain(|p| !live.contains(&p.import));
         Ok(rows)
+    }
+
+    /// The games that a stopped move left split between its two places,
+    /// while it can still be resumed or undone: both are connected. Each with
+    /// the location it was leaving, where it may be taken back.
+    fn halfway(
+        &self,
+        data_dir: &Path,
+        roots: &[RootStatus],
+    ) -> Result<HashMap<String, String>, LibraryDbError> {
+        let online =
+            |id: &str| (roots.iter()).any(|root| root.id == id && root.state == RootState::Online);
+        let mut of: HashMap<String, HashSet<usize>> = HashMap::new();
+        let mut out = HashMap::new();
+        for p in self.unsettled()? {
+            let stopped = matches!(
+                p.status,
+                super::import::ImportStatus::Applying | super::import::ImportStatus::Paused
+            );
+            let (true, Some(job)) = (stopped && online(&p.from_root) && online(&p.to_root), p.job)
+            else {
+                continue;
+            };
+            let items = of
+                .entry(job)
+                .or_insert_with_key(|job| crate::organize::halfway_items(data_dir, job));
+            if items.contains(&p.item) {
+                out.insert(p.game, p.from_root);
+            }
+        }
+        Ok(out)
     }
 
     /// Points game `game` and its files at `to` (they were at `from`), in

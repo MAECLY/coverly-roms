@@ -657,6 +657,7 @@ impl AppState {
             &layout,
             &SystemDb::builtin(),
             &self.settings().organize.companion_exts,
+            &self.fill_config().data_dir,
             &MoveRequest {
                 games: games.to_vec(),
                 to: to.to_string(),

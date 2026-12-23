@@ -4467,6 +4467,7 @@ fn storage_views_match_the_shared_sample() {
                 label: "TinyExt".into(),
             }),
             refused(MoveRefusal::SameLocation),
+            refused(MoveRefusal::Halfway),
             refused(MoveRefusal::Symlink),
             refused(MoveRefusal::TooBigFat32 {
                 file: "game.nsp".into(),

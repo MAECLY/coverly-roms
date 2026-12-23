@@ -35,6 +35,7 @@ use super::{
     CopyStage, Disks, Fingerprint, Line, Op, UndoReport, Via, WriteError,
 };
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
+use crate::dedupe::saves::is_save_name;
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
 
 /// How deep an emptied folder is searched for leftovers before it counts
@@ -635,6 +636,34 @@ pub(super) fn items_that_stay(
             out.insert(item, Stay::Changed);
         }
         modified(report, &file);
+    }
+    // The user moved it on, or deleted it: what is left of it stays, and what
+    // is not there is named.
+    let mut gone: HashMap<usize, Option<PathBuf>> = HashMap::new();
+    for (target, moved) in &last {
+        let Some((item, from, ..)) = moved.as_ref().filter(|(_, from, ..)| !is_art(from)) else {
+            continue;
+        };
+        let away = fs::symlink_metadata(target).is_err()
+            && fs::symlink_metadata(absolute_from(ctx.source_root, from.to_path_buf())).is_err();
+        if away {
+            if let Some(first) = gone
+                .entry(*item)
+                .or_insert_with(|| Some(target.to_path_buf()))
+            {
+                if *target < first.as_path() && !is_save_name(target) {
+                    *first = target.to_path_buf();
+                }
+            }
+        } else if !is_save_name(target) {
+            gone.insert(*item, None);
+        }
+    }
+    for (item, file) in gone {
+        if let Some(file) = file.filter(|file| !is_save_name(file)) {
+            out.insert(item, Stay::Changed);
+            modified(report, &file);
+        }
     }
     // A game that is open where it is now is being played there. One that a
     // rename takes back stays open, and loses nothing.

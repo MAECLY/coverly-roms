@@ -2342,7 +2342,9 @@ export type OrganizeSkipReason =
   /** The external tool the plan used is gone or another version now. */
   | 'tool-gone'
   /** Its place is taken and the plan refuses another name. */
-  | 'target-taken';
+  | 'target-taken'
+  /** The game went on from where the stopped job had put it. */
+  | 'moved-on';
 
 export type OrganizeItemStatus =
   | { status: 'moved' }

@@ -454,7 +454,7 @@ fn a_name_comes_back_through_two_undos() {
     reopened(&mut f);
     f.settle(21);
     scan(&mut f, 22);
-    let second = leg(&f, &g, "C");
+    let second = f.plan_unaware(&g, "C").unwrap().legs.remove(0);
     f.apply(&second, 30).unwrap();
     f.settle(31);
     let jobs: Vec<_> = f.db.recent_imports(2).unwrap();

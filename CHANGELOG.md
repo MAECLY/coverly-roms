@@ -333,6 +333,9 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   a game saves twice in the moment its original goes.
 - Undoing a move keeps both copies of a save, and names the one left behind, when
   one program has the returned one open and another writes the other.
+- A game that a stopped move left half on each disk is not moved on to a third
+  one: resume or undo that move first, or take the game back. If you moved it by
+  hand, the old job leaves the rest where it is and says so.
 - A game you start while the undo of a large move is still taking others back
   stays whole where you play it. Its ROM went back without its save.
 - Duplicates that went to a folder you picked, outside the library, can be undone
