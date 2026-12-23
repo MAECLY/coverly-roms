@@ -65,6 +65,10 @@ pub enum IpcError {
     NameInvalid(String),
     #[error("the library volume is gone: {0}")]
     VolumeGone(String),
+    /// An undo that did the rest: these files stay where they are, and the
+    /// job can be undone again.
+    #[error("not undone yet: {0}")]
+    UndoUnfinished(String),
     #[error("there is no credential store (keychain) on this system")]
     KeychainUnavailable,
     #[error("the keychain is locked")]
@@ -472,6 +476,7 @@ impl From<coverly_core::write::WriteError> for IpcError {
             W::Denied(p) => IpcError::WriteDenied(p.display().to_string()),
             W::DiskFull => IpcError::DiskFull,
             W::NothingToUndo => IpcError::NothingToUndo,
+            W::Unfinished { left, .. } => IpcError::UndoUnfinished(some_of(&left)),
             other @ (W::NotAFile(_)
             | W::NotEmpty(_)
             | W::CrossDevice(_)
@@ -479,6 +484,17 @@ impl From<coverly_core::write::WriteError> for IpcError {
             | W::Io(_)) => IpcError::Io(other.to_string()),
         }
     }
+}
+
+/// The first files an undo left, and how many more there are.
+fn some_of(left: &[(std::path::PathBuf, String)]) -> String {
+    const NAMED: usize = 3;
+    let named = left.iter().take(NAMED);
+    let mut said: Vec<String> = named.map(|(path, _)| path.display().to_string()).collect();
+    if left.len() > NAMED {
+        said.push(format!("+{}", left.len() - NAMED));
+    }
+    said.join(", ")
 }
 
 /// The kebab-case wire name of a serialisable reason enum.
@@ -579,6 +595,20 @@ mod tests {
             IpcError::from(WriteError::Denied("/sd/x.png".into())),
             IpcError::WriteDenied(_)
         ));
+        let left = |n: usize| WriteError::Unfinished {
+            done: 9,
+            left: (1..=n)
+                .map(|i| (format!("/sd/{i}.gb").into(), "gone".to_string()))
+                .collect(),
+        };
+        assert_eq!(
+            IpcError::from(left(1)),
+            IpcError::UndoUnfinished("/sd/1.gb".into())
+        );
+        assert_eq!(
+            IpcError::from(left(5)),
+            IpcError::UndoUnfinished("/sd/1.gb, /sd/2.gb, /sd/3.gb, +2".into())
+        );
         assert!(matches!(
             IpcError::from(WriteError::CrossDevice("/sd/x.gba".into())),
             IpcError::Io(_)

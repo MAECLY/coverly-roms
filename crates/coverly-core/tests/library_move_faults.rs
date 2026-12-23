@@ -16,7 +16,7 @@ use coverly_core::progress::PauseKind;
 use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
     later_jobs, set_copy_fault, set_remove_fault, set_volume_hook, undo_jobs_until_error,
-    CopyFault, CopyStage, UndoReport,
+    CopyFault, CopyStage, UndoReport, WriteError,
 };
 use move_fx::{across, fx, tree, Fx};
 
@@ -522,4 +522,95 @@ fn a_game_with_an_accent_goes_and_comes_back() {
     assert!(stop.is_none(), "{stop:?}");
     assert_eq!(tree(&f.root("A")), before);
     assert_eq!(names(&f, "B"), Vec::<String>::new());
+}
+
+fn zeldas_save_cannot_come_back(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    let there = path.iter().any(|c| c == "B");
+    if stage == CopyStage::Rename && there && path.ends_with("Zelda.srm") {
+        return Some(io::Error::from(io::ErrorKind::NotFound));
+    }
+    across(stage, path)
+}
+
+/// One file cannot go back: its game waits, whole, where the move put it,
+/// the others go back with what is said of them, and the next undo ends it.
+#[test]
+fn a_file_that_cannot_come_back_keeps_only_its_game() {
+    let (mut f, id) = tagged(
+        &["A", "B", "C"],
+        &[
+            ("SNES/Aurora.sfc", &[1; 1000]),
+            ("SNES/Zelda.sfc", &[9; 900]),
+            ("SNES/Zelda.srm", &[7; 90]),
+        ],
+        "SNES/Aurora.sfc",
+    );
+    let zelda = f.game("A", "SNES/Zelda.sfc");
+    tag(&mut f, &zelda, "his");
+    let before = tree(&f.root("A"));
+    let leg = f.plan(&[&zelda, &id], "B").unwrap().legs.remove(0);
+    let report = with_fault(across, || f.apply(&leg, 100)).unwrap().unwrap();
+    let job = report.job.unwrap();
+    open_and_scan(&mut f, 101, &["A", "B"]);
+
+    let trash = FakeTrash::new(f.base.join("trash"));
+    let (reports, stop) = with_fault(zeldas_save_cannot_come_back, || {
+        undo_jobs_until_error(&f.data(), std::slice::from_ref(&job), &trash)
+    })
+    .unwrap();
+    assert!(reports.is_empty());
+    let Some(WriteError::Unfinished { left, .. }) = &stop else {
+        panic!("{stop:?}");
+    };
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0].0.ends_with("Zelda.srm"));
+    assert_eq!(names(&f, "A"), ["SNES/Aurora.sfc"]);
+    assert_eq!(names(&f, "B"), ["SNES/Zelda.sfc", "SNES/Zelda.srm"]);
+    f.db.unsettle_move(&job).unwrap();
+    open_and_scan(&mut f, 130, &["A", "B"]);
+    assert_eq!(tags_at(&f, "A", "SNES/Aurora.sfc"), ["mine"]);
+    assert_eq!(tags_at(&f, "B", "SNES/Zelda.sfc"), ["his"]);
+
+    undone(&mut f, &[job], 140);
+    assert_eq!(tree(&f.root("A")), before);
+    assert_eq!(tags_at(&f, "A", "SNES/Aurora.sfc"), ["mine"]);
+    assert_eq!(tags_at(&f, "A", "SNES/Zelda.sfc"), ["his"]);
+}
+
+/// Before anything goes back the undo compares a file with the one that has
+/// its old place: one that cannot be read there keeps only its game.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_compared_keeps_only_its_game() {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut f, id) = tagged(
+        &["A", "B", "C"],
+        &[
+            ("SNES/Aurora.sfc", &[1; 1000]),
+            ("SNES/Zelda.sfc", &[9; 900]),
+        ],
+        "SNES/Aurora.sfc",
+    );
+    let zelda = f.game("A", "SNES/Zelda.sfc");
+    let leg = f.plan(&[&zelda, &id], "B").unwrap().legs.remove(0);
+    let report = with_fault(across, || f.apply(&leg, 100)).unwrap().unwrap();
+    let job = report.job.unwrap();
+    open_and_scan(&mut f, 101, &["A", "B"]);
+    let taken = f.put("A", "SNES/Zelda.sfc", &[4; 900]);
+    let there = f.root("B").join("SNES/Zelda.sfc");
+    // A disk that takes no writes would stop it all; this is one file.
+    let mode = |m| std::fs::set_permissions(&there, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if std::fs::read(&there).is_ok() {
+        return; // root reads everything
+    }
+    let trash = FakeTrash::new(f.base.join("trash"));
+    let undo = with_fault(across, || {
+        undo_jobs_until_error(&f.data(), std::slice::from_ref(&job), &trash)
+    });
+    mode(0o644);
+    let (_, stop) = undo.unwrap();
+    assert!(f.root("A").join("SNES/Aurora.sfc").is_file(), "{stop:?}");
+    assert_eq!(std::fs::read(&taken).unwrap(), [4; 900]);
+    assert_eq!(std::fs::read(&there).unwrap(), [9; 900]);
 }

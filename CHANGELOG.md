@@ -325,6 +325,9 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   with an accent in its name is on an exFAT card on a Mac, which happened after
   the card was taken out and put back. Nothing was lost, but the rest of the job
   could not be undone.
+- One file that cannot be undone no longer stops the undo of all the others.
+  What can go back goes back, the message names what is left, and the job can be
+  undone again to finish it. This holds for every kind of job.
 - **A short outage of libretro-thumbnails no longer hides its covers for two
   days.** When its server answered with an empty list, Coverly remembered it as
   «this system is not there». An empty list, a server error or a page that is

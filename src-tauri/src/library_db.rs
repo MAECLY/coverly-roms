@@ -1323,6 +1323,17 @@ impl AppState {
             }
         }
         self.settle_imports(&mut db);
+        // The rest of an undo that one file did not let end went back.
+        let tagged = jobs.iter().filter(|j| {
+            matches!(j.kind, JobKind::Organize | JobKind::Dedupe)
+                && !matches!(
+                    coverly_core::write::job_import(&self.fill_config().data_dir, &j.job),
+                    Ok(Some(_))
+                )
+        });
+        let tagged = tagged.filter_map(|j| j.location.as_ref());
+        let roots: BTreeSet<String> = tagged.map(|l| l.root_id.clone()).collect();
+        self.sync_after_undo(&mut db, roots);
     }
 
     /// After undoing organise jobs: each that was an import is marked
@@ -1348,10 +1359,7 @@ impl AppState {
         if imports.is_empty() && roots.is_empty() {
             return;
         }
-        let Ok((mut db, library)) = self.require_library_db() else {
-            return;
-        };
-        let Ok(layout) = self.library_layout(&library) else {
+        let Ok((mut db, _)) = self.require_library_db() else {
             return;
         };
         for j in imports {
@@ -1364,12 +1372,26 @@ impl AppState {
             }
         }
         self.settle_imports(&mut db);
+        self.sync_after_undo(&mut db, roots);
+    }
+
+    /// Reads locations `roots` again after an undo (best effort).
+    fn sync_after_undo(&self, db: &mut LibraryDb, roots: BTreeSet<String>) {
+        if roots.is_empty() {
+            return;
+        }
+        let Ok(Some(library)) = db.library() else {
+            return;
+        };
+        let Ok(layout) = self.library_layout(&library) else {
+            return;
+        };
         let scan = self.settings().scan_options();
         for root in roots {
-            match rescan_root(&mut db, &root, &layout, &scan, &*self.resolver()) {
+            match rescan_root(db, &root, &layout, &scan, &*self.resolver()) {
                 Ok(outcome) => {
                     if let Ok(status) = db.resolve_root(&root, &*self.resolver()) {
-                        self.reconcile_after_sync(&mut db, &status, &outcome);
+                        self.reconcile_after_sync(db, &status, &outcome);
                     }
                 }
                 Err(e) => log::warn!("root {root}: snapshot not synced after undo: {e}"),

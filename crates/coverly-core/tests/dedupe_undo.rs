@@ -24,7 +24,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
 use coverly_core::write::{
     later_jobs, list_jobs, set_copy_fault, undo_job_with, undo_jobs_in_order_with, CopyStage,
-    Fingerprint, OverwritePolicy, Writer,
+    Fingerprint, OverwritePolicy, WriteError, Writer,
 };
 use tempfile::TempDir;
 
@@ -592,6 +592,72 @@ fn undo_is_idempotent_after_an_interrupted_undo() {
     assert_eq!(tree(&card.root), before);
     assert!(the_job(&card, &job).undone);
     assert!(undo_job_with(&card.data, &job, &card.trash()).is_err());
+}
+
+fn interrupt_mario(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    (stage == CopyStage::Rename && path.to_string_lossy().contains("Mario"))
+        .then(|| io::Error::from(io::ErrorKind::NotFound))
+}
+
+/// The first copy to go back fails: the others go back, the error names it,
+/// and the next undo brings it back too.
+#[test]
+fn a_copy_that_cannot_go_back_does_not_hold_the_others() {
+    let card = Card::new();
+    let (tetris, mario) = two_groups(&card);
+    let before = tree(&card.root);
+    let job = card.apply(&card.plan());
+    assert!(!tetris.exists() && !mario.exists());
+
+    set_copy_fault(Some(interrupt_mario));
+    let first = undo_job_with(&card.data, &job, &card.trash());
+    set_copy_fault(None);
+    let Err(WriteError::Unfinished { done, left }) = &first else {
+        panic!("{first:?}");
+    };
+    // Tetris is back and the list of copies went.
+    assert_eq!((*done, left.len()), (2, 1), "{first:?}");
+    assert_eq!(left[0].0.file_name(), mario.file_name());
+    assert!(left[0].0.is_file() && tetris.is_file() && !mario.exists());
+    assert!(!the_job(&card, &job).undone);
+
+    let again = undo_job_with(&card.data, &job, &card.trash()).unwrap();
+    assert_eq!(again.restored, std::slice::from_ref(&mario));
+    assert_eq!(tree(&card.root), before);
+    assert!(the_job(&card, &job).undone);
+}
+
+fn interrupt_the_game(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    (stage == CopyStage::Rename && path.extension().is_some_and(|e| e == "gb"))
+        .then(|| io::Error::from(io::ErrorKind::NotFound))
+}
+
+/// The same from the Trash: what could not come back is still there.
+#[test]
+fn a_copy_that_cannot_leave_the_trash_does_not_hold_the_others() {
+    let card = Card::new();
+    let (_, extra) = tetris(&card);
+    let art = card.put("ROMS/GB/old/Imgs/Tetris (1).png", b"\x89PNG\r\n\x1a\nart");
+    let plan = card.plan_with(Some(QuarantineChoice::Trash));
+    let before = tree(&card.root);
+    let trash = card.trash();
+    let job = card.apply_with(&plan, &trash).job.unwrap();
+    assert!(!extra.exists() && !art.exists());
+
+    set_copy_fault(Some(interrupt_the_game));
+    let first = undo_job_with(&card.data, &job, &trash);
+    set_copy_fault(None);
+    let Err(WriteError::Unfinished { left, .. }) = &first else {
+        panic!("{first:?}");
+    };
+    assert_eq!(left.len(), 1, "{first:?}");
+    assert_eq!(left[0].0, extra);
+    assert!(art.is_file() && !extra.exists() && tree(trash.dir()).len() == 1);
+    assert!(!the_job(&card, &job).undone);
+
+    let again = undo_job_with(&card.data, &job, &trash).unwrap();
+    assert!(extra.is_file() && again.archive_lost.is_empty());
+    assert_eq!(tree(&card.root), before);
 }
 
 /// An undone job is never resumed: it would set the copies aside again in

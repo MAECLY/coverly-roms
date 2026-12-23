@@ -33,6 +33,7 @@ export const ERROR_CODES = [
   'disk-full',
   'name-invalid',
   'volume-gone',
+  'undo-unfinished',
   'keychain-unavailable',
   'keychain-locked',
   'keychain-denied',

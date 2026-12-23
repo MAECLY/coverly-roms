@@ -197,6 +197,35 @@ fn library_duplicates_apply_undo_group() {
     assert_eq!(st.library_storage().unwrap().storage.games.len(), 6);
 }
 
+/// A copy that cannot go back holds neither the ones of its location nor the
+/// other location, and the library shows what did go back.
+#[test]
+fn a_copy_that_cannot_go_back_holds_no_other_location() {
+    fn beta_stays(stage: CopyStage, path: &Path) -> Option<std::io::Error> {
+        (stage == CopyStage::Rename && path.to_string_lossy().contains("Beta"))
+            .then(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+    }
+    let (f, st) = library();
+    let (end, _) = apply(&st, plan(&st).plan_id, None);
+    let job = end.job.unwrap();
+    let games = || st.library_storage().unwrap().storage.games.len();
+    assert_eq!(games(), 3);
+    set_copy_fault(Some(beta_stays));
+    let first = st.organize_undo(&job, false);
+    set_copy_fault(None);
+    let Err(IpcError::UndoUnfinished(left)) = &first else {
+        panic!("{first:?}");
+    };
+    assert!(left.contains("Beta (USA) (1).gba"), "{left}");
+    assert!(f.has("A", "Alpha (USA) (1)") && f.has("B", "Alpha (USA)"));
+    assert!(!f.has("B", "Beta (USA) (1)"));
+    assert_eq!(games(), 5);
+
+    st.organize_undo(&job, false).unwrap();
+    assert!(f.has("B", "Beta (USA) (1)"));
+    assert_eq!(games(), 6);
+}
+
 #[test]
 fn a_drive_leaving_pauses_only_its_part() {
     let (f, st) = library();

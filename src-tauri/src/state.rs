@@ -60,8 +60,9 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
-    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_until_error,
-    HeldDisks, JobDisks, JobKind, JobSummary, JournalTag, LocationTag, OverwritePolicy,
+    group_members, job_targets, later_jobs, list_jobs, new_group_id, undo_group,
+    undo_jobs_until_error, undone_jobs, HeldDisks, JobDisks, JobKind, JobSummary, JournalTag,
+    LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
@@ -1325,40 +1326,39 @@ impl AppState {
             // A drive without an identity is told by what is in it.
             self.check_job_places(m)?;
         }
-        let reports = undo_group(&data_dir, &job.job)?;
+        // Everything the jobs wrote, not only what this undo takes back: an
+        // earlier one that could not end took the rest.
+        let wrote: Vec<Vec<PathBuf>> = (members.iter())
+            .map(|m| job_targets(&data_dir, &m.job).unwrap_or_default())
+            .collect();
+        let reports = undo_group(&data_dir, &job.job);
+        let undone = undone_jobs(&data_dir);
         // A gallery pick written by those jobs goes with them (its
         // previous pin, if any, comes back).
         let cfg = self.fill_config();
-        for m in &members {
+        for m in members.iter().filter(|m| undone.contains(&m.job)) {
             if let Err(e) = self.update_choices_if(&cfg, |c| c.unpin_job(&m.job)) {
                 log::warn!("art choice of the undone job not taken back: {e}");
             }
         }
         let mut ids = Vec::new();
-        for (m, report) in members.iter().zip(&reports) {
+        for (m, paths) in members.iter().zip(&wrote) {
             let Some(k) = slot_of(m) else { continue };
             let slot = &library.slots[k];
             let Some(session) = slot.part.any_session() else {
                 continue;
             };
-            let paths: Vec<PathBuf> = report
-                .removed
-                .iter()
-                .chain(&report.restored)
-                .cloned()
-                .collect();
             ids.extend(
-                ids_for_art_paths(session, &paths)
+                ids_for_art_paths(session, paths)
                     .into_iter()
                     .map(|l| slot.global(l)),
             );
         }
-        let report = merged_undo(reports);
         // The undo is done; a library reopened meanwhile only loses the refresh.
         let entries = self
             .refresh_entries(generation, &ids, &SystemDb::builtin())
             .unwrap_or_default();
-        Ok(UndoView::new(&report, entries))
+        Ok(UndoView::new(&merged_undo(reports?), entries))
     }
 
     /// The live session holding global entry `id` of the open library

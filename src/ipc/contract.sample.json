@@ -2745,6 +2745,10 @@
     {
       "code": "quarantine-in-system-folder",
       "detail": "/Volumes/SD/ROMS/GBA/dups"
+    },
+    {
+      "code": "undo-unfinished",
+      "detail": "/Volumes/SD/ROMS/GB/Tetris.gb"
     }
   ],
   "organize_counts_set_aside": {

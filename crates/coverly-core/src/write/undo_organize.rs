@@ -30,8 +30,8 @@ use super::trash::TrashBackend;
 use super::undo_log::{brought_back, UndoLog, Unmade};
 use super::{
     absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_another_file,
-    is_job_temp, map_io, name_key, remove_apple_doubles, rename_noclobber_indexed, CopyStage,
-    Disks, Fingerprint, Line, Op, UndoReport, Via, WriteError,
+    is_disk_gone, is_job_temp, map_io, name_key, remove_apple_doubles, rename_noclobber_indexed,
+    CopyStage, Disks, Fingerprint, Line, Op, UndoReport, Via, WriteError,
 };
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
@@ -80,6 +80,71 @@ pub(super) struct Ctx<'a> {
     pub ino: Option<u64>,
     /// What goes back, for the library (imports and moves only).
     pub log: Option<UndoLog>,
+    /// What could not be undone, and why ([`Ctx::leave`]).
+    pub left: Vec<(PathBuf, String)>,
+    /// Items one file of which could not go back while the others were still
+    /// where the job put them: they wait with it.
+    pub held: HashSet<usize>,
+    /// Items with a file back at its old place.
+    pub returned: HashSet<usize>,
+}
+
+impl Ctx<'_> {
+    /// `e` stopped the undo of `target`. One file that fails stays, and is
+    /// named, and the others go back; an error of the whole disk (it left,
+    /// is full or takes no writes) or of the journal stops the undo.
+    pub fn leave(&mut self, target: PathBuf, e: WriteError) -> Result<(), WriteError> {
+        self.disks.still_there()?;
+        let of_the_file = match &e {
+            WriteError::Io(_) => !is_disk_gone(&e),
+            WriteError::CrossDevice(_) => true,
+            // A locked file, or a disk that takes no writes.
+            WriteError::Denied(_) => {
+                let ends = [self.root, self.source_root].into_iter();
+                (ends.chain(self.extra_roots.iter().map(PathBuf::as_path)))
+                    .filter(|dir| dir.is_dir())
+                    .all(|dir| takes_writes(dir, self.job))
+            }
+            _ => false,
+        };
+        if !of_the_file {
+            return Err(e);
+        }
+        self.left.push((target, e.to_string()));
+        Ok(())
+    }
+
+    /// Whether the undo of `target` already failed: its older lines wait too.
+    pub fn is_left(&self, target: &Path) -> bool {
+        self.left.iter().any(|(path, _)| path == target)
+    }
+
+    /// A game of the library is never split by a file that fails: while no
+    /// other file of its item went back, they all wait for the next undo.
+    pub fn hold(&mut self, item: Option<usize>, old_place: Option<&Path>) {
+        let back = old_place.is_some_and(|p| fs::symlink_metadata(p).is_ok());
+        if let Some(item) = item.filter(|i| self.log.is_some() && !self.returned.contains(i)) {
+            if !back {
+                self.held.insert(item);
+            }
+        }
+    }
+}
+
+/// Whether files can be made in `dir`. Windows only says so when asked for
+/// one.
+fn takes_writes(dir: &Path, job: &str) -> bool {
+    if !cfg!(windows) {
+        return crate::organize::plan::dir_writable(dir);
+    }
+    let probe = dir.join(format!(".coverly-{job}-0.tmp"));
+    let made = fs::File::create_new(&probe);
+    let takes = !matches!(&made, Err(e) if e.kind() != ErrorKind::AlreadyExists);
+    if made.is_ok() {
+        drop(made);
+        let _ = noclobber::remove_file(&probe);
+    }
+    takes
 }
 
 /// Why no file of an item goes back.
@@ -406,12 +471,13 @@ pub(super) fn items_in_use(
 /// half a disc, or a game away from its save, is no game at either place.
 /// So is a game that was played where it is now: a save or a state that the
 /// job did not put there is named in `report`.
-/// Reads names, and whole files only to know a copy from its source.
+/// Reads names, and whole files only to know a copy from its source. The
+/// items it could not tell about are in the second list, with the file.
 pub(super) fn items_that_stay(
     ctx: &Ctx<'_>,
     entries: &[Line],
     report: &mut UndoReport,
-) -> Result<HashMap<usize, Stay>, WriteError> {
+) -> Result<(HashMap<usize, Stay>, Vec<Untold>), WriteError> {
     // The last line of a target says what it is.
     let mut last: HashMap<&Path, Option<Moved<'_>>> = HashMap::new();
     for (n, line) in entries.iter().enumerate() {
@@ -467,6 +533,7 @@ pub(super) fn items_that_stay(
     for path in open_among(copied.keys().map(PathBuf::as_path)) {
         out.insert(copied[&path], Stay::Changed);
     }
+    let mut untold: Vec<Untold> = Vec::new();
     let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
     for (target, moved) in last {
         let Some((item, from, via, fp, ino)) = moved else {
@@ -497,16 +564,30 @@ pub(super) fn items_that_stay(
         if !there.contains(&name_key(&name.to_string_lossy())) {
             continue;
         }
-        let Some(occupant) = occupant(&from)? else {
-            continue;
-        };
-        if moved && !is_spare_copy(&occupant, &from, &target, via)? {
+        let why = || -> Result<Option<Stay>, WriteError> {
+            let Some(occupant) = occupant(&from)? else {
+                return Ok(None);
+            };
+            if !moved || is_spare_copy(&occupant, &from, &target, via)? {
+                return Ok(None);
+            }
             let ours = has_its_bytes(&target, fp)?;
-            out.insert(item, if ours { Stay::Taken } else { Stay::Changed });
+            Ok(Some(if ours { Stay::Taken } else { Stay::Changed }))
+        };
+        match why() {
+            Ok(Some(why)) => {
+                out.insert(item, why);
+            }
+            Ok(None) => {}
+            Err(e) => untold.push((item, target, e)),
         }
     }
-    Ok(out)
+    untold.sort_by(|a, b| a.1.cmp(&b.1));
+    Ok((out, untold))
 }
+
+/// An item, a file of it that could not be looked at, and why.
+type Untold = (usize, PathBuf, WriteError);
 
 /// A file of an item that stays whole: it is said to, and nothing moves.
 fn keep_moved(
@@ -652,14 +733,21 @@ pub(super) fn restore_archives(
         if matches!(state.last, ArchiveLast::Kept) {
             continue;
         }
-        let from = source_path(ctx.source_root, &state.from)?;
-        match restore_archive(ctx, &from, &state, trash)? {
-            Restore::NeverLeft => {}
-            Restore::Back => report.restored.push(from),
-            Restore::Lost => {
+        let restored = source_path(ctx.source_root, &state.from)
+            .and_then(|from| Ok((restore_archive(ctx, &from, &state, trash)?, from)));
+        match restored {
+            Ok((Restore::NeverLeft, _)) => {}
+            Ok((Restore::Back, from)) => report.restored.push(from),
+            Ok((Restore::Lost, from)) => {
                 ctx.lost_archives.insert(state.from.clone());
                 ctx.lost_items.extend(state.item);
                 report.archive_lost.push(from);
+            }
+            Err(e) => {
+                // What was extracted from it stays until it is back.
+                ctx.lost_archives.insert(state.from.clone());
+                ctx.lost_items.extend(state.item);
+                ctx.leave(state.from, e)?;
             }
         }
     }

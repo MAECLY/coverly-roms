@@ -211,7 +211,11 @@ impl UndoLog {
         self.file
             .write_all(text.as_bytes())
             .and_then(|()| self.file.sync_all())
-            .map_err(|e| map_io(e, &self.path))
+            .map_err(|e| match map_io(e, &self.path) {
+                // Not of the file being undone: the undo stops.
+                WriteError::Io(e) => WriteError::Journal(e.to_string()),
+                e => e,
+            })
     }
 
     pub fn moving(&mut self, target: &Path, from: &Path) -> Result<(), WriteError> {
