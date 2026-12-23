@@ -481,3 +481,75 @@ fn a_save_whose_accents_are_written_otherwise_counts() {
         ));
     }
 }
+
+/// What was compared before a job stopped is compared again: the copy that
+/// stays may have gone bad since, with its size and its time.
+#[test]
+fn a_resumed_disc_is_compared_again() {
+    for trash in [true, false] {
+        let f = fx_new();
+        let good = disc("SCUS_945.70", 3);
+        f.put("A", "PS1/C.cue", &cue("C.bin"));
+        let kept = f.put("A", "PS1/C.bin", &good);
+        f.put("B", "PS1/D.cue", &cue("D.bin"));
+        let last = f.put("B", "PS1/D.bin", &good);
+        fs::create_dir_all(f.base.join("data")).unwrap();
+        let plan = f.plan_with(&["A", "B"], trash);
+        let part = split_by_location(&plan).remove(0).1;
+        let bin = FakeTrash::new(f.base.join("trash"));
+        let report = f.env(&bin, |e| {
+            apply_dedupe(&part, &DedupeDecisions::default(), e).unwrap()
+        });
+        // It stopped before the last file: as if it never left.
+        let job = report.job.unwrap();
+        let journal = f.base.join(format!("data/jobs/{job}.jsonl"));
+        let text = fs::read_to_string(&journal).unwrap();
+        let first = text.find("D.bin").unwrap();
+        let line = text[..first].rfind('\n').unwrap() + 1;
+        fs::write(&journal, &text[..line]).unwrap();
+        let gone = &report.outcomes[0].files[1];
+        fs::rename(gone, &last).unwrap();
+
+        let time = fs::metadata(&kept).unwrap().modified().unwrap();
+        let mut rotten = good.clone();
+        rotten[70_000..70_016].fill(0xEE);
+        fs::write(&kept, &rotten).unwrap();
+        let file = fs::File::options().write(true).open(&kept).unwrap();
+        file.set_modified(time).unwrap();
+
+        let report = f.env(&bin, |e| resume_dedupe(&job, e)).unwrap();
+        let status = &report.outcomes[0].status;
+        assert!(
+            matches!(status, DedupeItemStatus::Failed { .. }),
+            "{status:?}"
+        );
+        assert!(last.is_file(), "trash {trash}");
+
+        // Whole again, the rest goes too.
+        fs::write(&kept, &good).unwrap();
+        file.set_modified(time).unwrap();
+        f.env(&bin, |e| resume_dedupe(&job, e)).unwrap();
+        assert!(!last.exists(), "trash {trash}");
+    }
+}
+
+#[test]
+fn a_game_played_since_the_plan_stays() {
+    let f = fx_new();
+    f.put("A", "GBA/Aria (USA).gba", &sniff::gba_tagged(1));
+    let played = f.put("B", "GBA/Aria.gba", &sniff::gba_tagged(1));
+    let plan = f.plan_with(&["A", "B"], false);
+    let save = f.put("B", "GBA/Aria.sav", &[7; 600]);
+    let reports = f.apply_all(&plan);
+    assert_eq!(
+        reports[0].outcomes[0].status,
+        DedupeItemStatus::Skipped {
+            reason: DedupeSkip::ChangedSincePlan
+        }
+    );
+    assert!(played.is_file() && save.is_file());
+    // The next look keeps the one that was played.
+    let plan = f.plan_with(&["A", "B"], false);
+    let g = &plan.groups[0];
+    assert_eq!(g.members[g.keeper].unit.primary, played);
+}
