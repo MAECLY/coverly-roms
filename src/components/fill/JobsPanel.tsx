@@ -52,6 +52,8 @@ import { useDedupeStore } from '@/stores/dedupeStore';
 import { useNavStore } from '@/stores/navStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 
+import { SourcesDown } from './SourcesDown';
+
 /** Covers done before a rate or a time left shows (spec §6.4, D12). */
 const RATE_MIN_DONE = 5;
 /** How long the run must last first: covers come in bursts, not a stream. */
@@ -403,6 +405,7 @@ export function JobsPanel({
                   {t('jobs.failed', { detail: job.error })}
                 </Alert>
               )}
+              <SourcesDown troubles={job.plan?.troubles} />
               {job.result && (
                 <dl className="jobs-totals">
                   {TOTALS.map((k) => (

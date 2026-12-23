@@ -1,24 +1,26 @@
 //! libretro-thumbnails (spec §16.5, ADR-0005): the system list comes from
 //! the live server root, each `<System>/<Named_Type>/` Apache listing is
-//! cached in SQLite for two days and revalidated with its ETag; names are
-//! matched case-insensitively after the libretro sanitising; images come
+//! cached in SQLite for two days and revalidated with its ETag. A server
+//! that lists nothing is down, never empty: its answers are not kept. Names
+//! are matched case-insensitively after the libretro sanitising; images come
 //! from thumbnails.libretro.com with raw.githubusercontent.com as fallback.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use percent_encoding::{percent_decode_str, utf8_percent_encode};
 use unicode_normalization::UnicodeNormalization;
 
 use super::{sort_candidates, ArtQuery, ArtSource, Candidate, MatchKind, SourceError};
-use crate::cache::{now_unix, Cache};
+use crate::cache::{now_unix, Cache, Stored};
 use crate::identify::dat::SEGMENT;
 use crate::identify::names::{
     compatible, libretro_key, parse_name, sanitise_libretro, score, ParsedName,
 };
 use crate::net::{Http, HttpRequest, NetError};
 use crate::profiles::Media;
-use crate::systems::System;
+use crate::systems::{System, SystemDb};
 
 pub const LIBRETRO_BASE: &str = crate::net::hosts::LIBRETRO_BASE;
 pub const LIBRETRO_RAW_BASE: &str = crate::net::hosts::LIBRETRO_RAW_BASE;
@@ -31,6 +33,10 @@ const SOURCE_ID: &str = "libretro";
 // changes (2: HTML entities in hrefs are decoded).
 const NS_ROOT: &str = "libretro-root-2";
 const NS_INDEX: &str = "libretro-index-2";
+/// Folders a healthy server said it does not have. Apart from the listings,
+/// so the empty lists older versions stored in an outage count as unknown.
+const NS_MISSING: &str = "libretro-missing-1";
+const ROOT_KEY: &str = "root";
 /// Server folders whose GitHub repo has another name (research, correction 2).
 const RAW_RENAMES: [(&str, &str); 2] = [
     ("Atari - 8-bit", "Atari_-_8-bit_Family"),
@@ -151,6 +157,31 @@ pub fn parse_apache_dirs(html: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `folders` can be the server's root: it names at least one system
+/// folder this build knows. An empty page, or one from something else that
+/// answered in its place (a proxy, a login page), does not.
+fn is_root(folders: &[String]) -> bool {
+    static KNOWN: LazyLock<HashSet<String>> = LazyLock::new(|| {
+        SystemDb::builtin()
+            .all()
+            .iter()
+            .filter_map(|s| s.libretro.as_deref())
+            .map(str::to_lowercase)
+            .collect()
+    });
+    folders.iter().any(|f| KNOWN.contains(&f.to_lowercase()))
+}
+
+/// The folders of a root listing; none when the page is not the root.
+fn parse_root(html: &str) -> Vec<String> {
+    let folders = parse_apache_dirs(html);
+    if is_root(&folders) {
+        folders
+    } else {
+        Vec::new()
+    }
+}
+
 /// Where libretro-thumbnails lives, and how long a listing stays fresh.
 #[derive(Clone, Debug)]
 pub struct LibretroConfig {
@@ -181,8 +212,60 @@ struct Index {
     by_key: HashMap<String, usize>,
 }
 
+/// What the server said about one listing.
+enum Answer {
+    Names(Vec<String>),
+    /// A page without names.
+    Empty,
+    /// A 404.
+    NotFound,
+}
+
+/// Why a listing could not be read, remembered for the rest of the run.
+#[derive(Clone)]
+enum Miss {
+    Net(NetError),
+    /// The server is down.
+    Down,
+    /// The live root no longer lists this folder.
+    Unlisted(String),
+}
+
+impl From<Miss> for SourceError {
+    fn from(m: Miss) -> Self {
+        match m {
+            Miss::Net(e) => SourceError::Net(e),
+            Miss::Down => down(),
+            Miss::Unlisted(server) => unlisted(&server),
+        }
+    }
+}
+
+fn down() -> SourceError {
+    SourceError::NotResponding {
+        source: SOURCE_ID.into(),
+    }
+}
+
+fn unlisted(system: &str) -> SourceError {
+    SourceError::SystemUnavailable {
+        source: SOURCE_ID.into(),
+        system: system.into(),
+    }
+}
+
+/// `result`, or what was `kept` from before when it failed. A rate limit
+/// always surfaces, because it must pause the job.
+fn or_kept<T>(result: Result<T, SourceError>, kept: Option<T>) -> Result<T, SourceError> {
+    match result {
+        Err(e @ SourceError::Net(NetError::RateLimited { .. })) => Err(e),
+        Err(e) => kept.ok_or(e),
+        ok => ok,
+    }
+}
+
 /// A listing, or why it could not be read in this run.
-type Remembered<T> = Result<Arc<T>, NetError>;
+type Remembered<T> = Result<Arc<T>, Miss>;
 type IndexMap = HashMap<(String, Media), Remembered<Index>>;
 
 /// The libretro-thumbnails source.
@@ -191,6 +274,9 @@ pub struct LibretroSource<'a> {
     cache: &'a Cache,
     cfg: LibretroConfig,
     root: Mutex<Option<Remembered<Vec<String>>>>,
+    live_root: Mutex<Option<Remembered<Vec<String>>>>,
+    /// A folder and the root both failed: nothing else is asked in this run.
+    server_down: AtomicBool,
     indexes: Mutex<IndexMap>,
 }
 
@@ -208,52 +294,58 @@ impl<'a> LibretroSource<'a> {
             cache,
             cfg,
             root: Mutex::default(),
+            live_root: Mutex::default(),
+            server_down: AtomicBool::new(false),
             indexes: Mutex::default(),
         }
     }
 
-    /// GET with the SQLite copy: fresh → cached; stale → conditional GET
-    /// (304 refreshes, 200 replaces, 404 → empty list); network error with
-    /// a stale copy → the stale copy. A rate limit always surfaces.
-    fn listing(
+    /// The names kept of a listing. An empty list is not one: no server
+    /// folder of ours is empty, and older versions stored one in an outage.
+    fn kept(&self, ns: &str, key: &str) -> Result<Option<Stored<Vec<String>>>, SourceError> {
+        let stored = self.cache.get_json::<Vec<String>>(ns, key)?;
+        Ok(stored.filter(|s| !s.value.is_empty()))
+    }
+
+    fn fresh(&self, fetched_at: i64) -> bool {
+        now_unix() - fetched_at < self.cfg.ttl_secs
+    }
+
+    /// The kept root. A page that was not the root, kept by an older
+    /// version, is not one either.
+    fn kept_root(&self) -> Result<Option<Stored<Vec<String>>>, SourceError> {
+        Ok(self.kept(NS_ROOT, ROOT_KEY)?.filter(|s| is_root(&s.value)))
+    }
+
+    /// Asks for one listing, conditionally when `kept` has an ETag: a 304
+    /// refreshes the kept names, a listing with names replaces them. A 404
+    /// or a listing without names changes nothing here: the caller tells a
+    /// missing folder from a server that is down.
+    fn ask(
         &self,
         ns: &str,
         key: &str,
         url: &str,
-        dirs: bool,
-    ) -> Result<Vec<String>, SourceError> {
-        let stored = self.cache.get_json::<Vec<String>>(ns, key)?;
-        if let Some(s) = &stored {
-            if now_unix() - s.fetched_at < self.cfg.ttl_secs {
-                return Ok(s.value.clone());
-            }
-        }
+        parse: fn(&str) -> Vec<String>,
+        kept: Option<&Stored<Vec<String>>>,
+    ) -> Result<Answer, SourceError> {
         let req = HttpRequest::get(url)
             .max_bytes(MAX_INDEX_BYTES)
-            .if_none_match(stored.as_ref().and_then(|s| s.etag.clone()));
-        let resp = match self.http.get(&req) {
-            Ok(r) => r,
-            Err(e @ NetError::RateLimited { .. }) => return Err(e.into()),
-            Err(e) => return stored.map(|s| s.value).ok_or(e.into()),
-        };
-        match (resp.status, stored) {
-            (304, Some(stored)) => {
+            .if_none_match(kept.and_then(|s| s.etag.clone()));
+        let resp = self.http.get(&req)?;
+        match (resp.status, kept) {
+            (304, Some(kept)) => {
                 self.cache.touch_json(ns, key)?;
-                Ok(stored.value)
+                Ok(Answer::Names(kept.value.clone()))
             }
-            (404, _) => {
-                self.cache.put_json(ns, key, &Vec::<String>::new(), None)?;
-                Ok(Vec::new())
-            }
+            (404, _) => Ok(Answer::NotFound),
             (200..=299, _) => {
-                let html = String::from_utf8_lossy(&resp.body);
-                let names = if dirs {
-                    parse_apache_dirs(&html)
-                } else {
-                    parse_apache_files(&html)
-                };
+                let names = parse(&String::from_utf8_lossy(&resp.body));
+                if names.is_empty() {
+                    return Ok(Answer::Empty);
+                }
                 self.cache.put_json(ns, key, &names, resp.etag.as_deref())?;
-                Ok(names)
+                Ok(Answer::Names(names))
             }
             (status, _) => Err(NetError::Status {
                 status,
@@ -263,17 +355,102 @@ impl<'a> LibretroSource<'a> {
         }
     }
 
+    /// The root as the server gives it now. A root without folders, a 404
+    /// or a server error is an outage: seen on 2026-12-22, a 200 with an
+    /// empty listing and a 404 for every folder. A failure is remembered for
+    /// the run; a good answer is asked for again when `again`, because the
+    /// server can go down after it.
+    fn live_root(&self, again: bool) -> Result<Arc<Vec<String>>, SourceError> {
+        let mut live = lock(&self.live_root);
+        if let Some(r) = live.as_ref().filter(|r| r.is_err() || !again) {
+            return r.clone().map_err(SourceError::from);
+        }
+        let kept = self.kept_root()?;
+        let url = format!("{}/", self.cfg.base);
+        let list = match self.ask(NS_ROOT, ROOT_KEY, &url, parse_root, kept.as_ref()) {
+            Ok(Answer::Names(names)) => Ok(Arc::new(names)),
+            Ok(Answer::Empty | Answer::NotFound)
+            | Err(SourceError::Net(NetError::Status { .. })) => Err(down()),
+            Err(e) => Err(e),
+        };
+        let (result, keep) = remember(list);
+        *live = keep;
+        result
+    }
+
+    /// The system folders: the kept list while fresh, else the live one,
+    /// else (server down, no network) the kept list whatever its age.
     fn root(&self) -> Result<Arc<Vec<String>>, SourceError> {
         let mut root = lock(&self.root);
         if let Some(r) = root.as_ref() {
-            return r.clone().map_err(SourceError::Net);
+            return r.clone().map_err(SourceError::from);
         }
-        let list = self.listing(NS_ROOT, "root", &format!("{}/", self.cfg.base), true);
-        let (result, keep) = remember(list.map(Arc::new));
+        let list = match self.kept_root()? {
+            Some(k) if self.fresh(k.fetched_at) => Ok(Arc::new(k.value)),
+            kept => or_kept(self.live_root(false), kept.map(|k| Arc::new(k.value))),
+        };
+        let (result, keep) = remember(list);
         if keep.is_some() {
             *root = keep;
         }
         result
+    }
+
+    /// The files of `<server>/<dir>/`; none when that folder does not exist
+    /// on a server that is otherwise up.
+    fn files(&self, server: &str, dir: &str) -> Result<Vec<String>, SourceError> {
+        let key = format!("{server}/{dir}");
+        let kept = self.kept(NS_INDEX, &key)?;
+        if let Some(k) = kept.as_ref().filter(|k| self.fresh(k.fetched_at)) {
+            return Ok(k.value.clone());
+        }
+        // A folder that had names was never missing: they are kept instead.
+        let missing = match kept {
+            Some(_) => None,
+            None => self.cache.get_json::<bool>(NS_MISSING, &key)?,
+        };
+        if missing.as_ref().is_some_and(|m| self.fresh(m.fetched_at)) {
+            return Ok(Vec::new());
+        }
+        let result = self.ask_files(server, dir, &key, kept.as_ref());
+        // What was last known for certain, whatever its age.
+        let known = kept.map(|k| k.value).or(missing.map(|_| Vec::new()));
+        or_kept(result, known)
+    }
+
+    fn ask_files(
+        &self,
+        server: &str,
+        dir: &str,
+        key: &str,
+        kept: Option<&Stored<Vec<String>>>,
+    ) -> Result<Vec<String>, SourceError> {
+        if self.server_down.load(Ordering::Relaxed) {
+            return Err(down());
+        }
+        let url = format!("{}/{}/{dir}/", self.cfg.base, encode_segment(server));
+        let answer = match self.ask(NS_INDEX, key, &url, parse_apache_files, kept) {
+            Ok(Answer::Names(names)) => return Ok(names),
+            Err(e) if !matches!(e, SourceError::Net(NetError::Status { .. })) => return Err(e),
+            other => other,
+        };
+        // Nothing there. Only a root read after that answer can tell a
+        // missing folder from a server that went down.
+        let root = self.live_root(true);
+        if matches!(root, Err(SourceError::NotResponding { .. })) {
+            self.server_down.store(true, Ordering::Relaxed);
+        }
+        let listed = root?.iter().any(|s| s == server);
+        match answer? {
+            _ if !listed => Err(unlisted(server)),
+            Answer::NotFound if kept.is_none() => {
+                self.cache.put_json(NS_MISSING, key, &true, None)?;
+                Ok(Vec::new())
+            }
+            // The server keeps no empty folder, and one that had names does
+            // not vanish while its system stays: it is not well yet.
+            _ => Err(down()),
+        }
     }
 
     /// The server folder for `system`, matched case-insensitively against the live root.
@@ -297,20 +474,9 @@ impl<'a> LibretroSource<'a> {
     fn index(&self, server: &str, media: Media) -> Result<Arc<Index>, SourceError> {
         let map_key = (server.to_string(), media);
         if let Some(i) = lock(&self.indexes).get(&map_key) {
-            return i.clone().map_err(SourceError::Net);
+            return i.clone().map_err(SourceError::from);
         }
-        let url = format!(
-            "{}/{}/{}/",
-            self.cfg.base,
-            encode_segment(server),
-            named_dir(media)
-        );
-        let files = match self.listing(
-            NS_INDEX,
-            &format!("{server}/{}", named_dir(media)),
-            &url,
-            false,
-        ) {
+        let files = match self.files(server, named_dir(media)) {
             Ok(files) => files,
             Err(e) => {
                 let (result, keep) = remember::<Index>(Err(e));
@@ -443,17 +609,20 @@ impl<'a> LibretroSource<'a> {
 }
 
 /// What to remember of a listing fetch for the rest of the run: a listing,
-/// or a network failure that does not pause (an HTTP 500, an oversized
-/// listing), so it is not asked again for every ROM. A pausing failure is
-/// not remembered (the re-run retries it), nor is a cache error.
+/// an outage, or a network failure that does not pause (an HTTP 500, an
+/// oversized listing), so it is not asked again for every ROM. A pausing
+/// failure is not remembered (the re-run retries it), nor is a cache error.
 fn remember<T>(
     r: Result<Arc<T>, SourceError>,
 ) -> (Result<Arc<T>, SourceError>, Option<Remembered<T>>) {
-    match r {
-        Ok(v) => (Ok(v.clone()), Some(Ok(v))),
-        Err(SourceError::Net(e)) if !e.pauses() => (Err(SourceError::Net(e.clone())), Some(Err(e))),
-        Err(e) => (Err(e), None),
-    }
+    let miss = match r {
+        Ok(v) => return (Ok(v.clone()), Some(Ok(v))),
+        Err(SourceError::Net(e)) if !e.pauses() => Miss::Net(e),
+        Err(SourceError::NotResponding { .. }) => Miss::Down,
+        Err(SourceError::SystemUnavailable { system, .. }) => Miss::Unlisted(system),
+        Err(e) => return (Err(e), None),
+    };
+    (Err(miss.clone().into()), Some(Err(miss)))
 }
 
 /// File name without its `.png` extension (any case), as shown to users.

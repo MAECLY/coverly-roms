@@ -22,7 +22,8 @@ use coverly_core::credentials::{
     SourceKeys,
 };
 use coverly_core::fill::{
-    read_children_art, remove_art, write_child_image, write_local_image, FillSettings, RomRef,
+    read_children_art, remove_art, write_child_image, write_local_image, ArtError, FillSettings,
+    RomRef,
 };
 use coverly_core::gather::Scope;
 use coverly_core::identify::dat::DatStore;
@@ -794,6 +795,13 @@ impl AppState {
             return Err(IpcError::Network(why.clone()));
         }
         let candidates = plan.items.first().map(candidate_views).unwrap_or_default();
+        if candidates.is_empty() {
+            // Nothing found while a source was down is not «no images».
+            let down = |t: &&SourceTrouble| t.kind == TroubleKind::NotResponding;
+            if let Some(t) = plan.troubles.iter().find(down) {
+                return Err(IpcError::SourceDown(t.source.clone()));
+            }
+        }
         *self.picks.lock().unwrap_or_else(PoisonError::into_inner) = Some(EntryPick {
             generation,
             id,
@@ -1563,7 +1571,11 @@ impl AppState {
         let system = db.get(&entry.system_id).ok_or(IpcError::UnknownEntry(id))?;
         let settings = cfg.settings.fill_settings();
         let found: Vec<Candidate> = with_env(&cfg, |env| {
-            Ok(env.search_title(system, Media::Cover, query, &settings)?)
+            match env.search_title(system, Media::Cover, query, &settings) {
+                // A source whose images are not used here may be down.
+                Err(ArtError::NotResponding(s)) if child_origin(&s).is_none() => Ok(Vec::new()),
+                found => Ok(found?),
+            }
         })?
         .into_iter()
         .filter(|c| child_origin(&c.source).is_some())

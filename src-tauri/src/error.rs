@@ -51,6 +51,10 @@ pub enum IpcError {
     NothingToUndo,
     #[error("network: {0}")]
     Network(String),
+    /// An art source is down for now (its id): nothing is known about the
+    /// game, and asking later may find it.
+    #[error("{0} is not responding right now")]
+    SourceDown(String),
     #[error("not a usable image: {0}")]
     BadImage(String),
     #[error("write denied: {0}")]
@@ -218,6 +222,7 @@ impl From<coverly_core::fill::ArtError> for IpcError {
         match e {
             A::NoSlot | A::UnknownSource(_) | A::BadQuery => IpcError::BadRequest(e.to_string()),
             A::Source(m) | A::Paused(m) => IpcError::Network(m),
+            A::NotResponding(source) => IpcError::SourceDown(source),
             A::Image(i) => IpcError::BadImage(i.to_string()),
             A::Write(w) => w.into(),
         }

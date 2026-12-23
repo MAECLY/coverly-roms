@@ -735,3 +735,26 @@ fn a_manual_pick_writes_to_the_rom_name_and_undo_removes_it() {
     undo_last(w.data.path()).unwrap();
     assert!(!w.img(RUSH).exists());
 }
+
+#[test]
+fn a_title_search_says_that_the_source_is_down_instead_of_nothing_found() {
+    let w = world();
+    w.server.mock(
+        "/",
+        coverly_core::net::testing::MockResponse::ok(b"<html>Index of /</html>".to_vec()),
+    );
+    let db = SystemDb::builtin();
+    let e = w
+        .env()
+        .search_title(
+            db.get("gba").unwrap(),
+            Media::Cover,
+            "golden sun",
+            &FillSettings::default(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "libretro is not responding right now; try again later"
+    );
+}

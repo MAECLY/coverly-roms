@@ -171,7 +171,8 @@ pub struct Gathered {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pause_kind: Option<PauseKind>,
     pub cancelled: bool,
-    /// The sources that refused the run (key, account, quota), once each,
+    /// The sources that refused the run (key, account, quota) or were down,
+    /// once each,
     /// in the order of `warnings`: the same news as data.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub troubles: Vec<SourceTrouble>,
@@ -266,20 +267,25 @@ pub fn gather(
                         paused = Some((e.to_string(), e.pause_kind()));
                         break 'media;
                     }
-                    Err(e) if e.is_source_wide() => {
+                    Err(e) => {
                         let w = e.to_string();
-                        progress.event(ProgressEvent::Warning(w.clone()));
-                        out.warnings.push(w.clone());
-                        errors.push(w.clone());
                         if let Some(kind) = e.trouble() {
-                            out.troubles.push(SourceTrouble {
+                            let trouble = SourceTrouble {
                                 source: src.id().to_string(),
                                 kind,
-                            });
+                            };
+                            // An outage comes back with every game.
+                            if !out.troubles.contains(&trouble) {
+                                progress.event(ProgressEvent::Warning(w.clone()));
+                                out.warnings.push(w.clone());
+                                out.troubles.push(trouble);
+                            }
                         }
-                        skipped.insert(src.id().to_string(), w);
+                        if e.is_source_wide() {
+                            skipped.insert(src.id().to_string(), w.clone());
+                        }
+                        errors.push(w);
                     }
-                    Err(e) => errors.push(e.to_string()),
                 }
             }
             if !errors.is_empty() {
@@ -392,11 +398,10 @@ fn source_candidates(
         rom_path: Some(&t.rom.path),
     };
     let mut found = src.candidates(&q)?;
-    if opts.consensus {
-        add_consensus(src, system, media, &mut found)?;
-    }
-    // The cache only saves work: failing to store is not an error.
-    if cacheable {
+    let counted = !opts.consensus || add_consensus(src, system, media, &mut found)?;
+    // The cache only saves work: failing to store is not an error. A count
+    // made with listings missing would stay low until it expired.
+    if cacheable && counted {
         let _ = cache.put_json(NS, &key, &found, None);
     }
     Ok((found, true))
@@ -428,13 +433,15 @@ fn cache_key(
 /// `consensus` = 1 + the number of the source's other media listings that
 /// carry the same variant (D9 part b, measured inside one source in M2).
 /// A listing that cannot be read counts as not carrying it, except a rate
-/// limit or going offline, which pause the phase.
+/// limit or going offline, which pause the phase. Whether every listing
+/// could be read.
 fn add_consensus(
     src: &dyn ArtSource,
     system: &System,
     media: Media,
     found: &mut [Candidate],
-) -> Result<(), SourceError> {
+) -> Result<bool, SourceError> {
+    let mut counted = true;
     for c in found.iter_mut() {
         let mut n: u8 = 1;
         for other in Media::ALL.into_iter().filter(|&m| m != media) {
@@ -442,12 +449,12 @@ fn add_consensus(
                 Ok(true) => n = n.saturating_add(1),
                 Ok(false) => {}
                 Err(SourceError::Net(e)) if e.pauses() => return Err(SourceError::Net(e)),
-                Err(_) => {}
+                Err(_) => counted = false,
             }
         }
         c.consensus = n;
     }
-    Ok(())
+    Ok(counted)
 }
 
 /// The summary of `t` stored in a [`GatherItem`].

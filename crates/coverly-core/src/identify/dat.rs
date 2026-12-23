@@ -365,18 +365,24 @@ impl<'a> DatStore<'a> {
             .as_ref()
             .filter(|m| m.value.found)
             .and_then(|m| m.etag.clone());
-        match self.download(dat, etag) {
+        let found_before = meta.as_ref().is_some_and(|m| m.value.found);
+        match self.download(dat, etag, found_before) {
             // Older rows beat no rows: any failed refresh falls back to them.
-            Err(DatError::Net(_) | DatError::Parse { .. } | DatError::Empty)
-                if meta.as_ref().is_some_and(|m| m.value.found) =>
-            {
+            Err(DatError::Net(_) | DatError::Parse { .. } | DatError::Empty) if found_before => {
                 Ok(DatStatus::Stale)
             }
             other => other,
         }
     }
 
-    fn download(&self, dat: &str, etag: Option<String>) -> Result<DatStatus, DatError> {
+    /// A 404 is kept as «no such DAT» only when none is here: it never
+    /// replaces rows that were good (`found_before`).
+    fn download(
+        &self,
+        dat: &str,
+        etag: Option<String>,
+        found_before: bool,
+    ) -> Result<DatStatus, DatError> {
         let url = format!("{}/{}", self.base, encode_path(dat));
         let resp = self.http.get(
             &HttpRequest::get(url.clone())
@@ -388,7 +394,7 @@ impl<'a> DatStore<'a> {
                 self.cache.touch_json(NS, dat)?;
                 Ok(DatStatus::Ready)
             }
-            404 => {
+            404 if !found_before => {
                 self.cache
                     .put_json(NS, dat, &DatMeta { found: false }, None)?;
                 Ok(DatStatus::Missing)

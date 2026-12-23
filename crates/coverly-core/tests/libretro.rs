@@ -371,3 +371,327 @@ fn has_name_checks_other_media_indexes() {
         "missing index (404) = no names"
     );
 }
+
+// ---- An outage of the server (2026-12-22): the root answered 200 with an
+// empty listing and every folder 404. ----
+
+const ROOT_NS: &str = "libretro-root-2";
+const INDEX_NS: &str = "libretro-index-2";
+const GBA_BOX: &str = "/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/";
+const GBA_SNAPS: &str = "/Nintendo%20-%20Game%20Boy%20Advance/Named_Snaps/";
+
+/// The server as it was seen that day.
+fn outage(server: &MockServer) {
+    server.mock("/", MockResponse::ok(apache_listing("/", &[])));
+    server.mock(GBA_BOX, MockResponse::status(404));
+}
+
+/// One run (a new source, as every fill makes) looking for Golden Sun.
+fn golden_sun(
+    server: &MockServer,
+    cache: &Cache,
+    ttl_secs: i64,
+    media: Media,
+) -> Result<Vec<coverly_core::sources::Candidate>, SourceError> {
+    let http = http();
+    let cfg = LibretroConfig {
+        ttl_secs,
+        ..cfg(server)
+    };
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun", false);
+    LibretroSource::new(&http, cache, cfg).candidates(&ArtQuery {
+        media,
+        ..query(db.get("gba").unwrap(), &rom, "Golden Sun", None)
+    })
+}
+
+const FRESH: i64 = coverly_core::sources::libretro::INDEX_TTL_SECS;
+
+fn stored(cache: &Cache, ns: &str, key: &str) -> Option<Vec<String>> {
+    cache.get_json(ns, key).unwrap().map(|s| s.value)
+}
+
+fn assert_down<T: std::fmt::Debug>(r: Result<T, SourceError>) {
+    let e = r.unwrap_err().to_string();
+    assert_eq!(e, "libretro is not responding right now; try again later");
+}
+
+#[test]
+fn an_empty_root_is_an_outage_and_is_never_stored() {
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    outage(&server);
+    assert_down(golden_sun(&server, &cache, FRESH, Media::Cover));
+    assert_eq!(stored(&cache, ROOT_NS, "root"), None);
+
+    // The next run asks again and finds the server back.
+    let back = gba_server();
+    assert!(!golden_sun(&back, &cache, FRESH, Media::Cover)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_missing_or_broken_root_is_an_outage_too() {
+    for answer in [
+        MockResponse::status(404),
+        MockResponse::status(500),
+        MockResponse::ok(b"<html>Down for maintenance</html>".to_vec()),
+    ] {
+        let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+        server.mock("/", answer);
+        assert_down(golden_sun(&server, &cache, FRESH, Media::Cover));
+        assert_eq!(stored(&cache, ROOT_NS, "root"), None);
+    }
+}
+
+#[test]
+fn stale_good_lists_are_used_and_kept_during_an_outage() {
+    for folder in [
+        MockResponse::status(404),
+        MockResponse::status(500),
+        MockResponse::ok(apache_listing("x", &[])),
+    ] {
+        let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+        golden_sun(&server, &cache, FRESH, Media::Cover).unwrap();
+        let key = format!("{GBA}/Named_Boxarts");
+        let before = (
+            stored(&cache, ROOT_NS, "root"),
+            stored(&cache, INDEX_NS, &key),
+        );
+        outage(&server);
+        server.mock(GBA_BOX, folder);
+        let found = golden_sun(&server, &cache, 0, Media::Cover).unwrap();
+        assert!(!found.is_empty());
+        let after = (
+            stored(&cache, ROOT_NS, "root"),
+            stored(&cache, INDEX_NS, &key),
+        );
+        assert_eq!(after, before);
+    }
+}
+
+#[test]
+fn empty_lists_stored_by_an_older_version_heal() {
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    let none: Vec<String> = Vec::new();
+    cache.put_json(ROOT_NS, "root", &none, None).unwrap();
+    cache
+        .put_json(INDEX_NS, &format!("{GBA}/Named_Boxarts"), &none, None)
+        .unwrap();
+    assert!(!golden_sun(&server, &cache, FRESH, Media::Cover)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_folder_that_vanishes_with_the_root_is_not_remembered_as_empty() {
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    // The root list is still fresh: only the folder shows the outage.
+    let root = vec![GBA.to_string()];
+    cache.put_json(ROOT_NS, "root", &root, None).unwrap();
+    outage(&server);
+    assert_down(golden_sun(&server, &cache, FRESH, Media::Cover));
+    assert_eq!(stored(&cache, ROOT_NS, "root"), Some(root));
+
+    let back = gba_server();
+    assert!(!golden_sun(&back, &cache, FRESH, Media::Cover)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_missing_type_folder_of_a_healthy_server_is_remembered() {
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    for _ in 0..2 {
+        assert!(golden_sun(&server, &cache, FRESH, Media::Screenshot)
+            .unwrap()
+            .is_empty());
+    }
+    // The root is read again after the 404: it could have gone down since.
+    assert_eq!((server.hits("/"), server.hits(GBA_SNAPS)), (2, 1));
+    // Known to be missing since before the outage: still so.
+    outage(&server);
+    assert!(golden_sun(&server, &cache, 0, Media::Screenshot)
+        .unwrap()
+        .is_empty());
+    // It is asked again once the memory is old.
+    server.serve_libretro_root(&[GBA]);
+    server.serve_libretro_index(GBA, "Named_Snaps", &["Golden Sun (Japan).png"]);
+    assert_eq!(
+        golden_sun(&server, &cache, 0, Media::Screenshot)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_folder_gone_with_its_system_is_not_remembered_as_empty() {
+    // Half back: the root lists other systems, not yet this one.
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    let root = vec![GBA.to_string()];
+    cache.put_json(ROOT_NS, "root", &root, None).unwrap();
+    outage(&server);
+    server.serve_libretro_root(&["MAME"]);
+    let e = golden_sun(&server, &cache, FRESH, Media::Cover).unwrap_err();
+    assert!(matches!(e, SourceError::SystemUnavailable { .. }), "{e}");
+
+    let back = gba_server();
+    assert!(!golden_sun(&back, &cache, 0, Media::Cover)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn an_outage_costs_one_root_request_per_run() {
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    let root = vec![GBA.to_string()];
+    cache.put_json(ROOT_NS, "root", &root, None).unwrap();
+    outage(&server);
+    let http = http();
+    let src = LibretroSource::new(&http, &cache, cfg(&server));
+    let db = SystemDb::builtin();
+    let rom = parse_name("Golden Sun", false);
+    for media in [Media::Cover, Media::Screenshot, Media::Title, Media::Cover] {
+        assert_down(src.candidates(&ArtQuery {
+            media,
+            ..query(db.get("gba").unwrap(), &rom, "Golden Sun", None)
+        }));
+    }
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the first folder, then the root; the server is known to be down"
+    );
+}
+
+/// What one source (one run) finds for `stem` of `system`.
+fn ask(
+    src: &LibretroSource,
+    system: &str,
+    stem: &str,
+) -> Result<Vec<coverly_core::sources::Candidate>, SourceError> {
+    let db = SystemDb::builtin();
+    let rom = parse_name(stem, false);
+    src.candidates(&query(db.get(system).unwrap(), &rom, stem, None))
+}
+
+const SNES: &str = "Nintendo - Super Nintendo Entertainment System";
+const SNES_BOX: &str = "/Nintendo%20-%20Super%20Nintendo%20Entertainment%20System/Named_Boxarts/";
+
+fn gba_and_snes() -> MockServer {
+    let server = gba_server();
+    server.serve_libretro_root(&[GBA, SNES]);
+    server.serve_libretro_index(SNES, "Named_Boxarts", &["Super Metroid (USA).png"]);
+    server
+}
+
+#[test]
+fn an_outage_in_the_middle_of_a_run_is_not_remembered_as_a_missing_folder() {
+    let (server, cache) = (gba_and_snes(), Cache::in_memory().unwrap());
+    let http = http();
+    let src = LibretroSource::new(&http, &cache, cfg(&server));
+    assert!(!ask(&src, "gba", "Golden Sun").unwrap().is_empty());
+    outage(&server);
+    server.mock(SNES_BOX, MockResponse::status(404));
+    assert_down(ask(&src, "snes", "Super Metroid"));
+
+    let back = gba_and_snes();
+    let src = LibretroSource::new(&http, &cache, cfg(&back));
+    assert_eq!(ask(&src, "snes", "Super Metroid").unwrap().len(), 1);
+}
+
+#[test]
+fn a_folder_that_had_names_keeps_them_while_the_root_still_lists_it() {
+    for folder in [
+        MockResponse::status(404),
+        MockResponse::ok(apache_listing("x", &[])),
+    ] {
+        let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+        golden_sun(&server, &cache, FRESH, Media::Cover).unwrap();
+        server.mock(GBA_BOX, folder);
+        for ttl in [0, FRESH] {
+            let found = golden_sun(&server, &cache, ttl, Media::Cover).unwrap();
+            assert!(!found.is_empty(), "ttl {ttl}");
+        }
+        let missing = cache
+            .get_json::<bool>("libretro-missing-1", &format!("{GBA}/Named_Boxarts"))
+            .unwrap();
+        assert!(missing.is_none());
+    }
+}
+
+#[test]
+fn an_empty_folder_page_is_not_a_missing_folder() {
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    server.mock(GBA_BOX, MockResponse::ok(apache_listing("x", &[])));
+    assert_down(golden_sun(&server, &cache, FRESH, Media::Cover));
+    let back = gba_server();
+    assert!(!golden_sun(&back, &cache, FRESH, Media::Cover)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_server_error_everywhere_is_an_outage_even_with_a_fresh_root() {
+    for status in [500, 503] {
+        let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+        let root = vec![GBA.to_string()];
+        cache.put_json(ROOT_NS, "root", &root, None).unwrap();
+        server.mock("/", MockResponse::status(status));
+        server.mock(GBA_BOX, MockResponse::status(status));
+        assert_down(golden_sun(&server, &cache, FRESH, Media::Cover));
+        assert_eq!(stored(&cache, ROOT_NS, "root"), Some(root));
+    }
+}
+
+#[test]
+fn a_broken_folder_of_a_healthy_server_keeps_its_own_error() {
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    server.mock(GBA_BOX, MockResponse::status(500));
+    let e = golden_sun(&server, &cache, FRESH, Media::Cover).unwrap_err();
+    assert!(e.to_string().starts_with("HTTP 500"), "{e}");
+}
+
+#[test]
+fn folders_are_still_asked_when_only_the_root_fails() {
+    for root in [
+        MockResponse::status(500),
+        MockResponse::ok(apache_listing("/", &[])),
+    ] {
+        let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+        cache
+            .put_json(ROOT_NS, "root", &vec![GBA.to_string()], None)
+            .unwrap();
+        server.mock("/", root);
+        assert!(!golden_sun(&server, &cache, 0, Media::Cover)
+            .unwrap()
+            .is_empty());
+    }
+}
+
+#[test]
+fn a_page_that_is_not_the_root_never_replaces_it() {
+    let login = || MockResponse::ok(b"<html><a href=\"login/\">Sign in</a></html>".to_vec());
+    let (server, cache) = (gba_server(), Cache::in_memory().unwrap());
+    golden_sun(&server, &cache, FRESH, Media::Cover).unwrap();
+    let before = stored(&cache, ROOT_NS, "root");
+    server.mock("/", login());
+    assert!(!golden_sun(&server, &cache, 0, Media::Cover)
+        .unwrap()
+        .is_empty());
+    assert_eq!(stored(&cache, ROOT_NS, "root"), before);
+
+    // Without a kept root it is an outage, and one kept by an older version
+    // is asked for again.
+    let cache = Cache::in_memory().unwrap();
+    assert_down(golden_sun(&server, &cache, FRESH, Media::Cover));
+    cache
+        .put_json(ROOT_NS, "root", &vec!["login".to_string()], None)
+        .unwrap();
+    let back = gba_server();
+    assert!(!golden_sun(&back, &cache, FRESH, Media::Cover)
+        .unwrap()
+        .is_empty());
+}

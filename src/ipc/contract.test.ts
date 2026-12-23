@@ -2127,6 +2127,7 @@ describe('integrations contract', () => {
       'missing-key',
       'auth',
       'exhausted',
+      'not-responding',
     ] satisfies SourceTrouble['kind'][]);
   });
 

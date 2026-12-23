@@ -21,7 +21,8 @@ const isKnownSource = (id: string): id is SourceId =>
   (KNOWN_SOURCES as readonly string[]).includes(id);
 
 /** The source's display name, or its raw id when this build does not know it. */
-function sourceName(t: TFn, id: string): string {
+// eslint-disable-next-line react-refresh/only-export-components -- shared with SourcesDown
+export function sourceName(t: TFn, id: string): string {
   return isKnownSource(id) ? t(`settings.sources.name.${id}`) : id;
 }
 

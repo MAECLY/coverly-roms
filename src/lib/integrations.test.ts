@@ -288,6 +288,8 @@ describe('noticesFromTroubles', () => {
       noticesFromTroubles([
         { source: 'steamgriddb', kind: 'auth' },
         { source: 'libretro', kind: 'auth' },
+        // Down, not refused: nothing to fix on a card.
+        { source: 'screenscraper', kind: 'not-responding' },
         { source: 'steamgriddb', kind: 'auth' },
       ]),
     ).toEqual([{ integration: 'steamgriddb', problem: 'rejected' }]);

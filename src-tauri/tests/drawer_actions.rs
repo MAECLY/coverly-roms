@@ -275,3 +275,27 @@ fn a_drawer_write_and_a_fill_never_write_at_once() {
     st.jobs().run(id, rec.clone()).unwrap();
     wait_for(&rec, JobState::Done);
 }
+
+/// libretro down (an empty root, 2026-12-22): the gallery and the title
+/// search say so instead of «no images», and work again once it is back.
+#[test]
+fn an_outage_is_not_shown_as_a_game_without_images() {
+    let w = fill_world();
+    let (st, generation) = opened(&w);
+    let down = Err(IpcError::SourceDown("libretro".into()));
+    w.server
+        .mock("/", MockResponse::ok(b"<html>Index of /</html>".to_vec()));
+    let gallery = || {
+        st.entry_candidates(generation, 1, Media::Cover)
+            .map(|c| c.len())
+    };
+    let search = || {
+        st.search_entry_art(generation, 1, Media::Cover, "golden adventure")
+            .map(|c| c.len())
+    };
+    assert_eq!(gallery(), down);
+    assert_eq!(search(), down);
+    w.server.serve_libretro_root(&[GBA]);
+    assert!(gallery().unwrap() > 0);
+    assert!(search().unwrap() > 0);
+}

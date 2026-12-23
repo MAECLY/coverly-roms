@@ -25,7 +25,8 @@ pub trait ArtSource: Send + Sync {
   - `Exhausted { source, status }` — ScreenScraper's daily quota is used up.
 - `SourceError::is_source_wide()` is true for `Auth`, `MissingKey` and `Exhausted`: the problem is the source, not this ROM, so [gathering](./fill-pipeline.md#gathering-from-several-sources-m6) asks that source no more for the rest of the run and records one warning (never a pause).
 - `KeyCheck` (`ok`, `invalid`, `missing`, `rate-limited`, `offline`, `unavailable`) is the answer of «Probar conexión» on a card of Settings › Integrations and of `coverly integrations test`: `steamgriddb::check_key` and `screenscraper::check_account` make one cheap request and never return the key. `check_account` answers an `AccountCheck { verdict, quota }`, with the `SsQuota` (`requests_today`, `max_requests_per_day`, `max_threads`) from `ssuserInfos` when the service sends it.
-- `SourceTrouble { source, kind }` (`TroubleKind`: `missing-key`, `auth`, `exhausted`) is the structured twin of a source-wide error: gathering records one per refusing source in `Gathered.troubles` beside its unchanged warning text, and the sources that answered in `Gathered.answered`. Both reach `PlanSummary` (left out when empty), so the app can turn them into card health and into notices that link to the card ([settings.md](./settings.md#integrations)).
+- `SourceError::NotResponding` is an outage of the source: it says nothing about the system or the game and is never kept. It is not source-wide, because the source still answers for the systems whose lists are cached.
+- `SourceTrouble { source, kind }` (`TroubleKind`: `missing-key`, `auth`, `exhausted`, `not-responding`) is the structured twin of a source-wide error or an outage: gathering records one per source and kind in `Gathered.troubles` beside its unchanged warning text, and the sources that answered in `Gathered.answered`. Both reach `PlanSummary` (left out when empty), so the app can turn them into card health and into notices that link to the card ([settings.md](./settings.md#integrations)).
 
 ## libretro-thumbnails
 
@@ -48,8 +49,13 @@ Names from the network are only ever used to build **URLs**, with each path segm
 The root and every listing are stored in SQLite as parsed name lists, with their ETag and fetch time:
 
 - Younger than **2 days**: used without a request.
-- Older: conditional GET with `If-None-Match`. A 304 refreshes the timestamp, a 200 replaces the list, and a 404 stores an empty list.
-- Network failure with a stale copy: the stale copy is used. A rate limit always surfaces, because it must pause the job.
+- Older: conditional GET with `If-None-Match`. A 304 refreshes the timestamp and a 200 with names replaces the list. A 404, or a 200 without names, never does.
+- **A root without folders is an outage** (seen on 2026-12-22: a 200 with an empty listing, and a 404 for every folder), like a 404 or a 5xx of the root. So is a page that names no system folder this build knows (a proxy or login page). It is not stored; the kept list is used whatever its age; without one the source answers `NotResponding`. The next run asks again. With a kept root the folders are still asked, because they may work when only the root fails; once a folder and the root have both failed, nothing else is asked in that run.
+- **A missing `Named_*` folder** is remembered for the TTL (`libretro-missing-1`) only after a 404, if it never had names here, and if the root, read again **after** that 404, lists its system: the server can go down in the middle of a run. A folder that had names keeps them, whatever their age. A 200 without names is `NotResponding`, because the server keeps no empty folder.
+- **A 4xx or 5xx of a folder** also reads the root again: if the root fails too it is an outage, otherwise the folder keeps its own HTTP error.
+- An empty list in `libretro-root-2` or `libretro-index-2` comes from an older version during an outage and counts as not stored.
+- **GitHub does not replace the listing.** `raw.githubusercontent.com` lists no folders. `api.github.com` could (one recursive tree per system: 9–12 MB of JSON and 26,000–35,000 entries for DS, MAME and PlayStation, not truncated), but it allows 60 requests per hour without a key and it is not in the endpoint registry. It stays the fallback for images only.
+- Network failure or server error with a stale copy: the stale copy is used. A rate limit always surfaces, because it must pause the job.
 - Listings are capped at 16 MiB.
 - The namespaces carry a parser version (`libretro-index-2`). When parsing changes, old parsed lists are not kept alive by 304s.
 
