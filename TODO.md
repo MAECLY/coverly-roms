@@ -745,6 +745,11 @@ Queda para más adelante:
 - [ ] Una partida en una carpeta común (`saves/`) cuenta para los juegos de ese nombre de todos los sistemas: puede quedarse la copia que no se jugó como preferida, y no se borra nada.
 - [ ] Las claves de PS3 (`.dkey`, `.key`) solo se comparan por nombre y tamaño, porque Coverly nunca las abre.
 - [ ] Un juego con un nombre de archivo tan largo que no admite el prefijo temporal: una partida escrita en el instante de borrar el original puede perderse (hoy se mira una vez más justo antes).
+- [ ] Un archivo abierto que el sistema no deja ver a Coverly: lo tiene un programa de otro usuario o del sistema, otro ordenador en una carpeta de red, o un programa que lo asignó a memoria y lo cerró. Al mover ese juego a otro disco, lo que guarde después puede perderse (los demás archivos abiertos ya se detectan y el original se queda).
+- [ ] Un juego que estaba abierto al moverlo queda entero en los dos discos: hay que cerrarlo y decidir a mano, porque Coverly no lo vuelve a intentar solo.
+- [ ] Si tras mover un juego se guarda por primera vez una partida de otro cuyo título empieza igual (`Aurora.sfc` y `Aurora.2.srm`), deshacer deja el primero donde está (no se pierde nada; se devuelve con «Mover a…»). Las partidas que ya estaban allí no cuentan.
+- [ ] Los movimientos hechos con versiones anteriores no anotan qué partidas había en el destino: al deshacerlos, un juego con una partida de su nombre al lado se queda donde está y se dice.
+- [ ] La prueba `location_monitor` agotó su tiempo una vez en el CI de Windows; no se encontró la causa.
 - [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.
 
 ## 3.3. Colecciones y vista general de la biblioteca

@@ -291,6 +291,18 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 - Renaming works on FAT32 cards on macOS when a name has accents, and on disks
   that tell capitals apart.
 - Moving a game while an emulator writes its save keeps the new save.
+- A game whose save is open in an emulator is no longer deleted after its copy
+  to another drive: it stays in both places, and Coverly names the open file
+  and says that what you save from then on is only in the original. Undo leaves
+  an open game where it is.
+- Files dated in the future, from a console whose clock is ahead, no longer
+  take several seconds each to move on FAT32.
+- Undo takes a game back when a save of its name, or of another game of the
+  same name, was already in the folder it went to.
+- An import or a move no longer writes on another card swapped in while
+  Coverly copies its database, right before it starts.
+- A folder game that a stopped Duplicates job was setting aside on another
+  drive goes on in the same folder, with no second copy.
 - A moved game keeps its tags and state when its folder there is spelled
   another way, when the move was stopped halfway, or when the drive it came
   from is unplugged.

@@ -166,6 +166,18 @@ Attacked again, on games in use while they move, on sets with other names, and o
 - **S30 (programs).** The comparison follows «External tools» and never runs a program that is inside a location or a quarantine. The plan says so (`tools_outside`); a saved plan that does not say runs none.
 - **Saves.** They are looked for in every save folder of the location, whatever its depth, with the names and endings of more emulators, and however their accents are written.
 
+### Changed after the sixth check
+
+Attacked again, on what was merged: programs that keep a save open, clocks that are ahead, and saves that were at the destination already.
+
+- **S17 (a file in use).** Before an original goes after its copy, the system is asked whether a program has it open (`libproc` on macOS, `/proc/*/fd` on Linux, an exclusive open on Windows). It is asked once for all the files of the game, before the first one goes, and once more for each file under its `aside` name. An open file keeps the whole game in place under its own names: it is in both places, the item ends as `copied-not-removed`, and `in_use` names what was open. A file that is only read for a moment (up to 200 ms) does not count. An undo leaves an open game, or an open copy, where it is and names it. A rename on the same disk is not asked about: the program goes on writing in the same file.
+  - It cannot see the programs of other users and of the system, a file of a network share that another computer has open, a file mapped in memory and then closed (macOS, Linux), nor, on Linux, another process namespace. Those are told by the 20 ms look only, as before.
+  - One question costs about 6 ms on a Mac with 1,700 processes. A game of N files asks N + 1 times, and an open file adds 200 ms.
+- **S17 (dates in the future).** A file whose time is ahead of the clock by more than one step of its disk is not waited for: what is written now gets another time. Its bytes are compared, whatever its size. The wait stays for a file written within the last step.
+- **S17 (saves that were there).** The first line of a file in the journal of a move or import says which saves of that name were beside its target, with their size and CRC-32 (`beside`). An undo does not take those for saves made since, if their bytes are the same. One that changed, one that is new, and any in a journal without `beside` keep the game where it is. What a resume finds beside a game that an earlier run began to move is not written: it may have been played since.
+- **S20 (after the claim).** Claiming an import or a move may copy the database. The disks looked at before are looked at again after that, right before the first write, and those are the ones in the journal. On another disk nothing is written and the import ends as failed. It holds for the command line and the app.
+- **S30 (a folder stopped half way).** Setting a folder game aside on another disk goes on in the folder it had begun.
+
 ## 5. Data model: schema v6 (additive)
 
 ```sql
