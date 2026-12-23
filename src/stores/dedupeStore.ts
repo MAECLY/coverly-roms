@@ -95,6 +95,9 @@ interface DedupeState {
   job: DedupeJobView | null;
   undone: OrganizeUndoView | null;
   error: BackendError | null;
+  /** Applies that were refused or could not start: each one brings its
+   * `error` into view, also when it is the same again. */
+  applyErrors: number;
   exported: string | null;
   launch: DedupeLaunch;
   /** The plan-read settings when Settings was opened from this screen
@@ -150,6 +153,7 @@ const initial = {
   job: null,
   undone: null,
   error: null,
+  applyErrors: 0,
   exported: null,
   launch: {} as DedupeLaunch,
   settingsStamp: null as string | null,
@@ -422,9 +426,14 @@ export const useDedupeStore = create<DedupeState>()((set, get) => {
       );
       // The plan is not the one on screen: show it, and say so.
       const { error } = get();
-      if (error?.code !== 'dedupe-plan-changed') return;
-      await edit((b, id) => b.dedupeRegroup(id, {}), true);
-      if (!get().error) set({ error });
+      if (!error) return;
+      if (error.code === 'dedupe-plan-changed')
+        await edit((b, id) => b.dedupeRegroup(id, {}), true);
+      if (get().status === 'ready')
+        set((s) => ({
+          error: s.error ?? error,
+          applyErrors: s.applyErrors + 1,
+        }));
     },
     async resume() {
       const job = get().job?.job;

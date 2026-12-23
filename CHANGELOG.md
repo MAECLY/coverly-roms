@@ -34,7 +34,7 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   changes the copy of another one, both show it, and a pick or a «Leave this game
   alone» that could not be done is no longer shown as done. If the list on the
   screen is not the one Coverly would apply, nothing is moved and the list is
-  brought up to date.
+  brought up to date. When setting copies aside cannot start, the screen goes to the message that says why.
 - The files a game needs beside it (the other parts of a split `.wbfs`, `.mdf`,
   `.sbi`, `.sub`, `.lsd`, `.toc`, PS3 keys, MSU-1 music) count: a copy that has them does not leave when
   the one that stays lacks them.

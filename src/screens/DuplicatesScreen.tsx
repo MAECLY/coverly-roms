@@ -14,7 +14,14 @@ import {
   RotateCw,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { DedupeOptions } from '@/components/dedupe/DedupeOptions';
 import { DedupeResult } from '@/components/dedupe/DedupeResult';
@@ -44,6 +51,7 @@ import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { SimpleTooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { useRate } from '@/hooks/useRate';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { LocaleContext } from '@/i18n/core';
 import { useT, type TFunction } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
@@ -223,6 +231,23 @@ export function DuplicatesScreen({ launch }: DuplicatesScreenProps) {
     settings !== null &&
     dedupeStamp(settings) !== stamp;
 
+  // The button that applies is always in sight and the error is above the
+  // list: it comes into view, or a second press would answer it unread.
+  const applyErrors = useDedupeStore((s) => s.applyErrors);
+  const errorsSeen = useRef(applyErrors);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    if (errorsSeen.current === applyErrors) return;
+    errorsSeen.current = applyErrors;
+    const alert = errorRef.current;
+    alert?.focus({ preventScroll: true });
+    alert?.scrollIntoView({
+      block: 'center',
+      behavior: reduce ? 'auto' : 'smooth',
+    });
+  }, [applyErrors, reduce]);
+
   const planFailed = status === 'error' && job === null && error !== null;
   const showResult = job !== null && (status === 'done' || status === 'error');
 
@@ -315,7 +340,7 @@ export function DuplicatesScreen({ launch }: DuplicatesScreenProps) {
           )}
 
           {status === 'ready' && error && (
-            <Alert variant="danger">
+            <Alert ref={errorRef} tabIndex={-1} variant="danger">
               <p className="m-0">
                 {t(errorKey(error.code), { detail: error.detail ?? '' })}
               </p>
