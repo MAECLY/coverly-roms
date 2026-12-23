@@ -48,6 +48,7 @@ fn member(id: usize, primary: &str, catalogue: Option<&str>, art: Vec<ArtSeen>) 
         size: 32,
         travels: Vec::new(),
         stays: Vec::new(),
+        saves_seen: Vec::new(),
         dest: None,
         catalogue_name: catalogue.map(str::to_string),
         serials: Vec::new(),

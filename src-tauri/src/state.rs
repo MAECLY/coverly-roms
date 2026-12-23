@@ -2770,6 +2770,7 @@ mod tests {
             sums: Vec::new(),
             travels: Vec::new(),
             stays: Vec::new(),
+            saves_seen: Vec::new(),
             dest: None,
             catalogue_name: None,
             serials: Vec::new(),

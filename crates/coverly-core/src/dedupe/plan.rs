@@ -236,6 +236,8 @@ struct Base {
 /// What the keeper rules know about one unit.
 struct UnitFacts {
     saves: Vec<SaveInfo>,
+    /// Blank ones too.
+    saves_seen: Vec<SaveInfo>,
     played: Option<Played>,
     /// The art slots found, with each file's size.
     art: Vec<(Media, PathBuf, u64)>,
@@ -438,6 +440,7 @@ pub fn plan_dedupe(
         unreadable,
         no_catalogue,
         chd_unread,
+        save_systems: Some(with_games),
         tools_outside: (env.settings.organize.external_tools == ExternalTools::Auto).then(Vec::new),
         ..DedupePlan::default()
     };
@@ -884,8 +887,10 @@ impl Base {
         } else {
             None
         };
+        let (saves, saves_seen) = self.saves.saves_of(u, &serials);
         UnitFacts {
-            saves: self.saves.saves_for(u, &serials),
+            saves,
+            saves_seen,
             played,
             art: art_slots(u, &self.companion_ctx()),
             tags: self.l2[i]
@@ -1150,6 +1155,7 @@ impl Base {
                     },
                     travels,
                     stays,
+                    saves_seen: facts[m].saves_seen.clone(),
                     dest,
                     catalogue_name: facts[m].dat_name.clone(),
                     serials: self.l3[*u]

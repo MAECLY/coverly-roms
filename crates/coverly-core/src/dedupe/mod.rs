@@ -213,6 +213,10 @@ pub struct Member {
     pub travels: Vec<Travel>,
     /// Shared files that stay with the keeper.
     pub stays: Vec<SharedStay>,
+    /// Every save of this copy when the plan was made, blank ones too: it
+    /// is not set aside once one of them changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saves_seen: Vec<SaveInfo>,
     /// Where the copy goes; `None` for the keeper and report-only groups.
     pub dest: Option<PathBuf>,
     pub catalogue_name: Option<String>,
@@ -386,6 +390,11 @@ pub struct DedupePlan {
     /// plans saved before this was, when they may not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools_outside: Option<Vec<PathBuf>>,
+    /// The folders of the systems that saves were looked for in, so they
+    /// are looked for again before a copy leaves. `None` in the plans saved
+    /// before this was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_systems: Option<Vec<PathBuf>>,
     /// What the planner knew, so options and picks can change without
     /// reading the library again. Not serialised: a plan read back from
     /// disk has none.
@@ -414,6 +423,7 @@ impl Default for DedupePlan {
             totals: Totals::default(),
             trash: false,
             tools_outside: None,
+            save_systems: None,
             internals: PlanInternals::default(),
         }
     }
@@ -548,6 +558,7 @@ mod tests {
                     kind: TravelKind::AppleDouble,
                 },
             ],
+            saves_seen: Vec::new(),
             stays: vec![SharedStay {
                 path: PathBuf::from("PS/Crash Bash.srm"),
                 with: 0,

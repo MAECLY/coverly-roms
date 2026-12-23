@@ -26,7 +26,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - The copy you played stays also when your emulator keeps its saves in another
   folder (`NDS/saves/`, `RetroArch/saves/`, `Saves/CurrentProfile/`…), gives
   them another extension (`.ss1`, `.1.mcr`, `.bkr`…) or writes accents in
-  another form. A game played since the list was made is left in place.
+  another form. A game played since the list was made is left in place, also
+  when its save was there already, was blank, or is in another folder, and also
+  when a stopped job goes on.
 - Damage in the music of a disc or in the table of contents of a PBP is noticed.
 - Comparing copies follows the «External tools» setting and `--no-external-tools`,
   and never runs a program that is inside the library.
