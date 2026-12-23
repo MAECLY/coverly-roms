@@ -192,6 +192,7 @@ impl JobPart {
             label: self.spec.label.clone(),
             volume_id: self.spec.volume_id.clone(),
             location_id: self.spec.location_id.clone(),
+            session: Arc::clone(&self.spec.session),
         }
     }
 
@@ -890,6 +891,8 @@ pub struct JobPlace {
     pub volume_id: Option<String>,
     /// The location id, when the job runs on a library location.
     pub location_id: Option<String>,
+    /// The games the plan was made for.
+    pub session: Arc<Session>,
 }
 
 /// The one fill job of the app.

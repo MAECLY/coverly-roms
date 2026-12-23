@@ -859,3 +859,70 @@ impl JobEvents for When {
         self.rec.written(generation, ids);
     }
 }
+
+/// A folder of the card opened with «Abrir carpeta».
+fn folder_opened(f: &Fx) -> (Arc<AppState>, LibraryView) {
+    let cfg = FillConfig {
+        cache_dir: f.base.join("cache"),
+        data_dir: f.data(),
+        overrides_dir: f.data(),
+        ..(*f.w.cfg).clone()
+    };
+    let st = Arc::new(
+        AppState::new(f.base.join("config"), cfg).with_volume_resolver(f.resolver.clone()),
+    );
+    common::fast(&st);
+    let systems = coverly_core::systems::SystemDb::builtin();
+    let view = st
+        .open(&f.tiny(), Some("coverly-library"), &systems, &mut |_| {})
+        .unwrap();
+    (st, view)
+}
+
+/// The card leaves and another one, with other games, is where it was.
+fn other_card_in(f: &Fx, id: &str) {
+    f.resolver.unmount(&f.card());
+    fs::rename(f.card(), f.base.join("away")).unwrap();
+    for n in ["X.gba", "Y.gba", "Z.gba"] {
+        common::write(&f.tiny(), &format!("GBA/{n}"), b"other");
+    }
+    f.resolver.mount(&f.card(), id);
+}
+
+/// Covers planned for one card are never written on another one that is
+/// where it was: one of a folder opened without a library, or one without a
+/// serial, which answers to its path.
+#[test]
+fn covers_of_one_card_are_not_written_on_another() {
+    for (folder, weak) in [(false, false), (false, true), (true, false), (true, true)] {
+        let f = fx();
+        let path_id = format!("path:{}", f.card().display());
+        if weak {
+            f.resolver.mount(&f.card(), &path_id);
+        }
+        let (st, view) = if folder {
+            folder_opened(&f)
+        } else {
+            opened(&f)
+        };
+        let rec = Arc::new(Recorder::default());
+        let id = start(&st, &view, None, &rec);
+        let last = view.entries.last().unwrap().id;
+        other_card_in(&f, if weak { &path_id } else { "uuid:OTHER" });
+        match st.run_fill(id, rec.clone()) {
+            // The other location of the library is filled first.
+            Ok(_) => {
+                wait_for(&rec, JobState::Paused);
+            }
+            Err(e) => assert!(matches!(e, IpcError::LocationOffline { .. }), "{e:?}"),
+        }
+        assert_eq!(pngs(&f.tiny()), [] as [PathBuf; 0], "{folder} {weak}");
+        let _ = st.jobs().cancel(id);
+        let file = f.base.join("pick.png");
+        fs::write(&file, coverly_core::net::testing::png_bytes(300, 300)).unwrap();
+        let media = coverly_core::profiles::Media::Cover;
+        let r = st.set_entry_art_from_file(view.generation, last, media, &file);
+        assert!(matches!(r, Err(IpcError::LocationOffline { .. })), "{r:?}");
+        assert_eq!(pngs(&f.tiny()), [] as [PathBuf; 0], "{folder} {weak}");
+    }
+}
