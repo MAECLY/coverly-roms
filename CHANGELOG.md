@@ -17,14 +17,28 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   (two different CHD files, an NSP and an XCI, or two dumps that only share a title
   ID) are now only reported, also when «Organise loose files» finds them.
 - Duplicates never leaves a game in two halves: discs of one game in different
-  places, or an update in another game's folder, are only reported.
+  places (also when they are called `CD1`, `(Disk 1 of 2)`, `[Disc 1]` or
+  `disc2.iso`), tracks without their CUE, a game whose update or DLC would stay
+  without it, or an update in another game's folder, are only reported.
+- The files a game needs beside it (the other parts of a split `.wbfs`, `.mdf`,
+  `.sbi`, PS3 keys, MSU-1 music) count: a copy that has them does not leave when
+  the one that stays lacks them.
+- The copy you played stays also when your emulator keeps its saves in another
+  folder (`NDS/saves/`, `RetroArch/saves/`, `Saves/CurrentProfile/`…), gives
+  them another extension (`.ss1`, `.1.mcr`, `.bkr`…) or writes accents in
+  another form. A game played since the list was made is left in place.
+- Damage in the music of a disc or in the table of contents of a PBP is noticed.
+- Comparing copies follows the «External tools» setting and `--no-external-tools`,
+  and never runs a program that is inside the library.
 - Duplicates keeps the saves, patches and disc tracks that another game still
   uses through a link, and one file seen in two places is not taken for a copy.
 - A save named `Game.gba.sav` goes with its game.
-- A save or a game written while Duplicates copies it to another disk is kept.
+- A save or a game written while Duplicates copies it to another disk, or while
+  that job is undone, is kept, also a memory card over 4 MB on a FAT32 card.
 - Undoing a duplicates job never deletes the only copy left of a game, nor a
   file that is not the one it set aside. A job stopped halfway resumes without
-  leaving a disc apart from its tracks.
+  leaving a disc apart from its tracks, compares again what is left before it
+  goes, and carries on in the folder it had begun instead of making another.
 - A duplicates job pauses when its disk leaves, even if the system keeps its
   folder. Undoing or resuming it with another card at the same path changes
   nothing and says so.
