@@ -82,6 +82,8 @@ pub(super) struct Ctx<'a> {
     pub log: Option<UndoLog>,
     /// What could not be undone, and why ([`Ctx::leave`]).
     pub left: Vec<(PathBuf, String)>,
+    /// The first of `left`, while each of them only lacked leave to write.
+    pub denied: Option<PathBuf>,
     /// Items one file of which could not go back while the others were still
     /// where the job put them: they wait with it.
     pub held: HashSet<usize>,
@@ -110,6 +112,11 @@ impl Ctx<'_> {
         if !of_the_file {
             return Err(e);
         }
+        self.denied = match (&e, self.left.is_empty()) {
+            (WriteError::Denied(at), true) => Some(at.clone()),
+            (WriteError::Denied(_), false) => self.denied.take(),
+            _ => None,
+        };
         self.left.push((target, e.to_string()));
         Ok(())
     }

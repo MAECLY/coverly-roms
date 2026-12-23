@@ -123,9 +123,26 @@ pub enum WriteError {
     Unfinished {
         done: usize,
         left: Vec<(PathBuf, String)>,
+        /// The first of `left`, when each of them only lacked leave to write.
+        denied: Option<PathBuf>,
     },
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl WriteError {
+    /// An undo that changed nothing because it may not write there was
+    /// refused, not left halfway.
+    fn or_denied(self) -> WriteError {
+        match self {
+            WriteError::Unfinished {
+                done: 0,
+                denied: Some(at),
+                ..
+            } => WriteError::Denied(at),
+            e => e,
+        }
+    }
 }
 
 /// `2: <path> (<why>), <path> (<why>)`, on one line whatever the names hold.
@@ -2709,6 +2726,15 @@ pub fn undo_job_with(
     job: &str,
     trash: &dyn trash::TrashBackend,
 ) -> Result<UndoReport, WriteError> {
+    undo_one(data_dir, job, trash).map_err(WriteError::or_denied)
+}
+
+/// [`undo_job_with`], for one job of several.
+fn undo_one(
+    data_dir: &Path,
+    job: &str,
+    trash: &dyn trash::TrashBackend,
+) -> Result<UndoReport, WriteError> {
     if !valid_job_id(job) {
         return Err(WriteError::NothingToUndo);
     }
@@ -2824,6 +2850,7 @@ fn undo_journal(
         left: Vec::new(),
         held: Default::default(),
         returned: Default::default(),
+        denied: None,
     };
     undo_organize::put_back_asides(&ctx, &entries);
     // The library follows what goes back file by file, and a game of it is
@@ -2920,6 +2947,7 @@ fn undo_journal(
         return Err(WriteError::Unfinished {
             done: report.restored.len() + report.removed.len(),
             left: ctx.left,
+            denied: ctx.denied.filter(|_| report.dirs_removed.is_empty()),
         });
     }
     if let Some(log) = &mut ctx.log {
@@ -3114,23 +3142,33 @@ pub fn undo_jobs_until_error(
         if unfinished.as_ref().is_some_and(|u| !u.lets(data_dir, id)) {
             break;
         }
-        match undo_job_with(data_dir, id, trash) {
+        match undo_one(data_dir, id, trash) {
             Ok(report) => out.push(report),
-            Err(WriteError::Unfinished { done, left }) => {
+            Err(WriteError::Unfinished { done, left, denied }) => {
                 let so_far = unfinished.get_or_insert_with(|| Unfinished {
                     group: group_of(data_dir, id),
                     done: 0,
                     left: Vec::new(),
+                    denied: denied.clone(),
                 });
+                so_far.denied = so_far.denied.take().filter(|_| denied.is_some());
                 so_far.done += done;
                 so_far.left.extend(left);
             }
             Err(e) => return (out, Some(e)),
         }
     }
-    let stopped = unfinished.map(|u| WriteError::Unfinished {
-        done: u.done,
-        left: u.left,
+    let stopped = unfinished.map(|u| {
+        let e = WriteError::Unfinished {
+            done: u.done,
+            left: u.left,
+            denied: u.denied,
+        };
+        if out.is_empty() {
+            e.or_denied()
+        } else {
+            e
+        }
     });
     (out, stopped)
 }
@@ -3140,6 +3178,7 @@ struct Unfinished {
     group: Option<String>,
     done: usize,
     left: Vec<(PathBuf, String)>,
+    denied: Option<PathBuf>,
 }
 
 impl Unfinished {

@@ -612,7 +612,7 @@ fn a_copy_that_cannot_go_back_does_not_hold_the_others() {
     set_copy_fault(Some(interrupt_mario));
     let first = undo_job_with(&card.data, &job, &card.trash());
     set_copy_fault(None);
-    let Err(WriteError::Unfinished { done, left }) = &first else {
+    let Err(WriteError::Unfinished { done, left, .. }) = &first else {
         panic!("{first:?}");
     };
     // Tetris is back and the list of copies went.

@@ -596,6 +596,7 @@ mod tests {
             IpcError::WriteDenied(_)
         ));
         let left = |n: usize| WriteError::Unfinished {
+            denied: None,
             done: 9,
             left: (1..=n)
                 .map(|i| (format!("/sd/{i}.gb").into(), "gone".to_string()))
