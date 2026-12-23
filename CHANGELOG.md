@@ -315,7 +315,10 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   from is unplugged.
 - Undo and resume tell apart two memory cards that look alike by the files the
   job left on them, also for the duplicates of an open folder. A card swapped
-  in the middle of a job stops it.
+  in the middle of a job stops it. A network share, or a card without a serial
+  number, is known by the games on it: with the quarantine on the computer, a
+  small library with games deleted or changed since may be refused too, and
+  then nothing changes.
 - Duplicates never leaves a game in two halves: discs of one game in different
   places, or an update away from its game, are only reported.
 - A save named `Game.gba.sav` goes with its game.
