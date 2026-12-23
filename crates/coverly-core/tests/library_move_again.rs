@@ -244,8 +244,7 @@ fn pulled(stage: CopyStage, p: &Path) -> Option<io::Error> {
         });
         if let Some((_, from, to)) = now {
             fs::rename(from, to).unwrap();
-            // ENXIO: device not configured.
-            return Some(io::Error::from_raw_os_error(6));
+            return Some(io::ErrorKind::NotFound.into());
         }
     }
     across(stage, p)
@@ -255,7 +254,6 @@ fn pulled(stage: CopyStage, p: &Path) -> Option<io::Error> {
 /// CUE too: the resume finishes the move with no second copy, and the undo
 /// brings it all back.
 #[test]
-#[cfg(unix)]
 fn a_disc_pulled_at_any_deletion_is_finished_by_resume() {
     const CUE: &[u8] = b"FILE \"N.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
     for (dir, nth) in ["PS", "PS/N"].iter().flat_map(|d| [(*d, 1), (*d, 2)]) {
