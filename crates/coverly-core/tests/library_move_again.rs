@@ -6,10 +6,11 @@ use coverly_core::library::moves::MoveRefusal;
 use coverly_core::organize::{resume_organize, ItemStatus, OrganizeReport, SkipReason};
 use coverly_core::write::{list_jobs, set_copy_fault, undo_job, CopyStage};
 use move_fx::{across, fx, tree, Fx};
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io;
 use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const DISKS: [&str; 3] = ["A", "B", "C"];
 
@@ -223,4 +224,71 @@ fn undoing_a_move_that_left_both_keeps_the_tags() {
     assert_eq!(tags(&f, &there), ["mine"]);
     let save = fs::read(f.root("A").join("SNES/Night.srm")).unwrap();
     assert_eq!(save, b"played on");
+}
+
+thread_local! {
+    /// The deletion at which the disk leaves, and where from and to.
+    static PULLED: RefCell<Option<(usize, PathBuf, PathBuf)>> = const { RefCell::new(None) };
+}
+
+fn pulled(stage: CopyStage, p: &Path) -> Option<io::Error> {
+    if stage == CopyStage::Delete {
+        let now = PULLED.with_borrow_mut(|at| {
+            let (n, ..) = at.as_mut()?;
+            *n -= 1;
+            if *n == 0 {
+                at.take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, from, to)) = now {
+            fs::rename(from, to).unwrap();
+            // ENXIO: device not configured.
+            return Some(io::Error::from_raw_os_error(6));
+        }
+    }
+    across(stage, p)
+}
+
+/// The source disk is pulled at each deletion of a disc game, the one of its
+/// CUE too: the resume finishes the move with no second copy, and the undo
+/// brings it all back.
+#[test]
+#[cfg(unix)]
+fn a_disc_pulled_at_any_deletion_is_finished_by_resume() {
+    const CUE: &[u8] = b"FILE \"N.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
+    for (dir, nth) in ["PS", "PS/N"].iter().flat_map(|d| [(*d, 1), (*d, 2)]) {
+        let mut f = fx(&DISKS);
+        f.put("A", &format!("{dir}/N.cue"), CUE);
+        f.put("A", &format!("{dir}/N.bin"), &[3; 2352]);
+        DISKS.iter().for_each(|d| f.rescan(d, 10));
+        let id = f.game("A", &format!("{dir}/N.cue"));
+        tag(&mut f, &id, "mine");
+        let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+        let (at, away) = (f.base.join("A"), f.base.join("A-away"));
+        PULLED.set(Some((nth, at.clone(), away)));
+        set_copy_fault(Some(pulled));
+        let report = f.apply(&leg, 20).unwrap();
+        let what = format!("{dir} {nth}: {report:?}");
+        assert!(report.paused.is_some(), "{what}");
+        f.fake.unmount(&at);
+        f.settle(21);
+        f.plug("A");
+        let resumed = f.resume(30);
+        assert_eq!(
+            (resumed.moved, resumed.failed),
+            (1, 0),
+            "{what} {resumed:?}"
+        );
+        look(&mut f, 31);
+        let both = |disk: &str| ["bin", "cue"].map(|e| format!("{disk}/{dir}/N.{e}"));
+        assert_eq!(files(&f), both("B"), "{what}");
+        assert_eq!(tags(&f, &f.game("B", &format!("{dir}/N.cue"))), ["mine"]);
+        f.undo(40);
+        set_copy_fault(None);
+        look(&mut f, 41);
+        assert_eq!(files(&f), both("A"), "{what}");
+        assert_eq!(tags(&f, &f.game("A", &format!("{dir}/N.cue"))), ["mine"]);
+    }
 }
