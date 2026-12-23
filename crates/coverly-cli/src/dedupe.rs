@@ -481,7 +481,7 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         progress: &progress,
         cancel: &cancel,
     };
-    let plan = match &whole {
+    let mut plan = match &whole {
         None => plan_dedupe(&scans[0].1, &opts, &env),
         Some(w) => {
             let parts: Vec<DedupePart> = w
@@ -499,6 +499,9 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         }
     }
     .map_err(plan_failure)?;
+    if args.no_external_tools {
+        plan.tools_outside = None;
+    }
     for path in &opts.forced_keepers {
         let found = plan
             .groups

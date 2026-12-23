@@ -536,10 +536,27 @@ fn deflate_raw(bytes: &[u8]) -> Vec<u8> {
 /// header (never read), the block index, then the blocks, deflated when
 /// that is smaller.
 fn psiso_image(track: &[u8], converter_id: &str) -> Vec<u8> {
-    use super::pbp::{BLOCK, DATA_AT, INDEX_AT, INDEX_ENTRY, PSISO};
+    use super::pbp::{BLOCK, CONTENTS_AT, DATA_AT, INDEX_AT, INDEX_ENTRY, PSISO};
     let mut img = vec![0u8; DATA_AT as usize];
     img[..PSISO.len()].copy_from_slice(PSISO);
     img[0x400..0x400 + converter_id.len()].copy_from_slice(converter_id.as_bytes());
+    // One track of data, and where it ends.
+    let bcd = |n: usize| ((n / 10) << 4 | n % 10) as u8;
+    let end = track.len().div_ceil(2352) + 150;
+    let end = [bcd(end / 4500), bcd(end / 75 % 60), bcd(end % 75)];
+    for (k, (point, at)) in [
+        (0xA0, [1, 0x20, 0]),
+        (0xA1, [1, 0, 0]),
+        (0xA2, end),
+        (1, [0, 2, 0]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let entry = [0x41, 0, point, 0, 0, 0, 0, at[0], at[1], at[2]];
+        let from = CONTENTS_AT as usize + 10 * k;
+        img[from..from + 10].copy_from_slice(&entry);
+    }
     let mut data = Vec::new();
     for (k, chunk) in track.chunks(BLOCK).enumerate() {
         let mut block = chunk.to_vec();

@@ -27,7 +27,7 @@ use crate::identify::hash::hash_stream;
 use crate::identify::names::{parse_tags, NameTags, Region};
 use crate::profiles::{Media, Profile};
 use crate::scan::LibraryScan;
-use crate::settings::{ContainerClass, Settings};
+use crate::settings::{ContainerClass, ExternalTools, Settings};
 use crate::systems::SystemDb;
 use crate::write::{name_key, on_removable_volume, same_entry, same_volume};
 
@@ -585,6 +585,7 @@ pub(super) fn plan_places(
         unreadable,
         no_catalogue,
         chd_unread,
+        tools_outside: (env.settings.organize.external_tools == ExternalTools::Auto).then(Vec::new),
         ..DedupePlan::default()
     };
     fill(
@@ -1043,6 +1044,13 @@ fn fill(plan: &mut DedupePlan, state: Arc<PlanState>) {
     };
     (plan.quarantine, plan.same_volume, plan.removable) = at(&base.places[0]);
     plan.trash = *choice == QuarantineChoice::Trash;
+    if let Some(outside) = &mut plan.tools_outside {
+        *outside = base
+            .places
+            .iter()
+            .flat_map(|p| [p.root.clone(), at(p).0])
+            .collect();
+    }
     plan.locations = base
         .places
         .iter()

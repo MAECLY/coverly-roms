@@ -30,6 +30,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::archive::detect::by_extension;
 use crate::archive::Limits;
 use crate::consoles::open_rom;
+use crate::disc::pbp::Contents;
 use crate::disc::source::USER_BYTES;
 use crate::disc::{
     parse_sheet, primary_track, Cso, FileSource, Pbp, SectorLayout, SectorSource, Sheet, SheetKind,
@@ -81,6 +82,25 @@ pub(crate) fn looks_whole(path: &Path) -> bool {
     }
 }
 
+/// The external programs a proof may read an archive with.
+#[derive(Clone, Copy)]
+pub(crate) struct Tools<'a> {
+    /// The user lets them run.
+    pub on: bool,
+    /// None is taken from inside these folders.
+    pub avoid: &'a [&'a Path],
+}
+
+impl Tools<'_> {
+    fn listing(self) -> ArchiveEntryListing {
+        let limits = Limits {
+            external_tools: self.on,
+            ..Limits::default()
+        };
+        ArchiveEntryListing::with_tools(limits, self.avoid)
+    }
+}
+
 /// [`proves`] for two games known by their paths: `keeper` is its main file
 /// or its folder, `leaves` every file that goes, the main one first.
 pub(crate) fn proves_paths(
@@ -88,6 +108,7 @@ pub(crate) fn proves_paths(
     leaves: &[PathBuf],
     system: &str,
     relation: Relation,
+    tools: Tools,
     cancel: &AtomicBool,
 ) -> Proof {
     let arcade = db().get(system).is_some_and(|s| s.arcade);
@@ -114,7 +135,7 @@ pub(crate) fn proves_paths(
         return Proof::NotHeld;
     };
     let (stays, gone) = (unit(keeper, files), unit(first, leaves.to_vec()));
-    proves(&stays, &gone, system, relation, &[], cancel)
+    proves(&stays, &gone, system, relation, &[], tools, cancel)
 }
 
 /// `path` and every file its sheet or its playlist names.
@@ -268,11 +289,12 @@ pub(crate) fn proves(
     system: &str,
     relation: Relation,
     crcs: &[(u32, u64)],
+    tools: Tools,
     cancel: &AtomicBool,
 ) -> Proof {
     let look = Look {
         rule: db().get(system).map(|s| s.header).unwrap_or_default(),
-        listing: ArchiveEntryListing::with_tools(Limits::default(), &[]),
+        listing: tools.listing(),
         cancel,
     };
     let held = if relation == Relation::Version {
@@ -287,6 +309,11 @@ pub(crate) fn proves(
         Ok(true) => Proof::Held,
         Ok(false) | Err(_) => Proof::NotHeld,
     }
+}
+
+/// Whether the file at `path` is named as a game of some system.
+pub(crate) fn is_rom_name(path: &Path) -> bool {
+    db().is_rom_like_extension(&ext_of(path))
 }
 
 /// Whether the two files of each pair are the same, byte by byte. A key is
@@ -350,14 +377,15 @@ impl Look<'_> {
             return self.folder_has(&keeper.primary, &extra.primary);
         }
         if let Some(pairs) = pairs(keeper, extra) {
-            if sheets_held(keeper, extra)? {
-                let mut same = true;
-                for (a, b) in &pairs {
-                    same = same && self.same_bytes(a, b)?;
-                }
-                if same {
-                    return Ok(true);
-                }
+            let differ = self.differ(&pairs)?;
+            if !differ && sheets_held(keeper, extra)? {
+                return Ok(true);
+            }
+            // Two of one format and size that differ: one of them is
+            // damaged, wherever that is.
+            if differ && pairs.iter().all(|(a, b)| ext_of(a) == ext_of(b)) {
+                let rom = matches!(keeper.kind, UnitKind::Single | UnitKind::Zip);
+                return Ok(rom && extra.kind == keeper.kind && self.same_rom(keeper, extra)?);
             }
         }
         match (keeper.kind, extra.kind) {
@@ -369,6 +397,15 @@ impl Look<'_> {
             }
             _ => self.same_disc(keeper, extra),
         }
+    }
+
+    fn differ(&self, pairs: &[(&Path, &Path)]) -> io::Result<bool> {
+        for (a, b) in pairs {
+            if !self.same_bytes(a, b)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn same_bytes(&self, a: &Path, b: &Path) -> io::Result<bool> {
@@ -461,12 +498,8 @@ impl Look<'_> {
             if len_of(file) != Some(*size) || self.crc_of(file)? != *crc {
                 return Ok(false);
             }
-            let read = self
-                .listing
-                .payload_sha1(archive, *n, HeaderRule::Plain, u64::MAX)?;
-            if read.is_none() {
-                return Ok(false);
-            }
+            self.listing
+                .whole_sha1(archive, *n, HeaderRule::Plain, self.cancel)?;
         }
         Ok(!leaves.is_empty())
     }
@@ -479,14 +512,15 @@ impl Look<'_> {
         if u.kind == UnitKind::Single {
             let len = fs::metadata(path)?.len();
             let sums = hash_stream(open_rom(path)?, len, self.rule)?;
-            return Ok(sums.payload_sha1.into_iter().collect());
+            let sum = sums.payload_sha1;
+            return Ok(vec![sum.ok_or_else(|| io::Error::other("no sum"))?]);
         }
         let entries = self.listing.list(path)?.unwrap_or_default();
         let mut out = Vec::new();
         for (n, e) in entries.iter().enumerate() {
             self.go_on()?;
             if !BESIDE_A_ROM.contains(&ext_of(Path::new(&e.name)).as_str()) {
-                out.extend(self.listing.payload_sha1(path, n, self.rule, u64::MAX)?);
+                out.push(self.listing.whole_sha1(path, n, self.rule, self.cancel)?);
             }
         }
         Ok(out)
@@ -515,12 +549,8 @@ impl Look<'_> {
         }
         for n in 0..there.len() {
             self.go_on()?;
-            let read = self
-                .listing
-                .payload_sha1(keeper, n, HeaderRule::Plain, u64::MAX)?;
-            if read.is_none() {
-                return Ok(false);
-            }
+            self.listing
+                .whole_sha1(keeper, n, HeaderRule::Plain, self.cancel)?;
         }
         Ok(true)
     }
@@ -539,10 +569,9 @@ impl Look<'_> {
         let entries = self.listing.list(path)?.unwrap_or_default();
         for (n, e) in entries.iter().enumerate() {
             if e.crc32.is_some_and(|crc| crcs.contains(&(crc, e.size))) {
-                let read = self
-                    .listing
-                    .payload_sha1(path, n, HeaderRule::Plain, u64::MAX)?;
-                return Ok(read.is_some());
+                self.listing
+                    .whole_sha1(path, n, HeaderRule::Plain, self.cancel)?;
+                return Ok(true);
             }
         }
         Ok(false)
@@ -558,6 +587,7 @@ impl Look<'_> {
         let (Some(mut there), Some(mut leaves)) = (Image::open(&a)?, Image::open(&b)?) else {
             return Ok(false);
         };
+        let contents = there.contents.take();
         let mut n = 0u32;
         loop {
             if n.is_multiple_of(512) {
@@ -565,7 +595,8 @@ impl Look<'_> {
             }
             let Some(gone) = leaves.sector(n)? else {
                 // A track that ends in the middle of a sector was cut.
-                return Ok(n > 0 && leaves.ends_at(n));
+                let told = contents.is_none_or(|c| c.has_data(n));
+                return Ok(n > 0 && leaves.ends_at(n) && told);
             };
             let held = match there.sector(n)? {
                 Some(kept) => kept.holds(&gone),
@@ -652,15 +683,22 @@ struct Sector {
     /// The 2048 bytes of data.
     user: Box<[u8; USER_BYTES]>,
     /// The 2324 bytes of a sector with no error correction (video, sound),
-    /// when the format keeps them.
+    /// or the 2352 of one of music, when the format keeps them.
     form2: Option<Vec<u8>>,
 }
+
+/// What every sector but the ones of music begins with.
+const SYNC: [u8; 12] = [0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0];
 
 impl Sector {
     fn holds(&self, gone: &Sector) -> bool {
         match &gone.form2 {
             Some(all) => self.form2.as_ref() == Some(all),
-            None => self.user == gone.user,
+            // Where there is data the keeper has no music.
+            None => {
+                let music = self.form2.as_ref().is_some_and(|all| all.len() == 2352);
+                !music && self.user == gone.user
+            }
         }
     }
 
@@ -681,11 +719,14 @@ struct Image {
     /// are opened again.
     blocks: bool,
     len: Option<u64>,
+    /// What a PBP says is on its disc.
+    contents: Option<Contents>,
 }
 
 impl Image {
     fn open(path: &Path) -> io::Result<Option<Image>> {
         let reader = || open_rom(path).map(io::BufReader::new);
+        let mut contents = None;
         let (src, blocks, len): (Box<dyn SectorSource>, bool, Option<u64>) =
             match ext_of(path).as_str() {
                 "cso" => match Cso::open(reader()?)? {
@@ -696,7 +737,8 @@ impl Image {
                     None => return Ok(None),
                 },
                 "pbp" => match Pbp::open(reader()?)? {
-                    Some(pbp) if pbp.disc_count() == 1 => {
+                    Some(mut pbp) if pbp.disc_count() == 1 => {
+                        contents = Some(pbp.contents(0)?);
                         let disc = OneDisc {
                             pbp,
                             first: 0,
@@ -717,6 +759,7 @@ impl Image {
             src,
             blocks,
             len,
+            contents,
         }))
     }
 
@@ -747,10 +790,15 @@ impl Image {
             SectorLayout::Mode2_2336 => raw.get(2).copied(),
             _ => None,
         };
-        let form2 = submode
-            .filter(|s| s & 0x20 != 0)
-            .and_then(|_| raw.get(at..at + 2324))
-            .map(<[u8]>::to_vec);
+        let music = raw.len() == 2352 && raw[..12] != SYNC;
+        let form2 = if music {
+            Some(raw.clone())
+        } else {
+            submode
+                .filter(|s| s & 0x20 != 0)
+                .and_then(|_| raw.get(at..at + 2324))
+                .map(<[u8]>::to_vec)
+        };
         let user = raw
             .get(at..at + USER_BYTES)
             .and_then(|u| <[u8; USER_BYTES]>::try_from(u).ok())

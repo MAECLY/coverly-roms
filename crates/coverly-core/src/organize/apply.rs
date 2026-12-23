@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::archive::{open_archive_with, FoundTool, Limits, ToolsOnDemand};
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::dedupe::apply::{trash_file, TrashStep};
-use crate::dedupe::proof::{looks_whole, proves_paths, Proof};
+use crate::dedupe::proof::{looks_whole, proves_paths, Proof, Tools};
 use crate::dedupe::Relation;
 use crate::disc::sheets::SheetKind;
 use crate::extras::index::{read_index, IndexRead};
@@ -2088,7 +2088,11 @@ impl<'a> Run<'a> {
             .iter()
             .map(|s| plan.source_root.join(s))
             .collect();
-        proves_paths(&keeper, &files, system, *relation, self.env.cancel)
+        let tools = Tools {
+            on: self.env.tools.is_none_or(|found| !found.is_empty()),
+            avoid: &[&plan.source_root, &plan.target_root],
+        };
+        proves_paths(&keeper, &files, system, *relation, tools, self.env.cancel)
     }
 
     /// Sets a folder game aside whole in the pile's quarantine (spec D19),
