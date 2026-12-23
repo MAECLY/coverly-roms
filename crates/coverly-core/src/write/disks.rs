@@ -28,6 +28,7 @@ fn volume_number(_: &Path) -> Option<u64> {
 }
 
 /// Says the volume number of a path instead of the system.
+#[cfg(feature = "test-util")]
 pub type VolumeHook = fn(&Path) -> Option<u64>;
 
 #[cfg(feature = "test-util")]
