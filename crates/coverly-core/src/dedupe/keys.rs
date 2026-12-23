@@ -252,6 +252,10 @@ pub struct KeyedUnit {
     /// or DLC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<ExactKey>,
+    /// The title id of the game it is or belongs to, and what it is to it,
+    /// whatever `exact` says: a game leaves with its update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<(String, TitleKind)>,
 }
 
 impl KeyedUnit {
@@ -494,7 +498,12 @@ pub fn level_one(
         // updates of one base are versions. A proven base or DLC keeps
         // none, so another version of it never turns its acting copies
         // into a report-only title id group.
-        let title = title.map(|e| kind_from_role(e, u)).filter(|e| {
+        let title = title.map(|e| kind_from_role(e, u));
+        let family = title
+            .as_ref()
+            .or(exact.as_ref())
+            .and_then(|key| family_of(key, &u.system));
+        let title = title.filter(|e| {
             matches!(
                 e,
                 ExactKey::Title {
@@ -520,9 +529,30 @@ pub fn level_one(
                 .clone()
                 .map(|digest| ExactKey::FolderTree { digest }),
             title,
+            family,
         });
     }
     out
+}
+
+/// The game a title key belongs to, and what it is to it.
+fn family_of(key: &ExactKey, system: &str) -> Option<(String, TitleKind)> {
+    let ExactKey::Title { title_id, kind, .. } = key else {
+        return None;
+    };
+    let id = |s: &str| u64::from_str_radix(s, 16).ok().filter(|_| s.len() == 16);
+    let base = match system {
+        "switch" => format!("{:016X}", consoles::switch_base(id(title_id)?)),
+        "3ds" | "wiiu" => format!("{:08X}", id(title_id)? as u32),
+        // `UP9000-CUSA00900_00-…`: the title of a content id.
+        "ps4" | "ps5" => match title_id.split(['-', '_']).nth(1) {
+            Some(title) => title.to_string(),
+            None => title_id.clone(),
+        },
+        // An update's has its media id after it.
+        _ => title_id.split('+').next()?.to_string(),
+    };
+    Some((base, *kind))
 }
 
 /// A title key whose header gave no kind takes the kind of the game

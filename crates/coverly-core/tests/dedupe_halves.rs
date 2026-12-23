@@ -249,3 +249,129 @@ fn a_disc_left_in_two_halves_is_said() {
     );
     assert!(f.at("B", "PS1/C.bin").is_file());
 }
+
+fn put_named(f: &Fx, disk: &str, at: &str, n: u8) {
+    let name = Path::new(at).file_name().unwrap().to_string_lossy();
+    f.put(disk, &format!("PS1/{at}.cue"), &cue(&format!("{name}.bin")));
+    f.put(
+        disk,
+        &format!("PS1/{at}.bin"),
+        &disc(&format!("SLUS_00{n}.0{n}"), n),
+    );
+}
+
+/// Every way people number the discs of a game.
+#[test]
+fn a_set_is_a_set_however_its_discs_are_numbered() {
+    for (one, two) in [
+        ("FF7 CD1", "FF7 CD2"),
+        ("FF7 (CD1)", "FF7 (CD2)"),
+        ("FF7 (Disc1)", "FF7 (Disc2)"),
+        ("FF7 - Disc 1", "FF7 - Disc 2"),
+        ("FF7 [Disc 1]", "FF7 [Disc 2]"),
+        ("RE2 (USA) (Disc 1) (Leon)", "RE2 (USA) (Disc 2) (Claire)"),
+        ("FF7_1", "FF7_2"),
+        ("FF7", "FF7 (Disc 2)"),
+        ("FF7 CD1/FF7 CD1", "FF7 CD2/FF7 CD2"),
+        ("Disc 1/FF7", "Disc 2/FF7"),
+    ] {
+        let f = fx_new();
+        put_named(&f, "A", one, 1);
+        put_named(&f, "B", one, 1);
+        put_named(&f, "B", two, 2);
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&why(ReportWhy::SplitsSet)], "{one}");
+
+        // With the whole set in both, the save of one disc keeps it whole.
+        put_named(&f, "A", two, 2);
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&GroupAction::Act; 2], "{one}");
+        f.put("B", &format!("PS1/{two}.srm"), &[7; 64]);
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&why(ReportWhy::SplitsSet); 2], "{one}");
+    }
+}
+
+#[test]
+fn the_sides_of_a_disk_and_the_second_disc_of_nintendont_stay() {
+    let d64 = |n: u8| vec![n; 174_848];
+    for (one, two) in [
+        (
+            "C64/M (1988)(L)(Disk 1 of 2 Side A).d64",
+            "C64/M (1988)(L)(Disk 1 of 2 Side B).d64",
+        ),
+        ("C64/M (Side A).d64", "C64/M (Side B).d64"),
+        ("C64/M Disk1.d64", "C64/M Disk2.d64"),
+        ("C64/M_A.d64", "C64/M_B.d64"),
+    ] {
+        let f = fx_new();
+        f.put("A", one, &d64(1));
+        f.put("B", one, &d64(1));
+        f.put("B", two, &d64(2));
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&why(ReportWhy::SplitsSet)], "{one}");
+    }
+    let gc = |n: u8| {
+        let mut b = ct::gc_header("G4BE08", false);
+        b.resize(0x8000, 0);
+        b.extend(vec![n; 40_000]);
+        b
+    };
+    let f = fx_new();
+    f.put("A", "GameCube/RE4 [G4BE08]/game.iso", &gc(1));
+    f.put("B", "GameCube/RE4 [G4BE08]/game.iso", &gc(1));
+    f.put("B", "GameCube/RE4 [G4BE08]/disc2.iso", &gc(2));
+    let plan = f.plan_with(&["A", "B"], false);
+    assert_eq!(whys(&plan), [&why(ReportWhy::SplitsSet)]);
+}
+
+/// The same music in two games is a track of each.
+#[test]
+fn a_track_without_its_sheet_stays_with_its_disc() {
+    let f = fx_new();
+    for (game, serial, n) in [
+        ("Rayman (USA)", "SLUS_000.05", 1),
+        ("Rayman (Europe)", "SLES_000.49", 2),
+    ] {
+        f.put("A", &format!("PS1/{game} (Track 1).bin"), &disc(serial, n));
+        f.put("A", &format!("PS1/{game} (Track 2).bin"), &[7; 23_520]);
+    }
+    let plan = f.plan_with(&["A"], false);
+    assert_eq!(whys(&plan), [&why(ReportWhy::SplitsSet)]);
+}
+
+/// A game and what was bought for it, in one folder with all the others or
+/// in a plain folder of its own.
+#[test]
+fn a_game_does_not_leave_its_update_behind() {
+    let base = package("0100000000010000", 7);
+    let added = [
+        ("Game [0100000000010800][v65536].nsp", "0100000000010800", 5),
+        ("Game DLC [0100000000011001][v0].nsp", "0100000000011001", 6),
+    ];
+    for dir in ["Switch", "Switch/Game"] {
+        let f = fx_new();
+        f.put("A", "Switch/Game.nsp", &base);
+        f.put("B", &format!("{dir}/Game.nsp"), &base);
+        assert_eq!(whys(&f.plan_with(&["A", "B"], false)), [&GroupAction::Act]);
+        for (name, title, fill) in added {
+            f.put("B", &format!("{dir}/{name}"), &package(title, fill));
+        }
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&why(ReportWhy::HasChildren)], "{dir}");
+        // All of it is in the other place too.
+        for (name, title, fill) in added {
+            f.put("A", &format!("Switch/{name}"), &package(title, fill));
+        }
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&GroupAction::Act; 3], "{dir}");
+    }
+
+    let cia = |title| ct::cia(title, false, false).bytes();
+    let f = fx_new();
+    f.put("A", "3DS/Y.cia", &cia(0x0004_0000_0005_5E00));
+    f.put("B", "3DS/Y.cia", &cia(0x0004_0000_0005_5E00));
+    f.put("B", "3DS/Y (Update).cia", &cia(0x0004_000E_0005_5E00));
+    let plan = f.plan_with(&["A", "B"], false);
+    assert_eq!(whys(&plan), [&why(ReportWhy::HasChildren)]);
+}

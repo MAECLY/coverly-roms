@@ -51,6 +51,7 @@ use super::same_file::{same_by_metadata, share_a_file, unnamed_volume};
 use super::saves::{conflict, off_card, OffCard, SaveIndex, SaveInfo};
 use super::source::{CacheDats, DatHit, DatLookup, DiscProbe, EntryListing};
 use super::units::{units_from_scan, Exclusion, Unit, UnitKind, UnitOptions};
+use super::whole::{Kept, SetKey};
 use super::{
     group_id, ArtSeen, DedupeOptions, DedupePhase, DedupePlan, DupGroup, GroupAction, Member,
     MemberFacts, PlayedSeen, QuarantineChoice, ReportWhy, SavesSeen, Totals, PLAN_VERSION,
@@ -223,11 +224,8 @@ struct Base {
     /// index.
     bystanders: Vec<Unit>,
     bystander_index: HashMap<String, Vec<usize>>,
-    /// The sets of loose discs with more than one, and what is of each: a
-    /// unit, or `None` for what stays beside them.
-    sets: Vec<(SetKey, Vec<Option<usize>>)>,
-    /// Unit → the set it is of, alone or not.
-    set_of: HashMap<usize, SetKey>,
+    /// What leaves all together or not at all.
+    kept: Vec<Kept>,
     /// What the links in the locations lead to: it stays.
     linked: HashSet<PathBuf>,
     /// Folder listings for companions, read once per plan.
@@ -549,21 +547,9 @@ pub(super) fn plan_places(
             ra_compatible_of(own, env.cache, volume)
         })
         .collect();
-    let set_of_unit: HashMap<usize, SetKey> = units
-        .iter()
-        .enumerate()
-        .filter_map(|(n, u)| Some((n, set_of(u)?)))
-        .collect();
-    let mut sets: BTreeMap<SetKey, Vec<Option<usize>>> = BTreeMap::new();
-    for (n, key) in &set_of_unit {
-        sets.entry(key.clone()).or_default().push(Some(*n));
-    }
-    for key in beside.iter().filter_map(set_of) {
-        if let Some(set) = sets.get_mut(&key) {
-            set.push(None);
-        }
-    }
-    let sets = sets.into_iter().filter(|(_, d)| d.len() > 1).collect();
+    let roots = |n: usize| places[place_of[n]].root.clone();
+    let [here, together] = Kept::families(&units, &l1, &roots);
+    let kept = vec![Kept::discs(&units, &beside), here, together];
     let base = Arc::new(Base {
         places,
         place_of,
@@ -579,8 +565,7 @@ pub(super) fn plan_places(
         facts: Mutex::new(HashMap::new()),
         stem_index: index,
         bystander_index: stem_index(&beside),
-        sets,
-        set_of: set_of_unit,
+        kept,
         bystanders: beside,
         linked,
         dirs: Mutex::new(DirListings::default()),
@@ -755,8 +740,7 @@ pub fn group_units(
         place_of,
         stem_index: stem_index(&units),
         bystander_index: HashMap::new(),
-        sets: Vec::new(),
-        set_of: HashMap::new(),
+        kept: Vec::new(),
         bystanders: Vec::new(),
         linked: HashSet::new(),
         ra_compatible: ra_compatible_of(&units, env.cache, env.volume_uuid),
@@ -964,28 +948,19 @@ pub fn skip_group(plan: &mut DedupePlan, group: u64, skip: bool) {
     plan.totals = totals(&plan.groups);
 }
 
-/// The set a disc is of: its system, and where and how it is named.
-type SetKey = (String, (PathBuf, String, String));
-
-fn set_of(unit: &Unit) -> Option<SetKey> {
-    Some((
-        unit.system.clone(),
-        crate::organize::discsets::set_place(&unit.primary)?,
-    ))
-}
-
-/// Discs of one game leave a folder all together and for one other place,
-/// or the ones whose copy stays elsewhere are only reported: a game with a
-/// disc on each disk plays from none.
+/// Discs of one game, and a game with its update, leave a folder all
+/// together and for one other place, or the ones whose copy stays elsewhere
+/// are only reported: a game with a disc on each disk plays from none.
 fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
     let base = &state.base;
     let raw: HashMap<u64, &RawGroup> = state.raw.iter().map(|(id, r)| (*id, r)).collect();
     // What held some back may have changed since.
     for g in &mut plan.groups {
-        let held = GroupAction::ReportOnly {
-            why: ReportWhy::SplitsSet,
-        };
-        if let (true, Some(raw)) = (g.action == held, raw.get(&g.id)) {
+        let held = matches!(
+            &g.action,
+            GroupAction::ReportOnly { why } if base.kept.iter().any(|k| k.why == *why)
+        );
+        if let (true, Some(raw)) = (held, raw.get(&g.id)) {
             *g = base.build_group(g.id, raw, &state.opts);
         }
     }
@@ -1000,28 +975,28 @@ fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
             let leave = raw.members.iter().map(|(u, _)| *u);
             goes.extend(leave.filter(|u| *u != keeper).map(|u| (u, (keeper, n))));
         }
-        let mut split: BTreeSet<usize> = BTreeSet::new();
-        for (key, discs) in &base.sets {
-            let away: Vec<(Option<&SetKey>, usize)> = discs
-                .iter()
-                .filter_map(|u| goes.get(u.as_ref()?))
-                .map(|(keeper, n)| (base.set_of.get(keeper), *n))
-                .filter(|(to, _)| *to != Some(key))
-                .collect();
-            let together = away.len() == discs.len()
-                && away.iter().all(|(to, _)| to.is_some() && *to == away[0].0);
-            if !together {
-                split.extend(away.into_iter().map(|(_, n)| n));
+        let mut split: BTreeMap<usize, ReportWhy> = BTreeMap::new();
+        for kept in &base.kept {
+            for (key, of_it) in &kept.sets {
+                let away: Vec<(Option<&SetKey>, usize)> = of_it
+                    .iter()
+                    .filter_map(|u| goes.get(u.as_ref()?))
+                    .map(|(keeper, n)| (kept.of.get(keeper), *n))
+                    .filter(|(to, _)| *to != Some(key))
+                    .collect();
+                let one_place = || away.iter().all(|(to, _)| to.is_some() && *to == away[0].0);
+                let together = away.len() == of_it.len() && (!kept.to_one_set || one_place());
+                if !together {
+                    split.extend(away.into_iter().map(|(_, n)| (n, kept.why.clone())));
+                }
             }
         }
         if split.is_empty() {
             break;
         }
-        for n in split {
+        for (n, why) in split {
             let g = &mut plan.groups[n];
-            g.action = GroupAction::ReportOnly {
-                why: ReportWhy::SplitsSet,
-            };
+            g.action = GroupAction::ReportOnly { why };
             for m in &mut g.members {
                 m.dest = None;
             }

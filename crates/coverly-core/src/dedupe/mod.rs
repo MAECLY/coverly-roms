@@ -33,6 +33,7 @@ pub mod source;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 pub mod units;
+mod whole;
 
 pub use apply::{
     apply_dedupe, load_dedupe_plan, resume_dedupe, with_decisions, DedupeApplyEnv, DedupeApplyNote,
