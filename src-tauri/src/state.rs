@@ -3439,6 +3439,14 @@ impl AppState {
                 &plan.source_root,
             )?;
         }
+        // It is undone and resumed on its own disks only.
+        let disks = stored.disks.clone().or_else(|| {
+            job_disks(
+                &*self.resolver(),
+                &plan.target_root,
+                Some(&plan.source_root),
+            )
+        });
         // An import claims its row last, once nothing else can refuse it
         // (library spec §9): the tag goes into the journal header.
         let hook = match &stored.request.import {
@@ -3449,22 +3457,21 @@ impl AppState {
                     }
                     _ => coverly_core::library::import::ImportMode::Copy,
                 };
-                let (tag, hook) = self.claim_import(&import.root_id, &plan, mode)?;
+                let (tag, hook) =
+                    self.claim_import(&import.root_id, &plan, mode, disks.as_ref())?;
                 plan.import = Some(tag);
                 Some(hook)
             }
             None => None,
         };
         let in_library = plan.counts.in_library;
-        // It is undone and resumed on its own disks only; a copy leaves its
-        // source alone, so that one may go.
+        // A copy leaves its source alone, so that disk may go.
+        let moves = plan.mode == coverly_core::organize::TransferMode::Move;
         let tag = JournalTag {
-            disks: job_disks(
-                &*self.resolver(),
-                &plan.target_root,
-                (plan.mode == coverly_core::organize::TransferMode::Move)
-                    .then_some(&*plan.source_root),
-            ),
+            disks: disks.map(|d| JobDisks {
+                source: d.source.filter(|_| moves),
+                ..d
+            }),
             ..JournalTag::default()
         };
         self.organize.forget_all();

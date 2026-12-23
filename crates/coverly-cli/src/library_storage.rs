@@ -9,6 +9,7 @@ use std::sync::atomic::AtomicBool;
 
 use clap::{Args, Subcommand, ValueEnum};
 use coverly_core::library::import::{resumable_job, ImportCounts, ImportStatus};
+use coverly_core::library::job_disks::confirm_claimed;
 use coverly_core::library::moves::{
     check_leg_places, check_place, job_disks, plan_move, MoveLeg, MovePreview, MoveRefusal,
     MoveRequest, RefusedGame,
@@ -942,6 +943,8 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
     let mut paused = None;
     for leg in &preview.legs {
         // The question about a large move may have waited a long time.
+        let (from, to) = (&leg.plan.source_root, &leg.plan.target_root);
+        let disks = job_disks(&OsVolumeResolver, to, Some(from));
         check_leg_places(&db, &OsVolumeResolver, leg).map_err(library_failure)?;
         let (row, lease) = db.claim_move(leg, now_unix()).map_err(library_failure)?;
         let mut plan = leg.plan.clone();
@@ -949,17 +952,15 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
             library_id: library.id.clone(),
             import_id: row.id.clone(),
         });
+        confirm_claimed(&mut db, &OsVolumeResolver, &row.id, disks.as_ref(), &plan)
+            .map_err(library_failure)?;
         let tag = JournalTag {
             group: group.clone(),
             location: Some(LocationTag {
                 library_id: library.id.clone(),
                 root_id: leg.to.clone(),
             }),
-            disks: job_disks(
-                &OsVolumeResolver,
-                &plan.target_root,
-                Some(&plan.source_root),
-            ),
+            disks,
         };
         let outcome = with_env(&data, tag, |env| apply_organize(&plan, env));
         record_move(&mut db, dir, &data, &library, &row.id, &outcome)?;

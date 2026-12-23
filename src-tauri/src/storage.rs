@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use coverly_core::art::choices::{ArtChoices, CHOICES_FILE};
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::jobs::ItemErrorKind;
+use coverly_core::library::job_disks::confirm_claimed;
 use coverly_core::library::moves::{
     check_job_disks, check_leg_places, check_place, job_disks, plan_move, settle_moved_games,
     MoveLeg, MoveRequest, MovedUnit, RefusedGame, SettledGame,
@@ -29,7 +30,9 @@ use coverly_core::settings::save_settings;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::VolumeResolver;
 use coverly_core::write::trash::TrashBackend;
-use coverly_core::write::{new_group_id, same_volume, JobSummary, JournalTag, LocationTag};
+use coverly_core::write::{
+    new_group_id, same_volume, JobDisks, JobSummary, JournalTag, LocationTag,
+};
 use serde::Serialize;
 
 use crate::error::IpcError;
@@ -294,24 +297,33 @@ struct Group {
     trash: Arc<dyn TrashBackend>,
 }
 
+/// A leg about to run: its plan, what happens once it ends and the disks it
+/// was checked with.
+struct Begun {
+    plan: OrganizePlan,
+    end: LegEnd,
+    disks: Option<JobDisks>,
+}
+
 impl Group {
     /// Claims leg `n` (S15): a move is recorded before its first file. The
     /// disks are looked at now, not when the plan was made: one swapped
     /// since would take, or lose, the games.
-    fn begin(
-        &self,
-        db: &mut LibraryDb,
-        n: usize,
-    ) -> Result<(OrganizePlan, LegEnd), LibraryDbError> {
+    fn begin(&self, db: &mut LibraryDb, n: usize) -> Result<Begun, LibraryDbError> {
+        let r = &*self.lib.resolver;
+        let whole = self.legs[n].plan();
+        let source = matches!(self.legs[n], Leg::Move(_)).then_some(&*whole.source_root);
+        let disks = job_disks(r, &whole.target_root, source);
         match &self.legs[n] {
             Leg::Move(leg) => {
-                check_leg_places(db, &*self.lib.resolver, leg)?;
+                check_leg_places(db, r, leg)?;
                 let (row, lease) = db.claim_move(leg, now_unix())?;
                 let mut plan = leg.plan.clone();
                 plan.import = Some(ImportTag {
                     library_id: self.library_id.clone(),
                     import_id: row.id.clone(),
                 });
+                confirm_claimed(db, r, &row.id, disks.as_ref(), &plan)?;
                 let hook = ImportHook {
                     lib: self.lib.clone(),
                     import_id: row.id,
@@ -320,45 +332,42 @@ impl Group {
                     layout: self.layout.clone(),
                     _lease: Some(lease),
                 };
-                Ok((plan, LegEnd::Import(Box::new(hook))))
+                Ok(Begun {
+                    plan,
+                    end: LegEnd::Import(Box::new(hook)),
+                    disks,
+                })
             }
             Leg::SetAside { root_id, plan } => {
-                check_place(db, &*self.lib.resolver, root_id, &plan.target_root)?;
-                Ok((
-                    plan.clone(),
-                    LegEnd::SetAside {
+                check_place(db, r, root_id, &plan.target_root)?;
+                Ok(Begun {
+                    plan: plan.clone(),
+                    end: LegEnd::SetAside {
                         lib: Box::new(self.lib.clone()),
                         root_id: root_id.clone(),
                         layout: Box::new(self.layout.clone()),
                     },
-                ))
+                    disks,
+                })
             }
         }
     }
 
-    fn tag(&self, n: usize) -> JournalTag {
+    fn tag(&self, n: usize, disks: Option<JobDisks>) -> JournalTag {
         JournalTag {
             group: self.group.clone(),
             location: Some(LocationTag {
                 library_id: self.library_id.clone(),
                 root_id: self.legs[n].root_id().to_string(),
             }),
-            disks: job_disks(
-                &*self.lib.resolver,
-                &self.legs[n].plan().target_root,
-                matches!(self.legs[n], Leg::Move(_)).then_some(&*self.legs[n].plan().source_root),
-            ),
+            disks,
         }
     }
 
     /// Runs the legs in turn. A pause, a cancel or a leg that cannot start
     /// stops the rest, which the report lists as skipped: a resume goes on
     /// with the paused leg only.
-    fn run(
-        &self,
-        first: (OrganizePlan, LegEnd),
-        env: &ApplyEnv,
-    ) -> Result<OrganizeReport, ApplyError> {
+    fn run(&self, first: Begun, env: &ApplyEnv) -> Result<OrganizeReport, ApplyError> {
         let total: usize = self.legs.iter().map(|l| l.plan().items.len()).sum();
         let mut out = OrganizeReport::default();
         let mut first = Some(first);
@@ -368,7 +377,7 @@ impl Group {
                 Some(begun) => Ok(begun),
                 None => self.lib.open().and_then(|mut db| self.begin(&mut db, n)),
             };
-            let (plan, end) = match begun {
+            let Begun { plan, end, disks } = match begun {
                 Ok(begun) => begun,
                 Err(e) => {
                     log::warn!("storage job: location {n} not started: {e}");
@@ -387,7 +396,7 @@ impl Group {
             let outcome = apply_organize(
                 &plan,
                 &ApplyEnv {
-                    tag: self.tag(n),
+                    tag: self.tag(n, disks),
                     progress: &progress,
                     trash: &*self.trash,
                     ..*env

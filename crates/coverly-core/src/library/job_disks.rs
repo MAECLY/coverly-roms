@@ -15,10 +15,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use super::import::ImportMode;
+use super::import::{ImportCounts, ImportMode, ImportStatus};
 use super::moves::check_place;
 use super::{LibraryDb, LibraryDbError};
 use crate::dedupe::{keepers_elsewhere, DedupePlan};
+use crate::organize::OrganizePlan;
 use crate::volumes::{existing_ancestor, VolumeResolver};
 use crate::write::{
     crc_of, file_number, mtime_ns, same_mtime, DiskId, JobDisks, JobSummary, SeenFile,
@@ -418,6 +419,25 @@ pub fn still_the_disks(
         }
     }
     Ok(())
+}
+
+/// [`still_the_disks`] once import `import_id` is claimed, right before its
+/// first write: the first claim of a day copies the whole database, and the
+/// disks may change meanwhile. On another disk the import ends as failed.
+pub fn confirm_claimed(
+    db: &mut LibraryDb,
+    r: &dyn VolumeResolver,
+    import_id: &str,
+    then: Option<&JobDisks>,
+    plan: &OrganizePlan,
+) -> Result<(), LibraryDbError> {
+    let Some(then) = then else { return Ok(()) };
+    let still = still_the_disks(r, then, &plan.target_root, &plan.source_root);
+    if still.is_err() {
+        let (failed, none) = (ImportStatus::Failed, ImportCounts::default());
+        db.finish_import(import_id, failed, &none, crate::time::now_unix())?;
+    }
+    still
 }
 
 /// The disks job `job` wrote in or took from are the ones mounted where

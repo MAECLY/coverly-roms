@@ -1214,12 +1214,14 @@ impl AppState {
     }
 
     /// Claims the import of an apply into `root_id` (§9): refused when
-    /// another import of the library is applying.
+    /// another import of the library is applying, or when `disks`, the ones
+    /// the plan was made with, are not there any more.
     pub(crate) fn claim_import(
         &self,
         root_id: &str,
         plan: &coverly_core::organize::OrganizePlan,
         mode: ImportMode,
+        disks: Option<&coverly_core::write::JobDisks>,
     ) -> Result<(coverly_core::organize::ImportTag, ImportHook), IpcError> {
         let (mut db, library) = self.require_library_db()?;
         let source = plan.source_root.as_path();
@@ -1234,6 +1236,13 @@ impl AppState {
         let volume = coverly_core::volumes::volume_identity(source).map(|v| v.id);
         self.settle_imports(&mut db);
         let (row, lease) = db.claim_import(root_id, source, volume.as_deref(), mode, now_unix())?;
+        coverly_core::library::job_disks::confirm_claimed(
+            &mut db,
+            &*self.resolver(),
+            &row.id,
+            disks,
+            plan,
+        )?;
         let tag = coverly_core::organize::ImportTag {
             library_id: library.id,
             import_id: row.id.clone(),
