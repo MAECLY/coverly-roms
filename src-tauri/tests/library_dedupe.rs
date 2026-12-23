@@ -30,7 +30,7 @@ use coverly_core::write::{set_copy_fault, CopyStage, Fingerprint, JournalTag, Lo
 use coverly_roms_lib::dedupe::view::{
     DedupeJobState, DedupeJobView, DedupePlanView, DedupeProgressEvent, DedupeRequest,
 };
-use coverly_roms_lib::dedupe::DedupeEvents;
+use coverly_roms_lib::dedupe::{keepers, DedupeEvents};
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::view::ExportFormat;
 use coverly_roms_lib::jobs::FillConfig;
@@ -150,7 +150,16 @@ fn plan(st: &AppState) -> DedupePlanView {
         .unwrap()
 }
 
-fn apply(st: &Arc<AppState>, plan_id: u64, hook: Option<Hook>) -> (DedupeJobView, Arc<Recorder>) {
+/// What the screen sends with an apply: the copies that stay on it.
+fn shown(view: &DedupePlanView) -> Vec<(u64, usize)> {
+    keepers(&view.plan).into_iter().collect()
+}
+
+fn apply(
+    st: &Arc<AppState>,
+    view: &DedupePlanView,
+    hook: Option<Hook>,
+) -> (DedupeJobView, Arc<Recorder>) {
     let (tx, rx) = channel();
     let rec = Arc::new(Recorder {
         done: Mutex::new(Some(tx)),
@@ -159,7 +168,8 @@ fn apply(st: &Arc<AppState>, plan_id: u64, hook: Option<Hook>) -> (DedupeJobView
     if let Some(hook) = hook {
         let _ = rec.during.set((Arc::downgrade(st), hook));
     }
-    st.dedupe_apply(plan_id, rec.clone()).unwrap();
+    st.dedupe_apply(view.plan_id, &shown(view), rec.clone())
+        .unwrap();
     (rx.recv_timeout(Duration::from_secs(20)).unwrap(), rec)
 }
 
@@ -171,7 +181,7 @@ fn library_duplicates_apply_undo_group() {
     assert_eq!(view.plan.groups.len(), 2);
     assert_eq!(view.plan.totals.extras, 3);
 
-    let (end, rec) = apply(&st, view.plan_id, None);
+    let (end, rec) = apply(&st, &view, None);
     assert_eq!(end.state, DedupeJobState::Done, "{:?}", end.error);
     assert!(f.has("A", "Alpha (USA)") && f.has("B", "Beta (USA)"));
     assert!(!f.has("A", "Alpha (USA) (1)"));
@@ -206,7 +216,7 @@ fn a_copy_that_cannot_go_back_holds_no_other_location() {
             .then(|| std::io::Error::from(std::io::ErrorKind::NotFound))
     }
     let (f, st) = library();
-    let (end, _) = apply(&st, plan(&st).plan_id, None);
+    let (end, _) = apply(&st, &plan(&st), None);
     let job = end.job.unwrap();
     let games = || st.library_storage().unwrap().storage.games.len();
     assert_eq!(games(), 3);
@@ -240,7 +250,7 @@ fn a_drive_leaving_pauses_only_its_part() {
             st.location_gone(&b);
         }
     });
-    let (end, _) = apply(&st, view.plan_id, Some(hook));
+    let (end, _) = apply(&st, &view, Some(hook));
     assert_eq!(end.state, DedupeJobState::Done, "{:?}", end.error);
     assert!(!f.has("A", "Alpha (USA) (1)"), "the part of A went on");
     assert!(f.has("B", "Alpha (USA)") && f.has("B", "Beta (USA) (1)"));
@@ -259,7 +269,7 @@ fn a_drive_leaving_pauses_only_its_part() {
     assert_eq!(left.iter().filter(|o| gone(&o.status)).count(), 2);
     let again = plan(&st);
     assert_eq!(again.plan.totals.extras, 2);
-    let (end, _) = apply(&st, again.plan_id, None);
+    let (end, _) = apply(&st, &again, None);
     assert_eq!(end.state, DedupeJobState::Done);
     assert!(!f.has("B", "Alpha (USA)") && !f.has("B", "Beta (USA) (1)"));
 }
@@ -315,7 +325,7 @@ fn a_part_stopped_halfway_goes_on_in_its_own_job() {
     let view = st
         .dedupe_plan(None, &req, Arc::new(Recorder::default()))
         .unwrap();
-    let (end, _) = apply(&st, view.plan_id, None);
+    let (end, _) = apply(&st, &view, None);
     assert_eq!(end.state, DedupeJobState::Paused, "{:?}", end.error);
     assert!(!f.has("A", "Alpha (USA) (1)"));
     let left =
@@ -348,7 +358,7 @@ fn the_first_part_paused_leaves_the_others_to_go_on() {
         &fixtures::gba_tagged(1),
     );
     let view = plan(&st);
-    let (end, _) = apply(&st, view.plan_id, Some(hook));
+    let (end, _) = apply(&st, &view, Some(hook));
     let left = ["Alpha (USA) (1)", "Alpha (USA) (2)"]
         .iter()
         .filter(|n| f.has("A", n))
@@ -405,6 +415,32 @@ fn audit_export_lists_every_connected_location() {
     assert_eq!(v["not_included"][0], "B");
 }
 
+/// The plan keeps another copy than the one on the screen: nothing leaves any
+/// disk.
+#[test]
+fn a_library_plan_the_screen_does_not_show_is_refused() {
+    let (f, st) = library();
+    let old = plan(&st);
+    let g = old.plan.groups.iter().find(|g| g.members.len() == 2);
+    let g = g.expect("a game with two copies");
+    let now = st
+        .dedupe_set_keeper(old.plan_id, g.id, 1 - g.keeper)
+        .unwrap();
+    let there = || {
+        let all = old.plan.groups.iter().flat_map(|g| &g.members);
+        all.filter(|m| m.unit.primary.is_file()).count()
+    };
+    let before = there();
+    let refused = st.dedupe_apply(old.plan_id, &shown(&old), Arc::new(Recorder::default()));
+    assert_eq!(refused.unwrap_err(), IpcError::DedupePlanChanged);
+    assert_eq!(there(), before);
+    let (end, _) = apply(&st, &now, None);
+    assert_eq!(end.state, DedupeJobState::Done, "{:?}", end.error);
+    assert!(g.members[1 - g.keeper].unit.primary.is_file());
+    assert!(!g.members[g.keeper].unit.primary.is_file());
+    drop(f);
+}
+
 /// Another disk is mounted where «B» was: its files are not the ones of the
 /// plan.
 #[test]
@@ -417,7 +453,7 @@ fn a_disk_swapped_after_the_plan_loses_nothing() {
         if noticed {
             st.location_gone(&f.id(&st, "B"));
         }
-        let refused = st.dedupe_apply(view.plan_id, Arc::new(Recorder::default()));
+        let refused = st.dedupe_apply(view.plan_id, &shown(&view), Arc::new(Recorder::default()));
         assert!(refused.is_err());
         assert!(f.has("B", "Alpha (USA)") && f.has("B", "Beta (USA) (1)"));
         assert!(f.has("A", "Alpha (USA) (1)"));
@@ -434,7 +470,7 @@ fn a_disk_swapped_between_two_parts_loses_nothing() {
         resolver.unmount(&b);
         resolver.mount(&b, "uuid:OTHER");
     });
-    let (end, _) = apply(&st, view.plan_id, Some(hook));
+    let (end, _) = apply(&st, &view, Some(hook));
     assert!(!f.has("A", "Alpha (USA) (1)"));
     assert!(f.has("B", "Alpha (USA)") && f.has("B", "Beta (USA) (1)"));
     let gone = end.report.unwrap().outcomes;
@@ -605,7 +641,7 @@ fn duplicates_in_a_folder_of_the_user_go_back() {
         };
         let events = Arc::new(Recorder::default());
         let view = st.dedupe_plan(None, &req, events).unwrap();
-        let (end, _) = apply(&st, view.plan_id, None);
+        let (end, _) = apply(&st, &view, None);
         assert!(!f.has("A", "Alpha (USA) (1)"), "{dir}: {end:?}");
         let undone = st.organize_undo(&end.job.clone().unwrap(), false);
         assert!(undone.is_ok(), "{dir}: {undone:?}");
@@ -632,7 +668,7 @@ fn duplicates_in_a_folder_of_the_user_go_on() {
     let names = ["Alpha (USA).gba", "Beta (USA) (1).gba"];
     let root = f.base.join("B/R/GBA");
     let left = || names.iter().filter(|n| root.join(n).is_file()).count();
-    let (end, _) = apply(&st, view.plan_id, None);
+    let (end, _) = apply(&st, &view, None);
     assert_eq!((end.state, left()), (DedupeJobState::Done, 0));
     // The part of «B» as it was when it was killed before its last copy.
     let jobs = coverly_core::write::list_jobs(&f.base.join("data")).unwrap();

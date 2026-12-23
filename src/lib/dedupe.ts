@@ -47,6 +47,13 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+/** The groups that act, each with the copy that stays: what you approve. */
+export function keepersOf(plan: DedupePlanView): [number, number][] {
+  return plan.groups
+    .filter((g) => g.action.kind === 'act')
+    .map((g) => [g.id, g.keeper]);
+}
+
 /** "Se queda: región preferida (Mundo); la otra es Japón." */
 export function reasonText(
   t: Translate,

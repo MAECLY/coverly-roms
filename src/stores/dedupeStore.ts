@@ -10,6 +10,7 @@ import { create } from 'zustand';
 
 import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
+import { keepersOf } from '@/lib/dedupe';
 import {
   DEDUPE_PHASES,
   type DedupeActionSetting,
@@ -422,7 +423,15 @@ export const useDedupeStore = create<DedupeState>()((set, get) => {
     async apply() {
       const { plan, status, busy } = get();
       if (!plan || status !== 'ready' || busy) return;
-      await run((b) => b.dedupeApply(plan.plan_id), plan.plan_id);
+      await run(
+        (b) => b.dedupeApply(plan.plan_id, keepersOf(plan)),
+        plan.plan_id,
+      );
+      // The plan is not the one on screen: show it, and say so.
+      const { error } = get();
+      if (error?.code !== 'dedupe-plan-changed') return;
+      await edit((b, id) => b.dedupeRegroup(id, {}), true);
+      if (!get().error) set({ error });
     },
     async resume() {
       const job = get().job?.job;

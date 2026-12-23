@@ -116,6 +116,10 @@ pub enum IpcError {
     NoSpace(String),
     #[error("that duplicates plan is no longer kept; look for duplicates again")]
     NoDedupePlan,
+    /// The copies that stay on the screen are not the ones of the plan, so
+    /// nothing is set aside.
+    #[error("the duplicates plan changed; look at it again")]
+    DedupePlanChanged,
     /// A group must keep one copy that does not move (a conflict has no
     /// keeper until you pick one; some copies may never stay).
     #[error("this group needs a copy that stays: {0}")]
@@ -720,6 +724,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(IpcError::NoDedupePlan).unwrap(),
             serde_json::json!({ "code": "no-dedupe-plan" })
+        );
+        assert_eq!(
+            serde_json::to_value(IpcError::DedupePlanChanged).unwrap(),
+            serde_json::json!({ "code": "dedupe-plan-changed" })
         );
         assert_eq!(
             serde_json::to_value(IpcError::KeeperRequired("group 4".into())).unwrap(),

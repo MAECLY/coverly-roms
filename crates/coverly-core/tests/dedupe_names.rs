@@ -408,7 +408,9 @@ fn a_copy_never_played_does_not_stay_to_be_beside_the_other_disc_in(one_place: b
     if one_place {
         write("A", &[game("", 1), game("B/", 1), game("C/", 2)]);
     } else {
-        [("A", 1), ("B", 1), ("C", 2)].map(|(disk, n)| write(disk, &[game("", n)]));
+        for (disk, n) in [("A", 1), ("B", 1), ("C", 2)] {
+            write(disk, &[game("", n)]);
+        }
     }
     let plan = f.plan_with(&["A", "B", "C", "D"], false);
     let report = f.apply_all(&plan);
