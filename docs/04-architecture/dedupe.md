@@ -151,7 +151,7 @@ The default quarantine is **inside the library root**, never inside a system fol
 
 A disk that leaves right when an original is deleted after its copy pauses the job as if it had been killed there, and resuming it deletes the original instead of copying it again.
 
-A resume and an undo first give a file its name back that the job was about to delete when it was killed. When another file took that name meanwhile, the original may hold a save that is nowhere else, so it gets the next free number beside it (`Game (2).gba`): an undo names it in `skipped_occupied`, a duplicates resume in the note `original-renamed` (the CLI prints it; the app does not show notes), and a resume of «Organise loose files» or of a move only renames it.
+A resume and an undo first give a file its name back that the job was about to delete when it was killed. When another file took that name meanwhile, the original may hold a save that is nowhere else, so it gets the next free number beside it (`Game (1).gba`): an undo names it in `skipped_occupied`, a duplicates resume in the note `original-renamed` (the CLI prints it; the app does not show notes), and a resume of «Organise loose files» or of a move only renames it.
 
 Outcomes: `DedupeItemStatus` is `quarantined { to }`, `trashed { location }`, `skipped { reason }` or `failed { kind, detail }`. `DedupeSkip`: `keeper-changed`, `not-in-keeper`, `set-stays`, `in-use`, `changed-since-plan`, `source-missing`, `destination-limit`, `trash-unavailable`, `conflict`, `report-only`, `excluded`, `cancelled`. `DedupeReport` adds `bytes_out`, `art_left` and notes.
 

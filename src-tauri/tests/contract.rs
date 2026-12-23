@@ -743,6 +743,7 @@ fn archive_and_disc_views_match_the_shared_sample() {
             resumable_items: vec![],
             extras_saved: vec![],
             extras_unwritten: vec![],
+            originals_renamed: vec![],
         },
         "organize_undo_archive_lost": UndoReport {
             job: job.into(),
@@ -833,6 +834,7 @@ fn organise_views_match_the_shared_sample() {
                 resumable_items: vec![],
                 extras_saved: vec![],
                 extras_unwritten: vec![],
+                originals_renamed: vec![],
             }),
             target_root: "/Users/me/ROMs-Downloaded".into(),
             layout: "anbernic-stock".into(),
@@ -1340,6 +1342,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     .into(),
             ],
             extras_unwritten: vec!["/Users/me/ROMs/PS3/Tidewalker/Extras".into()],
+            originals_renamed: vec!["/Users/me/pile/Boy (1).gb".into()],
             ..OrganizeReport::default()
         },
         "organize_report_set_aside": OrganizeReport {

@@ -841,6 +841,13 @@ fn move_report_text(report: &OrganizeReport, games: usize) -> String {
             );
         }
     }
+    for to in &report.originals_renamed {
+        let _ = writeln!(
+            out,
+            "  another file took the name of an original that was about to go; the original is now {}",
+            one_line(&to.display().to_string())
+        );
+    }
     if let Some(job) = &report.job {
         let _ = writeln!(out, "Undo with `coverly undo --job {job}`");
     }

@@ -1054,6 +1054,97 @@ mod plans {
         }
     }
 
+    fn killed_at_the_aside(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        if stage == CopyStage::Aside {
+            fs::write(path, b"level 9").unwrap();
+            panic!("killed");
+        }
+        other_disk(stage, path)
+    }
+
+    /// Killed right before the original is deleted, and a new file takes its
+    /// name: the original gets another one, and the resume says which.
+    #[test]
+    fn a_resume_names_an_original_whose_name_was_taken() {
+        let (tmp, pile, data) = pile();
+        put(&pile.join("Boy.gb"), &fx::gb_tagged(0x00, 1));
+        let world = World::new();
+        let card = tmp.path().join("card");
+        fs::create_dir(&card).unwrap();
+        let options = OrganizeOptions {
+            target: Some(card.clone()),
+            mode: Some(TransferMode::Move),
+            ..offline()
+        };
+        let plan = world.plan(&pile, options);
+        set_copy_fault(Some(killed_at_the_aside));
+        let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            apply(&plan, &data);
+        }));
+        set_copy_fault(None);
+        assert!(killed.is_err() && !pile.join("Boy.gb").exists());
+        put(&pile.join("Boy.gb"), b"new");
+        let job = list_jobs(&data).unwrap()[0].job.clone();
+        set_copy_fault(Some(other_disk));
+        let report = resume(&job, &data);
+        set_copy_fault(None);
+        let renamed = pile.join("Boy (1).gb");
+        assert_eq!(fs::read(&renamed).unwrap(), b"level 9");
+        assert_eq!(fs::read(pile.join("Boy.gb")).unwrap(), b"new");
+        assert_eq!(report.originals_renamed, [renamed], "{report:?}");
+    }
+
+    /// The original of a set changed while its disk was away, or its copy
+    /// did: they are not the same any more, and both stay.
+    #[test]
+    fn a_disc_that_changed_while_its_disk_was_away_is_not_deleted() {
+        for (change_copy, last) in [(false, "Game.cue"), (true, "Game.cue"), (true, "Game.bin")] {
+            let (tmp, pile, data) = pile();
+            let cue = b"FILE \"Game.bin\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n";
+            put(&pile.join("Game.cue"), cue);
+            put(&pile.join("Game.bin"), &fx::psx_iso(true, false));
+            let world = World::new();
+            let card = tmp.path().join("card");
+            fs::create_dir(&card).unwrap();
+            let options = OrganizeOptions {
+                target: Some(card.clone()),
+                mode: Some(TransferMode::Move),
+                ..offline()
+            };
+            let plan = world.plan(&pile, options);
+            let away = tmp.path().join("away");
+            PULLED.set(Some((pile.clone(), away.clone(), last)));
+            set_copy_fault(Some(pulled_at_the_deletion));
+            let report = apply(&plan, &data);
+            set_copy_fault(None);
+            fs::rename(&away, &pile).unwrap();
+
+            // Other bytes, the same size and time.
+            let original = pile.join(last);
+            let copy = tree(&card).into_iter().find(|t| t.ends_with(last)).unwrap();
+            let at = if change_copy {
+                card.join(copy)
+            } else {
+                original.clone()
+            };
+            let time = fs::metadata(&at).unwrap().modified().unwrap();
+            let mut bytes = fs::read(&at).unwrap();
+            let end = bytes.len() - 1;
+            bytes[end] ^= 1;
+            fs::write(&at, &bytes).unwrap();
+            let file = fs::File::options().write(true).open(&at).unwrap();
+            file.set_modified(time).unwrap();
+            drop(file);
+            let before = fs::read(&original).unwrap();
+
+            set_copy_fault(Some(other_disk));
+            let resumed = resume(&report.job.unwrap(), &data);
+            set_copy_fault(None);
+            assert_eq!(fs::read(&original).unwrap(), before, "{last}: {resumed:?}");
+            assert_eq!(fs::read(&at).unwrap(), bytes, "{last}: {resumed:?}");
+        }
+    }
+
     #[cfg(unix)]
     fn disk_full_on_sav(stage: CopyStage, path: &Path) -> Option<io::Error> {
         (stage == CopyStage::Rename && path.extension().is_some_and(|e| e == "sav"))

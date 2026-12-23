@@ -2241,6 +2241,13 @@ pub(crate) fn render_report(plan: &OrganizePlan, report: &OrganizeReport) -> Str
             extras.display()
         );
     }
+    for to in &report.originals_renamed {
+        let _ = writeln!(
+            out,
+            "  another file took the name of an original that was about to go; the original is now {}",
+            table::one_line(&to.display().to_string())
+        );
+    }
     if let Some(j) = &report.job {
         if report.paused.is_some() {
             let _ = writeln!(
@@ -3352,9 +3359,11 @@ mod tests {
                 .join("PS3")
                 .join("Resistance")
                 .join("Extras")],
+            originals_renamed: vec![PathBuf::from("Boy (1).gb")],
             ..OrganizeReport::default()
         };
         let text = render_report(&plan, &report);
+        assert!(text.contains("the original is now Boy (1).gb"), "{text}");
         assert!(
             text.contains("extras.json could not be read; a copy was kept: "),
             "{text}"
