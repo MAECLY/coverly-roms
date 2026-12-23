@@ -23,7 +23,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SWIFT = os.path.join(os.path.dirname(HERE), "mount_blocker.swift")
 MARK = ".coverly-card-lab"
 TYPES = {"ms": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "linux": "0FC63DAF-8483-4772-8E79-3D69D8477DE4",
-         "odd": "11111111-2222-4333-8444-555555555555", "apfs": "7C3457EF-0000-11AA-AA11-00306543ECAC"}
+         "odd": "11111111-2222-4333-8444-555555555555", "apfs": "7C3457EF-0000-11AA-AA11-00306543ECAC",
+         "hfs": "48465300-0000-11AA-AA11-00306543ECAC"}
 
 
 def quiet(*command, **more):
@@ -122,7 +123,8 @@ class Lab:
         disk = self.attach(image, locked=False)
         for number, (_, _, _, system, volume) in enumerate(parts, 1):
             if system:
-                tool = ["/sbin/newfs_exfat"] if system == "exfat" else ["/sbin/newfs_msdos", "-F", system]
+                tool = {"exfat": ["/sbin/newfs_exfat", "-b", "4096"], "hfs": ["/sbin/newfs_hfs"]}.get(
+                    system, ["/sbin/newfs_msdos", "-F", system])
                 done = quiet(*tool, "-v", volume, "/dev/r%ss%d" % (disk, number))
                 if done.returncode:
                     raise RuntimeError(done.stderr.decode())
@@ -152,6 +154,29 @@ def patch(image, offset, raw):
     with open(image, "r+b") as file:
         file.seek(offset)
         file.write(raw)
+
+
+def break_folders(image, names):
+    """Point these exFAT folders outside the volume: opening them fails."""
+    with open(image, "rb") as file:
+        raw = bytearray(file.read())
+    broken, at = 0, raw.find(b"\x85")
+    while at >= 0:
+        # An entry set: file (0x85), stream (0xC0) and name (0xC1).
+        if at % 32 == 0 and raw[at + 32] == 0xC0 and raw[at + 64] == 0xC1 and raw[at + 4] & 0x10:
+            name = raw[at + 66 : at + 66 + 2 * raw[at + 35]].decode("utf-16le", "replace")
+            if name in names:
+                struct.pack_into("<I", raw, at + 52, 0xFFFFFFF0)
+                total = 0
+                for i in range((1 + raw[at + 1]) * 32):
+                    if i not in (2, 3):
+                        total = (((total << 15) | (total >> 1)) + raw[at + i]) & 0xFFFF
+                struct.pack_into("<H", raw, at + 2, total)
+                broken += 1
+        at = raw.find(b"\x85", at + 1)
+    with open(image, "wb") as file:
+        file.write(raw)
+    return broken
 
 
 def digest(path):
@@ -227,6 +252,13 @@ class Program:
             raise AssertionError("did not end:\n" + self.text + rest.decode("utf-8", "replace"))
         self.text += rest.decode("utf-8", "replace")
         return self.process.returncode
+
+    def finish_unopened(self):
+        """It waits, with the blocker running, until the disk is out."""
+        self.until("ni disco nuevo conectado")
+        assert self.blocker_alive() or "se ha parado" in self.flat(), self.text
+        self.type("")
+        return self.finish()
 
     def flat(self):
         return " ".join(self.text.split())
