@@ -1266,10 +1266,7 @@ impl Writer {
                 if crc == there {
                     return Ok(Some((fp, seen(crc))));
                 }
-                // The source was written since: its copy is an old one.
-                if fp.crc32 == Some(there) {
-                    self.drop_stale(target, &fp, item)?;
-                }
+                // Written since the job stopped: both stay, and the user says.
                 return Ok(None);
             }
         }
