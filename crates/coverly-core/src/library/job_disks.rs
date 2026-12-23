@@ -19,7 +19,7 @@ use super::import::ImportMode;
 use super::moves::check_place;
 use super::{LibraryDb, LibraryDbError};
 use crate::dedupe::{keepers_elsewhere, DedupePlan};
-use crate::volumes::VolumeResolver;
+use crate::volumes::{existing_ancestor, VolumeResolver};
 use crate::write::{
     crc_of, file_number, mtime_ns, same_mtime, DiskId, JobDisks, JobSummary, SeenFile,
 };
@@ -38,9 +38,10 @@ const SAME_DISK_PERCENT: usize = 80;
 const READ_AT_MOST: u64 = 64 << 20;
 
 /// The disk of `path` as a journal keeps it; `first` are files to look
-/// for before any other.
+/// for before any other. A folder still to be made is on the disk of the
+/// one that will hold it.
 fn disk_of(r: &dyn VolumeResolver, path: &Path, first: &[PathBuf]) -> Option<DiskId> {
-    let v = r.identity(path)?;
+    let v = r.identity(existing_ancestor(path)?)?;
     let files = if v.weak {
         sample(path, first)
     } else {
@@ -167,10 +168,13 @@ pub fn dedupe_disks(
             (place.root, disk)
         })
         .collect();
-    Some(JobDisks {
-        keepers,
-        ..job_disks(r, &part.root, None)?
-    })
+    // A quarantine of its own elsewhere is the folder the job writes in.
+    let own = part.trash || part.quarantine.starts_with(&part.root);
+    let disks = match own {
+        true => job_disks(r, &part.root, None),
+        false => job_disks(r, &part.quarantine, Some(&part.root)),
+    };
+    Some(JobDisks { keepers, ..disks? })
 }
 
 /// The copies that stay for those that leave `part` are on the disks where
@@ -366,12 +370,17 @@ pub fn still_the_disks(
     source: &Path,
 ) -> Result<(), LibraryDbError> {
     for (path, disk) in [(root, &then.root), (source, &then.source)] {
-        // A folder that is gone is told by the apply itself.
-        let Some(disk) = disk.as_ref().filter(|_| path.is_dir()) else {
+        // A folder that is gone is told by the apply itself; one still to
+        // be made would be made on any disk.
+        let Some(disk) = disk
+            .as_ref()
+            .filter(|d| path.is_dir() || d.folder.is_none())
+        else {
             continue;
         };
+        let at = existing_ancestor(path).unwrap_or(path);
         let there = disk.files.iter().filter(|f| is_there(path, f)).count();
-        if r.identity(path).is_none_or(|v| v.id != disk.id)
+        if r.identity(at).is_none_or(|v| v.id != disk.id)
             || there * 100 < disk.files.len() * SAME_DISK_PERCENT
         {
             return Err(LibraryDbError::DiskUnconfirmed {

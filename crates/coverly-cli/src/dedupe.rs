@@ -543,6 +543,14 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
     if let Some(whole) = whole {
         return apply_library(args, whole, &plan, &env, &db);
     }
+    // It is undone and resumed with this disk only.
+    let env = DedupeApplyEnv {
+        tag: JournalTag {
+            disks: dedupe_disks(&OsVolumeResolver, &plan, &plan),
+            ..JournalTag::default()
+        },
+        ..env
+    };
     // `--keep` is already in the plan: no other decision to pass.
     let report = apply_dedupe(&plan, &DedupeDecisions::default(), &env)
         .map_err(|e| apply_failure(e, Some(&plan)))?;

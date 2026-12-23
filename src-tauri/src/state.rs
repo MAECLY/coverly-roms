@@ -34,7 +34,9 @@ use coverly_core::identify::overrides::{
     forget_manual, remember_manual, Overrides, OVERRIDES_FILE,
 };
 use coverly_core::jobs::{write_report_csv, ApplyOptions, ItemErrorKind, ItemStatus};
-use coverly_core::library::job_disks::{check_kept_disks, job_disks, still_the_disks};
+use coverly_core::library::job_disks::{
+    check_kept_disks, dedupe_disks, job_disks, still_the_disks,
+};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::organize::evidence::OnlineLookup;
 use coverly_core::organize::online::ScreenScraperLookup;
@@ -3901,8 +3903,17 @@ impl AppState {
             roots: Vec::new(),
             parts: Default::default(),
         };
+        // It is undone and resumed with this disk only.
+        let tag = JournalTag {
+            disks: dedupe_disks(&*self.resolver(), &plan, &plan),
+            ..JournalTag::default()
+        };
         Ok(self.dedupe.spawn_apply(start, guard, events, move |env| {
-            apply_dedupe(&plan, &decisions, env)
+            let env = coverly_core::dedupe::DedupeApplyEnv {
+                tag: tag.clone(),
+                ..*env
+            };
+            apply_dedupe(&plan, &decisions, &env)
         }))
     }
 
