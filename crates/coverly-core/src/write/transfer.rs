@@ -220,6 +220,7 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Resul
     match with_sharing_retries(|| rename_noclobber_indexed(path, &aside)) {
         Ok(()) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => return Err(e),
+        Err(_) if !seen.still(path) => return Ok(false),
         Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| true),
     }
     if let Some(e) = fault(CopyStage::Aside, &aside) {
