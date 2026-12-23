@@ -815,7 +815,7 @@ fn move_report_text(report: &OrganizeReport, games: usize) -> String {
             ItemStatus::Failed { kind, detail } => {
                 let _ = writeln!(out, "  failed: {}: {}", kind.as_str(), one_line(detail));
             }
-            ItemStatus::CopiedNotRemoved => out.push_str(
+            ItemStatus::CopiedNotRemoved if o.in_use.is_empty() => out.push_str(
                 "  one was copied, but the original could not be removed: it is in both places\n",
             ),
             _ => {}
@@ -825,6 +825,14 @@ fn move_report_text(report: &OrganizeReport, games: usize) -> String {
                 out,
                 "  left behind: {}",
                 one_line(&left.display().to_string())
+            );
+        }
+        for open in &o.in_use {
+            let _ = writeln!(
+                out,
+                "  open in a program, so its game is in both places: {} \
+                 (what is saved now is only in the original)",
+                one_line(&open.display().to_string())
             );
         }
     }

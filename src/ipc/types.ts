@@ -2372,6 +2372,9 @@ export type OrganizeItemOutcome = OrganizeItemStatus & {
   /** Its other companions (saves, art) that stayed (absolute): they could
    * not be read or written, or their name is taken there. */
   companions_left?: string[];
+  /** Its files that a program had open (absolute): its originals stay
+   * besides the copies. */
+  in_use?: string[];
 };
 
 /** What an apply (or resume) did. */

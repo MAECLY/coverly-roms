@@ -174,6 +174,36 @@ describe('OrganizeResult', () => {
     ).toBeVisible();
   });
 
+  it('names the file a program had open, in sight', () => {
+    const base = view();
+    show(
+      view({
+        report: {
+          ...base.report!,
+          items: [
+            {
+              item: 0,
+              status: 'copied-not-removed',
+              targets: [
+                '/Volumes/SD/GBA/Alpha.gba',
+                '/Volumes/SD/GBA/Alpha.sav',
+              ],
+              in_use: ['/Users/me/pile/Alpha.sav'],
+            },
+          ],
+        },
+      }),
+    );
+    expect(
+      screen.getByText(
+        (_, el) =>
+          el?.tagName === 'LI' &&
+          el.textContent ===
+            'Alpha.sav · A program had it open, so the original stays. What it saves from now on is only in the original: close it and move the game again',
+      ),
+    ).toBeVisible();
+  });
+
   it('a stopped job says what stays and still offers open and undo', async () => {
     const h = show(view({ state: 'cancelled' }));
     expect(
