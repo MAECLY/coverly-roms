@@ -30,16 +30,18 @@ use crate::organize::target::{file_system_is_fat32, DirIndex};
 use crate::volumes::volume_uuid;
 use crate::write::trash::{TrashBackend, TrashError};
 use crate::write::{
-    ensure_within, job_archive_steps, job_transfers, name_key, safe_file_name, same_volume,
-    ArchiveRecord, ArchiveStep, Collision, DirOutcome, JobDisks, JobKind, JobMeta, MoveOutcome,
-    TransferRecord, WriteError, Writer,
+    ensure_within, job_archive_steps, job_transfers, name_key, put_asides_back, safe_file_name,
+    same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, JobDisks, JobKind, JobMeta,
+    MoveOutcome, TransferRecord, WriteError, Writer,
 };
 
+use super::companions::sides;
 use super::plan::{set_keeper, skip_group};
-use super::proof::{proves, Proof};
+use super::proof::{is_rom_name, proves, same_files, Proof, Tools};
 use super::same_file::{probe, same_by_metadata, share_a_file, unnamed_volume, Seen};
+use super::saves::is_save_suffix;
 use super::units::{mtime_ns, UnitKind};
-use super::{DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy};
+use super::{DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy, UnitRef};
 
 /// FAT32 cannot store a file of this size or larger.
 const FAT32_LIMIT: u64 = 4 << 30;
@@ -259,9 +261,14 @@ pub fn resume_dedupe(job: &str, env: &DedupeApplyEnv) -> Result<DedupeReport, Ap
         .into());
     }
     let records = job_transfers(env.data_dir, job)?;
+    // Before what is where says how far the job went.
+    let both = |r: &TransferRecord| [r.from.clone(), r.target.clone()];
+    let paths: Vec<PathBuf> = records.iter().flat_map(both).collect();
+    put_asides_back(job, paths.iter().map(PathBuf::as_path));
     let steps = job_archive_steps(env.data_dir, job)?;
     let dirs: Vec<PathBuf> = quarantine_dirs(&plan, &works)
         .into_iter()
+        .chain(writer.made_before().iter().cloned())
         .filter(|d| ensure_within(&layout.root, d).is_ok())
         .collect();
     writer.clean_temps(&dirs);
@@ -690,6 +697,44 @@ fn check_unit(m: &Member) -> Check {
     }
 }
 
+/// A save beside `m` that the plan did not see: the game was played since,
+/// and its save would stay without it. One beside another game of the same
+/// name may be of that one.
+fn has_a_new_save(m: &Member) -> bool {
+    let key = |p: &Path| name_key(&p.to_string_lossy());
+    let name = |p: Option<&std::ffi::OsStr>| p.map(|n| name_key(&n.to_string_lossy()));
+    let seen: BTreeSet<String> = (m.unit.files.iter())
+        .chain(m.travels.iter().map(|t| &t.from))
+        .chain(m.stays.iter().map(|s| &s.path))
+        .map(|p| key(p))
+        .collect();
+    let mut dirs: BTreeMap<&Path, BTreeSet<String>> = BTreeMap::new();
+    for f in &m.unit.files {
+        if let Some(dir) = f.parent() {
+            let names = [name(f.file_stem()), name(f.file_name())];
+            dirs.entry(dir)
+                .or_default()
+                .extend(names.into_iter().flatten());
+        }
+    }
+    dirs.into_iter().any(|(dir, stems)| {
+        let new = fs::read_dir(dir).into_iter().flatten().flatten();
+        let new: Vec<PathBuf> = new
+            .map(|e| e.path())
+            .filter(|p| !seen.contains(&key(p)) && is_file(p))
+            .collect();
+        let of_it = |p: &PathBuf| {
+            name(p.file_name()).is_some_and(|n| {
+                let mut dots = n.match_indices('.').map(|(at, _)| at);
+                dots.any(|at| stems.contains(&n[..at]) && is_save_suffix(&n[at + 1..]))
+            })
+        };
+        let other_game =
+            |p: &PathBuf| name(p.file_stem()).is_some_and(|n| stems.contains(&n)) && is_rom_name(p);
+        new.iter().any(of_it) && !new.iter().any(other_game)
+    })
+}
+
 /// Something of `m`, which an earlier run began to set aside, is still at
 /// its place.
 fn still_here(m: &Member) -> bool {
@@ -718,6 +763,7 @@ fn left_halfway(m: &Member, why: DedupeSkip) -> Step {
                 m.unit.primary.display(),
                 match why {
                     DedupeSkip::KeeperChanged => "the copy that stays changed",
+                    DedupeSkip::NotInKeeper => "the copy that stays has not all of it",
                     _ => "this copy changed",
                 }
             ),
@@ -1006,6 +1052,10 @@ impl<'a> Run<'a> {
                 left_halfway(m, DedupeSkip::KeeperChanged)
             } else if started && changed_here(m) {
                 left_halfway(m, DedupeSkip::ChangedSincePlan)
+            } else if let Some(step) =
+                (started.then(|| self.why_not_the_rest(w, m, keeper, &g.system))).flatten()
+            {
+                step
             } else if folder && started {
                 self.quarantine_folder(w, &g.system, m)
             } else if started {
@@ -1078,19 +1128,96 @@ impl<'a> Run<'a> {
             Seen::Unknown => return Some(skipped(DedupeSkip::MayBeSameFile)),
             Seen::Apart => {}
         }
-        let proof = proves(
-            &keeper.unit,
-            &m.unit,
-            system,
-            m.relation,
-            &keeper.sums,
-            self.env.cancel,
-        );
-        match proof {
+        match self.proof(&m.unit, m, keeper, system) {
             Proof::Held => None,
             Proof::Stopped => Some(Step::Cancelled),
             Proof::NotHeld if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
             Proof::NotHeld => Some(skipped(DedupeSkip::NotInKeeper)),
+        }
+    }
+
+    /// Whether the copy that stays has all of `unit`, which is `m` or where
+    /// its files are now.
+    fn proof(&self, unit: &UnitRef, m: &Member, keeper: &Member, system: &str) -> Proof {
+        let outside = self.plan.tools_outside.as_deref();
+        let avoid: Vec<&Path> = outside
+            .iter()
+            .copied()
+            .flatten()
+            .map(PathBuf::as_path)
+            .collect();
+        let tools = Tools {
+            on: outside.is_some(),
+            avoid: &avoid,
+        };
+        let proof = proves(
+            &keeper.unit,
+            unit,
+            system,
+            m.relation,
+            &keeper.sums,
+            tools,
+            self.env.cancel,
+        );
+        if proof != Proof::Held {
+            return proof;
+        }
+        let here: Vec<_> = m
+            .travels
+            .iter()
+            .filter(|t| is_file(&t.from))
+            .cloned()
+            .collect();
+        match sides(&keeper.unit.files, &m.unit.files, &here) {
+            Some(pairs) => same_files(&pairs, self.env.cancel),
+            None => Proof::NotHeld,
+        }
+    }
+
+    /// Why what is left of `m`, which an earlier run began to set aside,
+    /// stays: the copy that stays was read then, and may have gone bad with
+    /// its size and its time as they were.
+    fn why_not_the_rest(
+        &self,
+        w: &Work,
+        m: &Member,
+        keeper: &Member,
+        system: &str,
+    ) -> Option<Step> {
+        if m.unit
+            .files
+            .iter()
+            .all(|f| fs::symlink_metadata(f).is_err())
+        {
+            return None;
+        }
+        let now = |from: &PathBuf| {
+            if fs::symlink_metadata(from).is_ok() {
+                return Some(from.clone());
+            }
+            let moved = record_of(self.records_of(w.item), w.item, from);
+            moved
+                .map(|r| r.target.clone())
+                .or_else(|| self.trashed_at(w.item, from))
+        };
+        let files: Option<Vec<PathBuf>> = m.unit.files.iter().map(now).collect();
+        let proof = match files {
+            Some(files) => {
+                let primary = files[0].clone();
+                let unit = UnitRef {
+                    primary,
+                    files,
+                    ..m.unit.clone()
+                };
+                self.proof(&unit, m, keeper, system)
+            }
+            None => Proof::NotHeld,
+        };
+        match proof {
+            Proof::Held => None,
+            Proof::Stopped => Some(Step::Cancelled),
+            Proof::NotHeld if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
+            Proof::NotHeld => Some(left_halfway(m, DedupeSkip::NotInKeeper)),
         }
     }
 
@@ -1107,6 +1234,7 @@ impl<'a> Run<'a> {
             return Some(skipped(DedupeSkip::TrashUnavailable));
         }
         match check_unit(m) {
+            Check::Same if has_a_new_save(m) => Some(skipped(DedupeSkip::ChangedSincePlan)),
             Check::Same => None,
             Check::Changed => Some(skipped(DedupeSkip::ChangedSincePlan)),
             Check::Missing if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
@@ -1345,7 +1473,9 @@ impl<'a> Run<'a> {
         if !fs::symlink_metadata(from).is_ok_and(|meta| meta.is_dir()) {
             return skipped(DedupeSkip::SourceMissing);
         }
-        let to = self.free_name(&quarantine_path(self.plan, system, from));
+        // Not `free_name`: `move_dir` finds one by itself, and knows the
+        // folder an earlier run began to copy this one to.
+        let to = quarantine_path(self.plan, system, from);
         let outcome = self
             .writer
             .move_dir(from, &to, Collision::Rename, Some(w.item), &mut |_| {});

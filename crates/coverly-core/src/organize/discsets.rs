@@ -206,12 +206,6 @@ fn placed(path: &Path) -> Option<((PathBuf, String), DiscTag)> {
     }
 }
 
-/// The set the disc `path` is of, by its place and its name.
-pub(crate) fn set_place(path: &Path) -> Option<(PathBuf, String, String)> {
-    let ((dir, folder), tag) = placed(path)?;
-    Some((dir, folder, key(&tag.title)))
-}
-
 /// System, folder, sibling-folder title and name key of a disc.
 type GroupKey = (String, PathBuf, String, String);
 

@@ -255,3 +255,310 @@ fn a_disc_left_in_two_halves_is_said() {
     );
     assert!(f.at("B", "PS1/C.bin").is_file());
 }
+
+fn put_named(f: &Fx, disk: &str, at: &str, n: u8) {
+    let name = Path::new(at).file_name().unwrap().to_string_lossy();
+    f.put(disk, &format!("PS1/{at}.cue"), &cue(&format!("{name}.bin")));
+    f.put(
+        disk,
+        &format!("PS1/{at}.bin"),
+        &disc(&format!("SLUS_00{n}.0{n}"), n),
+    );
+}
+
+/// Every way people number the discs of a game.
+#[test]
+fn a_set_is_a_set_however_its_discs_are_numbered() {
+    for (one, two) in [
+        ("FF7 CD1", "FF7 CD2"),
+        ("FF7 (CD1)", "FF7 (CD2)"),
+        ("FF7 (Disc1)", "FF7 (Disc2)"),
+        ("FF7 - Disc 1", "FF7 - Disc 2"),
+        ("FF7 [Disc 1]", "FF7 [Disc 2]"),
+        ("RE2 (USA) (Disc 1) (Leon)", "RE2 (USA) (Disc 2) (Claire)"),
+        ("FF7_1", "FF7_2"),
+        ("FF7", "FF7 (Disc 2)"),
+        ("FF7 CD1/FF7 CD1", "FF7 CD2/FF7 CD2"),
+        ("Disc 1/FF7", "Disc 2/FF7"),
+    ] {
+        let f = fx_new();
+        put_named(&f, "A", one, 1);
+        put_named(&f, "B", one, 1);
+        put_named(&f, "B", two, 2);
+        let plan = f.plan_with(false);
+        assert_eq!(whys(&plan), ["splits-set"], "{one}");
+
+        // With the whole set in both, the save of one disc keeps it whole.
+        put_named(&f, "A", two, 2);
+        put_named(&f, "B", one, 1);
+        put_named(&f, "B", two, 2);
+        let plan = f.plan_with(false);
+        assert_eq!(whys(&plan), ["act"; 2], "{one}");
+        f.put("B", &format!("PS1/{two}.srm"), &[7; 64]);
+        let plan = f.plan_with(false);
+        assert_eq!(whys(&plan), ["splits-set"; 2], "{one}");
+    }
+}
+
+#[test]
+fn the_sides_of_a_disk_and_the_second_disc_of_nintendont_stay() {
+    let d64 = |n: u8| vec![n; 174_848];
+    for (one, two) in [
+        (
+            "C64/M (1988)(L)(Disk 1 of 2 Side A).d64",
+            "C64/M (1988)(L)(Disk 1 of 2 Side B).d64",
+        ),
+        ("C64/M (Side A).d64", "C64/M (Side B).d64"),
+        ("C64/M Disk1.d64", "C64/M Disk2.d64"),
+        ("C64/M_A.d64", "C64/M_B.d64"),
+    ] {
+        let f = fx_new();
+        f.put("A", one, &d64(1));
+        f.put("B", one, &d64(1));
+        f.put("B", two, &d64(2));
+        let plan = f.plan_with(false);
+        assert_eq!(whys(&plan), ["splits-set"], "{one}");
+    }
+    let gc = |n: u8| {
+        let mut b = ct::gc_header("G4BE08", false);
+        b.resize(0x8000, 0);
+        b.extend(vec![n; 40_000]);
+        b
+    };
+    let f = fx_new();
+    f.put("A", "GameCube/RE4 [G4BE08]/game.iso", &gc(1));
+    f.put("B", "GameCube/RE4 [G4BE08]/game.iso", &gc(1));
+    f.put("B", "GameCube/RE4 [G4BE08]/disc2.iso", &gc(2));
+    let plan = f.plan_with(false);
+    assert_eq!(whys(&plan), ["splits-set"]);
+}
+
+/// The same music in two games is a track of each.
+#[test]
+fn a_track_without_its_sheet_stays_with_its_disc() {
+    let f = fx_new();
+    for (game, serial, n) in [
+        ("Rayman (USA)", "SLUS_000.05", 1),
+        ("Rayman (Europe)", "SLES_000.49", 2),
+    ] {
+        f.put("A", &format!("PS1/{game} (Track 1).bin"), &disc(serial, n));
+        f.put("A", &format!("PS1/{game} (Track 2).bin"), &[7; 23_520]);
+    }
+    let plan = f.plan_with(false);
+    assert_eq!(whys(&plan), ["splits-set"]);
+}
+
+/// A game and what was bought for it, in one folder with all the others or
+/// in a plain folder of its own.
+#[test]
+fn a_game_does_not_leave_its_update_behind() {
+    let base = package("0100000000010000", 7);
+    let added = [
+        ("Game [0100000000010800][v65536].nsp", "0100000000010800", 5),
+        ("Game DLC [0100000000011001][v0].nsp", "0100000000011001", 6),
+    ];
+    for dir in ["Switch", "Switch/Game"] {
+        let f = fx_new();
+        f.put("A", "Switch/Game.nsp", &base);
+        f.put("B", &format!("{dir}/Game.nsp"), &base);
+        assert_eq!(whys(&f.plan_with(false)), ["act"]);
+        for (name, title, fill) in added {
+            f.put("B", &format!("{dir}/{name}"), &package(title, fill));
+        }
+        let plan = f.plan_with(false);
+        assert_eq!(whys(&plan), ["has-children"], "{dir}");
+        // All of it is in the other place too.
+        for (name, title, fill) in added {
+            f.put("A", &format!("Switch/{name}"), &package(title, fill));
+            f.put("B", &format!("{dir}/{name}"), &package(title, fill));
+        }
+        let plan = f.plan_with(false);
+        assert_eq!(whys(&plan), ["act"; 3], "{dir}");
+    }
+
+    let cia = |title| ct::cia(title, false, false).bytes();
+    let f = fx_new();
+    f.put("A", "3DS/Y.cia", &cia(0x0004_0000_0005_5E00));
+    f.put("B", "3DS/Y.cia", &cia(0x0004_0000_0005_5E00));
+    f.put("B", "3DS/Y (Update).cia", &cia(0x0004_000E_0005_5E00));
+    let plan = f.plan_with(false);
+    assert_eq!(whys(&plan), ["has-children"]);
+}
+
+/// What a game needs beside it: the copy that stays has it too, or the
+/// other one does not leave.
+#[test]
+fn a_game_stays_with_the_files_it_needs_beside_it() {
+    let wii = {
+        let mut b = ct::gc_header("RSBE01", true);
+        b.resize(0x8000, 0);
+        ct::wbfs(&b).head_bytes()
+    };
+    let mds = [&b"MEDIA DESCRIPTOR\x01\x05"[..], &[3; 500]].concat();
+    let rom: Vec<u8> = (0..131_072u32).map(|n| (n * 7 % 251) as u8).collect();
+    for (system, main, bytes, sides) in [
+        ("Wii/B [RSBE01]", "RSBE01.wbfs", &wii, vec!["RSBE01.wbf1"]),
+        ("Saturn", "P.mds", &mds, vec!["P.mdf"]),
+        ("PS1", "M.bin", &disc("SCES_003.11", 4), vec!["M.sbi"]),
+        ("PS3", "G.iso", &vec![3; 80_000], vec!["G.dkey"]),
+        ("SNES", "Z.sfc", &rom, vec!["Z.msu", "Z-1.pcm"]),
+    ] {
+        let f = fx_new();
+        f.put("A", &format!("{system}/{main}"), bytes);
+        f.put("B", &format!("{system}/{main}"), bytes);
+        let at = |side: &str| format!("{system}/{side}");
+        for side in &sides {
+            f.put("B", &at(side), &[8; 900]);
+        }
+        let plan = f.plan_with(false);
+        assert_eq!(whys(&plan), ["not-comparable"], "{main}");
+
+        // Both have it: it leaves with its game, if it is the same.
+        for side in &sides {
+            f.put("A", &at(side), &[8; 900]);
+        }
+        let plan = f.plan_with(false);
+        assert_eq!(whys(&plan), ["act"], "{main}");
+        let last = sides.last().unwrap();
+        // A key is never read.
+        if !last.ends_with("key") {
+            f.put("A", &at(last), &[9; 900]);
+            f.apply(&plan);
+            assert!(f.at("B", &format!("{system}/{main}")).exists(), "{main}");
+            f.put("A", &at(last), &[8; 900]);
+        }
+        f.apply(&plan);
+        assert!(!f.at("B", &format!("{system}/{main}")).exists(), "{main}");
+        for side in &sides {
+            assert!(!f.at("B", &at(side)).exists(), "{side}");
+        }
+    }
+}
+
+/// Where emulators and front ends keep the saves of a game.
+#[test]
+fn a_save_in_any_save_folder_counts() {
+    for at in [
+        "saves/Aria.srm",
+        "Saves/mGBA/Aria.srm",
+        "Saves/CurrentProfile/saves/mGBA/Aria.srm",
+        "saves/gba/mGBA/Aria.srm",
+        "RetroArch/saves/Aria.srm",
+        "MUOS/save/file/mGBA/Aria.srm",
+        "GBA/Saves/Aria.sav",
+        "GBA/New/saves/Aria.sav",
+        "memcards/Aria_1.mcd",
+    ] {
+        let f = fx_new();
+        f.put("A", "GBA/Aria (USA).gba", &sniff::gba_tagged(1));
+        f.put("A", "GBA/New/Aria.gba", &sniff::gba_tagged(1));
+        f.put("A", at, &[7; 600]);
+        let plan = f.plan_with(false);
+        let g = &plan.groups[0];
+        let kept = &g.members[g.keeper].unit.primary;
+        assert_eq!(*kept, f.at("A", "GBA/New/Aria.gba"), "{at}");
+    }
+    // The save of another system's game is none of this one's.
+    let f = fx_new();
+    f.put("A", "GBA/Aria (USA).gba", &sniff::gba_tagged(1));
+    f.put("A", "GBA/New/Aria.gba", &sniff::gba_tagged(1));
+    f.put("A", "NDS/Aria.nds", &[9; 5000]);
+    f.put("A", "NDS/saves/Aria.sav", &[7; 600]);
+    let plan = f.plan_with(false);
+    let g = &plan.groups[0];
+    let kept = &g.members[g.keeper];
+    assert_eq!(kept.unit.primary, f.at("A", "GBA/Aria (USA).gba"));
+}
+
+/// macOS writes an accent in two characters, other systems in one.
+#[test]
+fn a_save_whose_accents_are_written_otherwise_counts() {
+    let (one, two) = ("Pok\u{e9}mon", "Poke\u{301}mon");
+    for (rom, save) in [(one, two), (two, one)] {
+        let f = fx_new();
+        f.put("A", "GBA/Other.gba", &sniff::gba_tagged(1));
+        let played = f.put("B", &format!("GBA/{rom}.gba"), &sniff::gba_tagged(1));
+        f.put("B", &format!("GBA/{save}.sav"), &[7; 600]);
+        let plan = f.plan_with(false);
+        let g = &plan.groups[0];
+        // macOS may list the name in its other form (exFAT).
+        assert_eq!(g.members[g.keeper].unit.primary.parent(), played.parent());
+        f.put("A", "GBA/Other.sav", &[8; 600]);
+        let plan = f.plan_with(false);
+        assert!(matches!(
+            plan.groups[0].action,
+            GroupAction::Conflict { .. }
+        ));
+    }
+}
+
+/// What was compared before a job stopped is compared again: the copy that
+/// stays may have gone bad since, with its size and its time.
+#[test]
+fn a_resumed_disc_is_compared_again() {
+    for trash in [true, false] {
+        let f = fx_new();
+        let good = disc("SCUS_945.70", 3);
+        f.put("A", "PS1/C.cue", &cue("C.bin"));
+        let kept = f.put("A", "PS1/C.bin", &good);
+        f.put("B", "PS1/D.cue", &cue("D.bin"));
+        let last = f.put("B", "PS1/D.bin", &good);
+        fs::create_dir_all(f.base.join("data")).unwrap();
+        let plan = f.plan_with(trash);
+        let bin = FakeTrash::new(f.base.join("trash"));
+        let report = f.env(&bin, |e| {
+            apply_dedupe(&plan, &DedupeDecisions::default(), e).unwrap()
+        });
+        // It stopped before the last file: as if it never left.
+        let job = report.job.unwrap();
+        let journal = f.base.join(format!("data/jobs/{job}.jsonl"));
+        let text = fs::read_to_string(&journal).unwrap();
+        let first = text.find("D.bin").unwrap();
+        let line = text[..first].rfind('\n').unwrap() + 1;
+        fs::write(&journal, &text[..line]).unwrap();
+        let gone = &report.outcomes[0].files[1];
+        fs::rename(gone, &last).unwrap();
+
+        let time = fs::metadata(&kept).unwrap().modified().unwrap();
+        let mut rotten = good.clone();
+        rotten[70_000..70_016].fill(0xEE);
+        fs::write(&kept, &rotten).unwrap();
+        let file = fs::File::options().write(true).open(&kept).unwrap();
+        file.set_modified(time).unwrap();
+
+        let report = f.env(&bin, |e| resume_dedupe(&job, e)).unwrap();
+        let status = &report.outcomes[0].status;
+        assert!(
+            matches!(status, DedupeItemStatus::Failed { .. }),
+            "{status:?}"
+        );
+        assert!(last.is_file(), "trash {trash}");
+
+        // Whole again, the rest goes too.
+        fs::write(&kept, &good).unwrap();
+        file.set_modified(time).unwrap();
+        f.env(&bin, |e| resume_dedupe(&job, e)).unwrap();
+        assert!(!last.exists(), "trash {trash}");
+    }
+}
+
+#[test]
+fn a_game_played_since_the_plan_stays() {
+    let f = fx_new();
+    f.put("A", "GBA/Aria (USA).gba", &sniff::gba_tagged(1));
+    let played = f.put("B", "GBA/Aria.gba", &sniff::gba_tagged(1));
+    let plan = f.plan_with(false);
+    let save = f.put("B", "GBA/Aria.sav", &[7; 600]);
+    let report = f.apply(&plan);
+    assert_eq!(
+        report.outcomes[0].status,
+        DedupeItemStatus::Skipped {
+            reason: DedupeSkip::ChangedSincePlan
+        }
+    );
+    assert!(played.is_file() && save.is_file());
+    // The next look keeps the one that was played.
+    let plan = f.plan_with(false);
+    let g = &plan.groups[0];
+    assert_eq!(g.members[g.keeper].unit.primary, played);
+}

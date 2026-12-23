@@ -14,10 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::art::{target_path, unsanitised_target_path};
 use crate::gamelist::{game_fields, gamelist_path, rel_slash};
-use crate::organize::target::companion_ext_matches;
+use crate::organize::target::{companion_ext_matches, is_wbfs_part};
 use crate::profiles::{Media, Profile};
 use crate::systems::SystemDb;
-use crate::write::name_key;
+use crate::write::{find_twin, name_key};
 
 use super::group::RawGroup;
 use super::saves::is_save_suffix;
@@ -107,6 +107,53 @@ pub struct CompanionCtx<'a> {
 const PATCH_EXTS: [&str; 5] = ["ips", "bps", "ups", "xdelta", "ppf"];
 /// Image extensions an art slot may hold besides the rendered one.
 const ART_EXTS: [&str; 3] = ["png", "jpg", "jpeg"];
+
+/// Whether a file with the extension `ext` (lowercase) is a part of the
+/// game beside it, which plays badly or not at all without: the other parts
+/// of a split `.wbfs`, the image of an `.mds`, the protected sectors of a
+/// PlayStation disc, the key of a PS3 one, the music of an MSU-1 game.
+fn is_side(ext: &str) -> bool {
+    is_wbfs_part(ext) || matches!(ext, "mdf" | "sbi" | "dkey" | "key" | "msu")
+}
+
+/// Each side file ([`is_side`]) that leaves with `extra`, after the one of
+/// the same name and size that `keeper` has. `None` when it has not all of
+/// them.
+pub(super) fn sides(
+    keeper: &[PathBuf],
+    extra: &[PathBuf],
+    travels: &[Travel],
+) -> Option<Vec<(PathBuf, PathBuf)>> {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let stem = |p: &Path| p.file_stem().map(|n| n.to_string_lossy().into_owned());
+    let len = |p: &Path| fs::metadata(p).ok().map(|m| m.len());
+    let mut out = Vec::new();
+    for side in travels.iter().filter(|t| t.kind == TravelKind::Other) {
+        let own = name_key(&name(&side.from)?);
+        let ext = own.rsplit('.').next().unwrap_or_default();
+        if !is_side(ext) && ext != "pcm" {
+            continue;
+        }
+        // What its name has after the one of the game.
+        let after = extra
+            .iter()
+            .flat_map(|f| [stem(f), name(f)])
+            .flatten()
+            .filter_map(|n| own.strip_prefix(&name_key(&n)).map(str::to_string))
+            .min_by_key(String::len)?;
+        let twin = keeper.iter().find_map(|f| {
+            let dir = f.parent()?;
+            [stem(f)?, name(f)?]
+                .iter()
+                .find_map(|n| find_twin(dir, &format!("{n}{after}")).ok().flatten())
+        })?;
+        if len(&twin)? != len(&side.from)? {
+            return None;
+        }
+        out.push((twin, side.from.clone()));
+    }
+    Some(out)
+}
 
 /// The companions of every member of `group`, index-aligned with
 /// `group.members`. `keeper` is a unit index (as in
@@ -361,6 +408,23 @@ fn same_stem(
             }
         }
     }
+    // `Game-1.pcm` is a track of `Game.msu`.
+    for (folder, stem) in &stems {
+        let msu = path_key(&folder.join(format!("{stem}.msu")));
+        if !seen.contains(&msu) {
+            continue;
+        }
+        for (name, path) in dirs.list(folder) {
+            let name = name_key(name);
+            let track = name
+                .strip_prefix(stem.as_str())
+                .and_then(|n| n.strip_prefix('-')?.strip_suffix(".pcm"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+            if track && seen.insert(path_key(path)) {
+                out.push((path.clone(), TravelKind::Other));
+            }
+        }
+    }
     out
 }
 
@@ -398,6 +462,9 @@ fn kind_of(suffix: &str, companion_exts: &[String]) -> Option<TravelKind> {
     }
     if PATCH_EXTS.contains(&lower.as_str()) {
         return Some(TravelKind::Patch);
+    }
+    if is_side(&lower) {
+        return Some(TravelKind::Other);
     }
     if !companion_ext_matches(companion_exts, &lower) {
         return None;

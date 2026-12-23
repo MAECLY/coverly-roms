@@ -7,7 +7,9 @@ mod dedupe_fx;
 use std::cell::RefCell;
 use std::fs;
 use std::io::{Error, ErrorKind};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use coverly_core::consoles::testing::param_sfo;
 use coverly_core::dedupe::testing::pin_mtime;
@@ -16,7 +18,8 @@ use coverly_core::identify::sniff::fixtures as fx;
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
-    list_jobs, set_copy_fault, undo_job_with, CopyStage, UndoReport, WriteError,
+    list_jobs, set_copy_fault, set_disk_hook, undo_job_with, CopyStage, DiskHook, UndoReport,
+    WriteError,
 };
 use dedupe_fx::{fx_new, Fx};
 
@@ -379,4 +382,238 @@ fn undo_goes_back_through_a_linked_folder() {
     assert!(!gone.exists(), "{report:#?}");
     let report = undo(&f, &report.job.unwrap()).unwrap();
     assert!(gone.is_file(), "{report:#?}");
+}
+
+/// The quarantine is on another disk and the game there is played while the
+/// job is undone: the save written once its copy is back goes back too.
+#[test]
+fn a_save_written_while_the_undo_puts_it_back_is_not_lost() {
+    let f = fx_new();
+    let (plan, gone) = folders(&f);
+    let report = during(|stage, _: &Path| elsewhere(stage), || f.apply(&plan));
+    let played = aside(&f, &gone).join("PS3_GAME/USRDIR/A.SAV");
+    let mut once = false;
+    let hook = move |stage, path: &Path| {
+        if stage == CopyStage::Delete && path == played && !once {
+            once = true;
+            fs::write(&played, b"level 9").unwrap();
+        }
+        elsewhere(stage)
+    };
+    let report = during(hook, || undo(&f, &report.job.unwrap())).unwrap();
+    let save = gone.join("PS3_GAME/USRDIR/A.SAV");
+    assert_eq!(holds(&f, b"level 9"), [save], "{report:#?}");
+}
+
+/// The original was still there when the job stopped: undo takes the copy
+/// away, but not with what was written in it meanwhile.
+#[test]
+fn a_file_written_as_its_spare_copy_goes_stays() {
+    let f = fx_new();
+    let (plan, gone) = two(&f);
+    let stuck = |stage, _: &Path| match stage {
+        CopyStage::Delete => Some(Error::from(ErrorKind::PermissionDenied)),
+        stage => elsewhere(stage),
+    };
+    let report = during(stuck, || f.apply(&plan));
+    let there = aside(&f, &gone);
+    let copy = there.clone();
+    let hook = move |stage, path: &Path| {
+        if stage == CopyStage::Delete && path == copy {
+            fs::write(&copy, b"patched").unwrap();
+        }
+        None
+    };
+    let report = during(hook, || undo(&f, &report.job.unwrap())).unwrap();
+    assert_eq!(fs::read(&there).unwrap(), b"patched", "{report:#?}");
+    assert_eq!(fs::read(&gone).unwrap(), fx::gba());
+}
+
+/// FAT keeps times by two seconds: a card over 4 MB written right after it
+/// was copied has the size and the time it had.
+#[test]
+fn a_big_card_written_within_the_same_tick_is_not_lost() {
+    let f = fx_new();
+    folders(&f);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let tick = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2);
+    for name in ["Game.ps3", "Game (2).ps3"] {
+        let card = f.put(
+            "A",
+            &format!("PS3/{name}/PS3_GAME/USRDIR/CARD.VM2"),
+            &vec![1; 5 << 20],
+        );
+        let file = fs::File::options().write(true).open(card).unwrap();
+        file.set_modified(tick).unwrap();
+    }
+    let plan = f.plan_with(false);
+    let gone = extras(&plan)[0].clone();
+    let card = gone.join("PS3_GAME/USRDIR/CARD.VM2");
+    let played = card.clone();
+    let hook = move |stage, path: &Path| {
+        if stage == CopyStage::Delete && path == played {
+            write_at_its_time(&played, &vec![2; 5 << 20]);
+        }
+        elsewhere(stage)
+    };
+    during(hook, || f.apply(&plan));
+    assert_eq!(holds(&f, &vec![2; 5 << 20]), [card]);
+}
+
+/// Runs `job` until it is killed.
+fn killed<T>(job: impl FnOnce() -> T) {
+    let died = catch_unwind(AssertUnwindSafe(job));
+    set_copy_fault(None);
+    assert!(died.is_err(), "it was not killed");
+}
+
+/// Killed in the middle of a file of a folder: the piece of its copy is in
+/// the game's folder, and resuming takes it away.
+#[test]
+fn a_resume_leaves_no_piece_of_a_copy_in_the_folder() {
+    let f = fx_new();
+    let (plan, gone) = folders(&f);
+    let kill = |stage, path: &Path| {
+        let there = path.ends_with("EBOOT.BIN") && stage == CopyStage::Verify;
+        assert!(!there, "killed");
+        elsewhere(stage)
+    };
+    killed(|| during(kill, || f.apply(&plan)));
+    let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+    let there = aside(&f, &gone);
+    let piece = there.join(format!("PS3_GAME/USRDIR/.coverly-{job}-7.tmp"));
+    fs::write(&piece, b"half a file").unwrap();
+    let report = during(|stage, _: &Path| elsewhere(stage), || resume(&f, &job));
+    assert!(!gone.exists(), "{report:#?}");
+    assert!(there.join("PS3_GAME/USRDIR/EBOOT.BIN").is_file());
+    // It went on in the folder it had begun.
+    assert_eq!(holds(&f, b"level 1").len(), 2, "{report:#?}");
+    assert!(!piece.exists(), "{report:#?}");
+    undo(&f, &job).unwrap();
+    assert!(gone.join("PS3_GAME/USRDIR/EBOOT.BIN").is_file());
+}
+
+/// What is being copied is written where its copy goes: that file is not
+/// the job's, and is not taken for a bad copy.
+#[test]
+fn a_file_written_where_a_copy_goes_stays() {
+    let f = fx_new();
+    let (plan, _) = folders(&f);
+    let mut once = false;
+    let hook = move |stage, path: &Path| {
+        if stage == CopyStage::Verify && path.ends_with("A.SAV") && !once {
+            once = true;
+            fs::write(path, b"level 9").unwrap();
+        }
+        elsewhere(stage)
+    };
+    during(hook, || f.apply(&plan));
+    assert_eq!(holds(&f, b"level 9").len(), 1);
+    assert_eq!(holds(&f, b"level 1").len(), 2);
+}
+
+/// A folder stopped halfway with every original in its place goes on, or
+/// back, on its own disk, whether the disk has an identity or not.
+#[test]
+fn a_folder_stopped_halfway_goes_on_and_back() {
+    fn disk(_: &Path) -> Option<String> {
+        Some("uuid:1".into())
+    }
+    fn card(_: &Path) -> Option<String> {
+        Some("path:/card".into())
+    }
+    for id in [disk as DiskHook, card] {
+        for go_on in [true, false] {
+            let f = fx_new();
+            let (plan, gone) = folders(&f);
+            set_disk_hook(Some(id));
+            let kill = |stage, path: &Path| {
+                let there = path.ends_with("EBOOT.BIN") && stage == CopyStage::Verify;
+                assert!(!there, "killed");
+                elsewhere(stage)
+            };
+            killed(|| during(kill, || f.apply(&plan)));
+            let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+            during(
+                |stage, _: &Path| elsewhere(stage),
+                || {
+                    if go_on {
+                        resume(&f, &job);
+                        assert!(!gone.exists());
+                    }
+                    undo(&f, &job).unwrap();
+                },
+            );
+            set_disk_hook(None);
+            assert_eq!(holds(&f, b"level 1").len(), 2);
+            assert_eq!(holds(&f, &[7; 4096]).len(), 2);
+            assert!(gone.join("PS3_GAME/PARAM.SFO").is_file());
+            assert!(!aside(&f, &gone).exists());
+        }
+    }
+}
+
+/// Killed with a file set aside and not deleted yet, and the game saved in
+/// that moment: the last save is under its own name, whether the job goes
+/// on or is undone, and nothing hidden is left.
+#[test]
+fn a_stop_right_before_a_file_is_deleted_loses_nothing() {
+    let cases = (0..16).map(|n| (n & 1 != 0, n & 2 != 0, n & 4 != 0, n & 8 != 0));
+    for (folder, go_on, written, in_the_undo) in cases {
+        if go_on && in_the_undo {
+            continue;
+        }
+        let case = format!(
+            "folder {folder}, resumed {go_on}, written {written}, stopped undo {in_the_undo}"
+        );
+        let f = fx_new();
+        let (plan, gone) = if folder { folders(&f) } else { two(&f) };
+        let (file, old) = if folder {
+            (gone.join("PS3_GAME/USRDIR/A.SAV"), b"level 1".to_vec())
+        } else {
+            (gone.clone(), fx::gba())
+        };
+        let kill = move |stage, path: &Path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            if stage == CopyStage::Aside && (!folder || name.ends_with("A.SAV")) {
+                if written {
+                    fs::write(path, b"level 9").unwrap();
+                }
+                panic!("killed");
+            }
+            elsewhere(stage)
+        };
+        if in_the_undo {
+            let report = during(|stage, _: &Path| elsewhere(stage), || f.apply(&plan));
+            killed(|| during(kill, || undo(&f, &report.job.unwrap())));
+        } else {
+            killed(|| during(kill, || f.apply(&plan)));
+        }
+        let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+        let hidden = |bytes: &[u8]| {
+            let mut all = holds(&f, bytes).into_iter();
+            all.any(|p| p.file_name().unwrap().to_string_lossy().starts_with('.'))
+        };
+        during(
+            |stage, _: &Path| elsewhere(stage),
+            || {
+                if go_on {
+                    resume(&f, &job);
+                    assert_eq!(holds(&f, b"level 9").len(), usize::from(written), "{case}");
+                    assert!(!hidden(b"level 9") && !hidden(&old), "{case}");
+                    assert_eq!(fs::read(aside(&f, &file)).unwrap(), old, "{case}");
+                }
+                undo(&f, &job).unwrap();
+            },
+        );
+        assert_eq!(holds(&f, b"level 9").len(), usize::from(written), "{case}");
+        assert!(!hidden(b"level 9") && !hidden(&old), "{case}");
+        if !written {
+            assert_eq!(fs::read(&file).unwrap(), old, "{case}");
+            assert_eq!(holds(&f, &old).len(), 2, "{case}");
+        }
+        if folder {
+            assert_eq!(holds(&f, &[7; 4096]).len(), 2, "{case}");
+        }
+    }
 }

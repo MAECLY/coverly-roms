@@ -522,6 +522,10 @@ expression: "normalised(&plan, root)"
   "roms_dir": "[root]/ROMS",
   "root": "[root]",
   "same_volume": true,
+  "tools_outside": [
+    "[root]",
+    "[root]/_Duplicados"
+  ],
   "totals": {
     "by_system": {
       "gb": [

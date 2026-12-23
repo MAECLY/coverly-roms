@@ -69,7 +69,8 @@ impl Fx {
         let p = self.at(place, rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(&p, b).unwrap();
-        testing::pin_mtime(&p, N.fetch_add(1, Ordering::Relaxed) as u64);
+        // FAT keeps times in steps of two seconds.
+        testing::pin_mtime(&p, 2 * N.fetch_add(1, Ordering::Relaxed) as u64);
         p
     }
     pub fn plan_with(&self, trash: bool) -> DedupePlan {

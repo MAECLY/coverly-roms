@@ -427,7 +427,10 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         progress: &progress,
         cancel: &cancel,
     };
-    let plan = plan_dedupe(&scan, &opts, &env).map_err(plan_failure)?;
+    let mut plan = plan_dedupe(&scan, &opts, &env).map_err(plan_failure)?;
+    if args.no_external_tools {
+        plan.tools_outside = None;
+    }
     for path in &opts.forced_keepers {
         let found = plan
             .groups
@@ -691,10 +694,11 @@ fn report_text(why: &ReportWhy) -> String {
             "report only: an update or DLC of another game's folder, each game keeps its own".into()
         }
         ReportWhy::SplitsSet => {
-            "report only: the other discs of the game stay, it would be split in two places".into()
+            "report only: the game has other discs or tracks, it would be split in two places"
+                .into()
         }
         ReportWhy::HasChildren => {
-            "report only: has updates or DLC in its folder, never removed".into()
+            "report only: has updates or DLC that would stay without it, never removed".into()
         }
         _ => "report only".into(),
     }

@@ -411,3 +411,71 @@ fn a_name_that_differs_in_case_does_not_keep_the_copy_away() {
         ("GBA/GAME.gba", 2),
     ]);
 }
+
+/// Sound and video have no error correction, and a PBP is played by its
+/// table of contents: what is wrong there does not show in the data.
+#[test]
+fn a_disc_hurt_outside_its_data_does_not_stay_alone() {
+    let data = big_iso(true);
+    let mut music = data.clone();
+    music.extend((0..2352 * 30u32).map(|n| (n * 7 % 251) as u8));
+    let hurt = {
+        let mut m = music.clone();
+        let at = data.len() + 2352 * 9 + 2100;
+        m[at..at + 64].iter_mut().for_each(|b| *b ^= 0x5A);
+        m
+    };
+    let contents = {
+        let mut p = dt::pbp_of(&music);
+        let at = p.windows(8).position(|w| w == b"PSISOIMG").unwrap() + 0x800;
+        p[at..at + 40].fill(0);
+        p
+    };
+    let pbp = dt::pbp_of;
+    for (name, a, bad, b, good) in [
+        ("bin", "C.bin", hurt.clone(), "C.bin", music.clone()),
+        ("pbp", "C.pbp", pbp(&hurt), "C.pbp", pbp(&music)),
+        ("bin, pbp", "C.bin", hurt.clone(), "C.pbp", pbp(&music)),
+        ("pbp, bin", "C.pbp", pbp(&hurt), "C.bin", music.clone()),
+        ("contents", "C.pbp", contents.clone(), "C.pbp", pbp(&music)),
+        ("contents, bin", "C.pbp", contents, "C.bin", music.clone()),
+    ] {
+        let f = fx_new();
+        f.put("A", &format!("PS1/{a}"), &bad);
+        let w = f.put("B", &format!("PS1/{b}"), &good);
+        assert!(check(name, &f, &w), "{name}");
+    }
+    // Whole ones are still told to be one disc.
+    for (a, b) in [("C.bin", "C.pbp"), ("C.pbp", "C.bin")] {
+        let f = fx_new();
+        let of = |name: &str| {
+            if name.ends_with("pbp") {
+                pbp(&music)
+            } else {
+                music.clone()
+            }
+        };
+        let one = f.put("A", &format!("PS1/{a}"), &of(a));
+        let two = f.put("B", &format!("PS1/{b}"), &of(b));
+        f.apply(&f.plan_with(false));
+        assert!(one.exists() != two.exists(), "{a} {b}");
+    }
+}
+
+/// The comparison runs no program the user turned off, nor one that is in
+/// the library.
+#[test]
+fn the_plan_says_which_programs_may_read_the_copies() {
+    use coverly_core::settings::ExternalTools;
+    let mut f = fx_new();
+    f.put("A", "GBA/X.gba", &fx::gba_tagged(1));
+    f.put("B", "GBA/X.gba", &fx::gba_tagged(1));
+    let plan = f.plan_with(false);
+    assert!(plan.tools_outside.unwrap().contains(&f.root()));
+    f.settings.organize.external_tools = ExternalTools::Off;
+    let plan = f.plan_with(false);
+    assert_eq!(plan.tools_outside, None);
+    // A plan saved before does not say: none runs.
+    let old: DedupePlan = serde_json::from_value(serde_json::to_value(&plan).unwrap()).unwrap();
+    assert_eq!(old.tools_outside, None);
+}

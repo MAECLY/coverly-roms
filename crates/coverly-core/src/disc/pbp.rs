@@ -37,6 +37,30 @@ pub const DISC_TABLE_AT: u64 = 0x200;
 /// Most discs a multi-disc `DATA.PSAR` lists.
 pub const MAX_DISCS: usize = 5;
 
+/// Where an image has its table of contents: entries of ten bytes, the
+/// first track, the last one, where they end, and each track.
+pub const CONTENTS_AT: u64 = 0x800;
+
+/// The start of the table of contents of a disc.
+#[derive(Debug)]
+pub struct Contents(Vec<u8>);
+
+impl Contents {
+    /// It says that the disc begins with a track of data and that it has
+    /// `sectors` at least.
+    pub fn has_data(&self, sectors: u32) -> bool {
+        let entry = |n: usize| &self.0[10 * n..10 * n + 10];
+        let bcd = |b: u8| u32::from(b >> 4) * 10 + u32::from(b & 15);
+        let (first, last, end, track) = (entry(0), entry(1), entry(2), entry(3));
+        let end_at = (bcd(end[7]) * 60 + bcd(end[8])) * 75 + bcd(end[9]);
+        (first[2], last[2], end[2], track[2]) == (0xA0, 0xA1, 0xA2, 1)
+            && first[7] == 1
+            && last[7] >= 1
+            && track[0] & 0x40 != 0
+            && end_at >= sectors
+    }
+}
+
 /// An opened PS1 `EBOOT.PBP`.
 #[derive(Debug)]
 pub struct Pbp<R> {
@@ -99,6 +123,14 @@ impl<R: Read + Seek> Pbp<R> {
     /// Decoded bytes held so far, over every disc read.
     pub fn inflated(&self) -> usize {
         self.spent
+    }
+
+    /// The table of contents of disc `n` (0-based), which the console plays
+    /// it by.
+    pub fn contents(&mut self, n: usize) -> io::Result<Contents> {
+        let base = self.discs.get(n).copied().unwrap_or_default();
+        let read = read_exact_at(&mut self.reader, base + CONTENTS_AT, 4 * 10)?;
+        Ok(Contents(read))
     }
 
     /// The reader, back.
