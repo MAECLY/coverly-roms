@@ -61,9 +61,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   again.
 - A duplicates job pauses when its disk leaves, even if the system keeps its
   folder. Undoing or resuming it with another card at the same path changes
-  nothing and says so, also when the quarantine is on the computer. A small
-  library on Windows or on a network share, where you deleted or changed a
-  game since, is still known as the same one.
+  nothing and says so, also when the quarantine is on the computer. A network
+  share, or a card without a serial number, is known by the games on it: with
+  the quarantine on that same disk it is still known after you delete or change
+  games, but with the quarantine on the computer a small library with games
+  deleted or changed since may be refused too, and then nothing changes.
 - **A short outage of libretro-thumbnails no longer hides its covers for two
   days.** When its server answered with an empty list, Coverly remembered it as
   «this system is not there». An empty list, a server error or a page that is
