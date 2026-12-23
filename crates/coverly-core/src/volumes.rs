@@ -201,7 +201,31 @@ fn os_volume_uuid(mount: &Path) -> Option<String> {
     if rc != 0 || (len as usize) < std::mem::size_of::<Reply>() || uuid == [0; 16] {
         return None;
     }
-    Some(format_uuid(&uuid))
+    // Two cards alike in the Mac at once (a clone, or two that a console
+    // formatted without a serial): the second one gets a number made up for
+    // this time only. The ones of FAT and exFAT come from their serial.
+    (!is_made_up(&uuid) || !is_fat(&c_path)).then(|| format_uuid(&uuid))
+}
+
+/// A random UUID (version 4), not one computed from something.
+#[cfg(any(target_os = "macos", test))]
+fn is_made_up(uuid: &[u8; 16]) -> bool {
+    uuid[6] >> 4 == 4
+}
+
+/// Whether the volume mounted at `mount` is FAT or exFAT.
+#[cfg(target_os = "macos")]
+fn is_fat(mount: &std::ffi::CStr) -> bool {
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: `mount` is a C string and `stat` writable memory of its type,
+    // read only on success; its name ends in a zero byte.
+    unsafe {
+        libc::statfs(mount.as_ptr(), stat.as_mut_ptr()) == 0 && {
+            let stat = stat.assume_init();
+            let name = std::ffi::CStr::from_ptr(stat.f_fstypename.as_ptr());
+            matches!(name.to_bytes(), b"msdos" | b"exfat")
+        }
+    }
 }
 
 /// The UUID under `/dev/disk/by-uuid` whose device is mounted at `mount`.
@@ -249,6 +273,15 @@ mod tests {
         } else {
             assert!(parents.is_empty());
         }
+    }
+
+    #[test]
+    fn a_random_uuid_is_told_from_a_computed_one() {
+        let mut uuid = [0x11; 16];
+        uuid[6] = 0x3B;
+        assert!(!is_made_up(&uuid));
+        uuid[6] = 0x4E;
+        assert!(is_made_up(&uuid));
     }
 
     #[test]

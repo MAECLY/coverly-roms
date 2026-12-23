@@ -175,6 +175,7 @@ impl From<&WriteError> for ItemErrorKind {
             WriteError::DiskFull => ItemErrorKind::DiskFull,
             WriteError::NameInvalid(_) => ItemErrorKind::NameInvalid,
             WriteError::OutsideRoot(_) => ItemErrorKind::OutsideRoot,
+            WriteError::OtherDisk(_) => ItemErrorKind::VolumeGone,
             WriteError::NothingToUndo
             | WriteError::NotAFile(_)
             | WriteError::NotEmpty(_)

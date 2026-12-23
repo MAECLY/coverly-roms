@@ -1182,7 +1182,7 @@ impl<'a> Run<'a> {
     fn roll_back(&mut self, done: &[(PathBuf, PathBuf)]) -> Vec<PathBuf> {
         let mut left = Vec::new();
         for (from, to) in done.iter().rev() {
-            match self.writer.move_back(to, from) {
+            match self.writer.move_back(to, from, None) {
                 Ok(()) => self.follow_content(to, from),
                 Err(_) => left.push(to.clone()),
             }

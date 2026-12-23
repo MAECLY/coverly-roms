@@ -798,7 +798,7 @@ impl ExtrasJob<'_> {
         };
         // Never leave the file under the hidden temporary name.
         if from != original && fs::symlink_metadata(&from).is_ok() {
-            self.w.move_back(&from, &original)?;
+            self.w.move_back(&from, &original, None)?;
         }
         result
     }
@@ -817,7 +817,7 @@ impl ExtrasJob<'_> {
                 // The free number made it too long: stopped here, and the
                 // closed journal undoes what this job already moved.
                 if too_long_for_windows(&to) {
-                    self.w.move_back(&to, &from)?;
+                    self.w.move_back(&to, &from, None)?;
                     return Err(ExtrasError::Name(NameRefusal::PathTooLong));
                 }
                 if renamed {

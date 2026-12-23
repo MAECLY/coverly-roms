@@ -27,19 +27,30 @@ use unicode_normalization::UnicodeNormalization;
 use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
+mod disks;
+mod job_disks;
 mod noclobber;
 mod transfer;
 pub mod trash;
 mod undo_organize;
+mod unmade;
+pub(crate) use disks::Disks;
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub use disks::{set_volume_hook, VolumeHook};
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub use job_disks::{set_disk_hook, DiskHook};
+pub use job_disks::{DiskId, JobDisks, SeenFile};
 use noclobber::is_cross_device;
 pub(crate) use noclobber::rename_noclobber_indexed;
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
 #[doc(hidden)]
 pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
-pub(crate) use transfer::mtime_ns;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
+pub(crate) use transfer::{mtime_ns, same_entry};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_organize::file_matches_fp;
 
@@ -93,6 +104,9 @@ pub enum WriteError {
     CrossDevice(PathBuf),
     #[error("folder not empty: {0}")]
     NotEmpty(PathBuf),
+    /// The disk at that folder is not the one the job worked on.
+    #[error("another disk is connected at {0}; connect the one the job was done on")]
+    OtherDisk(PathBuf),
     #[error("job journal is damaged: {0}")]
     Journal(String),
     #[error(transparent)]
@@ -320,6 +334,9 @@ pub struct JobMeta {
     pub created_roots: Vec<PathBuf>,
     /// Emulator data folders this job may write into (spec D17).
     pub extra_roots: Vec<PathBuf>,
+    /// The disks it is about to write on: an undo or a resume does nothing
+    /// on any other one.
+    pub disks: Option<JobDisks>,
 }
 
 /// One line of a job journal. Fields added after the first format are all
@@ -342,6 +359,9 @@ enum Line {
         /// Emulator data folders this job may write into (D17).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         extra_roots: Vec<PathBuf>,
+        /// The disks of the root and of the source.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        disks: Option<JobDisks>,
     },
     Entry {
         target: PathBuf,
@@ -354,6 +374,11 @@ enum Line {
         /// Index of the plan item the entry belongs to (organise jobs).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item: Option<usize>,
+        /// The number the file system gave the source of a rename: the line
+        /// is written before the rename, and a source that is still there
+        /// with it never left.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ino: Option<u64>,
     },
     Done,
 }
@@ -409,6 +434,8 @@ enum Op {
     },
     /// The extraction whose intent named the job temp `temp` was undone
     /// before its rename (the temp is deleted, `target` never written).
+    /// With an empty `temp`: the file or folder move whose line comes
+    /// before this one failed, and `target` is not the job's.
     RolledBack {
         temp: String,
     },
@@ -447,6 +474,81 @@ enum Op {
     /// the job is listed but cannot be undone.
     #[serde(other)]
     Unknown,
+}
+
+impl Op {
+    /// A move by one rename, whose line is written before it.
+    fn is_rename(&self) -> bool {
+        matches!(
+            self,
+            Op::Moved {
+                via: Via::Rename,
+                ..
+            } | Op::DirMoved { .. }
+        )
+    }
+}
+
+/// The number the file system gives the file or folder at `path` itself;
+/// `None` where it has none.
+#[cfg(unix)]
+pub(crate) fn file_number(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    fs::symlink_metadata(path).ok().map(|m| m.ino())
+}
+
+/// NTFS and ReFS keep it for as long as the file lives. FAT, whose number
+/// changes with the name, says nothing.
+#[cfg(windows)]
+pub(crate) fn file_number(path: &Path) -> Option<u64> {
+    let info = file_id_info(path, false)?;
+    let (low, _) = info.FileId.Identifier.split_at(8);
+    Some(u64::from_le_bytes(low.try_into().ok()?))
+}
+
+/// The volume and the number of the file or folder at `path`: of what a
+/// link leads to with `follow`, else of the link itself.
+#[cfg(windows)]
+fn file_id_info(
+    path: &Path,
+    follow: bool,
+) -> Option<windows_sys::Win32::Storage::FileSystem::FILE_ID_INFO> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileIdInfo, GetFileInformationByHandleEx, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
+    };
+
+    let link = if follow {
+        0
+    } else {
+        FILE_FLAG_OPEN_REPARSE_POINT
+    };
+    // No access asked for: only what the folder says of it.
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | link)
+        .open(path)
+        .ok()?;
+    let mut info = std::mem::MaybeUninit::<FILE_ID_INFO>::zeroed();
+    // SAFETY: the handle is open for the whole call and `info` is writable
+    // memory of the size given; it is read only on success.
+    unsafe {
+        let ok = GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileIdInfo,
+            info.as_mut_ptr().cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        );
+        (ok != 0).then(|| info.assume_init())
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+pub(crate) fn file_number(_: &Path) -> Option<u64> {
+    None
 }
 
 /// Why this build refuses to undo a journal, if it does: an op it does
@@ -527,6 +629,8 @@ pub struct Writer {
     /// the caller named it and as it resolved at begin. Writes land under
     /// the resolved form, so swapping a link later redirects nothing.
     extra_roots: Vec<(PathBuf, PathBuf)>,
+    /// The disks of the folders above, as this run found them.
+    disks: Disks,
 }
 
 impl Writer {
@@ -586,6 +690,11 @@ impl Writer {
             prior_copies: HashMap::new(),
             prior_dirs: HashSet::new(),
             created_roots: meta.created_roots.clone(),
+            disks: Disks::of(
+                [root, meta.source_root.as_deref().unwrap_or(root)]
+                    .into_iter()
+                    .chain(extra_roots.iter().map(|(_, c)| c.as_path())),
+            ),
             extra_roots,
         };
         let header = Line::Header {
@@ -596,6 +705,7 @@ impl Writer {
             created_at: rfc3339_utc(SystemTime::now()),
             created_roots: meta.created_roots,
             extra_roots: writer.extra_roots.iter().map(|(_, c)| c.clone()).collect(),
+            disks: meta.disks,
         };
         writer.append(&header)?;
         Ok(writer)
@@ -626,6 +736,7 @@ impl Writer {
             source_root,
             kind,
             extra_roots,
+            disks: job_disks,
             ..
         } = header
         else {
@@ -637,6 +748,10 @@ impl Writer {
                 path.display(),
                 journal_root.display()
             )));
+        }
+        if let Some(known) = job_disks {
+            let source = source_root.as_deref().unwrap_or(root);
+            known.check(data_dir, job, root, source, &entries)?;
         }
         let journal = OpenOptions::new()
             .append(true)
@@ -662,7 +777,13 @@ impl Writer {
             .max()
             .unwrap_or(0);
         let (prior_copies, prior_dirs) = prior_copies(&entries);
+        let disks = Disks::of(
+            [root, source_root.as_deref().unwrap_or(root)]
+                .into_iter()
+                .chain(extra_roots.iter().map(PathBuf::as_path)),
+        );
         Ok(Writer {
+            disks,
             root: root.to_path_buf(),
             source_root: source_root.unwrap_or_else(|| root.to_path_buf()),
             kind,
@@ -688,6 +809,13 @@ impl Writer {
 
     pub fn job_id(&self) -> &str {
         &self.job
+    }
+
+    /// The disks of the job are the ones this run began with. Asked before
+    /// anything is made on them or deleted: [`WriteError::Denied`] names the
+    /// folder whose disk left.
+    pub(crate) fn still_there(&self) -> Result<(), WriteError> {
+        self.disks.still_there()
     }
 
     /// The target folders apply created before this job began (D19),
@@ -789,6 +917,7 @@ impl Writer {
         let parent = target
             .parent()
             .ok_or_else(|| WriteError::OutsideRoot(target.clone()))?;
+        self.still_there()?;
         remove_apple_doubles(&create_dirs(parent)?);
 
         let existing = find_twin(parent, name)?;
@@ -1018,6 +1147,7 @@ impl Writer {
         from: &Path,
         item: Option<usize>,
     ) -> Result<Fingerprint, WriteError> {
+        self.still_there()?;
         let from = ensure_within(&self.source_root, from)?;
         let meta = fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
         if !meta.file_type().is_file() {
@@ -1233,13 +1363,32 @@ impl Writer {
         fp: Option<Fingerprint>,
         item: Option<usize>,
     ) -> Result<(), WriteError> {
+        let ino = match &op {
+            Op::Moved {
+                from,
+                via: Via::Rename,
+            }
+            | Op::DirMoved { from } => file_number(from),
+            _ => None,
+        };
         self.append(&Line::Entry {
             target,
             op,
             sha1,
             fp,
             item,
+            ino,
         })
+    }
+
+    /// The move to `target` that the last line about it announces, or says
+    /// is finished, is not one after all: nothing of it is there. Best
+    /// effort, on the way out of an error.
+    fn append_not_moved(&mut self, target: &Path, item: Option<usize>) {
+        let op = Op::RolledBack {
+            temp: String::new(),
+        };
+        let _ = self.append_entry(target.to_path_buf(), op, None, None, item);
     }
 
     fn append(&mut self, line: &Line) -> Result<(), WriteError> {
@@ -1949,6 +2098,7 @@ fn undo_journal(
         source_root,
         created_roots,
         extra_roots,
+        disks: job_disks,
         ..
     } = header
     else {
@@ -1960,15 +2110,16 @@ fn undo_journal(
     if let Some(why) = undo_refusal(&entries) {
         return Err(WriteError::Journal(why.to_string()));
     }
-    // An organise undo needs both volumes: with the card pulled every
-    // target would look gone and the job would be marked undone for
-    // nothing. Report it like a write to a missing volume (a pause).
+    // Every undo needs its root: with the card pulled every target would
+    // look gone and the job would be marked undone for nothing. Report it
+    // like a write to a missing volume (a pause). An organise undo needs
+    // its source too (below).
     let organise = |pred: fn(&Op) -> bool| {
         entries
             .iter()
             .any(|e| matches!(e, Line::Entry { op, .. } if pred(op)))
     };
-    if organise(undo_organize::is_organize_op) && !root.is_dir() {
+    if !root.is_dir() {
         return Err(WriteError::Denied(root));
     }
     let takes_from_source = |op: &Op| {
@@ -1984,6 +2135,14 @@ fn undo_journal(
     if organise(takes_from_source) && !source_root.is_dir() {
         return Err(WriteError::Denied(source_root));
     }
+    if let Some(known) = job_disks {
+        known.check(data_dir, &journal.job, &root, &source_root, &entries)?;
+    }
+    let disks = Disks::of(
+        [root.as_path(), source_root.as_path()]
+            .into_iter()
+            .chain(extra_roots.iter().map(PathBuf::as_path)),
+    );
     let backups = data_dir.join("backups").join(&journal.job);
     let mut report = UndoReport {
         job: journal.job.clone(),
@@ -1998,6 +2157,7 @@ fn undo_journal(
     let mut ctx = undo_organize::Ctx {
         root: &root,
         source_root: &source_root,
+        disks: &disks,
         extra_roots: &extra_roots,
         data_dir,
         job: &journal.job,
@@ -2006,6 +2166,7 @@ fn undo_journal(
         lost_archives: Default::default(),
         lost_items: Default::default(),
         settled_temps: Default::default(),
+        unmade: unmade::unmade(&source_root, &entries),
     };
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
@@ -2014,6 +2175,7 @@ fn undo_journal(
     // its resume) shares one backup holding the original bytes: once the
     // last write is restored, the earlier replace entries are done too.
     let mut restored_here: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
+    let lines = entries.len();
     for (n, entry) in entries.into_iter().rev().enumerate() {
         let Line::Entry {
             target,
@@ -2021,10 +2183,17 @@ fn undo_journal(
             sha1,
             fp,
             item,
+            ..
         } = entry
         else {
             continue;
         };
+        // On a disk that left every file looks gone, that is, undone.
+        disks.still_there()?;
+        if let Some(why) = ctx.unmade.get(&(lines - 1 - n)).copied() {
+            undo_organize::skip_unmade(&ctx, &target, &op, fp, why, &mut report);
+            continue;
+        }
         // Organise ops never read whole files unless a CRC must decide.
         if undo_organize::is_organize_op(&op) {
             undo_organize::undo_entry(&mut ctx, target, op, fp, item, &mut report)?;
@@ -2101,6 +2270,7 @@ fn undo_journal(
         }
     }
     undo_organize::restore_overrides(&mut ctx)?;
+    disks.still_there()?;
     // Target folders apply created before the job began (D19): last, once
     // everything the job put in them is gone.
     undo_organize::remove_created_roots(&ctx, &created_roots, &mut report);

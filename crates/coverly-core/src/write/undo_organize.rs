@@ -4,7 +4,8 @@
 //! replaced: a source that is taken again keeps its file and the moved
 //! copy stays (`skipped_occupied`); a target changed after the job stays
 //! too (`skipped_modified`). Whole files are only read when a CRC must
-//! decide (a changed mtime, or two files that may be the same copy).
+//! decide: a changed mtime, two files that may be the same copy, or a copy
+//! about to leave, which another file of its size and date may be by now.
 //!
 //! Extracted items (archives spec §9.2): every archive the job sent to
 //! the Trash is brought back first ([`restore_archives`]); an archive
@@ -13,7 +14,7 @@
 //! the job's fingerprint, or, for an intent never completed, when their
 //! size and a full CRC-32 re-read equal what the archive lists.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -23,10 +24,11 @@ use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, mtime_ns, same_entry, stream_copy,
 };
 use super::trash::TrashBackend;
+use super::unmade::Unmade;
 use super::{
     absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_job_temp, map_io,
-    remove_apple_doubles, rename_noclobber, CopyStage, Fingerprint, Line, Op, UndoReport, Via,
-    WriteError,
+    remove_apple_doubles, rename_noclobber_indexed, CopyStage, Disks, Fingerprint, Line, Op,
+    UndoReport, Via, WriteError,
 };
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
 
@@ -38,8 +40,11 @@ const LITTER_DEPTH: u32 = 8;
 pub(super) struct Ctx<'a> {
     pub root: &'a Path,
     pub source_root: &'a Path,
+    /// The disks of those folders, as the undo found them.
+    pub disks: &'a Disks,
     /// Emulator data folders the job could write into (header, D17).
     pub extra_roots: &'a [PathBuf],
+    /// Where the rekeyed identities live.
     pub data_dir: &'a Path,
     pub job: &'a str,
     /// Temp file counter of the copies back across volumes.
@@ -54,6 +59,9 @@ pub(super) struct Ctx<'a> {
     /// Extraction temps whose intent is settled by a later line (a
     /// completion or a rollback), so the intent itself decides nothing.
     pub settled_temps: HashSet<String>,
+    /// The lines that announce what did not happen, or that an earlier
+    /// line undoes, by their place in the journal.
+    pub unmade: HashMap<usize, Unmade>,
 }
 
 /// Whether `op` is one of the organise ops this module undoes.
@@ -104,7 +112,7 @@ pub(super) fn undo_entry(
         Op::DirMoved { from } => {
             let target = within_either(ctx, &target)?;
             let from = source_path(ctx.source_root, &from)?;
-            undo_dir_move(&target, &from, fp, report)
+            undo_dir_move(ctx, &target, &from, fp, report)
         }
         Op::Copied { from } => {
             let target = within_either(ctx, &target)?;
@@ -172,6 +180,7 @@ pub(super) fn undo_entry(
                 }
             }
         }
+        Op::RolledBack { temp } if temp.is_empty() => Ok(()),
         Op::RolledBack { temp } => {
             let target = ensure_within(ctx.root, &target)?;
             remove_job_temp(ctx, &target, &temp);
@@ -180,6 +189,28 @@ pub(super) fn undo_entry(
         }
         // Brought back before any entry is undone (`restore_archives`).
         Op::ArchiveTrash { .. } | Op::ArchiveTrashed { .. } | Op::ArchiveKept { .. } => Ok(()),
+    }
+}
+
+/// A line of the journal for something that did not happen, or that an
+/// earlier line undoes: nothing to do. When only the source's number says
+/// so, a file that looks like the job's is named: a file system may give a
+/// number again.
+pub(super) fn skip_unmade(
+    ctx: &Ctx<'_>,
+    target: &Path,
+    op: &Op,
+    fp: Option<Fingerprint>,
+    why: Unmade,
+    report: &mut UndoReport,
+) {
+    let (Unmade::InPlace, Op::Moved { .. }, Some(fp)) = (why, op, fp) else {
+        return;
+    };
+    if let Ok(target) = within_either(ctx, target) {
+        if file_matches_fp(&target, &fp) {
+            occupied(report, &target);
+        }
     }
 }
 
@@ -359,7 +390,7 @@ fn undo_extract_intent(
             None => false,
         };
     if ours {
-        delete_ours(target)?;
+        delete_ours(ctx, target)?;
         report.removed.push(target.to_path_buf());
     } else {
         report.skipped_modified.push(target.to_path_buf());
@@ -432,16 +463,33 @@ fn matches_fp(target: &Path, meta: &fs::Metadata, fp: &Fingerprint) -> Result<bo
     }
 }
 
+/// Whether the file at `target` holds the bytes the job copied there, when
+/// the journal says which; reads it whole then.
+fn has_its_bytes(target: &Path, fp: &Fingerprint) -> Result<bool, WriteError> {
+    match fp.crc32 {
+        Some(crc) => Ok(crc_of(target)? == crc),
+        None => Ok(true),
+    }
+}
+
+/// The file at `target` is the job's, known by its bytes where it can be:
+/// another game of the same name, size and date may be there by now.
+fn is_ours(target: &Path, meta: &fs::Metadata, fp: &Fingerprint) -> Result<bool, WriteError> {
+    Ok(matches_fp(target, meta, fp)? && has_its_bytes(target, fp)?)
+}
+
 /// Whether the modification time `now` read back is the `recorded` one,
 /// allowing for the volume storing less than the job saw: FAT keeps even
-/// seconds (`now` a whole even second within 2 s), Windows 100 ns ticks
-/// (`now` a whole tick within one).
+/// seconds (`now` a whole even second within 2 s), exFAT hundredths of a
+/// second, Windows 100 ns ticks (`now` a whole one within one).
 pub(super) fn same_mtime(now: i64, recorded: i64) -> bool {
     const FAT: i64 = 2_000_000_000;
+    const EXFAT: i64 = 10_000_000;
     const TICK: i64 = 100;
     let gap = now.abs_diff(recorded);
     now == recorded
         || (now % FAT == 0 && gap < FAT.unsigned_abs())
+        || (now % EXFAT == 0 && gap < EXFAT.unsigned_abs())
         || (now % TICK == 0 && gap < TICK.unsigned_abs())
 }
 
@@ -455,10 +503,16 @@ fn occupant(from: &Path) -> Result<Option<PathBuf>, WriteError> {
     match fs::symlink_metadata(parent) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(map_io(e, parent)),
-        Ok(m) if !m.is_dir() => return Ok(Some(parent.to_path_buf())),
+        // A link to a folder is that folder ([`source_path`] asked that it
+        // stays inside the root).
+        Ok(m) if !m.is_dir() && !(m.file_type().is_symlink() && parent.is_dir()) => {
+            return Ok(Some(parent.to_path_buf()))
+        }
         Ok(_) => {}
     }
-    find_twin(parent, name)
+    let twin = find_twin(parent, name)?;
+    // A volume that tells the two names apart has room for both.
+    Ok(twin.filter(|t| *t == from || fs::symlink_metadata(from).is_ok()))
 }
 
 /// Reports `target` as kept because its source name is taken, once: a
@@ -497,7 +551,8 @@ fn source_still_there(from: &Path, fp: &Fingerprint) -> bool {
 }
 
 /// Deletes `target` (a file the job made) and its AppleDouble sidecar.
-fn delete_ours(target: &Path) -> Result<(), WriteError> {
+fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
+    ctx.disks.still_there()?;
     with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
     remove_apple_doubles(&[target.to_path_buf()]);
     Ok(())
@@ -545,20 +600,39 @@ fn undo_move(
         // bytes is another file (a kept duplicate on a case-sensitive
         // volume), never the source: the target is then the only copy of
         // that file and stays.
-        if via == Via::Copy && is_from_itself(&occupant, from) && same_bytes(&occupant, target)? {
-            delete_ours(target)?;
-            report.restored.push(from.to_path_buf());
-        } else {
+        if !is_spare_copy(&occupant, from, target, via)? {
+            if via == Via::Copy && !has_its_bytes(target, fp)? {
+                report.skipped_modified.push(target.to_path_buf());
+                return Ok(());
+            }
             occupied(report, target);
+            return Ok(());
         }
+        delete_ours(ctx, target)?;
+        report.restored.push(from.to_path_buf());
         return Ok(());
     }
-    if put_back(ctx, target, from)? {
-        report.restored.push(from.to_path_buf());
-    } else {
-        occupied(report, target);
+    if via == Via::Copy && !has_its_bytes(target, fp)? {
+        report.skipped_modified.push(target.to_path_buf());
+        return Ok(());
     }
+    if !put_back(ctx, target, from)? {
+        occupied(report, target);
+        return Ok(());
+    }
+    report.restored.push(from.to_path_buf());
     Ok(())
+}
+
+/// Whether `target` is a copy whose source is still at `from`: a move
+/// across volumes that stopped before it deleted it.
+fn is_spare_copy(
+    occupant: &Path,
+    from: &Path,
+    target: &Path,
+    via: Via,
+) -> Result<bool, WriteError> {
+    Ok(via == Via::Copy && is_from_itself(occupant, from) && same_bytes(occupant, target)?)
 }
 
 /// A folder the job removed while empty: created again (empty) when
@@ -591,6 +665,7 @@ fn undo_dir_removed(target: &Path, report: &mut UndoReport) -> Result<(), WriteE
 /// folder, was never moved (a stop between the journal line and the
 /// rename) or is gone already.
 fn undo_dir_move(
+    ctx: &Ctx<'_>,
     target: &Path,
     from: &Path,
     fp: Option<Fingerprint>,
@@ -611,6 +686,7 @@ fn undo_dir_move(
     let parent = from
         .parent()
         .ok_or_else(|| WriteError::OutsideRoot(from.to_path_buf()))?;
+    ctx.disks.still_there()?;
     remove_apple_doubles(&create_dirs(parent)?);
     match rename_dir_noclobber(target, from) {
         Ok(()) => {
@@ -632,22 +708,28 @@ fn put_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Write
     let parent = from
         .parent()
         .ok_or_else(|| WriteError::OutsideRoot(from.to_path_buf()))?;
+    ctx.disks.still_there()?;
     remove_apple_doubles(&create_dirs(parent)?);
     let renamed = with_sharing_retries(|| match fault(CopyStage::Rename, target) {
         Some(e) => Err(e),
-        None => rename_noclobber(target, from),
+        None => rename_noclobber_indexed(target, from),
     });
     match renamed {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(e) if is_cross_device(&e) => {
             let prefix = format!(".coverly-undo-{}-", ctx.job);
-            match stream_copy(target, from, &prefix, &mut ctx.counter, true) {
+            match stream_copy(target, from, &prefix, &mut ctx.counter, false) {
                 Ok(_) => {}
                 Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
                 Err(e) => return Err(e),
             }
-            delete_ours(target)?;
+            // The disk of `from` left: the copy is on another one.
+            if let Err(e) = ctx.disks.still_there() {
+                let _ = fs::remove_file(from);
+                return Err(e);
+            }
+            delete_ours(ctx, target)?;
             Ok(true)
         }
         Err(e) => Err(map_io(e, target)),
@@ -680,7 +762,7 @@ fn undo_intent(
         return Ok(());
     }
     if same_bytes(&occupant, target)? {
-        delete_ours(target)?;
+        delete_ours(ctx, target)?;
         if moved {
             report.restored.push(from.to_path_buf());
         } else {
@@ -700,11 +782,11 @@ fn undo_copy(
     let Some(meta) = target_meta(ctx, target)? else {
         return Ok(());
     };
-    if !meta.file_type().is_file() || !matches_fp(target, &meta, fp)? {
+    if !meta.file_type().is_file() || !is_ours(target, &meta, fp)? {
         report.skipped_modified.push(target.to_path_buf());
         return Ok(());
     }
-    delete_ours(target)?;
+    delete_ours(ctx, target)?;
     report.removed.push(target.to_path_buf());
     Ok(())
 }
@@ -880,5 +962,14 @@ mod tests {
         assert!(!same_mtime(1_700_000_000_123_456_600, t));
         // A precise mtime that differs is a different mtime.
         assert!(!same_mtime(t + 1, t));
+        // exFAT: hundredths of a second.
+        assert!(same_mtime(
+            1_700_000_001_440_000_000,
+            1_700_000_001_444_963_214
+        ));
+        assert!(!same_mtime(
+            1_700_000_001_430_000_000,
+            1_700_000_001_444_963_214
+        ));
     }
 }

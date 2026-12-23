@@ -372,6 +372,7 @@ pub fn apply_organize(plan: &OrganizePlan, env: &ApplyEnv) -> Result<OrganizeRep
                 source_root: Some(plan.source_root.clone()),
                 created_roots: created.clone(),
                 extra_roots: plan.emulator_roots.iter().map(|r| r.path.clone()).collect(),
+                disks: None,
             },
         )
         .map_err(ApplyError::from)
