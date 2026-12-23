@@ -542,3 +542,34 @@ fn a_stop_right_before_a_source_is_deleted() {
         }
     }
 }
+
+/// The game saves where a copy is about to get its name: the copy is
+/// checked before it has it, and what the game wrote is never taken for a
+/// bad copy.
+#[test]
+fn a_save_written_where_a_copy_goes_stays() {
+    for undo in [false, true] {
+        let mut f = fx(&["A", "B", "C"]);
+        f.put("A", "SNES/Aurora.sfc", &[b'r'; 5000]);
+        f.put("A", "SNES/Aurora.srm", b"old save");
+        scan(&mut f, 10);
+        let g = f.game("A", "SNES/Aurora.sfc");
+        let leg = leg(&f, &g, "B");
+        let play = |p: &Path| std::fs::write(p, b"NEW save").unwrap();
+        if undo {
+            set_copy_fault(Some(across));
+            f.apply(&leg, 20).unwrap();
+            f.settle(21);
+            when(CopyStage::Verify, "A/R/SNES/Aurora.srm", play);
+            let job = f.db.recent_imports(1).unwrap().remove(0).job_id.unwrap();
+            let trash = coverly_core::write::trash::FakeTrash::new(f.base.join("trash"));
+            let _ = coverly_core::write::undo_job_with(&f.data(), &job, &trash);
+        } else {
+            when(CopyStage::Verify, "B/R/SNES/Aurora.srm", play);
+            let _ = f.apply(&leg, 20);
+        }
+        set_copy_fault(None);
+        assert_eq!(at(&f, b"NEW save").len(), 1, "undo {undo}");
+        assert_eq!(at(&f, b"old save").len(), 1, "undo {undo}");
+    }
+}

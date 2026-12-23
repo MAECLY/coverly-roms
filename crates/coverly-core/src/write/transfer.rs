@@ -225,10 +225,12 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Resul
     if let Some(e) = fault(CopyStage::Aside, &aside) {
         return Err(e);
     }
-    if is_save_name(path) {
+    let save = is_save_name(path);
+    if save {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    if Seen::before(&aside) != Some((seen.len, seen.mtime_ns)) {
+    let as_read = Seen::before(&aside) == Some((seen.len, seen.mtime_ns));
+    if !as_read || (save && !seen.still(&aside)) {
         return rename_noclobber(&aside, path).map(|()| false);
     }
     if let Err(e) = with_sharing_retries(|| fs::remove_file(&aside)) {
@@ -541,7 +543,10 @@ impl Writer {
                 let (_, seen) = self.stream_copy(&to, &from, true)?;
                 self.kept_on_its_disk(&from)?;
                 if !remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))? {
-                    let _ = fs::remove_file(&from);
+                    // A save written there too is not the copy: both stay.
+                    if crc_of(&from).is_ok_and(|crc| crc == seen.crc32) {
+                        let _ = fs::remove_file(&from);
+                    }
                     return Err(keeps_changing(&to));
                 }
                 Ok(())
@@ -1672,6 +1677,10 @@ fn stream_copy_with(
         if seen.still(from) {
             return Ok((fp, seen));
         }
+        // A save written there too is not the copy: both stay.
+        if crc_of(to)? != seen.crc32 {
+            break;
+        }
         with_sharing_retries(|| fs::remove_file(to)).map_err(|e| map_io(e, to))?;
         remove_apple_doubles(&[to.to_path_buf()]);
     }
@@ -1706,9 +1715,9 @@ fn stream_copy_once(
 
 /// The body of [`stream_copy`] once the source is open and the temp file
 /// `tmp` is created (`file`): streams the bytes with their CRC-32, keeps
-/// the source's modification time, fsyncs, renames the temp to `to`
-/// without replacing anything, and re-reads `to` to verify the CRC. On
-/// any error nothing is left at `to` or at `tmp`.
+/// the source's modification time, fsyncs, reads the temp again to verify
+/// the CRC and renames it to `to` without replacing anything. On any error
+/// `to` is as it was and nothing is left at `tmp`.
 fn copy_through(
     mut source: File,
     from: &Path,
@@ -1749,18 +1758,33 @@ fn copy_through(
         })
     })();
     drop(file);
-    let seen = match copied.and_then(|seen| {
+    // Read again before it has its name: from then on a game may save
+    // over it, and a copy that is wrong was never there.
+    let named = copied.and_then(|seen| {
+        let again = match fault(CopyStage::Verify, to) {
+            Some(e) => return Err(WriteError::Io(e)),
+            None => crc_of(&tmp)?,
+        };
+        if again != seen.crc32 {
+            return Err(WriteError::Io(io::Error::new(
+                ErrorKind::InvalidData,
+                "copy verification failed",
+            )));
+        }
+        let meta = fs::metadata(&tmp).map_err(|e| map_io(e, to))?;
+        let fp = fingerprint(&meta, Some(seen.crc32));
         let renamed = if list_target {
             rename_noclobber(&tmp, to)
         } else {
             rename_noclobber_indexed(&tmp, to)
         };
-        renamed.map(|()| seen).map_err(|e| match e.kind() {
+        renamed.map(|()| (fp, seen)).map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => WriteError::Io(e),
             _ => map_io(e, to),
         })
-    }) {
-        Ok(seen) => seen,
+    });
+    let done = match named {
+        Ok(done) => done,
         Err(e) => {
             let _ = fs::remove_file(&tmp);
             remove_apple_doubles(&[tmp]);
@@ -1770,28 +1794,7 @@ fn copy_through(
     remove_apple_doubles(&[tmp]);
     // `to` is new: its sidecar (if the volume made one) is ours.
     remove_apple_doubles(&[to.to_path_buf()]);
-    let verified = match fault(CopyStage::Verify, to) {
-        Some(e) => Err(WriteError::Io(e)),
-        None => crc_of(to).and_then(|again| {
-            if again == seen.crc32 {
-                Ok(())
-            } else {
-                Err(WriteError::Io(io::Error::new(
-                    ErrorKind::InvalidData,
-                    "copy verification failed",
-                )))
-            }
-        }),
-    };
-    if let Err(e) = verified {
-        let _ = fs::remove_file(to);
-        if let Some(sidecar) = apple_double(to) {
-            let _ = fs::remove_file(sidecar);
-        }
-        return Err(e);
-    }
-    let meta = fs::metadata(to).map_err(|e| map_io(e, to))?;
-    Ok((fingerprint(&meta, Some(seen.crc32)), seen))
+    Ok(done)
 }
 
 /// Opens `from` for reading without following a final symlink

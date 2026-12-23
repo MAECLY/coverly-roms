@@ -431,21 +431,32 @@ fn undo_reports_a_copy_the_trash_lost() {
     );
 }
 
-fn cross_device_then_crash(stage: CopyStage, _: &Path) -> Option<io::Error> {
-    match stage {
-        CopyStage::Rename => Some(io::Error::from(io::ErrorKind::CrossesDevices)),
-        CopyStage::Verify => panic!("power cut during the copy"),
-        CopyStage::Delete | CopyStage::Aside => None,
-    }
+fn crash_in_the_copy(stage: CopyStage, p: &Path) -> Option<io::Error> {
+    assert_ne!(stage, CopyStage::Verify, "power cut during the copy");
+    cross_device(stage, p)
+}
+
+fn crash_after_the_copy(stage: CopyStage, p: &Path) -> Option<io::Error> {
+    assert_ne!(stage, CopyStage::Delete, "power cut after the copy");
+    cross_device(stage, p)
 }
 
 #[test]
 fn undo_after_crash_mid_copy_removes_the_partial_copy() {
+    undo_after(crash_in_the_copy, false);
+}
+
+#[test]
+fn undo_after_crash_before_the_source_goes_removes_the_copy() {
+    undo_after(crash_after_the_copy, true);
+}
+
+fn undo_after(crash: fn(CopyStage, &Path) -> Option<io::Error>, landed: bool) {
     let card = Card::new();
     let (_, extra) = tetris(&card);
     let plan = card.plan();
     let before = tree(&card.root);
-    set_copy_fault(Some(cross_device_then_crash));
+    set_copy_fault(Some(crash));
     let crashed = panic::catch_unwind(AssertUnwindSafe(|| card.apply(&plan)));
     set_copy_fault(None);
     assert!(crashed.is_err());
@@ -453,16 +464,16 @@ fn undo_after_crash_mid_copy_removes_the_partial_copy() {
     assert_eq!(jobs.len(), 1);
     assert!(!jobs[0].complete);
     let job = jobs[0].job.clone();
-    // The copy landed but was never verified; the source is still there,
+    // A copy has its name once it is verified; the source is still there,
     // and a temp of a second copy was cut short.
     let parked = card.q().join("GB/old/Tetris (1).gb");
-    assert!(parked.is_file() && extra.is_file());
+    assert!(parked.is_file() == landed && extra.is_file());
     let temp = card.q().join(format!("GB/old/.coverly-{job}-9.tmp"));
     fs::write(&temp, b"half a ROM").unwrap();
 
     let report = undo_job_with(&card.data, &job, &card.trash()).unwrap();
     assert!(!parked.exists() && !temp.exists(), "{report:#?}");
-    assert_eq!(report.restored, std::slice::from_ref(&extra));
+    assert_eq!(report.restored.len(), usize::from(landed));
     assert_eq!(fs::read(&extra).unwrap(), rom(1, 32 * 1024));
     assert!(!card.q().exists(), "{report:#?}");
     assert_eq!(tree(&card.root), before);
