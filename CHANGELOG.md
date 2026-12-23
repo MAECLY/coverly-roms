@@ -266,6 +266,16 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 
 ### Fixed
 
+- **A short outage of libretro-thumbnails no longer hides its covers for two
+  days.** When its server answered with an empty list, Coverly remembered it as
+  «this system is not there». An empty list, a server error or a page that is
+  not the list, also in the middle of a fill, now counts as the server being
+  down: it is never kept, the last good list is used instead, and lists
+  emptied by an earlier version are asked for again. The fill, the gallery, the title
+  search and `coverly fill` say that the source is not responding, and
+  repeating the fill later finds the art.
+- A libretro catalogue already downloaded is kept when its server answers once
+  that it does not exist.
 - A disc that lost one of its tracks kept every missing file of its folder from
   being noticed by the scan. They are now marked as missing.
 - The filter panel no longer makes the window scroll, and the toolbar fits a

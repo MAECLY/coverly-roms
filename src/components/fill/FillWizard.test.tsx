@@ -359,6 +359,25 @@ describe('Fill wizard', () => {
       );
     });
 
+    it('says that a source was down', async () => {
+      await setup();
+      const dialog = await preview();
+      const down = /libretro-thumbnails is not responding right now/;
+      expect(screen.queryByText(down)).not.toBeInTheDocument();
+      const troubles = [
+        { source: 'libretro', kind: 'not-responding' },
+      ] as const;
+      act(() =>
+        useJobStore.setState(({ job }) => ({
+          job: job && {
+            ...job,
+            plan: { ...job.plan!, troubles: [...troubles] },
+          },
+        })),
+      );
+      expect(within(dialog).getByText(down)).toBeInTheDocument();
+    });
+
     it('says nothing when every source answered', async () => {
       const { backend } = await setup();
       await enableSgdb(backend, 'sk');

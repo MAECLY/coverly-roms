@@ -1279,3 +1279,26 @@ fn a_background_picked_in_the_gallery_follows_the_fondos_setting() {
     let preview = w.env().candidate_image(&profile, &hero, &cropped).unwrap();
     assert_eq!(probe_dimensions(&preview.bytes).unwrap(), (1102, 620));
 }
+
+#[test]
+fn a_title_search_says_that_the_source_is_down_instead_of_nothing_found() {
+    let w = world();
+    w.server.mock(
+        "/",
+        coverly_core::net::testing::MockResponse::ok(b"<html>Index of /</html>".to_vec()),
+    );
+    let db = SystemDb::builtin();
+    let e = w
+        .env()
+        .search_title(
+            db.get("gba").unwrap(),
+            Media::Cover,
+            "golden sun",
+            &FillSettings::default(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "libretro is not responding right now; try again later"
+    );
+}

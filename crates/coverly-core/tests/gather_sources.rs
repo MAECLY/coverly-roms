@@ -380,3 +380,44 @@ fn a_question_not_asked_is_said_once_and_never_kept_as_no_art() {
         .iter()
         .all(|i| i.candidates[&Media::Cover].len() == 1));
 }
+
+/// Answers from a kept list while its other listings cannot be read.
+struct HalfDown(std::sync::atomic::AtomicBool);
+
+impl ArtSource for HalfDown {
+    fn id(&self) -> &str {
+        "libretro"
+    }
+    fn candidates(&self, _: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {
+        Ok(vec![cand(
+            "libretro",
+            "Golden Sun (USA)",
+            &[Usa],
+            "https://l/1",
+        )])
+    }
+    fn has_name(&self, _: &System, _: Media, _: &str) -> Result<bool, SourceError> {
+        if self.0.load(Ordering::SeqCst) {
+            return Err(SourceError::NotResponding {
+                source: "libretro".into(),
+            });
+        }
+        Ok(true)
+    }
+    fn fetch(&self, _: &Candidate) -> Result<Vec<u8>, SourceError> {
+        Err(SourceError::NotFound(String::new()))
+    }
+}
+
+#[test]
+fn a_popularity_counted_during_an_outage_is_not_kept() {
+    let src = HalfDown(true.into());
+    let cache = Cache::in_memory().unwrap();
+    let count =
+        |g: &coverly_core::gather::Gathered| g.items[0].candidates[&Media::Cover][0].consensus;
+    let g = run_on(&[&src], true, &cache, false);
+    assert_eq!(count(&g), 1);
+    src.0.store(false, Ordering::SeqCst);
+    let g = run_on(&[&src], true, &cache, false);
+    assert!(count(&g) > 1, "counted again once the listings are back");
+}

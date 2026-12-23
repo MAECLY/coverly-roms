@@ -207,6 +207,12 @@ impl<'a> MetadatStore<'a> {
         }
     }
 
+    /// Seconds a file counts as fresh (default [`DAT_TTL_SECS`]).
+    pub fn with_ttl_secs(mut self, secs: i64) -> Self {
+        self.ttl = secs;
+        self
+    }
+
     /// Makes `path`'s rows available: at most one check per process; a
     /// failure is remembered for the process unless it pauses (offline,
     /// rate limit, timeout).
@@ -253,7 +259,7 @@ impl<'a> MetadatStore<'a> {
             .as_ref()
             .filter(|m| m.value.found)
             .and_then(|m| m.etag.clone());
-        match self.download(path, etag) {
+        match self.download(path, etag, found_before) {
             Err(DatError::Net(_) | DatError::Parse { .. } | DatError::Empty) if found_before => {
                 Ok(DatStatus::Stale)
             }
@@ -261,7 +267,14 @@ impl<'a> MetadatStore<'a> {
         }
     }
 
-    fn download(&self, path: &str, etag: Option<String>) -> Result<DatStatus, DatError> {
+    /// A 404 is kept as «no such file» only when none is here: it never
+    /// replaces rows that were good (`found_before`).
+    fn download(
+        &self,
+        path: &str,
+        etag: Option<String>,
+        found_before: bool,
+    ) -> Result<DatStatus, DatError> {
         let url = format!("{}/{}", self.base, encode_path(path));
         let resp = self.http.get(
             &HttpRequest::get(url.clone())
@@ -273,7 +286,7 @@ impl<'a> MetadatStore<'a> {
                 self.cache.touch_json(NS, path)?;
                 Ok(DatStatus::Ready)
             }
-            404 => {
+            404 if !found_before => {
                 self.cache
                     .put_json(NS, path, &MetaState { found: false }, None)?;
                 Ok(DatStatus::Missing)
