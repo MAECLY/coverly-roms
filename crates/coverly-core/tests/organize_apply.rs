@@ -473,7 +473,6 @@ mod plans {
     use coverly_core::cache::Cache;
     use coverly_core::identify::overrides::{remember_manual, Overrides, OVERRIDES_FILE};
     use coverly_core::identify::sniff::fixtures as fx;
-    #[cfg(unix)]
     use coverly_core::jobs::ItemErrorKind;
     use coverly_core::organize::apply::{last_apply_dir_reads, set_free_space_override};
     use coverly_core::organize::{
