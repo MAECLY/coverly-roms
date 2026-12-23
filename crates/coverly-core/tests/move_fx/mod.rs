@@ -238,7 +238,16 @@ impl Fx {
         assert!(self.db.mark_undone(&job, now).unwrap());
     }
 
+    /// Follows the moves and saves the names, as the app does.
     pub fn settle(&mut self, now: i64) -> Settled {
+        let out = self.settle_once(now);
+        if out.to_save {
+            self.settle_once(now);
+        }
+        out
+    }
+
+    fn settle_once(&mut self, now: i64) -> Settled {
         let data = self.data();
         let mut choices = ArtChoices::load_for_update(&data.join(CHOICES_FILE));
         let mut ids = Overrides::load_for_update(&data.join(OVERRIDES_FILE));

@@ -4,6 +4,7 @@
 //! undo are the organise engine's; here the library's rows follow the
 //! files.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,7 +31,7 @@ use crate::organize::{
 use crate::profiles::{fit_to_root, Profile};
 use crate::systems::SystemDb;
 use crate::volumes::VolumeResolver;
-use crate::write::{mtime_ns, name_key, same_volume, Back, MoveTrace, There};
+use crate::write::{mtime_ns, name_key, same_entry, same_volume, Back, MoveTrace, There};
 
 /// The first size a FAT32 file cannot have.
 const FAT32_LIMIT: u64 = 1 << 32;
@@ -1053,6 +1054,9 @@ pub struct Settled {
     pub placed: Vec<SettledGame>,
     /// Games whose two locations are not both connected.
     pub waiting: usize,
+    /// The choices or the names changed: their moves are settled by the next
+    /// run, once the caller saved them. A crash before that loses nothing.
+    pub to_save: bool,
 }
 
 /// A side of a move: the location, its folder and the paths there.
@@ -1109,7 +1113,9 @@ struct Pending {
     game: String,
     item: usize,
     from_rel: String,
+    /// As the destination spells it now, and as the plan did.
     to_rel: String,
+    planned_rel: String,
     unit_from: String,
     unit_to: String,
     size: u64,
@@ -1146,6 +1152,8 @@ struct Arrival<'t> {
     now: i64,
     /// The disk is not connected.
     away: bool,
+    /// How it spells its folders.
+    disk: &'t RefCell<Spelling>,
 }
 
 /// A row of `files`, as a move needs it.
@@ -1268,6 +1276,7 @@ impl LibraryDb {
                     item: r.get::<_, i64>(7)?.max(0) as usize,
                     from_rel: r.get(8)?,
                     to_rel: r.get(9)?,
+                    planned_rel: r.get(9)?,
                     unit_from: r.get(10)?,
                     unit_to: r.get(11)?,
                     size: r.get::<_, i64>(12)?.max(0) as u64,
@@ -1320,6 +1329,11 @@ impl LibraryDb {
                     .and_then(|t| t.target_in(own, &to.path))
                     .unwrap_or_else(|| rename.apply(own))
             };
+            let rel = if away {
+                rel
+            } else {
+                how.disk.borrow_mut().of(&to.path, &rel)
+            };
             let other: Option<(i64, String, i64)> = tx
                 .query_row(
                     "SELECT f.id, g.id, g.first_seen_at FROM files f JOIN games g ON g.id = f.game_id
@@ -1338,11 +1352,7 @@ impl LibraryDb {
                 if first_seen >= how.since && !is_moving(&tx, &owner)? {
                     tx.execute("DELETE FROM files WHERE id = ?1", [file])?;
                 } else {
-                    tx.execute(
-                        "UPDATE files SET rel_path = ?2, missing_since = COALESCE(missing_since, ?3)
-                         WHERE id = ?1",
-                        params![file, format!("{PARKED}/{owner}/{rel}"), now],
-                    )?;
+                    park_file(&tx, file, &owner, &rel, now)?;
                 }
             }
             let meta = (!away)
@@ -1503,6 +1513,28 @@ fn unparked<'r>(game: &str, rel: &'r str) -> &'r str {
         .unwrap_or(rel)
 }
 
+/// Puts the row of a file of `owner` at `rel` aside. One that was put aside
+/// before under the same name is an older word on the same file: it goes.
+fn park_file(
+    tx: &rusqlite::Connection,
+    file: i64,
+    owner: &str,
+    rel: &str,
+    now: i64,
+) -> Result<(), LibraryDbError> {
+    let at = format!("{PARKED}/{owner}/{}", unparked(owner, rel));
+    tx.execute(
+        "DELETE FROM files WHERE rel_path = ?2 AND id <> ?1
+           AND root_id = (SELECT root_id FROM files WHERE id = ?1)",
+        params![file, at],
+    )?;
+    tx.execute(
+        "UPDATE files SET rel_path = ?2, missing_since = COALESCE(missing_since, ?3) WHERE id = ?1",
+        params![file, at, now],
+    )?;
+    Ok(())
+}
+
 /// A move of `game` waits to be settled: its row is that game's, whatever
 /// it looks like.
 fn is_moving(tx: &rusqlite::Connection, game: &str) -> Result<bool, LibraryDbError> {
@@ -1561,11 +1593,9 @@ fn clear_place(
     }
     let now = how.now;
     let parked = format!("{PARKED}/{other}");
-    tx.execute(
-        "UPDATE files SET rel_path = ?2 || '/' || rel_path, missing_since = COALESCE(missing_since, ?3)
-         WHERE game_id = ?1",
-        params![other, parked, now],
-    )?;
+    for row in file_rows(tx, &other)? {
+        park_file(tx, row.id, &other, &row.rel, now)?;
+    }
     tx.execute(
         "UPDATE games SET rel_path = ?2, missing_since = COALESCE(missing_since, ?3) WHERE id = ?1",
         params![other, parked, now],
@@ -1620,7 +1650,7 @@ fn settle_pending(
     db.note_jobs(data_dir)?;
     db.note_undone_moves(data_dir, now)?;
     db.note_half_undone_moves(data_dir)?;
-    let pending = db.unsettled()?;
+    let mut pending = db.unsettled()?;
     if pending.is_empty() {
         return Ok(out);
     }
@@ -1634,6 +1664,16 @@ fn settle_pending(
             (root.id, (at.unwrap_or(root.last_path), online))
         })
         .collect();
+    // A console folder made since the plan may be `SNES` where it said
+    // `snes`, and the next scan names the game by it.
+    let disk = RefCell::new(Spelling::default());
+    for p in &mut pending {
+        if let Some((at, true)) = places.get(&p.to_root) {
+            let mut disk = disk.borrow_mut();
+            p.to_rel = disk.of(at, &p.planned_rel);
+            p.unit_to = disk.of(at, &p.unit_to);
+        }
+    }
     let mut games: HashMap<&str, Vec<&Pending>> = HashMap::new();
     for p in &pending {
         games.entry(&p.game).or_default().push(p);
@@ -1683,7 +1723,9 @@ fn settle_pending(
         };
         // A game that lost its place to another one is still of that side.
         let parked = rel == format!("{PARKED}/{}", p.game);
-        let is_at = |side: &Side| root == side.root && (parked || rel == side.rel);
+        // In the case it had before the disk was looked at, too.
+        let same_name = |side: &Side| rel == side.rel || name_key(&rel) == name_key(&side.rel);
+        let is_at = |side: &Side| root == side.root && (parked || same_name(side));
         // It moved on, or was renamed, since: this move has no say, unless
         // the one that has it is waiting for a disk.
         if !is_at(&ends.from) && !is_at(&ends.to) {
@@ -1770,8 +1812,19 @@ fn settle_pending(
                 started_at,
                 now,
                 away,
+                disk: &disk,
             };
-            db.repoint(&p.game, gone, here, &how)?;
+            match db.repoint(&p.game, gone, here, &how) {
+                Ok(()) => {}
+                // Two rows want one place. This game is looked at again next
+                // time, and does not keep the others from following theirs.
+                Err(LibraryDbError::Io(e)) if e.contains("constraint failed") => {
+                    out.waiting += 1;
+                    open.insert(&p.import);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
         }
         // Nothing followed a game that did not go anywhere.
         if to_dest || returned.is_some() {
@@ -1787,11 +1840,37 @@ fn settle_pending(
             } else {
                 out.placed.push(settled);
             }
-            // What another game has at the old place is that game's.
-            if !db.has_other_game(&gone.root, &gone.rel, &p.game)? {
-                let (old, new) = (join(&gone.path, &gone.rel), join(&here.path, &here.rel));
-                choices.rekey(&old, &new);
-                overrides.rekey(&old, &new);
+            // What another game has at the old place is that game's. A stop
+            // in the middle of a chain of moves may have left the user's name
+            // and art at any place the game was at.
+            let new = join(&here.path, &here.rel);
+            let mut olds = vec![(&gone.root, gone.path.as_path(), &gone.rel)];
+            for q in games[p.game.as_str()].iter().rev() {
+                for (root, rel) in [
+                    (&q.to_root, &q.planned_rel),
+                    (&q.to_root, &q.to_rel),
+                    (&q.from_root, &q.from_rel),
+                ] {
+                    let Some((path, true)) = places.get(root) else {
+                        continue;
+                    };
+                    let respelled = root == &here.root && same_entry(&join(path, rel), &new);
+                    if respelled || !is_there(&join(path, rel)) {
+                        olds.push((root, path, rel));
+                    }
+                }
+            }
+            for (root, path, rel) in olds {
+                if (root, rel) != (&here.root, &here.rel)
+                    && !db.has_other_game(root, rel, &p.game)?
+                {
+                    let old = join(path, rel);
+                    let named = choices.rekey(&old, &new) | overrides.rekey(&old, &new);
+                    if named {
+                        out.to_save = true;
+                        open.insert(&p.import);
+                    }
+                }
             }
         }
         if in_batch == SETTLE_BATCH {
@@ -1819,6 +1898,36 @@ fn settle_pending(
         }
     }
     Ok(out)
+}
+
+/// The names in the folders looked at, by folder.
+#[derive(Default)]
+struct Spelling(HashMap<PathBuf, Vec<String>>);
+
+impl Spelling {
+    /// `rel` below `root` with each name as the disk has it, in other case
+    /// or not; what is not there stays as it is.
+    fn of(&mut self, root: &Path, rel: &str) -> String {
+        let mut dir = root.to_path_buf();
+        let mut out: Vec<String> = Vec::new();
+        for part in rel.split('/') {
+            let names = self.0.entry(dir.clone()).or_insert_with(|| {
+                let entries = fs::read_dir(&dir).into_iter().flatten().flatten();
+                entries
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .collect()
+            });
+            let key = name_key(part);
+            let name = names
+                .iter()
+                .find(|n| *n == part)
+                .or_else(|| names.iter().find(|n| name_key(n) == key))
+                .map_or(part, String::as_str);
+            dir.push(name);
+            out.push(name.to_string());
+        }
+        out.join("/")
+    }
 }
 
 /// Where each location is, and whether it is connected.
@@ -1981,6 +2090,11 @@ fn whereabouts(
         (true, true) if back == Some(Back::Kept) => here(true),
         // It never left, or it is the copy changed since.
         (true, true) if undone => Found::Nowhere,
+        // Its main file left for good: what is still there is a save written
+        // since it was copied.
+        (true, true) if done && arrived && !is_there(&join(&from.path, &from.rel)) => {
+            here(is_there(&join(&to.path, &to.rel)))
+        }
         (true, true) => here(
             done && bytes_at(db, p, from, to)? == p.size
                 && trace.has_its_bytes(&p.from_rel)
