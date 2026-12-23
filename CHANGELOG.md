@@ -16,13 +16,17 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   be read, both stay and the result says why. Copies that can't be compared
   (two different CHD files, an NSP and an XCI, or two dumps that only share a title
   ID) are now only reported, also when «Organise loose files» finds them.
-- Duplicates never leaves a game in two halves: discs of one game in different
+- Duplicates no longer splits a game in two: discs of one game in different
   places (also when they are called `CD1`, `(Disk 1 of 2)`, `[Disc 1]`,
   `(Disc One)`, `D1`, `(1)` or `disc2.iso`, or start with their serial), tracks without their CUE, a game whose update or DLC would stay
   without it, or an update in another game's folder, are only reported. The
   discs of a game leave together or not at all, also when one of them turns out
   damaged, changed or played at the last moment, or when a stopped job goes on:
-  the ones that had left come back.
+  the ones that had left come back. This also holds for names that are not known
+  as discs, when they differ in one short part (`FF7 pt1` and `FF7 pt2`), so a
+  sequel in the same folder may stay with a game that is refused. If the disk is pulled or Coverly is closed by force between two
+  discs, the copy that was leaving is in two places until you resume or undo
+  the job; the one that stays is whole.
 - The files a game needs beside it (the other parts of a split `.wbfs`, `.mdf`,
   `.sbi`, `.sub`, `.lsd`, `.toc`, PS3 keys, MSU-1 music) count: a copy that has them does not leave when
   the one that stays lacks them.
@@ -65,7 +69,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   «this system is not there». An empty list, a server error or a page that is
   not the list, also in the middle of a fill, now counts as the server being
   down: it is never kept, the last good list is used instead, and lists
-  emptied by an earlier version are asked for again. The fill, the gallery, the
+  emptied by an earlier version are asked for again. A game for which an
+  earlier version found nothing during the outage may take up to two days to
+  be looked for again; `coverly fill --refresh` does it at once. The fill, the gallery, the
   title search and `coverly fill` say that the source is not responding, and
   repeating the fill later finds the art.
 - A libretro catalogue already downloaded is kept when its server answers once
