@@ -831,6 +831,12 @@ impl Writer {
         clean_job_temps(&self.job, dirs);
     }
 
+    /// The folders earlier runs of this job made: where a crash may have
+    /// left a temp file of a tree it was copying.
+    pub(crate) fn made_before(&self) -> &HashSet<PathBuf> {
+        &self.prior_dirs
+    }
+
     fn transfer(
         &mut self,
         from: &Path,

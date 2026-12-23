@@ -277,6 +277,7 @@ pub fn resume_dedupe(job: &str, env: &DedupeApplyEnv) -> Result<DedupeReport, Ap
     let steps = job_archive_steps(env.data_dir, job)?;
     let dirs: Vec<PathBuf> = quarantine_dirs(&plan, &works)
         .into_iter()
+        .chain(writer.made_before().iter().cloned())
         .filter(|d| ensure_within(&layout.root, d).is_ok())
         .collect();
     writer.clean_temps(&dirs);
@@ -1529,7 +1530,9 @@ impl<'a> Run<'a> {
         if !fs::symlink_metadata(from).is_ok_and(|meta| meta.is_dir()) {
             return skipped(DedupeSkip::SourceMissing);
         }
-        let to = self.free_name(&quarantine_path(self.plan, system, from));
+        // Not `free_name`: `move_dir` finds one by itself, and knows the
+        // folder an earlier run began to copy this one to.
+        let to = quarantine_path(self.plan, system, from);
         let outcome = self
             .writer
             .move_dir(from, &to, Collision::Rename, Some(w.item), &mut |_| {});
