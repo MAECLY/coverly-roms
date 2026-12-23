@@ -44,10 +44,13 @@ pub use disks::HeldDisks;
 #[doc(hidden)]
 pub use disks::{set_volume_hook, VolumeHook};
 use noclobber::is_cross_device;
-pub(crate) use noclobber::rename_noclobber_indexed;
+pub(crate) use noclobber::{remove_dir, remove_file, rename_noclobber_indexed};
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
 #[doc(hidden)]
 pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub use noclobber::{set_remove_fault, RemoveFault};
 pub(crate) use transfer::crc_of;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
@@ -257,7 +260,7 @@ pub fn clean_apple_doubles(dir: &Path) -> usize {
                 .and_then(|mut f| io::Read::read_exact(&mut f, &mut head))
                 .is_ok()
             && head == APPLE_DOUBLE_MAGIC;
-        if magic && fs::remove_file(&path).is_ok() {
+        if magic && noclobber::remove_file(&path).is_ok() {
             removed += 1;
         }
     }
@@ -1202,7 +1205,7 @@ impl Writer {
         )?;
         // A failed delete leaves the file as it was: the entry stays in the
         // journal (its undo is a no-op) but it is not a change.
-        fs::remove_file(&target).map_err(|e| map_io(e, &target))?;
+        noclobber::remove_file(&target).map_err(|e| map_io(e, &target))?;
         self.changes += 1;
         Ok(RemoveOutcome::Removed {
             path: target,
@@ -1232,7 +1235,7 @@ impl Writer {
         self.append_entry(dir.clone(), Op::DirRemoved, None, None, None)?;
         // A failed removal leaves the folder as it was: the entry stays
         // (its undo finds the folder there and does nothing).
-        fs::remove_dir(&dir).map_err(|e| match e.kind() {
+        noclobber::remove_dir(&dir).map_err(|e| match e.kind() {
             ErrorKind::DirectoryNotEmpty => WriteError::NotEmpty(dir.clone()),
             _ => map_io(e, &dir),
         })?;
@@ -1482,7 +1485,7 @@ impl Writer {
                 noclobber::rename_noclobber_indexed(&tmp, &target)
             });
         if let Err(e) = result {
-            let _ = fs::remove_file(&tmp);
+            let _ = noclobber::remove_file(&tmp);
             remove_apple_doubles(&[tmp]);
             return Err(if e.kind() == ErrorKind::AlreadyExists {
                 WriteError::Io(e)
@@ -1501,7 +1504,7 @@ impl Writer {
         if let Err(e) = journaled {
             // Not in the journal, so no undo would ever find it: the file
             // was renamed into place this very moment, it is ours to drop.
-            let _ = fs::remove_file(&target);
+            let _ = noclobber::remove_file(&target);
             remove_apple_doubles(&[target]);
             return Err(e);
         }
@@ -1783,7 +1786,7 @@ fn apple_double(path: &Path) -> Option<PathBuf> {
 /// paths this writer created, or whose sidecar did not exist before.
 pub(crate) fn remove_apple_doubles(paths: &[PathBuf]) {
     for sidecar in paths.iter().filter_map(|p| apple_double(p)) {
-        let _ = fs::remove_file(sidecar);
+        let _ = noclobber::remove_file(&sidecar);
     }
 }
 
@@ -1824,7 +1827,7 @@ fn atomic_write(dest: &Path, bytes: &[u8], tmp_name: &str) -> Result<(), WriteEr
         fs::rename(&tmp, dest).map_err(|e| map_io(e, dest))
     })();
     if result.is_err() {
-        let _ = fs::remove_file(&tmp);
+        let _ = noclobber::remove_file(&tmp);
     }
     remove_apple_doubles(&[tmp]);
     if result.is_ok() && !dest_had_sidecar {
@@ -2890,7 +2893,7 @@ fn undo_journal(
             (Op::Removed { .. }, Some(_)) => report.skipped_modified.push(target),
             (_, Some(bytes)) if sha1_hex(&bytes) != sha1 => report.skipped_modified.push(target),
             (Op::Created, Some(_)) => {
-                fs::remove_file(&target).map_err(|e| map_io(e, &target))?;
+                noclobber::remove_file(&target).map_err(|e| map_io(e, &target))?;
                 report.removed.push(target);
             }
             (Op::Replaced { backup }, Some(_)) => {

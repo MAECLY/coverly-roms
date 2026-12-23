@@ -15,8 +15,8 @@ use coverly_core::organize::ItemStatus;
 use coverly_core::progress::PauseKind;
 use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
-    later_jobs, set_copy_fault, set_volume_hook, undo_jobs_until_error, CopyFault, CopyStage,
-    UndoReport,
+    later_jobs, set_copy_fault, set_remove_fault, set_volume_hook, undo_jobs_until_error,
+    CopyFault, CopyStage, UndoReport,
 };
 use move_fx::{across, fx, tree, Fx};
 
@@ -491,4 +491,35 @@ fn another_game_where_an_undo_was_killed_gets_no_tags() {
     open_and_scan(&mut f, 200, &["A", "B"]);
     assert_eq!(tags_at(&f, "A", "PS/N/N.cue"), ["mine"]);
     assert_eq!(tags_at(&f, "B", "PS/N/N.cue"), Vec::<String>::new());
+}
+
+/// The exFAT of macOS deletes a file only under the spelling it was first
+/// opened with: a move and its undo delete it all the same.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_game_with_an_accent_goes_and_comes_back() {
+    use unicode_normalization::UnicodeNormalization;
+    fn only_decomposed(path: &Path) -> Option<io::Error> {
+        let name = path.file_name()?.to_str()?;
+        (name.nfd().collect::<String>() != name).then(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+    let files: &[(&str, &[u8])] = &[
+        ("GBA/Pok\u{e9}mon.gba", &[1; 90]),
+        ("GBA/Pok\u{e9}mon.sav", &[2; 40]),
+    ];
+    let (mut f, id) = tagged(&["A", "B", "C"], files, "GBA/Pok\u{e9}mon.gba");
+    let before = tree(&f.root("A"));
+    set_remove_fault(Some(only_decomposed));
+    let job = moved(&mut f, &id, "B", 20);
+    let (left, there) = (names(&f, "A"), names(&f, "B").len());
+    let trash = FakeTrash::new(f.base.join("trash"));
+    let undo = with_fault(across, || {
+        undo_jobs_until_error(&f.data(), std::slice::from_ref(&job), &trash)
+    });
+    set_remove_fault(None);
+    assert_eq!((left, there), (Vec::<String>::new(), 2));
+    let (_, stop) = undo.unwrap();
+    assert!(stop.is_none(), "{stop:?}");
+    assert_eq!(tree(&f.root("A")), before);
+    assert_eq!(names(&f, "B"), Vec::<String>::new());
 }

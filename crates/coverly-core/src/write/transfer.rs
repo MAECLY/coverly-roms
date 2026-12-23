@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use super::in_use::{is_open, open_among};
 use super::noclobber::{
-    is_cross_device, rename_dir_noclobber, rename_noclobber_indexed, with_sharing_retries,
+    self, is_cross_device, rename_dir_noclobber, rename_noclobber_indexed, with_sharing_retries,
 };
 use super::undo_organize::{file_matches_fp, same_mtime};
 use super::{
@@ -279,7 +279,9 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Resul
         Err(e) if e.kind() == ErrorKind::NotFound => return Err(e),
         Err(_) if is_open(path) => return Ok(Removed::InUse),
         Err(_) if !seen.still(path) => return Ok(Removed::Written),
-        Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| Removed::Yes),
+        Err(_) => {
+            return with_sharing_retries(|| noclobber::remove_file(path)).map(|()| Removed::Yes)
+        }
     }
     if let Some(e) = fault(CopyStage::Aside, &aside) {
         return Err(e);
@@ -300,7 +302,7 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Resul
     if let Some(why) = stays {
         return rename_noclobber(&aside, path).map(|()| why);
     }
-    if let Err(e) = with_sharing_retries(|| fs::remove_file(&aside)) {
+    if let Err(e) = with_sharing_retries(|| noclobber::remove_file(&aside)) {
         let _ = rename_noclobber(&aside, path);
         return Err(e);
     }
@@ -633,7 +635,7 @@ impl Writer {
         let to = self.ensure_within_any(to)?;
         let from = ensure_within(&self.source_root, from)?;
         fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
-        with_sharing_retries(|| fs::remove_file(&to)).map_err(|e| map_io(e, &to))?;
+        with_sharing_retries(|| noclobber::remove_file(&to)).map_err(|e| map_io(e, &to))?;
         remove_apple_doubles(std::slice::from_ref(&to));
         self.append_not_moved(&to, item);
         Ok(())
@@ -685,7 +687,7 @@ impl Writer {
                 if done != Removed::Yes {
                     // A save written there too is not the copy: both stay.
                     if crc_of(&from).is_ok_and(|crc| crc == seen.crc32) {
-                        let _ = fs::remove_file(&from);
+                        let _ = noclobber::remove_file(&from);
                     }
                     return Err(keeps_changing(&to));
                 }
@@ -831,7 +833,7 @@ impl Writer {
                         // Not journaled as done, so no undo would remove
                         // it: renamed into place this very moment, it is
                         // ours to drop.
-                        let _ = fs::remove_file(&target);
+                        let _ = noclobber::remove_file(&target);
                         remove_apple_doubles(&[target]);
                         return Err(e);
                     }
@@ -1085,7 +1087,7 @@ impl Writer {
     /// mounted may stay and be of another one.
     fn kept_on_its_disk(&self, at: &Path) -> Result<(), WriteError> {
         self.still_there().inspect_err(|_| {
-            let _ = fs::remove_file(at);
+            let _ = noclobber::remove_file(at);
         })
     }
 
@@ -1411,7 +1413,7 @@ impl Writer {
         for rel in dirs.iter().rev().chain([&PathBuf::new()]) {
             let dir = from.join(rel);
             remove_junk_in(&dir);
-            if fs::remove_dir(&dir).is_err() {
+            if noclobber::remove_dir(&dir).is_err() {
                 kept = true;
             }
         }
@@ -1558,7 +1560,8 @@ impl Writer {
     ) -> Result<(), WriteError> {
         self.still_there()?;
         if still_the_copy(target, fp) {
-            with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
+            with_sharing_retries(|| noclobber::remove_file(target))
+                .map_err(|e| map_io(e, target))?;
             remove_apple_doubles(&[target.to_path_buf()]);
             self.append_not_moved(target, item);
         }
@@ -1688,7 +1691,7 @@ fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
     } in copied
     {
         if fs::symlink_metadata(source).is_ok() && still_the_copy(target, fp) {
-            let _ = with_sharing_retries(|| fs::remove_file(target));
+            let _ = with_sharing_retries(|| noclobber::remove_file(target));
             remove_apple_doubles(std::slice::from_ref(target));
         }
     }
@@ -1698,7 +1701,7 @@ fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
     for rel in dirs.into_iter().rev().chain([&whole]) {
         let dir = top.join(rel);
         remove_junk_in(&dir);
-        if fs::remove_dir(&dir).is_ok() {
+        if noclobber::remove_dir(&dir).is_ok() {
             remove_apple_doubles(&[dir]);
         }
     }
@@ -1722,7 +1725,7 @@ fn remove_junk_in(dir: &Path) {
         junk.push(path);
     }
     for path in junk {
-        let _ = fs::remove_file(path);
+        let _ = noclobber::remove_file(&path);
     }
 }
 
@@ -1790,7 +1793,7 @@ pub(super) fn clean_job_temps(job: &str, dirs: &[PathBuf]) {
             let ours = is_job_temp(job, name);
             let path = entry.path();
             if ours && fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
-                let _ = fs::remove_file(&path);
+                let _ = noclobber::remove_file(&path);
                 remove_apple_doubles(&[path]);
             }
         }
@@ -1835,7 +1838,7 @@ fn stream_copy_with(
         if crc_of(to)? != seen.crc32 {
             break;
         }
-        with_sharing_retries(|| fs::remove_file(to)).map_err(|e| map_io(e, to))?;
+        with_sharing_retries(|| noclobber::remove_file(to)).map_err(|e| map_io(e, to))?;
         remove_apple_doubles(&[to.to_path_buf()]);
     }
     Err(keeps_changing(from))
@@ -1940,7 +1943,7 @@ fn copy_through(
     let done = match named {
         Ok(done) => done,
         Err(e) => {
-            let _ = fs::remove_file(&tmp);
+            let _ = noclobber::remove_file(&tmp);
             remove_apple_doubles(&[tmp]);
             return Err(e);
         }

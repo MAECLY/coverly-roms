@@ -602,7 +602,7 @@ fn prepare_roots(plan: &OrganizePlan, resumed: bool) -> Result<Vec<PathBuf>, Ite
 /// when the job did not start after all (only empty ones go).
 fn remove_created(created: &[PathBuf]) {
     for dir in created.iter().rev() {
-        let _ = fs::remove_dir(dir);
+        let _ = crate::write::remove_dir(dir);
     }
 }
 
@@ -3130,7 +3130,7 @@ impl<'a> Run<'a> {
                 }
             };
             if ours {
-                if fs::remove_file(&target).is_err() {
+                if crate::write::remove_file(&target).is_err() {
                     // Still in place: its lines stay open, so undo still
                     // knows it as the job's file.
                     continue;

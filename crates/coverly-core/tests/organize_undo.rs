@@ -865,3 +865,37 @@ fn a_move_into_an_extra_root_undoes_back_to_the_source() {
     assert_eq!(report.restored.len(), 2);
     assert!(report.skipped_modified.is_empty() && report.skipped_occupied.is_empty());
 }
+
+/// The exFAT of macOS deletes a file only under the spelling it was last
+/// opened with: listed decomposed, and asked for as the journal has it.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_accent_listed_in_another_spelling_is_deleted_all_the_same() {
+    use unicode_normalization::UnicodeNormalization;
+    fn only_decomposed(path: &Path) -> Option<io::Error> {
+        let name = path.file_name()?.to_str()?;
+        (name.nfd().collect::<String>() != name).then(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+    let (_tmp, src, root, data) = setup();
+    let mut w = organise_job(&root, &data, &src);
+    let from = src.join("Pok\u{e9} 0 (Disc 1).iso");
+    fs::write(&from, b"disc").unwrap();
+    let game = root.join("ROMS/PS/Pok\u{e9} 0");
+    let to = game.join("Pok\u{e9} 0 (Disc 1).iso");
+    w.move_file(&from, &to, Collision::Rename, None).unwrap();
+    w.write(
+        &game.join("Pok\u{e9} 0.m3u"),
+        b"x\n",
+        OverwritePolicy::Never,
+    )
+    .unwrap();
+    let job = w.finish().unwrap();
+
+    set_remove_fault(Some(only_decomposed));
+    let report = undo_job(&data, &job);
+    set_remove_fault(None);
+    report.unwrap();
+    assert_eq!(fs::read(&from).unwrap(), b"disc");
+    assert!(!root.join("ROMS").exists());
+    assert!(list_jobs(&data).unwrap()[0].undone);
+}

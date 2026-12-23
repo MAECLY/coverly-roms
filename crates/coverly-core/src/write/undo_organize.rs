@@ -21,7 +21,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::beside::{self, is_save_of, is_unchanged};
 use super::in_use::{is_open, open_among};
-use super::noclobber::{is_cross_device, rename_dir_noclobber, with_sharing_retries};
+use super::noclobber::{self, is_cross_device, rename_dir_noclobber, with_sharing_retries};
 use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, is_junk_name, keeps_changing, mtime_ns,
     put_asides_back, remove_unwritten, same_entry, stream_copy, Removed, Seen, TRIES,
@@ -769,7 +769,7 @@ fn remove_job_temp(ctx: &Ctx<'_>, target: &Path, temp: &str) {
     }
     let path = dir.join(temp);
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
-        let _ = fs::remove_file(&path);
+        let _ = noclobber::remove_file(&path);
         remove_apple_doubles(&[path]);
     }
 }
@@ -923,7 +923,7 @@ fn source_still_there(from: &Path, fp: &Fingerprint) -> bool {
 /// Deletes `target` (a file the job made) and its AppleDouble sidecar.
 fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
     ctx.disks.still_there()?;
-    with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
+    with_sharing_retries(|| noclobber::remove_file(target)).map_err(|e| map_io(e, target))?;
     remove_apple_doubles(&[target.to_path_buf()]);
     Ok(())
 }
@@ -942,7 +942,9 @@ fn delete_unless_written(
         return Err(map_io(e, target));
     }
     match remove_unwritten(target, seen, ctx.job) {
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound && fs::symlink_metadata(target).is_err() => {
+            Ok(true)
+        }
         done => done
             .map(|done| done == Removed::Yes)
             .map_err(|e| map_io(e, target)),
@@ -1184,7 +1186,7 @@ fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Writ
         };
         // The disk of `from` left: the copy is on another one.
         if let Err(e) = ctx.disks.still_there() {
-            let _ = fs::remove_file(from);
+            let _ = noclobber::remove_file(from);
             return Err(e);
         }
         if let Some(log) = &mut ctx.log {
@@ -1304,10 +1306,10 @@ fn remove_litter(dir: &Path) {
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => {
                 remove_litter(&path);
-                let _ = fs::remove_dir(&path);
+                let _ = noclobber::remove_dir(&path);
             }
             Ok(kind) if kind.is_file() => {
-                let _ = fs::remove_file(&path);
+                let _ = noclobber::remove_file(&path);
             }
             _ => {}
         }
@@ -1329,10 +1331,10 @@ fn remove_created_dir(ctx: &Ctx<'_>, dir: &Path, report: &mut UndoReport) {
         return;
     }
     remove_litter(&dir);
-    if fs::remove_dir(&dir).is_ok() {
+    if noclobber::remove_dir(&dir).is_ok() {
         // The folder's own sidecar in its parent is the job's too.
         if let Some(sidecar) = apple_double(&dir) {
-            let _ = fs::remove_file(sidecar);
+            let _ = noclobber::remove_file(&sidecar);
         }
         report.dirs_removed.push(dir);
     }
@@ -1381,9 +1383,9 @@ fn remove_created_root(ctx: &Ctx<'_>, dir: &Path, report: &mut UndoReport) {
         return;
     }
     remove_litter(dir);
-    if fs::remove_dir(dir).is_ok() {
+    if noclobber::remove_dir(dir).is_ok() {
         if let Some(sidecar) = apple_double(dir) {
-            let _ = fs::remove_file(sidecar);
+            let _ = noclobber::remove_file(&sidecar);
         }
         report.dirs_removed.push(dir.to_path_buf());
     }

@@ -321,6 +321,10 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 - A save named `Game.gba.sav` goes with its game.
 - «Free up space» suggests nothing when the newest update found belongs to
   another game.
+- Undoing a job no longer stops with «No such file or directory» when a game
+  with an accent in its name is on an exFAT card on a Mac, which happened after
+  the card was taken out and put back. Nothing was lost, but the rest of the job
+  could not be undone.
 - **A short outage of libretro-thumbnails no longer hides its covers for two
   days.** When its server answered with an empty list, Coverly remembered it as
   «this system is not there». An empty list, a server error or a page that is
