@@ -187,9 +187,20 @@ export function DupGroup({
   const t = useT();
   const uid = useId();
   const reduce = useReducedMotion();
-  const [keeper, setKeeper] = useState(group.keeper);
+  // What you just asked for shows at once; the plan that answers it, or
+  // that a pick in another game changed, is what the apply will do.
+  const [planned, setPlanned] = useState(group);
+  const [asked, setAsked] = useState<number | null>(null);
   const [skip, setSkip] = useState(skipped);
-  const [pick, setPick] = useState<Pick | null>(null);
+  const [lastPick, setPick] = useState<Pick | null>(null);
+  if (planned !== group) {
+    setPlanned(group);
+    setAsked(null);
+    setSkip(skipped);
+  }
+  const keeper = asked ?? group.keeper;
+  // "Deshacer" is for the copy on the shelf.
+  const pick = lastPick?.to === keeper ? lastPick : null;
   const shelfRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const capShift = useRef<number | null>(null);
@@ -281,7 +292,7 @@ export function DupGroup({
       capShift.current =
         row.getBoundingClientRect().top - shelf.getBoundingClientRect().top;
     focusNext.current = true;
-    setKeeper(next);
+    setAsked(next);
     onKeeperChange?.(group.id, next);
   }
 
@@ -317,10 +328,10 @@ export function DupGroup({
   }, [keeper]);
 
   useEffect(() => {
-    if (!pick) return;
+    if (!lastPick) return;
     const timer = setTimeout(() => setPick(null), UNDO_PICK_MS);
     return () => clearTimeout(timer);
-  }, [pick]);
+  }, [lastPick]);
 
   function setSkipped(next: boolean) {
     setSkip(next);
