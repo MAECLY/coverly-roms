@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::archive::{open_archive_with, FoundTool, Limits, ToolsOnDemand};
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::dedupe::apply::{trash_file, TrashStep};
+use crate::dedupe::proof::{looks_whole, proves_paths, Proof};
+use crate::dedupe::Relation;
 use crate::disc::sheets::SheetKind;
 use crate::extras::index::{read_index, IndexRead};
 use crate::extras::ops::{write_organized, OrganizedIndex, PlacedExtra};
@@ -39,9 +41,9 @@ use crate::progress::PauseKind;
 use crate::volumes::{disk_space, existing_ancestor};
 use crate::write::trash::TrashBackend;
 use crate::write::{
-    file_matches_fp, job_archive_steps, job_transfers, remove_apple_doubles, rename_noclobber,
-    same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint, JobKind, JobMeta,
-    MoveOutcome, TransferRecord, WriteError, Writer,
+    file_matches_fp, job_archive_steps, job_transfers, remove_apple_doubles, same_volume,
+    ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint, JobKind, JobMeta, MoveOutcome,
+    TransferRecord, WriteError, Writer,
 };
 
 /// What happened to one item.
@@ -80,6 +82,9 @@ pub enum ItemStatus {
 pub enum SkipReason {
     /// A source's size or modification time differs from the plan.
     ChangedSincePlan,
+    /// A duplicate, an old update or a demo: what was to stay in its place
+    /// is gone, is not whole, or has not everything that would leave.
+    KeeperUnproven,
     SourceMissing,
     /// The same content already sits at the target.
     AlreadyPresent,
@@ -114,9 +119,9 @@ pub struct ItemOutcome {
     /// out of the JSON when none did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub licences_left: Vec<PathBuf>,
-    /// Its other companions that stayed because their name is taken at
-    /// the target (absolute; only with [`OnTaken::Refuse`]). Left out of
-    /// the JSON when none did.
+    /// Its other companions that stayed (absolute): they could not be read
+    /// or written, or their name is taken at the target (only with
+    /// [`OnTaken::Refuse`]). Left out of the JSON when none did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub companions_left: Vec<PathBuf>,
 }
@@ -1523,7 +1528,7 @@ struct Run<'a> {
     /// Per item, the licences that stayed at their source (game folders
     /// spec D17), for its outcome.
     licences_left: HashMap<usize, Vec<PathBuf>>,
-    /// Per item, the companions whose name was taken ([`OnTaken::Refuse`]).
+    /// Per item, the companions that could not follow it.
     companions_left: HashMap<usize, Vec<PathBuf>>,
     /// Extras placed by this job, by their game's `Extras/` folder: each
     /// folder's `extras.json` is written once, at the end of the run, in
@@ -1589,6 +1594,10 @@ impl<'a> Run<'a> {
                 .volume_lost
                 .is_some_and(|f| f.load(Ordering::SeqCst))
             {
+                pause(&mut report, ItemErrorKind::VolumeGone, &pending[n..]);
+                break;
+            }
+            if self.disk_left() {
                 pause(&mut report, ItemErrorKind::VolumeGone, &pending[n..]);
                 break;
             }
@@ -1668,10 +1677,16 @@ impl<'a> Run<'a> {
         });
     }
 
+    /// The source or the target is gone, or its disk is: the folder where
+    /// one is mounted can stay without it.
+    fn disk_left(&self) -> bool {
+        roots_gone(self.plan).is_some() || self.writer.still_there().is_err()
+    }
+
     /// A pause for errors that stop the whole run (full, read-only or
     /// vanished volume), else the item fails and the run goes on.
     fn on_error(&self, e: &WriteError) -> Step {
-        if roots_gone(self.plan).is_some() {
+        if self.disk_left() {
             return Step::Pause(ItemErrorKind::VolumeGone);
         }
         match e {
@@ -1694,7 +1709,7 @@ impl<'a> Run<'a> {
             let meta = match fs::symlink_metadata(&path) {
                 Ok(meta) => meta,
                 Err(e) if e.kind() == ErrorKind::NotFound => {
-                    if roots_gone(self.plan).is_some() {
+                    if self.disk_left() {
                         return Some(Step::Pause(ItemErrorKind::VolumeGone));
                     }
                     return Some(skipped(SkipReason::SourceMissing));
@@ -1945,6 +1960,20 @@ impl<'a> Run<'a> {
                 return step;
             }
         }
+        // Also when an earlier run began it: what stays may be gone since.
+        let still_here = paths
+            .iter()
+            .any(|(from, _)| fs::symlink_metadata(from).is_ok());
+        if still_here {
+            match self.keeper_stays(item, started) {
+                Proof::Held => {}
+                Proof::Stopped => return skipped(SkipReason::Cancelled),
+                Proof::NotHeld if self.disk_left() => {
+                    return Step::Pause(ItemErrorKind::VolumeGone)
+                }
+                Proof::NotHeld => return skipped(SkipReason::KeeperUnproven),
+            }
+        }
         if item.kind == ItemKind::Folder {
             return self.set_aside_folder(item, &paths);
         }
@@ -2005,6 +2034,43 @@ impl<'a> Run<'a> {
             return pause;
         }
         Step::Done(ItemStatus::Quarantined, targets)
+    }
+
+    /// What stays in place of `item`, looked at just before it goes: in the
+    /// library, or in the source when it was not organised (yet). A copy
+    /// has to hold every byte that leaves; an update, or the full game of a
+    /// demo, is another program: it has to be whole.
+    fn keeper_stays(&self, item: &OrganizeItem, started: bool) -> Proof {
+        let OrganizeAction::SetAside {
+            keeper, relation, ..
+        } = &item.action
+        else {
+            return Proof::NotHeld;
+        };
+        let plan = self.plan;
+        let organised = plan
+            .items
+            .iter()
+            .filter(|i| i.target.as_ref() == Some(keeper))
+            .filter_map(|i| Some(plan.source_root.join(i.sources.first()?)));
+        let places = [plan.target_root.join(keeper), plan.source_root.join(keeper)];
+        let Some(keeper) = places
+            .into_iter()
+            .chain(organised)
+            .find(|p| fs::symlink_metadata(p).is_ok())
+        else {
+            return Proof::NotHeld;
+        };
+        let system = item.system_id.as_deref().unwrap_or_default();
+        if *relation == Relation::Version || started {
+            return Proof::when(looks_whole(&keeper));
+        }
+        let files: Vec<PathBuf> = item
+            .sources
+            .iter()
+            .map(|s| plan.source_root.join(s))
+            .collect();
+        proves_paths(&keeper, &files, system, *relation, self.env.cancel)
     }
 
     /// Sets a folder game aside whole in the pile's quarantine (spec D19),
@@ -2270,6 +2336,10 @@ impl<'a> Run<'a> {
                 continue;
             }
             if !fs::symlink_metadata(&from).is_ok_and(|m| m.file_type().is_file()) {
+                // Gone with its disk, not deleted: it follows on a resume.
+                if self.disk_left() {
+                    return Some(Step::Pause(ItemErrorKind::VolumeGone));
+                }
                 continue;
             }
             let mut to = target_of(companion);
@@ -2309,6 +2379,7 @@ impl<'a> Run<'a> {
                     if let Step::Pause(reason) = self.on_error(&e) {
                         return Some(Step::Pause(reason));
                     }
+                    self.companions_left.entry(item.id).or_default().push(from);
                 }
             }
         }
@@ -2339,7 +2410,7 @@ impl<'a> Run<'a> {
                 targets.push(at);
             }
             Ok(None) => self.licences_left.entry(id).or_default().push(from.into()),
-            Err(_) if roots_gone(self.plan).is_some() => {
+            Err(_) if self.disk_left() => {
                 return Some(Step::Pause(ItemErrorKind::VolumeGone));
             }
             Err(_) => self.licences_left.entry(id).or_default().push(from.into()),
@@ -2450,19 +2521,11 @@ impl<'a> Run<'a> {
         for (from, to) in sources.iter().zip(dests) {
             match self.transfer(from, to, Collision::Skip, id) {
                 Ok(MoveOutcome::SkippedExists { .. }) => {
-                    let stayed = roll_back(&done);
+                    let stayed = self.roll_back(id, &done);
                     if stayed.is_empty() {
                         return skipped(taken);
                     }
-                    // A move across volumes cannot be renamed back: say
-                    // where those members are (undo puts them back).
-                    let status = ItemStatus::Failed {
-                        kind: ItemErrorKind::Io,
-                        detail: "a file of the set is taken at the target and the files \
-                                 already moved could not go back"
-                            .into(),
-                    };
-                    return Step::Done(status, stayed);
+                    return split_set("a file of the set is taken at the target", stayed);
                 }
                 Ok(outcome) => {
                     if matches!(outcome, MoveOutcome::CopiedNotRemoved { .. }) {
@@ -2471,8 +2534,20 @@ impl<'a> Run<'a> {
                     done.push((from.clone(), outcome));
                 }
                 Err(e) => {
-                    let _ = roll_back(&done);
-                    return self.on_error(&e);
+                    let step = self.on_error(&e);
+                    // A resume carries on from where a pause stopped, and a
+                    // full disk or one that left is no place to go back from.
+                    let Step::Done(ItemStatus::Failed { kind, detail }, _) = step else {
+                        return step;
+                    };
+                    let stayed = self.roll_back(id, &done);
+                    if self.disk_left() {
+                        return Step::Pause(ItemErrorKind::VolumeGone);
+                    }
+                    if stayed.is_empty() {
+                        return Step::Done(ItemStatus::Failed { kind, detail }, Vec::new());
+                    }
+                    return split_set(&detail, stayed);
                 }
             }
         }
@@ -2486,6 +2561,38 @@ impl<'a> Run<'a> {
             })
             .collect();
         Step::Done(status, targets)
+    }
+
+    /// Puts the members of a set that were already moved back, newest first,
+    /// across volumes too; copies are deleted. Stops at the first that
+    /// cannot go back, and returns the members that stayed at the target:
+    /// they are in the journal, so undo brings them back.
+    fn roll_back(&mut self, id: usize, done: &[(PathBuf, MoveOutcome)]) -> Vec<PathBuf> {
+        let mut left = done.len();
+        for (from, outcome) in done.iter().rev() {
+            let back = match outcome {
+                MoveOutcome::Moved { to, .. } if to != from => {
+                    self.writer.move_back(to, from, Some(id))
+                }
+                MoveOutcome::Copied { to, .. } | MoveOutcome::CopiedNotRemoved { to, .. } => {
+                    self.writer.drop_copy(to, from, Some(id))
+                }
+                _ => Ok(()),
+            };
+            if back.is_err() {
+                break;
+            }
+            left -= 1;
+        }
+        done[..left]
+            .iter()
+            .filter_map(|(_, outcome)| match outcome {
+                MoveOutcome::Moved { to, .. }
+                | MoveOutcome::Copied { to, .. }
+                | MoveOutcome::CopiedNotRemoved { to, .. } => Some(to.clone()),
+                MoveOutcome::SkippedExists { .. } => None,
+            })
+            .collect()
     }
 
     /// Extracts an `Extract` item (archives spec §9.1): the external tool
@@ -2667,8 +2774,8 @@ impl<'a> Run<'a> {
         let Some(rel) = item.sources.first() else {
             return skipped(SkipReason::SourceMissing);
         };
-        if let Some(reason) = roots_gone(self.plan) {
-            return Step::Pause(reason);
+        if self.disk_left() {
+            return Step::Pause(ItemErrorKind::VolumeGone);
         }
         let root = self.plan.target_root.clone();
         let archive = self.plan.source_root.join(rel);
@@ -2977,26 +3084,16 @@ fn failed(kind: ItemErrorKind, detail: String) -> Step {
     Step::Done(ItemStatus::Failed { kind, detail }, Vec::new())
 }
 
-/// Puts the members of a set that were already moved back, newest first;
-/// copies are deleted. Best effort: returns the members that stayed at
-/// the target (in the journal, so undo handles them; a resume finishes
-/// the set when its first file stayed).
-fn roll_back(done: &[(PathBuf, MoveOutcome)]) -> Vec<PathBuf> {
-    let mut stayed = Vec::new();
-    for (from, outcome) in done.iter().rev() {
-        let (to, back) = match outcome {
-            MoveOutcome::Moved { to, .. } if to != from => (to, rename_noclobber(to, from)),
-            MoveOutcome::Copied { to, .. } | MoveOutcome::CopiedNotRemoved { to, .. } => {
-                (to, fs::remove_file(to))
-            }
-            _ => continue,
-        };
-        if back.is_err() {
-            stayed.push(to.clone());
-        }
-    }
-    stayed.reverse();
-    stayed
+/// A set that ended in two places: where its moved files are, and why.
+fn split_set(why: &str, stayed: Vec<PathBuf>) -> Step {
+    let detail = format!("{why}, and the files already moved could not go back");
+    Step::Done(
+        ItemStatus::Failed {
+            kind: ItemErrorKind::Io,
+            detail,
+        },
+        stayed,
+    )
 }
 
 #[cfg(test)]

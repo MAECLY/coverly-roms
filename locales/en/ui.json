@@ -893,7 +893,10 @@
       "titleId": "Same title id; the contents were not compared",
       "folderGame": "Game folder: reported only, never set aside",
       "hasChildren": "Has updates or DLC in its folder: not removed",
-      "sameFile": "One file seen in two places: there is no other copy"
+      "sameFile": "One file seen in two places: there is no other copy",
+      "notComparable": "Coverly can't check that the one that stays has everything: nothing moves",
+      "otherGame": "The one that stays is in another game's folder: each game keeps its own",
+      "splitsSet": "The other discs of the game stay: they are not split up"
     },
     "notRom": "Not a ROM",
     "skip": {
@@ -901,6 +904,7 @@
       "keeperChanged": "The file that stays has changed; nothing in this game was moved.",
       "sameFile": "It is the same file as the one that stays, seen in another place; it was not moved.",
       "mayBeSameFile": "Coverly can't tell if it is another copy or the file that stays, seen in another place; it was not moved.",
+      "notInKeeper": "Not everything in this copy is in the one that stays, or it could not be read; it was not moved.",
       "changed": "Changed since the proposal; still in place.",
       "sourceMissing": "It was no longer there; not moved.",
       "excluded": "You left it out; still in place.",
@@ -1946,6 +1950,7 @@
     },
     "copiedNotRemoved": "Copied; the original couldn't be removed",
     "copiedNotRemovedCount": "Copied without removing the original: {count}",
+    "companionLeft": "It stayed where it was: it could not go with its game",
     "licenceLeft": "The licence stayed where it was: it could not be moved with its game",
     "licenceStays": "Its licence stays where it was; Coverly does not open it",
     "companion": {
@@ -1961,6 +1966,7 @@
       "failed": "Error: {reason}",
       "skipped": {
         "changed-since-plan": "Skipped: changed since the proposal",
+        "keeper-unproven": "Skipped: Coverly could not check that the copy that stays is whole",
         "source-missing": "Skipped: no longer there",
         "already-present": "Skipped: already in the target",
         "collision-set": "Skipped: another game already uses those names",

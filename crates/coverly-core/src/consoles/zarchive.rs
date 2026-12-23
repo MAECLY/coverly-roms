@@ -127,6 +127,18 @@ pub fn footer(b: &mut Budgeted) -> Option<Option<Footer>> {
     Some(parsed)
 }
 
+/// Whether the archive at `path` is all there: its footer is written last,
+/// says how long the file is and where each part of it lies.
+pub fn is_whole(path: &std::path::Path) -> std::io::Result<bool> {
+    let file = super::open_rom(path)?;
+    let len = file.metadata()?.len();
+    let mut file = crate::identify::sniff::FileAt(file);
+    Ok(matches!(
+        footer(&mut Budgeted::new(&mut file, len)),
+        Some(Some(_))
+    ))
+}
+
 /// One file-tree entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {

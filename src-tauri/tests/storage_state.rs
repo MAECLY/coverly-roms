@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use common::write;
+use coverly_core::consoles::testing::nsp;
 use coverly_core::identify::sniff::fixtures;
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::library::moves::MoveRefusal;
@@ -561,7 +562,7 @@ fn updates(f: &Fx) {
         write(
             &f.root("A"),
             &format!("{g}/Updates/Aurora [v{v}].nsp"),
-            &vec![2; n],
+            &nsp(&[("a.nca", &vec![2; n])]).bytes(),
         );
     }
 }
@@ -573,7 +574,8 @@ fn reclaim_sends_old_updates_to_the_trash_and_undo_brings_them_back() {
     let st = f.library(&["A"]);
     let items = st.reclaim_suggestions().unwrap();
     assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0].bytes, 300);
+    let old = nsp(&[("a.nca", &[2; 300])]).bytes();
+    assert_eq!(items[0].bytes, old.len() as u64);
     let old = f.root("A").join(&items[0].files[0]);
     let rec = Arc::new(Recorder::default());
     st.apply_reclaim(&[items[0].id.clone()], true, rec.clone())
@@ -920,23 +922,18 @@ fn undo_on_a_volume_without_identity_needs_its_games() {
     fs::rename(f.base.join("C"), f.base.join("C-other")).unwrap();
 
     // The same games under another folder number, as after a remount.
-    swap_in_copy(&f);
+    swap_in_again(&f);
     f.resolver.mount(&f.base.join("C"), &id);
     st.organize_undo(&job, false).unwrap();
     assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
 }
 
+/// The games of the drive that went away, under a new folder.
 #[cfg(unix)]
-fn swap_in_copy(f: &Fx) {
+fn swap_in_again(f: &Fx) {
     let (from, to) = (f.base.join("C-away/R/GBA"), f.root("C").join("GBA"));
-    fs::create_dir_all(&to).unwrap();
-    for e in fs::read_dir(from).unwrap().flatten() {
-        let meta = e.metadata().unwrap();
-        let copy = to.join(e.file_name());
-        fs::copy(e.path(), &copy).unwrap();
-        let file = fs::File::options().write(true).open(copy).unwrap();
-        file.set_modified(meta.modified().unwrap()).unwrap();
-    }
+    fs::create_dir_all(to.parent().unwrap()).unwrap();
+    fs::rename(from, to).unwrap();
 }
 
 /// «Deshacer» again after one that stopped halfway: the view keeps the id

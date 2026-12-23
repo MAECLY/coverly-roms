@@ -34,6 +34,7 @@ pub mod sony;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 pub mod wad;
+pub mod whole;
 pub mod wiiu;
 pub mod xbox;
 pub mod xpr;

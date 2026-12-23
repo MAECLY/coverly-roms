@@ -21,6 +21,7 @@ use coverly_core::organize::{
 use coverly_core::archive::external::FoundTool;
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::profiles::Profile;
+use coverly_core::write::{DiskId, JobDisks};
 
 use crate::error::IpcError;
 use crate::jobs::OwnedManualWrite;
@@ -57,6 +58,9 @@ pub struct StoredPlan {
     /// What the pile held: re-plans with other decisions, names or mode
     /// reuse it without reading a file.
     pub survey: Arc<Survey>,
+    /// The disks of the target and the source when the source was read:
+    /// the plan is for no other one.
+    pub disks: Option<JobDisks>,
     pub plan: OrganizePlan,
     /// A drop import's files left out (other folders).
     pub drop_rest: Option<view::DropRestView>,
@@ -151,7 +155,7 @@ impl OrganizeManager {
         opts: &OrganizeOptions,
         layout: &Profile,
         online: bool,
-    ) -> Option<Arc<Survey>> {
+    ) -> Option<(Arc<Survey>, Option<DiskId>)> {
         let key = survey_key(opts);
         self.lock()
             .plans
@@ -163,7 +167,14 @@ impl OrganizeManager {
                     && p.layout == *layout
                     && p.online == online
             })
-            .map(|(_, p)| Arc::clone(&p.survey))
+            .map(|(_, p)| {
+                let disks = p.disks.as_ref();
+                let disk = match p.plan.target_root == p.source {
+                    true => disks.and_then(|d| d.root.clone()),
+                    false => disks.and_then(|d| d.source.clone()),
+                };
+                (Arc::clone(&p.survey), disk)
+            })
     }
 
     /// The kept plan made from drop `token` (a re-plan with decisions

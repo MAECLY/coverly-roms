@@ -4,6 +4,7 @@
 //! xattrs and makes `._*` files on FAT), keep the source's modification
 //! time and are verified by re-reading them before a source is deleted.
 
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -112,6 +113,62 @@ pub(crate) fn mtime_ns(t: SystemTime) -> i64 {
     }
 }
 
+/// A source as it was when it was read for its copy. A game can be played
+/// while it moves: a file written since is not the one that was copied,
+/// and is never deleted on the strength of that copy.
+#[derive(Clone, Copy, Debug)]
+struct Seen {
+    len: u64,
+    mtime_ns: i64,
+    crc32: u32,
+}
+
+impl Seen {
+    /// What a file up to this size is read again to be told: some disks
+    /// keep times by whole seconds, and a save is written over at its size.
+    const READ_AGAIN: u64 = 4 << 20;
+
+    /// `(length, time)` of the file at `path`, before it is read.
+    fn before(path: &Path) -> Option<(u64, i64)> {
+        let meta = fs::symlink_metadata(path).ok()?;
+        meta.file_type()
+            .is_file()
+            .then(|| (meta.len(), meta.modified().map_or(0, mtime_ns)))
+    }
+
+    /// The file at `path` is still the one that was read. One that is gone
+    /// was not written over.
+    fn still(&self, path: &Path) -> bool {
+        match Seen::before(path) {
+            None => fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound),
+            Some(now) => {
+                now == (self.len, self.mtime_ns)
+                    && (self.len > Self::READ_AGAIN
+                        || crc_of(path).is_ok_and(|crc| crc == self.crc32))
+            }
+        }
+    }
+}
+
+/// A file that a folder copy made.
+struct CopiedFile {
+    source: PathBuf,
+    target: PathBuf,
+    fp: Fingerprint,
+    seen: Seen,
+}
+
+/// How often a file (or a folder) that changes while it is copied is copied
+/// again before its game stays where it is.
+const TRIES: usize = 3;
+
+fn keeps_changing(path: &Path) -> WriteError {
+    WriteError::Io(io::Error::new(
+        ErrorKind::ResourceBusy,
+        format!("{} changed while it was being copied", path.display()),
+    ))
+}
+
 fn fingerprint(meta: &fs::Metadata, crc32: Option<u32>) -> Fingerprint {
     Fingerprint {
         size: meta.len(),
@@ -187,6 +244,9 @@ impl Writer {
             probe = p.parent();
         }
         missing.reverse();
+        if !missing.is_empty() {
+            self.still_there()?;
+        }
         for folder in &missing {
             self.append_entry(folder.clone(), Op::DirCreated, None, None, None)?;
             match fs::create_dir(folder) {
@@ -323,11 +383,44 @@ impl Writer {
 
     /// Puts back a file this run just moved from `from` to `to` (a set
     /// rolled back by its caller): a no-clobber rename, or across volumes a
-    /// streamed, verified copy home and then `to` deleted. The journal keeps
-    /// the move; undo later finds the file already at `from` and leaves it.
-    /// An `AlreadyExists` I/O error means `from` was taken meanwhile and
-    /// nothing changed.
-    pub fn move_back(&mut self, to: &Path, from: &Path) -> Result<(), WriteError> {
+    /// streamed, verified copy home and then `to` deleted. The journal says
+    /// that the move of plan item `item` is not one after all; without an
+    /// item it keeps the move, and undo later finds the file already at
+    /// `from` and leaves it. An `AlreadyExists` I/O error means `from` was
+    /// taken meanwhile and nothing changed.
+    pub fn move_back(
+        &mut self,
+        to: &Path,
+        from: &Path,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.back_home(to, from)?;
+        if item.is_some() {
+            self.append_not_moved(to, item);
+        }
+        Ok(())
+    }
+
+    /// Deletes a copy this run just made of `from` at `to` (a set rolled
+    /// back by its caller), only while the source is there.
+    pub(crate) fn drop_copy(
+        &mut self,
+        to: &Path,
+        from: &Path,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.still_there()?;
+        let to = self.ensure_within_any(to)?;
+        let from = ensure_within(&self.source_root, from)?;
+        fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
+        with_sharing_retries(|| fs::remove_file(&to)).map_err(|e| map_io(e, &to))?;
+        remove_apple_doubles(std::slice::from_ref(&to));
+        self.append_not_moved(&to, item);
+        Ok(())
+    }
+
+    fn back_home(&mut self, to: &Path, from: &Path) -> Result<(), WriteError> {
+        self.still_there()?;
         let to = self.ensure_within_any(to)?;
         let from = ensure_within(&self.source_root, from)?;
         let renamed = with_sharing_retries(|| match fault(CopyStage::Rename, &to) {
@@ -337,7 +430,12 @@ impl Writer {
         match renamed {
             Ok(()) => Ok(()),
             Err(e) if is_cross_device(&e) => {
-                self.stream_copy(&to, &from, true)?;
+                let (_, seen) = self.stream_copy(&to, &from, true)?;
+                self.kept_on_its_disk(&from)?;
+                if !seen.still(&to) {
+                    let _ = fs::remove_file(&from);
+                    return Err(keeps_changing(&to));
+                }
                 with_sharing_retries(|| fs::remove_file(&to)).map_err(|e| map_io(e, &to))?;
                 remove_apple_doubles(&[to]);
                 Ok(())
@@ -475,7 +573,7 @@ impl Writer {
             }
             let file = opts.open(&tmp).map_err(|e| map_io(e, &target))?;
             match copy_through(source, from, tmp, file, &target, true, &mut |_| {}) {
-                Ok(fp) => {
+                Ok((fp, _)) => {
                     if let Err(e) =
                         self.append_entry(target.clone(), op(&temp), None, Some(fp), None)
                     {
@@ -674,8 +772,8 @@ impl Writer {
         for _ in 0..MAX_NAMES {
             let target = p.parent.join(&p.name);
             self.append_entry(target.clone(), op(), None, None, item)?;
-            let fp = match self.stream_copy(&p.from, &target, !p.indexed) {
-                Ok(fp) => fp,
+            let (fp, seen) = match self.stream_copy(&p.from, &target, !p.indexed) {
+                Ok(done) => done,
                 Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => {
                     if collision == Collision::Skip {
                         return Ok(MoveOutcome::SkippedExists { existing: target });
@@ -685,6 +783,7 @@ impl Writer {
                 }
                 Err(e) => return Err(e),
             };
+            self.kept_on_its_disk(&target)?;
             self.changes += 1;
             self.append_entry(target.clone(), op(), None, Some(fp), item)?;
             let renamed = p.name != p.asked;
@@ -694,23 +793,26 @@ impl Writer {
                     renamed,
                 });
             }
-            return self.remove_copied(&p.from, target, fp, renamed, item);
+            return self.remove_copied(&p.from, target, fp, &seen, renamed, item);
         }
         Err(too_many_collisions(&p.parent, &p.asked))
     }
 
     /// The end of a move by copy: the source goes, or the journal says
-    /// both stayed.
+    /// both stayed. One written since it was copied stays.
     fn remove_copied(
         &mut self,
         from: &Path,
         to: PathBuf,
         fp: Fingerprint,
+        seen: &Seen,
         renamed: bool,
         item: Option<usize>,
     ) -> Result<MoveOutcome, WriteError> {
+        self.still_there()?;
         let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, from) {
             Some(e) => Err(e),
+            None if !seen.still(from) => Err(io::Error::from(ErrorKind::InvalidData)),
             None => fs::remove_file(from),
         });
         if deleted.is_ok() {
@@ -721,6 +823,15 @@ impl Writer {
         };
         self.append_entry(to.clone(), op, None, Some(fp), item)?;
         Ok(MoveOutcome::CopiedNotRemoved { to, renamed })
+    }
+
+    /// The copy just made at `at` is on the disk it was meant for: when a
+    /// disk left meanwhile it goes, since the folder where a disk is
+    /// mounted may stay and be of another one.
+    fn kept_on_its_disk(&self, at: &Path) -> Result<(), WriteError> {
+        self.still_there().inspect_err(|_| {
+            let _ = fs::remove_file(at);
+        })
     }
 
     /// Whether an earlier run of this job copied (or began to copy) `from`
@@ -747,14 +858,14 @@ impl Writer {
             from: from.to_path_buf(),
             via: Via::Copy,
         };
-        let fp = match self.earlier_copy(from, to, op, item) {
-            Ok(Some(fp)) => fp,
+        let (fp, seen) = match self.earlier_copy(from, to, op, item) {
+            Ok(Some(copy)) => copy,
             Ok(None) => return Ok(None),
             Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(None),
             Err(e) => return Err(e),
         };
         self.changes += 1;
-        self.remove_copied(from, to.to_path_buf(), fp, false, item)
+        self.remove_copied(from, to.to_path_buf(), fp, &seen, false, item)
             .map(Some)
     }
 
@@ -763,9 +874,16 @@ impl Writer {
         from: &Path,
         to: &Path,
         list_target: bool,
-    ) -> Result<Fingerprint, WriteError> {
+    ) -> Result<(Fingerprint, Seen), WriteError> {
         let prefix = format!(".coverly-{}-", self.job);
-        stream_copy(from, to, &prefix, &mut self.counter, list_target)
+        stream_copy_with(
+            from,
+            to,
+            &prefix,
+            &mut self.counter,
+            list_target,
+            &mut |_| {},
+        )
     }
 
     fn transfer_dir(
@@ -855,6 +973,7 @@ impl Writer {
             }
             // The top folder is created exclusively: an existing one is
             // never merged into.
+            self.still_there()?;
             self.append_entry(candidate.clone(), Op::DirCreated, None, None, item)?;
             match fs::create_dir(&candidate) {
                 Ok(()) => {
@@ -941,7 +1060,7 @@ impl Writer {
         renamed: bool,
         progress: &mut dyn FnMut(u64),
     ) -> Result<DirOutcome, WriteError> {
-        let tree = match list_tree(from) {
+        let mut tree = match list_tree(from) {
             Ok(tree) => tree,
             Err(e) => {
                 // Refused before a byte was copied: the folder this item
@@ -950,21 +1069,55 @@ impl Writer {
                     dirs: Vec::new(),
                     files: Vec::new(),
                 };
-                roll_back_tree(top, &empty, &[]);
+                roll_back_tree(top, &empty.dirs, &[]);
                 return Err(e);
             }
         };
-        let mut copied: Vec<(PathBuf, Fingerprint)> = Vec::new();
-        let result = self.copy_files(from, top, &tree, mode, item, progress, &mut copied);
+        let mut copied: Vec<CopiedFile> = Vec::new();
+        let mut dirs = tree.dirs.clone();
+        let result = (|| {
+            for _ in 0..TRIES {
+                self.copy_files(from, top, &tree, mode, item, progress, &mut copied)?;
+                if mode == Mode::Copy {
+                    return Ok(());
+                }
+                // A save written or made since is copied again.
+                let now = list_tree(from)?;
+                dirs.extend(now.dirs.iter().filter(|d| !tree.dirs.contains(d)).cloned());
+                let (kept, stale): (Vec<_>, Vec<_>) =
+                    copied.drain(..).partition(|c| c.seen.still(&c.source));
+                copied = kept;
+                for file in &stale {
+                    self.drop_stale(&file.target, &file.fp, item)?;
+                }
+                let known: HashSet<&Path> = copied.iter().map(|c| c.source.as_path()).collect();
+                let new = now
+                    .files
+                    .iter()
+                    .any(|(rel, _)| !known.contains(from.join(rel).as_path()));
+                if stale.is_empty() && !new {
+                    return Ok(());
+                }
+                tree = now;
+            }
+            Err(keeps_changing(from))
+        })();
         if let Err(e) = result {
             let e = match e {
                 WriteError::Io(io) => map_io(io, top),
                 other => other,
             };
+            // A disk that left still has what was copied to it.
+            self.still_there()?;
             if !matches!(e, WriteError::DiskFull | WriteError::Denied(_)) {
-                roll_back_tree(top, &tree, &copied);
-                for (target, _) in &copied {
-                    self.append_not_moved(target, item);
+                roll_back_tree(top, &dirs, &copied);
+                self.still_there()?;
+                for file in &copied {
+                    let gone = fs::symlink_metadata(&file.target)
+                        .is_err_and(|e| e.kind() == ErrorKind::NotFound);
+                    if gone {
+                        self.append_not_moved(&file.target, item);
+                    }
                 }
             }
             return Err(e);
@@ -974,22 +1127,30 @@ impl Writer {
             return Ok(DirOutcome::Copied { to, renamed });
         }
         let mut kept = false;
-        for (rel, _) in &tree.files {
-            let source = from.join(rel);
-            let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, &source) {
+        for file in &copied {
+            self.still_there()?;
+            let source = &file.source;
+            let deleted = with_sharing_retries(|| match fault(CopyStage::Delete, source) {
                 Some(e) => Err(e),
-                None => fs::remove_file(&source),
+                None if !file.seen.still(source) => Err(io::Error::from(ErrorKind::InvalidData)),
+                None => fs::remove_file(source),
             });
-            if deleted.is_err() {
+            let gone = |e: &io::Error| {
+                e.kind() == ErrorKind::NotFound
+                    && fs::symlink_metadata(source).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+            };
+            if deleted.is_err_and(|e| !gone(&e)) {
                 kept = true;
                 // Both exist now: undo removes the copy, never the source.
-                let target = top.join(rel);
-                let fp = copied.iter().find(|c| c.0 == target).map(|c| c.1);
-                self.append_entry(target, Op::Copied { from: source }, None, fp, item)?;
+                let op = Op::Copied {
+                    from: source.clone(),
+                };
+                self.append_entry(file.target.clone(), op, None, Some(file.fp), item)?;
             }
         }
         // Deepest first; known junk goes, anything else keeps its folder.
-        for rel in tree.dirs.iter().rev().chain([&PathBuf::new()]) {
+        dirs.sort();
+        for rel in dirs.iter().rev().chain([&PathBuf::new()]) {
             let dir = from.join(rel);
             remove_junk_in(&dir);
             if fs::remove_dir(&dir).is_err() {
@@ -1017,16 +1178,21 @@ impl Writer {
         mode: Mode,
         item: Option<usize>,
         progress: &mut dyn FnMut(u64),
-        copied: &mut Vec<(PathBuf, Fingerprint)>,
+        copied: &mut Vec<CopiedFile>,
     ) -> Result<(), WriteError> {
         progress(0);
         for rel in &tree.dirs {
             self.ensure_dir(&top.join(rel))?;
         }
         let mut done = 0u64;
+        let known: HashSet<PathBuf> = copied.iter().map(|c| c.source.clone()).collect();
         for (rel, len) in &tree.files {
             let source = from.join(rel);
             let target = top.join(rel);
+            if known.contains(&source) {
+                done = done.saturating_add(*len);
+                continue;
+            }
             let op = || match mode {
                 Mode::Move => Op::Moved {
                     from: source.clone(),
@@ -1036,12 +1202,12 @@ impl Writer {
                     from: source.clone(),
                 },
             };
-            let fp = match self.earlier_copy(&source, &target, op(), item)? {
-                Some(fp) => fp,
+            let (fp, seen) = match self.earlier_copy(&source, &target, op(), item)? {
+                Some(copy) => copy,
                 None => {
                     self.append_entry(target.clone(), op(), None, None, item)?;
                     let prefix = format!(".coverly-{}-", self.job);
-                    let fp = stream_copy_with(
+                    let (fp, seen) = stream_copy_with(
                         &source,
                         &target,
                         &prefix,
@@ -1049,12 +1215,18 @@ impl Writer {
                         false,
                         &mut |n| progress(done + n),
                     )?;
+                    self.kept_on_its_disk(&target)?;
                     self.changes += 1;
                     self.append_entry(target.clone(), op(), None, Some(fp), item)?;
-                    fp
+                    (fp, seen)
                 }
             };
-            copied.push((target, fp));
+            copied.push(CopiedFile {
+                source,
+                target,
+                fp,
+                seen,
+            });
             done = done.saturating_add(*len);
             progress(done);
         }
@@ -1071,18 +1243,31 @@ impl Writer {
         target: &Path,
         op: Op,
         item: Option<usize>,
-    ) -> Result<Option<Fingerprint>, WriteError> {
+    ) -> Result<Option<(Fingerprint, Seen)>, WriteError> {
         let Some((from, fp)) = self.prior_copies.get(target).cloned() else {
             return Ok(None);
         };
         if from != source {
             return Ok(None);
         }
+        let Some((len, mtime)) = Seen::before(source) else {
+            return Ok(None);
+        };
+        let seen = |crc32| Seen {
+            len,
+            mtime_ns: mtime,
+            crc32,
+        };
         // Equal in size and time is not enough: the source is deleted on
         // the strength of this copy.
         if let Some(fp) = fp {
             if file_matches_fp(target, &fp) {
-                return Ok((crc_of(target)? == crc_of(source)?).then_some(fp));
+                let (crc, there) = (crc_of(source)?, crc_of(target)?);
+                if crc == there {
+                    return Ok(Some((fp, seen(crc))));
+                }
+                // Written since the job stopped: both stay, and the user says.
+                return Ok(None);
             }
         }
         let (Ok(t), Ok(s)) = (fs::symlink_metadata(target), fs::symlink_metadata(source)) else {
@@ -1092,13 +1277,32 @@ impl Writer {
             && t.len() == s.len()
             && matches!((t.modified(), s.modified()), (Ok(a), Ok(b)) if same_mtime(mtime_ns(a), mtime_ns(b)));
         let crc = if same { Some(crc_of(target)?) } else { None };
-        if crc.is_none() || crc != Some(crc_of(source)?) {
+        let Some(crc) = crc.filter(|crc| crc_of(source).is_ok_and(|s| s == *crc)) else {
             // Not the job's copy (or torn): never overwritten.
             return Err(WriteError::Io(io::Error::from(ErrorKind::AlreadyExists)));
-        }
-        let fp = fingerprint(&t, crc);
+        };
+        let fp = fingerprint(&t, Some(crc));
         self.append_entry(target.to_path_buf(), op, None, Some(fp), item)?;
-        Ok(Some(fp))
+        Ok(Some((fp, seen(crc))))
+    }
+}
+
+impl Writer {
+    /// The copy at `target` goes: its source was written after it was read,
+    /// and is copied again.
+    fn drop_stale(
+        &mut self,
+        target: &Path,
+        fp: &Fingerprint,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.still_there()?;
+        if file_matches_fp(target, fp) {
+            with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
+            remove_apple_doubles(&[target.to_path_buf()]);
+            self.append_not_moved(target, item);
+        }
+        Ok(())
     }
 }
 
@@ -1182,14 +1386,21 @@ fn list_tree(root: &Path) -> Result<Tree, WriteError> {
 /// Removes what one failed folder copy made: each copied file still as it
 /// left it, then the folders bottom-up when empty (best effort; the
 /// journal still lets undo finish the job).
-fn roll_back_tree(top: &Path, tree: &Tree, copied: &[(PathBuf, Fingerprint)]) {
-    for (target, fp) in copied {
-        if file_matches_fp(target, fp) {
+/// A copy whose source is gone is the only one left: it stays.
+fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
+    for CopiedFile {
+        source, target, fp, ..
+    } in copied
+    {
+        if fs::symlink_metadata(source).is_ok() && file_matches_fp(target, fp) {
             let _ = with_sharing_retries(|| fs::remove_file(target));
             remove_apple_doubles(std::slice::from_ref(target));
         }
     }
-    for rel in tree.dirs.iter().rev().chain([&PathBuf::new()]) {
+    let mut dirs: Vec<&PathBuf> = dirs.iter().collect();
+    dirs.sort();
+    let whole = PathBuf::new();
+    for rel in dirs.into_iter().rev().chain([&whole]) {
         let dir = top.join(rel);
         remove_junk_in(&dir);
         if fs::remove_dir(&dir).is_ok() {
@@ -1306,11 +1517,12 @@ pub(super) fn stream_copy(
     counter: &mut u32,
     list_target: bool,
 ) -> Result<Fingerprint, WriteError> {
-    stream_copy_with(from, to, tmp_prefix, counter, list_target, &mut |_| {})
+    stream_copy_with(from, to, tmp_prefix, counter, list_target, &mut |_| {}).map(|(fp, _)| fp)
 }
 
 /// [`stream_copy`], telling `progress` the bytes copied so far after each
-/// chunk.
+/// chunk, and what the source was. One written meanwhile is copied again,
+/// up to [`TRIES`] times.
 fn stream_copy_with(
     from: &Path,
     to: &Path,
@@ -1318,7 +1530,26 @@ fn stream_copy_with(
     counter: &mut u32,
     list_target: bool,
     progress: &mut dyn FnMut(u64),
-) -> Result<Fingerprint, WriteError> {
+) -> Result<(Fingerprint, Seen), WriteError> {
+    for _ in 0..TRIES {
+        let (fp, seen) = stream_copy_once(from, to, tmp_prefix, counter, list_target, progress)?;
+        if seen.still(from) {
+            return Ok((fp, seen));
+        }
+        with_sharing_retries(|| fs::remove_file(to)).map_err(|e| map_io(e, to))?;
+        remove_apple_doubles(&[to.to_path_buf()]);
+    }
+    Err(keeps_changing(from))
+}
+
+fn stream_copy_once(
+    from: &Path,
+    to: &Path,
+    tmp_prefix: &str,
+    counter: &mut u32,
+    list_target: bool,
+    progress: &mut dyn FnMut(u64),
+) -> Result<(Fingerprint, Seen), WriteError> {
     let dir = to
         .parent()
         .ok_or_else(|| WriteError::OutsideRoot(to.to_path_buf()))?;
@@ -1350,7 +1581,7 @@ fn copy_through(
     to: &Path,
     list_target: bool,
     progress: &mut dyn FnMut(u64),
-) -> Result<Fingerprint, WriteError> {
+) -> Result<(Fingerprint, Seen), WriteError> {
     let copied = (|| {
         let modified = source
             .metadata()
@@ -1373,21 +1604,25 @@ fn copy_through(
         }
         file.set_modified(modified).map_err(|e| map_io(e, to))?;
         file.sync_all().map_err(|e| map_io(e, to))?;
-        Ok(hasher.finalize())
+        Ok(Seen {
+            len: total,
+            mtime_ns: mtime_ns(modified),
+            crc32: hasher.finalize(),
+        })
     })();
     drop(file);
-    let crc = match copied.and_then(|crc| {
+    let seen = match copied.and_then(|seen| {
         let renamed = if list_target {
             rename_noclobber(&tmp, to)
         } else {
             rename_noclobber_indexed(&tmp, to)
         };
-        renamed.map(|()| crc).map_err(|e| match e.kind() {
+        renamed.map(|()| seen).map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => WriteError::Io(e),
             _ => map_io(e, to),
         })
     }) {
-        Ok(crc) => crc,
+        Ok(seen) => seen,
         Err(e) => {
             let _ = fs::remove_file(&tmp);
             remove_apple_doubles(&[tmp]);
@@ -1400,7 +1635,7 @@ fn copy_through(
     let verified = match fault(CopyStage::Verify, to) {
         Some(e) => Err(WriteError::Io(e)),
         None => crc_of(to).and_then(|again| {
-            if again == crc {
+            if again == seen.crc32 {
                 Ok(())
             } else {
                 Err(WriteError::Io(io::Error::new(
@@ -1418,7 +1653,7 @@ fn copy_through(
         return Err(e);
     }
     let meta = fs::metadata(to).map_err(|e| map_io(e, to))?;
-    Ok(fingerprint(&meta, Some(crc)))
+    Ok((fingerprint(&meta, Some(seen.crc32)), seen))
 }
 
 /// Opens `from` for reading without following a final symlink

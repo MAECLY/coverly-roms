@@ -893,7 +893,10 @@
       "titleId": "Mismo id de juego; el contenido no se ha comparado",
       "folderGame": "Carpeta de juego: solo se informa, no se aparta",
       "hasChildren": "Tiene actualizaciones o DLC en su carpeta: no se quita",
-      "sameFile": "Es un solo archivo visto en dos sitios: no hay otra copia"
+      "sameFile": "Es un solo archivo visto en dos sitios: no hay otra copia",
+      "notComparable": "No se puede comprobar que la que se queda lo tenga todo: no se mueve",
+      "otherGame": "La que se queda es de la carpeta de otro juego: cada juego conserva la suya",
+      "splitsSet": "Los demás discos del juego se quedan: no se separan"
     },
     "notRom": "No es una ROM",
     "skip": {
@@ -901,6 +904,7 @@
       "keeperChanged": "El archivo que se queda ha cambiado; no se ha movido nada de este juego.",
       "sameFile": "Es el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
       "mayBeSameFile": "No se puede saber si es otra copia o el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
+      "notInKeeper": "No todo lo de esta copia está en la que se queda, o no se pudo leer; no se ha movido.",
       "changed": "Ha cambiado desde la propuesta; sigue en su sitio.",
       "sourceMissing": "Ya no estaba en su sitio; no se ha movido.",
       "excluded": "Lo has dejado fuera; sigue en su sitio.",
@@ -1946,6 +1950,7 @@
     },
     "copiedNotRemoved": "Copiado; el original no se pudo borrar",
     "copiedNotRemovedCount": "Copiados sin borrar el original: {count}",
+    "companionLeft": "Se ha quedado donde estaba: no se pudo llevar con su juego",
     "licenceLeft": "La licencia se ha quedado donde estaba: no se pudo mover con su juego",
     "licenceStays": "Su licencia se queda donde estaba; Coverly no la abre",
     "companion": {
@@ -1961,6 +1966,7 @@
       "failed": "Error: {reason}",
       "skipped": {
         "changed-since-plan": "Omitido: ha cambiado desde la propuesta",
+        "keeper-unproven": "Omitido: no se pudo comprobar que la copia que se queda esté entera",
         "source-missing": "Omitido: ya no está",
         "already-present": "Omitido: ya está en el destino",
         "collision-set": "Omitido: otro juego ya usa esos nombres",

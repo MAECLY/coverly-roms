@@ -1218,10 +1218,18 @@ impl AppState {
     pub(crate) fn claim_import(
         &self,
         root_id: &str,
-        source: &Path,
+        plan: &coverly_core::organize::OrganizePlan,
         mode: ImportMode,
     ) -> Result<(coverly_core::organize::ImportTag, ImportHook), IpcError> {
         let (mut db, library) = self.require_library_db()?;
+        let source = plan.source_root.as_path();
+        // The location is where the plan says, with its own disk in it.
+        coverly_core::library::moves::check_place(
+            &db,
+            &*self.resolver(),
+            root_id,
+            &plan.target_root,
+        )?;
         let layout = self.library_layout(&library)?;
         let volume = coverly_core::volumes::volume_identity(source).map(|v| v.id);
         self.settle_imports(&mut db);

@@ -4,7 +4,8 @@
 //! replaced: a source that is taken again keeps its file and the moved
 //! copy stays (`skipped_occupied`); a target changed after the job stays
 //! too (`skipped_modified`). Whole files are only read when a CRC must
-//! decide (a changed mtime, or two files that may be the same copy).
+//! decide: a changed mtime, two files that may be the same copy, or a copy
+//! about to leave, which another file of its size and date may be by now.
 //!
 //! Extracted items (archives spec §9.2): every archive the job sent to
 //! the Trash is brought back first ([`restore_archives`]); an archive
@@ -23,11 +24,11 @@ use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, mtime_ns, same_entry, stream_copy,
 };
 use super::trash::TrashBackend;
-use super::undo_log::{UndoLog, Unmade};
+use super::undo_log::{brought_back, UndoLog, Unmade};
 use super::{
-    absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_job_temp, map_io,
-    name_key, remove_apple_doubles, rename_noclobber, CopyStage, Fingerprint, Line, Op, UndoReport,
-    Via, WriteError,
+    absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_another_file,
+    is_job_temp, map_io, name_key, remove_apple_doubles, rename_noclobber_indexed, CopyStage,
+    Disks, Fingerprint, Line, Op, UndoReport, Via, WriteError,
 };
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
@@ -40,6 +41,8 @@ const LITTER_DEPTH: u32 = 8;
 pub(super) struct Ctx<'a> {
     pub root: &'a Path,
     pub source_root: &'a Path,
+    /// The disks of those folders, as the undo found them.
+    pub disks: &'a Disks,
     /// Emulator data folders the job could write into (header, D17).
     pub extra_roots: &'a [PathBuf],
     /// Where the rekeyed identities and art choices live (the job data
@@ -68,6 +71,10 @@ pub(super) struct Ctx<'a> {
     /// A file at the target of the line being undone that looks like the
     /// job's is the job's: a rename without its source's number cannot say.
     pub sure: bool,
+    /// Where the journals are.
+    pub data_dir: &'a Path,
+    /// The number of what the line being undone renamed.
+    pub ino: Option<u64>,
     /// What goes back, for the library (imports and moves only).
     pub log: Option<UndoLog>,
 }
@@ -100,6 +107,14 @@ pub(super) fn is_organize_op(op: &Op) -> bool {
             | Op::DirRemoved
             | Op::CopiedIn { .. }
     )
+}
+
+/// What is at `target` is another game of the same size and time as the one
+/// that a library import or move, now undone, renamed there as number
+/// `ino`. One that the undo of a later job brought back by copy has a new
+/// number, and its log says so.
+fn is_twin(ctx: &Ctx<'_>, target: &Path, ino: Option<u64>) -> bool {
+    ctx.log.is_some() && is_another_file(target, ino) && !brought_back(ctx.data_dir, target)
 }
 
 /// Undoes one organise entry.
@@ -238,8 +253,9 @@ pub(super) fn items_that_stay(
     ctx: &Ctx<'_>,
     entries: &[Line],
 ) -> Result<HashMap<usize, Stay>, WriteError> {
+    type Moved<'l> = (usize, &'l Path, Via, &'l Fingerprint, Option<u64>);
     // The last line of a target says what it is.
-    let mut last: HashMap<&Path, Option<(usize, &Path, Via, &Fingerprint)>> = HashMap::new();
+    let mut last: HashMap<&Path, Option<Moved<'_>>> = HashMap::new();
     for (n, line) in entries.iter().enumerate() {
         if ctx.unmade.contains_key(&n) {
             continue;
@@ -249,6 +265,7 @@ pub(super) fn items_that_stay(
             op,
             fp,
             item,
+            ino,
             ..
         } = line
         else {
@@ -256,7 +273,7 @@ pub(super) fn items_that_stay(
         };
         match (op, fp, item) {
             (Op::Moved { from, via }, Some(fp), Some(item)) => {
-                last.insert(target, Some((*item, from, *via, fp)));
+                last.insert(target, Some((*item, from, *via, fp, *ino)));
             }
             (Op::Moved { .. } | Op::Copied { .. }, ..) => {
                 last.insert(target, None);
@@ -267,7 +284,7 @@ pub(super) fn items_that_stay(
     let mut out = HashMap::new();
     let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
     for (target, moved) in last {
-        let Some((item, from, via, fp)) = moved else {
+        let Some((item, from, via, fp, ino)) = moved else {
             continue;
         };
         if out.get(&item) == Some(&Stay::Taken) || is_art(from) {
@@ -276,7 +293,7 @@ pub(super) fn items_that_stay(
         let target = within_either(ctx, target)?;
         let from = source_path(ctx.source_root, from)?;
         let moved = fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file());
-        if moved && !file_matches_fp(&target, fp) {
+        if moved && (!file_matches_fp(&target, fp) || is_twin(ctx, &target, ino)) {
             out.insert(item, Stay::Changed);
             continue;
         }
@@ -299,7 +316,8 @@ pub(super) fn items_that_stay(
             continue;
         };
         if moved && !is_spare_copy(&occupant, &from, &target, via)? {
-            out.insert(item, Stay::Taken);
+            let ours = has_its_bytes(&target, fp)?;
+            out.insert(item, if ours { Stay::Taken } else { Stay::Changed });
         }
     }
     Ok(out)
@@ -317,7 +335,8 @@ fn keep_moved(
     let (Some(fp), Some(meta)) = (fp, target_meta(ctx, target)?) else {
         return Ok(());
     };
-    if meta.file_type().is_file() && matches_fp(target, &meta, &fp)? {
+    if meta.file_type().is_file() && !is_twin(ctx, target, ctx.ino) && is_ours(target, &meta, &fp)?
+    {
         if why == Stay::Taken {
             return stays(ctx, report, target, from);
         }
@@ -548,7 +567,7 @@ fn undo_extract_intent(
             None => false,
         };
     if ours {
-        delete_ours(target)?;
+        delete_ours(ctx, target)?;
         report.removed.push(target.to_path_buf());
     } else {
         report.skipped_modified.push(target.to_path_buf());
@@ -621,6 +640,21 @@ fn matches_fp(target: &Path, meta: &fs::Metadata, fp: &Fingerprint) -> Result<bo
     }
 }
 
+/// Whether the file at `target` holds the bytes the job copied there, when
+/// the journal says which; reads it whole then.
+fn has_its_bytes(target: &Path, fp: &Fingerprint) -> Result<bool, WriteError> {
+    match fp.crc32 {
+        Some(crc) => Ok(crc_of(target)? == crc),
+        None => Ok(true),
+    }
+}
+
+/// The file at `target` is the job's, known by its bytes where it can be:
+/// another game of the same name, size and date may be there by now.
+fn is_ours(target: &Path, meta: &fs::Metadata, fp: &Fingerprint) -> Result<bool, WriteError> {
+    Ok(matches_fp(target, meta, fp)? && has_its_bytes(target, fp)?)
+}
+
 /// Whether the modification time `now` read back is the `recorded` one,
 /// allowing for the volume storing less than the job saw: FAT keeps even
 /// seconds (`now` a whole even second within 2 s), exFAT hundredths of a
@@ -653,7 +687,9 @@ fn occupant(from: &Path) -> Result<Option<PathBuf>, WriteError> {
         }
         Ok(_) => {}
     }
-    find_twin(parent, name)
+    let twin = find_twin(parent, name)?;
+    // A volume that tells the two names apart has room for both.
+    Ok(twin.filter(|t| *t == from || fs::symlink_metadata(from).is_ok()))
 }
 
 /// Reports `target` as kept because its source name is taken, once: a
@@ -692,7 +728,8 @@ fn source_still_there(from: &Path, fp: &Fingerprint) -> bool {
 }
 
 /// Deletes `target` (a file the job made) and its AppleDouble sidecar.
-fn delete_ours(target: &Path) -> Result<(), WriteError> {
+fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
+    ctx.disks.still_there()?;
     with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
     remove_apple_doubles(&[target.to_path_buf()]);
     Ok(())
@@ -729,7 +766,10 @@ fn undo_move(
     let Some(meta) = target_meta(ctx, target)? else {
         return Ok(());
     };
-    if !meta.file_type().is_file() || !matches_fp(target, &meta, fp)? {
+    if !meta.file_type().is_file()
+        || is_twin(ctx, target, ctx.ino)
+        || !matches_fp(target, &meta, fp)?
+    {
         report.skipped_modified.push(target.to_path_buf());
         return Ok(());
     }
@@ -741,13 +781,7 @@ fn undo_move(
         // volume), never the source: the target is then the only copy of
         // that file and stays.
         if !is_spare_copy(&occupant, from, target, via)? {
-            // A copy is known by its bytes, not only by its size and time.
-            let other = via == Via::Copy
-                && match fp.crc32 {
-                    Some(crc) => crc_of(target)? != crc,
-                    None => false,
-                };
-            if other {
+            if via == Via::Copy && !has_its_bytes(target, fp)? {
                 report.skipped_modified.push(target.to_path_buf());
                 return Ok(());
             }
@@ -756,8 +790,12 @@ fn undo_move(
         if let Some(log) = &mut ctx.log {
             log.returned(from, true)?;
         }
-        delete_ours(target)?;
+        delete_ours(ctx, target)?;
         report.restored.push(from.to_path_buf());
+        return Ok(());
+    }
+    if via == Via::Copy && !has_its_bytes(target, fp)? {
+        report.skipped_modified.push(target.to_path_buf());
         return Ok(());
     }
     if let Some(log) = &mut ctx.log {
@@ -821,6 +859,10 @@ fn undo_dir_move(
     if !is_dir(target) {
         return Ok(());
     }
+    if is_twin(ctx, target, ctx.ino) {
+        report.skipped_modified.push(target.to_path_buf());
+        return Ok(());
+    }
     if occupant(from)?.is_some() {
         if ctx.log.is_some() && fp.is_some_and(|fp| dir_matches_fp(target, &fp)) {
             return stays(ctx, report, target, from);
@@ -856,25 +898,31 @@ fn put_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Write
     let parent = from
         .parent()
         .ok_or_else(|| WriteError::OutsideRoot(from.to_path_buf()))?;
+    ctx.disks.still_there()?;
     remove_apple_doubles(&create_dirs(parent)?);
     let renamed = with_sharing_retries(|| match fault(CopyStage::Rename, target) {
         Some(e) => Err(e),
-        None => rename_noclobber(target, from),
+        None => rename_noclobber_indexed(target, from),
     });
     match renamed {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(e) if is_cross_device(&e) => {
             let prefix = format!(".coverly-undo-{}-", ctx.job);
-            match stream_copy(target, from, &prefix, &mut ctx.counter, true) {
+            match stream_copy(target, from, &prefix, &mut ctx.counter, false) {
                 Ok(_) => {}
                 Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
                 Err(e) => return Err(e),
             }
+            // The disk of `from` left: the copy is on another one.
+            if let Err(e) = ctx.disks.still_there() {
+                let _ = fs::remove_file(from);
+                return Err(e);
+            }
             if let Some(log) = &mut ctx.log {
                 log.returned(from, false)?;
             }
-            delete_ours(target)?;
+            delete_ours(ctx, target)?;
             Ok(true)
         }
         Err(e) => Err(map_io(e, target)),
@@ -910,7 +958,7 @@ fn undo_intent(
         if let Some(log) = ctx.log.as_mut().filter(|_| moved) {
             log.returned(from, true)?;
         }
-        delete_ours(target)?;
+        delete_ours(ctx, target)?;
         if moved {
             report.restored.push(from.to_path_buf());
         } else {
@@ -930,11 +978,11 @@ fn undo_copy(
     let Some(meta) = target_meta(ctx, target)? else {
         return Ok(());
     };
-    if !meta.file_type().is_file() || !matches_fp(target, &meta, fp)? {
+    if !meta.file_type().is_file() || !is_ours(target, &meta, fp)? {
         report.skipped_modified.push(target.to_path_buf());
         return Ok(());
     }
-    delete_ours(target)?;
+    delete_ours(ctx, target)?;
     report.removed.push(target.to_path_buf());
     Ok(())
 }

@@ -726,6 +726,19 @@ Queda para más adelante:
 - [ ] En Windows, una tarjeta FAT no da un número fijo a cada archivo: si Coverly se cierra justo entre anotar un cambio de nombre y hacerlo, y hay un gemelo con el mismo tamaño y fecha en el destino, la ficha puede quedar en el gemelo (los archivos no se tocan).
 - [ ] En Linux y Windows, dos tarjetas sin identidad rellenadas igual se dan por un solo archivo y sus duplicados no se tocan (en macOS ya se distinguen).
 - [ ] Si se borra un juego y otro ocupa su misma ruta, una mudanza a medias puede dejar sus etiquetas en el que está ahora en esa ruta (los archivos no se pierden).
+- [ ] Si otro juego ocupa la ruta antigua justo mientras se deshace un movimiento, el juego se queda donde está y se dice, pero su partida guardada puede volver sola a la carpeta antigua (no se pierde nada).
+- [ ] Comparar por dentro dos CHD, o un NSP y un XCI, y las copias que solo comparten title ID: hoy solo se informan y no se apartan.
+- [ ] Detectar un CIA, un paquete de PS4 o un `.wua` con el tamaño correcto y datos dañados por dentro: su cabecera dice que está entero. Afecta a «Liberar espacio» y a un `.wua` frente a su carpeta.
+- [ ] Volver a sugerir actualizaciones viejas de Wii U que no son `.wua`: no se puede saber si la nueva está entera, así que ya no se sugieren.
+- [ ] Deshacer o reanudar un trabajo cuyos archivos se devolvieron o borraron a mano: como no queda rastro suyo, no se distingue el disco de una copia y se rechaza sin cambiar nada.
+- [ ] Organizar en una tarjeta sin identidad en la que cambió más del 20 % de los archivos desde el plan: se rechaza y hay que volver a planificar.
+- [ ] Una tarjeta sin identidad añadida como ubicación mientras su gemela estaba puesta puede salir luego como desconectada: hay que usar «Actualizar ruta» (los archivos no se tocan).
+- [ ] Actualizaciones y DLC del mismo juego repetidos en dos ubicaciones: hoy solo se informan, para no separar una actualización de su juego.
+- [ ] Expulsar un disco sin forzar mientras un trabajo lo usa: el sistema dice que está en uso hasta que el trabajo acaba o se pausa.
+- [ ] Comprobar también el número de archivo al deshacer un «Organizar archivos sueltos» (hoy solo en movimientos e importaciones).
+- [ ] Anotar el disco al escribir carátulas y extras en una carpeta abierta sin biblioteca, para que deshacer rechace otra tarjeta en la misma ruta (hoy se comprueba cada archivo, no el disco).
+- [ ] Si Coverly se cierra en mitad de un movimiento, se reanuda y luego se deshacen varios seguidos, un juego puede perder el nombre y el arte elegidos a mano (los archivos no se tocan).
+- [ ] Si se juega una partida en la copia nueva tras un cierre a mitad de un movimiento y luego se deshace, quedan los dos juegos enteros, uno en cada disco (no se borra nada).
 - [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.
 
 ## 3.3. Colecciones y vista general de la biblioteca

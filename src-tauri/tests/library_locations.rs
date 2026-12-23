@@ -130,6 +130,7 @@ fn an_entry_on_a_disconnected_location_is_location_offline() {
         .unwrap();
     st.open_my_library(&mut |_| {}).unwrap();
     f.resolver.unmount(&tiny);
+    st.wait_ids_pass();
     fs::rename(&tiny, f.base.join("away")).unwrap();
     let view = st.open_my_library(&mut |_| {}).unwrap();
     let delta = view.entries.iter().find(|e| e.location == 1).unwrap();
@@ -182,6 +183,7 @@ fn a_write_on_a_gone_location_marks_it_and_wakes_the_monitor() {
     st.set_monitor_nudge(Arc::new(move || {
         n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }));
+    st.wait_ids_pass();
     fs::rename(&two, f.base.join("pulled")).unwrap();
     let beta = view.entries.iter().find(|e| e.location == 1).unwrap();
     let file = f.base.join("pick.png");
@@ -243,6 +245,7 @@ fn with_tiny_away(f: &Fx) -> (AppState, LibraryView, PathBuf) {
     st.open_my_library(&mut |_| {}).unwrap();
     f.resolver.unmount(&tiny);
     let away = f.base.join("away");
+    st.wait_ids_pass();
     fs::rename(&tiny, &away).unwrap();
     let view = st.open_my_library(&mut |_| {}).unwrap();
     assert_eq!(view.locations[2].state, RootState::Offline);
@@ -348,6 +351,7 @@ fn undo_last_refuses_the_newest_offline_never_an_older_one() {
     let (st, view, two) = two_locations(&f);
     set_cover(&st, &f, view.generation, 0);
     set_cover(&st, &f, view.generation, 1);
+    st.wait_ids_pass();
     fs::rename(&two, f.base.join("pulled")).unwrap();
     assert!(matches!(
         st.undo_last_job(view.generation),
@@ -536,6 +540,7 @@ fn undo_after_a_drive_came_back_at_another_path_is_location_moved() {
     // Unplugged, then back as `TinyExt 1`.
     f.resolver.unmount(&tiny);
     let card = f.base.join("TinyExt 1");
+    st.wait_ids_pass();
     fs::rename(&tiny, &card).unwrap();
     f.resolver.mount(&card, "uuid:TINY");
     let id = view.locations[1].id.clone().unwrap();
@@ -699,6 +704,7 @@ fn export_audit_covers_the_connected_locations_when_the_first_is_offline() {
         .unwrap();
     st.open_my_library(&mut |_| {}).unwrap();
     f.resolver.unmount(&tiny);
+    st.wait_ids_pass();
     fs::rename(&tiny, f.base.join("away")).unwrap();
     let view = st.open_my_library(&mut |_| {}).unwrap();
     assert_eq!(view.locations[0].state, RootState::Offline);

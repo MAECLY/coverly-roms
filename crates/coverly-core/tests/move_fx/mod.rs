@@ -284,7 +284,8 @@ pub fn tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
             if p.is_dir() && !p.is_symlink() {
                 walk(&p, base, out);
             } else {
-                let rel = p.strip_prefix(base).unwrap().to_string_lossy().into_owned();
+                let rel = p.strip_prefix(base).unwrap().to_string_lossy();
+                let rel = rel.replace(std::path::MAIN_SEPARATOR, "/");
                 out.push((rel, std::fs::read(&p).unwrap_or_default()));
             }
         }

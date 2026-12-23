@@ -20,6 +20,7 @@ use coverly_core::credentials::{DevCredentials, SourceKeys};
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
 use coverly_core::identify::evidence::{Evidence, IdLevel};
 use coverly_core::identify::sniff::NotARom;
+use coverly_core::library::job_disks::{job_disks, still_the_disks};
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::online::ScreenScraperLookup;
 use coverly_core::organize::{
@@ -37,7 +38,9 @@ use coverly_core::profiles::Profile;
 use coverly_core::settings::{OrganizeDedupeMode, Settings};
 use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig, SCREENSCRAPER_BASE};
 use coverly_core::systems::SystemDb;
+use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
+use coverly_core::write::{JobDisks, JournalTag};
 
 use crate::catalog::{catalog_http, ui_locale};
 use crate::dedupe::{reason_text, relation_text};
@@ -907,6 +910,9 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
         now: SystemTime::now(),
     };
 
+    // The disks the plan is made for.
+    let target = opts.target.clone().unwrap_or_else(|| source.clone());
+    let disks = job_disks(&OsVolumeResolver, &target, Some(&source));
     let found = survey(&source, &opts, &env, &progress, &cancel).map_err(organize_failure)?;
     // The optional Switch catalogue (plan P-2): fetched or refreshed only
     // when it is on, the run is online and the pile has a Switch item.
@@ -963,9 +969,26 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
             dirs.data.display()
         ))
     })?;
+    if let Some(disks) = &disks {
+        still_the_disks(
+            &OsVolumeResolver,
+            disks,
+            &plan.target_root,
+            &plan.source_root,
+        )
+        .map_err(crate::library::library_failure)?;
+    }
     let env = ApplyEnv {
         volume_lost: None,
-        tag: Default::default(),
+        // It is undone and resumed on these disks only; a copy leaves its
+        // source alone, so that one may go.
+        tag: JournalTag {
+            disks: disks.map(|d| JobDisks {
+                source: d.source.filter(|_| plan.mode == TransferMode::Move),
+                ..d
+            }),
+            ..JournalTag::default()
+        },
         overrides_dir: None,
         data_dir: &dirs.data,
         progress: &progress,
@@ -2200,7 +2223,7 @@ pub(crate) fn render_report(plan: &OrganizePlan, report: &OrganizeReport) -> Str
         };
         let _ = writeln!(out, "  {}  {line}", label(o));
     }
-    out.push_str(&licences_left_text(report));
+    out.push_str(&left_beside_text(report));
     for saved in &report.extras_saved {
         let _ = writeln!(
             out,
@@ -2236,15 +2259,24 @@ pub(crate) fn render_report(plan: &OrganizePlan, report: &OrganizeReport) -> Str
     table::terminal_safe(&out)
 }
 
-/// One line per licence whose rename failed (game folders spec D17): it
-/// stays beside the pile although the plan said it went with its game.
-fn licences_left_text(report: &OrganizeReport) -> String {
+/// One line per licence whose rename failed (game folders spec D17), and
+/// per save, picture or other companion: it stays beside the pile although
+/// the plan said it went with its game.
+fn left_beside_text(report: &OrganizeReport) -> String {
     let mut out = String::new();
     for path in report.items.iter().flat_map(|o| &o.licences_left) {
         let name = path.file_name().unwrap_or(path.as_os_str());
         let _ = writeln!(
             out,
             "  {}  licence stayed where it was: only a rename moves it",
+            name.to_string_lossy()
+        );
+    }
+    for path in report.items.iter().flat_map(|o| &o.companions_left) {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let _ = writeln!(
+            out,
+            "  {}  stayed where it was: it could not go with its game",
             name.to_string_lossy()
         );
     }
@@ -2267,6 +2299,7 @@ fn shell_word(s: &str) -> String {
 fn skip_text(r: SkipReason) -> &'static str {
     match r {
         SkipReason::ChangedSincePlan => "changed since the plan",
+        SkipReason::KeeperUnproven => "the copy that stays could not be checked to be whole",
         SkipReason::SourceMissing => "no longer there",
         SkipReason::AlreadyPresent => "the same file is already at the target",
         SkipReason::CollisionSet => "a file of the game is taken at the target",
@@ -3466,15 +3499,16 @@ mod tests {
                 status: ItemStatus::Moved,
                 targets: vec![std::path::Path::new("lib").join("Resistance.pkg")],
                 licences_left: vec![std::path::Path::new("pile").join("BLUS30001.rap")],
-                companions_left: Vec::new(),
+                companions_left: vec![std::path::Path::new("pile").join("Resistance.srm")],
             }],
             ..OrganizeReport::default()
         };
         assert_eq!(
-            licences_left_text(&report),
-            "  BLUS30001.rap  licence stayed where it was: only a rename moves it\n"
+            left_beside_text(&report),
+            "  BLUS30001.rap  licence stayed where it was: only a rename moves it\n\
+             \x20 Resistance.srm  stayed where it was: it could not go with its game\n"
         );
-        assert_eq!(licences_left_text(&OrganizeReport::default()), "");
+        assert_eq!(left_beside_text(&OrganizeReport::default()), "");
     }
 
     #[test]

@@ -543,6 +543,14 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
     if let Some(whole) = whole {
         return apply_library(args, whole, &plan, &env, &db);
     }
+    // It is undone and resumed with this disk only.
+    let env = DedupeApplyEnv {
+        tag: JournalTag {
+            disks: dedupe_disks(&OsVolumeResolver, &plan, &plan),
+            ..JournalTag::default()
+        },
+        ..env
+    };
     // `--keep` is already in the plan: no other decision to pass.
     let report = apply_dedupe(&plan, &DedupeDecisions::default(), &env)
         .map_err(|e| apply_failure(e, Some(&plan)))?;
@@ -836,6 +844,15 @@ fn report_text(why: &ReportWhy) -> String {
         ReportWhy::FolderGame => "report only: game folders are never set aside".into(),
         ReportWhy::SameFile => {
             "report only: one file seen in two places, there is no other copy".into()
+        }
+        ReportWhy::NotComparable => {
+            "report only: the copy that stays can't be checked against it".into()
+        }
+        ReportWhy::OtherGame => {
+            "report only: an update or DLC of another game's folder, each game keeps its own".into()
+        }
+        ReportWhy::SplitsSet => {
+            "report only: the other discs of the game stay, it would be split in two places".into()
         }
         ReportWhy::HasChildren => {
             "report only: has updates or DLC in its folder, never removed".into()
@@ -1157,6 +1174,9 @@ fn skip_text(reason: &DedupeSkip) -> String {
         DedupeSkip::SameFile => "it is the copy that stays, seen in another place".into(),
         DedupeSkip::MayBeSameFile => {
             "it may be the copy that stays, seen in another place, so it was left alone".into()
+        }
+        DedupeSkip::NotInKeeper => {
+            "not everything in it is in the copy that stays, or it could not be read".into()
         }
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),

@@ -147,6 +147,33 @@ describe('OrganizeResult', () => {
     expect(line).not.toHaveClass('font-mono');
   });
 
+  it('names a save that could not go with its game, in sight', () => {
+    const base = view();
+    show(
+      view({
+        report: {
+          ...base.report!,
+          items: [
+            {
+              item: 0,
+              status: 'moved',
+              targets: ['/Volumes/SD/GBA/Alpha/Alpha.gba'],
+              companions_left: ['/Users/me/pile/Alpha.sav'],
+            },
+          ],
+        },
+      }),
+    );
+    expect(
+      screen.getByText(
+        (_, el) =>
+          el?.tagName === 'LI' &&
+          el.textContent ===
+            'Alpha.sav · It stayed where it was: it could not go with its game',
+      ),
+    ).toBeVisible();
+  });
+
   it('a stopped job says what stays and still offers open and undo', async () => {
     const h = show(view({ state: 'cancelled' }));
     expect(
