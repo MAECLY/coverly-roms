@@ -6,7 +6,7 @@ use coverly_core::library::moves::MoveRefusal;
 use coverly_core::organize::{resume_organize, ItemStatus, OrganizeReport, SkipReason};
 use coverly_core::write::{list_jobs, set_copy_fault, undo_job, CopyStage};
 use move_fx::{across, fx, tree, Fx};
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
 use std::path::Path;
@@ -124,4 +124,103 @@ fn a_job_whose_game_was_moved_on_leaves_it_and_says_so() {
             assert_eq!(files(&f), before, "{dir} {go_on}");
         }
     }
+}
+
+fn tag(f: &mut Fx, game: &str, tag: &str) {
+    let lib = f.db.library().unwrap().unwrap().id;
+    let sql = format!(
+        "INSERT INTO tags VALUES ('{tag}','{lib}','{tag}','{tag}',1,1);
+         INSERT INTO game_tags VALUES ('{game}','{tag}',1);"
+    );
+    f.db.conn_mut().execute_batch(&sql).unwrap();
+}
+
+fn tags(f: &Fx, game: &str) -> Vec<String> {
+    let sql = "SELECT tag_id FROM game_tags WHERE game_id = ?1 ORDER BY 1";
+    let mut stmt = f.db.conn().prepare(sql).unwrap();
+    let rows = stmt.query_map([game], |r| r.get(0)).unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+/// A tagged game whose save was open while it went from A to B: it is at both.
+fn at_both(dir: &str) -> Fx {
+    let mut f = fx(&DISKS);
+    f.put("A", &format!("{dir}/Night.sfc"), &[7; 4000]);
+    let save = f.put("A", &format!("{dir}/Night.srm"), b"the save");
+    DISKS.iter().for_each(|d| f.rescan(d, 10));
+    let id = f.game("A", &format!("{dir}/Night.sfc"));
+    tag(&mut f, &id, "mine");
+    let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+    let open = File::options().read(true).write(true).open(&save).unwrap();
+    set_copy_fault(Some(across));
+    let report = f.apply(&leg, 20).unwrap();
+    drop(open);
+    set_copy_fault(None);
+    assert_eq!(report.items[0].status, ItemStatus::CopiedNotRemoved);
+    fs::write(save, b"played on").unwrap();
+    look(&mut f, 21);
+    // Asked again, as every start of the app does.
+    look(&mut f, 24);
+    f
+}
+
+/// Whichever copy the user keeps has all they said about either.
+#[test]
+fn the_copy_that_is_kept_has_the_tags() {
+    for dir in ["SNES", "SNES/Night"] {
+        for keeps in ["A", "B"] {
+            for scanned_first in [false, true] {
+                let mut f = at_both(dir);
+                let rel = format!("{dir}/Night.sfc");
+                let ids = ["A", "B"].map(|d| f.game(d, &rel));
+                let new = ids.iter().find(|id| tags(&f, id).is_empty()).unwrap();
+                tag(&mut f, new, "since");
+                let goes = if keeps == "A" { "B" } else { "A" };
+                for ext in ["sfc", "srm"] {
+                    fs::remove_file(f.root(goes).join(format!("{dir}/Night.{ext}"))).unwrap();
+                }
+                if scanned_first {
+                    f.rescan(goes, 30);
+                }
+                look(&mut f, 31);
+                look(&mut f, 34);
+                let kept = f.game(keeps, &rel);
+                let what = format!("{dir} keeps {keeps} {scanned_first}");
+                assert_eq!(tags(&f, &kept), ["mine", "since"], "{what}");
+                assert!(!f.row(&kept).2, "{what}");
+            }
+        }
+    }
+}
+
+/// Nothing is taken for the original but the original: another game put in
+/// the old place keeps its own row when the copy goes.
+#[test]
+fn another_game_in_the_old_place_gets_no_tags() {
+    let mut f = at_both("SNES");
+    f.put("A", "SNES/Night.sfc", &[9; 4000]);
+    look(&mut f, 30);
+    fs::remove_file(f.root("B").join("SNES/Night.sfc")).unwrap();
+    look(&mut f, 33);
+    let there = f.game("A", "SNES/Night.sfc");
+    assert!(tags(&f, &there).is_empty());
+}
+
+/// Its undo touches neither, since both have a save: the tags still follow the
+/// one that is kept.
+#[test]
+fn undoing_a_move_that_left_both_keeps_the_tags() {
+    let mut f = at_both("SNES");
+    set_copy_fault(Some(across));
+    f.undo(40);
+    set_copy_fault(None);
+    look(&mut f, 41);
+    for ext in ["sfc", "srm"] {
+        fs::remove_file(f.root("B").join(format!("SNES/Night.{ext}"))).unwrap();
+    }
+    look(&mut f, 44);
+    let there = f.game("A", "SNES/Night.sfc");
+    assert_eq!(tags(&f, &there), ["mine"]);
+    let save = fs::read(f.root("A").join("SNES/Night.srm")).unwrap();
+    assert_eq!(save, b"played on");
 }

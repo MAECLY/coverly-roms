@@ -333,6 +333,9 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   a game saves twice in the moment its original goes.
 - Undoing a move keeps both copies of a save, and names the one left behind, when
   one program has the returned one open and another writes the other.
+- When a game was open while it moved, and so is on both disks, its tags, notes,
+  collections and art follow the copy you keep, whichever you delete, with what
+  you said about the other one since.
 - A game that a stopped move left half on each disk is not moved on to a third
   one: resume or undo that move first, or take the game back. If you moved it by
   hand, the old job leaves the rest where it is and says so.

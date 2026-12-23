@@ -769,6 +769,21 @@ impl MoveTrace {
         })
     }
 
+    /// `at`, the old place of the file at `rel`, still has the file that was
+    /// copied: by size and date, and with `whole` by its bytes too.
+    pub fn is_original(&self, rel: &str, at: &Path, whole: bool) -> bool {
+        self.files.get(rel).into_iter().flatten().any(|f| {
+            f.fp.is_some_and(|fp| {
+                // A rename has no checksum, and leaves no original.
+                fp.crc32.is_some_and(|crc| {
+                    !at.is_dir()
+                        && file_matches_fp(at, &fp)
+                        && (!whole || super::crc_of(at).is_ok_and(|now| now == crc))
+                })
+            })
+        })
+    }
+
     /// The journal has a line for the file at `rel`, or a folder above it.
     pub fn names(&self, rel: &str) -> bool {
         self.moved(rel).is_some()

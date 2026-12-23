@@ -1109,6 +1109,11 @@ impl Rename {
     }
 }
 
+/// `imports.settled` of a move that left a game at both places (its original
+/// was open in a program): its row follows the copy the user keeps. Such a
+/// move holds nothing else back, as one that is not settled (0) does.
+const WATCHED: i64 = 2;
+
 /// A row of `import_games` with its import.
 struct Pending {
     import: String,
@@ -1116,6 +1121,8 @@ struct Pending {
     job: Option<String>,
     started_at: i64,
     undone_at: Option<i64>,
+    /// The game was at both places the last time ([`WATCHED`]).
+    watched: bool,
     from_root: String,
     to_root: String,
     game: String,
@@ -1266,13 +1273,13 @@ impl LibraryDb {
         let mut stmt = self.conn.prepare(
             "SELECT i.id, i.status, i.job_id, i.started_at, i.from_root, i.root_id,
                     g.game_id, g.item, g.from_rel, g.to_rel, g.unit_from, g.unit_to, g.size,
-                    i.undone_at
+                    i.undone_at, i.settled = ?1
              FROM imports i JOIN import_games g ON g.import_id = i.id
-             WHERE i.settled = 0 AND i.from_root IS NOT NULL AND i.root_id IS NOT NULL
+             WHERE i.settled IN (0, ?1) AND i.from_root IS NOT NULL AND i.root_id IS NOT NULL
              ORDER BY i.started_at, i.rowid, g.item, g.game_id",
         )?;
         let mut rows = stmt
-            .query_map([], |r| {
+            .query_map([WATCHED], |r| {
                 Ok(Pending {
                     import: r.get(0)?,
                     status: super::import::ImportStatus::parse(&r.get::<_, String>(1)?),
@@ -1289,6 +1296,7 @@ impl LibraryDb {
                     unit_to: r.get(11)?,
                     size: r.get::<_, i64>(12)?.max(0) as u64,
                     undone_at: r.get(13)?,
+                    watched: r.get(14)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1585,6 +1593,45 @@ fn is_moving(tx: &rusqlite::Connection, game: &str) -> Result<bool, LibraryDbErr
     )?)
 }
 
+/// `other` is `game` too: what was said about it goes to `game`, whose own
+/// data wins, and its row goes.
+fn merge(tx: &rusqlite::Connection, game: &str, other: &str) -> Result<(), LibraryDbError> {
+    for table in KEPT_WITH_A_GAME {
+        tx.execute(
+            &format!("UPDATE OR IGNORE {table} SET game_id = ?1 WHERE game_id = ?2"),
+            [game, other],
+        )?;
+    }
+    tx.execute(
+        "UPDATE collections SET cover_game_id = ?1 WHERE cover_game_id = ?2",
+        [game, other],
+    )?;
+    tx.execute("DELETE FROM games WHERE id = ?1", [other])?;
+    Ok(())
+}
+
+/// [`merge`]s into `game` the row first seen at `rel` of `root` since `since`.
+fn absorb(
+    tx: &rusqlite::Connection,
+    game: &str,
+    root: &str,
+    rel: &str,
+    since: i64,
+) -> Result<(), LibraryDbError> {
+    let other: Option<String> = tx
+        .query_row(
+            "SELECT id FROM games
+             WHERE root_id = ?1 AND rel_path = ?2 AND id <> ?3 AND first_seen_at >= ?4",
+            params![root, rel, game, since],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match other {
+        Some(other) if !is_moving(tx, &other)? => merge(tx, game, &other),
+        _ => Ok(()),
+    }
+}
+
 /// Makes room for a game at `to`: a row first seen since it came is the
 /// same game, read early by a scan, and what was said about it since stays
 /// with the game (its own data wins); an older one is another game, no
@@ -1617,18 +1664,7 @@ fn clear_place(
     };
     let same_game = first_seen >= how.since || (how.same && nothing_said()?);
     if same_game && !is_moving(tx, &other)? {
-        for table in KEPT_WITH_A_GAME {
-            tx.execute(
-                &format!("UPDATE OR IGNORE {table} SET game_id = ?1 WHERE game_id = ?2"),
-                [game, &other],
-            )?;
-        }
-        tx.execute(
-            "UPDATE collections SET cover_game_id = ?1 WHERE cover_game_id = ?2",
-            [game, &other],
-        )?;
-        tx.execute("DELETE FROM games WHERE id = ?1", [&other])?;
-        return Ok(());
+        return merge(tx, game, &other);
     }
     let now = how.now;
     let parked = format!("{PARKED}/{other}");
@@ -1726,19 +1762,24 @@ fn settle_pending(
     // move had no say about: that one waits as well.
     let mut waits: HashSet<&str> = HashSet::new();
     let mut elsewhere: Vec<&Pending> = Vec::new();
+    let mut watched: HashSet<&str> = HashSet::new();
     let mut in_batch = 0;
     for p in &pending {
-        let Some(ends) = Ends::of(p, &places) else {
-            out.waiting += 1;
+        // Where a game kept at both places goes is no news to wait for.
+        let mut wait = || {
             open.insert(&p.import);
-            waits.insert(&p.game);
+            if !p.watched {
+                out.waiting += 1;
+                waits.insert(&p.game);
+            }
+        };
+        let Some(ends) = Ends::of(p, &places) else {
+            wait();
             continue;
         };
         let away = !ends.to_online;
         if away || !ends.from_online {
-            out.waiting += 1;
-            open.insert(&p.import);
-            waits.insert(&p.game);
+            wait();
             // Only a game that finished can be told to be on a disk nobody
             // can look at, or to have left one.
             let blind = away && !ends.from_online;
@@ -1776,7 +1817,20 @@ fn settle_pending(
         // A later move of the game may have taken it from where this one
         // left it: the game is where that one says.
         let (dest, source) = (side_of(p, true), side_of(p, false));
+        // The original stayed besides its copy, and the copy is gone since.
+        let ended = matches!(p.status, ImportStatus::Done | ImportStatus::Undone);
+        let kept_original = ended
+            && !is_at(&ends.from)
+            && matches!(
+                found,
+                Found::Here {
+                    at_dest: false,
+                    returned: None
+                }
+            )
+            && trace.is_original(&p.from_rel, &join(&ends.from.path, &ends.from.rel), true);
         let left_at: &[_] = match found {
+            _ if kept_original => &[dest],
             // Stopped after its main file, and the game went elsewhere from
             // where it still was.
             Found::Here { at_dest: true, .. }
@@ -1819,8 +1873,20 @@ fn settle_pending(
             continue;
         }
         // What is at the old place of a game that left is not the game.
-        if !to_dest && returned.is_none() && !is_at(from) {
+        if !to_dest && returned.is_none() && !is_at(from) && !kept_original {
             continue;
+        }
+        if to_dest && !onward && ended && ends.from_online {
+            let original = join(&from.path, &from.rel);
+            if trace.is_original(&p.from_rel, &original, false) {
+                watched.insert(&p.import);
+            } else if p.watched && !is_there(&original) {
+                // The user keeps the copy: what was said of the original
+                // since is the game's too.
+                let tx = db.conn.savepoint()?;
+                absorb(&tx, &p.game, &from.root, &from.rel, ends.started_at)?;
+                tx.commit()?;
+            }
         }
         let (gone, here) = if to_dest { (from, to) } else { (to, from) };
         // Where its row is, when a chain of moves brought it here.
@@ -1866,7 +1932,7 @@ fn settle_pending(
             }
         }
         // Nothing followed a game that did not go anywhere.
-        if to_dest || returned.is_some() {
+        if to_dest || returned.is_some() || kept_original {
             let settled = SettledGame {
                 game_id: p.game.clone(),
                 from_root: gone.root.clone(),
@@ -1932,8 +1998,11 @@ fn settle_pending(
     let imports: HashSet<&str> = pending.iter().map(|p| p.import.as_str()).collect();
     for import in imports {
         if !open.contains(import) {
-            db.conn
-                .execute("UPDATE imports SET settled = 1 WHERE id = ?1", [import])?;
+            let settled = if watched.contains(import) { WATCHED } else { 1 };
+            db.conn.execute(
+                "UPDATE imports SET settled = ?2 WHERE id = ?1",
+                params![import, settled],
+            )?;
         }
     }
     Ok(out)
