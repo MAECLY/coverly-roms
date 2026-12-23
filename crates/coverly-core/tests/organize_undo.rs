@@ -899,3 +899,108 @@ fn an_accent_listed_in_another_spelling_is_deleted_all_the_same() {
     assert!(!root.join("ROMS").exists());
     assert!(list_jobs(&data).unwrap()[0].undone);
 }
+
+/// Undo stops at nothing but a disk that left: what fails is named, the
+/// rest goes back, and the job can be undone again.
+mod one_that_fails {
+    use super::*;
+
+    /// Copies `names` of `S` to `T/ROMS/GB`, and writes a playlist there.
+    fn job_with_playlist(
+        src: &Path,
+        root: &Path,
+        data: &Path,
+        names: &[&str],
+    ) -> (String, PathBuf) {
+        let mut w = organise_job(root, data, src);
+        let gb = root.join("ROMS/GB");
+        for name in names {
+            let from = src.join(name);
+            fs::write(&from, name.as_bytes()).unwrap();
+            w.move_file(&from, &gb.join(name), Collision::Rename, None)
+                .unwrap();
+        }
+        let list = gb.join("Pok\u{e9} 0.m3u");
+        w.write(
+            &list,
+            b"Pok\xc3\xa9 0 (Disc 1).iso\n",
+            OverwritePolicy::Never,
+        )
+        .unwrap();
+        (w.finish().unwrap(), list)
+    }
+
+    fn missing(path: &Path) -> Option<io::Error> {
+        path.to_string_lossy()
+            .ends_with(".m3u")
+            .then(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+
+    #[test]
+    fn a_file_that_cannot_go_does_not_stop_the_rest() {
+        let (_tmp, src, root, data) = setup();
+        let names = ["Dr. Mario.gb", "Tetris.gb"];
+        let (job, list) = job_with_playlist(&src, &root, &data, &names);
+        fs::write(root.join("ROMS/GB/mine.txt"), b"mine").unwrap();
+
+        // The playlist is the newest line of the job: the first undone.
+        set_remove_fault(Some(missing));
+        let first = undo_job(&data, &job);
+        set_remove_fault(None);
+        let error = first.unwrap_err();
+        for name in names {
+            assert_eq!(fs::read(src.join(name)).unwrap(), name.as_bytes());
+        }
+        assert!(list.is_file());
+        let WriteError::Unfinished { done, left } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!((*done, left.len()), (2, 1));
+        assert_eq!(left[0].0, list);
+        let said = error.to_string();
+        assert!(said.contains(list.to_str().unwrap()), "{said}");
+        assert!(!list_jobs(&data).unwrap()[0].undone);
+
+        let again = undo_job(&data, &job).unwrap();
+        assert_eq!(again.removed, std::slice::from_ref(&list));
+        assert!(again.skipped_modified.is_empty() && again.skipped_occupied.is_empty());
+        assert!(!list.exists());
+        assert_eq!(fs::read(root.join("ROMS/GB/mine.txt")).unwrap(), b"mine");
+        assert!(list_jobs(&data).unwrap()[0].undone);
+    }
+
+    fn other_disk(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        match stage {
+            CopyStage::Rename => Some(io::Error::from(io::ErrorKind::CrossesDevices)),
+            CopyStage::Delete if path.ends_with("Tetris.gb") => {
+                Some(io::Error::from(io::ErrorKind::NotFound))
+            }
+            _ => None,
+        }
+    }
+
+    /// The copy went back, but the file it was copied from could not be
+    /// deleted: neither is lost, and the next undo ends with one.
+    #[test]
+    fn a_copy_that_stays_behind_is_named_and_not_called_done() {
+        let (_tmp, src, root, data) = setup();
+        set_copy_fault(Some(|stage, _| {
+            (stage == CopyStage::Rename).then(|| io::Error::from(io::ErrorKind::CrossesDevices))
+        }));
+        let job = move_into_gb(&src, &root, &data, &["Dr. Mario.gb", "Tetris.gb"]);
+        set_copy_fault(Some(other_disk));
+        let first = undo_job(&data, &job);
+        set_copy_fault(None);
+        assert!(
+            matches!(first, Err(WriteError::Unfinished { .. })),
+            "{first:?}"
+        );
+        assert!(src.join("Dr. Mario.gb").is_file() && src.join("Tetris.gb").is_file());
+        assert!(root.join("ROMS/GB/Tetris.gb").is_file());
+        assert!(!root.join("ROMS/GB/Dr. Mario.gb").exists());
+
+        undo_job(&data, &job).unwrap();
+        assert!(src.join("Tetris.gb").is_file() && !root.join("ROMS").exists());
+        assert!(list_jobs(&data).unwrap()[0].undone);
+    }
+}

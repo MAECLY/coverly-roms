@@ -2526,6 +2526,10 @@
     {
       "code": "disk-unconfirmed",
       "detail": { "path": "/Volumes/SD" }
+    },
+    {
+      "code": "undo-unfinished",
+      "detail": "/Volumes/SD/ROMS/GB/Tetris.gb"
     }
   ],
   "organize_counts_set_aside": {

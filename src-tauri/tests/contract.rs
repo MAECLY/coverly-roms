@@ -1107,6 +1107,7 @@ fn dedupe_contract_samples_match_views() {
             IpcError::KeeperRequired("duplicates group 17 would keep no copy".into()),
             IpcError::QuarantineInSystemFolder("/Volumes/SD/ROMS/GBA/dups".into()),
             IpcError::DiskUnconfirmed { path: "/Volumes/SD".into() },
+            IpcError::UndoUnfinished("/Volumes/SD/ROMS/GB/Tetris.gb".into()),
         ],
     });
     let expected: Value =

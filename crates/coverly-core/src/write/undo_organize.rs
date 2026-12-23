@@ -28,9 +28,9 @@ use super::transfer::{
 use super::trash::TrashBackend;
 use super::unmade::Unmade;
 use super::{
-    absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_job_temp, map_io,
-    remove_apple_doubles, rename_noclobber_indexed, CopyStage, Disks, Fingerprint, Line, Op,
-    UndoReport, Via, WriteError,
+    absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_disk_gone, is_job_temp,
+    map_io, remove_apple_doubles, rename_noclobber_indexed, CopyStage, Disks, Fingerprint, Line,
+    Op, UndoReport, Via, WriteError,
 };
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
 
@@ -66,6 +66,29 @@ pub(super) struct Ctx<'a> {
     pub unmade: HashMap<usize, Unmade>,
     /// The items that stay whole where they are ([`items_in_use`]).
     pub staying: HashSet<usize>,
+    /// What could not be undone, and why ([`Ctx::leave`]).
+    pub left: Vec<(PathBuf, String)>,
+}
+
+impl Ctx<'_> {
+    /// `e` stopped the undo of `target`. One file that fails stays, and is
+    /// named, and the others go back; an error of the whole disk (it left,
+    /// is full or takes no writes) or of the journal stops the undo.
+    pub fn leave(&mut self, target: PathBuf, e: WriteError) -> Result<(), WriteError> {
+        self.disks.still_there()?;
+        match e {
+            WriteError::Io(_) if !is_disk_gone(&e) => {
+                self.left.push((target, e.to_string()));
+                Ok(())
+            }
+            e => Err(e),
+        }
+    }
+
+    /// Whether the undo of `target` already failed: its older lines wait too.
+    pub fn is_left(&self, target: &Path) -> bool {
+        self.left.iter().any(|(path, _)| path == target)
+    }
 }
 
 /// Whether `op` is one of the organise ops this module undoes.
@@ -373,14 +396,21 @@ pub(super) fn restore_archives(
         if matches!(state.last, ArchiveLast::Kept) {
             continue;
         }
-        let from = source_path(ctx.source_root, &state.from)?;
-        match restore_archive(ctx, &from, &state, trash)? {
-            Restore::NeverLeft => {}
-            Restore::Back => report.restored.push(from),
-            Restore::Lost => {
+        let restored = source_path(ctx.source_root, &state.from)
+            .and_then(|from| Ok((restore_archive(ctx, &from, &state, trash)?, from)));
+        match restored {
+            Ok((Restore::NeverLeft, _)) => {}
+            Ok((Restore::Back, from)) => report.restored.push(from),
+            Ok((Restore::Lost, from)) => {
                 ctx.lost_archives.insert(state.from.clone());
                 ctx.lost_items.extend(state.item);
                 report.archive_lost.push(from);
+            }
+            Err(e) => {
+                // What was extracted from it stays until it is back.
+                ctx.lost_archives.insert(state.from.clone());
+                ctx.lost_items.extend(state.item);
+                ctx.leave(state.from, e)?;
             }
         }
     }

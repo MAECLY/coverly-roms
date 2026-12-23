@@ -63,6 +63,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   with an accent in its name is on an exFAT card on a Mac, which happened after
   the card was taken out and put back. Nothing was lost, but the rest of the job
   could not be undone.
+- One file that cannot be undone no longer stops the undo of all the others.
+  What can go back goes back, the message names what is left, and the job can be
+  undone again to finish it. This holds for every kind of job.
 - A duplicates job pauses when its disk leaves, even if the system keeps its
   folder. Undoing or resuming it with another card at the same path changes
   nothing and says so, also when the quarantine is on the computer. A network
