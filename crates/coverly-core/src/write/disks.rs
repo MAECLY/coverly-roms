@@ -20,7 +20,43 @@ fn volume_number(path: &Path) -> Option<u64> {
 
 #[cfg(windows)]
 fn volume_number(path: &Path) -> Option<u64> {
-    super::file_id_info(path, true).map(|info| info.VolumeSerialNumber)
+    folder_info(path).map(|info| u64::from(info.dwVolumeSerialNumber))
+}
+
+/// The serial number a volume got when it was formatted, FAT and exFAT too;
+/// `None` when it has none (some network shares).
+#[cfg(windows)]
+pub(super) fn serial_number(path: &Path) -> Option<u32> {
+    let serial = folder_info(path)?.dwVolumeSerialNumber;
+    (serial != 0).then_some(serial)
+}
+
+/// What Windows says of the folder `path`, links followed: the call that
+/// every file system answers, not only NTFS.
+#[cfg(windows)]
+fn folder_info(
+    path: &Path,
+) -> Option<windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
+    };
+
+    // No access asked for: only what the folder says of itself.
+    let folder = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .ok()?;
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
+    // SAFETY: the handle is open for the whole call and `info` is writable
+    // memory of its type; it is read only on success.
+    unsafe {
+        let ok = GetFileInformationByHandle(folder.as_raw_handle(), info.as_mut_ptr());
+        (ok != 0).then(|| info.assume_init())
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -76,12 +112,33 @@ impl Held {
     }
 }
 
-/// Windows gives a volume its serial number, and a folder kept open there
-/// would hold back the user who asks for the disk.
-#[cfg(not(unix))]
+/// Windows: the number of the folder, which another one put at its place
+/// does not have. It is not kept open: that would hold back the user who asks
+/// for the disk.
+#[cfg(windows)]
+struct Held(Option<u64>);
+
+#[cfg(windows)]
+impl Held {
+    fn number(path: &Path) -> Option<u64> {
+        let info = folder_info(path)?;
+        Some(u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow))
+    }
+
+    /// Some network shares give another number each time: theirs is not kept.
+    fn of(path: &Path) -> Held {
+        Held(Held::number(path).filter(|n| Held::number(path) == Some(*n)))
+    }
+
+    fn is(&self, path: &Path) -> bool {
+        self.0.is_none() || self.0 == Held::number(path)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 struct Held;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl Held {
     fn of(_: &Path) -> Held {
         Held
@@ -132,8 +189,10 @@ impl Disks {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     /// A card put in the place of another has its volume number on macOS.
@@ -148,5 +207,17 @@ mod tests {
         assert!(disks.still_there().is_err());
         fs::create_dir(&card).unwrap();
         assert!(disks.still_there().is_err());
+    }
+
+    /// Every volume has a serial number, and a folder a number of its own.
+    #[cfg(windows)]
+    #[test]
+    fn windows_knows_its_disks() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let inside = tmp.path().join("inside");
+        fs::create_dir(&inside).unwrap();
+        assert!(serial_number(tmp.path()).is_some());
+        assert_eq!(serial_number(tmp.path()), serial_number(&inside));
+        assert!(Held::of(tmp.path()).0.is_some());
     }
 }

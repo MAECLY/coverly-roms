@@ -6,7 +6,7 @@
 //! A volume with an identity of its own is known by it. One without (a
 //! memory card formatted by a console, a network share) answers to
 //! whatever is mounted at its path, and is known by some of the files it
-//! had when the job began and by what the job left there.
+//! had when the job began and by what the job left there, in its Trash too.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::transfer::{dir_matches_fp, mtime_ns};
-use super::{absolute_from, file_matches_fp, journals, name_key, parse, Line, Op, WriteError};
+use super::{
+    absolute_from, file_matches_fp, journals, name_key, parse, Fingerprint, Line, Op, WriteError,
+};
 use crate::volumes::volume_uuid;
 
 /// How many files of a volume without an identity a journal keeps.
@@ -83,6 +85,10 @@ fn identity(path: &Path) -> Option<(String, bool)> {
     }
     let id = volume_uuid(path)?;
     let weak = id.starts_with("path:");
+    #[cfg(windows)]
+    if let Some(serial) = super::disks::serial_number(path).filter(|_| weak) {
+        return Some((format!("serial:{serial:08x}"), false));
+    }
     Some((if weak { id } else { format!("uuid:{id}") }, weak))
 }
 
@@ -128,8 +134,9 @@ struct Since {
     moves: HashMap<PathBuf, PathBuf>,
     /// The paths it, or a later job, wrote, took or moved again.
     touched: HashSet<String>,
-    /// Something it left is there as it was left.
-    left: bool,
+    /// The folders where something it moved or sent to the Trash is as it
+    /// left it.
+    left: HashSet<PathBuf>,
 }
 
 impl Since {
@@ -137,8 +144,10 @@ impl Since {
         let mut since = Since {
             moves: HashMap::new(),
             touched: HashSet::new(),
-            left: false,
+            left: HashSet::new(),
         };
+        // What each file was when it was about to go to the Trash.
+        let mut going: HashMap<&Path, &Fingerprint> = HashMap::new();
         for line in entries {
             let Line::Entry { target, op, fp, .. } = line else {
                 continue;
@@ -149,9 +158,22 @@ impl Since {
                         Op::DirMoved { .. } => target.is_dir() && dir_matches_fp(target, fp),
                         _ => file_matches_fp(target, fp),
                     };
-                    since.left |= there;
+                    if there {
+                        since.left.extend(target.parent().map(Path::to_path_buf));
+                    }
                     let from = absolute_from(source, from.clone());
                     since.moves.insert(from, target.clone());
+                }
+                (Op::ArchiveTrash { from }, Some(fp)) => {
+                    going.insert(from, fp);
+                    since.note(source, line);
+                }
+                (Op::ArchiveTrashed { from, trash }, _) => {
+                    let was = going.get(from.as_path());
+                    let there = |at: &&PathBuf| was.is_some_and(|fp| file_matches_fp(at, fp));
+                    let dir = trash.as_ref().filter(there).and_then(|at| at.parent());
+                    since.left.extend(dir.map(Path::to_path_buf));
+                    since.note(source, line);
                 }
                 _ => since.note(source, line),
             }
@@ -246,7 +268,13 @@ fn is_disk(root: &Path, disk: &DiskId, since: impl FnOnce() -> Since) -> bool {
             is_there(&path, file.size) || to.as_deref().is_some_and(|to| is_there(to, file.size));
         there += usize::from(found);
     }
-    there * 100 >= asked * SAME_DISK_PERCENT || since.left
+    // Of a few files, those that the user changed since are many: what the
+    // job left on this disk says it is the one. On another disk it does not.
+    there * 100 >= asked * SAME_DISK_PERCENT
+        || since
+            .left
+            .iter()
+            .any(|dir| identity(dir).is_some_and(|(there, _)| there == id))
 }
 
 /// Some files of `root`, from all over it.

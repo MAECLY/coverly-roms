@@ -158,3 +158,65 @@ fn a_card_that_was_used_since_is_the_same() {
     assert!(all.iter().all(|p| p.is_file()));
     set_disk_hook(None);
 }
+
+/// Every volume is known only by its place, as a network share is.
+fn only_a_place(_: &Path) -> Option<String> {
+    Some("path:/card".into())
+}
+
+/// Of a few games, one that the user deletes is much of what a card without
+/// an identity is known by: what the job put in its Trash says it is that
+/// card, and another one at its place does not have it.
+#[test]
+fn a_small_card_is_known_by_what_is_in_its_trash() {
+    set_disk_hook(Some(only_a_place));
+    let f = fx_new();
+    let all = games(&f);
+    let job = f.apply(&f.plan_with(true)).job.unwrap();
+    let kept = all[..2].iter().find(|p| p.is_file()).unwrap();
+    let gone = all[..2].iter().find(|p| !p.is_file()).unwrap();
+    fs::remove_file(kept).unwrap();
+
+    swap(&f, "first", None);
+    fs::rename(f.base.join("trash"), f.base.join("its trash")).unwrap();
+    f.put("A", "GBA/Mine.gba", &fx::gba_tagged(8));
+    let refused = undo(&f, &job);
+    assert!(
+        matches!(refused, Err(WriteError::OtherDisk(_))),
+        "{refused:?}"
+    );
+
+    swap(&f, "second", Some("first"));
+    fs::rename(f.base.join("its trash"), f.base.join("trash")).unwrap();
+    let report = undo(&f, &job).unwrap();
+    assert!(gone.is_file(), "{report:#?}");
+    set_disk_hook(None);
+}
+
+/// The quarantine is on the computer: that it is as the job left it says
+/// nothing of the card.
+#[test]
+fn a_quarantine_on_another_disk_does_not_say_which_card_it_is() {
+    let f = fx_new();
+    named(&f, "path:/card");
+    let all = games(&f);
+    let path = f.base.join("quarantine");
+    let plan = f.plan_to(Some(QuarantineChoice::Folder { path }));
+    let job = f.apply(&plan).job.unwrap();
+    let gone = all.iter().find(|p| !p.is_file()).unwrap();
+
+    swap(&f, "first", None);
+    named(&f, "path:/card");
+    f.put("A", "GBA/Mine.gba", &fx::gba_tagged(8));
+    let refused = undo(&f, &job);
+    assert!(
+        matches!(&refused, Err(WriteError::OtherDisk(p)) if *p == f.root()),
+        "{refused:?}"
+    );
+    assert!(!gone.exists());
+
+    swap(&f, "second", Some("first"));
+    undo(&f, &job).unwrap();
+    assert!(gone.is_file());
+    set_disk_hook(None);
+}

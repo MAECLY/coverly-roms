@@ -535,7 +535,9 @@ fn a_resumed_disc_is_compared_again() {
         let job = report.job.unwrap();
         let journal = f.base.join(format!("data/jobs/{job}.jsonl"));
         let text = fs::read_to_string(&journal).unwrap();
-        let first = text.find("D.bin").unwrap();
+        // Past the header, which names files of a disk without identity.
+        let header = text.find('\n').unwrap();
+        let first = header + text[header..].find("D.bin").unwrap();
         let line = text[..first].rfind('\n').unwrap() + 1;
         fs::write(&journal, &text[..line]).unwrap();
         let gone = &report.outcomes[0].files[1];

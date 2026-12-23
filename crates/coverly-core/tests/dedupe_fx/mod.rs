@@ -79,6 +79,9 @@ impl Fx {
         p
     }
     pub fn plan_with(&self, trash: bool) -> DedupePlan {
+        self.plan_to(trash.then_some(QuarantineChoice::Trash))
+    }
+    pub fn plan_to(&self, quarantine: Option<QuarantineChoice>) -> DedupePlan {
         let how = ScanOptions {
             follow_symlinks: self.follow,
             ..Default::default()
@@ -86,8 +89,8 @@ impl Fx {
         let scan = scan_library(&self.root(), &self.profile, &self.db, &how);
         let cancel = AtomicBool::new(false);
         let mut opts = DedupeOptions::from_settings(&self.settings.dedupe);
-        if trash {
-            opts.quarantine = QuarantineChoice::Trash;
+        if let Some(choice) = quarantine {
+            opts.quarantine = choice;
         }
         let env = DedupeEnv {
             cache: &self.cache,
