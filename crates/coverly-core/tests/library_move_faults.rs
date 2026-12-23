@@ -15,8 +15,8 @@ use coverly_core::organize::ItemStatus;
 use coverly_core::progress::PauseKind;
 use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
-    later_jobs, set_copy_fault, set_remove_fault, set_volume_hook, undo_jobs_until_error,
-    CopyFault, CopyStage, UndoReport, WriteError,
+    later_jobs, set_copy_fault, set_remove_fault, set_volume_hook, undo_job_with,
+    undo_jobs_until_error, CopyFault, CopyStage, UndoReport, WriteError,
 };
 use move_fx::{across, fx, tree, Fx};
 
@@ -662,6 +662,39 @@ fn a_disk_pulled_at_the_last_deletion_pauses_the_move() {
         assert_eq!(names(&f, "B").len(), files.len(), "{last}: {report:?}");
         open_and_scan(&mut f, 110, &["A", "B"]);
         assert_eq!(tags_at(&f, "B", main), ["mine"], "{last}");
+        undone(&mut f, &[job], 120);
+        assert_eq!(tree(&f.root("A")), before, "{last}");
+        assert_eq!(names(&f, "B"), Vec::<String>::new(), "{last}");
+    }
+}
+
+/// The same while the move is undone: the disk the game goes back from is
+/// pulled right as the copy there is deleted. The undo stops, and once the
+/// disk is back it ends with the game whole at its place and nowhere else.
+#[test]
+fn a_disk_pulled_at_the_last_deletion_of_an_undo_is_finished_later() {
+    const LOOSE: &[(&str, &[u8])] = &[("GBA/Mario.gba", &[1; 90]), ("GBA/Mario.sav", &[2; 40])];
+    for (files, main, last) in [
+        (LOOSE, "GBA/Mario.gba", "Mario.gba"),
+        (LOOSE, "GBA/Mario.gba", "Mario.sav"),
+        (FOLDER, "PS/N/N.cue", "N.bin"),
+        (FOLDER, "PS/N/N.cue", "N.cue"),
+        (FOLDER, "PS/N/N.cue", "N.srm"),
+    ] {
+        let (mut f, id) = tagged(&["A", "B", "C"], files, main);
+        let before = tree(&f.root("A"));
+        let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+        let report = with_fault(across, || f.apply(&leg, 100));
+        let job = report.unwrap().unwrap().job.unwrap();
+        LAST.with(|l| *l.borrow_mut() = last);
+        LEAVES.with(|l| *l.borrow_mut() = Some((f.base.join("B"), f.base.join("B-away"))));
+        let stopped = with_fault(leaves_at_the_deletion, || {
+            undo_job_with(&f.data(), &job, &FakeTrash::new(f.base.join("trash")))
+        });
+        assert!(LEAVES.with(|l| l.borrow().is_none()), "{last}: not pulled");
+        std::fs::rename(f.base.join("B-away"), f.base.join("B")).unwrap();
+        let stopped = stopped.unwrap();
+        assert!(stopped.is_err(), "{last}: {stopped:?}");
         undone(&mut f, &[job], 120);
         assert_eq!(tree(&f.root("A")), before, "{last}");
         assert_eq!(names(&f, "B"), Vec::<String>::new(), "{last}");
