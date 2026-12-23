@@ -274,6 +274,25 @@ fn a_set_is_a_set_however_its_discs_are_numbered() {
         ("FF7", "FF7 (Disc 2)"),
         ("FF7 CD1/FF7 CD1", "FF7 CD2/FF7 CD2"),
         ("Disc 1/FF7", "Disc 2/FF7"),
+        ("[SLUS-00700] FF7 (Disc 1)", "[SLUS-00701] FF7 (Disc 2)"),
+        ("SCUS-94163 - FF7 (Disc 1)", "SCUS-94164 - FF7 (Disc 2)"),
+        ("SLUS_007.00.FF7", "SLUS_007.01.FF7"),
+        ("SLUS-00700 FF7/FF7", "SLUS-00701 FF7/FF7"),
+        ("FF7 (Disc One)", "FF7 (Disc Two)"),
+        ("FF7 (Disco Uno)", "FF7 (Disco Dos)"),
+        ("FF7 (Disc I)", "FF7 (Disc II)"),
+        ("FF7 (Disk 1A)", "FF7 (Disk 1B)"),
+        ("FF7 [1of2]", "FF7 [2of2]"),
+        ("FF7 Disc1of3", "FF7 Disc2of3"),
+        ("FF7 (Arcade Disc)", "FF7 (Simulation Disc)"),
+        ("FF7 D1", "FF7 D2"),
+        ("FF7-D1 (USA)", "FF7-D2 (USA)"),
+        ("ff7d1", "ff7d2"),
+        ("FF7 D1/ff7", "FF7 D2/ff7"),
+        ("FF7 - 1", "FF7 - 2"),
+        ("FF7 (1)", "FF7 (2)"),
+        ("1 - FF7", "2 - FF7"),
+        ("FF7 1-2", "FF7 2-2"),
     ] {
         let f = fx_new();
         put_named(&f, "A", one, 1);
@@ -555,4 +574,53 @@ fn a_game_played_since_the_plan_stays() {
     let plan = f.plan_with(&["A", "B"], false);
     let g = &plan.groups[0];
     assert_eq!(g.members[g.keeper].unit.primary, played);
+}
+
+/// A number is also of a sequel, or of a copy the system made: those are
+/// set aside as ever, and only when all of them is in what stays.
+#[test]
+fn sequels_and_numbered_copies_are_no_discs() {
+    // Two games, each with its copy elsewhere under another name.
+    for (one, two) in [
+        ("Crash 1", "Crash 2"),
+        ("Crash Bandicoot", "Crash Bandicoot 2"),
+        ("Crash II", "Crash III"),
+        ("SCUS_941.63.Crash", "SCUS_941.64.Spyro"),
+    ] {
+        let f = fx_new();
+        put_named(&f, "A", "First (USA)", 1);
+        put_named(&f, "A", "Second (USA)", 2);
+        put_named(&f, "B", one, 1);
+        put_named(&f, "B", two, 2);
+        let plan = f.plan_with(&["A", "B"], false);
+        assert_eq!(whys(&plan), [&GroupAction::Act; 2], "{one}");
+        let reports = f.apply_all(&plan);
+        assert_eq!(reports[0].outcomes.len(), 2);
+        assert!(f.at("A", "PS1/First (USA).cue").is_file(), "{one}");
+        assert!(f.at("A", "PS1/Second (USA).cue").is_file(), "{one}");
+    }
+    // Copies of one game, in its folder and in another one.
+    for dir in ["", "x/"] {
+        let f = fx_new();
+        put_named(&f, "A", "FF7", 1);
+        fs::create_dir_all(f.base.join("B")).unwrap();
+        put_named(&f, "A", &format!("{dir}FF7 (1)"), 1);
+        put_named(&f, "A", &format!("{dir}FF7 (2)"), 1);
+        assert_eq!(
+            whys(&f.plan_with(&["A", "B"], false)),
+            [&GroupAction::Act],
+            "{dir}"
+        );
+    }
+    // A cartridge has no discs.
+    let f = fx_new();
+    for (n, name) in [(1, "One"), (2, "Two")] {
+        let rom = sniff::gba_tagged(n);
+        f.put("A", &format!("GBA/{name}.gba"), &rom);
+        f.put("B", &format!("GBA/Zelda ({n}).gba"), &rom);
+    }
+    assert_eq!(
+        whys(&f.plan_with(&["A", "B"], false)),
+        [&GroupAction::Act; 2]
+    );
 }
