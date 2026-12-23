@@ -16,9 +16,9 @@ The specification is [devices-consoles.md](../../../docs/02-research/devices-con
 4. It waits for the card. Exactly one new disk must appear, and the user confirms its size.
 5. It checks that nothing was mounted, reads the counter of bytes written, and checks that the card is locked.
 6. It mounts each FAT or exFAT partition with `diskutil mount readOnly`, in its own folder, checks that it is read-only, lists it twice and unmounts it.
-7. It reads the counter again (it must be the same), ejects the card, waits for macOS to confirm it, and stops the blocker.
+7. It reads the counter again (it must be the same), ejects the card, waits for macOS to confirm it and for the user to take it out, and only then stops the blocker.
 
-When it fails, is cancelled with Ctrl-C or loses its terminal, it does step 7 all the same. If the card cannot be unmounted it is never forced: the program says not to take it out, and what to do.
+When it fails, is cancelled with Ctrl-C or loses its terminal, it does step 7 all the same, without waiting for him to take it out. A disk he did not confirm is left alone, not ejected. If the card cannot be unmounted it is never forced: the program says not to take it out, and what to do.
 
 **An unlocked card is not opened.** Only its partition list is kept. Tested on macOS 27.3.1: a `readOnly` mount of an exFAT volume on a device that can be written rewrites 6144 bytes, its boot region, when it is *unmounted*. The dossier's first version allowed this case.
 
@@ -50,7 +50,7 @@ A new folder for each card in `~/Coverly-analisis-de-tarjetas/`, readable only b
 
 ```sh
 scripts/dev/analyze-card/tests/run.sh          # rules and listing, seconds
-scripts/dev/analyze-card/tests/run.sh --images # everything, on disk images; about 15 minutes
+scripts/dev/analyze-card/tests/run.sh --images # everything, on disk images; about 7 minutes
 ```
 
 The image tests make their own disk images in one folder (`COVERLY_CARD_LAB`, or a temporary one), mount them only inside it, and touch a device only after the I/O registry says that its image file is in that folder. Each image is hashed whole before and after.
@@ -64,5 +64,7 @@ A disk image is not a card in a reader. These are for the first real card, one t
 - That the reader obeys the LOCK tab and macOS then reports the card as not writable.
 - That the blocker stops the automatic mount of a physical card. On images, macOS asked it and obeyed.
 - That the counter of written bytes counts what reaches the card, in this reader and in a Mac's own SD slot.
-- What a failing card does. A read that never returns cannot be interrupted.
+- What a failing card does. A read that never returns cannot be interrupted. Damage that reads as zeros does not even give an error: macOS shows fewer files and the listing looks complete.
+- What macOS does when the card is pulled out while it is open. On images the disk leaves by a forced detach, which unmounts first.
+- Whether macOS mounts by itself a disk that is still connected when the blocker ends. That is why the program asks for it to be taken out.
 - What macOS asks the first time Terminal reads a removable volume.
