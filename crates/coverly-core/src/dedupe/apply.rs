@@ -507,11 +507,11 @@ struct Batch {
 fn may_be_sets(plan: &DedupePlan, works: &[Work]) -> Vec<(usize, usize)> {
     let leaves = |w: &Work| {
         let g = &plan.groups[w.g];
-        alike::Leaves {
+        alike::Copy {
             system: &g.system,
             group: w.g,
             unit: &g.members[w.m].unit,
-            keeper: &g.members[g.keeper].unit,
+            keeper: Some(&g.members[g.keeper].unit),
         }
     };
     alike::pairs(&works.iter().map(leaves).collect::<Vec<_>>())

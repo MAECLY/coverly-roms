@@ -26,6 +26,7 @@ pub mod group;
 pub mod keeper;
 pub mod keys;
 pub mod locations;
+mod one_place;
 pub mod plan;
 pub(crate) mod proof;
 mod same_file;

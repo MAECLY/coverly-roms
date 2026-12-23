@@ -84,6 +84,9 @@ pub enum KeepReason {
     WuaOverFolder,
     /// The copy RetroAchievements supports (tanda D T12).
     RaCompatible,
+    /// Only the dates chose another copy; this one is in the folder where a
+    /// game that may be another disc of it stays.
+    SameFolder,
     Tie,
 }
 

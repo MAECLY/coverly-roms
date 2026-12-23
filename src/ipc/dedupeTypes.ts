@@ -127,6 +127,7 @@ export const KEEP_REASON_KINDS = [
   'catalogue-name',
   'wua-over-folder',
   'ra-compatible',
+  'same-folder',
   'tie',
 ] as const;
 
@@ -147,6 +148,8 @@ export type KeepReasonView =
   | { kind: 'wua-over-folder' }
   /** The copy RetroAchievements supports (optional rule, off by default). */
   | { kind: 'ra-compatible' }
+  /** Only the dates chose another one; a game that may be another disc of it stays in this folder. */
+  | { kind: 'same-folder' }
   | { kind: 'tie' };
 
 export const REPORT_WHY_KINDS = [

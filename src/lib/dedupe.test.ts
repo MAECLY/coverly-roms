@@ -61,6 +61,7 @@ function samples(): KeepReasonView[] {
       case 'has-cover':
       case 'wua-over-folder':
       case 'ra-compatible':
+      case 'same-folder':
       case 'tie':
         out.push({ kind });
         break;

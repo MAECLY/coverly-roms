@@ -832,6 +832,7 @@
       "cover": "Stays: it has a cover; the other doesn't.",
       "catalogueName": "Stays: named as in the catalogue.",
       "wuaOverFolder": "Stays: a .wua can bundle the update and DLC the folder may lack.",
+      "sameFolder": "Stays: a game of almost the same name stays in this folder, and they may be discs of one game.",
       "tie": "They are identical; the oldest stays. Pick another if you prefer.",
       "tieSettled": "They are identical; the oldest stays.",
       "raCompatible": "It's the version RetroAchievements supports."
@@ -898,7 +899,7 @@
       "sameFile": "One file seen in two places: there is no other copy",
       "notComparable": "Coverly can't check that the one that stays has everything: nothing moves",
       "otherGame": "The one that stays is in another game's folder: each game keeps its own",
-      "splitsSet": "The game has other discs or tracks: they are not split up"
+      "splitsSet": "The game has, or may have, other discs or tracks: they are not split up"
     },
     "notRom": "Not a ROM",
     "skip": {
@@ -1072,6 +1073,7 @@
       "hasCover": "Cover",
       "catalogueName": "Catalogue name",
       "wuaOverFolder": ".wua archive",
+      "sameFolder": "Same folder",
       "tie": "Tie",
       "runnerUp": "Otherwise {name} would win on {rule}",
       "raCompatible": "RetroAchievements-compatible"

@@ -97,6 +97,8 @@ export function reasonText(
       return t('dedupe.why.wuaOverFolder');
     case 'ra-compatible':
       return t('dedupe.why.raCompatible');
+    case 'same-folder':
+      return t('dedupe.why.sameFolder');
     case 'tie':
       return t('dedupe.why.tie');
   }
@@ -667,6 +669,7 @@ const RULE_KEYS: Record<KeepReasonView['kind'], string> = {
   'catalogue-name': 'dedupe.rule.catalogueName',
   'wua-over-folder': 'dedupe.rule.wuaOverFolder',
   'ra-compatible': 'dedupe.rule.raCompatible',
+  'same-folder': 'dedupe.rule.sameFolder',
   tie: 'dedupe.rule.tie',
 };
 

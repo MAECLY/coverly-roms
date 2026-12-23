@@ -324,7 +324,10 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   places, or an update away from its game, are only reported. The discs of a
   game leave together or not at all, also when their names are not known as
   discs but differ in one short part (`FF7 pt1` and `FF7 pt2`), so a sequel in
-  the same folder may stay with a game that is refused. If the disk is pulled
+  the same folder may stay with a game that is refused. Such games also stay in
+  one folder: when only the dates chose the copy of one disc, the one beside the
+  disc you played stays instead, and when each disc was played in a different
+  folder or disk both copies are left alone. If the disk is pulled
   or Coverly is closed by force between two discs, the copy that was leaving is
   in two places until you resume or undo the job; the one that stays is whole.
 - If Coverly is closed by force right before it deletes an original, and another

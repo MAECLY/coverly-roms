@@ -1,7 +1,8 @@
 //! Copies that may be discs of one game although no name says so: they leave
-//! a place together and their names differ in one short part. The plan does
-//! not say it (they may be a game and its sequel); while they leave, one
-//! that is refused keeps the others.
+//! a place together and their names differ in one short part. They may be a
+//! game and its sequel, so the plan does not call them a set. It keeps them
+//! in one folder ([`super::one_place`]), and while they leave, one that is
+//! refused keeps the others.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -123,18 +124,18 @@ fn parts(title: &str) -> Vec<String> {
     out
 }
 
-/// A copy that leaves.
-pub(super) struct Leaves<'a> {
+/// A copy, or one that leaves when it has a `keeper`.
+pub(super) struct Copy<'a> {
     pub system: &'a str,
     /// Its group: two of one are the same game twice, not two discs.
     pub group: usize,
     pub unit: &'a UnitRef,
-    pub keeper: &'a UnitRef,
+    pub keeper: Option<&'a UnitRef>,
 }
 
 /// The pairs of `copies`, by position, that may be discs of one game: in one
 /// folder, or each in its own beside the other.
-pub(super) fn pairs(copies: &[Leaves]) -> Vec<(usize, usize)> {
+pub(super) fn pairs(copies: &[Copy]) -> Vec<(usize, usize)> {
     let mut names: Vec<Option<[Name; 2]>> = Vec::new();
     // By system and folder, and what their names, or the ones of their
     // folders, have in common.
@@ -143,7 +144,8 @@ pub(super) fn pairs(copies: &[Leaves]) -> Vec<(usize, usize)> {
         let at = &c.unit.primary;
         let folder = at.parent().filter(|dir| {
             // A place that keeps its copy of the game is not split.
-            c.keeper.primary.parent() != Some(dir) && has_discs(c.system, c.unit.kind, db())
+            let stays = c.keeper.and_then(|k| k.primary.parent());
+            stays != Some(dir) && has_discs(c.system, c.unit.kind, db())
         });
         let Some(folder) = folder else {
             names.push(None);

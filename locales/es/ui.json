@@ -832,6 +832,7 @@
       "cover": "Se queda: tiene portada; la otra no.",
       "catalogueName": "Se queda: se llama como en el catálogo.",
       "wuaOverFolder": "Se queda: un .wua puede incluir la actualización y los DLC que a la carpeta le falten.",
+      "sameFolder": "Se queda: en esta carpeta se queda un juego de nombre casi igual, y pueden ser discos del mismo.",
       "tie": "Son idénticas; se queda la más antigua. Elige otra si prefieres.",
       "tieSettled": "Son idénticas; se queda la más antigua.",
       "raCompatible": "Es la versión compatible con RetroAchievements."
@@ -898,7 +899,7 @@
       "sameFile": "Es un solo archivo visto en dos sitios: no hay otra copia",
       "notComparable": "No se puede comprobar que la que se queda lo tenga todo: no se mueve",
       "otherGame": "La que se queda es de la carpeta de otro juego: cada juego conserva la suya",
-      "splitsSet": "El juego tiene otros discos o pistas: no se separan"
+      "splitsSet": "El juego tiene, o puede tener, otros discos o pistas: no se separan"
     },
     "notRom": "No es una ROM",
     "skip": {
@@ -1072,6 +1073,7 @@
       "hasCover": "Portada",
       "catalogueName": "Nombre del catálogo",
       "wuaOverFolder": "Archivo .wua",
+      "sameFolder": "Misma carpeta",
       "tie": "Empate",
       "runnerUp": "Si no, ganaría {name} por {rule}",
       "raCompatible": "Compatible con RetroAchievements"
