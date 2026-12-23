@@ -435,7 +435,7 @@ fn cross_device_then_crash(stage: CopyStage, _: &Path) -> Option<io::Error> {
     match stage {
         CopyStage::Rename => Some(io::Error::from(io::ErrorKind::CrossesDevices)),
         CopyStage::Verify => panic!("power cut during the copy"),
-        CopyStage::Delete => None,
+        CopyStage::Delete | CopyStage::Aside => None,
     }
 }
 

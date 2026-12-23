@@ -280,7 +280,9 @@ fn a_failed_source_delete_is_reported_as_copied() {
         } else {
             18
         })),
-        CopyStage::Delete => Some(io::Error::from(io::ErrorKind::PermissionDenied)),
+        CopyStage::Delete | CopyStage::Aside => {
+            Some(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
         CopyStage::Verify => None,
     }));
     let mut w = organise_job(&root, &data, &src);

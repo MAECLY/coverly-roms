@@ -30,8 +30,8 @@ use crate::organize::target::{file_system_is_fat32, DirIndex};
 use crate::volumes::volume_uuid;
 use crate::write::trash::{TrashBackend, TrashError};
 use crate::write::{
-    ensure_within, job_archive_steps, job_transfers, name_key, safe_file_name, same_volume,
-    ArchiveRecord, ArchiveStep, Collision, DirOutcome, JobKind, JobMeta, MoveOutcome,
+    ensure_within, job_archive_steps, job_transfers, name_key, put_asides_back, safe_file_name,
+    same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, JobKind, JobMeta, MoveOutcome,
     TransferRecord, WriteError, Writer,
 };
 
@@ -270,6 +270,10 @@ pub fn resume_dedupe(job: &str, env: &DedupeApplyEnv) -> Result<DedupeReport, Ap
         .into());
     }
     let records = job_transfers(env.data_dir, job)?;
+    // Before what is where says how far the job went.
+    let both = |r: &TransferRecord| [r.from.clone(), r.target.clone()];
+    let paths: Vec<PathBuf> = records.iter().flat_map(both).collect();
+    put_asides_back(job, paths.iter().map(PathBuf::as_path));
     let steps = job_archive_steps(env.data_dir, job)?;
     let dirs: Vec<PathBuf> = quarantine_dirs(&plan, &works)
         .into_iter()

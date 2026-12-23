@@ -229,7 +229,7 @@ fn resume_adopts_its_own_half_copied_folder() {
 /// is about to be deleted.
 fn die_before_delete(stage: CopyStage, path: &Path) -> Option<io::Error> {
     match stage {
-        CopyStage::Delete => panic!("killed"),
+        CopyStage::Delete | CopyStage::Aside => panic!("killed"),
         other => across(other, path),
     }
 }

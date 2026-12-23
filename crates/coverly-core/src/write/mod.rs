@@ -47,7 +47,7 @@ pub(crate) use transfer::crc_of;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
-pub(crate) use transfer::{is_junk_name, mtime_ns, same_entry};
+pub(crate) use transfer::{is_junk_name, mtime_ns, put_asides_back, same_entry};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace, There};
 pub(crate) use undo_organize::file_matches_fp;
@@ -2696,6 +2696,7 @@ fn undo_journal(
         data_dir,
         log: None,
     };
+    undo_organize::put_back_asides(&ctx, &entries);
     // The library follows what goes back file by file, and a game of it is
     // never split between two places.
     if import.is_some() && organise(|op| matches!(op, Op::Moved { .. } | Op::DirMoved { .. })) {

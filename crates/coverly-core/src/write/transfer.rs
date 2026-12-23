@@ -72,6 +72,8 @@ pub enum CopyStage {
     Verify,
     /// Deleting the source after a copy.
     Delete,
+    /// The source has its other name (the path) and is not deleted yet.
+    Aside,
 }
 
 /// A fault hook: an error to return instead of doing `stage` on the path.
@@ -207,16 +209,21 @@ impl Seen {
 /// Deletes `path`, whose copy is elsewhere, unless it was written since it
 /// was read as `seen`: `false`, and it stays. It takes the name `aside`
 /// first: a game that had it open writes at once, and one that opens it
-/// from then on finds nothing.
-pub(super) fn remove_unwritten(path: &Path, seen: &Seen, aside: &str) -> io::Result<bool> {
+/// from then on finds nothing. [`put_asides_back`] knows it by that name
+/// when the job stops here.
+pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Result<bool> {
     if !seen.still(path) {
         return Ok(false);
     }
-    let aside = path.with_file_name(aside);
+    // A name with no room for it is deleted where it is.
+    let aside = aside_of(path, job);
     match with_sharing_retries(|| rename_noclobber_indexed(path, &aside)) {
         Ok(()) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => return Err(e),
         Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| true),
+    }
+    if let Some(e) = fault(CopyStage::Aside, &aside) {
+        return Err(e);
     }
     if is_save_name(path) {
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -230,6 +237,25 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, aside: &str) -> io::Res
     }
     remove_apple_doubles(&[path.to_path_buf(), aside]);
     Ok(true)
+}
+
+/// Where `path` waits to be deleted by `job`. No clean-up of temp files
+/// takes it for one: it may hold a save written at the last moment.
+fn aside_of(path: &Path, job: &str) -> PathBuf {
+    let mut name = std::ffi::OsString::from(format!(".coverly-{job}-aside-"));
+    name.push(path.file_name().unwrap_or_default());
+    path.with_file_name(name)
+}
+
+/// Gives the files of `paths` that `job` was about to delete when it
+/// stopped their names again. One whose name is taken by now stays.
+pub(crate) fn put_asides_back<'p>(job: &str, paths: impl IntoIterator<Item = &'p Path>) {
+    for path in paths {
+        let aside = aside_of(path, job);
+        if fs::symlink_metadata(&aside).is_ok_and(|m| m.file_type().is_file()) {
+            let _ = rename_noclobber(&aside, path);
+        }
+    }
 }
 
 /// A file that a folder copy made.
@@ -514,8 +540,7 @@ impl Writer {
             Err(e) if is_cross_device(&e) => {
                 let (_, seen) = self.stream_copy(&to, &from, true)?;
                 self.kept_on_its_disk(&from)?;
-                let aside = self.temp_name();
-                if !remove_unwritten(&to, &seen, &aside).map_err(|e| map_io(e, &to))? {
+                if !remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))? {
                     let _ = fs::remove_file(&from);
                     return Err(keeps_changing(&to));
                 }
@@ -891,10 +916,9 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<MoveOutcome, WriteError> {
         self.still_there()?;
-        let aside = self.temp_name();
         let deleted = match fault(CopyStage::Delete, from) {
             Some(e) => Err(e),
-            None => remove_unwritten(from, seen, &aside),
+            None => remove_unwritten(from, seen, &self.job),
         };
         if deleted.is_ok_and(|deleted| deleted) {
             return Ok(MoveOutcome::Moved { to, renamed });
@@ -904,12 +928,6 @@ impl Writer {
         };
         self.append_entry(to.clone(), op, None, Some(fp), item)?;
         Ok(MoveOutcome::CopiedNotRemoved { to, renamed })
-    }
-
-    /// The next temp name of the job.
-    fn temp_name(&mut self) -> String {
-        self.counter += 1;
-        format!(".coverly-{}-{}.tmp", self.job, self.counter)
     }
 
     /// The copy just made at `at` is on the disk it was meant for: when a
@@ -1217,10 +1235,9 @@ impl Writer {
         for file in &copied {
             self.still_there()?;
             let source = &file.source;
-            let aside = self.temp_name();
             let deleted = match fault(CopyStage::Delete, source) {
                 Some(e) => Err(e),
-                None => remove_unwritten(source, &file.seen, &aside).and_then(|deleted| {
+                None => remove_unwritten(source, &file.seen, &self.job).and_then(|deleted| {
                     let written = || io::Error::from(ErrorKind::InvalidData);
                     deleted.then_some(()).ok_or_else(written)
                 }),

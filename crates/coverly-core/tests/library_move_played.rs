@@ -483,3 +483,62 @@ fn a_resume_leaves_no_temp_file_in_the_folder() {
     let names: Vec<_> = everywhere(&f).into_iter().map(|(p, _)| p).collect();
     assert_eq!(names, ["B/PS/Aurora/Aurora.bin", "B/PS/Aurora/Aurora.cue"]);
 }
+
+/// Stopped with the source set aside and not deleted yet, and the game
+/// saved in that moment: the last save is on a disk under its own name,
+/// whether the job goes on or is undone, and nothing hidden is left.
+#[test]
+fn a_stop_right_before_a_source_is_deleted() {
+    for (undo, saved, stop_undo) in [
+        (false, false, false),
+        (false, true, false),
+        (true, false, false),
+        (true, true, false),
+        (true, false, true),
+        (true, true, true),
+    ] {
+        let mut f = fx(&["A", "B", "C"]);
+        f.put("A", "SFC/Aurora.sfc", &[b'r'; 3000]);
+        f.put("A", "SFC/Aurora.srm", &[b's'; 800]);
+        scan(&mut f, 10);
+        let g = f.game("A", "SFC/Aurora.sfc");
+        let leg = leg(&f, &g, "B");
+        let stop = move |p: &Path| {
+            if saved {
+                std::fs::write(p, [b'n'; 800]).unwrap();
+            }
+            panic_any(Killed)
+        };
+        if stop_undo {
+            set_copy_fault(Some(across));
+            f.apply(&leg, 20).unwrap();
+            f.settle(21);
+            when(CopyStage::Aside, "Aurora.srm", stop);
+            killed(|| f.undo(25));
+        } else {
+            when(CopyStage::Aside, "Aurora.srm", stop);
+            killed(|| drop(f.apply(&leg, 20)));
+            reopened(&mut f);
+        }
+        if undo {
+            f.undo(30);
+        } else {
+            f.resume(30);
+        }
+        set_copy_fault(None);
+        let all = everywhere(&f);
+        let case = format!("undo {undo}, saved {saved}, stopped undo {stop_undo}");
+        assert!(
+            all.iter().all(|(p, _)| !p.contains("/.")),
+            "{case}: {all:?}"
+        );
+        let last = if saved { b'n' } else { b's' };
+        assert_eq!(at(&f, &[last; 800]).len(), 1, "{case}");
+        if !saved {
+            let side = if undo { "A" } else { "B" };
+            let names: Vec<_> = all.iter().map(|(p, _)| p.clone()).collect();
+            let of = |n: &str| format!("{side}/SFC/{n}");
+            assert_eq!(names, [of("Aurora.sfc"), of("Aurora.srm")], "{case}");
+        }
+    }
+}
