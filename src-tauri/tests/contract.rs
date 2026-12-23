@@ -1108,6 +1108,7 @@ fn dedupe_contract_samples_match_views() {
             IpcError::QuarantineInSystemFolder("/Volumes/SD/ROMS/GBA/dups".into()),
             IpcError::DiskUnconfirmed { path: "/Volumes/SD".into() },
             IpcError::UndoUnfinished("/Volumes/SD/ROMS/GB/Tetris.gb".into()),
+            IpcError::UndoInUse("/Volumes/SD/_Duplicados/PS1/Quest (Disc 2).iso".into()),
         ],
     });
     let expected: Value =

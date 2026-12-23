@@ -22,7 +22,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
     set_copy_fault, undo_job, Collision, CopyStage, JobKind, JobMeta, MoveOutcome, UndoReport,
-    Writer,
+    WriteError, Writer,
 };
 use tempfile::TempDir;
 
@@ -134,11 +134,11 @@ impl Fx {
         set_copy_fault(None);
         report.unwrap()
     }
-    fn undo(&self, job: &str) -> UndoReport {
+    fn undo(&self, job: &str) -> Result<UndoReport, WriteError> {
         set_copy_fault(Some(across));
         let report = undo_job(&self.data, job);
         set_copy_fault(None);
-        report.unwrap()
+        report
     }
 }
 
@@ -237,20 +237,47 @@ fn a_file_closed_in_time_goes() {
     assert!(names(&f.pile).is_empty());
 }
 
-/// It is being played where it is now: the undo leaves it there, whole.
+/// What the undo left behind, and which of it is open.
+fn waiting(undone: Result<UndoReport, WriteError>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let Err(WriteError::Unfinished { left, open, .. }) = undone else {
+        panic!("{undone:#?}");
+    };
+    (left.into_iter().map(|(path, _)| path).collect(), open)
+}
+
+/// It is being played where it is now: the undo leaves it there, whole, and
+/// says which file to close. Undoing the job again brings it back.
 #[test]
 fn an_undo_leaves_a_game_that_is_open() {
-    let f = aurora();
-    let report = f.apply();
-    assert_eq!(report.items[0].status, ItemStatus::Moved);
-    let sav = report.items[0].targets.iter();
-    let sav = sav.clone().find(|p| p.ends_with("Aurora.sav")).unwrap();
-    let mut file = open(sav);
-    let undone = f.undo(report.job.as_deref().unwrap());
-    save(&mut file, b"save 0002");
-    assert!(names(&f.pile).is_empty(), "{undone:#?}");
-    assert_eq!(names(&f.card).get("Aurora.sav").unwrap(), b"save 0002");
-    assert_eq!(undone.skipped_modified.len(), 2, "{undone:#?}");
+    for saves in [false, true] {
+        let f = aurora();
+        let report = f.apply();
+        assert_eq!(report.items[0].status, ItemStatus::Moved);
+        let sav = report.items[0].targets.iter();
+        let sav = sav.clone().find(|p| p.ends_with("Aurora.sav")).unwrap();
+        let mut file = open(sav);
+        let job = report.job.as_deref().unwrap();
+        let undone = f.undo(job);
+        let said = undone.as_ref().unwrap_err().to_string();
+        assert!(said.contains("close it"), "{said}");
+        let (left, open) = waiting(undone);
+        assert!(names(&f.pile).is_empty());
+        assert_eq!((left.len(), &open[..]), (2, std::slice::from_ref(sav)));
+        if saves {
+            save(&mut file, b"save 0002");
+        }
+        drop(file);
+        let undone = f.undo(job).unwrap();
+        assert!(names(&f.pile).contains_key("Aurora.gba"), "{undone:#?}");
+        if saves {
+            // Written since: it is not what the job moved.
+            assert_eq!(names(&f.card).get("Aurora.sav").unwrap(), b"save 0002");
+            assert_eq!(undone.skipped_modified, std::slice::from_ref(sav));
+        } else {
+            assert_eq!(names(&f.pile).get("Aurora.sav").unwrap(), b"save 0001");
+            assert!(names(&f.card).is_empty(), "{undone:#?}");
+        }
+    }
 }
 
 fn one_file_undone(copy: bool) {
@@ -276,13 +303,18 @@ fn one_file_undone(copy: bool) {
         assert!(matches!(done, MoveOutcome::Moved { .. }));
     }
     let job = w.finish().unwrap();
-    let mut file = open(&to);
-    let report = undo_job(&data, &job).unwrap();
-    set_copy_fault(None);
-    save(&mut file, b"save 0002");
-    assert_eq!(fs::read(&to).unwrap(), b"save 0002");
-    assert_eq!(report.skipped_modified, [to]);
+    let file = open(&to);
+    let (left, held) = waiting(undo_job(&data, &job));
+    assert_eq!(
+        (&left[..], &held[..]),
+        (&[to.clone()][..], &[to.clone()][..])
+    );
+    assert_eq!(fs::read(&to).unwrap(), b"save 0001");
     assert_eq!(from.exists(), copy, "no second copy is left behind");
+    drop(file);
+    undo_job(&data, &job).unwrap();
+    set_copy_fault(None);
+    assert!(from.exists() && !to.exists());
 }
 
 #[test]

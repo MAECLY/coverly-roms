@@ -68,6 +68,8 @@ pub(super) struct Ctx<'a> {
     pub staying: HashSet<usize>,
     /// What could not be undone, and why ([`Ctx::leave`]).
     pub left: Vec<(PathBuf, String)>,
+    /// The files that a program has open.
+    pub open: Vec<PathBuf>,
 }
 
 impl Ctx<'_> {
@@ -77,6 +79,14 @@ impl Ctx<'_> {
     pub fn leave(&mut self, target: PathBuf, e: WriteError) -> Result<(), WriteError> {
         self.disks.still_there()?;
         match e {
+            WriteError::InUse(open) => {
+                self.left
+                    .push((target, "open in another program: close it".into()));
+                if !self.open.contains(&open) {
+                    self.open.push(open);
+                }
+                Ok(())
+            }
             WriteError::Io(_) if !is_disk_gone(&e) => {
                 self.left.push((target, e.to_string()));
                 Ok(())
@@ -129,12 +139,18 @@ pub(super) fn undo_entry(
             Ok(())
         }
         Op::Moved { from, via } => {
-            let target = within_either(ctx, &target)?;
+            let named = target;
+            let target = within_either(ctx, &named)?;
             let from = source_path(ctx.source_root, &from)?;
             if item.is_some_and(|i| ctx.staying.contains(&i)) {
-                if target_meta(ctx, &target)?.is_some() {
-                    modified(report, &target);
+                if target_meta(ctx, &target)?.is_none() {
+                    return Ok(());
                 }
+                if ctx.open.contains(&target) {
+                    return Err(WriteError::InUse(target));
+                }
+                let why = "waits for a file of its game that is open";
+                ctx.left.push((named, why.into()));
                 return Ok(());
             }
             match fp {
@@ -253,12 +269,12 @@ pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
 /// open there, and undoing them would delete it after its copy went back. One
 /// that a rename takes back stays open, and loses nothing. Of an item that
 /// stopped halfway the rest is still at the old place: what went follows it.
-/// The items of one of `sets` stay together.
+/// The items of one of `sets` stay together. Also the files that are open.
 pub(super) fn items_in_use(
     ctx: &Ctx<'_>,
     entries: &[Line],
     sets: impl FnOnce() -> Vec<Vec<usize>>,
-) -> HashSet<usize> {
+) -> (HashSet<usize>, Vec<PathBuf>) {
     let mut copied: HashMap<PathBuf, usize> = HashMap::new();
     let mut halfway: HashSet<usize> = HashSet::new();
     for (n, line) in entries.iter().enumerate() {
@@ -285,7 +301,7 @@ pub(super) fn items_in_use(
     let open = open_among(copied.keys().map(PathBuf::as_path));
     let mut out: HashSet<usize> = open.iter().map(|path| copied[path]).collect();
     if out.is_empty() {
-        return out;
+        return (out, open);
     }
     for set in sets() {
         let one_stays = set.iter().any(|item| out.contains(item));
@@ -293,7 +309,7 @@ pub(super) fn items_in_use(
             out.extend(set);
         }
     }
-    out
+    (out, open)
 }
 
 /// A line of the journal for something that did not happen, or that an
@@ -620,8 +636,8 @@ fn occupant(from: &Path) -> Result<Option<PathBuf>, WriteError> {
     Ok(twin.filter(|t| *t == from || fs::symlink_metadata(from).is_ok()))
 }
 
-/// Reports `target` as kept because it changed or is open, once: a copy has
-/// two lines, its intent and its end.
+/// Reports `target` as kept because it changed, once: a copy has two lines,
+/// its intent and its end.
 fn modified(report: &mut UndoReport, target: &Path) {
     if !report.skipped_modified.iter().any(|p| p == target) {
         report.skipped_modified.push(target.to_path_buf());
@@ -669,9 +685,9 @@ fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
 }
 
 /// Deletes `target`, a file that is also at its old place, unless it was
-/// written since it was read as `seen`, or is open: `false`, and it stays. A
-/// game can save while its move is undone. One that is gone was not written
-/// over.
+/// written since it was read as `seen` (`false`) or is open
+/// ([`WriteError::InUse`]): it stays. A game can save while its move is
+/// undone. One that is gone was not written over.
 fn delete_unless_written(ctx: &Ctx<'_>, target: &Path, seen: &Seen) -> Result<bool, WriteError> {
     ctx.disks.still_there()?;
     if let Some(e) = fault(CopyStage::Delete, target) {
@@ -681,6 +697,7 @@ fn delete_unless_written(ctx: &Ctx<'_>, target: &Path, seen: &Seen) -> Result<bo
         Err(e) if e.kind() == ErrorKind::NotFound && fs::symlink_metadata(target).is_err() => {
             Ok(true)
         }
+        Ok(Removed::InUse) => Err(WriteError::InUse(target.to_path_buf())),
         done => done
             .map(|done| done == Removed::Yes)
             .map_err(|e| map_io(e, target)),
@@ -739,7 +756,10 @@ fn undo_move(
         };
         return drop_spare(ctx, target, from, &seen, true, report);
     }
-    if via == Via::Copy && (is_open(target) || !has_its_bytes(target, fp)?) {
+    if via == Via::Copy && is_open(target) {
+        return Err(WriteError::InUse(target.to_path_buf()));
+    }
+    if via == Via::Copy && !has_its_bytes(target, fp)? {
         modified(report, target);
         return Ok(());
     }
@@ -897,14 +917,17 @@ fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Writ
             let _ = noclobber::remove_file(from);
             return Err(e);
         }
-        if delete_unless_written(ctx, target, &seen)? {
-            return Ok(true);
-        }
+        let gone = match delete_unless_written(ctx, target, &seen) {
+            Ok(true) => return Ok(true),
+            Err(e) if !matches!(e, WriteError::InUse(_)) => return Err(e),
+            gone => gone,
+        };
         // Both were written: both stay, and the user says.
         if !file_matches_fp(from, &fp) || !has_its_bytes(from, &fp)? {
             return Ok(false);
         }
         delete_ours(ctx, from)?;
+        gone?;
     }
     Err(keeps_changing(target))
 }
@@ -940,7 +963,7 @@ fn undo_intent(
     }
 }
 
-/// A finished copy: remove it unless it changed or is open.
+/// A finished copy: remove it unless it changed.
 fn undo_copy(
     ctx: &Ctx<'_>,
     target: &Path,

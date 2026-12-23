@@ -17,7 +17,9 @@ use coverly_core::dedupe::*;
 use coverly_core::disc::testing as dt;
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
-use coverly_core::write::{list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint};
+use coverly_core::write::{
+    list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint, WriteError,
+};
 use dedupe_fx::{fx_new, is_sidecar, Fx};
 
 fn disc(raw: bool, serial: &str, fill: u8) -> Vec<u8> {
@@ -483,28 +485,40 @@ fn a_job_that_goes_on_brings_the_set_back_to_a_disc_that_is_open() {
 }
 
 /// A set is played from the quarantine when its job is undone: it stays
-/// there whole, and is named.
+/// there whole, the open disc is named, and once it is closed another undo
+/// brings the set back.
 #[test]
 fn an_undo_leaves_a_set_whole_where_a_disc_is_open() {
     for how in ways_out().filter(|how| !how.trash) {
         for n in 1..=DISCS {
             let f = fx_new();
             sets(&f, how);
+            let before = games(&f);
             let plan = f.plan_with(false);
             let report = during(across, || apply(&f, &plan));
             assert_eq!(left(&report), 3, "{report:#?}");
             let there = aside(&f);
             let name = data(&f, how, "B", n);
             let played = there.iter().find(|p| p.file_name() == name.file_name());
-            let _held = open(played.unwrap());
-            let undo = || undo_job_with(&f.base.join("data"), &report.job.unwrap(), &bin(&f));
-            let undone = during(across, undo).unwrap();
+            let played = played.unwrap().clone();
+            let held = open(&played);
+            let job = report.job.unwrap();
+            let undo = || undo_job_with(&f.base.join("data"), &job, &bin(&f));
+            let undone = during(across, undo);
             assert_eq!(aside(&f), there, "{how:?} disc {n} {undone:#?}");
             assert!((1..=DISCS).all(|n| !data(&f, how, "B", n).exists()));
-            let mut named = undone.skipped_modified;
+            let Err(WriteError::Unfinished { left, open, .. }) = undone else {
+                panic!("{how:?} disc {n} {undone:#?}");
+            };
+            assert_eq!(open, [played], "{how:?} disc {n}");
+            let mut named: Vec<PathBuf> = left.into_iter().map(|(path, _)| path).collect();
             named.retain(|p| !is_sidecar(p));
             named.sort();
             assert_eq!(named, there, "{how:?} disc {n}");
+            drop(held);
+            let undone = during(across, undo).unwrap();
+            assert_eq!(games(&f), before, "{how:?} disc {n} {undone:#?}");
+            assert!(aside(&f).is_empty(), "{how:?} disc {n} {undone:#?}");
         }
     }
 }

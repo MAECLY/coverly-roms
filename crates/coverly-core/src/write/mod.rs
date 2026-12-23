@@ -114,8 +114,8 @@ pub enum WriteError {
     #[error("job journal is damaged: {0}")]
     Journal(String),
     /// An undo that did what it could: `done` files are back or gone, and
-    /// `left` names the others, each with why. The job is still there to be
-    /// undone again.
+    /// `left` names the others, each with why. `open` are the ones to close
+    /// first. The job is still there to be undone again.
     #[error(
         "undid {done} file(s) but could not undo {}; undo the job again to finish it",
         said_left(left)
@@ -123,7 +123,11 @@ pub enum WriteError {
     Unfinished {
         done: usize,
         left: Vec<(PathBuf, String)>,
+        open: Vec<PathBuf>,
     },
+    /// A program has the file open, and what it writes in it would be lost.
+    #[error("{0} is open in another program: close it")]
+    InUse(PathBuf),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -2141,8 +2145,10 @@ pub fn undo_job_with(
 /// Undoes a journal, newest line first. Undo is idempotent: an undo
 /// stopped half way (an error, a crash) is simply run again, and finds
 /// what it already did done (files gone, archives back). A file that fails
-/// does not stop the others: the undo ends with [`WriteError::Unfinished`],
-/// which names it, and the job stays to be undone again.
+/// or that is open does not stop the others: the undo ends with
+/// [`WriteError::Unfinished`], which names it, and the job stays to be undone
+/// again. A file that changed since, or whose place is taken, is the user's
+/// to settle: the report names it and the job is done.
 fn undo_journal(
     data_dir: &Path,
     journal: &Journal,
@@ -2226,12 +2232,14 @@ fn undo_journal(
         unmade: unmade::unmade(&source_root, &entries),
         staying: Default::default(),
         left: Vec::new(),
+        open: Vec::new(),
     };
     undo_organize::put_back_asides(&ctx, &entries);
-    ctx.staying = undo_organize::items_in_use(&ctx, &entries, || match kind {
+    let (staying, open) = undo_organize::items_in_use(&ctx, &entries, || match kind {
         JobKind::Dedupe => crate::dedupe::apply::items_together(data_dir, &journal.job),
         _ => Vec::new(),
     });
+    (ctx.staying, ctx.open) = (staying, open);
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
     undo_organize::restore_archives(&mut ctx, &entries, trash, &mut report)?;
@@ -2284,6 +2292,7 @@ fn undo_journal(
         return Err(WriteError::Unfinished {
             done: report.restored.len() + report.removed.len(),
             left: ctx.left,
+            open: ctx.open,
         });
     }
     let undone = journal

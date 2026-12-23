@@ -32,6 +32,7 @@ export const ERROR_CODES = [
   'volume-gone',
   'disk-unconfirmed',
   'undo-unfinished',
+  'undo-in-use',
   'keychain-unavailable',
   'keychain-locked',
   'keychain-denied',

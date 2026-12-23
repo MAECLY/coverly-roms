@@ -952,7 +952,7 @@ mod one_that_fails {
             assert_eq!(fs::read(src.join(name)).unwrap(), name.as_bytes());
         }
         assert!(list.is_file());
-        let WriteError::Unfinished { done, left } = &error else {
+        let WriteError::Unfinished { done, left, .. } = &error else {
             panic!("{error:?}");
         };
         assert_eq!((*done, left.len()), (2, 1));

@@ -15,7 +15,9 @@ use coverly_core::dedupe::*;
 use coverly_core::disc::testing as dt;
 use coverly_core::identify::sniff::fixtures as sniff;
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
-use coverly_core::write::{list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint};
+use coverly_core::write::{
+    list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint, WriteError,
+};
 use dedupe_fx::{fx_new, Fx};
 
 /// Ways to name the two discs of a game, `{}` being the game.
@@ -244,6 +246,39 @@ fn a_job_that_goes_on_brings_the_disc_back_whatever_it_is_called() {
             if there(&leave) != [true, true] {
                 split.push(format!("{one} + {two}, trash {trash}: {report:?}"));
             }
+        }
+    }
+    assert!(split.is_empty(), "{} {split:#?}", split.len());
+}
+
+/// One disc is open in the quarantine, on another disk, when the job is
+/// undone: the game waits whole there, and comes back whole once it is closed.
+#[test]
+fn an_undo_does_not_split_a_game_that_is_open_whatever_it_is_called() {
+    let mut split = Vec::new();
+    for (at, (one, two)) in SCHEMES.into_iter().enumerate() {
+        let n = at % 2;
+        let f = fx_new();
+        let [_, leave] = copies(&f, &[one, two]);
+        set_copy_fault(Some(|stage, _| {
+            (stage == CopyStage::Rename).then(|| Error::from(ErrorKind::CrossesDevices))
+        }));
+        let report = f.apply(&f.plan_with(false));
+        assert_eq!(there(&leave), [false, false], "{one} {report:#?}");
+        let job = report.job.unwrap();
+        let rel = leave[n].strip_prefix(f.root()).unwrap();
+        let played = f.root().join("_Duplicados").join(rel);
+        let held = fs::File::options().read(true).write(true).open(&played);
+        let undo = || undo_job_with(&f.base.join("data"), &job, &bin(&f));
+        let first = undo();
+        let waits = there(&leave) == [false, false];
+        let named = matches!(&first, Err(WriteError::Unfinished { left, open, .. })
+            if *open == [played.clone()] && left.len() == 2);
+        drop(held.unwrap());
+        let second = undo();
+        set_copy_fault(None);
+        if !waits || !named || there(&leave) != [true, true] {
+            split.push(format!("{one} + {two}, disc {n}: {first:?} {second:?}"));
         }
     }
     assert!(split.is_empty(), "{} {split:#?}", split.len());

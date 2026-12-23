@@ -48,7 +48,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   disk, where what it saved next was lost. Duplicates leaves it in place with
   the other discs of its game, and says so; «Organise loose files» keeps the
   original besides the copy and names the open file. Undoing a job leaves a game
-  that is open whole where it is.
+  that is open whole where it is, with the other discs of its game, says which
+  file to close, and the job can be undone again to bring it back.
 - Files dated in the future, from a console whose clock is ahead, no longer
   take several seconds each to go to another disk on FAT32.
 - A stopped duplicates job that goes on says when it could not delete an
