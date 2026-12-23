@@ -37,9 +37,9 @@ use crate::organize::walk::{tree_summary, OsMetaProbe, WalkOptions};
 use crate::progress::PauseKind;
 use crate::write::trash::TrashBackend;
 use crate::write::{
-    file_matches_fp, job_archive_steps, job_transfers, put_asides_back, remove_apple_doubles,
-    rename_noclobber, same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint,
-    JobKind, JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
+    file_matches_fp, is_disk_gone, job_archive_steps, job_transfers, put_asides_back,
+    remove_apple_doubles, rename_noclobber, same_volume, ArchiveRecord, ArchiveStep, Collision,
+    DirOutcome, Fingerprint, JobKind, JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
 };
 
 /// What happened to one item.
@@ -1674,7 +1674,7 @@ impl<'a> Run<'a> {
     /// A pause for errors that stop the whole run (full, read-only or
     /// vanished volume), else the item fails and the run goes on.
     fn on_error(&self, e: &WriteError) -> Step {
-        if roots_gone(self.plan).is_some() {
+        if roots_gone(self.plan).is_some() || is_disk_gone(e) {
             return Step::Pause(ItemErrorKind::VolumeGone);
         }
         match e {

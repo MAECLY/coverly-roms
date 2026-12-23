@@ -1627,6 +1627,18 @@ fn map_io(e: io::Error, path: &Path) -> WriteError {
     }
 }
 
+/// The error is one Windows gives only when the disk left: a pulled drive
+/// may still answer to its letter for a moment. Not 1117 (a bad sector gives
+/// it too) nor 2 and 3 (nothing at that path): for those the folders of the
+/// job are looked at.
+pub(crate) fn is_disk_gone(e: &WriteError) -> bool {
+    /// Not ready, no such device, no media, volume or device removed, and
+    /// the ones of a network share that went away.
+    const CODES: [i32; 12] = [21, 53, 55, 59, 64, 67, 433, 1006, 1112, 1167, 1231, 1617];
+    let WriteError::Io(e) = e else { return false };
+    cfg!(windows) && e.raw_os_error().is_some_and(|code| CODES.contains(&code))
+}
+
 /// What [`undo_job`] did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UndoReport {
