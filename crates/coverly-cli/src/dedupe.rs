@@ -585,6 +585,7 @@ fn apply_library(
                     root_id: root_id.clone(),
                 }),
                 disks: dedupe_disks(&OsVolumeResolver, plan, part),
+                held: None,
             },
             ..*env
         };

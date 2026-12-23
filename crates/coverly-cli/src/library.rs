@@ -42,7 +42,7 @@ use coverly_core::settings::OrganizeDedupeMode;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
-use coverly_core::write::{list_jobs, JobSummary};
+use coverly_core::write::{list_jobs, HeldDisks, JobSummary};
 
 /// Seconds since the Unix epoch.
 pub(crate) fn now_unix() -> i64 {
@@ -990,6 +990,7 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         |import: &str, job: Option<&str>| import::resumable_job(&dirs.data, import, job);
     db.settle_interrupted(&resumable).map_err(library_failure)?;
     settle(&mut db, dir, &dirs.data)?;
+    let held = HeldDisks::of(&plan.target_root, &plan.source_root);
     // Another disk may be there since the plan was made.
     check_place(&db, &OsVolumeResolver, &root.id, &root_path).map_err(library_failure)?;
     // Held until the import is recorded below (§9).
@@ -1017,6 +1018,7 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
                 source: d.source.filter(|_| plan.mode == TransferMode::Move),
                 ..d
             }),
+            held: Some(held),
         },
         overrides_dir: None,
         data_dir: &dirs.data,

@@ -573,6 +573,7 @@ mod run {
                 root_id: "R".into(),
             }),
             disks: None,
+            held: None,
         };
         apply_dedupe(&plan, &DedupeDecisions::default(), &env).unwrap();
         let jobs = list_jobs(&card.data).unwrap();

@@ -29,7 +29,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::utc_date;
 use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
-use coverly_core::write::{new_group_id, JournalTag, LocationTag};
+use coverly_core::write::{new_group_id, HeldDisks, JournalTag, LocationTag};
 use serde_json::json;
 
 use crate::library::{
@@ -586,6 +586,7 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
                 root_id: root_id.clone(),
             }),
             disks: job_disks(&OsVolumeResolver, &plan.target_root, None),
+            held: None,
         };
         check_place(&db, &OsVolumeResolver, root_id, &plan.target_root).map_err(library_failure)?;
         let report = with_env(&data, tag, |env| apply_organize(plan, env))
@@ -944,6 +945,7 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
     for leg in &preview.legs {
         // The question about a large move may have waited a long time.
         let (from, to) = (&leg.plan.source_root, &leg.plan.target_root);
+        let held = Some(HeldDisks::of(to, from));
         let disks = job_disks(&OsVolumeResolver, to, Some(from));
         check_leg_places(&db, &OsVolumeResolver, leg).map_err(library_failure)?;
         let (row, lease) = db.claim_move(leg, now_unix()).map_err(library_failure)?;
@@ -961,6 +963,7 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
                 root_id: leg.to.clone(),
             }),
             disks,
+            held,
         };
         let outcome = with_env(&data, tag, |env| apply_organize(&plan, env));
         record_move(&mut db, dir, &data, &library, &row.id, &outcome)?;

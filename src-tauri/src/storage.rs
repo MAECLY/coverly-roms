@@ -31,7 +31,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::volumes::VolumeResolver;
 use coverly_core::write::trash::TrashBackend;
 use coverly_core::write::{
-    new_group_id, same_volume, JobDisks, JobSummary, JournalTag, LocationTag,
+    new_group_id, same_volume, HeldDisks, JobDisks, JobSummary, JournalTag, LocationTag,
 };
 use serde::Serialize;
 
@@ -303,6 +303,7 @@ struct Begun {
     plan: OrganizePlan,
     end: LegEnd,
     disks: Option<JobDisks>,
+    held: Option<HeldDisks>,
 }
 
 impl Group {
@@ -313,6 +314,7 @@ impl Group {
         let r = &*self.lib.resolver;
         let whole = self.legs[n].plan();
         let source = matches!(self.legs[n], Leg::Move(_)).then_some(&*whole.source_root);
+        let held = Some(HeldDisks::of(&whole.target_root, &whole.source_root));
         let disks = job_disks(r, &whole.target_root, source);
         match &self.legs[n] {
             Leg::Move(leg) => {
@@ -336,6 +338,7 @@ impl Group {
                     plan,
                     end: LegEnd::Import(Box::new(hook)),
                     disks,
+                    held,
                 })
             }
             Leg::SetAside { root_id, plan } => {
@@ -348,12 +351,13 @@ impl Group {
                         layout: Box::new(self.layout.clone()),
                     },
                     disks,
+                    held,
                 })
             }
         }
     }
 
-    fn tag(&self, n: usize, disks: Option<JobDisks>) -> JournalTag {
+    fn tag(&self, n: usize, disks: Option<JobDisks>, held: Option<HeldDisks>) -> JournalTag {
         JournalTag {
             group: self.group.clone(),
             location: Some(LocationTag {
@@ -361,6 +365,7 @@ impl Group {
                 root_id: self.legs[n].root_id().to_string(),
             }),
             disks,
+            held,
         }
     }
 
@@ -377,7 +382,12 @@ impl Group {
                 Some(begun) => Ok(begun),
                 None => self.lib.open().and_then(|mut db| self.begin(&mut db, n)),
             };
-            let Begun { plan, end, disks } = match begun {
+            let Begun {
+                plan,
+                end,
+                disks,
+                held,
+            } = match begun {
                 Ok(begun) => begun,
                 Err(e) => {
                     log::warn!("storage job: location {n} not started: {e}");
@@ -396,7 +406,7 @@ impl Group {
             let outcome = apply_organize(
                 &plan,
                 &ApplyEnv {
-                    tag: self.tag(n, disks),
+                    tag: self.tag(n, disks, held),
                     progress: &progress,
                     trash: &*self.trash,
                     ..*env

@@ -40,7 +40,7 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig, SCREEN
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
-use coverly_core::write::{JobDisks, JournalTag};
+use coverly_core::write::{HeldDisks, JobDisks, JournalTag};
 
 use crate::catalog::{catalog_http, ui_locale};
 use crate::dedupe::{reason_text, relation_text};
@@ -970,6 +970,7 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
             dirs.data.display()
         ))
     })?;
+    let held = Some(HeldDisks::of(&plan.target_root, &plan.source_root));
     if let Some(disks) = &disks {
         still_the_disks(
             &OsVolumeResolver,
@@ -988,6 +989,7 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
                 source: d.source.filter(|_| plan.mode == TransferMode::Move),
                 ..d
             }),
+            held,
             ..JournalTag::default()
         },
         overrides_dir: None,

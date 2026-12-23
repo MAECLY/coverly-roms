@@ -37,6 +37,7 @@ pub mod trash;
 mod undo_log;
 mod undo_organize;
 pub(crate) use disks::Disks;
+pub use disks::HeldDisks;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use disks::{set_volume_hook, VolumeHook};
@@ -389,6 +390,8 @@ pub struct JournalTag {
     /// The disks it is about to write on: an undo or a resume does nothing
     /// on any other one, whatever the library says by then.
     pub disks: Option<JobDisks>,
+    /// Those disks, held from before they were identified (not journaled).
+    pub held: Option<HeldDisks>,
 }
 
 /// Enough of a file's state to tell, at undo time, whether it is still the
@@ -850,6 +853,15 @@ impl Writer {
                 _ => Err(WriteError::OutsideRoot(d.clone())),
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let disks = Disks::of(
+            [root, meta.source_root.as_deref().unwrap_or(root)]
+                .into_iter()
+                .chain(extra_roots.iter().map(|(_, c)| c.as_path())),
+        );
+        // Asked after they are taken: they are the ones identified.
+        if let Some(held) = &meta.tag.held {
+            held.still_there()?;
+        }
         let jobs = data_dir.join("jobs");
         fs::create_dir_all(&jobs).map_err(|e| map_io(e, &jobs))?;
         let (job, journal, journal_path) = loop {
@@ -881,11 +893,7 @@ impl Writer {
             created_roots: meta.created_roots.clone(),
             together: Default::default(),
             beside: meta.import.as_ref().map(|_| Default::default()),
-            disks: Disks::of(
-                [root, meta.source_root.as_deref().unwrap_or(root)]
-                    .into_iter()
-                    .chain(extra_roots.iter().map(|(_, c)| c.as_path())),
-            ),
+            disks,
             extra_roots,
         };
         let header = Line::Header {

@@ -7,6 +7,7 @@
 #[cfg(unix)]
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::WriteError;
 
@@ -129,6 +130,37 @@ impl Disks {
             }
         }
         Ok(())
+    }
+}
+
+/// The disks of the folders of a job that is about to begin, from before
+/// they are identified: the writer refuses to begin once one of them left,
+/// so what was identified is what is written on.
+#[derive(Clone)]
+pub struct HeldDisks(Arc<Disks>);
+
+impl HeldDisks {
+    pub fn of(root: &Path, source: &Path) -> HeldDisks {
+        HeldDisks(Arc::new(Disks::of([root, source])))
+    }
+
+    pub(crate) fn still_there(&self) -> Result<(), WriteError> {
+        self.0.still_there()
+    }
+}
+
+impl PartialEq for HeldDisks {
+    fn eq(&self, other: &HeldDisks) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for HeldDisks {}
+
+impl std::fmt::Debug for HeldDisks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let paths = self.0 .0.iter().map(|r| &r.path);
+        f.debug_list().entries(paths).finish()
     }
 }
 

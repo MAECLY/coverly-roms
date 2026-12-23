@@ -749,6 +749,8 @@ Queda para más adelante:
 - [ ] Un juego que estaba abierto al moverlo queda entero en los dos discos: hay que cerrarlo y decidir a mano, porque Coverly no lo vuelve a intentar solo.
 - [ ] Si tras mover un juego se guarda por primera vez una partida de otro cuyo título empieza igual (`Aurora.sfc` y `Aurora.2.srm`), deshacer deja el primero donde está (no se pierde nada; se devuelve con «Mover a…»). Las partidas que ya estaban allí no cuentan.
 - [ ] Los movimientos hechos con versiones anteriores no anotan qué partidas había en el destino: al deshacerlos, un juego con una partida de su nombre al lado se queda donde está y se dice.
+- [ ] Si se corta la energía o se mata Coverly justo al borrar la copia de una partida mientras se deshace un movimiento, y el juego guarda otra en ese sitio, la antigua se queda allí con su nombre oculto (`.coverly-…-aside-…`): no se pierde, pero hay que quitarla a mano.
+- [ ] Cambiar la tarjeta por otra en los milisegundos entre comprobar el disco y empezar a reanudar, deshacer o apartar duplicados (al mover, importar y organizar ya se rechaza).
 - [ ] La prueba `location_monitor` agotó su tiempo una vez en el CI de Windows; no se encontró la causa.
 - [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.
 

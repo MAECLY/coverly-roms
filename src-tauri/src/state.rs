@@ -61,7 +61,7 @@ use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
     group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_until_error,
-    JobDisks, JobKind, JobSummary, JournalTag, LocationTag, OverwritePolicy,
+    HeldDisks, JobDisks, JobKind, JobSummary, JournalTag, LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
@@ -1004,6 +1004,7 @@ impl AppState {
                     group: Some(group.clone()),
                     location,
                     disks,
+                    held: None,
                 },
                 label: slot.part.location.label.clone(),
                 volume_id: slot.part.location.volume_id.clone(),
@@ -1494,6 +1495,7 @@ impl AppState {
             group: None,
             location,
             disks,
+            held: None,
         }
     }
 
@@ -3430,6 +3432,7 @@ impl AppState {
         check_organize_data_dir(&cfg, &[&plan.source_root, &plan.target_root])?;
         let guard = self.organize_guard()?;
         fs::create_dir_all(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
+        let held = Some(HeldDisks::of(&plan.target_root, &plan.source_root));
         // Another disk may be there since the plan was made.
         if let Some(disks) = &stored.disks {
             still_the_disks(
@@ -3472,6 +3475,7 @@ impl AppState {
                 source: d.source.filter(|_| moves),
                 ..d
             }),
+            held,
             ..JournalTag::default()
         };
         self.organize.forget_all();
