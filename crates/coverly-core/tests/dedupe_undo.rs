@@ -518,12 +518,10 @@ fn case_sensitive(dir: &Path) -> bool {
 }
 
 /// `Tetris.gb` and `TETRIS.gb` side by side on a case-sensitive volume:
-/// the copy set aside across volumes must never be deleted at undo because
-/// its kept twin has the same bytes. The twin is not the copy's own place
-/// (a crash between the verified copy and the source deletion), so the
-/// copy stays in the quarantine, reported, never lost.
+/// the copy set aside across volumes goes back to its own name, and its
+/// kept twin with the same bytes is not taken for it.
 #[test]
-fn undo_never_deletes_a_copy_whose_name_a_case_twin_holds() {
+fn undo_puts_a_copy_back_beside_its_case_twin() {
     let card = Card::new();
     if !case_sensitive(&card.root) {
         eprintln!("skipped: the temp volume ignores case");
@@ -548,9 +546,10 @@ fn undo_never_deletes_a_copy_whose_name_a_case_twin_holds() {
 
     let report = undo_job_with(&card.data, &job, &card.trash()).unwrap();
     assert_eq!(fs::read(&keeper).unwrap(), bytes, "{report:#?}");
-    assert_eq!(fs::read(&parked).unwrap(), bytes, "{report:#?}");
-    assert_eq!(report.skipped_occupied, std::slice::from_ref(&parked));
-    assert!(report.restored.is_empty(), "{report:#?}");
+    assert_eq!(fs::read(&extra).unwrap(), bytes, "{report:#?}");
+    assert!(!parked.exists() && report.skipped_occupied.is_empty());
+    let names = fs::read_dir(keeper.parent().unwrap()).unwrap().count();
+    assert_eq!(names, 2, "{report:#?}");
 }
 
 fn interrupt_tetris(stage: CopyStage, path: &Path) -> Option<io::Error> {

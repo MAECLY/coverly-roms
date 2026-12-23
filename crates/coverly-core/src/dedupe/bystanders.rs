@@ -3,7 +3,7 @@
 //! copy that leaves never takes a file one of these uses, and never is the
 //! file a link leads to.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,7 +12,7 @@ use walkdir::WalkDir;
 use super::units::{Unit, UnitKind};
 use crate::scan::LibraryScan;
 use crate::systems::SystemDb;
-use crate::write::name_key;
+use crate::write::{name_key, same_entry};
 
 /// Every link in the system folders of `scan`, with what it leads to.
 pub(super) fn links_in(scan: &LibraryScan) -> Vec<(PathBuf, PathBuf)> {
@@ -48,11 +48,11 @@ pub(super) fn bystanders(
     db: &SystemDb,
 ) -> Vec<Unit> {
     let key = |p: &Path| name_key(&p.to_string_lossy());
-    let mut seen: HashSet<String> = units
-        .iter()
-        .flat_map(|u| u.files.iter())
-        .map(|f| key(f))
-        .collect();
+    // Two names that differ in case only are two games on some disks.
+    let mut seen: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    for file in units.iter().flat_map(|u| &u.files) {
+        seen.entry(key(file)).or_default().push(file.clone());
+    }
     let mut out = Vec::new();
     for sys in &scan.systems {
         let Some(system) = sys.system_id.as_deref().and_then(|id| db.get(id)) else {
@@ -72,9 +72,11 @@ pub(super) fn bystanders(
                 })
             });
         for path in sys.roms.iter().map(|r| &r.path).chain(linked) {
-            if !seen.insert(key(path)) {
+            let alike = seen.entry(key(path)).or_default();
+            if alike.iter().any(|p| p == path || same_entry(p, path)) {
                 continue;
             }
+            alike.push(path.clone());
             let (Some(stem), Some(dir)) = (path.file_stem(), path.parent()) else {
                 continue;
             };

@@ -183,14 +183,19 @@ fn undo_does_not_overwrite_a_reoccupied_source() {
 }
 
 #[test]
-fn undo_treats_a_case_twin_at_the_source_as_occupied() {
+fn undo_never_writes_over_a_case_twin_at_the_source() {
     let (_tmp, src, root, data) = setup();
     let job = move_into_gb(&src, &root, &data, &["Tetris.gb"]);
     fs::write(src.join("TETRIS.GB"), b"another file").unwrap();
 
+    // Where case tells names apart the place is free.
+    let free = !src.join("Tetris.gb").exists();
+    let target = root.join("ROMS/GB/Tetris.gb");
     let report = undo_job(&data, &job).unwrap();
-    assert_eq!(report.skipped_occupied, [root.join("ROMS/GB/Tetris.gb")]);
-    assert!(root.join("ROMS/GB/Tetris.gb").exists());
+    assert_eq!(report.skipped_occupied.is_empty(), free);
+    assert_eq!(target.exists(), !free);
+    assert!(src.join("Tetris.gb").exists());
+    assert_eq!(fs::read(src.join("TETRIS.GB")).unwrap(), b"another file");
 }
 
 #[test]
