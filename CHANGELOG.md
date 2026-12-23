@@ -69,7 +69,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   An undo that was cut leaves no hidden piece of a game behind once it is run
   again. If Coverly is closed by force right before it deletes an original, and
   another file takes its name, the original gets a name that can be seen beside
-  it, and undoing or resuming the job says which.
+  it, and undoing or resuming the job says which. Known: when a job is
+  resumed only the command line says it, not the app.
 - Undoing a job no longer stops with «No such file or directory» when a game
   with an accent in its name is on an exFAT card on a Mac, which happened after
   the card was taken out and put back. Nothing was lost, but the rest of the job

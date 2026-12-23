@@ -475,6 +475,7 @@ const ORGANIZE_REPORT_KEYS = [
   'resumable_items',
   'extras_saved',
   'extras_unwritten',
+  'originals_renamed',
 ] as const;
 const DEDUPE_PLAN_KEYS = [
   'plan_id',
@@ -1243,6 +1244,7 @@ describe('organise contract', () => {
         'set_aside',
         'extras_saved',
         'extras_unwritten',
+        'originals_renamed',
       ),
     );
     expect(Object.keys(sample.organize_undo.report[0]!).sort()).toEqual(

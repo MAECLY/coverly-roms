@@ -151,6 +151,11 @@ pub struct OrganizeReport {
     /// lists them as found. Left out of the JSON when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras_unwritten: Vec<PathBuf>,
+    /// Originals (absolute, under their new names) that a killed run was
+    /// about to delete and whose name another file took: a resume put them
+    /// beside it. Left out of the JSON when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub originals_renamed: Vec<PathBuf>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -410,7 +415,7 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
     let both = |r: &TransferRecord| [r.from.clone(), r.target.clone()];
     let paths: Vec<PathBuf> = records.iter().flat_map(both).collect();
     // One whose name was taken is beside it, where the user sees it.
-    let _ = put_asides_back(job, &paths);
+    report.originals_renamed = put_asides_back(job, &paths);
     let steps = job_archive_steps(env.data_dir, job)?;
     let applicable: Vec<&OrganizeItem> = plan.items.iter().filter(|i| applicable(i)).collect();
     let mut pending = Vec::new();
