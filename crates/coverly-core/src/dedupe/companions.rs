@@ -111,9 +111,14 @@ const ART_EXTS: [&str; 3] = ["png", "jpg", "jpeg"];
 /// Whether a file with the extension `ext` (lowercase) is a part of the
 /// game beside it, which plays badly or not at all without: the other parts
 /// of a split `.wbfs`, the image of an `.mds`, the protected sectors of a
-/// PlayStation disc, the key of a PS3 one, the music of an MSU-1 game.
+/// PlayStation disc (`.sbi`, `.lsd`, `.sub`), the `.toc` of a disc, the key
+/// of a PS3 one, the music of an MSU-1 game.
 fn is_side(ext: &str) -> bool {
-    is_wbfs_part(ext) || matches!(ext, "mdf" | "sbi" | "dkey" | "key" | "msu")
+    is_wbfs_part(ext)
+        || matches!(
+            ext,
+            "mdf" | "sbi" | "lsd" | "sub" | "toc" | "dkey" | "key" | "msu"
+        )
 }
 
 /// Each side file ([`is_side`]) that leaves with `extra`, after the one of

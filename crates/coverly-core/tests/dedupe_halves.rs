@@ -391,6 +391,9 @@ fn a_game_stays_with_the_files_it_needs_beside_it() {
         ("Wii/B [RSBE01]", "RSBE01.wbfs", &wii, vec!["RSBE01.wbf1"]),
         ("Saturn", "P.mds", &mds, vec!["P.mdf"]),
         ("PS1", "M.bin", &disc("SCES_003.11", 4), vec!["M.sbi"]),
+        ("PS1", "S.bin", &disc("SCES_003.11", 4), vec!["S.sub"]),
+        ("PS1", "L.bin", &disc("SCES_003.11", 4), vec!["L.lsd"]),
+        ("PS1", "T.bin", &disc("SCES_003.11", 4), vec!["T.toc"]),
         ("PS3", "G.iso", &vec![3; 80_000], vec!["G.dkey"]),
         ("SNES", "Z.sfc", &rom, vec!["Z.msu", "Z-1.pcm"]),
     ] {
