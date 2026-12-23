@@ -226,6 +226,33 @@ class Walk(unittest.TestCase):
         self.assertEqual([s["name"] for s in facts["systems"]], ["GBA"])
         self.assertEqual(facts["other_folders"], 1)
 
+    def test_personal_folders_are_not_systems(self):
+        # "music" and "desktop" are also names of systems.
+        self.put("Music/Ana/song.mp3")
+        self.put("Music/Ana/cover.jpg")
+        self.put("desktop/letter.zip")
+        self.put("GAMES/x")
+        self.put("GBA/A.gba")
+        facts = self.read()
+        self.assertEqual([s["name"] for s in facts["systems"]], ["GBA"])
+        self.assertEqual((facts["files"], facts["other_folders"]), (1, 3))
+        self.assertNotIn("music", repr(facts).lower())
+
+    def test_only_personal_folders_is_not_a_games_folder(self):
+        self.put("Music/a.mp3")
+        self.put("DCIM/me.jpg")
+        self.put("Android/data/x")
+        facts = self.read()
+        self.assertEqual((facts["games_folder"], facts["systems"], facts["files"]), (None, [], 0))
+
+    def test_personal_folders_among_the_games_are_not_opened(self):
+        self.put("Roms/GBA/A.gba")
+        self.put("Roms/Music/Ana.mp3")
+        self.put("Roms/DCIM/me.jpg")
+        facts = self.read()
+        self.assertEqual([s["name"] for s in facts["systems"]], ["GBA"])
+        self.assertEqual((facts["files"], facts["other_folders"]), (1, 2))
+
     def test_the_tick_can_stop_it(self):
         self.put("Roms/GBA/A.gba")
         class Out(Exception):

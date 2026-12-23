@@ -11,6 +11,9 @@ SAVE_FOLDERS = {"saves", "save", "saves_ra", "states", "states_ra", "savestates"
                 "memcards", "memcard", "memory cards", "pickles"}
 BIOS_FOLDERS = {"bios"}
 GAMES_FOLDERS = {"roms"}
+# Never opened nor named, although some are also the name of a system.
+PERSONAL_FOLDERS = {"dcim", "pictures", "movies", "music", "download", "downloads", "documents", "desktop", "videos",
+                    "podcasts", "audiobooks", "recordings", "ringtones", "alarms", "notifications"}
 MAC_FOLDERS = {".fseventsd", ".spotlight-v100", ".trashes", ".temporaryitems", ".ds_store"}
 
 SAVE_FILE = re.compile(r"\.(srm|sav|state.*|mcr|mcd|mc|ps2|dsv|gci|eep|fla|sra)$", re.I)
@@ -65,6 +68,15 @@ android_expand resource kernel batocera1 sdcard volumn esp efi
                "generic", "new volume", "nuevo vol"}
 
 FAT = {"msdos", "exfat"}
+
+# A whole id, or the serial number of a FAT, exFAT (1A2B-3C4D) or NTFS volume.
+# Android puts the last ones in the path of a card: /storage/1A2B-3C4D/ROMs.
+SERIAL = re.compile(r"(?<![0-9A-Za-z])(?:[0-9A-F]{8}-(?:[0-9A-F]{4}-){3}[0-9A-F]{12}|[0-9A-F]{16}|"
+                    r"[0-9A-F]{4}[-\u2010-\u2015]?[0-9A-F]{4})(?![0-9A-Za-z])", re.I)
+
+
+def without_serials(text):
+    return SERIAL.sub("(número oculto)", text)
 
 
 def extension(name):

@@ -84,6 +84,7 @@ class Reader:
         self.skipped = {"keys": 0, "settings": 0, "saves": 0}
         self.mac = {}
         self.capped = False
+        self.other = 0
 
     # -- the only two ways this program touches the card -----------------
 
@@ -261,7 +262,9 @@ class Reader:
         for name, _ in files:
             if not self.private(name, rules.file_kind(name)):
                 loose += rules.file_kind(name) == "game"
-        systems = [name for name in folders if not self.private_folder(path, name, "games")]
+        self.other += sum(name.lower() in rules.PERSONAL_FOLDERS for name in folders)
+        systems = [name for name in folders if name.lower() not in rules.PERSONAL_FOLDERS and
+                   not self.private_folder(path, name, "games")]
         for name in systems:
             self.read_system(os.path.join(path, name), name)
         self.loose_games = loose
@@ -328,7 +331,6 @@ class Reader:
         self.small = {}
         self.loose_games = 0
         games_folder = android = es_de = board = None
-        other = 0
         folders, files, root_read = self.split(self.root)
         signs = {name.lower() for name, _ in files if name.lower() == "bootlogo.bmp"}
         signs |= {name.lower() for name in folders if name.lower() in
@@ -339,6 +341,9 @@ class Reader:
         has_games = any(name.lower() in rules.GAMES_FOLDERS for name in folders)
         for name in folders:
             low, path = name.lower(), os.path.join(self.root, name)
+            if low in rules.PERSONAL_FOLDERS:
+                self.other += 1
+                continue
             if self.private_folder(self.root, name, None):
                 continue
             if low in rules.GAMES_FOLDERS:
@@ -364,7 +369,7 @@ class Reader:
                 games_folder = "/"
                 self.read_system(path, name)
             else:
-                other += 1
+                self.other += 1
         if board:
             self.small["knulli.board"] = board
         every_game = set().union(*(system.stems for system in self.systems.values())) if self.systems else set()
@@ -390,7 +395,7 @@ class Reader:
             "es_de": es_de,
             "retroarch": "retroarch" in signs,
             "small_files": self.small,
-            "other_folders": other,
+            "other_folders": self.other,
             "not_named": self.skipped,
             "mac_leftovers": {name: count for name, count in self.mac.items() if count},
             "links": self.links,
