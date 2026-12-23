@@ -139,6 +139,7 @@ fn extract_item(
         playlist: None,
         title_source: None,
         game: None,
+        read_at: None,
     }
 }
 
@@ -173,6 +174,8 @@ fn plan_of(env: &Env, mut items: Vec<OrganizeItem>, mode: TransferMode) -> Organ
         target_anchor: None,
         translated: Vec::new(),
         emulator_roots: Vec::new(),
+        save_places: Vec::new(),
+        save_systems: Vec::new(),
     }
 }
 

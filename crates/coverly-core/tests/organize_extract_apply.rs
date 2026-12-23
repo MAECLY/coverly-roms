@@ -839,6 +839,7 @@ mod apply_phases {
             content_id: None,
             playlist: None,
             title_source: None,
+            read_at: None,
         }
     }
 
@@ -873,6 +874,8 @@ mod apply_phases {
             target_anchor: None,
             translated: Vec::new(),
             emulator_roots: Vec::new(),
+            save_places: Vec::new(),
+            save_systems: Vec::new(),
         }
     }
 

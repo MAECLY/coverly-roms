@@ -3,7 +3,7 @@
 //! only; what the user picks is set aside by the organise engine, with its
 //! journal and its undo. Duplicates have their own screen.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -18,7 +18,7 @@ use crate::catalog::latest::{newest, version_in_name};
 use crate::consoles;
 use crate::consoles::is_key_material;
 use crate::dedupe::keeper::{version_order, KeepReason};
-use crate::dedupe::Relation;
+use crate::dedupe::{Relation, SavePlace};
 use crate::organize::{
     ItemKind, ItemStatus, OrganizeAction, OrganizeItem, OrganizePlan, OrganizeReport, SourceFp,
     TransferMode,
@@ -372,6 +372,7 @@ pub fn reclaim_plans(
         }
     }
     let mut out = Vec::new();
+    let (save_places, save_systems) = saves_at(db, r, quarantine)?;
     // Main location first, like every list of locations.
     for root in db.roots(r)? {
         let (Some(items), Some(path)) = (by_root.remove(&root.id), root.path) else {
@@ -380,15 +381,33 @@ pub fn reclaim_plans(
         let mut plan = OrganizePlan::new(&path, &path, TransferMode::Move);
         plan.set_aside_trash = trash;
         for item in items {
+            let demo = item.kind == ReclaimKind::Demo;
+            let read = if demo {
+                Some(last_read(db, &item.game_id)?)
+            } else {
+                None
+            };
             if !still_there(db, &root.id, &path, &item.kept)?
-                || !(item.kind == ReclaimKind::Demo
-                    || (proven(&join(&path, &item.kept)) && one_title(&path, item)))
+                || !(demo || (proven(&join(&path, &item.kept)) && one_title(&path, item)))
             {
                 continue;
             }
-            if let Some(item) = set_aside(plan.items.len(), item, &path, quarantine) {
+            if let Some(mut item) = set_aside(plan.items.len(), item, &path, quarantine) {
+                if let Some((read_at, newest)) = read {
+                    // A folder may have its saves inside.
+                    let since = newest.max(read_at.saturating_mul(1_000_000_000));
+                    if item.kind == ItemKind::Folder && item.fps.iter().any(|f| f.mtime_ns > since)
+                    {
+                        continue;
+                    }
+                    item.read_at = Some(read_at);
+                }
                 plan.items.push(item);
             }
+        }
+        if plan.items.iter().any(|i| i.read_at.is_some()) {
+            plan.save_places.clone_from(&save_places);
+            plan.save_systems.clone_from(&save_systems);
         }
         if plan.items.is_empty() {
             continue;
@@ -397,6 +416,43 @@ pub fn reclaim_plans(
         out.push((root.id, plan));
     }
     Ok(out)
+}
+
+/// Every location that is here, and the folders in them that have games.
+fn saves_at(
+    db: &LibraryDb,
+    r: &dyn VolumeResolver,
+    quarantine: &str,
+) -> Result<(Vec<SavePlace>, Vec<PathBuf>), LibraryDbError> {
+    let (mut places, mut systems) = (Vec::new(), BTreeSet::new());
+    let mut stmt = db
+        .conn
+        .prepare("SELECT rel_path FROM games WHERE root_id = ?1 AND missing_since IS NULL")?;
+    for root in db.roots(r)? {
+        let Some(path) = root.path else { continue };
+        for rel in stmt.query_map([&root.id], |r| r.get::<_, String>(0))? {
+            if let Some((system, _)) = rel?.split_once('/') {
+                systems.insert(path.join(system));
+            }
+        }
+        places.push(SavePlace {
+            quarantine: path.join(quarantine),
+            root: path,
+        });
+    }
+    Ok((places, systems.into_iter().collect()))
+}
+
+/// When game `id` was last read (Unix seconds), and the newest time of its
+/// files then.
+fn last_read(db: &LibraryDb, id: &str) -> Result<(i64, i64), LibraryDbError> {
+    Ok(db.conn.query_row(
+        "SELECT g.last_seen_at, (SELECT COALESCE(MAX(f.mtime_ns), 0) FROM files f
+                                 WHERE f.game_id = g.id AND f.missing_since IS NULL)
+         FROM games g WHERE g.id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
 }
 
 /// What a run of a reclaim plan set aside, relative to the location: what

@@ -3395,6 +3395,7 @@ mod tests {
             title_source: None,
             game: None,
             action: OrganizeAction::Auto,
+            read_at: None,
         }
     }
 
@@ -3426,6 +3427,8 @@ mod tests {
             target_anchor: None,
             translated: Vec::new(),
             emulator_roots: Vec::new(),
+            save_places: Vec::new(),
+            save_systems: Vec::new(),
         }
     }
 

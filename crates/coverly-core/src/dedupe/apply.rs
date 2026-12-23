@@ -980,11 +980,55 @@ fn by_item<T>(lines: Vec<T>, item_of: impl Fn(&T) -> Option<usize>) -> HashMap<u
 }
 
 /// The saves of the library as they were a moment ago.
-struct SavesNow {
-    places: Vec<(SavePlace, SaveIndex)>,
+pub(crate) struct SavesNow {
+    pub places: Vec<(SavePlace, SaveIndex)>,
     at: Instant,
     /// How long it took to list them.
     took: Duration,
+}
+
+impl SavesNow {
+    pub fn list(profile_id: &str, places: &[SavePlace], systems: &[PathBuf]) -> SavesNow {
+        let start = Instant::now();
+        let index = |p: &SavePlace| {
+            let index = SaveIndex::with_systems(profile_id, &p.root, systems);
+            (p.clone(), index)
+        };
+        SavesNow {
+            places: places.iter().map(index).collect(),
+            at: Instant::now(),
+            took: start.elapsed(),
+        }
+    }
+
+    /// To be listed again, unless that takes most of the time.
+    pub fn is_old(&self) -> bool {
+        self.at.elapsed() > SAVES_EVERY.max(self.took * 4)
+    }
+}
+
+/// Where in the Trash `steps`, of one item, put `from`, when it is still
+/// there.
+pub(crate) fn in_the_trash<'s>(
+    steps: impl Iterator<Item = &'s ArchiveRecord>,
+    from: &Path,
+    trash: &dyn TrashBackend,
+) -> Option<PathBuf> {
+    let mut fp = None;
+    let mut at = None;
+    for s in steps.filter(|s| s.from == from) {
+        match &s.step {
+            ArchiveStep::TrashIntent { fp: seen } => (fp, at) = (*seen, None),
+            ArchiveStep::Trashed { trash } => at.clone_from(trash),
+            ArchiveStep::Kept => (fp, at) = (None, None),
+        }
+    }
+    let fp = fp?;
+    at.filter(|at| trash.holds(from, at) && file_matches_fp(at, &fp))
+        .or_else(|| {
+            let name = from.file_name()?.to_str()?;
+            trash.find(from, name, &fp)
+        })
 }
 
 struct Run<'a> {
@@ -1080,9 +1124,7 @@ impl<'a> Run<'a> {
         let Some(systems) = &self.plan.save_systems else {
             return !written.is_empty();
         };
-        let old = |now: &SavesNow| now.at.elapsed() > SAVES_EVERY.max(now.took * 4);
-        if self.saves.as_ref().is_none_or(old) {
-            let start = Instant::now();
+        if self.saves.as_ref().is_none_or(SavesNow::is_old) {
             let own = [SavePlace {
                 root: self.plan.root.clone(),
                 quarantine: self.plan.quarantine.clone(),
@@ -1091,15 +1133,7 @@ impl<'a> Run<'a> {
                 [] => &own[..],
                 places => places,
             };
-            let index = |p: &SavePlace| {
-                let index = SaveIndex::with_systems(&self.plan.profile_id, &p.root, systems);
-                (p.clone(), index)
-            };
-            self.saves = Some(SavesNow {
-                places: places.iter().map(index).collect(),
-                at: Instant::now(),
-                took: start.elapsed(),
-            });
+            self.saves = Some(SavesNow::list(&self.plan.profile_id, places, systems));
         }
         let Some(now) = &self.saves else {
             return !written.is_empty();
@@ -2118,22 +2152,7 @@ impl<'a> Run<'a> {
 
     /// Where in the Trash the job put `from`, when it is still there.
     fn in_the_trash(&self, item: usize, from: &Path) -> Option<PathBuf> {
-        let steps = self.steps.get(&item)?.iter().filter(|s| s.from == from);
-        let mut fp = None;
-        let mut at = None;
-        for s in steps {
-            match &s.step {
-                ArchiveStep::TrashIntent { fp: seen } => (fp, at) = (*seen, None),
-                ArchiveStep::Trashed { trash } => at.clone_from(trash),
-                ArchiveStep::Kept => (fp, at) = (None, None),
-            }
-        }
-        let fp = fp?;
-        at.filter(|at| self.env.trash.holds(from, at) && file_matches_fp(at, &fp))
-            .or_else(|| {
-                let name = from.file_name()?.to_str()?;
-                self.env.trash.find(from, name, &fp)
-            })
+        in_the_trash(self.steps.get(&item)?.iter(), from, self.env.trash)
     }
 
     /// Travelling companions and art follow into the same relative places,

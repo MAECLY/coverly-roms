@@ -2909,6 +2909,7 @@ mod tests {
             title_source: None,
             game: None,
             action: OrganizeAction::Auto,
+            read_at: None,
         }
     }
 

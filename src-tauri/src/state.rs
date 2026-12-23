@@ -4536,6 +4536,8 @@ mod tests {
             target_anchor: None,
             translated: Vec::new(),
             emulator_roots: Vec::new(),
+            save_places: Vec::new(),
+            save_systems: Vec::new(),
         };
         let id = st.organize.next_id();
         st.organize.store(

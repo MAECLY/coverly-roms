@@ -17,8 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::archive::{open_archive_with, FoundTool, Limits, ToolsOnDemand};
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
-use crate::dedupe::apply::{trash_file, TrashStep};
+use crate::dedupe::apply::{in_the_trash, trash_file, SavesNow, TrashStep};
 use crate::dedupe::proof::{looks_whole, proves_paths, Proof, Tools};
+use crate::dedupe::units::UnitKind;
 use crate::dedupe::Relation;
 use crate::disc::sheets::SheetKind;
 use crate::extras::index::{read_index, IndexRead};
@@ -1553,6 +1554,8 @@ struct Run<'a> {
     tools: ToolsOnDemand,
     /// The journal's archive lines before this run (resume only).
     archive_steps: Vec<ArchiveRecord>,
+    /// The saves of the locations, for the demos that are to go.
+    saves: Option<SavesNow>,
     /// Per item, the licences that stayed at their source (game folders
     /// spec D17), for its outcome.
     licences_left: HashMap<usize, Vec<PathBuf>>,
@@ -1593,6 +1596,7 @@ impl<'a> Run<'a> {
             extract_need: 0,
             tools: ToolsOnDemand::new(&[&plan.source_root, &plan.target_root]),
             archive_steps: Vec::new(),
+            saves: None,
             licences_left: HashMap::new(),
             companions_left: HashMap::new(),
             extras: BTreeMap::new(),
@@ -1994,12 +1998,105 @@ impl<'a> Run<'a> {
     /// Sets a duplicate aside (duplicates spec §7.1): its files go to the
     /// pile's quarantine as instant renames on the pile's volume, a set
     /// whole (every name must be free), or to the Trash. Files an earlier
-    /// run of the job already set aside are not done again.
+    /// run of the job already set aside are not done again. When one of a
+    /// set can't go, the ones that went come back.
     fn apply_set_aside(&mut self, item: &OrganizeItem) -> Step {
         let paths = set_aside_paths(self.plan, item);
         if paths.is_empty() {
             return skipped(SkipReason::NotDecided);
         }
+        let step = self.leave(item, &paths);
+        let why = match &step {
+            Step::Done(ItemStatus::Failed { detail, .. }, _) => detail.clone(),
+            Step::Done(ItemStatus::Skipped { reason }, _) if *reason != SkipReason::Cancelled => {
+                "another file of the set stays".into()
+            }
+            _ => return step,
+        };
+        if paths.len() == 1 {
+            return step;
+        }
+        let stayed = self.set_back(item, &paths);
+        if self.disk_left() {
+            return Step::Pause(ItemErrorKind::VolumeGone);
+        }
+        match step {
+            Step::Done(status, _) if stayed.is_empty() => Step::Done(status, Vec::new()),
+            _ => split_set(&why, stayed),
+        }
+    }
+
+    /// Puts back what left of `item`, in this run or before it. Returns what
+    /// could not go back, where it is: undo finds it there.
+    fn set_back(&mut self, item: &OrganizeItem, paths: &[(PathBuf, PathBuf)]) -> Vec<PathBuf> {
+        let (dir, job) = (self.env.data_dir, self.writer.job_id());
+        if let (Ok(records), Ok(steps)) = (job_transfers(dir, job), job_archive_steps(dir, job)) {
+            self.records = records;
+            self.archive_steps = steps;
+        }
+        let companions = item.companions.iter();
+        let companions = companions.map(|c| self.plan.source_root.join(&c.source));
+        let files = paths.iter().map(|(from, _)| from.clone()).chain(companions);
+        let mut stayed = Vec::new();
+        for from in files.collect::<Vec<_>>().into_iter().rev() {
+            if fs::symlink_metadata(&from).is_ok() {
+                continue;
+            }
+            let steps = self.archive_steps.iter();
+            let steps = steps.filter(|s| s.item == Some(item.id));
+            let (at, back) = if let Some(r) = record_of(&self.records, item.id, &from) {
+                let at = r.target.clone();
+                let back = self.writer.move_back(&at, &from, Some(item.id));
+                (at, back)
+            } else if let Some(at) = in_the_trash(steps, &from, self.env.trash) {
+                let back = self.writer.back_from_trash(&at, &from, Some(item.id));
+                (at, back)
+            } else {
+                continue;
+            };
+            if back.is_err() {
+                stayed.push(at);
+            }
+        }
+        stayed
+    }
+
+    /// Whether a demo has a save written since the library read it, in any
+    /// location: it was played, and the user did not know when choosing it.
+    fn played_since(&mut self, item: &OrganizeItem) -> bool {
+        let Some(read_at) = item.read_at else {
+            return false;
+        };
+        let plan = self.plan;
+        if self.saves.as_ref().is_none_or(SavesNow::is_old) {
+            let now = SavesNow::list(&plan.layout, &plan.save_places, &plan.save_systems);
+            self.saves = Some(now);
+        }
+        let files: Vec<PathBuf> = item
+            .sources
+            .iter()
+            .map(|s| plan.source_root.join(s))
+            .collect();
+        let kind = match item.kind {
+            ItemKind::Folder => UnitKind::Folder,
+            _ => UnitKind::Single,
+        };
+        let places = self.saves.iter().flat_map(|now| &now.places);
+        places.into_iter().any(|(place, index)| {
+            let found = index.found(&files, kind, &[]);
+            let mut found = found.iter().map(|(path, _)| path);
+            found.any(|path| {
+                !path.starts_with(&place.quarantine)
+                    && fs::metadata(path)
+                        .ok()
+                        .and_then(|m| mtime_ns(&m))
+                        .is_some_and(|at| at > read_at.saturating_mul(1_000_000_000))
+            })
+        })
+    }
+
+    /// [`Run::apply_set_aside`], up to the first file that can't go.
+    fn leave(&mut self, item: &OrganizeItem, paths: &[(PathBuf, PathBuf)]) -> Step {
         let started = paths.iter().any(|(from, _)| {
             record_of(&self.records, item.id, from).is_some()
                 || last_step(&self.archive_steps, item.id, from).is_some()
@@ -2008,6 +2105,8 @@ impl<'a> Run<'a> {
             if let Some(step) = self.revalidate(item) {
                 return step;
             }
+        } else if self.rest_changed(item, paths) {
+            return skipped(SkipReason::ChangedSincePlan);
         }
         // Also when an earlier run began it: what stays may be gone since.
         let still_here = paths
@@ -2022,12 +2121,15 @@ impl<'a> Run<'a> {
                 }
                 Proof::NotHeld => return skipped(SkipReason::KeeperUnproven),
             }
+            if self.played_since(item) {
+                return skipped(SkipReason::ChangedSincePlan);
+            }
         }
         if item.kind == ItemKind::Folder {
-            return self.set_aside_folder(item, &paths);
+            return self.set_aside_folder(item, paths);
         }
         if self.plan.set_aside_trash {
-            return self.trash_set_aside(item, &paths);
+            return self.trash_set_aside(item, paths);
         }
         let set = paths.len() > 1;
         if set
@@ -2044,7 +2146,7 @@ impl<'a> Run<'a> {
             Collision::Rename
         };
         let mut targets = Vec::with_capacity(paths.len());
-        for (from, to) in &paths {
+        for (from, to) in paths {
             if let Some(record) = record_of(&self.records, item.id, from) {
                 targets.push(record.target.clone());
                 continue;
@@ -2058,24 +2160,7 @@ impl<'a> Run<'a> {
                     | MoveOutcome::Copied { to, .. }
                     | MoveOutcome::CopiedNotRemoved { to, .. },
                 ) => targets.push(to),
-                Ok(MoveOutcome::SkippedExists { existing }) => {
-                    if targets.is_empty() {
-                        return skipped(SkipReason::CollisionSet);
-                    }
-                    // Undo puts the files already set aside back.
-                    let detail = format!(
-                        "{} of the set stayed: {} is taken",
-                        from.display(),
-                        existing.display()
-                    );
-                    return Step::Done(
-                        ItemStatus::Failed {
-                            kind: ItemErrorKind::Io,
-                            detail,
-                        },
-                        targets,
-                    );
-                }
+                Ok(MoveOutcome::SkippedExists { .. }) => return skipped(SkipReason::CollisionSet),
                 Err(e) => return self.on_error(&e),
             }
         }
@@ -2083,6 +2168,16 @@ impl<'a> Run<'a> {
             return pause;
         }
         Step::Done(ItemStatus::Quarantined, targets)
+    }
+
+    /// Whether a file that an earlier run left at its place is not the one
+    /// of the plan any more.
+    fn rest_changed(&self, item: &OrganizeItem, paths: &[(PathBuf, PathBuf)]) -> bool {
+        item.kind != ItemKind::Folder
+            && paths.iter().zip(&item.fps).any(|((from, _), fp)| {
+                fs::symlink_metadata(from)
+                    .is_ok_and(|m| m.len() != fp.size || mtime_ns(&m) != Some(fp.mtime_ns))
+            })
     }
 
     /// What stays in place of `item`, looked at just before it goes: in the
@@ -2209,7 +2304,7 @@ impl<'a> Run<'a> {
     /// Trash steps (undo brings them back from there).
     fn trash_set_aside(&mut self, item: &OrganizeItem, paths: &[(PathBuf, PathBuf)]) -> Step {
         let mut targets = Vec::new();
-        for (n, (from, _)) in paths.iter().enumerate() {
+        for (from, _) in paths {
             if let Some(ArchiveStep::Trashed { trash }) =
                 last_step(&self.archive_steps, item.id, from)
             {
@@ -2219,19 +2314,7 @@ impl<'a> Run<'a> {
             match trash_file(&mut self.writer, self.env.trash, from, Some(item.id)) {
                 Ok(TrashStep::Trashed { location }) => targets.extend(location),
                 Ok(TrashStep::Gone) => {}
-                Ok(TrashStep::Kept { .. }) if n == 0 => {
-                    return skipped(SkipReason::TrashUnavailable)
-                }
-                Ok(TrashStep::Kept { .. }) => {
-                    let detail = format!("{} stayed: the Trash refused it", from.display());
-                    return Step::Done(
-                        ItemStatus::Failed {
-                            kind: ItemErrorKind::Io,
-                            detail,
-                        },
-                        targets,
-                    );
-                }
+                Ok(TrashStep::Kept { .. }) => return skipped(SkipReason::TrashUnavailable),
                 Err(e) => return self.on_error(&e),
             }
         }
