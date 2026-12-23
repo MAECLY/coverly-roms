@@ -84,6 +84,8 @@ function statusText(
           return t('dedupe.skip.notInKeeper');
         case 'set-stays':
           return t('dedupe.skip.setStays');
+        case 'in-use':
+          return t('dedupe.skip.inUse');
         case 'changed-since-plan':
           return t('dedupe.skip.changed');
         case 'source-missing':

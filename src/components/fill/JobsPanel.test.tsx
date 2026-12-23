@@ -357,7 +357,7 @@ describe('Jobs panel', () => {
     );
     expect(
       await within(dialog).findByText(
-        'Restored: 3 · Left alone because they changed: 0',
+        'Restored: 3 · Left alone because they changed or are open: 0',
       ),
     ).toBeInTheDocument();
     // The copies are back: the toolbar asks to look again, for this
@@ -611,7 +611,7 @@ describe('Jobs panel', () => {
     );
     expect(
       await within(dialog).findByText(
-        'Restored: 2 · Left alone because they changed: 1',
+        'Restored: 2 · Left alone because they changed or are open: 1',
       ),
     ).toBeInTheDocument();
     await waitFor(() =>

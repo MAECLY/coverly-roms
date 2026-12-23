@@ -119,6 +119,36 @@ describe('OrganizeResult', () => {
     expect(screen.getByText('#3 · Error: Write denied')).toBeInTheDocument();
   });
 
+  it('names the file a program had open, in sight', () => {
+    const base = view();
+    show(
+      view({
+        report: {
+          ...base.report!,
+          items: [
+            {
+              item: 0,
+              status: 'copied-not-removed',
+              targets: [
+                '/Volumes/SD/GBA/Alpha.gba',
+                '/Volumes/SD/GBA/Alpha.sav',
+              ],
+              in_use: ['/Users/me/pile/Alpha.sav'],
+            },
+          ],
+        },
+      }),
+    );
+    expect(
+      screen.getByText(
+        (_, el) =>
+          el?.tagName === 'LI' &&
+          el.textContent ===
+            'Alpha.sav · A program had it open, so the original stays. What it saves from now on is only in the original',
+      ),
+    ).toBeVisible();
+  });
+
   it('names a licence that stayed behind its moved game, in sight', () => {
     const base = view();
     show(
@@ -245,7 +275,7 @@ describe('OrganizeResult', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Restored: 5 · Left alone because they changed: 1',
+      'Restored: 5 · Left alone because they changed or are open: 1',
     );
   });
 

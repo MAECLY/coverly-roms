@@ -1800,6 +1800,9 @@ export type OrganizeItemOutcome = OrganizeItemStatus & {
   /** Its licences that stayed where they were (absolute): their rename
    * failed, so they were never copied. Rust leaves it out when none did. */
   licences_left?: string[];
+  /** Its files that a program had open (absolute): its originals stay
+   * besides the copies. */
+  in_use?: string[];
 };
 
 /** What an apply (or resume) did. */

@@ -670,7 +670,8 @@
       "sameFile": "Es el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
       "mayBeSameFile": "No se puede saber si es otra copia o el mismo archivo que se queda, visto en otro sitio; no se ha movido.",
       "notInKeeper": "No todo lo de esta copia está en la que se queda, o no se pudo leer; no se ha movido.",
-      "setStays": "Otro disco del juego, o su actualización, se queda: van juntos, así que no se ha movido."
+      "setStays": "Otro disco del juego, o su actualización, se queda: van juntos, así que no se ha movido.",
+      "inUse": "Un programa lo tiene abierto, así que no se ha movido. Ciérralo y vuelve a buscar duplicados."
     },
     "delta": "+{count} archivos",
     "bulk": {
@@ -717,8 +718,8 @@
       "action": "Devolver {count} archivos",
       "notInTrash": "No estaba en la Papelera: {path}",
       "button": "Deshacer",
-      "notBack": "{count} archivos no han vuelto a su sitio: allí ya hay otro archivo o cambiaron después.",
-      "notBackOne": "1 archivo no ha vuelto a su sitio: allí ya hay otro archivo o cambió después."
+      "notBack": "{count} archivos no han vuelto a su sitio: allí ya hay otro archivo, cambiaron después o un programa los tiene abiertos.",
+      "notBackOne": "1 archivo no ha vuelto a su sitio: allí ya hay otro archivo, cambió después o un programa tiene abierto su juego."
     },
     "empty": {
       "title": "No hay duplicados en {systems} sistemas.",
@@ -1605,6 +1606,7 @@
     },
     "copiedNotRemoved": "Copiado; el original no se pudo borrar",
     "copiedNotRemovedCount": "Copiados sin borrar el original: {count}",
+    "inUse": "Un programa lo tenía abierto, así que el original se queda. Lo que guarde a partir de ahora solo estará en el original",
     "licenceLeft": "La licencia se ha quedado donde estaba: no se pudo mover con su juego",
     "licenceStays": "Su licencia se queda donde estaba; Coverly no la abre",
     "companion": {
@@ -1640,7 +1642,7 @@
       "laterJob": "{kind} {date}",
       "all": "Deshacer todo en orden"
     },
-    "undone": "Restaurados: {restored} · Sin tocar por cambios: {modified}",
+    "undone": "Restaurados: {restored} · Sin tocar por cambios o por estar abiertos: {modified}",
     "resume": "Reanudar",
     "interrupted": "Interrumpido",
     "refresh": {

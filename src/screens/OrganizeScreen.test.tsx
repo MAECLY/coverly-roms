@@ -860,7 +860,7 @@ describe('OrganizeScreen', () => {
     await confirmUndo();
     expect(
       await screen.findByText(
-        'Restored: 98 · Left alone because they changed: 0',
+        'Restored: 98 · Left alone because they changed or are open: 0',
       ),
     ).toBeInTheDocument();
     expect(
@@ -892,7 +892,7 @@ describe('OrganizeScreen', () => {
     );
     expect(
       await screen.findByText(
-        'Restored: 98 · Left alone because they changed: 0',
+        'Restored: 98 · Left alone because they changed or are open: 0',
       ),
     ).toBeInTheDocument();
     expect(
