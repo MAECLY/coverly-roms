@@ -57,7 +57,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     and can be resumed or undone; tags, player state, collections, art,
     achievements and checks go with the game. A paused move stays in sight
     until you resume or undo it. Undo and resume only act on the disks the
-    job used: if Coverly can't confirm one, it changes nothing and says so. A
+    job used: if Coverly can't confirm one, it changes nothing and says so, also
+    when a job wrote in an emulator's folder on another disk. A
     memory card with no identity of its own is recognised by what is in it. If
     another game took the old place, both games keep their files and
     everything you said about them, and undoing several moves of one game
