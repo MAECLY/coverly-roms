@@ -993,10 +993,25 @@ mod plans {
 
     #[test]
     fn a_disk_pulled_at_the_deletion_of_an_original_pauses() {
-        for last in ["Boy.gb", "Boy.sav"] {
+        const LOOSE: [&str; 2] = ["Boy.gb", "Boy.sav"];
+        const DISC: [&str; 2] = ["Game.bin", "Game.cue"];
+        for (files, last) in [
+            (LOOSE, "Boy.gb"),
+            (LOOSE, "Boy.sav"),
+            (DISC, "Game.bin"),
+            (DISC, "Game.cue"),
+        ] {
             let (tmp, pile, data) = pile();
-            put(&pile.join("Boy.gb"), &fx::gb_tagged(0x00, 1));
-            put(&pile.join("Boy.sav"), b"save");
+            if files == LOOSE {
+                put(&pile.join("Boy.gb"), &fx::gb_tagged(0x00, 1));
+                put(&pile.join("Boy.sav"), b"save");
+            } else {
+                put(
+                    &pile.join("Game.cue"),
+                    b"FILE \"Game.bin\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n",
+                );
+                put(&pile.join("Game.bin"), &fx::psx_iso(true, false));
+            }
             let world = World::new();
             let card = tmp.path().join("card");
             fs::create_dir(&card).unwrap();
@@ -1025,11 +1040,63 @@ mod plans {
             set_copy_fault(None);
             assert!(resumed.paused.is_none(), "{last}: {resumed:?}");
             assert_eq!(left, set(&[]), "{last}: {resumed:?}");
-            let both = set(&["ROMS/GB/Boy.gb", "ROMS/GB/Boy.sav"]);
-            assert_eq!(there, both, "{last}: {resumed:?}");
+            assert_eq!(there.len(), 2, "{last}: {there:?} {resumed:?}");
+            let named = |n: &&str| there.iter().any(|t| Path::new(t).ends_with(n));
+            assert!(files.iter().all(named), "{last}: {there:?}");
             undone.unwrap();
-            assert_eq!(tree(&pile), set(&["Boy.gb", "Boy.sav"]), "{last}");
+            assert_eq!(tree(&pile), set(&files), "{last}");
             assert_eq!(tree(&card), set(&[]), "{last}");
+        }
+    }
+
+    /// The original of a set changed while its disk was away, or its copy
+    /// did: they are not the same any more, and both stay.
+    #[test]
+    fn a_disc_that_changed_while_its_disk_was_away_is_not_deleted() {
+        for (change_copy, last) in [(false, "Game.cue"), (true, "Game.cue"), (true, "Game.bin")] {
+            let (tmp, pile, data) = pile();
+            let cue = b"FILE \"Game.bin\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n";
+            put(&pile.join("Game.cue"), cue);
+            put(&pile.join("Game.bin"), &fx::psx_iso(true, false));
+            let world = World::new();
+            let card = tmp.path().join("card");
+            fs::create_dir(&card).unwrap();
+            let options = OrganizeOptions {
+                target: Some(card.clone()),
+                mode: Some(TransferMode::Move),
+                ..offline()
+            };
+            let plan = world.plan(&pile, options);
+            let away = tmp.path().join("away");
+            PULLED.set(Some((pile.clone(), away.clone(), last)));
+            set_copy_fault(Some(pulled_at_the_deletion));
+            let report = apply(&plan, &data);
+            set_copy_fault(None);
+            fs::rename(&away, &pile).unwrap();
+
+            // Other bytes, the same size and time.
+            let original = pile.join(last);
+            let copy = tree(&card).into_iter().find(|t| t.ends_with(last)).unwrap();
+            let at = if change_copy {
+                card.join(copy)
+            } else {
+                original.clone()
+            };
+            let time = fs::metadata(&at).unwrap().modified().unwrap();
+            let mut bytes = fs::read(&at).unwrap();
+            let end = bytes.len() - 1;
+            bytes[end] ^= 1;
+            fs::write(&at, &bytes).unwrap();
+            let file = fs::File::options().write(true).open(&at).unwrap();
+            file.set_modified(time).unwrap();
+            drop(file);
+            let before = fs::read(&original).unwrap();
+
+            set_copy_fault(Some(other_disk));
+            let resumed = resume(&report.job.unwrap(), &data);
+            set_copy_fault(None);
+            assert_eq!(fs::read(&original).unwrap(), before, "{last}: {resumed:?}");
+            assert_eq!(fs::read(&at).unwrap(), bytes, "{last}: {resumed:?}");
         }
     }
 

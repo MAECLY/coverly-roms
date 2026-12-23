@@ -2444,9 +2444,13 @@ impl<'a> Run<'a> {
     /// already moved back.
     fn apply_set(&mut self, id: usize, sources: &[PathBuf], dests: &[PathBuf]) -> Step {
         if dests.len() != sources.len()
-            || dests
-                .iter()
-                .any(|d| split(d).is_none_or(|(dir, name)| self.index.taken(dir, name)))
+            || sources.iter().zip(dests).any(|(from, d)| {
+                // The copy an earlier run made right before it stopped: the
+                // move compares both again before the original goes.
+                let own =
+                    self.plan.mode == TransferMode::Move && self.writer.has_prior_copy(from, d);
+                split(d).is_none_or(|(dir, name)| self.index.taken(dir, name)) && !own
+            })
         {
             return skipped(SkipReason::CollisionSet);
         }
