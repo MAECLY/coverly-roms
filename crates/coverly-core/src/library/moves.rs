@@ -1643,14 +1643,15 @@ fn clear_place(
     to: &Side,
     how: &Arrival<'_>,
 ) -> Result<(), LibraryDbError> {
-    let there: Option<(String, i64)> = tx
+    let there: Option<(String, i64, bool)> = tx
         .query_row(
-            "SELECT id, first_seen_at FROM games WHERE root_id = ?1 AND rel_path = ?2 AND id <> ?3",
+            "SELECT id, first_seen_at, missing_since IS NULL FROM games
+             WHERE root_id = ?1 AND rel_path = ?2 AND id <> ?3",
             params![to.root, to.rel, game],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    let Some((other, first_seen)) = there else {
+    let Some((other, first_seen, present)) = there else {
         return Ok(());
     };
     let nothing_said = || -> Result<bool, LibraryDbError> {
@@ -1662,7 +1663,9 @@ fn clear_place(
         }
         Ok(true)
     };
-    let same_game = first_seen >= how.since || (how.same && nothing_said()?);
+    // The file never left: a row that says it is there is of that file, which
+    // came back to it through another move.
+    let same_game = first_seen >= how.since || (how.same && (present || nothing_said()?));
     if same_game && !is_moving(tx, &other)? {
         return merge(tx, game, &other);
     }

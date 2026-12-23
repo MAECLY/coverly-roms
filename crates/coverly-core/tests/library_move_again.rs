@@ -292,3 +292,44 @@ fn a_disc_pulled_at_any_deletion_is_finished_by_resume() {
         assert_eq!(tags(&f, &f.game("A", &format!("{dir}/N.cue"))), ["mine"]);
     }
 }
+
+/// Two moves of a game each left its original, and both are undone: the two
+/// rows are of one file. The tags stay on it, and do not pass to another game
+/// of the same size and date that comes next.
+#[test]
+fn tags_do_not_pass_to_a_game_of_the_same_size_and_date() {
+    let mut f = fx(&DISKS);
+    let night = f.put("B", "SNES/Night.sfc", &[7; 4000]);
+    let date = fs::metadata(&night).unwrap().modified().unwrap();
+    DISKS.iter().for_each(|d| f.rescan(d, 10));
+    let mut jobs = Vec::new();
+    for (to, says, now) in [("A", "first", 20), ("C", "second", 30)] {
+        let id = f.game("B", "SNES/Night.sfc");
+        tag(&mut f, &id, says);
+        let leg = f.plan(&[&id], to).unwrap().legs.remove(0);
+        let open = File::options().read(true).write(true).open(&night).unwrap();
+        set_copy_fault(Some(across));
+        let report = f.apply(&leg, now).unwrap();
+        drop(open);
+        assert_eq!(report.items[0].status, ItemStatus::CopiedNotRemoved);
+        jobs.push(report.job.unwrap());
+        look(&mut f, now + 1);
+    }
+    for (job, now) in jobs.iter().zip([40, 50]) {
+        f.undo_job(job);
+        f.db.mark_undone(job, now).unwrap();
+        look(&mut f, now + 1);
+    }
+    set_copy_fault(None);
+    assert_eq!(files(&f), ["B/SNES/Night.sfc"]);
+    let zelda = f.put("B", "SNES/Zelda.sfc", &[9; 4000]);
+    let file = File::options().write(true).open(zelda).unwrap();
+    file.set_modified(date).unwrap();
+    drop(file);
+    look(&mut f, 60);
+    assert_eq!(
+        tags(&f, &f.game("B", "SNES/Night.sfc")),
+        ["first", "second"]
+    );
+    assert!(tags(&f, &f.game("B", "SNES/Zelda.sfc")).is_empty());
+}

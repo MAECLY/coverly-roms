@@ -345,7 +345,8 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   one program has the returned one open and another writes the other.
 - When a game was open while it moved, and so is on both disks, its tags, notes,
   collections and art follow the copy you keep, whichever you delete, with what
-  you said about the other one since.
+  you said about the other one since. After undoing two such moves, they no longer
+  pass to another game of the same size and date.
 - A game that a stopped move left half on each disk is not moved on to a third
   one: resume or undo that move first, or take the game back. If you moved it by
   hand, the old job leaves the rest where it is and says so.
