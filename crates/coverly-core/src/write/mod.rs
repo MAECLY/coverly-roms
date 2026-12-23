@@ -1414,6 +1414,22 @@ impl Writer {
         self.append_entry(from, op, None, None, item)
     }
 
+    /// Puts a file that `item` sent to the Trash, and that is at `at` in it,
+    /// back at its place `from`, never over another one. When its line can't
+    /// be written, undo finds it where it is.
+    pub(crate) fn back_from_trash(
+        &mut self,
+        at: &Path,
+        from: &Path,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.still_there()?;
+        let from = ensure_within(&self.source_root, from)?;
+        rename_noclobber(at, &from).map_err(|e| map_io(e, at))?;
+        let _ = self.archive_kept(&from, item);
+        Ok(())
+    }
+
     /// Writes the new file `target` (inside the root, in an existing
     /// folder) with `bytes` for plan item `item`: a job temp created with
     /// `create_new`, synced, then renamed without ever replacing a file

@@ -323,6 +323,8 @@ fn choice_keys(
 /// What the keeper rules know about one unit.
 struct UnitFacts {
     saves: Vec<SaveInfo>,
+    /// Blank ones too.
+    saves_seen: Vec<SaveInfo>,
     played: Option<Played>,
     /// The art slots found, with each file's size.
     art: Vec<(Media, PathBuf, u64)>,
@@ -581,6 +583,12 @@ pub(super) fn plan_places(
         skipped: Mutex::new(HashSet::new()),
         ra_compatible,
     });
+    let with_games = inputs
+        .iter()
+        .flat_map(|(scan, ..)| &scan.systems)
+        .filter(|s| !s.roms.is_empty())
+        .map(|s| s.dir.clone())
+        .collect();
     let mut plan = DedupePlan {
         version: PLAN_VERSION,
         root,
@@ -590,6 +598,7 @@ pub(super) fn plan_places(
         unreadable,
         no_catalogue,
         chd_unread,
+        save_systems: Some(with_games),
         tools_outside: (env.settings.organize.external_tools == ExternalTools::Auto).then(Vec::new),
         ..DedupePlan::default()
     };
@@ -1114,8 +1123,10 @@ impl Base {
         } else {
             None
         };
+        let (saves, saves_seen) = place.saves.saves_of(u, &serials);
         UnitFacts {
-            saves: place.saves.saves_for(u, &serials),
+            saves,
+            saves_seen,
             played,
             art: art_slots(u, &self.companion_ctx(place)),
             tags: self.l2[i]
@@ -1421,6 +1432,7 @@ impl Base {
                     },
                     travels,
                     stays,
+                    saves_seen: facts[m].saves_seen.clone(),
                     dest,
                     catalogue_name: facts[m].dat_name.clone(),
                     serials: self.l3[*u]

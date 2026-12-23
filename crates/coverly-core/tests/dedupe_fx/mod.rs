@@ -126,4 +126,10 @@ impl Fx {
             })
             .collect()
     }
+    /// [`Fx::apply_all`] of a plan that only takes from one location.
+    pub fn apply(&self, plan: &DedupePlan) -> DedupeReport {
+        let mut reports = self.apply_all(plan);
+        assert_eq!(reports.len(), 1);
+        reports.remove(0)
+    }
 }

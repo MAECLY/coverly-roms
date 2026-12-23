@@ -235,8 +235,8 @@ pub fn saves_for(unit: &Unit, profile_id: &str, root: &Path, serials: &[String])
 /// dot) → `(path, suffix after that dot)`.
 type StemMap = HashMap<String, Vec<(PathBuf, String)>>;
 
-/// Size, mtime and lowercase SHA-1 of a real save.
-type Hashed = (u64, i64, String);
+/// Size, mtime and lowercase SHA-1 of a save, and whether it is blank.
+type Hashed = (u64, i64, String, bool);
 
 /// The save folders of a library root, listed once and shared by every
 /// unit looked up. Files are hashed once.
@@ -256,7 +256,7 @@ pub struct SaveIndex {
     /// Lowercase set name → files under `nvram/<set>/`.
     sets: HashMap<String, Vec<PathBuf>>,
     folders: Mutex<HashMap<PathBuf, Arc<StemMap>>>,
-    /// Hashed files: `None` when blank or unreadable.
+    /// Hashed files: `None` when unreadable.
     hashed: Mutex<HashMap<PathBuf, Option<Hashed>>>,
 }
 
@@ -327,8 +327,51 @@ impl SaveIndex {
     /// `serials` are the unit's disc serials, in any spelling
     /// (`SCUS-94570`, `SCUS_945.70`, `scus94570`).
     pub fn saves_for(&self, unit: &Unit, serials: &[String]) -> Vec<SaveInfo> {
+        self.saves_of(unit, serials).0
+    }
+
+    /// [`SaveIndex::saves_for`], and every save there is, blank ones and
+    /// those that could not be read (no `sha1`) too.
+    pub(crate) fn saves_of(
+        &self,
+        unit: &Unit,
+        serials: &[String],
+    ) -> (Vec<SaveInfo>, Vec<SaveInfo>) {
+        let (mut real, mut all) = (Vec::new(), Vec::new());
+        for (path, keyed_by) in self.found(&unit.files, unit.kind, serials) {
+            let hashed = self.hash(&path);
+            let is_real = hashed.as_ref().is_some_and(|(.., blank)| !blank);
+            let (size, mtime_ns, sha1) = match hashed {
+                Some((size, mtime, sha1, _)) => (size, mtime, sha1),
+                None => match fs::metadata(&path) {
+                    Ok(meta) => (meta.len(), mtime_ns(&meta), String::new()),
+                    Err(_) => continue,
+                },
+            };
+            let save = SaveInfo {
+                path,
+                size,
+                mtime_ns,
+                sha1,
+                keyed_by,
+            };
+            if is_real {
+                real.push(save.clone());
+            }
+            all.push(save);
+        }
+        (real, all)
+    }
+
+    /// The saves of the game in `files`, by their names, sorted by path.
+    pub(crate) fn found(
+        &self,
+        files: &[PathBuf],
+        kind: UnitKind,
+        serials: &[String],
+    ) -> Vec<(PathBuf, SaveKey)> {
         let mut found: Vec<(PathBuf, SaveKey)> = Vec::new();
-        for file in &unit.files {
+        for file in files {
             let mut candidates: Vec<&(PathBuf, String)> = Vec::new();
             let folder = file.parent().map(|dir| self.folder(dir));
             let near = self.near(file);
@@ -358,27 +401,15 @@ impl SaveIndex {
                 found.extend(files.iter().map(|f| (f.clone(), SaveKey::Serial)));
             }
         }
-        if unit.kind == UnitKind::Arcade {
-            if let Some(files) = self.sets.get(&unit.stem.to_lowercase()) {
+        if let (UnitKind::Arcade, Some(set)) = (kind, files.first().and_then(|f| f.file_stem())) {
+            if let Some(files) = self.sets.get(&set.to_string_lossy().to_lowercase()) {
                 found.extend(files.iter().map(|f| (f.clone(), SaveKey::Set)));
             }
         }
-        found.retain(|(path, _)| !unit.files.contains(path));
+        found.retain(|(path, _)| !files.contains(path));
         found.sort_by(|a, b| a.0.cmp(&b.0));
         found.dedup_by(|a, b| a.0 == b.0);
         found
-            .into_iter()
-            .filter_map(|(path, keyed_by)| {
-                let (size, mtime_ns, sha1) = self.hash(&path)?;
-                Some(SaveInfo {
-                    path,
-                    size,
-                    mtime_ns,
-                    sha1,
-                    keyed_by,
-                })
-            })
-            .collect()
     }
 
     /// The saves in a `saves/` beside `file`, or beside a folder it is in up
@@ -415,9 +446,8 @@ impl SaveIndex {
             .clone()
     }
 
-    /// Size, mtime and lowercase SHA-1 of a real save; `None` when the
-    /// file is blank or cannot be read (an unreadable file decides
-    /// nothing; it still travels as a companion).
+    /// What a save holds; `None` when it cannot be read (an unreadable
+    /// file decides nothing; it still travels as a companion).
     fn hash(&self, path: &Path) -> Option<Hashed> {
         let mut hashed = self.hashed.lock().unwrap_or_else(|e| e.into_inner());
         hashed
@@ -430,13 +460,27 @@ impl SaveIndex {
                     .map(|e| e.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 let len = bytes.len() as u64;
-                if is_blank(Cursor::new(&bytes), len, &ext).ok()? {
-                    return None;
-                }
-                Some((len, mtime_ns(&meta), hex_lower(&Sha1::digest(&bytes))))
+                let blank = is_blank(Cursor::new(&bytes), len, &ext).ok()?;
+                let sha1 = hex_lower(&Sha1::digest(&bytes));
+                Some((len, mtime_ns(&meta), sha1, blank))
             })
             .clone()
     }
+}
+
+/// The save at `path` is not as it was. One that is not there any more was
+/// not played.
+pub(crate) fn written_since(save: &SaveInfo) -> bool {
+    let meta = match fs::metadata(&save.path) {
+        Ok(meta) => meta,
+        Err(e) => return e.kind() != io::ErrorKind::NotFound,
+    };
+    if meta.len() != save.size || mtime_ns(&meta) != save.mtime_ns {
+        return true;
+    }
+    // An emulator may write it over within one tick of the disk's clock.
+    !save.sha1.is_empty()
+        && fs::read(&save.path).map_or(true, |b| hex_lower(&Sha1::digest(&b)) != save.sha1)
 }
 
 /// Adds the files of `dir` to `map` under every stem candidate: the name

@@ -30,16 +30,16 @@ use crate::organize::target::{file_system_is_fat32, DirIndex};
 use crate::volumes::volume_uuid;
 use crate::write::trash::{TrashBackend, TrashError};
 use crate::write::{
-    ensure_within, job_archive_steps, job_transfers, name_key, put_asides_back, safe_file_name,
-    same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, JobKind, JobMeta, MoveOutcome,
-    TransferRecord, WriteError, Writer,
+    ensure_within, file_matches_fp, job_archive_steps, job_transfers, name_key, put_asides_back,
+    safe_file_name, same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, JobKind,
+    JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
 };
 
 use super::companions::sides;
 use super::plan::{set_keeper, skip_group};
 use super::proof::{is_rom_name, proves, same_files, Proof, Tools};
 use super::same_file::{hard_linked, probe, same_by_metadata, share_a_file, unnamed_volume, Seen};
-use super::saves::is_save_suffix;
+use super::saves::{is_save_suffix, written_since, SaveIndex};
 use super::units::{mtime_ns, UnitKind};
 use super::{DedupeDecisions, DedupeError, DedupePlan, GroupAction, Member, ReportWhy, UnitRef};
 
@@ -53,6 +53,9 @@ const WINDOWS_MAX_PATH: usize = 259;
 const UNIX_MAX_PATH: usize = 1023;
 /// Progress is reported at most this often.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+/// The save folders are listed again at most this often: listing them
+/// before each of many copies would take longer than the copies.
+const SAVES_EVERY: Duration = Duration::from_secs(1);
 
 /// What happened to one extra copy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -729,12 +732,13 @@ fn check_unit(m: &Member) -> Check {
 /// A save beside `m` that the plan did not see: the game was played since,
 /// and its save would stay without it. One beside another game of the same
 /// name may be of that one.
-fn has_a_new_save(m: &Member) -> bool {
+fn has_a_new_save_beside(m: &Member) -> bool {
     let key = |p: &Path| name_key(&p.to_string_lossy());
     let name = |p: Option<&std::ffi::OsStr>| p.map(|n| name_key(&n.to_string_lossy()));
     let seen: BTreeSet<String> = (m.unit.files.iter())
         .chain(m.travels.iter().map(|t| &t.from))
         .chain(m.stays.iter().map(|s| &s.path))
+        .chain(m.saves_seen.iter().map(|s| &s.path))
         .map(|p| key(p))
         .collect();
     let mut dirs: BTreeMap<&Path, BTreeSet<String>> = BTreeMap::new();
@@ -886,6 +890,8 @@ struct Run<'a> {
     /// A copy that left took the one that stays with it: no other copy of
     /// a keeper in another location goes.
     seen_twice: bool,
+    /// The saves of the library, when they were listed and how long it took.
+    saves: Option<(SaveIndex, Instant, Duration)>,
 }
 
 impl<'a> Run<'a> {
@@ -920,7 +926,36 @@ impl<'a> Run<'a> {
             volumes,
             one_folder: HashMap::new(),
             seen_twice: false,
+            saves: None,
         }
+    }
+
+    /// `m` was played since the plan: a save of it is not as it was, or it
+    /// has one that was not there.
+    fn played_since(&mut self, m: &Member) -> bool {
+        if m.saves_seen.iter().any(written_since) || has_a_new_save_beside(m) {
+            return true;
+        }
+        let Some(systems) = &self.plan.save_systems else {
+            return false;
+        };
+        let old =
+            |(_, at, took): &(_, Instant, Duration)| at.elapsed() > SAVES_EVERY.max(*took * 4);
+        if self.saves.as_ref().is_none_or(old) {
+            let start = Instant::now();
+            let index = SaveIndex::with_systems(&self.plan.profile_id, &self.plan.root, systems);
+            self.saves = Some((index, Instant::now(), start.elapsed()));
+        }
+        let Some((index, ..)) = &self.saves else {
+            return false;
+        };
+        let found = index.found(&m.unit.files, m.unit.kind, &m.serials);
+        found.iter().any(|(path, _)| {
+            // What this job set aside is in its folder.
+            !path.starts_with(&self.plan.quarantine)
+                && !m.saves_seen.iter().any(|s| s.path == *path)
+                && is_file(path)
+        })
     }
 
     /// Whether `m` and the copy that stays are two copies: in another
@@ -1109,6 +1144,9 @@ impl<'a> Run<'a> {
                 left_halfway(m, DedupeSkip::KeeperChanged)
             } else if started && changed_here(m) {
                 left_halfway(m, DedupeSkip::ChangedSincePlan)
+            } else if started && still_here(m) && self.played_since(m) {
+                self.bring_back(w, m);
+                left_halfway(m, DedupeSkip::ChangedSincePlan)
             } else if let Some(step) =
                 (started.then(|| self.why_not_the_rest(w, m, keeper, &g.system))).flatten()
             {
@@ -1186,11 +1224,27 @@ impl<'a> Run<'a> {
             Seen::Apart => {}
         }
         match self.proof(&m.unit, m, keeper, system) {
-            Proof::Held => None,
+            Proof::Held => self.why_not_now(m, keeper),
             Proof::Stopped => Some(Step::Cancelled),
             Proof::NotHeld if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
             Proof::NotHeld => Some(skipped(DedupeSkip::NotInKeeper)),
         }
+    }
+
+    /// Why `m` stays although it could leave a moment ago: reading two discs
+    /// takes minutes.
+    fn why_not_now(&mut self, m: &Member, keeper: &Member) -> Option<Step> {
+        let why = if check_unit(keeper) != Check::Same {
+            DedupeSkip::KeeperChanged
+        } else if check_unit(m) != Check::Same || self.played_since(m) {
+            DedupeSkip::ChangedSincePlan
+        } else {
+            return None;
+        };
+        if self.disk_left() {
+            return Some(Step::Pause(ItemErrorKind::VolumeGone));
+        }
+        Some(skipped(why))
     }
 
     /// Whether the copy that stays has all of `unit`, which is `m` or where
@@ -1291,7 +1345,7 @@ impl<'a> Run<'a> {
             return Some(skipped(DedupeSkip::TrashUnavailable));
         }
         match check_unit(m) {
-            Check::Same if has_a_new_save(m) => Some(skipped(DedupeSkip::ChangedSincePlan)),
+            Check::Same if self.played_since(m) => Some(skipped(DedupeSkip::ChangedSincePlan)),
             Check::Same => None,
             Check::Changed => Some(skipped(DedupeSkip::ChangedSincePlan)),
             Check::Missing if self.disk_left() => Some(Step::Pause(ItemErrorKind::VolumeGone)),
@@ -1576,6 +1630,43 @@ impl<'a> Run<'a> {
         }
         left.reverse();
         left
+    }
+
+    /// Puts all that left of `m` back at its place, wherever the journal
+    /// says it is. What can't go back stays where it is, and in the journal.
+    fn bring_back(&mut self, w: &Work, m: &Member) {
+        let travels = m.travels.iter().map(|t| &t.from);
+        for from in m.unit.files.iter().chain(travels) {
+            if fs::symlink_metadata(from).is_ok() {
+                continue;
+            }
+            if let Some(r) = record_of(self.records_of(w.item), w.item, from) {
+                let to = r.target.clone();
+                self.roll_back(w.item, &[(from.clone(), to)]);
+            } else if let Some(at) = self.in_the_trash(w.item, from) {
+                let _ = self.writer.back_from_trash(&at, from, Some(w.item));
+            }
+        }
+    }
+
+    /// Where in the Trash the job put `from`, when it is still there.
+    fn in_the_trash(&self, item: usize, from: &Path) -> Option<PathBuf> {
+        let steps = self.steps.get(&item)?.iter().filter(|s| s.from == from);
+        let mut fp = None;
+        let mut at = None;
+        for s in steps {
+            match &s.step {
+                ArchiveStep::TrashIntent { fp: seen } => (fp, at) = (*seen, None),
+                ArchiveStep::Trashed { trash } => at.clone_from(trash),
+                ArchiveStep::Kept => (fp, at) = (None, None),
+            }
+        }
+        let fp = fp?;
+        at.filter(|at| self.env.trash.holds(from, at) && file_matches_fp(at, &fp))
+            .or_else(|| {
+                let name = from.file_name()?.to_str()?;
+                self.env.trash.find(from, name, &fp)
+            })
     }
 
     /// Travelling companions and art follow into the same relative places,

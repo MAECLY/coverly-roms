@@ -1022,6 +1022,7 @@ fn dedupe_plan_sample() -> coverly_core::dedupe::DedupePlan {
         sums: Vec::new(),
         travels: Vec::new(),
         stays: Vec::new(),
+        saves_seen: Vec::new(),
         dest: dest.map(Into::into),
         catalogue_name: Some("Tetris Worlds (USA)".into()),
         serials: Vec::new(),
