@@ -23,6 +23,9 @@ COMMON_NAMES = {"EFI"}
 LARGEST_CARD = 2_200_000_000_000
 CONSOLES = ["Anbernic RG SP", "Anbernic RG Rotate", "Ayaneo Pocket DS", "Una tarjeta de prueba que no me importa", "Otra consola"]
 RG_SP, ROTATE, AYANEO, SPARE, _ = CONSOLES
+# Said only when the trial proved the reader. The next card asks for it.
+TRIAL_PASSED = "PRUEBA SUPERADA: ESTE LECTOR SIRVE"
+BLOCKER_STOPPED = "El programa que impide que el Mac escriba en la tarjeta se ha parado."
 APPLE = ("Apple_APFS", "Apple_HFS", "Apple_CoreStorage", "Apple_RAID", "Apple_Boot")
 
 
@@ -101,13 +104,15 @@ class Card:
         self.confirmed = False
         self.points = {}
         self.start_bytes = None
+        self.first_bytes = {}
         self.ids = set()
         self.last_look = 0.0
         self.closed = False
+        self.unmounted = False
         self.safe = None
         self.facts = {
             "format": 1, "date": time.strftime("%Y-%m-%d %H:%M"), "asked": {}, "system": None, "system_matches": [],
-            "disk": {}, "partitions": [], "volumes": [], "checks": {"valid": False}, "answers": {},
+            "disk": {}, "partitions": [], "volumes": [], "checks": {"valid": False}, "answers": {}, "closed_properly": None,
         }
         self.checks = self.facts["checks"]
 
@@ -126,7 +131,8 @@ class Card:
             except Stop as stop:
                 problem = str(stop)
             except d.BlockerDied:
-                problem = "El programa que impide que el Mac escriba en la tarjeta se ha parado."
+                self.checks["blocker_alive"] = False
+                problem = BLOCKER_STOPPED
                 if not self.disk:
                     problem += " NO metas la tarjeta. Si ya la has metido, expúlsala desde el Finder y sácala."
             except Cancelled:
@@ -140,9 +146,10 @@ class Card:
                 say("\nME PARO AQUÍ. " + problem)
             if cancelled:
                 raise Cancelled
-            if not problem and self.checks.get("bytes_changed") != 0:
-                problem = "No he podido demostrar que no se escribió nada en la tarjeta."
-                say("\n" + problem)
+            if not problem:
+                problem = self.closing_problem()
+                if problem:
+                    say("\nEL RESULTADO NO VALE. " + problem)
             self.tell_removal()
             # The blocker goes on until the disk is out: without it, macOS
             # could mount what is still connected.
@@ -157,6 +164,16 @@ class Card:
                 self.stop_blocker()
         self.interrupts.lift()
         return self.finish(problem)
+
+    def closing_problem(self):
+        """What went wrong from the last look until the card was let go."""
+        if self.checks.get("blocker_alive") is not True:
+            return BLOCKER_STOPPED + " El Mac ha podido abrir la tarjeta sin que yo lo viera."
+        if self.checks.get("bytes_changed") != 0:
+            return "No he podido demostrar que no se escribió nada en la tarjeta."
+        if not self.safe:
+            return "No he podido soltar la tarjeta."
+        return None
 
     def close_shielded(self):
         while not self.closed:
@@ -175,7 +192,7 @@ class Card:
         asked["Consola"] = console
         if console != SPARE:
             if not ui.yes_no("\nLa primera vez hay que probar con una tarjeta que no te importe. ¿Ya hiciste esa prueba con "
-                             "este mismo lector, y terminó diciendo «0 bytes escritos»?"):
+                             "este mismo lector y este mismo adaptador, y terminó con la frase «%s»?" % TRIAL_PASSED):
                 raise Stop("Empieza por una tarjeta que no te importe. Así comprobamos tu lector sin arriesgar nada.")
             asked["Ranura"] = ui.choose("\n¿De qué ranura la vas a sacar?", ["La ranura 1", "La ranura 2", "Solo tiene una", "No lo sé"])
         asked["Marca y tamaño que pone en la tarjeta"] = ui.free_text("\n¿Qué marca y qué tamaño pone en la tarjeta? Por ejemplo: SanDisk 128 GB. No escribas tu nombre.")
@@ -217,7 +234,8 @@ class Card:
         before = None
         while True:
             status = self.status()
-            now = (status["new"], [self.disks.layout(disk) for disk in status["new"]])
+            now = (status["new"], [self.first_sight(disk) for disk in status["new"]],
+                   [self.disks.layout(disk) for disk in status["new"]])
             same = same + 1 if status["new"] and now == before else 0
             before = now
             if same >= 3:
@@ -242,6 +260,14 @@ class Card:
             raise Stop("La lista de discos no cuadra. No he tocado nada. Saca la tarjeta y empieza de nuevo.")
         self.disk = new[0]
 
+    def first_sight(self, disk):
+        """The id of a new disk. Its counter is kept from the first moment:
+        he can take minutes to answer, and the card is already connected."""
+        found = self.disks.describe(disk)
+        if found.get("bytesWritten") is not None:
+            self.first_bytes.setdefault(found["id"], found["bytesWritten"])
+        return found.get("id")
+
     # -- B. recognise it without mounting ----------------------------------------
 
     def status(self):
@@ -253,7 +279,9 @@ class Card:
     def recognise_disk(self):
         described = self.disks.describe(self.disk)
         info = self.disks.info(self.disk)
-        if not described.get("present") or not info:
+        if described["present"] is None:
+            raise Stop("No he podido mirar qué disco es. No lo he tocado.")
+        if not described["present"] or not info:
             raise Stop("La tarjeta ha desaparecido antes de mirarla.")
         self.disk_id = described["id"]
         refusal = self.session.source.why_not(described, info)
@@ -275,6 +303,7 @@ class Card:
                          "Si dudas, contesta n."):
             raise Stop("De acuerdo. No he tocado ese disco.")
         self.confirmed = True
+        self.start_bytes = self.checks["bytes_at_start"] = self.first_bytes.get(self.disk_id)
         self.facts["partitions"] = parts
         self.facts["disk"] = {
             "size": size, "removable": info.get("RemovableMedia"),
@@ -290,12 +319,13 @@ class Card:
             raise Stop("El Mac ha abierto la tarjeta por su cuenta, aunque yo se lo impedía. Puede haber escrito algo en ella. "
                        "No metas ninguna otra tarjeta y pásale este mensaje a Claude.")
         # 10.
-        self.start_bytes = self.disks.describe(self.disk).get("bytesWritten")
-        self.checks["bytes_at_start"] = self.start_bytes
         if self.start_bytes is None:
             raise Stop("No puedo contar los bytes que se escriben en esta tarjeta, así que no podría demostrar que no se tocó.")
         if self.start_bytes:
-            say("\nAviso: el contador del lector ya marcaba %d bytes antes de empezar. Lo tengo en cuenta." % self.start_bytes)
+            say("\nAviso: cuando vi la tarjeta, el contador del lector ya marcaba %d bytes. Pueden ser de otra tarjeta, pero no "
+                "puedo saberlo." % self.start_bytes)
+        # The question may have been open for minutes: is all as it was?
+        self.look()
         # 11. Stricter than the first dossier: see its section 3. Unmounting an
         # exFAT volume mounted readOnly writes to a card that is not locked.
         self.checks["locked"] = self.session.source.is_locked(info) and all(p.pop("locked") for p in parts)
@@ -349,7 +379,10 @@ class Card:
         """Nothing has changed around the card since the last look."""
         self.last_look = time.monotonic()
         status = self.status()
-        if self.disks.describe(self.disk).get("id") != self.disk_id:
+        found = self.disks.describe(self.disk)
+        if found["present"] is None:
+            raise Stop("No he podido comprobar que la tarjeta sigue conectada.")
+        if found.get("id") != self.disk_id:
             raise Unplugged("La tarjeta se ha desconectado antes de tiempo.")
         if status["new"] != [self.disk]:
             raise Stop("Ha aparecido otro disco. No lo he tocado. Desconéctalo y empieza de nuevo solo con la tarjeta.")
@@ -359,6 +392,8 @@ class Card:
         if not all(read_only for _, read_only in mounted.values()):
             self.checks["read_only"] = False
             raise Stop("La tarjeta no está abierta solo para leer.")
+        if found.get("bytesWritten") != self.start_bytes:
+            raise Stop("El contador de bytes escritos ha cambiado.")
 
     def tick(self, expected):
         if time.monotonic() - self.last_look > 3:
@@ -383,6 +418,8 @@ class Card:
                 self.read_volume(part)
             if not readable:
                 say("El Mac no puede leer ninguna partición de esta tarjeta. Eso no quiere decir que esté vacía.")
+        # Also when nothing was opened: a card that is not locked needs it most.
+        self.look()
         roots = {v["partition"]: {"root": set(v["signs"]), "has_board": v["has_board"]} for v in self.facts["volumes"]}
         self.facts["system"], self.facts["system_matches"] = rules.recognise(parts, roots)
 
@@ -405,6 +442,7 @@ class Card:
             # 15. Refused: it is noted and never repaired.
             self.look()
             part["status"] = "unmountable"
+            self.facts["closed_properly"] = "probably-not"
             say("No se deja abrir. Lo normal es que no se cerrara bien la última vez. No la reparo.")
             say("Métela en la consola, enciéndela, apágala desde su menú y vuelve a probar.")
             return
@@ -456,39 +494,51 @@ class Card:
                 return True
             if attempt:
                 time.sleep(1)
-            for part in mounted or {}:
-                if self.disks.describe(self.disk).get("id") == self.disk_id:
+            for part, (folder, _) in (mounted or {}).items():
+                here = self.disks.is_here(self.disk, self.disk_id)
+                if here:
                     self.disks.unmount(part)
+                elif here is None and folder in self.points.values():
+                    self.disks.unmount(folder)
         return self.disks.mounts(self.disk) == {}
 
     def close(self):
         """Unmount, measure and eject the card, if it was one. Runs once."""
         if self.disk and self.confirmed:
-            try:
-                self.blocker.ask("deny")
-            except d.BlockerDied:
-                pass
+            self.check_blocker("deny")
             say("\nCerrando la tarjeta...")
-            if self.disks.describe(self.disk).get("id") != self.disk_id:
+            if self.disks.is_here(self.disk, self.disk_id) is False:
                 self.close_unplugged()
             else:
-                unmounted = self.unmount_all()
-                self.compare_bytes()
                 self.safe = False
-                self.unmounted = unmounted
-                self.safe = unmounted and self.eject()
+                self.unmounted = self.unmount_all()
+                self.compare_bytes()
+                self.safe = self.unmounted and self.eject()
+            # It had to be there until the card was gone.
+            self.check_blocker("status")
         self.closed = True
 
+    def check_blocker(self, command):
+        try:
+            self.blocker.ask(command)
+            self.checks.setdefault("blocker_alive", True)
+        except d.BlockerDied:
+            self.checks["blocker_alive"] = False
+
     def eject(self):
-        """True when macOS has let the card go. Asked again, never forced."""
+        """True when macOS has let the card go. Asked again, never forced.
+        Not being able to ask is no proof that it went."""
         for _ in range(4):
-            self.disks.eject(self.disk)
+            here = self.disks.is_here(self.disk, self.disk_id)
+            if here:
+                self.disks.eject(self.disk)
             limit = time.monotonic() + 5
             while time.monotonic() < limit:
-                if self.disks.describe(self.disk).get("id") != self.disk_id:
+                if here is False:
                     return True
                 time.sleep(0.5)
-        return False
+                here = self.disks.is_here(self.disk, self.disk_id)
+        return here is False
 
     def close_unplugged(self):
         self.checks["bytes_changed"] = None
@@ -500,14 +550,25 @@ class Card:
 
     def compare_bytes(self):
         # 20.
-        end = self.disks.describe(self.disk).get("bytesWritten")
+        found = self.disks.describe(self.disk)
+        end = found.get("bytesWritten") if found.get("id") == self.disk_id else None
+        self.checks["bytes_changed"] = None
         if end is None or self.start_bytes is None:
-            self.checks["bytes_changed"] = None
+            say("No he podido comprobar si se ha escrito algo en la tarjeta.")
+            return
+        if end == self.start_bytes and not self.unmounted:
+            # macOS writes when it unmounts: it is too soon to know.
+            say("La tarjeta sigue abierta, así que todavía no se puede comprobar si se ha escrito algo en ella.")
             return
         self.checks["bytes_changed"] = end - self.start_bytes
         if end != self.start_bytes:
             say("\n¡ATENCIÓN! SE HAN ESCRITO %d BYTES EN LA TARJETA. NO METAS NINGUNA OTRA Y PÁSALE ESTE MENSAJE A CLAUDE." %
                 (end - self.start_bytes))
+        elif self.checks["blocker_alive"] is False:
+            say("El contador no ha cambiado, pero sin ese programa en marcha no lo doy por bueno.")
+        elif self.start_bytes:
+            say("Desde que vi la tarjeta no se ha escrito nada en ella. Lo de antes no lo puedo demostrar: el contador ya "
+                "marcaba %d bytes." % self.start_bytes)
         else:
             say("Comprobado: 0 bytes escritos en la tarjeta.")
 
@@ -549,7 +610,12 @@ class Card:
             return 1
         checks = self.checks
         checks["valid"] = (problem is None and checks.get("not_mounted_by_mac") is True and
-                           checks.get("read_only", True) is True and checks.get("bytes_changed") == 0)
+                           checks.get("read_only", True) is True and checks.get("blocker_alive") is True and
+                           checks.get("bytes_changed") == 0)
+        spare = self.facts["asked"].get("Consola") == SPARE
+        if spare:
+            self.facts["trial_why"] = self.trial_failure(problem)
+            self.facts["trial_passed"] = self.facts["trial_why"] is None
         approved = set()
         if problem:
             checks["why"] = problem
@@ -570,7 +636,30 @@ class Card:
         say("El resultado está en esta carpeta de tu ordenador:\n  " + rules.printable(path))
         say()
         say("Son dos archivos: informe.md, para leerlo tú, y datos.json, para Claude. Léelo antes de compartirlo.")
+        if spare:
+            say()
+            if self.facts["trial_passed"]:
+                say(TRIAL_PASSED)
+            else:
+                say("LA PRUEBA NO HA SERVIDO. " + self.facts["trial_why"])
+                say("No metas todavía ninguna tarjeta que te importe.")
         return 1 if problem else 0
+
+    def trial_failure(self, problem):
+        """Why the spare card did not prove this reader, or None."""
+        if problem:
+            return problem
+        if not self.checks["locked"]:
+            return "La pestaña LOCK no protegió la tarjeta. Comprueba la pestaña, o prueba con otro adaptador u otro lector."
+        if self.start_bytes:
+            return ("El contador del lector no empezaba en cero. Desconecta el lector y vuelve a conectarlo, o reinicia el Mac si es "
+                    "la ranura del propio Mac, y repite la prueba.")
+        volumes = self.facts["volumes"]
+        if not volumes:
+            return "El Mac no pudo abrir la tarjeta, así que no se probó nada. Usa otra que el Mac sí pueda leer."
+        if not all(volume["root_read"] and volume["complete"] for volume in volumes):
+            return "Hubo errores al leer la tarjeta. Repite la prueba, con otra tarjeta si vuelve a pasar."
+        return None
 
     def ask_the_rest(self):
         console = self.facts["asked"]["Consola"]
@@ -587,7 +676,8 @@ class Card:
                 answers["Dónde están los juegos"] = ui.choose("\n¿En cuál están los juegos?", ["En la ranura 1", "En la ranura 2", "En las dos", "No lo sé"])
         if console in (ROTATE, AYANEO):
             answers["Programa que abre los juegos"] = ui.free_text("\n¿Con qué programa abres los juegos en esa consola?")
-            answers["Carpeta que dice ese programa"] = ui.free_text("\n¿Dónde dice ese programa que está su carpeta de juegos?")
+            answers["Carpeta que dice ese programa"] = ui.free_text("\n¿Dónde dice ese programa que está su carpeta de juegos? "
+                                                                      "Si sale algo como 1A2B-3C4D, no lo copies: es el número de serie de la tarjeta.")
         if console == AYANEO:
             answers["Dónde guarda los juegos"] = ui.choose("\n¿Dónde guardas los juegos de la Ayaneo?", ["Dentro de la consola", "En la tarjeta", "En un disco externo", "En varios sitios", "No lo sé"])
         say("\nÚltima cosa: haz una foto de la pantalla «Acerca de» de la consola, TAPANDO el Wi-Fi, tu cuenta y el número de serie.")

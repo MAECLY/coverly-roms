@@ -114,12 +114,23 @@ class Disks:
         return self.plist("info", "-plist", device) or {}
 
     def describe(self, disk):
-        """The disk in the I/O registry: identity, image or not, byte counter."""
+        """The disk in the I/O registry: identity, image or not, byte counter.
+
+        "present" is None when it could not be asked, which is not the same as
+        a disk that has left."""
         out = self.run([self.helper, "describe", disk, *self.source.helper_args], timeout=15)
         try:
-            return json.loads(out) if out else {"present": False}
+            found = json.loads(out) if out else None
         except ValueError:
-            return {"present": False}
+            found = None
+        if isinstance(found, dict) and (found.get("present") is False or (found.get("present") is True and found.get("id"))):
+            return found
+        return {"present": None}
+
+    def is_here(self, disk, disk_id):
+        """Is that same disk connected? None when it could not be asked."""
+        found = self.describe(disk)
+        return None if found["present"] is None else found.get("id") == disk_id
 
     def mounts(self, disk):
         """{partition: (folder, read only?)} of one disk, or None if unknown."""
