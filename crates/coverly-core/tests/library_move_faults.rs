@@ -15,8 +15,8 @@ use coverly_core::organize::ItemStatus;
 use coverly_core::progress::PauseKind;
 use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
-    later_jobs, set_copy_fault, set_remove_fault, set_volume_hook, undo_job_with,
-    undo_jobs_until_error, CopyFault, CopyStage, UndoReport, WriteError,
+    later_jobs, set_copy_fault, set_volume_hook, undo_job_with, undo_jobs_until_error, CopyFault,
+    CopyStage, UndoReport, WriteError,
 };
 use move_fx::{across, fx, tree, Fx};
 
@@ -498,6 +498,7 @@ fn another_game_where_an_undo_was_killed_gets_no_tags() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_game_with_an_accent_goes_and_comes_back() {
+    use coverly_core::write::set_remove_fault;
     use unicode_normalization::UnicodeNormalization;
     fn only_decomposed(path: &Path) -> Option<io::Error> {
         let name = path.file_name()?.to_str()?;
