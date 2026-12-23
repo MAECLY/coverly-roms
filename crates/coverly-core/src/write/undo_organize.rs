@@ -345,6 +345,13 @@ pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
         }
     }
     put_asides_back(ctx.job, paths.iter().map(PathBuf::as_path));
+    // The pieces of a copy an undo was making when it was killed: what it
+    // copied is still whole where it was.
+    let dirs: HashSet<PathBuf> = (paths.iter().filter_map(|p| p.parent()))
+        .map(Path::to_path_buf)
+        .collect();
+    let dirs: Vec<PathBuf> = dirs.into_iter().collect();
+    clean_job_temps(&format!("undo-{}", ctx.job), &dirs);
 }
 
 /// The items of a library import or move that stay whole where the job put

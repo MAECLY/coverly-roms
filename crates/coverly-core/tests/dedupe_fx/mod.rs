@@ -89,6 +89,9 @@ impl Fx {
             ..Default::default()
         };
         let disks = &self.places(disks)[..];
+        for disk in disks {
+            fs::create_dir_all(self.base.join(disk)).unwrap();
+        }
         let scans: Vec<LibraryScan> = disks
             .iter()
             .map(|d| scan_library(&self.base.join(d), &self.profile, &self.db, &so))

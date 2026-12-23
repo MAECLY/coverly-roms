@@ -2,11 +2,11 @@
 //! they are no sign that the game was played there, so its move is undone.
 mod move_fx;
 use coverly_core::library::moves::MoveLeg;
-use coverly_core::write::{set_copy_fault, CopyStage};
+use coverly_core::write::{list_jobs, set_copy_fault, CopyStage};
 use move_fx::{across, fx, tree, Fx};
-use std::io;
 use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
 use std::path::Path;
+use std::{fs, io};
 
 const ROM: &[u8] = &[b'r'; 5000];
 
@@ -161,4 +161,26 @@ fn a_save_made_while_the_move_was_stopped_keeps_the_game() {
         let save: &[u8] = if played { b"newer save" } else { b"older save" };
         assert!(there(&f, "B").contains(&("SNES/Aurora.srm".into(), save.to_vec())));
     }
+}
+
+/// An undo killed while it copied the game back leaves the piece it wrote:
+/// the next one takes it away, at both ends.
+#[test]
+fn the_piece_of_a_killed_undo_goes_with_the_next_one() {
+    let piece = |f: &Fx, disk: &str| {
+        let job = &list_jobs(&f.data()).unwrap()[0].job;
+        let dir = f.root(disk).join("SNES");
+        fs::create_dir_all(&dir).unwrap();
+        dir.join(format!(".coverly-undo-{job}-3.tmp"))
+    };
+    let f = moved_and_undone(&[], true, |f| {
+        for disk in ["A", "B"] {
+            fs::write(piece(f, disk), b"half a game").unwrap();
+        }
+    });
+    assert_eq!(
+        there(&f, "A"),
+        [("SNES/Aurora.sfc".to_string(), ROM.to_vec())]
+    );
+    assert_eq!(there(&f, "B"), []);
 }
