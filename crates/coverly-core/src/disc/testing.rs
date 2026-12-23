@@ -541,7 +541,7 @@ fn psiso_image(track: &[u8], converter_id: &str) -> Vec<u8> {
     img[..PSISO.len()].copy_from_slice(PSISO);
     img[0x400..0x400 + converter_id.len()].copy_from_slice(converter_id.as_bytes());
     // One track of data, and where it ends.
-    let bcd = |n: usize| ((n / 10) << 4 | n % 10) as u8;
+    let bcd = |n: usize| (((n / 10) << 4) | (n % 10)) as u8;
     let end = track.len().div_ceil(2352) + 150;
     let end = [bcd(end / 4500), bcd(end / 75 % 60), bcd(end % 75)];
     for (k, (point, at)) in [

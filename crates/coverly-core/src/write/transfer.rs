@@ -17,7 +17,7 @@ use super::noclobber::{
 };
 use super::undo_organize::{file_matches_fp, same_mtime};
 use super::{
-    apple_double, ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
+    ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
     rename_noclobber, safe_file_name, same_volume, Fingerprint, Op, Via, WriteError, Writer,
 };
 use crate::dedupe::saves::is_save_name;
