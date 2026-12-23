@@ -109,6 +109,11 @@ pub struct ItemOutcome {
     /// out of the JSON when none did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub licences_left: Vec<PathBuf>,
+    /// Its files that a program had open (absolute), so its originals stay
+    /// besides the copies ([`ItemStatus::CopiedNotRemoved`]). Left out of
+    /// the JSON when none was.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub in_use: Vec<PathBuf>,
 }
 
 /// What an apply (or resume) did.
@@ -524,6 +529,7 @@ fn record_outcome(
         status,
         targets,
         licences_left: Vec::new(),
+        in_use: Vec::new(),
     });
 }
 
@@ -1592,8 +1598,17 @@ impl<'a> Run<'a> {
                 let cluster = cluster_size(&self.plan.target_root).unwrap_or(4096);
                 self.extract_need = extract_need(&pending[n..], cluster);
             }
-            match self.apply_item(item) {
-                Step::Done(status, targets) => {
+            self.writer.move_together(self.files_of(item));
+            let step = self.apply_item(item);
+            let in_use = self.writer.take_in_use();
+            match step {
+                Step::Done(mut status, targets) => {
+                    // Its save, or another file that goes with it, stays.
+                    if matches!(status, ItemStatus::Moved | ItemStatus::Quarantined)
+                        && !in_use.is_empty()
+                    {
+                        status = ItemStatus::CopiedNotRemoved;
+                    }
                     self.read_child_art(item, &status, &targets);
                     self.placed_extra(item, &status, &targets);
                     record_outcome(&mut report, item.id, status, targets);
@@ -1601,6 +1616,9 @@ impl<'a> Run<'a> {
                         (self.licences_left.remove(&item.id), report.items.last_mut())
                     {
                         outcome.licences_left = left;
+                    }
+                    if let Some(outcome) = report.items.last_mut() {
+                        outcome.in_use = in_use;
                     }
                 }
                 Step::Pause(reason) => {
@@ -1771,6 +1789,17 @@ impl<'a> Run<'a> {
             .map(|n| numbered(name, n))
             .find(|candidate| !self.index.taken(&dir, candidate))
             .map_or_else(|| want.to_path_buf(), |free| dir.join(free))
+    }
+
+    /// What a move takes of `item` from the source.
+    fn files_of(&self, item: &OrganizeItem) -> Vec<PathBuf> {
+        if self.plan.mode != TransferMode::Move {
+            return Vec::new();
+        }
+        let companions = item.companions.iter().map(|c| &c.source);
+        (item.sources.iter().chain(companions))
+            .map(|s| self.plan.source_root.join(s))
+            .collect()
     }
 
     fn apply_item(&mut self, item: &OrganizeItem) -> Step {
@@ -3012,6 +3041,7 @@ mod tests {
                     },
                     targets: Vec::new(),
                     licences_left: Vec::new(),
+                    in_use: Vec::new(),
                 },
                 ItemOutcome {
                     item: 4,
@@ -3021,6 +3051,7 @@ mod tests {
                     },
                     targets: vec![PathBuf::from("/t/a.gb")],
                     licences_left: vec![PathBuf::from("/p/BLUS30001.rap")],
+                    in_use: Vec::new(),
                 },
             ],
             paused: Some(PauseKind::Volume),

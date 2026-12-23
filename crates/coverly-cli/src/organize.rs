@@ -2215,6 +2215,14 @@ fn licences_left_text(report: &OrganizeReport) -> String {
             name.to_string_lossy()
         );
     }
+    for path in report.items.iter().flat_map(|o| &o.in_use) {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let _ = writeln!(
+            out,
+            "  {}  open in a program: the original stays, and what is saved now is only there",
+            name.to_string_lossy()
+        );
+    }
     out
 }
 
@@ -3429,6 +3437,7 @@ mod tests {
                 status: ItemStatus::Moved,
                 targets: vec![std::path::Path::new("lib").join("Resistance.pkg")],
                 licences_left: vec![std::path::Path::new("pile").join("BLUS30001.rap")],
+                in_use: Vec::new(),
             }],
             ..OrganizeReport::default()
         };

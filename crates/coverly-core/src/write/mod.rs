@@ -28,6 +28,7 @@ use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
 mod disks;
+mod in_use;
 mod job_disks;
 mod noclobber;
 mod transfer;
@@ -631,6 +632,8 @@ pub struct Writer {
     extra_roots: Vec<(PathBuf, PathBuf)>,
     /// The disks of the folders above, as this run found them.
     disks: Disks,
+    /// The files that go together with the one being moved.
+    together: transfer::Together,
 }
 
 impl Writer {
@@ -690,6 +693,7 @@ impl Writer {
             prior_copies: HashMap::new(),
             prior_dirs: HashSet::new(),
             created_roots: meta.created_roots.clone(),
+            together: Default::default(),
             disks: Disks::of(
                 [root, meta.source_root.as_deref().unwrap_or(root)]
                     .into_iter()
@@ -784,6 +788,7 @@ impl Writer {
         );
         Ok(Writer {
             disks,
+            together: Default::default(),
             root: root.to_path_buf(),
             source_root: source_root.unwrap_or_else(|| root.to_path_buf()),
             kind,
@@ -2181,8 +2186,10 @@ fn undo_journal(
         lost_items: Default::default(),
         settled_temps: Default::default(),
         unmade: unmade::unmade(&source_root, &entries),
+        staying: Default::default(),
     };
     undo_organize::put_back_asides(&ctx, &entries);
+    ctx.staying = undo_organize::items_in_use(&ctx, &entries);
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
     undo_organize::restore_archives(&mut ctx, &entries, trash, &mut report)?;
