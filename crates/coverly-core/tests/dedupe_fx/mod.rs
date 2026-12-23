@@ -37,6 +37,11 @@ pub struct Fx {
     /// All is in location A: what is of another one is in a folder of it.
     pub one: bool,
 }
+/// A file that macOS writes beside each one on FAT.
+pub fn is_sidecar(path: &std::path::Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("._"))
+}
 pub fn fx_new() -> Fx {
     let tmp = TempDir::new().unwrap();
     let base = tmp.path().canonicalize().unwrap();

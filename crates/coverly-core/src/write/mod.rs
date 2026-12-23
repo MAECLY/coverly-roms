@@ -114,8 +114,8 @@ pub enum WriteError {
     #[error("job journal is damaged: {0}")]
     Journal(String),
     /// An undo that did what it could: `done` files are back or gone, and
-    /// `left` names the others, each with why. The job is still there to be
-    /// undone again.
+    /// `left` names the others, each with why. `open` are the ones to close
+    /// first. The job is still there to be undone again.
     #[error(
         "undid {done} file(s) but could not undo {}; undo the job again to finish it",
         said_left(left)
@@ -125,7 +125,11 @@ pub enum WriteError {
         left: Vec<(PathBuf, String)>,
         /// The first of `left`, when each of them only lacked leave to write.
         denied: Option<PathBuf>,
+        open: Vec<PathBuf>,
     },
+    /// A program has the file open, and what it writes in it would be lost.
+    #[error("{0} is open in another program: close it")]
+    InUse(PathBuf),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -2748,8 +2752,10 @@ fn undo_one(
 /// Undoes a journal, newest line first. Undo is idempotent: an undo
 /// stopped half way (an error, a crash) is simply run again, and finds
 /// what it already did done (files gone, archives back). A file that fails
-/// does not stop the others: the undo ends with [`WriteError::Unfinished`],
-/// which names it, and the job stays to be undone again.
+/// or that is open does not stop the others: the undo ends with
+/// [`WriteError::Unfinished`], which names it, and the job stays to be undone
+/// again. A file that changed since, or whose place is taken, is the user's
+/// to settle: the report names it and the job is done.
 fn undo_journal(
     data_dir: &Path,
     journal: &Journal,
@@ -2851,9 +2857,15 @@ fn undo_journal(
         held: Default::default(),
         returned: Default::default(),
         denied: None,
+        open: Vec::new(),
     };
     undo_organize::put_back_asides(&ctx, &entries);
-    let mut games = None;
+    let mut games = undo_organize::Games::read(&ctx, &entries);
+    // What leaves together comes back together.
+    let sets = match kind {
+        JobKind::Dedupe => crate::dedupe::apply::items_together(data_dir, &journal.job),
+        _ => Vec::new(),
+    };
     let mut looked_at: std::collections::HashSet<usize> = Default::default();
     // The library follows what goes back file by file, and a game of it is
     // never split between two places.
@@ -2863,18 +2875,8 @@ fn undo_journal(
             &journal.job,
             entries.len(),
         )?);
-        let mut all = undo_organize::Games::read(&ctx, &entries);
-        look_at_games(&mut ctx, &mut all, None, &mut report)?;
-        games = Some(all);
-    } else if import.is_none() {
-        // A library job is one of games: each stays whole already.
-        let open = undo_organize::items_in_use(&ctx, &entries, || match kind {
-            JobKind::Dedupe => crate::dedupe::apply::items_together(data_dir, &journal.job),
-            _ => Vec::new(),
-        });
-        let stay = open.into_iter().map(|i| (i, undo_organize::Stay::Changed));
-        ctx.staying = stay.collect();
     }
+    look_at_games(&mut ctx, &mut games, &sets, None, &mut report)?;
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
     undo_organize::restore_archives(&mut ctx, &entries, trash, &mut report)?;
@@ -2905,9 +2907,10 @@ fn undo_journal(
         // On a disk that left every file looks gone, that is, undone.
         disks.still_there()?;
         // The game may have been started while others went back.
-        if let (Some(games), Some(item)) = (&mut games, item) {
-            if looked_at.insert(item) && !ctx.staying.contains_key(&item) {
-                look_at_games(&mut ctx, games, Some(item), &mut report)?;
+        if let Some(item) = item.filter(|item| !looked_at.contains(item)) {
+            looked_at.extend(undo_organize::together(&sets, item));
+            if !ctx.staying.contains_key(&item) {
+                look_at_games(&mut ctx, &mut games, &sets, Some(item), &mut report)?;
                 if ctx.held.contains(&item) {
                     continue;
                 }
@@ -2958,6 +2961,7 @@ fn undo_journal(
             done: report.restored.len() + report.removed.len(),
             left: ctx.left,
             denied: ctx.denied.filter(|_| report.dirs_removed.is_empty()),
+            open: ctx.open,
         });
     }
     if let Some(log) = &mut ctx.log {
@@ -2970,19 +2974,30 @@ fn undo_journal(
     Ok(report)
 }
 
-/// Which games stay whole where they are, of all or of one ([`undo_organize::Games`]).
+/// Which games stay whole where they are, of all or of one and those that
+/// left with it (`sets`).
 fn look_at_games(
     ctx: &mut undo_organize::Ctx<'_>,
     games: &mut undo_organize::Games<'_>,
+    sets: &[Vec<usize>],
     only: Option<usize>,
     report: &mut UndoReport,
 ) -> Result<(), WriteError> {
-    let (staying, untold) = undo_organize::items_that_stay(ctx, games, only, report)?;
-    ctx.staying.extend(staying);
-    for (item, file, e) in untold {
-        ctx.leave(file, e)?;
-        ctx.held.insert(item);
-    }
+    let open = if ctx.log.is_some() {
+        let look = undo_organize::items_that_stay(ctx, games, only, report)?;
+        ctx.staying.extend(look.stay);
+        for (item, file, e) in look.untold {
+            ctx.leave(file, e)?;
+            ctx.held.insert(item);
+        }
+        look.open
+    } else {
+        let (stay, open) = undo_organize::items_in_use(ctx, games, sets, only);
+        let stay = stay.into_iter().map(|i| (i, undo_organize::Stay::Open));
+        ctx.staying.extend(stay);
+        open
+    };
+    open.into_iter().for_each(|file| ctx.has_open(file));
     Ok(())
 }
 
@@ -3170,16 +3185,23 @@ pub fn undo_jobs_until_error(
         }
         match undo_one(data_dir, id, trash) {
             Ok(report) => out.push(report),
-            Err(WriteError::Unfinished { done, left, denied }) => {
+            Err(WriteError::Unfinished {
+                done,
+                left,
+                denied,
+                open,
+            }) => {
                 let so_far = unfinished.get_or_insert_with(|| Unfinished {
                     group: group_of(data_dir, id),
                     done: 0,
                     left: Vec::new(),
                     denied: denied.clone(),
+                    open: Vec::new(),
                 });
                 so_far.denied = so_far.denied.take().filter(|_| denied.is_some());
                 so_far.done += done;
                 so_far.left.extend(left);
+                so_far.open.extend(open);
             }
             Err(e) => return (out, Some(e)),
         }
@@ -3189,6 +3211,7 @@ pub fn undo_jobs_until_error(
             done: u.done,
             left: u.left,
             denied: u.denied,
+            open: u.open,
         };
         if out.is_empty() {
             e.or_denied()
@@ -3205,6 +3228,7 @@ struct Unfinished {
     done: usize,
     left: Vec<(PathBuf, String)>,
     denied: Option<PathBuf>,
+    open: Vec<PathBuf>,
 }
 
 impl Unfinished {

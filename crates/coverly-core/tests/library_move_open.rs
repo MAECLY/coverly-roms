@@ -4,13 +4,14 @@
 mod move_fx;
 use coverly_core::organize::{ItemOutcome, ItemStatus};
 use coverly_core::write::{
-    set_copy_fault, undo_job, Collision, CopyStage, JobKind, JobMeta, MoveOutcome, Writer,
+    list_jobs, set_copy_fault, undo_job, Collision, CopyStage, JobKind, JobMeta, MoveOutcome,
+    UndoReport, WriteError, Writer,
 };
 use move_fx::{across, fx, tree, Fx};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The save as an emulator has it: open to read and to write.
 fn open(path: &Path) -> File {
@@ -149,22 +150,50 @@ fn a_save_opened_at_the_last_moment_stays() {
     }
 }
 
+/// What the undo left behind, and which of it is open.
+fn waiting(undone: Result<UndoReport, WriteError>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let Err(WriteError::Unfinished { left, open, .. }) = undone else {
+        panic!("{undone:#?}");
+    };
+    (left.into_iter().map(|(path, _)| path).collect(), open)
+}
+
+/// It is being played there: it stays there, whole, and the file to close is
+/// named. Undoing the job again brings it back, unless it was saved since.
 fn undone_while_open(dir: &str) {
-    let (mut f, game) = aurora(dir);
-    set_copy_fault(Some(across));
-    assert_eq!(move_to_b(&mut f, &game).status, ItemStatus::Moved);
-    let mut game_has_it = open(&f.root("B").join(dir).join("Aurora.sav"));
-    f.undo(30);
-    set_copy_fault(None);
-    f.settle(31);
-    save(&mut game_has_it, b"save 0002");
-    // It is being played there: it stays there, whole.
-    assert_eq!(at(&f, b"save 0002"), [format!("B/{dir}/Aurora.sav")]);
-    assert_eq!(at(&f, b"rrrr"), [format!("B/{dir}/Aurora.gba")]);
-    assert_eq!(
-        f.row(&game),
-        (f.id("B"), format!("{dir}/Aurora.gba"), false)
-    );
+    for saves in [false, true] {
+        let (mut f, game) = aurora(dir);
+        set_copy_fault(Some(across));
+        assert_eq!(move_to_b(&mut f, &game).status, ItemStatus::Moved);
+        let sav = f.root("B").join(dir).join("Aurora.sav");
+        let mut game_has_it = open(&sav);
+        let job = list_jobs(&f.data()).unwrap()[0].job.clone();
+        let undone = undo_job(&f.data(), &job);
+        f.settle(31);
+        let (left, held) = waiting(undone);
+        assert_eq!((left.len(), &held[..]), (2, &[sav][..]), "{left:?}");
+        let there = (f.id("B"), format!("{dir}/Aurora.gba"), false);
+        assert_eq!(f.row(&game), there);
+        let bytes: &[u8] = if saves { b"save 0002" } else { b"save 0001" };
+        if saves {
+            save(&mut game_has_it, bytes);
+        }
+        assert_eq!(at(&f, bytes), [format!("B/{dir}/Aurora.sav")]);
+        assert_eq!(at(&f, b"rrrr"), [format!("B/{dir}/Aurora.gba")]);
+        drop(game_has_it);
+
+        undo_job(&f.data(), &job).unwrap();
+        set_copy_fault(None);
+        assert!(f.db.mark_undone(&job, 40).unwrap());
+        f.settle(41);
+        f.rescan("A", 42);
+        f.rescan("B", 42);
+        let disk = if saves { "B" } else { "A" };
+        assert_eq!(at(&f, bytes), [format!("{disk}/{dir}/Aurora.sav")]);
+        assert_eq!(at(&f, b"rrrr"), [format!("{disk}/{dir}/Aurora.gba")]);
+        let row = (f.id(disk), format!("{dir}/Aurora.gba"), false);
+        assert_eq!(f.row(&game), row);
+    }
 }
 
 #[test]
@@ -201,13 +230,15 @@ fn organised_then_undone(copy: bool) {
         assert!(matches!(done, MoveOutcome::Moved { .. }));
     }
     let job = w.finish().unwrap();
-    let mut game_has_it = open(&to);
-    let report = undo_job(&data, &job).unwrap();
-    set_copy_fault(None);
-    save(&mut game_has_it, b"save 0002");
-    assert_eq!(std::fs::read(&to).unwrap(), b"save 0002");
-    assert_eq!(report.skipped_modified, [to]);
+    let game_has_it = open(&to);
+    let (left, held) = waiting(undo_job(&data, &job));
+    assert_eq!((&left, &held), (&vec![to.clone()], &vec![to.clone()]));
+    assert_eq!(std::fs::read(&to).unwrap(), b"save 0001");
     assert_eq!(from.exists(), copy, "no second copy is left behind");
+    drop(game_has_it);
+    undo_job(&data, &job).unwrap();
+    set_copy_fault(None);
+    assert!(from.exists() && !to.exists());
 }
 
 #[test]
@@ -235,4 +266,56 @@ fn a_file_closed_in_time_goes() {
     closes.join().unwrap();
     assert_eq!(done.status, ItemStatus::Moved);
     assert!(at(&f, b"").iter().all(|p| p.starts_with("B/")));
+}
+
+/// «Organise loose files» and Duplicates too: a game opened while others go
+/// back waits whole for the next undo.
+fn opened_when_zelda_goes(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    if path.to_string_lossy().contains("Zelda") {
+        if let Some(path) = OPENS.with(|p| p.borrow_mut().take()) {
+            HELD.with(|h| *h.borrow_mut() = Some((stage, open(&path))));
+        }
+    }
+    across(stage, path)
+}
+
+thread_local! {
+    static OPENS: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+#[test]
+fn a_game_opened_before_its_turn_waits_whole() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (pile, card, data) = (base.join("pile"), base.join("card"), base.join("data"));
+    for dir in [&pile, &card, &data] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let names = ["Aurora.gba", "Aurora.sav", "Zelda.gba", "Zelda.sav"];
+    let meta = JobMeta {
+        kind: JobKind::Organize,
+        source_root: Some(pile.clone()),
+        ..JobMeta::default()
+    };
+    set_copy_fault(Some(across));
+    let mut w = Writer::begin_with(&card, &data, meta).unwrap();
+    for (i, name) in names.iter().enumerate() {
+        std::fs::write(pile.join(name), name).unwrap();
+        let (from, to) = (pile.join(name), card.join(name));
+        w.move_file(&from, &to, Collision::Skip, Some(i / 2))
+            .unwrap();
+    }
+    let job = w.finish().unwrap();
+    let there = |dir: &Path| names.map(|n| dir.join(n).exists());
+    let save = card.join("Aurora.sav");
+    OPENS.with(|p| *p.borrow_mut() = Some(save.clone()));
+    set_copy_fault(Some(opened_when_zelda_goes));
+    let (left, held) = waiting(undo_job(&data, &job));
+    assert_eq!((left.len(), held), (2, vec![save]), "{left:?}");
+    assert_eq!(there(&pile), [false, false, true, true]);
+    assert_eq!(there(&card), [true, true, false, false]);
+    HELD.with(|h| h.borrow_mut().take());
+    undo_job(&data, &job).unwrap();
+    set_copy_fault(None);
+    assert_eq!(there(&pile), [true; 4]);
 }

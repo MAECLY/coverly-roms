@@ -631,6 +631,7 @@
     "name-invalid": "Este nombre de archivo no es válido en tarjetas SD: {detail}",
     "volume-gone": "El volumen de la biblioteca se ha retirado o ya no está accesible: {detail}",
     "undo-unfinished": "Se ha deshecho todo lo posible. Queda pendiente: {detail}. Vuelve a deshacer el trabajo para terminar.",
+    "undo-in-use": "Otro programa tiene abierto: {detail}. Ese juego sigue donde estaba y el resto se ha deshecho. Cierra el programa y vuelve a deshacer el trabajo para terminar.",
     "keychain-unavailable": "Este sistema no tiene un almacén de credenciales (llavero) que Coverly ROMs pueda usar.",
     "keychain-locked": "El llavero está bloqueado. Desbloquéalo y vuelve a intentarlo.",
     "keychain-denied": "El sistema no dio permiso para usar el llavero.",

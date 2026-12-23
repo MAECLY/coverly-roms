@@ -2749,6 +2749,10 @@
     {
       "code": "undo-unfinished",
       "detail": "/Volumes/SD/ROMS/GB/Tetris.gb"
+    },
+    {
+      "code": "undo-in-use",
+      "detail": "/Volumes/SD/_Duplicados/PS1/Quest (Disc 2).iso"
     }
   ],
   "organize_counts_set_aside": {

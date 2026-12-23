@@ -91,6 +91,8 @@ pub(super) struct Ctx<'a> {
     pub held: HashSet<usize>,
     /// Items with a file back at its old place.
     pub returned: HashSet<usize>,
+    /// The files that a program has open.
+    pub open: Vec<PathBuf>,
 }
 
 impl Ctx<'_> {
@@ -101,7 +103,7 @@ impl Ctx<'_> {
         self.disks.still_there()?;
         let of_the_file = match &e {
             WriteError::Io(_) => !is_disk_gone(&e),
-            WriteError::CrossDevice(_) => true,
+            WriteError::CrossDevice(_) | WriteError::InUse(_) => true,
             // A locked file, or a disk that takes no writes.
             WriteError::Denied(_) => {
                 let ends = [self.root, self.source_root].into_iter();
@@ -119,7 +121,14 @@ impl Ctx<'_> {
             (WriteError::Denied(_), false) => self.denied.take(),
             _ => None,
         };
-        self.left.push((target, e.to_string()));
+        let why = match e {
+            WriteError::InUse(open) => {
+                self.has_open(open);
+                "open in another program: close it".into()
+            }
+            e => e.to_string(),
+        };
+        self.left.push((target, why));
         Ok(())
     }
 
@@ -128,11 +137,21 @@ impl Ctx<'_> {
         self.left.iter().any(|(path, _)| path == target)
     }
 
+    /// A program has `file` open.
+    pub fn has_open(&mut self, file: PathBuf) {
+        if !self.open.contains(&file) {
+            self.open.push(file);
+        }
+    }
+
     /// A game of the library is never split by a file that fails: while no
     /// other file of its item went back, they all wait for the next undo.
     pub fn hold(&mut self, item: Option<usize>, old_place: Option<&Path>) {
         let back = old_place.is_some_and(|p| fs::symlink_metadata(p).is_ok());
-        if let Some(item) = item.filter(|i| self.log.is_some() && !self.returned.contains(i)) {
+        if let Some(item) = item.filter(|i| {
+            let waits = self.returned.contains(i) || self.staying.contains_key(i);
+            self.log.is_some() && !waits
+        }) {
             if !back {
                 self.held.insert(item);
             }
@@ -164,6 +183,8 @@ pub(super) enum Stay {
     /// One of its files changed where the job put it (a save, once the
     /// game was played there).
     Changed,
+    /// A program has one of its files open: the next undo brings it back.
+    Open,
 }
 
 /// Whether `op` is one of the organise ops this module undoes.
@@ -217,10 +238,13 @@ pub(super) fn undo_entry(
             Ok(())
         }
         Op::Moved { from, via } => {
-            let target = within_either(ctx, &target)?;
+            let named = target;
+            let target = within_either(ctx, &named)?;
             let from = source_path(ctx.source_root, &from)?;
-            if let Some(why) = item.and_then(|i| ctx.staying.get(&i)).copied() {
-                return keep_moved(ctx, &target, &from, fp, why, report);
+            match item.and_then(|i| ctx.staying.get(&i)).copied() {
+                Some(Stay::Open) => return wait_for_it(ctx, named, &target),
+                Some(why) => return keep_moved(ctx, &target, &from, fp, why, report),
+                None => {}
             }
             match fp {
                 Some(fp) => undo_move(ctx, &target, &from, via, &fp, report),
@@ -535,47 +559,45 @@ pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
 /// open there, and undoing them would delete it after its copy went back. One
 /// that a rename takes back stays open, and loses nothing. Of an item that
 /// stopped halfway the rest is still at the old place: what went follows it.
-/// The items of one of `sets` stay together.
+/// The items of one of `sets` stay together. Also the files that are open.
 pub(super) fn items_in_use(
     ctx: &Ctx<'_>,
-    entries: &[Line],
-    sets: impl FnOnce() -> Vec<Vec<usize>>,
-) -> HashSet<usize> {
+    games: &Games<'_>,
+    sets: &[Vec<usize>],
+    only: Option<usize>,
+) -> (HashSet<usize>, Vec<PathBuf>) {
     let mut copied: HashMap<PathBuf, usize> = HashMap::new();
     let mut halfway: HashSet<usize> = HashSet::new();
-    for (n, line) in entries.iter().enumerate() {
-        let Line::Entry {
-            target,
-            op: Op::Moved { from, via },
-            fp: Some(_),
-            item: Some(item),
-            ..
-        } = line
-        else {
+    let asked: Vec<Option<usize>> = match only {
+        None => vec![None],
+        Some(item) => together(sets, item).into_iter().map(Some).collect(),
+    };
+    for (target, moved) in asked.into_iter().flat_map(|i| games.files(i)) {
+        let Some((item, from, via, ..)) = moved else {
             continue;
         };
-        if ctx.unmade.contains_key(&n) {
-            continue;
-        }
-        if fs::symlink_metadata(absolute_from(ctx.source_root, from.clone())).is_ok() {
-            halfway.insert(*item);
+        if fs::symlink_metadata(absolute_from(ctx.source_root, from.to_path_buf())).is_ok() {
+            halfway.insert(item);
         } else if let (Via::Copy, Ok(target)) = (via, within_either(ctx, target)) {
-            copied.insert(target, *item);
+            copied.insert(target, item);
         }
     }
     copied.retain(|_, item| !halfway.contains(item));
     let open = open_among(copied.keys().map(PathBuf::as_path));
     let mut out: HashSet<usize> = open.iter().map(|path| copied[path]).collect();
-    if out.is_empty() {
-        return out;
-    }
-    for set in sets() {
+    for set in sets {
         let one_stays = set.iter().any(|item| out.contains(item));
         if one_stays && !set.iter().any(|item| halfway.contains(item)) {
             out.extend(set);
         }
     }
-    out
+    (out, open)
+}
+
+/// `item` and the ones that go back with it.
+pub(super) fn together(sets: &[Vec<usize>], item: usize) -> Vec<usize> {
+    let set = sets.iter().find(|set| set.contains(&item));
+    set.cloned().unwrap_or_else(|| vec![item])
 }
 
 /// The items of a library import or move that stay whole where the job put
@@ -592,7 +614,7 @@ pub(super) fn items_that_stay(
     games: &mut Games<'_>,
     only: Option<usize>,
     report: &mut UndoReport,
-) -> Result<(HashMap<usize, Stay>, Vec<Untold>), WriteError> {
+) -> Result<Look, WriteError> {
     let last = games.files(only);
     let mut out = HashMap::new();
     // Of a move that stopped halfway, the rest is still at the old place:
@@ -618,9 +640,8 @@ pub(super) fn items_that_stay(
         goes.then(|| Some((within_either(ctx, target).ok()?, item)))?
     };
     let copied: HashMap<PathBuf, usize> = last.iter().filter_map(copied).collect();
-    for path in open_among(copied.keys().map(PathBuf::as_path)) {
-        out.insert(copied[&path], Stay::Changed);
-    }
+    let open = open_among(copied.keys().map(PathBuf::as_path));
+    out.extend(open.iter().map(|path| (copied[path], Stay::Open)));
     let mut untold: Vec<Untold> = Vec::new();
     for (target, moved) in last {
         let Some((item, from, via, fp, ino)) = moved else {
@@ -662,11 +683,37 @@ pub(super) fn items_that_stay(
         }
     }
     untold.sort_by(|a, b| a.1.cmp(&b.1));
-    Ok((out, untold))
+    Ok(Look {
+        stay: out,
+        untold,
+        open,
+    })
+}
+
+/// What [`items_that_stay`] found.
+pub(super) struct Look {
+    pub stay: HashMap<usize, Stay>,
+    pub untold: Vec<Untold>,
+    pub open: Vec<PathBuf>,
 }
 
 /// An item, a file of it that could not be looked at, and why.
 type Untold = (usize, PathBuf, WriteError);
+
+/// A file of an item one of whose files is open: it is left for the next
+/// undo, and so named.
+fn wait_for_it(ctx: &mut Ctx<'_>, named: PathBuf, target: &Path) -> Result<(), WriteError> {
+    if target_meta(ctx, target)?.is_none() {
+        return Ok(());
+    }
+    if ctx.open.iter().any(|p| p == target) {
+        return Err(WriteError::InUse(target.to_path_buf()));
+    }
+    let why = "waits for a file of its game that is open";
+    ctx.left.push((named, why.into()));
+    ctx.denied = None;
+    Ok(())
+}
 
 /// A file of an item that stays whole: it is said to, and nothing moves.
 fn keep_moved(
@@ -1096,9 +1143,9 @@ fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
 }
 
 /// Deletes `target`, a file that is also at its old place, unless it was
-/// written since it was read as `seen`, or is open: `false`, and it stays. A
-/// game can save while its move is undone. One that is gone was not written
-/// over.
+/// written since it was read as `seen` (`false`) or is open
+/// ([`WriteError::InUse`]): it stays. A game can save while its move is
+/// undone. One that is gone was not written over.
 fn delete_unless_written(
     ctx: &mut Ctx<'_>,
     target: &Path,
@@ -1112,6 +1159,7 @@ fn delete_unless_written(
         Err(e) if e.kind() == ErrorKind::NotFound && fs::symlink_metadata(target).is_err() => {
             Ok(true)
         }
+        Ok(Removed::InUse) => Err(WriteError::InUse(target.to_path_buf())),
         done => done
             .map(|done| done == Removed::Yes)
             .map_err(|e| map_io(e, target)),
@@ -1172,12 +1220,10 @@ fn undo_move(
         };
         return drop_spare(ctx, target, from, &seen, true, report);
     }
-    if via == Via::Copy && !has_its_bytes(target, fp)? {
-        report.skipped_modified.push(target.to_path_buf());
-        return Ok(());
-    }
     if via == Via::Copy && is_open(target) {
-        note_kept(ctx, from)?;
+        return Err(WriteError::InUse(target.to_path_buf()));
+    }
+    if via == Via::Copy && !has_its_bytes(target, fp)? {
         modified(report, target);
         return Ok(());
     }
@@ -1359,9 +1405,11 @@ fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Writ
         if let Some(log) = &mut ctx.log {
             log.returned(from, false)?;
         }
-        if delete_unless_written(ctx, target, &seen)? {
-            return Ok(true);
-        }
+        let gone = match delete_unless_written(ctx, target, &seen) {
+            Ok(true) => return Ok(true),
+            Err(e) if !matches!(e, WriteError::InUse(_)) => return Err(e),
+            gone => gone,
+        };
         if let Some(log) = &mut ctx.log {
             log.left(from)?;
         }
@@ -1370,6 +1418,7 @@ fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Writ
             return Ok(false);
         }
         delete_ours(ctx, from)?;
+        gone?;
     }
     Err(keeps_changing(target))
 }
@@ -1405,7 +1454,7 @@ fn undo_intent(
     }
 }
 
-/// A finished copy: remove it unless it changed or is open.
+/// A finished copy: remove it unless it changed.
 fn undo_copy(
     ctx: &mut Ctx<'_>,
     target: &Path,

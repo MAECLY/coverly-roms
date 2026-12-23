@@ -301,7 +301,8 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 - A game whose save is open in an emulator is no longer deleted after its copy
   to another drive: it stays in both places, and Coverly names the open file
   and says that what you save from then on is only in the original. Undo leaves
-  an open game where it is.
+  an open game whole where it is, with the other discs of its game, says which
+  file to close, and the job can be undone again to bring it back.
 - Files dated in the future, from a console whose clock is ahead, no longer
   take several seconds each to move on FAT32.
 - Undo takes a game back when a save of its name, or of another game of the

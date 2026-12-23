@@ -34,6 +34,7 @@ export const ERROR_CODES = [
   'name-invalid',
   'volume-gone',
   'undo-unfinished',
+  'undo-in-use',
   'keychain-unavailable',
   'keychain-locked',
   'keychain-denied',

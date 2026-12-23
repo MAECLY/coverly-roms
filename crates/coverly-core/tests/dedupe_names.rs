@@ -15,7 +15,9 @@ use coverly_core::dedupe::*;
 use coverly_core::disc::testing as dt;
 use coverly_core::identify::sniff::fixtures as sniff;
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
-use coverly_core::write::{list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint};
+use coverly_core::write::{
+    list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint, WriteError,
+};
 use dedupe_fx::{fx_of, Fx};
 
 /// To the Trash or not, and with both copies in one location or each in its
@@ -253,6 +255,54 @@ fn a_job_that_goes_on_brings_the_disc_back_whatever_it_is_called() {
                     "{one} + {two}, trash {trash}, one location {one_place}: {report:?}"
                 ));
             }
+        }
+    }
+    assert!(split.is_empty(), "{} {split:#?}", split.len());
+}
+
+/// The file `name` in a quarantine below `dir`.
+fn aside(dir: &Path, name: &std::ffi::OsStr) -> Option<PathBuf> {
+    fs::read_dir(dir).ok()?.flatten().find_map(|e| {
+        let path = e.path();
+        let there = path.to_string_lossy().contains("_Duplicados");
+        match path.is_dir() {
+            true => aside(&path, name),
+            false => (there && path.file_name() == Some(name)).then_some(path),
+        }
+    })
+}
+
+/// One disc is open in the quarantine, on another disk, when the job is
+/// undone: the game waits whole there, and comes back whole once it is closed.
+#[test]
+fn an_undo_does_not_split_a_game_that_is_open_whatever_it_is_called() {
+    let mut split = Vec::new();
+    for (at, (one, two)) in SCHEMES.into_iter().enumerate() {
+        let (n, one_place) = (at % 2, at % 4 < 2);
+        let f = fx_of(one_place);
+        let [_, leave] = copies(&f, &[one, two]);
+        set_copy_fault(Some(|stage, _| {
+            (stage == CopyStage::Rename).then(|| Error::from(ErrorKind::CrossesDevices))
+        }));
+        let (_, plan) = split_by_location(&f.plan_with(&["A", "B"], false)).remove(0);
+        let report = f.env(&bin(&f), |e| {
+            apply_dedupe(&plan, &DedupeDecisions::default(), e)
+        });
+        let report = report.unwrap();
+        assert_eq!(there(&leave), [false, false], "{one} {report:#?}");
+        let job = report.job.unwrap();
+        let played = aside(&f.base, leave[n].file_name().unwrap()).unwrap();
+        let held = fs::File::options().read(true).write(true).open(&played);
+        let undo = || undo_job_with(&f.base.join("data"), &job, &bin(&f));
+        let first = undo();
+        let waits = there(&leave) == [false, false];
+        let named = matches!(&first, Err(WriteError::Unfinished { left, open, .. })
+            if *open == [played.clone()] && left.len() == 2);
+        drop(held.unwrap());
+        let second = undo();
+        set_copy_fault(None);
+        if !waits || !named || there(&leave) != [true, true] {
+            split.push(format!("{one} + {two}, disc {n}: {first:?} {second:?}"));
         }
     }
     assert!(split.is_empty(), "{} {split:#?}", split.len());

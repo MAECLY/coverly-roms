@@ -69,6 +69,10 @@ pub enum IpcError {
     /// job can be undone again.
     #[error("not undone yet: {0}")]
     UndoUnfinished(String),
+    /// The same, with these files open in another program: they have to be
+    /// closed first.
+    #[error("not undone yet, open in another program: {0}")]
+    UndoInUse(String),
     #[error("there is no credential store (keychain) on this system")]
     KeychainUnavailable,
     #[error("the keychain is locked")]
@@ -476,7 +480,11 @@ impl From<coverly_core::write::WriteError> for IpcError {
             W::Denied(p) => IpcError::WriteDenied(p.display().to_string()),
             W::DiskFull => IpcError::DiskFull,
             W::NothingToUndo => IpcError::NothingToUndo,
-            W::Unfinished { left, .. } => IpcError::UndoUnfinished(some_of(&left)),
+            W::Unfinished { left, open, .. } if open.is_empty() => {
+                IpcError::UndoUnfinished(some_of(left.iter().map(|(path, _)| path)))
+            }
+            W::Unfinished { open, .. } => IpcError::UndoInUse(some_of(open.iter())),
+            W::InUse(p) => IpcError::UndoInUse(p.display().to_string()),
             other @ (W::NotAFile(_)
             | W::NotEmpty(_)
             | W::CrossDevice(_)
@@ -487,10 +495,10 @@ impl From<coverly_core::write::WriteError> for IpcError {
 }
 
 /// The first files an undo left, and how many more there are.
-fn some_of(left: &[(std::path::PathBuf, String)]) -> String {
+fn some_of<'p>(left: impl ExactSizeIterator<Item = &'p std::path::PathBuf> + Clone) -> String {
     const NAMED: usize = 3;
-    let named = left.iter().take(NAMED);
-    let mut said: Vec<String> = named.map(|(path, _)| path.display().to_string()).collect();
+    let named = left.clone().take(NAMED);
+    let mut said: Vec<String> = named.map(|path| path.display().to_string()).collect();
     if left.len() > NAMED {
         said.push(format!("+{}", left.len() - NAMED));
     }
@@ -601,7 +609,20 @@ mod tests {
             left: (1..=n)
                 .map(|i| (format!("/sd/{i}.gb").into(), "gone".to_string()))
                 .collect(),
+            open: Vec::new(),
         };
+        assert_eq!(
+            IpcError::from(WriteError::Unfinished {
+                denied: None,
+                done: 0,
+                left: vec![
+                    ("/sd/1.gb".into(), "waits".into()),
+                    ("/sd/2.gb".into(), "open".into())
+                ],
+                open: vec!["/sd/2.gb".into()],
+            }),
+            IpcError::UndoInUse("/sd/2.gb".into())
+        );
         assert_eq!(
             IpcError::from(left(1)),
             IpcError::UndoUnfinished("/sd/1.gb".into())

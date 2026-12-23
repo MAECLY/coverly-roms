@@ -195,6 +195,7 @@ impl From<&WriteError> for ItemErrorKind {
             | WriteError::CrossDevice(_)
             | WriteError::Journal(_)
             | WriteError::Unfinished { .. }
+            | WriteError::InUse(_)
             | WriteError::Io(_) => ItemErrorKind::Io,
         }
     }

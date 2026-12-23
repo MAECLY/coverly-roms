@@ -318,15 +318,16 @@ pub fn load_dedupe_plan(data_dir: &Path, job: &str) -> Result<DedupePlan, ApplyE
         .map_err(|e| WriteError::Journal(format!("plan of job {job}: {e}")).into())
 }
 
-/// The items of duplicates job `job` that leave together, by set, as its
-/// journal numbers them: none when its plan says nothing of sets.
+/// The items of duplicates job `job` that left together, by set, as its
+/// journal numbers them: the ones the plan knows and the ones that may be
+/// discs of one game. While a file of one is open none of them comes back, or
+/// the game would be in two places; another undo brings back them all.
 pub(crate) fn items_together(data_dir: &Path, job: &str) -> Vec<Vec<usize>> {
     let Ok(plan) = load_dedupe_plan(data_dir, job) else {
         return Vec::new();
     };
-    // Only what the plan knows to be a set: a sequel that is undone does not
-    // wait for the one before it.
-    let sets = batches(&plan, &works(&plan), &[])
+    let works = works(&plan);
+    let sets = batches(&plan, &works, &may_be_sets(&plan, &works))
         .into_iter()
         .filter(|b| b.set);
     sets.map(|b| b.works.iter().map(|w| w.item).collect())
