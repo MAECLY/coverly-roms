@@ -333,6 +333,28 @@ fn a_disk_pulled_halfway_pauses_the_job() {
     assert!(extras(&plan).iter().all(|p| !p.exists()), "{report:#?}");
 }
 
+/// A pulled drive answers to its letter for a moment, and only the errors
+/// say that it left: the job waits for it too.
+#[cfg(windows)]
+#[test]
+fn a_disk_that_says_it_left_pauses_the_job() {
+    for code in [21, 433, 1006, 1167] {
+        let f = fx_new();
+        let (plan, gone) = two(&f);
+        let mut once = false;
+        let pulled = move |stage, _: &Path| {
+            let now = stage == CopyStage::Rename && !std::mem::replace(&mut once, true);
+            now.then(|| Error::from_raw_os_error(code))
+        };
+        let report = during(pulled, || f.apply(&plan));
+        assert_eq!(report.paused, Some(ItemErrorKind::VolumeGone), "{code}");
+        assert!(gone.is_file());
+        let report = resume(&f, &report.job.unwrap());
+        assert_eq!(report.paused, None);
+        assert!(!gone.exists(), "{report:#?}");
+    }
+}
+
 /// The same while a job is undone: it is not marked undone, and goes on
 /// when the disk is back.
 #[test]

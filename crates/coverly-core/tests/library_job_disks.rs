@@ -7,9 +7,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use coverly_core::library::job_disks::{check_job_disks, job_disks, organize_disks};
+use coverly_core::dedupe::apply::trash_file;
+use coverly_core::library::job_disks::{
+    check_job_disks, job_disks, organize_disks, still_the_disks,
+};
 use coverly_core::library::LibraryDbError;
 use coverly_core::volumes::testing::FakeResolver;
+use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
     list_jobs, set_copy_fault, Collision, CopyStage, DiskId, JobDisks, JobKind, JobMeta,
     JobSummary, JournalTag, Writer,
@@ -68,17 +72,33 @@ impl Fx {
         }
     }
 
-    /// Moves `games` from `from` to `to` in one job, and leaves it so.
-    fn moved(&self, games: &[&str], from: &Path, to: &Path) -> JobSummary {
-        let meta = JobMeta {
-            kind: JobKind::Organize,
+    fn meta(&self, kind: JobKind, from: &Path, to: &Path, extra: &[PathBuf]) -> JobMeta {
+        JobMeta {
+            kind,
             source_root: Some(from.to_path_buf()),
+            extra_roots: extra.to_vec(),
             tag: JournalTag {
                 disks: job_disks(&self.fake, to, Some(from)),
                 ..JournalTag::default()
             },
             ..JobMeta::default()
-        };
+        }
+    }
+
+    /// Moves `games` from `from` to `to` in one job, and leaves it so.
+    fn moved(&self, games: &[&str], from: &Path, to: &Path) -> JobSummary {
+        self.job_of(JobKind::Organize, games, from, to, &[])
+    }
+
+    fn job_of(
+        &self,
+        kind: JobKind,
+        games: &[&str],
+        from: &Path,
+        to: &Path,
+        extra: &[PathBuf],
+    ) -> JobSummary {
+        let meta = self.meta(kind, from, to, extra);
         let data = self.base.join("data");
         let mut w = Writer::begin_with(to, &data, meta).unwrap();
         set_copy_fault(Some(|s, _| {
@@ -97,6 +117,16 @@ impl Fx {
 
     fn job(&self) -> JobSummary {
         list_jobs(&self.base.join("data")).unwrap().remove(0)
+    }
+
+    /// The job, on a card whose folder has no date, as the root of one.
+    fn timeless(&self) -> JobSummary {
+        let mut job = self.job();
+        let disks = job.disks.as_mut().unwrap();
+        for d in disks.root.iter_mut().chain(&mut disks.source) {
+            d.born = None;
+        }
+        job
     }
 
     fn is_it(&self, job: &JobSummary) -> bool {
@@ -394,4 +424,131 @@ fn the_card_of_an_emulator_is_asked_for_too() {
     fs::rename(f.base.join("away"), &data).unwrap();
     coverly_core::write::undo_job_with(&f.base.join("data"), &job.job, &trash).unwrap();
     assert_eq!(fs::read(&mod_).unwrap(), b"a mod");
+}
+
+/// A card without an identity and the computer: whatever the job took from
+/// the card is in the computer as it was left, which says nothing of the
+/// card. Another one in its place would be given files that are not its own.
+#[test]
+fn what_is_on_another_disk_does_not_say_which_card_it_is() {
+    for kind in [JobKind::Organize, JobKind::Dedupe] {
+        for games in 1..=NAMES.len() {
+            for taken in 1..=games {
+                let f = Fx::new();
+                for g in &NAMES[..games] {
+                    f.put(&f.card(), g, g.as_bytes());
+                }
+                let job = f.job_of(kind, &NAMES[..taken], &f.card(), &f.mac(), &[]);
+                let why = format!("{kind:?}, {taken} of {games}");
+                assert!(f.is_it(&job), "{why}");
+                f.swap(&[("Xeno", b"x")]);
+                assert!(!f.is_it(&f.timeless()), "{why}");
+            }
+        }
+    }
+}
+
+/// Files of a card put in order, and one of them in the data folder of an
+/// emulator in the computer.
+#[test]
+fn the_folder_of_an_emulator_does_not_say_which_card_it_is() {
+    for games in 1..=NAMES.len() {
+        let f = Fx::new();
+        for g in &NAMES[..games] {
+            f.put(&f.card(), g, g.as_bytes());
+        }
+        let data = f.mac().join("azahar");
+        fs::create_dir_all(&data).unwrap();
+        let meta = JobMeta {
+            kind: JobKind::Organize,
+            source_root: Some(f.card()),
+            extra_roots: vec![data.clone()],
+            tag: JournalTag {
+                disks: organize_disks(&f.fake, &f.card(), Some(&f.card()), &[&data]),
+                ..JournalTag::default()
+            },
+            ..JobMeta::default()
+        };
+        let mut w = Writer::begin_with(&f.card(), &f.base.join("data"), meta).unwrap();
+        set_copy_fault(Some(|s, _| {
+            (s == CopyStage::Rename)
+                .then(|| std::io::Error::from(std::io::ErrorKind::CrossesDevices))
+        }));
+        w.move_file(
+            &f.card().join("GBA/Alpha/Alpha.gba"),
+            &data.join("Alpha.gba"),
+            Collision::Skip,
+            Some(0),
+        )
+        .unwrap();
+        set_copy_fault(None);
+        w.finish().unwrap();
+        assert!(f.is_it(&f.job()), "{games}");
+        f.swap(&[("Xeno", b"x")]);
+        assert!(!f.is_it(&f.timeless()), "{games}");
+    }
+}
+
+/// Of a few games, one that the user deletes is much of what a card is
+/// known by. What the job set aside there, in its Trash too, is on no other.
+#[test]
+fn a_small_card_is_known_by_what_the_job_set_aside_there() {
+    for trash in [false, true] {
+        let f = Fx::new();
+        for g in &NAMES[..2] {
+            f.put(&f.card(), g, g.as_bytes());
+        }
+        let from = f.card().join("GBA/Alpha/Alpha.gba");
+        let meta = f.meta(JobKind::Dedupe, &f.card(), &f.card(), &[]);
+        let mut w = Writer::begin_with(&f.card(), &f.base.join("data"), meta).unwrap();
+        let bin = FakeTrash::new(f.card().join(".Trashes"));
+        if trash {
+            trash_file(&mut w, &bin, &from, Some(0)).unwrap();
+        } else {
+            let to = f.card().join("_Duplicados/GBA/Alpha/Alpha.gba");
+            w.move_file(&from, &to, Collision::Skip, Some(0)).unwrap();
+        }
+        w.finish().unwrap();
+        fs::remove_file(f.card().join("GBA/Bravo/Bravo.gba")).unwrap();
+        assert!(f.is_it(&f.timeless()), "{trash}");
+        f.swap(&[("Xeno", b"x")]);
+        assert!(!f.is_it(&f.timeless()), "{trash}");
+    }
+}
+
+/// The Trash of the computer is as it was left whatever card is in.
+#[test]
+fn the_trash_of_another_disk_does_not_say_which_card_it_is() {
+    let f = Fx::new();
+    f.put(&f.card(), "Alpha", b"a");
+    let from = f.card().join("GBA/Alpha/Alpha.gba");
+    let meta = f.meta(JobKind::Dedupe, &f.card(), &f.card(), &[]);
+    let mut w = Writer::begin_with(&f.card(), &f.base.join("data"), meta).unwrap();
+    let bin = FakeTrash::new(f.mac().join("trash"));
+    trash_file(&mut w, &bin, &from, Some(0)).unwrap();
+    w.finish().unwrap();
+    f.swap(&[("Xeno", b"x")]);
+    assert!(!f.is_it(&f.timeless()));
+}
+
+/// Windows may name the slot and not the card: the number a card got when it
+/// was formatted tells them apart, and is enough for one with no other name.
+#[test]
+fn the_number_of_a_card_tells_it_from_another_in_its_slot() {
+    for id in ["guid:SLOT", "path:/card"] {
+        let f = Fx::new();
+        f.fake.unmount(&f.card());
+        f.fake.mount(&f.card(), id);
+        f.fake.set_serial(id, 1);
+        for g in &NAMES[..2] {
+            f.put(&f.card(), g, g.as_bytes());
+        }
+        let job = f.moved(&["Alpha"], &f.card(), &f.mac());
+        fs::remove_file(f.card().join("GBA/Bravo/Bravo.gba")).unwrap();
+        assert!(f.is_it(&f.timeless()), "{id}");
+        f.fake.set_serial(id, 2);
+        assert!(!f.is_it(&job), "{id}");
+        let disks = job.disks.as_ref().unwrap();
+        assert!(still_the_disks(&f.fake, disks, &f.mac(), &f.card()).is_err());
+    }
 }

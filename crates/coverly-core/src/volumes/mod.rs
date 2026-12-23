@@ -383,6 +383,12 @@ pub trait VolumeResolver: Send + Sync {
     fn mounted(&self) -> Vec<MountedVolume>;
     /// The identity of the volume holding `path`.
     fn identity(&self, path: &Path) -> Option<VolumeIdentity>;
+    /// The serial number the volume holding `path` got when it was
+    /// formatted, where the system says it (Windows): its identity there
+    /// may be the one of the slot, the same for every card.
+    fn serial(&self, _path: &Path) -> Option<u32> {
+        None
+    }
     /// How big the volume holding `path` is and what is free on it.
     fn space(&self, path: &Path) -> Option<DiskSpace> {
         disk_space(path)
@@ -430,6 +436,11 @@ impl VolumeResolver for OsVolumeResolver {
     fn identity(&self, path: &Path) -> Option<VolumeIdentity> {
         volume_identity(path)
     }
+
+    #[cfg(windows)]
+    fn serial(&self, path: &Path) -> Option<u32> {
+        crate::write::serial_number(path)
+    }
 }
 
 /// A [`VolumeResolver`] with made-up volumes, for tests of root resolution.
@@ -448,6 +459,7 @@ pub mod testing {
     #[derive(Debug, Default)]
     pub struct FakeResolver {
         pub volumes: Mutex<Vec<MountedVolume>>,
+        serials: Mutex<BTreeMap<String, u32>>,
         /// Made-up sizes by volume id; the others answer for the real disk.
         pub spaces: Mutex<BTreeMap<String, DiskSpace>>,
     }
@@ -484,6 +496,12 @@ pub mod testing {
                 .insert(id.to_string(), DiskSpace { total, free });
         }
 
+        /// The serial number of what is in volume `id` now.
+        pub fn set_serial(&self, id: &str, serial: u32) {
+            let mut serials = self.serials.lock().unwrap();
+            serials.insert(id.to_string(), serial);
+        }
+
         /// Unplugs every volume mounted at `mount`.
         pub fn unmount(&self, mount: &Path) {
             self.volumes.lock().unwrap().retain(|v| v.mount != mount);
@@ -502,6 +520,11 @@ pub mod testing {
                 .filter(|v| path.starts_with(&v.mount))
                 .max_by_key(|v| v.mount.components().count())
                 .map(|v| v.identity.clone())
+        }
+
+        fn serial(&self, path: &Path) -> Option<u32> {
+            let id = self.identity(path)?.id;
+            self.serials.lock().unwrap().get(&id).copied()
         }
 
         fn space(&self, path: &Path) -> Option<DiskSpace> {

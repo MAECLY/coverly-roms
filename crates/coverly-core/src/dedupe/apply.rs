@@ -30,9 +30,9 @@ use crate::organize::target::{file_system_is_fat32, DirIndex};
 use crate::volumes::volume_uuid;
 use crate::write::trash::{TrashBackend, TrashError};
 use crate::write::{
-    ensure_within, file_matches_fp, job_archive_steps, job_transfers, name_key, put_asides_back,
-    safe_file_name, same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, JobKind,
-    JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
+    ensure_within, file_matches_fp, is_disk_gone, job_archive_steps, job_transfers, name_key,
+    put_asides_back, safe_file_name, same_volume, ArchiveRecord, ArchiveStep, Collision,
+    DirOutcome, JobKind, JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
 };
 
 use super::companions::sides;
@@ -1860,7 +1860,7 @@ impl<'a> Run<'a> {
     /// A pause for errors that stop the whole run (full, read-only or
     /// vanished volume), else the extra fails and the run goes on.
     fn on_error(&self, e: &WriteError) -> Step {
-        if self.disk_left() {
+        if self.disk_left() || is_disk_gone(e) {
             return Step::Pause(ItemErrorKind::VolumeGone);
         }
         match e {

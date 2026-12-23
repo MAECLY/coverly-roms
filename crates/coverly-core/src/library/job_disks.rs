@@ -22,7 +22,7 @@ use crate::dedupe::{keepers_elsewhere, DedupePlan};
 use crate::organize::OrganizePlan;
 use crate::volumes::{existing_ancestor, VolumeResolver};
 use crate::write::{
-    crc_of, file_number, mtime_ns, same_mtime, DiskId, JobDisks, JobSummary, SeenFile,
+    crc_of, file_number, mtime_ns, same_mtime, DiskId, Fingerprint, JobDisks, JobSummary, SeenFile,
 };
 
 /// How many files of a volume without an identity a journal keeps.
@@ -52,6 +52,7 @@ fn disk_of(r: &dyn VolumeResolver, path: &Path, first: &[PathBuf]) -> Option<Dis
         id: v.id,
         weak: v.weak,
         folder: folder_number(path),
+        serial: r.serial(existing_ancestor(path)?),
         born: v.weak.then(|| born(path)).flatten(),
         files,
     })
@@ -245,6 +246,20 @@ fn is_there(root: &Path, file: &SeenFile) -> bool {
 fn may_be(r: &dyn VolumeResolver, path: &Path, disk: &DiskId) -> bool {
     r.identity(path)
         .is_some_and(|v| v.id == disk.id || (disk.weak && !v.weak))
+        && same_serial(r, path, disk) != Some(false)
+}
+
+/// Whether the volume at `path` has the serial number of `disk`; `None`
+/// when one of them has none.
+fn same_serial(r: &dyn VolumeResolver, path: &Path, disk: &DiskId) -> Option<bool> {
+    Some(r.serial(path)? == disk.serial?)
+}
+
+/// `file` is on the volume of `root`: what is on another disk says nothing
+/// of the one at `root`.
+fn on_volume_of(r: &dyn VolumeResolver, root: &Path, file: &Path) -> bool {
+    let id = |p: &Path| Some(r.identity(existing_ancestor(p)?)?.id);
+    id(root).is_some_and(|there| id(file) == Some(there))
 }
 
 /// How many of the files written down for `disk` are at `root`, where they
@@ -269,26 +284,20 @@ fn files_there(root: &Path, disk: &DiskId, job: Option<&JobSummary>) -> usize {
         .count()
 }
 
-/// Whether what the job left, byte for byte; `None` when
+/// Whether `left`, what the job left there, is there byte for byte; `None` when
 /// nothing of it is as it was left. Reads the smallest file whatever its
 /// size when `must`, and more while they are small.
-fn left_there(job: &JobSummary, must: bool) -> Option<bool> {
+fn left_there(left: &[&(PathBuf, Fingerprint)], must: bool) -> Option<bool> {
     const FILES: usize = 4;
     let mut read = 0;
     let mut sure = None;
     let mut seen = 0;
-    for (path, fp) in &job.left {
+    for (path, fp) in left {
         let Some(crc) = fp.crc32 else { continue };
         if seen == FILES || (read + fp.size > READ_AT_MOST && !(must && sure.is_none())) {
             break;
         }
-        let untouched = fs::symlink_metadata(path).is_ok_and(|m| {
-            m.is_file()
-                && m.len() == fp.size
-                && m.modified()
-                    .is_ok_and(|t| same_time(mtime_ns(t), fp.mtime_ns))
-        });
-        if !untouched {
+        if !as_it_was(path, fp) {
             continue;
         }
         (read, seen) = (read + fp.size, seen + 1);
@@ -299,6 +308,15 @@ fn left_there(job: &JobSummary, must: bool) -> Option<bool> {
         }
     }
     sure
+}
+
+fn as_it_was(path: &Path, fp: &Fingerprint) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| {
+        m.is_file()
+            && m.len() == fp.size
+            && m.modified()
+                .is_ok_and(|t| same_time(mtime_ns(t), fp.mtime_ns))
+    })
 }
 
 /// Where a disk was, and what is known of it besides its journal.
@@ -318,7 +336,7 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
     if !path.is_dir() || !may_be(r, path, disk) {
         return Ok(false);
     }
-    if !disk.weak {
+    if !disk.weak || same_serial(r, path, disk) == Some(true) {
         return Ok(true);
     }
     let there = files_there(path, disk, at.job);
@@ -328,13 +346,22 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
         let (found, sampled) = db.sample_counts(id, path)?;
         sure = sampled >= ENOUGH && found * 100 >= sampled * SAME_DISK_PERCENT;
     }
-    match at.left.and_then(|job| left_there(job, !sure)) {
+    let left: Vec<_> = (at.left.iter().flat_map(|job| &job.left))
+        .filter(|(p, _)| on_volume_of(r, path, p))
+        .collect();
+    match left_there(&left, !sure) {
         // Another file of the same name, size and time.
         Some(false) => return Ok(false),
         Some(true) if disk.files.len() < ENOUGH && most => return Ok(true),
         _ => {}
     }
     if sure {
+        return Ok(true);
+    }
+    // Of a few files, one that the user deleted since is much: what the job
+    // set aside on this same disk is on no other.
+    let set_aside = |(p, fp): &(PathBuf, Fingerprint)| on_volume_of(r, path, p) && as_it_was(p, fp);
+    if disk.files.len() < ENOUGH && at.job.is_some_and(|j| j.aside.iter().any(set_aside)) {
         return Ok(true);
     }
     // A job that only put the few files of this disk in order: every one of
@@ -355,7 +382,6 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
     }
     // Too few files to tell: the folder itself, by its number and the
     // moment it was made, with something of what the job left in it.
-    let left = at.left.map_or(&[][..], |job| &job.left);
     let folder = most
         && (left.is_empty() || left.iter().any(|(p, _)| fs::symlink_metadata(p).is_ok()))
         && disk.born.is_some()
@@ -411,6 +437,7 @@ pub fn still_the_disks(
         let at = existing_ancestor(path).unwrap_or(path);
         let there = disk.files.iter().filter(|f| is_there(path, f)).count();
         if r.identity(at).is_none_or(|v| v.id != disk.id)
+            || same_serial(r, at, disk) == Some(false)
             || there * 100 < disk.files.len() * SAME_DISK_PERCENT
         {
             return Err(LibraryDbError::DiskUnconfirmed {

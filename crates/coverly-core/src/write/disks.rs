@@ -24,6 +24,14 @@ fn volume_number(path: &Path) -> Option<u64> {
     folder_info(path).map(|info| u64::from(info.dwVolumeSerialNumber))
 }
 
+/// The serial number a volume got when it was formatted, FAT and exFAT too;
+/// `None` when it has none (some network shares).
+#[cfg(windows)]
+pub(crate) fn serial_number(path: &Path) -> Option<u32> {
+    let serial = folder_info(path)?.dwVolumeSerialNumber;
+    (serial != 0).then_some(serial)
+}
+
 /// What Windows says of the folder `path`, links followed: the call that
 /// every file system answers, not only NTFS.
 #[cfg(windows)]
@@ -240,8 +248,8 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let inside = tmp.path().join("inside");
         fs::create_dir(&inside).unwrap();
-        assert!(volume_number(tmp.path()).is_some());
-        assert_eq!(volume_number(tmp.path()), volume_number(&inside));
+        assert!(serial_number(tmp.path()).is_some());
+        assert_eq!(serial_number(tmp.path()), serial_number(&inside));
         assert!(Held::of(tmp.path()).0.is_some());
         assert!(!Held::of(tmp.path()).is(&inside));
     }

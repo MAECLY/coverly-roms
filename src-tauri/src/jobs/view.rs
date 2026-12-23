@@ -589,6 +589,7 @@ mod tests {
             kind: JobKind::Dedupe,
             source_root: None,
             disks: None,
+            aside: Vec::new(),
             left: Vec::new(),
             trace: Default::default(),
             undoable: true,

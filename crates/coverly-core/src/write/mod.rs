@@ -30,6 +30,8 @@ use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
 mod beside;
 mod disks;
+#[cfg(windows)]
+pub(crate) use disks::serial_number;
 mod in_use;
 mod noclobber;
 mod transfer;
@@ -324,6 +326,9 @@ pub struct DiskId {
     /// one. FAT gives the same ones on every card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<u64>,
+    /// The number its volume got when it was formatted (Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<u32>,
     /// When that folder was made, for a weak one that says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub born: Option<i64>,
@@ -1850,6 +1855,18 @@ fn map_io(e: io::Error, path: &Path) -> WriteError {
     }
 }
 
+/// The error is one Windows gives only when the disk left: a pulled drive
+/// may still answer to its letter for a moment. Not 1117 (a bad sector gives
+/// it too) nor 2 and 3 (nothing at that path): for those the folders of the
+/// job are looked at.
+pub(crate) fn is_disk_gone(e: &WriteError) -> bool {
+    /// Not ready, no such device, no media, volume or device removed, and
+    /// the ones of a network share that went away.
+    const CODES: [i32; 12] = [21, 53, 55, 59, 64, 67, 433, 1006, 1112, 1167, 1231, 1617];
+    let WriteError::Io(e) = e else { return false };
+    cfg!(windows) && e.raw_os_error().is_some_and(|code| CODES.contains(&code))
+}
+
 /// What [`undo_job`] did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UndoReport {
@@ -1905,6 +1922,10 @@ pub struct JobSummary {
     /// smallest first: its bytes tell the disk ([`DiskId::files`]).
     #[serde(skip)]
     pub left: Vec<(PathBuf, Fingerprint)>,
+    /// What it set aside when a disk of it has no identity, in the Trash or
+    /// in a quarantine: no other job puts files there.
+    #[serde(skip)]
+    pub aside: Vec<(PathBuf, Fingerprint)>,
     /// What tells the disks of the job from a copy of one of them.
     #[serde(skip)]
     pub trace: JobTrace,
@@ -2512,7 +2533,16 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 if !journal.undone {
                     newer.note(from, &entries);
                 }
+                let weak = disks.as_ref().is_some_and(|d| {
+                    let ends = d.root.iter().chain(&d.source);
+                    ends.chain(d.extra.iter().map(|(_, e)| e)).any(|d| d.weak)
+                });
                 JobSummary {
+                    aside: if weak {
+                        set_aside_by(kind, &entries)
+                    } else {
+                        Vec::new()
+                    },
                     job: journal.job,
                     root,
                     created_at,
@@ -2553,6 +2583,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 location: None,
                 disks: None,
                 left: Vec::new(),
+                aside: Vec::new(),
                 trace: JobTrace::default(),
             },
         };
@@ -2597,6 +2628,32 @@ fn left_by(entries: &[Line]) -> Vec<(PathBuf, Fingerprint)> {
         .collect();
     left.sort_by_key(|(_, fp)| fp.size);
     left
+}
+
+/// What a job sent to the Trash, where it is there and what it was, and
+/// for one of duplicates what is in its quarantine.
+fn set_aside_by(kind: JobKind, entries: &[Line]) -> Vec<(PathBuf, Fingerprint)> {
+    let mut out = match kind {
+        JobKind::Dedupe => left_by(entries),
+        _ => Vec::new(),
+    };
+    let mut going: HashMap<&Path, Fingerprint> = HashMap::new();
+    for line in entries {
+        let Line::Entry { op, fp, .. } = line else {
+            continue;
+        };
+        match (op, fp) {
+            (Op::ArchiveTrash { from }, Some(fp)) => {
+                going.insert(from, *fp);
+            }
+            (Op::ArchiveTrashed { from, trash }, _) => {
+                let was = going.get(from.as_path());
+                out.extend(trash.clone().zip(was.copied()));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Undoes the newest job that is not undone yet (archives come back from
