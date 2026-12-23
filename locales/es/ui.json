@@ -913,7 +913,8 @@
       "trashUnavailable": "Su disco no tiene Papelera; sigue en su sitio.",
       "reportOnly": "Solo se informa de este juego; sigue en su sitio.",
       "taken": "{folder} ya tiene un archivo con ese nombre; sigue en su sitio.",
-      "setStays": "Otro disco del juego, o su actualización, se queda: van juntos, así que no se ha movido."
+      "setStays": "Otro disco del juego, o su actualización, se queda: van juntos, así que no se ha movido.",
+      "inUse": "Un programa lo tiene abierto, así que no se ha movido. Ciérralo y vuelve a buscar duplicados."
     },
     "delta": "+{count} archivos",
     "bulk": {
@@ -960,8 +961,8 @@
       "action": "Devolver {count} archivos",
       "notInTrash": "No estaba en la Papelera: {path}",
       "button": "Deshacer",
-      "notBack": "{count} archivos no han vuelto a su sitio: allí ya hay otro archivo o cambiaron después.",
-      "notBackOne": "1 archivo no ha vuelto a su sitio: allí ya hay otro archivo o cambió después."
+      "notBack": "{count} archivos no han vuelto a su sitio: allí ya hay otro archivo, cambiaron después o un programa los tiene abiertos.",
+      "notBackOne": "1 archivo no ha vuelto a su sitio: allí ya hay otro archivo, cambió después o un programa tiene abierto su juego."
     },
     "empty": {
       "title": "No hay duplicados en {systems} sistemas.",

@@ -2750,6 +2750,14 @@ fn undo_journal(
             entries.len(),
         )?);
         ctx.staying = undo_organize::items_that_stay(&ctx, &entries, &mut report)?;
+    } else if import.is_none() {
+        // A library job is one of games: each stays whole already.
+        let open = undo_organize::items_in_use(&ctx, &entries, || match kind {
+            JobKind::Dedupe => crate::dedupe::apply::items_together(data_dir, &journal.job),
+            _ => Vec::new(),
+        });
+        let stay = open.into_iter().map(|i| (i, undo_organize::Stay::Changed));
+        ctx.staying = stay.collect();
     }
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).

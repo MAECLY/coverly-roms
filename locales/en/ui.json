@@ -913,7 +913,8 @@
       "trashUnavailable": "Its drive has no Trash; still in place.",
       "reportOnly": "This game is only reported; still in place.",
       "taken": "{folder} already holds a file with that name; still in place.",
-      "setStays": "Another disc of the game, or its update, stays: they go together, so it was not moved."
+      "setStays": "Another disc of the game, or its update, stays: they go together, so it was not moved.",
+      "inUse": "A program has it open, so it was not moved. Close it and look for duplicates again."
     },
     "delta": "+{count} files",
     "bulk": {
@@ -960,8 +961,8 @@
       "action": "Put back {count} files",
       "notInTrash": "Not in the Trash any more: {path}",
       "button": "Undo",
-      "notBack": "{count} files did not go back: another file is in their place, or they changed since.",
-      "notBackOne": "1 file did not go back: another file is in its place, or it changed since."
+      "notBack": "{count} files did not go back: another file is in their place, they changed since, or a program has them open.",
+      "notBackOne": "1 file did not go back: another file is in its place, it changed since, or a program has its game open."
     },
     "empty": {
       "title": "No duplicates in {systems} systems.",

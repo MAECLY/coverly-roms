@@ -354,6 +354,53 @@ pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
     clean_job_temps(&format!("undo-{}", ctx.job), &dirs);
 }
 
+/// The items that stay where they are, whole: a program has a file of them
+/// open there, and undoing them would delete it after its copy went back. One
+/// that a rename takes back stays open, and loses nothing. Of an item that
+/// stopped halfway the rest is still at the old place: what went follows it.
+/// The items of one of `sets` stay together.
+pub(super) fn items_in_use(
+    ctx: &Ctx<'_>,
+    entries: &[Line],
+    sets: impl FnOnce() -> Vec<Vec<usize>>,
+) -> HashSet<usize> {
+    let mut copied: HashMap<PathBuf, usize> = HashMap::new();
+    let mut halfway: HashSet<usize> = HashSet::new();
+    for (n, line) in entries.iter().enumerate() {
+        let Line::Entry {
+            target,
+            op: Op::Moved { from, via },
+            fp: Some(_),
+            item: Some(item),
+            ..
+        } = line
+        else {
+            continue;
+        };
+        if ctx.unmade.contains_key(&n) {
+            continue;
+        }
+        if fs::symlink_metadata(absolute_from(ctx.source_root, from.clone())).is_ok() {
+            halfway.insert(*item);
+        } else if let (Via::Copy, Ok(target)) = (via, within_either(ctx, target)) {
+            copied.insert(target, *item);
+        }
+    }
+    copied.retain(|_, item| !halfway.contains(item));
+    let open = open_among(copied.keys().map(PathBuf::as_path));
+    let mut out: HashSet<usize> = open.iter().map(|path| copied[path]).collect();
+    if out.is_empty() {
+        return out;
+    }
+    for set in sets() {
+        let one_stays = set.iter().any(|item| out.contains(item));
+        if one_stays && !set.iter().any(|item| halfway.contains(item)) {
+            out.extend(set);
+        }
+    }
+    out
+}
+
 /// The items of a library import or move that stay whole where the job put
 /// them: the old place of one of their files is taken by another file, and
 /// half a disc, or a game away from its save, is no game at either place.

@@ -1186,6 +1186,7 @@ fn skip_text(reason: &DedupeSkip) -> String {
         DedupeSkip::SetStays => {
             "another disc of its game, or its update, stays: they go together".into()
         }
+        DedupeSkip::InUse => "a program has it open: close it and try again".into(),
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),
         DedupeSkip::DestinationLimit { why } => match why {

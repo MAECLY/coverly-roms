@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{Error, ErrorKind};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use coverly_core::consoles::testing::param_sfo;
 use coverly_core::dedupe::testing::pin_mtime;
@@ -632,4 +632,121 @@ fn an_undo_takes_away_the_piece_a_killed_one_left() {
     assert!(game.is_file());
     assert!(!piece.exists(), "the piece is still there");
     assert!(not_ours.iter().all(|name| dir.join(name).is_file()));
+}
+
+/// Every file of the library but the lists of the jobs, with its bytes.
+fn games(f: &Fx) -> Vec<(PathBuf, Vec<u8>)> {
+    let (mut out, mut todo) = (Vec::new(), vec![f.base.join("A")]);
+    while let Some(dir) = todo.pop() {
+        for e in fs::read_dir(dir).unwrap().flatten() {
+            if e.path().is_dir() {
+                todo.push(e.path());
+            } else if e.path().extension().is_none_or(|x| x != "txt") {
+                out.push((e.path(), fs::read(e.path()).unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// As a program has it: to read and to write.
+fn open(path: &Path) -> fs::File {
+    let mut how = fs::File::options();
+    how.read(true).write(true).open(path).unwrap()
+}
+
+/// A program has a file of a folder game open when it goes to another disk,
+/// or opens it while the originals are being deleted.
+#[test]
+fn a_folder_with_a_file_open_stays_where_it_is() {
+    for name in ["USRDIR/A.SAV", "USRDIR/EBOOT.BIN", "PARAM.SFO"] {
+        for stage in [None, Some(CopyStage::Delete), Some(CopyStage::Aside)] {
+            let f = fx_new();
+            let (plan, gone) = folders(&f);
+            let before = games(&f);
+            let played = gone.join("PS3_GAME").join(name);
+            let mut held = stage.is_none().then(|| open(&played));
+            let end = name.rsplit('/').next().unwrap();
+            // It is closed with the hook, after the job.
+            let hook = move |at, path: &Path| {
+                if Some(at) == stage && held.is_none() && path.to_string_lossy().ends_with(end) {
+                    held = Some(open(path));
+                }
+                elsewhere(at)
+            };
+            let report = during(hook, || f.apply(&plan));
+            assert_eq!(games(&f), before, "{name} {stage:?} {report:#?}");
+            assert!(format!("{report:?}").contains("InUse"), "{report:#?}");
+        }
+    }
+}
+
+#[test]
+fn a_game_that_is_open_stays_where_it_is() {
+    let f = fx_new();
+    let (plan, gone) = two(&f);
+    let before = games(&f);
+    let held = open(&gone);
+    let report = during(|stage, _: &Path| elsewhere(stage), || f.apply(&plan));
+    assert_eq!(games(&f), before, "{report:#?}");
+    assert!(format!("{report:?}").contains("InUse"), "{report:#?}");
+    // On the same disk it only gets another name.
+    let report = f.apply(&f.plan_with(&["A", "B"], false));
+    assert!(!gone.exists(), "{report:#?}");
+    drop(held);
+}
+
+/// The rest of a game is copied on resume, but its original can't be
+/// deleted: it did not leave.
+#[test]
+fn a_resume_says_that_an_original_could_not_be_deleted() {
+    let f = fx_new();
+    for name in ["G", "G (copy)"] {
+        let sheet =
+            format!("FILE \"{name}.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n");
+        f.put("A", &format!("PS1/{name}.cue"), sheet.as_bytes());
+        f.put("A", &format!("PS1/{name}.bin"), &[7; 2352 * 40]);
+    }
+    let plan = f.plan_with(&["A", "B"], false);
+    let gone = extras(&plan)[0].with_extension("bin");
+    let bin = gone.clone();
+    let kill = move |stage, path: &Path| {
+        assert!(!(stage == CopyStage::Rename && path == bin), "killed");
+        elsewhere(stage)
+    };
+    killed(|| during(kill, || f.apply(&plan)));
+    let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+    let stuck = |stage, _: &Path| match stage {
+        CopyStage::Delete => Some(Error::from(ErrorKind::PermissionDenied)),
+        stage => elsewhere(stage),
+    };
+    let report = during(stuck, || resume(&f, &job));
+    assert!(gone.is_file());
+    let failed = |o: &DedupeOutcome| matches!(o.status, DedupeItemStatus::Failed { .. });
+    assert!(report.outcomes.iter().any(failed), "{report:#?}");
+}
+
+/// Files of a device whose clock is ahead, by the two seconds of FAT:
+/// nothing written here gets a time like theirs.
+#[test]
+fn files_of_the_future_are_not_waited_for() {
+    let f = fx_new();
+    two(&f);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let ahead = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2 + 13 * 3600);
+    for name in ["Wario.gba", "Wario (copy).gba"] {
+        let file = open(&f.at("A", &format!("GBA/{name}")));
+        file.set_modified(ahead).unwrap();
+    }
+    let plan = f.plan_with(&["A", "B"], false);
+    let gone = extras(&plan)[0].clone();
+    let began = Instant::now();
+    let report = during(|stage, _: &Path| elsewhere(stage), || f.apply(&plan));
+    assert!(!gone.exists(), "{report:#?}");
+    let job = report.job.unwrap();
+    during(|stage, _: &Path| elsewhere(stage), || undo(&f, &job)).unwrap();
+    assert!(gone.exists());
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(2), "{took:?}");
 }
