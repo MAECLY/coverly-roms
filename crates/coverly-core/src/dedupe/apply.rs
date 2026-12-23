@@ -2032,7 +2032,7 @@ impl<'a> Run<'a> {
                 dir.starts_with(&self.plan.quarantine) && *dir != self.plan.quarantine
             };
             for dir in above.take_while(inside) {
-                if fs::remove_dir(dir).is_err() && exists(dir) {
+                if crate::write::remove_dir(dir).is_err() && exists(dir) {
                     break;
                 }
             }

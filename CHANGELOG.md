@@ -59,6 +59,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   goes, and carries on in the folder it had begun instead of making another.
   An undo that was cut leaves no hidden piece of a game behind once it is run
   again.
+- Undoing a job no longer stops with «No such file or directory» when a game
+  with an accent in its name is on an exFAT card on a Mac, which happened after
+  the card was taken out and put back. Nothing was lost, but the rest of the job
+  could not be undone.
 - A duplicates job pauses when its disk leaves, even if the system keeps its
   folder. Undoing or resuming it with another card at the same path changes
   nothing and says so, also when the quarantine is on the computer. A network

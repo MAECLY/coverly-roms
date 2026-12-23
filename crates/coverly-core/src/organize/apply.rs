@@ -2871,7 +2871,7 @@ impl<'a> Run<'a> {
                 }
             };
             if ours {
-                if fs::remove_file(&target).is_err() {
+                if crate::write::remove_file(&target).is_err() {
                     // Still in place: its lines stay open, so undo still
                     // knows it as the job's file.
                     continue;
@@ -2956,7 +2956,7 @@ fn roll_back(done: &[(PathBuf, MoveOutcome)]) -> Vec<PathBuf> {
         let (to, back) = match outcome {
             MoveOutcome::Moved { to, .. } if to != from => (to, rename_noclobber(to, from)),
             MoveOutcome::Copied { to, .. } | MoveOutcome::CopiedNotRemoved { to, .. } => {
-                (to, fs::remove_file(to))
+                (to, crate::write::remove_file(to))
             }
             _ => continue,
         };
