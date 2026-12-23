@@ -111,11 +111,13 @@ Tried on FAT32 and exFAT images made for this purpose [test].
 | Normal mount, nothing copied | `.fseventsd` appears within seconds. **The card changed** |
 | Normal mount of a card with the "not closed properly" mark | macOS clears the mark without asking. **The card changed** |
 | A folder and file created from the Mac | It also left `._Roms`, the kind of file ES-DE shows as a duplicate |
-| `diskutil mount readOnly` | Every byte identical before and after, even after reading files. Trying to write fails |
+| `diskutil mount readOnly`, FAT32 | Every byte identical before and after, even after reading files. Trying to write fails |
+| `diskutil mount readOnly`, exFAT, device that can be written | **It writes.** While mounted, nothing. When it is unmounted, macOS rewrites the 6144 bytes of the boot region, and changes the "percent in use" byte if it was different. Found on 2026-12-22 while writing the script |
+| The same on a write-protected device | 0 bytes written |
 | The same, on a card with the mark | **Refuses to mount.** The card does not change |
 | The same card on a write-protected device | Mounts, and nothing changes |
 | A small program that refuses automatic mounts | Worked: normal mount refused, read-only mount allowed when asked |
-| Bytes-written counter in `ioreg` | 0 after a read-only mount; 24,576 after a normal one. No password needed |
+| Bytes-written counter in `ioreg` | 0 after a read-only mount of FAT32; 6144 after unmounting a read-only exFAT; 24,576 after a normal one. No password needed. Read it **after** unmounting |
 
 Limits: these were disk images, not a card in a reader. The first real card must confirm it, and the procedure stops if it does not.
 
@@ -126,7 +128,7 @@ Two locks are used together:
 
 ## 4. Procedure for the analysis script
 
-Not written or run. It is described so that a script can follow it.
+Written as [`scripts/dev/analyze-card.sh`](../../scripts/dev/analyze-card/README.md), and tried on disk images only. No real card has been read with it yet. It is stricter than the steps below in one point (step 11).
 
 ### 4.1 Fixed rules
 
@@ -167,13 +169,13 @@ It may **count** these or say they exist. It never opens them, and their names n
 8. Show the size and ask: "Is this the card you just inserted?"
 9. Check that nothing of that disk is mounted. If something is, the blocker failed: eject and stop.
 10. Store the starting `Bytes (Write)` counter of that disk from `ioreg -r -c IOBlockStorageDriver -l -w0`. If it is not 0, record it and warn.
-11. Check `WritableMedia`. `false`: the switch works. `true`: warn. It can continue, because step 13 is also read-only.
+11. Check `WritableMedia`. `false`: the switch works. `true`: **do not mount anything.** Keep the partition list, say so, and ask for another adapter or reader. A read-only mount is not enough: on exFAT, unmounting writes (section 3).
 
 **C. Mount read-only**
 12. Only partitions with FAT or exFAT. The rest are noted and left alone.
 13. One at a time: `diskutil mount readOnly nobrowse -mountPoint <own folder> <partition>`, with the blocker allowing only that partition and only at that moment.
 14. **Before listing anything**, check two things: `mount` says `read-only`, and `WritableVolume` is `false`. If either fails, unmount and stop.
-15. If it refuses to mount: note "it was not closed properly". **Do not repair it.** With `WritableMedia` true, repeat with an adapter whose switch works. If it still fails, put the card back in the console, turn it on, turn it off from its menu, and try again.
+15. If it refuses to mount: note "it was not closed properly". **Do not repair it.** Put the card back in the console, turn it on, turn it off from its menu, and try again.
 
 **D. List**
 16. Walk the folders with `lstat` only, without following links or leaving the volume. Skip the folders in 4.2 after counting them.
