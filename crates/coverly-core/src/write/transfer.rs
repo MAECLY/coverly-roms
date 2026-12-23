@@ -1394,6 +1394,34 @@ struct Tree {
     files: Vec<(PathBuf, u64)>,
 }
 
+/// The names in `dir`. The standard library panics when it cannot close a
+/// folder it listed, which is what happens when the disk leaves meanwhile:
+/// that one is left open, and the error is the one of a disk that is gone.
+pub(super) fn names_in(dir: &Path) -> io::Result<Vec<std::ffi::OsString>> {
+    let mut listing = std::mem::ManuallyDrop::new(fs::read_dir(dir)?);
+    let mut names = Vec::new();
+    let mut failed = None;
+    for entry in listing.by_ref() {
+        match entry {
+            Ok(entry) => names.push(entry.file_name()),
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
+        }
+    }
+    let there = match failed {
+        Some(e) => Err(e),
+        None => fs::metadata(dir).map(|_| ()),
+    };
+    there?;
+    let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        drop(std::mem::ManuallyDrop::into_inner(listing));
+    }));
+    closed.map_err(|_| io::Error::from(ErrorKind::NotFound))?;
+    Ok(names)
+}
+
 /// Lists `root` with `symlink_metadata` (no link followed). A symlink or
 /// anything but a file or a folder inside refuses the whole tree before
 /// anything is written: a rename would move the link, a copy would not
@@ -1407,13 +1435,12 @@ fn list_tree(root: &Path) -> Result<Tree, WriteError> {
     while let Some(rel) = stack.pop() {
         let dir = root.join(&rel);
         let mut names: Vec<(String, fs::Metadata)> = Vec::new();
-        for entry in fs::read_dir(&dir).map_err(|e| map_io(e, &dir))? {
-            let entry = entry.map_err(|e| map_io(e, &dir))?;
-            let name = entry.file_name();
+        for name in names_in(&dir).map_err(|e| map_io(e, &dir))? {
+            let path = dir.join(&name);
             let Some(name) = name.to_str() else {
-                return Err(WriteError::NameInvalid(entry.path().display().to_string()));
+                return Err(WriteError::NameInvalid(path.display().to_string()));
             };
-            let meta = fs::symlink_metadata(entry.path()).map_err(|e| map_io(e, &entry.path()))?;
+            let meta = fs::symlink_metadata(&path).map_err(|e| map_io(e, &path))?;
             names.push((name.to_string(), meta));
         }
         names.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1468,17 +1495,18 @@ fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
 /// best effort: a folder that stays keeps its litter, since an
 /// AppleDouble `._x` there is the metadata of a file `x` that stays.
 fn remove_junk_in(dir: &Path) {
-    let Ok(read) = fs::read_dir(dir) else {
+    let Ok(names) = names_in(dir) else {
         return;
     };
     let mut junk = Vec::new();
-    for entry in read.flatten() {
-        let is_junk = entry.file_name().to_str().is_some_and(is_junk_name)
-            && entry.file_type().is_ok_and(|t| t.is_file());
+    for name in names {
+        let path = dir.join(&name);
+        let is_junk = name.to_str().is_some_and(is_junk_name)
+            && fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
         if !is_junk {
             return;
         }
-        junk.push(entry.path());
+        junk.push(path);
     }
     for path in junk {
         let _ = fs::remove_file(path);
@@ -1493,14 +1521,12 @@ pub(super) fn dir_fingerprint(root: &Path) -> io::Result<Fingerprint> {
     let mut newest = i64::MIN;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
-            let meta = fs::symlink_metadata(entry.path())?;
+        for name in names_in(&dir)? {
+            let path = dir.join(&name);
+            let meta = fs::symlink_metadata(&path)?;
             if meta.is_dir() {
-                stack.push(entry.path());
-            } else if meta.file_type().is_file()
-                && !entry.file_name().to_str().is_some_and(is_junk_name)
-            {
+                stack.push(path);
+            } else if meta.file_type().is_file() && !name.to_str().is_some_and(is_junk_name) {
                 size = size.saturating_add(meta.len());
                 newest = newest.max(meta.modified().map_or(0, mtime_ns));
             }
