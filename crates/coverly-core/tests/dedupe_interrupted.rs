@@ -335,6 +335,64 @@ fn a_disk_pulled_halfway_pauses_the_job() {
     assert!(extras(&plan).iter().all(|p| !p.exists()), "{report:#?}");
 }
 
+/// The disk of the library is pulled between the copy of a file and the
+/// deletion of its original: the job waits for it like at any other moment,
+/// and then deletes it.
+#[test]
+fn a_disk_pulled_at_the_last_deletion_pauses_the_job() {
+    for folder in [false, true] {
+        let f = fx_new();
+        let (_, gone) = if folder { folders(&f) } else { two(&f) };
+        let quarantine = f.base.join("quarantine");
+        fs::create_dir(&quarantine).unwrap();
+        let plan = f.plan_to(Some(QuarantineChoice::Folder {
+            path: quarantine.clone(),
+        }));
+        let (root, away) = (f.root(), f.base.join("away"));
+        let (at, to) = (root.clone(), away.clone());
+        let pulled = move |stage, _: &Path| {
+            if stage == CopyStage::Delete && fs::rename(&at, &to).is_ok() {
+                return Some(Error::from(ErrorKind::NotFound));
+            }
+            elsewhere(stage)
+        };
+        let report = during(pulled, || f.apply(&plan));
+        let gone_kind = Some(ItemErrorKind::VolumeGone);
+        assert_eq!(report.paused, gone_kind, "folder {folder}: {report:#?}");
+        assert_eq!(report.resumable.len(), 1, "folder {folder}: {report:#?}");
+        fs::rename(&away, &root).unwrap();
+        assert!(gone.exists());
+
+        let job = report.job.unwrap();
+        let report = during(|stage, _: &Path| elsewhere(stage), || resume(&f, &job));
+        assert_eq!(report.paused, None);
+        assert!(!gone.exists(), "folder {folder}: {report:#?}");
+        let set_aside = files_below(&quarantine);
+        assert_eq!(
+            set_aside.len(),
+            if folder { 3 } else { 1 },
+            "{set_aside:#?}"
+        );
+        undo(&f, &job).unwrap();
+        assert!(gone.exists() && files_below(&quarantine).is_empty());
+    }
+}
+
+/// The files below `dir`, the list of copies the job writes left out.
+fn files_below(dir: &Path) -> Vec<PathBuf> {
+    let (mut out, mut todo) = (Vec::new(), vec![dir.to_path_buf()]);
+    while let Some(dir) = todo.pop() {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.path().is_dir() {
+                todo.push(e.path());
+            } else if e.path().extension().is_none_or(|x| x != "txt") {
+                out.push(e.path());
+            }
+        }
+    }
+    out
+}
+
 /// A pulled drive answers to its letter for a moment, and only the errors
 /// say that it left: the job waits for it too.
 #[cfg(windows)]

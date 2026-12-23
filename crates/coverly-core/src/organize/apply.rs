@@ -1760,6 +1760,13 @@ impl<'a> Run<'a> {
         collision: Collision,
         id: usize,
     ) -> Result<MoveOutcome, WriteError> {
+        // The copy an earlier run made right before it stopped: its original
+        // goes, instead of being copied again under another name.
+        let made = (self.copy_made_before(from, id)).filter(|_| collision == Collision::Rename);
+        let (to, collision) = match &made {
+            Some(at) => (at.as_path(), Collision::Skip),
+            None => (to, collision),
+        };
         let outcome = match self.plan.mode {
             TransferMode::Move => self.writer.move_file_indexed(from, to, collision, Some(id)),
             TransferMode::Copy => self.writer.copy_file_indexed(from, to, collision, Some(id)),
@@ -1773,6 +1780,22 @@ impl<'a> Run<'a> {
             }
         }
         Ok(outcome)
+    }
+
+    /// Where an earlier run of this move copied `from`, when that copy still
+    /// has its bytes.
+    fn copy_made_before(&self, from: &Path, id: usize) -> Option<PathBuf> {
+        if self.plan.mode != TransferMode::Move {
+            return None;
+        }
+        let mut records = self.records.iter().rev();
+        let copy = records.find(|r| {
+            r.item == Some(id)
+                && r.from == from
+                && r.finished
+                && self.writer.has_prior_copy(from, &r.target)
+        })?;
+        same_content(from, &copy.target).then(|| copy.target.clone())
     }
 
     /// The first free name for `want` in its folder by the index: itself,
@@ -2397,7 +2420,7 @@ impl<'a> Run<'a> {
     fn apply_single(&mut self, id: usize, from: &Path, want: &Path) -> Step {
         if let Some((dir, name)) = split(want) {
             if let Some(existing) = self.index.existing(dir, name) {
-                if same_content(from, &existing) {
+                if self.copy_made_before(from, id).is_none() && same_content(from, &existing) {
                     return skipped(SkipReason::AlreadyPresent);
                 }
             }

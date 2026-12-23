@@ -66,6 +66,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - One file that cannot be undone no longer stops the undo of all the others.
   What can go back goes back, the message names what is left, and the job can be
   undone again to finish it. This holds for every kind of job.
+- A duplicates or «Organise loose files» job whose disk is pulled right when an
+  original is deleted after its copy pauses, instead of ending with failed
+  files. Resuming the job deletes that original, and no longer makes a second
+  copy of it or leaves it behind.
 - A duplicates job pauses when its disk leaves, even if the system keeps its
   folder. Undoing or resuming it with another card at the same path changes
   nothing and says so, also when the quarantine is on the computer. A network

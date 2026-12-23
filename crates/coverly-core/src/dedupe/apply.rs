@@ -1816,9 +1816,18 @@ impl<'a> Run<'a> {
         collision: Collision,
         item: usize,
     ) -> Result<MoveOutcome, WriteError> {
-        let outcome = self
-            .writer
-            .move_file_indexed(from, to, collision, Some(item))?;
+        let adopted = match self.copy_made_before(from, item) {
+            Some(at) if collision == Collision::Rename => {
+                let skip = Collision::Skip;
+                let outcome = (self.writer).move_file_indexed(from, &at, skip, Some(item))?;
+                (!matches!(outcome, MoveOutcome::SkippedExists { .. })).then_some(outcome)
+            }
+            _ => None,
+        };
+        let outcome = match adopted {
+            Some(outcome) => outcome,
+            None => (self.writer).move_file_indexed(from, to, collision, Some(item))?,
+        };
         if let MoveOutcome::Moved { to, .. } | MoveOutcome::CopiedNotRemoved { to, .. } = &outcome {
             if let Some((dir, name)) = split(to) {
                 self.index.claim(dir, name);
@@ -1826,6 +1835,19 @@ impl<'a> Run<'a> {
             self.follow_content(from, to);
         }
         Ok(outcome)
+    }
+
+    /// The copy of `from` an earlier run of the job made before it stopped:
+    /// its original goes, instead of being copied again under another name.
+    fn copy_made_before(&self, from: &Path, item: usize) -> Option<PathBuf> {
+        let mut copies = self.records_of(item).iter().rev();
+        let copy = copies.find(|r| {
+            r.from == from
+                && r.finished
+                && is_file(&r.target)
+                && self.writer.has_prior_copy(from, &r.target)
+        })?;
+        Some(copy.target.clone())
     }
 
     /// The content row of a moved file follows it (spec §7.1, step 8).

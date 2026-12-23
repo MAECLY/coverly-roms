@@ -1049,6 +1049,9 @@ impl Writer {
         if gone {
             return Ok(MoveOutcome::Moved { to, renamed });
         }
+        // It did not stay: its disk left. The job waits, as if it had been
+        // stopped before the delete.
+        self.still_there()?;
         let op = Op::Copied {
             from: from.to_path_buf(),
         };
@@ -1374,6 +1377,7 @@ impl Writer {
                     && fs::symlink_metadata(source).is_err_and(|e| e.kind() == ErrorKind::NotFound)
             };
             if deleted.is_err_and(|e| !gone(&e)) {
+                self.still_there()?;
                 kept = true;
                 // Both exist now: undo removes the copy, never the source.
                 let op = Op::Copied {
@@ -1395,6 +1399,7 @@ impl Writer {
             remove_apple_doubles(&[from.to_path_buf()]);
             Ok(DirOutcome::Moved { to, renamed })
         } else {
+            self.still_there()?;
             Ok(DirOutcome::CopiedNotRemoved { to, renamed })
         }
     }
