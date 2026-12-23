@@ -69,7 +69,7 @@ impl Kept {
         for named in [by_folder, by_name] {
             let mut maybe: BTreeMap<SetKey, Vec<(usize, String)>> = BTreeMap::new();
             for (n, u) in all.iter().enumerate() {
-                if of.contains_key(&n) || !has_discs(u, db) {
+                if of.contains_key(&n) || !has_discs(&u.system, u.kind, db) {
                     continue;
                 }
                 if let Some((key, disc)) = named(u) {
@@ -165,7 +165,7 @@ const SPELLED: [&str; 18] = [
     "i", "ii", "iii", "iv", "v", "vi",
 ];
 /// No game has more: `CD32` is a console and `CD 64` a title.
-const MOST_DISCS: u32 = 12;
+pub(super) const MOST_DISCS: u32 = 12;
 const MOST_TRACKS: u32 = 99;
 
 /// The set of the disc `u`, when its name or its folder's says it is one.
@@ -233,7 +233,7 @@ fn untag(stem: &str) -> Option<String> {
 }
 
 /// The `(…)` and `[…]` of `stem`: where each opens and closes.
-fn groups(stem: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+pub(super) fn groups(stem: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
     stem.match_indices(['(', '[']).filter_map(|(open, _)| {
         let close = stem[open..].find([')', ']'])?;
         Some((open, open + close))
@@ -318,14 +318,14 @@ fn numbered(stem: &str) -> Option<String> {
 
 /// Systems whose games come on several discs, disks or tapes. A number in
 /// the name of a cartridge is of a sequel.
-fn has_discs(u: &Unit, db: &SystemDb) -> bool {
+pub(super) fn has_discs(system: &str, kind: UnitKind, db: &SystemDb) -> bool {
     const DISKS: [&str; 12] = [
         "iso", "chd", "adf", "ipf", "d64", "dsk", "fdi", "d88", "st", "tap", "tzx", "cas",
     ];
-    if matches!(u.kind, UnitKind::Arcade | UnitKind::MultiDisc) {
+    if matches!(kind, UnitKind::Arcade | UnitKind::MultiDisc) {
         return false;
     }
-    db.get(&u.system)
+    db.get(system)
         .is_some_and(|s| s.multi_file || s.extensions.iter().any(|e| DISKS.contains(&&**e)))
 }
 
