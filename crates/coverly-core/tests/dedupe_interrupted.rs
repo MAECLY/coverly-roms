@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{Error, ErrorKind};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use coverly_core::consoles::testing::param_sfo;
 use coverly_core::dedupe::testing::pin_mtime;
@@ -433,10 +433,20 @@ fn a_file_written_as_its_spare_copy_goes_stays() {
 /// was copied has the size and the time it had.
 #[test]
 fn a_big_card_written_within_the_same_tick_is_not_lost() {
+    big_card_written_within_the_same_tick(0);
+}
+
+/// The clock of the device that wrote it is ahead.
+#[test]
+fn a_big_card_of_the_future_written_within_the_same_tick_is_not_lost() {
+    big_card_written_within_the_same_tick(13 * 3600);
+}
+
+fn big_card_written_within_the_same_tick(ahead: u64) {
     let f = fx_new();
     folders(&f);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let tick = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2);
+    let tick = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2 + ahead);
     for name in ["Game.ps3", "Game (2).ps3"] {
         let card = f.put(
             "A",
@@ -643,4 +653,34 @@ fn an_undo_takes_away_the_piece_a_killed_one_left() {
     assert!(game.is_file());
     assert!(!piece.exists(), "the piece is still there");
     assert!(not_ours.iter().all(|name| dir.join(name).is_file()));
+}
+
+/// As a program has it: to read and to write.
+fn open(path: &Path) -> fs::File {
+    let mut how = fs::File::options();
+    how.read(true).write(true).open(path).unwrap()
+}
+
+/// Files of a device whose clock is ahead, by the two seconds of FAT:
+/// nothing written here gets a time like theirs.
+#[test]
+fn files_of_the_future_are_not_waited_for() {
+    let f = fx_new();
+    two(&f);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let ahead = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2 + 13 * 3600);
+    for name in ["Wario.gba", "Wario (copy).gba"] {
+        let file = open(&f.at("A", &format!("GBA/{name}")));
+        file.set_modified(ahead).unwrap();
+    }
+    let plan = f.plan_with(false);
+    let gone = extras(&plan)[0].clone();
+    let began = Instant::now();
+    let report = during(|stage, _: &Path| elsewhere(stage), || f.apply(&plan));
+    assert!(!gone.exists(), "{report:#?}");
+    let job = report.job.unwrap();
+    during(|stage, _: &Path| elsewhere(stage), || undo(&f, &job)).unwrap();
+    assert!(gone.exists());
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(2), "{took:?}");
 }
