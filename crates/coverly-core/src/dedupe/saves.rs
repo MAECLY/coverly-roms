@@ -110,9 +110,7 @@ pub(crate) fn is_save_suffix(suffix: &str) -> bool {
         ext.strip_prefix(*e)
             .is_some_and(|n| n.len() == 1 && all_digits(n))
     };
-    ext.starts_with("state")
-        || SAVE_EXTS.contains(&ext)
-        || NUMBERED_EXTS.iter().any(|e| numbered(&e))
+    ext.starts_with("state") || SAVE_EXTS.contains(&ext) || NUMBERED_EXTS.iter().any(numbered)
 }
 
 fn all_digits(s: &str) -> bool {

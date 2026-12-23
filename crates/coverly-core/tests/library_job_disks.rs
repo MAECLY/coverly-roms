@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use coverly_core::library::job_disks::{check_job_disks, job_disks};
+use coverly_core::library::job_disks::{check_job_disks, job_disks, organize_disks};
 use coverly_core::library::LibraryDbError;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::write::{
@@ -294,4 +294,104 @@ fn a_card_whose_files_the_job_put_in_order_is_still_the_disk() {
         f.swap(&[("Xeno", b"x"), ("Zulu", b"z")]);
         assert!(!f.is_it(&job), "{games:?}");
     }
+}
+
+/// The files of a folder are only deleted once all of them are copied: a
+/// move stopped half way has lines of finished copies and every original in
+/// its place, as a copy of the disk would.
+#[test]
+fn a_folder_stopped_half_way_is_still_on_its_disks() {
+    let f = Fx::new();
+    let mac = f.base.join("mac");
+    for n in 0..3 {
+        let track = mac.join(format!("PS/Aurora/track {n}.bin"));
+        fs::create_dir_all(track.parent().unwrap()).unwrap();
+        fs::write(track, [n; 4000]).unwrap();
+    }
+    f.fake.mount(&f.card(), "uuid:CARD");
+    f.put(&f.card(), "Alpha", b"a");
+    let meta = JobMeta {
+        kind: JobKind::Organize,
+        source_root: Some(mac.clone()),
+        tag: JournalTag {
+            disks: job_disks(&f.fake, &f.card(), Some(&mac)),
+            ..JournalTag::default()
+        },
+        ..JobMeta::default()
+    };
+    let mut w = Writer::begin_with(&f.card(), &f.base.join("data"), meta).unwrap();
+    set_copy_fault(Some(|s, p| match s {
+        CopyStage::Rename => Some(std::io::ErrorKind::CrossesDevices.into()),
+        CopyStage::Verify if p.ends_with("track 2.bin") => {
+            Some(std::io::ErrorKind::StorageFull.into())
+        }
+        _ => None,
+    }));
+    let to = f.card().join("PS/Aurora");
+    let r = w.move_dir(
+        &mac.join("PS/Aurora"),
+        &to,
+        Collision::Skip,
+        Some(0),
+        &mut |_| {},
+    );
+    set_copy_fault(None);
+    assert!(r.is_err());
+    drop(w);
+    let job = f.job();
+    assert!(job.trace.took.is_empty() && !job.trace.made.is_empty());
+    assert!(f.is_it(&job));
+    fs::remove_dir_all(&to).unwrap();
+    assert!(!f.is_it(&job), "nothing that the job left is there");
+}
+
+/// A job that also writes in the data folder of an emulator, on a card of
+/// its own: with that card away or another one there, it is not undone.
+#[test]
+fn the_card_of_an_emulator_is_asked_for_too() {
+    let f = Fx::new();
+    let mac = f.base.join("mac");
+    let lib = f.base.join("lib");
+    fs::create_dir_all(&lib).unwrap();
+    let mod_ = mac.join("romfs/a.bin");
+    fs::create_dir_all(mod_.parent().unwrap()).unwrap();
+    fs::write(&mod_, b"a mod").unwrap();
+    f.fake.mount(&f.card(), "uuid:EMU");
+    let data = f.card().join("azahar");
+    fs::create_dir_all(&data).unwrap();
+    let data = data.canonicalize().unwrap();
+    let meta = JobMeta {
+        kind: JobKind::Organize,
+        source_root: Some(mac.clone()),
+        extra_roots: vec![data.clone()],
+        tag: JournalTag {
+            disks: organize_disks(&f.fake, &lib, Some(&mac), &[&data]),
+            ..JournalTag::default()
+        },
+        ..JobMeta::default()
+    };
+    let mut w = Writer::begin_with(&lib, &f.base.join("data"), meta).unwrap();
+    let there = data.join("load/mods/a.bin");
+    w.move_file(&mod_, &there, Collision::Skip, Some(0))
+        .unwrap();
+    w.finish().unwrap();
+    let job = f.job();
+    let check = |job: &JobSummary| check_job_disks(None, &f.fake, job);
+    check(&job).unwrap();
+    let refused = |r: Result<(), LibraryDbError>| match r {
+        Err(LibraryDbError::DiskUnconfirmed { path }) => assert_eq!(path, data),
+        other => panic!("{other:?}"),
+    };
+    f.fake.mount(&f.card(), "uuid:OTHER");
+    refused(check(&job));
+    f.fake.mount(&f.card(), "uuid:EMU");
+    // Away: the undo itself does not take what is there for undone either.
+    fs::rename(&data, f.base.join("away")).unwrap();
+    refused(check(&job));
+    let trash = coverly_core::write::trash::FakeTrash::new(f.base.join("trash"));
+    let r = coverly_core::write::undo_job_with(&f.base.join("data"), &job.job, &trash);
+    assert!(r.is_err());
+    fs::rename(f.base.join("away"), &data).unwrap();
+    coverly_core::write::undo_job_with(&f.base.join("data"), &job.job, &trash).unwrap();
+    assert_eq!(fs::read(&mod_).unwrap(), b"a mod");
 }

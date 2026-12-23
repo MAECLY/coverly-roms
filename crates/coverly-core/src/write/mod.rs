@@ -352,6 +352,9 @@ pub struct JobDisks {
     /// them on other disks, by the folder of their location.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keepers: Vec<(PathBuf, DiskId)>,
+    /// The emulator data folders the job may write in besides its root.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<(PathBuf, DiskId)>,
 }
 
 impl JobDisks {
@@ -367,6 +370,7 @@ impl JobDisks {
             .chain(
                 self.keepers
                     .iter_mut()
+                    .chain(&mut self.extra)
                     .map(|(at, disk)| (at.as_path(), disk)),
             )
             .filter(|(_, disk)| disk.weak)
@@ -1675,17 +1679,15 @@ pub(crate) fn find_twin(dir: &Path, name: &str) -> Result<Option<PathBuf>, Write
     let key = name_key;
     let wanted = key(name);
     let mut found = None;
-    for entry in fs::read_dir(dir).map_err(|e| map_io(e, dir))? {
-        let entry = entry?;
-        let file_name = entry.file_name();
+    for file_name in transfer::names_in(dir).map_err(|e| map_io(e, dir))? {
         let Some(other) = file_name.to_str() else {
             continue;
         };
         if other == name {
-            return Ok(Some(entry.path()));
+            return Ok(Some(dir.join(name)));
         }
         if found.is_none() && key(other) == wanted {
-            found = Some(entry.path());
+            found = Some(dir.join(other));
         }
     }
     Ok(found)
@@ -1843,6 +1845,8 @@ pub struct JobSummary {
     /// The folder an organise job took its files from, when the journal
     /// names one.
     pub source_root: Option<PathBuf>,
+    /// The emulator data folders it could write in, besides its root.
+    pub extra_roots: Vec<PathBuf>,
     /// False for a journal this build cannot undo (written by a newer
     /// Coverly, or unreadable).
     pub undoable: bool,
@@ -1868,6 +1872,8 @@ pub struct JobSummary {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JobTrace {
     pub made: Vec<PathBuf>,
+    /// Not those of a copy that may still have its original: the files of
+    /// a folder only go once all of them are copied.
     pub took: Vec<PathBuf>,
     /// Where each one of `took` went.
     pub moves: HashMap<PathBuf, PathBuf>,
@@ -1885,21 +1891,41 @@ impl JobTrace {
             }
             _ => entries,
         };
+        // The item the job was at when it stopped.
+        let unfinished = match entries.last() {
+            Some(Line::Entry { item, .. }) if !done => *item,
+            _ => None,
+        };
+        let mut there_still: HashSet<PathBuf> = HashSet::new();
         let mut moved: std::collections::BTreeMap<PathBuf, Option<PathBuf>> = Default::default();
         let mut trashed = Vec::new();
         for line in sure {
-            let Line::Entry { target, op, fp, .. } = line else {
+            let Line::Entry {
+                target,
+                op,
+                fp,
+                item,
+                ..
+            } = line
+            else {
                 continue;
             };
             match op {
                 Op::Moved { from, .. } | Op::DirMoved { from } if fp.is_some() => {
                     let from = absolute_from(source_root, from.clone());
+                    if !op.is_rename() && item.is_some() && *item == unfinished {
+                        there_still.insert(from.clone());
+                    }
                     moved.insert(target.clone(), Some(from));
                 }
                 Op::Copied { .. } | Op::Extracted { .. } if fp.is_some() => {
                     moved.insert(target.clone(), None);
                 }
                 Op::RolledBack { temp } if temp.is_empty() => {
+                    moved.remove(target);
+                }
+                // The rename could not cross to another disk: a copy began.
+                Op::DirCreated | Op::Moved { via: Via::Copy, .. } => {
                     moved.remove(target);
                 }
                 Op::ArchiveTrashed { from, .. } => {
@@ -1913,7 +1939,11 @@ impl JobTrace {
                 .iter()
                 .filter_map(|(to, from)| Some((from.clone()?, to.clone())))
                 .collect(),
-            took: moved.values().flatten().cloned().chain(trashed).collect(),
+            took: (moved.values().flatten())
+                .filter(|from| !there_still.contains(*from))
+                .cloned()
+                .chain(trashed)
+                .collect(),
             made: moved.into_keys().collect(),
             undo_began: false,
         }
@@ -1938,7 +1968,8 @@ impl JobSummary {
     fn is_weak(&self) -> bool {
         self.disks.as_ref().is_some_and(|d| {
             let ends = d.root.iter().chain(&d.source);
-            ends.chain(d.keepers.iter().map(|(_, k)| k)).any(|k| k.weak)
+            let named = d.keepers.iter().chain(&d.extra).map(|(_, k)| k);
+            ends.chain(named).any(|k| k.weak)
         })
     }
 }
@@ -2418,6 +2449,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     group,
                     location,
                     disks,
+                    extra_roots,
                     ..
                 },
                 entries,
@@ -2445,11 +2477,17 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     undone: journal.undone,
                     kind,
                     source_root,
+                    extra_roots,
                     undoable: entries_undoable(&entries),
                     group,
                     location,
                     left: match &disks {
-                        Some(d) if d.root.as_ref().is_some_and(|r| r.weak) => left_by(&entries),
+                        Some(d)
+                            if (d.root.iter().chain(d.extra.iter().map(|(_, e)| e)))
+                                .any(|r| r.weak) =>
+                        {
+                            left_by(&entries)
+                        }
                         _ => Vec::new(),
                     },
                     trace,
@@ -2465,6 +2503,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 undone: journal.undone,
                 kind: JobKind::default(),
                 source_root: None,
+                extra_roots: Vec::new(),
                 undoable: false,
                 group: None,
                 location: None,
@@ -2608,6 +2647,18 @@ fn undo_journal(
     };
     if organise(takes_from_source) && !source_root.is_dir() {
         return Err(WriteError::Denied(source_root));
+    }
+    // An emulator data folder on a card of its own, too: without it, what
+    // the job put there would look gone. One the job made may be undone.
+    let away = extra_roots.iter().find(|r| {
+        !r.is_dir()
+            && !created_roots.contains(r)
+            && entries
+                .iter()
+                .any(|e| matches!(e, Line::Entry { target, .. } if target.starts_with(r)))
+    });
+    if let Some(root) = away {
+        return Err(WriteError::Denied(root.clone()));
     }
     let disks = Disks::of(
         [root.as_path(), source_root.as_path()]
