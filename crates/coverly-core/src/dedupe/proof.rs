@@ -36,6 +36,7 @@ use crate::disc::{
 };
 use crate::identify::hash::{hash_stream, HeaderRule};
 use crate::systems::SystemDb;
+use crate::write::name_key;
 
 use super::archive::ArchiveEntryListing;
 use super::keys::{catalogue_crcs, sheet_layout};
@@ -563,12 +564,12 @@ fn first_track(u: &UnitRef) -> Option<PathBuf> {
         "cue" | "gdi" => {
             let sheet = read_sheet(&u.primary)?;
             let track = &sheet.tracks[primary_track(&sheet)?];
-            let name = sheet.files.get(track.file)?.to_lowercase();
+            let name = name_key(sheet.files.get(track.file)?);
             data_files(u)
                 .into_iter()
                 .find(|f| {
                     f.file_name()
-                        .is_some_and(|n| n.to_string_lossy().to_lowercase() == name)
+                        .is_some_and(|n| name_key(&n.to_string_lossy()) == name)
                 })
                 .map(Path::to_path_buf)
         }
