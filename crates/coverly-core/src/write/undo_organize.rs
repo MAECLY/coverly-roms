@@ -19,6 +19,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
+use super::beside::{self, is_save_of, is_unchanged};
 use super::in_use::{is_open, open_among};
 use super::noclobber::{is_cross_device, rename_dir_noclobber, with_sharing_retries};
 use super::transfer::{
@@ -33,7 +34,6 @@ use super::{
     Disks, Fingerprint, Line, Op, UndoReport, Via, WriteError,
 };
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
-use crate::dedupe::saves::is_save_suffix;
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
 
 /// How deep an emptied folder is searched for leftovers before it counts
@@ -254,7 +254,8 @@ type Moved<'l> = (usize, &'l Path, Via, &'l Fingerprint, Option<u64>);
 
 /// The saves and states made at the new place of each item since: any file
 /// but art in the folder of a folder game, and what is named after a loose
-/// one beside it. `last` has every file the job put there.
+/// one beside it, unless the journal says that it was there before and is
+/// the same. `last` has every file the job put there.
 fn made_since(
     ctx: &Ctx<'_>,
     entries: &[Line],
@@ -281,12 +282,12 @@ fn made_since(
             }
         }
     }
+    let was_there = beside::told(entries);
     let mut listed: HashMap<PathBuf, Vec<(String, PathBuf)>> = HashMap::new();
     for (target, moved) in last {
         let (Some((item, ..)), Some(dir)) = (moved, target.parent()) else {
             continue;
         };
-        let stems = [target.file_stem(), target.file_name()];
         let there = listed.entry(dir.to_path_buf()).or_insert_with(|| {
             files_below(dir, 0)
                 .into_iter()
@@ -298,13 +299,14 @@ fn made_since(
                 })
                 .collect()
         });
-        for stem in stems.into_iter().flatten() {
-            let stem = name_key(&stem.to_string_lossy());
-            for (name, file) in there.iter() {
-                let suffix = name.strip_prefix(&stem).and_then(|r| r.strip_prefix('.'));
-                if suffix.is_some_and(is_save_suffix) && strange(file, name) {
-                    out.push((*item, within_either(ctx, file)?));
-                }
+        for (name, file) in there.iter() {
+            if !is_save_of(name, target) || !strange(file, name) {
+                continue;
+            }
+            let was = was_there.get(&(*item, key(file)));
+            let file = within_either(ctx, file)?;
+            if !was.is_some_and(|was| is_unchanged(&file, was)) {
+                out.push((*item, file));
             }
         }
     }

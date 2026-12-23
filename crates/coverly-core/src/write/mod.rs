@@ -28,6 +28,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
+mod beside;
 mod disks;
 mod in_use;
 mod noclobber;
@@ -488,6 +489,10 @@ enum Line {
         /// with it never left.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ino: Option<u64>,
+        /// The saves of that name beside `target` before the item got there
+        /// (library jobs). Journals of 0.5.2 and before do not say.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        beside: Vec<beside::Beside>,
     },
     Done,
 }
@@ -813,6 +818,8 @@ pub struct Writer {
     disks: Disks,
     /// The files that go together with the one being moved.
     together: transfer::Together,
+    /// The saves beside the targets, for a library job.
+    beside: Option<beside::BesideLog>,
 }
 
 impl Writer {
@@ -873,6 +880,7 @@ impl Writer {
             prior_dirs: HashSet::new(),
             created_roots: meta.created_roots.clone(),
             together: Default::default(),
+            beside: meta.import.as_ref().map(|_| Default::default()),
             disks: Disks::of(
                 [root, meta.source_root.as_deref().unwrap_or(root)]
                     .into_iter()
@@ -923,6 +931,7 @@ impl Writer {
             source_root,
             kind,
             extra_roots,
+            import,
             ..
         } = header
         else {
@@ -967,6 +976,7 @@ impl Writer {
         Ok(Writer {
             disks,
             together: Default::default(),
+            beside: import.map(|_| beside::BesideLog::after(&entries)),
             root: root.to_path_buf(),
             source_root: source_root.unwrap_or_else(|| root.to_path_buf()),
             kind,
@@ -1576,6 +1586,10 @@ impl Writer {
             | Op::DirMoved { from } => file_number(from),
             _ => None,
         };
+        let beside = match (&mut self.beside, &op, item) {
+            (Some(log), Op::Moved { .. }, Some(item)) => log.of(item, &target),
+            _ => Vec::new(),
+        };
         self.append(&Line::Entry {
             target,
             op,
@@ -1583,6 +1597,7 @@ impl Writer {
             fp,
             item,
             ino,
+            beside,
         })
     }
 
@@ -2728,6 +2743,7 @@ fn undo_journal(
             fp,
             item,
             ino,
+            beside: _,
         } = entry
         else {
             continue;

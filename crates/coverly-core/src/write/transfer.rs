@@ -160,6 +160,14 @@ impl Seen {
         })
     }
 
+    pub(super) fn fingerprint(&self) -> Fingerprint {
+        Fingerprint {
+            size: self.len,
+            mtime_ns: self.mtime_ns,
+            crc32: Some(self.crc32),
+        }
+    }
+
     /// It is the file of `fp`: its bytes where they are known, else its
     /// size and its time.
     pub(super) fn is_what(&self, fp: &Fingerprint) -> bool {
