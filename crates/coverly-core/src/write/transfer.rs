@@ -20,6 +20,7 @@ use super::{
     apple_double, ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
     rename_noclobber, safe_file_name, same_volume, Fingerprint, Op, Via, WriteError, Writer,
 };
+use crate::dedupe::saves::is_save_name;
 
 /// What to do when the target name (or a case/NFC twin of it) is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,8 +218,8 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, aside: &str) -> io::Res
         Err(e) if e.kind() == ErrorKind::NotFound => return Err(e),
         Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| true),
     }
-    if seen.len <= Seen::READ_AGAIN {
-        std::thread::sleep(std::time::Duration::from_millis(1));
+    if is_save_name(path) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
     if Seen::before(&aside) != Some((seen.len, seen.mtime_ns)) {
         return rename_noclobber(&aside, path).map(|()| false);

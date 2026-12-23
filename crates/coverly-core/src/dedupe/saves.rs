@@ -113,6 +113,15 @@ pub(crate) fn is_save_suffix(suffix: &str) -> bool {
     ext.starts_with("state") || SAVE_EXTS.contains(&ext) || NUMBERED_EXTS.iter().any(numbered)
 }
 
+/// Whether the file at `path` is named as a save, whatever its game.
+pub(crate) fn is_save_name(path: &Path) -> bool {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy()) else {
+        return false;
+    };
+    let mut dots = name.match_indices('.').filter(|(at, _)| *at > 0);
+    dots.any(|(at, _)| is_save_suffix(&name[at + 1..]))
+}
+
 fn all_digits(s: &str) -> bool {
     s.bytes().all(|b| b.is_ascii_digit())
 }
