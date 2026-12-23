@@ -22,7 +22,8 @@ use crate::dedupe::{keepers_elsewhere, DedupePlan};
 use crate::organize::OrganizePlan;
 use crate::volumes::{existing_ancestor, VolumeResolver};
 use crate::write::{
-    crc_of, file_number, mtime_ns, same_mtime, DiskId, Fingerprint, JobDisks, JobSummary, SeenFile,
+    crc_of, file_number, mtime_ns, same_mtime, DiskId, Fingerprint, JobDisks, JobKind, JobSummary,
+    SeenFile,
 };
 
 /// How many files of a volume without an identity a journal keeps.
@@ -496,7 +497,14 @@ pub fn check_job_disks(
         .map(|tag| tag.root_id.as_str())
         .or_else(|| row.as_ref().and_then(|r| r.root_id.as_deref()));
     let from = row.as_ref().and_then(|r| r.from_root.as_deref());
-    let moved = row.as_ref().is_some_and(|r| r.mode == ImportMode::Move);
+    // Duplicates name the location they are taken from; the folder they go
+    // to may be outside every location.
+    let duplicates = job.kind == JobKind::Dedupe;
+    let (to, from) = match &job.source_root {
+        Some(source) if duplicates && *source != job.root => (None, to),
+        _ => (to, from),
+    };
+    let moved = duplicates || row.as_ref().is_some_and(|r| r.mode == ImportMode::Move);
     // Where an import takes its files from is no location of the library:
     // only a journal that names its disk can tell it. A copy left them
     // there, so nothing goes back to that disk.

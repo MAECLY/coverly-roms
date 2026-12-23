@@ -326,6 +326,8 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   the same folder may stay with a game that is refused. If the disk is pulled
   or Coverly is closed by force between two discs, the copy that was leaving is
   in two places until you resume or undo the job; the one that stays is whole.
+- Duplicates that went to a folder you picked, outside the library, can be undone
+  and resumed. Coverly refused, saying that the drive was somewhere else.
 - A save named `Game.gba.sav` goes with its game.
 - «Free up space» suggests nothing when the newest update found belongs to
   another game.

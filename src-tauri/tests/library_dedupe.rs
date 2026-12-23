@@ -590,3 +590,94 @@ fn discs_that_come_back_keep_their_place_in_the_library() {
         assert_eq!(rows(&st), before);
     }
 }
+
+/// The duplicates go to a folder the user picked, outside the location: the
+/// job is undone, and goes on after a pause, like any other.
+#[test]
+fn duplicates_in_a_folder_of_the_user_go_back() {
+    for dir in ["A/Apart", "Apart"] {
+        let (f, st) = library();
+        let to = f.base.join(dir);
+        fs::create_dir_all(&to).unwrap();
+        let req = DedupeRequest {
+            quarantine: Some(QuarantineChoice::Folder { path: to }),
+            ..request()
+        };
+        let events = Arc::new(Recorder::default());
+        let view = st.dedupe_plan(None, &req, events).unwrap();
+        let (end, _) = apply(&st, view.plan_id, None);
+        assert!(!f.has("A", "Alpha (USA) (1)"), "{dir}: {end:?}");
+        let undone = st.organize_undo(&end.job.clone().unwrap(), false);
+        assert!(undone.is_ok(), "{dir}: {undone:?}");
+        assert!(f.has("A", "Alpha (USA) (1)"), "{dir}");
+        assert!(f.has("B", "Beta (USA) (1)"), "{dir}");
+    }
+}
+
+/// The same job, stopped halfway: it goes on in its own folder, and neither
+/// that nor its undo touches another disk that has the place of the folder.
+#[test]
+fn duplicates_in_a_folder_of_the_user_go_on() {
+    let (f, st) = library();
+    let to = f.base.join("D/Apart");
+    fs::create_dir_all(&to).unwrap();
+    f.resolver.mount(&f.base.join("D"), "uuid:D");
+    let req = DedupeRequest {
+        quarantine: Some(QuarantineChoice::Folder { path: to }),
+        ..request()
+    };
+    let view = st
+        .dedupe_plan(None, &req, Arc::new(Recorder::default()))
+        .unwrap();
+    let names = ["Alpha (USA).gba", "Beta (USA) (1).gba"];
+    let root = f.base.join("B/R/GBA");
+    let left = || names.iter().filter(|n| root.join(n).is_file()).count();
+    let (end, _) = apply(&st, view.plan_id, None);
+    assert_eq!((end.state, left()), (DedupeJobState::Done, 0));
+    // The part of «B» as it was when it was killed before its last copy.
+    let jobs = coverly_core::write::list_jobs(&f.base.join("data")).unwrap();
+    let job = jobs
+        .iter()
+        .find(|j| j.source_root == Some(f.base.join("B/R")));
+    let job = job.unwrap().job.clone();
+    let journal = f.base.join(format!("data/jobs/{job}.jsonl"));
+    let text = fs::read_to_string(&journal).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let last = lines.iter().rposition(|l| l.contains("\"moved\"")).unwrap();
+    let line: serde_json::Value = serde_json::from_str(lines[last]).unwrap();
+    let from = root.join(
+        Path::new(line["target"].as_str().unwrap())
+            .file_name()
+            .unwrap(),
+    );
+    fs::rename(line["target"].as_str().unwrap(), from).unwrap();
+    fs::write(&journal, lines[..last].join("\n") + "\n").unwrap();
+    assert_eq!(left(), 1);
+
+    f.resolver.unmount(&f.base.join("D"));
+    f.resolver.mount(&f.base.join("D"), "uuid:OTHER");
+    let rec = Arc::new(Recorder::default());
+    let refused = st.dedupe_resume(&job, rec.clone());
+    assert!(
+        matches!(refused, Err(IpcError::DiskUnconfirmed { .. })),
+        "{refused:?}"
+    );
+    let refused = st.organize_undo(&job, false).map(|_| ());
+    assert!(
+        matches!(refused, Err(IpcError::DiskUnconfirmed { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(left(), 1);
+
+    f.resolver.unmount(&f.base.join("D"));
+    f.resolver.mount(&f.base.join("D"), "uuid:D");
+    let (tx, rx) = channel();
+    *rec.done.lock().unwrap() = Some(tx);
+    st.dedupe_resume(&job, rec).unwrap();
+    let end = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(end.state, DedupeJobState::Done, "{:?}", end.error);
+    assert_eq!(left(), 0);
+    st.organize_undo(&job, false).unwrap();
+    assert_eq!(left(), 2);
+    assert!(f.has("A", "Alpha (USA) (1)"));
+}
