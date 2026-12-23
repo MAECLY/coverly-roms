@@ -397,7 +397,12 @@ pub fn plan_dedupe(
     let index = stem_index(&units);
     let beside = bystanders(scan, &links, &units, env.db);
     let [here, together] = Kept::families(&units, &l1, &|_| root.clone());
-    let kept = vec![Kept::discs(&units, &beside), here, together];
+    let content: Vec<Option<String>> = (units.iter().zip(&l1))
+        .map(|(u, k)| k.group_key(&u.system))
+        .collect();
+    let alike = |a: usize, b: usize| content[a].is_some() && content[a] == content[b];
+    let discs = Kept::discs(&units, &beside, env.db, &alike);
+    let kept = vec![discs, here, together];
     let base = Arc::new(Base {
         root: root.clone(),
         roms_dir: spot.roms_dir.clone(),

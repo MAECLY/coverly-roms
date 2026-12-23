@@ -17,8 +17,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   (two different CHD files, an NSP and an XCI, or two dumps that only share a title
   ID) are now only reported, also when «Organise loose files» finds them.
 - Duplicates never leaves a game in two halves: discs of one game in different
-  places (also when they are called `CD1`, `(Disk 1 of 2)`, `[Disc 1]` or
-  `disc2.iso`), tracks without their CUE, a game whose update or DLC would stay
+  places (also when they are called `CD1`, `(Disk 1 of 2)`, `[Disc 1]`,
+  `(Disc One)`, `D1`, `(1)` or `disc2.iso`, or start with their serial), tracks without their CUE, a game whose update or DLC would stay
   without it, or an update in another game's folder, are only reported.
 - The files a game needs beside it (the other parts of a split `.wbfs`, `.mdf`,
   `.sbi`, `.sub`, `.lsd`, `.toc`, PS3 keys, MSU-1 music) count: a copy that has them does not leave when
