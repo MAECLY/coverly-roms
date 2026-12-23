@@ -125,6 +125,7 @@ export const KEEP_REASON_KINDS = [
   'has-cover',
   'catalogue-name',
   'wua-over-folder',
+  'same-folder',
   'tie',
 ] as const;
 
@@ -143,6 +144,8 @@ export type KeepReasonView =
   | { kind: 'catalogue-name'; name: string }
   /** A Wii U `.wua` over a folder with the same title id (it can bundle the update and DLC). */
   | { kind: 'wua-over-folder' }
+  /** Only the dates chose another one; a game that may be another disc of it stays in this folder. */
+  | { kind: 'same-folder' }
   | { kind: 'tie' };
 
 export const REPORT_WHY_KINDS = [

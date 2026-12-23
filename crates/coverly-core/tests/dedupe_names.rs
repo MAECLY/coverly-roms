@@ -187,6 +187,160 @@ fn a_disc_that_stays_keeps_the_others_whatever_they_are_called() {
     assert!(split.is_empty(), "{} {split:#?}", split.len());
 }
 
+/// Which copy of each game stays, by the place it is in.
+fn kept(plan: &DedupePlan) -> Vec<(String, &'static str)> {
+    let one = |g: &DupGroup| {
+        let stays = &g.members[g.keeper].unit;
+        let place = if stays.primary.components().any(|c| c.as_os_str() == "B") {
+            "B"
+        } else {
+            "A"
+        };
+        (
+            stays
+                .primary
+                .file_stem()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            place,
+        )
+    };
+    let mut out: Vec<_> = plan.groups.iter().map(one).collect();
+    out.sort();
+    out
+}
+
+/// A save beside `rom`.
+fn save_beside(rom: &Path, byte: u8) -> PathBuf {
+    let save = rom.with_extension("srm");
+    fs::write(&save, vec![byte; 8192]).unwrap();
+    save
+}
+
+/// Two whole copies of a game, and the second disc was played in the newer
+/// one: the discs stay in one folder, with the save.
+#[test]
+fn a_save_does_not_split_a_game_whatever_it_is_called() {
+    let mut split = Vec::new();
+    for (at, (one, two)) in SCHEMES.into_iter().enumerate() {
+        let f = fx_new();
+        let [old, new] = copies(&f, &[one, two]);
+        let save = save_beside(&new[1], 5);
+        let report = f.apply(&f.plan_with(at % 2 == 0));
+        let whole = [&old, &new].map(|discs| there(discs) == [true, true]);
+        if !whole[1] || !save.is_file() || (!whole[0] && there(&old) != [false, false]) {
+            split.push(format!(
+                "{one} + {two}: {:?} {report:?}",
+                [&old, &new].map(|d| there(d))
+            ));
+        }
+    }
+    assert!(split.is_empty(), "{} {split:#?}", split.len());
+}
+
+/// The oldest copy of each disc is in another folder: nothing but the dates
+/// chose, and the discs stay together all the same.
+#[test]
+fn dates_do_not_split_a_game_whatever_it_is_called() {
+    let mut split = Vec::new();
+    for (one, two) in SCHEMES {
+        let f = fx_new();
+        let [old, new] = copies(&f, &[one, two]);
+        coverly_core::dedupe::testing::pin_mtime(&new[1], 0);
+        coverly_core::dedupe::testing::pin_mtime(&old[1], 90_000);
+        let report = f.apply(&f.plan_with(false));
+        let whole = [&old, &new].map(|discs| there(discs) == [true, true]);
+        if whole == [false, false] {
+            split.push(format!("{one} + {two}: {report:?}"));
+        }
+    }
+    assert!(split.is_empty(), "{} {split:#?}", split.len());
+}
+
+/// One game of a series was played in the backup: the ones that only a date
+/// chose stay beside it, and every spare copy still leaves.
+#[test]
+fn a_series_stays_where_one_of_it_was_played() {
+    let f = fx_new();
+    let names = ["Ape Escape", "Tekken 1", "Tekken 2", "Tekken 3"];
+    let [old, new] = copies(&f, &names);
+    save_beside(&new[2], 5);
+    let plan = f.plan_with(false);
+    let want = [
+        ("Ape Escape", "A"),
+        ("Tekken 1", "B"),
+        ("Tekken 2", "B"),
+        ("Tekken 3", "B"),
+    ];
+    assert_eq!(kept(&plan), want.map(|(name, at)| (name.to_string(), at)));
+    let moved = plan
+        .groups
+        .iter()
+        .filter(|g| g.reason == KeepReason::SameFolder);
+    assert_eq!(moved.count(), 2);
+    let report = f.apply(&plan);
+    assert_eq!(there(&old), [true, false, false, false], "{report:#?}");
+    assert_eq!(there(&new), [false, true, true, true], "{report:#?}");
+}
+
+/// Each disc was played in another folder: both copies stay whole, and the
+/// plan says why. The one with nothing to do with them leaves.
+#[test]
+fn discs_played_in_two_folders_are_left_alone() {
+    let f = fx_new();
+    let [old, new] = copies(
+        &f,
+        &["Quest Part 1", "Quest Part 2", "Quest Part 3", "Tekken"],
+    );
+    save_beside(&old[0], 4);
+    save_beside(&new[1], 5);
+    let plan = f.plan_with(false);
+    let held = GroupAction::ReportOnly {
+        why: ReportWhy::SplitsSet,
+    };
+    assert_eq!(plan.groups.iter().filter(|g| g.action == held).count(), 3);
+    f.apply(&plan);
+    assert_eq!(there(&old), [true; 4]);
+    assert_eq!(there(&new), [true, true, true, false]);
+}
+
+/// The user picks the copy of one disc: the other follows, and goes back
+/// with it.
+#[test]
+fn the_other_disc_follows_a_pick() {
+    let f = fx_new();
+    copies(&f, &["Quest Part 1", "Quest Part 2"]);
+    let mut plan = f.plan_with(false);
+    let places = |plan: &DedupePlan| kept(plan).into_iter().map(|(_, at)| at).collect::<Vec<_>>();
+    assert_eq!(places(&plan), ["A", "A"]);
+    f.env(&bin(&f), |e| {
+        for place in ["B", "A"] {
+            let g = &plan.groups[0];
+            let is_it = |m: &Member| m.unit.primary.components().any(|c| c.as_os_str() == "B");
+            let pick = g.members.iter().position(|m| is_it(m) == (place == "B"));
+            let group = g.id;
+            set_keeper(&mut plan, group, pick.unwrap(), e.cache).unwrap();
+            assert_eq!(places(&plan), [place, place]);
+            assert!(plan.groups.iter().all(|g| g.action == GroupAction::Act));
+        }
+    });
+}
+
+/// A disc in its own folder is beside the other one, and copies all in one
+/// folder are not moved to it.
+#[test]
+fn discs_in_their_own_folders_are_in_one_place() {
+    let f = fx_new();
+    let put = |rel: &str, n| f.put("A", &format!("PS1/{rel}.iso"), &disc(n));
+    let old = [put("Quest Part 1/Quest", 1), put("Quest Part 2/Quest", 2)];
+    let new = [put("bk/Quest Part 1", 1), put("bk/Quest Part 2", 2)];
+    let plan = f.plan_with(false);
+    f.apply(&plan);
+    assert_eq!(there(&old), [true, true]);
+    assert_eq!(there(&new), [false, false]);
+}
+
 /// A Trash that kills the job at the second file.
 struct Kills(FakeTrash);
 

@@ -82,6 +82,9 @@ pub enum KeepReason {
     /// archive can bundle the update and the DLC the folder may lack
     /// (owner decision 2026-11-02). Not one of the user's rules.
     WuaOverFolder,
+    /// Only the dates chose another copy; this one is in the folder where a
+    /// game that may be another disc of it stays.
+    SameFolder,
     Tie,
 }
 

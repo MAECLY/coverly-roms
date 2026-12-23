@@ -24,7 +24,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   damaged, changed or played at the last moment, or when a stopped job goes on:
   the ones that had left come back. This also holds for names that are not known
   as discs, when they differ in one short part (`FF7 pt1` and `FF7 pt2`), so a
-  sequel in the same folder may stay with a game that is refused. If the disk is pulled or Coverly is closed by force between two
+  sequel in the same folder may stay with a game that is refused. Such games also
+  stay in one folder: when only the dates chose the copy of one disc, the one
+  beside the disc you played stays instead, and when each disc was played in a
+  different folder both copies are left alone. If the disk is pulled or Coverly is closed by force between two
   discs, the copy that was leaving is in two places until you resume or undo
   the job; the one that stays is whole.
 - The files a game needs beside it (the other parts of a split `.wbfs`, `.mdf`,

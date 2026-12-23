@@ -60,6 +60,7 @@ function samples(): KeepReasonView[] {
       case 'in-library':
       case 'has-cover':
       case 'wua-over-folder':
+      case 'same-folder':
       case 'tie':
         out.push({ kind });
         break;

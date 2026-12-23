@@ -659,6 +659,7 @@ pub(crate) fn reason_text(reason: &KeepReason) -> String {
         KeepReason::WuaOverFolder => {
             "a .wua can bundle the update and DLC the folder may lack".into()
         }
+        KeepReason::SameFolder => "in the folder where a game of almost its name stays".into(),
         KeepReason::Tie => "tie: the oldest file stays".into(),
         _ => "chosen by the rules".into(),
     }
@@ -694,7 +695,7 @@ fn report_text(why: &ReportWhy) -> String {
             "report only: an update or DLC of another game's folder, each game keeps its own".into()
         }
         ReportWhy::SplitsSet => {
-            "report only: the game has other discs or tracks, it would be split in two places"
+            "report only: it has, or may have, other discs or tracks, and the game would be split in two places"
                 .into()
         }
         ReportWhy::HasChildren => {
