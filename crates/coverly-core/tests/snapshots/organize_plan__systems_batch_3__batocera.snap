@@ -5,15 +5,14 @@ expression: value
 {
   "broad_root": false,
   "counts": {
-    "auto": 11,
-    "bytes": 173321263296,
+    "auto": 12,
+    "bytes": 173321266573,
     "deep_folders": 0,
     "junk": 0,
     "left": 5,
     "other_files": 0,
     "review": 1,
-    "roms": 12,
-    "set_aside": 1,
+    "roms": 13,
     "systems": 4
   },
   "created_at": "<created_at>",
@@ -21,7 +20,10 @@ expression: value
   "duplicates": [
     {
       "action": {
-        "kind": "act"
+        "kind": "report-only",
+        "why": {
+          "kind": "not-comparable"
+        }
       },
       "basis": "title-id",
       "choice_dropped": false,
@@ -426,7 +428,7 @@ expression: value
       ]
     },
     {
-      "action": "set-aside",
+      "action": "auto",
       "alternatives": [
         [
           "ps5",
@@ -441,9 +443,8 @@ expression: value
       "companions": [],
       "confidence": 0.9799999594688416,
       "content_id": "EP0002-CUSA04447_00-GRAVITYRUSH00000",
-      "dest": "_Duplicados/Gravity Rush.zar",
       "disc": null,
-      "folder": null,
+      "folder": "ps4",
       "fps": [
         {
           "mtime_ns": 0,
@@ -451,14 +452,9 @@ expression: value
         }
       ],
       "id": 7,
-      "keeper": "roms/ps4/EP0002-CUSA04447_00-GRAVITYRUSH00000.pkg",
       "kind": "file",
       "method": "header",
       "notes": [],
-      "reason": {
-        "kind": "tie"
-      },
-      "relation": "exact",
       "rename": null,
       "set_targets": [],
       "size": 3277,
@@ -466,7 +462,7 @@ expression: value
         "Gravity Rush.zar"
       ],
       "system_id": "ps4",
-      "target": null,
+      "target": "roms/ps4/Gravity Rush.zar",
       "title_id": {
         "id": "CUSA04447",
         "source": "param-sfo"
@@ -951,8 +947,8 @@ expression: value
       "system": "xboxone"
     },
     {
-      "bytes": 173321197760,
-      "items": 11,
+      "bytes": 173321201037,
+      "items": 12,
       "kind": "large-transfer"
     }
   ]

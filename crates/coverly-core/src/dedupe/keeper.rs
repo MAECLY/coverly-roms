@@ -436,11 +436,15 @@ fn verified(a: &Candidate, b: &Candidate, versions: bool) -> Option<Verdict> {
     prefer(ha.0, hb.0, |w| pair(w, ha.1, hb.1))
 }
 
-/// Oldest modified time, then path order.
+/// The one with a sheet over the same tracks without, then oldest modified
+/// time, then path order.
 fn tie(a: &Candidate, b: &Candidate) -> Ordering {
-    b.unit
-        .mtime_ns
-        .cmp(&a.unit.mtime_ns)
+    let lost = |stays: &Candidate, goes: &Candidate| {
+        super::proof::loses_its_sheet(&stays.unit.files, &goes.unit.files)
+    };
+    lost(b, a)
+        .cmp(&lost(a, b))
+        .then_with(|| b.unit.mtime_ns.cmp(&a.unit.mtime_ns))
         .then_with(|| b.unit.primary.cmp(&a.unit.primary))
         .then_with(|| b.member.cmp(&a.member))
 }

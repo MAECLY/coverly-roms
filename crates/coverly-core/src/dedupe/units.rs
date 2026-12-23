@@ -136,6 +136,30 @@ fn is_false(b: &bool) -> bool {
 }
 
 impl Unit {
+    /// A unit of one file with only what its place tells.
+    pub(super) fn placed(system: &str, primary: PathBuf) -> Unit {
+        Unit {
+            id: 0,
+            system: system.to_string(),
+            files: vec![primary.clone()],
+            primary,
+            kind: UnitKind::Single,
+            size: 0,
+            payload_size: None,
+            mtime_ns: 0,
+            file_id: None,
+            patches: Vec::new(),
+            rel_dir: PathBuf::new(),
+            stem: String::new(),
+            ext: String::new(),
+            in_library: true,
+            tree_digest: None,
+            tree_title: None,
+            role: None,
+            holds_children: false,
+        }
+    }
+
     /// The part of the unit a plan carries. A set's other files are read
     /// once more for their modification times (what apply checks them
     /// against).

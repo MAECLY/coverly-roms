@@ -1260,6 +1260,20 @@ pub fn track_layout(cue_text: &str) -> String {
     format!("cue;{tracks};{}", tokens.join(";"))
 }
 
+/// The normalised layout of the sheet at `path` (cue, gdi or ccd).
+pub(super) fn sheet_layout(path: &Path) -> io::Result<String> {
+    let mut text = Vec::new();
+    crate::consoles::open_rom(path)?
+        .take(MAX_SHEET)
+        .read_to_end(&mut text)?;
+    let text = String::from_utf8_lossy(&text);
+    Ok(match extension(path).as_str() {
+        "cue" => track_layout(&text),
+        "gdi" => gdi_layout(&text).0,
+        _ => ccd_layout(&text),
+    })
+}
+
 /// `07` → `7`; anything else as is, upper-cased.
 fn number(word: &str) -> String {
     word.parse::<u32>()

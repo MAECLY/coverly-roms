@@ -17,6 +17,7 @@ use crate::settings::{DedupeLevel, DedupeSettings, RuleToggle};
 pub mod apply;
 pub mod archive;
 pub mod art;
+mod bystanders;
 pub mod companions;
 pub mod disc;
 pub mod facts;
@@ -24,6 +25,8 @@ pub mod group;
 pub mod keeper;
 pub mod keys;
 pub mod plan;
+mod proof;
+mod same_file;
 pub mod saves;
 pub mod source;
 #[cfg(any(test, feature = "test-util"))]
@@ -40,6 +43,9 @@ pub use plan::{
     default_quarantine, group_units, plan_dedupe, regroup, set_keeper, skip_group, DedupeEnv,
     DedupeError, DedupeProgress, GroupEnv, PlanInternals, QuarantineSpot, DEFAULT_QUARANTINE_NAME,
 };
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub use same_file::set_blind;
 pub use saves::{SaveInfo, SaveKey};
 pub use units::UnitKind;
 
@@ -136,6 +142,19 @@ pub enum ReportWhy {
     /// holds updates, DLC or another fixed folder (game folders spec D9,
     /// Q13): trashing it would take them along, so nothing moves.
     HasChildren,
+    /// Two of the copies are one file: the same folder seen through a link,
+    /// or two names of one file. Nothing moves.
+    SameFile,
+    /// Nothing says, byte by byte, that what would leave is in the copy
+    /// that stays: two containers of one title id, a disc with its music
+    /// and an image without it.
+    NotComparable,
+    /// An update or a DLC in the folder of a game, and the one that stays
+    /// in the folder of another: each game keeps its own.
+    OtherGame,
+    /// A disc of a set whose other discs stay, or go to another place: a
+    /// game never ends up with a disc here and a disc there.
+    SplitsSet,
 }
 
 /// What happens to a group's extras.
@@ -185,6 +204,10 @@ pub struct Member {
     /// Relation to the keeper (`Exact` for the keeper itself).
     pub relation: Relation,
     pub size: u64,
+    /// `(crc32, size)` the catalogue knows its content by, for a copy that
+    /// stays in place of another version.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sums: Vec<(u32, u64)>,
     /// Files that leave with this copy when it is set aside.
     pub travels: Vec<Travel>,
     /// Shared files that stay with the keeper.
@@ -492,6 +515,7 @@ mod tests {
 
     fn member(id: usize, relation: Relation) -> Member {
         Member {
+            sums: Vec::new(),
             id,
             unit: UnitRef {
                 primary: PathBuf::from(format!("PS/Crash Bash {id}.cue")),

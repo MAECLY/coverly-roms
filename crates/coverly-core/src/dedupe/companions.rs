@@ -168,33 +168,17 @@ pub fn companions_with(
     let keeper_unit = units.get(keeper).filter(|_| keeper_pos.is_some());
 
     // What units outside the group use: never moved.
-    let mut outside: HashSet<String> = HashSet::new();
+    let mut outside = Used::default();
     for n in &neighbours {
-        for (path, _) in same_stem(n, ctx, &unit_files, dirs) {
-            outside.insert(path_key(&path));
-        }
-        for (_, path) in art_of(n, ctx, dirs)
-            .into_iter()
-            .chain(old_art_of(n, ctx, dirs))
-        {
-            outside.insert(path_key(&path));
-        }
+        outside.note(used_by(n, ctx, &unit_files, dirs.with_links()));
     }
 
     // What the keeper uses, by path key: its companions and its art.
-    let mut kept: HashSet<String> = HashSet::new();
+    let mut kept = Used::default();
     let mut keeper_art: HashMap<Media, PathBuf> = HashMap::new();
     if let Some(k) = keeper_unit {
-        for (path, _) in same_stem(k, ctx, &unit_files, dirs) {
-            kept.insert(path_key(&path));
-        }
-        for (media, path) in art_of(k, ctx, dirs) {
-            kept.insert(path_key(&path));
-            keeper_art.insert(media, path);
-        }
-        for (_, path) in old_art_of(k, ctx, dirs) {
-            kept.insert(path_key(&path));
-        }
+        kept.note(used_by(k, ctx, &unit_files, dirs.with_links()));
+        keeper_art.extend(art_of(k, ctx, dirs.with_links()));
     }
 
     let mut claimed: HashSet<String> = HashSet::new();
@@ -212,10 +196,10 @@ pub fn companions_with(
             let mut leaves = ArtLeaves::default();
             let mut take = |path: PathBuf, kind: TravelKind, travels: &mut Vec<Travel>| {
                 let key = path_key(&path);
-                if kept.contains(&key) {
+                if kept.has(&path) {
                     stays.push(SharedStay { path, with });
                     false
-                } else if outside.contains(&key) {
+                } else if outside.has(&path) {
                     false
                 } else if claimed.insert(key) {
                     travels.push(Travel { from: path, kind });
@@ -268,6 +252,63 @@ pub fn companions_with(
             (travels, stays, entry, leaves)
         })
         .collect()
+}
+
+/// Files a copy that stays uses, by path and by what the path leads to: a
+/// save or a cover may be a link to the one beside the copy that leaves.
+#[derive(Default)]
+struct Used {
+    keys: HashSet<String>,
+    real: HashSet<PathBuf>,
+}
+
+impl Used {
+    fn note(&mut self, files: Vec<Travel>) {
+        for file in files {
+            self.keys.insert(path_key(&file.from));
+            self.real.extend(fs::canonicalize(&file.from));
+        }
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        self.keys.contains(&path_key(path))
+            || (!self.real.is_empty()
+                && fs::canonicalize(path).is_ok_and(|p| self.real.contains(&p)))
+    }
+}
+
+/// Every file on disk that `unit` uses besides its own: same-stem
+/// companions, its patches and its art, under today's names and the ones
+/// used before RetroArch names were sanitised.
+fn used_by(
+    unit: &Unit,
+    ctx: &CompanionCtx,
+    unit_files: &HashSet<String>,
+    dirs: &mut DirListings,
+) -> Vec<Travel> {
+    let mut out: Vec<Travel> = same_stem(unit, ctx, unit_files, dirs)
+        .into_iter()
+        .map(|(from, kind)| Travel { from, kind })
+        .collect();
+    out.extend(
+        unit.patches
+            .iter()
+            .filter(|p| !unit_files.contains(&path_key(p)))
+            .map(|p| Travel {
+                from: p.clone(),
+                kind: TravelKind::Patch,
+            }),
+    );
+    for (media, from) in art_of(unit, ctx, dirs)
+        .into_iter()
+        .chain(old_art_of(unit, ctx, dirs))
+    {
+        out.push(Travel {
+            from,
+            kind: TravelKind::Art(media),
+        });
+    }
+    out
 }
 
 /// The profile's art slots `unit` has, with each file's size (one
@@ -323,7 +364,8 @@ fn same_stem(
     out
 }
 
-/// The folder and the FAT-compared stem of each of `unit`'s files.
+/// The folder and the FAT-compared stem of each of `unit`'s files, and the
+/// whole name too: some emulators write `Game.gba.sav`.
 fn file_stems(unit: &Unit) -> Vec<(PathBuf, String)> {
     let mut stems: Vec<(PathBuf, String)> = unit
         .files
@@ -334,8 +376,10 @@ fn file_stems(unit: &Unit) -> Vec<(PathBuf, String)> {
                 Some(i) if i > 0 => &name[..i],
                 _ => name.as_str(),
             };
-            Some((f.parent()?.to_path_buf(), name_key(stem)))
+            let dir = f.parent()?.to_path_buf();
+            Some([(dir.clone(), name_key(stem)), (dir, name_key(&name))])
         })
+        .flatten()
         .collect();
     stems.sort();
     stems.dedup();
@@ -478,17 +522,37 @@ pub struct DirListings {
     /// Per folder: the FAT-compared name before each dot → `(entry, dot)`,
     /// entries in listing order and dots last first.
     prefixes: HashMap<PathBuf, HashMap<String, Vec<(usize, usize)>>>,
+    /// Links to files are listed too.
+    links: bool,
+    /// The listings of [`DirListings::with_links`].
+    linked: Option<Box<DirListings>>,
 }
 
 impl DirListings {
+    /// The same folders with the links to files in them, which a copy uses
+    /// and never leave with it.
+    fn with_links(&mut self) -> &mut DirListings {
+        self.linked.get_or_insert_with(|| {
+            Box::new(DirListings {
+                links: true,
+                ..DirListings::default()
+            })
+        })
+    }
+
     fn list(&mut self, dir: &Path) -> &[(String, PathBuf)] {
+        let links = self.links;
         self.listed.entry(dir.to_path_buf()).or_insert_with(|| {
             let Ok(read) = fs::read_dir(dir) else {
                 return Vec::new();
             };
             let mut out: Vec<(String, PathBuf)> = read
                 .filter_map(Result::ok)
-                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter(|e| {
+                    e.file_type().is_ok_and(|t| {
+                        t.is_file() || (links && t.is_symlink() && e.path().is_file())
+                    })
+                })
                 .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
                 .collect();
             out.sort();

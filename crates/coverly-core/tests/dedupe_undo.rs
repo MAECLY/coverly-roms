@@ -516,12 +516,10 @@ fn case_sensitive(dir: &Path) -> bool {
 }
 
 /// `Tetris.gb` and `TETRIS.gb` side by side on a case-sensitive volume:
-/// the copy set aside across volumes must never be deleted at undo because
-/// its kept twin has the same bytes. The twin is not the copy's own place
-/// (a crash between the verified copy and the source deletion), so the
-/// copy stays in the quarantine, reported, never lost.
+/// the copy set aside across volumes goes back to its own name, and its
+/// kept twin with the same bytes is not taken for it.
 #[test]
-fn undo_never_deletes_a_copy_whose_name_a_case_twin_holds() {
+fn undo_puts_a_copy_back_beside_its_case_twin() {
     let card = Card::new();
     if !case_sensitive(&card.root) {
         eprintln!("skipped: the temp volume ignores case");
@@ -546,9 +544,10 @@ fn undo_never_deletes_a_copy_whose_name_a_case_twin_holds() {
 
     let report = undo_job_with(&card.data, &job, &card.trash()).unwrap();
     assert_eq!(fs::read(&keeper).unwrap(), bytes, "{report:#?}");
-    assert_eq!(fs::read(&parked).unwrap(), bytes, "{report:#?}");
-    assert_eq!(report.skipped_occupied, std::slice::from_ref(&parked));
-    assert!(report.restored.is_empty(), "{report:#?}");
+    assert_eq!(fs::read(&extra).unwrap(), bytes, "{report:#?}");
+    assert!(!parked.exists() && report.skipped_occupied.is_empty());
+    let names = fs::read_dir(keeper.parent().unwrap()).unwrap().count();
+    assert_eq!(names, 2, "{report:#?}");
 }
 
 fn interrupt_tetris(stage: CopyStage, path: &Path) -> Option<io::Error> {
@@ -634,65 +633,33 @@ fn switch_groups(plan: &DedupePlan) -> Vec<&coverly_core::dedupe::DupGroup> {
         .collect()
 }
 
+const NOT_COMPARABLE: GroupAction = GroupAction::ReportOnly {
+    why: ReportWhy::NotComparable,
+};
+
+/// One title id read from both contents, and other bytes: nothing says that
+/// the one that stays is whole (storage spec, third check).
 #[test]
-fn ticket_id_twins_are_set_aside_and_undo_brings_them_back() {
-    let card = Card::with_profile("batocera");
-    let a = ticket_nsp(&card, "Mario [v0].nsp", 0);
-    let b = ticket_nsp(&card, "Mario (copy) [v0].nsp", 7);
-    let plan = card.plan();
-    let groups = switch_groups(&plan);
-    assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
-    let g = groups[0];
-    assert_eq!(g.action, GroupAction::Act, "{g:#?}");
-    assert_eq!(g.basis, Some(GroupBasis::TitleId));
-    let extra = g.members.iter().find(|m| m.id != g.keeper).unwrap();
-    assert!(extra.dest.is_some());
-    assert!(
-        (extra.confidence - 0.90).abs() < 1e-6,
-        "{}",
-        extra.confidence
-    );
-    assert_eq!(plan.totals.extras, 1);
-
-    let before = tree(&card.root);
-    let gone = extra.unit.primary.clone();
-    let job = card.apply(&plan);
-    assert!(!gone.exists());
-    assert_eq!([&a, &b].iter().filter(|p| p.is_file()).count(), 1);
-    assert!(card
-        .q()
-        .join("switch")
-        .join(gone.file_name().unwrap())
-        .is_file());
-
-    let undo = undo_job_with(&card.data, &job, &card.trash()).unwrap();
-    assert_eq!(tree(&card.root), before, "{undo:#?}");
-}
-
-#[test]
-fn ticket_id_twins_go_to_the_trash_when_asked_and_come_back() {
+fn ticket_id_twins_are_only_reported() {
     let card = Card::with_profile("batocera");
     ticket_nsp(&card, "Mario [v0].nsp", 0);
     ticket_nsp(&card, "Mario (copy) [v0].nsp", 7);
-    let plan = card.plan_with(Some(QuarantineChoice::Trash));
     let before = tree(&card.root);
-    let trash = card.trash();
-    let report = card.apply_with(&plan, &trash);
-    assert!(
-        report
-            .outcomes
-            .iter()
-            .any(|o| matches!(o.status, DedupeItemStatus::Trashed { .. })),
-        "{report:#?}"
-    );
-    assert_eq!(trash.trashed(), 1);
-    let undo = undo_job_with(&card.data, report.job.as_deref().unwrap(), &trash).unwrap();
-    assert!(undo.archive_lost.is_empty(), "{undo:?}");
-    assert_eq!(tree(&card.root), before);
+    for choice in [None, Some(QuarantineChoice::Trash)] {
+        let plan = card.plan_with(choice);
+        let groups = switch_groups(&plan);
+        assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
+        assert_eq!(groups[0].action, NOT_COMPARABLE, "{:#?}", groups[0]);
+        assert_eq!(groups[0].basis, Some(GroupBasis::TitleId));
+        assert_eq!(plan.totals.extras, 0);
+        let report = card.apply_with(&plan, &card.trash());
+        assert_eq!(report.job, None);
+        assert_eq!(tree(&card.root), before);
+    }
 }
 
 #[test]
-fn nsz_and_nsp_of_one_ticket_keep_the_preferred_format() {
+fn nsz_and_nsp_of_one_ticket_name_the_preferred_format() {
     for want in ["nsz", "nsp"] {
         let mut card = Card::with_profile("batocera");
         let other = if want == "nsz" { "nsp" } else { "nsz" };
@@ -715,7 +682,7 @@ fn nsz_and_nsp_of_one_ticket_keep_the_preferred_format() {
         let groups = switch_groups(&plan);
         assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
         let g = groups[0];
-        assert_eq!(g.action, GroupAction::Act);
+        assert_eq!(g.action, NOT_COMPARABLE);
         assert_eq!(
             g.members[g.keeper].unit.primary.extension().unwrap(),
             want,
@@ -757,14 +724,14 @@ fn ids_from_file_names_alone_are_only_reported() {
 
 #[test]
 fn versions_group_only_when_both_or_neither_name_one() {
-    // Neither names a version: one copy acts.
+    // Neither names a version: one game.
     let card = Card::with_profile("batocera");
     ticket_nsp(&card, "Mario.nsp", 0);
     ticket_nsp(&card, "Mario (copy).nsp", 7);
     let plan = card.plan();
     let groups = switch_groups(&plan);
     assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
-    assert_eq!(groups[0].action, GroupAction::Act);
+    assert_eq!(groups[0].action, NOT_COMPARABLE);
 
     // One names `v0`, the other none: never one copy, at most another
     // version of one title id, reported.
