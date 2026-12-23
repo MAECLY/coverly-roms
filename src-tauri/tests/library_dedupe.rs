@@ -6,6 +6,7 @@
 mod common;
 
 use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -13,13 +14,19 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use common::write;
+use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::dedupe::testing::pin_mtime;
-use coverly_core::dedupe::{DedupeItemStatus, QuarantineChoice};
+use coverly_core::dedupe::{
+    apply_dedupe, split_by_location, DedupeApplyEnv, DedupeDecisions, DedupeItemStatus, DedupePlan,
+    QuarantineChoice,
+};
 use coverly_core::identify::sniff::fixtures;
 use coverly_core::jobs::ItemErrorKind;
+use coverly_core::library::job_disks::dedupe_disks;
+use coverly_core::library::LibraryDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
-use coverly_core::write::Fingerprint;
+use coverly_core::write::{set_copy_fault, CopyStage, Fingerprint, JournalTag, LocationTag};
 use coverly_roms_lib::dedupe::view::{
     DedupeJobState, DedupeJobView, DedupePlanView, DedupeProgressEvent, DedupeRequest,
 };
@@ -412,4 +419,145 @@ fn a_disk_swapped_between_two_parts_loses_nothing() {
         )
     });
     assert_eq!(gone.count(), 2);
+}
+
+/// Every game row of the library: where, whether it is missing, its files
+/// that are there and its tags.
+fn rows(st: &AppState) -> Vec<(String, String, bool, i64, i64)> {
+    let db = library_db(st);
+    let mut stmt = db
+        .conn()
+        .prepare(
+            "SELECT g.id, g.rel_path, g.missing_since IS NOT NULL,
+                    (SELECT count(*) FROM files f
+                      WHERE f.game_id = g.id AND f.missing_since IS NULL),
+                    (SELECT count(*) FROM game_tags t WHERE t.game_id = g.id)
+             FROM games g ORDER BY g.root_id, g.rel_path",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+fn library_db(st: &AppState) -> LibraryDb {
+    LibraryDb::open_existing(st.library_dir()).unwrap().unwrap()
+}
+
+fn disc(serial: &str, fill: u8) -> Vec<u8> {
+    use coverly_core::disc::testing as dt;
+    let cnf = format!("BOOT = cdrom:\\{serial};1\r\nTCB = 4\r\nEVENT = 10\r\n");
+    dt::IsoBuilder::new("PLAYSTATION")
+        .file("SYSTEM.CNF;1", cnf.as_bytes())
+        .file("DATA.BIN;1", &vec![fill; 60_000])
+        .build()
+}
+
+fn disc_at(f: &Fx, disk: &str, n: u8) -> PathBuf {
+    let root = f.base.join(disk).join("R");
+    root.join(format!("PS1/FF/FF (Disc {n}).iso"))
+}
+
+/// The job on «B» was killed with two of three discs of a game gone, and the
+/// library was read again meanwhile. What stays on «A» turns out bad: the
+/// discs come back, and so do their games, with their tags.
+#[test]
+fn discs_that_come_back_keep_their_place_in_the_library() {
+    for (forgotten, bad) in [(false, true), (true, true), (true, false)] {
+        let (f, st) = library();
+        for disk in ["A", "B"] {
+            for n in 1..=3 {
+                let bytes = disc(&format!("SLUS_007.0{n}"), n);
+                let at = disc_at(&f, disk, n);
+                fs::create_dir_all(at.parent().unwrap()).unwrap();
+                fs::write(&at, bytes).unwrap();
+                pin_mtime(&at, 100 + u64::from(n));
+            }
+        }
+        st.open_my_library(&mut |_| {}).unwrap();
+        let b = f.id(&st, "B");
+        let games: Vec<String> = rows(&st).into_iter().map(|r| r.0).collect();
+        st.create_tag("Mine").unwrap();
+        let tag = st.library_tags().unwrap()[0].id.clone();
+        st.tag_games(&games, &[tag], &[]).unwrap();
+        let before = rows(&st);
+        assert!(before.iter().all(|r| r.4 == 1), "{before:?}");
+
+        let view = plan(&st);
+        let json = f.base.join("plan.json");
+        st.dedupe_export_plan(view.plan_id, &json).unwrap();
+        let whole: DedupePlan = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+        let mut parts = split_by_location(&whole);
+        let part = parts
+            .remove(parts.iter().position(|(id, _)| *id == b).unwrap())
+            .1;
+        let cache = Cache::open(&f.base.join("cache").join(CACHE_FILE)).unwrap();
+        set_copy_fault(Some(|stage, path| {
+            let last = path.ends_with("FF/FF (Disc 3).iso") && stage == CopyStage::Rename;
+            assert!(!last, "killed");
+            None
+        }));
+        let died = catch_unwind(AssertUnwindSafe(|| {
+            let tag = JournalTag {
+                group: None,
+                location: Some(LocationTag {
+                    library_id: st.library_home().unwrap().library.unwrap().id,
+                    root_id: b.clone(),
+                }),
+                disks: dedupe_disks(&*f.resolver, &whole, &part),
+                held: None,
+            };
+            let env = DedupeApplyEnv {
+                volume_lost: None,
+                tag,
+                data_dir: &f.base.join("data"),
+                trash: &FakeTrash::new(f.base.join("trash")),
+                cache: &cache,
+                progress: &|_, _| {},
+                cancel: &AtomicBool::new(false),
+            };
+            apply_dedupe(&part, &DedupeDecisions::default(), &env)
+        }));
+        set_copy_fault(None);
+        assert!(died.is_err());
+        let there = |n| disc_at(&f, "B", n).is_file();
+        assert_eq!([there(1), there(2), there(3)], [false, false, true]);
+
+        st.open_my_library(&mut |_| {}).unwrap();
+        if forgotten {
+            let rels = [1, 2].map(|n| format!("PS1/FF/FF (Disc {n}).iso"));
+            library_db(&st).forget_set_aside(&b, &rels).unwrap();
+        }
+        if bad {
+            let stays = disc_at(&f, "A", 2);
+            let mut bytes = fs::read(&stays).unwrap();
+            bytes[70_000] ^= 0x55;
+            fs::write(&stays, bytes).unwrap();
+            pin_mtime(&stays, 102);
+        }
+        let job = st.job_history().unwrap()[0].job.clone();
+        let (tx, rx) = channel();
+        let rec = Arc::new(Recorder {
+            done: Mutex::new(Some(tx)),
+            ..Recorder::default()
+        });
+        st.dedupe_resume(&job, rec).unwrap();
+        let end = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(end.state, DedupeJobState::Done, "{end:?}");
+        assert_eq!([there(1), there(2), there(3)], [bad; 3], "{end:?}");
+        assert!(st.location_problems(&b).unwrap().is_empty());
+        if bad {
+            let theirs = |all: Vec<(String, String, bool, i64, i64)>| -> Vec<_> {
+                all.into_iter().filter(|r| r.1.starts_with("PS1")).collect()
+            };
+            assert_eq!(theirs(rows(&st)), theirs(before));
+            continue;
+        }
+        // And once the job that did set them aside is undone.
+        st.organize_undo(&job, false).unwrap();
+        assert_eq!(rows(&st), before);
+    }
 }
