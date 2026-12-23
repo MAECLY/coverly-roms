@@ -7,9 +7,10 @@ mod dedupe_fx;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Error, ErrorKind};
+use std::io::{Error, ErrorKind, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use coverly_core::dedupe::*;
@@ -372,6 +373,141 @@ fn a_disc_comes_back_to_the_one_that_can_not_follow() {
     }
 }
 
+/// The disc as an emulator has it: open to read and to write.
+fn open(path: &Path) -> fs::File {
+    let mut how = fs::File::options();
+    how.read(true).write(true).open(path).unwrap()
+}
+
+/// Every file moves to another disk.
+fn across(_: &Path) -> Option<Error> {
+    Some(Error::from(ErrorKind::CrossesDevices))
+}
+
+/// The files of the games in the quarantine, not the lists of the jobs.
+fn aside(f: &Fx) -> Vec<PathBuf> {
+    let there = tree(f).into_keys();
+    there
+        .filter(|p| p.starts_with(f.root().join("_Duplicados")))
+        .filter(|p| p.extension().is_none_or(|e| e != "txt"))
+        .collect()
+}
+
+/// Every file of the library but the quarantine.
+fn games(f: &Fx) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut all = tree(f);
+    all.retain(|p, _| !p.starts_with(f.root().join("_Duplicados")));
+    all
+}
+
+/// A program has a disc open, since before the job or from when the disc is
+/// about to be copied: its original stays, and so does the game.
+#[test]
+fn a_set_stays_whole_when_a_program_has_a_disc_open() {
+    for how in ways_out().filter(|how| !how.trash) {
+        for (n, late) in (1..=DISCS).flat_map(|n| [(n, false), (n, true)]) {
+            let f = fx_new();
+            sets(&f, how);
+            let plan = f.plan_with(false);
+            let before = tree(&f);
+            let played = data(&f, how, "B", n);
+            let time = fs::metadata(&played).unwrap().modified().unwrap();
+            let held = Rc::new(RefCell::new((!late).then(|| open(&played))));
+            let (mine, disc) = (held.clone(), played.clone());
+            let hook = move |path: &Path| {
+                if path == disc && mine.borrow().is_none() {
+                    *mine.borrow_mut() = Some(open(&disc));
+                }
+                across(path)
+            };
+            let report = during(hook, || apply(&f, &plan));
+            let why = format!("{how:?} disc {n} late {late} {report:#?}");
+            assert_eq!(games(&f), before, "{why}");
+            assert!(aside(&f).is_empty(), "{:?} {why}", aside(&f));
+            assert_eq!(left(&report), 0, "{why}");
+            assert_eq!(why.matches("InUse").count(), 1, "{why}");
+            assert_eq!(why.matches("SetStays").count(), 2, "{why}");
+            let of_it = report.outcomes.iter().find(|o| {
+                let g = plan.groups.iter().find(|g| g.id == o.group).unwrap();
+                g.members[o.member].unit.files.contains(&played)
+            });
+            assert!(format!("{of_it:?}").contains("InUse"), "{why}");
+            // What it writes now is in the game.
+            let mut file = held.borrow_mut().take().unwrap();
+            file.write_all(b"played").unwrap();
+            assert!(fs::read(&played).unwrap().starts_with(b"played"));
+            drop(file);
+            if n == 2 {
+                // Undoing the job that did nothing does nothing.
+                let now = games(&f);
+                let undo = || undo_job_with(&f.base.join("data"), &report.job.unwrap(), &bin(&f));
+                during(across, undo).unwrap();
+                assert_eq!(games(&f), now);
+            } else {
+                // Closed, and as it was: nothing is in the way of the set.
+                fs::write(&played, &before[&played]).unwrap();
+                open(&played).set_modified(time).unwrap();
+                let report = during(across, || apply(&f, &f.plan_with(false)));
+                assert_eq!(left(&report), 3, "{report:#?}");
+            }
+        }
+    }
+}
+
+/// The job was killed before the last disc left, and goes on while a program
+/// has that one open: the ones that left come back.
+#[test]
+fn a_job_that_goes_on_brings_the_set_back_to_a_disc_that_is_open() {
+    for how in ways_out().filter(|how| !how.trash) {
+        let f = fx_new();
+        sets(&f, how);
+        let plan = f.plan_with(false);
+        let before = tree(&f);
+        let last = data(&f, how, "B", DISCS);
+        let disc = last.clone();
+        let kill = move |path: &Path| {
+            assert!(path != disc, "killed");
+            across(path)
+        };
+        let died = catch_unwind(AssertUnwindSafe(|| during(kill, || apply(&f, &plan))));
+        assert!(died.is_err());
+        assert!(!data(&f, how, "B", 1).exists());
+        let _held = open(&last);
+        let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+        let report = during(across, || resume(&f, &job));
+        assert_eq!(games(&f), before, "{how:?} {report:#?}");
+        assert!(aside(&f).is_empty(), "{how:?} {report:#?}");
+        assert_eq!(left(&report), 0, "{how:?} {report:#?}");
+        assert_eq!(format!("{report:?}").matches("InUse").count(), 1);
+    }
+}
+
+/// A set is played from the quarantine when its job is undone: it stays
+/// there whole, and is named.
+#[test]
+fn an_undo_leaves_a_set_whole_where_a_disc_is_open() {
+    for how in ways_out().filter(|how| !how.trash) {
+        for n in 1..=DISCS {
+            let f = fx_new();
+            sets(&f, how);
+            let plan = f.plan_with(false);
+            let report = during(across, || apply(&f, &plan));
+            assert_eq!(left(&report), 3, "{report:#?}");
+            let there = aside(&f);
+            let name = data(&f, how, "B", n);
+            let played = there.iter().find(|p| p.file_name() == name.file_name());
+            let _held = open(played.unwrap());
+            let undo = || undo_job_with(&f.base.join("data"), &report.job.unwrap(), &bin(&f));
+            let undone = during(across, undo).unwrap();
+            assert_eq!(aside(&f), there, "{how:?} disc {n} {undone:#?}");
+            assert!((1..=DISCS).all(|n| !data(&f, how, "B", n).exists()));
+            let mut named = undone.skipped_modified;
+            named.sort();
+            assert_eq!(named, there, "{how:?} disc {n}");
+        }
+    }
+}
+
 /// A full disk stops the job with the set whole, and it goes on later.
 #[test]
 fn a_full_disk_does_not_split_a_set() {
@@ -596,6 +732,9 @@ fn random_set(seed: u64) -> usize {
     let before = tree(&f);
     let kill_at = r.chance(40).then(|| r.below(6));
     let copied = r.chance(30);
+    // A program has one of the files open while they go to another disk.
+    let in_use = (copied && !trash && !files.is_empty() && r.chance(40))
+        .then(|| open(&files[r.below(files.len())].1));
     let mut taken = 0;
     let hook = move |_: &Path| {
         assert!(Some(taken) != kill_at, "killed");
@@ -621,6 +760,7 @@ fn random_set(seed: u64) -> usize {
         let n = set.iter().filter(gone).count();
         assert!(n == 0 || n == set.len(), "{}\n{report:#?}", why("split"));
     }
+    drop(in_use);
     if let Some(job) = &report.job {
         undo_job_with(&f.base.join("data"), job, &bin(&f)).unwrap();
         let mut now = tree(&f);

@@ -18,7 +18,7 @@ use super::noclobber::{
 };
 use super::undo_organize::{file_matches_fp, same_mtime};
 use super::{
-    ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
+    create_dirs, ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
     rename_noclobber, safe_file_name, same_volume, Fingerprint, Op, Via, WriteError, Writer,
 };
 use crate::dedupe::saves::is_save_name;
@@ -613,10 +613,39 @@ impl Writer {
         Ok(())
     }
 
+    /// Deletes the copy at `to` that this job made (`fp`) of `from`, whose
+    /// original stays: unless `from` is gone, or the copy is not as it was
+    /// made or is open. The journal says that the move is not one after all.
+    pub(crate) fn drop_copy(
+        &mut self,
+        to: &Path,
+        from: &Path,
+        fp: &Fingerprint,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.still_there()?;
+        let to = self.ensure_within_any(to)?;
+        let from = ensure_within(&self.source_root, from)?;
+        let seen = Seen::now(&to)?;
+        let there = fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
+        if !there.is_file() || same_entry(&from, &to) || !seen.is_what(fp) {
+            return Err(keeps_changing(&to));
+        }
+        match remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))? {
+            Removed::Yes => self.append_not_moved(&to, item),
+            Removed::Written | Removed::InUse => return Err(keeps_changing(&to)),
+        }
+        Ok(())
+    }
+
     fn back_home(&mut self, to: &Path, from: &Path) -> Result<(), WriteError> {
         self.still_there()?;
         let to = self.ensure_within_any(to)?;
         let from = ensure_within(&self.source_root, from)?;
+        // The folders of a game kept as one went with it.
+        if let Some(parent) = from.parent() {
+            remove_apple_doubles(&create_dirs(parent)?);
+        }
         let renamed = with_sharing_retries(|| match fault(CopyStage::Rename, &to) {
             Some(e) => Err(e),
             None => rename_noclobber(&to, &from),

@@ -2118,6 +2118,7 @@ fn undo_journal(
         created_roots,
         extra_roots,
         disks: job_disks,
+        kind,
         ..
     } = header
     else {
@@ -2189,7 +2190,10 @@ fn undo_journal(
         staying: Default::default(),
     };
     undo_organize::put_back_asides(&ctx, &entries);
-    ctx.staying = undo_organize::items_in_use(&ctx, &entries);
+    ctx.staying = undo_organize::items_in_use(&ctx, &entries, || match kind {
+        JobKind::Dedupe => crate::dedupe::apply::items_together(data_dir, &journal.job),
+        _ => Vec::new(),
+    });
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
     undo_organize::restore_archives(&mut ctx, &entries, trash, &mut report)?;

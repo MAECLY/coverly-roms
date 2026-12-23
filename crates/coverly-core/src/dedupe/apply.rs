@@ -117,6 +117,9 @@ pub enum DedupeSkip {
     /// Another disc of its game, or its update, stays: they leave together
     /// or not at all.
     SetStays,
+    /// A program has a file of it open, and would go on writing in the
+    /// original after its copy went to another disk.
+    InUse,
 }
 
 /// What the destination cannot hold.
@@ -301,6 +304,17 @@ pub fn load_dedupe_plan(data_dir: &Path, job: &str) -> Result<DedupePlan, ApplyE
     };
     serde_json::from_slice(&bytes)
         .map_err(|e| WriteError::Journal(format!("plan of job {job}: {e}")).into())
+}
+
+/// The items of duplicates job `job` that leave together, by set, as its
+/// journal numbers them: none when its plan says nothing of sets.
+pub(crate) fn items_together(data_dir: &Path, job: &str) -> Vec<Vec<usize>> {
+    let Ok(plan) = load_dedupe_plan(data_dir, job) else {
+        return Vec::new();
+    };
+    let sets = batches(&plan, &works(&plan)).into_iter().filter(|b| b.set);
+    sets.map(|b| b.works.iter().map(|w| w.item).collect())
+        .collect()
 }
 
 fn plan_path(data_dir: &Path, job: &str) -> PathBuf {
@@ -686,6 +700,44 @@ fn skipped(reason: DedupeSkip) -> Step {
     Step::Done(DedupeItemStatus::Skipped { reason }, Vec::new())
 }
 
+/// The copy landed, and its original could not be deleted.
+fn original_stays(landed: Vec<PathBuf>) -> Step {
+    let detail = "copied to the quarantine, but the original could not be removed".into();
+    let kind = ItemErrorKind::Io;
+    Step::Done(DedupeItemStatus::Failed { kind, detail }, landed)
+}
+
+fn is_in_use(step: &Step) -> bool {
+    let Step::Done(DedupeItemStatus::Skipped { reason }, _) = step else {
+        return false;
+    };
+    *reason == DedupeSkip::InUse
+}
+
+/// `ended`, of a copy that stays, with what is left of it in the quarantine:
+/// `copies`, with their originals. One without its original is a half.
+fn with_copies(ended: Step, m: &Member, copies: Vec<(PathBuf, PathBuf)>) -> Step {
+    let halves = copies.iter().any(|(from, _)| !exists(from));
+    let there: Vec<PathBuf> = copies.into_iter().map(|(_, to)| to).collect();
+    match ended {
+        Step::Done(DedupeItemStatus::Skipped { .. }, _) if halves => {
+            let detail = format!(
+                "some files of {} are only in the quarantine: undo brings them back",
+                m.unit.primary.display()
+            );
+            let kind = ItemErrorKind::Io;
+            Step::Done(DedupeItemStatus::Failed { kind, detail }, there)
+        }
+        Step::Done(status, _) => Step::Done(status, there),
+        step => step,
+    }
+}
+
+/// The files of a copy, and what travels with it.
+fn files_of(m: &Member) -> impl Iterator<Item = &PathBuf> {
+    m.unit.files.iter().chain(m.travels.iter().map(|t| &t.from))
+}
+
 /// Whether a copy is still the one the plan saw: every file there, the
 /// primary's modification time (each file's, for a set the plan timed)
 /// and the total size unchanged.
@@ -833,6 +885,7 @@ fn left_halfway(m: &Member, why: DedupeSkip) -> Step {
                     DedupeSkip::KeeperChanged => "the copy that stays changed",
                     DedupeSkip::NotInKeeper => "the copy that stays has not all of it",
                     DedupeSkip::SetStays => "another disc of its game stays",
+                    DedupeSkip::InUse => "a program has it open",
                     _ => "this copy changed",
                 }
             ),
@@ -924,6 +977,8 @@ struct Run<'a> {
     one_folder: HashMap<(PathBuf, PathBuf), Seen>,
     /// The saves of the library, when they were listed and how long it took.
     saves: Option<(SaveIndex, Instant, Duration)>,
+    /// The files that kept the last copy from leaving ([`DedupeSkip::InUse`]).
+    in_use: Vec<PathBuf>,
 }
 
 impl<'a> Run<'a> {
@@ -958,6 +1013,7 @@ impl<'a> Run<'a> {
             volumes,
             one_folder: HashMap::new(),
             saves: None,
+            in_use: Vec::new(),
         }
     }
 
@@ -1199,7 +1255,7 @@ impl<'a> Run<'a> {
                     }
                 }
                 None => {
-                    let step = self.move_away(w, m, keeper, system, started[n]);
+                    let step = self.move_away(&works[n..], m, keeper, system, started[n]);
                     self.only_copy(step, m, keeper)
                 }
             };
@@ -1210,7 +1266,8 @@ impl<'a> Run<'a> {
                     files,
                 ) => done.push((status, files)),
                 step @ Step::Done(..) => {
-                    self.set_stays(works, Some(n), &step, report);
+                    let open = is_in_use(&step).then(|| self.who_is_open(works));
+                    self.set_stays(works, open.flatten().or(Some(n)), &step, report);
                     return None;
                 }
                 Step::Cancelled => return Some((None, 0)),
@@ -1291,6 +1348,10 @@ impl<'a> Run<'a> {
         report: &mut DedupeReport,
     ) {
         self.all_back(works);
+        let mut copies = Vec::new();
+        if is_in_use(step) {
+            copies.extend(works.iter().map(|w| self.drop_copies(w)));
+        }
         for (i, w) in works.iter().enumerate() {
             let m = self.copies(w).1;
             let (group, member) = ids(self.plan, w);
@@ -1303,6 +1364,10 @@ impl<'a> Run<'a> {
                     files.iter().filter(|f| exists(f)).cloned().collect(),
                 ),
                 _ => left_halfway(m, DedupeSkip::SetStays),
+            };
+            let ended = match copies.get_mut(i) {
+                Some(left) => with_copies(ended, m, std::mem::take(left)),
+                None => ended,
             };
             if let Step::Done(status, files) = ended {
                 report.outcomes.push(DedupeOutcome {
@@ -1335,8 +1400,39 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Sets `m` aside, or what an earlier run left of it.
+    /// Which of `works` has a file that a program has open.
+    fn who_is_open(&self, works: &[Work]) -> Option<usize> {
+        works.iter().position(|w| {
+            let m = self.copies(w).1;
+            let folder = m.unit.kind == UnitKind::Folder;
+            self.in_use.iter().any(|open| {
+                files_of(m).any(|f| f == open) || (folder && open.starts_with(&m.unit.primary))
+            })
+        })
+    }
+
+    /// Sets `m` aside, the first of `works`, or what an earlier run left of
+    /// it. While a program has a file of `works` open none of it goes to
+    /// another disk, and the caller brings back what had gone.
     fn move_away(
+        &mut self,
+        works: &[Work],
+        m: &Member,
+        keeper: &Member,
+        system: &str,
+        started: bool,
+    ) -> Step {
+        let files = works.iter().flat_map(|w| files_of(self.copies(w).1));
+        self.writer.move_together(files.cloned().collect());
+        let step = self.leave(&works[0], m, keeper, system, started);
+        self.in_use = self.writer.take_in_use();
+        if self.in_use.is_empty() || matches!(step, Step::Pause(_)) {
+            return step;
+        }
+        skipped(DedupeSkip::InUse)
+    }
+
+    fn leave(
         &mut self,
         w: &Work,
         m: &Member,
@@ -1415,9 +1511,15 @@ impl<'a> Run<'a> {
                 } else {
                     None
                 };
-                why.unwrap_or_else(|| self.move_away(w, m, keeper, &g.system, started))
+                why.unwrap_or_else(|| self.move_away(&[*w], m, keeper, &g.system, started))
             };
-            let step = self.only_copy(step, m, keeper);
+            let step = if is_in_use(&step) {
+                self.all_back(&[*w]);
+                let copies = self.drop_copies(w);
+                with_copies(left_halfway(m, DedupeSkip::InUse), m, copies)
+            } else {
+                self.only_copy(step, m, keeper)
+            };
             match step {
                 Step::Pause(kind) => return Some((Some(kind), n)),
                 Step::Cancelled => return Some((None, n)),
@@ -1789,14 +1891,7 @@ impl<'a> Run<'a> {
             return pause;
         }
         if not_removed {
-            return Step::Done(
-                DedupeItemStatus::Failed {
-                    kind: ItemErrorKind::Io,
-                    detail: "copied to the quarantine, but the original could not be removed"
-                        .into(),
-                },
-                landed,
-            );
+            return original_stays(landed);
         }
         Step::Done(DedupeItemStatus::Quarantined { to: primary }, landed)
     }
@@ -1834,14 +1929,7 @@ impl<'a> Run<'a> {
             return pause;
         }
         if !removed {
-            return Step::Done(
-                DedupeItemStatus::Failed {
-                    kind: ItemErrorKind::Io,
-                    detail: "copied to the quarantine, but the original could not be removed"
-                        .into(),
-                },
-                landed,
-            );
+            return original_stays(landed);
         }
         Step::Done(DedupeItemStatus::Quarantined { to }, landed)
     }
@@ -1862,9 +1950,59 @@ impl<'a> Run<'a> {
         left
     }
 
+    /// The files of `w` that the journal says are in the quarantine, by the
+    /// last line of each.
+    fn copies_of(&self, w: &Work) -> Vec<TransferRecord> {
+        let mut last = BTreeMap::new();
+        for r in self.records_of(w.item) {
+            if r.finished && r.extracted.is_none() {
+                last.insert(&r.target, r);
+            }
+        }
+        let there = last.into_values().filter(|r| is_file(&r.target));
+        there.cloned().collect()
+    }
+
+    /// Deletes the copies of `w` whose originals never went, and the folders
+    /// that are empty then: a next try finds its names free. Returns the
+    /// ones that are still there, with their originals.
+    fn drop_copies(&mut self, w: &Work) -> Vec<(PathBuf, PathBuf)> {
+        let mut left = Vec::new();
+        for r in self.copies_of(w) {
+            // Something else may be by now where an original was that went.
+            let gone = r.fp.filter(|_| r.copied).is_some_and(|fp| {
+                let done = self.writer.drop_copy(&r.target, &r.from, &fp, r.item);
+                done.is_ok()
+            });
+            if !gone {
+                left.push((r.from, r.target));
+            }
+        }
+        for r in self.records_of(w.item) {
+            let above = r.target.ancestors().skip(1);
+            let inside = |dir: &&Path| {
+                dir.starts_with(&self.plan.quarantine) && *dir != self.plan.quarantine
+            };
+            for dir in above.take_while(inside) {
+                if fs::remove_dir(dir).is_err() && exists(dir) {
+                    break;
+                }
+            }
+        }
+        left
+    }
+
     /// Puts all that left of `m` back at its place, wherever the journal
     /// says it is. What can't go back stays where it is, and in the journal.
     fn bring_back(&mut self, w: &Work, m: &Member) {
+        if m.unit.kind == UnitKind::Folder {
+            // One that went to another disk did so file by file.
+            for r in self.copies_of(w) {
+                if r.from.starts_with(&m.unit.primary) && !exists(&r.from) {
+                    self.roll_back(w.item, &[(r.from, r.target)]);
+                }
+            }
+        }
         let travels = m.travels.iter().map(|t| &t.from);
         for from in m.unit.files.iter().chain(travels) {
             if fs::symlink_metadata(from).is_ok() {
@@ -1937,6 +2075,7 @@ impl<'a> Run<'a> {
     /// journal shows moved is counted, what is still at its place follows.
     fn finish_started(&mut self, w: &Work, system: &str, m: &Member) -> Step {
         let mut landed = Vec::new();
+        let mut not_removed = false;
         for from in &m.unit.files {
             if let Some(r) = record_of(self.records_of(w.item), w.item, from) {
                 landed.push(r.target.clone());
@@ -1947,8 +2086,10 @@ impl<'a> Run<'a> {
             }
             let to = quarantine_path(self.plan, system, from);
             match self.move_one(from, &to, Collision::Skip, w.item) {
-                Ok(MoveOutcome::Moved { to, .. } | MoveOutcome::CopiedNotRemoved { to, .. }) => {
-                    landed.push(to)
+                Ok(MoveOutcome::Moved { to, .. }) => landed.push(to),
+                Ok(MoveOutcome::CopiedNotRemoved { to, .. }) => {
+                    not_removed = true;
+                    landed.push(to);
                 }
                 Ok(_) => {
                     let detail = format!(
@@ -1963,6 +2104,9 @@ impl<'a> Run<'a> {
         }
         if let Some(pause) = self.move_travels(w, system, m, &mut landed) {
             return pause;
+        }
+        if not_removed {
+            return original_stays(landed);
         }
         match landed.first() {
             Some(primary) => Step::Done(

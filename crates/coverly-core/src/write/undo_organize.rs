@@ -230,7 +230,12 @@ pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
 /// open there, and undoing them would delete it after its copy went back. One
 /// that a rename takes back stays open, and loses nothing. Of an item that
 /// stopped halfway the rest is still at the old place: what went follows it.
-pub(super) fn items_in_use(ctx: &Ctx<'_>, entries: &[Line]) -> HashSet<usize> {
+/// The items of one of `sets` stay together.
+pub(super) fn items_in_use(
+    ctx: &Ctx<'_>,
+    entries: &[Line],
+    sets: impl FnOnce() -> Vec<Vec<usize>>,
+) -> HashSet<usize> {
     let mut copied: HashMap<PathBuf, usize> = HashMap::new();
     let mut halfway: HashSet<usize> = HashSet::new();
     for (n, line) in entries.iter().enumerate() {
@@ -255,7 +260,17 @@ pub(super) fn items_in_use(ctx: &Ctx<'_>, entries: &[Line]) -> HashSet<usize> {
     }
     copied.retain(|_, item| !halfway.contains(item));
     let open = open_among(copied.keys().map(PathBuf::as_path));
-    open.iter().map(|path| copied[path]).collect()
+    let mut out: HashSet<usize> = open.iter().map(|path| copied[path]).collect();
+    if out.is_empty() {
+        return out;
+    }
+    for set in sets() {
+        let one_stays = set.iter().any(|item| out.contains(item));
+        if one_stays && !set.iter().any(|item| halfway.contains(item)) {
+            out.extend(set);
+        }
+    }
+    out
 }
 
 /// A line of the journal for something that did not happen, or that an
