@@ -125,7 +125,7 @@ pub enum DedupeError {
     EveryMemberMoves(u64),
     /// Applying would set aside a game whose folder holds updates, DLC or
     /// another fixed folder (game folders spec D9): nothing is written.
-    #[error("duplicates group {0} would remove a game with updates or DLC in its folder")]
+    #[error("duplicates group {0} would remove a game whose updates or DLC would stay")]
     RemovesGameFolder(u64),
 }
 
