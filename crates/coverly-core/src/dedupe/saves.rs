@@ -74,10 +74,16 @@ pub fn off_card(profile_id: &str) -> OffCard {
 
 /// Save extensions (spec §8.2), compared case-insensitively against
 /// everything after a dot that follows the stem. `state`, `state1`,
-/// `state.auto`… are matched by prefix.
-pub const SAVE_EXTS: [&str; 10] = [
-    "sav", "srm", "rtc", "eep", "sra", "fla", "mpk", "dsv", "mcd", "mcr",
+/// `state.auto`… are matched by prefix, numbered states by
+/// [`NUMBERED_EXTS`], and a card number may come first (`1.mcr`).
+pub const SAVE_EXTS: [&str; 25] = [
+    "sav", "srm", "rtc", "eep", "sra", "fla", "mpk", "dsv", "mcd", "mcr", "mcs", "mc", "gme",
+    "psv", "ps2", "sgm", "dst", "saveram", "eeprom", "flash", "bkr", "bcr", "smpc", "zst", "nv",
 ];
+
+/// Extensions of states with their number after them: mGBA `ss1`, DeSmuME
+/// `ds1`, Mednafen `mc0`, ZSNES `zs1`, `st1`, Dolphin `s01`.
+const NUMBERED_EXTS: [&str; 6] = ["ss", "ds", "mc", "zs", "st", "s0"];
 
 /// Folders of the card root holding saves named after the ROM stem, flat
 /// or in per-core subfolders (RetroArch "sort by core").
@@ -95,7 +101,22 @@ const PS_DIRECTORY_LEN: usize = 16 * PS_FRAME;
 /// Whether `suffix` (everything after the stem's dot) names a save.
 pub(crate) fn is_save_suffix(suffix: &str) -> bool {
     let suffix = suffix.to_ascii_lowercase();
-    suffix.starts_with("state") || SAVE_EXTS.contains(&suffix.as_str())
+    // The number of the card or of the slot: `Game.1.mcr`.
+    let ext = match suffix.split_once('.') {
+        Some((n, ext)) if !n.is_empty() && n.len() <= 2 && all_digits(n) => ext,
+        _ => &suffix,
+    };
+    let numbered = |e: &&str| {
+        ext.strip_prefix(*e)
+            .is_some_and(|n| n.len() == 1 && all_digits(n))
+    };
+    ext.starts_with("state")
+        || SAVE_EXTS.contains(&ext)
+        || NUMBERED_EXTS.iter().any(|e| numbered(&e))
+}
+
+fn all_digits(s: &str) -> bool {
+    s.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Whether a save holds nothing: empty, all `0x00`, all `0xFF`, or a PS1
