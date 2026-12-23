@@ -672,7 +672,8 @@ fn random_sets_stay_whole() {
     let end = Instant::now() + Duration::from_secs(secs);
     let (mut rounds, mut acted) = (0, 0);
     for s in seed.. {
-        if Instant::now() > end {
+        // A slow computer does some too: not every one has a set that leaves.
+        if Instant::now() > end && rounds >= 40 {
             break;
         }
         rounds += 1;
