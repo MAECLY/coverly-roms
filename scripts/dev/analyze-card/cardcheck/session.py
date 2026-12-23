@@ -18,6 +18,8 @@ from . import report, rules, ui, walk
 from .ui import Cancelled, say
 
 BACKUP_NAME = "Disco Backup"
+# Every disk prepared on a Mac has a partition with this name.
+COMMON_NAMES = {"EFI"}
 LARGEST_CARD = 2_200_000_000_000
 CONSOLES = ["Anbernic RG SP", "Anbernic RG Rotate", "Ayaneo Pocket DS", "Una tarjeta de prueba que no me importa", "Otra consola"]
 RG_SP, ROTATE, AYANEO, SPARE, _ = CONSOLES
@@ -142,9 +144,12 @@ class Card:
                 problem = "No he podido demostrar que no se escribió nada en la tarjeta."
                 say("\n" + problem)
             self.tell_removal()
-            if self.safe:
+            # The blocker goes on until the disk is out: without it, macOS
+            # could mount what is still connected.
+            if self.blocker and self.safe is not False:
                 self.interrupts.lift()
-                ui.enter("Saca la tarjeta del lector.")
+                ui.enter("Saca la tarjeta del lector." if self.safe else
+                         "Sigue solo cuando no quede ninguna tarjeta ni disco nuevo conectado.")
         finally:
             try:
                 self.close_shielded()
@@ -189,6 +194,7 @@ class Card:
         self.starting_names = self.disks.names()
         if self.starting is None or self.starting_names is None:
             raise Stop("No he podido ver qué discos hay conectados.")
+        self.starting_names -= COMMON_NAMES
         # 4. The blocker, before the card.
         with self.interrupts.hold():
             self.blocker = d.Blocker(self.disks)
@@ -261,8 +267,8 @@ class Card:
             raise Stop(refusal + " No lo he tocado. Desconéctalo y empieza de nuevo.")
         # 8.
         ui.title("Paso 4 de 5: comprobar que es esa")
-        say("Ha aparecido un disco de %s con %d particiones%s." % (
-            report.size(size), len(parts), self.volumes_text(parts)))
+        say("Ha aparecido un disco de %s con %d %s%s." % (
+            report.size(size), len(parts), "partición" if len(parts) == 1 else "particiones", self.volumes_text(parts)))
         if info.get("RemovableMedia") is not True:
             say("Ojo: el Mac dice que no es una tarjeta extraíble. Podría ser un disco externo.")
         if not ui.yes_no("¿Es la tarjeta que acabas de meter? Fíjate en el tamaño; suele salir un poco menos de lo que pone en ella. "
@@ -469,13 +475,20 @@ class Card:
                 unmounted = self.unmount_all()
                 self.compare_bytes()
                 self.safe = False
-                if unmounted and self.disks.eject(self.disk):
-                    limit = time.monotonic() + 20
-                    while not self.safe and time.monotonic() < limit:
-                        self.safe = self.disks.describe(self.disk).get("id") != self.disk_id
-                        time.sleep(0 if self.safe else 0.5)
                 self.unmounted = unmounted
+                self.safe = unmounted and self.eject()
         self.closed = True
+
+    def eject(self):
+        """True when macOS has let the card go. Asked again, never forced."""
+        for _ in range(4):
+            self.disks.eject(self.disk)
+            limit = time.monotonic() + 5
+            while time.monotonic() < limit:
+                if self.disks.describe(self.disk).get("id") != self.disk_id:
+                    return True
+                time.sleep(0.5)
+        return False
 
     def close_unplugged(self):
         self.checks["bytes_changed"] = None

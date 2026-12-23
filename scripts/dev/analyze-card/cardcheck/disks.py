@@ -44,6 +44,9 @@ class PhysicalDisks:
     def mount_command(self, partition, point):
         return [DISKUTIL, "mount", "readOnly", "nobrowse", "-mountPoint", point, partition]
 
+    def eject_command(self, disk):
+        return [DISKUTIL, "eject", disk]
+
     def is_locked(self, info):
         return info.get("WritableMedia") is False
 
@@ -134,7 +137,8 @@ class Disks:
         return self.run([DISKUTIL, "unmount", target], timeout=90) is not None
 
     def eject(self, disk):
-        return self.run([DISKUTIL, "eject", disk], timeout=90) is not None
+        """Only a request: the I/O registry says whether the disk is gone."""
+        self.run(self.source.eject_command(disk), timeout=90)
 
 
 class Blocker:
