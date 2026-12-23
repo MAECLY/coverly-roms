@@ -37,8 +37,8 @@ use super::companions::{
 };
 use super::group::{build_groups, GroupOpts, RawGroup};
 use super::keeper::{
-    choose, container_name, played_from_gamelist, region_order, remembered_pick_holds,
-    saves_fingerprint, Candidate, ContainerOrder, KeepReason, Played,
+    choose, container_name, only_dates_chose, played_from_gamelist, region_order,
+    remembered_pick_holds, saves_fingerprint, Candidate, ContainerOrder, KeepReason, Played,
 };
 use super::keys::{
     catalogue_crcs, level_one, level_three, level_two, title_region, workers_for, ExactKey,
@@ -1121,7 +1121,7 @@ impl Base {
             let files = |m: usize| &self.units[raw.members[m].0].files;
             reason == KeepReason::Tie
                 && *m != keeper
-                && allowed.iter().any(|c| c.member == *m)
+                && only_dates_chose(&allowed, &opts.rules, &self.regions, &order, keeper, *m)
                 && !loses_its_sheet(files(*m), files(keeper))
         });
         let (keeper, reason, runner_up, tie) = match along {

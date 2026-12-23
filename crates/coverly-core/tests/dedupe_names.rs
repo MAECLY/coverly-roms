@@ -327,6 +327,97 @@ fn the_other_disc_follows_a_pick() {
     });
 }
 
+/// Three copies of the first disc, in `A`, `B` and `C`, and two of the second,
+/// in `C` and `D`.
+fn three_copies(f: &Fx) -> ([PathBuf; 3], [PathBuf; 2]) {
+    let put = |place: &str, n| f.put(place, &format!("PS1/Quest Part {n}.iso"), &disc(n));
+    let one = ["A", "B", "C"].map(|place| put(place, 1));
+    (one, ["C", "D"].map(|place| put(place, 2)))
+}
+
+/// Two copies of a disc with one save tie, and the third, without it, is
+/// beside the other disc: it doesn't take the place of a copy with the save.
+#[test]
+fn a_copy_without_the_save_does_not_stay_to_be_beside_the_other_disc() {
+    let f = fx_new();
+    let (one, two) = three_copies(&f);
+    let saves = [&one[0], &one[1]].map(|rom| save_beside(rom, 5));
+    save_beside(&two[0], 6);
+    let plan = f.plan_with(false);
+    let report = f.apply(&plan);
+    assert_eq!(there(&one), [true; 3], "{report:#?}");
+    assert_eq!(there(&two), [true; 2], "{report:#?}");
+    assert_eq!(there(&saves), [true; 2], "{report:#?}");
+}
+
+/// The same with play time in the game list.
+#[test]
+fn a_copy_never_played_does_not_stay_to_be_beside_the_other_disc() {
+    let mut f = fx_new();
+    f.profile.gamelist = true;
+    let (one, two) = three_copies(&f);
+    let game = |at: &str, n: u8| {
+        format!("<game><path>./{at}Quest Part {n}.iso</path><playcount>3</playcount></game>")
+    };
+    let list = [game("", 1), game("B/", 1), game("C/", 2)].concat();
+    let xml = format!("<?xml version=\"1.0\"?><gameList>{list}</gameList>");
+    fs::write(f.root().join("PS1/gamelist.xml"), xml).unwrap();
+    let plan = f.plan_with(false);
+    let report = f.apply(&plan);
+    assert_eq!(there(&one), [true; 3], "{report:#?}");
+    assert_eq!(there(&two), [true; 2], "{report:#?}");
+}
+
+/// With the save in the copy beside the other disc too, it stays.
+#[test]
+fn a_copy_with_the_save_too_stays_beside_the_other_disc() {
+    let f = fx_new();
+    let (one, two) = three_copies(&f);
+    one.iter().for_each(|rom| {
+        save_beside(rom, 5);
+    });
+    save_beside(&two[0], 6);
+    let report = f.apply(&f.plan_with(false));
+    assert_eq!(there(&one), [false, false, true], "{report:#?}");
+    assert_eq!(there(&two), [true, false], "{report:#?}");
+}
+
+/// What the user picked for one disc is not changed by a pick, or a skip, of
+/// the other one, nor in the next plan, which remembers it.
+#[test]
+fn a_picked_disc_is_not_moved_by_another_pick() {
+    let f = fx_new();
+    let [old, new] = copies(&f, &["Quest Part 1", "Quest Part 2"]);
+    let mut plan = f.plan_with(false);
+    let find = |plan: &DedupePlan, path: &Path| {
+        let at = |g: &DupGroup| g.members.iter().position(|m| m.unit.primary == path);
+        (plan.groups.iter())
+            .find_map(|g| Some((g.id, at(g)?)))
+            .unwrap()
+    };
+    let stays = |plan: &DedupePlan, path: &Path| {
+        let (id, m) = find(plan, path);
+        let g = plan.groups.iter().find(|g| g.id == id).unwrap();
+        (g.keeper == m, g.reason.clone())
+    };
+    let picked = (true, KeepReason::UserChoice);
+    f.env(&bin(&f), |e| {
+        let (id, m) = find(&plan, &new[0]);
+        set_keeper(&mut plan, id, m, e.cache).unwrap();
+        for other in [&old[1], &new[1], &old[1]] {
+            let (id, m) = find(&plan, other);
+            set_keeper(&mut plan, id, m, e.cache).unwrap();
+            assert_eq!(stays(&plan, &new[0]), picked);
+            assert_eq!(stays(&plan, other), picked);
+        }
+    });
+    let again = f.plan_with(false);
+    assert_eq!(stays(&again, &new[0]), picked);
+    assert_eq!(stays(&again, &old[1]), picked);
+    f.apply(&again);
+    assert_eq!([there(&old), there(&new)], [[true; 2], [true; 2]]);
+}
+
 /// A disc in its own folder is beside the other one, and copies all in one
 /// folder are not moved to it.
 #[test]
