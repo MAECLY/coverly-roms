@@ -324,7 +324,9 @@ fn a_game_stays_with_the_update_that_can_not_leave() {
 /// Something is found out once the first disc left: it comes back.
 #[test]
 fn a_disc_comes_back_to_the_one_that_can_not_follow() {
-    for how in ways_out() {
+    // To the same disk, and to another one.
+    let ways = ways_out().flat_map(|how| [(how, false), (how, true)]);
+    for (how, copied) in ways.filter(|(how, copied)| !(how.trash && *copied)) {
         for what in ["changed", "gone where it stays", "played", "refused"] {
             for n in 2..=DISCS {
                 let f = fx_new();
@@ -335,8 +337,13 @@ fn a_disc_comes_back_to_the_one_that_can_not_follow() {
                 let last = leaves.clone();
                 let mut first = true;
                 let hook = move |path: &Path| {
+                    let copied = copied.then(|| Error::from(ErrorKind::CrossesDevices));
                     if what == "refused" {
-                        return (path == last).then(|| Error::other("no"));
+                        return if path == last {
+                            Some(Error::other("no"))
+                        } else {
+                            copied
+                        };
                     }
                     if std::mem::take(&mut first) {
                         match what {
@@ -345,7 +352,7 @@ fn a_disc_comes_back_to_the_one_that_can_not_follow() {
                             _ => fs::remove_file(&stays).unwrap(),
                         }
                     }
-                    None
+                    copied
                 };
                 let report = during(hook, || apply(&f, &plan));
                 let after = tree(&f);
@@ -587,10 +594,33 @@ fn random_set(seed: u64) -> usize {
         }
     }
     let before = tree(&f);
-    let report = apply(&f, &plan);
-    let has = whole.iter().filter(is_whole).count();
-    let why = || format!("{}\n{:#?}\n{report:#?}", log.join("\n"), plan.groups);
-    assert!(had == 0 || has > 0, "{}", why());
+    let kill_at = r.chance(40).then(|| r.below(6));
+    let copied = r.chance(30);
+    let mut taken = 0;
+    let hook = move |_: &Path| {
+        assert!(Some(taken) != kill_at, "killed");
+        taken += 1;
+        (copied && !trash).then(|| Error::from(ErrorKind::CrossesDevices))
+    };
+    let ran = catch_unwind(AssertUnwindSafe(|| during(hook, || apply(&f, &plan))));
+    let why = |then: &str| format!("{then}: {}\n{:#?}", log.join("\n"), plan.groups);
+    let still = || had == 0 || whole.iter().filter(is_whole).count() > 0;
+    assert!(still(), "{}", why("applied or killed"));
+    let report = ran.unwrap_or_else(|_| {
+        assert!(kill_at.is_some(), "{}", why("panicked"));
+        let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+        resume(&f, &job)
+    });
+    assert!(still(), "{}\n{report:#?}", why("ended"));
+    // A set that left did so whole, whatever was bad or killed.
+    for set in &plan.together {
+        let gone = |id: &&(u64, usize)| {
+            let g = plan.groups.iter().find(|g| g.id == id.0).unwrap();
+            !g.members[id.1].unit.primary.exists()
+        };
+        let n = set.iter().filter(gone).count();
+        assert!(n == 0 || n == set.len(), "{}\n{report:#?}", why("split"));
+    }
     if let Some(job) = &report.job {
         undo_job_with(&f.base.join("data"), job, &bin(&f)).unwrap();
         let mut now = tree(&f);
