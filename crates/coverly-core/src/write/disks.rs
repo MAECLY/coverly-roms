@@ -4,6 +4,7 @@
 //! does, and where the system gives the same one to the next disk, the
 //! folder kept open does: it is dead once its disk left.
 
+#[cfg(unix)]
 use std::fs;
 use std::path::{Path, PathBuf};
 
