@@ -805,21 +805,33 @@ fn has_a_new_save_beside(m: &Member) -> bool {
         }
     }
     dirs.into_iter().any(|(dir, stems)| {
-        let new = fs::read_dir(dir).into_iter().flatten().flatten();
-        let new: Vec<PathBuf> = new
-            .map(|e| e.path())
-            .filter(|p| !seen.contains(&key(p)) && is_file(p))
+        // Its name first: a folder may hold thousands of games.
+        let named: Vec<(PathBuf, String)> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| (e.path(), lower(&e.file_name().to_string_lossy())))
+            .filter(|(_, n)| n.match_indices('.').any(|(at, _)| stems.contains(&n[..at])))
+            .filter(|(p, _)| !seen.contains(&key(p)) && is_file(p))
             .collect();
-        let of_it = |p: &PathBuf| {
-            name(p.file_name()).is_some_and(|n| {
-                let mut dots = n.match_indices('.').map(|(at, _)| at);
-                dots.any(|at| stems.contains(&n[..at]) && is_save_suffix(&n[at + 1..]))
-            })
+        let of_it = |(_, n): &(PathBuf, String)| {
+            let mut dots = n.match_indices('.').map(|(at, _)| at);
+            dots.any(|at| stems.contains(&n[..at]) && is_save_suffix(&n[at + 1..]))
         };
-        let other_game =
-            |p: &PathBuf| name(p.file_stem()).is_some_and(|n| stems.contains(&n)) && is_rom_name(p);
-        new.iter().any(of_it) && !new.iter().any(other_game)
+        let other_game = |(p, _): &(PathBuf, String)| {
+            name(p.file_stem()).is_some_and(|n| stems.contains(&n)) && is_rom_name(p)
+        };
+        named.iter().any(of_it) && !named.iter().any(other_game)
     })
+}
+
+/// [`name_key`], without the tables of Unicode for a name with none of it.
+fn lower(name: &str) -> String {
+    if name.is_ascii() {
+        name.to_ascii_lowercase()
+    } else {
+        name_key(name)
+    }
 }
 
 /// Something of `m`, which an earlier run began to set aside, is still at
@@ -996,12 +1008,17 @@ impl<'a> Run<'a> {
     /// has one that was not there. A save in another location may be of
     /// `keeper`, by its name: it was that one that was played.
     fn played_since(&mut self, m: &Member, keeper: &Member) -> bool {
+        has_a_new_save_beside(m) || self.saves_changed(m, keeper)
+    }
+
+    /// [`Run::played_since`] by what was listed up to a moment ago.
+    fn saves_changed(&mut self, m: &Member, keeper: &Member) -> bool {
         let here = |path: &Path| path.starts_with(&self.plan.root);
         let mut written: Vec<PathBuf> = (m.saves_seen.iter())
             .filter(|s| written_since(s))
             .map(|s| s.path.clone())
             .collect();
-        if written.iter().any(|p| here(p)) || has_a_new_save_beside(m) {
+        if written.iter().any(|p| here(p)) {
             return true;
         }
         let Some(systems) = &self.plan.save_systems else {
@@ -1655,7 +1672,7 @@ impl<'a> Run<'a> {
             return Some(skipped(DedupeSkip::TrashUnavailable));
         }
         match check_unit(m) {
-            Check::Same if self.played_since(m, keeper) => {
+            Check::Same if self.saves_changed(m, keeper) => {
                 Some(skipped(DedupeSkip::ChangedSincePlan))
             }
             Check::Same => None,
