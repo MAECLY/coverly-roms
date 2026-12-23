@@ -26,9 +26,10 @@ thread_local! {
 
 fn hook(stage: CopyStage, p: &Path) -> Option<io::Error> {
     let mut acts = ACTS.with(|a| std::mem::take(&mut *a.borrow_mut()));
+    let path = p.to_string_lossy().replace('\\', "/");
     let mine = acts
         .iter()
-        .position(|(s, end, _)| *s == stage && p.to_string_lossy().ends_with(end.as_str()));
+        .position(|(s, end, _)| *s == stage && path.ends_with(end.as_str()));
     let act = mine.map(|i| acts.remove(i));
     ACTS.with(|a| *a.borrow_mut() = acts);
     if let Some((_, _, mut f)) = act {
