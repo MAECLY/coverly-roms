@@ -2190,6 +2190,15 @@ fn whereabouts(
         (false, false) => Found::Nowhere,
         (true, false) => here(false),
         (false, true) if trace.failed(&p.from_rel) => Found::Nowhere,
+        // The undo left what is there as it was not the game's: another game
+        // has the place, and this one went on since.
+        (false, true)
+            if undone
+                && back != Some(Back::Kept)
+                && db.has_other_game(&to.root, &to.rel, &p.game)? =>
+        {
+            Found::Nowhere
+        }
         (false, true) if arrived => here(true),
         // It did not get there, or changed since. Another game's row says
         // whose it is; and a row is never sent to a file that is not there.

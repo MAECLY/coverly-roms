@@ -331,3 +331,44 @@ fn tags_do_not_pass_to_a_game_of_the_same_size_and_date() {
     );
     assert!(tags(&f, &f.game("B", "SNES/Zelda.sfc")).is_empty());
 }
+
+/// The undo of a move finds another game, of the same size and date, where it
+/// had left its own, which went on since: each game keeps its tags.
+#[test]
+fn an_undo_does_not_give_the_tags_to_the_game_that_took_the_place() {
+    let mut f = fx(&DISKS);
+    let first = f.put("B", "SNES/Aurora.sfc", b"the first one");
+    let date = fs::metadata(first).unwrap().modified().unwrap();
+    DISKS.iter().for_each(|d| f.rescan(d, 10));
+    let id = f.game("B", "SNES/Aurora.sfc");
+    tag(&mut f, &id, "first");
+    set_copy_fault(Some(across));
+    let go = |f: &mut Fx, to: &str, now: i64| {
+        let leg = f.plan(&[&id], to).unwrap().legs.remove(0);
+        let report = f.apply(&leg, now).unwrap();
+        assert_eq!(report.moved, 1, "{report:?}");
+        look(f, now + 1);
+        report.job.unwrap()
+    };
+    let to_c = go(&mut f, "C", 20);
+    let to_a = go(&mut f, "A", 30);
+    let second = f.put("C", "SNES/Aurora.sfc", b"another game!");
+    let file = File::options().write(true).open(second).unwrap();
+    file.set_modified(date).unwrap();
+    drop(file);
+    f.undo_job(&to_a);
+    f.db.mark_undone(&to_a, 40).unwrap();
+    look(&mut f, 41);
+    let other = f.game("C", "SNES/Aurora.sfc");
+    tag(&mut f, &other, "other");
+    let to_b = go(&mut f, "B", 50);
+    for job in [&to_b, &to_c] {
+        f.undo_job(job);
+        f.db.mark_undone(job, 60).unwrap();
+    }
+    look(&mut f, 61);
+    set_copy_fault(None);
+    assert_eq!(files(&f), ["A/SNES/Aurora.sfc", "C/SNES/Aurora.sfc"]);
+    assert_eq!(tags(&f, &f.game("A", "SNES/Aurora.sfc")), ["first"]);
+    assert_eq!(tags(&f, &f.game("C", "SNES/Aurora.sfc")), ["other"]);
+}
