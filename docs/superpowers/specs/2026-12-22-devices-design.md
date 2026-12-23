@@ -1775,6 +1775,8 @@ These are fixed. The rest of the spec follows them.
 | Updates that install inside the emulator | They stay in the library. No separate folder | V24 |
 | First copying, then changing and removing | Yes | §1 |
 | His consoles | Anbernic RG Rotate, Anbernic RG SP, Ayaneo Pocket DS. He will bring the cards to be analysed | §16.2 |
+| **System of the three** (2026-12-23) | **As sold, nothing changed**: Linux on the RG SP, Android on the RG Rotate and the Pocket DS. The analysis of the cards still checks it | V52, §16.2 |
+| **How much he knows** (2026-12-23) | At home with Linux, not with Android: every Android step (debug mode, permissions, finding a folder) is told one by one, with the words on the screen | §11, §16.2 |
 
 He also asked what the extra library for the cable was. In plain Spanish, for him:
 
@@ -1785,8 +1787,8 @@ He also asked what the extra library for the cable was. In plain Spanish, for hi
 In Spanish because they are for him. Each says what is done if there is no answer.
 
 1. **Para el cable con depuración usaríamos `libadb`, gratuita, nueva y de una sola persona. ¿La aceptas?** Si no dices nada: la probamos primero fuera de Coverly, con tus consolas. Si la prueba sale bien, entra, porque ya dijiste que sí al cable. Si sale mal, te lo contamos antes de seguir.
-2. **¿Has cambiado el sistema de alguna de tus consolas, o la compraste ya cambiada?** Si no dices nada: suponemos que están como salieron de fábrica (la RG SP con Linux, la RG Rotate y la Ayaneo con Android), y lo comprobamos al analizar las tarjetas.
-3. **¿Con qué programa abres los juegos en la RG Rotate y en la Ayaneo?** Si no dices nada: lo miramos contigo al analizar las tarjetas. Mientras tanto, a la RG Rotate se le copiarán los juegos sin carátula, porque no sabemos dónde las guarda.
+2. **Contestada (2026-12-23):** las tres siguen con el sistema de fábrica.
+3. **¿Con qué programa abres los juegos en la RG Rotate y en la Ayaneo?** El 2026-12-23 dijo que todo sigue de fábrica, así que lo más probable es que use el menú que trae cada una; falta confirmarlo. Si no dices nada: lo miramos contigo al analizar las tarjetas. Mientras tanto, a la RG Rotate se le copiarán los juegos sin carátula, porque no sabemos dónde las guarda.
 4. **Ninguna de tus consolas lleva muOS ni Knulli, que sepamos. ¿Los hacemos igual, con el aviso «Sin probar en una consola»?** Si no dices nada: sí, en el orden que ya aprobaste.
 
 Y una petición: **no metas todavía las tarjetas de las consolas en el ordenador.** El Mac escribe en ellas nada más conectarlas. Te daremos un script que lo evita, y empezaremos con una tarjeta que no importe.
