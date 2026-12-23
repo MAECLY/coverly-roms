@@ -35,6 +35,7 @@ use crate::write::{
     DirOutcome, JobKind, JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
 };
 
+use super::alike;
 use super::companions::sides;
 use super::plan::{set_keeper, skip_group};
 use super::proof::{is_rom_name, proves, same_files, Proof, Tools};
@@ -323,7 +324,11 @@ pub(crate) fn items_together(data_dir: &Path, job: &str) -> Vec<Vec<usize>> {
     let Ok(plan) = load_dedupe_plan(data_dir, job) else {
         return Vec::new();
     };
-    let sets = batches(&plan, &works(&plan)).into_iter().filter(|b| b.set);
+    // Only what the plan knows to be a set: a sequel that is undone does not
+    // wait for the one before it.
+    let sets = batches(&plan, &works(&plan), &[])
+        .into_iter()
+        .filter(|b| b.set);
     sets.map(|b| b.works.iter().map(|w| w.item).collect())
         .collect()
 }
@@ -491,36 +496,73 @@ struct Batch {
     short: bool,
 }
 
-/// `works` in the order they are done: a set all together, where its first
-/// one was.
-fn batches(plan: &DedupePlan, works: &[Work]) -> Vec<Batch> {
-    let by_id: HashMap<(u64, usize), Work> = works.iter().map(|w| (ids(plan, w), *w)).collect();
-    let mut set_of: HashMap<usize, usize> = HashMap::new();
-    for (n, set) in plan.together.iter().enumerate() {
-        let items = set.iter().filter_map(|id| by_id.get(id));
-        set_of.extend(items.map(|w| (w.item, n)));
-    }
-    let mut out: Vec<Batch> = Vec::new();
-    let mut done: BTreeSet<usize> = BTreeSet::new();
-    for w in works {
-        if let Some(&n) = set_of.get(&w.item) {
-            if done.insert(n) {
-                let of_it = |w: &&Work| set_of.get(&w.item) == Some(&n);
-                let works: Vec<Work> = works.iter().filter(of_it).copied().collect();
-                out.push(Batch {
-                    short: works.len() < plan.together[n].len(),
-                    works,
-                    set: true,
-                });
-            }
-            continue;
+/// The pairs of `works` that may be discs of one game, though the plan does
+/// not say so ([`alike`]).
+fn may_be_sets(plan: &DedupePlan, works: &[Work]) -> Vec<(usize, usize)> {
+    let leaves = |w: &Work| {
+        let g = &plan.groups[w.g];
+        alike::Leaves {
+            system: &g.system,
+            group: w.g,
+            unit: &g.members[w.m].unit,
+            keeper: &g.members[g.keeper].unit,
         }
+    };
+    alike::pairs(&works.iter().map(leaves).collect::<Vec<_>>())
+}
+
+/// `works` in the order they are done: a set all together, where its first
+/// one was. The `pairs` are of one set too, unless the plan knows each one
+/// to be of another.
+fn batches(plan: &DedupePlan, works: &[Work], pairs: &[(usize, usize)]) -> Vec<Batch> {
+    let by_id: HashMap<(u64, usize), usize> = (works.iter().enumerate())
+        .map(|(at, w)| (ids(plan, w), at))
+        .collect();
+    let mut known: Vec<Option<usize>> = vec![None; works.len()];
+    // The set of each one, by the first of it.
+    let mut set_of: Vec<usize> = (0..works.len()).collect();
+    let mut join = |a: usize, b: usize| {
+        let (a, b) = (set_of[a], set_of[b]);
+        if a == b {
+            return;
+        }
+        for set in set_of.iter_mut().filter(|s| **s == a.max(b)) {
+            *set = a.min(b);
+        }
+    };
+    let mut short: Vec<usize> = Vec::new();
+    for (n, set) in plan.together.iter().enumerate() {
+        let of_it: Vec<usize> = (set.iter())
+            .filter_map(|id| by_id.get(id).copied())
+            .collect();
+        for &at in &of_it {
+            known[at] = Some(n);
+            join(of_it[0], at);
+        }
+        if of_it.len() < set.len() {
+            short.extend(of_it.first());
+        }
+    }
+    for &(a, b) in pairs {
+        if known[a].is_none() || known[b].is_none() {
+            join(a, b);
+        }
+    }
+    let mut sets: BTreeMap<usize, Vec<Work>> = BTreeMap::new();
+    for (at, w) in works.iter().enumerate() {
+        sets.entry(set_of[at]).or_default().push(*w);
+    }
+    let short: BTreeSet<usize> = short.into_iter().map(|at| set_of[at]).collect();
+    let mut out: Vec<Batch> = Vec::new();
+    for (first, of_it) in sets {
+        let g = of_it[0].g;
+        let set = of_it.len() > 1 || known[first].is_some();
         match out.last_mut() {
-            Some(b) if !b.set && b.works[0].g == w.g => b.works.push(*w),
+            Some(b) if !set && !b.set && b.works[0].g == g => b.works.extend(of_it),
             _ => out.push(Batch {
-                works: vec![*w],
-                set: false,
-                short: false,
+                works: of_it,
+                set,
+                short: short.contains(&first),
             }),
         }
     }
@@ -1223,7 +1265,7 @@ impl<'a> Run<'a> {
             }
         }
         let total = works.len();
-        let batches = batches(self.plan, works);
+        let batches = batches(self.plan, works, &may_be_sets(self.plan, works));
         let works: Vec<Work> = batches.iter().flat_map(|b| b.works.clone()).collect();
         let mut last: Option<Instant> = None;
         let mut stopped = false;

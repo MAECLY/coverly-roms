@@ -1,0 +1,401 @@
+//! The discs of a game are not split by one of them that does not leave,
+//! whatever they are called: copies that leave a place together, and whose
+//! names differ in one short part, stay when one of them does. Other games
+//! are not held back.
+
+mod dedupe_fx;
+
+use std::fs;
+use std::io::{Error, ErrorKind};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use coverly_core::dedupe::*;
+use coverly_core::disc::testing as dt;
+use coverly_core::identify::sniff::fixtures as sniff;
+use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
+use coverly_core::write::{list_jobs, set_copy_fault, undo_job_with, CopyStage, Fingerprint};
+use dedupe_fx::{fx_of, Fx};
+
+/// To the Trash or not, and with both copies in one location or each in its
+/// own.
+const WAYS: [(bool, bool); 4] = [(false, false), (false, true), (true, false), (true, true)];
+
+/// Ways to name the two discs of a game, `{}` being the game.
+const SCHEMES: [(&str, &str); 102] = [
+    ("{} (Disc 1)", "{} (Disc 2)"),
+    ("{} (Disc A)", "{} (Disc B)"),
+    ("{} Disc1", "{} Disc2"),
+    ("{} CD-1", "{} CD-2"),
+    ("{} (CD-ROM 1)", "{} (CD-ROM 2)"),
+    ("{} Vol. 1", "{} Vol. 2"),
+    ("{} (Vol 1)", "{} (Vol 2)"),
+    ("{} Part 1", "{} Part 2"),
+    ("{} (Part 1)", "{} (Part 2)"),
+    ("{} (Part 1 of 2)", "{} (Part 2 of 2)"),
+    ("{} pt1", "{} pt2"),
+    ("{} 1", "{} 2"),
+    ("{}1", "{}2"),
+    ("{}-1", "{}-2"),
+    ("{}.1", "{}.2"),
+    ("{}a", "{}b"),
+    ("{} A", "{} B"),
+    ("{}-A", "{}-B"),
+    ("{} (A)", "{} (B)"),
+    ("{} [A]", "{} [B]"),
+    ("{} #1", "{} #2"),
+    ("{} No.1", "{} No.2"),
+    ("{} (1st Disc)", "{} (2nd Disc)"),
+    ("{} 1st disc", "{} 2nd disc"),
+    ("{} First Disc", "{} Second Disc"),
+    ("{} (Disc 1-2)", "{} (Disc 2-2)"),
+    ("{} (1-2)", "{} (2-2)"),
+    ("{} (1_2)", "{} (2_2)"),
+    ("{} [1-2]", "{} [2-2]"),
+    ("{} 1of2", "{} 2of2"),
+    ("{} (01)", "{} (02)"),
+    ("{}_01", "{}_02"),
+    ("{}_a", "{}_b"),
+    ("{} (Disc 1) (USA)", "{} (Disc 2) (USA)"),
+    ("{} (USA) (Disc 1) (Rev 1)", "{} (USA) (Disc 2)"),
+    ("{} (Rev 1) (Disc 1)", "{} (Disc 2)"),
+    ("{} (USA) (v1.0) (Disc 1)", "{} (USA) (v1.1) (Disc 2)"),
+    ("{} (En,Fr) (Disc 1)", "{} (En,Fr) (Disc 2)"),
+    ("{} (En,Fr) (Disc 1)", "{} (Disc 2) (En,Fr)"),
+    ("{} (USA) (Disc 1)", "{} (Disc 2)"),
+    ("{} (Install Disc)", "{} (Play Disc)"),
+    ("{} (Disc 1 - Install)", "{} (Disc 2 - Play)"),
+    ("{} (Arcade Mode)", "{} (Simulation Mode)"),
+    ("{} - Arcade Disc", "{} - Simulation Disc"),
+    ("{} (Game Disc)", "{} (Bonus)"),
+    ("{} (Teil 1)", "{} (Teil 2)"),
+    ("{} (Disque 1)", "{} (Disque 2)"),
+    ("{} (Disco 1)", "{} (Disco 2)"),
+    ("{} (Disco Uno)", "{} (Disco Dos)"),
+    ("{} (CD Uno)", "{} (CD Dos)"),
+    ("{} (Диск 1)", "{} (Диск 2)"),
+    ("{} ディスク1", "{} ディスク2"),
+    ("{} (DISC 1)", "{} (disc 2)"),
+    ("{} (Disc1)", "{} (Disc 2)"),
+    ("{} (Dise 1)", "{} (Disc 2)"),
+    ("Disc 1/{}", "Disc 2/{}"),
+    ("{} (Disc 1)/{}", "{} (Disc 2)/{}"),
+    ("{}/Disc 1/{} (1)", "{}/Disc 2/{} (2)"),
+    ("{}/CD1/{}_1", "{}/CD2/{}_2"),
+    ("{}/CD1/{} D1", "{}/CD2/{} D2"),
+    ("{}/Disc 1/{}a", "{}/Disc 2/{}b"),
+    ("{}/Disc 1/image", "{}/Disc 2/image"),
+    ("{}/1/{}", "{}/2/{}"),
+    ("{}/D1/{}", "{}/D2/{}"),
+    ("{} (1)/{}", "{} (2)/{}"),
+    ("{}/Disc 1/{} (Disc 1)", "{}/Disc 2/{} (Disc 2)"),
+    ("{} CD1/{} CD1", "{} CD2/{} CD2"),
+    ("{} CD1/a", "{} CD2/b"),
+    ("{}/Disc 1/SLUS_010.01", "{}/Disc 2/SLUS_010.02"),
+    ("SLUS-01001", "SLUS-01002"),
+    ("SLUS-01001 {}", "SLUS-01002 {}"),
+    ("{} [SLUS-01001]", "{} [SLUS-01002]"),
+    ("{} (SLUS-01001)", "{} (SLUS-01002)"),
+    ("{} SLUS01001", "{} SLUS01002"),
+    ("SLUS_010.01.{} CD1", "SLUS_010.02.{} CD2"),
+    ("{}", "{} (Disc 2)"),
+    ("{}", "{} CD2"),
+    ("{}", "{} (2)"),
+    ("{}", "{} 2"),
+    ("{}", "{}_2"),
+    ("{}", "{} D2"),
+    ("{}", "{} - 2"),
+    ("{}", "{}-2"),
+    ("{} (USA)", "{} (USA) (2)"),
+    ("{}/{}", "{}/{} (2)"),
+    ("cd1", "cd2"),
+    ("d1", "d2"),
+    ("1", "2"),
+    ("{} I", "{} II"),
+    ("{} (I)", "{} (II)"),
+    ("{} (One)", "{} (Two)"),
+    ("{} disc one", "{} disc two"),
+    ("1. {}", "2. {}"),
+    ("01 {}", "02 {}"),
+    ("(1) {}", "(2) {}"),
+    ("Disc 1 - {}", "Disc 2 - {}"),
+    ("CD1 {}", "CD2 {}"),
+    ("[CD1] {}", "[CD2] {}"),
+    ("{} (Leon)", "{} (Claire)"),
+    ("{} (Disc 1) (Leon)", "{} (Disc 2) (Claire)"),
+    ("{} - Leon Disc", "{} - Claire Disc"),
+    ("{} (Black Disc)", "{} (White Disc)"),
+];
+
+fn disc(n: u8) -> Vec<u8> {
+    let cnf = format!("BOOT = cdrom:\\SLUS_010.0{n};1\r\nTCB = 4\r\nEVENT = 10\r\n");
+    dt::IsoBuilder::new("PLAYSTATION")
+        .file("SYSTEM.CNF;1", cnf.as_bytes())
+        .file("DATA.BIN;1", &vec![n; 60_000])
+        .build()
+}
+
+/// Other bytes near the end, and the time it had.
+fn damage(path: &Path) {
+    let mut bytes = fs::read(path).unwrap();
+    let time = fs::metadata(path).unwrap().modified().unwrap();
+    let at = bytes.len() - 3000;
+    bytes[at..at + 64].iter_mut().for_each(|b| *b ^= 0x55);
+    fs::write(path, bytes).unwrap();
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+/// Copies of `names` in place `A`, which stay, and in `B`, which leave.
+fn copies(f: &Fx, names: &[&str]) -> [Vec<PathBuf>; 2] {
+    ["A", "B"].map(|place| {
+        let one = |(n, name): (usize, &&str)| {
+            let name = name.replace("{}", "Final Quest");
+            f.put(place, &format!("PS1/{name}.iso"), &disc(n as u8 + 1))
+        };
+        names.iter().enumerate().map(one).collect()
+    })
+}
+
+fn bin(f: &Fx) -> FakeTrash {
+    FakeTrash::new(f.base.join("trash"))
+}
+
+/// Which of `paths` are there.
+fn there(paths: &[PathBuf]) -> Vec<bool> {
+    paths.iter().map(|p| p.is_file()).collect()
+}
+
+fn said(report: &DedupeReport, reason: &DedupeSkip) -> usize {
+    let is = |o: &&DedupeOutcome| matches!(&o.status, DedupeItemStatus::Skipped { reason: r } if r == reason);
+    report.outcomes.iter().filter(is).count()
+}
+
+#[test]
+fn a_disc_that_stays_keeps_the_others_whatever_they_are_called() {
+    let mut split = Vec::new();
+    for (one, two) in SCHEMES {
+        for (trash, one_place) in WAYS {
+            let f = fx_of(one_place);
+            let [_, leave] = copies(&f, &[one, two]);
+            damage(&leave[1]);
+            let report = f.apply(&f.plan_with(&["A", "B"], trash));
+            if there(&leave) != [true, true] {
+                split.push(format!(
+                    "{one} + {two}, trash {trash}, one location {one_place}: {report:?}"
+                ));
+            }
+        }
+    }
+    assert!(split.is_empty(), "{} {split:#?}", split.len());
+}
+
+/// A Trash that kills the job at the second file.
+struct Kills(FakeTrash);
+
+static LEFT: AtomicUsize = AtomicUsize::new(0);
+
+fn kill_at_the_second() {
+    assert!(LEFT.fetch_add(1, Ordering::SeqCst) == 0, "killed");
+}
+
+impl TrashBackend for Kills {
+    fn trash(&self, path: &Path) -> Result<Option<PathBuf>, TrashError> {
+        kill_at_the_second();
+        self.0.trash(path)
+    }
+    fn find(&self, of: &Path, name: &str, fp: &Fingerprint) -> Option<PathBuf> {
+        self.0.find(of, name, fp)
+    }
+    fn available(&self, _: &Path) -> bool {
+        true
+    }
+    fn holds(&self, of: &Path, at: &Path) -> bool {
+        self.0.holds(of, at)
+    }
+}
+
+/// The job is killed with one disc gone, and the other can't follow any
+/// more when it goes on: the one that left comes back.
+#[test]
+fn a_job_that_goes_on_brings_the_disc_back_whatever_it_is_called() {
+    let mut split = Vec::new();
+    for (one, two) in SCHEMES {
+        for (trash, one_place) in WAYS {
+            let f = fx_of(one_place);
+            let [stay, leave] = copies(&f, &[one, two]);
+            let plan = f.plan_with(&["A", "B"], trash);
+            let (_, plan) = split_by_location(&plan).remove(0);
+            LEFT.store(0, Ordering::SeqCst);
+            if !trash {
+                set_copy_fault(Some(|stage, _| {
+                    if stage == CopyStage::Rename {
+                        kill_at_the_second();
+                    }
+                    None::<Error>
+                }));
+            }
+            let died = catch_unwind(AssertUnwindSafe(|| {
+                f.env(&Kills(bin(&f)), |e| {
+                    apply_dedupe(&plan, &DedupeDecisions::default(), e)
+                })
+            }));
+            set_copy_fault(None);
+            assert!(died.is_err(), "{one}");
+            let gone = there(&leave);
+            assert_eq!(gone.iter().filter(|here| **here).count(), 1, "{one}");
+            damage(&stay[gone.iter().position(|here| *here).unwrap()]);
+            let job = list_jobs(&f.base.join("data")).unwrap()[0].job.clone();
+            let report = f.env(&bin(&f), |e| resume_dedupe(&job, e)).unwrap();
+            if there(&leave) != [true, true] {
+                split.push(format!(
+                    "{one} + {two}, trash {trash}, one location {one_place}: {report:?}"
+                ));
+            }
+        }
+    }
+    assert!(split.is_empty(), "{} {split:#?}", split.len());
+}
+
+/// Games of one series, revisions, regions and hacks: each one is a whole
+/// duplicate and leaves, as the plan says.
+const GAMES: [&[&str]; 6] = [
+    &["Tekken", "Tekken 2", "Tekken 3"],
+    &["Quest (USA)", "Quest (Europe)", "Quest (Japan)"],
+    &["Quest (USA)", "Quest (USA) (Rev 1)", "Quest (USA) (Rev 2)"],
+    &["Quest (En,Fr)", "Quest (Es,It)"],
+    &["Quest [h1]", "Quest [h2]", "Quest [T+Spa]"],
+    &["Quest (Hack 1)", "Quest (Hack 2)", "Quest (Hack 3)"],
+];
+
+#[test]
+fn games_that_only_look_alike_leave() {
+    for names in GAMES {
+        for (trash, one_place) in WAYS {
+            let f = fx_of(one_place);
+            let [stay, leave] = copies(&f, names);
+            let plan = f.plan_with(&["A", "B"], trash);
+            assert!(plan.together.is_empty(), "{names:?}");
+            // The plan never lets a hack of a disc leave.
+            if names[0].contains("[h") || names[0].contains("Hack") {
+                assert!(plan.groups.iter().all(|g| g.action != GroupAction::Act));
+                continue;
+            }
+            assert!(plan.groups.iter().all(|g| g.action == GroupAction::Act));
+            let report = f.apply(&plan);
+            assert!(there(&stay).iter().all(|here| *here), "{names:?}");
+            assert!(!there(&leave).contains(&true), "{names:?} {report:#?}");
+            let job = report.job.unwrap();
+            undo_job_with(&f.base.join("data"), &job, &bin(&f)).unwrap();
+            assert!(there(&leave).iter().all(|here| *here), "{names:?}");
+        }
+    }
+}
+
+/// One of them is refused: what is known not to be a disc of the same game
+/// still leaves.
+#[test]
+fn another_game_is_not_held_back() {
+    for one_place in [false, true] {
+        let apart: [&[&str]; 6] = [
+            GAMES[1],
+            GAMES[2],
+            GAMES[3],
+            &["Crash Bash", "Tekken 3", "Ape Escape"],
+            &["Tekken", "Crash", "Vagrant"],
+            &["Tekken/Tekken", "Crash/Crash", "Vagrant/Vagrant"],
+        ];
+        for names in apart {
+            let f = fx_of(one_place);
+            let [_, leave] = copies(&f, names);
+            let plan = f.plan_with(&["A", "B"], false);
+            damage(&leave[0]);
+            let report = f.apply(&plan);
+            let mut want = vec![false; names.len()];
+            want[0] = true;
+            assert_eq!(there(&leave), want, "{names:?} {report:#?}");
+            assert_eq!(said(&report, &DedupeSkip::SetStays), 0);
+        }
+    }
+}
+
+/// What the rule costs: a sequel beside one that is refused stays too, and
+/// the result says so. Nothing else is held back.
+#[test]
+fn a_sequel_beside_a_refused_one_stays() {
+    for one_place in [false, true] {
+        let f = fx_of(one_place);
+        let [_, leave] = copies(&f, &["Tekken 2", "Tekken 3", "Ape Escape"]);
+        let plan = f.plan_with(&["A", "B"], false);
+        damage(&leave[0]);
+        let report = f.apply(&plan);
+        assert_eq!(there(&leave), [true, true, false], "{report:#?}");
+        assert_eq!(said(&report, &DedupeSkip::SetStays), 1);
+    }
+}
+
+/// More games than a game has discs are a series, and none waits for another.
+#[test]
+fn a_long_series_is_no_set() {
+    for one_place in [false, true] {
+        let names: Vec<String> = (1..=13).map(|n| format!("Karaoke {n}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let f = fx_of(one_place);
+        let [_, leave] = copies(&f, &names);
+        let plan = f.plan_with(&["A", "B"], false);
+        damage(&leave[4]);
+        f.apply(&plan);
+        assert_eq!(there(&leave).iter().filter(|here| **here).count(), 1);
+    }
+}
+
+/// Two copies of one game are no discs, nor are the numbers of cartridges.
+#[test]
+fn copies_and_cartridges_are_not_held_back() {
+    for one_place in [false, true] {
+        let f = fx_of(one_place);
+        f.put("A", "PS1/Quest.iso", &disc(1));
+        let extra = ["Quest (1)", "Quest (2)"];
+        let extra = extra.map(|n| f.put("B", &format!("PS1/{n}.iso"), &disc(1)));
+        let plan = f.plan_with(&["A", "B"], false);
+        damage(&extra[0]);
+        f.apply(&plan);
+        assert_eq!(there(&extra), [true, false]);
+
+        let f = fx_of(one_place);
+        let cart = |place: &str, n: u8| {
+            let name = format!("GBA/Quest (Hack {n}).gba");
+            f.put(place, &name, &sniff::gba_tagged(n))
+        };
+        let _stay = [1, 2].map(|n| cart("A", n));
+        let leave = [1, 2].map(|n| cart("B", n));
+        let plan = f.plan_with(&["A", "B"], false);
+        fs::write(&leave[0], b"other").unwrap();
+        f.apply(&plan);
+        assert_eq!(there(&leave), [true, false]);
+    }
+}
+
+/// A full disk is no refusal: nothing is lost and the rest waits.
+#[test]
+fn a_series_waits_whole_for_a_full_disk() {
+    for one_place in [false, true] {
+        let f = fx_of(one_place);
+        let [_, leave] = copies(&f, &["Tekken 2", "Tekken 3"]);
+        let plan = f.plan_with(&["A", "B"], false);
+        set_copy_fault(Some(|stage, path| match stage {
+            CopyStage::Rename if path.ends_with("Tekken 3.iso") => {
+                Some(Error::from(ErrorKind::StorageFull))
+            }
+            _ => None,
+        }));
+        let report = f.apply(&plan);
+        set_copy_fault(None);
+        assert!(report.paused.is_some(), "{report:#?}");
+        assert_eq!(report.resumable.len(), 2);
+        let job = report.job.unwrap();
+        f.env(&bin(&f), |e| resume_dedupe(&job, e)).unwrap();
+        assert_eq!(there(&leave), [false, false]);
+    }
+}

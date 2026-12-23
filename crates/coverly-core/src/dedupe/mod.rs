@@ -14,6 +14,7 @@ use crate::identify::names::{DumpFlags, ModClass, Region, ReleaseClass};
 use crate::profiles::Media;
 use crate::settings::{DedupeLevel, DedupeSettings, RuleToggle};
 
+mod alike;
 pub mod apply;
 pub mod archive;
 pub mod art;
