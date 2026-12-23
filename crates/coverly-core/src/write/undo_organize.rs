@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use super::beside::{self, is_save_of, is_unchanged};
 use super::in_use::{is_open, open_among};
@@ -66,7 +67,8 @@ pub(super) struct Ctx<'a> {
     /// Extraction temps whose intent is settled by a later line (a
     /// completion or a rollback), so the intent itself decides nothing.
     pub settled_temps: HashSet<String>,
-    /// Items no file of which goes back ([`items_that_stay`]).
+    /// Items no file of which goes back ([`items_that_stay`]), by what was
+    /// found before anything did and right before the turn of each one.
     pub staying: HashMap<usize, Stay>,
     /// The lines that announce what did not happen, or that an earlier
     /// line undoes, by their place in the journal.
@@ -324,61 +326,164 @@ fn is_art(path: &Path) -> bool {
 /// went, what it was and its number.
 type Moved<'l> = (usize, &'l Path, Via, &'l Fingerprint, Option<u64>);
 
-/// The saves and states made at the new place of each item since: any file
-/// but art in the folder of a folder game, and what is named after a loose
-/// one beside it, unless the journal says that it was there before and is
-/// the same. `last` has every file the job put there.
-fn made_since(
-    ctx: &Ctx<'_>,
-    entries: &[Line],
-    last: &HashMap<&Path, Option<Moved<'_>>>,
-) -> Result<Vec<(usize, PathBuf)>, WriteError> {
-    let key = |p: &Path| name_key(&p.to_string_lossy());
-    let known: HashSet<String> = last.keys().map(|p| key(p)).collect();
-    let strange =
-        |p: &Path, name: &str| !is_junk_name(name) && !is_art(p) && !known.contains(&key(p));
-    let mut out: Vec<(usize, PathBuf)> = Vec::new();
-    for line in entries {
-        if let Line::Entry {
-            target,
-            op: Op::DirCreated,
-            item: Some(item),
-            ..
-        } = line
-        {
-            for file in files_below(&within_either(ctx, target)?, LITTER_DEPTH) {
-                let name = file.file_name().unwrap_or_default().to_string_lossy();
-                if strange(&file, &name) && !is_job_temp(ctx.job, &name) {
-                    out.push((*item, file));
+/// The games of a journal: what is asked of each one before it goes back.
+pub(super) struct Games<'l> {
+    /// The last line of a target says what it is.
+    last: HashMap<&'l Path, Option<Moved<'l>>>,
+    /// The targets of each item, and the folders made for it.
+    of: HashMap<usize, (Vec<&'l Path>, Vec<&'l Path>)>,
+    /// The [`name_key`] of every target.
+    known: HashSet<String>,
+    was_there: HashMap<(usize, String), Fingerprint>,
+    listed: Listings,
+}
+
+impl<'l> Games<'l> {
+    pub fn read(ctx: &Ctx<'_>, entries: &'l [Line]) -> Games<'l> {
+        let mut last: HashMap<&Path, Option<Moved<'_>>> = HashMap::new();
+        let mut of: HashMap<usize, (Vec<&Path>, Vec<&Path>)> = HashMap::new();
+        for (n, line) in entries.iter().enumerate() {
+            let Line::Entry {
+                target,
+                op,
+                fp,
+                item,
+                ino,
+                ..
+            } = line
+            else {
+                continue;
+            };
+            if let (Op::DirCreated, Some(item)) = (op, item) {
+                of.entry(*item).or_default().1.push(target);
+            }
+            if ctx.unmade.contains_key(&n) {
+                continue;
+            }
+            match (op, fp, item) {
+                (Op::Moved { from, via }, Some(fp), Some(item)) => {
+                    last.insert(target, Some((*item, from, *via, fp, *ino)));
                 }
+                (Op::Moved { .. } | Op::Copied { .. }, ..) => {
+                    last.insert(target, None);
+                }
+                _ => {}
+            }
+        }
+        for (target, moved) in &last {
+            if let Some((item, ..)) = moved {
+                of.entry(*item).or_default().0.push(target);
+            }
+        }
+        let known = last.keys().map(|p| name_key(&p.to_string_lossy()));
+        Games {
+            known: known.collect(),
+            was_there: beside::told(entries),
+            listed: Listings::default(),
+            last,
+            of,
+        }
+    }
+
+    /// The files of the job where it put them, or those of one item.
+    fn files(&self, only: Option<usize>) -> Vec<(&'l Path, Option<Moved<'l>>)> {
+        match only {
+            None => self.last.iter().map(|(p, m)| (*p, *m)).collect(),
+            Some(item) => {
+                let of = self.of.get(&item).into_iter().flat_map(|(files, _)| files);
+                of.map(|p| (*p, self.last[p])).collect()
             }
         }
     }
-    let was_there = beside::told(entries);
-    let mut listed: HashMap<PathBuf, Vec<(String, PathBuf)>> = HashMap::new();
-    for (target, moved) in last {
+
+    fn folders(&self, only: Option<usize>) -> Vec<(usize, &'l Path)> {
+        let of = self
+            .of
+            .iter()
+            .filter(|(i, _)| only.is_none_or(|o| o == **i));
+        of.flat_map(|(i, (_, dirs))| dirs.iter().map(|d| (*i, *d)))
+            .collect()
+    }
+}
+
+/// What is in folders, by [`name_key`]. A folder that takes long to read
+/// is not read again for each of its games: the reading takes at most a
+/// twentieth of the time.
+#[derive(Default)]
+struct Listings(HashMap<PathBuf, Listing>);
+
+struct Listing {
+    at: Instant,
+    took: Duration,
+    names: HashSet<String>,
+    files: Vec<(String, PathBuf)>,
+}
+
+impl Listings {
+    fn of(&mut self, dir: &Path) -> &Listing {
+        let old = |l: &Listing| l.at.elapsed() > l.took * 20;
+        if self.0.get(dir).is_none_or(old) {
+            let began = Instant::now();
+            let (mut names, mut files) = (HashSet::new(), Vec::new());
+            for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let name = name_key(&entry.file_name().to_string_lossy());
+                if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                    files.push((name.clone(), entry.path()));
+                }
+                names.insert(name);
+            }
+            let listing = Listing {
+                took: began.elapsed(),
+                at: Instant::now(),
+                names,
+                files,
+            };
+            self.0.insert(dir.to_path_buf(), listing);
+        }
+        &self.0[dir]
+    }
+}
+
+/// The saves and states made at the new place of each item since: any file
+/// but art in the folder of a folder game, and what is named after a loose
+/// one beside it, unless the journal says that it was there before and is
+/// the same.
+fn made_since(
+    ctx: &Ctx<'_>,
+    games: &mut Games<'_>,
+    only: Option<usize>,
+) -> Result<Vec<(usize, PathBuf)>, WriteError> {
+    let key = |p: &Path| name_key(&p.to_string_lossy());
+    let (files, folders) = (games.files(only), games.folders(only));
+    let Games {
+        known,
+        was_there,
+        listed,
+        ..
+    } = games;
+    let strange =
+        |p: &Path, name: &str| !is_junk_name(name) && !is_art(p) && !known.contains(&key(p));
+    let mut out: Vec<(usize, PathBuf)> = Vec::new();
+    for (item, dir) in folders {
+        for file in files_below(&within_either(ctx, dir)?, LITTER_DEPTH) {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            if strange(&file, &name) && !is_job_temp(ctx.job, &name) {
+                out.push((item, file));
+            }
+        }
+    }
+    for (target, moved) in files {
         let (Some((item, ..)), Some(dir)) = (moved, target.parent()) else {
             continue;
         };
-        let there = listed.entry(dir.to_path_buf()).or_insert_with(|| {
-            files_below(dir, 0)
-                .into_iter()
-                .map(|f| {
-                    (
-                        name_key(&f.file_name().unwrap_or_default().to_string_lossy()),
-                        f,
-                    )
-                })
-                .collect()
-        });
-        for (name, file) in there.iter() {
+        for (name, file) in &listed.of(dir).files {
             if !is_save_of(name, target) || !strange(file, name) {
                 continue;
             }
-            let was = was_there.get(&(*item, key(file)));
+            let was = was_there.get(&(item, key(file)));
             let file = within_either(ctx, file)?;
             if !was.is_some_and(|was| is_unchanged(&file, was)) {
-                out.push((*item, file));
+                out.push((item, file));
             }
         }
     }
@@ -480,58 +585,34 @@ pub(super) fn items_in_use(
 /// job did not put there is named in `report`.
 /// Reads names, and whole files only to know a copy from its source. The
 /// items it could not tell about are in the second list, with the file.
+/// Asked of all the items before anything goes back, and of each one (`only`)
+/// right before its turn: a game may be started meanwhile.
 pub(super) fn items_that_stay(
     ctx: &Ctx<'_>,
-    entries: &[Line],
+    games: &mut Games<'_>,
+    only: Option<usize>,
     report: &mut UndoReport,
 ) -> Result<(HashMap<usize, Stay>, Vec<Untold>), WriteError> {
-    // The last line of a target says what it is.
-    let mut last: HashMap<&Path, Option<Moved<'_>>> = HashMap::new();
-    for (n, line) in entries.iter().enumerate() {
-        if ctx.unmade.contains_key(&n) {
-            continue;
-        }
-        let Line::Entry {
-            target,
-            op,
-            fp,
-            item,
-            ino,
-            ..
-        } = line
-        else {
-            continue;
-        };
-        match (op, fp, item) {
-            (Op::Moved { from, via }, Some(fp), Some(item)) => {
-                last.insert(target, Some((*item, from, *via, fp, *ino)));
-            }
-            (Op::Moved { .. } | Op::Copied { .. }, ..) => {
-                last.insert(target, None);
-            }
-            _ => {}
-        }
-    }
+    let last = games.files(only);
     let mut out = HashMap::new();
     // Of a move that stopped halfway, the rest is still at the old place:
     // what went follows it back, and the save is only named.
-    let halfway: HashSet<usize> = last
-        .values()
-        .flatten()
+    let halfway: HashSet<usize> = (last.iter())
+        .filter_map(|(_, moved)| moved.as_ref())
         .filter(|(_, from, ..)| {
             fs::symlink_metadata(absolute_from(ctx.source_root, from.to_path_buf())).is_ok()
         })
         .map(|(item, ..)| *item)
         .collect();
-    for (item, file) in made_since(ctx, entries, &last)? {
+    for (item, file) in made_since(ctx, games, only)? {
         if !halfway.contains(&item) {
             out.insert(item, Stay::Changed);
         }
-        report.skipped_modified.push(file);
+        modified(report, &file);
     }
     // A game that is open where it is now is being played there. One that a
     // rename takes back stays open, and loses nothing.
-    let copied = |(target, moved): (&&Path, &Option<Moved<'_>>)| {
+    let copied = |(target, moved): &(&Path, Option<Moved<'_>>)| {
         let (item, _, via, ..) = (*moved)?;
         let goes = via == Via::Copy && !halfway.contains(&item) && !out.contains_key(&item);
         goes.then(|| Some((within_either(ctx, target).ok()?, item)))?
@@ -541,7 +622,6 @@ pub(super) fn items_that_stay(
         out.insert(copied[&path], Stay::Changed);
     }
     let mut untold: Vec<Untold> = Vec::new();
-    let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
     for (target, moved) in last {
         let Some((item, from, via, fp, ino)) = moved else {
             continue;
@@ -559,16 +639,8 @@ pub(super) fn items_that_stay(
         let (Some(dir), Some(name)) = (from.parent(), from.file_name()) else {
             continue;
         };
-        // Each folder is listed once, however many games were in it.
-        let there = names.entry(dir.to_path_buf()).or_insert_with(|| {
-            fs::read_dir(dir)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| name_key(&e.file_name().to_string_lossy()))
-                .collect()
-        });
-        if !there.contains(&name_key(&name.to_string_lossy())) {
+        let name = name_key(&name.to_string_lossy());
+        if !games.listed.of(dir).names.contains(&name) {
             continue;
         }
         let why = || -> Result<Option<Stay>, WriteError> {

@@ -701,3 +701,72 @@ fn a_disk_pulled_at_the_last_deletion_of_an_undo_is_finished_later() {
         assert_eq!(names(&f, "B"), Vec::<String>::new(), "{last}");
     }
 }
+
+thread_local! {
+    /// The save that a game starts to write once «Zelda» goes back, and
+    /// whether the game keeps it open.
+    static PLAYED: RefCell<Option<(PathBuf, bool)>> = const { RefCell::new(None) };
+    static HELD: RefCell<Option<std::fs::File>> = const { RefCell::new(None) };
+}
+
+fn aurora_starts_when_zelda_goes(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    if path.to_string_lossy().contains("Zelda") {
+        if let Some((save, stays_open)) = PLAYED.with(|p| p.borrow_mut().take()) {
+            if stays_open {
+                let file = std::fs::File::options().write(true).open(save).unwrap();
+                HELD.with(|h| *h.borrow_mut() = Some(file));
+            } else {
+                std::fs::write(save, b"played").unwrap();
+            }
+        }
+    }
+    across(stage, path)
+}
+
+/// Several games go back, and one that waits for its turn is started: it
+/// stays whole where it is played.
+#[test]
+fn a_game_started_before_its_turn_stays_whole() {
+    for (folder, stays_open, first_save) in [
+        (false, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, false, false),
+        (true, true, false),
+        (true, false, true),
+    ] {
+        let mut f = fx(&["A", "B", "C"]);
+        let at = |game: &str, ext: &str| match folder {
+            true => format!("GBA/{game}/{game}.{ext}"),
+            false => format!("GBA/{game}.{ext}"),
+        };
+        for (n, game) in ["Aurora", "Zelda"].into_iter().enumerate() {
+            f.put("A", &at(game, "gba"), &[n as u8 + 1; 900]);
+            if game == "Zelda" || !first_save {
+                f.put("A", &at(game, "sav"), &[n as u8 + 5; 90]);
+            }
+        }
+        f.rescan("A", 10);
+        let ids = ["Aurora", "Zelda"].map(|game| f.game("A", &at(game, "gba")));
+        tag(&mut f, &ids[0], "mine");
+        let leg = f.plan(&[&ids[0], &ids[1]], "B").unwrap().legs.remove(0);
+        let report = with_fault(across, || f.apply(&leg, 100));
+        let job = report.unwrap().unwrap().job.unwrap();
+        open_and_scan(&mut f, 101, &["A", "B"]);
+
+        let save = f.root("B").join(at("Aurora", "sav"));
+        PLAYED.with(|p| *p.borrow_mut() = Some((save, stays_open)));
+        let trash = FakeTrash::new(f.base.join("trash"));
+        let undone = with_fault(aurora_starts_when_zelda_goes, || {
+            undo_job_with(&f.data(), &job, &trash)
+        });
+        HELD.with(|h| h.borrow_mut().take());
+        assert!(PLAYED.with(|p| p.borrow().is_none()));
+        let what = format!("{folder} {stays_open} {first_save}: {undone:?}");
+        assert_eq!(names(&f, "A").len(), 2, "{what}");
+        let here = [at("Aurora", "gba"), at("Aurora", "sav")];
+        assert_eq!(names(&f, "B"), here, "{what}");
+        open_and_scan(&mut f, 130, &["A", "B"]);
+        assert_eq!(tags_at(&f, "B", &here[0]), ["mine"], "{what}");
+    }
+}

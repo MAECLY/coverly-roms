@@ -547,7 +547,7 @@ enum Line {
 
 // The organise ops are written by `Writer::move_file` / `copy_file` /
 // `ensure_dir` and the override rewrite of `organize::apply`.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 enum Op {
     Created,
@@ -2853,6 +2853,8 @@ fn undo_journal(
         denied: None,
     };
     undo_organize::put_back_asides(&ctx, &entries);
+    let mut games = None;
+    let mut looked_at: std::collections::HashSet<usize> = Default::default();
     // The library follows what goes back file by file, and a game of it is
     // never split between two places.
     if import.is_some() && organise(|op| matches!(op, Op::Moved { .. } | Op::DirMoved { .. })) {
@@ -2861,12 +2863,9 @@ fn undo_journal(
             &journal.job,
             entries.len(),
         )?);
-        let (staying, untold) = undo_organize::items_that_stay(&ctx, &entries, &mut report)?;
-        ctx.staying = staying;
-        for (item, file, e) in untold {
-            ctx.leave(file, e)?;
-            ctx.held.insert(item);
-        }
+        let mut all = undo_organize::Games::read(&ctx, &entries);
+        look_at_games(&mut ctx, &mut all, None, &mut report)?;
+        games = Some(all);
     } else if import.is_none() {
         // A library job is one of games: each stays whole already.
         let open = undo_organize::items_in_use(&ctx, &entries, || match kind {
@@ -2884,7 +2883,7 @@ fn undo_journal(
     // last write is restored, the earlier replace entries are done too.
     let mut restored_here: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
     let lines = entries.len();
-    for (n, entry) in entries.into_iter().rev().enumerate() {
+    for (n, entry) in entries.iter().rev().enumerate() {
         let Line::Entry {
             target,
             op,
@@ -2897,12 +2896,23 @@ fn undo_journal(
         else {
             continue;
         };
+        let (target, op, item) = (target.clone(), op.clone(), *item);
+        let (sha1, fp, ino) = (sha1.clone(), *fp, *ino);
         // Its newer line could not be undone: this one waits for it.
         if ctx.is_left(&target) || item.is_some_and(|i| ctx.held.contains(&i)) {
             continue;
         }
         // On a disk that left every file looks gone, that is, undone.
         disks.still_there()?;
+        // The game may have been started while others went back.
+        if let (Some(games), Some(item)) = (&mut games, item) {
+            if looked_at.insert(item) && !ctx.staying.contains_key(&item) {
+                look_at_games(&mut ctx, games, Some(item), &mut report)?;
+                if ctx.held.contains(&item) {
+                    continue;
+                }
+            }
+        }
         if let Some(why) = ctx.unmade.get(&(lines - 1 - n)).copied() {
             undo_organize::skip_unmade(&ctx, &target, &op, fp, why, &mut report);
             continue;
@@ -2958,6 +2968,22 @@ fn undo_journal(
         .with_file_name(format!("{}.undone.jsonl", journal.job));
     fs::rename(&journal.path, &undone).map_err(|e| map_io(e, &journal.path))?;
     Ok(report)
+}
+
+/// Which games stay whole where they are, of all or of one ([`undo_organize::Games`]).
+fn look_at_games(
+    ctx: &mut undo_organize::Ctx<'_>,
+    games: &mut undo_organize::Games<'_>,
+    only: Option<usize>,
+    report: &mut UndoReport,
+) -> Result<(), WriteError> {
+    let (staying, untold) = undo_organize::items_that_stay(ctx, games, only, report)?;
+    ctx.staying.extend(staying);
+    for (item, file, e) in untold {
+        ctx.leave(file, e)?;
+        ctx.held.insert(item);
+    }
+    Ok(())
 }
 
 /// One line of a journal being undone, the `n`th from its end.
