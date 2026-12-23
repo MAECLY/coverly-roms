@@ -675,7 +675,8 @@ fn is_another_file(path: &Path, ino: Option<u64>) -> bool {
 }
 
 /// The file system of `path` gives a file one number for life. Linux makes
-/// up the ones of FAT, exFAT and network disks at each mount.
+/// up the ones of FAT, exFAT and network disks at each mount, Windows the
+/// ones of FAT from where the name is written; network disks may do either.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn numbers_last(path: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -701,9 +702,23 @@ fn numbers_last(path: &Path) -> bool {
     kind.is_some_and(|k| LASTING.contains(&k))
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(any(target_os = "macos", windows))]
+fn numbers_last(path: &Path) -> bool {
+    let lasting: &[&str] = match cfg!(windows) {
+        true => &["NTFS", "ReFS"],
+        false => &["apfs", "hfs", "msdos", "exfat"],
+    };
+    crate::organize::target::file_system_name(path).is_some_and(|n| lasting.contains(&&*n))
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    windows
+)))]
 fn numbers_last(_: &Path) -> bool {
-    true
+    false
 }
 
 /// Why this build refuses to undo a journal, if it does: an op it does
