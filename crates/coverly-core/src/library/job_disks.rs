@@ -213,7 +213,37 @@ fn is_there(root: &Path, file: &SeenFile) -> bool {
     })
 }
 
-/// Whether what the job left is what is there, byte for byte; `None` when
+/// The identity of the disk at `path` does not rule out that it is `disk`.
+/// One that had none may have one now: of two cards alike only the first
+/// to come in has its own.
+fn may_be(r: &dyn VolumeResolver, path: &Path, disk: &DiskId) -> bool {
+    r.identity(path)
+        .is_some_and(|v| v.id == disk.id || (disk.weak && !v.weak))
+}
+
+/// How many of the files written down for `disk` are at `root`, where they
+/// were or where `job` put them since.
+fn files_there(root: &Path, disk: &DiskId, job: Option<&JobSummary>) -> usize {
+    let moved = |f: &SeenFile| {
+        let from = f.path.split('/').fold(root.to_path_buf(), |p, c| p.join(c));
+        let to = job?.trace.went_to(&from)?;
+        let rel = to.strip_prefix(root).ok()?;
+        Some(SeenFile {
+            path: rel
+                .iter()
+                .map(|c| c.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+            ..f.clone()
+        })
+    };
+    disk.files
+        .iter()
+        .filter(|f| is_there(root, f) || moved(f).is_some_and(|m| is_there(root, &m)))
+        .count()
+}
+
+/// Whether what the job left, byte for byte; `None` when
 /// nothing of it is as it was left. Reads the smallest file whatever its
 /// size when `must`, and more while they are small.
 fn left_there(job: &JobSummary, must: bool) -> Option<bool> {
@@ -252,18 +282,20 @@ struct Place<'p> {
     location: Option<(&'p LibraryDb, &'p str)>,
     /// The job that left files in it.
     left: Option<&'p JobSummary>,
+    /// The job that worked in it.
+    job: Option<&'p JobSummary>,
 }
 
 /// The disk at `at` is `disk`, the one a journal names.
 fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, LibraryDbError> {
     let path = at.path;
-    if !path.is_dir() || r.identity(path).is_none_or(|v| v.id != disk.id) {
+    if !path.is_dir() || !may_be(r, path, disk) {
         return Ok(false);
     }
     if !disk.weak {
         return Ok(true);
     }
-    let there = disk.files.iter().filter(|f| is_there(path, f)).count();
+    let there = files_there(path, disk, at.job);
     let most = there * 100 >= disk.files.len() * SAME_DISK_PERCENT;
     let mut sure = disk.files.len() >= ENOUGH && most;
     if let (false, Some((db, id))) = (sure, at.location) {
@@ -277,6 +309,14 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
         _ => {}
     }
     if sure {
+        return Ok(true);
+    }
+    // A job that only put the few files of this disk in order: every one of
+    // them is where it put it, and nothing would leave the disk.
+    let within = at
+        .job
+        .is_some_and(|j| j.source_root.as_ref().is_none_or(|s| *s == j.root));
+    if within && !disk.files.is_empty() && there == disk.files.len() {
         return Ok(true);
     }
     // Nothing there now, and nothing but what the jobs took before: there
@@ -394,6 +434,7 @@ pub fn check_job_disks(
                     path,
                     location: db.zip(id).filter(|_| known),
                     left: (*path == job.root).then_some(job),
+                    job: Some(job),
                 };
                 is_disk(r, &at, disk)?
             }
@@ -420,6 +461,7 @@ pub fn check_kept_disks(
             path,
             location: None,
             left: None,
+            job: Some(job),
         };
         if !is_disk(r, &at, disk)? {
             return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });

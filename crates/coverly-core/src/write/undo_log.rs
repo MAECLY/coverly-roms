@@ -355,6 +355,26 @@ pub(super) fn outcomes(data_dir: &Path, job: &str, entries: &[Line]) -> HashMap<
         .collect()
 }
 
+/// An undo brought back what is at `path`, or a file of that folder.
+pub(super) fn brought_back(data_dir: &Path, path: &Path) -> bool {
+    let of_path = |from: &Path| from.starts_with(path);
+    fs::read_dir(data_dir.join("jobs"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".returned.jsonl"))
+        .flat_map(|e| read(&e.path()))
+        .any(|note| match note {
+            Note::Returned { from, ino, .. } => {
+                of_path(&from) && ino.is_some() && file_number(&from) == ino
+            }
+            Note::Moving { from, stamp, .. } => {
+                of_path(&from) && stamp.ino().is_some() && file_number(&from) == stamp.ino()
+            }
+            _ => false,
+        })
+}
+
 /// The jobs an undo began with and did not end: some of their files may be
 /// back. Not the ones the library has looked at since.
 pub(crate) fn half_undone_jobs(data_dir: &Path) -> Vec<String> {
@@ -669,15 +689,57 @@ impl MoveTrace {
         above(rel).find_map(|r| self.files.get(r))
     }
 
+    /// The lines of the files in the folder `rel`.
+    fn below(&self, rel: &str) -> impl Iterator<Item = (&String, &MovedFile)> {
+        let below = format!("{rel}/");
+        self.files
+            .range(below.clone()..)
+            .take_while(move |(from, _)| from.starts_with(&below))
+            .flat_map(|(from, files)| files.iter().map(move |f| (from, f)))
+    }
+
+    /// The bytes of the files copied from the folder `rel`.
+    pub fn bytes_below(&self, rel: &str) -> u64 {
+        self.below(rel)
+            .filter_map(|(_, f)| f.fp)
+            .map(|fp| fp.size)
+            .sum()
+    }
+
+    /// The journal says that the file at `rel`, or a folder above it, got
+    /// to its new place.
+    pub fn has_copied(&self, rel: &str) -> bool {
+        self.moved(rel)
+            .is_some_and(|files| files.iter().any(|f| f.fp.is_some()))
+    }
+
+    /// Where the job put the file at `rel`, relative to `root`.
+    pub fn target_in(&self, rel: &str, root: &Path) -> Option<String> {
+        let file = self.files.get(rel)?.iter().find(|f| f.fp.is_some())?;
+        let below = file.target.strip_prefix(root).ok()?;
+        Some(
+            below
+                .iter()
+                .map(|c| c.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+        )
+    }
+
     /// The file at the new place of `rel` is the one the job put there. A
     /// rename is journaled before it happens, so its line alone does not
-    /// say so. True for what went inside a folder.
+    /// say so. A folder whose files went one by one is there when each of
+    /// them got there; one the journal never named is not.
     pub fn arrived(&self, rel: &str) -> bool {
-        self.moved(rel).is_none_or(|files| {
-            files.iter().any(|f| {
+        match self.moved(rel) {
+            Some(files) => files.iter().any(|f| {
                 f.fp.is_some_and(|fp| f.target.is_dir() || file_matches_fp(&f.target, &fp))
-            })
-        })
+            }),
+            None => {
+                let mut below = self.below(rel).peekable();
+                below.peek().is_some() && below.all(|(_, f)| f.fp.is_some())
+            }
+        }
     }
 
     /// The file at the new place of `rel` holds the bytes the job copied:
@@ -719,12 +781,7 @@ impl MoveTrace {
         if let Some(back) = self.file(rel) {
             return Some(back);
         }
-        let below = format!("{rel}/");
-        let files = self
-            .files
-            .range(below.clone()..)
-            .take_while(|(from, _)| from.starts_with(&below))
-            .flat_map(|(from, files)| files.iter().map(move |f| (from, f)));
+        let files = self.below(rel);
         let (mut back, mut gone, mut since, mut same) = (0, 0, i64::MAX, true);
         let (mut stay, mut kept) = (0, false);
         for (from, f) in files {

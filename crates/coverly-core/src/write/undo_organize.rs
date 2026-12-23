@@ -24,11 +24,11 @@ use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, mtime_ns, same_entry, stream_copy,
 };
 use super::trash::TrashBackend;
-use super::undo_log::{UndoLog, Unmade};
+use super::undo_log::{brought_back, UndoLog, Unmade};
 use super::{
-    absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_job_temp, map_io,
-    name_key, remove_apple_doubles, rename_noclobber_indexed, CopyStage, Disks, Fingerprint, Line,
-    Op, UndoReport, Via, WriteError,
+    absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_another_file,
+    is_job_temp, map_io, name_key, remove_apple_doubles, rename_noclobber_indexed, CopyStage,
+    Disks, Fingerprint, Line, Op, UndoReport, Via, WriteError,
 };
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
@@ -71,6 +71,10 @@ pub(super) struct Ctx<'a> {
     /// A file at the target of the line being undone that looks like the
     /// job's is the job's: a rename without its source's number cannot say.
     pub sure: bool,
+    /// Where the journals are.
+    pub data_dir: &'a Path,
+    /// The number of what the line being undone renamed.
+    pub ino: Option<u64>,
     /// What goes back, for the library (imports and moves only).
     pub log: Option<UndoLog>,
 }
@@ -103,6 +107,14 @@ pub(super) fn is_organize_op(op: &Op) -> bool {
             | Op::DirRemoved
             | Op::CopiedIn { .. }
     )
+}
+
+/// What is at `target` is another game of the same size and time as the one
+/// that a library import or move, now undone, renamed there as number
+/// `ino`. One that the undo of a later job brought back by copy has a new
+/// number, and its log says so.
+fn is_twin(ctx: &Ctx<'_>, target: &Path, ino: Option<u64>) -> bool {
+    ctx.log.is_some() && is_another_file(target, ino) && !brought_back(ctx.data_dir, target)
 }
 
 /// Undoes one organise entry.
@@ -241,8 +253,9 @@ pub(super) fn items_that_stay(
     ctx: &Ctx<'_>,
     entries: &[Line],
 ) -> Result<HashMap<usize, Stay>, WriteError> {
+    type Moved<'l> = (usize, &'l Path, Via, &'l Fingerprint, Option<u64>);
     // The last line of a target says what it is.
-    let mut last: HashMap<&Path, Option<(usize, &Path, Via, &Fingerprint)>> = HashMap::new();
+    let mut last: HashMap<&Path, Option<Moved<'_>>> = HashMap::new();
     for (n, line) in entries.iter().enumerate() {
         if ctx.unmade.contains_key(&n) {
             continue;
@@ -252,6 +265,7 @@ pub(super) fn items_that_stay(
             op,
             fp,
             item,
+            ino,
             ..
         } = line
         else {
@@ -259,7 +273,7 @@ pub(super) fn items_that_stay(
         };
         match (op, fp, item) {
             (Op::Moved { from, via }, Some(fp), Some(item)) => {
-                last.insert(target, Some((*item, from, *via, fp)));
+                last.insert(target, Some((*item, from, *via, fp, *ino)));
             }
             (Op::Moved { .. } | Op::Copied { .. }, ..) => {
                 last.insert(target, None);
@@ -270,7 +284,7 @@ pub(super) fn items_that_stay(
     let mut out = HashMap::new();
     let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
     for (target, moved) in last {
-        let Some((item, from, via, fp)) = moved else {
+        let Some((item, from, via, fp, ino)) = moved else {
             continue;
         };
         if out.get(&item) == Some(&Stay::Taken) || is_art(from) {
@@ -279,7 +293,7 @@ pub(super) fn items_that_stay(
         let target = within_either(ctx, target)?;
         let from = source_path(ctx.source_root, from)?;
         let moved = fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file());
-        if moved && !file_matches_fp(&target, fp) {
+        if moved && (!file_matches_fp(&target, fp) || is_twin(ctx, &target, ino)) {
             out.insert(item, Stay::Changed);
             continue;
         }
@@ -321,7 +335,8 @@ fn keep_moved(
     let (Some(fp), Some(meta)) = (fp, target_meta(ctx, target)?) else {
         return Ok(());
     };
-    if meta.file_type().is_file() && is_ours(target, &meta, &fp)? {
+    if meta.file_type().is_file() && !is_twin(ctx, target, ctx.ino) && is_ours(target, &meta, &fp)?
+    {
         if why == Stay::Taken {
             return stays(ctx, report, target, from);
         }
@@ -751,7 +766,10 @@ fn undo_move(
     let Some(meta) = target_meta(ctx, target)? else {
         return Ok(());
     };
-    if !meta.file_type().is_file() || !matches_fp(target, &meta, fp)? {
+    if !meta.file_type().is_file()
+        || is_twin(ctx, target, ctx.ino)
+        || !matches_fp(target, &meta, fp)?
+    {
         report.skipped_modified.push(target.to_path_buf());
         return Ok(());
     }
@@ -839,6 +857,10 @@ fn undo_dir_move(
 ) -> Result<(), WriteError> {
     let is_dir = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
     if !is_dir(target) {
+        return Ok(());
+    }
+    if is_twin(ctx, target, ctx.ino) {
+        report.skipped_modified.push(target.to_path_buf());
         return Ok(());
     }
     if occupant(from)?.is_some() {

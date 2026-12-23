@@ -661,6 +661,51 @@ pub(crate) fn file_number(_: &Path) -> Option<u64> {
     None
 }
 
+/// Whether the file or folder at `path` is known not to be the one that had
+/// the number `ino` when it was renamed: a twin of the same size and time
+/// can have taken its place since.
+fn is_another_file(path: &Path, ino: Option<u64>) -> bool {
+    // An empty file on FAT and exFAT is numbered from the top down, anew
+    // after each rename.
+    let real = |n: &u64| *n < 1 << 63;
+    let (Some(then), Some(now)) = (ino.filter(real), file_number(path).filter(real)) else {
+        return false;
+    };
+    then != now && numbers_last(path)
+}
+
+/// The file system of `path` gives a file one number for life. Linux makes
+/// up the ones of FAT, exFAT and network disks at each mount.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn numbers_last(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    // ext2-4, btrfs, xfs, f2fs, tmpfs, overlay.
+    const LASTING: [u64; 6] = [
+        0xEF53,
+        0x9123_683E,
+        0x5846_5342,
+        0xF2F5_2010,
+        0x0102_1994,
+        0x794C_7630,
+    ];
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: `path` is a C string and `stat` writable memory of its type,
+    // read only on success.
+    let kind = unsafe {
+        (libc::statfs(path.as_ptr(), stat.as_mut_ptr()) == 0)
+            .then(|| stat.assume_init().f_type as u64 & 0xFFFF_FFFF)
+    };
+    kind.is_some_and(|k| LASTING.contains(&k))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn numbers_last(_: &Path) -> bool {
+    true
+}
+
 /// Why this build refuses to undo a journal, if it does: an op it does
 /// not know (a newer Coverly). The whole job is refused then, never half
 /// undone.
@@ -1809,6 +1854,8 @@ pub struct JobSummary {
 pub struct JobTrace {
     pub made: Vec<PathBuf>,
     pub took: Vec<PathBuf>,
+    /// Where each one of `took` went.
+    pub moves: HashMap<PathBuf, PathBuf>,
     /// An undo of it began, so both may say anything.
     pub undo_began: bool,
 }
@@ -1847,10 +1894,27 @@ impl JobTrace {
             }
         }
         JobTrace {
+            moves: moved
+                .iter()
+                .filter_map(|(to, from)| Some((from.clone()?, to.clone())))
+                .collect(),
             took: moved.values().flatten().cloned().chain(trashed).collect(),
             made: moved.into_keys().collect(),
             undo_began: false,
         }
+    }
+
+    /// Where the job put what was at `path`, on its own or with its folder.
+    pub fn went_to(&self, path: &Path) -> Option<PathBuf> {
+        path.ancestors().find_map(|from| {
+            let to = self.moves.get(from)?;
+            let below = path.strip_prefix(from).ok()?;
+            Some(if below.as_os_str().is_empty() {
+                to.clone()
+            } else {
+                to.join(below)
+            })
+        })
     }
 }
 
@@ -2351,6 +2415,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     trace = JobTrace::of(from, &entries, done);
                     trace.made.retain(|p| !newer.has(p));
                     trace.took.retain(|p| !newer.has(p));
+                    trace.moves.retain(|_, to| !newer.has(to));
                     trace.undo_began = undo_log::began(data_dir, &journal.job);
                 }
                 if !journal.undone {
@@ -2395,8 +2460,10 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
         };
         out.push(summary);
     }
-    // A file that a job took away does not say that its disk did.
+    // A file that a job took away does not say that its disk did; one it
+    // put elsewhere is looked for there.
     for job in out.iter_mut().filter(|j| j.is_weak()) {
+        let trace = &job.trace;
         let source = job.source_root.as_deref().unwrap_or(&job.root);
         for (at, disk) in job
             .disks
@@ -2405,7 +2472,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
         {
             disk.files.retain(|f| {
                 let path = f.path.split('/').fold(at.to_path_buf(), |p, c| p.join(c));
-                !touched.has(&path)
+                !touched.has(&path) || trace.went_to(&path).is_some_and(|to| to.starts_with(at))
             });
         }
     }
@@ -2559,17 +2626,19 @@ fn undo_journal(
         staying: Default::default(),
         unmade: undo_log::unmade(&source_root, &entries),
         sure: true,
+        ino: None,
+        data_dir,
         log: None,
     };
     // The library follows what goes back file by file, and a game of it is
     // never split between two places.
     if import.is_some() && organise(|op| matches!(op, Op::Moved { .. } | Op::DirMoved { .. })) {
-        ctx.staying = undo_organize::items_that_stay(&ctx, &entries)?;
         ctx.log = Some(undo_log::UndoLog::begin(
             data_dir,
             &journal.job,
             entries.len(),
         )?);
+        ctx.staying = undo_organize::items_that_stay(&ctx, &entries)?;
     }
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
@@ -2598,6 +2667,7 @@ fn undo_journal(
             continue;
         }
         ctx.sure = ino.is_some() || !op.is_rename();
+        ctx.ino = ino;
         // Organise ops never read whole files unless a CRC must decide.
         if undo_organize::is_organize_op(&op) {
             undo_organize::undo_entry(&mut ctx, target, op, fp, item, &mut report)?;

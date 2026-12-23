@@ -253,3 +253,45 @@ fn a_copy_of_the_card_is_not_the_disk() {
         }
     }
 }
+
+/// Loose files put in order on a card without an identity: they are looked
+/// for where the job put them, or no undo of it could ever run.
+#[test]
+fn a_card_whose_files_the_job_put_in_order_is_still_the_disk() {
+    for games in [&NAMES[..], &NAMES[..1]] {
+        let f = Fx::new();
+        let tidy = |g: &str| f.card().join(format!("GBA/{g}/{g}.gba"));
+        for g in games {
+            let loose = f.card().join(format!("{g}.gba"));
+            fs::write(&loose, g.as_bytes()).unwrap();
+            at(&loose, 1_577_836_800);
+        }
+        let meta = JobMeta {
+            kind: JobKind::Organize,
+            source_root: Some(f.card()),
+            tag: JournalTag {
+                disks: job_disks(&f.fake, &f.card(), Some(&f.card())),
+                ..JournalTag::default()
+            },
+            ..JobMeta::default()
+        };
+        let mut w = Writer::begin_with(&f.card(), &f.base.join("data"), meta).unwrap();
+        for (n, g) in games.iter().enumerate() {
+            w.move_file(
+                &f.card().join(format!("{g}.gba")),
+                &tidy(g),
+                Collision::Skip,
+                Some(n),
+            )
+            .unwrap();
+        }
+        w.finish().unwrap();
+        let job = f.job();
+        assert!(f.is_it(&job), "{games:?}");
+        // The card alone in the Mac, after one like it: it has a number now.
+        f.fake.mount(&f.card(), "uuid:CARD");
+        assert!(f.is_it(&job), "{games:?}");
+        f.swap(&[("Xeno", b"x"), ("Zulu", b"z")]);
+        assert!(!f.is_it(&job), "{games:?}");
+    }
+}
