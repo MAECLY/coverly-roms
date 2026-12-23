@@ -322,6 +322,22 @@ fn a_sequel_beside_a_refused_one_stays() {
     assert_eq!(said(&report, &DedupeSkip::SetStays), 1);
 }
 
+/// Another copy of the first disc beside a set that the plan knows is not of
+/// it: the set has its own.
+#[test]
+fn a_loose_copy_does_not_hold_a_known_set_back() {
+    let f = fx_new();
+    let names = ["Quest (Disc 1)", "Quest (Disc 2)"];
+    let [_, leave] = copies(&f, &names);
+    let loose = f.put("B", "PS1/Quest (USA) (Install).iso", &disc(1));
+    let plan = f.plan_with(false);
+    assert_eq!(plan.together.len(), 1);
+    damage(&loose);
+    let report = f.apply(&plan);
+    assert_eq!(there(&leave), [false, false], "{report:#?}");
+    assert!(loose.is_file());
+}
+
 /// More games than a game has discs are a series, and none waits for another.
 #[test]
 fn a_long_series_is_no_set() {

@@ -513,8 +513,14 @@ fn batches(plan: &DedupePlan, works: &[Work], pairs: &[(usize, usize)]) -> Vec<B
             short.extend(of_it.first());
         }
     }
+    // A known set that has a disc of its own is whole without another copy.
+    let has_its_own = |set: Option<usize>, other: usize| {
+        let group = ids(plan, &works[other]).0;
+        set.is_some_and(|n| plan.together[n].iter().any(|(g, _)| *g == group))
+    };
     for &(a, b) in pairs {
-        if known[a].is_none() || known[b].is_none() {
+        let apart = known[a].is_some() && known[b].is_some();
+        if !apart && !has_its_own(known[a], b) && !has_its_own(known[b], a) {
             join(a, b);
         }
     }
