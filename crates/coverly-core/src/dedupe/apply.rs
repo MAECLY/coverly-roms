@@ -2037,7 +2037,12 @@ impl<'a> Run<'a> {
                 Err(e) => return self.on_error(&e),
             }
         } else {
-            for d in &dests {
+            for (from, d) in files.iter().zip(&dests) {
+                // The copy an earlier run made right before it stopped: the
+                // move compares both again before the original goes.
+                if self.writer.has_prior_copy(from, d) && is_file(d) {
+                    continue;
+                }
                 let Some((dir, name)) = split(d) else {
                     return skipped(DedupeSkip::DestinationLimit {
                         why: DestLimit::BadName,
