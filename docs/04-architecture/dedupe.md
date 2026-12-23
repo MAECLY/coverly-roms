@@ -79,11 +79,11 @@ A **unit** is what is compared: a single ROM (raw file or single-ROM archive of 
 4. A group is one connected component inside one system. Each member's relation to the keeper is the **weakest link** on the path (`exact` < `format` < `version`).
 5. One-member groups are dropped.
 
-`GroupAction` is `act`, `report-only { why: ReportWhy }` or `conflict`. `ReportWhy`: `level-two-off`, `unconfirmed`, `header-differs`, `build-differs`, `partial-set`, `serial-conflict`, `modified`, `arcade-no-dat`, `big-group`, `user-skipped`, `chd-metadata-differs`, `title-id` (same console title id, contents not compared; systems batch 2 P-6), `folder-game` (a folder game is in the group, never set aside; D28).
+`GroupAction` is `act`, `report-only { why: ReportWhy }` or `conflict`. `ReportWhy`: `level-two-off`, `unconfirmed`, `header-differs`, `build-differs`, `partial-set`, `serial-conflict`, `modified`, `arcade-no-dat`, `big-group`, `user-skipped`, `chd-metadata-differs`, `title-id` (same console title id, contents not compared; systems batch 2 P-6), `folder-game` (a folder game is in the group, never set aside; D28), `not-comparable` (nothing Coverly can read says that one copy has all of the other: a CHD and another one, an NSP and an XCI, two dumps that only share a title id), `other-game` (updates or DLC that belong to different games), `same-file` (one file seen in two places), `splits-set` (acting would leave the discs of one game in different places).
 
 ## Saves and conflicts (`dedupe/saves.rs`)
 
-- A **save** is a companion with a save extension (`.sav .srm .rtc .eep .sra .fla .mpk .dsv .mcd .mcr .state*`) and the unit's stem, in the same folder or in the profile's save folders, per-core subfolders included.
+- A **save** is a companion with a save extension (`.sav .srm .rtc .eep .sra .fla .mpk .dsv .mcd .mcr .state*`) and the unit's stem or its whole file name (`Game.gba.sav`), in the same folder or in the profile's save folders, per-core subfolders included.
 - A **blank** save (all `0x00`, all `0xFF`, a PS1 memory card with the `MC` header and no used frames) counts as no save.
 - Saves keyed by serial or title (DuckStation `memcards/<serial>.mcd`, PPSSPP `SAVEDATA`) are shared by every member and always stay.
 - Off-card saves (`SAVE_LOCATIONS`, keyed by profile id, DD-5: `muos` keeps saves on internal storage) cannot be seen, so the screen shows a note once per system and `played` is the only evidence.
@@ -141,7 +141,7 @@ The default quarantine is **inside the library root**, never inside a system fol
 1. **Decisions** (`DedupeDecisions { keepers, skipped_groups, skipped_systems }`) are applied to a copy of the plan. Every acting group must keep exactly one member that does not move. A decision set that would move every member is an error before any write.
 2. **Journal.** `Writer::begin_with(root, data_dir, JobMeta { kind: Dedupe, source_root })`. The plan with the decisions applied is saved as `jobs/<job>.plan.json` before the first move (the header has no quarantine field, DD-10).
 3. **Preflight**, once per destination folder, before any copy: free space against the bytes that will cross volumes (`no-space`); FAT32 files over 4 GiB, names FAT/exFAT/NTFS reject, path length and case-only collisions → `destination-limit { fat32-size | bad-name | path-too-long | case-collision }`. For the Trash, `available(path)` once per volume → `trash-unavailable`.
-4. **Per group, in plan order:** the keeper is revalidated (exists, same size and mtime), else the whole group is skipped (`keeper-changed`); every file of each extra is revalidated (`changed-since-plan`, `source-missing`). A set is checked whole and moves **all or nothing**: an error halfway moves its moved files back in the same run, by copy when it crossed volumes.
+4. **Per group, in plan order:** the keeper is revalidated (exists, same size and mtime), else the whole group is skipped (`keeper-changed`); every file of each extra is revalidated (`changed-since-plan`, `source-missing`). Then every byte of the extra is looked for in the keeper (`dedupe/proof.rs`), read again from both; what is not all there stays (`not-in-keeper`). Files that a game that stays uses, through a link or another name, stay too (`dedupe/bystanders.rs`). A set is checked whole and moves **all or nothing**: an error halfway moves its moved files back in the same run, by copy when it crossed volumes.
 5. **Quarantine:** `ensure_dir` + `move_file_indexed` with `Collision::Rename` (`" (2)"`), never over a file; companions, art and `._` twins follow into the same relative places. A failed companion is reported and never fails the item. The extra's `gamelist.xml` entry is removed with `OverwritePolicy::Backup` when the gamelist is inside the writer root.
 6. **Trash** (`dedupe.action = "trash"`, `--trash`): `trash_file` for the extra and each travelling file (below).
 7. **Cache:** moved files' `content_keys` rows follow them to the new path. `dedupe_choices` are untouched.
@@ -149,7 +149,9 @@ The default quarantine is **inside the library root**, never inside a system fol
 
 `resume_dedupe(job, env)` reloads the saved plan, reads what the journal shows done (`job_transfers`, `job_archive_steps`), revalidates the rest and finishes **the same job**. An undone job is refused.
 
-Outcomes: `DedupeItemStatus` is `quarantined { to }`, `trashed { location }`, `skipped { reason }` or `failed { kind, detail }`. `DedupeSkip`: `keeper-changed`, `changed-since-plan`, `source-missing`, `destination-limit`, `trash-unavailable`, `conflict`, `report-only`, `excluded`, `cancelled`. `DedupeReport` adds `bytes_out`, `art_left` and notes.
+**The disk (`write/job_disks.rs`).** The journal header names the disk the job was done on (`disks`): the identity of its volume or, when the volume has none, its place and up to some files seen on it. Undo and resume on another disk at the same place change nothing (`WriteError::OtherDisk`, `disk-unconfirmed` in the app). Journals of older versions name no disk and are not checked. A job whose disk leaves halfway pauses, even if its folder is still there. Undo moves back or deletes only what is the job's own (`write/unmade.rs`): a file that only has the same name stays, and so does the last copy left of a game.
+
+Outcomes: `DedupeItemStatus` is `quarantined { to }`, `trashed { location }`, `skipped { reason }` or `failed { kind, detail }`. `DedupeSkip`: `keeper-changed`, `same-file`, `may-be-same-file`, `not-in-keeper`, `changed-since-plan`, `source-missing`, `destination-limit`, `trash-unavailable`, `conflict`, `report-only`, `excluded`, `cancelled`. `DedupeReport` adds `bytes_out`, `art_left` and notes.
 
 ## Safety rules (spec §8.1, each one tested in core)
 
@@ -167,6 +169,7 @@ Outcomes: `DedupeItemStatus` is `quarantined { to }`, `trashed { location }`, `s
 12. Never act on a group where a name signals a modification, functional headers differ or a disc build differs.
 13. Never write a copy the destination file system cannot hold: preflight, then skip with a reason.
 14. Never write outside the writer root.
+15. Never set a copy aside unless every byte of it is in the one that stays; for another version (1G1R), unless the one that stays is whole as the catalogue knows it.
 
 ## Journal ops (DD-9)
 

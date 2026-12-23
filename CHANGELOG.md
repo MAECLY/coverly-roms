@@ -8,6 +8,37 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Duplicates no longer sets aside a good copy when the one that would stay is
+  cut short, empty, damaged or gone.** Right before a copy leaves, everything
+  in it is looked for in the copy that stays; if something is missing or can't
+  be read, both stay and the result says why. Copies that can't be compared
+  (two different CHD files, an NSP and an XCI, or two dumps that only share a title
+  ID) are now only reported, also when «Organise loose files» finds them.
+- Duplicates never leaves a game in two halves: discs of one game in different
+  places, or an update in another game's folder, are only reported.
+- Duplicates keeps the saves, patches and disc tracks that another game still
+  uses through a link, and one file seen in two places is not taken for a copy.
+- A save named `Game.gba.sav` goes with its game.
+- A save or a game written while Duplicates copies it to another disk is kept.
+- Undoing a duplicates job never deletes the only copy left of a game, nor a
+  file that is not the one it set aside. A job stopped halfway resumes without
+  leaving a disc apart from its tracks.
+- A duplicates job pauses when its disk leaves, even if the system keeps its
+  folder. Undoing or resuming it with another card at the same path changes
+  nothing and says so.
+- **A short outage of libretro-thumbnails no longer hides its covers for two
+  days.** When its server answered with an empty list, Coverly remembered it as
+  «this system is not there». An empty list, a server error or a page that is
+  not the list, also in the middle of a fill, now counts as the server being
+  down: it is never kept, the last good list is used instead, and lists
+  emptied by an earlier version are asked for again. The fill, the gallery, the
+  title search and `coverly fill` say that the source is not responding, and
+  repeating the fill later finds the art.
+- A libretro catalogue already downloaded is kept when its server answers once
+  that it does not exist.
+
 ## [0.5.2] - 2026-11-15
 
 ### Fixed
