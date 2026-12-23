@@ -97,6 +97,9 @@ def markdown(result):
     add("")
     if checks.get("valid"):
         add("**Resultado válido.** No se escribió nada en la tarjeta (0 bytes).")
+        if not checks.get("locked"):
+            add("")
+            add("**Solo tiene la lista de particiones:** la tarjeta no estaba protegida y no se abrió.")
     else:
         add("**ESTE RESULTADO NO ES VÁLIDO.** " + cell(checks.get("why") or "No se completaron las comprobaciones."))
     add("")

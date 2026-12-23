@@ -55,7 +55,9 @@ class Walk(unittest.TestCase):
 
     def test_private_folders_are_counted_without_names(self):
         self.put("saves/Ana.srm")
+        self.put("saves/._Ana.srm")
         self.put("bios/scph.bin")
+        self.put("bios/.DS_Store")
         self.put("DCIM/me.jpg")
         self.put("Divorcio/x.txt")
         self.put("Android/data/com.bank/secret")

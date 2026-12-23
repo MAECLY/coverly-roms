@@ -153,7 +153,11 @@ class Reader:
         while pending:
             here, depth = pending.pop()
             folders, files, _ = self.split(here)
-            total += len(files)
+            for name, _ in files:
+                if rules.file_kind(name) == "mac":
+                    self.private(name, "mac")
+                else:
+                    total += 1
             if depth < MAX_DEPTH:
                 pending += [(os.path.join(here, name), depth + 1) for name in folders]
             elif folders:
