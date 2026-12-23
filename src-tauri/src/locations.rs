@@ -196,8 +196,8 @@ impl Looper {
             self.announce(state, changed);
             return;
         }
-        if self.rows.is_none() || self.rev != Some(rev) {
-            self.db_opens.fetch_add(1, Ordering::SeqCst);
+        let read = self.rows.is_none() || self.rev != Some(rev);
+        if read {
             self.rows = Some(state.location_rows().unwrap_or_default());
         }
         self.fp = Some(fp);
@@ -228,6 +228,11 @@ impl Looper {
         }
         self.states
             .retain(|id, _| resolved.iter().any(|(r, _, _)| r == id));
+        if read {
+            // Once the states are known: whoever waits for this look then
+            // changes a drive, and that has to be a change.
+            self.db_opens.fetch_add(1, Ordering::SeqCst);
+        }
         let again = self.reconcile(state, &changed);
         changed.extend(again);
         self.announce(state, changed);

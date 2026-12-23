@@ -760,7 +760,7 @@ Queda para más adelante:
 - [ ] Tras deshacer un movimiento interrumpido y otro cuyo original se quedó, las etiquetas de un juego pueden pasar a otro nuevo con el mismo tamaño y la misma fecha exactos (visto una vez en las pruebas al azar; los archivos no se tocan).
 - [ ] Mover y deshacer es más lento desde que se mira si cada archivo está abierto justo antes de borrarlo: 300 juegos tardan de 40 a 48 s en vez de 34 a 37 s. Preguntar menos veces dejaría un hueco en el que se pierde una partida; habría que encontrar una forma más barata de preguntar.
 - [ ] Cambiar la tarjeta por otra en los milisegundos entre comprobar el disco y empezar a reanudar, deshacer o apartar duplicados (al mover, importar y organizar ya se rechaza).
-- [ ] La prueba `location_monitor` agotó su tiempo una vez en el CI de Windows; no se encontró la causa.
+- [ ] En el CI de Windows, abrir la base de datos de la biblioteca ha fallado alguna vez con «locking protocol» de SQLite, cada vez en una prueba distinta; visto tres veces, todas en las ramas de almacenamiento, y no se encontró la causa. En la app se vería como un error tras unos 10 s de espera; en el CI pasó al repetir.
 - [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.
 
 ## 3.3. Colecciones y vista general de la biblioteca
