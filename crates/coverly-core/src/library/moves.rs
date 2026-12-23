@@ -747,6 +747,7 @@ pub fn plan_move(
     layout: &Profile,
     systems: &SystemDb,
     companion_exts: &[String],
+    data_dir: &Path,
     req: &MoveRequest,
 ) -> Result<MovePreview, LibraryDbError> {
     let roots = db.roots(r)?;
