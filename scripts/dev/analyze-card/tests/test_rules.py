@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 
-from cardcheck import report, rules, walk
+from cardcheck import disks, report, rules, session, walk
 
 
 def part(number, name="", fs=None, volume="", size=50_000_000, type="t", **more):
@@ -94,10 +94,73 @@ class Report(unittest.TestCase):
         with self.assertRaises(report.PrivateData):
             report.check_private({"x": "tail secret-name"}, ["secret-name"])
 
+    def test_the_serial_number_of_a_card_is_hidden_in_what_he_types(self):
+        for typed in ("/storage/1A2B-3C4D/ROMs", "/storage/1a2b-3c4d", "1A2B3C4D", "1A2B\u20113C4D",
+                      "0123456789ABCDEF", "x 4997B4D8-3738-3CF9-86E5-C6AED5367FDA y"):
+            for where in ("asked", "answers"):
+                card = dict(self.CARD, **{where: {"q": typed}})
+                result = report.build(card, approved=set())
+                report.check_private(result, [])
+                text = report.as_json(result) + report.markdown(result)
+                self.assertIn("oculto", result[where]["q"])
+                self.assertNotRegex(text.lower(), "1a2b|3c4d|0123456789|4997b4d8|c6aed5367fda")
+        for typed in ("/storage/emulated/0/ROMs", "SanDisk 128 GB", "ES-DE", "RG35XX-2024", "sin respuesta"):
+            self.assertEqual(rules.without_serials(typed), typed)
+
+    def test_it_never_says_nothing_was_written_when_it_cannot_know(self):
+        checks = {"valid": True, "locked": True, "bytes_changed": 0, "bytes_at_start": 4096, "blocker_alive": True}
+        text = report.markdown(report.build(dict(self.CARD, checks=checks), set()))
+        self.assertIn("con una duda", text)
+        self.assertNotIn("No se escribió nada en la tarjeta (0 bytes)", text)
+        text = report.markdown(report.build(dict(self.CARD, checks=dict(checks, bytes_at_start=0)), set()))
+        self.assertIn("No se escribió nada en la tarjeta (0 bytes)", text)
+        text = report.markdown(report.build(dict(self.CARD, checks={"valid": False, "bytes_changed": None}), set()))
+        self.assertIn("Bytes escritos: no se pudo comprobar", text)
+
+    def test_it_says_that_it_does_not_know_if_it_was_closed_properly(self):
+        text = report.markdown(report.build(self.CARD, set()))
+        self.assertIn("¿Se cerró bien la última vez que se usó?: no se sabe", text)
+        text = report.markdown(report.build(dict(self.CARD, closed_properly="probably-not"), set()))
+        self.assertIn("probablemente no", text)
+
     def test_markdown_survives_hostile_names(self):
         text = report.markdown(report.build(self.CARD, approved={"Fotos\nde Ana"}))
         self.assertNotIn("Fotos\nde", text)
         self.assertIn("NO", text)
+
+
+class Identity(unittest.TestCase):
+    """Not being able to ask about a disk is not the same as its absence."""
+
+    def asked(self, out):
+        found = disks.Disks(disks.PhysicalDisks(), None, "/nowhere")
+        found.run = lambda *_, **__: out
+        return found.is_here("disk99", "7")
+
+    def test_only_an_explicit_answer_counts(self):
+        for broken in (None, b"", b"{", b"[]", b"{}", b'{"present": true}', b'{"present": null}'):
+            self.assertIsNone(self.asked(broken), broken)
+        self.assertIs(self.asked(b'{"present": false}'), False)
+        self.assertIs(self.asked(b'{"present": true, "id": "8"}'), False)
+        self.assertIs(self.asked(b'{"present": true, "id": "7"}'), True)
+
+
+class Trial(unittest.TestCase):
+    """What the spare card must have proved."""
+
+    def failure(self, problem=None, start=0, locked=True, volumes=({"root_read": True, "complete": True},)):
+        card = session.Card.__new__(session.Card)
+        card.checks, card.start_bytes, card.facts = {"locked": locked}, start, {"volumes": list(volumes)}
+        return card.trial_failure(problem)
+
+    def test_everything_is_needed(self):
+        self.assertIsNone(self.failure())
+        self.assertEqual(self.failure(problem="x"), "x")
+        self.assertIn("LOCK", self.failure(locked=False))
+        self.assertIn("contador", self.failure(start=1))
+        self.assertIn("no se probó nada", self.failure(volumes=()))
+        for broken in ({"root_read": False, "complete": False}, {"root_read": True, "complete": False}):
+            self.assertIn("errores", self.failure(volumes=[broken]))
 
 
 if __name__ == "__main__":

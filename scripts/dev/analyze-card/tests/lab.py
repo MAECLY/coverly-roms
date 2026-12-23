@@ -73,6 +73,14 @@ class Lab:
         self.attached = {}
         self.count = 0
 
+    def scribble(self, disk):
+        """Write 4096 bytes in the first partition of one of our images."""
+        if not self.is_attached(disk):
+            raise RuntimeError("not one of our images")
+        with open("/dev/r%ss1" % disk, "r+b", buffering=0) as raw:
+            raw.seek(40 << 20)
+            raw.write(b"X" * 4096)
+
     def path(self, name):
         return os.path.join(self.root, name)
 
@@ -187,6 +195,17 @@ def digest(path):
     return whole.hexdigest()
 
 
+class Frozen:
+    def __init__(self, pid):
+        self.pid = pid
+
+    def __enter__(self):
+        os.kill(self.pid, signal.SIGSTOP)
+
+    def __exit__(self, *_):
+        os.kill(self.pid, signal.SIGCONT)
+
+
 class Program:
     """The real program, talking through pipes, in its own process group."""
 
@@ -230,6 +249,10 @@ class Program:
 
     def interrupt(self):
         os.killpg(self.process.pid, signal.SIGINT)
+
+    def frozen(self):
+        """The program (not its blocker) stopped while the test does something."""
+        return Frozen(self.process.pid)
 
     def blocker_pid(self):
         with open(self.pid_file) as file:
@@ -278,6 +301,17 @@ class Program:
     def to_insert(self):
         self.answer("Escribe el número", "4")
         self.answer("Escríbelo", "Prueba 1 GB")
+        self.answer("Escribe s (sí)", "s")
+        self.until("METE AHORA LA TARJETA")
+
+    def to_insert_console(self, console, question):
+        """The same, for a console whose card matters."""
+        self.answer("Escribe el número", console)
+        self.until(question)
+        self.answer("Escribe s (sí)", "s")
+        self.answer("Escribe el número", "3")
+        self.answer("Escríbelo", "Prueba 1 GB")
+        self.answer("Pulsa Intro cuando esté", "")
         self.answer("Escribe s (sí)", "s")
         self.until("METE AHORA LA TARJETA")
 
