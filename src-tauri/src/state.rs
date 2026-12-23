@@ -2483,16 +2483,22 @@ impl AppState {
     /// the extras go to the quarantine (or the Trash), journaled. Refused
     /// while a fill, an organise job or another write runs; progress and
     /// the end arrive through `events`. The kept plans are dropped: the
-    /// library changes.
+    /// library changes. `shown` are the groups that act on the screen with
+    /// the copy that stays in each: when the plan has others, the user
+    /// approved something else, and nothing is done.
     pub fn dedupe_apply(
         &self,
         plan_id: u64,
+        shown: &[(u64, usize)],
         events: Arc<dyn DedupeEvents>,
     ) -> Result<DedupeJobView, IpcError> {
         let cfg = self.fill_config();
         let kept = self.dedupe.get(plan_id)?;
         let (plan, decisions) = {
             let stored = lock(&kept);
+            if crate::dedupe::keepers(&stored.plan) != shown.iter().copied().collect() {
+                return Err(IpcError::DedupePlanChanged);
+            }
             (stored.plan.clone(), stored.decisions())
         };
         check_organize_data_dir(&cfg, &[&plan.root, &plan.quarantine])?;

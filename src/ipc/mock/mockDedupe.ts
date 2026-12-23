@@ -6,6 +6,8 @@
  * the next plan no longer finds them, and undo (through `organizeUndo`)
  * brings them back, from the quarantine or from the Trash alike.
  */
+import { keepersOf } from '@/lib/dedupe';
+
 import type { Backend } from '../backend';
 import { BackendError, type ErrorCode } from '../errors';
 import {
@@ -760,8 +762,12 @@ export function createMockDedupe(
       }
       return n;
     },
-    async dedupeApply(planId) {
+    async dedupeApply(planId, keepers) {
       const k = kept(planId);
+      const inOrder = (all: [number, number][]) =>
+        JSON.stringify([...all].sort(([a], [b]) => a - b));
+      if (inOrder(keepers) !== inOrder(keepersOf(k.view)))
+        throw new BackendError('dedupe-plan-changed');
       notApplying();
       const view = k.view;
       const j: Journal = {

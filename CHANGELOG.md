@@ -32,7 +32,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   the job; the one that stays is whole.
 - Duplicates shows the copy that will really stay: when what you pick in one game
   changes the copy of another one, both show it, and a pick or a «Leave this game
-  alone» that could not be done is no longer shown as done.
+  alone» that could not be done is no longer shown as done. If the list on the
+  screen is not the one Coverly would apply, nothing is moved and the list is
+  brought up to date.
 - The files a game needs beside it (the other parts of a split `.wbfs`, `.mdf`,
   `.sbi`, `.sub`, `.lsd`, `.toc`, PS3 keys, MSU-1 music) count: a copy that has them does not leave when
   the one that stays lacks them.

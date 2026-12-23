@@ -22,7 +22,7 @@ use coverly_roms_lib::dedupe::view::{
     DedupeEventPhase, DedupeJobState, DedupeJobView, DedupePlanView, DedupeProgressEvent,
     DedupeRequest,
 };
-use coverly_roms_lib::dedupe::{DedupeEvents, Throttle, KEPT_PLANS};
+use coverly_roms_lib::dedupe::{keepers, DedupeEvents, Throttle, KEPT_PLANS};
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::FillConfig;
 use coverly_roms_lib::state::AppState;
@@ -98,6 +98,11 @@ impl DedupeEvents for Recorder {
 fn plan(st: &AppState, root: &Path) -> DedupePlanView {
     st.dedupe_plan(root, &request(), Arc::new(Recorder::default()))
         .unwrap()
+}
+
+/// What the screen sends with an apply: the copies that stay on it.
+fn shown(view: &DedupePlanView) -> Vec<(u64, usize)> {
+    keepers(&view.plan).into_iter().collect()
 }
 
 /// The group of the two Alpha copies.
@@ -188,6 +193,38 @@ fn plan_store_keeps_four_plans() {
     ));
 }
 
+/// The screen shows one copy and the plan keeps another (an answer that was
+/// lost or came late), or a game left alone acts: nothing is set aside.
+#[test]
+fn apply_refuses_what_the_screen_does_not_show() {
+    let config = TempDir::new().unwrap();
+    let st = state(&config);
+    let lib = card();
+    let old = plan(&st, lib.path());
+    let (id, g) = (old.plan_id, alpha(&old).id);
+    let other = 1 - alpha(&old).keeper;
+    let there = || [0, 1].map(|m| primary(&old, m).is_file());
+
+    let picked = st.dedupe_set_keeper(id, g, other).unwrap();
+    let apply = |view: &DedupePlanView| {
+        let (events, done) = Recorder::waiting();
+        st.dedupe_apply(id, &shown(view), events)?;
+        Ok::<_, IpcError>(done.recv_timeout(Duration::from_secs(20)).unwrap())
+    };
+    assert_eq!(apply(&old).unwrap_err(), IpcError::DedupePlanChanged);
+    let skipped = st.dedupe_skip_group(id, g, true).unwrap();
+    assert_eq!(apply(&picked).unwrap_err(), IpcError::DedupePlanChanged);
+    st.dedupe_skip_group(id, g, false).unwrap();
+    assert_eq!(apply(&skipped).unwrap_err(), IpcError::DedupePlanChanged);
+    assert_eq!(there(), [true, true]);
+
+    // The plan is still kept, and applies as it is shown now.
+    let now = st.dedupe_regroup(id, &DedupeRequest::default()).unwrap();
+    assert_eq!(alpha(&now).keeper, other);
+    apply(&now).unwrap();
+    assert_eq!(there(), [0, 1].map(|m| m == other));
+}
+
 #[test]
 fn apply_is_guarded_by_the_job_manager() {
     let config = TempDir::new().unwrap();
@@ -198,21 +235,23 @@ fn apply_is_guarded_by_the_job_manager() {
     // An organise apply, a fill or a manual write holds this guard.
     let writing = st.jobs().begin_manual().unwrap();
     assert_eq!(
-        st.dedupe_apply(view.plan_id, Arc::new(Recorder::default()))
+        st.dedupe_apply(view.plan_id, &shown(&view), Arc::new(Recorder::default()))
             .unwrap_err(),
         IpcError::JobRunning
     );
     drop(writing);
     assert!(lib.path().join("ROMS/GBA/Alpha (USA) (1).gba").is_file());
     assert_eq!(
-        st.dedupe_apply(999, Arc::new(Recorder::default()))
+        st.dedupe_apply(999, &[], Arc::new(Recorder::default()))
             .unwrap_err(),
         IpcError::NoDedupePlan
     );
 
     // While the apply runs, nothing else writes.
     let (events, done) = Recorder::waiting();
-    let started = st.dedupe_apply(view.plan_id, events).unwrap();
+    let started = st
+        .dedupe_apply(view.plan_id, &shown(&view), events)
+        .unwrap();
     assert_eq!(started.state, DedupeJobState::Applying);
     let busy = st.jobs().begin_manual().map(|_| ());
     let ended = done.recv_timeout(Duration::from_secs(30)).unwrap();
@@ -290,9 +329,10 @@ fn skipping_a_group_or_a_system_leaves_it_alone() {
     ));
 
     // A skipped group is never touched by apply.
-    st.dedupe_skip_group(view.plan_id, id, true).unwrap();
+    let skipped = st.dedupe_skip_group(view.plan_id, id, true).unwrap();
     let (events, done) = Recorder::waiting();
-    st.dedupe_apply(view.plan_id, events).unwrap();
+    st.dedupe_apply(view.plan_id, &shown(&skipped), events)
+        .unwrap();
     let ended = done.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(ended.state, DedupeJobState::Done, "{ended:?}");
     assert!(lib.path().join("ROMS/GBA/Alpha (USA) (1).gba").is_file());
@@ -387,7 +427,8 @@ fn undo_of_a_dedupe_job_goes_through_organize_undo() {
     assert!(dest.starts_with(lib.path().join("_Duplicados")), "{dest:?}");
 
     let (events, done) = Recorder::waiting();
-    st.dedupe_apply(view.plan_id, events.clone()).unwrap();
+    st.dedupe_apply(view.plan_id, &shown(&view), events.clone())
+        .unwrap();
     let ended = done.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(ended.state, DedupeJobState::Done, "{ended:?}");
     assert!(!ended.trash);
@@ -435,7 +476,8 @@ fn undo_on_another_disk_is_refused_and_works_on_its_own() {
     let g = alpha(&view);
     let extra = g.members[1 - g.keeper].unit.primary.clone();
     let (events, done) = Recorder::waiting();
-    st.dedupe_apply(view.plan_id, events).unwrap();
+    st.dedupe_apply(view.plan_id, &shown(&view), events)
+        .unwrap();
     let job = done
         .recv_timeout(Duration::from_secs(30))
         .unwrap()
@@ -476,7 +518,8 @@ fn undo_of_a_trashed_dedupe_job_brings_the_copy_back() {
     let extra = g.members[1 - g.keeper].unit.primary.clone();
 
     let (events, done) = Recorder::waiting();
-    st.dedupe_apply(view.plan_id, events).unwrap();
+    st.dedupe_apply(view.plan_id, &shown(&view), events)
+        .unwrap();
     let ended = done.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(ended.state, DedupeJobState::Done, "{ended:?}");
     assert!(ended.trash);
@@ -607,7 +650,8 @@ fn while_an_apply_runs_nothing_else_writes_and_a_cancel_resumes_to_the_end() {
         .unwrap();
 
     let (events, done) = Recorder::waiting();
-    st.dedupe_apply(view.plan_id, events).unwrap();
+    st.dedupe_apply(view.plan_id, &shown(&view), events)
+        .unwrap();
     entered.recv_timeout(Duration::from_secs(30)).unwrap();
     // Caught mid-apply: every other write is refused.
     assert_eq!(st.dedupe_job().unwrap().state, DedupeJobState::Applying);
@@ -616,7 +660,7 @@ fn while_an_apply_runs_nothing_else_writes_and_a_cancel_resumes_to_the_end() {
         Err(IpcError::JobRunning)
     );
     assert_eq!(
-        st.dedupe_apply(other.plan_id, Arc::new(Recorder::default()))
+        st.dedupe_apply(other.plan_id, &shown(&other), Arc::new(Recorder::default()))
             .map(|_| ()),
         Err(IpcError::NoDedupePlan),
         "applying dropped the other kept plans"
@@ -625,7 +669,7 @@ fn while_an_apply_runs_nothing_else_writes_and_a_cancel_resumes_to_the_end() {
         .dedupe_plan(lib.path(), &req, Arc::new(Recorder::default()))
         .unwrap();
     assert_eq!(
-        st.dedupe_apply(again.plan_id, Arc::new(Recorder::default()))
+        st.dedupe_apply(again.plan_id, &shown(&again), Arc::new(Recorder::default()))
             .map(|_| ()),
         Err(IpcError::JobRunning)
     );
@@ -676,7 +720,8 @@ fn undo_of_a_quarantined_job_restores_the_library_byte_for_byte() {
     let before = snapshot(lib.path());
     let view = plan(&st, lib.path());
     let (events, done) = Recorder::waiting();
-    st.dedupe_apply(view.plan_id, events).unwrap();
+    st.dedupe_apply(view.plan_id, &shown(&view), events)
+        .unwrap();
     let ended = done.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(ended.state, DedupeJobState::Done, "{ended:?}");
     assert_eq!(snapshot(lib.path()).len(), 2);

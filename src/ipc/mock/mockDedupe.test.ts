@@ -6,6 +6,8 @@ import type {
   DedupePlanView,
   DedupeProgressEvent,
 } from '../types';
+import { keepersOf } from '@/lib/dedupe';
+
 import { dedupeFixture } from './dedupeFixture';
 import { FIXTURE_NOW } from './fixture';
 import {
@@ -40,7 +42,7 @@ function ended(b: MockBackend, state?: DedupeJobState): Promise<DedupeJobView> {
 
 async function applied(b: MockBackend, plan: DedupePlanView) {
   const done = ended(b);
-  const started = await b.dedupeApply(plan.plan_id);
+  const started = await b.dedupeApply(plan.plan_id, keepersOf(plan));
   expect(started.state).toBe('applying');
   return done;
 }
@@ -301,7 +303,7 @@ describe('mock duplicates backend', () => {
     const b = backend({ delayMs: 1 });
     const plan = await b.dedupePlan(ROOT);
     const done = ended(b);
-    await b.dedupeApply(plan.plan_id);
+    await b.dedupeApply(plan.plan_id, keepersOf(plan));
     await b.dedupeCancelApply();
     const end = await done;
     expect(end.state).toBe('cancelled');
@@ -337,9 +339,11 @@ describe('mock duplicates backend', () => {
     const b = backend({ delayMs: 1 });
     const plan = await b.dedupePlan(ROOT);
     const done = ended(b);
-    await b.dedupeApply(plan.plan_id);
+    await b.dedupeApply(plan.plan_id, keepersOf(plan));
     const again = await b.dedupePlan(ROOT);
-    await expect(b.dedupeApply(again.plan_id)).rejects.toMatchObject({
+    await expect(
+      b.dedupeApply(again.plan_id, keepersOf(again)),
+    ).rejects.toMatchObject({
       code: 'job-running',
     });
     await done;

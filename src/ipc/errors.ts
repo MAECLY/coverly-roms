@@ -49,6 +49,7 @@ export const ERROR_CODES = [
   'later-jobs',
   'no-space',
   'no-dedupe-plan',
+  'dedupe-plan-changed',
   'keeper-required',
   'quarantine-in-system-folder',
   'large-transfer',

@@ -7,7 +7,7 @@
 
 pub mod view;
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -17,7 +17,7 @@ use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::dedupe::art::{group_catalogue_name, group_cover_path, member_art_path};
 use coverly_core::dedupe::{
     DedupeApplyEnv, DedupeDecisions, DedupeError, DedupeItemStatus, DedupeOptions, DedupePlan,
-    DedupeProgress, DedupeReport, DedupeSkip,
+    DedupeProgress, DedupeReport, DedupeSkip, GroupAction,
 };
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::organize::apply::ApplyError;
@@ -124,6 +124,13 @@ impl StoredDedupe {
             coverly_core::dedupe::skip_group(&mut self.plan, id, skip);
         }
     }
+}
+
+/// The groups of `plan` that act, each with the copy that stays: what the
+/// screen sends back with an apply.
+pub fn keepers(plan: &DedupePlan) -> BTreeMap<u64, usize> {
+    let acts = plan.groups.iter().filter(|g| g.action == GroupAction::Act);
+    acts.map(|g| (g.id, g.keeper)).collect()
 }
 
 type Kept = Arc<Mutex<StoredDedupe>>;

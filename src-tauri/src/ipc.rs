@@ -1609,11 +1609,18 @@ pub async fn dedupe_reset_choices(
 
 /// Sets the extras of plan `plan_id` aside; progress arrives as
 /// `dedupe-progress`, the end as `dedupe-changed`. Undo with `organize_undo`.
+/// `keepers` are the groups that act on the screen, each with the copy that
+/// stays: `dedupe-plan-changed` when the plan has others.
 #[tauri::command]
-pub async fn dedupe_apply(app: AppHandle, plan_id: u64) -> Result<DedupeJobView, IpcError> {
+pub async fn dedupe_apply(
+    app: AppHandle,
+    plan_id: u64,
+    keepers: Vec<(u64, usize)>,
+) -> Result<DedupeJobView, IpcError> {
     blocking(move || {
         let events = dedupe_events(&app);
-        app.state::<AppState>().dedupe_apply(plan_id, events)
+        app.state::<AppState>()
+            .dedupe_apply(plan_id, &keepers, events)
     })
     .await
 }

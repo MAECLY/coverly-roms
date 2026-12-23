@@ -486,6 +486,7 @@
     "later-jobs": "Newer jobs changed files under this folder ({detail}). Undo them too, or keep this organisation.",
     "no-space": "There is not enough free space for this copy (needed/free bytes: {detail}).",
     "no-dedupe-plan": "That duplicates search is no longer kept. Look for duplicates again.",
+    "dedupe-plan-changed": "What stays was no longer what this list showed, so nothing was moved. The list is up to date now: check it and set the copies aside again.",
     "keeper-required": "Every group needs one copy that stays. Pick the copy to keep ({detail}).",
     "quarantine-in-system-folder": "The duplicates folder cannot be inside a system folder, or hold one ({detail}). Choose another folder.",
     "large-transfer": "The size has to be confirmed before writing",
