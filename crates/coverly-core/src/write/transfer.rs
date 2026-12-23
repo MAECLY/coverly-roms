@@ -127,9 +127,9 @@ pub(super) struct Seen {
     len: u64,
     mtime_ns: i64,
     crc32: u32,
-    /// It was written right before it was read: a disk that keeps times by
-    /// whole seconds gives the next write the same one, so its time says
-    /// nothing.
+    /// It was written right before it was read, or later by the clock of this
+    /// computer: a disk that keeps times by whole seconds gives the next
+    /// write the same one, so its time says nothing and its bytes do.
     fresh: bool,
 }
 
@@ -176,16 +176,20 @@ impl Seen {
     }
 
     /// Waits until the next write of the file gets another time: FAT keeps
-    /// them by two seconds, exFAT by a hundredth. At most those.
+    /// them by two seconds, exFAT by a hundredth. At most twice those. A time
+    /// further ahead than that is of a device with another clock: what is
+    /// written here gets another one already.
     fn let_its_time_pass(&self) {
         const STEPS: [i64; 3] = [2_000_000_000, 1_000_000_000, 10_000_000];
         let Some(step) = STEPS.into_iter().find(|s| self.mtime_ns % s == 0) else {
             return;
         };
-        let ends = self.mtime_ns.saturating_add(step);
-        let left = ends.saturating_sub(mtime_ns(SystemTime::now()));
-        if left > 0 {
-            let left = u64::try_from(left.min(step)).unwrap_or(0);
+        let ahead = self
+            .mtime_ns
+            .saturating_sub(self::mtime_ns(SystemTime::now()));
+        let left = ahead.saturating_add(step);
+        if ahead <= step && left > 0 {
+            let left = u64::try_from(left).unwrap_or(0);
             std::thread::sleep(std::time::Duration::from_nanos(left));
         }
     }

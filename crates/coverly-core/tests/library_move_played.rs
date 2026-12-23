@@ -198,11 +198,22 @@ fn a_save_written_as_its_spare_copy_goes_stays() {
 /// game writes right after the copy leaves the same size and time.
 #[test]
 fn a_big_card_written_within_the_same_tick_stays() {
+    big_card_written_within_the_same_tick(0);
+}
+
+/// A device whose clock is ahead wrote the card: its bytes say that it was
+/// written, whatever its time is.
+#[test]
+fn a_big_card_of_the_future_written_within_the_same_tick_stays() {
+    big_card_written_within_the_same_tick(13 * 3600);
+}
+
+fn big_card_written_within_the_same_tick(ahead: u64) {
     let mut f = fx(&["A", "B", "C"]);
     f.put("A", "PS2/Aurora/Aurora.iso", &[b'i'; 5000]);
     let card = f.put("A", "PS2/Aurora/Aurora.ps2", &vec![1; 5 << 20]);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let tick = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2);
+    let tick = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2 + ahead);
     stamp(&card, tick);
     scan(&mut f, 10);
     let g = f.game("A", "PS2/Aurora/Aurora.iso");
@@ -214,6 +225,33 @@ fn a_big_card_written_within_the_same_tick_stays() {
     f.apply(&leg, 20).unwrap();
     set_copy_fault(None);
     assert_eq!(at(&f, &[2; 100]), ["A/PS2/Aurora/Aurora.ps2"]);
+}
+
+/// Saves of a device whose clock is ahead, by the two seconds of FAT32:
+/// nothing written here gets a time like theirs, so there is none to wait
+/// for.
+#[test]
+fn files_of_the_future_are_not_waited_for() {
+    let mut f = fx(&["A", "B", "C"]);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let ahead = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2 + 13 * 3600);
+    for name in ["Aurora.sfc", "Aurora.srm"] {
+        let file = f.put("A", &format!("SNES/Aurora/{name}"), name.as_bytes());
+        stamp(&file, ahead);
+    }
+    scan(&mut f, 10);
+    let g = f.game("A", "SNES/Aurora/Aurora.sfc");
+    let leg = leg(&f, &g, "B");
+    set_copy_fault(Some(across));
+    let began = std::time::Instant::now();
+    f.apply(&leg, 20).unwrap();
+    assert_eq!(at(&f, b"Aurora.srm"), ["B/SNES/Aurora/Aurora.srm"]);
+    f.undo(30);
+    set_copy_fault(None);
+    assert_eq!(at(&f, b"Aurora.srm"), ["A/SNES/Aurora/Aurora.srm"]);
+    // One wait is two seconds, and each file was waited for several times.
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(4), "{took:?}");
 }
 
 /// The game is played for the first time where it was moved to, and then the
