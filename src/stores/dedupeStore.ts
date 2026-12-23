@@ -278,7 +278,13 @@ export const useDedupeStore = create<DedupeState>()((set, get) => {
       shown(next, remount);
     } catch (e) {
       if (mine !== seq) return;
-      set({ busy: false, error: toBackendError(e) });
+      // New groups: the screen drops what you asked for and was not done.
+      const groups = plan.groups.map((g) => ({ ...g }));
+      set({
+        busy: false,
+        error: toBackendError(e),
+        plan: { ...plan, groups },
+      });
     }
   }
 
