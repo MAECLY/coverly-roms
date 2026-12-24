@@ -203,7 +203,7 @@ fn same_component(a: &Component<'_>, b: &Component<'_>) -> bool {
 }
 
 /// Whether `inner` is `outer` or below it, by component.
-pub(crate) fn is_within(inner: &Path, outer: &Path) -> bool {
+pub fn is_within(inner: &Path, outer: &Path) -> bool {
     let mut inner = inner.components();
     for o in outer.components() {
         match inner.next() {

@@ -437,6 +437,22 @@ fn score(
     })
 }
 
+/// The devices whose games are in the folder at `place`, which is not known
+/// to be any of them: its user has to say.
+pub fn alike(db: &LibraryDb, place: &Path) -> Result<Vec<String>, DeviceError> {
+    let mut out = Vec::new();
+    for device in db.devices()? {
+        let here = |s: &DeviceStorage| {
+            let found = s.sample.iter().filter(|f| is_there(place, f)).count();
+            found >= ENOUGH && found * 100 >= s.sample.len() * PERCENT
+        };
+        if device.storages.iter().any(here) {
+            out.push(device.id);
+        }
+    }
+    Ok(out)
+}
+
 /// Two mounted volumes with one id: marks its storages as shared, since
 /// from now on that id settles nothing. True when something changed.
 pub fn note_clones(db: &mut LibraryDb, r: &dyn VolumeResolver) -> Result<bool, DeviceError> {

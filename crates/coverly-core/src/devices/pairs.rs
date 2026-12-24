@@ -264,8 +264,7 @@ struct ToRead {
     only_track: bool,
 }
 
-/// «Comprobar del todo»: reads both sides of one game whole. The library's
-/// is left when it is not connected. `progress` has the bytes read and all.
+/// «Comprobar del todo»: [`check_files`], and what it says of the pair.
 pub fn check_game(
     db: &mut LibraryDb,
     device_game_id: &str,
@@ -273,6 +272,19 @@ pub fn check_game(
     dats: &dyn DatLookup,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), DeviceError> {
+    let device_id = check_files(db, device_game_id, env, progress)?;
+    pair_games(db, &device_id, dats)
+}
+
+/// Reads both sides of one game whole. The library's is left when it is
+/// not connected. `progress` has the bytes read and all. The device it is
+/// of, whose games are then to be paired again.
+pub fn check_files(
+    db: &mut LibraryDb,
+    device_game_id: &str,
+    env: &ReadEnv,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<String, DeviceError> {
     let storage_id: String = (db.conn())
         .query_row(
             "SELECT storage_id FROM device_games WHERE id = ?1 AND missing_since IS NULL",
@@ -351,7 +363,7 @@ pub fn check_game(
             )?,
         };
     }
-    pair_games(db, &device_id, dats)
+    Ok(device_id)
 }
 
 /// The files of a game of the library whose location is connected.

@@ -234,6 +234,13 @@ pub fn probe(root: &Path, label: Option<&str>) -> io::Result<Probe> {
     })
 }
 
+/// The folders proposed when the user says which frontend it has.
+pub fn places_for(root: &Path, profile: &str) -> io::Result<Vec<Place>> {
+    let r = Root::open(root)?;
+    let roms = games_folder(&r);
+    Ok(places(&r, Some(profile), roms))
+}
+
 fn has_systems(r: &Root) -> bool {
     let systems = SystemDb::builtin();
     (r.names.values()).any(|(name, is_dir)| *is_dir && systems.resolve_folder(name).is_some())

@@ -237,10 +237,13 @@ fn a_sure_read_drops_the_way_back() {
     assert!(k.way_back());
     k.store(20, false, false);
     assert!(!k.way_back());
-    k.store(20, true, false);
+    // Confirmed, it is known by what it has now.
+    k.store(12, true, false);
     let id = k.storage().to_string();
-    confirm_answer(&mut k.f.db, &id).unwrap();
+    assert_eq!(k.sample().len(), 20);
+    confirm_answer(&mut k.f.db, &id, None).unwrap();
     assert!(!k.way_back());
+    assert_eq!(k.sample().len(), 12);
     // The first read of a card has nothing before it.
     let mut k = Kept::new();
     k.store(20, true, false);

@@ -318,6 +318,17 @@ impl LibraryDb {
         self.device(id)
     }
 
+    /// Its games at the last complete read.
+    pub fn device_game_count(&self, id: &str) -> Result<usize, DeviceError> {
+        let games: i64 = self.conn().query_row(
+            "SELECT count(*) FROM device_games g JOIN device_storages s ON s.id = g.storage_id
+             WHERE s.device_id = ?1 AND g.missing_since IS NULL",
+            [id],
+            |r| r.get(0),
+        )?;
+        Ok(usize::try_from(games).unwrap_or(0))
+    }
+
     pub fn device_places(&self, storage_id: &str) -> Result<Vec<Place>, DeviceError> {
         let rows = self
             .conn()

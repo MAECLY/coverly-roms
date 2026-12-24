@@ -13,7 +13,8 @@ use super::evidence::Evidence;
 use super::identity::{resolve_storage, Answers, StorageMatch};
 use super::kept::{kept_games, KeptGame};
 use super::listing::{below, disagreements, is_below, join, list_places, ListScope, Listing};
-use super::{inside, Device, DeviceError, PlaceRole};
+use super::store::SystemPatch;
+use super::{inside, Device, DeviceError, Place, PlaceRole};
 use crate::consoles::never_travels;
 use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
 use crate::library::LibraryDb;
@@ -86,25 +87,37 @@ pub fn device_profile(
     device: &Device,
     systems: &SystemDb,
 ) -> Result<Profile, DeviceError> {
+    let places = match device.storages.first() {
+        Some(storage) => db.device_places(&storage.id)?,
+        None => Vec::new(),
+    };
+    let corrected = db.device_systems(&device.id)?;
+    corrected_profile(&device.profile_id, &places, &corrected, systems)
+}
+
+fn corrected_profile(
+    id: &str,
+    places: &[Place],
+    corrected: &[SystemPatch],
+    systems: &SystemDb,
+) -> Result<Profile, DeviceError> {
     let mut profile = (device_profiles().into_iter())
         .map(|p| p.profile)
-        .find(|p| p.id == device.profile_id)
+        .find(|p| p.id == id)
         .ok_or(DeviceError::BadProfile)?;
-    if let Some(storage) = device.storages.first() {
-        let places = db.device_places(&storage.id)?;
-        if let Some(roms) = places.into_iter().find(|p| p.role == PlaceRole::Roms) {
-            profile.roms_root = roms.rel_path;
-        }
+    if let Some(roms) = places.iter().find(|p| p.role == PlaceRole::Roms) {
+        profile.roms_root.clone_from(&roms.rel_path);
     }
-    for s in db.device_systems(&device.id)? {
-        let Some(folder) = s.folder.filter(|_| systems.get(&s.system_id).is_some()) else {
+    for s in corrected {
+        let folder = (s.folder.clone()).filter(|_| systems.get(&s.system_id).is_some());
+        let Some(folder) = folder else {
             continue;
         };
         // One folder is of one system: the one the user said.
         let key = folder.to_lowercase();
         (profile.folders)
             .retain(|_, f| !matches!(f, ProfileFolder::Named(n) if n.to_lowercase() == key));
-        (profile.folders).insert(s.system_id, ProfileFolder::Named(folder));
+        (profile.folders).insert(s.system_id.clone(), ProfileFolder::Named(folder));
     }
     Ok(profile)
 }
@@ -147,7 +160,14 @@ pub fn read_storage(
     let storage = db.device_storage(storage_id)?;
     let device = db.device(&storage.device_id)?;
     let (path, answered) = connected(db, storage_id, env)?;
-    let read = read_folder(db, storage_id, &device, &path, env, progress);
+    let card = Card {
+        path: &path,
+        profile: device_profile(db, &device, env.systems)?,
+        places: db.device_places(storage_id)?,
+        corrected: db.device_systems(&device.id)?,
+        kept: kept_games(db, storage_id)?,
+    };
+    let read = read_folder(card, env.systems, env.cancel, progress);
     // A card that left in the middle looks like one with holes.
     if !matches!(read, Err(DeviceError::Cancelled)) && !still_there(db, storage_id, env, &path)? {
         return Err(DeviceError::Changed);
@@ -167,6 +187,48 @@ pub fn read_storage(
     })
 }
 
+/// What a folder that is not a device yet has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub games: usize,
+    pub systems: usize,
+    pub unknown_folders: Vec<String>,
+}
+
+/// Counts the games of the folder at `path` as those of a device would be.
+pub fn look_at(
+    path: &Path,
+    profile_id: &str,
+    places: &[Place],
+    corrected: &[SystemPatch],
+    systems: &SystemDb,
+    cancel: &AtomicBool,
+) -> Result<Look, DeviceError> {
+    let card = Card {
+        path,
+        profile: corrected_profile(profile_id, places, corrected, systems)?,
+        places: places.to_vec(),
+        corrected: corrected.to_vec(),
+        kept: Vec::new(),
+    };
+    let found = read_folder(card, systems, cancel, &mut |_| {})?;
+    let of: HashSet<&str> = (found.games.iter().map(|g| g.game.system_id.as_str())).collect();
+    Ok(Look {
+        games: found.games.len(),
+        systems: of.len(),
+        unknown_folders: found.unknown,
+    })
+}
+
+/// A card to read, and what is known of it.
+struct Card<'a> {
+    path: &'a Path,
+    profile: Profile,
+    places: Vec<Place>,
+    corrected: Vec<SystemPatch>,
+    kept: Vec<KeptGame>,
+}
+
 struct ReadFolder {
     games: Vec<ReadGame>,
     unknown: Vec<String>,
@@ -175,30 +237,28 @@ struct ReadFolder {
 }
 
 fn read_folder(
-    db: &LibraryDb,
-    storage_id: &str,
-    device: &Device,
-    path: &Path,
-    env: &ReadEnv,
+    card: Card,
+    systems: &SystemDb,
+    cancel: &AtomicBool,
     progress: &mut dyn FnMut(ReadStep),
 ) -> Result<ReadFolder, DeviceError> {
-    let mut profile = device_profile(db, device, env.systems)?;
+    let (path, mut profile, kept) = (card.path, card.profile, card.kept);
     let roms = std::mem::take(&mut profile.roms_root);
     let games_dir = inside(path, &roms)?;
     if profile.id == "minui" && !roms.is_empty() {
-        tagged_folders(db, device, &games_dir, &mut profile, env.systems)?;
+        tagged_folders(&card.corrected, &games_dir, &mut profile, systems);
     }
     let mut opts = ScanOptions {
         confine_references: true,
         ..ScanOptions::default()
     };
     let mut skip = vec![OWN_DIR.to_string(), join(&roms, OWN_DIR)];
-    for place in db.device_places(storage_id)? {
+    for place in card.places {
         // The folders of saves are not entered (spec V6).
         let saves = matches!(place.role, PlaceRole::Saves | PlaceRole::States);
         if saves && place.rel_path != roms && is_below(&place.rel_path, &roms) {
             let name = place.rel_path.rsplit('/').next().unwrap_or_default();
-            if env.systems.resolve_folder(name).is_none() {
+            if systems.resolve_folder(name).is_none() {
                 opts.ignored_dirs.push(name.to_string());
                 skip.push(place.rel_path);
             }
@@ -207,7 +267,7 @@ fn read_folder(
     progress(ReadStep::Listing);
     let mut unknown = Vec::new();
     if roms.is_empty() {
-        let (known, others) = root_folders(path, &profile, env.systems, &opts, &skip)?;
+        let (known, others) = root_folders(path, &profile, systems, &opts, &skip)?;
         opts.only_folders = Some(known);
         unknown = others;
     }
@@ -218,21 +278,20 @@ fn read_folder(
         enter: enter.as_ref(),
         skip: &skip,
     };
-    let listing = list_places(path, &scope, env.cancel)?;
+    let listing = list_places(path, &scope, cancel)?;
     if !listing.unread.is_empty() {
         return Err(DeviceError::Incomplete {
             folders: listing.unread,
         });
     }
 
-    let kept = kept_games(db, storage_id)?;
     let shift = shift_since(&kept, &listing);
     let mut memory = CardMemory::new(path, &kept, &listing, shift);
     // `root` is the games folder, so that the one above is not listed.
     let scan = scan_library_with(
         &games_dir,
         &profile,
-        env.systems,
+        systems,
         &opts,
         &mut memory,
         &mut |p| {
@@ -243,7 +302,7 @@ fn read_folder(
             });
         },
     );
-    if env.cancel.load(Ordering::Relaxed) {
+    if cancel.load(Ordering::Relaxed) {
         return Err(DeviceError::Cancelled);
     }
     let scanned = ScannedRoot::from_scan(&scan, path, &games_dir);
@@ -294,15 +353,14 @@ fn read_folder(
 /// the end: `Game Boy Advance (GBA)`. One folder per system; a second one
 /// is among the unknown ones, to be pointed at.
 fn tagged_folders(
-    db: &LibraryDb,
-    device: &Device,
+    corrected: &[SystemPatch],
     games_dir: &Path,
     profile: &mut Profile,
     systems: &SystemDb,
-) -> Result<(), DeviceError> {
-    let mut taken: HashSet<String> = (db.device_systems(&device.id)?.into_iter())
+) {
+    let mut taken: HashSet<String> = (corrected.iter())
         .filter(|s| s.folder.is_some())
-        .map(|s| s.system_id)
+        .map(|s| s.system_id.clone())
         .collect();
     // What cannot be listed here, the listing says.
     let mut names: Vec<String> = (fs::read_dir(games_dir).into_iter().flatten().flatten())
@@ -321,7 +379,6 @@ fn tagged_folders(
             }
         }
     }
-    Ok(())
 }
 
 /// The folders of a storage that is its own games folder: the ones of a

@@ -1,6 +1,7 @@
 //! What a device had at its last complete read (devices spec §3, V7, V11).
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,9 @@ use super::identity::take_sample;
 use super::read::DeviceRead;
 use super::{DeviceError, DeviceStorage, SampleFile};
 use crate::library::{new_id, LibraryDb};
+use crate::organize::file_system_is_fat32;
 use crate::scan::multifile::is_list_extension;
+use crate::volumes::VolumeResolver;
 
 /// Games gone from this many on, and in this share, are asked about before
 /// they are taken for gone.
@@ -168,20 +171,9 @@ pub fn store_read(
     }
     let missing: Vec<String> = gone.iter().map(|g| g.id.clone()).collect();
 
-    let sample = {
-        let games: Vec<SampleFile> = (read.games.iter())
-            .flat_map(|g| &g.game.files)
-            .filter(|f| !is_list_extension(&super::whole::extension(&f.rel_path)))
-            .map(|f| SampleFile {
-                rel_path: f.rel_path.clone(),
-                size: f.size,
-                mtime_ns: f.mtime_ns,
-            })
-            .collect();
-        let others: Vec<&DeviceStorage> =
-            others.iter().filter(|s| s.id != read.storage_id).collect();
-        take_sample(&games, &others)
-    };
+    let files = (read.games.iter().flat_map(|g| &g.game.files))
+        .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
+    let sample = sample_of(files, &others, &read.storage_id);
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -232,6 +224,9 @@ pub fn store_read(
         )?;
     }
     let bytes = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+    // The size and the format tell cards apart: the ones of a card that may
+    // be another wait for the user to confirm it.
+    let own = !read.answered || storage.last_read_at.is_none();
     tx.execute(
         "UPDATE device_storages SET last_path = ?2, disk_total = COALESCE(?3, disk_total),
            disk_free = COALESCE(?4, disk_free), fat32 = COALESCE(?5, fat32),
@@ -239,9 +234,9 @@ pub fn store_read(
         params![
             read.storage_id,
             read.path.to_string_lossy(),
-            read.space.map(|s| bytes(s.total)),
+            read.space.filter(|_| own).map(|s| bytes(s.total)),
             read.space.map(|s| bytes(s.free)),
-            read.fat32,
+            read.fat32.filter(|_| own),
             now
         ],
     )?;
@@ -250,6 +245,24 @@ pub fn store_read(
         games: read.games.len(),
         missing: missing.len(),
     })
+}
+
+/// The sample of a storage that has these files (path, size and date).
+fn sample_of<'a>(
+    files: impl Iterator<Item = (&'a str, u64, i64)>,
+    all: &[DeviceStorage],
+    storage_id: &str,
+) -> Vec<SampleFile> {
+    let files: Vec<SampleFile> = files
+        .filter(|(rel_path, ..)| !is_list_extension(&super::whole::extension(rel_path)))
+        .map(|(rel_path, size, mtime_ns)| SampleFile {
+            rel_path: rel_path.to_string(),
+            size,
+            mtime_ns,
+        })
+        .collect();
+    let others: Vec<&DeviceStorage> = all.iter().filter(|s| s.id != storage_id).collect();
+    take_sample(&files, &others)
 }
 
 fn to_json<T: Serialize>(value: &T) -> Result<String, DeviceError> {
@@ -425,15 +438,60 @@ pub fn undo_answer(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceErr
     Ok(())
 }
 
-/// «Yes, it is this one»: there is nothing to go back to. The sample is
-/// taken again at the next read that needs no answer.
-pub fn confirm_answer(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceError> {
-    let changed = db.conn().execute(
-        "UPDATE device_storages SET before_json = NULL WHERE id = ?1",
+/// What is stored was read after an answer, and can still be undone.
+pub fn is_unconfirmed(db: &LibraryDb, storage_id: &str) -> Result<bool, DeviceError> {
+    Ok(db.conn().query_row(
+        "SELECT before_json IS NOT NULL FROM device_storages WHERE id = ?1",
         [storage_id],
-    )?;
-    match changed {
-        0 => Err(DeviceError::NotFound),
-        _ => Ok(()),
+        |r| r.get(0),
+    )?)
+}
+
+/// «Yes, it is this one»: there is nothing to go back to, and from now on
+/// the card is known by what it has. `at` is where it is, if it still is:
+/// then its volume is the one of the storage too.
+pub fn confirm_answer(
+    db: &mut LibraryDb,
+    storage_id: &str,
+    at: Option<(&dyn VolumeResolver, &Path)>,
+) -> Result<(), DeviceError> {
+    if !is_unconfirmed(db, storage_id)? {
+        return Ok(());
     }
+    let all: Vec<DeviceStorage> = (db.devices()?.into_iter())
+        .flat_map(|d| d.storages)
+        .collect();
+    let games = kept_games(db, storage_id)?;
+    let files = (games.iter().filter(|g| g.missing_since.is_none()))
+        .flat_map(|g| &g.files)
+        .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
+    let sample = to_json(&sample_of(files, &all, storage_id))?;
+    let tx = db
+        .conn_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "UPDATE device_storages SET before_json = NULL, sample_json = ?2 WHERE id = ?1",
+        params![storage_id, sample],
+    )?;
+    if let Some((r, path)) = at {
+        if let Some(v) = r.identity(path) {
+            let total = r.space(path).and_then(|s| i64::try_from(s.total).ok());
+            tx.execute(
+                "UPDATE device_storages SET volume_id = ?2, volume_weak = ?3, volume_serial = ?4,
+                   volume_label = ?5, disk_total = COALESCE(?6, disk_total), fat32 = ?7
+                 WHERE id = ?1",
+                params![
+                    storage_id,
+                    v.id,
+                    v.weak,
+                    r.serial(path),
+                    v.label,
+                    total,
+                    file_system_is_fat32(path)
+                ],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }
