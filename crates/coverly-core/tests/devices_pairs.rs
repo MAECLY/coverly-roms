@@ -20,7 +20,7 @@ use coverly_core::devices::kept::store_read;
 use coverly_core::devices::pairs::{check_game, pair_by_hand, pair_games};
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, ReadEnv};
-use coverly_core::devices::store::NewDevice;
+use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
 use coverly_core::devices::view::{device_rows, DeviceRow, DeviceRows, RowsQuery, Status};
 use coverly_core::devices::{Device, Place, PlaceRole};
 use coverly_core::library::ForbiddenDirs;
@@ -397,6 +397,30 @@ fn rows_by_page() {
     let one = p.page(&d, &one);
     assert_eq!((one.rows.len(), one.total), (2, 2));
     assert_eq!(one.systems.len(), 2);
+}
+
+#[test]
+fn a_system_that_is_off_is_not_compared() {
+    let mut p = Pair::new(&[("gba/A.gba", &noise(500)), ("nes/B.nes", b"nes")]);
+    copy_tree(&p.root().join("nes"), &p.path("console").join("roms/nes"));
+    let d = p.compared("console");
+    assert_eq!(p.rows(&d).total, 2);
+    let mut turn = |accepted| {
+        let patch = DevicePatch {
+            systems: vec![SystemPatch {
+                system_id: "gba".into(),
+                accepted,
+                emulator: None,
+                folder: None,
+            }],
+            ..DevicePatch::default()
+        };
+        p.f.db.update_device(&d.id, &patch).unwrap();
+        let rows = p.rows(&d);
+        (rows.total, rows.counts.values().sum(), rows.systems.len())
+    };
+    assert_eq!(turn(Some(false)), (1, 1, 1));
+    assert_eq!(turn(None), (2, 2, 2));
 }
 
 #[test]

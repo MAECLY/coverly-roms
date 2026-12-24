@@ -222,10 +222,18 @@ pub fn device_rows(
         });
     }
 
+    // The systems the user turned off are not compared.
+    let off: HashSet<String> = (db.device_systems(device_id)?.into_iter())
+        .filter(|s| s.accepted == Some(false))
+        .map(|s| s.system_id)
+        .collect();
     let text = fold(q.text.trim());
     let mut counts = BTreeMap::new();
     let mut systems: BTreeMap<String, usize> = BTreeMap::new();
     rows.retain(|r| {
+        if off.contains(&r.system_id) {
+            return false;
+        }
         let has = |s: &Option<RowSide>| s.as_ref().is_some_and(|s| fold(&s.title).contains(&text));
         if !text.is_empty() && !has(&r.library) && !has(&r.device) {
             return false;
