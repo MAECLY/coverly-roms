@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
@@ -266,14 +266,14 @@ fn library_games(
 }
 
 /// One file to read whole.
-struct ToRead {
-    at: Spot,
-    rel_path: String,
-    root: Option<String>,
-    size: u64,
-    mtime_ns: i64,
-    known: Option<FileEvidence>,
-    only_track: bool,
+pub(super) struct ToRead {
+    pub at: Spot,
+    pub rel_path: String,
+    pub root: Option<String>,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub known: Option<FileEvidence>,
+    pub only_track: bool,
 }
 
 /// «Comprobar del todo»: [`check_files`], and what it says of the pair.
@@ -332,54 +332,77 @@ pub fn check_files(
     let total = todo.iter().map(|t| t.size).sum();
     let mut done = 0;
     for t in todo {
-        let read = read_whole(&t, env, &mut |n| {
+        read_and_keep(db, &storage_id, &path, &game.system_id, t, env, &mut |n| {
             done += n;
             progress(done, total);
-        });
-        let crc = match read {
-            Ok(crc) => crc,
-            Err(_) if env.cancel.load(Ordering::Relaxed) => return Err(DeviceError::Cancelled),
-            Err(e) => {
-                return Err(match still_there(db, &storage_id, env, &path)? {
-                    true => DeviceError::Io(e),
-                    false => DeviceError::Changed,
-                })
-            }
-        };
-        if !still_there(db, &storage_id, env, &path)? {
-            return Err(DeviceError::Changed);
-        }
-        let mut known = match t.known.filter(FileEvidence::is_read) {
-            Some(known) => known,
-            None => learn_file(&t.at, &game.system_id, t.size, t.mtime_ns, t.only_track)?
-                .ok_or(DeviceError::Changed)?,
-        };
-        known.items.retain(|e| !matches!(e, Evidence::Full { .. }));
-        known.items.push(crc);
-        let json = evidence_json(&Some(known))?;
-        let size = i64::try_from(t.size).unwrap_or(i64::MAX);
-        match t.root {
-            // A disc of two lists has a row in each.
-            None => db.conn().execute(
-                "UPDATE device_files SET evidence_json = ?1
-                 WHERE rel_path = ?2 AND size = ?3 AND mtime_ns = ?4 AND device_game_id IN
-                   (SELECT id FROM device_games WHERE storage_id = ?5)",
-                params![json, t.rel_path, size, t.mtime_ns, storage_id],
-            )?,
-            Some(root) => db.conn().execute(
-                "INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
-                 SELECT id, ?2, ?3, ?4, ?1 FROM roots WHERE id = ?5
-                 ON CONFLICT (root_id, rel_path) DO UPDATE SET size = excluded.size,
-                   mtime_ns = excluded.mtime_ns, evidence_json = excluded.evidence_json",
-                params![json, t.rel_path, size, t.mtime_ns, root],
-            )?,
-        };
+        })?;
     }
     Ok(device_id)
 }
 
+/// Reads a file of a game of `system` whole, and stores its checksum in
+/// every row that has it, if the card is still the one at `path`.
+pub(super) fn read_and_keep(
+    db: &LibraryDb,
+    storage_id: &str,
+    path: &Path,
+    system: &str,
+    t: ToRead,
+    env: &ReadEnv,
+    more: &mut dyn FnMut(u64),
+) -> Result<u32, DeviceError> {
+    let read = read_whole(&t, env, more);
+    let crc = match read {
+        Ok(crc) => crc,
+        Err(_) if env.cancel.load(Ordering::Relaxed) => return Err(DeviceError::Cancelled),
+        Err(e) => {
+            return Err(match still_there(db, storage_id, env, path)? {
+                true => DeviceError::Io(e),
+                false => DeviceError::Changed,
+            })
+        }
+    };
+    if !still_there(db, storage_id, env, path)? {
+        return Err(DeviceError::Changed);
+    }
+    let mut known = match t.known.filter(FileEvidence::is_read) {
+        Some(known) => known,
+        None => learn_file(&t.at, system, t.size, t.mtime_ns, t.only_track)?
+            .ok_or(DeviceError::Changed)?,
+    };
+    known.items.retain(|e| !matches!(e, Evidence::Full { .. }));
+    let crc32 = match crc {
+        Evidence::Full { crc32, .. } => crc32,
+        _ => 0,
+    };
+    known.items.push(crc);
+    let json = evidence_json(&Some(known))?;
+    let size = i64::try_from(t.size).unwrap_or(i64::MAX);
+    match t.root {
+        // A disc of two lists has a row in each.
+        None => db.conn().execute(
+            "UPDATE device_files SET evidence_json = ?1
+                 WHERE rel_path = ?2 AND size = ?3 AND mtime_ns = ?4 AND device_game_id IN
+                   (SELECT id FROM device_games WHERE storage_id = ?5)",
+            params![json, t.rel_path, size, t.mtime_ns, storage_id],
+        )?,
+        Some(root) => db.conn().execute(
+            "INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
+                 SELECT id, ?2, ?3, ?4, ?1 FROM roots WHERE id = ?5
+                 ON CONFLICT (root_id, rel_path) DO UPDATE SET size = excluded.size,
+                   mtime_ns = excluded.mtime_ns, evidence_json = excluded.evidence_json",
+            params![json, t.rel_path, size, t.mtime_ns, root],
+        )?,
+    };
+    Ok(crc32)
+}
+
 /// The files of a game of the library whose location is connected.
-fn library_whole(db: &LibraryDb, id: &str, env: &ReadEnv) -> Result<Vec<ToRead>, DeviceError> {
+pub(super) fn library_whole(
+    db: &LibraryDb,
+    id: &str,
+    env: &ReadEnv,
+) -> Result<Vec<ToRead>, DeviceError> {
     let roots: HashMap<String, PathBuf> = (db.roots(env.resolver)?.into_iter())
         .filter_map(|r| Some((r.id, r.path?)))
         .collect();

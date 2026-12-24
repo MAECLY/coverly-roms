@@ -3,12 +3,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use rusqlite::types::ValueRef;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use super::compare::Proof;
-use super::doubt::{Content, Doubts, Holds};
+use super::doubt::{Content, Doubts, Holds, Twins};
 use super::evidence::{Evidence, FileEvidence, Gist};
 use super::facts::{Facts, Seen};
 use super::gather::is_learned;
@@ -127,15 +128,29 @@ pub struct DeviceRows {
     pub outdated: bool,
 }
 
+/// The games of each side that have no pair, and may still have one.
+pub(super) fn alone<'a>(
+    kept: &'a [Kept],
+    library: &'a HashMap<String, Side>,
+) -> (Vec<&'a Side>, Vec<&'a Side>) {
+    let pair = |k: &'a Kept| k.game_id.as_deref().filter(|id| library.contains_key(*id));
+    let taken: HashSet<&str> = kept.iter().filter_map(pair).collect();
+    let device = (kept.iter())
+        .filter(|k| pair(k).is_none() && !k.by_user)
+        .map(|k| &k.side);
+    let library = (library.values()).filter(|l| !taken.contains(l.side.id.as_str()));
+    (device.collect(), library.collect())
+}
+
 /// One side of a row, before it is known whether it is shown.
-struct Side {
-    side: RowSide,
-    system: String,
+pub(super) struct Side {
+    pub side: RowSide,
+    pub system: String,
     root: String,
     kind: GameKind,
     /// The first file of it that was not read yet.
     pending: Option<String>,
-    content: Content,
+    pub content: Content,
     cut: bool,
 }
 
@@ -151,7 +166,7 @@ impl Side {
 }
 
 /// A row of `device_games`.
-struct Kept {
+pub(super) struct Kept {
     side: Side,
     /// What it says was said of the games as they are now.
     holds: bool,
@@ -206,6 +221,17 @@ pub fn device_rows(
         }
     }
 
+    // A loose file and an archive are told to be the same only when the
+    // loose one was read whole.
+    let (mut own_twins, mut library_twins) = (Twins::default(), Twins::default());
+    let (alone, library_alone) = alone(&kept, &library);
+    for side in &alone {
+        own_twins.add(&side.system, &side.content);
+    }
+    for side in &library_alone {
+        library_twins.add(&side.system, &side.content);
+    }
+
     let mut taken: HashSet<&str> = HashSet::new();
     let mut rows: Vec<DeviceRow> = Vec::with_capacity(kept.len() + library.len());
     for k in &kept {
@@ -221,11 +247,18 @@ pub fn device_rows(
         if let Some(other) = &mut other {
             other.incomplete = cut("no-library");
         }
-        let own = k.side.pending.as_deref();
+        let alone = lib.is_none() && !k.by_user;
+        let (system, content) = (&*k.side.system, &k.side.content);
+        let own = (k.side.pending.as_deref()).or_else(|| {
+            let waits = alone && library_twins.may_hold(system, content);
+            waits.then_some(&*content.path)
+        });
         let theirs = match lib {
             Some(lib) => lib.pending.as_deref(),
             None if k.by_user => None,
-            None => of_library.of(&k.side.system, &k.side.content),
+            None => {
+                (of_library.of(system, content)).or_else(|| library_twins.held_by(system, content))
+            }
         };
         let pending = !k.holds || own.is_some() || theirs.is_some();
         let status = if device.incomplete || other.as_ref().is_some_and(|o| o.incomplete) {
@@ -268,10 +301,15 @@ pub fn device_rows(
         if taken.contains(lib.side.id.as_str()) {
             continue;
         }
-        let own = lib.pending.as_deref();
+        let (system, content) = (&*lib.system, &lib.content);
+        let own = (lib.pending.as_deref()).or_else(|| {
+            own_twins
+                .may_hold(system, content)
+                .then_some(&*content.path)
+        });
         // The user said that a game is none of the library's, and not which
         // ones the device does not have.
-        let theirs = of_device.of(&lib.system, &lib.content);
+        let theirs = (of_device.of(system, content)).or_else(|| own_twins.held_by(system, content));
         let status = match (own, theirs) {
             _ if lib.cut => Status::Incomplete,
             (None, None) => Status::OnlyLibrary,
@@ -366,14 +404,14 @@ fn fold(text: &str) -> String {
 }
 
 /// Both sides, as they are and as they were compared.
-struct Sides {
-    kept: Vec<Kept>,
-    library: HashMap<String, Side>,
+pub(super) struct Sides {
+    pub kept: Vec<Kept>,
+    pub library: HashMap<String, Side>,
     /// The device is to be paired again.
     outdated: bool,
 }
 
-fn sides(db: &LibraryDb, device: &Device) -> Result<Sides, DeviceError> {
+pub(super) fn sides(db: &LibraryDb, device: &Device) -> Result<Sides, DeviceError> {
     let mut out = Sides {
         kept: Vec::new(),
         library: HashMap::new(),
@@ -402,7 +440,7 @@ fn sides(db: &LibraryDb, device: &Device) -> Result<Sides, DeviceError> {
                 }
                 Seen::DeviceFile(r) => {
                     if let Some(i) = at.get(r.get_ref(0)?.as_str()?) {
-                        add_file(&mut out.kept[*i].side, r)?;
+                        add_file(&mut out.kept[*i].side, r, false)?;
                     }
                 }
                 // The library is the same for each storage.
@@ -413,7 +451,9 @@ fn sides(db: &LibraryDb, device: &Device) -> Result<Sides, DeviceError> {
                 }
                 Seen::File(r) => {
                     if let Some(side) = out.library.get_mut(r.get_ref(0)?.as_str()?) {
-                        add_file(side, r)?;
+                        // «Comprobar la biblioteca» read it whole.
+                        let checked = r.get_ref(6)? != ValueRef::Null;
+                        add_file(side, r, checked)?;
                     }
                 }
             }
@@ -458,8 +498,8 @@ fn side(r: &rusqlite::Row, root: String) -> rusqlite::Result<Side> {
     })
 }
 
-/// A file of a side.
-fn add_file(side: &mut Side, r: &rusqlite::Row) -> rusqlite::Result<()> {
+/// A file of a side; `checked`: its checksum is known by other means.
+fn add_file(side: &mut Side, r: &rusqlite::Row, checked: bool) -> rusqlite::Result<()> {
     let rel_path = r.get_ref(1)?.as_str().unwrap_or_default();
     let known = r.get_ref(5)?.as_str_or_null()?.unwrap_or_default();
     let gist = Gist::of(known);
@@ -485,8 +525,11 @@ fn add_file(side: &mut Side, r: &rusqlite::Row) -> rusqlite::Result<()> {
     let role = FileRole::parse(r.get_ref(2)?.as_str()?);
     if !matches!(role, FileRole::Update | FileRole::Dlc) || side.kind == GameKind::Unknown {
         let ext = extension(rel_path);
-        let holds = Holds::of(&ext, size, gist.read, gist.listed);
+        let listed = gist.listed.map(|(_, size)| size);
+        let holds = Holds::of(&ext, size, gist.read, listed);
         (side.content).add(&side.system, rel_path, &ext, holds, gist.read);
+        side.content.listed = gist.listed;
+        side.content.full = gist.full || checked;
         side.content.titled |= gist.title;
         side.content.serial |= gist.serial;
     }

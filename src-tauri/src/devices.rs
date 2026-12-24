@@ -21,6 +21,7 @@ use coverly_core::devices::pairs::{check_game, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
 use coverly_core::devices::read::{look_at, read_storage, ReadEnv, ReadStep};
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
+use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{device_of_game, device_rows, DeviceRows, RowsQuery};
 use coverly_core::devices::{
     AskWhy, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
@@ -1198,17 +1199,48 @@ fn perform(state: &AppState, task: &Task, teller: &mut Teller) -> Result<(), Ipc
         )?;
         again = Again::Changed;
         before += done_now;
-        let unread = |files: &BTreeSet<String>| files.iter().cloned().collect();
-        (state.devices.lock().unread).insert(
-            device.id.clone(),
-            (unread(&passed.unread), unread(&passed.unread_library)),
-        );
+        tell_unread(state, &device.id, &passed);
         state.with_dats(|dats| pair_games(&mut db, &device.id, dats))?;
         if stopped() {
             return Err(IpcError::Cancelled);
         }
         if found.left == 0 || !round.load(Ordering::Relaxed) {
-            return Ok(());
+            break;
         }
     }
+
+    // What an archive of the other side may hold is read whole, which a
+    // round has no time for.
+    let env = ReadEnv {
+        resolver: &*r,
+        systems: &systems,
+        answers: &answers,
+        cancel: &task.cancel,
+    };
+    let read = read_twins(
+        &mut db,
+        &storage_id,
+        &env,
+        &mut passed,
+        &mut |done, total| {
+            let (done, total) = (before + done, before + total);
+            teller.say(Step::Contents, None, done as u64, total as u64);
+        },
+    );
+    tell_unread(state, &device.id, &passed);
+    // What it read before it was stopped counts.
+    if !matches!(read, Ok(0)) {
+        state.with_dats(|dats| pair_games(&mut db, &device.id, dats))?;
+    }
+    read?;
+    Ok(())
+}
+
+/// Keeps the files that could not be read, to be named.
+fn tell_unread(state: &AppState, id: &str, passed: &Passed) {
+    let unread = |files: &BTreeSet<String>| files.iter().cloned().collect();
+    (state.devices.lock().unread).insert(
+        id.to_string(),
+        (unread(&passed.unread), unread(&passed.unread_library)),
+    );
 }

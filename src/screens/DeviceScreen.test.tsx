@@ -294,17 +294,17 @@ describe('what it says of the device', () => {
     [
       'only-library',
       [null, 'Roms/GBA/Z.gba'],
-      /Puede que esté en Mi Anbernic con otro nombre: no se ha leído el contenido de Roms\/GBA\/Z\.gba\./,
+      /Puede que esté en Mi Anbernic con otro nombre: no se ha terminado de leer Roms\/GBA\/Z\.gba\./,
     ],
     [
       'only-device',
       ['gba/Z.gba', null],
-      /Puede que esté en la biblioteca con otro nombre: no se ha leído el contenido de gba\/Z\.gba\./,
+      /Puede que esté en la biblioteca con otro nombre: no se ha terminado de leer gba\/Z\.gba\./,
     ],
     [
       'same',
       ['gba/Z.gba', 'Roms/GBA/Z.gba'],
-      /Todavía no se ha leído el contenido de gba\/Z\.gba y Roms\/GBA\/Z\.gba\./,
+      /Todavía no se ha terminado de leer gba\/Z\.gba y Roms\/GBA\/Z\.gba\./,
     ],
     [
       'same',

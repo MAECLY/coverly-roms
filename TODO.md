@@ -860,6 +860,7 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - Un sistema tiene una sola carpeta en cada dispositivo.
 - Los enlaces de una tarjeta no se siguen. Si uno ocupa el lugar de juegos que ya se habían leído, la lectura queda incompleta y lo dice; si no, una nota nombra los enlaces que se han pasado por alto, salvo los que son otro nombre de una carpeta ya leída. Un enlace con una ruta de la propia consola (`/userdata/roms/snes`) siempre se nombra, aunque sea uno de esos.
 - «Sin comprobar» en un juego que está en un solo lado: donde el juego tiene código de título o de disco (Switch, PSX…), un solo archivo sin leer de ese sistema en el otro lado basta para dudar, sea del tamaño que sea, porque puede ser otra versión. Lo mismo con un CHD sin leer, del que no se sabe cuánto ocupa lo que contiene.
+- Un ROM suelto y un comprimido con contenido del mismo tamaño se comprueban leyendo entero el suelto. Con imágenes de disco de tamaño fijo (GameCube, Wii) sin emparejar pueden ser muchos GB la primera vez; se puede parar y seguir. Si el comprimido ya se emparejó por el nombre con otro juego («Puede ser el mismo»), no se busca a su verdadero gemelo: se arregla con «Comprobar del todo» y emparejando a mano.
 - Al añadir un dispositivo, la cuenta de juegos de la ventana no se puede parar: en una tarjeta grande hay que esperar a que termine, aunque se cierre la ventana.
 
 ### Cómo lo resuelve hoy la gente (investigación)

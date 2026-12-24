@@ -20,6 +20,7 @@ use coverly_core::devices::pairs::{check_files, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv};
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
+use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{
     device_of_game, device_rows, DeviceRow, DeviceRows, RowSide, RowsQuery, Status,
 };
@@ -681,10 +682,13 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
         let mut passed = Passed::default();
         gather_evidence(db, &id, again, seed, &env, &mut passed, &mut |_, _| {})
             .map_err(failure)?;
+        pair_games(db, &target.id, &dats).map_err(failure)?;
+        if read_twins(db, &id, &env, &mut passed, &mut |_, _| {}).map_err(failure)? > 0 {
+            pair_games(db, &target.id, &dats).map_err(failure)?;
+        }
         note.push_str(&unread(&passed));
         unread_files = passed.unread;
         unread_library = passed.unread_library;
-        pair_games(db, &target.id, &dats).map_err(failure)?;
         if args.check {
             let both: Vec<RowSide> = (rows(db, &target.id, &query)?.rows.into_iter())
                 .filter(|r| r.library.is_some())
@@ -796,8 +800,8 @@ fn how(r: &DeviceRow) -> String {
         };
         let file = one_line(file);
         out.push(match theirs {
-            true => format!("may be {file} of the {side}, not read yet"),
-            false => format!("{file} of the {side} is not read yet"),
+            true => format!("may be {file} of the {side}, not fully read yet"),
+            false => format!("{file} of the {side} is not fully read yet"),
         });
     }
     let cut = |s: &Option<RowSide>| s.as_ref().is_some_and(|s| s.incomplete);

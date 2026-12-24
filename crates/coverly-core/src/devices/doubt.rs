@@ -2,7 +2,7 @@
 //! spec V13). «Only here» is said when no file of the other side can be it,
 //! going by what is known without opening them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::whole::reads_disc;
 use crate::dedupe::keys::has_title_ids;
@@ -65,18 +65,49 @@ pub(super) struct Content {
     pub disc: bool,
     /// The first of those files that was not read.
     pub unread: Option<String>,
+    /// The last of them; the only one of a game of one file.
+    pub path: String,
+    /// Checksum and size of what it holds, of an archive.
+    pub listed: Option<(u32, u64)>,
+    /// It was read whole.
+    pub full: bool,
 }
 
 impl Content {
     pub fn add(&mut self, system: &str, rel_path: &str, ext: &str, holds: Holds, read: bool) {
         self.holds.push(holds);
         self.disc |= reads_disc(system, ext);
+        self.path = rel_path.to_string();
         if !read && self.unread.is_none() {
             self.unread = Some(rel_path.to_string());
         }
     }
 
-    /// Both ways of a pair: neither has to be the one that was read.
+    fn is_single(&self) -> bool {
+        !self.folder && self.holds.len() == 1
+    }
+
+    /// The size of a file that is not packed, nor read whole. Until it is,
+    /// nobody knows if it is what an archive holds.
+    pub fn loose(&self) -> Option<u64> {
+        match self.holds[..] {
+            [Holds::Exactly(size)]
+                if self.is_single()
+                    && self.listed.is_none()
+                    && !self.full
+                    && self.unread.is_none() =>
+            {
+                Some(size)
+            }
+            _ => None,
+        }
+    }
+
+    /// What the only file of the game, an archive, holds.
+    pub fn packed(&self) -> Option<(u32, u64)> {
+        self.listed.filter(|_| self.is_single())
+    }
+
     fn sizes(&self) -> Option<Vec<u64>> {
         let mut sizes = (self.holds.iter())
             .map(|h| match h {
@@ -141,7 +172,7 @@ impl<'a> Doubts<'a> {
     /// A file that may be `game`, which has no pair.
     pub fn of(&self, system: &str, game: &Content) -> Option<&'a str> {
         let of = self.systems.get(system)?;
-        let single = !game.folder && game.holds.len() == 1;
+        let single = game.is_single();
         let sizes = game.sizes();
         let by_size = sizes.and_then(|sizes| of.sized.get(&(game.folder, sizes)).copied());
         let by_id = (of.single)
@@ -172,6 +203,39 @@ impl<'a> Doubts<'a> {
             })
         };
         by_size.or(by_id).or_else(packed)
+    }
+}
+
+/// The games of one side that have no pair, one of each size: the loose files
+/// that are to be read whole, and the archives.
+#[derive(Default)]
+pub(super) struct Twins<'a> {
+    loose: HashMap<(&'a str, u64), &'a str>,
+    packed: HashSet<(&'a str, u64)>,
+}
+
+impl<'a> Twins<'a> {
+    pub fn add(&mut self, system: &'a str, game: &'a Content) {
+        if let Some(size) = game.loose() {
+            self.loose.entry((system, size)).or_insert(&game.path);
+        }
+        if let Some((_, size)) = game.packed() {
+            self.packed.insert((system, size));
+        }
+    }
+
+    /// `game`, of the other side, is a loose file that an archive of these
+    /// may hold.
+    pub fn may_hold(&self, system: &str, game: &Content) -> bool {
+        game.loose()
+            .is_some_and(|size| self.packed.contains(&(system, size)))
+    }
+
+    /// The loose file of these that `game`, an archive of the other side,
+    /// may hold.
+    pub fn held_by(&self, system: &str, game: &Content) -> Option<&'a str> {
+        let (_, size) = game.packed()?;
+        self.loose.get(&(system, size)).copied()
     }
 }
 

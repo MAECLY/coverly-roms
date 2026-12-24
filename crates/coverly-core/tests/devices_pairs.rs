@@ -21,6 +21,7 @@ use coverly_core::devices::pairs::{check_game, pair_by_hand, pair_games};
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, ReadEnv};
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
+use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{device_rows, DeviceRow, DeviceRows, RowsQuery, Status};
 use coverly_core::devices::{Device, Place, PlaceRole};
 use coverly_core::library::ForbiddenDirs;
@@ -120,6 +121,22 @@ impl Pair {
         )
         .unwrap();
         pair_games(&mut self.f.db, &d.id, &NoDats).unwrap();
+    }
+
+    /// Reads the loose files that an archive of the other side may hold.
+    fn twins(&mut self, d: &Device) -> usize {
+        let env = ReadEnv {
+            resolver: &self.f.fake,
+            systems: &self.systems,
+            answers: &self.answers,
+            cancel: &self.cancel,
+        };
+        let id = &d.storages[0].id;
+        let mut passed = Passed::default();
+        let read = read_twins(&mut self.f.db, id, &env, &mut passed, &mut |_, _| {}).unwrap();
+        assert!(passed.unread.is_empty() && passed.unread_library.is_empty());
+        pair_games(&mut self.f.db, &d.id, &NoDats).unwrap();
+        read
     }
 
     /// The card `name` read, learned and compared.
@@ -614,4 +631,81 @@ fn an_unreadable_twin_is_a_doubt() {
     assert_eq!(seen("Raw"), unchecked("snes/Zip.zip", ""));
     assert_eq!(seen("Other").0, Status::OnlyLibrary);
     assert_eq!(seen("Mine").0, Status::OnlyDevice);
+}
+
+/// The same ROM loose on one side and in an archive on the other, whatever
+/// their names are (V13). Only the loose files of that size are read whole.
+#[test]
+fn a_loose_rom_is_the_one_in_an_archive() {
+    let rom = noise(300_000);
+    let zip = zip_of("Emerald (USA).gba", &rom);
+    let mut other = rom.clone();
+    *other.last_mut().unwrap() ^= 1;
+    for packed_in_library in [true, false] {
+        let zipped: (&str, &[u8]) = ("gba/Emerald (USA).zip", &zip);
+        let loose: (&str, &[u8]) = ("gba/Esmeralda.gba", &rom);
+        let (lib, own) = match packed_in_library {
+            true => (zipped, loose),
+            false => (loose, zipped),
+        };
+        // Beside them, one of that size that is another game, and one of
+        // another size.
+        let mut p = Pair::new(&[lib, ("gba/Both.gba", &noise(900))]);
+        let card = p.path("console");
+        put(&card, &format!("roms/{}", own.0), own.1, T);
+        put(&card, "roms/gba/Both.gba", &noise(900), T);
+        put(&card, "roms/gba/Another.gba", &noise(950), T);
+        let side = if packed_in_library {
+            card.join("roms")
+        } else {
+            p.root()
+        };
+        put(&side, "gba/Zzz.gba", &other, T);
+        library_fx::rescan(&mut p.f, 2);
+        let d = p.add("console");
+        p.read(&d);
+        p.gather(&d, Again::Changed);
+        // Until it is read whole, nobody says that they are alone.
+        let of = |p: &Pair, title: &str| -> DeviceRow {
+            let named =
+                |r: &DeviceRow| (r.library.iter().chain(&r.device)).any(|s| s.title == title);
+            p.rows(&d).rows.into_iter().find(named).unwrap()
+        };
+        for title in ["Esmeralda", "Emerald (USA)"] {
+            let row = of(&p, title);
+            assert_eq!(row.status, Status::Unchecked, "{title}");
+            let file = row.unread_library.or(row.unread_device).unwrap();
+            assert!(file.ends_with("gba/Esmeralda.gba"), "{file}");
+        }
+        assert_eq!(p.twins(&d), 1);
+        let row = of(&p, "Esmeralda");
+        assert_eq!(row.status, Status::OtherFormat);
+        assert!(row.library.is_some() && row.device.is_some());
+        // The archive has its pair: the other one has nothing to wait for.
+        let alone = match packed_in_library {
+            true => Status::OnlyDevice,
+            false => Status::OnlyLibrary,
+        };
+        assert_eq!(of(&p, "Zzz").status, alone);
+        assert_eq!(of(&p, "Another").status, Status::OnlyDevice);
+        assert_eq!(p.twins(&d), 0);
+    }
+}
+
+/// One that has the size and is not it is alone after it was read, and is
+/// not read again.
+#[test]
+fn a_loose_rom_of_that_size_that_is_another_game() {
+    let mut p = Pair::new(&[("gba/Zip.zip", &zip_of("Zip.gba", &noise(5_000)))]);
+    let mut other = noise(5_000);
+    *other.last_mut().unwrap() ^= 1;
+    put(&p.path("console"), "roms/gba/Other.gba", &other, T);
+    let d = p.compared("console");
+    assert_eq!(p.rows(&d).counts, [(Status::Unchecked, 2)].into());
+    assert_eq!(p.twins(&d), 1);
+    let alone = [(Status::OnlyLibrary, 1), (Status::OnlyDevice, 1)];
+    assert_eq!(p.rows(&d).counts, alone.into());
+    p.read(&d);
+    p.gather(&d, Again::Changed);
+    assert_eq!((p.twins(&d), p.rows(&d).counts), (0, alone.into()));
 }

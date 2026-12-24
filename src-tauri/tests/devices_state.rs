@@ -26,7 +26,7 @@ use coverly_roms_lib::locations::LocationMonitor;
 use coverly_roms_lib::organize::view::{OrganizeJobView, OrganizeProgressEvent};
 use coverly_roms_lib::organize::OrganizeEvents;
 use coverly_roms_lib::state::AppState;
-use devices_fx::{noise, put, tree, T};
+use devices_fx::{noise, put, tree, zip_of, T};
 use tempfile::TempDir;
 
 type Hook = Box<dyn Fn(&DeviceReadEvent) + Send>;
@@ -724,6 +724,23 @@ fn the_right_card_has_its_games_after_a_wrong_answer() {
         assert_eq!(plain(f.rows(&id)), plain(before));
         monitor.stop();
     }
+}
+
+/// A loose ROM and the archive that holds it are one game in the first read.
+#[test]
+fn a_loose_rom_and_its_archive_are_one_game() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    // The library has `A.gba`, of 500 bytes.
+    let zip = zip_of("Other name.gba", &noise(500));
+    put(&f.path("Uno"), "roms/gba/Other name.zip", &zip, T);
+    let id = f.add("Uno");
+    let rows = f.rows(&id);
+    let found = |s: Status| rows.counts.get(&s).copied().unwrap_or_default();
+    assert_eq!(
+        (found(Status::OtherFormat), found(Status::Unchecked)),
+        (1, 0)
+    );
 }
 
 /// While the right card is read, and when that read does not end, the table

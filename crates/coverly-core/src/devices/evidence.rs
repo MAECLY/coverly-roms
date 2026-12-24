@@ -99,8 +99,10 @@ pub(super) struct Gist {
     pub read: bool,
     pub title: bool,
     pub serial: bool,
-    /// The size of what an archive lists.
-    pub listed: Option<u64>,
+    /// [`Evidence::Full`].
+    pub full: bool,
+    /// Checksum and size of what an archive lists.
+    pub listed: Option<(u32, u64)>,
 }
 
 impl Gist {
@@ -114,11 +116,14 @@ impl Gist {
             out.read |= !is("sheet") && !is("folder");
             out.title |= is("title");
             out.serial |= is("serial");
+            out.full |= is("full");
             if is("listed") {
-                out.listed = (kind.split_once("\"size\":")).and_then(|(_, size)| {
-                    let end = size.find(|c: char| !c.is_ascii_digit())?;
-                    size[..end].parse().ok()
-                });
+                let number = |name: &str| -> Option<u64> {
+                    let (_, n) = kind.split_once(name)?;
+                    n[..n.find(|c: char| !c.is_ascii_digit())?].parse().ok()
+                };
+                let crc32 = number("\"crc32\":").and_then(|n| u32::try_from(n).ok());
+                out.listed = crc32.zip(number("\"size\":"));
             }
         }
         out
@@ -368,6 +373,7 @@ mod tests {
                 disc: Some(1),
             },
             Evidence::Prefix { crc32 },
+            Evidence::Full { crc32, read_at: 3 },
             Evidence::Listed { crc32, size },
             Evidence::Chd { sha1: "ab".into() },
         ];
@@ -384,7 +390,8 @@ mod tests {
                 read: known.is_read(),
                 title: has(|e| matches!(e, Evidence::Title { .. })),
                 serial: has(|e| matches!(e, Evidence::Serial { .. })),
-                listed: has(|e| matches!(e, Evidence::Listed { .. })).then_some(size),
+                full: has(|e| matches!(e, Evidence::Full { .. })),
+                listed: has(|e| matches!(e, Evidence::Listed { .. })).then_some((crc32, size)),
             };
             assert_eq!(Gist::of(&json), gist, "{json}");
         }
