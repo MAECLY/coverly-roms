@@ -9,7 +9,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::compare::Proof;
 use super::evidence::{json_is_read, Evidence, FileEvidence};
-use super::facts::Facts;
+use super::facts::{Facts, Seen};
 use super::gather::is_learned;
 use super::whole::extension;
 use super::{is_left_out, Device, DeviceError};
@@ -154,9 +154,11 @@ pub fn device_rows(
     let device = db.device(device_id)?;
     // The facts are the ones of the rows, whoever writes now.
     let _snapshot = db.conn().unchecked_transaction()?;
-    let (kept, mut outdated) = kept_sides(db, &device)?;
-    outdated |= kept.iter().any(|k| !k.holds);
-    let library = library_sides(db)?;
+    let Sides {
+        kept,
+        library,
+        outdated,
+    } = sides(db, &device)?;
     let on_device: HashSet<&str> = kept.iter().map(|k| k.side.system.as_str()).collect();
     let in_library: HashSet<&str> = library.values().map(|s| s.system.as_str()).collect();
 
@@ -287,122 +289,114 @@ pub fn device_rows(
 
 /// Without accents or capitals.
 fn fold(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
     text.nfd()
         .filter(|c| !('\u{0300}'..='\u{036F}').contains(c))
         .collect::<String>()
         .to_lowercase()
 }
 
-/// The games of a device, and whether any of its storages is to be paired
-/// again.
-fn kept_sides(db: &LibraryDb, device: &Device) -> Result<(Vec<Kept>, bool), DeviceError> {
-    let mut facts = HashMap::new();
-    let mut outdated = false;
-    for storage in &device.storages {
-        let now = Facts::of(db.conn(), &storage.id)?;
+/// Both sides, as they are and as they were compared.
+struct Sides {
+    kept: Vec<Kept>,
+    library: HashMap<String, Side>,
+    /// The device is to be paired again.
+    outdated: bool,
+}
+
+fn sides(db: &LibraryDb, device: &Device) -> Result<Sides, DeviceError> {
+    let mut out = Sides {
+        kept: Vec::new(),
+        library: HashMap::new(),
+        outdated: false,
+    };
+    for (i, storage) in device.storages.iter().enumerate() {
+        let from = out.kept.len();
+        let mut at: HashMap<String, usize> = HashMap::new();
+        let mut said: Vec<Option<i64>> = Vec::new();
+        let now = Facts::of(db.conn(), &storage.id, &mut |seen| {
+            match seen {
+                Seen::DeviceGame(r) => {
+                    let side = side(r, String::new())?;
+                    at.insert(side.side.id.clone(), out.kept.len());
+                    said.push(r.get(11)?);
+                    out.kept.push(Kept {
+                        side,
+                        holds: false,
+                        odd_sheet: r.get(5)?,
+                        game_id: r.get(6)?,
+                        relation: r.get(7)?,
+                        proof: r.get(8)?,
+                        whole: r.get(9)?,
+                        by_user: r.get(10)?,
+                    });
+                }
+                Seen::DeviceFile(r) => {
+                    if let Some(i) = at.get(r.get_ref(0)?.as_str()?) {
+                        add_file(&mut out.kept[*i].side, r)?;
+                    }
+                }
+                // The library is the same for each storage.
+                Seen::Game(_) | Seen::File(_) if i > 0 => {}
+                Seen::Game(r) => {
+                    let side = side(r, r.get(5)?)?;
+                    out.library.insert(side.side.id.clone(), side);
+                }
+                Seen::File(r) => {
+                    if let Some(side) = out.library.get_mut(r.get_ref(0)?.as_str()?) {
+                        add_file(side, r)?;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        for (k, said) in out.kept[from..].iter_mut().zip(said) {
+            k.holds = said == Some(now.of_pair(&k.side.side.id, k.game_id.as_deref()));
+            out.outdated |= !k.holds;
+        }
         let then: Option<i64> = db.conn().query_row(
             "SELECT paired_from FROM device_storages WHERE id = ?1",
             [&storage.id],
             |r| r.get(0),
         )?;
-        outdated |= then != Some(now.of_all());
-        facts.insert(storage.id.clone(), now);
+        out.outdated |= then != Some(now.of_all());
     }
-    let mut query = db.conn().prepare(
-        "SELECT g.id, g.title, g.rel_path, g.system_id, g.game_id, g.relation, g.proof, g.whole,
-           g.odd_sheet, g.by_user, g.facts, g.storage_id
-         FROM device_games g JOIN device_storages s ON s.id = g.storage_id
-         WHERE s.device_id = ?1 AND g.missing_since IS NULL",
-    )?;
-    let mut kept: Vec<Kept> = query
-        .query_map([&device.id], |r| {
-            let (id, game_id): (String, Option<String>) = (r.get(0)?, r.get(4)?);
-            let now =
-                (facts.get(r.get_ref(11)?.as_str()?)).map(|f| f.of_pair(&id, game_id.as_deref()));
-            Ok(Kept {
-                holds: now.is_some() && now == r.get(10)?,
-                side: side(id, r.get(1)?, r.get(2)?, r.get(3)?, String::new()),
-                game_id,
-                relation: r.get(5)?,
-                proof: r.get(6)?,
-                whole: r.get(7)?,
-                odd_sheet: r.get(8)?,
-                by_user: r.get(9)?,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let at: HashMap<String, usize> = (kept.iter().enumerate())
-        .map(|(i, k)| (k.side.side.id.clone(), i))
-        .collect();
-    let mut query = db.conn().prepare(
-        "SELECT f.device_game_id, f.rel_path, f.size, f.evidence_json
-         FROM device_files f JOIN device_games g ON g.id = f.device_game_id
-           JOIN device_storages s ON s.id = g.storage_id
-         WHERE s.device_id = ?1 AND g.missing_since IS NULL",
-    )?;
-    let mut rows = query.query([&device.id])?;
-    while let Some(r) = rows.next()? {
-        if let Some(i) = at.get(r.get_ref(0)?.as_str().unwrap_or_default()) {
-            add_file(&mut kept[*i].side, r)?;
-        }
-    }
-    Ok((kept, outdated))
+    Ok(out)
 }
 
-fn library_sides(db: &LibraryDb) -> Result<HashMap<String, Side>, DeviceError> {
-    let mut query = db.conn().prepare(
-        "SELECT id, title, rel_path, system_id, root_id FROM games WHERE missing_since IS NULL",
-    )?;
-    let mut games: HashMap<String, Side> = query
-        .query_map([], |r| {
-            let id: String = r.get(0)?;
-            let side = side(id.clone(), r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
-            Ok((id, side))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut query = db.conn().prepare(
-        "SELECT f.game_id, f.rel_path, f.size, e.evidence_json
-         FROM files f LEFT JOIN file_evidence e ON e.root_id = f.root_id
-           AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns
-         WHERE f.missing_since IS NULL",
-    )?;
-    let mut rows = query.query([])?;
-    while let Some(r) = rows.next()? {
-        if let Some(side) = games.get_mut(r.get_ref(0)?.as_str().unwrap_or_default()) {
-            add_file(side, r)?;
-        }
-    }
-    Ok(games)
-}
-
-fn side(id: String, title: String, rel_path: String, system: String, root: String) -> Side {
-    Side {
+/// A game of either side, without its files.
+fn side(r: &rusqlite::Row, root: String) -> rusqlite::Result<Side> {
+    Ok(Side {
         side: RowSide {
-            id,
-            title,
-            rel_path,
+            id: r.get(0)?,
+            title: r.get(2)?,
+            rel_path: r.get(3)?,
             format: String::new(),
             files: 0,
             bytes: 0,
             incomplete: false,
         },
-        system,
+        system: r.get(1)?,
         root,
         pending: false,
         cut: false,
-    }
+    })
 }
 
-/// A file (its path, its size and what is known of it) of a side.
+/// A file of a side.
 fn add_file(side: &mut Side, r: &rusqlite::Row) -> rusqlite::Result<()> {
     let rel_path = r.get_ref(1)?.as_str().unwrap_or_default();
-    if is_left_out(rel_path) {
+    let known = r.get_ref(5)?.as_str_or_null()?.unwrap_or_default();
+    let read = json_is_read(known);
+    // What is left out is never read.
+    if !read && is_left_out(rel_path) {
         return Ok(());
     }
-    let known = r.get_ref(3)?.as_str_or_null()?.unwrap_or_default();
     side.side.files += 1;
-    side.side.bytes += u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0);
-    side.pending |= is_learned(rel_path) && !json_is_read(known);
+    side.side.bytes += u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0);
+    side.pending |= !read && is_learned(rel_path);
     side.cut |= known.contains("\"kind\":\"whole\",\"yes\":false");
     if rel_path == side.side.rel_path {
         side.side.format = extension(rel_path);

@@ -34,7 +34,7 @@ pub fn pair_games(
     for storage in &device.storages {
         // The facts are the ones that are compared, whoever writes now.
         let snapshot = db.conn().unchecked_transaction()?;
-        let facts = Facts::of(&snapshot, &storage.id)?;
+        let facts = Facts::of(&snapshot, &storage.id, &mut |_| Ok(()))?;
         let kept: Vec<KeptGame> = (kept_games(db, &storage.id)?.into_iter())
             .filter(|g| g.missing_since.is_none())
             .collect();
