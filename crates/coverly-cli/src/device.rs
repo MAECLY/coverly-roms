@@ -609,6 +609,9 @@ fn why(q: &Question) -> String {
         AskWhy::IdAndContentDisagree => "its id is of one and its games of another".into(),
         AskWhy::SharedId => "two cards have its id".into(),
         AskWhy::Empty => "there is nothing to compare it by".into(),
+        AskWhy::MaybeCopy => "it has Coverly's file of a known one, but it is another card".into(),
+        AskWhy::OlderCopy => "Coverly's file on it is older than the last one seen".into(),
+        AskWhy::OtherBranch => "it looks like a copy used on another computer".into(),
     }
 }
 

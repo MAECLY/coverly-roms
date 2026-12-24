@@ -10,12 +10,13 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use coverly_core::devices::card_format::CardId;
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::{confirm_answer, store_read, undo_answer, Stored};
 use coverly_core::devices::places::check_place;
-use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv, ReadGame};
+use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv, ReadGame, TakenCard};
 use coverly_core::devices::store::NewDevice;
-use coverly_core::devices::{Device, DeviceError, SampleFile};
+use coverly_core::devices::{Device, DeviceError, Lineage, SampleFile};
 use coverly_core::library::snapshot::{FileRole, GameKind, ScannedFile, ScannedGame};
 use coverly_core::library::{ForbiddenDirs, LibraryDb, LibraryDbError};
 use coverly_core::systems::SystemDb;
@@ -95,6 +96,7 @@ impl Kept {
             at: 1,
             shift: Some(0),
             learned: BTreeMap::new(),
+            card: None,
         }
     }
 
@@ -407,4 +409,41 @@ fn only_games_are_stored() {
     for name in ["IMG_0001", "DCIM", "contrato", "A.sav", "notas"] {
         assert!(!text(name), "{name}");
     }
+}
+
+/// Who the card is, and which index it had, wait for the user too.
+#[test]
+fn it_was_not_this_card_gives_back_its_id_and_index() {
+    let mut k = Kept::new();
+    let taken = |no: u64| TakenCard {
+        id: CardId::parse(&no.to_string().repeat(32)).unwrap(),
+        line: Some(Lineage {
+            no,
+            sha1: no.to_string().repeat(40),
+            from: Vec::new(),
+        }),
+        files: Vec::new(),
+    };
+    let mut store = |k: &mut Kept, no: u64, answered: bool| {
+        let read = DeviceRead {
+            card: Some(taken(no)),
+            ..k.read((0..5).map(|i| game("gba", i)).collect(), answered)
+        };
+        store_read(&mut k.f.db, &read, true, 2).unwrap();
+        let s = k.f.db.device_storage(k.storage()).unwrap();
+        (s.card_id.unwrap(), s.card_index.unwrap().no)
+    };
+    let own = ("1".repeat(32), 1);
+    assert_eq!(store(&mut k, 1, true), own, "the first one says who it is");
+    assert_eq!(store(&mut k, 2, true), own);
+    let storage = k.storage().to_string();
+    undo_answer(&mut k.f.db, &storage).unwrap();
+    assert_eq!(store(&mut k, 3, true), own);
+    confirm_answer(&mut k.f.db, &storage, None).unwrap();
+    let s = k.f.db.device_storage(&storage).unwrap();
+    assert_eq!(
+        (s.card_id.unwrap(), s.card_index.unwrap().no),
+        ("3".repeat(32), 3)
+    );
+    assert_eq!(store(&mut k, 4, false), ("4".repeat(32), 4));
 }

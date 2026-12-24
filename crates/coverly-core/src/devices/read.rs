@@ -7,16 +7,19 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::card_store::OWN_DIR;
+use super::card_format::{CardId, IndexEntry};
+use super::card_store::{peek, read_copies, DiskCard, OWN_DIR};
 use super::dates::card_shift;
 use super::detect::{device_profiles, spelled};
 use super::evidence::Evidence;
 use super::identity::{resolve_storage, Answers, StorageMatch};
-use super::kept::{kept_games, sure_games, KeptGame};
+use super::kept::{kept_games, remembered, sure_games, KeptGame};
 use super::listing::{below, disagreements, is_below, join, list_places, ListScope, Listing};
 use super::store::SystemPatch;
 use super::whole::extension;
-use super::{is_left_out, list_dir, real_dir, Device, DeviceError, NoWay, Place, PlaceRole};
+use super::{
+    is_left_out, list_dir, real_dir, Device, DeviceError, Lineage, NoWay, Place, PlaceRole,
+};
 use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
 use crate::library::LibraryDb;
 use crate::organize::file_system_is_fat32;
@@ -54,6 +57,41 @@ pub struct DeviceRead {
     pub shift: Option<i64>,
     /// What the scan had to open, by file: its memory for the next one.
     pub learned: BTreeMap<String, Evidence>,
+    /// What Coverly's own file on the card says.
+    pub card: Option<TakenCard>,
+}
+
+/// Coverly's own file on a card, as a read found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakenCard {
+    pub id: CardId,
+    pub line: Option<Lineage>,
+    /// Empty when this computer took or wrote that index already.
+    pub files: Vec<IndexEntry>,
+}
+
+/// The index of the card at `path`, unless it is the one that is remembered.
+/// One that comes before it is taken only if the user said that the card is
+/// this one: otherwise it is what is left of a write that was cut.
+fn take_card(
+    path: &Path,
+    remembered: Option<&Lineage>,
+    answered: bool,
+    at: i64,
+) -> Option<TakenCard> {
+    let id = peek(path).id?;
+    let newest = read_copies(&DiskCard::to_read(path), Some(&id), at.div_euclid(86_400)).newest;
+    let (line, files) = match newest {
+        Some((_, index)) => (Some(index.head.line), index.files),
+        None => (None, Vec::new()),
+    };
+    let taken = (remembered.zip(line.as_ref()))
+        .is_some_and(|(r, line)| r.is(line) || (!answered && r.comes_from(line)));
+    Some(TakenCard {
+        id,
+        line,
+        files: if taken { Vec::new() } else { files },
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,6 +210,12 @@ pub fn read_storage(
             false => sure_games(db, storage_id)?,
         },
     };
+    let own = take_card(
+        &path,
+        remembered(db, &storage, answered)?.as_ref(),
+        answered,
+        at,
+    );
     let read = read_folder(card, env.systems, env.cancel, progress);
     // A card that left in the middle looks like one with holes.
     if !matches!(read, Err(DeviceError::Cancelled)) && !still_there(db, storage_id, env, &path)? {
@@ -190,6 +234,7 @@ pub fn read_storage(
         at,
         shift: folder.shift,
         learned: folder.learned,
+        card: own,
     })
 }
 

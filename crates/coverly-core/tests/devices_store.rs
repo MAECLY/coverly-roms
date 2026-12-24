@@ -21,6 +21,7 @@ fn new(path: &str, volume_id: &str, nickname: &str) -> NewDevice {
             serial: None,
             rel_path: String::new(),
             space: None,
+            card_id: None,
             fat32: Some(true),
         },
         nickname: nickname.into(),

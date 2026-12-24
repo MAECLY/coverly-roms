@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::card_format::{
-    identity_bytes, index_bytes, parse_head, parse_identity, parse_index, CardId, CardIndex,
+    identity_bytes, index_bytes, parse_head, parse_identity, parse_index, CardId, CardIndex, Head,
     Identity, IndexEntry, Parsed, HEAD, MOST_COMPRESSED,
 };
 use super::watch::StorageWatch;
@@ -437,20 +437,78 @@ pub fn read_copies(store: &dyn CardStore, card: Option<&CardId>, today: i64) -> 
     out
 }
 
-/// The first lines of both copies, without reading the rest: the highest
-/// number, which nothing proves.
-pub fn peek_index(store: &dyn CardStore) -> Option<super::card_format::Head> {
-    ([CardName::IndexA, CardName::IndexB].into_iter())
-        .filter_map(|n| match parse_head(&store.read(n, HEAD as u64).ok()??) {
-            Parsed::Ok(head) => Some(head),
-            _ => None,
-        })
-        .max_by_key(|h| h.line.no)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeekState {
+    Absent,
+    Ok,
+    Damaged,
+    Newer,
+    Foreign,
 }
 
-pub fn read_identity(store: &dyn CardStore) -> Result<Parsed<Identity>, CardFileError> {
-    let bytes = store.read(CardName::Identity, IDENTITY_MOST)?;
-    Ok(bytes.map_or(Parsed::Damaged, |b| parse_identity(&b)))
+/// What the file at a folder says of itself, for the clues.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Peek {
+    pub state: PeekState,
+    /// Of the identity, or of the index when there is none that can be read.
+    pub id: Option<CardId>,
+    pub identity: Option<Identity>,
+    /// The first line with the highest number, of that card: not proven.
+    pub head: Option<Head>,
+}
+
+/// Reads the identity and the first lines of the index, and no more.
+pub fn peek(root: &Path) -> Peek {
+    fn of<T>(
+        read: Result<Option<Vec<u8>>, CardFileError>,
+        parse: fn(&[u8]) -> Parsed<T>,
+    ) -> Option<Parsed<T>> {
+        match read {
+            Ok(bytes) => bytes.map(|b| parse(&b)),
+            Err(CardFileError::Foreign) => Some(Parsed::Foreign),
+            Err(_) => Some(Parsed::Damaged),
+        }
+    }
+    let store = DiskCard::to_read(root);
+    let who = of(
+        store.read(CardName::Identity, IDENTITY_MOST),
+        parse_identity,
+    );
+    let heads =
+        [CardName::IndexA, CardName::IndexB].map(|n| of(store.read(n, HEAD as u64), parse_head));
+    let newer = matches!(who, Some(Parsed::Newer)) || heads.contains(&Some(Parsed::Newer));
+    let foreign = matches!(who, Some(Parsed::Foreign)) || heads.contains(&Some(Parsed::Foreign));
+    let nothing = who.is_none() && heads.iter().all(Option::is_none);
+    let identity = match who {
+        Some(Parsed::Ok(i)) => Some(i),
+        _ => None,
+    };
+    let head = (heads.into_iter())
+        .filter_map(|h| match h {
+            Some(Parsed::Ok(h)) => Some(h),
+            _ => None,
+        })
+        .filter(|h| identity.as_ref().is_none_or(|i| i.id == h.card))
+        .max_by_key(|h| h.line.no);
+    let id =
+        (identity.as_ref().map(|i| i.id.clone())).or_else(|| head.as_ref().map(|h| h.card.clone()));
+    let state = if nothing {
+        PeekState::Absent
+    } else if newer {
+        PeekState::Newer
+    } else if id.is_some() {
+        PeekState::Ok
+    } else if foreign {
+        PeekState::Foreign
+    } else {
+        PeekState::Damaged
+    };
+    Peek {
+        state,
+        id,
+        identity,
+        head,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -485,12 +543,7 @@ pub fn write_index(
     let base = read_copies(store, Some(id), today).newest;
     let is_known = base.as_ref().is_none_or(|(_, b)| {
         let b = &b.head.line;
-        known.is_some_and(|k| {
-            (k.no, &k.sha1) == (b.no, &b.sha1)
-                || k.from
-                    .iter()
-                    .any(|(no, sha1)| (*no, sha1) == (b.no, &b.sha1))
-        })
+        known.is_some_and(|k| k.is(b) || k.comes_from(b))
     });
     if !is_known {
         return Err(CardFileError::Moved);

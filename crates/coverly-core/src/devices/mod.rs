@@ -124,6 +124,18 @@ pub struct Lineage {
     pub from: Vec<(u64, String)>,
 }
 
+impl Lineage {
+    /// It is the same index.
+    pub fn is(&self, other: &Lineage) -> bool {
+        (self.no, &self.sha1) == (other.no, &other.sha1)
+    }
+
+    /// `older` is one of those it comes from.
+    pub fn comes_from(&self, older: &Lineage) -> bool {
+        (self.from.iter()).any(|(no, sha1)| (*no, sha1) == (older.no, &older.sha1))
+    }
+}
+
 /// A game file that helps to know its card again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SampleFile {
@@ -201,6 +213,12 @@ pub enum AskWhy {
     SharedId,
     /// Nothing to compare.
     Empty,
+    /// It has Coverly's file of that card, in a place that is not its own.
+    MaybeCopy,
+    /// Its index is older than the one remembered: a copy from before.
+    OlderCopy,
+    /// Its index is newer, and does not come from the one remembered.
+    OtherBranch,
 }
 
 /// Which card is it? `options` are the storages it may be.

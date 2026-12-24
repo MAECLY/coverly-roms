@@ -841,6 +841,9 @@ fn question_view(db: &LibraryDb, q: &Question) -> Result<QuestionView, IpcError>
         AskWhy::IdAndContentDisagree => ("id-and-content-disagree", None, None),
         AskWhy::SharedId => ("shared-id", None, None),
         AskWhy::Empty => ("empty", None, None),
+        AskWhy::MaybeCopy => ("maybe-copy", None, None),
+        AskWhy::OlderCopy => ("older-copy", None, None),
+        AskWhy::OtherBranch => ("other-branch", None, None),
     };
     let mut options = Vec::new();
     for d in db.devices()? {

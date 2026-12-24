@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use super::card_format::CardId;
 use super::{inside, CardWant, Device, DeviceError, DeviceStorage, Place, PlaceRole};
 use crate::library::{new_id, validate_name, LibraryDb};
 use crate::volumes::{DiskSpace, VolumeIdentity};
@@ -23,6 +24,8 @@ pub struct CheckedPlace {
     pub rel_path: String,
     pub space: Option<DiskSpace>,
     pub fat32: Option<bool>,
+    /// What Coverly's own file there says, if there is one.
+    pub card_id: Option<CardId>,
 }
 
 /// What [`LibraryDb::add_device`] stores. Whether the folder may be one is

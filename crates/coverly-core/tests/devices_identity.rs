@@ -8,13 +8,19 @@ mod library_fx;
 use std::path::{Path, PathBuf};
 
 use coverly_core::cache::mtime_ns;
+use coverly_core::devices::card_format::{CardId, Identity};
+use coverly_core::devices::card_store::{write_identity, write_index, DiskCard, Written};
 use coverly_core::devices::identity::{
     note_clones, resolve_storage, take_sample, Answers, StorageMatch,
 };
+use coverly_core::devices::kept::{confirm_answer, store_read};
 use coverly_core::devices::places::check_copy_place;
+use coverly_core::devices::read::{read_storage, ReadEnv};
 use coverly_core::devices::store::NewDevice;
-use coverly_core::devices::{AskWhy, DeviceStorage, Question, SampleFile};
+use coverly_core::devices::watch::StorageWatch;
+use coverly_core::devices::{AskWhy, DeviceStorage, Lineage, Question, SampleFile};
 use coverly_core::library::ForbiddenDirs;
+use coverly_core::systems::SystemDb;
 use coverly_core::volumes::VolumeResolver;
 use devices_fx::{copy_tree, put, tree, T};
 use library_fx::{fx, Fx};
@@ -385,6 +391,284 @@ fn looking_changes_nothing() {
     look(&f, &sa);
     answers.say(&f.fake, &a, &sa);
     find(&f, &sa, &answers);
+    note_clones(&mut f.db, &f.fake).unwrap();
+    assert_eq!(tree(&a), before);
+}
+
+const TODAY: i64 = 20_000;
+
+/// Coverly's own file on the card at `path`, noted by `os`.
+fn mark(f: &Fx, path: &Path, id: &CardId, os: &str) {
+    let mut store = DiskCard::to_write(path, StorageWatch::of(&f.fake, path).unwrap());
+    let total = f.fake.space(path).map(|s| s.total);
+    let identity = Identity {
+        id: id.clone(),
+        total,
+        fat32: Some(false),
+        os: os.into(),
+    };
+    write_identity(&mut store, &identity).unwrap();
+}
+
+/// One more index, the one after `known`; `n` makes it another.
+fn index(f: &Fx, path: &Path, id: &CardId, known: Option<&Lineage>, n: u32) -> Lineage {
+    use coverly_core::devices::card_format::IndexEntry;
+    use coverly_core::devices::evidence::Evidence;
+    let mut store = DiskCard::to_write(path, StorageWatch::of(&f.fake, path).unwrap());
+    let entry = IndexEntry {
+        path: "Roms/GBA/none.gba".into(),
+        size: 1,
+        mtime_ns: 1,
+        day: TODAY,
+        system: "gba".into(),
+        folder: None,
+        items: vec![Evidence::Prefix { crc32: n }],
+    };
+    match write_index(&mut store, id, known, &[entry], TODAY).unwrap() {
+        Written::New { line, .. } => line,
+        Written::Same => panic!("the same"),
+    }
+}
+
+/// What this computer remembers of it.
+fn remember(f: &Fx, s: &DeviceStorage, id: &CardId, line: Option<&Lineage>) {
+    f.db.conn()
+        .execute(
+            "UPDATE device_storages SET card_id = ?2, card_index = ?3 WHERE id = ?1",
+            [
+                Some(s.id.as_str()),
+                Some(id.as_str()),
+                line.map(|l| serde_json::to_string(l).unwrap()).as_deref(),
+            ],
+        )
+        .unwrap();
+}
+
+/// A stored card with its file, on the volume `volume`.
+fn marked(volume: &'static str) -> (Fx, PathBuf, DeviceStorage, CardId, Lineage) {
+    let mut f = fx();
+    let a = card(&f, "a", "x", 10);
+    f.fake.mount(&a, volume);
+    let s = store(&mut f, &a, false);
+    let id = CardId::random();
+    mark(&f, &a, &id, std::env::consts::OS);
+    let line = index(&f, &a, &id, None, 1);
+    remember(&f, &s, &id, Some(&line));
+    (f, a, s, id, line)
+}
+
+/// A read of the card after «Es la misma», confirmed.
+fn yes(f: &mut Fx, path: &Path, s: &DeviceStorage) {
+    let mut answers = Answers::default();
+    answers.say(&f.fake, path, s);
+    let systems = SystemDb::builtin();
+    let env = ReadEnv {
+        resolver: &f.fake,
+        systems: &systems,
+        answers: &answers,
+        cancel: &std::sync::atomic::AtomicBool::new(false),
+    };
+    let read = read_storage(&f.db, &s.id, &env, &mut |_| {}).unwrap();
+    store_read(&mut f.db, &read, false, 2).unwrap();
+    confirm_answer(&mut f.db, &s.id, Some((&f.fake, path))).unwrap();
+}
+
+#[test]
+fn the_file_tells_apart_two_cards_with_the_same_games() {
+    let mut f = fx();
+    let (a, b) = (card(&f, "a", "x", 10), card(&f, "b", "x", 10));
+    f.fake.mount(&a, "uuid:A");
+    f.fake.mount(&b, "uuid:B");
+    let (sa, sb) = (store(&mut f, &a, false), store(&mut f, &b, false));
+    for (path, s) in [(&a, &sa), (&b, &sb)] {
+        let id = CardId::random();
+        mark(&f, path, &id, std::env::consts::OS);
+        remember(&f, s, &id, None);
+    }
+    assert_eq!((look(&f, &sa), look(&f, &sb)), (sure(&a), sure(&b)));
+    // Even when the id of the volume is the same in both.
+    f.db.conn()
+        .execute(
+            "UPDATE device_storages SET volume_shared = 1, volume_id = 'uuid:A'",
+            [],
+        )
+        .unwrap();
+    f.fake.unmount(&b);
+    assert_eq!(look(&f, &sa), sure(&a));
+}
+
+#[test]
+fn a_file_copied_to_another_card_asks() {
+    let (f, a, s, ..) = marked("uuid:A");
+    let b = card(&f, "b", "y", 10);
+    copy_tree(&a.join(".coverly"), &b.join(".coverly"));
+    f.fake.unmount(&a);
+    f.fake.mount(&b, "uuid:B");
+    assert_eq!(look(&f, &s), ask(AskWhy::MaybeCopy, &b, &[&s]));
+    // Without an id of its own, its size says it.
+    f.db.conn()
+        .execute(
+            "UPDATE device_storages SET volume_weak = 1, disk_total = NULL",
+            [],
+        )
+        .unwrap();
+    f.fake.set_space("uuid:B", 5, 1);
+    assert_eq!(look(&f, &s), ask(AskWhy::MaybeCopy, &b, &[&s]));
+}
+
+#[test]
+fn a_restored_image_asks() {
+    let (f, a, s, id, one) = marked("uuid:A");
+    let two = index(&f, &a, &id, Some(&one), 2);
+    let image = f.base.join("image");
+    copy_tree(&a, &image);
+    let three = index(&f, &a, &id, Some(&two), 3);
+    remember(&f, &s, &id, Some(&three));
+    assert_eq!(look(&f, &s), sure(&a));
+    copy_tree(&image, &a);
+    assert_eq!(look(&f, &s), ask(AskWhy::OlderCopy, &a, &[&s]));
+}
+
+#[test]
+fn a_clone_that_moved_ahead_asks() {
+    let (f, a, s, id, one) = marked("uuid:A");
+    let two = index(&f, &a, &id, Some(&one), 2);
+    // Another computer went on: it is the same card.
+    assert_eq!(look(&f, &s), sure(&a));
+    // This one went on with the card that is not here.
+    let mine = Lineage {
+        no: 2,
+        sha1: "a".repeat(40),
+        from: vec![(1, one.sha1.clone())],
+    };
+    remember(&f, &s, &id, Some(&mine));
+    index(&f, &a, &id, Some(&two), 3);
+    assert_eq!(look(&f, &s), ask(AskWhy::OtherBranch, &a, &[&s]));
+}
+
+#[test]
+fn a_lost_write_asks_and_a_yes_ends_it() {
+    let (mut f, a, s, id, one) = marked("uuid:A");
+    let two = index(&f, &a, &id, Some(&one), 2);
+    let three = index(&f, &a, &id, Some(&two), 3);
+    let lost = Lineage {
+        no: 4,
+        sha1: "b".repeat(40),
+        from: vec![(3, three.sha1.clone()), (2, two.sha1.clone())],
+    };
+    f.db.conn()
+        .execute("UPDATE device_storages SET last_read_at = 1", [])
+        .unwrap();
+    remember(&f, &s, &id, Some(&lost));
+    assert_eq!(look(&f, &s), ask(AskWhy::OlderCopy, &a, &[&s]));
+    yes(&mut f, &a, &s);
+    assert_eq!(f.db.device_storage(&s.id).unwrap().card_index, Some(three));
+    assert_eq!(look(&f, &s), sure(&a));
+}
+
+#[test]
+fn a_cut_write_asks_nothing() {
+    let (mut f, a, s, id, one) = marked("uuid:A");
+    let two = index(&f, &a, &id, Some(&one), 2);
+    let three = index(&f, &a, &id, Some(&two), 3);
+    remember(&f, &s, &id, Some(&three));
+    put(&a, ".coverly/index-b.coverly", b"{\"cov", T);
+    assert_eq!(look(&f, &s), sure(&a));
+    // The one it wrote last is the damaged one.
+    put(&a, ".coverly/index-a.coverly", b"{\"cov", T);
+    index(&f, &a, &id, Some(&two), 3);
+    assert_eq!(look(&f, &s), sure(&a));
+    // What it remembers stays: the next one is written after it.
+    let four = Lineage {
+        no: 4,
+        sha1: "b".repeat(40),
+        from: vec![(3, three.sha1.clone())],
+    };
+    remember(&f, &s, &id, Some(&four));
+    let answers = Answers::default();
+    let systems = SystemDb::builtin();
+    let env = ReadEnv {
+        resolver: &f.fake,
+        systems: &systems,
+        answers: &answers,
+        cancel: &std::sync::atomic::AtomicBool::new(false),
+    };
+    let read = read_storage(&f.db, &s.id, &env, &mut |_| {}).unwrap();
+    store_read(&mut f.db, &read, false, 2).unwrap();
+    assert_eq!(f.db.device_storage(&s.id).unwrap().card_index, Some(four));
+}
+
+#[test]
+fn the_index_says_who_the_card_is() {
+    let (f, a, s, ..) = marked("uuid:A");
+    std::fs::remove_file(a.join(".coverly/card.coverly")).unwrap();
+    // The id of the volume alone would ask.
+    f.db.conn()
+        .execute("UPDATE device_storages SET volume_shared = 1", [])
+        .unwrap();
+    assert_eq!(look(&f, &s), sure(&a));
+    put(&a, ".coverly/card.coverly", b"", T);
+    assert_eq!(look(&f, &s), sure(&a));
+}
+
+#[test]
+fn without_its_file_the_other_clues_decide() {
+    let (f, a, s, ..) = marked("uuid:A");
+    std::fs::remove_dir_all(a.join(".coverly")).unwrap();
+    assert_eq!(look(&f, &s), sure(&a));
+}
+
+#[test]
+fn an_empty_card_with_its_file_is_known() {
+    let mut f = fx();
+    let a = card(&f, "a", "x", 0);
+    f.fake.mount(&a, "uuid:A");
+    let s = store(&mut f, &a, false);
+    assert_eq!(look(&f, &s), ask(AskWhy::Empty, &a, &[&s]));
+    let id = CardId::random();
+    mark(&f, &a, &id, std::env::consts::OS);
+    remember(&f, &s, &id, None);
+    assert_eq!(look(&f, &s), sure(&a));
+}
+
+#[test]
+fn two_clones_at_once_mark_the_card_id() {
+    let (mut f, a, s, ..) = marked("path:a");
+    let b = f.base.join("b");
+    copy_tree(&a, &b);
+    f.fake.mount(&b, "path:b");
+    assert!(note_clones(&mut f.db, &f.fake).unwrap());
+    assert!(!note_clones(&mut f.db, &f.fake).unwrap());
+    for gone in [&a, &b] {
+        f.fake.unmount(gone);
+        let left = if gone == &a { &b } else { &a };
+        assert_eq!(look(&f, &s), ask(AskWhy::SharedId, left, &[&s]));
+        f.fake.mount(gone, "path:again");
+    }
+}
+
+#[test]
+fn a_size_noted_by_another_system_is_not_compared() {
+    let (f, a, s, id, _) = marked("uuid:A");
+    f.db.conn()
+        .execute("UPDATE device_storages SET disk_total = NULL", [])
+        .unwrap();
+    std::fs::remove_file(a.join(".coverly/card.coverly")).unwrap();
+    mark(&f, &a, &id, "another");
+    f.fake.set_space("uuid:A", 5, 9_000_000);
+    assert_eq!(look(&f, &s), sure(&a));
+    std::fs::remove_file(a.join(".coverly/card.coverly")).unwrap();
+    mark(&f, &a, &id, std::env::consts::OS);
+    assert_eq!(look(&f, &s), sure(&a));
+    f.fake.set_space("uuid:A", 7, 1);
+    assert_eq!(look(&f, &s), ask(AskWhy::MaybeCopy, &a, &[&s]));
+}
+
+#[test]
+fn looking_at_a_card_with_its_file_changes_nothing() {
+    let (mut f, a, s, ..) = marked("uuid:A");
+    let before = tree(&a);
+    look(&f, &s);
     note_clones(&mut f.db, &f.fake).unwrap();
     assert_eq!(tree(&a), before);
 }

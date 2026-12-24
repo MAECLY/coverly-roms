@@ -10,7 +10,7 @@ use super::dates::{is_doubtful, unchanged};
 use super::evidence::{Evidence, FileEvidence};
 use super::identity::take_sample;
 use super::read::DeviceRead;
-use super::{DeviceError, DeviceStorage, SampleFile};
+use super::{DeviceError, DeviceStorage, Lineage, SampleFile};
 use crate::library::{new_id, LibraryDb};
 use crate::organize::file_system_is_fat32;
 use crate::scan::multifile::is_list_extension;
@@ -74,6 +74,31 @@ struct Before {
     last_read_at: Option<i64>,
     #[serde(default)]
     skipped_links: Vec<String>,
+    /// Who the card of the answer says it is, for when the user confirms it.
+    #[serde(default)]
+    card: Option<(String, Option<Lineage>)>,
+}
+
+/// The last index of the card that was taken or written here: after an
+/// answer, the one of the card that the answer was for.
+pub(super) fn remembered(
+    db: &LibraryDb,
+    storage: &DeviceStorage,
+    answered: bool,
+) -> Result<Option<Lineage>, DeviceError> {
+    let json: Option<String> = match answered {
+        true => db.conn().query_row(
+            "SELECT before_json FROM device_storages WHERE id = ?1",
+            [&storage.id],
+            |r| r.get(0),
+        )?,
+        false => None,
+    };
+    let of_answer = json.map(|j| before_from(&j)).transpose()?;
+    Ok(match of_answer.and_then(|b| b.card) {
+        Some((_, line)) => line,
+        None => storage.card_index.clone(),
+    })
 }
 
 /// Every game of a storage, missing ones too.
@@ -187,6 +212,13 @@ pub fn store_read(
         gone.clear();
     }
     let missing: Vec<String> = gone.iter().map(|g| g.id.clone()).collect();
+    // Of a copy, until it has an id of its own, the file says nothing.
+    let card = (read.card.as_ref())
+        .filter(|c| {
+            let id = Some(c.id.as_str());
+            !(others.iter()).any(|s| s.id != read.storage_id && s.card_id.as_deref() == id)
+        })
+        .map(|c| (c.id.as_str().to_string(), c.line.clone()));
 
     let files = (read.games.iter().flat_map(|g| &g.game.files))
         .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
@@ -202,16 +234,23 @@ pub fn store_read(
         )?;
         // The last sure read, however many answers came after it. A card
         // just added has nothing to go back to.
-        if first.is_none() && storage.last_read_at.is_some() {
-            let json = to_json(&Before {
+        let before = match first {
+            Some(json) => Some(before_from(&json)?),
+            None => (storage.last_read_at.is_some()).then(|| Before {
                 sample: storage.sample.clone(),
                 games: kept.clone(),
                 last_read_at: storage.last_read_at,
                 skipped_links: storage.skipped_links.clone(),
-            })?;
+                card: None,
+            }),
+        };
+        if let Some(mut before) = before {
+            if let Some((id, line)) = &card {
+                before.card = Some((id.clone(), line.clone()));
+            }
             tx.execute(
                 "UPDATE device_storages SET before_json = ?2 WHERE id = ?1",
-                params![read.storage_id, json],
+                params![read.storage_id, to_json(&before)?],
             )?;
         }
         for g in kept.iter().filter(|g| !there.contains(g.rel_path.as_str())) {
@@ -291,11 +330,34 @@ pub fn store_read(
             to_json(&read.skipped_links)?
         ],
     )?;
+    if let Some((id, line)) = card.filter(|_| own) {
+        // What is left of a write that was cut: the next one goes after it.
+        let cut = (storage.card_index.as_ref().zip(line.as_ref()))
+            .is_some_and(|(known, line)| !read.answered && known.comes_from(line));
+        let line = line.filter(|_| !cut);
+        set_card(&tx, &read.storage_id, &id, line.as_ref())?;
+    }
     tx.commit()?;
     Ok(Stored::Done {
         games: read.games.len(),
         missing: missing.len(),
     })
+}
+
+/// Which card it says it is, and the index it has. Without one, the last
+/// that is known stays.
+pub(super) fn set_card(
+    tx: &Transaction<'_>,
+    storage_id: &str,
+    id: &str,
+    line: Option<&Lineage>,
+) -> Result<(), DeviceError> {
+    tx.execute(
+        "UPDATE device_storages SET card_id = ?2, card_index = COALESCE(?3, card_index)
+         WHERE id = ?1",
+        params![storage_id, id, line.map(to_json).transpose()?],
+    )?;
+    Ok(())
 }
 
 /// The pairs the user made since an answer, until a sure read says which of
@@ -643,6 +705,12 @@ pub fn confirm_answer(
         .flat_map(|g| &g.files)
         .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
     let sample = to_json(&sample_of(files, &all, storage_id))?;
+    let before: String = db.conn().query_row(
+        "SELECT before_json FROM device_storages WHERE id = ?1",
+        [storage_id],
+        |r| r.get(0),
+    )?;
+    let card = before_from(&before)?.card;
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -651,6 +719,9 @@ pub fn confirm_answer(
          WHERE id = ?1",
         params![storage_id, sample],
     )?;
+    if let Some((id, line)) = card {
+        set_card(&tx, storage_id, &id, line.as_ref())?;
+    }
     if let Some((r, path)) = at {
         if let Some(v) = r.identity(path) {
             let total = r.space(path).and_then(|s| i64::try_from(s.total).ok());
