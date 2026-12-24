@@ -2487,13 +2487,15 @@ pub(crate) fn file_system_name(path: &Path) -> Option<String> {
 
 #[cfg(target_os = "linux")]
 fn fs_is_fat32(path: &Path) -> bool {
-    let Ok(path) = path.canonicalize() else {
-        return false;
-    };
-    let Ok(mountinfo) = fs::read_to_string("/proc/self/mountinfo") else {
-        return false;
-    };
-    mount_fs_type(&mountinfo, &path).is_some_and(|t| t == "vfat")
+    file_system_name(path).is_some_and(|t| t == "vfat")
+}
+
+/// What the system calls the file system of `path`: `vfat`, `ext4`.
+#[cfg(target_os = "linux")]
+pub(crate) fn file_system_name(path: &Path) -> Option<String> {
+    let path = path.canonicalize().ok()?;
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").ok()?;
+    mount_fs_type(&mountinfo, &path)
 }
 
 /// The file system type of the longest mount point containing `path` in

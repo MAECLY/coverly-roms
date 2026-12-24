@@ -389,6 +389,11 @@ pub trait VolumeResolver: Send + Sync {
     fn serial(&self, _path: &Path) -> Option<u32> {
         None
     }
+    /// Whether the volume holding `path` is of this computer and not on the
+    /// network. `None`: it cannot be told.
+    fn is_local(&self, _path: &Path) -> Option<bool> {
+        None
+    }
     /// How big the volume holding `path` is and what is free on it.
     fn space(&self, path: &Path) -> Option<DiskSpace> {
         disk_space(path)
@@ -437,6 +442,10 @@ impl VolumeResolver for OsVolumeResolver {
         volume_identity(path)
     }
 
+    fn is_local(&self, path: &Path) -> Option<bool> {
+        os_is_local(path)
+    }
+
     #[cfg(windows)]
     fn serial(&self, path: &Path) -> Option<u32> {
         crate::write::serial_number(path)
@@ -449,7 +458,7 @@ pub mod testing {
     use super::{
         disk_space, mount_label, DiskSpace, MountedVolume, VolumeIdentity, VolumeResolver,
     };
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
     use std::sync::Mutex;
 
@@ -462,6 +471,8 @@ pub mod testing {
         serials: Mutex<BTreeMap<String, u32>>,
         /// Made-up sizes by volume id; the others answer for the real disk.
         pub spaces: Mutex<BTreeMap<String, DiskSpace>>,
+        /// The volume ids that are on the network.
+        pub remote: Mutex<BTreeSet<String>>,
     }
 
     impl FakeResolver {
@@ -527,12 +538,73 @@ pub mod testing {
             self.serials.lock().unwrap().get(&id).copied()
         }
 
+        fn is_local(&self, path: &Path) -> Option<bool> {
+            let id = self.identity(path)?.id;
+            Some(!self.remote.lock().unwrap().contains(&id))
+        }
+
         fn space(&self, path: &Path) -> Option<DiskSpace> {
             let id = self.identity(path)?.id;
             let made_up = self.spaces.lock().unwrap().get(&id).copied();
             made_up.or_else(|| disk_space(path))
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn os_is_local(path: &Path) -> Option<bool> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `statfs` is plain old data; all zeroes is a valid value.
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c` is a NUL-terminated path and `st` a valid out pointer.
+    let ok = unsafe { libc::statfs(c.as_ptr(), &mut st) } == 0;
+    ok.then_some(st.f_flags & libc::MNT_LOCAL as u32 != 0)
+}
+
+#[cfg(target_os = "linux")]
+fn os_is_local(path: &Path) -> Option<bool> {
+    fs_type_is_local(&crate::organize::target::file_system_name(path)?)
+}
+
+/// Whether a file system of this Linux type is on this computer; `None` for
+/// the ones that may be either.
+#[cfg(any(target_os = "linux", test))]
+fn fs_type_is_local(kind: &str) -> Option<bool> {
+    const REMOTE: [&str; 9] = [
+        "nfs", "nfs4", "cifs", "smb2", "smb3", "smbfs", "afs", "ceph", "9p",
+    ];
+    // exFAT and NTFS cards may be mounted through FUSE, as sshfs is.
+    if kind.starts_with("fuse.") || kind == "fuse" {
+        return None;
+    }
+    Some(!REMOTE.contains(&kind))
+}
+
+#[cfg(windows)]
+fn os_is_local(path: &Path) -> Option<bool> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumePathNameW};
+    // `GetDriveTypeW` answers, from `winbase.h`.
+    const UNKNOWN: u32 = 0;
+    const NO_ROOT: u32 = 1;
+    const REMOTE: u32 = 4;
+    let wide = wide_path(path);
+    let mut root = [0u16; 1024];
+    // SAFETY: `wide` is NUL-terminated and `root` holds `len` u16s.
+    if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
+        return None;
+    }
+    // SAFETY: `root` was NUL-terminated by the call above.
+    match unsafe { GetDriveTypeW(root.as_ptr()) } {
+        UNKNOWN | NO_ROOT => None,
+        kind => Some(kind != REMOTE),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn os_is_local(_: &Path) -> Option<bool> {
+    None
 }
 
 /// The top folder of the file system holding `real` (a canonical path).
@@ -657,6 +729,15 @@ fn format_uuid(uuid: &[u8; 16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fuse_mount_may_be_a_card_or_the_network() {
+        assert_eq!(fs_type_is_local("vfat"), Some(true));
+        assert_eq!(fs_type_is_local("nfs4"), Some(false));
+        assert_eq!(fs_type_is_local("cifs"), Some(false));
+        assert_eq!(fs_type_is_local("fuseblk"), Some(true));
+        assert_eq!(fs_type_is_local("fuse.sshfs"), None);
+    }
 
     #[test]
     fn mount_parents_match_the_os() {

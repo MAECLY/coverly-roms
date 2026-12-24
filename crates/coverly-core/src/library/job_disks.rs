@@ -218,7 +218,7 @@ pub fn check_keepers(
 
 /// The time a volume gives a file, which on FAT is the clock on the wall:
 /// it reads some hours off when the time zone changes.
-fn same_time(now: i64, then: i64) -> bool {
+pub(crate) fn same_time(now: i64, then: i64) -> bool {
     const QUARTER: i64 = 15 * 60 * 1_000_000_000;
     const DAY: i64 = 26 * 4 * QUARTER;
     let gap = now.saturating_sub(then);
