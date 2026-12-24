@@ -27,6 +27,7 @@
 use std::io::Read;
 
 use super::{Budgeted, MAX_DECODED};
+use crate::identify::sniff::FileAt;
 
 /// The footer at the end of the file.
 pub const FOOTER_LEN: u64 = 0x90;
@@ -132,11 +133,8 @@ pub fn footer(b: &mut Budgeted) -> Option<Option<Footer>> {
 pub fn is_whole(path: &std::path::Path) -> std::io::Result<bool> {
     let file = super::open_rom(path)?;
     let len = file.metadata()?.len();
-    let mut file = crate::identify::sniff::FileAt(file);
-    Ok(matches!(
-        footer(&mut Budgeted::new(&mut file, len)),
-        Some(Some(_))
-    ))
+    let whole = super::whole::is_whole_at("a.wua", &mut FileAt(file), len)?;
+    Ok(whole == Some(true))
 }
 
 /// One file-tree entry.
