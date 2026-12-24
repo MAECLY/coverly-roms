@@ -155,6 +155,12 @@ The default quarantine is **inside the library root**, never inside a system fol
 
 **Known limit: games played after the job.** Close your games before you undo. If you played a set-aside copy after the job, its new save stays in the quarantine, where you played it, the ROM goes back to its old place, and the undo names the save; put it beside the ROM by hand. The same happens when you start a game while the undo is taking others back. No save is lost. A save the job did not move, such as the first one of a game, is not named: the command line only names its folder, when the job made it and it is not empty.
 
+**Known limit: cloned cards.** Two cards written from one image have the same volume identity (on Windows, the same serial number), so an undo or a resume can't tell one from the other. Use the card the job was done on.
+
+**Known limit: a name taken in the same instant.** Where the disk has neither an exclusive rename nor hard links (some FAT and exFAT cards), a rename checks that the name is free and then takes it (`write/noclobber.rs`). A file that another program creates with that name in between is replaced.
+
+**Known limit: discs with unknown names.** Copies tied only by how alike their names are may be a game and its sequel, and then one that is refused keeps the other in place. Discs whose names have less in common are not tied at all.
+
 An undo also deletes the pieces an earlier undo of the same job was killed on (`.coverly-undo-<job>-<n>.tmp`).
 
 Outcomes: `DedupeItemStatus` is `quarantined { to }`, `trashed { location }`, `skipped { reason }` or `failed { kind, detail }`. `DedupeSkip`: `keeper-changed`, `same-file`, `may-be-same-file`, `not-in-keeper`, `set-stays`, `in-use`, `changed-since-plan`, `source-missing`, `destination-limit`, `trash-unavailable`, `conflict`, `report-only`, `excluded`, `cancelled`. `DedupeReport` adds `bytes_out`, `art_left` and notes.
