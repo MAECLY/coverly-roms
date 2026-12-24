@@ -63,6 +63,58 @@ fn the_library_is_no_device() {
     }
 }
 
+/// The whole of another drive may be a card; never the one of the system.
+#[test]
+fn the_drive_of_the_system_is_refused() {
+    let f = fx();
+    #[cfg(windows)]
+    let drive = PathBuf::from(format!(
+        "{}\\",
+        std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into())
+    ));
+    #[cfg(not(windows))]
+    let drive = PathBuf::from("/");
+    let why = check_place(&f.db, &f.fake, &ForbiddenDirs::default(), &drive);
+    assert!(
+        matches!(why, Err(DeviceError::NotAllowed(NotAllowedWhy::SystemRoot))),
+        "{why:?}"
+    );
+}
+
+/// The drive that holds the library, by its letter. The tests of CI are
+/// built on another one than the system's.
+#[cfg(windows)]
+#[test]
+fn the_whole_drive_of_the_library_is_refused() {
+    let f = fx();
+    let tmp = tempfile::TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let library = tmp.path().join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    let real = std::fs::canonicalize(&library).unwrap();
+    let drive = real.ancestors().last().unwrap().to_path_buf();
+    f.fake.mount(&drive, "uuid:DRIVE");
+    let rel = real.strip_prefix(&drive).unwrap();
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    f.db.conn()
+        .execute(
+            "UPDATE roots SET volume_id = 'uuid:DRIVE', rel_path = ?1",
+            [&rel],
+        )
+        .unwrap();
+    let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    let why = check_place(&f.db, &f.fake, &ForbiddenDirs::default(), &drive).unwrap_err();
+    if drive.to_string_lossy().contains(&system) {
+        let refused = DeviceError::NotAllowed(NotAllowedWhy::SystemRoot);
+        assert_eq!(why.to_string(), refused.to_string());
+    } else {
+        assert!(matches!(why, DeviceError::IsLibrary), "{why:?}");
+    }
+    for path in [&library, &tmp.path().to_path_buf()] {
+        let why = check_place(&f.db, &f.fake, &ForbiddenDirs::default(), path);
+        assert!(matches!(why, Err(DeviceError::IsLibrary)), "{why:?}");
+    }
+}
+
 #[test]
 fn home_and_app_folders_are_refused() {
     let f = fx();
