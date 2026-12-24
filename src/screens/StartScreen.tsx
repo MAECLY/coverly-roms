@@ -21,6 +21,7 @@ import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, type BackendError } from '@/ipc/errors';
 import type { FolderProbe, LibraryRoot, Volume } from '@/ipc/types';
+import { useDevicesStore } from '@/stores/devicesStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
@@ -49,6 +50,7 @@ export function StartScreen() {
   const loadRecents = useLibraryStore((s) => s.loadRecents);
   const open = useLibraryStore((s) => s.open);
   const fail = useLibraryStore((s) => s.fail);
+  const devices = useDevicesStore((s) => s.view);
   const opening = status === 'opening';
   const [volumes, setVolumes] = useState<Volume[]>([]);
   const [probed, setProbed] = useState<ProbeState | null>(null);
@@ -83,8 +85,8 @@ export function StartScreen() {
     void loadHome();
   }, [loadRecents, loadHome]);
 
-  // Drives come and go: list them now and again whenever the window
-  // regains focus (after plugging in an SD card). Only the newest answer
+  // Drives come and go: list them now, whenever the window regains focus
+  // (after plugging in an SD card) and when the devices say so. Only the newest answer
   // counts; a failed or malformed listing shows as no drives.
   useEffect(() => {
     let latest = 0;
@@ -107,7 +109,7 @@ export function StartScreen() {
       latest = -1;
       window.removeEventListener('focus', reload);
     };
-  }, []);
+  }, [devices]);
 
   useEffect(() => {
     let alive = true;

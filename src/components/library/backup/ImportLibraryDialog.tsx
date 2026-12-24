@@ -257,6 +257,7 @@ function ImportLibraryDialog({
             </section>
           )}
           {replaces && <p className="m-0 text-ui">{t('backup.aside')}</p>}
+          <p className="m-0 text-ui">{t('backup.devicesStay')}</p>
           {error && (
             <p role="alert" className="ra-block__error">
               {error}

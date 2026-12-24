@@ -1,5 +1,5 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import App from './App';
@@ -24,6 +24,8 @@ describe('App start screen', () => {
     resetLibraryStore();
   });
   afterEach(() => {
+    // The app lets go of its events while they are still mocked.
+    cleanup();
     setBackend(null);
     clearMocks();
   });
@@ -59,15 +61,17 @@ describe('App start screen', () => {
   });
 
   it('shows the versions reported by app_info inside Tauri', async () => {
-    mockIPC((cmd) =>
-      cmd === 'app_info'
-        ? {
-            name: 'Coverly ROMs',
-            version: '9.9.9',
-            core_version: '1.2.3',
-            platform: 'macos',
-          }
-        : undefined,
+    mockIPC(
+      (cmd) =>
+        cmd === 'app_info'
+          ? {
+              name: 'Coverly ROMs',
+              version: '9.9.9',
+              core_version: '1.2.3',
+              platform: 'macos',
+            }
+          : undefined,
+      { shouldMockEvents: true },
     );
     setBackend(createTauriBackend());
     renderApp();
