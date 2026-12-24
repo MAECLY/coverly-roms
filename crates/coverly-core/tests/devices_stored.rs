@@ -424,7 +424,7 @@ fn it_was_not_this_card_gives_back_its_id_and_index() {
         }),
         files: Vec::new(),
     };
-    let mut store = |k: &mut Kept, no: u64, answered: bool| {
+    let store = |k: &mut Kept, no: u64, answered: bool| {
         let read = DeviceRead {
             card: Some(taken(no)),
             ..k.read((0..5).map(|i| game("gba", i)).collect(), answered)

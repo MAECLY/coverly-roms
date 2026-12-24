@@ -117,7 +117,7 @@ pub fn judge(target: &str, scores: &[Score]) -> Verdict {
         sample: t.sample,
     };
 
-    if let Some(verdict) = by_card(t, scores, changed.clone()) {
+    if let Some(verdict) = by_card(t, scores, changed) {
         return verdict;
     }
     // Its id on a disk of another size: a copy on a bigger card, or it was
@@ -192,7 +192,7 @@ fn by_card(t: &Score, scores: &[Score], changed: AskWhy) -> Option<Verdict> {
     match t.card {
         // Its file on another volume, or on one of another size.
         CardClue::Same if t.id == IdClue::Other || t.other_disk => ask(AskWhy::MaybeCopy, &has_it),
-        CardClue::Same if t.odd.is_some() => ask(t.odd.clone()?, &has_it),
+        CardClue::Same if t.odd.is_some() => ask(t.odd?, &has_it),
         CardClue::Same if t.card_shared => ask(AskWhy::SharedId, &has_it),
         // Both ids: the same games in another card do not matter.
         CardClue::Same if same_id && (t.reaches() || t.sample == 0) => Some(Verdict::Sure),
