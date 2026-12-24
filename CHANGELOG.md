@@ -42,6 +42,8 @@ card as before still works.
 - **Update path…** for a location that moved: Coverly checks a sample of its
   files before it changes anything.
 - A first-run guide, for people with games and for people starting from scratch.
+  Choose the folder of your games or the one around it: Coverly finds the
+  `ROMS` folder that «Organise loose files» made.
 - The library is backed up once a day on the days it changes, and the last seven
   copies are kept. A damaged one is never rebuilt by itself: Coverly offers to
   restore a copy.
@@ -138,6 +140,10 @@ card as before still works.
 
 ### Fixed
 
+- Duplicates and «Organise loose files» scroll again with the wheel, Page Down,
+  End and Space. What did not fit in the window could not be reached.
+- When «Organise loose files» can't start, the reason comes into view instead of
+  staying at the top of the page.
 - «Organise loose files» checks the disks again before it starts, and changes
   nothing if another card is in the same place. When it finishes, it says which
   saves and pictures could not go with their game.
@@ -167,6 +173,9 @@ card as before still works.
   that program saves afterwards can be lost.
 - Two cards cloned from one image can be taken for each other. Use the card the
   job was done on.
+- The library does not show covers kept in a console's own layout, such as the
+  `Imgs` folders of an Anbernic card. It says how many there are and opens the
+  folder with its covers; nothing is deleted.
 - A card or network share with no identity of its own is known by its files. If
   you deleted or changed many since, Coverly may refuse to undo or resume. Then
   nothing changes.
