@@ -24,6 +24,10 @@ use crate::dedupe::view::{
     DEDUPE_PROGRESS_EVENT,
 };
 use crate::dedupe::DedupeEvents;
+use crate::devices::{
+    self, AddDevice, Answer, DeviceChange, DeviceEvents, DeviceReadEvent, DevicesView, PlaceView,
+    ProbeView,
+};
 use crate::error::IpcError;
 use crate::jobs::view::{
     CandidateView, DecisionIn, EntriesUpdatedEvent, ExportFormat, FillRequest, ItemFilter,
@@ -48,6 +52,9 @@ use crate::update::{
     job_blocks_update, CheckTrigger, UpdateCheckView, UpdateInstallView, UpdateManager,
     UpdateProgressEvent,
 };
+use crate::AppHost;
+use coverly_core::devices::store::SystemPatch;
+use coverly_core::devices::view::{DeviceRows, RowsQuery};
 use coverly_core::library::reclaim::ReclaimItem;
 use coverly_core::library::storage::Problems;
 
@@ -308,6 +315,144 @@ pub async fn remove_library_location(
     blocking(move || {
         app.state::<AppState>()
             .remove_library_location(&id, forget_games)
+    })
+    .await
+}
+
+/// The devices and their reads, as Tauri events.
+pub(crate) struct TauriDeviceEvents(pub(crate) AppHandle);
+
+impl DeviceEvents for TauriDeviceEvents {
+    fn devices(&self, view: DevicesView) {
+        let _ = self.0.emit(devices::DEVICES_EVENT, view);
+    }
+
+    fn read(&self, event: DeviceReadEvent) {
+        let _ = self.0.emit(devices::DEVICE_READ_EVENT, event);
+    }
+}
+
+/// What a read needs: the app's state and where to tell.
+fn device_host(app: &AppHandle) -> (AppHost, Arc<dyn DeviceEvents>) {
+    let events = Arc::new(TauriDeviceEvents(app.clone()));
+    (AppHost(app.clone()), events)
+}
+
+/// «Dispositivos»: the user's consoles and cards, and the connected ones
+/// that could be added.
+#[tauri::command]
+pub async fn list_devices(app: AppHandle) -> Result<DevicesView, IpcError> {
+    blocking(move || app.state::<AppState>().list_devices()).await
+}
+
+/// What a folder has that may be added; asked again with what the user
+/// chose.
+#[tauri::command]
+pub async fn probe_device(
+    app: AppHandle,
+    path: String,
+    profile_id: Option<String>,
+    places: Vec<PlaceView>,
+    systems: Vec<SystemPatch>,
+) -> Result<ProbeView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .probe_device(&path, profile_id, places, systems)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn add_device(app: AppHandle, request: AddDevice) -> Result<DevicesView, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        devices::add_device(&host, &request, &events)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn update_device(
+    app: AppHandle,
+    id: String,
+    patch: DeviceChange,
+) -> Result<DevicesView, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        devices::update_device(&host, &id, patch, &events)
+    })
+    .await
+}
+
+/// Forgets a device in Coverly; its card is not touched.
+#[tauri::command]
+pub async fn forget_device(app: AppHandle, id: String) -> Result<DevicesView, IpcError> {
+    blocking(move || app.state::<AppState>().forget_device(&id)).await
+}
+
+/// Which card it is, said by the user.
+#[tauri::command]
+pub async fn answer_device(
+    app: AppHandle,
+    id: String,
+    answer: Answer,
+) -> Result<DevicesView, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        devices::answer_device(&host, &id, answer, &events)
+    })
+    .await
+}
+
+/// Reads a device in the background, telling `device-read`.
+#[tauri::command]
+pub async fn read_device(app: AppHandle, id: String, all: bool) -> Result<(), IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        devices::read_device(&host, &id, all, &events)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn stop_device_read(app: AppHandle, id: String) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>().stop_device_read(&id);
+        Ok(())
+    })
+    .await
+}
+
+/// A page of the table of a device, as it was last read.
+#[tauri::command]
+pub async fn device_comparison(
+    app: AppHandle,
+    id: String,
+    query: RowsQuery,
+) -> Result<DeviceRows, IpcError> {
+    blocking(move || app.state::<AppState>().device_comparison(&id, query)).await
+}
+
+/// «Comprobar del todo»: one game, read whole in the background.
+#[tauri::command]
+pub async fn check_device_game(app: AppHandle, id: String, game: String) -> Result<(), IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        devices::check_device_game(&host, &id, &game, &events)
+    })
+    .await
+}
+
+/// The user says which game of the library one of a device is, or none.
+#[tauri::command]
+pub async fn pair_device_game(
+    app: AppHandle,
+    game: String,
+    library_game: Option<String>,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .pair_device_game(&game, library_game.as_deref())
     })
     .await
 }

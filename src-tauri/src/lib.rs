@@ -1,6 +1,7 @@
 //! Tauri shell of Coverly ROMs: a thin IPC layer over `coverly-core`.
 
 pub mod dedupe;
+pub mod devices;
 pub mod error;
 pub mod integrations;
 pub mod ipc;
@@ -55,7 +56,8 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 struct Monitor(std::sync::Mutex<Option<locations::LocationMonitor>>);
 
 /// The app's managed state, for the monitor thread.
-struct AppHost(tauri::AppHandle);
+#[derive(Clone)]
+pub(crate) struct AppHost(pub(crate) tauri::AppHandle);
 
 impl locations::StateHost for AppHost {
     fn state(&self) -> &state::AppState {
@@ -87,12 +89,13 @@ pub fn run() {
             }));
             app.manage(state);
             let emitter = app.handle().clone();
-            let monitor = locations::LocationMonitor::start(
+            let monitor = locations::LocationMonitor::start_with_devices(
                 AppHost(app.handle().clone()),
                 coverly_core::volumes::watch::os_watcher(),
                 std::sync::Arc::new(move |event| {
                     let _ = emitter.emit(locations::LOCATIONS_EVENT, event);
                 }),
+                std::sync::Arc::new(ipc::TauriDeviceEvents(app.handle().clone())),
             );
             app.manage(Monitor(std::sync::Mutex::new(Some(monitor))));
             // The key comes from crates/coverly-core/updater.pub, never from
@@ -131,6 +134,17 @@ pub fn run() {
             ipc::create_library_structure,
             ipc::add_library_location,
             ipc::remove_library_location,
+            ipc::list_devices,
+            ipc::probe_device,
+            ipc::add_device,
+            ipc::update_device,
+            ipc::forget_device,
+            ipc::answer_device,
+            ipc::read_device,
+            ipc::stop_device_read,
+            ipc::device_comparison,
+            ipc::check_device_game,
+            ipc::pair_device_game,
             ipc::library_storage,
             ipc::set_main_location,
             ipc::set_location_rule,
