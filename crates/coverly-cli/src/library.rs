@@ -36,7 +36,7 @@ use coverly_core::organize::{
 };
 use coverly_core::paths::AppDirs;
 use coverly_core::profiles::custom::all_profiles;
-use coverly_core::profiles::{Profile, LIBRARY_PROFILE_ID};
+use coverly_core::profiles::{games_folder, Profile, LIBRARY_PROFILE_ID};
 use coverly_core::scan::ScanOptions;
 use coverly_core::settings::OrganizeDedupeMode;
 use coverly_core::systems::SystemDb;
@@ -425,8 +425,14 @@ fn create(dir: &Path, args: &CreateArgs) -> Result<(), Failure> {
     let roots: Vec<PathBuf> = args
         .roots
         .iter()
-        .map(std::path::absolute)
-        .collect::<Result<_, _>>()?;
+        .map(|r| {
+            Ok(location_folder(
+                &profiles,
+                &args.layout,
+                &std::path::absolute(r)?,
+            ))
+        })
+        .collect::<Result<_, std::io::Error>>()?;
     // Checked before the database file exists, so a refused create leaves
     // nothing behind.
     if let Some(existing) = LibraryDb::open_existing(dir).map_err(library_failure)? {
@@ -571,10 +577,20 @@ fn status(dir: &Path, args: &StatusArgs) -> Result<(), Failure> {
     print_stdout(&text)
 }
 
+/// The folder a location given as `path` is: the one that holds the
+/// systems, also when it is the folder around it (library spec D8).
+fn location_folder(profiles: &[(Profile, bool)], layout: &str, path: &Path) -> PathBuf {
+    profiles.iter().find(|(p, _)| p.id == layout).map_or_else(
+        || path.to_path_buf(),
+        |(p, _)| games_folder(p, path, &SystemDb::builtin()),
+    )
+}
+
 fn add_root(dir: &Path, args: &AddRootArgs) -> Result<(), Failure> {
     let mut db = open_existing(dir)?;
-    require_library(&db)?;
-    let path = std::path::absolute(&args.dir)?;
+    let library = require_library(&db)?;
+    let profiles = all_profiles(&crate::settings::load_cli_settings().custom);
+    let path = location_folder(&profiles, &library.layout, &std::path::absolute(&args.dir)?);
     let root = db
         .add_location(&path, &forbidden(dir), &OsVolumeResolver)
         .map_err(|e| {

@@ -16,7 +16,7 @@ use coverly_core::library::{
 };
 use coverly_core::organize::{ApplyError, OrganizeReport};
 use coverly_core::profiles::custom::{all_profiles, find_profile, ProfileFile};
-use coverly_core::profiles::{Profile, LIBRARY_PROFILE_ID};
+use coverly_core::profiles::{games_folder, Profile, LIBRARY_PROFILE_ID};
 use coverly_core::scan::{LibraryScan, ScanOptions};
 use coverly_core::settings::Settings;
 use coverly_core::systems::SystemDb;
@@ -486,6 +486,17 @@ impl AppState {
             .ok_or_else(|| IpcError::UnknownProfile(library.layout.clone()))
     }
 
+    /// The folder a location chosen at `path` is: the one that holds the
+    /// systems, also when the person picked the folder around it (D8).
+    fn location_folder(&self, layout: &str, path: &str) -> Result<PathBuf, IpcError> {
+        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        Ok(match find_profile(&self.custom_profiles(), layout) {
+            Some(layout) => games_folder(&layout, &path, &SystemDb::builtin()),
+            // Refused by name when it is used.
+            None => path,
+        })
+    }
+
     /// Folders a root may not be or hold (D10).
     pub(crate) fn forbidden_dirs(&self) -> ForbiddenDirs {
         let (cache, data) = self.base_dirs();
@@ -584,7 +595,7 @@ impl AppState {
         }
         let roots: Vec<PathBuf> = roots
             .iter()
-            .map(|r| std::path::absolute(Path::new(r)).map_err(|e| IpcError::Io(e.to_string())))
+            .map(|r| self.location_folder(layout, r))
             .collect::<Result<_, _>>()?;
         let mut db = LibraryDb::open(self.library_dir())?;
         let created = db.create_library(
@@ -613,8 +624,8 @@ impl AppState {
     }
 
     pub fn add_library_root(&self, path: &str) -> Result<LibraryHomeView, IpcError> {
-        let (mut db, _) = self.require_library_db()?;
-        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        let (mut db, library) = self.require_library_db()?;
+        let path = self.location_folder(&library.layout, path)?;
         db.add_root(&path, &self.forbidden_dirs(), &*self.resolver())?;
         {
             self.bump_library_rev();
@@ -796,10 +807,12 @@ impl AppState {
     /// with the library layout, and the device layout it looks like.
     /// Read-only; never creates the database.
     pub fn probe_library_folder(&self, path: &str) -> Result<ProbeView, IpcError> {
-        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
-        if !path.is_dir() {
-            return Err(IpcError::NotFound(path.display().to_string()));
+        let chosen =
+            std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        if !chosen.is_dir() {
+            return Err(IpcError::NotFound(chosen.display().to_string()));
         }
+        let path = self.location_folder(LIBRARY_PROFILE_ID, &chosen.display().to_string())?;
         let layout = find_profile(&self.custom_profiles(), LIBRARY_PROFILE_ID)
             .ok_or_else(|| IpcError::UnknownProfile(LIBRARY_PROFILE_ID.into()))?;
         let scanned = snapshot::scan_root(
@@ -817,7 +830,7 @@ impl AppState {
             .map(|(id, games)| ShelfSystem { id, games })
             .collect();
         systems.sort_by(|a, b| b.games.cmp(&a.games).then_with(|| a.id.cmp(&b.id)));
-        let device_profile = coverly_core::profiles::detect(&path)
+        let device_profile = coverly_core::profiles::detect(&chosen)
             .into_iter()
             .map(|d| d.profile_id)
             .find(|id| id != LIBRARY_PROFILE_ID);
@@ -833,8 +846,8 @@ impl AppState {
     /// location is refused with `location-matches`, so the webview offers
     /// «Actualizar ruta» instead of a second copy.
     pub fn add_library_location(&self, path: &str) -> Result<LibraryHomeView, IpcError> {
-        let (mut db, _) = self.require_library_db()?;
-        let path = std::path::absolute(Path::new(path)).map_err(|e| IpcError::Io(e.to_string()))?;
+        let (mut db, library) = self.require_library_db()?;
+        let path = self.location_folder(&library.layout, path)?;
         db.add_location(&path, &self.forbidden_dirs(), &*self.resolver())?;
         self.bump_library_rev();
         self.home_of(&mut db)

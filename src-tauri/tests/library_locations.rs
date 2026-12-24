@@ -410,6 +410,104 @@ fn probe_reads_without_writing() {
     assert_eq!(tree_of(&f.base), before, "nothing written, no database");
 }
 
+/// A folder as Organise leaves it: the systems inside its `ROMS/`.
+fn organised(f: &Fx) -> PathBuf {
+    let games = f.base.join("Juegos");
+    write(&games, "ROMS/GBA/Alpha (USA).gba", &fixtures::gba_tagged(1));
+    write(&games, "ROMS/GB/Beta (USA).gb", &fixtures::gb_tagged(0, 2));
+    games
+}
+
+#[test]
+fn probe_finds_the_games_of_an_organised_folder_in_its_roms() {
+    let f = Fx::new();
+    let games = organised(&f);
+    let before = tree_of(&f.base);
+    let st = f.state();
+    let probe = st
+        .probe_library_folder(&games.display().to_string())
+        .unwrap();
+    assert_eq!(probe.games, 2);
+    assert_eq!(
+        probe.path,
+        games.join("ROMS").display().to_string(),
+        "the location is the folder that holds the systems"
+    );
+    assert_eq!(tree_of(&f.base), before, "nothing written");
+}
+
+#[test]
+fn probe_keeps_a_chosen_folder_that_holds_the_systems_itself() {
+    let f = Fx::new();
+    let games = organised(&f);
+    write(&games, "SFC/Gamma (USA).sfc", b"gamma");
+    let probe = f
+        .state()
+        .probe_library_folder(&games.display().to_string())
+        .unwrap();
+    assert_eq!(probe.path, games.display().to_string());
+    // An empty `ROMS/` is nobody's games folder either.
+    let new = f.base.join("Nueva");
+    fs::create_dir_all(new.join("ROMS")).unwrap();
+    let probe = f
+        .state()
+        .probe_library_folder(&new.display().to_string())
+        .unwrap();
+    assert_eq!(probe.path, new.display().to_string());
+}
+
+#[test]
+fn a_location_is_the_folder_that_holds_the_systems() {
+    let f = Fx::new();
+    let games = organised(&f);
+    // Created from the form, without a probe.
+    let st = f.state();
+    let home = st
+        .create_library(
+            "Mi biblioteca",
+            "coverly-library",
+            &[games.display().to_string()],
+        )
+        .unwrap();
+    assert_eq!(home.roots.len(), 1);
+    assert_eq!(home.roots[0].path, games.join("ROMS").display().to_string());
+    // The imports and the snapshot read the same folder the view shows.
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    assert_eq!(view.entries.len(), 2);
+    assert_eq!(st.library_home().unwrap().roots[0].games, 2);
+}
+
+#[test]
+fn an_added_location_is_the_folder_that_holds_the_systems() {
+    let f = Fx::new();
+    write(&f.main(), "GBA/Main (USA).gba", &fixtures::gba_tagged(9));
+    let games = organised(&f);
+    let resolver = Arc::new(FakeResolver::new([
+        (f.base.as_path(), "uuid:DISK"),
+        (games.as_path(), "uuid:OTHER"),
+    ]));
+    let st = AppState::new(
+        f.base.join("config"),
+        FillConfig::new(f.base.join("cache"), f.base.join("data")),
+    )
+    .with_volume_resolver(resolver);
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[f.main().display().to_string()],
+    )
+    .unwrap();
+    let home = st
+        .add_library_location(&games.display().to_string())
+        .unwrap();
+    assert_eq!(home.roots.len(), 2);
+    assert_eq!(home.roots[1].path, games.join("ROMS").display().to_string());
+    // Still one location per disk: its parent is the same place.
+    assert!(st
+        .add_library_location(&games.display().to_string())
+        .is_err());
+}
+
 #[test]
 fn structure_creates_the_library_and_undoes() {
     let f = Fx::new();
