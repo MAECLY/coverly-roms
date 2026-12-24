@@ -6,6 +6,7 @@ pub mod compare;
 pub mod dates;
 pub mod detect;
 pub mod evidence;
+pub mod gather;
 pub mod identity;
 pub mod kept;
 pub mod listing;

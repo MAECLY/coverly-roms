@@ -178,6 +178,8 @@ struct Answer {
     place: PathBuf,
     storage: String,
     yes: bool,
+    /// The sample there was then: a read stores another one.
+    sample: Vec<SampleFile>,
     signature: u64,
 }
 
@@ -221,7 +223,8 @@ impl Answers {
             place: place.to_path_buf(),
             storage: storage.id.clone(),
             yes,
-            signature: signature(place, storage),
+            sample: storage.sample.clone(),
+            signature: signature(place, &storage.sample),
         });
     }
 
@@ -230,16 +233,37 @@ impl Answers {
         let a = (self.0.iter()).find(|a| {
             a.storage == storage.id && a.place == place && a.volume_id == v.id && a.mount == v.mount
         })?;
-        (a.signature == signature(place, storage)).then_some(a.yes)
+        let holds = a.signature == signature(place, &a.sample)
+            && (a.sample == storage.sample || {
+                let found = (storage.sample.iter()).filter(|f| is_there(place, f));
+                found.count() * 100 >= storage.sample.len() * PERCENT
+            });
+        holds.then_some(a.yes)
+    }
+
+    /// After a read was stored: if its content already says which card it
+    /// is, there is no need of what was said of it.
+    pub fn settle(
+        &mut self,
+        db: &LibraryDb,
+        r: &dyn VolumeResolver,
+        storage: &str,
+    ) -> Result<(), DeviceError> {
+        let mut without = self.clone();
+        without.forget(storage);
+        if let StorageMatch::Sure { .. } = resolve_storage(db, r, storage, &without)? {
+            *self = without;
+        }
+        Ok(())
     }
 }
 
 /// What a folder holds, as far as it tells that another one took its place:
 /// which files of the sample are there, and some names of the folder unless
 /// it was in a phone (spec V11). Only its hash is kept.
-fn signature(place: &Path, storage: &DeviceStorage) -> u64 {
+fn signature(place: &Path, sample: &[SampleFile]) -> u64 {
     let mut hash = DefaultHasher::new();
-    for f in &storage.sample {
+    for f in sample {
         is_there(place, f).hash(&mut hash);
     }
     if fs::symlink_metadata(place.join("Android")).is_err() {
