@@ -243,6 +243,10 @@ pub fn probe_loadiine(l: &DirListing) -> Option<FolderMatch> {
     let (mut id, probe) = match from_meta {
         Some(found) => found,
         None => {
+            // A link there may lead anywhere.
+            if !l.is_dir(Path::new(code)) {
+                return None;
+            }
             let rel = PathBuf::from(code).join("app.xml");
             (parse_app_xml(&read(&rel)?)?, rel)
         }
@@ -610,6 +614,34 @@ mod tests {
         // `code` alone is not a title folder.
         let names = ["code".to_string()];
         assert!(on_disk(dir.path(), &names, probe_loadiine).is_none());
+    }
+
+    /// A folder link; on Windows a junction, which anybody may make.
+    fn link(to: &Path, at: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, at).unwrap();
+        #[cfg(windows)]
+        {
+            let done = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([at, to])
+                .output()
+                .unwrap();
+            assert!(done.status.success(), "{done:?}");
+        }
+    }
+
+    #[test]
+    fn a_linked_code_folder_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (game, outside) = (tmp.path().join("game"), tmp.path().join("outside"));
+        t::wiiu_folder(&game, "0005000010145D00", "WUP-P-ARDP", "Game");
+        fs::remove_dir_all(game.join("meta")).unwrap();
+        fs::rename(game.join("code"), &outside).unwrap();
+        link(&outside, &game.join("code"));
+        assert!(game.join("code").join("app.xml").is_file());
+        let names = ["code".to_string(), "content".into()];
+        assert!(on_disk(&game, &names, probe_loadiine).is_none());
     }
 
     #[test]

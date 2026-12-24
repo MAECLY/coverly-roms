@@ -132,6 +132,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   library's database and the art you chose, never games, console keys or
   passwords. The import shows what is in it and where each location is before
   anything changes, goes only into a new or empty library, and can be undone.
+  A copy with a path that leaves its location is refused. On Windows, so is one
+  from a Mac or Linux with `\` or `:` in a name, and the message says which name.
 - On the command line: `coverly library check`, `library export`, `library
 import FILE.coverly-library` (a preview unless `--apply`), and `library game
 achievements|integrity`.

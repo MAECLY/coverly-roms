@@ -128,6 +128,15 @@ describe('ImportLibraryButton', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Ese archivo no es una copia de biblioteca de Coverly',
     );
+    inspect.mockRejectedValue(
+      new BackendError('import-format', 'windows-name:SNES/AC: DC.sfc'),
+    );
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Windows no permite \\ ni : en los nombres, y esta copia tiene «SNES/AC: DC.sfc»',
+      ),
+    );
     inspect.mockRejectedValue(new BackendError('library-newer'));
     await userEvent.click(button);
     await waitFor(() =>

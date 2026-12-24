@@ -27,10 +27,18 @@ export const LIBRARY_COPY_EXT = 'coverly-library';
 /** The undo of an import is only in its toast: it stays a while. */
 const UNDO_MS = 20_000;
 
+/** What the detail of `import-format` starts with when a path of the copy
+ * cannot be on a Windows disk (`src-tauri/src/error.rs`). */
+const WINDOWS_NAME = 'windows-name:';
+
 /** A refusal in this feature's own words: the shared messages talk about
  * collections files and about opening the library. */
 function importError(e: BackendError, t: TFunction): string {
-  if (e.code === 'import-format') return t('backup.badFile');
+  if (e.code === 'import-format') {
+    return e.detail?.startsWith(WINDOWS_NAME)
+      ? t('backup.windowsName', { name: e.detail.slice(WINDOWS_NAME.length) })
+      : t('backup.badFile');
+  }
   if (e.code === 'library-newer') return t('backup.newer');
   return t(errorKey(e.code), { detail: e.detail ?? '' });
 }
@@ -92,7 +100,9 @@ export function ImportLibraryButton({
           role="alert"
           className="grid basis-full justify-items-start gap-1 text-ui text-cr-danger"
         >
-          <p className="m-0 max-w-[64ch]">{importError(error, t)}</p>
+          <p className="m-0 max-w-[64ch] [overflow-wrap:anywhere]">
+            {importError(error, t)}
+          </p>
           {error.code === 'library-not-empty' && onNotEmpty && (
             <Button
               variant="link"

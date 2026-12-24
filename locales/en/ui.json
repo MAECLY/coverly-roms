@@ -3474,6 +3474,7 @@
     "undone": "Import undone",
     "newer": "This copy is from a newer Coverly.",
     "badFile": "That file isn't a Coverly library copy, or it's damaged.",
+    "windowsName": "Windows doesn't allow \\ or : in names, and this copy has “{name}”. Nothing was imported. Rename it on the computer it comes from, scan the location there and export the library again.",
     "exportFirst": "Export first",
     "noLibrary": "There's no library to export yet.",
     "offlineCount": "{count} locations not connected: their games show in grey.",
