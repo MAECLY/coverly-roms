@@ -17,6 +17,8 @@ use tempfile::TempDir;
 struct Cards {
     _tmp: TempDir,
     base: PathBuf,
+    /// The folder of the app: one per computer.
+    app: &'static str,
 }
 
 impl Cards {
@@ -24,17 +26,24 @@ impl Cards {
     fn new() -> Cards {
         let tmp = TempDir::new().unwrap();
         let base = tmp.path().canonicalize().unwrap();
-        let cards = Cards { _tmp: tmp, base };
+        let cards = Cards {
+            _tmp: tmp,
+            base,
+            app: "app",
+        };
         cards.put("Library", "gba/A.gba", 500);
         cards.put("Library", "gba/B.gba", 600);
+        cards.library();
         cards
-            .run(&["library", "create", "--name", "Mi biblioteca"])
+    }
+
+    fn library(&self) {
+        self.run(&["library", "create", "--name", "Mi biblioteca"])
             .arg("--location")
-            .arg(cards.path("Library"))
+            .arg(self.path("Library"))
             .assert()
             .success();
-        cards.run(&["library", "scan"]).assert().success();
-        cards
+        self.run(&["library", "scan"]).assert().success();
     }
 
     fn path(&self, card: &str) -> PathBuf {
@@ -59,9 +68,10 @@ impl Cards {
         cmd.env("COVERLY_TEST_VOLUMES", self.base.join("volumes"))
             .args(args)
             .arg("--library-dir")
-            .arg(self.base.join("app/library"));
+            .arg(self.base.join(self.app).join("library"));
         if args[0] == "device" {
-            cmd.arg("--cache-dir").arg(self.base.join("app/cache"));
+            cmd.arg("--cache-dir")
+                .arg(self.base.join(self.app).join("cache"));
         }
         cmd
     }
@@ -345,4 +355,192 @@ fn texts_have_no_control_characters() {
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.contains("Evil") && text.contains("Odd"), "{text}");
     assert!(!text.contains('\x1b'));
+}
+
+/// But for Coverly's own folder and the date of the root.
+fn others(c: &Cards, card: &str) -> std::collections::BTreeMap<String, devices_fx::Entry> {
+    let mut all = tree(&c.path(card));
+    all.retain(|k, _| !k.is_empty() && !k.starts_with(".coverly"));
+    all
+}
+
+#[test]
+fn a_card_file_is_written_only_with_apply() {
+    let c = Cards::new();
+    c.card("Uno", 5);
+    let path = c.path("Uno");
+    let before = tree(&path);
+    (c.device(&["add", path.to_str().unwrap()])
+        .assert()
+        .success())
+    .stdout(contains("card-file").and(contains("--create --apply")));
+    let id = c.json(&["list"])["devices"][0]["id"].clone();
+    let id = id.as_str().unwrap();
+    let shown = c.json(&["card-file", id]);
+    assert_eq!(
+        (&shown["want"], &shown["state"]),
+        (&"ask".into(), &"absent".into())
+    );
+    (c.device(&["card-file", id, "--create"]).assert().success()).stdout(
+        contains(".coverly")
+            .and(contains("index-a.coverly"))
+            .and(contains("--apply")),
+    );
+    assert_eq!(tree(&path), before);
+    (c.device(&["card-file", id, "--update", "--apply"])
+        .assert()
+        .code(1))
+    .stderr(contains("--create"));
+    assert_eq!(tree(&path), before);
+    c.device(&["card-file", id, "--create", "--apply"])
+        .assert()
+        .success();
+    assert!(path.join(".coverly/index-a.coverly").is_file());
+    assert_eq!(others(&c, "Uno").len() + 1, before.len());
+    let shown = c.json(&["card-file", id]);
+    assert_eq!(
+        (&shown["want"], &shown["state"]),
+        (&"on".into(), &"ok".into())
+    );
+    c.device(&["card-file", id, "--create", "--delete"])
+        .assert()
+        .code(2);
+}
+
+#[test]
+fn comparing_writes_only_if_it_is_named() {
+    let c = Cards::new();
+    c.card("Uno", 5);
+    let id = c.add("Uno", &[]);
+    c.device(&["card-file", &id, "--create", "--apply"])
+        .assert()
+        .success();
+    c.put("Uno", "roms/gba/New.gba", 950);
+    let before = tree(&c.path("Uno"));
+    c.device(&["compare", &id]).assert().success();
+    assert_eq!(tree(&c.path("Uno")), before);
+    c.device(&["compare", &id, "--update-card-file"])
+        .assert()
+        .success();
+    let after = tree(&c.path("Uno"));
+    assert_ne!(after, before);
+    c.device(&["compare", &id, "--stored", "--update-card-file"])
+        .assert()
+        .code(2);
+    // Turned off, the table is shown all the same.
+    c.device(&["card-file", &id, "--off"]).assert().success();
+    (c.device(&["compare", &id, "--update-card-file"])
+        .assert()
+        .code(1))
+    .stdout(contains("6 only-device"))
+    .stderr(contains("off for this card"));
+    assert_eq!(tree(&c.path("Uno")), after);
+}
+
+#[test]
+fn a_second_library_knows_the_card() {
+    let mut c = Cards::new();
+    // More than what is read again at random.
+    c.card("Uno", 80);
+    for i in 0..40 {
+        let rel = format!("gba/Game {i:02}.gba");
+        put(&c.path("Library"), &rel, &noise(700 + i), T + 500_000);
+    }
+    c.run(&["library", "scan"]).assert().success();
+    let one = c.add("Uno", &[]);
+    c.device(&["card-file", &one, "--create", "--apply"])
+        .assert()
+        .success();
+    let table = |c: &Cards, id: &str| c.json(&["compare", id])["counts"].clone();
+    let first = (
+        c.json(&["card-file", &one])["card_id"].clone(),
+        table(&c, &one),
+    );
+    assert!(first.0.is_string());
+    let before = tree(&c.path("Uno"));
+    c.app = "other";
+    c.library();
+    let two = c.add("Uno", &[]);
+    let second = (
+        c.json(&["card-file", &two])["card_id"].clone(),
+        table(&c, &two),
+    );
+    assert_eq!(first, second);
+    let text = c.device(&["compare", &two]).output().unwrap();
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(text.contains("as the card's own file says"), "{text}");
+    assert_eq!(tree(&c.path("Uno")), before);
+}
+
+#[test]
+fn delete_puts_the_card_back() {
+    let c = Cards::new();
+    c.card("Uno", 5);
+    let before = others(&c, "Uno");
+    let id = c.add("Uno", &[]);
+    c.device(&["card-file", &id, "--create", "--apply"])
+        .assert()
+        .success();
+    let with = tree(&c.path("Uno"));
+    (c.device(&["card-file", &id, "--delete"]).assert().success()).stdout(contains("--apply"));
+    assert_eq!(tree(&c.path("Uno")), with);
+    c.device(&["card-file", &id, "--delete", "--apply"])
+        .assert()
+        .success();
+    assert!(!c.path("Uno").join(".coverly").exists());
+    assert_eq!(others(&c, "Uno"), before);
+    assert_eq!(c.json(&["card-file", &id])["want"], "off");
+}
+
+#[test]
+fn a_card_that_is_not_there_is_code_3() {
+    let c = Cards::new();
+    c.card("Uno", 5);
+    let id = c.add("Uno", &[]);
+    c.unplug("Uno");
+    for action in ["--create", "--update", "--delete"] {
+        for more in [&[][..], &["--apply"]] {
+            let args = [&["card-file", &id, action], more].concat();
+            c.device(&args).assert().code(3);
+        }
+    }
+    assert_eq!(c.json(&["card-file", &id])["state"], Value::Null);
+}
+
+#[test]
+fn a_doubt_names_its_answers() {
+    let c = Cards::new();
+    c.card("Uno", 20);
+    let id = c.add("Uno", &[]);
+    let create = ["card-file", &id, "--create", "--apply"];
+    c.device(&create).assert().success();
+    c.put("Uno", "roms/gba/New.gba", 950);
+    c.device(&create).assert().success();
+    let own = ["index-a", "index-b"].map(|n| c.path("Uno").join(format!(".coverly/{n}.coverly")));
+    let image = own.clone().map(|f| std::fs::read(f).unwrap());
+    c.put("Uno", "roms/gba/Newer.gba", 951);
+    c.device(&create).assert().success();
+    // The card goes back to an image of before.
+    for (file, was) in own.iter().zip(image) {
+        std::fs::write(file, was).unwrap();
+    }
+    let before = tree(&c.path("Uno"));
+    (c.device(&["compare", &id]).assert().code(1)).stderr(
+        contains("older than the last one seen")
+            .and(contains(format!("--same-as {id}")))
+            .and(contains("--not-same")),
+    );
+    c.device(&create).assert().code(1);
+    // An answer to look at it is not one to write on it.
+    c.device(&["compare", &id, "--same-as", &id])
+        .assert()
+        .success();
+    c.device(&["card-file", &id, "--update", "--same-as", &id])
+        .assert()
+        .success();
+    assert_eq!(tree(&c.path("Uno")), before);
+    let same = ["card-file", &id, "--update", "--same-as", &id, "--apply"];
+    c.device(&same).assert().success();
+    assert_ne!(tree(&c.path("Uno")), before);
+    c.device(&["compare", &id]).assert().success();
 }

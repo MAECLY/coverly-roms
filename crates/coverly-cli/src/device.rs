@@ -1,6 +1,6 @@
 //! `coverly device`: the user's consoles and cards, and what each one has
-//! beside the library (devices spec §13). It reads a device and writes only
-//! in Coverly's own database.
+//! beside the library (devices spec §13). It writes only in
+//! Coverly's own database and, when it is told to, its own file on a card.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -11,11 +11,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::{Args, Subcommand};
 use coverly_core::cache::Cache;
 use coverly_core::dedupe::source::CacheDats;
+use coverly_core::devices::card_file::{
+    delete_card_file, look_at_card_file, update_card_file, How, WriteEnv,
+};
+use coverly_core::devices::card_format::{index_bytes, CardId};
+use coverly_core::devices::card_store::{CardFileError, Written};
 use coverly_core::devices::compare::Proof;
 use coverly_core::devices::detect::{device_profiles, places_for, probe, ProfileGuess};
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
-use coverly_core::devices::kept::{store_read, Stored};
+use coverly_core::devices::kept::{confirm_answer, index_entries, store_read, Stored};
 use coverly_core::devices::pairs::{check_files, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv};
@@ -39,8 +44,9 @@ use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, table, Failure};
 
 /// Consoles and cards: what each one has, compared with the library. A
-/// device is only read: these commands change Coverly's database and
-/// nothing on the device.
+/// device is only read: these commands change Coverly's database, and on the
+/// device nothing but Coverly's own file, with `card-file --apply` or
+/// `compare --update-card-file`.
 #[derive(Debug, Args)]
 pub struct DeviceArgs {
     /// Folder of the library database (default: the app's).
@@ -65,6 +71,8 @@ enum DeviceCommand {
     Forget(IdArgs),
     /// Read a device and show its games beside the library's.
     Compare(CompareArgs),
+    /// Show, write or delete the small file that Coverly can keep on a card.
+    CardFile(CardFileArgs),
     /// Say that a game of the device is one of the library's.
     Pair(PairArgs),
     /// Say that a game of the device is not the library's one it is with.
@@ -162,6 +170,41 @@ struct CompareArgs {
     /// Many games are gone, and that is right.
     #[arg(long, conflicts_with = "stored")]
     accept_missing: bool,
+    /// Afterwards, update Coverly's own file on the card, if it is kept
+    /// there.
+    #[arg(long, conflicts_with = "stored")]
+    update_card_file: bool,
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+/// Coverly's own file on a card: the list of its games, so that the card is
+/// known and not read whole each time. It is the folder `.coverly`, of 4 MB
+/// at most, and nothing else on the card is touched. With no option, what
+/// there is.
+#[derive(Debug, Args)]
+struct CardFileArgs {
+    /// The device id (see `coverly device list`).
+    id: String,
+    /// Read the device, and keep a file on it from now on.
+    #[arg(long, group = "action")]
+    create: bool,
+    /// Read the device, and update the file.
+    #[arg(long, group = "action")]
+    update: bool,
+    /// Delete the file, and do not keep one.
+    #[arg(long, group = "action")]
+    delete: bool,
+    /// Do not keep a file on this card; the one there stays.
+    #[arg(long, group = "action")]
+    off: bool,
+    /// Write on the card. Without it, only what would be done is told.
+    #[arg(long, requires = "action")]
+    apply: bool,
+    /// The card that is connected is this device. With --apply, from now on.
+    #[arg(long, value_name = "DEVICE_ID")]
+    same_as: Option<String>,
     /// Print JSON.
     #[arg(long)]
     json: bool,
@@ -215,7 +258,8 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
                 one_line(&device.nickname)
             ))
         }
-        DeviceCommand::Compare(a) => compare(&mut db, &cache()?, a),
+        DeviceCommand::Compare(a) => compare(&mut db, &dir, &cache()?, a),
+        DeviceCommand::CardFile(a) => card_file(&mut db, &dir, &cache()?, a),
         DeviceCommand::Pair(a) => pair(&mut db, &cache()?, &a.id, &a.game, Some(&a.library_game)),
         DeviceCommand::Split(a) => pair(&mut db, &cache()?, &a.id, &a.game, None),
     }
@@ -477,6 +521,12 @@ fn add(db: &mut LibraryDb, dir: &Path, args: &AddArgs) -> Result<(), Failure> {
     }
     out.push_str(&unknown(&read));
     out.push_str(&skipped(&read.skipped_links));
+    let _ = writeln!(
+        out,
+        "Coverly can keep a small file on it so that it is not read whole each time: coverly \
+         device card-file {} --create --apply",
+        added.id
+    );
     print_stdout(&out)
 }
 
@@ -616,10 +666,15 @@ fn why(q: &Question) -> String {
 }
 
 /// Answers the question of the connected card, as the command says.
-fn answer(db: &LibraryDb, target: &DeviceStorage, args: &CompareArgs) -> Result<Answers, Failure> {
+fn answer(
+    db: &LibraryDb,
+    target: &DeviceStorage,
+    same_as: Option<&str>,
+    not_same: bool,
+) -> Result<Answers, Failure> {
     let r = OsVolumeResolver;
     let mut answers = Answers::default();
-    if args.same_as.is_none() && !args.not_same {
+    if same_as.is_none() && !not_same {
         return Ok(answers);
     }
     // One question for each card it may be.
@@ -629,7 +684,7 @@ fn answer(db: &LibraryDb, target: &DeviceStorage, args: &CompareArgs) -> Result<
         else {
             break;
         };
-        match &args.same_as {
+        match same_as {
             Some(id) => {
                 let said = device(db, id)?;
                 if !is_option(&said, &q) {
@@ -643,7 +698,192 @@ fn answer(db: &LibraryDb, target: &DeviceStorage, args: &CompareArgs) -> Result<
     Ok(answers)
 }
 
-fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), Failure> {
+/// How a device is read.
+struct Reading<'a> {
+    same_as: Option<&'a str>,
+    not_same: bool,
+    accept_missing: bool,
+    again: Again,
+}
+
+/// Reads a device whole, as «Comparar ahora».
+fn read_through(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    target: &Device,
+    how: &Reading,
+) -> Result<(DeviceRead, Passed, Answers), Failure> {
+    let r = OsVolumeResolver;
+    let systems = SystemDb::builtin();
+    let id = &storage(target)?.id;
+    note_clones(db, &r).map_err(failure)?;
+    let mut answers = answer(db, storage(target)?, how.same_as, how.not_same)?;
+    let read = read(db, target, &systems, &mut answers, how.accept_missing)?;
+    let dats = CacheDats::new(cache, &systems);
+    let env = ReadEnv {
+        resolver: &r,
+        systems: &systems,
+        answers: &answers,
+        cancel: &AtomicBool::new(false),
+    };
+    let seed = (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |d| d.as_nanos() as u64);
+    let mut passed = Passed::default();
+    gather_evidence(db, id, how.again, seed, &env, &mut passed, &mut |_, _| {}).map_err(failure)?;
+    pair_games(db, &target.id, &dats).map_err(failure)?;
+    if read_twins(db, id, &env, &mut passed, &mut |_, _| {}).map_err(failure)? > 0 {
+        pair_games(db, &target.id, &dats).map_err(failure)?;
+    }
+    Ok((read, passed, answers))
+}
+
+/// `--same-as` of a command that writes on the card is for good.
+fn confirm(db: &mut LibraryDb, id: &str, answers: &mut Answers) -> Result<(), Failure> {
+    let r = OsVolumeResolver;
+    let found = resolve_storage(db, &r, id, answers).map_err(failure)?;
+    if let StorageMatch::Sure { path, .. } = found {
+        confirm_answer(db, id, Some((&r, &path))).map_err(failure)?;
+        answers.confirm(id);
+    }
+    Ok(())
+}
+
+fn not_written(e: CardFileError, id: &str) -> Failure {
+    let more = match e {
+        CardFileError::Off | CardFileError::Gone => {
+            format!("; `coverly device card-file {id} --create --apply` puts one")
+        }
+        CardFileError::Unconfirmed => {
+            format!("; if it is, `coverly device card-file {id} --update --same-as {id} --apply`")
+        }
+        _ => String::new(),
+    };
+    Failure {
+        code: if e == CardFileError::Left { 3 } else { 1 },
+        message: format!("Coverly's file on the card was not changed: {e}{more}"),
+    }
+}
+
+fn card_file(
+    db: &mut LibraryDb,
+    dir: &Path,
+    cache: &Cache,
+    args: &CardFileArgs,
+) -> Result<(), Failure> {
+    let r = OsVolumeResolver;
+    let target = device(db, &args.id)?;
+    let id = storage(&target)?.id.clone();
+    let name = one_line(&target.nickname);
+    let set = |db: &mut LibraryDb, want| db.set_card_want(&id, want).map_err(failure);
+    let mut said = String::new();
+    if args.create || args.update {
+        let reading = Reading {
+            same_as: args.same_as.as_deref(),
+            not_same: false,
+            accept_missing: false,
+            again: Again::Changed,
+        };
+        let (_, _, mut answers) = read_through(db, cache, &target, &reading)?;
+        if args.apply {
+            if args.same_as.is_some() {
+                confirm(db, &id, &mut answers)?;
+            }
+            let how = if args.create {
+                set(db, CardWant::On)?;
+                How::Create
+            } else {
+                How::Update
+            };
+            let env = WriteEnv {
+                resolver: &r,
+                answers: &answers,
+                forbidden: &forbidden(dir),
+            };
+            let written = update_card_file(db, &id, how, &env);
+            said = match written.map_err(|e| not_written(e, &target.id))? {
+                Written::Same => format!("The file on {name} was up to date.\n"),
+                Written::New { bytes, .. } => format!(
+                    "Wrote .coverly on {name}: {}. Nothing else on it was touched.\n",
+                    human_bytes(bytes)
+                ),
+            };
+        } else {
+            let entries = index_entries(db, &id).map_err(failure)?;
+            let (bytes, _, _) = index_bytes(&CardId::random(), None, &entries);
+            said = format!(
+                "It would write on {name} the folder .coverly, with card.coverly and one of \
+                 index-a.coverly and index-b.coverly: {}. Nothing was written; use --apply.\n",
+                human_bytes(bytes.len() as u64)
+            );
+        }
+    } else if args.delete {
+        let mut answers = answer(db, storage(&target)?, args.same_as.as_deref(), false)?;
+        if args.apply {
+            if args.same_as.is_some() {
+                answers.confirm(&id);
+            }
+            let env = WriteEnv {
+                resolver: &r,
+                answers: &answers,
+                forbidden: &forbidden(dir),
+            };
+            let empty = delete_card_file(db, &id, &env).map_err(|e| not_written(e, &target.id))?;
+            said = format!("Deleted Coverly's file from {name}.\n");
+            if !empty {
+                said.push_str("The folder .coverly has something else, and stays.\n");
+            }
+        } else {
+            match resolve_storage(db, &r, &id, &answers).map_err(failure)? {
+                StorageMatch::Sure { .. } => {}
+                StorageMatch::Ask(q) => return Err(ask(db, DeviceError::NeedsAnswer(q))),
+                StorageMatch::Offline => return Err(failure(DeviceError::NotConnected)),
+            }
+            said = format!(
+                "It would delete the folder .coverly from {name}. Nothing was deleted; use \
+                 --apply.\n"
+            );
+        }
+    } else if args.off {
+        set(db, CardWant::Off)?;
+        said = format!("Coverly will not write its file on {name}. The one there stays.\n");
+    }
+    let stored = db.device_storage(&id).map_err(failure)?;
+    let answers = answer(db, &stored, args.same_as.as_deref(), false)?;
+    let look = match resolve_storage(db, &r, &id, &answers).map_err(failure)? {
+        StorageMatch::Sure { path, .. } => Some(look_at_card_file(&path, &stored)),
+        _ => None,
+    };
+    if args.json {
+        return print_json(&json!({
+            "device": target.id,
+            "want": stored.card_want,
+            "state": look.map(|l| l.state),
+            "card_id": stored.card_id,
+            "written_at": look.and_then(|l| l.written_at),
+            "bytes": look.map(|l| l.bytes),
+            "applied": args.off || args.apply,
+        }));
+    }
+    if said.is_empty() {
+        let state = look.map_or(json!("not connected"), |l| json!(l.state));
+        said = format!(
+            "{name}\n  kept on the card: {}\n  now: {}",
+            stored.card_want.as_str(),
+            state.as_str().unwrap_or_default()
+        );
+        if let Some((at, bytes)) = look.and_then(|l| Some((l.written_at?, l.bytes))) {
+            let _ = write!(said, ", {} of {}", human_bytes(bytes), utc_date(at));
+        }
+        said.push('\n');
+    }
+    print_stdout(&said)
+}
+
+fn compare(
+    db: &mut LibraryDb,
+    dir: &Path,
+    cache: &Cache,
+    args: &CompareArgs,
+) -> Result<(), Failure> {
     let r = OsVolumeResolver;
     let systems = SystemDb::builtin();
     let target = device(db, &args.id)?;
@@ -663,37 +903,30 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
     let mut unknown_folders = Vec::new();
     let (mut unread_files, mut unread_library) = (BTreeSet::new(), BTreeSet::new());
     let mut note = String::new();
+    let mut written = Ok(());
     if !args.stored {
-        note_clones(db, &r).map_err(failure)?;
-        let mut answers = answer(db, storage(&target)?, args)?;
-        let read = read(db, &target, &systems, &mut answers, args.accept_missing)?;
+        let reading = Reading {
+            same_as: args.same_as.as_deref(),
+            not_same: args.not_same,
+            accept_missing: args.accept_missing,
+            again: match args.fresh {
+                true => Again::All,
+                false => Again::Changed,
+            },
+        };
+        let (read, passed, mut answers) = read_through(db, cache, &target, &reading)?;
         note = unknown(&read);
         unknown_folders = read.unknown_folders;
-        let dats = CacheDats::new(cache, &systems);
-        let env = ReadEnv {
-            resolver: &r,
-            systems: &systems,
-            answers: &answers,
-            cancel: &AtomicBool::new(false),
-        };
-        let again = if args.fresh {
-            Again::All
-        } else {
-            Again::Changed
-        };
-        let seed =
-            (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |d| d.as_nanos() as u64);
-        let mut passed = Passed::default();
-        gather_evidence(db, &id, again, seed, &env, &mut passed, &mut |_, _| {})
-            .map_err(failure)?;
-        pair_games(db, &target.id, &dats).map_err(failure)?;
-        if read_twins(db, &id, &env, &mut passed, &mut |_, _| {}).map_err(failure)? > 0 {
-            pair_games(db, &target.id, &dats).map_err(failure)?;
-        }
         note.push_str(&unread(&passed));
         unread_files = passed.unread;
         unread_library = passed.unread_library;
         if args.check {
+            let env = ReadEnv {
+                resolver: &r,
+                systems: &systems,
+                answers: &answers,
+                cancel: &AtomicBool::new(false),
+            };
             let both: Vec<RowSide> = (rows(db, &target.id, &query)?.rows.into_iter())
                 .filter(|r| r.library.is_some())
                 .filter_map(|r| r.device)
@@ -707,7 +940,19 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
                 );
                 check_files(db, &game.id, &env, &mut |_, _| {}).map_err(failure)?;
             }
+            let dats = CacheDats::new(cache, &systems);
             pair_games(db, &target.id, &dats).map_err(failure)?;
+        }
+        if args.update_card_file {
+            if args.same_as.is_some() {
+                confirm(db, &id, &mut answers)?;
+            }
+            let env = WriteEnv {
+                resolver: &r,
+                answers: &answers,
+                forbidden: &forbidden(dir),
+            };
+            written = update_card_file(db, &id, How::Update, &env).map(|_| ());
         }
     }
     let mut view = rows(db, &target.id, &query)?;
@@ -720,8 +965,10 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
     let seen = db.device_storage(&id).map_err(failure)?;
     let read_at = seen.last_read_at;
     note.push_str(&skipped(&seen.skipped_links));
+    // The table is shown all the same.
+    let written = written.map_err(|e| not_written(e, &target.id));
     if args.json {
-        return print_json(&json!({
+        print_json(&json!({
             "device": target.id,
             "read_at": read_at,
             "rows": view.rows,
@@ -732,7 +979,8 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
             "skipped_links": seen.skipped_links,
             "unread_files": unread_files,
             "unread_library": unread_library,
-        }));
+        }))?;
+        return written;
     }
     let when = match (args.stored, read_at) {
         (true, Some(at)) => format!(", as it was read on {}", utc_date(at)),
@@ -743,7 +991,8 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
         "{}{when}\n\n{}{note}",
         one_line(&target.nickname),
         text(&view)
-    ))
+    ))?;
+    written
 }
 
 fn rows(db: &LibraryDb, id: &str, query: &RowsQuery) -> Result<DeviceRows, Failure> {
@@ -794,6 +1043,9 @@ fn how(r: &DeviceRow) -> String {
         Some(Proof::Title) => out.push("same title and version".into()),
         Some(Proof::Prefix) => out.push("same size and start".into()),
         None => {}
+    }
+    if r.from_card && r.proof.is_some() {
+        out.push("as the card's own file says".into());
     }
     let files = [(&r.unread_library, "library"), (&r.unread_device, "device")];
     for (file, side) in files {
