@@ -2019,11 +2019,7 @@ fn settle_pending(
                 }
             }
             for (root, path, rel) in olds {
-                // Those of a game left at both places went with it when it
-                // moved: what is there since may be another game's.
-                let left_at =
-                    |q: &&Pending| q.watched && (&q.from_root, &q.from_rel) == (root, rel);
-                if games[p.game.as_str()].iter().any(left_at) {
+                if left_before(&games[p.game.as_str()], root, rel) {
                     continue;
                 }
                 if (root, rel) != (&here.root, &here.rel)
@@ -2324,6 +2320,18 @@ struct Onward {
     at_dest: bool,
     returned: Option<(i64, bool)>,
     away: bool,
+}
+
+/// The last of the moves `all` of a game that has to do with `rel` of `root`
+/// took the game from there, and was looked at already: what the user chose by
+/// hand went with it then, and what is chosen for that path since may be
+/// another game's. Its move may still be watched for the sake of another game,
+/// so a later one that brought this game back, or took it again, counts more.
+fn left_before(all: &[&Pending], root: &str, rel: &str) -> bool {
+    let from = |q: &Pending| q.from_root == root && q.from_rel == rel;
+    let to = |q: &Pending| q.to_root == root && (q.to_rel == rel || q.planned_rel == rel);
+    let last = all.iter().rev().find(|q| from(q) || to(q));
+    last.is_some_and(|q| q.watched && from(q))
 }
 
 /// The location and the path of the game of `p` on one side of its move.

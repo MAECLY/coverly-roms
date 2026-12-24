@@ -284,3 +284,115 @@ fn a_new_game_only_a_scan_saw_keeps_its_data() {
         each_has_its_own(&f, &night, &new, said, &what);
     }
 }
+
+/// Night went whole from A to B, in its own folder with `folder`, in one move
+/// with Zelda, whose save was open: Zelda is at both places. Night has art and
+/// a name chosen by hand. Returns its path below a location, too.
+fn with_one_left(folder: bool) -> (Fx, String, String) {
+    let mut f = fx(&DISKS);
+    let dir = if folder { "SNES/Night" } else { "SNES" };
+    let rel = format!("{dir}/Night.sfc");
+    let path = f.put("A", &rel, &[7; 4000]);
+    f.put("A", &format!("{dir}/Night.srm"), b"the save");
+    f.put("A", "SNES/Zelda.sfc", &[8; 4000]);
+    let save = f.put("A", "SNES/Zelda.srm", b"the save");
+    DISKS.iter().for_each(|d| f.rescan(d, 10));
+    let night = f.game("A", &rel);
+    let zelda = f.game("A", "SNES/Zelda.sfc");
+    say(&mut f, &night, &path, "old");
+    let held = File::options().read(true).write(true).open(save).unwrap();
+    goes_to(&mut f, &[&night, &zelda], "B", 20);
+    drop(held);
+    assert!(!path.exists() && f.root("A").join("SNES/Zelda.sfc").exists());
+    (f, night, rel)
+}
+
+fn goes_to(f: &mut Fx, games: &[&str], disk: &str, now: i64) {
+    let leg = f.plan(games, disk).unwrap().legs.remove(0);
+    set_copy_fault(Some(across));
+    f.apply(&leg, now).unwrap();
+    set_copy_fault(None);
+    look(f, now + 1);
+    look(f, now + 4);
+}
+
+/// Its art and name are where `night` is, and nowhere else.
+fn by_hand_is_at(f: &Fx, night: &str, disk: &str, rel: &str, what: &str) {
+    assert_eq!(f.game(disk, rel), night, "{what}");
+    for d in DISKS {
+        let word = (d == disk).then(|| "old".to_string());
+        let found = by_hand(f, &f.root(d).join(rel));
+        assert_eq!(found, [word.clone(), word], "{what}: in {d}");
+    }
+}
+
+/// The move is still watched because of Zelda; Night goes back and forth.
+#[test]
+fn what_was_chosen_by_hand_follows_a_game_that_left_whole() {
+    for folder in [false, true] {
+        for undo_back in [false, true] {
+            let what = format!("folder {folder}, undone {undo_back}");
+            let (mut f, night, rel) = with_one_left(folder);
+            by_hand_is_at(&f, &night, "B", &rel, &what);
+            goes_to(&mut f, &[&night], "A", 30);
+            by_hand_is_at(&f, &night, "A", &rel, &what);
+            if undo_back {
+                set_copy_fault(Some(across));
+                f.undo(40);
+                set_copy_fault(None);
+                look(&mut f, 41);
+            } else {
+                goes_to(&mut f, &[&night], "B", 40);
+            }
+            by_hand_is_at(&f, &night, "B", &rel, &what);
+            goes_to(&mut f, &[&night], "A", 50);
+            by_hand_is_at(&f, &night, "A", &rel, &what);
+        }
+    }
+}
+
+/// The move itself is undone, Zelda stays because it was played, and Night
+/// goes to B again.
+#[test]
+fn what_was_chosen_by_hand_follows_after_an_undo_that_left_one() {
+    for folder in [false, true] {
+        let what = format!("folder {folder}");
+        let (mut f, night, rel) = with_one_left(folder);
+        f.put("B", "SNES/Zelda.srm", b"played on");
+        set_copy_fault(Some(across));
+        f.undo(30);
+        set_copy_fault(None);
+        look(&mut f, 31);
+        look(&mut f, 34);
+        by_hand_is_at(&f, &night, "A", &rel, &what);
+        for (to, now) in [("B", 40), ("A", 50), ("B", 60)] {
+            goes_to(&mut f, &[&night], to, now);
+            by_hand_is_at(&f, &night, to, &rel, &format!("{what}, to {to}"));
+        }
+    }
+}
+
+/// A new game at the old place of one that left whole, while the move is
+/// watched because of another: what is chosen for it stays with its path.
+#[test]
+fn a_new_game_where_one_left_whole_gives_it_nothing() {
+    for (folder, renamed) in [(false, false), (false, true), (true, false), (true, true)] {
+        let what = format!("folder {folder}, renamed {renamed}");
+        let (mut f, night, rel) = with_one_left(folder);
+        // Night has nothing by hand any more: a leak would show.
+        for file in [CHOICES_FILE, OVERRIDES_FILE] {
+            fs::remove_file(f.data().join(file)).unwrap();
+        }
+        let path = f.put("A", &rel, &[9; 5000]);
+        look(&mut f, 30);
+        let new = f.game("A", &rel);
+        say(&mut f, &new, &path, "new");
+        goes(&mut f, &path, renamed);
+        look(&mut f, 44);
+        let at = |d: &str| by_hand(&f, &f.root(d).join(&rel));
+        assert_eq!(at("B"), [None, None], "{what}");
+        assert_eq!(at("A"), [Some("new".into()), Some("new".into())], "{what}");
+        assert_eq!(rows_of(&f, &night).1, BTreeSet::from(["old".into()]));
+        assert_eq!(rows_of(&f, &new).1, BTreeSet::from(["new".into()]));
+    }
+}
