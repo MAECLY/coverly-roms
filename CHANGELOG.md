@@ -345,6 +345,8 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   one program has the returned one open and another writes the other. A copy that
   a job takes away again, because its original was written meanwhile or another
   file of its game failed, stays when it was written too or a program has it open.
+  The same goes for what a stopped extraction had put in place, for a playlist or
+  a list of games the job made, and for a copy whose disk has just left.
 - When a game was open while it moved, and so is on both disks, its tags, notes,
   collections and art follow the copy you keep, whichever you delete, with what
   you said about the other one since. After undoing two such moves, they no longer

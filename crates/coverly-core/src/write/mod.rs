@@ -3023,6 +3023,12 @@ struct Undoing {
     item: Option<usize>,
 }
 
+/// A playlist or a list of games, by its extension.
+fn is_list(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str());
+    ext.is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("xml"))
+}
+
 /// Undoes one line. A target replaced twice in one job is restored once
 /// (`restored_here`).
 fn undo_line(
@@ -3084,6 +3090,14 @@ fn undo_line(
         (Op::Removed { .. }, Some(bytes)) if sha1_hex(&bytes) == sha1 => {}
         (Op::Removed { .. }, Some(_)) => report.skipped_modified.push(target),
         (_, Some(bytes)) if sha1_hex(&bytes) != sha1 => report.skipped_modified.push(target),
+        // A program may write its lists, not the pictures.
+        (Op::Created, Some(bytes)) if is_list(&target) => {
+            if undo_organize::delete_list(ctx, &target, &bytes)? {
+                report.removed.push(target);
+            } else {
+                report.skipped_modified.push(target);
+            }
+        }
         (Op::Created, Some(_)) => {
             noclobber::remove_file(&target).map_err(|e| map_io(e, &target))?;
             report.removed.push(target);

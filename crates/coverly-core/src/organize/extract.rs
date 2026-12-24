@@ -847,8 +847,15 @@ fn undo_commit(
             None => fs::symlink_metadata(&s.target).is_ok_and(|m| m.file_type().is_file()),
         };
         if ours {
-            let _ = crate::write::remove_file(&s.target);
-            remove_apple_doubles(std::slice::from_ref(&s.target));
+            let made = Fingerprint {
+                size: s.entry.size,
+                mtime_ns: 0,
+                crc32: Some(s.crc32),
+            };
+            if !matches!(writer.drop_extracted(&s.target, &made), Ok(true)) {
+                // Written or open: it stays, and undo still knows it.
+                continue;
+            }
         }
         let _ = writer.rolled_back(&s.target, &s.file.temp, Some(item));
     }

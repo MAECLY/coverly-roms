@@ -1430,6 +1430,38 @@ mod apply_phases {
         );
     }
 
+    /// A track gets its name and a program has it open when the sheet finds
+    /// its name taken: the track stays.
+    // Windows does not rename a file that another handle has open.
+    #[cfg(unix)]
+    #[test]
+    fn a_track_that_is_open_is_not_rolled_back() {
+        thread_local! {
+            static HELD: std::cell::RefCell<Vec<fs::File>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let env = env();
+        let (archive, entries) = ps1(&env, "PS");
+        let dir = env.root.join("PS");
+        set_phase_hook(Some(Box::new(move |at| {
+            if at == HookPoint::AfterPhaseB {
+                let temps = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path());
+                let files = temps
+                    .map(|p| fs::File::options().write(true).open(p).unwrap())
+                    .collect();
+                HELD.with(|h| *h.borrow_mut() = files);
+                fs::write(dir.join("Next Tetris, The.cue"), b"someone else's").unwrap();
+            }
+        })));
+        let item = extract_item(&env, &archive, entries.clone(), ArchiveAfter::Trash);
+        let report = apply(&env, &plan_of(&env, vec![item], TransferMode::Move));
+        set_phase_hook(None);
+        assert!(matches!(status(&report), ItemStatus::Skipped { .. }));
+        for e in entries.iter().filter(|e| !e.name.ends_with(".cue")) {
+            assert!(env.root.join(&e.target).exists(), "{:?}", e.target);
+        }
+        HELD.with(|h| h.borrow_mut().clear());
+    }
+
     #[test]
     fn a_final_name_taken_before_phase_b_rolls_back_nothing_renamed() {
         let env = env();

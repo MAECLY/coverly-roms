@@ -979,7 +979,7 @@ fn restore_archive(
 /// its journal line): the file at `target` is the job's only when its
 /// size and a full CRC-32 re-read equal what the archive lists.
 fn undo_extract_intent(
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     target: &Path,
     size: u64,
     crc32: Option<u32>,
@@ -991,18 +991,35 @@ fn undo_extract_intent(
     if !meta.file_type().is_file() {
         return Ok(());
     }
-    let ours = meta.len() == size
-        && match crc32 {
-            Some(crc) => crc_of(target)? == crc,
-            None => false,
-        };
-    if ours {
-        delete_ours(ctx, target)?;
-        report.removed.push(target.to_path_buf());
-    } else {
-        report.skipped_modified.push(target.to_path_buf());
+    let fp = crc32.map(|crc| Fingerprint {
+        size,
+        mtime_ns: 0,
+        crc32: Some(crc),
+    });
+    match fp {
+        Some(fp) => undo_copy(ctx, target, &fp, report),
+        None => {
+            modified(report, target);
+            Ok(())
+        }
     }
-    Ok(())
+}
+
+/// Deletes the playlist or the list of games at `target` that the job made,
+/// which was `bytes` when it was read: `false` when it was written since.
+/// One that a program has open waits for the next undo.
+pub(super) fn delete_list(
+    ctx: &mut Ctx<'_>,
+    target: &Path,
+    bytes: &[u8],
+) -> Result<bool, WriteError> {
+    let seen = Seen::now(target)?;
+    let read = Fingerprint {
+        size: bytes.len() as u64,
+        mtime_ns: 0,
+        crc32: Some(crc32fast::hash(bytes)),
+    };
+    Ok(seen.is_what(&read) && delete_unless_written(ctx, target, &seen)?)
 }
 
 /// Deletes the job temp `temp` next to `target` (best effort; a name that
@@ -1165,14 +1182,6 @@ fn same_size(a: &Path, b: &Path) -> bool {
 /// one, so it stays.
 fn source_still_there(from: &Path, fp: &Fingerprint) -> bool {
     fs::symlink_metadata(from).is_ok_and(|m| m.file_type().is_file() && m.len() == fp.size)
-}
-
-/// Deletes `target` (a file the job made) and its AppleDouble sidecar.
-fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
-    ctx.disks.still_there()?;
-    with_sharing_retries(|| noclobber::remove_file(target)).map_err(|e| map_io(e, target))?;
-    remove_apple_doubles(&[target.to_path_buf()]);
-    Ok(())
 }
 
 /// Deletes `target`, a file that is also at its old place, unless it was
@@ -1432,7 +1441,7 @@ fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Writ
         };
         // The disk of `from` left: the copy is on another one.
         if let Err(e) = ctx.disks.still_there() {
-            let _ = noclobber::remove_file(from);
+            let _ = take_back(from, ctx.job, |back| back.same_bytes(&seen));
             return Err(e);
         }
         if let Some(log) = &mut ctx.log {

@@ -499,3 +499,54 @@ fn a_file_that_came_back_and_is_open_stays() {
     assert_eq!(std::fs::read(&from).unwrap(), b"save 000A");
     assert_eq!(std::fs::read(&to).unwrap(), b"save 000B");
 }
+
+/// The other disk leaves right after a copy: the copy goes, as it may be on
+/// a disk that is not the one of the job, but not while a program has it.
+// Windows does not rename a folder with an open file.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_is_open_stays_when_the_other_disk_leaves() {
+    thread_local! {
+        static LEAVES: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    }
+    /// A program opens the copy, which has its temp name yet, and the disk
+    /// of the original leaves.
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        if stage == CopyStage::Verify {
+            if let Some(disk) = LEAVES.with(|l| l.borrow_mut().take()) {
+                let files = std::fs::read_dir(path.parent().unwrap()).unwrap();
+                let mut files = files.map(|e| e.unwrap().path());
+                let temp = files.find(|p| p.extension().is_some_and(|e| e == "tmp"));
+                HELD.with(|h| *h.borrow_mut() = Some((stage, open(&temp.unwrap()))));
+                std::fs::rename(&disk, disk.with_extension("away")).unwrap();
+            }
+        }
+        across(stage, path)
+    }
+    for undo in [false, true] {
+        let (tmp, pile, card, mut w) = pile_and_card();
+        let (from, to) = (pile.join("Aurora.sav"), card.join("Aurora.sav"));
+        std::fs::write(&from, b"save 0001").unwrap();
+        set_copy_fault(Some(hook));
+        let at = if undo {
+            w.move_file(&from, &to, Collision::Skip, Some(0)).unwrap();
+            let job = w.finish().unwrap();
+            LEAVES.with(|l| *l.borrow_mut() = Some(card.clone()));
+            let data = tmp.path().canonicalize().unwrap().join("data");
+            assert!(undo_job(&data, &job).is_err());
+            from
+        } else {
+            LEAVES.with(|l| *l.borrow_mut() = Some(pile.clone()));
+            assert!(w.move_file(&from, &to, Collision::Skip, Some(0)).is_err());
+            to
+        };
+        set_copy_fault(None);
+        let (_, mut file) = HELD.with(|h| h.borrow_mut().take()).unwrap();
+        save(&mut file, b"save 0002");
+        assert_eq!(
+            std::fs::read(&at).ok().as_deref(),
+            Some(&b"save 0002"[..]),
+            "{undo}"
+        );
+    }
+}

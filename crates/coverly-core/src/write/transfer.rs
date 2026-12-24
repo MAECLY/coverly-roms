@@ -777,7 +777,7 @@ impl Writer {
             Ok(()) => Ok(()),
             Err(e) if is_cross_device(&e) => {
                 let (_, seen) = self.stream_copy(&to, &from, true)?;
-                self.kept_on_its_disk(&from)?;
+                self.kept_on_its_disk(&from, &seen)?;
                 let done = remove_unwritten(&to, &seen, &self.job, &mut Vec::new())
                     .map_err(|e| map_io(e, &to))?;
                 if done != Removed::Yes {
@@ -1136,7 +1136,7 @@ impl Writer {
                 }
                 Err(e) => return Err(e),
             };
-            self.kept_on_its_disk(&target)?;
+            self.kept_on_its_disk(&target, &seen)?;
             self.changes += 1;
             self.append_entry(target.clone(), op(), None, Some(fp), item)?;
             let renamed = p.name != p.asked;
@@ -1181,11 +1181,18 @@ impl Writer {
 
     /// The copy just made at `at` is on the disk it was meant for: when a
     /// disk left meanwhile it goes, since the folder where a disk is
-    /// mounted may stay and be of another one.
-    fn kept_on_its_disk(&self, at: &Path) -> Result<(), WriteError> {
+    /// mounted may stay and be of another one. Not one that a program wrote
+    /// or has open.
+    fn kept_on_its_disk(&self, at: &Path, seen: &Seen) -> Result<(), WriteError> {
         self.still_there().inspect_err(|_| {
-            let _ = noclobber::remove_file(at);
+            let _ = take_back(at, &self.job, |copy| copy.same_bytes(seen));
         })
+    }
+
+    /// Deletes the file `at` that this job extracted (`fp`), and says whether
+    /// it did: one that a program wrote or has open stays.
+    pub(crate) fn drop_extracted(&self, at: &Path, fp: &Fingerprint) -> Result<bool, WriteError> {
+        take_back(at, &self.job, |file| file.is_what(fp))
     }
 
     /// Whether an earlier run of this job copied (or began to copy) `from`
@@ -1576,7 +1583,7 @@ impl Writer {
                         false,
                         &mut |n| progress(done + n),
                     )?;
-                    self.kept_on_its_disk(&target)?;
+                    self.kept_on_its_disk(&target, &seen)?;
                     self.changes += 1;
                     self.append_entry(target.clone(), op(), None, Some(fp), item)?;
                     (fp, seen)

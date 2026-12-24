@@ -729,3 +729,25 @@ fn undo_puts_the_archive_back_into_a_source_folder_removed_since() {
     assert!(report.archive_lost.is_empty());
     assert!(targets(&env, &entries).iter().all(|t| !t.exists()));
 }
+
+/// A frontend has the playlist open: it stays, and goes with the next undo.
+#[test]
+fn a_playlist_that_is_open_waits() {
+    let env = env();
+    let trash = FakeTrash::new(&env.trash);
+    let (a, entries) = disc_archive(&env, "Alpha", "PS/Alpha");
+    let m3u = PathBuf::from("PS/Alpha/Alpha.m3u");
+    let item = extract_item(&env, &a, entries, ArchiveAfter::Keep, Some(m3u.clone()));
+    let report = apply(&env, &plan_of(&env, vec![item], TransferMode::Copy), &trash);
+    let job = report.job.unwrap();
+    let m3u = env.root.join(&m3u);
+    let held = fs::File::options().write(true).open(&m3u).unwrap();
+    match undo_job_with(&env.data, &job, &trash) {
+        Err(WriteError::Unfinished { open, .. }) => assert_eq!(open, std::slice::from_ref(&m3u)),
+        other => panic!("{other:?}"),
+    }
+    assert!(m3u.is_file());
+    drop(held);
+    undo_job_with(&env.data, &job, &trash).unwrap();
+    assert!(!m3u.exists());
+}

@@ -42,9 +42,9 @@ use crate::progress::PauseKind;
 use crate::volumes::{disk_space, existing_ancestor};
 use crate::write::trash::TrashBackend;
 use crate::write::{
-    file_matches_fp, is_disk_gone, job_archive_steps, job_transfers, put_asides_back,
-    remove_apple_doubles, same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome,
-    Fingerprint, JobKind, JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
+    file_matches_fp, is_disk_gone, job_archive_steps, job_transfers, put_asides_back, same_volume,
+    ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint, JobKind, JobMeta, MoveOutcome,
+    TransferRecord, WriteError, Writer,
 };
 
 /// What happened to one item.
@@ -3253,22 +3253,28 @@ impl<'a> Run<'a> {
             let target = self.plan.target_root.join(&e.target);
             let (temp, ours) = match log {
                 EntryLog::None => continue,
-                EntryLog::Completed { temp, fp } => (temp, file_matches_fp(&target, fp)),
+                EntryLog::Completed { temp, fp } => {
+                    (temp, file_matches_fp(&target, fp).then_some(*fp))
+                }
                 EntryLog::Intent { temp } => {
                     let ours = e.crc32.is_some()
                         && fs::symlink_metadata(&target)
                             .is_ok_and(|m| m.file_type().is_file() && m.len() == e.size)
                         && crc_of(&target) == e.crc32;
-                    (temp, ours)
+                    let fp = Fingerprint {
+                        size: e.size,
+                        mtime_ns: 0,
+                        crc32: e.crc32,
+                    };
+                    (temp, ours.then_some(fp))
                 }
             };
-            if ours {
-                if crate::write::remove_file(&target).is_err() {
-                    // Still in place: its lines stay open, so undo still
-                    // knows it as the job's file.
+            if let Some(fp) = ours {
+                if !matches!(self.writer.drop_extracted(&target, &fp), Ok(true)) {
+                    // Still in place, or open: its lines stay open, so undo
+                    // still knows it as the job's file.
                     continue;
                 }
-                remove_apple_doubles(std::slice::from_ref(&target));
             }
             let _ = self.writer.rolled_back(&target, temp, Some(id));
         }
