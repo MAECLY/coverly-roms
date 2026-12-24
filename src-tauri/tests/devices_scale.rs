@@ -1,6 +1,8 @@
 //! A device of twelve thousand games beside a library of as many (devices
-//! spec §15). The ceilings are about five times the targets, so that a slow
-//! computer does not fail; `--release -- --nocapture` prints the figures.
+//! spec §15). The ceilings are at least three times what the slowest CI
+//! runner takes in a debug build, so that a busy one does not fail. Going
+//! through all the games for each game would be 144 million steps, far over
+//! them. `--release -- --nocapture` prints the figures.
 
 mod common;
 
@@ -153,7 +155,7 @@ fn a_device_of_twelve_thousand_games() {
         limit: 200,
         ..RowsQuery::default()
     };
-    let page = timed("open", Duration::from_millis(1500), || {
+    let page = timed("open", Duration::from_millis(1800), || {
         device_rows(&db, &device.id, &offline, &all).unwrap()
     });
     assert_eq!((page.total, page.rows.len()), (GAMES, 200));
@@ -163,7 +165,7 @@ fn a_device_of_twelve_thousand_games() {
         text: "game 0012".into(),
         ..all
     };
-    let page = timed("device_rows, filtered", Duration::from_millis(500), || {
+    let page = timed("device_rows, filtered", Duration::from_millis(1600), || {
         device_rows(&db, &device.id, &offline, &some).unwrap()
     });
     assert_eq!(page.total, 200);
