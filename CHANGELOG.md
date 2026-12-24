@@ -59,7 +59,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   that is open whole where it is, with the other discs of its game, says which
   file to close, and the job can be undone again to bring it back. When one
   program has the save that just came back open and another writes the one left
-  behind, both stay, and the undo names the one left.
+  behind, both stay, and the undo names the one left. A copy that a job takes
+  away again, because its original was written meanwhile, stays when it was
+  written too or a program has it open.
 - Files dated in the future, from a console whose clock is ahead, no longer
   take several seconds each to go to another disk on FAT32.
 - A stopped duplicates job that goes on says when it could not delete an

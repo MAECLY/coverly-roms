@@ -1285,7 +1285,7 @@ mod run {
             CopyStage::Verify => path
                 .ends_with(Path::new("_Duplicados/PS/old").join("Crash (Track 2).bin"))
                 .then(|| io::Error::other("injected")),
-            CopyStage::Delete | CopyStage::Aside => None,
+            CopyStage::Delete | CopyStage::Aside | CopyStage::Back => None,
         }
     }
 

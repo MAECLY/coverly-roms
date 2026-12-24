@@ -280,7 +280,7 @@ fn a_failed_source_delete_is_reported_as_copied() {
         } else {
             18
         })),
-        CopyStage::Delete | CopyStage::Aside => {
+        CopyStage::Delete | CopyStage::Aside | CopyStage::Back => {
             Some(io::Error::from(io::ErrorKind::PermissionDenied))
         }
         CopyStage::Verify => None,

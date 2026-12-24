@@ -407,3 +407,120 @@ fn a_save_replaced_as_it_goes_is_not_left_hidden() {
         "{report:#?}"
     );
 }
+
+/// Writes `bytes` over the save, as a program does that closes it at once;
+/// `same_time` leaves its date as it was.
+fn save_and_close(path: &Path, bytes: &[u8], same_time: bool) {
+    let time = fs::metadata(path).unwrap().modified().unwrap();
+    fs::write(path, bytes).unwrap();
+    if same_time {
+        open(path).set_modified(time).unwrap();
+    }
+}
+
+/// The save that was going is written, so its copy is taken away again: and
+/// the copy is written too, right before or right after it is read to know
+/// it. Both stay.
+#[test]
+fn an_undo_keeps_a_save_written_as_its_copy_is_taken_away() {
+    thread_local! {
+        /// The save where it was and where it is, the times the hook lets
+        /// pass, and whether the write keeps the date.
+        static AT: RefCell<Option<([PathBuf; 2], usize, bool)>> = const { RefCell::new(None) };
+    }
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        AT.with(|at| {
+            let mut at = at.borrow_mut();
+            let Some(([a, b], passes, same_time)) = at.as_mut() else {
+                return;
+            };
+            if stage == CopyStage::Delete && a.exists() {
+                fs::write(b, b"save 000B").unwrap();
+            } else if stage == CopyStage::Back && path == a.as_path() {
+                if *passes > 0 {
+                    *passes -= 1;
+                    return;
+                }
+                save_and_close(a, b"save 000A", *same_time);
+                *at = None;
+            }
+        });
+        across(stage, path)
+    }
+    for (passes, same_time) in [(0, false), (0, true), (1, false), (1, true)] {
+        let f = aurora();
+        let report = f.apply();
+        let mut targets = report.items[0].targets.iter();
+        let there = targets.find(|p| p.ends_with("Aurora.sav")).unwrap();
+        let saves = [f.pile.join("Aurora.sav"), there.clone()];
+        AT.with(|at| *at.borrow_mut() = Some((saves.clone(), passes, same_time)));
+        set_copy_fault(Some(hook));
+        let undone = undo_job(&f.data, report.job.as_deref().unwrap());
+        set_copy_fault(None);
+        assert!(AT.with(|at| at.borrow().is_none()));
+        let why = format!("{passes} {same_time} {undone:#?}");
+        assert_eq!(fs::read(&saves[0]).unwrap(), b"save 000A", "{why}");
+        assert_eq!(fs::read(&saves[1]).unwrap(), b"save 000B", "{why}");
+        assert_eq!(undone.unwrap().skipped_occupied, saves[1..], "{why}");
+    }
+}
+
+/// A save is written while it is copied back, so the copy is made again: not
+/// when a program has the first one open by then.
+#[test]
+fn a_copy_that_is_open_is_not_made_again() {
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        if stage == CopyStage::Verify && path.ends_with("pile/Aurora.sav") {
+            let there = path.parent().unwrap().with_file_name("card");
+            save_and_close(&there.join("ROMS/GBA/Aurora.sav"), b"save 000B", false);
+        }
+        across(stage, path)
+    }
+    let f = aurora();
+    let report = f.apply();
+    OPENS.with(|o| *o.borrow_mut() = Some((CopyStage::Back, "pile/Aurora.sav".into())));
+    set_copy_fault(Some(hook));
+    let undone = undo_job(&f.data, report.job.as_deref().unwrap());
+    set_copy_fault(None);
+    let mut file = HELD.with(|h| h.borrow_mut().take()).unwrap();
+    save(&mut file, b"save 000A");
+    assert_eq!(names(&f.pile)["Aurora.sav"], b"save 000A", "{undone:#?}");
+    assert_eq!(names(&f.card)["Aurora.sav"], b"save 000B", "{undone:#?}");
+}
+
+/// A move is taken back, and the file it had put there is written as it goes:
+/// the one that came back stays when a program has it open.
+#[test]
+fn a_file_that_came_back_and_is_open_stays() {
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        let there = path.parent().unwrap().ends_with("card");
+        if stage == CopyStage::Aside && there {
+            fs::write(path, b"save 000B").unwrap();
+        }
+        across(stage, path)
+    }
+    let tmp = TempDir::new().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let [pile, card, data] = ["pile", "card", "data"].map(|d| base.join(d));
+    for dir in [&pile, &card, &data] {
+        fs::create_dir(dir).unwrap();
+    }
+    let (from, to) = (pile.join("Aurora.sav"), card.join("Aurora.sav"));
+    fs::write(&from, b"save 0001").unwrap();
+    let meta = JobMeta {
+        kind: JobKind::Organize,
+        source_root: Some(pile),
+        ..JobMeta::default()
+    };
+    set_copy_fault(Some(hook));
+    let mut w = Writer::begin_with(&card, &data, meta).unwrap();
+    w.move_file(&from, &to, Collision::Skip, Some(0)).unwrap();
+    OPENS.with(|o| *o.borrow_mut() = Some((CopyStage::Back, "pile/Aurora.sav".into())));
+    let back = w.move_back(&to, &from, Some(0));
+    set_copy_fault(None);
+    let mut file = HELD.with(|h| h.borrow_mut().take()).unwrap();
+    save(&mut file, b"save 000A");
+    assert!(back.is_err());
+    assert_eq!(fs::read(&from).unwrap(), b"save 000A");
+    assert_eq!(fs::read(&to).unwrap(), b"save 000B");
+}
