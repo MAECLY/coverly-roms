@@ -3,6 +3,7 @@
 //! device, not even a date, and only its own places are ever listed.
 
 pub mod detect;
+pub mod identity;
 pub mod places;
 pub mod store;
 
