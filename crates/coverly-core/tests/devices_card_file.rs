@@ -115,7 +115,8 @@ fn nothing_of_the_person_is_in_it() {
         assert_eq!(body.is_ok(), name != "card");
     }
     assert!(text.contains("Game 001.gba") && text.contains("Odd.bin"));
-    assert!(!text.contains("77"), "{text}");
+    // Every name put there ends so, and no id or checksum does.
+    assert!(!text.contains("-77"), "{text}");
     assert!(!text.contains(&at.to_string()) || at % day == 0);
     assert!(text.contains(&format!("\"d\":{}", at / day)));
 }
