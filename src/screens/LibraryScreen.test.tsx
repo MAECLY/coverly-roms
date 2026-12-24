@@ -134,7 +134,7 @@ describe('Library screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
     const panel = screen.getByRole('region', { name: 'Filters' });
     await userEvent.click(
-      within(panel).getByRole('radio', { name: /^Missing cover/ }),
+      within(panel).getByRole('radio', { name: /^Missing cover\s*\d/ }),
     );
     await userEvent.click(
       within(panel).getByRole('checkbox', { name: /^Super Nintendo/ }),

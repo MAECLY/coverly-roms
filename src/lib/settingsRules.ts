@@ -32,6 +32,8 @@ export const KNOWN_SOURCES: readonly SourceId[] = [
   'steamgriddb',
   'screenscraper',
   'embedded',
+  'gametdb',
+  'titledb',
 ];
 /** Sources the mock build can use (mirrors Rust without ScreenScraper dev
  * credentials; `embedded` needs no key and no network); the others are
@@ -40,6 +42,8 @@ export const AVAILABLE_SOURCES: readonly SourceId[] = [
   'libretro',
   'steamgriddb',
   'embedded',
+  'gametdb',
+  'titledb',
 ];
 /** Version of the settings format (Rust `SETTINGS_VERSION`): 3 added the
  * `embedded` source, turned on once for older settings. */
@@ -121,6 +125,8 @@ export const DEFAULT_SETTINGS: Settings = {
       { id: 'steamgriddb', enabled: false },
       { id: 'screenscraper', enabled: false },
       { id: 'embedded', enabled: true },
+      { id: 'gametdb', enabled: false },
+      { id: 'titledb', enabled: false },
     ],
     steamgriddb: {
       styles: { grids: [], heroes: [], logos: ['official'], icons: [] },
@@ -129,7 +135,13 @@ export const DEFAULT_SETTINGS: Settings = {
       humor: false,
       epilepsy: false,
     },
-    metadata: { igdb: false, screenscraper_text: true },
+    metadata: {
+      igdb: false,
+      screenscraper_text: true,
+      gametdb: false,
+      wikidata: false,
+      x360db: false,
+    },
     achievements: { retroachievements: false, show_badges: true },
   },
   network: {
@@ -356,7 +368,10 @@ const isSwitchCatalog: Kind = (v) =>
 const isMetadataSources: Kind = (v) =>
   isObject(v) &&
   Object.entries(v).every(
-    ([k, x]) => !['igdb', 'screenscraper_text'].includes(k) || isBool(x),
+    ([k, x]) =>
+      !['igdb', 'screenscraper_text', 'gametdb', 'wikidata', 'x360db'].includes(
+        k,
+      ) || isBool(x),
   );
 /* Achievements (tanda D): booleans only, absent ones take the default. */
 const isAchievementSources: Kind = (v) =>

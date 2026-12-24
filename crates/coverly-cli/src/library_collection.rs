@@ -303,7 +303,7 @@ impl Eval {
         c: &Collection,
         include_hidden: bool,
     ) -> Result<Membership, Failure> {
-        let lookup = |g: &str| self.art.get(g).copied();
+        let lookup = |g: &str| self.art.get(g).cloned();
         let ctx = EvalCtx {
             roots: &self.roots,
             facts: &self.facts,

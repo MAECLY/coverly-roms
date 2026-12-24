@@ -31,8 +31,9 @@ pub struct LocationRef {
     pub volume_id: Option<String>,
 }
 
-/// The one location of a folder opened with «Abrir carpeta».
-pub fn folder_location(path: &std::path::Path) -> LocationRef {
+/// The one location of a folder opened with «Abrir carpeta», on the volume
+/// `volume_id` when it was opened.
+pub fn folder_location(path: &std::path::Path, volume_id: Option<String>) -> LocationRef {
     LocationRef {
         id: None,
         label: path
@@ -41,7 +42,7 @@ pub fn folder_location(path: &std::path::Path) -> LocationRef {
             .unwrap_or_else(|| path.display().to_string()),
         path: path.to_path_buf(),
         main: true,
-        volume_id: None,
+        volume_id,
     }
 }
 

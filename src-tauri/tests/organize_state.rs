@@ -316,6 +316,7 @@ fn custom_layout(roms_root: &str) -> coverly_core::profiles::custom::ProfileFile
                 format: ImageFormat::Png,
                 max_width: None,
                 max_height: None,
+                bezel_ratio: None,
             },
         )]),
         system_folder: FolderNaming::default(),

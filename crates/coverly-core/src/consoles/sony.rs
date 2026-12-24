@@ -276,6 +276,16 @@ pub fn sce_matches(l: &DirListing) -> Vec<FolderMatch> {
     let art = icon(l, Some(sys), &names, "icon0.png");
     let mut out = psf_matches(l, sys, &names, art.as_ref());
     out.extend(json_match(l, sys, &names, art.as_ref()));
+    for m in &mut out {
+        // PS4 keeps the clean picture in `pic1`, PS5 in `pic0`.
+        let order: &[&str] = match m.id.system.as_str() {
+            "ps4" => &["pic1.png", "pic0.png"],
+            "ps5" => &["pic0.png", "pic1.png"],
+            _ => &[],
+        };
+        let found = order.iter().filter_map(|n| icon(l, Some(sys), &names, n));
+        m.id.backgrounds.extend(found);
+    }
     out
 }
 

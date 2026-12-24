@@ -21,7 +21,13 @@ export type Media =
   | 'logo'
   | 'icon'
   | 'screenshot'
-  | 'title';
+  | 'title'
+  | 'marquee'
+  | 'box-back'
+  | 'box-spine'
+  | 'box-3d'
+  | 'physical'
+  | 'bezel';
 /** Every slot in display order (art slots spec D1): the panel, Ajustes,
  * the profile editor and the art cache use it. */
 export const MEDIA: readonly Media[] = [
@@ -33,6 +39,22 @@ export const MEDIA: readonly Media[] = [
   'icon',
   'screenshot',
   'title',
+  'marquee',
+  'box-back',
+  'box-spine',
+  'box-3d',
+  'physical',
+  'bezel',
+];
+/** The six of the box, the media and the arcade cabinet (sources tanda 2
+ * §4.6): grouped apart wherever every type is listed. */
+export const BOX_MEDIA: readonly Media[] = [
+  'box-back',
+  'box-spine',
+  'box-3d',
+  'physical',
+  'marquee',
+  'bezel',
 ];
 /** The three slots the views know (Galería, Estanterías, filters, Huecos
  * de arte): those views look exactly as before the art slots (D27). */
@@ -58,6 +80,12 @@ export interface ArtMarks {
   background?: ArtMark;
   logo?: ArtMark;
   icon?: ArtMark;
+  marquee?: ArtMark;
+  'box-back'?: ArtMark;
+  'box-spine'?: ArtMark;
+  'box-3d'?: ArtMark;
+  physical?: ArtMark;
+  bezel?: ArtMark;
 }
 
 export type Region =
@@ -204,6 +232,8 @@ export type SheetSource =
   | 'nointro'
   | 'titledb'
   | 'screenscraper'
+  | 'wikidata'
+  | 'x360db'
   | 'igdb'
   | 'scan'
   | 'user';
@@ -267,9 +297,30 @@ export interface KeptArtView {
   /** `[width, height]`. */
   size?: [number, number];
   chosen_at?: number;
+  language?: string;
+  /** Size of the kept file. */
+  bytes?: number;
   animated: boolean;
   /** The bytes are in the library (shown with the drive away). */
   stored: boolean;
+}
+
+/** Where the image of one slot came from (sources tanda 2 §7). */
+export interface ArtOriginView {
+  slot: Media;
+  source: string;
+  author?: string;
+  /** Two-letter language of the image. */
+  language?: string;
+  format: 'png' | 'jpg';
+  /** `[width, height]`. */
+  size: [number, number];
+  bytes: number;
+  written_at: number;
+  /** The file is another one now: the rest is what Coverly last wrote. */
+  changed: boolean;
+  /** `openArtOrigin` can open the image. */
+  link: boolean;
 }
 
 /** Why a sheet cannot be edited. */
@@ -293,6 +344,8 @@ export interface GameSheetView {
   refreshed_at?: number;
   notes: Partial<Record<SheetSource, SourceNote>>;
   kept_art: KeptArtView[];
+  /** Where the images in the game's folder came from, when Coverly wrote them. */
+  art_origins: ArtOriginView[];
 }
 
 /** Why «Leer el arte incluido» wrote nothing for a child (Rust `SkipWhy`). */
@@ -615,7 +668,8 @@ export interface LibrarySettings {
   ignored_dirs: string[];
 }
 
-export type IdMethod = 'hash' | 'arcade-dat' | 'name' | 'unknown' | 'manual';
+export type IdMethod =
+  'hash' | 'arcade-dat' | 'serial' | 'name' | 'unknown' | 'manual';
 
 export interface IdentityView {
   canonical: string | null;
@@ -984,7 +1038,12 @@ export interface OrganizeSettings {
 }
 export type MatchMethod = 'hash-then-name' | 'hash-only' | 'name-only';
 export type SourceId =
-  'libretro' | 'steamgriddb' | 'screenscraper' | 'embedded';
+  | 'libretro'
+  | 'steamgriddb'
+  | 'screenscraper'
+  | 'embedded'
+  | 'gametdb'
+  | 'titledb';
 
 export interface RecentEntry {
   path: string;
@@ -1072,7 +1131,13 @@ export interface Settings {
     order: SourceEntry[];
     steamgriddb: SgdbSettings;
     /** Sheet sources (tanda B): IGDB off until turned on. */
-    metadata: { igdb: boolean; screenscraper_text: boolean };
+    metadata: {
+      igdb: boolean;
+      screenscraper_text: boolean;
+      gametdb: boolean;
+      wikidata: boolean;
+      x360db: boolean;
+    };
     /** Tanda D: RetroAchievements off until turned on. */
     achievements: { retroachievements: boolean; show_badges: boolean };
   };
@@ -1281,6 +1346,10 @@ export interface SsQuota {
   requests_today: number;
   max_requests_per_day: number;
   max_threads: number;
+  /** Questions without an answer today, and their own daily limit; absent
+   * when the service does not tell. */
+  errors_today?: number;
+  max_errors_per_day?: number;
 }
 
 /** One card of the «Integraciones» tab (Rust `IntegrationView`). Values
@@ -1315,10 +1384,10 @@ export interface IntegrationNotice {
   problem: IntegrationProblem;
 }
 
-/** A source that refused a run, and why (Rust `SourceTrouble`). */
+/** A source that refused a run or was down, and why (Rust `SourceTrouble`). */
 export interface SourceTrouble {
   source: SourceId;
-  kind: 'missing-key' | 'auth' | 'exhausted';
+  kind: 'missing-key' | 'auth' | 'exhausted' | 'not-responding';
 }
 
 export interface SlotFile {
@@ -1326,6 +1395,8 @@ export interface SlotFile {
   format: 'png' | 'jpg';
   max_width: number | null;
   max_height: number | null;
+  /** Shape of the bezel to look for (`bezel` slot); absent = 16:9. */
+  bezel_ratio?: '4:3' | '16:9';
 }
 
 export interface ProfileFile {
@@ -2262,6 +2333,7 @@ export type OrganizeProgressEvent = {
 
 export type OrganizeSkipReason =
   | 'changed-since-plan'
+  | 'keeper-unproven'
   | 'source-missing'
   | 'already-present'
   | 'collision-set'
@@ -2270,7 +2342,9 @@ export type OrganizeSkipReason =
   /** The external tool the plan used is gone or another version now. */
   | 'tool-gone'
   /** Its place is taken and the plan refuses another name. */
-  | 'target-taken';
+  | 'target-taken'
+  /** The game went on from where the stopped job had put it. */
+  | 'moved-on';
 
 export type OrganizeItemStatus =
   | { status: 'moved' }
@@ -2297,8 +2371,12 @@ export type OrganizeItemOutcome = OrganizeItemStatus & {
   /** Its licences that stayed where they were (absolute): their rename
    * failed, so they were never copied. Rust leaves it out when none did. */
   licences_left?: string[];
-  /** Companions that stayed because their name is taken there. */
+  /** Its other companions (saves, art) that stayed (absolute): they could
+   * not be read or written, or their name is taken there. */
   companions_left?: string[];
+  /** Its files that a program had open (absolute): its originals stay
+   * besides the copies. */
+  in_use?: string[];
 };
 
 /** What an apply (or resume) did. */
@@ -2326,6 +2404,9 @@ export interface OrganizeReport {
   /** `Extras/` folders whose placed extras got no record (the index could
    * not be written); absent when none. */
   extras_unwritten?: string[];
+  /** Originals that stay under another name, because another file took
+   * theirs; absent when none. */
+  originals_renamed?: string[];
 }
 
 export type OrganizeJobState =

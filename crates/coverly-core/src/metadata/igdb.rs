@@ -299,6 +299,21 @@ impl<'a> IgdbSource<'a> {
             .find_map(|g| parse_game(g, now)))
     }
 
+    /// The number of the game IGDB calls `slug` in its addresses.
+    pub fn id_of_slug(&self, slug: &str) -> Result<Option<u64>, SourceError> {
+        let Some(slug) = super::wikidata::valid_slug(slug) else {
+            return Ok(None);
+        };
+        let found = self.query(
+            "games",
+            &format!("fields id; where slug = \"{slug}\"; limit 1;"),
+        )?;
+        Ok(found
+            .first()
+            .and_then(|g| g.get("id"))
+            .and_then(Value::as_u64))
+    }
+
     fn drop_token(&self) {
         *self.token.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }

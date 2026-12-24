@@ -27,11 +27,14 @@ export const ERROR_CODES = [
   'bad-request',
   'nothing-to-undo',
   'network',
+  'source-down',
   'bad-image',
   'write-denied',
   'disk-full',
   'name-invalid',
   'volume-gone',
+  'undo-unfinished',
+  'undo-in-use',
   'keychain-unavailable',
   'keychain-locked',
   'keychain-denied',
@@ -48,6 +51,7 @@ export const ERROR_CODES = [
   'later-jobs',
   'no-space',
   'no-dedupe-plan',
+  'dedupe-plan-changed',
   'keeper-required',
   'quarantine-in-system-folder',
   'large-transfer',
@@ -74,6 +78,7 @@ export const ERROR_CODES = [
   'location-matches',
   'location-read-only',
   'location-busy',
+  'disk-unconfirmed',
   'disk-has-location',
   'structure-exists',
   'bad-field',
@@ -226,6 +231,7 @@ export function toBackendError(e: unknown): BackendError {
       code === 'location-matches' ||
       code === 'location-read-only' ||
       code === 'location-busy' ||
+      code === 'disk-unconfirmed' ||
       code === 'disk-has-location'
     ) {
       // Struct variants (library A.2): the drive's name, or the path, is

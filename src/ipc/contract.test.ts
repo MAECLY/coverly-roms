@@ -427,6 +427,12 @@ const ART_MARK_ALL_KEYS = [
   'background',
   'logo',
   'icon',
+  'marquee',
+  'box-back',
+  'box-spine',
+  'box-3d',
+  'physical',
+  'bezel',
 ] as const;
 const SGDB_GAME_KEYS = ['id', 'name', 'year', 'verified', 'current'] as const;
 const JOB_PROGRESS_KEYS = ['job', 'phase', 'done', 'total', 'label'] as const;
@@ -593,6 +599,7 @@ const ORGANIZE_REPORT_KEYS = [
   'resumable_items',
   'extras_saved',
   'extras_unwritten',
+  'originals_renamed',
 ] as const;
 const DEDUPE_PLAN_KEYS = [
   'plan_id',
@@ -1349,9 +1356,10 @@ describe('wire contract', () => {
     expect(errors.map((e) => [e.code, e.detail, e.locationId])).toEqual([
       ['location-read-only', 'TinyExt', undefined],
       ['location-busy', 'TinyExt', undefined],
+      ['disk-unconfirmed', '/Volumes/TinyExt/ROMs', undefined],
       ['disk-has-location', 'TinyExt', 'r1'],
     ]);
-    expect(errors[2]!.locationPath).toBe('/Volumes/TinyExt/ROMs');
+    expect(errors[3]!.locationPath).toBe('/Volumes/TinyExt/ROMs');
   });
 
   it('the game panel answers use the Rust spellings (part C D3, D11)', () => {
@@ -1594,6 +1602,7 @@ describe('organise contract', () => {
         'set_aside',
         'extras_saved',
         'extras_unwritten',
+        'originals_renamed',
       ),
     );
     expect(Object.keys(sample.organize_undo.report[0]!).sort()).toEqual(
@@ -2472,6 +2481,8 @@ describe('integrations contract', () => {
     const full = sample.integration_test_result as IntegrationTestResult;
     expect(Object.keys(full).sort()).toEqual(['quota', 'verdict']);
     expect(Object.keys(full.quota!).sort()).toEqual([
+      'errors_today',
+      'max_errors_per_day',
       'max_requests_per_day',
       'max_threads',
       'requests_today',
@@ -2483,6 +2494,7 @@ describe('integrations contract', () => {
       'missing-key',
       'auth',
       'exhausted',
+      'not-responding',
     ] satisfies SourceTrouble['kind'][]);
   });
 
@@ -2509,6 +2521,9 @@ describe('integrations contract', () => {
       'updates',
       'igdb',
       'retroachievements',
+      'gametdb',
+      'wikidata',
+      'x360db',
     ]);
     for (const v of mine) {
       for (const k of Object.keys(v))
@@ -2974,11 +2989,21 @@ describe('game sheet (tanda B §7.2)', () => {
       source: 'steamgriddb',
       asset_id: 7001,
       author: 'lantern',
+      language: 'en',
+      bytes: 48213,
       size: [1600, 600],
       chosen_at: 1766100100,
       animated: false,
       stored: true,
     });
+    expect(sheet.art_origins[0]).toMatchObject({
+      slot: 'cover',
+      source: 'gametdb',
+      language: 'en',
+      changed: false,
+      link: true,
+    });
+    expect(sheet.art_origins[1]!.changed).toBe(true);
     expect(sheet.notes).toEqual({
       gametdb: 'ok',
       libretro: 'not-found',

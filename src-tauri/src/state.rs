@@ -9,7 +9,7 @@ use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use coverly_core::art::children::{ChildMedia, ChildOrigin, SkipWhy};
 use coverly_core::art::choices::{ArtChoice, CHOICES_DIR};
@@ -25,7 +25,7 @@ use coverly_core::credentials::{
     SourceKeys,
 };
 use coverly_core::fill::{
-    read_children_art, remove_art, write_child_image, write_local_image, FillSettings,
+    read_children_art, remove_art, write_child_image, write_local_image, ArtError, FillSettings,
     ManualOptions, RomRef,
 };
 use coverly_core::gather::Scope;
@@ -34,6 +34,9 @@ use coverly_core::identify::overrides::{
     forget_manual, remember_manual, Overrides, OVERRIDES_FILE,
 };
 use coverly_core::jobs::{write_report_csv, ApplyOptions, ItemErrorKind, ItemStatus};
+use coverly_core::library::job_disks::{
+    check_kept_disks, dedupe_disks, job_disks, still_the_disks,
+};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::organize::evidence::OnlineLookup;
 use coverly_core::organize::online::ScreenScraperLookup;
@@ -57,8 +60,9 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
-    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_until_error, JobKind,
-    JobSummary, JournalTag, LocationTag, OverwritePolicy,
+    group_members, job_targets, later_jobs, list_jobs, new_group_id, undo_group,
+    undo_jobs_until_error, undone_jobs, HeldDisks, JobDisks, JobKind, JobSummary, JournalTag,
+    LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
@@ -191,6 +195,11 @@ pub struct AppState {
     /// one-request-a-second limiter, the account read once per key
     /// generation, and the background post-scan pass (tanda D).
     pub(crate) ra: crate::library::achievements::RaRuntime,
+    /// GameTDB's own lists, opened on first use (block 3.1, tanda 2).
+    pub(crate) gametdb: Mutex<Option<Arc<coverly_core::metadata::gametdb_store::GametdbStore>>>,
+    /// The background reading of serials and title ids after a scan
+    /// (block 3.1, tanda 2).
+    pub(crate) ids: crate::library::ids_pass::IdsRuntime,
     /// The running library check (tanda D §7.1): one at a time.
     pub(crate) checks: Arc<crate::library::integrity::CheckManager>,
     /// Library import previews by token, kept ten minutes, and the last
@@ -455,6 +464,44 @@ fn write_export(
         .map_err(|e| IpcError::Io(e.to_string()))
 }
 
+/// Whether `there` is the game that was read as `rom`: by its kind, and by
+/// its size when it is one file.
+fn is_the_rom(there: &Path, rom: &coverly_core::scan::RomEntry) -> bool {
+    std::fs::metadata(there).is_ok_and(|m| {
+        if rom.is_dir {
+            m.is_dir()
+        } else {
+            m.is_file() && (!rom.companions.is_empty() || m.len() == rom.size)
+        }
+    })
+}
+
+fn most_of(found: usize, sampled: usize) -> bool {
+    found * 100 >= sampled * coverly_core::library::roots::LOCATE_PERCENT
+}
+
+/// The disk at `root` is `want`, the one the games of `session` were read
+/// from. A card without a serial answers to its path, as any other put
+/// there does: it is told by its games.
+fn same_disk(
+    r: &dyn coverly_core::volumes::VolumeResolver,
+    root: &Path,
+    want: &str,
+    session: &Session,
+) -> bool {
+    use coverly_core::library::roots::LOCATE_SAMPLE;
+    let Some(now) = r.identity(root).filter(|v| v.id == want) else {
+        return false;
+    };
+    let games = &session.entries;
+    if !now.weak || games.is_empty() {
+        return true;
+    }
+    let sample = || games.iter().step_by(games.len().div_ceil(LOCATE_SAMPLE));
+    let found = sample().filter(|e| is_the_rom(&e.rom.path, &e.rom));
+    most_of(found.count(), sample().count())
+}
+
 impl AppState {
     /// Loads the settings of `config_dir` once (a broken file never fails:
     /// defaults for the bad parts, a backup, a notice in [`Self::settings_view`]).
@@ -515,6 +562,8 @@ impl AppState {
             import_previews: Mutex::new(Default::default()),
             play_previews: Mutex::new(Default::default()),
             ra: Default::default(),
+            gametdb: Mutex::new(None),
+            ids: Default::default(),
             checks: Default::default(),
             library_imports: Mutex::new(Default::default()),
             base,
@@ -889,6 +938,7 @@ impl AppState {
         events: Arc<dyn JobEvents>,
     ) -> Result<JobView, IpcError> {
         let library = self.open_library(generation)?;
+        self.ids.stop();
         let chosen: Vec<(usize, Option<Vec<u32>>)> = match &req.entry_ids {
             Some(ids) => {
                 let groups = library.group_ids(ids);
@@ -938,6 +988,10 @@ impl AppState {
                 continue;
             }
             check_data_dir(&cfg, &session)?;
+            let disks = library
+                .library
+                .as_ref()
+                .and_then(|_| job_disks(&*self.resolver(), &absolute_root(&session).ok()?, None));
             let location = library.library.as_ref().and_then(|l| {
                 slot.part.location.id.as_ref().map(|root_id| LocationTag {
                     library_id: l.id.clone(),
@@ -950,6 +1004,8 @@ impl AppState {
                 tag: JournalTag {
                     group: Some(group.clone()),
                     location,
+                    disks,
+                    held: None,
                 },
                 label: slot.part.location.label.clone(),
                 volume_id: slot.part.location.volume_id.clone(),
@@ -1046,8 +1102,7 @@ impl AppState {
                 return Err(offline());
             }
             if let Some(want) = &place.volume_id {
-                let now = resolver.identity(&place.root).map(|i| i.id);
-                if now.as_deref() != Some(want.as_str()) {
+                if !same_disk(&*resolver, &place.root, want, &place.session) {
                     // Another drive sits at the old path (two drives with
                     // one label): the job's own drive may be live at
                     // another mount path.
@@ -1104,9 +1159,8 @@ impl AppState {
     /// The checks and the rebind of A.2 §29. `Ok(false)` when a check
     /// fails (nothing was written anywhere).
     fn rebind_moved(&self, job: u64) -> Result<bool, IpcError> {
-        use coverly_core::library::roots::{LOCATE_PERCENT, LOCATE_SAMPLE};
-        let enough =
-            |found: usize, sampled: usize| sampled == 0 || found * 100 >= sampled * LOCATE_PERCENT;
+        use coverly_core::library::roots::LOCATE_SAMPLE;
+        let enough = |found, sampled| sampled == 0 || most_of(found, sampled);
         let place = self.jobs.place(job)?;
         // 1. A library location whose drive the job knows.
         let (Some(id), Some(want)) = (&place.location_id, &place.volume_id) else {
@@ -1146,14 +1200,7 @@ impl AppState {
                 continue;
             };
             sampled += 1;
-            let ok = std::fs::metadata(&there).is_ok_and(|m| {
-                if e.rom.is_dir {
-                    m.is_dir()
-                } else {
-                    m.is_file() && (!e.rom.companions.is_empty() || m.len() == e.rom.size)
-                }
-            });
-            if ok {
+            if is_the_rom(&there, &e.rom) {
                 found += 1;
             }
         }
@@ -1276,41 +1323,42 @@ impl AppState {
                     return Err(offline());
                 }
             }
+            // A drive without an identity is told by what is in it.
+            self.check_job_places(m)?;
         }
-        let reports = undo_group(&data_dir, &job.job)?;
+        // Everything the jobs wrote, not only what this undo takes back: an
+        // earlier one that could not end took the rest.
+        let wrote: Vec<Vec<PathBuf>> = (members.iter())
+            .map(|m| job_targets(&data_dir, &m.job).unwrap_or_default())
+            .collect();
+        let reports = undo_group(&data_dir, &job.job);
+        let undone = undone_jobs(&data_dir);
         // A gallery pick written by those jobs goes with them (its
         // previous pin, if any, comes back).
         let cfg = self.fill_config();
-        for m in &members {
+        for m in members.iter().filter(|m| undone.contains(&m.job)) {
             if let Err(e) = self.update_choices_if(&cfg, |c| c.unpin_job(&m.job)) {
                 log::warn!("art choice of the undone job not taken back: {e}");
             }
         }
         let mut ids = Vec::new();
-        for (m, report) in members.iter().zip(&reports) {
+        for (m, paths) in members.iter().zip(&wrote) {
             let Some(k) = slot_of(m) else { continue };
             let slot = &library.slots[k];
             let Some(session) = slot.part.any_session() else {
                 continue;
             };
-            let paths: Vec<PathBuf> = report
-                .removed
-                .iter()
-                .chain(&report.restored)
-                .cloned()
-                .collect();
             ids.extend(
-                ids_for_art_paths(session, &paths)
+                ids_for_art_paths(session, paths)
                     .into_iter()
                     .map(|l| slot.global(l)),
             );
         }
-        let report = merged_undo(reports);
         // The undo is done; a library reopened meanwhile only loses the refresh.
         let entries = self
             .refresh_entries(generation, &ids, &SystemDb::builtin())
             .unwrap_or_default();
-        Ok(UndoView::new(&report, entries))
+        Ok(UndoView::new(&merged_undo(reports?), entries))
     }
 
     /// The live session holding global entry `id` of the open library
@@ -1429,17 +1477,25 @@ impl AppState {
         let Ok(library) = self.open_library(generation) else {
             return JournalTag::default();
         };
-        let location = library.library.as_ref().and_then(|l| {
+        let tagged = library.library.as_ref().and_then(|l| {
             let (k, _) = library.slot_of(id)?;
-            let root_id = library.slots[k].part.location.id.clone()?;
-            Some(LocationTag {
+            let part = &library.slots[k].part;
+            let location = LocationTag {
                 library_id: l.id.clone(),
-                root_id,
-            })
+                root_id: part.location.id.clone()?,
+            };
+            let root = part.session().and_then(|s| absolute_root(s).ok());
+            Some((
+                location,
+                root.and_then(|root| job_disks(&*self.resolver(), &root, None)),
+            ))
         });
+        let (location, disks) = tagged.map_or((None, None), |(l, d)| (Some(l), d));
         JournalTag {
             group: None,
             location,
+            disks,
+            held: None,
         }
     }
 
@@ -1498,6 +1554,20 @@ impl AppState {
             return Err(IpcError::JobRunning);
         }
         let (session, local) = self.entry_for_write(generation, id)?;
+        // Another disk may be there since the library was opened.
+        let library = self.open_library(generation)?;
+        if let Some((k, _)) = library.slot_of(id) {
+            let at = &library.slots[k].part.location;
+            let there = at.volume_id.as_ref().is_none_or(|want| {
+                !session.root.is_dir()
+                    || same_disk(&*self.resolver(), &session.root, want, &session)
+            });
+            if !there {
+                return Err(IpcError::LocationOffline {
+                    volume: at.label.clone(),
+                });
+            }
+        }
         let cfg = self.fill_config();
         check_data_dir(&cfg, &session)?;
         Ok((writing, session, local, cfg))
@@ -1556,6 +1626,9 @@ impl AppState {
                 scope: Scope::All,
                 overrides_dir: Some(cfg.overrides_dir.clone()),
                 max_assets: GALLERY_MAX_ASSETS,
+                // Someone is looking at the gallery: a slow GameTDB must
+                // not hold the other sources back.
+                list_wait: Duration::from_secs(15),
                 ..cfg.settings.fill_settings()
             };
             Ok(env.plan(
@@ -1611,6 +1684,13 @@ impl AppState {
             }
         }
         let candidates = plan.items.first().map(candidate_views).unwrap_or_default();
+        if candidates.is_empty() {
+            // Nothing found while a source was down is not «no images».
+            let down = |t: &&SourceTrouble| t.kind == TroubleKind::NotResponding;
+            if let Some(t) = plan.troubles.iter().find(down) {
+                return Err(IpcError::SourceDown(t.source.clone()));
+            }
+        }
         *self.picks.lock().unwrap_or_else(PoisonError::into_inner) = Some(EntryPick {
             generation,
             id,
@@ -1748,6 +1828,8 @@ impl AppState {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         self.art_store_room(generation, id)?;
         let mut plan = self.picked(generation, id, media)?;
+        plan.library_dir
+            .get_or_insert_with(|| self.library_dir.clone());
         let kept = self.picked_kept(generation, id, media);
         let chosen = plan
             .items
@@ -1905,9 +1987,13 @@ impl AppState {
             .collect();
         let systems = SystemDb::builtin();
         let scan = self.settings().scan_options();
+        // The columns the report shows (sources tanda 2 N18): the three
+        // every view knows and the types that are on.
+        let active = self.settings().art.media.clone();
         let report = |session: &Session| {
             let media: Vec<Media> = Media::ALL
                 .into_iter()
+                .filter(|m| m.is_legacy() || active.contains(m))
                 .filter(|m| session.profile.slot(*m).is_some())
                 .collect();
             build_report(&session.root, &session.profile, &systems, &scan, &media)
@@ -2217,6 +2303,7 @@ impl AppState {
             folder: String::new(),
             roms: 0,
         });
+        let volume = self.resolver().identity(path).map(|v| v.id);
         let (session, view, scan) = open_session_scan(
             &OpenRequest {
                 path,
@@ -2238,7 +2325,7 @@ impl AppState {
             }
         }
         let profile = session.profile.clone();
-        let part = Part::live(folder_location(path), session, view, true);
+        let part = Part::live(folder_location(path, volume), session, view, true);
         let (library, view) = OpenLibrary::build(generation, None, vec![Arc::new(part)]);
         self.install(library)?;
         log::info!(
@@ -2686,7 +2773,11 @@ impl AppState {
         let system = db.get(&entry.system_id).ok_or(IpcError::UnknownEntry(id))?;
         let settings = cfg.settings.fill_settings();
         let found: Vec<Candidate> = with_env(&cfg, |env| {
-            Ok(env.search_title(system, Media::Cover, query, &settings)?)
+            match env.search_title(system, Media::Cover, query, &settings) {
+                // A source whose images are not used here may be down.
+                Err(ArtError::NotResponding(s)) if child_origin(&s).is_none() => Ok(Vec::new()),
+                found => Ok(found?),
+            }
         })?
         .into_iter()
         .filter(|c| child_origin(&c.source).is_some())
@@ -3131,8 +3222,26 @@ impl AppState {
         } else {
             self.organize.survey_for(&source, &opts, &layout, online)
         };
+        // What was read of another disk at the same place says nothing.
+        let kept = kept.filter(|(_, disk)| {
+            let then = JobDisks {
+                source: disk.clone(),
+                ..JobDisks::default()
+            };
+            still_the_disks(&*self.resolver(), &then, &source, &source).is_ok()
+        });
+        let target = opts.target.clone().unwrap_or_else(|| source.clone());
+        let mut disks = job_disks(&*self.resolver(), &target, Some(&source));
         let survey = match kept {
-            Some(kept) => kept,
+            Some((kept, disk)) => {
+                if let Some(now) = &mut disks {
+                    match target == source {
+                        true => now.root = disk,
+                        false => now.source = disk,
+                    }
+                }
+                kept
+            }
             None => {
                 let cancel = self.organize.begin(plan_id);
                 let throttle = Throttle::new(plan_id, events);
@@ -3185,6 +3294,7 @@ impl AppState {
                 layout,
                 online,
                 survey,
+                disks,
                 plan,
                 drop_rest: drop_rest.clone(),
             },
@@ -3290,6 +3400,9 @@ impl AppState {
         if self.jobs.paused() {
             return Err(IpcError::JobRunning);
         }
+        // A job wants the disk: the background reading ends, and goes on at
+        // the next scan.
+        self.ids.stop();
         self.jobs.begin_manual_owned()
     }
 
@@ -3319,6 +3432,24 @@ impl AppState {
         check_organize_data_dir(&cfg, &[&plan.source_root, &plan.target_root])?;
         let guard = self.organize_guard()?;
         fs::create_dir_all(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
+        let held = Some(HeldDisks::of(&plan.target_root, &plan.source_root));
+        // Another disk may be there since the plan was made.
+        if let Some(disks) = &stored.disks {
+            still_the_disks(
+                &*self.resolver(),
+                disks,
+                &plan.target_root,
+                &plan.source_root,
+            )?;
+        }
+        // It is undone and resumed on its own disks only.
+        let disks = stored.disks.clone().or_else(|| {
+            job_disks(
+                &*self.resolver(),
+                &plan.target_root,
+                Some(&plan.source_root),
+            )
+        });
         // An import claims its row last, once nothing else can refuse it
         // (library spec §9): the tag goes into the journal header.
         let hook = match &stored.request.import {
@@ -3329,13 +3460,24 @@ impl AppState {
                     }
                     _ => coverly_core::library::import::ImportMode::Copy,
                 };
-                let (tag, hook) = self.claim_import(&import.root_id, &plan.source_root, mode)?;
+                let (tag, hook) =
+                    self.claim_import(&import.root_id, &plan, mode, disks.as_ref())?;
                 plan.import = Some(tag);
                 Some(hook)
             }
             None => None,
         };
         let in_library = plan.counts.in_library;
+        // A copy leaves its source alone, so that disk may go.
+        let moves = plan.mode == coverly_core::organize::TransferMode::Move;
+        let tag = JournalTag {
+            disks: disks.map(|d| JobDisks {
+                source: d.source.filter(|_| moves),
+                ..d
+            }),
+            held,
+            ..JournalTag::default()
+        };
         self.organize.forget_all();
         log::info!(
             "organise plan {plan_id}: applying {} items",
@@ -3352,7 +3494,8 @@ impl AppState {
             external_tools,
         };
         Ok(self.organize.spawn_apply(start, guard, events, move |env| {
-            let outcome = apply_organize(&plan, env);
+            let env = coverly_core::organize::ApplyEnv { tag, ..*env };
+            let outcome = apply_organize(&plan, &env);
             if let Some(hook) = &hook {
                 hook.finish(&outcome, in_library);
             }
@@ -3780,16 +3923,22 @@ impl AppState {
     /// the extras go to the quarantine (or the Trash), journaled. Refused
     /// while a fill, an organise job or another write runs; progress and
     /// the end arrive through `events`. The kept plans are dropped: the
-    /// library changes.
+    /// library changes. `shown` are the groups that act on the screen with
+    /// the copy that stays in each: when the plan has others, the user
+    /// approved something else, and nothing is done.
     pub fn dedupe_apply(
         &self,
         plan_id: u64,
+        shown: &[(u64, usize)],
         events: Arc<dyn DedupeEvents>,
     ) -> Result<DedupeJobView, IpcError> {
         let cfg = self.fill_config();
         let kept = self.dedupe.get(plan_id)?;
         let (plan, decisions) = {
             let stored = lock(&kept);
+            if crate::dedupe::keepers(&stored.plan) != shown.iter().copied().collect() {
+                return Err(IpcError::DedupePlanChanged);
+            }
             (stored.plan.clone(), stored.decisions())
         };
         if !plan.locations.is_empty() {
@@ -3815,8 +3964,17 @@ impl AppState {
             roots: Vec::new(),
             parts: Default::default(),
         };
+        // It is undone and resumed with this disk only.
+        let tag = JournalTag {
+            disks: dedupe_disks(&*self.resolver(), &plan, &plan),
+            ..JournalTag::default()
+        };
         Ok(self.dedupe.spawn_apply(start, guard, events, move |env| {
-            apply_dedupe(&plan, &decisions, env)
+            let env = coverly_core::dedupe::DedupeApplyEnv {
+                tag: tag.clone(),
+                ..*env
+            };
+            apply_dedupe(&plan, &decisions, &env)
         }))
     }
 
@@ -3843,6 +4001,7 @@ impl AppState {
         }
         check_organize_data_dir(&cfg, &[&plan.root, &plan.quarantine])?;
         self.check_job_places(&summary)?;
+        check_kept_disks(&*self.resolver(), &summary, &plan)?;
         let guard = self.organize_guard()?;
         self.dedupe.forget_all();
         let after = summary
@@ -4083,7 +4242,9 @@ mod tests {
             relation: Relation::Exact,
             size: 32,
             travels: Vec::new(),
+            sums: Vec::new(),
             stays: Vec::new(),
+            saves_seen: Vec::new(),
             dest: None,
             catalogue_name: None,
             serials: Vec::new(),
@@ -4381,6 +4542,8 @@ mod tests {
             target_anchor: None,
             translated: Vec::new(),
             emulator_roots: Vec::new(),
+            save_places: Vec::new(),
+            save_systems: Vec::new(),
         };
         let id = st.organize.next_id();
         st.organize.store(
@@ -4392,6 +4555,7 @@ mod tests {
                 layout: builtin_profiles().remove(0),
                 online: false,
                 drop_rest: None,
+                disks: None,
                 survey: Arc::new(Survey {
                     source_root: source.to_path_buf(),
                     target_root: target.to_path_buf(),

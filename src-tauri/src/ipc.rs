@@ -1569,6 +1569,27 @@ pub fn open_ext_id(app: AppHandle, kind: String, value: String) -> Result<(), Ip
         .map_err(|e| IpcError::Io(e.to_string()))
 }
 
+/// Opens the image of a slot at the server it came from. The address is
+/// the one stored when Coverly wrote it, checked against the art servers.
+#[tauri::command]
+pub async fn open_art_origin(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    media: Media,
+) -> Result<(), IpcError> {
+    let handle = app.clone();
+    let url = blocking(move || {
+        handle
+            .state::<AppState>()
+            .art_origin_url(generation, entry_id, media)
+    })
+    .await?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| IpcError::Io(e.to_string()))
+}
+
 /// Opens the site (`which = "site"`) or licence (`"license"`) of credit
 /// entry `id` in the browser. The URL comes from the compiled-in
 /// `credits/credits.json`, never from the webview (adjustments D27).
@@ -2135,11 +2156,18 @@ pub async fn dedupe_reset_choices(
 
 /// Sets the extras of plan `plan_id` aside; progress arrives as
 /// `dedupe-progress`, the end as `dedupe-changed`. Undo with `organize_undo`.
+/// `keepers` are the groups that act on the screen, each with the copy that
+/// stays: `dedupe-plan-changed` when the plan has others.
 #[tauri::command]
-pub async fn dedupe_apply(app: AppHandle, plan_id: u64) -> Result<DedupeJobView, IpcError> {
+pub async fn dedupe_apply(
+    app: AppHandle,
+    plan_id: u64,
+    keepers: Vec<(u64, usize)>,
+) -> Result<DedupeJobView, IpcError> {
     blocking(move || {
         let events = dedupe_events(&app);
-        app.state::<AppState>().dedupe_apply(plan_id, events)
+        app.state::<AppState>()
+            .dedupe_apply(plan_id, &keepers, events)
     })
     .await
 }

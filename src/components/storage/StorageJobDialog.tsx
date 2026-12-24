@@ -44,7 +44,10 @@ export function StorageJobDialog(): JSX.Element | null {
   const busy = running || status === 'undoing';
   const done = report?.items.filter(placed) ?? [];
   const left = report?.items.filter((o) => !placed(o)) ?? [];
-  const notRemoved = done.filter((o) => o.status === 'copied-not-removed');
+  const inUse = done.flatMap((o) => o.in_use ?? []);
+  const notRemoved = done.filter(
+    (o) => o.status === 'copied-not-removed' && !o.in_use?.length,
+  );
   const reclaim = job.kind === 'reclaim';
   /** Suggestions that were no longer as the last scan saw them. */
   const changed =
@@ -190,6 +193,30 @@ export function StorageJobDialog(): JSX.Element | null {
                   )}
                 </p>
               )}
+              {inUse.length > 0 && (
+                <ul className="m-0 grid list-none gap-1 p-0">
+                  {inUse.map((path) => (
+                    <li key={path}>
+                      <span className="font-mono">
+                        {path.split(/[\\/]/).pop()}
+                      </span>
+                      {` · ${t('organize.inUse')}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!!report?.originals_renamed?.length && (
+                <ul className="m-0 grid list-none gap-1 p-0">
+                  {report.originals_renamed.map((path) => (
+                    <li key={path}>
+                      <span className="font-mono">
+                        {path.split(/[\\/]/).pop()}
+                      </span>
+                      {` · ${t('organize.originalRenamed')}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {!busy && status !== 'paused' && left.length > 0 && (
                 <section
                   aria-label={counted(
@@ -220,7 +247,10 @@ export function StorageJobDialog(): JSX.Element | null {
                                 o.status === 'skipped' &&
                                   o.reason === 'cancelled'
                                   ? 'storage.move.notStarted'
-                                  : 'storage.move.skipped',
+                                  : o.status === 'skipped' &&
+                                      o.reason === 'moved-on'
+                                    ? 'storage.move.movedOn'
+                                    : 'storage.move.skipped',
                               )}
                         </span>
                       </li>

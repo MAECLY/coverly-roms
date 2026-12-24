@@ -13,7 +13,11 @@
 //! decoded under `image::Limits` (at most [`MAX_SIDE`] px a side and
 //! [`MAX_ALLOC`] bytes) and always answered as a freshly encoded PNG,
 //! which the fill pipeline then re-encodes for the profile: raw embedded
-//! bytes never reach a card. Only `Media::Cover`, no key, no network.
+//! bytes never reach a card. No key, no network.
+//!
+//! `Media::Background` takes the wide pictures of PS4, PS5, Xbox One and
+//! Series games, and `Media::Icon` the small ones of the Xbox family
+//! (sources tanda 2 §5.4).
 //!
 //! The same readers fill the art slots of a game's updates, DLC and demos
 //! (part C D11, `art::children::read_child_art`): [`child_locators`] and
@@ -21,7 +25,7 @@
 //! [`child_banner_png`] for the plaintext banner of a folder child.
 
 use std::fs::{self, File};
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -58,6 +62,15 @@ pub const SYSTEMS: [&str; 10] = [
     "xboxone",
     "xboxseries",
 ];
+/// The systems whose games can carry a background.
+pub const BACKGROUND_SYSTEMS: [&str; 4] = ["ps4", "ps5", "xboxone", "xboxseries"];
+/// The systems whose games can carry an image that serves as an icon.
+pub const ICON_SYSTEMS: [&str; 4] = ["xbox", "xbox360", "xboxone", "xboxseries"];
+/// Narrowest background worth keeping, in pixels: what is smaller is a
+/// splash logo, not a picture.
+pub const MIN_BACKGROUND_WIDTH: u32 = 960;
+/// Largest background side decoded, in pixels.
+pub const MAX_BACKGROUND_SIDE: u32 = 4096;
 /// Most names listed at the root of a folder game.
 const MAX_ROOT_NAMES: usize = 4096;
 /// The scheme of a candidate URL (never fetched over the network).
@@ -79,6 +92,10 @@ struct Key {
 pub struct EmbeddedSource;
 
 impl ArtSource for EmbeddedSource {
+    fn is_local(&self) -> bool {
+        true
+    }
+
     fn id(&self) -> &str {
         ID
     }
@@ -90,25 +107,34 @@ impl ArtSource for EmbeddedSource {
         let Some(path) = q.rom_path else {
             return Ok(Vec::new());
         };
-        if q.media != Media::Cover || !SYSTEMS.contains(&q.system.id.as_str()) {
+        let systems: &[&str] = match q.media {
+            Media::Cover => &SYSTEMS,
+            Media::Background => &BACKGROUND_SYSTEMS,
+            Media::Icon => &ICON_SYSTEMS,
+            _ => &[],
+        };
+        if !systems.contains(&q.system.id.as_str()) {
             return Ok(Vec::new());
         }
-        let Some(rom_stamp) = stamp(path) else {
-            return Ok(Vec::new());
-        };
         let mut out = Vec::new();
-        for art in locators(path) {
-            if load(path, &art).is_err() {
+        for (path, art) in game_locators(path, q.media) {
+            let path = path.as_path();
+            let Some(rom_stamp) = stamp(path) else {
+                continue;
+            };
+            if load_as(path, &art, q.media).is_err() {
                 continue;
             }
             let origin = describe(&art);
             // A folder's own metadata does not change when a file deep
             // inside it is replaced: stamp the icon file too.
             let stamp = match &art {
-                ArtLocator::File { rel, .. } => match stamp(&path.join(rel)) {
-                    Some(inner) => format!("{rom_stamp}/{inner}"),
-                    None => continue,
-                },
+                ArtLocator::File { rel, .. } | ArtLocator::Inside { rel, .. } => {
+                    match stamp(&path.join(rel)) {
+                        Some(inner) => format!("{rom_stamp}/{inner}"),
+                        None => continue,
+                    }
+                }
                 _ => rom_stamp.clone(),
             };
             let key = Key {
@@ -121,7 +147,7 @@ impl ArtSource for EmbeddedSource {
             };
             out.push(Candidate {
                 source: ID.to_string(),
-                media: Media::Cover,
+                media: q.media,
                 name: q.stem.to_string(),
                 url: format!("{SCHEME}{json}"),
                 fallback_url: None,
@@ -150,10 +176,10 @@ impl ArtSource for EmbeddedSource {
             .strip_prefix(SCHEME)
             .and_then(|json| serde_json::from_str(json).ok())
             .ok_or_else(missing)?;
-        if !locators(&key.path).contains(&key.art) {
+        if !media_locators(&key.path, c.media).contains(&key.art) {
             return Err(missing());
         }
-        let img = load(&key.path, &key.art).map_err(|()| missing())?;
+        let img = load_as(&key.path, &key.art, c.media).map_err(|()| missing())?;
         let mut out = Cursor::new(Vec::new());
         img.write_to(&mut out, ::image::ImageFormat::Png)
             .map_err(|_| missing())?;
@@ -172,15 +198,72 @@ fn stamp(path: &Path) -> Option<String> {
     Some(format!("{}-{secs}", meta.len()))
 }
 
+/// The locators of `media` for the game at `path` and where each is: a
+/// PS4 folder game whose update is unpacked beside it (`<name>-UPDATE`)
+/// shows the update's picture first, as the console does.
+fn game_locators(path: &Path, media: Media) -> Vec<(PathBuf, ArtLocator)> {
+    let own = console_at(path);
+    let mut out = Vec::new();
+    if media == Media::Background {
+        if let Some((update, id)) = own.as_ref().and_then(|own| ps4_update_of(path, own)) {
+            // Its `pic1` only: `pic0` comes after the game's own.
+            let first = of_media(id, media).into_iter().next();
+            out.extend(first.filter(is_pic1).map(|a| (update, a)));
+        }
+    }
+    let own = own.map(|id| of_media(id, media)).unwrap_or_default();
+    out.extend(own.into_iter().map(|a| (path.to_path_buf(), a)));
+    out
+}
+
+fn is_pic1(art: &ArtLocator) -> bool {
+    matches!(art, ArtLocator::File { rel, .. }
+        if rel.file_name().is_some_and(|n| n.eq_ignore_ascii_case("pic1.png")))
+}
+
+/// The unpacked update beside the PS4 folder game at `path`, when it is of
+/// the same title.
+fn ps4_update_of(path: &Path, own: &consoles::ConsoleId) -> Option<(PathBuf, consoles::ConsoleId)> {
+    if own.system != "ps4" || own.title_id.is_none() {
+        return None;
+    }
+    let name = path.file_name()?.to_str()?;
+    consoles::sony::UPDATE_SUFFIXES.iter().find_map(|suffix| {
+        let beside = path.with_file_name(format!("{name}{suffix}"));
+        let meta = fs::symlink_metadata(&beside).ok()?;
+        let id = meta.is_dir().then(|| dir_console(&beside)).flatten()?;
+        (id.system == "ps4" && id.title_id == own.title_id).then_some((beside, id))
+    })
+}
+
+fn media_locators(path: &Path, media: Media) -> Vec<ArtLocator> {
+    console_at(path)
+        .map(|id| of_media(id, media))
+        .unwrap_or_default()
+}
+
+/// The locators of `id` that serve as `media`, best first.
+fn of_media(id: consoles::ConsoleId, media: Media) -> Vec<ArtLocator> {
+    match media {
+        Media::Background => id.backgrounds,
+        Media::Icon => id.icons.into_iter().chain(id.art).collect(),
+        _ => id.art,
+    }
+}
+
 /// The icon locators the console readers give for the ROM at `path`: a
 /// folder game through the folder probes, a VPK through its zip listing,
 /// any other file through the budgeted header readers. A cloud
 /// placeholder is never read.
 fn locators(path: &Path) -> Vec<ArtLocator> {
+    console_at(path).map(|id| id.art).unwrap_or_default()
+}
+
+fn console_at(path: &Path) -> Option<consoles::ConsoleId> {
     if fs::metadata(path).is_ok_and(|m| m.is_dir()) {
-        return dir_art(path);
+        return dir_console(path);
     }
-    console_of(path, false).map(|id| id.art).unwrap_or_default()
+    console_of(path, false)
 }
 
 /// What the console readers say about the game, update, DLC or demo at
@@ -230,7 +313,26 @@ fn dir_console(dir: &Path) -> Option<consoles::ConsoleId> {
     }
     let names: Vec<String> = listed.into_iter().map(|(n, _, _)| n).collect();
     match consoles::identify_dir_on_disk(dir, &names) {
-        Ok(Some(found)) => Some(found.id),
+        Ok(Some(found)) => {
+            let mut id = found.id;
+            // A range is of the file that was read, not of the folder.
+            for art in id.art.iter_mut().chain(&mut id.icons) {
+                if let ArtLocator::Range {
+                    offset,
+                    len,
+                    format,
+                } = *art
+                {
+                    *art = ArtLocator::Inside {
+                        rel: found.probe.clone(),
+                        offset,
+                        len,
+                        format,
+                    };
+                }
+            }
+            Some(id)
+        }
         _ => None,
     }
 }
@@ -329,7 +431,9 @@ fn describe(art: &ArtLocator) -> Option<String> {
             format: ArtFormat::Smdh,
             ..
         } => "SMDH icon".to_string(),
-        ArtLocator::Range { .. } => "icon in the file header".to_string(),
+        ArtLocator::Range { .. } | ArtLocator::Inside { .. } => {
+            "icon in the file header".to_string()
+        }
         ArtLocator::ZipEntry { name, .. } => name.clone(),
         ArtLocator::File { rel, .. } => rel
             .components()
@@ -340,6 +444,28 @@ fn describe(art: &ArtLocator) -> Option<String> {
     super::clean_text(&text, 80)
 }
 
+/// The image at `art`, read and decoded under the limits of `media`.
+fn load_as(path: &Path, art: &ArtLocator, media: Media) -> Result<::image::DynamicImage, ()> {
+    if media != Media::Background {
+        return load(path, art);
+    }
+    let (bytes, format) = match art {
+        ArtLocator::Range {
+            offset,
+            len,
+            format,
+        } => (read_range(path, *offset, *len, MAX_BANNER_BYTES)?, *format),
+        ArtLocator::File { rel, format } => {
+            (read_inside_capped(path, rel, MAX_BANNER_BYTES)?, *format)
+        }
+        ArtLocator::ZipEntry { .. } | ArtLocator::Inside { .. } => return Err(()),
+    };
+    let img = decode_within(&bytes, format, MAX_BACKGROUND_SIDE, MAX_BANNER_ALLOC)?;
+    (img.width() >= MIN_BACKGROUND_WIDTH)
+        .then_some(img)
+        .ok_or(())
+}
+
 /// The icon at `art` inside the ROM at `path`, decoded within the limits.
 fn load(path: &Path, art: &ArtLocator) -> Result<::image::DynamicImage, ()> {
     let (bytes, format) = match art {
@@ -347,7 +473,16 @@ fn load(path: &Path, art: &ArtLocator) -> Result<::image::DynamicImage, ()> {
             offset,
             len,
             format,
-        } => (read_range(path, *offset, *len)?, *format),
+        } => (read_range(path, *offset, *len, MAX_ART_BYTES)?, *format),
+        ArtLocator::Inside {
+            rel,
+            offset,
+            len,
+            format,
+        } => (
+            read_range(&inside(path, rel)?, *offset, *len, MAX_ART_BYTES)?,
+            *format,
+        ),
         ArtLocator::ZipEntry { name, format } => (
             crate::organize::inspect::vpk_entry(path, name, MAX_ART_BYTES).ok_or(())?,
             *format,
@@ -357,19 +492,25 @@ fn load(path: &Path, art: &ArtLocator) -> Result<::image::DynamicImage, ()> {
     decode(&bytes, format)
 }
 
-/// `len` bytes at `offset` of the file, through a budgeted reader.
-fn read_range(path: &Path, offset: u64, len: u64) -> Result<Vec<u8>, ()> {
-    if len == 0 || len > MAX_ART_BYTES {
+/// `len` bytes at `offset` of the file, at most `cap`.
+fn read_range(path: &Path, offset: u64, len: u64, cap: u64) -> Result<Vec<u8>, ()> {
+    if len == 0 || len > cap {
         return Err(());
     }
     let meta = fs::metadata(path).map_err(drop)?;
     if !meta.is_file() || OsMetaProbe.cloud_only(path, &meta) {
         return Err(());
     }
-    let mut at = FileAt(consoles::open_rom(path).map_err(drop)?);
-    let mut src = Budgeted::new(&mut at, meta.len());
-    let n = usize::try_from(len).map_err(drop)?;
-    src.read(offset, n).map_err(drop)
+    if offset.checked_add(len).is_none_or(|end| end > meta.len()) {
+        return Err(());
+    }
+    // One read of a range the caller has bounded: larger than the header
+    // readers' own budget, for a background.
+    let mut file = consoles::open_rom(path).map_err(drop)?;
+    file.seek(SeekFrom::Start(offset)).map_err(drop)?;
+    let mut bytes = vec![0u8; usize::try_from(len).map_err(drop)?];
+    file.read_exact(&mut bytes).map_err(drop)?;
+    Ok(bytes)
 }
 
 /// The whole file `rel` inside the folder game `dir`: a plain relative
@@ -379,8 +520,8 @@ fn read_inside(dir: &Path, rel: &Path) -> Result<Vec<u8>, ()> {
     read_inside_capped(dir, rel, MAX_ART_BYTES)
 }
 
-/// [`read_inside`] with at most `cap` bytes.
-fn read_inside_capped(dir: &Path, rel: &Path, cap: u64) -> Result<Vec<u8>, ()> {
+/// The path of `rel` inside `dir`, reached through real folders only.
+fn inside(dir: &Path, rel: &Path) -> Result<PathBuf, ()> {
     if rel.as_os_str().is_empty() || !rel.components().all(|c| matches!(c, Component::Normal(_))) {
         return Err(());
     }
@@ -398,6 +539,13 @@ fn read_inside_capped(dir: &Path, rel: &Path, cap: u64) -> Result<Vec<u8>, ()> {
         }
     }
     let path = dir.join(rel);
+    let real = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+    real.then_some(path).ok_or(())
+}
+
+/// [`read_inside`] with at most `cap` bytes.
+fn read_inside_capped(dir: &Path, rel: &Path, cap: u64) -> Result<Vec<u8>, ()> {
+    let path = inside(dir, rel)?;
     let meta = fs::symlink_metadata(&path).map_err(drop)?;
     if !meta.is_file() || meta.len() > cap || OsMetaProbe.cloud_only(&path, &meta) {
         return Err(());
@@ -427,6 +575,11 @@ fn decode_within(
     let format = match format {
         ArtFormat::Smdh => {
             return consoles::ctr::smdh_icon_png(bytes)
+                .map(::image::DynamicImage::ImageRgba8)
+                .ok_or(());
+        }
+        ArtFormat::Xpr => {
+            return consoles::xpr::decode_xpr(bytes)
                 .map(::image::DynamicImage::ImageRgba8)
                 .ok_or(());
         }

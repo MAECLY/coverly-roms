@@ -274,7 +274,7 @@ fn gather_stores_nointro_variants() {
         file_title: "x".into(),
         ..GameKeys::default()
     };
-    let got = gather_offline(&beta, &systems, &cache, None, 20);
+    let got = gather_offline(&beta, &systems, &cache, None, None, 20);
     store_gathered(&mut f.db, &g[0], &got, 20, false).unwrap();
     assert_eq!(
         f.db.variant_rows(&g[0]).unwrap(),
@@ -287,7 +287,7 @@ fn gather_stores_nointro_variants() {
         file_title: "y".into(),
         ..GameKeys::default()
     };
-    let got = gather_offline(&bios, &systems, &cache, None, 20);
+    let got = gather_offline(&bios, &systems, &cache, None, None, 20);
     store_gathered(&mut f.db, &g[1], &got, 20, false).unwrap();
     assert_eq!(f.db.game_variants(&g[1]).unwrap().0, vec![Variant::NotGame]);
 }
@@ -306,7 +306,7 @@ fn gather_without_canonical_writes_no_nointro_row() {
         file_title: "Foo".into(),
         ..GameKeys::default()
     };
-    let got = gather_offline(&keys, &systems, &cache, None, 20);
+    let got = gather_offline(&keys, &systems, &cache, None, None, 20);
     store_gathered(&mut f.db, &g, &got, 20, false).unwrap();
     assert!(f.db.variant_rows(&g).unwrap().is_empty());
     // The scan still labels it.

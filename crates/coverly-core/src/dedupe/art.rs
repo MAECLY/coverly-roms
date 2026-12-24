@@ -76,8 +76,8 @@ pub fn group_catalogue_name(plan: &DedupePlan, group_id: u64) -> Option<(&str, &
 
 /// An `Http` that never reaches the network: every request fails with
 /// `NetError::Offline`, which makes `LibretroSource` serve its cached
-/// listing even when stale (`listing()` returns the stored copy for any
-/// error but a rate limit).
+/// listing even when stale (any error but a rate limit falls
+/// back to the kept copy).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OfflineHttp;
 
@@ -116,7 +116,9 @@ pub fn libretro_cached_url(
         file_name: name,
         rom_path: None,
         ext_ids: &[],
+        ids: None,
         max_assets: 5,
+        bezel: Default::default(),
     };
     let candidates = source.candidates(&query).ok()?;
     candidates

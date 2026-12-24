@@ -574,6 +574,7 @@ fn identify_with(
     let mut facts = Facts {
         inspection: inspect_file(path, len, &db).unwrap(),
         raw_crcs: vec![],
+        hashes: None,
         hashed: false,
     };
     let env = LadderEnv {
@@ -879,6 +880,7 @@ impl OnlineLookup for FakeOnline {
         _file_name: &str,
         _crc32: &str,
         _size: u64,
+        _hashes: Option<&coverly_core::identify::hash::RomHashes>,
     ) -> Vec<(String, String)> {
         assert!(systems.iter().any(|s| s == "gb"));
         vec![("gb".into(), "Tetris (World)".into())]
@@ -900,6 +902,40 @@ fn online_lookup_adds_name_level_evidence_only() {
     assert_eq!(id.combined.system.as_deref(), Some("gb"));
     assert_eq!(id.combined.method, Some(Extension));
     assert!(id.combined.why.iter().any(|e| e.kind == Online));
+}
+
+/// Remembers the digests it was given.
+struct HashSpy(std::sync::Mutex<Vec<Option<coverly_core::identify::hash::RomHashes>>>);
+
+impl OnlineLookup for HashSpy {
+    fn lookup(
+        &self,
+        _systems: &[String],
+        _file_name: &str,
+        _crc32: &str,
+        _size: u64,
+        hashes: Option<&coverly_core::identify::hash::RomHashes>,
+    ) -> Vec<(String, String)> {
+        self.0.lock().unwrap().push(hashes.cloned());
+        Vec::new()
+    }
+}
+
+#[test]
+fn a_loose_file_is_asked_with_every_digest() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("Thing.bin");
+    std::fs::write(&p, fx::zeros(32 * 1024)).unwrap();
+    let spy = HashSpy(std::sync::Mutex::new(Vec::new()));
+    identify_with(
+        &p,
+        &FakeCatalogue::empty(),
+        &Cache::in_memory().unwrap(),
+        Some(&spy),
+    );
+    let asked = spy.0.into_inner().unwrap();
+    let h = asked[0].as_ref().expect("the digests of the hashed file");
+    assert_eq!((h.full.md5.len(), h.full.sha1.len()), (32, 40));
 }
 
 struct ArcadeCatalogue;
@@ -974,6 +1010,7 @@ fn a_cloud_only_file_is_never_auto_even_with_remembered_facts() {
     let mut facts = Facts {
         inspection: inspect_file(&p, len, &db).unwrap(),
         raw_crcs: vec![],
+        hashes: None,
         hashed: false,
     };
     let env = LadderEnv {

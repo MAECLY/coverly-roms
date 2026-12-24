@@ -3,12 +3,33 @@
 
 mod move_fx;
 
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use coverly_core::consoles::testing::{cia, nsp};
 use coverly_core::library::reclaim::{reclaim_plans, suggest, ReclaimItem, ReclaimKind};
 use coverly_core::library::LibraryDbError;
-use coverly_core::organize::OrganizeReport;
-use move_fx::{fx, tree, Fx};
+use coverly_core::organize::{
+    apply_organize, resume_organize, ApplyEnv, ItemStatus, OrganizeReport, SkipReason,
+};
+use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
+use coverly_core::write::{set_copy_fault, CopyFault, Fingerprint};
+use move_fx::{across, fx, tree, Fx};
 
 const Q: &str = "_Duplicados";
+
+/// A package of `ext` as its header says, with `name` in it.
+fn package(ext: &str, name: &str) -> Vec<u8> {
+    match ext {
+        "nsp" => nsp(&[("a.tik", &[1; 704]), ("b.nca", name.as_bytes())]).bytes(),
+        "cia" => {
+            let mut bytes = cia(0x0004_000E_0012_3400, true, true).bytes();
+            bytes.extend(name.as_bytes());
+            bytes
+        }
+        _ => name.as_bytes().to_vec(),
+    }
+}
 
 /// `Switch/Game/Game.nsp` with one update per name.
 fn updates(f: &Fx, disk: &str, system: &str, ext: &str, names: &[&str]) {
@@ -17,7 +38,7 @@ fn updates(f: &Fx, disk: &str, system: &str, ext: &str, names: &[&str]) {
         f.put(
             disk,
             &format!("{system}/Game/Updates/{name}.{ext}"),
-            name.as_bytes(),
+            &package(ext, name),
         );
     }
 }
@@ -57,7 +78,7 @@ fn only_older_updates_are_suggested() {
     assert_eq!(old.kind, ReclaimKind::OldUpdate);
     assert_eq!(old.version.as_deref(), Some("65536"));
     assert_eq!(old.kept, "Switch/Game/Updates/Game [v196608].nsp");
-    assert_eq!(old.bytes, names[0].len() as u64);
+    assert_eq!(old.bytes, package("nsp", names[0]).len() as u64);
     assert_eq!(
         (old.title.as_str(), old.system_id.as_str()),
         ("Game", "switch")
@@ -273,4 +294,149 @@ fn a_folder_demo_with_a_licence_stays() {
     f.put("A", rap, &[7; 16]);
     let plans = reclaim_plans(&f.db, &f.fake, &[items[0].id.clone()], false, Q).unwrap();
     assert!(plans.is_empty());
+}
+
+/// A newest update that is empty, was cut short, or whose end was never
+/// written is no reason to let the older one go.
+#[test]
+fn a_newest_update_that_is_not_whole_suggests_nothing() {
+    let whole = nsp(&[("a.tik", &[1; 704]), ("b.nca", &[5; 400_000])]).bytes();
+    let mut unwritten = whole.clone();
+    unwritten[90_000..].fill(0);
+    for newest in [&[][..], &whole[..8], &whole[..90_000], &unwritten] {
+        let mut f = fx(&["A"]);
+        updates(&f, "A", "Switch", "nsp", &["Game [v1]"]);
+        f.put("A", "Switch/Game/Updates/Game [v2].nsp", newest);
+        f.rescan("A", 1);
+        assert_eq!(files(&f), Vec::<String>::new(), "{}", newest.len());
+        f.put("A", "Switch/Game/Updates/Game [v2].nsp", &whole);
+        f.rescan("A", 2);
+        assert_eq!(files(&f), ["Switch/Game/Updates/Game [v1].nsp"]);
+    }
+}
+
+/// It was whole when it was suggested, and not when the plan is made.
+#[test]
+fn a_newest_update_cut_since_the_suggestion_keeps_the_older_one() {
+    let mut f = fx(&["A"]);
+    updates(&f, "A", "Switch", "nsp", &["Game [v1]", "Game [v2]"]);
+    f.rescan("A", 1);
+    let ids: Vec<String> = found(&f).into_iter().map(|i| i.id).collect();
+    let plan = reclaim_plans(&f.db, &f.fake, &ids, false, Q)
+        .unwrap()
+        .remove(0)
+        .1;
+    f.put("A", "Switch/Game/Updates/Game [v2].nsp", b"PFS0");
+    let report = f.apply_plan(&plan).unwrap();
+    assert_eq!(report.set_aside, 0);
+    assert_eq!(
+        report.items[0].status,
+        ItemStatus::Skipped {
+            reason: SkipReason::KeeperUnproven
+        }
+    );
+}
+
+/// A Trash that stops the job after its first file.
+struct StopAfterOne<'a>(&'a FakeTrash, &'a AtomicBool);
+
+impl TrashBackend for StopAfterOne<'_> {
+    fn trash(&self, path: &Path) -> Result<Option<PathBuf>, TrashError> {
+        self.1.store(true, Ordering::SeqCst);
+        self.0.trash(path)
+    }
+    fn find(&self, from: &Path, name: &str, fp: &Fingerprint) -> Option<PathBuf> {
+        self.0.find(from, name, fp)
+    }
+    fn available(&self, _: &Path) -> bool {
+        true
+    }
+    fn holds(&self, from: &Path, at: &Path) -> bool {
+        self.0.holds(from, at)
+    }
+}
+
+/// Stopped after the first game; the update that stays of the second goes
+/// away; then the job goes on, to the quarantine and to the Trash.
+#[test]
+fn a_resume_looks_again_at_what_stays() {
+    let mut f = fx(&["A"]);
+    for game in ["Aa", "Bb"] {
+        f.put("A", &format!("Switch/{game}/{game}.nsp"), b"base");
+        for v in ["v1", "v2"] {
+            let name = format!("{game} [{v}]");
+            let body = package("nsp", &name);
+            f.put("A", &format!("Switch/{game}/Updates/{name}.nsp"), &body);
+        }
+    }
+    f.rescan("A", 1);
+    let ids: Vec<String> = found(&f).into_iter().map(|i| i.id).collect();
+    let plan = reclaim_plans(&f.db, &f.fake, &ids, true, Q)
+        .unwrap()
+        .remove(0)
+        .1;
+    let cancel = AtomicBool::new(false);
+    let trash = FakeTrash::new(f.base.join("trash"));
+    let stop = StopAfterOne(&trash, &cancel);
+    let data = f.data();
+    let env = |trash| ApplyEnv {
+        data_dir: &data,
+        progress: &|_| {},
+        cancel: &cancel,
+        trash,
+        tools: None,
+        overrides_dir: None,
+        tag: Default::default(),
+        volume_lost: None,
+    };
+    let r = apply_organize(&plan, &env(&stop)).unwrap();
+    let updates = f.root("A").join("Switch/Bb/Updates");
+    let old = updates.join("Bb [v1].nsp");
+    assert!(old.exists(), "it did not stop: {r:?}");
+    std::fs::remove_file(updates.join("Bb [v2].nsp")).unwrap();
+    cancel.store(false, Ordering::SeqCst);
+    let r = resume_organize(r.job.as_ref().unwrap(), &env(&trash)).unwrap();
+    assert!(old.exists(), "no update is left: {r:?}");
+}
+
+/// The newest file is the update of another game under this one's name.
+#[test]
+fn a_newest_update_of_another_title_suggests_nothing() {
+    let update = |title: &str| {
+        let ticket = format!("{title}000000000000000a.tik");
+        nsp(&[(&ticket, &[1; 704]), ("b.nca", &[5; 3000])]).bytes()
+    };
+    for (other, n) in [("0100000000990800", 0), ("0100000000010800", 1)] {
+        let mut f = fx(&["A"]);
+        f.put("A", "Switch/Game/Game.nsp", b"base");
+        let dir = "Switch/Game/Updates";
+        f.put(
+            "A",
+            &format!("{dir}/Game [v65536].nsp"),
+            &update("0100000000010800"),
+        );
+        f.put("A", &format!("{dir}/Game [v131072].nsp"), &update(other));
+        f.rescan("A", 1);
+        assert_eq!(found(&f).len(), n, "{other}");
+    }
+}
+
+/// A demo is played for the first time in the quarantine, and then the job is
+/// undone. Known limit: the demo goes back and its save stays, as it was.
+#[test]
+fn a_save_made_in_the_quarantine_is_kept_there() {
+    for other_disk in [false, true] {
+        let mut f = fx(&["A"]);
+        f.put("A", "SFC/Night (USA).sfc", b"full");
+        let demo = f.put("A", "SFC/Night (USA) (Demo).sfc", b"demo!");
+        f.rescan("A", 1);
+        set_copy_fault(other_disk.then_some(across as CopyFault));
+        let report = run(&mut f, false, 2);
+        assert_eq!(report.set_aside, 1, "{report:?}");
+        let save = f.put("A", &format!("{Q}/SFC/Night (USA) (Demo).srm"), b"played");
+        f.undo_job(report.job.as_deref().unwrap());
+        set_copy_fault(None);
+        assert!(demo.is_file(), "{other_disk}");
+        assert_eq!(std::fs::read(&save).unwrap(), b"played", "{other_disk}");
+    }
 }

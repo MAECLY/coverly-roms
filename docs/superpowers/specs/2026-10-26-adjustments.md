@@ -214,6 +214,8 @@ Every reader stays within batch 2 D24 budgets (4 MiB read, 1 MiB decoded, 16 see
 
 ### 8.3 Duplicates (D19)
 
+> **Changed 2026-12-22** (storage spec, third check): copies that only share a title id are reported, and act only when Coverly can read that one has all of the other.
+
 Group reasons shown: «Mismo archivo» (payload), «Mismo title ID y versión» (title), «Misma carpeta» (tree digest). The keep rules, set-aside target, Trash choice and undo are the existing ones; nothing new is configurable.
 
 ### 8.4 Archive folder-game markers (D21)

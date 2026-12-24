@@ -416,7 +416,7 @@ pub fn roll_back(writer: &mut Writer, item: usize, staged: &[StagedEntry]) {
 fn roll_back_pending(writer: &mut Writer, item: usize, pending: &[Pending]) {
     for p in pending {
         if p.created && fs::symlink_metadata(&p.temp).is_ok_and(|m| m.file_type().is_file()) {
-            let _ = fs::remove_file(&p.temp);
+            let _ = crate::write::remove_file(&p.temp);
             remove_apple_doubles(std::slice::from_ref(&p.temp));
         }
         let _ = writer.rolled_back(&p.target, &p.name, Some(item));
@@ -847,8 +847,15 @@ fn undo_commit(
             None => fs::symlink_metadata(&s.target).is_ok_and(|m| m.file_type().is_file()),
         };
         if ours {
-            let _ = fs::remove_file(&s.target);
-            remove_apple_doubles(std::slice::from_ref(&s.target));
+            let made = Fingerprint {
+                size: s.entry.size,
+                mtime_ns: 0,
+                crc32: Some(s.crc32),
+            };
+            if !matches!(writer.drop_extracted(&s.target, &made), Ok(true)) {
+                // Written or open: it stays, and undo still knows it.
+                continue;
+            }
         }
         let _ = writer.rolled_back(&s.target, &s.file.temp, Some(item));
     }

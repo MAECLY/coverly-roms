@@ -8,7 +8,7 @@
 
 | Value | Arcade | Other systems | When nothing matches |
 |---|---|---|---|
-| `hash-then-name` (default) | short name → DAT description | hash → DAT game | the parsed file name (`name`) |
+| `hash-then-name` (default) | short name → DAT description | hash → DAT game, then the serial or STFS prefix inside the game | the parsed file name (`name`) |
 | `hash-only` | short name → DAT description | hash → DAT game | `unknown`: never matched by name, gets no art |
 | `name-only` | short name → DAT description | not hashed | the parsed file name |
 
@@ -37,6 +37,14 @@ Arcade short-name translation can be switched off (`IdentifyOptions::arcade_tran
 - **Payload SHA-1** (`HashOutcome` v2, `HASH_OUTCOME_VERSION = 2`). The same pass also keeps the SHA-1 of the payload: the headerless bytes, in big-endian order for N64. It is equal for the same game whatever its copier header or byte order, and it is the duplicates level 1 key. A single-entry zip gets it only in `HashMode::WithPayload` (the duplicates finder), by decoding the entry within the size cap and checking its CRC; fill and scan stay on `HashMode::Quick` (central directory only).
 - **Quick-id memo.** The result is stored in the SQLite cache under `path + size + mtime (ns)`. A second run, or a re-run after a pause, does not hash again unless the file changed. Rows written under `HashOutcome` v1 are a miss and are re-hashed lazily.
 - An unreadable file is identified by name instead of failing the job.
+
+## Serial and title ID (block 3.1, tanda 2)
+
+Only under `hash-then-name`, and only when the hash named nothing (`identify/title_ids.rs`, method `serial`, confidence 0.95).
+
+- `read_title_ids` reads the game's own header with the readers of `consoles/`, `disc/` and `sniff`: serials, title ID, content ID, STFS prefix, disc number and kind. The answer is memoised by path, size and mtime (`kv`, namespace `title-ids-1`). Systems with no reader are never opened for it.
+- A serial that names several games is accepted only when they share one parsed title; the one of the file's region and disc wins. A cartridge whose serial belongs to the game a hack changes is not named by it.
+- A scan opens no game. The library reads the ids in a background pass afterwards.
 
 ## DATs
 

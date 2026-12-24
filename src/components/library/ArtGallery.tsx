@@ -24,10 +24,10 @@ import {
   type SgdbGameView,
 } from '@/ipc/types';
 import { isChosen } from '@/lib/sheet';
-import { KNOWN_SOURCES } from '@/lib/settingsRules';
 import { useReducedMotion } from '@/lib/useReducedMotion';
 
 import { SgdbGamePicker } from './SgdbGamePicker';
+import { sourceName } from './sourceName';
 
 /** The SteamGridDB family that serves a type (none for screenshots). */
 // eslint-disable-next-line react-refresh/only-export-components -- shared with ArtWorkspace
@@ -68,12 +68,6 @@ function styleName(t: TFunction, style: string | undefined): string {
   if (!style) return '';
   const all = Object.values(SGDB_STYLES).flat() as readonly string[];
   return all.includes(style) ? t(`art.style.${style}`) : style;
-}
-
-function sourceName(t: TFunction, id: string): string {
-  return (KNOWN_SOURCES as readonly string[]).includes(id)
-    ? t(`settings.sources.name.${id}`)
-    : id;
 }
 
 /* At most four previews load at once: a page of logos never fires twelve

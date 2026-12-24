@@ -789,6 +789,7 @@ fn keyed_with_crc(unit: usize, crcs: &[(u32, u64)]) -> KeyedUnit {
         dat_crcs: crcs.to_vec(),
         tree: None,
         title: None,
+        family: None,
     }
 }
 

@@ -451,18 +451,24 @@ impl<'a> DatStore<'a> {
             .as_ref()
             .filter(|m| m.value.found && current(m))
             .and_then(|m| m.etag.clone());
-        match self.download(dat, etag) {
+        let found_before = meta.as_ref().is_some_and(|m| m.value.found);
+        match self.download(dat, etag, found_before) {
             // Older rows beat no rows: any failed refresh falls back to them.
-            Err(DatError::Net(_) | DatError::Parse { .. } | DatError::Empty)
-                if meta.as_ref().is_some_and(|m| m.value.found) =>
-            {
+            Err(DatError::Net(_) | DatError::Parse { .. } | DatError::Empty) if found_before => {
                 Ok(DatStatus::Stale)
             }
             other => other,
         }
     }
 
-    fn download(&self, dat: &str, etag: Option<String>) -> Result<DatStatus, DatError> {
+    /// A 404 is kept as «no such DAT» only when none is here: it never
+    /// replaces rows that were good (`found_before`).
+    fn download(
+        &self,
+        dat: &str,
+        etag: Option<String>,
+        found_before: bool,
+    ) -> Result<DatStatus, DatError> {
         let url = format!("{}/{}", self.base, encode_path(dat));
         let resp = self.http.get(
             &HttpRequest::get(url.clone())
@@ -474,7 +480,7 @@ impl<'a> DatStore<'a> {
                 self.cache.touch_json(NS, dat)?;
                 Ok(DatStatus::Ready)
             }
-            404 => {
+            404 if !found_before => {
                 self.cache.put_json(
                     NS,
                     dat,
@@ -560,18 +566,56 @@ impl<'a> DatStore<'a> {
         dats: &[String],
         prefix: &str,
     ) -> Result<Option<String>, DatError> {
+        Ok(self.games_by_name_prefix(dats, prefix)?.into_iter().next())
+    }
+
+    /// Every game of the first DAT with a ROM named after `prefix`: the
+    /// add-ons of one game share theirs.
+    pub fn games_by_name_prefix(
+        &self,
+        dats: &[String],
+        prefix: &str,
+    ) -> Result<Vec<String>, DatError> {
         for dat in dats {
             if self.ensure(dat)? == DatStatus::Missing {
                 continue;
             }
-            if let Some(game) = dat_by_name_prefix(self.cache, dat, prefix)
-                .into_iter()
-                .next()
-            {
-                return Ok(Some(game));
+            let games = dat_by_name_prefix(self.cache, dat, prefix);
+            if !games.is_empty() {
+                return Ok(games);
             }
         }
-        Ok(None)
+        Ok(Vec::new())
+    }
+
+    /// The games of `system` with this serial, each name once: the first
+    /// DAT with hits answers, under the first of [`serial_keys`] it knows.
+    pub fn by_serial(
+        &self,
+        dats: &[String],
+        system: &str,
+        serial: &str,
+    ) -> Result<Vec<String>, DatError> {
+        let keys = serial_keys(system, serial);
+        for dat in dats {
+            if self.ensure(dat)? == DatStatus::Missing {
+                continue;
+            }
+            for key in &keys {
+                let mut games: Vec<String> = self
+                    .cache
+                    .dat_by_serial(dat, key)?
+                    .into_iter()
+                    .map(|r| r.game)
+                    .collect();
+                games.sort();
+                games.dedup();
+                if !games.is_empty() {
+                    return Ok(games);
+                }
+            }
+        }
+        Ok(Vec::new())
     }
 
     /// The DAT game (description) whose ROM set is `short_name`, ignoring case.

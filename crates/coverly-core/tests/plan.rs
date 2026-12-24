@@ -89,6 +89,7 @@ fn gathered(root: &std::path::Path) -> Gathered {
                 confidence: 0.0,
                 parsed: parse_name(&t.rom.stem, true),
                 hash: None,
+                ids: Default::default(),
             },
             errors: if t.rom.stem == "005 Broken" {
                 BTreeMap::from([(Media::Cover, "HTTP 500".to_string())])

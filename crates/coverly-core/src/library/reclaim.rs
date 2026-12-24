@@ -3,7 +3,7 @@
 //! only; what the user picks is set aside by the organise engine, with its
 //! journal and its undo. Duplicates have their own screen.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -15,9 +15,10 @@ use super::snapshot::{files_below, rel, GameKind};
 use super::storage::location_writable;
 use super::{LibraryDb, LibraryDbError};
 use crate::catalog::latest::{newest, version_in_name};
+use crate::consoles;
 use crate::consoles::is_key_material;
 use crate::dedupe::keeper::{version_order, KeepReason};
-use crate::dedupe::Relation;
+use crate::dedupe::{Relation, SavePlace};
 use crate::organize::{
     ItemKind, ItemStatus, OrganizeAction, OrganizeItem, OrganizePlan, OrganizeReport, SourceFp,
     TransferMode,
@@ -160,9 +161,27 @@ fn old_updates<'a>(
 }
 
 /// What can go in the locations that are connected and take writes (S28):
-/// from the last scan; on the disk only the names in a demo's folder are
-/// read.
+/// from the last scan; on the disk only the header of each update that
+/// would stay and the names in a demo's folder are read.
 pub fn suggest(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem>, LibraryDbError> {
+    let mut out = candidates(db, r)?;
+    let mut whole: HashMap<(String, String), bool> = HashMap::new();
+    for root in db.roots(r)?.iter() {
+        let Some(path) = &root.path else { continue };
+        out.retain(|i| {
+            i.root_id != root.id
+                || i.kind == ReclaimKind::Demo
+                || (*whole
+                    .entry((root.id.clone(), i.kept.clone()))
+                    .or_insert_with(|| proven(&join(path, &i.kept)))
+                    && one_title(path, i))
+        });
+    }
+    Ok(out)
+}
+
+/// What the last scan says could go.
+fn candidates(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem>, LibraryDbError> {
     let mut out = Vec::new();
     for root in db.roots(r)?.iter().filter(|r| location_writable(r)) {
         old_updates_of(db, &root.id, &mut out)?;
@@ -175,6 +194,32 @@ pub fn suggest(db: &LibraryDb, r: &dyn VolumeResolver) -> Result<Vec<ReclaimItem
         }
     }
     Ok(out)
+}
+
+/// The update at `path` is all there, by its own header: a copy that was
+/// cut short has the name and the version of a good one. A format whose
+/// header does not say so proves nothing.
+fn proven(path: &std::path::Path) -> bool {
+    matches!(consoles::whole::is_whole(path), Ok(Some(true)))
+}
+
+/// The headers of the old update and of the one that stays do not name two
+/// games: a file can have the name of another one's update.
+fn one_title(root: &std::path::Path, item: &ReclaimItem) -> bool {
+    let of = |rel: &str| {
+        let path = join(root, rel);
+        let file = consoles::open_rom(&path).ok()?;
+        let len = file.metadata().ok()?.len();
+        let mut at = crate::identify::sniff::FileAt(file);
+        let ext = path.extension()?.to_string_lossy().to_lowercase();
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        let mut src = consoles::Budgeted::new(&mut at, len);
+        consoles::identify(&mut src, &ext, &name)?.title_id
+    };
+    match (of(&item.kept), item.files.first().and_then(|f| of(f))) {
+        (Some(kept), Some(old)) => kept.eq_ignore_ascii_case(&old),
+        _ => true,
+    }
 }
 
 /// The licences among `rels` and in the folders of them, by name only.
@@ -314,7 +359,7 @@ pub fn reclaim_plans(
     trash: bool,
     quarantine: &str,
 ) -> Result<Vec<(String, OrganizePlan)>, LibraryDbError> {
-    let known: HashMap<String, ReclaimItem> = suggest(db, r)?
+    let known: HashMap<String, ReclaimItem> = candidates(db, r)?
         .into_iter()
         .map(|i| (i.id.clone(), i))
         .collect();
@@ -327,6 +372,7 @@ pub fn reclaim_plans(
         }
     }
     let mut out = Vec::new();
+    let (save_places, save_systems) = saves_at(db, r, quarantine)?;
     // Main location first, like every list of locations.
     for root in db.roots(r)? {
         let (Some(items), Some(path)) = (by_root.remove(&root.id), root.path) else {
@@ -335,12 +381,33 @@ pub fn reclaim_plans(
         let mut plan = OrganizePlan::new(&path, &path, TransferMode::Move);
         plan.set_aside_trash = trash;
         for item in items {
-            if !still_there(db, &root.id, &path, &item.kept)? {
+            let demo = item.kind == ReclaimKind::Demo;
+            let read = if demo {
+                Some(last_read(db, &item.game_id)?)
+            } else {
+                None
+            };
+            if !still_there(db, &root.id, &path, &item.kept)?
+                || !(demo || (proven(&join(&path, &item.kept)) && one_title(&path, item)))
+            {
                 continue;
             }
-            if let Some(item) = set_aside(plan.items.len(), item, &path, quarantine) {
+            if let Some(mut item) = set_aside(plan.items.len(), item, &path, quarantine) {
+                if let Some((read_at, newest)) = read {
+                    // A folder may have its saves inside.
+                    let since = newest.max(read_at.saturating_mul(1_000_000_000));
+                    if item.kind == ItemKind::Folder && item.fps.iter().any(|f| f.mtime_ns > since)
+                    {
+                        continue;
+                    }
+                    item.read_at = Some(read_at);
+                }
                 plan.items.push(item);
             }
+        }
+        if plan.items.iter().any(|i| i.read_at.is_some()) {
+            plan.save_places.clone_from(&save_places);
+            plan.save_systems.clone_from(&save_systems);
         }
         if plan.items.is_empty() {
             continue;
@@ -349,6 +416,43 @@ pub fn reclaim_plans(
         out.push((root.id, plan));
     }
     Ok(out)
+}
+
+/// Every location that is here, and the folders in them that have games.
+fn saves_at(
+    db: &LibraryDb,
+    r: &dyn VolumeResolver,
+    quarantine: &str,
+) -> Result<(Vec<SavePlace>, Vec<PathBuf>), LibraryDbError> {
+    let (mut places, mut systems) = (Vec::new(), BTreeSet::new());
+    let mut stmt = db
+        .conn
+        .prepare("SELECT rel_path FROM games WHERE root_id = ?1 AND missing_since IS NULL")?;
+    for root in db.roots(r)? {
+        let Some(path) = root.path else { continue };
+        for rel in stmt.query_map([&root.id], |r| r.get::<_, String>(0))? {
+            if let Some((system, _)) = rel?.split_once('/') {
+                systems.insert(path.join(system));
+            }
+        }
+        places.push(SavePlace {
+            quarantine: path.join(quarantine),
+            root: path,
+        });
+    }
+    Ok((places, systems.into_iter().collect()))
+}
+
+/// When game `id` was last read (Unix seconds), and the newest time of its
+/// files then.
+fn last_read(db: &LibraryDb, id: &str) -> Result<(i64, i64), LibraryDbError> {
+    Ok(db.conn.query_row(
+        "SELECT g.last_seen_at, (SELECT COALESCE(MAX(f.mtime_ns), 0) FROM files f
+                                 WHERE f.game_id = g.id AND f.missing_since IS NULL)
+         FROM games g WHERE g.id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
 }
 
 /// What a run of a reclaim plan set aside, relative to the location: what

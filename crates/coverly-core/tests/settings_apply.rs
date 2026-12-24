@@ -153,6 +153,7 @@ fn one_rom_plan(root: &Path, cands: Vec<Candidate>, opts: &PlanOptions) -> Optio
                 confidence: 0.0,
                 parsed: parse_name("Final Fantasy", false),
                 hash: None,
+                ids: Default::default(),
             },
             candidates: BTreeMap::from([(Media::Cover, cands)]),
             errors: BTreeMap::new(),
@@ -293,7 +294,7 @@ fn multi_slot_layouts_keep_their_slots_and_retroarch_stays_png() {
     s.art.single_slot_media = Media::Title;
     s.art.output_format = OutputFormat::Jpg;
     let esde = s.art_profile(&common::profile("esde"));
-    assert_eq!(esde.slots.len(), 5);
+    assert_eq!(esde.slots.len(), 8);
     assert!(esde.slot(Media::Cover).unwrap().template.ends_with(".jpg"));
     let ra = s.art_profile(&common::profile("retroarch"));
     assert!(ra.fixed_format);
@@ -321,6 +322,7 @@ fn one_rom_action(root: &Path, cands: Vec<Candidate>, opts: &PlanOptions) -> Pla
                 confidence: 0.0,
                 parsed: parse_name("Final Fantasy", false),
                 hash: None,
+                ids: Default::default(),
             },
             candidates: BTreeMap::from([(Media::Cover, cands)]),
             errors: BTreeMap::new(),
@@ -454,11 +456,18 @@ fn steamgriddb_can_now_be_enabled_and_survives_normalise() {
     assert!(on.contains(&"steamgriddb"));
     assert_eq!(
         available_sources_with(false),
-        ["libretro", "steamgriddb", "embedded"]
+        ["libretro", "steamgriddb", "embedded", "gametdb", "titledb"]
     );
     assert_eq!(
         available_sources_with(true),
-        ["libretro", "steamgriddb", "screenscraper", "embedded"]
+        [
+            "libretro",
+            "steamgriddb",
+            "screenscraper",
+            "embedded",
+            "gametdb",
+            "titledb"
+        ]
     );
 }
 
@@ -571,6 +580,7 @@ fn library_with_new_slots() -> coverly_core::profiles::Profile {
                 template: format!("{{system_dir}}/{{rel_dir}}/.media/{{stem}}-{suffix}.png"),
                 format: ImageFormat::Png,
                 max_size: None,
+                bezel_ratio: None,
             },
         );
     }

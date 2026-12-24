@@ -127,6 +127,7 @@ export const KEEP_REASON_KINDS = [
   'catalogue-name',
   'wua-over-folder',
   'ra-compatible',
+  'same-folder',
   'tie',
 ] as const;
 
@@ -147,6 +148,8 @@ export type KeepReasonView =
   | { kind: 'wua-over-folder' }
   /** The copy RetroAchievements supports (optional rule, off by default). */
   | { kind: 'ra-compatible' }
+  /** Only the dates chose another one; a game that may be another disc of it stays in this folder. */
+  | { kind: 'same-folder' }
   | { kind: 'tie' };
 
 export const REPORT_WHY_KINDS = [
@@ -165,6 +168,9 @@ export const REPORT_WHY_KINDS = [
   'folder-game',
   'has-children',
   'same-file',
+  'not-comparable',
+  'other-game',
+  'splits-set',
 ] as const;
 
 export type ReportWhyView =
@@ -185,8 +191,14 @@ export type ReportWhyView =
   | { kind: 'folder-game' }
   /** A game whose folder holds updates, DLC or saves (game folders D9): never removed. */
   | { kind: 'has-children' }
-  /** One file seen through two locations (a share mounted twice). */
-  | { kind: 'same-file' };
+  /** One file seen in two places (a share mounted twice, a linked folder). */
+  | { kind: 'same-file' }
+  /** Nothing says byte by byte that the copy that stays has it all. */
+  | { kind: 'not-comparable' }
+  /** An update or DLC whose copy that stays is in another game's folder. */
+  | { kind: 'other-game' }
+  /** A disc whose other discs stay or go to another place. */
+  | { kind: 'splits-set' };
 
 export type SaveKeyView = 'stem' | 'serial' | 'set';
 
@@ -423,6 +435,10 @@ export const DEDUPE_SKIP_KINDS = [
   'cancelled',
   'taken',
   'same-file',
+  'may-be-same-file',
+  'not-in-keeper',
+  'set-stays',
+  'in-use',
 ] as const;
 
 /** Why an extra copy stayed where it was. */
@@ -439,8 +455,16 @@ export type DedupeSkipView =
   | { kind: 'cancelled' }
   /** A file of the set already sits in the quarantine under that name. */
   | { kind: 'taken' }
-  /** It is the copy that stays, seen through another location. */
-  | { kind: 'same-file' };
+  /** It is the copy that stays, seen in another place. */
+  | { kind: 'same-file' }
+  /** Nothing tells it from the copy that stays: it may be the only one. */
+  | { kind: 'may-be-same-file' }
+  /** Something of it is not in the copy that stays. */
+  | { kind: 'not-in-keeper' }
+  /** Another disc of its game, or its update, stays. */
+  | { kind: 'set-stays' }
+  /** A program has a file of it open. */
+  | { kind: 'in-use' };
 
 export type DedupeItemStatusView =
   /** `to`: where its primary file landed in the quarantine. */
@@ -464,7 +488,10 @@ export type DedupeApplyNoteView =
    * into: its entries stay. */
   | { kind: 'gamelist-not-updated'; system: string }
   /** Art left with a copy and `keeper` has none in that slot now. */
-  | { kind: 'art-leaves'; keeper: string };
+  | { kind: 'art-leaves'; keeper: string }
+  /** Another file took the name of an original that a killed job was about
+   * to delete: the original is `to` now. */
+  | { kind: 'original-renamed'; to: string };
 
 /** What an apply (or a resume) did. */
 export interface DedupeReportView {

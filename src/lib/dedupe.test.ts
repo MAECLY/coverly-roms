@@ -61,6 +61,7 @@ function samples(): KeepReasonView[] {
       case 'has-cover':
       case 'wua-over-folder':
       case 'ra-compatible':
+      case 'same-folder':
       case 'tie':
         out.push({ kind });
         break;
@@ -401,10 +402,10 @@ describe('report-only and per-level counts', () => {
 
   it('a_base_with_updates_or_dlc_says_why_it_stays', () => {
     expect(reportWhyText(tr('es'), { kind: 'has-children' })).toBe(
-      'Tiene actualizaciones o DLC en su carpeta: no se quita',
+      'Tiene actualizaciones o DLC que se quedarían sin él: no se quita',
     );
     expect(reportWhyText(tr('en'), { kind: 'has-children' })).toBe(
-      'Has updates or DLC in its folder: not removed',
+      'Has updates or DLC that would stay without it: not removed',
     );
     expect(REPORT_WHY_KINDS).toContain('has-children');
   });

@@ -41,7 +41,8 @@ import { UpdateBanner } from '@/components/update/UpdateBanner';
 import { useViewShortcuts } from '@/hooks/useViewShortcuts';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
-import type { Media } from '@/ipc/types';
+import { LEGACY_MEDIA, type Media } from '@/ipc/types';
+import { shownArtTypes } from '@/lib/artGroups';
 import { hasContent as gamesHaveContent } from '@/lib/addonSummary';
 import { ensureContentColumns } from '@/lib/detailsColumns';
 import { isTyping } from '@/lib/keyboard';
@@ -70,12 +71,20 @@ import { CollectionMarksContext } from '@/components/library/collections/marks';
 import { useMarks } from '@/components/library/collections/useMarks';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { useCollectionSortSync } from '@/stores/useCollectionSort';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { useViewStore } from '@/stores/viewStore';
 import { awayLocations, duplicatesRoot, viewOffline } from '@/lib/locations';
 
 export function LibraryScreen() {
   const t = useT();
   const view = useLibraryStore((s) => s.view);
+  const activeArt = useSettingsStore(
+    (s) => s.settings?.art.media ?? (LEGACY_MEDIA as readonly Media[]),
+  );
+  const artTypes = useMemo(
+    () => (view ? shownArtTypes(view, activeArt) : undefined),
+    [view, activeArt],
+  );
   const {
     visible,
     visibleGames,
@@ -371,6 +380,7 @@ export function LibraryScreen() {
         prefs,
         onPreview: setPreviewId,
         onOpenArt,
+        artTypes,
         content: viewContent,
       },
       { sort, onSort: toggleSort, setPrefs },

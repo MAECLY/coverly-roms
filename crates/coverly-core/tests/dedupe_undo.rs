@@ -24,7 +24,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
 use coverly_core::write::{
     later_jobs, list_jobs, set_copy_fault, undo_job_with, undo_jobs_in_order_with, CopyStage,
-    Fingerprint, OverwritePolicy, Writer,
+    Fingerprint, OverwritePolicy, WriteError, Writer,
 };
 use tempfile::TempDir;
 
@@ -431,21 +431,32 @@ fn undo_reports_a_copy_the_trash_lost() {
     );
 }
 
-fn cross_device_then_crash(stage: CopyStage, _: &Path) -> Option<io::Error> {
-    match stage {
-        CopyStage::Rename => Some(io::Error::from(io::ErrorKind::CrossesDevices)),
-        CopyStage::Verify => panic!("power cut during the copy"),
-        CopyStage::Delete => None,
-    }
+fn crash_in_the_copy(stage: CopyStage, p: &Path) -> Option<io::Error> {
+    assert_ne!(stage, CopyStage::Verify, "power cut during the copy");
+    cross_device(stage, p)
+}
+
+fn crash_after_the_copy(stage: CopyStage, p: &Path) -> Option<io::Error> {
+    assert_ne!(stage, CopyStage::Delete, "power cut after the copy");
+    cross_device(stage, p)
 }
 
 #[test]
 fn undo_after_crash_mid_copy_removes_the_partial_copy() {
+    undo_after(crash_in_the_copy, false);
+}
+
+#[test]
+fn undo_after_crash_before_the_source_goes_removes_the_copy() {
+    undo_after(crash_after_the_copy, true);
+}
+
+fn undo_after(crash: fn(CopyStage, &Path) -> Option<io::Error>, landed: bool) {
     let card = Card::new();
     let (_, extra) = tetris(&card);
     let plan = card.plan();
     let before = tree(&card.root);
-    set_copy_fault(Some(cross_device_then_crash));
+    set_copy_fault(Some(crash));
     let crashed = panic::catch_unwind(AssertUnwindSafe(|| card.apply(&plan)));
     set_copy_fault(None);
     assert!(crashed.is_err());
@@ -453,16 +464,16 @@ fn undo_after_crash_mid_copy_removes_the_partial_copy() {
     assert_eq!(jobs.len(), 1);
     assert!(!jobs[0].complete);
     let job = jobs[0].job.clone();
-    // The copy landed but was never verified; the source is still there,
+    // A copy has its name once it is verified; the source is still there,
     // and a temp of a second copy was cut short.
     let parked = card.q().join("GB/old/Tetris (1).gb");
-    assert!(parked.is_file() && extra.is_file());
+    assert!(parked.is_file() == landed && extra.is_file());
     let temp = card.q().join(format!("GB/old/.coverly-{job}-9.tmp"));
     fs::write(&temp, b"half a ROM").unwrap();
 
     let report = undo_job_with(&card.data, &job, &card.trash()).unwrap();
     assert!(!parked.exists() && !temp.exists(), "{report:#?}");
-    assert_eq!(report.restored, std::slice::from_ref(&extra));
+    assert_eq!(report.restored.len(), usize::from(landed));
     assert_eq!(fs::read(&extra).unwrap(), rom(1, 32 * 1024));
     assert!(!card.q().exists(), "{report:#?}");
     assert_eq!(tree(&card.root), before);
@@ -518,12 +529,10 @@ fn case_sensitive(dir: &Path) -> bool {
 }
 
 /// `Tetris.gb` and `TETRIS.gb` side by side on a case-sensitive volume:
-/// the copy set aside across volumes must never be deleted at undo because
-/// its kept twin has the same bytes. The twin is not the copy's own place
-/// (a crash between the verified copy and the source deletion), so the
-/// copy stays in the quarantine, reported, never lost.
+/// the copy set aside across volumes goes back to its own name, and its
+/// kept twin with the same bytes is not taken for it.
 #[test]
-fn undo_never_deletes_a_copy_whose_name_a_case_twin_holds() {
+fn undo_puts_a_copy_back_beside_its_case_twin() {
     let card = Card::new();
     if !case_sensitive(&card.root) {
         eprintln!("skipped: the temp volume ignores case");
@@ -548,9 +557,10 @@ fn undo_never_deletes_a_copy_whose_name_a_case_twin_holds() {
 
     let report = undo_job_with(&card.data, &job, &card.trash()).unwrap();
     assert_eq!(fs::read(&keeper).unwrap(), bytes, "{report:#?}");
-    assert_eq!(fs::read(&parked).unwrap(), bytes, "{report:#?}");
-    assert_eq!(report.skipped_occupied, std::slice::from_ref(&parked));
-    assert!(report.restored.is_empty(), "{report:#?}");
+    assert_eq!(fs::read(&extra).unwrap(), bytes, "{report:#?}");
+    assert!(!parked.exists() && report.skipped_occupied.is_empty());
+    let names = fs::read_dir(keeper.parent().unwrap()).unwrap().count();
+    assert_eq!(names, 2, "{report:#?}");
 }
 
 fn interrupt_tetris(stage: CopyStage, path: &Path) -> Option<io::Error> {
@@ -582,6 +592,72 @@ fn undo_is_idempotent_after_an_interrupted_undo() {
     assert_eq!(tree(&card.root), before);
     assert!(the_job(&card, &job).undone);
     assert!(undo_job_with(&card.data, &job, &card.trash()).is_err());
+}
+
+fn interrupt_mario(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    (stage == CopyStage::Rename && path.to_string_lossy().contains("Mario"))
+        .then(|| io::Error::from(io::ErrorKind::NotFound))
+}
+
+/// The first copy to go back fails: the others go back, the error names it,
+/// and the next undo brings it back too.
+#[test]
+fn a_copy_that_cannot_go_back_does_not_hold_the_others() {
+    let card = Card::new();
+    let (tetris, mario) = two_groups(&card);
+    let before = tree(&card.root);
+    let job = card.apply(&card.plan());
+    assert!(!tetris.exists() && !mario.exists());
+
+    set_copy_fault(Some(interrupt_mario));
+    let first = undo_job_with(&card.data, &job, &card.trash());
+    set_copy_fault(None);
+    let Err(WriteError::Unfinished { done, left, .. }) = &first else {
+        panic!("{first:?}");
+    };
+    // Tetris is back and the list of copies went.
+    assert_eq!((*done, left.len()), (2, 1), "{first:?}");
+    assert_eq!(left[0].0.file_name(), mario.file_name());
+    assert!(left[0].0.is_file() && tetris.is_file() && !mario.exists());
+    assert!(!the_job(&card, &job).undone);
+
+    let again = undo_job_with(&card.data, &job, &card.trash()).unwrap();
+    assert_eq!(again.restored, std::slice::from_ref(&mario));
+    assert_eq!(tree(&card.root), before);
+    assert!(the_job(&card, &job).undone);
+}
+
+fn interrupt_the_game(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    (stage == CopyStage::Rename && path.extension().is_some_and(|e| e == "gb"))
+        .then(|| io::Error::from(io::ErrorKind::NotFound))
+}
+
+/// The same from the Trash: what could not come back is still there.
+#[test]
+fn a_copy_that_cannot_leave_the_trash_does_not_hold_the_others() {
+    let card = Card::new();
+    let (_, extra) = tetris(&card);
+    let art = card.put("ROMS/GB/old/Imgs/Tetris (1).png", b"\x89PNG\r\n\x1a\nart");
+    let plan = card.plan_with(Some(QuarantineChoice::Trash));
+    let before = tree(&card.root);
+    let trash = card.trash();
+    let job = card.apply_with(&plan, &trash).job.unwrap();
+    assert!(!extra.exists() && !art.exists());
+
+    set_copy_fault(Some(interrupt_the_game));
+    let first = undo_job_with(&card.data, &job, &trash);
+    set_copy_fault(None);
+    let Err(WriteError::Unfinished { left, .. }) = &first else {
+        panic!("{first:?}");
+    };
+    assert_eq!(left.len(), 1, "{first:?}");
+    assert_eq!(left[0].0, extra);
+    assert!(art.is_file() && !extra.exists() && tree(trash.dir()).len() == 1);
+    assert!(!the_job(&card, &job).undone);
+
+    let again = undo_job_with(&card.data, &job, &trash).unwrap();
+    assert!(extra.is_file() && again.archive_lost.is_empty());
+    assert_eq!(tree(&card.root), before);
 }
 
 /// An undone job is never resumed: it would set the copies aside again in
@@ -638,65 +714,33 @@ fn switch_groups(plan: &DedupePlan) -> Vec<&coverly_core::dedupe::DupGroup> {
         .collect()
 }
 
+const NOT_COMPARABLE: GroupAction = GroupAction::ReportOnly {
+    why: ReportWhy::NotComparable,
+};
+
+/// One title id read from both contents, and other bytes: nothing says that
+/// the one that stays is whole (storage spec, third check).
 #[test]
-fn ticket_id_twins_are_set_aside_and_undo_brings_them_back() {
-    let card = Card::with_profile("batocera");
-    let a = ticket_nsp(&card, "Mario [v0].nsp", 0);
-    let b = ticket_nsp(&card, "Mario (copy) [v0].nsp", 7);
-    let plan = card.plan();
-    let groups = switch_groups(&plan);
-    assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
-    let g = groups[0];
-    assert_eq!(g.action, GroupAction::Act, "{g:#?}");
-    assert_eq!(g.basis, Some(GroupBasis::TitleId));
-    let extra = g.members.iter().find(|m| m.id != g.keeper).unwrap();
-    assert!(extra.dest.is_some());
-    assert!(
-        (extra.confidence - 0.90).abs() < 1e-6,
-        "{}",
-        extra.confidence
-    );
-    assert_eq!(plan.totals.extras, 1);
-
-    let before = tree(&card.root);
-    let gone = extra.unit.primary.clone();
-    let job = card.apply(&plan);
-    assert!(!gone.exists());
-    assert_eq!([&a, &b].iter().filter(|p| p.is_file()).count(), 1);
-    assert!(card
-        .q()
-        .join("switch")
-        .join(gone.file_name().unwrap())
-        .is_file());
-
-    let undo = undo_job_with(&card.data, &job, &card.trash()).unwrap();
-    assert_eq!(tree(&card.root), before, "{undo:#?}");
-}
-
-#[test]
-fn ticket_id_twins_go_to_the_trash_when_asked_and_come_back() {
+fn ticket_id_twins_are_only_reported() {
     let card = Card::with_profile("batocera");
     ticket_nsp(&card, "Mario [v0].nsp", 0);
     ticket_nsp(&card, "Mario (copy) [v0].nsp", 7);
-    let plan = card.plan_with(Some(QuarantineChoice::Trash));
     let before = tree(&card.root);
-    let trash = card.trash();
-    let report = card.apply_with(&plan, &trash);
-    assert!(
-        report
-            .outcomes
-            .iter()
-            .any(|o| matches!(o.status, DedupeItemStatus::Trashed { .. })),
-        "{report:#?}"
-    );
-    assert_eq!(trash.trashed(), 1);
-    let undo = undo_job_with(&card.data, report.job.as_deref().unwrap(), &trash).unwrap();
-    assert!(undo.archive_lost.is_empty(), "{undo:?}");
-    assert_eq!(tree(&card.root), before);
+    for choice in [None, Some(QuarantineChoice::Trash)] {
+        let plan = card.plan_with(choice);
+        let groups = switch_groups(&plan);
+        assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
+        assert_eq!(groups[0].action, NOT_COMPARABLE, "{:#?}", groups[0]);
+        assert_eq!(groups[0].basis, Some(GroupBasis::TitleId));
+        assert_eq!(plan.totals.extras, 0);
+        let report = card.apply_with(&plan, &card.trash());
+        assert_eq!(report.job, None);
+        assert_eq!(tree(&card.root), before);
+    }
 }
 
 #[test]
-fn nsz_and_nsp_of_one_ticket_keep_the_preferred_format() {
+fn nsz_and_nsp_of_one_ticket_name_the_preferred_format() {
     for want in ["nsz", "nsp"] {
         let mut card = Card::with_profile("batocera");
         let other = if want == "nsz" { "nsp" } else { "nsz" };
@@ -719,7 +763,7 @@ fn nsz_and_nsp_of_one_ticket_keep_the_preferred_format() {
         let groups = switch_groups(&plan);
         assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
         let g = groups[0];
-        assert_eq!(g.action, GroupAction::Act);
+        assert_eq!(g.action, NOT_COMPARABLE);
         assert_eq!(
             g.members[g.keeper].unit.primary.extension().unwrap(),
             want,
@@ -761,14 +805,14 @@ fn ids_from_file_names_alone_are_only_reported() {
 
 #[test]
 fn versions_group_only_when_both_or_neither_name_one() {
-    // Neither names a version: one copy acts.
+    // Neither names a version: one game.
     let card = Card::with_profile("batocera");
     ticket_nsp(&card, "Mario.nsp", 0);
     ticket_nsp(&card, "Mario (copy).nsp", 7);
     let plan = card.plan();
     let groups = switch_groups(&plan);
     assert_eq!(groups.len(), 1, "{:#?}", plan.groups);
-    assert_eq!(groups[0].action, GroupAction::Act);
+    assert_eq!(groups[0].action, NOT_COMPARABLE);
 
     // One names `v0`, the other none: never one copy, at most another
     // version of one title id, reported.
@@ -942,4 +986,90 @@ fn equal_trees_with_other_content_ids_never_join() {
     let mut want = vec![a.as_path(), b.as_path()];
     want.sort();
     assert_eq!(members, want, "another content id is no copy");
+}
+
+thread_local! {
+    /// The save where it was and where it is, until one goes back, and then
+    /// the first of them as a program has it.
+    static SAVES: std::cell::RefCell<Option<[PathBuf; 2]>> = const { std::cell::RefCell::new(None) };
+    static HELD: std::cell::RefCell<Option<fs::File>> = const { std::cell::RefCell::new(None) };
+}
+
+fn both_saves_in_use(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    let arrived = SAVES.with(|s| s.borrow().as_ref().is_some_and(|[a, _]| a.exists()));
+    if arrived && stage == CopyStage::Delete {
+        let [a, b] = SAVES.with(|s| s.borrow_mut().take()).unwrap();
+        let file = fs::File::options().write(true).open(a).unwrap();
+        HELD.with(|h| *h.borrow_mut() = Some(file));
+        fs::write(b, [8; 600]).unwrap();
+    }
+    cross_device(stage, path)
+}
+
+/// The save that a program opened as soon as it was back is not taken away
+/// again because another one wrote the set-aside one.
+#[test]
+fn undo_keeps_both_saves_when_both_are_in_use() {
+    use std::io::Write;
+    let card = Card::new();
+    let (_, extra) = tetris(&card);
+    assert!(extra.ends_with("old/Tetris (1).gb"));
+    let save = card.put("ROMS/GB/old/Tetris (1).sav", &rom(20, 8192));
+    let away = card.tmp.path().join("away");
+    let plan = card.plan_with(Some(QuarantineChoice::Folder { path: away.clone() }));
+    set_copy_fault(Some(cross_device));
+    let job = card.apply(&plan);
+    let aside = tree(&away)
+        .into_keys()
+        .find(|p| p.ends_with(save.file_name().unwrap()));
+    let aside = away.join(aside.unwrap());
+    assert!(!save.exists());
+
+    SAVES.with(|s| *s.borrow_mut() = Some([save.clone(), aside.clone()]));
+    set_copy_fault(Some(both_saves_in_use));
+    let undone = undo_job_with(&card.data, &job, &card.trash());
+    set_copy_fault(None);
+    let mut file = HELD.with(|h| h.borrow_mut().take()).unwrap();
+    file.write_all(&[9; 600]).unwrap();
+    assert_eq!(fs::read(&save).unwrap()[..600], [9; 600], "{undone:#?}");
+    assert_eq!(fs::read(&aside).unwrap(), [8; 600], "{undone:#?}");
+    assert_eq!(undone.unwrap().skipped_occupied, [aside]);
+}
+
+fn both_saves_written(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    let there = SAVES.with(|s| s.borrow().clone());
+    if let Some([a, b]) = there.filter(|[a, _]| a.exists()) {
+        if stage == CopyStage::Delete {
+            fs::write(b, [8; 600]).unwrap();
+        } else if stage == CopyStage::Back && a == path {
+            fs::write(a, [9; 600]).unwrap();
+            SAVES.with(|s| s.borrow_mut().take());
+        }
+    }
+    cross_device(stage, path)
+}
+
+/// The set-aside save is written, so the one that is back is taken away
+/// again: not when it was written too, right before it is read to know it.
+#[test]
+fn undo_keeps_a_save_written_as_its_copy_is_taken_away() {
+    let card = Card::new();
+    let (_, extra) = tetris(&card);
+    let save = card.put("ROMS/GB/old/Tetris (1).sav", &rom(20, 8192));
+    assert_eq!(save.with_extension("gb"), extra);
+    let away = card.tmp.path().join("away");
+    let plan = card.plan_with(Some(QuarantineChoice::Folder { path: away.clone() }));
+    set_copy_fault(Some(cross_device));
+    let job = card.apply(&plan);
+    let aside = away.join("GB/old/Tetris (1).sav");
+    assert!(!save.exists() && aside.exists());
+
+    SAVES.with(|s| *s.borrow_mut() = Some([save.clone(), aside.clone()]));
+    set_copy_fault(Some(both_saves_written));
+    let undone = undo_job_with(&card.data, &job, &card.trash());
+    set_copy_fault(None);
+    assert!(SAVES.with(|s| s.borrow().is_none()));
+    assert_eq!(fs::read(&save).unwrap(), [9; 600], "{undone:#?}");
+    assert_eq!(fs::read(&aside).unwrap(), [8; 600], "{undone:#?}");
+    assert_eq!(undone.unwrap().skipped_occupied, [aside]);
 }

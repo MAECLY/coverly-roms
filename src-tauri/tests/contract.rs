@@ -255,6 +255,12 @@ fn rust_serialises_the_shared_sample() {
             background: Some(ArtMark::Missing),
             logo: Some(ArtMark::Kept),
             icon: Some(ArtMark::Present),
+            marquee: Some(ArtMark::Missing),
+            box_back: Some(ArtMark::Present),
+            box_spine: Some(ArtMark::Missing),
+            box_3d: Some(ArtMark::Present),
+            physical: Some(ArtMark::Missing),
+            bezel: Some(ArtMark::Kept),
             ..ArtMarks::legacy(ArtMark::Present, ArtMark::Missing, ArtMark::Unsupported)
         },
         "art_marks_legacy": ArtMarks::legacy(ArtMark::Present, ArtMark::Unsupported, ArtMark::Unsupported),
@@ -523,6 +529,7 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
         title_source: None,
         action,
         game: None,
+        read_at: None,
     };
     let auto = OrganizeItem {
         target: Some("/Users/me/ROMs-Downloaded/ROMS/GBA/Tetris Worlds (USA).zip".into()),
@@ -603,6 +610,8 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
         target_anchor: None,
         translated: Vec::new(),
         emulator_roots: Vec::new(),
+        save_places: Vec::new(),
+        save_systems: Vec::new(),
     }
 }
 
@@ -686,6 +695,7 @@ fn organize_extract_item_sample() -> coverly_core::organize::OrganizeItem {
         title_source: None,
         action: OrganizeAction::Auto,
         game: None,
+        read_at: None,
     }
 }
 
@@ -726,12 +736,14 @@ fn archive_and_disc_views_match_the_shared_sample() {
                 ],
                 licences_left: Vec::new(),
                 companions_left: Vec::new(),
+                in_use: Vec::new(),
             }],
             paused: None,
             pause_reason: None,
             resumable_items: vec![],
             extras_saved: vec![],
             extras_unwritten: vec![],
+            originals_renamed: vec![],
         },
         "organize_undo_archive_lost": UndoReport {
             job: job.into(),
@@ -806,6 +818,7 @@ fn organise_views_match_the_shared_sample() {
                         targets: vec!["/Users/me/ROMs-Downloaded/ROMS/GBA/Tetris Worlds (USA).zip".into()],
                         licences_left: Vec::new(),
                         companions_left: Vec::new(),
+                        in_use: Vec::new(),
                     },
                     ItemOutcome {
                         item: 1,
@@ -813,6 +826,7 @@ fn organise_views_match_the_shared_sample() {
                         targets: vec![],
                         licences_left: Vec::new(),
                         companions_left: Vec::new(),
+                        in_use: Vec::new(),
                     },
                 ],
                 paused: Some(PauseKind::Volume),
@@ -820,6 +834,7 @@ fn organise_views_match_the_shared_sample() {
                 resumable_items: vec![],
                 extras_saved: vec![],
                 extras_unwritten: vec![],
+                originals_renamed: vec![],
             }),
             target_root: "/Users/me/ROMs-Downloaded".into(),
             layout: "anbernic-stock".into(),
@@ -1010,8 +1025,10 @@ fn dedupe_plan_sample() -> coverly_core::dedupe::DedupePlan {
         },
         relation: Relation::Exact,
         size: 4_194_304,
+        sums: Vec::new(),
         travels: Vec::new(),
         stays: Vec::new(),
+        saves_seen: Vec::new(),
         dest: dest.map(Into::into),
         catalogue_name: Some("Tetris Worlds (USA)".into()),
         serials: Vec::new(),
@@ -1189,6 +1206,9 @@ fn dedupe_contract_samples_match_views() {
             IpcError::NoDedupePlan,
             IpcError::KeeperRequired("duplicates group 17 would keep no copy".into()),
             IpcError::QuarantineInSystemFolder("/Volumes/SD/ROMS/GBA/dups".into()),
+            IpcError::UndoUnfinished("/Volumes/SD/ROMS/GB/Tetris.gb".into()),
+            IpcError::UndoInUse("/Volumes/SD/_Duplicados/PS1/Quest (Disc 2).iso".into()),
+            IpcError::DedupePlanChanged,
         ],
     });
     let expected: Value =
@@ -1298,6 +1318,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
             dest: "_Duplicados/Tetris (1).gb".into(),
         },
         game: None,
+        read_at: None,
     };
     let actual = json!({
         "organize_set_aside_item": item,
@@ -1322,6 +1343,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     .into(),
             ],
             extras_unwritten: vec!["/Users/me/ROMs/PS3/Tidewalker/Extras".into()],
+            originals_renamed: vec!["/Users/me/pile/Boy (1).gb".into()],
             ..OrganizeReport::default()
         },
         "organize_report_set_aside": OrganizeReport {
@@ -1334,6 +1356,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     targets: vec!["/Users/me/ROMs-Downloaded/_Duplicados/Tetris (1).gb".into()],
                     licences_left: Vec::new(),
                     companions_left: Vec::new(),
+                    in_use: Vec::new(),
                 },
                 ItemOutcome {
                     item: 5,
@@ -1341,6 +1364,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     targets: vec![],
                     licences_left: Vec::new(),
                     companions_left: Vec::new(),
+                    in_use: Vec::new(),
                 },
             ],
             ..OrganizeReport::default()
@@ -1455,6 +1479,7 @@ fn systems_batch_2_items_match_the_shared_sample() {
         title_source: None,
         action: OrganizeAction::Auto,
         game: None,
+        read_at: None,
     };
     let sources: Vec<IdSource> = vec![
         IdSource::ParamSfo,
@@ -1558,6 +1583,7 @@ fn systems_batch_3_items_match_the_shared_sample() {
         title_source: None,
         action: OrganizeAction::Auto,
         game: None,
+        read_at: None,
     };
     let folder: Value = serde_json::from_str(&serde_json::to_string(&folder).unwrap()).unwrap();
     let actual = json!({
@@ -1626,6 +1652,7 @@ fn adjustment_values_match_the_shared_sample() {
         title_source: Some(TitleSource::Titledb),
         action: OrganizeAction::Auto,
         game: None,
+        read_at: None,
     };
     let cartridge: Value =
         serde_json::from_str(&serde_json::to_string(&cartridge).unwrap()).unwrap();
@@ -1775,6 +1802,7 @@ fn game_folder_values_match_the_shared_sample() {
         title_source: None,
         game: Some(link),
         action: OrganizeAction::Auto,
+        read_at: None,
     };
     let update: Value = serde_json::from_str(&serde_json::to_string(&update).unwrap()).unwrap();
     let actual = json!({
@@ -2044,6 +2072,7 @@ fn addon_values_match_the_shared_sample() {
         title_source: None,
         game: Some(link),
         action: OrganizeAction::Auto,
+        read_at: None,
     };
     let cheat: Value = serde_json::from_str(&serde_json::to_string(&cheat).unwrap()).unwrap();
     let actual = json!({
@@ -2324,6 +2353,7 @@ fn integration_views_match_the_shared_sample() {
         requests_today: 20_000,
         max_requests_per_day: 20_000,
         max_threads: 1,
+        ..SsQuota::default()
     };
     let ss = |set| {
         vec![
@@ -2376,6 +2406,8 @@ fn integration_views_match_the_shared_sample() {
                 requests_today: 1234,
                 max_requests_per_day: 20_000,
                 max_threads: 1,
+                errors_today: Some(37),
+                max_errors_per_day: Some(2_000),
             }),
         },
         "integration_test_result_bare": TestResult { verdict: KeyCheck::Invalid, quota: None },
@@ -2383,6 +2415,7 @@ fn integration_views_match_the_shared_sample() {
             SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::MissingKey },
             SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::Auth },
             SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::Exhausted },
+            SourceTrouble { source: "libretro".into(), kind: TroubleKind::NotResponding },
         ],
         "integration_notices": [
             Notice { integration: "steamgriddb".into(), problem: Problem::Missing },
@@ -3108,6 +3141,7 @@ fn extras_organize_and_media_values_match_the_shared_sample() {
         title_source: None,
         game: Some(link),
         action: OrganizeAction::Auto,
+        read_at: None,
     };
     let extra: Value = serde_json::from_str(&serde_json::to_string(&extra).unwrap()).unwrap();
     let actual = json!({
@@ -3394,7 +3428,7 @@ fn game_sheet_views_match_the_shared_sample() {
         FieldId, FieldValue, GameIdKind, PartialDate, SourceId, SourceNote,
     };
     use coverly_core::profiles::Media;
-    use coverly_roms_lib::library::sheet::{GameSheetView, ReadonlyReason};
+    use coverly_roms_lib::library::sheet::{ArtOriginView, GameSheetView, ReadonlyReason};
 
     let text = |s: &str| FieldValue::Text { text: s.into() };
     let list = |items: &[&str]| FieldValue::List {
@@ -3511,9 +3545,37 @@ fn game_sheet_views_match_the_shared_sample() {
             author: Some("lantern".into()),
             size: Some((1600, 600)),
             chosen_at: Some(1_766_100_100),
+            language: Some("en".into()),
+            bytes: Some(48_213),
             animated: false,
             stored: true,
         }],
+        art_origins: vec![
+            ArtOriginView {
+                slot: Media::Cover,
+                source: "gametdb".into(),
+                author: None,
+                language: Some("en".into()),
+                format: "jpg".into(),
+                size: (160, 224),
+                bytes: 24_576,
+                written_at: 1_766_100_200,
+                changed: false,
+                link: true,
+            },
+            ArtOriginView {
+                slot: Media::Logo,
+                source: "steamgriddb".into(),
+                author: Some("lantern".into()),
+                language: None,
+                format: "png".into(),
+                size: (1600, 600),
+                bytes: 90_112,
+                written_at: 1_766_100_210,
+                changed: true,
+                link: false,
+            },
+        ],
     };
     let offline = GameSheetView {
         request: 5,
@@ -3528,6 +3590,7 @@ fn game_sheet_views_match_the_shared_sample() {
         refreshed_at: None,
         notes: Default::default(),
         kept_art: vec![],
+        art_origins: vec![],
     };
     let actual = json!({
         "game_sheet": sheet,
@@ -4408,6 +4471,7 @@ fn storage_views_match_the_shared_sample() {
                 label: "TinyExt".into(),
             }),
             refused(MoveRefusal::SameLocation),
+            refused(MoveRefusal::Halfway),
             refused(MoveRefusal::Symlink),
             refused(MoveRefusal::TooBigFat32 {
                 file: "game.nsp".into(),
@@ -4497,6 +4561,7 @@ fn storage_views_match_the_shared_sample() {
         "storage_errors": [
             IpcError::LocationReadOnly { label: "TinyExt".into() },
             IpcError::LocationBusy { label: "TinyExt".into() },
+            IpcError::DiskUnconfirmed { path: "/Volumes/TinyExt/ROMs".into() },
             IpcError::DiskHasLocation {
                 id: "r1".into(),
                 label: "TinyExt".into(),

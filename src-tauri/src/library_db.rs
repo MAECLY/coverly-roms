@@ -930,13 +930,18 @@ impl AppState {
         let profile = find_profile(&self.custom_profiles(), layout)
             .ok_or_else(|| IpcError::UnknownProfile(layout.into()))?;
         let data_dir = self.fill_config().data_dir.clone();
+        // Made here so that the journal can name the disk it is on.
+        std::fs::create_dir_all(&path).map_err(|e| IpcError::Io(e.to_string()))?;
         let report = coverly_core::library::structure::create_structure(
             &path,
             &profile,
             systems,
             &SystemDb::builtin(),
             &data_dir,
-            &coverly_core::write::JournalTag::default(),
+            &coverly_core::write::JournalTag {
+                disks: coverly_core::library::moves::job_disks(&*self.resolver(), &path, None),
+                ..Default::default()
+            },
         )
         .map_err(|e| match e {
             coverly_core::library::structure::StructureError::NotEmpty(_) => {
@@ -1080,6 +1085,7 @@ impl AppState {
             Ok(outcome) => {
                 self.reconcile_after_sync(db, root, &outcome);
                 self.spawn_ra_pass(&root.id);
+                self.spawn_ids_pass(&root.id);
             }
             Err(e) => log::warn!("root {}: snapshot not saved: {e}", root.id),
         }
@@ -1208,18 +1214,35 @@ impl AppState {
     }
 
     /// Claims the import of an apply into `root_id` (§9): refused when
-    /// another import of the library is applying.
+    /// another import of the library is applying, or when `disks`, the ones
+    /// the plan was made with, are not there any more.
     pub(crate) fn claim_import(
         &self,
         root_id: &str,
-        source: &Path,
+        plan: &coverly_core::organize::OrganizePlan,
         mode: ImportMode,
+        disks: Option<&coverly_core::write::JobDisks>,
     ) -> Result<(coverly_core::organize::ImportTag, ImportHook), IpcError> {
         let (mut db, library) = self.require_library_db()?;
+        let source = plan.source_root.as_path();
+        // The location is where the plan says, with its own disk in it.
+        coverly_core::library::moves::check_place(
+            &db,
+            &*self.resolver(),
+            root_id,
+            &plan.target_root,
+        )?;
         let layout = self.library_layout(&library)?;
         let volume = coverly_core::volumes::volume_identity(source).map(|v| v.id);
         self.settle_imports(&mut db);
         let (row, lease) = db.claim_import(root_id, source, volume.as_deref(), mode, now_unix())?;
+        coverly_core::library::job_disks::confirm_claimed(
+            &mut db,
+            &*self.resolver(),
+            &row.id,
+            disks,
+            plan,
+        )?;
         let tag = coverly_core::organize::ImportTag {
             library_id: library.id,
             import_id: row.id.clone(),
@@ -1300,6 +1323,17 @@ impl AppState {
             }
         }
         self.settle_imports(&mut db);
+        // The rest of an undo that one file did not let end went back.
+        let tagged = jobs.iter().filter(|j| {
+            matches!(j.kind, JobKind::Organize | JobKind::Dedupe)
+                && !matches!(
+                    coverly_core::write::job_import(&self.fill_config().data_dir, &j.job),
+                    Ok(Some(_))
+                )
+        });
+        let tagged = tagged.filter_map(|j| j.location.as_ref());
+        let roots: BTreeSet<String> = tagged.map(|l| l.root_id.clone()).collect();
+        self.sync_after_undo(&mut db, roots);
     }
 
     /// After undoing organise jobs: each that was an import is marked
@@ -1325,10 +1359,7 @@ impl AppState {
         if imports.is_empty() && roots.is_empty() {
             return;
         }
-        let Ok((mut db, library)) = self.require_library_db() else {
-            return;
-        };
-        let Ok(layout) = self.library_layout(&library) else {
+        let Ok((mut db, _)) = self.require_library_db() else {
             return;
         };
         for j in imports {
@@ -1341,12 +1372,26 @@ impl AppState {
             }
         }
         self.settle_imports(&mut db);
+        self.sync_after_undo(&mut db, roots);
+    }
+
+    /// Reads locations `roots` again after an undo (best effort).
+    fn sync_after_undo(&self, db: &mut LibraryDb, roots: BTreeSet<String>) {
+        if roots.is_empty() {
+            return;
+        }
+        let Ok(Some(library)) = db.library() else {
+            return;
+        };
+        let Ok(layout) = self.library_layout(&library) else {
+            return;
+        };
         let scan = self.settings().scan_options();
         for root in roots {
-            match rescan_root(&mut db, &root, &layout, &scan, &*self.resolver()) {
+            match rescan_root(db, &root, &layout, &scan, &*self.resolver()) {
                 Ok(outcome) => {
                     if let Ok(status) = db.resolve_root(&root, &*self.resolver()) {
-                        self.reconcile_after_sync(&mut db, &status, &outcome);
+                        self.reconcile_after_sync(db, &status, &outcome);
                     }
                 }
                 Err(e) => log::warn!("root {root}: snapshot not synced after undo: {e}"),

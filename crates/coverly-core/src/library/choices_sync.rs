@@ -71,6 +71,7 @@ fn mirror_of(art: &KeptArt) -> Option<ArtChoice> {
         size: art.size,
         animated: art.animated,
         author: art.author.clone(),
+        language: art.language.clone(),
         sha1: None,
         ext: None,
         chosen_at: art.chosen_at.unwrap_or_default(),
@@ -101,6 +102,8 @@ fn kept_of(
         url: (!c.url.is_empty()).then(|| c.url.clone()),
         asset_id: c.asset_id,
         author: c.author.clone(),
+        language: c.language.clone(),
+        bytes: None,
         style: c.style.clone(),
         size: c.size,
         animated: c.animated,
@@ -112,6 +115,7 @@ fn kept_of(
         if let Some(bytes) = bytes {
             if let Ok(stored) = art_store::keep(library_dir, &bytes, ext) {
                 art.sha1 = Some(stored);
+                art.bytes = u64::try_from(bytes.len()).ok();
                 art.ext = Some(ext.clone());
             }
         }

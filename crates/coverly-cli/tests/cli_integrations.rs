@@ -5,8 +5,6 @@
 
 mod common;
 
-use std::net::TcpListener;
-
 use common::coverly;
 use coverly_core::net::testing::{MockResponse, MockServer};
 use coverly_core::sources::steamgriddb::search_path;
@@ -63,7 +61,10 @@ fn list_json_has_the_documented_shape() {
             "switch-catalog",
             "updates",
             "igdb",
-            "retroachievements"
+            "retroachievements",
+            "gametdb",
+            "wikidata",
+            "x360db"
         ]
     );
     assert!(v["planned"]
@@ -205,11 +206,8 @@ fn test_says_invalid_when_the_service_refuses_the_key() {
 
 #[test]
 fn test_says_offline_when_nothing_answers() {
-    let port = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
-    let a = sgdb_test(&format!("http://127.0.0.1:{port}"))
+    // A port that the system gives to the server of no other test.
+    let a = sgdb_test("http://127.0.0.1:1")
         .assert()
         .code(5)
         .stdout(contains("steamgriddb: offline"));

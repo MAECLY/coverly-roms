@@ -19,7 +19,13 @@ import {
   RULE_INTEGRITY_VALUES,
 } from '@/ipc/collectionTypes';
 import { PLAY_STATUSES, VARIANTS } from '@/ipc/playerTypes';
-import type { EntryView, LibraryView } from '@/ipc/types';
+import {
+  LEGACY_MEDIA,
+  MEDIA,
+  type EntryView,
+  type LibraryView,
+  type Media,
+} from '@/ipc/types';
 
 import {
   achievementValuesOf,
@@ -175,6 +181,11 @@ export function ruleProblem(value: unknown): string | null {
   return null;
 }
 
+/** The types past the three every view knows. */
+const OTHER_MEDIA = MEDIA.filter(
+  (m) => !(LEGACY_MEDIA as readonly Media[]).includes(m),
+);
+
 function missingAny(a: NonNullable<RuleSubject['art']>): boolean {
   return a.cover_missing || a.screenshot_missing || a.title_missing;
 }
@@ -192,7 +203,7 @@ function artHas(a: NonNullable<RuleSubject['art']>, v: string): boolean {
     case 'complete':
       return !missingAny(a);
     default:
-      return false;
+      return a.missing?.some((m) => v === `missing-${m}`) ?? false;
   }
 }
 
@@ -309,6 +320,7 @@ export function subjectOf(
           cover_missing: e.art.cover === 'missing',
           screenshot_missing: e.art.screenshot === 'missing',
           title_missing: e.art.title === 'missing',
+          missing: OTHER_MEDIA.filter((m) => e.art[m] === 'missing'),
         }
       : null,
     ext: extOf(e),

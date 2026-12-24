@@ -12,7 +12,7 @@ use std::time::Duration;
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 
 /// Schema version in this file's own `PRAGMA user_version`.
-pub const STORE_VERSION: i32 = 1;
+pub const STORE_VERSION: i32 = 2;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -52,6 +52,15 @@ CREATE TABLE IF NOT EXISTS nlib (
 );
 ";
 
+/// v1 → v2 (sources tanda 2): the banner and screenshots of a title. The
+/// rows say they have no images, so the list is read again once, and only
+/// when images are on.
+const SCHEMA_V2: &str = "
+ALTER TABLE titledb ADD COLUMN banner_url TEXT;
+ALTER TABLE titledb ADD COLUMN screenshots TEXT;
+UPDATE catalog_meta SET icons = 0;
+";
+
 /// The staging twin of a table, filled during an import and renamed over
 /// the live one on success (same transaction).
 pub(crate) fn staging_ddl(table: Table) -> &'static str {
@@ -64,7 +73,9 @@ pub(crate) fn staging_ddl(table: Table) -> &'static str {
                  publisher TEXT,
                  release TEXT,
                  region TEXT,
-                 icon_url TEXT
+                 icon_url TEXT,
+                 banner_url TEXT,
+                 screenshots TEXT
              );"
         }
         Table::Ncas => {
@@ -160,10 +171,18 @@ pub(crate) fn open(path: &Path) -> rusqlite::Result<Connection> {
     let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     match version {
         STORE_VERSION => {}
-        0 => {
+        0 | 1 => {
             conn.execute_batch("BEGIN IMMEDIATE")?;
-            let done = conn
-                .execute_batch(SCHEMA_V1)
+            // Read again under the lock: another process may have done it.
+            let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+            let steps = match version {
+                0 => vec![SCHEMA_V1, SCHEMA_V2],
+                1 => vec![SCHEMA_V2],
+                _ => vec![],
+            };
+            let done = steps
+                .iter()
+                .try_for_each(|sql| conn.execute_batch(sql))
                 .and_then(|()| conn.pragma_update(None, "user_version", STORE_VERSION));
             match done {
                 Ok(()) => conn.execute_batch("COMMIT")?,
@@ -297,11 +316,12 @@ pub(crate) fn clear_nlib(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Forgets every stored `iconUrl` and marks the rows as imported without
+/// Forgets every stored image address and marks the rows as imported without
 /// icons, so turning icons on again refetches the list once (D4, D8).
 pub(crate) fn clear_icon_urls(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE titledb SET icon_url = NULL WHERE icon_url IS NOT NULL",
+        "UPDATE titledb SET icon_url = NULL, banner_url = NULL, screenshots = NULL
+         WHERE icon_url IS NOT NULL OR banner_url IS NOT NULL OR screenshots IS NOT NULL",
         [],
     )?;
     conn.execute(

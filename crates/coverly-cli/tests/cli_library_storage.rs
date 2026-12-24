@@ -166,7 +166,7 @@ fn with_old_updates() -> Two {
         t.put(
             "Uno",
             &format!("Switch/Game/Updates/Game [{v}].nsp"),
-            v.as_bytes(),
+            &coverly_core::consoles::testing::nsp(&[("a.nca", v.as_bytes())]).bytes(),
         );
     }
     t.scan();

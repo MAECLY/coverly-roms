@@ -128,12 +128,30 @@ impl Fx {
         to: &str,
         exts: &[String],
     ) -> Result<MovePreview, LibraryDbError> {
+        self.plan_in(&self.data(), games, to, exts)
+    }
+
+    /// Plans without a look at the jobs, as older versions did. They moved on
+    /// a game that another move had left halfway, and what they left has to
+    /// be followed too.
+    pub fn plan_unaware(&self, game: &str, to: &str) -> Result<MovePreview, LibraryDbError> {
+        self.plan_in(&self.base.join("no-jobs"), &[game], to, &[])
+    }
+
+    fn plan_in(
+        &self,
+        data: &Path,
+        games: &[&str],
+        to: &str,
+        exts: &[String],
+    ) -> Result<MovePreview, LibraryDbError> {
         plan_move(
             &self.db,
             &self.fake,
             &self.layout,
             &self.systems,
             exts,
+            data,
             &MoveRequest {
                 games: games.iter().map(|g| g.to_string()).collect(),
                 to: self.id(to),
@@ -163,7 +181,7 @@ impl Fx {
         self.base.join("data")
     }
 
-    fn with_env<T>(&self, f: impl FnOnce(&ApplyEnv) -> T) -> T {
+    pub fn with_env<T>(&self, f: impl FnOnce(&ApplyEnv) -> T) -> T {
         let cancel = AtomicBool::new(false);
         let trash = FakeTrash::new(self.base.join("trash"));
         let data = self.data();
@@ -238,7 +256,16 @@ impl Fx {
         assert!(self.db.mark_undone(&job, now).unwrap());
     }
 
+    /// Follows the moves and saves the names, as the app does.
     pub fn settle(&mut self, now: i64) -> Settled {
+        let out = self.settle_once(now);
+        if out.to_save {
+            self.settle_once(now);
+        }
+        out
+    }
+
+    fn settle_once(&mut self, now: i64) -> Settled {
         let data = self.data();
         let mut choices = ArtChoices::load_for_update(&data.join(CHOICES_FILE));
         let mut ids = Overrides::load_for_update(&data.join(OVERRIDES_FILE));
@@ -284,7 +311,8 @@ pub fn tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
             if p.is_dir() && !p.is_symlink() {
                 walk(&p, base, out);
             } else {
-                let rel = p.strip_prefix(base).unwrap().to_string_lossy().into_owned();
+                let rel = p.strip_prefix(base).unwrap().to_string_lossy();
+                let rel = rel.replace(std::path::MAIN_SEPARATOR, "/");
                 out.push((rel, std::fs::read(&p).unwrap_or_default()));
             }
         }

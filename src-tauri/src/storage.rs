@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use coverly_core::art::choices::{ArtChoices, CHOICES_FILE};
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::jobs::ItemErrorKind;
+use coverly_core::library::job_disks::confirm_claimed;
 use coverly_core::library::moves::{
-    check_job_places, check_leg_places, check_place, plan_move, settle_moved_games, MoveLeg,
-    MoveRequest, MovedUnit, RefusedGame, SettledGame,
+    check_job_disks, check_leg_places, check_place, job_disks, plan_move, settle_moved_games,
+    MoveLeg, MoveRequest, MovedUnit, RefusedGame, SettledGame,
 };
 use coverly_core::library::reclaim::{reclaim_plans, set_aside_rels, suggest, ReclaimItem};
 use coverly_core::library::storage::{LocationRule, Misplaced, Problems, StorageView};
@@ -29,7 +30,9 @@ use coverly_core::settings::save_settings;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::VolumeResolver;
 use coverly_core::write::trash::TrashBackend;
-use coverly_core::write::{new_group_id, same_volume, JobSummary, JournalTag, LocationTag};
+use coverly_core::write::{
+    new_group_id, same_volume, HeldDisks, JobDisks, JobSummary, JournalTag, LocationTag,
+};
 use serde::Serialize;
 
 use crate::error::IpcError;
@@ -149,7 +152,7 @@ impl LibraryHandle {
     pub fn settle(&self, db: &mut LibraryDb) -> Result<(), LibraryDbError> {
         let choices_at = self.overrides_dir.join(CHOICES_FILE);
         let ids_at = self.overrides_dir.join(OVERRIDES_FILE);
-        let moved = {
+        let settled = {
             let _one = self
                 .choices_lock
                 .lock()
@@ -157,14 +160,11 @@ impl LibraryHandle {
             let mut choices = ArtChoices::load_for_update(&choices_at);
             let mut ids = Overrides::load_for_update(&ids_at);
             let before = (choices.clone(), ids.clone());
-            let settled = settle_moved_games(
-                db,
-                &self.data_dir,
-                &*self.resolver,
-                &mut choices,
-                &mut ids,
-                now_unix(),
-            )?;
+            let mut follow = |choices: &mut ArtChoices, ids: &mut Overrides| {
+                let r = &*self.resolver;
+                settle_moved_games(db, &self.data_dir, r, choices, ids, now_unix())
+            };
+            let settled = follow(&mut choices, &mut ids)?;
             let io = |e: std::io::Error| LibraryDbError::Io(e.to_string());
             if choices != before.0 {
                 choices.save(&choices_at).map_err(io)?;
@@ -172,11 +172,18 @@ impl LibraryHandle {
             if ids != before.1 {
                 ids.save(&ids_at).map_err(io)?;
             }
-            settled.moved
+            if settled.to_save {
+                follow(&mut choices, &mut ids)?;
+            }
+            settled
         };
-        if !moved.is_empty() {
-            log::info!("{} games changed location", moved.len());
-            self.follow_defaults(&db.roots(&*self.resolver)?, &moved);
+        if !settled.moved.is_empty() {
+            log::info!("{} games changed location", settled.moved.len());
+        }
+        // A run that stopped after it wrote some rows did not get here.
+        let followed: Vec<SettledGame> = settled.moved.into_iter().chain(settled.placed).collect();
+        if !followed.is_empty() {
+            self.follow_defaults(&db.roots(&*self.resolver)?, &followed);
         }
         Ok(())
     }
@@ -290,24 +297,35 @@ struct Group {
     trash: Arc<dyn TrashBackend>,
 }
 
+/// A leg about to run: its plan, what happens once it ends and the disks it
+/// was checked with.
+struct Begun {
+    plan: OrganizePlan,
+    end: LegEnd,
+    disks: Option<JobDisks>,
+    held: Option<HeldDisks>,
+}
+
 impl Group {
     /// Claims leg `n` (S15): a move is recorded before its first file. The
     /// disks are looked at now, not when the plan was made: one swapped
     /// since would take, or lose, the games.
-    fn begin(
-        &self,
-        db: &mut LibraryDb,
-        n: usize,
-    ) -> Result<(OrganizePlan, LegEnd), LibraryDbError> {
+    fn begin(&self, db: &mut LibraryDb, n: usize) -> Result<Begun, LibraryDbError> {
+        let r = &*self.lib.resolver;
+        let whole = self.legs[n].plan();
+        let source = matches!(self.legs[n], Leg::Move(_)).then_some(&*whole.source_root);
+        let held = Some(HeldDisks::of(&whole.target_root, &whole.source_root));
+        let disks = job_disks(r, &whole.target_root, source);
         match &self.legs[n] {
             Leg::Move(leg) => {
-                check_leg_places(db, &*self.lib.resolver, leg)?;
+                check_leg_places(db, r, leg)?;
                 let (row, lease) = db.claim_move(leg, now_unix())?;
                 let mut plan = leg.plan.clone();
                 plan.import = Some(ImportTag {
                     library_id: self.library_id.clone(),
                     import_id: row.id.clone(),
                 });
+                confirm_claimed(db, r, &row.id, disks.as_ref(), &plan)?;
                 let hook = ImportHook {
                     lib: self.lib.clone(),
                     import_id: row.id,
@@ -316,40 +334,45 @@ impl Group {
                     layout: self.layout.clone(),
                     _lease: Some(lease),
                 };
-                Ok((plan, LegEnd::Import(Box::new(hook))))
+                Ok(Begun {
+                    plan,
+                    end: LegEnd::Import(Box::new(hook)),
+                    disks,
+                    held,
+                })
             }
             Leg::SetAside { root_id, plan } => {
-                check_place(db, &*self.lib.resolver, root_id, &plan.target_root)?;
-                Ok((
-                    plan.clone(),
-                    LegEnd::SetAside {
+                check_place(db, r, root_id, &plan.target_root)?;
+                Ok(Begun {
+                    plan: plan.clone(),
+                    end: LegEnd::SetAside {
                         lib: Box::new(self.lib.clone()),
                         root_id: root_id.clone(),
                         layout: Box::new(self.layout.clone()),
                     },
-                ))
+                    disks,
+                    held,
+                })
             }
         }
     }
 
-    fn tag(&self, n: usize) -> JournalTag {
+    fn tag(&self, n: usize, disks: Option<JobDisks>, held: Option<HeldDisks>) -> JournalTag {
         JournalTag {
             group: self.group.clone(),
             location: Some(LocationTag {
                 library_id: self.library_id.clone(),
                 root_id: self.legs[n].root_id().to_string(),
             }),
+            disks,
+            held,
         }
     }
 
     /// Runs the legs in turn. A pause, a cancel or a leg that cannot start
     /// stops the rest, which the report lists as skipped: a resume goes on
     /// with the paused leg only.
-    fn run(
-        &self,
-        first: (OrganizePlan, LegEnd),
-        env: &ApplyEnv,
-    ) -> Result<OrganizeReport, ApplyError> {
+    fn run(&self, first: Begun, env: &ApplyEnv) -> Result<OrganizeReport, ApplyError> {
         let total: usize = self.legs.iter().map(|l| l.plan().items.len()).sum();
         let mut out = OrganizeReport::default();
         let mut first = Some(first);
@@ -359,7 +382,12 @@ impl Group {
                 Some(begun) => Ok(begun),
                 None => self.lib.open().and_then(|mut db| self.begin(&mut db, n)),
             };
-            let (plan, end) = match begun {
+            let Begun {
+                plan,
+                end,
+                disks,
+                held,
+            } = match begun {
                 Ok(begun) => begun,
                 Err(e) => {
                     log::warn!("storage job: location {n} not started: {e}");
@@ -378,7 +406,7 @@ impl Group {
             let outcome = apply_organize(
                 &plan,
                 &ApplyEnv {
-                    tag: self.tag(n),
+                    tag: self.tag(n, disks, held),
                     progress: &progress,
                     trash: &*self.trash,
                     ..*env
@@ -426,6 +454,7 @@ fn outcome(item: usize, status: ItemStatus) -> ItemOutcome {
         targets: Vec::new(),
         licences_left: Vec::new(),
         companions_left: Vec::new(),
+        in_use: Vec::new(),
     }
 }
 
@@ -445,9 +474,9 @@ fn failed(out: &mut OrganizeReport, plan: &OrganizePlan, kind: ItemErrorKind, de
 /// Why a leg could not start, as its items tell it.
 fn not_begun(e: &LibraryDbError) -> ItemErrorKind {
     match e {
-        LibraryDbError::LocationOffline { .. } | LibraryDbError::LocationMoved { .. } => {
-            ItemErrorKind::VolumeGone
-        }
+        LibraryDbError::LocationOffline { .. }
+        | LibraryDbError::LocationMoved { .. }
+        | LibraryDbError::DiskUnconfirmed { .. } => ItemErrorKind::VolumeGone,
         LibraryDbError::LocationReadOnly { .. } => ItemErrorKind::WriteDenied,
         _ => ItemErrorKind::Io,
     }
@@ -628,6 +657,7 @@ impl AppState {
             &layout,
             &SystemDb::builtin(),
             &self.settings().organize.companion_exts,
+            &self.fill_config().data_dir,
             &MoveRequest {
                 games: games.to_vec(),
                 to: to.to_string(),
@@ -811,14 +841,12 @@ impl AppState {
         })
     }
 
-    /// The locations job `job` wrote in or took from are connected, where
-    /// its journal says: a resume or an undo anywhere else would write to
+    /// The disks job `job` wrote in or took from are connected, where its
+    /// journal says, whether or not the library still has the locations: a resume or an undo anywhere else would write to
     /// another disk mounted there, or to a folder that is not a disk.
     pub(crate) fn check_job_places(&self, job: &JobSummary) -> Result<(), IpcError> {
-        let Ok(Some(db)) = self.open_library_db() else {
-            return Ok(());
-        };
-        Ok(check_job_places(&db, &*self.resolver(), job)?)
+        let db = self.open_library_db().ok().flatten();
+        Ok(check_job_disks(db.as_ref(), &*self.resolver(), job)?)
     }
 
     /// Drops the plans that read or write location `id`: its drive left,

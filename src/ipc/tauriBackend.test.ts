@@ -103,6 +103,7 @@ describe('Tauri backend', () => {
     await b.setGameExtId(3, 9, 'wikidata', 'Q42');
     await b.revertGameExtId(3, 9, 'wikidata');
     await b.openExtId('steam', '620');
+    await b.openArtOrigin(3, 9, 'cover');
     expect((await b.readKeptArt(3, 9, 'logo')).mime).toBe('image/png');
     expect(calls).toEqual([
       ['game_sheet', { generation: 3, entryId: 9, request: 7 }],
@@ -137,6 +138,7 @@ describe('Tauri backend', () => {
       ],
       ['revert_game_ext_id', { generation: 3, entryId: 9, kind: 'wikidata' }],
       ['open_ext_id', { kind: 'steam', value: '620' }],
+      ['open_art_origin', { generation: 3, entryId: 9, media: 'cover' }],
       ['read_kept_art', { generation: 3, entryId: 9, media: 'logo' }],
     ]);
   });
@@ -805,7 +807,9 @@ describe('Tauri backend', () => {
     await b.dedupeSkipSystem(5, 'gba', false);
     await expect(b.dedupeResetChoices('/Volumes/SD', ['gba'])).resolves.toBe(3);
     await b.dedupeResetChoices('/Volumes/SD');
-    await expect(b.dedupeApply(5)).resolves.toEqual(sample.dedupe_job);
+    await expect(b.dedupeApply(5, [[17, 1]])).resolves.toEqual(
+      sample.dedupe_job,
+    );
     await b.dedupeCancelApply();
     await expect(b.dedupeJob()).resolves.toBeNull();
     await b.dedupeResume('j');
@@ -829,7 +833,7 @@ describe('Tauri backend', () => {
       ['dedupe_skip_system', { planId: 5, system: 'gba', skip: false }],
       ['dedupe_reset_choices', { root: '/Volumes/SD', systems: ['gba'] }],
       ['dedupe_reset_choices', { root: '/Volumes/SD', systems: null }],
-      ['dedupe_apply', { planId: 5 }],
+      ['dedupe_apply', { planId: 5, keepers: [[17, 1]] }],
       ['dedupe_cancel_apply', {}],
       ['dedupe_job', {}],
       ['dedupe_resume', { job: 'j' }],

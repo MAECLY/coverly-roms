@@ -4,6 +4,8 @@
 
 pub mod fields;
 pub mod gametdb;
+pub mod gametdb_store;
+pub mod gametdb_xml;
 pub mod gather;
 pub mod igdb;
 pub mod libretro_meta;
@@ -12,6 +14,8 @@ pub mod sheet;
 pub mod source;
 pub mod store;
 pub mod titledb;
+pub mod wikidata;
+pub mod x360db;
 
 pub use fields::{validate, FieldError, FieldId, FieldValue, PartialDate, AGE_RATING_ORGS};
 pub use resolve::{resolve, ResolvePrefs, ResolvedField};

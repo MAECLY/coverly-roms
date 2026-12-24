@@ -55,6 +55,102 @@ fn change_art_writes_the_picked_candidate_and_undo_removes_it() {
     assert!(!cover(&w, "002 Golden Adventure").exists());
 }
 
+/// libretro down (an empty root, 2026-12-22): the gallery and the title
+/// search say so instead of «no images», and work again once it is back.
+#[test]
+fn an_outage_is_not_shown_as_a_game_without_images() {
+    let w = fill_world();
+    let (st, generation) = opened(&w);
+    let down = Err(IpcError::SourceDown("libretro".into()));
+    w.server
+        .mock("/", MockResponse::ok(b"<html>Index of /</html>".to_vec()));
+    let gallery = || {
+        st.entry_candidates(generation, 1, Media::Cover, None)
+            .map(|c| c.len())
+    };
+    let search = || {
+        st.search_entry_art(generation, 1, Media::Cover, "golden adventure")
+            .map(|c| c.len())
+    };
+    assert_eq!(gallery(), down);
+    assert_eq!(search(), down);
+    w.server.serve_libretro_root(&[GBA]);
+    assert!(gallery().unwrap() > 0);
+    assert!(search().unwrap() > 0);
+}
+
+/// Every file below `dir`.
+fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .unwrap()
+        .flat_map(|e| {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p)
+            } else {
+                vec![p]
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_sheet_says_where_a_picked_image_came_from() {
+    let w = fill_world();
+    let st = AppState::new(w.dirs.path().to_path_buf(), (*w.cfg).clone());
+    common::fast(&st);
+    let card = tempfile::TempDir::new().unwrap();
+    let root = card.path().canonicalize().unwrap().join("Library");
+    write(&root, "GBA/002 Golden Adventure.gba", b"golden-adventure");
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[root.display().to_string()],
+    )
+    .unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let generation = view.generation;
+    let id = view
+        .entries
+        .iter()
+        .find(|e| e.rel_path.contains("Golden Adventure"))
+        .unwrap()
+        .id;
+    assert!(st
+        .game_sheet(generation, id, 1)
+        .unwrap()
+        .art_origins
+        .is_empty());
+    let japan = st
+        .entry_candidates(generation, id, Media::Cover, None)
+        .unwrap()
+        .iter()
+        .find(|c| c.name == "Golden Adventure (Japan)")
+        .unwrap()
+        .index;
+    st.set_entry_art(generation, id, Media::Cover, japan)
+        .unwrap();
+    let origins = st.game_sheet(generation, id, 2).unwrap().art_origins;
+    assert_eq!(origins.len(), 1);
+    let o = &origins[0];
+    assert_eq!((o.slot, o.source.as_str()), (Media::Cover, "libretro"));
+    assert!(!o.changed && o.bytes > 0);
+    // The mock server is not a public art server: nothing to open.
+    assert!(!o.link);
+    assert!(matches!(
+        st.art_origin_url(generation, id, Media::Cover),
+        Err(IpcError::NotFound(_))
+    ));
+    let images: Vec<PathBuf> = walk(&root)
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "png" || e == "jpg"))
+        .collect();
+    assert_eq!(images.len(), 1, "{images:?}");
+    fs::write(&images[0], png_bytes(10, 10)).unwrap();
+    let origins = st.game_sheet(generation, id, 3).unwrap().art_origins;
+    assert!(origins[0].changed);
+}
+
 /// Writes the Japanese cover of entry 1, then makes the Golden Sun box
 /// (entry 0) answer `broken` and tries to change entry 0 to it.
 fn failed_change_after_a_real_one(broken: MockResponse) -> (FillWorld, AppState, u64, IpcError) {

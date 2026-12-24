@@ -551,20 +551,20 @@ Reglas para todas las fuentes:
 
 Tareas:
 
-- [ ] **GameTDB** para 3DS, Wii U, Wii, GameCube, DS/DSiWare y PS3, con búsqueda por ID de producto o serial.
+- [x] **GameTDB** para 3DS, Wii U, Wii, GameCube, DS/DSiWare y PS3, con búsqueda por ID de producto o serial. (PR #84) Apagado por defecto. Falta la primera prueba con el servidor real: su robots.txt excluye esas rutas y no se pidieron al desarrollar.
   - Decidido con Miguel el 2026-11-01: basta con el permiso de su FAQ (_«anyone to use in any game-related project»_). Descarga del XML bajo demanda, caché de 30 días, `Crawl-Delay` para `art.gametdb.com` y crédito visible.
   - En Wii U, los discos se buscan por el prefijo de `WUP-P-XXXX`.
-- [ ] **Wikidata (CC0)** como puente:
+- [x] **Wikidata (CC0)** como puente: (PR #84) Apagado por defecto.
   - del title ID de Switch y del content ID de PS3, PS4, PS5 y Vita al nombre, la editora y la fecha;
   - de ahí, a los ids de SteamGridDB e IGDB, para que las carátulas salgan del proveedor de SteamGridDB que ya existe;
   - es la única fuente libre para PS4 y PS5;
   - en PS3 hay que filtrar los DLC por el sufijo del content ID.
-- [ ] **Xbox:**
-  - leer en local las cabeceras XBE y STFS/LIVE/CON/GoD (title ID, nombre, icono o miniatura);
-  - `xemu-project/xdb` para la Xbox original, solo para identificar;
-  - `x360db` para Xbox 360, sabiendo que sus carátulas solo responden por HTTP y pueden desaparecer;
-  - el catálogo de la Microsoft Store para One/Series, consultado en vivo por XboxTitleId y guardado solo en la caché local.
-- [ ] **Arte de fondo (background/hero) de PS4, PS5, Xbox One y Xbox Series.** Petición de Miguel (2026-11-01): estas consolas muestran detrás de cada juego un fondo a pantalla completa, y queremos el mayor número posible de fuentes abiertas para ese arte.
+- [ ] **Xbox:** hecho lo que permiten las condiciones (PR #84):
+  - [x] leer en local las cabeceras XBE y STFS/LIVE/CON/GoD (title ID, nombre, icono o miniatura);
+  - [x] `x360db` para Xbox 360: solo texto y apagado por defecto. Sin fecha (la suya es la de la tienda digital) ni carátulas (sin licencia);
+  - [ ] la base de datos `xdb` para la Xbox original: no hecha. No publica licencia y su repositorio es de un proyecto que los agradecimientos no pueden enlazar, y cada fuente necesita su crédito con enlace. Decide Miguel;
+  - [ ] el catálogo de la Microsoft Store: no hecho, sus condiciones prohíben copiar su contenido. El id de la tienda sí se guarda, desde Wikidata. Decide Miguel si se descarta.
+- [x] **Arte de fondo (background/hero) de PS4, PS5, Xbox One y Xbox Series.** Hecho en PR #68 y PR #84 con lo que trae el juego, SteamGridDB (también por id exacto) y ScreenScraper. Petición de Miguel (2026-11-01): estas consolas muestran detrás de cada juego un fondo a pantalla completa, y queremos el mayor número posible de fuentes abiertas para ese arte.
   - Primero, el arte que trae el propio juego: `pic1.png` en PS4, `pic0.png` en PS5 y los recursos visuales de los GDK/ERA de Xbox.
   - Después, fuentes de la comunidad, como los «heroes» de SteamGridDB y los fanart de ScreenScraper.
   - Por último, los catálogos oficiales, consultados bajo demanda y guardados solo en la caché local.
@@ -588,7 +588,13 @@ Tareas:
     - tmdb2 de Sony, porque pide una clave del firmware;
     - las herramientas de fPKG;
     - LaunchBox, que no tiene términos.
-  - Avance en PR #68: el hueco `Media::Background` con su límite, los heroes de SteamGridDB, el fanart de ScreenScraper, `fanart` en ES-DE y Batocera, y el fondo en la ficha; en `feat/art-followups`, `splash/` de muOS y la opción de recortar los heroes a 16:9 (Ajustes › Arte › Fondos). Falta lo demás.
+  - Avance en PR #68: el hueco `Media::Background` con su límite, los heroes de SteamGridDB, el fanart de ScreenScraper, `fanart` en ES-DE y Batocera, y el fondo en la ficha; en `feat/art-followups`, `splash/` de muOS y la opción de recortar los heroes a 16:9 (Ajustes › Arte › Fondos). En PR #84: el fondo y el icono que traen los juegos, los heroes por el id exacto de Wikidata, el filtro «Sin fondo» y la columna en Huecos de arte.
+  - Sin hacer, a la espera de Miguel:
+    - [ ] TheGamesDB: no publica condiciones de uso.
+    - [ ] Steam `library_hero`: necesita permiso de Valve. El id de Steam sirve para encontrar el juego en SteamGridDB.
+    - [ ] IGDB artworks: Coverly no guarda valores de IGDB, y una imagen se queda guardada.
+    - [ ] RAWG: último recurso, pide enlace en cada página.
+    - [ ] Pegasus: aún no es un formato de Coverly (ver 6).
   - Tareas: hueco `Media::Background` con su propio límite de tamaño; leer lo incrustado; pedirlo a SteamGridDB y ScreenScraper; proveedores nuevos (TheGamesDB, Steam); escribirlo en cada frontend (`fanart` en ES-DE, `background` en Pegasus…); fondo en Detalles y Galería, columna «Fondo» en Huecos de arte y filtro «sin fondo».
   - Comprobar antes: los términos de SteamGridDB, la cobertura real con una muestra de unos 20 juegos y el tamaño de `pic1` en PS4.
 - [x] **SteamGridDB completo** (petición de Miguel, 2026-11-01). Hecho en PR #68: portada ancha y cuadrada, fondo, logo e icono, estilos, animadas y filtros en Ajustes, galería en la ficha, logo sobre el fondo y portada ancha en Detalles. La parte de guardarlo por juego en la biblioteca sigue en el bloque 3, y la clave propia para Coverly, pendiente. Hoy Coverly solo pide portadas verticales estáticas (`/grids/game/{id}`, 600×900 y 342×482) y su modelo de arte solo tiene tres huecos: portada, captura y pantalla de título (`Media` en `profiles/mod.rs`). El plugin de Decky ofrece cinco tipos y la API v2 tiene más variantes:
@@ -617,9 +623,9 @@ Tareas:
     - [x] Windows: lista de pruebas manuales en [`docs/07-build-and-release/windows-manual-tests.md`](docs/07-build-and-release/windows-manual-tests.md).
     - [x] Revisión (2026-12-19): el recorte a 16:9 también se aplica al elegir un fondo en la galería y en su vista previa; «Enteros» muestra la imagen completa en la ficha (antes era una franja 3:1); la lista de Windows comprueba lo que la CLI enseña de verdad, explica cómo bajar la CLI y añade la prueba de ARM64 sobre x64.
 
-- [ ] **Redump y No-Intro** para identificar por hash o serial. No tocar la sección de claves de disco de Redump.
+- [x] **Redump y No-Intro** para identificar por hash o serial, con las listas que publica libretro-database. No tocar la sección de claves de disco de Redump. (Por hash ya estaba; por serial y prefijo STFS, PR #84)
 - [x] **IGDB** como proveedor opcional con la clave del propio usuario, igual que SteamGridDB. (PR #75)
-- [ ] Pendiente de revisar antes de usarlas: SerialStation (operador y términos), DBox y los términos de No-Intro para los sistemas de Nintendo.
+- [ ] Pendiente de revisar antes de usarlas: SerialStation (operador y términos) y DBox. Los términos de No-Intro ya están revisados: uso libre ([nota legal](docs/09-legal/sources-2-terms.md)).
 - [ ] **Descartadas** (no usar):
   - 3dsdb.com, hax0kartik/3dsdb, nswdb y XboxUnity, por la scene o las claves;
   - Tinfoil, por ser propietaria;
@@ -638,9 +644,9 @@ Detalle con archivo y línea: [`docs/02-research/source-capabilities.md`](docs/0
 
 Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, por valor:
 
-- [ ] Ampliar `Media` con los huecos del §4.1, cada uno con su propio límite de tamaño. En PR #68 llegaron 5 de los 14 (portada ancha y cuadrada, fondo, logo e icono); faltan marquesina, trasera, lomo, caja 3D, soporte y bezel.
+- [x] Ampliar `Media` con los huecos del §4.1, cada uno con su propio límite de tamaño. En PR #68 llegaron portada ancha y cuadrada, fondo, logo e icono; en PR #84, marquesina, trasera, lomo, caja 3D, soporte y bezel.
 - [x] **ScreenScraper, fallo:** `parse_game` descarta los medios sin región o con región desconocida (`screenscraper.rs`), y por eso nunca llegan el fanart, el steamgrid, el vídeo ni la marquesina. Corregirlo antes que nada de ScreenScraper. Hecho en PR #35 (`8f05b86`).
-- [ ] Hueco logo, en este orden. Los pasos 1 a 3 están hechos en PR #68; faltan IGDB y lo local de GDK y ERA:
+- [ ] Hueco logo, en este orden. Los pasos 1 a 3 están hechos en PR #68. Faltan IGDB (no se guarda, ver arriba) y el logo local de GDK y ERA; de esos juegos PR #84 saca el icono y el fondo:
   1. `Named_Logos` de libretro, gratis y sin clave;
   2. `wheel-hd` y `wheel` de ScreenScraper;
   3. `/logos` de SteamGridDB, en el idioma del usuario;
@@ -650,35 +656,35 @@ Vídeo, manual, mapas y flyer van aparte, como adjuntos bajo demanda. Tareas, po
   - Desempatar por `release_date` y `verified`.
   - Mostrar en Ajustes los filtros NSFW, humor y epilepsia.
   - Las animadas, con su propio límite de tamaño.
-- [ ] Pasar el serial, el title ID y los ids externos a las consultas de arte (`ArtQuery`). El serial ya se lee en `sniff.rs`.
-- [ ] Identificar por serial y por prefijo STFS al escanear, no solo en Duplicados. Es lo que hace útiles los DAT de GameTDB en GameCube, Wii, Wii U y PS3, que no traen CRC.
-- [ ] ScreenScraper, búsqueda:
+- [x] Pasar el serial, el title ID y los ids externos a las consultas de arte (`ArtQuery`). (PR #84)
+- [x] Identificar por serial y por prefijo STFS, no solo en Duplicados. (PR #84: al rellenar y en un repaso en segundo plano tras escanear; el escaneo sigue sin abrir ningún juego.) Es lo que hace útiles los DAT de GameTDB en GameCube, Wii, Wii U y PS3, que no traen CRC.
+- [x] ScreenScraper, búsqueda: (PR #84, probado solo con respuestas grabadas)
   - por `serialnum` cuando no hay hash, y `romtype` según el contenedor;
   - reusar el `gameid` en las repeticiones;
   - mandar md5 y sha1 desde Organizar.
-- [ ] ScreenScraper, cuotas:
+- [x] ScreenScraper, cuotas: (PR #84; la espera ante un 429 ya existía)
   - leer las cuotas diarias y las de error;
   - ante un 429, esperar y reintentar;
   - mostrar las cuotas en Ajustes.
-- [ ] ScreenScraper, imágenes: pedir el tamaño y el formato que usa cada perfil, y mandar el CRC de la imagen local para no volver a bajarla.
-- [ ] Huecos de caja y soporte:
+- [x] ScreenScraper, imágenes: pedir el tamaño y el formato que usa cada perfil. (PR #84) El CRC de la imagen local no se manda: si el original está guardado, Coverly lo usa sin pedir nada.
+- [x] Huecos de caja y soporte: (PR #84, sin xdb; la caja completa de GameTDB se corta en trasera y lomo)
   - trasera, lomo y soporte de ScreenScraper;
   - caja 3D, disco y caja completa de GameTDB;
   - trasera y soporte de xdb.
-- [ ] Marquesina de arcade y bezels de ScreenScraper, en 4:3 o 16:9 según el perfil.
-- [ ] Puente de ids con Wikidata, primero con `haswbstatement` y después con `wbgetentities`, y SPARQL solo en lotes pequeños.
+- [x] Marquesina de arcade y bezels de ScreenScraper, en 4:3 o 16:9 según el perfil. (PR #84) En ES-DE y Batocera la marquesina sigue siendo el logo; si Miguel prefiere la de arcade, se cambia.
+- [x] (PR #84) Puente de ids con Wikidata, primero con `haswbstatement` y después con `wbgetentities`, y SPARQL solo en lotes pequeños.
 - [ ] Proveedores nuevos:
-  - titledb por title ID: icono, banner y capturas;
-  - GameTDB por ID6 o ID4, de uno en uno y respetando su robots;
-  - Xbox: xdb, x360db y Microsoft Store, más el icono local del XBE;
-  - IGDB, con la cuenta de Twitch del usuario;
-  - TheGamesDB, por hash o uid.
-- [ ] Guardar con cada imagen su procedencia (autor, idioma, URL, formato, tamaño y hash).
-- [ ] Orden de regiones configurable: la del usuario, luego mundial, EE. UU., Europa y Japón.
-- [ ] Usar como último recurso las imágenes de RetroAchievements (caja, título y captura), sin verificar todavía.
-- [ ] Puente CRC → serial con `metadat/serial` para cartuchos.
-- [ ] Opcional: DAT de TOSEC para los sistemas sin No-Intro.
-- [ ] Comprobar antes de integrar:
+  - [x] titledb por title ID: icono, banner y capturas (PR #84);
+  - [x] GameTDB por ID6 o ID4, de uno en uno y a 30 segundos (PR #84);
+  - [x] Xbox: x360db (texto) y el icono local del XBE (PR #84). xdb y Microsoft Store, ver arriba;
+  - [ ] IGDB: el texto llegó en PR #75; sus imágenes no se guardan;
+  - [ ] TheGamesDB: sin condiciones publicadas.
+- [x] Guardar con cada imagen su procedencia (autor, idioma, URL, formato, tamaño y hash). (PR #84)
+- [x] (PR #84: ya existía para el arte; ahora también en la ficha) Orden de regiones configurable: la del usuario, luego mundial, EE. UU., Europa y Japón.
+- [ ] Usar como último recurso las imágenes de RetroAchievements (caja, título y captura). Sin hacer: en la tanda D se decidió que nunca se escriben. Decide Miguel.
+- [x] Puente CRC → serial con `metadat/serial` para cartuchos. (PR #84)
+- [x] Opcional: DAT de TOSEC para los sistemas sin No-Intro. (Solo los que publica libretro-database, que ya se leían; PR #84 lo fija con tests.)
+- [ ] Comprobar antes de integrar (términos y licencias: [`docs/09-legal/sources-2-terms.md`](docs/09-legal/sources-2-terms.md)):
   - los tipos de ScreenScraper que no están en su tabla oficial;
   - el `platformId` de eShop en SteamGridDB;
   - el cupo de TheGamesDB;
@@ -713,6 +719,56 @@ Queda para más adelante:
 - [ ] Aplicar «Liberar espacio» a actualizaciones viejas de más sistemas que Switch, 3DS y Wii U.
 - [ ] Llevar a otro disco los juegos con archivo de licencia (hoy no se mueven y se dice qué archivo es).
 - [ ] Mover muchos juegos pequeños más deprisa: 12.000 tardan cerca de un minuto (dos si cada uno tiene su carpeta), casi todo en asegurar cada archivo en el disco.
+- [ ] Decirle a la persona cómo distinguir dos copias que Coverly no puede distinguir (dos nombres de una carpeta de red de solo lectura): hoy no se tocan y se dice por qué.
+- [ ] Confirmar por sus juegos, y no solo por la ruta, un disco sin identidad del sistema justo antes de empezar un movimiento (deshacer y reanudar ya lo hacen).
+- [ ] Distinguir dos tarjetas sin identidad que son copia exacta una de otra (la misma imagen clonada): por sus archivos son la misma, y solo se nota en lo que un trabajo dejó en una de ellas.
+- [ ] Dos tarjetas con la **misma** identidad (clonadas) y un «Organizar» desde la tarjeta que se interrumpió: al deshacer se acepta la otra tarjeta si sus archivos se copiaron de nuevo después, o si todos tienen fechas futuras. El juego queda entonces solo en esa tarjeta. Se acepta como límite conocido de las tarjetas clonadas, a cambio de poder repetir un deshacer que se quedó a medias; la versión anterior lo rechazaba.
+- [ ] Deshacer en una tarjeta sin identidad de la que queda muy poco: con menos de tres archivos que ningún trabajo haya tocado, en la raíz de la tarjeta, puede pedir confirmar el disco aunque sea el bueno (no cambia nada; se devuelven con «Mover a…»).
+- [ ] En Windows, una tarjeta FAT no da un número fijo a cada archivo: si Coverly se cierra justo entre anotar un cambio de nombre y hacerlo, y hay un gemelo con el mismo tamaño y fecha en el destino, la ficha puede quedar en el gemelo (los archivos no se tocan).
+- [ ] En Linux y Windows, dos tarjetas sin identidad rellenadas igual se dan por un solo archivo y sus duplicados no se tocan (en macOS ya se distinguen).
+- [ ] Si se borra un juego y otro ocupa su misma ruta, una mudanza a medias puede dejar sus etiquetas en el que está ahora en esa ruta (los archivos no se pierden).
+- [ ] Si otro juego ocupa la ruta antigua justo mientras se deshace un movimiento, el juego se queda donde está y se dice, pero su partida guardada puede volver sola a la carpeta antigua (no se pierde nada).
+- [ ] Comparar por dentro dos CHD, o un NSP y un XCI, y las copias que solo comparten title ID: hoy solo se informan y no se apartan.
+- [ ] Detectar un CIA, un paquete de PS4 o un `.wua` con el tamaño correcto y datos dañados por dentro: su cabecera dice que está entero. Afecta a «Liberar espacio» y a un `.wua` frente a su carpeta.
+- [ ] Volver a sugerir actualizaciones viejas de Wii U que no son `.wua`: no se puede saber si la nueva está entera, así que ya no se sugieren.
+- [ ] Deshacer o reanudar un trabajo cuyos archivos se devolvieron o borraron a mano: como no queda rastro suyo, no se distingue el disco de una copia y se rechaza sin cambiar nada.
+- [ ] Organizar en una tarjeta sin identidad en la que cambió más del 20 % de los archivos desde el plan: se rechaza y hay que volver a planificar.
+- [ ] Una tarjeta sin identidad añadida como ubicación mientras su gemela estaba puesta puede salir luego como desconectada: hay que usar «Actualizar ruta» (los archivos no se tocan).
+- [ ] Actualizaciones y DLC del mismo juego repetidos en dos ubicaciones: hoy solo se informan, para no separar una actualización de su juego.
+- [ ] Expulsar un disco sin forzar mientras un trabajo lo usa: el sistema dice que está en uso hasta que el trabajo acaba o se pausa.
+- [ ] Comprobar también el número de archivo al deshacer un «Organizar archivos sueltos» (hoy solo en movimientos e importaciones).
+- [ ] Anotar el disco al escribir carátulas y extras en una carpeta abierta sin biblioteca, para que deshacer rechace otra tarjeta en la misma ruta (hoy se comprueba cada archivo, no el disco).
+- [ ] Si Coverly se cierra en mitad de un movimiento, se reanuda y luego se deshacen varios seguidos, un juego puede perder el nombre y el arte elegidos a mano (los archivos no se tocan).
+- [ ] Si se juega una partida en la copia nueva tras un cierre a mitad de un movimiento y luego se deshace, quedan los dos juegos enteros, uno en cada disco (no se borra nada).
+- [ ] Si se juega en los dos discos con un movimiento de carpeta a medias, la reanudación no puede seguir y deja las dos partidas donde están; si entretanto se volvió a leer el disco de origen, las etiquetas, el nombre y el arte pueden quedarse en la ficha del destino, que sale como desaparecida (los archivos no se pierden).
+- [ ] Tras varios movimientos interrumpidos entre juegos que comparten nombre de archivo, las etiquetas o el arte elegido de uno pueden acabar en otro que ocupa ahora su ruta (uno de cada mil casos en las pruebas al azar; los archivos no se tocan).
+- [ ] Dos copias con el mismo nombre en una carpeta (`Été.gba` y `Été.zip`) comparten portada y trucos: si el plan aparta las dos y una cambia antes de empezar, la que se queda pierde esos archivos, que se van con la otra (están en la carpeta de duplicados y vuelven al deshacer).
+- [ ] Dos juegos de discos con nombres distintos en una misma carpeta, los dos con un disco que falta o está dañado: al apartar uno, la carpeta puede quedarse sin el disco bueno que completaba el otro (de ese disco queda una copia buena en otra ubicación o carpeta).
+- [ ] En Windows, la biblioteca reconoce una ubicación por el identificador del volumen, que en un lector puede ser el de la ranura y no el de la tarjeta: otra tarjeta podría pasar por la ubicación al empezar un trabajo nuevo (deshacer y reanudar ya comparan el número de serie; sin comprobar en un equipo real).
+- [ ] «Liberar espacio» sabe que se jugó una demo por la fecha de su partida: una copiada de otro equipo con fecha antigua, guardada mientras se leía la ubicación, o de una tarjeta de memoria con nombre de serial, no la retiene (la demo se aparta y su partida se queda donde está; se deshace).
+- [ ] Las partidas de una carpeta propia de un sistema (`GBA/saves/`) de otra ubicación no cuentan para los juegos de esta; las de su `saves/` común sí.
+- [ ] Una partida en una carpeta común (`saves/`) cuenta para los juegos de ese nombre de todos los sistemas: puede quedarse la copia que no se jugó como preferida, y no se borra nada.
+- [ ] Las claves de PS3 (`.dkey`, `.key`) solo se comparan por nombre y tamaño, porque Coverly nunca las abre.
+- [ ] Un juego con un nombre de archivo tan largo que no admite el prefijo temporal: una partida escrita en el instante de borrar el original puede perderse (hoy se mira una vez más justo antes).
+- [ ] Un archivo abierto que el sistema no deja ver a Coverly: lo tiene un programa de otro usuario o del sistema, otro ordenador en una carpeta de red, o un programa que lo asignó a memoria y lo cerró. Al mover ese juego a otro disco, lo que guarde después puede perderse (los demás archivos abiertos ya se detectan y el original se queda).
+- [ ] Un juego que estaba abierto al moverlo queda entero en los dos discos: hay que cerrarlo y decidir a mano, porque Coverly no lo vuelve a intentar solo.
+- [ ] Si tras mover un juego se guarda por primera vez una partida de otro cuyo título empieza igual (`Aurora.sfc` y `Aurora.2.srm`), deshacer deja el primero donde está (no se pierde nada; se devuelve con «Mover a…»). Las partidas que ya estaban allí no cuentan.
+- [ ] Los movimientos hechos con versiones anteriores no anotan qué partidas había en el destino: al deshacerlos, un juego con una partida de su nombre al lado se queda donde está y se dice.
+- [ ] Si otro archivo ocupa el nombre de un original que Coverly iba a borrar (un cierre forzado, o un juego que guarda dos veces en ese instante), el original queda al lado con un número (`Aurora (1).sav`). La terminal dice el nombre nuevo en movimientos, duplicados y «Organizar archivos sueltos», también al reanudar; en la app solo lo dice la ventana de un movimiento: faltan Duplicados y «Organizar archivos sueltos». Al deshacer un trabajo cortado también se dice; si es una copia la que cambia de nombre mientras se deshace, no.
+- [ ] Un juego que un movimiento parado dejó repartido entre dos discos no se deja mover a otro sitio, pero solo si los dos están conectados. Con uno desconectado sí se mueve, y lo que quedaba en el otro se queda allí (el trabajo parado lo dice al reanudarlo o deshacerlo).
+- [ ] Un juego que quedó en los dos discos porque estaba abierto: si se cambia de nombre a mano una de las copias antes de borrar la otra, las etiquetas pueden quedarse en la ficha de la borrada. Con la tarjeta de la copia vaciada, deshacer ese movimiento se rechaza porque no se puede confirmar el disco (no queda nada que deshacer).
+- [ ] La tarjeta correcta sin número de serie se puede rechazar al deshacer o reanudar cuando tiene pocos juegos y se borraron algunos (por ejemplo, dos de seis), y no solo con la carpeta de duplicados en el ordenador. No cambia nada; hoy no hay forma de decir «sí, es esta».
+- [ ] Mover y deshacer es más lento desde que se mira si cada archivo está abierto justo antes de borrarlo: 300 juegos tardan de 40 a 48 s en vez de 34 a 37 s. Preguntar menos veces dejaría un hueco en el que se pierde una partida; habría que encontrar una forma más barata de preguntar.
+- [ ] Cambiar la tarjeta por otra en los milisegundos entre comprobar el disco y empezar a reanudar, deshacer o apartar duplicados (al mover, importar y organizar ya se rechaza).
+- [ ] Al leer una ubicación, un archivo nuevo del mismo sistema, tamaño y fecha que otro que ya no está se toma por el mismo juego renombrado, con sus etiquetas: borrar un juego y poner otro así entre dos lecturas se las pasa. Con las fechas iguales de muchas colecciones (1996-12-24) puede ocurrir. Ya era así antes; comprobarlo pide guardar la suma de cada archivo.
+- [ ] Un juego que quedó en los dos discos al moverlo: si se borra el original, lo que se dijo de él después del movimiento queda en su propia ficha, como juego que falta, no en la de la copia. Nada prueba ya que lo que hubo en ese sitio fuera el original y no un juego nuevo con su nombre, y unirlas mezclaba los datos de los dos. Falta que la app ofrezca unir las dos fichas a mano.
+- [ ] Si se corta a la fuerza un movimiento con el juego abierto, el usuario borra a mano la copia nueva y el disco del original se desconecta antes de que Coverly lo mire, el nombre y la portada elegidos a mano se quedan en la ruta de la copia borrada y el juego los pierde. No se toca ningún archivo ni pasan a otro juego. Visto en una prueba al azar (semilla 3210000174).
+- [ ] Un juego que quedó en los dos discos al moverlo (estaba abierto), con una de las dos copias movida después a otro sitio: si el usuario borra a mano la copia que lleva el nombre y la portada elegidos, la otra no los tiene, y siguen en la ruta borrada. No se toca ningún archivo ni pasan a otro juego. Dejar los datos también en la otra copia no basta: si se cambian después y se deshace el movimiento, ganarían los viejos. Visto en pruebas al azar (9 de 1509 rondas; semillas 158, 228 y 305, entre otras).
+- [ ] Si Coverly se cierra a la fuerza justo entre terminar la copia de un juego y borrar su original, y el usuario borra a mano la copia en vez de pulsar «Reanudar» o «Deshacer», las etiquetas, las notas, el nombre y la portada se quedan en la ficha de la copia, que sale como desaparecida. Reanudar o deshacer ese movimiento las devuelve al juego. Si además se cortó a la fuerza un deshacer antes de borrar la copia, reanudar después puede dejarlas en la ficha desaparecida. No se toca ningún archivo, y las versiones anteriores hacen lo mismo o peor (semilla 3310000050).
+- [ ] Deshacer un trabajo terminado cuando **todos** los archivos que se llevó ya se pusieron a mano en su sitio antes de deshacerlo por primera vez: se rechaza con «no es el disco», porque una copia del disco hecha antes del trabajo se ve igual. Pasa lo mismo, tras un deshacer a medias, en una tarjeta sin identidad, sin número de serie y con la biblioteca en su raíz. Quitar uno de esos archivos permite deshacer; el mensaje no lo dice.
+- [ ] Windows, con la biblioteca en una carpeta de red (`\\equipo\…` o, desde SQLite 3.54, también una unidad de red con letra): si dos partes de Coverly abren o cierran la base de datos a la vez, SQLite puede dejar un bloqueo puesto; tras unos 10 s sale el error «locking protocol». No se ha visto perder nada escrito. Era también la causa de los fallos sueltos del CI de Windows (ejecuciones 51226821795, 51389360192, 51411969053, 51426673011 y 51458732829): SQLite 3.53.2 tomaba por red las rutas que empiezan por `\\?\C:\`, que son las de las pruebas; arreglado con rusqlite 0.41 (SQLite 3.54.1). Una instalación normal usa `C:\` y no lo tenía.
+- [ ] Deshacer Duplicados, «Organizar archivos sueltos» o «Liberar espacio» después de haber jugado: si el juego ya está cerrado, vuelve a su sitio sin la partida nueva, que se queda donde se jugó (en Duplicados y «Liberar espacio», en la carpeta de apartados). No se pierde nada, pero hay que juntarlos a mano, y si es la primera partida de ese juego no se dice cuál es. Al deshacer un movimiento entre discos o una importación no pasa: el juego se queda entero. Hacer lo mismo aquí pide no devolver ese juego a `gamelist.xml`, dejar el trabajo abierto para deshacerlo otra vez y anotar qué partidas había antes. Mientras tanto: cerrar los juegos y deshacer antes de jugar.
+- [ ] Al deshacer un trabajo que cambió un `gamelist.xml` o una lista que ya existía, Coverly comprueba que nadie la tocó y la sustituye por la de antes: si un programa la escribe en ese mismo instante, ese cambio se pierde (nunca una partida ni un juego). Las listas que creó el trabajo ya no tienen este hueco. Cerrarlo pide apartar la lista antes de sustituirla.
 - [ ] Leer 12.000 juegos midiendo su tamaño cuesta más del 20 % previsto cuando el disco ya está en caché (spec S8); el resto de la pantalla va dentro de presupuesto.
 
 ## 3.3. Colecciones y vista general de la biblioteca

@@ -51,6 +51,10 @@ pub enum IpcError {
     NothingToUndo,
     #[error("network: {0}")]
     Network(String),
+    /// An art source is down for now (its id): nothing is known about the
+    /// game, and asking later may find it.
+    #[error("{0} is not responding right now")]
+    SourceDown(String),
     #[error("not a usable image: {0}")]
     BadImage(String),
     #[error("write denied: {0}")]
@@ -61,6 +65,14 @@ pub enum IpcError {
     NameInvalid(String),
     #[error("the library volume is gone: {0}")]
     VolumeGone(String),
+    /// An undo that did the rest: these files stay where they are, and the
+    /// job can be undone again.
+    #[error("not undone yet: {0}")]
+    UndoUnfinished(String),
+    /// The same, with these files open in another program: they have to be
+    /// closed first.
+    #[error("not undone yet, open in another program: {0}")]
+    UndoInUse(String),
     #[error("there is no credential store (keychain) on this system")]
     KeychainUnavailable,
     #[error("the keychain is locked")]
@@ -104,6 +116,10 @@ pub enum IpcError {
     NoSpace(String),
     #[error("that duplicates plan is no longer kept; look for duplicates again")]
     NoDedupePlan,
+    /// The copies that stay on the screen are not the ones of the plan, so
+    /// nothing is set aside.
+    #[error("the duplicates plan changed; look at it again")]
+    DedupePlanChanged,
     /// A group must keep one copy that does not move (a conflict has no
     /// keeper until you pick one; some copies may never stay).
     #[error("this group needs a copy that stays: {0}")]
@@ -176,6 +192,10 @@ pub enum IpcError {
     /// A location whose folder takes no files.
     #[error("{label} cannot be written to")]
     LocationReadOnly { label: String },
+    /// Nothing says that the disk at `path` is the one a job used, so it
+    /// is not undone or resumed there (storage spec S20).
+    #[error("the disk at {path} may not be the one this job used")]
+    DiskUnconfirmed { path: String },
     /// A location that an import, a move or a paused one uses.
     #[error("an import or a move is using {label}")]
     LocationBusy { label: String },
@@ -426,6 +446,9 @@ impl From<coverly_core::library::LibraryDbError> for IpcError {
                 volume: label,
                 path: path.display().to_string(),
             },
+            L::DiskUnconfirmed { path } => IpcError::DiskUnconfirmed {
+                path: path.display().to_string(),
+            },
             L::LocationReadOnly { label } => IpcError::LocationReadOnly { label },
             L::LocationBusy { label } => IpcError::LocationBusy { label },
             L::DiskHasLocation { id, label, path } => IpcError::DiskHasLocation {
@@ -461,6 +484,11 @@ impl From<coverly_core::write::WriteError> for IpcError {
             W::Denied(p) => IpcError::WriteDenied(p.display().to_string()),
             W::DiskFull => IpcError::DiskFull,
             W::NothingToUndo => IpcError::NothingToUndo,
+            W::Unfinished { left, open, .. } if open.is_empty() => {
+                IpcError::UndoUnfinished(some_of(left.iter().map(|(path, _)| path)))
+            }
+            W::Unfinished { open, .. } => IpcError::UndoInUse(some_of(open.iter())),
+            W::InUse(p) => IpcError::UndoInUse(p.display().to_string()),
             other @ (W::NotAFile(_)
             | W::NotEmpty(_)
             | W::CrossDevice(_)
@@ -468,6 +496,17 @@ impl From<coverly_core::write::WriteError> for IpcError {
             | W::Io(_)) => IpcError::Io(other.to_string()),
         }
     }
+}
+
+/// The first files an undo left, and how many more there are.
+fn some_of<'p>(left: impl ExactSizeIterator<Item = &'p std::path::PathBuf> + Clone) -> String {
+    const NAMED: usize = 3;
+    let named = left.clone().take(NAMED);
+    let mut said: Vec<String> = named.map(|path| path.display().to_string()).collect();
+    if left.len() > NAMED {
+        said.push(format!("+{}", left.len() - NAMED));
+    }
+    said.join(", ")
 }
 
 /// The kebab-case wire name of a serialisable reason enum.
@@ -529,6 +568,7 @@ impl From<coverly_core::fill::ArtError> for IpcError {
         match e {
             A::NoSlot | A::UnknownSource(_) | A::BadQuery => IpcError::BadRequest(e.to_string()),
             A::Source(m) | A::Paused(m) => IpcError::Network(m),
+            A::NotResponding(source) => IpcError::SourceDown(source),
             A::Image(i) => IpcError::BadImage(i.to_string()),
             A::Write(w) => w.into(),
         }
@@ -567,6 +607,34 @@ mod tests {
             IpcError::from(WriteError::Denied("/sd/x.png".into())),
             IpcError::WriteDenied(_)
         ));
+        let left = |n: usize| WriteError::Unfinished {
+            denied: None,
+            done: 9,
+            left: (1..=n)
+                .map(|i| (format!("/sd/{i}.gb").into(), "gone".to_string()))
+                .collect(),
+            open: Vec::new(),
+        };
+        assert_eq!(
+            IpcError::from(WriteError::Unfinished {
+                denied: None,
+                done: 0,
+                left: vec![
+                    ("/sd/1.gb".into(), "waits".into()),
+                    ("/sd/2.gb".into(), "open".into())
+                ],
+                open: vec!["/sd/2.gb".into()],
+            }),
+            IpcError::UndoInUse("/sd/2.gb".into())
+        );
+        assert_eq!(
+            IpcError::from(left(1)),
+            IpcError::UndoUnfinished("/sd/1.gb".into())
+        );
+        assert_eq!(
+            IpcError::from(left(5)),
+            IpcError::UndoUnfinished("/sd/1.gb, /sd/2.gb, /sd/3.gb, +2".into())
+        );
         assert!(matches!(
             IpcError::from(WriteError::CrossDevice("/sd/x.gba".into())),
             IpcError::Io(_)
@@ -656,6 +724,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(IpcError::NoDedupePlan).unwrap(),
             serde_json::json!({ "code": "no-dedupe-plan" })
+        );
+        assert_eq!(
+            serde_json::to_value(IpcError::DedupePlanChanged).unwrap(),
+            serde_json::json!({ "code": "dedupe-plan-changed" })
         );
         assert_eq!(
             serde_json::to_value(IpcError::KeeperRequired("group 4".into())).unwrap(),

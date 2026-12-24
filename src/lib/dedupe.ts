@@ -47,6 +47,13 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+/** The groups that act, each with the copy that stays: what you approve. */
+export function keepersOf(plan: DedupePlanView): [number, number][] {
+  return plan.groups
+    .filter((g) => g.action.kind === 'act')
+    .map((g) => [g.id, g.keeper]);
+}
+
 /** "Se queda: región preferida (Mundo); la otra es Japón." */
 export function reasonText(
   t: Translate,
@@ -97,6 +104,8 @@ export function reasonText(
       return t('dedupe.why.wuaOverFolder');
     case 'ra-compatible':
       return t('dedupe.why.raCompatible');
+    case 'same-folder':
+      return t('dedupe.why.sameFolder');
     case 'tie':
       return t('dedupe.why.tie');
   }
@@ -336,6 +345,12 @@ export function reportWhyText(t: Translate, why: ReportWhyView): string {
       return t('dedupe.report.hasChildren');
     case 'same-file':
       return t('dedupe.report.sameFile');
+    case 'not-comparable':
+      return t('dedupe.report.notComparable');
+    case 'other-game':
+      return t('dedupe.report.otherGame');
+    case 'splits-set':
+      return t('dedupe.report.splitsSet');
   }
 }
 
@@ -661,6 +676,7 @@ const RULE_KEYS: Record<KeepReasonView['kind'], string> = {
   'catalogue-name': 'dedupe.rule.catalogueName',
   'wua-over-folder': 'dedupe.rule.wuaOverFolder',
   'ra-compatible': 'dedupe.rule.raCompatible',
+  'same-folder': 'dedupe.rule.sameFolder',
   tie: 'dedupe.rule.tie',
 };
 

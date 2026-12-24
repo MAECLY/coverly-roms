@@ -14,9 +14,11 @@ use crate::identify::names::{DumpFlags, ModClass, Region, ReleaseClass};
 use crate::profiles::Media;
 use crate::settings::{DedupeLevel, DedupeSettings, RuleToggle};
 
+mod alike;
 pub mod apply;
 pub mod archive;
 pub mod art;
+mod bystanders;
 pub mod companions;
 pub mod disc;
 pub mod facts;
@@ -24,13 +26,16 @@ pub mod group;
 pub mod keeper;
 pub mod keys;
 pub mod locations;
+mod one_place;
 pub mod plan;
+pub(crate) mod proof;
 mod same_file;
 pub mod saves;
 pub mod source;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 pub mod units;
+mod whole;
 
 pub use apply::{
     apply_dedupe, load_dedupe_plan, resume_dedupe, with_decisions, DedupeApplyEnv, DedupeApplyNote,
@@ -39,7 +44,8 @@ pub use apply::{
 pub use companions::{ArtLeaves, GamelistEntry, SharedStay, Travel, TravelKind};
 pub use keeper::{DumpQuality, KeepReason};
 pub use locations::{
-    plan_dedupe_locations, set_aside_rels, split_by_location, DedupePart, PlanLocation,
+    keepers_elsewhere, plan_dedupe_locations, set_aside_rels, split_by_location, DedupePart,
+    PlanLocation,
 };
 pub use plan::{
     default_quarantine, group_units, plan_dedupe, regroup, set_keeper, skip_group, DedupeEnv,
@@ -147,6 +153,16 @@ pub enum ReportWhy {
     /// Two of the copies are one file: the same folder seen through two
     /// locations (a network share mounted twice). Nothing moves.
     SameFile,
+    /// Nothing says, byte by byte, that what would leave is in the copy
+    /// that stays: two containers of one title id, a disc with its music
+    /// and an image without it (storage spec, third check).
+    NotComparable,
+    /// An update or a DLC in the folder of a game, and the one that stays
+    /// in the folder of another: each game keeps its own.
+    OtherGame,
+    /// A disc of a set whose other discs stay, or go to another place: a
+    /// game never ends up with a disc here and a disc there.
+    SplitsSet,
 }
 
 /// What happens to a group's extras.
@@ -196,10 +212,18 @@ pub struct Member {
     /// Relation to the keeper (`Exact` for the keeper itself).
     pub relation: Relation,
     pub size: u64,
+    /// `(crc32, size)` the catalogue knows its content by, for a copy that
+    /// stays in place of another version.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sums: Vec<(u32, u64)>,
     /// Files that leave with this copy when it is set aside.
     pub travels: Vec<Travel>,
     /// Shared files that stay with the keeper.
     pub stays: Vec<SharedStay>,
+    /// Every save of this copy when the plan was made, blank ones too: it
+    /// is not set aside once one of them changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saves_seen: Vec<SaveInfo>,
     /// Where the copy goes; `None` for the keeper and report-only groups.
     pub dest: Option<PathBuf>,
     pub catalogue_name: Option<String>,
@@ -374,12 +398,38 @@ pub struct DedupePlan {
     /// copies move. Left out of the JSON for a plan of one folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locations: Vec<PlanLocation>,
+    /// External programs (7-Zip, unrar) may read the copies when they are
+    /// compared, but none that is inside these folders; `None`, as in the
+    /// plans saved before this was, when they may not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools_outside: Option<Vec<PathBuf>>,
+    /// The folders of the systems that saves were looked for in, so they
+    /// are looked for again before a copy leaves. `None` in the plans saved
+    /// before this was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_systems: Option<Vec<PathBuf>>,
+    /// The locations of a plan over several, all of them in each part too:
+    /// an emulator on one disk plays the games of the others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub save_places: Vec<SavePlace>,
+    /// Copies that leave all together or not at all, as `(group id, member
+    /// id)`: the discs of a game, a game and its update.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub together: Vec<Vec<(u64, usize)>>,
     /// What the planner knew, so options and picks can change without
     /// reading the library again. Not serialised: a plan read back from
     /// disk has none.
     #[doc(hidden)]
     #[serde(skip)]
     pub internals: PlanInternals,
+}
+
+/// A location where saves are looked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavePlace {
+    pub root: PathBuf,
+    /// What is in it was set aside: it is of no game.
+    pub quarantine: PathBuf,
 }
 
 impl Default for DedupePlan {
@@ -402,6 +452,10 @@ impl Default for DedupePlan {
             totals: Totals::default(),
             trash: false,
             locations: Vec::new(),
+            tools_outside: None,
+            save_systems: None,
+            save_places: Vec::new(),
+            together: Vec::new(),
             internals: PlanInternals::default(),
         }
     }
@@ -510,6 +564,7 @@ mod tests {
 
     fn member(id: usize, relation: Relation) -> Member {
         Member {
+            sums: Vec::new(),
             id,
             unit: UnitRef {
                 primary: PathBuf::from(format!("PS/Crash Bash {id}.cue")),
@@ -535,6 +590,7 @@ mod tests {
                     kind: TravelKind::AppleDouble,
                 },
             ],
+            saves_seen: Vec::new(),
             stays: vec![SharedStay {
                 path: PathBuf::from("PS/Crash Bash.srm"),
                 with: 0,

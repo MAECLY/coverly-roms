@@ -84,6 +84,9 @@ pub enum KeepReason {
     WuaOverFolder,
     /// The copy RetroAchievements supports (tanda D T12).
     RaCompatible,
+    /// Only the dates chose another copy; this one is in the folder where a
+    /// game that may be another disc of it stays.
+    SameFolder,
     Tie,
 }
 
@@ -460,10 +463,15 @@ fn verified(a: &Candidate, b: &Candidate, versions: bool) -> Option<Verdict> {
     prefer(ha.0, hb.0, |w| pair(w, ha.1, hb.1))
 }
 
-/// The main location, then oldest modified time, then path order.
+/// The one with a sheet over the same tracks without, the main location,
+/// then oldest modified time, then path order.
 fn tie(a: &Candidate, b: &Candidate, ctx: &Ctx) -> Ordering {
-    (ctx.place)(b.member)
-        .cmp(&(ctx.place)(a.member))
+    let lost = |stays: &Candidate, goes: &Candidate| {
+        super::proof::loses_its_sheet(&stays.unit.files, &goes.unit.files)
+    };
+    lost(b, a)
+        .cmp(&lost(a, b))
+        .then_with(|| (ctx.place)(b.member).cmp(&(ctx.place)(a.member)))
         .then_with(|| b.unit.mtime_ns.cmp(&a.unit.mtime_ns))
         .then_with(|| b.unit.primary.cmp(&a.unit.primary))
         .then_with(|| b.member.cmp(&a.member))
@@ -604,6 +612,34 @@ pub fn choose_at(
         Some((runner.member, reason)),
         tie,
     )
+}
+
+/// Whether only the dates, or the location, chose `keeper` over `other` (both `Member::id`): no
+/// enabled rule tells the two apart, nor prefers another copy to `other`. The
+/// reason of [`choose`] only speaks of the keeper and its runner-up.
+pub(super) fn only_dates_chose(
+    cands: &[Candidate],
+    rules: &[RuleToggle],
+    regions: &[Region],
+    order: &ContainerOrder,
+    keeper: usize,
+    other: usize,
+) -> bool {
+    let ctx = Ctx {
+        rules,
+        regions,
+        order,
+        // Which location is the main one is no rule either.
+        place: &|_| 0,
+    };
+    let Some(it) = cands.iter().find(|c| c.member == other) else {
+        return false;
+    };
+    let mut others = cands.iter().filter(|c| c.member != other);
+    others.all(|c| {
+        let (ord, reason) = compare(c, it, &ctx);
+        reason == KeepReason::Tie || (c.member != keeper && ord == Ordering::Less)
+    })
 }
 
 /// A fingerprint of every member's real saves (their contents, whatever

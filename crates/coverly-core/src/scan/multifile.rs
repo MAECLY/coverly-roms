@@ -13,6 +13,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::classify::extension;
 use super::ScanWarning;
+use crate::write::name_key;
 
 /// List files larger than this are not text sheets; only this much is read.
 const MAX_LIST_BYTES: u64 = 1024 * 1024;
@@ -146,9 +147,11 @@ pub(crate) fn group_sets(
         .collect()
 }
 
-/// Comparison key of a path: its lowercase text.
+/// Comparison key of a path: as a disk that ignores case and the way
+/// accents are spelled compares it. HFS+ splits every accent of a name,
+/// and the text of a sheet has them whole.
 fn key(path: &Path) -> String {
-    path.to_string_lossy().to_lowercase()
+    name_key(&path.to_string_lossy())
 }
 
 /// Parsed list files and directory listings, shared by one system scan.
@@ -257,7 +260,7 @@ impl Sets {
     }
 
     /// The entry of `dir` named `name`: exact spelling first, then any
-    /// case.
+    /// case and spelling of its accents.
     fn find_in_dir(&mut self, dir: &Path, name: &std::ffi::OsStr) -> Option<OsString> {
         let listing = self.listings.entry(dir.to_path_buf()).or_insert_with(|| {
             fs::read_dir(dir)
@@ -267,10 +270,10 @@ impl Sets {
         if let Some(exact) = listing.iter().find(|n| n.as_os_str() == name) {
             return Some(exact.clone());
         }
-        let wanted = name.to_string_lossy().to_lowercase();
+        let wanted = name_key(&name.to_string_lossy());
         listing
             .iter()
-            .find(|n| n.to_string_lossy().to_lowercase() == wanted)
+            .find(|n| name_key(&n.to_string_lossy()) == wanted)
             .cloned()
     }
 }

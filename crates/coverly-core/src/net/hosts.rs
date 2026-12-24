@@ -32,6 +32,14 @@ pub const MAECLY_GITHUB: &str = "https://github.com/MAECLY/";
 pub const RETROACHIEVEMENTS_API: &str = "https://retroachievements.org/API/";
 /// RetroAchievements' images (badges, game icons): no credentials.
 pub const RETROACHIEVEMENTS_MEDIA: &str = "https://media.retroachievements.org/";
+/// GameTDB's lists, one per console (block 3.1, tanda 2).
+pub const GAMETDB: &str = "https://www.gametdb.com/";
+/// GameTDB's images.
+pub const GAMETDB_ART: &str = "https://art.gametdb.com/";
+pub const WIKIDATA: &str = "https://www.wikidata.org/w/";
+pub const WIKIDATA_QUERY: &str = "https://query.wikidata.org/";
+/// Text only: it has no licence, so its images are never asked for.
+pub const X360DB: &str = "https://raw.githubusercontent.com/xenia-manager/x360db/";
 
 pub const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
@@ -103,6 +111,31 @@ pub const ENDPOINTS: &[Endpoint] = &[
         credit: Some("retroachievements"),
         credentials: false,
     },
+    Endpoint {
+        prefix: GAMETDB,
+        credit: Some("gametdb"),
+        credentials: false,
+    },
+    Endpoint {
+        prefix: GAMETDB_ART,
+        credit: Some("gametdb"),
+        credentials: false,
+    },
+    Endpoint {
+        prefix: WIKIDATA,
+        credit: Some("wikidata"),
+        credentials: false,
+    },
+    Endpoint {
+        prefix: WIKIDATA_QUERY,
+        credit: Some("wikidata"),
+        credentials: false,
+    },
+    Endpoint {
+        prefix: X360DB,
+        credit: Some("x360db"),
+        credentials: false,
+    },
     // The updater: Coverly's own releases, nothing to credit.
     Endpoint {
         prefix: MAECLY_GITHUB,
@@ -126,6 +159,14 @@ pub const SCREENSCRAPER_BASE: &str = "https://api.screenscraper.fr/api2";
 pub const NLIB_BASE: &str = "https://api.nlib.cc";
 pub const IGDB_BASE: &str = "https://api.igdb.com/v4";
 pub const TWITCH_TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
+pub const GAMETDB_BASE: &str = "https://www.gametdb.com";
+pub const GAMETDB_ART_BASE: &str = "https://art.gametdb.com";
+pub const WIKIDATA_API: &str = "https://www.wikidata.org/w/api.php";
+pub const WIKIDATA_SPARQL: &str = "https://query.wikidata.org/sparql";
+/// What Wikimedia's policy asks a program to name itself with: the public
+/// address of the project, nothing about the person.
+pub const WIKIDATA_AGENT: &str = "(https://github.com/MAECLY/coverly-roms)";
+pub const X360DB_BASE: &str = "https://raw.githubusercontent.com/xenia-manager/x360db/main";
 pub const UPDATE_STABLE: &str =
     "https://github.com/MAECLY/coverly-roms/releases/latest/download/latest.json";
 pub const UPDATE_BETA: &str =
@@ -285,10 +326,15 @@ mod tests {
             SCREENSCRAPER_BASE,
             NLIB_BASE,
             IGDB_BASE,
+            GAMETDB_BASE,
+            GAMETDB_ART_BASE,
+            X360DB_BASE,
         ] {
             assert!(allowed(&format!("{base}/x"), &[]), "{base}");
         }
         assert!(allowed(TWITCH_TOKEN_URL, &[]));
+        assert!(allowed(WIKIDATA_API, &[]));
+        assert!(allowed(WIKIDATA_SPARQL, &[]));
         assert!(allowed(UPDATE_STABLE, &[]));
         assert!(allowed(UPDATE_BETA, &[]));
     }

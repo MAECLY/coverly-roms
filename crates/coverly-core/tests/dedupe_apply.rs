@@ -572,6 +572,8 @@ mod run {
                 library_id: "L".into(),
                 root_id: "R".into(),
             }),
+            disks: None,
+            held: None,
         };
         apply_dedupe(&plan, &DedupeDecisions::default(), &env).unwrap();
         let jobs = list_jobs(&card.data).unwrap();
@@ -995,19 +997,54 @@ mod run {
         assert!(tetris.is_file() && mario.is_file(), "{undo:?}");
     }
 
+    static CANCEL: AtomicBool = AtomicBool::new(false);
+
+    fn cancel_at_a_rename(stage: CopyStage, _: &Path) -> Option<io::Error> {
+        if stage == CopyStage::Rename {
+            CANCEL.store(true, Ordering::SeqCst);
+        }
+        None
+    }
+
+    /// Cancelled while the first two copies are read: nothing moved, and
+    /// nothing says that a copy is not one.
+    #[test]
+    fn cancel_while_comparing_moves_nothing() {
+        let card = Card::new();
+        let (tetris, mario) = two_groups(&card);
+        let plan = card.plan();
+        let trash = card.trash();
+        let cancel = |_: usize, _: usize| card.cancel.store(true, Ordering::SeqCst);
+        let env = card.env(&trash, &cancel);
+        let report = apply_dedupe(&plan, &DedupeDecisions::default(), &env).unwrap();
+        assert!(tetris.is_file() && mario.is_file());
+        assert_eq!(report.job, None);
+        assert_eq!(report.resumable.len(), 2);
+        for p in [&tetris, &mario] {
+            assert_eq!(
+                status_of(&report, &plan, p),
+                &DedupeItemStatus::Skipped {
+                    reason: DedupeSkip::Cancelled
+                }
+            );
+        }
+    }
+
     #[test]
     fn cancel_between_groups_leaves_a_resumable_job() {
         let card = Card::new();
         let (tetris, mario) = two_groups(&card);
         let plan = card.plan();
+        CANCEL.store(false, Ordering::SeqCst);
+        set_copy_fault(Some(cancel_at_a_rename));
         let trash = card.trash();
-        let cancel_on_first = |_: usize, _: usize| card.cancel.store(true, Ordering::SeqCst);
-        let report = apply_dedupe(
-            &plan,
-            &DedupeDecisions::default(),
-            &card.env(&trash, &cancel_on_first),
-        )
-        .unwrap();
+        let env = DedupeApplyEnv {
+            cancel: &CANCEL,
+            ..card.env(&trash, &|_, _| {})
+        };
+        let report = apply_dedupe(&plan, &DedupeDecisions::default(), &env);
+        set_copy_fault(None);
+        let report = report.unwrap();
         assert!(!tetris.exists(), "the first group finished");
         assert!(mario.is_file());
         assert_eq!(
@@ -1020,7 +1057,6 @@ mod run {
         assert_eq!(report.resumable, [(sfc.id, 1 - sfc.keeper)]);
         let job = report.job.unwrap();
 
-        card.cancel.store(false, Ordering::SeqCst);
         let again = card.resume(&job);
         assert!(!mario.exists());
         assert_eq!(again.job.as_deref(), Some(job.as_str()));
@@ -1300,7 +1336,7 @@ mod run {
             CopyStage::Verify => path
                 .ends_with(Path::new("_Duplicados/PS/old").join("Crash (Track 2).bin"))
                 .then(|| io::Error::other("injected")),
-            CopyStage::Delete => None,
+            CopyStage::Delete | CopyStage::Aside | CopyStage::Back => None,
         }
     }
 

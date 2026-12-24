@@ -7,6 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use assert_cmd::Command;
+use coverly_core::consoles::testing as con;
 use coverly_core::identify::sniff::fixtures as fx;
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
@@ -234,6 +235,93 @@ fn json_output_matches_sheet_view_keys() {
     assert_eq!(title["value"]["kind"], "text");
     assert_eq!(title["origin"], "scan");
     assert_eq!(v["ext_ids"].as_array().unwrap().len(), 7);
+}
+
+/// What the game's own header says, and where its images came from
+/// (sources tanda 2 §8).
+#[test]
+fn show_has_the_ids_of_the_file_and_the_origin_of_each_image() {
+    use coverly_core::library::art_origins::ArtOrigin;
+    use coverly_core::library::LibraryDb;
+    use coverly_core::profiles::Media;
+
+    let f = Fx::new();
+    let v = f.json();
+    assert_eq!(v["art_origins"], serde_json::json!([]));
+    // A cartridge dump is never opened for its ids.
+    assert!(v["ids"]["serials"].is_null(), "{v}");
+
+    let game = v["game_id"].as_str().unwrap().to_string();
+    let mut db = LibraryDb::open_existing(&f.base.join("app/library"))
+        .unwrap()
+        .unwrap();
+    let origin = |bytes: &[u8], source: &str, at: i64| ArtOrigin {
+        slot: Media::BoxBack,
+        sha1: coverly_core::write::sha1_hex(bytes).to_ascii_lowercase(),
+        source: source.into(),
+        url: Some("https://art.gametdb.com/wii/coverfull/EN/RMGE01.png".into()),
+        author: None,
+        language: Some("en".into()),
+        format: "jpg".into(),
+        size: (1024, 717),
+        bytes: bytes.len() as u64,
+        written_at: at,
+    };
+    db.set_art_origins(&[(game.clone(), origin(b"first", "libretro", 1))])
+        .unwrap();
+    db.set_art_origins(&[(game.clone(), origin(b"second", "gametdb", 2))])
+        .unwrap();
+    drop(db);
+
+    let v = f.json();
+    let rows = v["art_origins"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "only the last image of each slot: {v}");
+    assert_eq!(rows[0]["slot"], "box-back");
+    assert_eq!(rows[0]["source"], "gametdb");
+    assert_eq!(rows[0]["size"], serde_json::json!([1024, 717]));
+    assert_eq!(rows[0]["state"], "missing", "no such file in the folder");
+    let says = |text: &str| {
+        f.game("show", &[])
+            .assert()
+            .success()
+            .stdout(contains(text));
+    };
+    says("image box-back: no longer there; the last one written was from GameTDB, en, jpg, 1024x717, 6 bytes");
+    // The image itself, one put there by hand, and an undo that brought
+    // the one before back.
+    let image = f.base.join("ROMS/GBA/.media/Alpha (USA)-box-back.png");
+    fs::create_dir_all(image.parent().unwrap()).unwrap();
+    for (bytes, state, text) in [
+        (&b"second"[..], "current", "image box-back: from GameTDB,"),
+        (
+            b"by hand",
+            "changed",
+            "image box-back: changed since; the last one written was from GameTDB,",
+        ),
+        (b"first", "current", "image box-back: from libretro,"),
+    ] {
+        fs::write(&image, bytes).unwrap();
+        assert_eq!(f.json()["art_origins"][0]["state"], state);
+        says(text);
+    }
+
+    let iso = f.base.join("ROMS/WII/whatever.iso");
+    fs::create_dir_all(iso.parent().unwrap()).unwrap();
+    fs::write(&iso, con::gc_disc("RMGE01", true).head_bytes()).unwrap();
+    f.library(&["scan"]).assert().success();
+    let wii = ["--location", &f.location, "--path", "WII/whatever.iso"];
+    f.library(&["game", "show"])
+        .args(wii)
+        .assert()
+        .success()
+        .stdout(contains("in the file: serial RMGE01"));
+    let out = f
+        .library(&["game", "show", "--json"])
+        .args(wii)
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["ids"]["serials"], serde_json::json!(["RMGE01"]));
 }
 
 // ---- tanda C: tags, player state, variants ----

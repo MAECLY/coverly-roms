@@ -4,25 +4,17 @@ import type {
   RuleIntegrityValue,
 } from '@/ipc/collectionTypes';
 import type { PlayStatus, VariantKey } from '@/ipc/playerTypes';
-import type { EntryView, Region } from '@/ipc/types';
+import { MEDIA, type EntryView, type Media, type Region } from '@/ipc/types';
 
 import type { Game } from './games';
 import { queryTokens } from './search';
 
-export type ArtFilter =
-  | 'all'
-  | 'missing-any'
-  | 'missing-cover'
-  | 'missing-screenshot'
-  | 'missing-title'
-  | 'complete';
+export type ArtFilter = 'all' | 'missing-any' | `missing-${Media}` | 'complete';
 
 export const ART_FILTERS: readonly ArtFilter[] = [
   'all',
   'missing-any',
-  'missing-cover',
-  'missing-screenshot',
-  'missing-title',
+  ...MEDIA.map((m) => `missing-${m}` as const),
   'complete',
 ];
 
@@ -155,7 +147,8 @@ export function integrityValuesOf(
   return out;
 }
 
-/** Any media the layout supports is missing (unsupported never counts). */
+/** Any of the three every view knows is missing (unsupported never counts;
+ * neither do the other types, which few layouts store). */
 export function isMissingAny(e: EntryView): boolean {
   return (
     e.art.cover === 'missing' ||
@@ -164,20 +157,24 @@ export function isMissingAny(e: EntryView): boolean {
   );
 }
 
+/** The type a «Sin …» filter asks for; `null` for the ones about no type
+ * in particular. */
+export function artFilterMedia(art: ArtFilter): Media | null {
+  return art === 'all' || art === 'missing-any' || art === 'complete'
+    ? null
+    : (art.slice('missing-'.length) as Media);
+}
+
 export function matchesArt(e: EntryView, art: ArtFilter): boolean {
   switch (art) {
     case 'all':
       return true;
     case 'missing-any':
       return isMissingAny(e);
-    case 'missing-cover':
-      return e.art.cover === 'missing';
-    case 'missing-screenshot':
-      return e.art.screenshot === 'missing';
-    case 'missing-title':
-      return e.art.title === 'missing';
     case 'complete':
       return !isMissingAny(e);
+    default:
+      return e.art[artFilterMedia(art)!] === 'missing';
   }
 }
 

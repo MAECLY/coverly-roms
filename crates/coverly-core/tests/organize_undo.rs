@@ -183,14 +183,19 @@ fn undo_does_not_overwrite_a_reoccupied_source() {
 }
 
 #[test]
-fn undo_treats_a_case_twin_at_the_source_as_occupied() {
+fn undo_never_writes_over_a_case_twin_at_the_source() {
     let (_tmp, src, root, data) = setup();
     let job = move_into_gb(&src, &root, &data, &["Tetris.gb"]);
     fs::write(src.join("TETRIS.GB"), b"another file").unwrap();
 
+    // Where case tells names apart the place is free.
+    let free = !src.join("Tetris.gb").exists();
+    let target = root.join("ROMS/GB/Tetris.gb");
     let report = undo_job(&data, &job).unwrap();
-    assert_eq!(report.skipped_occupied, [root.join("ROMS/GB/Tetris.gb")]);
-    assert!(root.join("ROMS/GB/Tetris.gb").exists());
+    assert_eq!(report.skipped_occupied.is_empty(), free);
+    assert_eq!(target.exists(), !free);
+    assert!(src.join("Tetris.gb").exists());
+    assert_eq!(fs::read(src.join("TETRIS.GB")).unwrap(), b"another file");
 }
 
 #[test]
@@ -859,4 +864,215 @@ fn a_move_into_an_extra_root_undoes_back_to_the_source() {
     assert!(emu.is_dir(), "the emulator's own folder stays");
     assert_eq!(report.restored.len(), 2);
     assert!(report.skipped_modified.is_empty() && report.skipped_occupied.is_empty());
+}
+
+/// The exFAT of macOS deletes a file only under the spelling it was last
+/// opened with: listed decomposed, and asked for as the journal has it.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_accent_listed_in_another_spelling_is_deleted_all_the_same() {
+    use unicode_normalization::UnicodeNormalization;
+    fn only_decomposed(path: &Path) -> Option<io::Error> {
+        let name = path.file_name()?.to_str()?;
+        (name.nfd().collect::<String>() != name).then(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+    let (_tmp, src, root, data) = setup();
+    let mut w = organise_job(&root, &data, &src);
+    let from = src.join("Pok\u{e9} 0 (Disc 1).iso");
+    fs::write(&from, b"disc").unwrap();
+    let game = root.join("ROMS/PS/Pok\u{e9} 0");
+    let to = game.join("Pok\u{e9} 0 (Disc 1).iso");
+    w.move_file(&from, &to, Collision::Rename, None).unwrap();
+    w.write(
+        &game.join("Pok\u{e9} 0.m3u"),
+        b"x\n",
+        OverwritePolicy::Never,
+    )
+    .unwrap();
+    let job = w.finish().unwrap();
+
+    set_remove_fault(Some(only_decomposed));
+    let report = undo_job(&data, &job);
+    set_remove_fault(None);
+    report.unwrap();
+    assert_eq!(fs::read(&from).unwrap(), b"disc");
+    assert!(!root.join("ROMS").exists());
+    assert!(list_jobs(&data).unwrap()[0].undone);
+}
+
+/// Undo stops at nothing but a disk that left: what fails is named, the
+/// rest goes back, and the job can be undone again.
+mod one_that_fails {
+    use super::*;
+
+    /// Copies `names` of `S` to `T/ROMS/GB`, and writes a playlist there.
+    fn job_with_playlist(
+        src: &Path,
+        root: &Path,
+        data: &Path,
+        names: &[&str],
+    ) -> (String, PathBuf) {
+        let mut w = organise_job(root, data, src);
+        let gb = root.join("ROMS/GB");
+        for name in names {
+            let from = src.join(name);
+            fs::write(&from, name.as_bytes()).unwrap();
+            w.move_file(&from, &gb.join(name), Collision::Rename, None)
+                .unwrap();
+        }
+        let list = gb.join("Pok\u{e9} 0.m3u");
+        w.write(
+            &list,
+            b"Pok\xc3\xa9 0 (Disc 1).iso\n",
+            OverwritePolicy::Never,
+        )
+        .unwrap();
+        (w.finish().unwrap(), list)
+    }
+
+    fn missing(path: &Path) -> Option<io::Error> {
+        path.to_string_lossy()
+            .ends_with(".m3u")
+            .then(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+
+    #[test]
+    fn a_file_that_cannot_go_does_not_stop_the_rest() {
+        let (_tmp, src, root, data) = setup();
+        let names = ["Dr. Mario.gb", "Tetris.gb"];
+        let (job, list) = job_with_playlist(&src, &root, &data, &names);
+        fs::write(root.join("ROMS/GB/mine.txt"), b"mine").unwrap();
+
+        // The playlist is the newest line of the job: the first undone.
+        set_remove_fault(Some(missing));
+        let first = undo_job(&data, &job);
+        set_remove_fault(None);
+        let error = first.unwrap_err();
+        for name in names {
+            assert_eq!(fs::read(src.join(name)).unwrap(), name.as_bytes());
+        }
+        assert!(list.is_file());
+        let WriteError::Unfinished { done, left, .. } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!((*done, left.len()), (2, 1));
+        assert_eq!(left[0].0, list);
+        let said = error.to_string();
+        assert!(said.contains(list.to_str().unwrap()), "{said}");
+        assert!(!list_jobs(&data).unwrap()[0].undone);
+
+        let again = undo_job(&data, &job).unwrap();
+        assert_eq!(again.removed, std::slice::from_ref(&list));
+        assert!(again.skipped_modified.is_empty() && again.skipped_occupied.is_empty());
+        assert!(!list.exists());
+        assert_eq!(fs::read(root.join("ROMS/GB/mine.txt")).unwrap(), b"mine");
+        assert!(list_jobs(&data).unwrap()[0].undone);
+    }
+
+    fn other_disk(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        match stage {
+            CopyStage::Rename => Some(io::Error::from(io::ErrorKind::CrossesDevices)),
+            CopyStage::Delete if path.ends_with("Tetris.gb") => {
+                Some(io::Error::from(io::ErrorKind::NotFound))
+            }
+            _ => None,
+        }
+    }
+
+    /// The copy went back, but the file it was copied from could not be
+    /// deleted: neither is lost, and the next undo ends with one.
+    #[test]
+    fn a_copy_that_stays_behind_is_named_and_not_called_done() {
+        let (_tmp, src, root, data) = setup();
+        set_copy_fault(Some(|stage, _| {
+            (stage == CopyStage::Rename).then(|| io::Error::from(io::ErrorKind::CrossesDevices))
+        }));
+        let job = move_into_gb(&src, &root, &data, &["Dr. Mario.gb", "Tetris.gb"]);
+        set_copy_fault(Some(other_disk));
+        let first = undo_job(&data, &job);
+        set_copy_fault(None);
+        assert!(
+            matches!(first, Err(WriteError::Unfinished { .. })),
+            "{first:?}"
+        );
+        assert!(src.join("Dr. Mario.gb").is_file() && src.join("Tetris.gb").is_file());
+        assert!(root.join("ROMS/GB/Tetris.gb").is_file());
+        assert!(!root.join("ROMS/GB/Dr. Mario.gb").exists());
+
+        undo_job(&data, &job).unwrap();
+        assert!(src.join("Tetris.gb").is_file() && !root.join("ROMS").exists());
+        assert!(list_jobs(&data).unwrap()[0].undone);
+    }
+
+    fn tetris_stays(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        (stage == CopyStage::Rename && path.ends_with("Tetris.gb"))
+            .then(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+
+    /// `name` of `src` to `to`, as one part of the group `group`.
+    fn part(src: &Path, to: &Path, data: &Path, group: Option<&str>, name: &str) -> String {
+        for dir in [src, to] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let meta = JobMeta {
+            kind: JobKind::Organize,
+            source_root: Some(src.to_path_buf()),
+            tag: JournalTag {
+                group: group.map(str::to_string),
+                ..JournalTag::default()
+            },
+            ..JobMeta::default()
+        };
+        let mut w = Writer::begin_with(to, data, meta).unwrap();
+        fs::write(src.join(name), name).unwrap();
+        w.move_file(&src.join(name), &to.join(name), Collision::Skip, Some(0))
+            .unwrap();
+        w.finish().unwrap()
+    }
+
+    /// The games of two locations moved in one go are two journals: a file
+    /// that fails in one does not hold the other. Jobs that only follow each
+    /// other do: the older one is under what the newer one left.
+    #[test]
+    fn a_file_that_fails_does_not_stop_the_other_parts_of_its_job() {
+        for group in [Some("g1"), None] {
+            let (tmp, _, root, data) = setup();
+            let (a, b) = (tmp.path().join("A"), tmp.path().join("B"));
+            let older = part(&a, &root, &data, group, "Dr. Mario.gb");
+            let newer = part(&b, &root, &data, group, "Tetris.gb");
+            set_copy_fault(Some(tetris_stays));
+            let trash = coverly_core::write::trash::FakeTrash::new(tmp.path().join("trash"));
+            let ids = [older.clone(), newer.clone()];
+            let (reports, stop) = undo_jobs_until_error(&data, &ids, &trash);
+            set_copy_fault(None);
+            let Some(WriteError::Unfinished { left, .. }) = &stop else {
+                panic!("{stop:?}");
+            };
+            assert_eq!(left.len(), 1);
+            assert_eq!(a.join("Dr. Mario.gb").is_file(), group.is_some());
+            assert_eq!(reports.len(), usize::from(group.is_some()));
+            assert!(root.join("Tetris.gb").is_file());
+
+            let left = undo_group_with(&data, &newer, &trash).unwrap();
+            assert_eq!(left.len(), 1);
+            assert!(b.join("Tetris.gb").is_file());
+        }
+    }
+
+    /// The part of the group that needs the place of the file left waits: it
+    /// would find it taken, and be called undone.
+    #[test]
+    fn a_part_whose_place_is_not_free_waits() {
+        let (tmp, _, _, data) = setup();
+        let (a, b) = (tmp.path().join("A"), tmp.path().join("B"));
+        let older = part(&a, &b.join("GB"), &data, Some("g1"), "Tetris.gb");
+        let newer = part(&b, &a, &data, Some("g1"), "Tetris.gb");
+        set_copy_fault(Some(tetris_stays));
+        let trash = coverly_core::write::trash::FakeTrash::new(tmp.path().join("trash"));
+        let (reports, stop) = undo_jobs_until_error(&data, &[older, newer], &trash);
+        set_copy_fault(None);
+        assert!(matches!(stop, Some(WriteError::Unfinished { .. })));
+        assert!(reports.is_empty(), "{reports:?}");
+        assert!(list_jobs(&data).unwrap().iter().all(|j| !j.undone));
+    }
 }

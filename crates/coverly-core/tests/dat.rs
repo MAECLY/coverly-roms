@@ -382,6 +382,51 @@ fn parses_serial_from_rom_line_and_game_block() {
     assert_eq!(games[1].roms[0].serial.as_deref(), Some("SLUS-01161"));
 }
 
+/// The DATs of Redump, No-Intro and TOSEC reach Coverly through
+/// libretro-database: identification by hash and by serial already covers
+/// them, so sources tanda 2 adds no source of its own.
+#[test]
+fn redump_and_no_intro_answer_by_hash_and_serial() {
+    let cache = Cache::in_memory().unwrap();
+    let redump = parse_clrmamepro(REDUMP_DAT).unwrap();
+    let ps1 = "metadat/redump/Sony - PlayStation.dat";
+    cache.replace_dat_games(ps1, &redump).unwrap();
+    let nointro = parse_clrmamepro(
+        r#"game (
+	name "Golden Sun (USA, Europe)"
+	rom ( name "Golden Sun (USA, Europe).gba" size 4 crc 606A5F35 serial "AGSE" )
+)
+"#,
+    )
+    .unwrap();
+    let gba = "metadat/no-intro/Nintendo - Game Boy Advance.dat";
+    cache.replace_dat_games(gba, &nointro).unwrap();
+    let by_crc = |dat: &str, crc: &str| {
+        let hits = cache.dat_by_crc(dat, crc).unwrap();
+        hits.first().map(|h| h.game.clone())
+    };
+    let by_serial = |dat: &str, serial: &str| {
+        let hits = cache.dat_by_serial(dat, serial).unwrap();
+        hits.first().map(|h| h.game.clone())
+    };
+    let crash = Some("Crash Bash (USA)".to_string());
+    assert_eq!(by_crc(ps1, "BBBBBBBB"), crash);
+    assert_eq!(by_serial(ps1, "SCUS-94570"), crash);
+    let sun = Some("Golden Sun (USA, Europe)".to_string());
+    assert_eq!(by_crc(gba, "606A5F35"), sun);
+    assert_eq!(by_serial(gba, "AGSE"), sun);
+}
+
+#[test]
+fn systems_without_no_intro_use_tosec() {
+    let db = SystemDb::builtin();
+    for id in ["amstradcpc", "pc88"] {
+        let dats = &db.get(id).unwrap_or_else(|| panic!("{id}")).dats;
+        assert!(dats[0].starts_with("metadat/tosec/"), "{id}: {dats:?}");
+        assert!(!dats.iter().any(|d| d.contains("no-intro")), "{id}");
+    }
+}
+
 #[test]
 fn parses_cloneof_and_region() {
     let dat = r#"game (
@@ -857,4 +902,23 @@ mod gametdb_meta {
         assert_eq!(again.ensure(path).unwrap(), DatStatus::Ready);
         assert_eq!(server.hits(&format!("/{}", encode_path(path))), 1);
     }
+}
+
+/// A catalogue already here is not dropped because one request answers 404
+/// (a repository renamed, emptied or hidden for a while).
+#[test]
+fn a_404_never_replaces_a_catalogue_already_here() {
+    let server = MockServer::start();
+    let path = "metadat/no-intro/X.dat";
+    server.serve_dat(path, NES_DAT);
+    let (http, cache) = (http(), Cache::in_memory().unwrap());
+    DatStore::new(&http, &cache, server.base())
+        .ensure(path)
+        .unwrap();
+    server.mock(&format!("/{path}"), MockResponse::status(404));
+    let stale = DatStore::new(&http, &cache, server.base()).with_ttl_secs(0);
+    assert_eq!(stale.ensure(path).unwrap(), DatStatus::Stale);
+    // And the 404 was not remembered over it.
+    let fresh = DatStore::new(&http, &cache, server.base());
+    assert_ne!(fresh.ensure(path).unwrap(), DatStatus::Missing);
 }

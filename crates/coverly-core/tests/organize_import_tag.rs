@@ -98,6 +98,8 @@ fn organize_apply_writes_tag() {
             library_id: "L".into(),
             root_id: "R".into(),
         }),
+        disks: None,
+        held: None,
     };
     apply_organize(
         &plan,

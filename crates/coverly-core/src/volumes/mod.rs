@@ -383,6 +383,12 @@ pub trait VolumeResolver: Send + Sync {
     fn mounted(&self) -> Vec<MountedVolume>;
     /// The identity of the volume holding `path`.
     fn identity(&self, path: &Path) -> Option<VolumeIdentity>;
+    /// The serial number the volume holding `path` got when it was
+    /// formatted, where the system says it (Windows): its identity there
+    /// may be the one of the slot, the same for every card.
+    fn serial(&self, _path: &Path) -> Option<u32> {
+        None
+    }
     /// How big the volume holding `path` is and what is free on it.
     fn space(&self, path: &Path) -> Option<DiskSpace> {
         disk_space(path)
@@ -430,6 +436,11 @@ impl VolumeResolver for OsVolumeResolver {
     fn identity(&self, path: &Path) -> Option<VolumeIdentity> {
         volume_identity(path)
     }
+
+    #[cfg(windows)]
+    fn serial(&self, path: &Path) -> Option<u32> {
+        crate::write::serial_number(path)
+    }
 }
 
 /// A [`VolumeResolver`] with made-up volumes, for tests of root resolution.
@@ -448,6 +459,7 @@ pub mod testing {
     #[derive(Debug, Default)]
     pub struct FakeResolver {
         pub volumes: Mutex<Vec<MountedVolume>>,
+        serials: Mutex<BTreeMap<String, u32>>,
         /// Made-up sizes by volume id; the others answer for the real disk.
         pub spaces: Mutex<BTreeMap<String, DiskSpace>>,
     }
@@ -484,6 +496,12 @@ pub mod testing {
                 .insert(id.to_string(), DiskSpace { total, free });
         }
 
+        /// The serial number of what is in volume `id` now.
+        pub fn set_serial(&self, id: &str, serial: u32) {
+            let mut serials = self.serials.lock().unwrap();
+            serials.insert(id.to_string(), serial);
+        }
+
         /// Unplugs every volume mounted at `mount`.
         pub fn unmount(&self, mount: &Path) {
             self.volumes.lock().unwrap().retain(|v| v.mount != mount);
@@ -502,6 +520,11 @@ pub mod testing {
                 .filter(|v| path.starts_with(&v.mount))
                 .max_by_key(|v| v.mount.components().count())
                 .map(|v| v.identity.clone())
+        }
+
+        fn serial(&self, path: &Path) -> Option<u32> {
+            let id = self.identity(path)?.id;
+            self.serials.lock().unwrap().get(&id).copied()
         }
 
         fn space(&self, path: &Path) -> Option<DiskSpace> {
@@ -573,7 +596,31 @@ fn os_volume_uuid(mount: &Path) -> Option<String> {
     if rc != 0 || (len as usize) < std::mem::size_of::<Reply>() || uuid == [0; 16] {
         return None;
     }
-    Some(format_uuid(&uuid))
+    // Two cards alike in the Mac at once (a clone, or two that a console
+    // formatted without a serial): the second one gets a number made up for
+    // this time only. The ones of FAT and exFAT come from their serial.
+    (!is_made_up(&uuid) || !is_fat(&c_path)).then(|| format_uuid(&uuid))
+}
+
+/// A random UUID (version 4), not one computed from something.
+#[cfg(any(target_os = "macos", test))]
+fn is_made_up(uuid: &[u8; 16]) -> bool {
+    uuid[6] >> 4 == 4
+}
+
+/// Whether the volume mounted at `mount` is FAT or exFAT.
+#[cfg(target_os = "macos")]
+fn is_fat(mount: &std::ffi::CStr) -> bool {
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: `mount` is a C string and `stat` writable memory of its type,
+    // read only on success; its name ends in a zero byte.
+    unsafe {
+        libc::statfs(mount.as_ptr(), stat.as_mut_ptr()) == 0 && {
+            let stat = stat.assume_init();
+            let name = std::ffi::CStr::from_ptr(stat.f_fstypename.as_ptr());
+            matches!(name.to_bytes(), b"msdos" | b"exfat")
+        }
+    }
 }
 
 /// The UUID under `/dev/disk/by-uuid` whose device is mounted at `mount`.
@@ -621,6 +668,15 @@ mod tests {
         } else {
             assert!(parents.is_empty());
         }
+    }
+
+    #[test]
+    fn a_random_uuid_is_told_from_a_computed_one() {
+        let mut uuid = [0x11; 16];
+        uuid[6] = 0x3B;
+        assert!(!is_made_up(&uuid));
+        uuid[6] = 0x4E;
+        assert!(is_made_up(&uuid));
     }
 
     #[test]

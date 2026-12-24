@@ -161,6 +161,168 @@ describe('DuplicatesScreen', () => {
     ).toBeInTheDocument();
   });
 
+  describe('a pick that changes another game', () => {
+    const radios = (title: string) =>
+      within(screen.getByRole('group', { name: title }));
+    const pickOther = (title: string) =>
+      userEvent.click(
+        radios(title).getAllByRole('radio', { name: /^Quedarme con esta/ })[0]!,
+      );
+    const shown = (title: string) =>
+      Number(
+        radios(title)
+          .getByRole('radio', { checked: true })
+          .closest('[data-member]')!
+          .getAttribute('data-member'),
+      );
+    const planned = (title: string) =>
+      plan().groups.find((g) => g.title === title)!;
+    const [PICKED, SIBLING] = ['Ecco the Dolphin', 'Crash Bash'];
+
+    /** Like the planner: the sibling follows, unless you picked its copy. */
+    function follows() {
+      const real = b.dedupeSetKeeper.bind(b);
+      const mine = new Set<number>();
+      vi.spyOn(b, 'dedupeSetKeeper').mockImplementation(
+        async (id, group, member) => {
+          mine.add(group);
+          const view = await real(id, group, member);
+          const g = view.groups.find((x) => x.title === SIBLING)!;
+          if (!mine.has(g.id)) {
+            g.keeper = g.members.find((m) => m.id !== g.keeper)!.id;
+            g.reason = { kind: 'same-folder' };
+          }
+          return view;
+        },
+      );
+    }
+
+    it('the other game shows the copy that will stay', async () => {
+      follows();
+      renderScreen();
+      await ready();
+      const before = shown(SIBLING);
+      await pickOther(PICKED);
+      await waitFor(() => expect(planned(SIBLING).keeper).not.toBe(before));
+      expect(shown(SIBLING)).toBe(planned(SIBLING).keeper);
+      expect(shown(PICKED)).toBe(planned(PICKED).keeper);
+      expect(
+        radios(SIBLING).queryByText('Se queda: lo has elegido tú.'),
+      ).toBeNull();
+      expect(
+        radios(PICKED).getByRole('button', { name: 'Deshacer' }),
+      ).toBeInTheDocument();
+    });
+
+    it('a game you picked keeps your pick', async () => {
+      follows();
+      renderScreen();
+      await ready();
+      await pickOther(SIBLING);
+      await waitFor(() =>
+        expect(planned(SIBLING).reason.kind).toBe('user-choice'),
+      );
+      const mine = shown(SIBLING);
+      await pickOther(PICKED);
+      await waitFor(() =>
+        expect(planned(PICKED).reason.kind).toBe('user-choice'),
+      );
+      expect(shown(SIBLING)).toBe(mine);
+      expect(planned(SIBLING).keeper).toBe(mine);
+    });
+
+    it('a pick that fails is not shown as done', async () => {
+      vi.spyOn(b, 'dedupeSetKeeper').mockRejectedValue(
+        new BackendError('io', 'cache'),
+      );
+      renderScreen();
+      await ready();
+      const before = shown(PICKED);
+      await pickOther(PICKED);
+      await waitFor(() =>
+        expect(useDedupeStore.getState().error).not.toBeNull(),
+      );
+      expect(shown(PICKED)).toBe(before);
+      expect(planned(PICKED).keeper).toBe(before);
+    });
+
+    it('a game you could not leave alone is not shown as left alone', async () => {
+      vi.spyOn(b, 'dedupeSkipGroup').mockRejectedValue(
+        new BackendError('io', 'cache'),
+      );
+      renderScreen();
+      await ready();
+      await userEvent.click(radios(PICKED).getByRole('checkbox'));
+      await waitFor(() =>
+        expect(useDedupeStore.getState().error).not.toBeNull(),
+      );
+      expect(radios(PICKED).getByRole('checkbox')).not.toBeChecked();
+    });
+  });
+
+  describe('an apply that fails', () => {
+    /** Presses apply and waits for the answer; what was scrolled to. */
+    async function applyAndFail(scroll: ReturnType<typeof vi.fn>) {
+      scroll.mockClear();
+      await userEvent.click(
+        screen.getByRole('button', { name: /^Apartar \d+ archivos$/ }),
+      );
+      const alert = await screen.findByRole('alert');
+      await waitFor(() => expect(alert).toHaveFocus());
+      expect(scroll.mock.contexts).toEqual([alert]);
+      return scroll.mock.calls[0]![0] as ScrollIntoViewOptions;
+    }
+
+    function spyOnScroll() {
+      const scroll = vi.fn();
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scroll);
+      return scroll;
+    }
+
+    it.each(['dedupe-plan-changed', 'job-running'] as const)(
+      'brings %s into view and focus, each time',
+      async (code) => {
+        vi.spyOn(b, 'dedupeApply').mockRejectedValue(new BackendError(code));
+        const scroll = spyOnScroll();
+        renderScreen({ libraryBytes: 1e12 });
+        await ready();
+        const first = await applyAndFail(scroll);
+        expect(first).toMatchObject({ behavior: 'smooth' });
+        await applyAndFail(scroll);
+        expect(b.dedupeApply).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('does not glide with reduced motion', async () => {
+      const real = window.matchMedia;
+      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+        ...real(query),
+        matches: query.includes('reduce'),
+      }));
+      vi.spyOn(b, 'dedupeApply').mockRejectedValue(
+        new BackendError('job-running'),
+      );
+      const scroll = spyOnScroll();
+      renderScreen({ libraryBytes: 1e12 });
+      await ready();
+      expect(await applyAndFail(scroll)).toMatchObject({ behavior: 'auto' });
+    });
+
+    it('a pick that fails leaves the focus on the game', async () => {
+      vi.spyOn(b, 'dedupeSetKeeper').mockRejectedValue(new BackendError('io'));
+      const scroll = spyOnScroll();
+      renderScreen({ libraryBytes: 1e12 });
+      await ready();
+      const ecco = screen.getByRole('group', { name: 'Ecco the Dolphin' });
+      await userEvent.click(
+        within(ecco).getByRole('radio', { name: /Quedarme con esta/ }),
+      );
+      const alert = await screen.findByRole('alert');
+      expect(alert).not.toHaveFocus();
+      expect(scroll.mock.contexts).not.toContain(alert);
+    });
+  });
+
   it('bulk_confirm_above_500_files', async () => {
     tweakPlans(b, (v) => {
       v.totals = { ...v.totals, extras: 600 };

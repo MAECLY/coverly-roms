@@ -14,10 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::art::{target_path, unsanitised_target_path};
 use crate::gamelist::{game_fields, gamelist_path, rel_slash};
-use crate::organize::target::companion_ext_matches;
+use crate::organize::target::{companion_ext_matches, is_wbfs_part};
 use crate::profiles::{Media, Profile};
 use crate::systems::SystemDb;
-use crate::write::name_key;
+use crate::write::{find_twin, name_key};
 
 use super::group::RawGroup;
 use super::saves::is_save_suffix;
@@ -108,6 +108,58 @@ const PATCH_EXTS: [&str; 5] = ["ips", "bps", "ups", "xdelta", "ppf"];
 /// Image extensions an art slot may hold besides the rendered one.
 const ART_EXTS: [&str; 3] = ["png", "jpg", "jpeg"];
 
+/// Whether a file with the extension `ext` (lowercase) is a part of the
+/// game beside it, which plays badly or not at all without: the other parts
+/// of a split `.wbfs`, the image of an `.mds`, the protected sectors of a
+/// PlayStation disc (`.sbi`, `.lsd`, `.sub`), the `.toc` of a disc, the key
+/// of a PS3 one, the music of an MSU-1 game.
+fn is_side(ext: &str) -> bool {
+    is_wbfs_part(ext)
+        || matches!(
+            ext,
+            "mdf" | "sbi" | "lsd" | "sub" | "toc" | "dkey" | "key" | "msu"
+        )
+}
+
+/// Each side file ([`is_side`]) that leaves with `extra`, after the one of
+/// the same name and size that `keeper` has. `None` when it has not all of
+/// them.
+pub(super) fn sides(
+    keeper: &[PathBuf],
+    extra: &[PathBuf],
+    travels: &[Travel],
+) -> Option<Vec<(PathBuf, PathBuf)>> {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let stem = |p: &Path| p.file_stem().map(|n| n.to_string_lossy().into_owned());
+    let len = |p: &Path| fs::metadata(p).ok().map(|m| m.len());
+    let mut out = Vec::new();
+    for side in travels.iter().filter(|t| t.kind == TravelKind::Other) {
+        let own = name_key(&name(&side.from)?);
+        let ext = own.rsplit('.').next().unwrap_or_default();
+        if !is_side(ext) && ext != "pcm" {
+            continue;
+        }
+        // What its name has after the one of the game.
+        let after = extra
+            .iter()
+            .flat_map(|f| [stem(f), name(f)])
+            .flatten()
+            .filter_map(|n| own.strip_prefix(&name_key(&n)).map(str::to_string))
+            .min_by_key(String::len)?;
+        let twin = keeper.iter().find_map(|f| {
+            let dir = f.parent()?;
+            [stem(f)?, name(f)?]
+                .iter()
+                .find_map(|n| find_twin(dir, &format!("{n}{after}")).ok().flatten())
+        })?;
+        if len(&twin)? != len(&side.from)? {
+            return None;
+        }
+        out.push((twin, side.from.clone()));
+    }
+    Some(out)
+}
+
 /// The companions of every member of `group`, index-aligned with
 /// `group.members`. `keeper` is a unit index (as in
 /// [`RawGroup::relations_to`]); its entry is empty. A file is listed for
@@ -168,21 +220,17 @@ pub fn companions_with(
     let keeper_unit = units.get(keeper).filter(|_| keeper_pos.is_some());
 
     // What units outside the group use: never moved.
-    let mut outside: HashSet<String> = HashSet::new();
+    let mut outside = Used::default();
     for n in &neighbours {
-        for travel in used_by(n, ctx, &unit_files, dirs) {
-            outside.insert(path_key(&travel.from));
-        }
+        outside.note(used_by(n, ctx, &unit_files, dirs.with_links()));
     }
 
     // What the keeper uses, by path key: its companions and its art.
-    let mut kept: HashSet<String> = HashSet::new();
+    let mut kept = Used::default();
     let mut keeper_art: HashMap<Media, PathBuf> = HashMap::new();
     if let Some(k) = keeper_unit {
-        for travel in used_by(k, ctx, &unit_files, dirs) {
-            kept.insert(path_key(&travel.from));
-        }
-        keeper_art.extend(art_of(k, ctx, dirs));
+        kept.note(used_by(k, ctx, &unit_files, dirs.with_links()));
+        keeper_art.extend(art_of(k, ctx, dirs.with_links()));
     }
 
     let mut claimed: HashSet<String> = HashSet::new();
@@ -200,10 +248,10 @@ pub fn companions_with(
             let mut leaves = ArtLeaves::default();
             let mut take = |path: PathBuf, kind: TravelKind, travels: &mut Vec<Travel>| {
                 let key = path_key(&path);
-                if kept.contains(&key) {
+                if kept.has(&path) {
                     stays.push(SharedStay { path, with });
                     false
-                } else if outside.contains(&key) {
+                } else if outside.has(&path) {
                     false
                 } else if claimed.insert(key) {
                     travels.push(Travel { from: path, kind });
@@ -258,6 +306,35 @@ pub fn companions_with(
         .collect()
 }
 
+/// Takes from what travels with each member the files that `keeper`, member
+/// `with`, uses in its own location, where `ctx` is the layout.
+pub(super) fn leave_what_is_used(
+    members: &mut [MemberCompanions],
+    with: usize,
+    keeper: &Unit,
+    ctx: &CompanionCtx,
+    dirs: &mut DirListings,
+) {
+    let own: HashSet<String> = keeper.files.iter().map(|f| path_key(f)).collect();
+    let mut used = Used::default();
+    used.note(used_by(keeper, ctx, &own, dirs.with_links()));
+    for (travels, stays, _, leaves) in members {
+        travels.retain(|t| {
+            let keep = used.has(&t.from);
+            if keep {
+                stays.push(SharedStay {
+                    path: t.from.clone(),
+                    with,
+                });
+                if let TravelKind::Art(media) = t.kind {
+                    leaves.media.retain(|m| *m != media);
+                }
+            }
+            !keep
+        });
+    }
+}
+
 /// The files that go with `unit` when it changes place: same-stem
 /// companions, saves, patches and art slots, sorted by path. A file any
 /// of `others` also uses is left out, and so are the files of `others`
@@ -283,6 +360,29 @@ pub fn companions_of(
     travels.retain(|t| used.insert(path_key(&t.from)));
     travels.sort_by(|a, b| a.from.cmp(&b.from));
     travels
+}
+
+/// Files a copy that stays uses, by path and by what the path leads to: a
+/// save or a cover may be a link to the one beside the copy that leaves.
+#[derive(Default)]
+struct Used {
+    keys: HashSet<String>,
+    real: HashSet<PathBuf>,
+}
+
+impl Used {
+    fn note(&mut self, files: Vec<Travel>) {
+        for file in files {
+            self.keys.insert(path_key(&file.from));
+            self.real.extend(fs::canonicalize(&file.from));
+        }
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        self.keys.contains(&path_key(path))
+            || (!self.real.is_empty()
+                && fs::canonicalize(path).is_ok_and(|p| self.real.contains(&p)))
+    }
 }
 
 /// Every file on disk that `unit` uses besides its own: same-stem
@@ -369,10 +469,28 @@ fn same_stem(
             }
         }
     }
+    // `Game-1.pcm` is a track of `Game.msu`.
+    for (folder, stem) in &stems {
+        let msu = path_key(&folder.join(format!("{stem}.msu")));
+        if !seen.contains(&msu) {
+            continue;
+        }
+        for (name, path) in dirs.list(folder) {
+            let name = name_key(name);
+            let track = name
+                .strip_prefix(stem.as_str())
+                .and_then(|n| n.strip_prefix('-')?.strip_suffix(".pcm"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+            if track && seen.insert(path_key(path)) {
+                out.push((path.clone(), TravelKind::Other));
+            }
+        }
+    }
     out
 }
 
-/// The folder and the FAT-compared stem of each of `unit`'s files.
+/// The folder and the FAT-compared stem of each of `unit`'s files, and the
+/// whole name too: some emulators write `Game.gba.sav`.
 fn file_stems(unit: &Unit) -> Vec<(PathBuf, String)> {
     let mut stems: Vec<(PathBuf, String)> = unit
         .files
@@ -383,8 +501,10 @@ fn file_stems(unit: &Unit) -> Vec<(PathBuf, String)> {
                 Some(i) if i > 0 => &name[..i],
                 _ => name.as_str(),
             };
-            Some((f.parent()?.to_path_buf(), name_key(stem)))
+            let dir = f.parent()?.to_path_buf();
+            Some([(dir.clone(), name_key(stem)), (dir, name_key(&name))])
         })
+        .flatten()
         .collect();
     stems.sort();
     stems.dedup();
@@ -403,6 +523,9 @@ fn kind_of(suffix: &str, companion_exts: &[String]) -> Option<TravelKind> {
     }
     if PATCH_EXTS.contains(&lower.as_str()) {
         return Some(TravelKind::Patch);
+    }
+    if is_side(&lower) {
+        return Some(TravelKind::Other);
     }
     if !companion_ext_matches(companion_exts, &lower) {
         return None;
@@ -527,17 +650,37 @@ pub struct DirListings {
     /// Per folder: the FAT-compared name before each dot → `(entry, dot)`,
     /// entries in listing order and dots last first.
     prefixes: HashMap<PathBuf, HashMap<String, Vec<(usize, usize)>>>,
+    /// Links to files are listed too.
+    links: bool,
+    /// The listings of [`DirListings::with_links`].
+    linked: Option<Box<DirListings>>,
 }
 
 impl DirListings {
+    /// The same folders with the links to files in them, which a copy uses
+    /// and never leave with it.
+    fn with_links(&mut self) -> &mut DirListings {
+        self.linked.get_or_insert_with(|| {
+            Box::new(DirListings {
+                links: true,
+                ..DirListings::default()
+            })
+        })
+    }
+
     fn list(&mut self, dir: &Path) -> &[(String, PathBuf)] {
+        let links = self.links;
         self.listed.entry(dir.to_path_buf()).or_insert_with(|| {
             let Ok(read) = fs::read_dir(dir) else {
                 return Vec::new();
             };
             let mut out: Vec<(String, PathBuf)> = read
                 .filter_map(Result::ok)
-                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter(|e| {
+                    e.file_type().is_ok_and(|t| {
+                        t.is_file() || (links && t.is_symlink() && e.path().is_file())
+                    })
+                })
                 .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
                 .collect();
             out.sort();

@@ -177,7 +177,8 @@ describe('integrations', () => {
     'finds the coming-later list by a planned name (%s)',
     (l) => {
       expect(ids('thegamesdb', l)[0]).toBe('integrations-planned');
-      expect(ids('wikidata', l)).toContain('integrations-planned');
+      expect(ids('rawg', l)).toContain('integrations-planned');
+      expect(ids('wikidata', l)).toContain('integration-wikidata');
     },
   );
 

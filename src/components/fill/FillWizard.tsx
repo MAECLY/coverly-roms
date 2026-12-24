@@ -62,6 +62,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { CandidateImage } from './CandidateImage';
+import { SourcesDown } from './SourcesDown';
 
 type Step = 'scope' | 'media' | 'strategy' | 'overwrite' | 'summary';
 const STEPS: readonly Step[] = [
@@ -628,6 +629,7 @@ export function FillWizard({
       return (
         <>
           {notices}
+          <SourcesDown troubles={job.plan.troubles} />
           {offline}
           <p>{t('fill.nothingToDo')}</p>
         </>
@@ -636,6 +638,7 @@ export function FillWizard({
     return (
       <>
         {notices}
+        <SourcesDown troubles={job.plan.troubles} />
         {locations}
         {offline}
         <p className="hint">{t('fill.summaryHint')}</p>

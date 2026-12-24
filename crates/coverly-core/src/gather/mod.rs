@@ -16,8 +16,9 @@ use crate::art::{ArtState, SystemArt};
 use crate::cache::{now_unix, Cache};
 use crate::identify::dat::DatError;
 use crate::identify::names::{self, Region};
+use crate::identify::title_ids::TitleIds;
 use crate::identify::{IdMethod, Identifier, Identity};
-use crate::profiles::Media;
+use crate::profiles::{BezelRatio, Media};
 use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
 use crate::scan::RomEntry;
 use crate::sources::libretro::INDEX_TTL_SECS;
@@ -29,11 +30,10 @@ use crate::systems::{System, SystemDb};
 /// and bumped for M6: votes became `Votes`, `origin` added, consensus counts
 /// other sources.
 /// Gathered candidate lists (4: candidates carry thumbnails, styles and
-/// sizes; art slots spec D24).
+/// sizes; art slots spec D24. 5: asked with the ids of the game's headers).
+pub const CANDIDATES_NS: &str = "candidates-5";
 /// Images listed per source and game in a fill (D22).
 pub const DEFAULT_MAX_ASSETS: usize = 5;
-
-pub const CANDIDATES_NS: &str = "candidates-4";
 const NS: &str = CANDIDATES_NS;
 
 /// Which ROMs get art: only those missing it, or every one (overwrite).
@@ -129,6 +129,8 @@ pub struct GatherOptions {
     pub ttl_secs: i64,
     /// Most images per game from sources with many (SteamGridDB, D22).
     pub max_assets: usize,
+    /// Shape of the bezels the layout wants.
+    pub bezel: BezelRatio,
     /// Exact ids per ROM (absolute path): the user's SteamGridDB game.
     pub ext_ids: std::collections::BTreeMap<std::path::PathBuf, Vec<crate::sources::ExtId>>,
 }
@@ -143,6 +145,7 @@ impl Default for GatherOptions {
             refresh: false,
             ttl_secs: INDEX_TTL_SECS,
             max_assets: DEFAULT_MAX_ASSETS,
+            bezel: BezelRatio::default(),
             ext_ids: std::collections::BTreeMap::new(),
         }
     }
@@ -183,7 +186,8 @@ pub struct Gathered {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pause_kind: Option<PauseKind>,
     pub cancelled: bool,
-    /// The sources that refused the run (key, account, quota), once each,
+    /// The sources that refused the run (key, account, quota) or were down,
+    /// once each,
     /// in the order of `warnings`: the same news as data.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub troubles: Vec<SourceTrouble>,
@@ -213,6 +217,8 @@ pub fn gather(
     let mut warned = BTreeSet::new();
     // Sources that refused the run (key, account, quota): source id → why.
     let mut skipped: BTreeMap<String, String> = BTreeMap::new();
+    // Games a source did not ask about, to spare its daily limit.
+    let mut held: BTreeMap<String, usize> = BTreeMap::new();
     let total = targets.len();
     progress.event(ProgressEvent::Started {
         phase: Phase::Gather,
@@ -255,6 +261,7 @@ pub fn gather(
             errors: BTreeMap::new(),
         };
         let mut paused = None;
+        let mut held_here: BTreeSet<String> = BTreeSet::new();
         'media: for &media in &t.media {
             let mut all = Vec::new();
             let mut errors: Vec<String> = Vec::new();
@@ -278,20 +285,28 @@ pub fn gather(
                         paused = Some((e.to_string(), e.pause_kind()));
                         break 'media;
                     }
-                    Err(e) if e.is_source_wide() => {
+                    Err(e) => {
                         let w = e.to_string();
-                        progress.event(ProgressEvent::Warning(w.clone()));
-                        out.warnings.push(w.clone());
-                        errors.push(w.clone());
                         if let Some(kind) = e.trouble() {
-                            out.troubles.push(SourceTrouble {
+                            let trouble = SourceTrouble {
                                 source: src.id().to_string(),
                                 kind,
-                            });
+                            };
+                            // An outage comes back with every game.
+                            if !out.troubles.contains(&trouble) {
+                                progress.event(ProgressEvent::Warning(w.clone()));
+                                out.warnings.push(w.clone());
+                                out.troubles.push(trouble);
+                            }
                         }
-                        skipped.insert(src.id().to_string(), w);
+                        if e.is_source_wide() {
+                            skipped.insert(src.id().to_string(), w.clone());
+                        }
+                        if matches!(e, SourceError::NotAsked { .. }) {
+                            held_here.insert(src.id().to_string());
+                        }
+                        errors.push(w);
                     }
-                    Err(e) => errors.push(e.to_string()),
                 }
             }
             if !errors.is_empty() {
@@ -299,6 +314,9 @@ pub fn gather(
             }
             merge_candidates(&mut all, opts.consensus);
             item.candidates.insert(media, all);
+        }
+        for source in held_here {
+            *held.entry(source).or_default() += 1;
         }
         // A paused item keeps what was gathered before the pause; the media
         // not searched to the end say so, so they never read as "no art".
@@ -315,6 +333,15 @@ pub fn gather(
             out.pause_kind = kind;
             break;
         }
+    }
+    for (source, n) in held {
+        let games = if n == 1 { "game" } else { "games" };
+        let w = format!(
+            "{source}: near today's limit of unanswered questions; {n} {games} not searched. \
+             Run it again tomorrow"
+        );
+        progress.event(ProgressEvent::Warning(w.clone()));
+        out.warnings.push(w);
     }
     progress.event(ProgressEvent::Finished {
         phase: Phase::Gather,
@@ -361,7 +388,8 @@ pub fn merge_candidates(all: &mut Vec<Candidate>, consensus: bool) {
 }
 
 /// The candidates of one source for one ROM and media: from the cache when
-/// fresh, else asked and stored. The flag says whether the source was asked.
+/// fresh, else asked and stored. The flag says whether the source was asked
+/// (one that answers from this computer never is).
 fn source_candidates(
     src: &dyn ArtSource,
     system: &System,
@@ -380,9 +408,9 @@ fn source_candidates(
         &t.rom.path,
         opts,
     );
-    // The embedded source reads the ROM itself (its path, not its name,
-    // decides), and costs a few local reads: never cached by name.
-    let cacheable = src.id() != crate::sources::embedded::ID;
+    // A local answer costs a few reads and changes with the file or the
+    // list it comes from: never cached.
+    let cacheable = !src.is_local();
     if cacheable && !opts.refresh {
         // An unreadable cached value is a miss.
         if let Ok(Some(s)) = cache.get_json::<Vec<Candidate>>(NS, &key) {
@@ -411,17 +439,18 @@ fn source_candidates(
             .unwrap_or(&t.rom.stem),
         rom_path: Some(&t.rom.path),
         ext_ids: ext_ids_of(opts, &t.rom.path),
+        ids: Some(&identity.ids).filter(|i| !i.is_empty()),
         max_assets: opts.max_assets,
+        bezel: opts.bezel,
     };
     let mut found = src.candidates(&q)?;
-    if opts.consensus {
-        add_consensus(src, system, media, &mut found)?;
-    }
-    // The cache only saves work: failing to store is not an error.
-    if cacheable {
+    let counted = !opts.consensus || add_consensus(src, system, media, &mut found)?;
+    // The cache only saves work: failing to store is not an error. A count
+    // made with listings missing would stay low until it expired.
+    if cacheable && counted {
         let _ = cache.put_json(NS, &key, &found, None);
     }
-    Ok((found, true))
+    Ok((found, cacheable))
 }
 
 /// Every option that changes the candidate list or its fields is part of
@@ -446,8 +475,13 @@ fn cache_key(
         .iter()
         .map(|e| format!("{:?}={}", e.kind, e.value))
         .collect();
+    // Only a bezel's list depends on the layout.
+    let shape = match media {
+        Media::Bezel => format!("{:?}", opts.bezel),
+        _ => String::new(),
+    };
     format!(
-        "{src}\u{1f}{}\u{1f}{media:?}\u{1f}{who}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        "{src}\u{1f}{}\u{1f}{media:?}{shape}\u{1f}{who}\u{1f}{:?}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
         system.id,
         identity.method,
         opts.fuzzy,
@@ -455,7 +489,23 @@ fn cache_key(
         opts.max_candidates,
         opts.consensus,
         opts.max_assets,
-        pinned.join(",")
+        pinned.join(","),
+        ids_key(&identity.ids)
+    )
+}
+
+/// The header ids as part of a cache key; empty without any.
+fn ids_key(ids: &TitleIds) -> String {
+    let one = |v: &Option<String>| v.clone().unwrap_or_default();
+    if ids.is_empty() {
+        return String::new();
+    }
+    format!(
+        "{}/{}/{}/{}",
+        ids.serials.join("+"),
+        one(&ids.title_id),
+        one(&ids.content_id),
+        one(&ids.stfs_prefix)
     )
 }
 
@@ -467,13 +517,15 @@ fn ext_ids_of<'a>(opts: &'a GatherOptions, path: &std::path::Path) -> &'a [crate
 /// `consensus` = 1 + the number of the source's other media listings that
 /// carry the same variant (D9 part b, measured inside one source in M2).
 /// A listing that cannot be read counts as not carrying it, except a rate
-/// limit or going offline, which pause the phase.
+/// limit or going offline, which pause the phase. Whether every listing
+/// could be read.
 fn add_consensus(
     src: &dyn ArtSource,
     system: &System,
     media: Media,
     found: &mut [Candidate],
-) -> Result<(), SourceError> {
+) -> Result<bool, SourceError> {
+    let mut counted = true;
     for c in found.iter_mut() {
         let mut n: u8 = 1;
         for other in Media::LEGACY.into_iter().filter(|&m| m != media) {
@@ -481,12 +533,12 @@ fn add_consensus(
                 Ok(true) => n = n.saturating_add(1),
                 Ok(false) => {}
                 Err(SourceError::Net(e)) if e.pauses() => return Err(SourceError::Net(e)),
-                Err(_) => {}
+                Err(_) => counted = false,
             }
         }
         c.consensus = n;
     }
-    Ok(())
+    Ok(counted)
 }
 
 /// The summary of `t` stored in a [`GatherItem`].

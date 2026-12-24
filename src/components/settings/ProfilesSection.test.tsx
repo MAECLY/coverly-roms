@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -177,6 +177,29 @@ describe('profiles editor', () => {
     expect(
       useSettingsStore.getState().settings!.library.default_profile,
     ).toBeNull();
+  });
+
+  it('only the bezel slot asks for its shape, and keeps it', async () => {
+    await openProfiles();
+    await userEvent.click(screen.getByRole('button', { name: 'New profile' }));
+    const form = screen.getByRole('form', { name: 'Edit layout profile' });
+    expect(
+      within(form).queryByRole('combobox', { name: 'Bezel shape' }),
+    ).toBeNull();
+    await userEvent.click(
+      within(form).getByRole('switch', { name: 'Bezel slot' }),
+    );
+    const shape = within(form).getByRole('combobox', { name: 'Bezel shape' });
+    expect(
+      within(shape)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['16:9', '4:3']);
+    await userEvent.selectOptions(shape, '4:3');
+    const save = vi.spyOn(backend, 'saveProfile');
+    await userEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]![0].slots.bezel?.bezel_ratio).toBe('4:3');
   });
 
   it('renders hostile profile names as text', async () => {

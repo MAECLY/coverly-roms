@@ -84,7 +84,7 @@ fn a_newer_open_supersedes_an_older_one() {
         )
         .unwrap();
         let (session, view) = opened;
-        let part = Part::live(folder_location(tree.path()), session, view, true);
+        let part = Part::live(folder_location(tree.path(), None), session, view, true);
         OpenLibrary::build(generation, None, vec![Arc::new(part)]).0
     };
     st.install(scan(newer)).unwrap();

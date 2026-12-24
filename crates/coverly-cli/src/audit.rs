@@ -68,6 +68,15 @@ pub(crate) enum MediaArg {
     Icon,
     Screenshot,
     Title,
+    Marquee,
+    #[value(name = "box-back")]
+    BoxBack,
+    #[value(name = "box-spine")]
+    BoxSpine,
+    #[value(name = "box-3d")]
+    Box3d,
+    Physical,
+    Bezel,
 }
 
 impl From<MediaArg> for Media {
@@ -81,6 +90,12 @@ impl From<MediaArg> for Media {
             MediaArg::Icon => Media::Icon,
             MediaArg::Screenshot => Media::Screenshot,
             MediaArg::Title => Media::Title,
+            MediaArg::Marquee => Media::Marquee,
+            MediaArg::BoxBack => Media::BoxBack,
+            MediaArg::BoxSpine => Media::BoxSpine,
+            MediaArg::Box3d => Media::Box3d,
+            MediaArg::Physical => Media::Physical,
+            MediaArg::Bezel => Media::Bezel,
         }
     }
 }

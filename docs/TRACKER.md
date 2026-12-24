@@ -1055,3 +1055,49 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Sin verificar:** Windows y Linux reales.
 - **Preguntas para Miguel:** QS-1 a QS-5 de la spec §11, hechas con la opción segura.
 - **Pendiente:** la lista «Queda para más adelante» de TODO §3.2.
+
+### 2026-12-22 — Bloque 3.1, tanda 2: fuentes por title ID, huecos nuevos y procedencia (PR #84)
+
+- **Rama:** `feat/sources-2` (worktree `../coverly-roms-sources-2`). Diseño: [spec](superpowers/specs/2026-12-22-sources-2-design.md) (decisiones N1–N18), [plan](superpowers/plans/2026-12-22-sources-2.md) (28 tareas), [condiciones de cada fuente](09-legal/sources-2-terms.md).
+- **Estado:** todas las tareas hechas menos la 20 (xdb), que queda fuera.
+- **Hecho:**
+  - Identificar por serial, title ID y prefijo STFS cuando el hash no está en ningún catálogo; repaso en segundo plano tras escanear.
+  - GameTDB, Wikidata, x360db e imágenes de la eShop, todas apagadas por defecto.
+  - Seis huecos nuevos: marquesina, trasera, lomo, caja 3D, soporte y bezel. ES-DE y Batocera reciben los que saben mostrar.
+  - ScreenScraper: búsqueda por id, hash y serial, `romtype`, cuota de errores, tamaño y formato por perfil.
+  - Fondo e icono que traen los juegos de PS4, PS5 y las consolas de Microsoft.
+  - Procedencia de cada imagen (esquema v7 de la biblioteca), filtros y huecos para todos los tipos activos, orden de regiones en la ficha, CLI.
+- **Evidencia (TinyExt, solo lectura; `ls -laR` idéntico antes y después), contra `dd1957ab`:**
+  - `ROMs-Downloaded` (162 juegos): por hash 145 antes y después; por serial 0 → 1; por nombre 17 → 16.
+  - `Roms` (6 juegos de 3DS, DS y Wii U, en copias recortadas): por serial 0 → 4. Con los archivos renombrados a `game1…`: identificados 0 → 6, los 6 correctos leídos uno a uno.
+  - SteamGridDB con la clave de Miguel y esos 6 archivos renombrados (portada, fondo y logo): 0 → 18 imágenes de 18, 15 automáticas y 3 por revisar.
+- **Escala:** abrir 12.000 juegos, versión release, mediana de cinco: 194,5 ms (antes 190,5). El repaso de 12.000 cabeceras de disco, 8,8 s la primera vez y 0,1 s después.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/sources-2/shots/`, es/en, claro/oscuro, 1440×900 y 900×700.
+- **Revisión final (20 hallazgos, todos corregidos):**
+  - Núcleo y CLI: el puente CRC → serial no se usaba; Wii U y los WAD de Wii necesitaban la lista de GameTDB al rellenar; una pregunta que ScreenScraper no recibe ya no se guarda como «sin arte»; respuestas de Wikidata en los dos idiomas, con todos los rangos y resultados parciales; el «ningún id» de la persona vale también para el puente; GameTDB, una petición por turno y cancelar en 100 ms; tope de texto del XML; origen comprobado contra el archivo en la CLI.
+  - Interfaz: tabular ya no abre otro tipo de arte y su grupo se puede plegar; agrupar por arte cuenta solo los tipos activos; el filtro dice qué tres tipos mira; la fuente de la eShop dice qué le falta y enlaza a su tarjeta; el nombre no tapa los huecos en ventanas pequeñas.
+  - Capturas: `/private/tmp/claude-501/s/115731894289/scratchpad/sources-2/final/`.
+- **Sin verificar:**
+  - GameTDB con su servidor (su robots.txt excluye esas rutas a los programas automáticos) y ScreenScraper (no hay credenciales de desarrollador): solo con respuestas hechas a mano o grabadas.
+  - Cobertura con las miniaturas de libretro: su servidor daba un índice vacío el día de la prueba, también a la versión anterior.
+  - Los discos reales no tienen juegos de Switch, PS3, PS4, PS5 ni Xbox: esos lectores se prueban con archivos sintéticos.
+- **No hecho y por qué:** catálogo de la Microsoft Store (sus condiciones lo prohíben), Steam `library_hero` (permiso de Valve), TheGamesDB (sin condiciones), imágenes de RetroAchievements (tanda D), imágenes de IGDB (no se guardan), RAWG, xdb (ni licencia ni crédito enlazable) y las carátulas de x360db.
+- **Preguntas para Miguel:** spec §12 y §12.1, hechas con la opción segura.
+
+### 2026-12-22 — Corrección: una caída de libretro ocultaba las carátulas dos días
+
+- **Rama:** `fix/libretro-outage`, PR #85.
+- **Síntoma:** relleno por defecto con 162 juegos sin nada, todos con «… is not available on libretro». `thumbnails.libretro.com` respondía 200 con el índice vacío y 404 en cada carpeta. La v0.5.2 tiene el mismo fallo.
+- **Causa:** `listing()` guardaba `[]` ante un 404 o un índice sin nombres, encima de la lista buena, durante `INDEX_TTL_SECS`.
+- **Hecho:**
+  - Una raíz vacía, con 404 o con 5xx es una caída (`SourceError::NotResponding`): no se guarda y se usa la última lista buena, aunque esté caducada.
+  - Que falta una carpeta `Named_*` solo se recuerda tras un 404, si nunca tuvo nombres aquí y si la raíz, leída otra vez después de ese 404, lista el sistema (`libretro-missing-1`). Así una caída a mitad de un relleno no se recuerda.
+  - Una carpeta que tenía nombres los conserva aunque la raíz siga bien. Un 5xx en la carpeta y en la raíz es una caída aunque la raíz guardada sea reciente. Si solo falla la raíz, las carpetas se siguen pidiendo.
+  - Una página que no nombra ningún sistema conocido (un proxy, un inicio de sesión) no es la raíz: ni se guarda ni sustituye a la buena.
+  - Las listas vacías que guardó una versión anterior cuentan como no guardadas.
+  - Popularidad: un recuento hecho con listas que no se pudieron leer no se guarda.
+  - Aviso una vez por relleno, en el asistente, el panel de trabajos, la galería, la búsqueda por título (es/en) y la CLI. Repetir el relleno vuelve a preguntar.
+- **Otras fuentes:** los DAT y `metadat/` de libretro-database perdían un catálogo bueno por un 404: corregido. GameTDB y titledb ya rechazaban una lista vacía y conservaban la anterior: sin cambios.
+- **GitHub como lista de reserva, descartado:** `raw` no lista carpetas y `api.github.com` no está en la lista de direcciones permitidas. Medido: un árbol por sistema, 9–12 MB, sin truncar (DS, MAME, PlayStation), con 60 peticiones por hora.
+- **Comprobado con el servidor caído (18:20–18:45, UTC-5):** `coverly fill` dice que la fuente no responde y no deja nada de libretro en la caché.
+- **Sin verificar:** la vuelta del servidor real, solo con el servidor de pruebas. Si vuelve a medias (una raíz con parte de los sistemas), los que falten se dan por inexistentes hasta que caduque la lista.

@@ -344,7 +344,13 @@
     "logo",
     "icon",
     "screenshot",
-    "title"
+    "title",
+    "marquee",
+    "box-back",
+    "box-spine",
+    "box-3d",
+    "physical",
+    "bezel"
   ],
   "sheet_field_values": [
     { "kind": "text", "text": "Lantern Harbor" },

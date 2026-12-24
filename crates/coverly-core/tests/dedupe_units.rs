@@ -755,6 +755,7 @@ fn pile_units_come_from_organise_facts() {
             folder_game: None,
         },
         raw_crcs: Vec::new(),
+        hashes: None,
         hashed: false,
     };
     let items = vec![
@@ -1106,7 +1107,9 @@ fn ps3_jb(root: &Path, name: &str, title_id: &str, n: u64) -> PathBuf {
     let dir = root.join("ROMS/ps3").join(name);
     let p = put(&dir, "PS3_GAME/PARAM.SFO", &sfo);
     pin_mtime(&p, n);
-    let eboot = put(&dir, "PS3_GAME/USRDIR/EBOOT.BIN", &rom_bytes(n as u8, 4096));
+    // One program per title, whichever copy it is.
+    let seed = title_id.bytes().fold(0u8, u8::wrapping_add);
+    let eboot = put(&dir, "PS3_GAME/USRDIR/EBOOT.BIN", &rom_bytes(seed, 4096));
     pin_mtime(&eboot, n);
     dir
 }

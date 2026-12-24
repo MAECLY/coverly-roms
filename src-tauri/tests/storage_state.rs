@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use common::write;
+use coverly_core::consoles::testing::nsp;
 use coverly_core::identify::sniff::fixtures;
 use coverly_core::jobs::ItemErrorKind;
 use coverly_core::library::moves::MoveRefusal;
@@ -480,8 +481,7 @@ fn history_names_both_locations() {
     assert_eq!(moved.games, 2);
 }
 
-#[test]
-fn default_revision_follows() {
+fn default_follows(stopped: bool) {
     let f = Fx::new(&["A", "B"]);
     for (rev, tag) in [("", 1), (" (Rev 1)", 2)] {
         write(
@@ -517,13 +517,41 @@ fn default_revision_follows() {
         .map(|g| g.id)
         .collect();
     let preview = st.plan_move(&games, &f.id(&st, "B")).unwrap();
+    if stopped {
+        // The rows are written and the end of the move is not, as when
+        // the disk of the library fills up between them.
+        f.db(&st)
+            .conn()
+            .execute_batch(
+                "CREATE TRIGGER stop BEFORE UPDATE OF settled ON imports WHEN NEW.settled = 1
+                 BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+            )
+            .unwrap();
+    }
     let rec = Arc::new(Recorder::default());
     st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
     assert_eq!(rec.end().state, OrganizeJobState::Done);
+    if stopped {
+        assert_eq!(st.settings().revision_default(&f.root("B"), &group), None);
+        f.db(&st).conn().execute_batch("DROP TRIGGER stop").unwrap();
+        st.open_my_library(&mut |_| {}).unwrap();
+    }
     assert_eq!(
         st.settings().revision_default(&f.root("B"), &group),
         Some(chosen)
     );
+}
+
+#[test]
+fn default_revision_follows() {
+    default_follows(false);
+}
+
+/// The games were committed by a run that stopped before it told the
+/// settings: the next one does.
+#[test]
+fn default_revision_follows_after_a_settle_that_stopped() {
+    default_follows(true);
 }
 
 /// A game with two updates whose names only differ in the version.
@@ -534,7 +562,7 @@ fn updates(f: &Fx) {
         write(
             &f.root("A"),
             &format!("{g}/Updates/Aurora [v{v}].nsp"),
-            &vec![2; n],
+            &nsp(&[("a.nca", &vec![2; n])]).bytes(),
         );
     }
 }
@@ -546,7 +574,8 @@ fn reclaim_sends_old_updates_to_the_trash_and_undo_brings_them_back() {
     let st = f.library(&["A"]);
     let items = st.reclaim_suggestions().unwrap();
     assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0].bytes, 300);
+    let old = nsp(&[("a.nca", &[2; 300])]).bytes();
+    assert_eq!(items[0].bytes, old.len() as u64);
     let old = f.root("A").join(&items[0].files[0]);
     let rec = Arc::new(Recorder::default());
     st.apply_reclaim(&[items[0].id.clone()], true, rec.clone())
@@ -757,4 +786,368 @@ fn an_undo_that_stops_halfway_keeps_what_it_did() {
         let there = if back { home } else { "C" };
         assert_eq!(game(&st, title).1, f.id(&st, there), "{title}");
     }
+}
+
+/// Moves Alpha from «A» to «C» and answers with the job.
+fn alpha_in_c(f: &Fx, st: &Arc<AppState>) -> String {
+    let preview = st
+        .plan_move(&[game(st, "Alpha").0], &f.id(st, "C"))
+        .unwrap();
+    let rec = Arc::new(Recorder::default());
+    st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
+    rec.end().job.unwrap()
+}
+
+/// Another disk, with a copy of everything on «C», takes its place.
+fn swap_c(f: &Fx, id: &str) {
+    f.unplug("C");
+    fs::create_dir_all(f.root("C").join("GBA")).unwrap();
+    for e in fs::read_dir(f.base.join("C-away/R/GBA")).unwrap().flatten() {
+        fs::copy(e.path(), f.root("C").join("GBA").join(e.file_name())).unwrap();
+    }
+    f.resolver.mount(&f.base.join("C"), id);
+}
+
+fn swap_c_back(f: &Fx) {
+    f.resolver.unmount(&f.base.join("C"));
+    fs::rename(f.base.join("C"), f.base.join("C-other")).unwrap();
+    f.plug_at("C", "C");
+}
+
+fn refused(st: &AppState, f: &Fx, job: &str) {
+    let undone = st.organize_undo(job, false);
+    let Err(IpcError::DiskUnconfirmed { path }) = undone else {
+        panic!("{undone:?}");
+    };
+    assert_eq!(Path::new(&path), f.root("C"));
+    assert!(at(f, "C", "Alpha") && !at(f, "A", "Alpha"));
+}
+
+#[test]
+fn undo_of_a_removed_location_asks_for_its_own_disk() {
+    let (f, st) = three();
+    let job = alpha_in_c(&f, &st);
+    let c = f.id(&st, "C");
+    st.remove_library_location(&c, true).unwrap();
+    swap_c(&f, "uuid:OTHER");
+    refused(&st, &f, &job);
+    swap_c_back(&f);
+    st.organize_undo(&job, false).unwrap();
+    assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
+}
+
+#[test]
+fn undo_after_the_path_was_added_again_with_another_disk_is_refused() {
+    let (f, st) = three();
+    let job = alpha_in_c(&f, &st);
+    let c = f.id(&st, "C");
+    st.remove_library_location(&c, true).unwrap();
+    swap_c(&f, "uuid:OTHER");
+    st.add_library_location(&f.root("C").display().to_string())
+        .unwrap();
+    refused(&st, &f, &job);
+}
+
+#[test]
+fn undo_after_the_same_disk_was_added_again_works() {
+    let (f, st) = three();
+    let job = alpha_in_c(&f, &st);
+    let c = f.id(&st, "C");
+    st.remove_library_location(&c, true).unwrap();
+    st.add_library_location(&f.root("C").display().to_string())
+        .unwrap();
+    st.organize_undo(&job, false).unwrap();
+    assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
+}
+
+#[test]
+fn undo_without_a_library_still_asks_for_the_disk() {
+    let (f, st) = three();
+    let job = alpha_in_c(&f, &st);
+    fs::remove_dir_all(st.library_dir()).unwrap();
+    swap_c(&f, "uuid:OTHER");
+    refused(&st, &f, &job);
+    swap_c_back(&f);
+    st.organize_undo(&job, false).unwrap();
+    assert!(at(&f, "A", "Alpha"));
+}
+
+#[test]
+fn resume_of_a_removed_location_asks_for_its_own_disk() {
+    let (f, st) = three();
+    let c = f.id(&st, "C");
+    let games = [game(&st, "Alpha").0, game(&st, "Beta").0];
+    let preview = st.plan_move(&games, &c).unwrap();
+    let gone = c.clone();
+    let rec = Recorder::with(&st, move |st| st.location_gone(&gone));
+    st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
+    let job = rec.end().job.unwrap();
+    // The library is another one now: it knows nothing of the job.
+    fs::remove_dir_all(st.library_dir()).unwrap();
+    swap_c(&f, "uuid:OTHER");
+    let resumed = st.organize_resume(&job, Arc::new(Recorder::default()));
+    assert!(
+        matches!(resumed, Err(IpcError::DiskUnconfirmed { .. })),
+        "{resumed:?}"
+    );
+}
+
+/// A volume the system cannot name has the id of whatever is mounted
+/// there: its games tell it from another one.
+#[cfg(unix)]
+#[test]
+fn undo_on_a_volume_without_identity_needs_its_games() {
+    let f = Fx::new(&["A", "B", "C"]);
+    gba(&f, "A", "Alpha", 1);
+    for (n, g) in ["Gamma", "Delta", "Sigma"].iter().enumerate() {
+        gba(&f, "C", g, n as u8 + 3);
+    }
+    let id = format!("path:{}", f.base.join("C").display());
+    f.resolver.unmount(&f.base.join("C"));
+    f.resolver.mount(&f.base.join("C"), &id);
+    f.resolver.set_space(&id, 1_000_000_000, 900_000_000);
+    let st = f.library(&["A", "B", "C"]);
+    let job = alpha_in_c(&f, &st);
+
+    // Another share with other games.
+    f.unplug("C");
+    gba(&f, "C", "Zeta", 5);
+    f.resolver.mount(&f.base.join("C"), &id);
+    let undone = st.organize_undo(&job, false);
+    assert!(
+        matches!(undone, Err(IpcError::DiskUnconfirmed { .. })),
+        "{undone:?}"
+    );
+    f.resolver.unmount(&f.base.join("C"));
+    fs::rename(f.base.join("C"), f.base.join("C-other")).unwrap();
+
+    // The same games under another folder number, as after a remount.
+    swap_in_again(&f);
+    f.resolver.mount(&f.base.join("C"), &id);
+    st.organize_undo(&job, false).unwrap();
+    assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
+}
+
+/// The games of the drive that went away, under a new folder.
+#[cfg(unix)]
+fn swap_in_again(f: &Fx) {
+    let (from, to) = (f.base.join("C-away/R/GBA"), f.root("C").join("GBA"));
+    fs::create_dir_all(to.parent().unwrap()).unwrap();
+    fs::rename(from, to).unwrap();
+}
+
+/// «Deshacer» again after one that stopped halfway: the view keeps the id
+/// of the job, whose own journal may be the one already undone.
+#[cfg(unix)]
+#[test]
+fn undo_goes_on_with_a_group_that_stopped_halfway() {
+    use std::os::unix::fs::PermissionsExt;
+    for blocked in ["A", "B"] {
+        let (f, st) = three();
+        let c = f.id(&st, "C");
+        let games = [game(&st, "Alpha").0, game(&st, "Gamma").0];
+        let preview = st.plan_move(&games, &c).unwrap();
+        let rec = Arc::new(Recorder::default());
+        st.apply_move(preview.plan_id, None, rec.clone()).unwrap();
+        let job = rec.end().job.unwrap();
+        let mode = |m| {
+            let dir = f.root(blocked).join("GBA");
+            fs::set_permissions(dir, fs::Permissions::from_mode(m)).unwrap();
+        };
+        mode(0o555);
+        let stopped = st.organize_undo(&job, false);
+        mode(0o755);
+        assert!(stopped.is_err(), "{stopped:?}");
+        st.organize_undo(&job, false).unwrap();
+        assert!(at(&f, "A", "Alpha") && at(&f, "B", "Gamma"), "{blocked}");
+        assert_eq!(game(&st, "Alpha").1, f.id(&st, "A"));
+        assert_eq!(game(&st, "Gamma").1, f.id(&st, "B"));
+        assert!(matches!(
+            st.organize_undo(&job, false),
+            Err(IpcError::NothingToUndo)
+        ));
+    }
+}
+
+/// A change to a game's extras is undone from the job history too.
+#[test]
+fn undo_of_an_extras_job_asks_for_its_own_disk() {
+    use coverly_roms_lib::library::extras::ExtrasAction;
+    let f = Fx::new(&["A", "C"]);
+    gba(&f, "A", "Beta", 2);
+    let dir = "3DS/Alpha (USA)";
+    write(&f.root("C"), &format!("{dir}/Alpha (USA).cia"), &[1; 64]);
+    write(&f.root("C"), &format!("{dir}/Extras/note.txt"), b"hi");
+    let st = f.library(&["A", "C"]);
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let alpha = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    let rev = st.extras_list(view.generation, alpha).unwrap().rev;
+    let action = ExtrasAction::CategoryCreate {
+        name: "Mapas".into(),
+    };
+    st.extras_write(view.generation, alpha, rev, action)
+        .unwrap();
+    let history = st.job_history().unwrap();
+    let job = history
+        .iter()
+        .find(|j| j.kind == coverly_core::write::JobKind::Extras)
+        .unwrap()
+        .job
+        .clone();
+    let c = f.id(&st, "C");
+    st.remove_library_location(&c, true).unwrap();
+    // Another disk with a folder of the same name.
+    let made = format!("{dir}/Extras/Mapas");
+    f.unplug("C");
+    fs::create_dir_all(f.root("C").join(&made)).unwrap();
+    f.resolver.mount(&f.base.join("C"), "uuid:OTHER");
+    let undone = st.organize_undo(&job, false);
+    assert!(
+        matches!(undone, Err(IpcError::DiskUnconfirmed { .. })),
+        "{undone:?}"
+    );
+    assert!(f.root("C").join(&made).is_dir());
+}
+
+/// The toast's «Deshacer» asks for the disk too: another one there may
+/// have a game folder of the same name.
+#[test]
+fn undo_from_the_extras_panel_asks_for_its_own_disk() {
+    use coverly_roms_lib::library::extras::ExtrasAction;
+    let f = Fx::new(&["A", "C"]);
+    gba(&f, "A", "Beta", 2);
+    let dir = "3DS/Alpha (USA)";
+    write(&f.root("C"), &format!("{dir}/Alpha (USA).cia"), &[1; 64]);
+    write(&f.root("C"), &format!("{dir}/Extras/note.txt"), b"hi");
+    let st = f.library(&["A", "C"]);
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let alpha = view.entries.iter().find(|e| e.location == 1).unwrap().id;
+    let rev = st.extras_list(view.generation, alpha).unwrap().rev;
+    let action = ExtrasAction::CategoryCreate {
+        name: "Mapas".into(),
+    };
+    st.extras_write(view.generation, alpha, rev, action)
+        .unwrap();
+    let history = st.job_history().unwrap();
+    let job = history
+        .iter()
+        .find(|j| j.kind == coverly_core::write::JobKind::Extras)
+        .unwrap()
+        .job
+        .clone();
+    let made = format!("{dir}/Extras/Mapas");
+    f.unplug("C");
+    write(&f.root("C"), &format!("{dir}/Alpha (USA).cia"), &[1; 64]);
+    fs::create_dir_all(f.root("C").join(&made)).unwrap();
+    f.resolver.mount(&f.base.join("C"), "uuid:OTHER");
+    let undone = st.extras_undo(view.generation, alpha, &job).map(|u| u.job);
+    assert!(undone.is_err(), "{undone:?}");
+    assert!(f.root("C").join(&made).is_dir());
+}
+
+fn tagged(f: &Fx, st: &Arc<AppState>, id: &str) {
+    let sql = format!(
+        "INSERT INTO tags SELECT 'tt', id, 'tt', 'tt', 1, 1 FROM libraries;
+         INSERT INTO game_tags VALUES ('{id}', 'tt', 1);"
+    );
+    f.db(st).conn().execute_batch(&sql).unwrap();
+}
+
+/// Location, missing and tags of every row of the game.
+fn rows(f: &Fx, st: &Arc<AppState>, title: &str) -> Vec<(String, bool, i64)> {
+    let db = f.db(st);
+    let sql = "SELECT g.root_id, g.missing_since IS NOT NULL,
+                      (SELECT count(*) FROM game_tags t WHERE t.game_id = g.id)
+               FROM games g WHERE g.title LIKE ?1 || '%'";
+    let mut q = db.conn().prepare(sql).unwrap();
+    q.query_map([title], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Two moves of one game undone together: its row goes back with it.
+#[test]
+fn a_chain_of_moves_undone_at_once_keeps_the_tags() {
+    let (f, st) = three();
+    tagged(&f, &st, &game(&st, "Alpha").0);
+    let first = moved(&f, &st, &["Alpha"], "B").job.unwrap();
+    moved(&f, &st, &["Alpha"], "C");
+    st.organize_undo(&first, true).unwrap();
+    st.open_my_library(&mut |_| {}).unwrap();
+    assert!(at(&f, "A", "Alpha"));
+    assert_eq!(rows(&f, &st, "Alpha"), [(f.id(&st, "A"), false, 1)]);
+}
+
+/// A crash before the library knew which job the move was.
+#[test]
+fn a_move_the_library_lost_the_job_of_is_undone_with_its_tags() {
+    let (f, st) = three();
+    tagged(&f, &st, &game(&st, "Alpha").0);
+    let stop = "CREATE TRIGGER s BEFORE UPDATE OF job_id ON imports
+                WHEN OLD.status = 'applying' AND NEW.job_id IS NOT NULL
+                 AND NEW.status = 'applying'
+                BEGIN SELECT RAISE(ABORT, 'x'); END";
+    f.db(&st).conn().execute_batch(stop).unwrap();
+    let job = moved(&f, &st, &["Alpha"], "C").job.unwrap();
+    f.db(&st).conn().execute_batch("DROP TRIGGER s").unwrap();
+    let st = f.state();
+    st.open_my_library(&mut |_| {}).unwrap();
+    assert_eq!(rows(&f, &st, "Alpha"), [(f.id(&st, "C"), false, 1)]);
+    st.organize_undo(&job, false).unwrap();
+    st.open_my_library(&mut |_| {}).unwrap();
+    assert!(at(&f, "A", "Alpha"));
+    assert_eq!(rows(&f, &st, "Alpha"), [(f.id(&st, "A"), false, 1)]);
+}
+
+/// The first move of the day copies the library's database once it has
+/// looked at the disks: another one that takes the path of «C» meanwhile
+/// gets nothing, and the game can be moved once the right one is back. So
+/// does one that takes it right after the last look.
+#[test]
+fn a_move_looks_at_the_disks_after_the_copy_of_the_database() {
+    for after_the_look in [false, true] {
+        move_with_a_swap(after_the_look);
+    }
+}
+
+fn move_with_a_swap(after_the_look: bool) {
+    let (f, st) = three();
+    let backups = st.library_dir().join("backups");
+    drop(st);
+    let during = Arc::new(common::DuringTheClaim {
+        volumes: f.resolver.clone(),
+        backups: backups.clone(),
+        act: Mutex::new(None),
+        last: after_the_look.then(|| f.root("A")),
+    });
+    let st = Arc::new(
+        AppState::new(
+            f.base.join("config"),
+            FillConfig::new(f.base.join("cache"), f.base.join("data")),
+        )
+        .with_volume_resolver(during.clone())
+        .with_trash(Arc::new(FakeTrash::new(f.base.join("trash")))),
+    );
+    st.open_my_library(&mut |_| {}).unwrap();
+    let preview = st
+        .plan_move(&[game(&st, "Alpha").0], &f.id(&st, "C"))
+        .unwrap();
+    let _ = fs::remove_dir_all(&backups);
+    let (base, volumes) = (f.base.clone(), f.resolver.clone());
+    *during.act.lock().unwrap() = Some(Box::new(move || {
+        volumes.unmount(&base.join("C"));
+        fs::rename(base.join("C"), base.join("C-away")).unwrap();
+        fs::create_dir_all(base.join("C/R")).unwrap();
+        volumes.mount(&base.join("C"), "uuid:OTHER");
+    }));
+    let rec = Arc::new(Recorder::default());
+    match st.apply_move(preview.plan_id, None, rec.clone()) {
+        Err(e) => assert!(matches!(e, IpcError::DiskUnconfirmed { .. }), "{e:?}"),
+        Ok(_) => assert!(after_the_look && rec.end().error.is_some()),
+    }
+    assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
+    swap_c_back(&f);
+    alpha_in_c(&f, &st);
+    assert!(at(&f, "C", "Alpha") && !at(&f, "A", "Alpha"));
 }

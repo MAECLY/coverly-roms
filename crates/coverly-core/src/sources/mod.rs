@@ -4,19 +4,22 @@
 //! behind the same trait.
 
 pub mod embedded;
+pub mod gametdb;
 pub mod library;
 pub mod libretro;
 pub mod retroachievements;
 pub mod screenscraper;
 pub mod steamgriddb;
+pub mod titledb;
 
 use serde::{Deserialize, Serialize};
 
 use crate::cache::CacheError;
 use crate::identify::hash::HashOutcome;
 use crate::identify::names::{ParsedName, Region};
+use crate::identify::title_ids::TitleIds;
 use crate::net::NetError;
-use crate::profiles::Media;
+use crate::profiles::{BezelRatio, ImageFormat, Media};
 use crate::systems::System;
 
 /// How a candidate matched the ROM, weakest first (the derived order is
@@ -111,14 +114,16 @@ pub enum ExtIdKind {
     Uplay,
     Flashpoint,
     Eshop,
+    /// A ScreenScraper `gameid` (no SteamGridDB platform).
+    Screenscraper,
 }
 
 impl ExtIdKind {
     /// The SteamGridDB platform name (`/games/{platform}/{id}`); `None`
-    /// for a SteamGridDB game id itself.
+    /// for a SteamGridDB game id itself and for another site's id.
     pub fn platform(self) -> Option<&'static str> {
         match self {
-            ExtIdKind::SteamGridDb => None,
+            ExtIdKind::SteamGridDb | ExtIdKind::Screenscraper => None,
             ExtIdKind::Steam => Some("steam"),
             ExtIdKind::Origin => Some("origin"),
             ExtIdKind::Egs => Some("egs"),
@@ -168,9 +173,14 @@ pub struct ArtQuery<'a> {
     /// Exact ids of the game (D10): a source that knows one of them skips
     /// its name search.
     pub ext_ids: &'a [ExtId],
+    /// Serial, title id and content id from the game's own headers (block
+    /// 3.1, tanda 2); `None` when nothing was read.
+    pub ids: Option<&'a TitleIds>,
     /// Most images per game a source with many per game (SteamGridDB)
     /// keeps: 5 for fills, 50 for the gallery (D22).
     pub max_assets: usize,
+    /// Shape of the bezel to look for (`Media::Bezel` only).
+    pub bezel: BezelRatio,
 }
 
 /// Why a source could not answer.
@@ -182,6 +192,11 @@ pub enum SourceError {
     SystemUnavailable {
         source: String,
         system: String,
+    },
+    /// The source answers, but as if it held nothing: it is down for now.
+    /// Says nothing about the system or the game, and is never kept.
+    NotResponding {
+        source: String,
     },
     Net(NetError),
     Cache(CacheError),
@@ -206,6 +221,14 @@ pub enum SourceError {
         source: String,
         status: u16,
     },
+    /// The question was not asked, to keep what is left of a daily limit
+    /// for the ones sure to be answered. Says nothing about the game:
+    /// never kept as «no art».
+    NotAsked {
+        source: String,
+    },
+    /// The job was cancelled or paused while the source waited its turn.
+    Stopped,
 }
 
 impl std::fmt::Display for SourceError {
@@ -213,6 +236,9 @@ impl std::fmt::Display for SourceError {
         match self {
             SourceError::SystemUnavailable { source, system } => {
                 write!(f, "{system} is not available on {source}")
+            }
+            SourceError::NotResponding { source } => {
+                write!(f, "{source} is not responding right now; try again later")
             }
             SourceError::Net(e) => e.fmt(f),
             SourceError::Cache(e) => e.fmt(f),
@@ -239,6 +265,11 @@ impl std::fmt::Display for SourceError {
                     "{source} daily quota used up (HTTP {status}); skipped for this run"
                 )
             }
+            SourceError::NotAsked { source } => write!(
+                f,
+                "{source}: not searched, near today's limit of unanswered questions"
+            ),
+            SourceError::Stopped => f.write_str("stopped"),
         }
     }
 }
@@ -280,9 +311,11 @@ pub enum TroubleKind {
     Auth,
     /// The daily quota is used up.
     Exhausted,
+    /// The source is down for now; a later run asks it again.
+    NotResponding,
 }
 
-/// A source that refused a run, and why.
+/// A source that refused a run or was down, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceTrouble {
     pub source: String,
@@ -290,13 +323,16 @@ pub struct SourceTrouble {
 }
 
 impl SourceError {
-    /// The trouble a source-wide error means; `None` for every other error
-    /// (exactly the errors [`SourceError::is_source_wide`] accepts have one).
+    /// The trouble an error about the source itself means; `None` for every
+    /// other error. All those [`SourceError::is_source_wide`] accepts have
+    /// one, and so has an outage, which does not stop the source: it still
+    /// answers for the systems whose lists are already here.
     pub fn trouble(&self) -> Option<TroubleKind> {
         match self {
             SourceError::MissingKey { .. } => Some(TroubleKind::MissingKey),
             SourceError::Auth { .. } => Some(TroubleKind::Auth),
             SourceError::Exhausted { .. } => Some(TroubleKind::Exhausted),
+            SourceError::NotResponding { .. } => Some(TroubleKind::NotResponding),
             _ => None,
         }
     }
@@ -352,16 +388,45 @@ impl From<CacheError> for SourceError {
     }
 }
 
+/// The box and format an image is about to be written in: a source that
+/// can serve it that small saves the person's bandwidth and its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FetchHint {
+    pub max_size: (u32, u32),
+    pub format: ImageFormat,
+}
+
 /// An art source. Implementations are shared between worker threads.
 pub trait ArtSource: Send + Sync {
     /// Stable id, stored in candidates and the journal.
     fn id(&self) -> &str;
     /// Candidates for `q`, sorted by [`sort_candidates`].
     fn candidates(&self, q: &ArtQuery) -> Result<Vec<Candidate>, SourceError>;
+    /// `c` as this source can serve it for `hint`: the same image, smaller,
+    /// under a `url` of its own (so a store never mixes two sizes). `None`
+    /// when it only serves the original.
+    fn at_size(&self, _c: &Candidate, _hint: &FetchHint) -> Option<Candidate> {
+        None
+    }
     /// Whether the `media` listing of `system` has `name` (case-insensitive).
     fn has_name(&self, system: &System, media: Media, name: &str) -> Result<bool, SourceError>;
     /// The image bytes of `c` (raw; the caller decodes and re-encodes them).
     fn fetch(&self, c: &Candidate) -> Result<Vec<u8>, SourceError>;
+    /// [`fetch`](Self::fetch) for a job: a source that waits long between
+    /// two requests gives up ([`SourceError::Stopped`]) when `stop` says so.
+    fn fetch_unless(
+        &self,
+        c: &Candidate,
+        _stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, SourceError> {
+        self.fetch(c)
+    }
+    /// Its candidates come from this computer (the game's own file, a list
+    /// already downloaded) and cost no request: never cached, since they
+    /// change with that file or list.
+    fn is_local(&self) -> bool {
+        false
+    }
 }
 
 /// Orders candidates: strongest kind, then score, then name (deterministic).
@@ -541,6 +606,7 @@ mod tests {
     fn ext_id_platforms_are_the_api_enum() {
         use ExtIdKind::*;
         assert_eq!(SteamGridDb.platform(), None);
+        assert_eq!(Screenscraper.platform(), None);
         let all = [Steam, Origin, Egs, Bnet, Uplay, Flashpoint, Eshop];
         let names: Vec<&str> = all.iter().filter_map(|k| k.platform()).collect();
         assert_eq!(

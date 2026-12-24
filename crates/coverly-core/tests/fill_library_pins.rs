@@ -128,6 +128,7 @@ impl Fx {
                 size: None,
                 animated: false,
                 author: None,
+                language: None,
                 sha1: None,
                 ext: None,
                 chosen_at,

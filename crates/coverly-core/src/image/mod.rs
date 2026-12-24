@@ -51,13 +51,13 @@ pub enum Fit {
 }
 
 /// The fit of a slot of `media`: backgrounds take `background` (contain
-/// or a 16:9 crop), logos and icons are always contained (they carry
-/// transparency and must never be stretched, art slots spec D7), the rest
+/// or a 16:9 crop), slots with transparency are always contained (they
+/// must never be stretched, art slots spec D7), the rest
 /// follow `fit` ("keep aspect").
 pub fn fit_for_media(fit: Fit, background: Fit, media: Media) -> Fit {
     match media {
         Media::Background => background,
-        Media::Logo | Media::Icon => Fit::Contain,
+        _ if media.needs_alpha() => Fit::Contain,
         _ => fit,
     }
 }
@@ -160,32 +160,7 @@ pub fn process_image(
     spec: &OutputSpec,
     limits: &ImageLimits,
 ) -> Result<ProcessedImage, ImageError> {
-    if bytes.len() > limits.max_input_bytes {
-        return Err(ImageError::TooLarge { bytes: bytes.len() });
-    }
-    let codec = ::image::guess_format(bytes).map_err(|_| ImageError::NotAnImage)?;
-    if !matches!(
-        codec,
-        Codec::Png | Codec::Jpeg | Codec::WebP | Codec::Gif | Codec::Bmp
-    ) {
-        return Err(ImageError::Unsupported(format!("{codec:?}")));
-    }
-    let (w, h) = ImageReader::with_format(Cursor::new(bytes), codec)
-        .into_dimensions()
-        .map_err(|e| ImageError::Decode(e.to_string()))?;
-    if w == 0 || h == 0 || w > limits.max_dimension || h > limits.max_dimension {
-        return Err(ImageError::Dimensions {
-            width: w,
-            height: h,
-        });
-    }
-    let mut img = reader(bytes, codec, limits).decode().map_err(|e| match e {
-        ::image::ImageError::Limits(_) => ImageError::Dimensions {
-            width: w,
-            height: h,
-        },
-        other => ImageError::Decode(other.to_string()),
-    })?;
+    let mut img = decode_limited(bytes, limits)?;
     if let Fit::Crop { w, h } = spec.fit {
         let (x, y, cw, ch) = crop_rect(img.width(), img.height(), w, h);
         if (cw, ch) != (img.width(), img.height()) {
@@ -232,5 +207,38 @@ pub fn process_image(
         width: img.width(),
         height: img.height(),
         bytes: out.into_inner(),
+    })
+}
+
+/// Decodes an untrusted image within `limits`.
+pub(crate) fn decode_limited(
+    bytes: &[u8],
+    limits: &ImageLimits,
+) -> Result<::image::DynamicImage, ImageError> {
+    if bytes.len() > limits.max_input_bytes {
+        return Err(ImageError::TooLarge { bytes: bytes.len() });
+    }
+    let codec = ::image::guess_format(bytes).map_err(|_| ImageError::NotAnImage)?;
+    if !matches!(
+        codec,
+        Codec::Png | Codec::Jpeg | Codec::WebP | Codec::Gif | Codec::Bmp
+    ) {
+        return Err(ImageError::Unsupported(format!("{codec:?}")));
+    }
+    let (w, h) = ImageReader::with_format(Cursor::new(bytes), codec)
+        .into_dimensions()
+        .map_err(|e| ImageError::Decode(e.to_string()))?;
+    if w == 0 || h == 0 || w > limits.max_dimension || h > limits.max_dimension {
+        return Err(ImageError::Dimensions {
+            width: w,
+            height: h,
+        });
+    }
+    reader(bytes, codec, limits).decode().map_err(|e| match e {
+        ::image::ImageError::Limits(_) => ImageError::Dimensions {
+            width: w,
+            height: h,
+        },
+        other => ImageError::Decode(other.to_string()),
     })
 }

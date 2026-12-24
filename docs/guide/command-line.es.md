@@ -8,7 +8,7 @@ escribe nada salvo que pases `--apply`.
 | Orden          | Qué hace                                                                                                       |
 | -------------- | -------------------------------------------------------------------------------------------------------------- |
 | `audit`        | Informa de qué ROMs no tienen portada, captura o título (solo lectura)                                         |
-| `catalog`      | Gestiona el catálogo opcional de nombres de Switch (`switch status`, `update`, `remove`)                       |
+| `catalog`      | Gestiona los catálogos opcionales de Switch y GameTDB (`switch` o `gametdb`, y `status`, `update`, `remove`)                     |
 | `fill`         | Rellena las imágenes que faltan desde las fuentes activas (simulación salvo con `--apply`)                     |
 | `integrations` | Lista, prueba, guarda u olvida las cuentas y claves de servicios en línea (`list`, `test`, `set`, `forget`)    |
 | `library`      | La biblioteca de este ordenador: crearla, gestionar sus ubicaciones, leerlas e importar en ella (copia salvo `--move`) |
@@ -32,6 +32,8 @@ coverly dedupe /Volumes/SD                    # simulación: qué copia se queda
 coverly dedupe /Volumes/SD --apply            # las aparta en /Volumes/SD/_Duplicados
 coverly dedupe /Volumes/SD --apply --trash    # o las manda a la Papelera
 coverly catalog switch update                 # descarga el catálogo opcional de nombres de Switch
+coverly catalog gametdb update                # las listas de GameTDB, una cada 30 segundos; GameTDB debe estar activado en Configuración
+coverly fill /Volumes/SD --profile esde --media background,box-3d,physical   # cualquiera de los tipos de arte que guarde el formato
 coverly integrations list                     # qué servicios están activos y qué claves hay guardadas
 coverly integrations set steamgriddb          # guarda una clave, escrita en un aviso oculto
 coverly integrations test steamgriddb         # una petición con la clave guardada
@@ -91,7 +93,8 @@ coverly undo                                  # deshace el último trabajo
 
 ### Opciones útiles
 
-**`fill`:** `--profile ID|auto`, `--regions rom,world,usa,europe,japan`,
+**`fill`:** `--media cover,cover-wide,cover-square,background,logo,icon,screenshot,title,marquee,box-back,box-spine,box-3d,physical,bezel`,
+`--profile ID|auto`, `--regions rom,world,usa,europe,japan`,
 `--match hash-then-name|hash-only|name-only`, `--scope missing|all` (`all`
 necesita `--overwrite backup`), `--concurrency 1-6`, `--refresh` (ignora los
 candidatos e índices en caché), `--report table|json`, `--output ARCHIVO`.
@@ -111,6 +114,14 @@ EMULADOR=CARPETA` (repetible, ruta absoluta; dónde guarda ese emulador sus
 trucos, parches y mods).
 
 **`catalog switch`:** `status`, `update`, `remove`, `--data-dir CARPETA`.
+
+**`catalog gametdb`:** `status`, `update`, `remove`, `--cache-dir CARPETA`.
+`update` se niega (código de salida 2) si GameTDB está apagado en Configuración.
+
+**`library game show`:** enseña también los ID leídos del juego y el origen de
+cada imagen que escribió Coverly, y avisa si la imagen ha cambiado o ya no está;
+con `--json`, `ids` y `art_origins` (su `state` es `current`, `changed`,
+`missing` o `unknown`).
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep RUTA` (esta copia se queda; repetible),

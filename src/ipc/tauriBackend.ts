@@ -321,6 +321,8 @@ export function createTauriBackend(): Backend {
     revertGameExtId: (generation, entryId, kind) =>
       call<GameSheetView>('revert_game_ext_id', { generation, entryId, kind }),
     openExtId: (kind, value) => call<void>('open_ext_id', { kind, value }),
+    openArtOrigin: (generation, entryId, media) =>
+      call<void>('open_art_origin', { generation, entryId, media }),
     readKeptArt: (generation, entryId, media) =>
       image('read_kept_art', { generation, entryId, media }),
     setDefaultRevision: (generation, entryId) =>
@@ -725,7 +727,8 @@ export function createTauriBackend(): Backend {
       dedupePlanCall('dedupe_skip_system', { planId, system, skip }),
     dedupeResetChoices: (root, systems) =>
       call<number>('dedupe_reset_choices', { root, systems: systems ?? null }),
-    dedupeApply: (planId) => dedupeJobCall('dedupe_apply', { planId }),
+    dedupeApply: (planId, keepers) =>
+      dedupeJobCall('dedupe_apply', { planId, keepers }),
     dedupeCancelApply: () => call<void>('dedupe_cancel_apply'),
     dedupeJob: async () => {
       const view = await call<DedupeJobView | null>('dedupe_job');

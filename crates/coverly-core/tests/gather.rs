@@ -996,8 +996,72 @@ fn old_candidates_3_entries_are_not_read() {
         .unwrap();
     assert!(e
         .cache
-        .get_json::<Vec<String>>("candidates-4", "anything")
+        .get_json::<Vec<String>>("candidates-5", "anything")
         .unwrap()
         .is_none());
-    assert_eq!(coverly_core::gather::CANDIDATES_NS, "candidates-4");
+    assert_eq!(coverly_core::gather::CANDIDATES_NS, "candidates-5");
+}
+
+/// The outage of 2026-12-22 as a fill sees it: said once, as data and as a
+/// warning; the systems whose lists are here keep working; nothing about it
+/// is remembered, so the same run later finds the covers.
+#[test]
+fn an_outage_of_libretro_is_said_once_and_the_run_can_be_repeated() {
+    let (lib, e) = (library(), env());
+    let db = SystemDb::builtin();
+    let profile = common::profile("anbernic-stock");
+    let scan = scan_library(lib.path(), &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &[Media::Cover]);
+    let targets = select_targets(
+        &art,
+        &TargetFilter {
+            systems: vec!["GBA".into()],
+            media: vec![Media::Cover],
+            scope: Scope::Missing,
+        },
+    );
+    let s = server();
+    let run = || {
+        let dats = DatStore::new(&e.http, &e.cache, s.base());
+        let id = Identifier::new(&e.cache, &dats, IdentifyOptions::default());
+        let src = LibretroSource::new(
+            &e.http,
+            &e.cache,
+            LibretroConfig {
+                base: s.base(),
+                raw_base: s.url("/raw"),
+                ..Default::default()
+            },
+        );
+        gather(
+            &targets,
+            &db,
+            &[&src as &dyn ArtSource],
+            &id,
+            &e.cache,
+            &GatherOptions::default(),
+            &NoProgress,
+            &AtomicBool::new(false),
+        )
+    };
+    s.mock("/", MockResponse::ok(b"<html>Index of /</html>".to_vec()));
+    let g = run();
+    let down = "libretro is not responding right now; try again later";
+    assert_eq!(g.items.len(), 2);
+    assert!(g.items.iter().all(|i| i.errors[&Media::Cover] == down));
+    assert_eq!(g.warnings, [down], "once, not once per game");
+    let json = serde_json::to_value(&g).unwrap();
+    assert_eq!(
+        json["troubles"],
+        serde_json::json!([{ "source": "libretro", "kind": "not-responding" }])
+    );
+    assert!(g.paused.is_none(), "the other sources go on");
+
+    s.serve_libretro_root(&[GBA, "MAME"]);
+    let g = run();
+    assert!(g.warnings.is_empty() && g.troubles.is_empty(), "{g:?}");
+    assert!(g
+        .items
+        .iter()
+        .any(|i| !i.candidates[&Media::Cover].is_empty()));
 }

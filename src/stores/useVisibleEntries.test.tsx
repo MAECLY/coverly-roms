@@ -5,7 +5,7 @@ import { setBackend } from '@/ipc/backend';
 import { MOCK_ADDONS } from '@/ipc/mock/addonViewsFixture';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import { createMockBackend, MOCK_LIBRARIES } from '@/ipc/mock/mockBackend';
-import type { JobView } from '@/ipc/types';
+import type { JobView, Media } from '@/ipc/types';
 import { applyFilters } from '@/lib/filters';
 
 import { useCollectionsStore } from './collectionsStore';
@@ -15,6 +15,7 @@ import { resetLibraryStore, useLibraryStore } from './libraryStore';
 import { useVisibleEntries } from './useVisibleEntries';
 import { DEFAULT_SORT } from '@/lib/sort';
 import { useViewStore } from './viewStore';
+import { useSettingsStore } from './settingsStore';
 
 describe('useVisibleEntries', () => {
   beforeEach(async () => {
@@ -73,6 +74,45 @@ describe('useVisibleEntries', () => {
       const index = [...ids][0]!;
       expect(s.label).toBe(systems.find((x) => x.index === index)!.name);
     }
+  });
+
+  it('art groups count only the types that are on in Ajustes', async () => {
+    await useSettingsStore.getState().load();
+    const { result } = renderHook(() => useVisibleEntries());
+    const view = useLibraryStore.getState().view!;
+    act(() => {
+      useViewStore.getState().setPrefs({ groupBy: 'art' });
+      useLibraryStore.setState({
+        view: {
+          ...view,
+          profile: {
+            ...view.profile,
+            media: ['cover', 'screenshot', 'title', 'background'],
+          },
+          entries: view.entries.map((e) => ({
+            ...e,
+            art: {
+              cover: 'present',
+              screenshot: 'present',
+              title: 'present',
+              background: 'missing',
+            },
+          })),
+        },
+      });
+    });
+    const keys = () => result.current.sections.map((s) => s.key);
+    expect(keys()).toEqual(['art:complete']);
+    const on = (media: Media[]) =>
+      act(() =>
+        useSettingsStore.setState((s) => ({
+          settings: { ...s.settings!, art: { ...s.settings!.art, media } },
+        })),
+      );
+    on(['cover', 'background']);
+    expect(keys()).toEqual(['art:missingOther']);
+    on(['cover']);
+    expect(keys()).toEqual(['art:complete']);
   });
 
   it('keeps art groups frozen while a fill runs', () => {

@@ -47,6 +47,7 @@ fn item(id: usize, sources: &[&str], system: &str, kind: ItemKind, size: u64) ->
         playlist: None,
         title_source: None,
         game: None,
+        read_at: None,
     }
 }
 
@@ -265,6 +266,23 @@ fn companions_follow_and_are_renamed_with_catalogue_names() {
             },
         ]
     );
+}
+
+/// Some emulators name the save after the whole file name.
+#[test]
+fn a_save_named_after_the_whole_file_follows_too() {
+    let s = TempDir::new().unwrap();
+    let t = TempDir::new().unwrap();
+    put(s.path(), "Game.gba", b"rom");
+    let sav = put(s.path(), "Game.gba.sav", b"save");
+    let mut it = auto(0, "Game.gba", "gba");
+    it.catalogue_name = Some("Game (USA)".into());
+    let mut items = vec![it];
+    let mut lay = layout(t.path(), true);
+    lay.names = NameMode::Catalogue;
+    assign(&mut items, &lay, s.path(), &[sav]);
+    let to: Vec<_> = items[0].companions.iter().map(|c| &c.target).collect();
+    assert_eq!(to, [&PathBuf::from("ROMS/GBA/Game (USA).gba.sav")]);
 }
 
 #[test]

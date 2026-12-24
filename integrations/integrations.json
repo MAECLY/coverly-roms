@@ -7,7 +7,11 @@
       "group": "art",
       "status": "working",
       "fields": [
-        { "key": "steamgriddb-api-key", "input": "api-key", "required": true }
+        {
+          "key": "steamgriddb-api-key",
+          "input": "api-key",
+          "required": true
+        }
       ],
       "test": "steamgriddb",
       "help_url": "https://www.steamgriddb.com/profile/preferences/api",
@@ -23,7 +27,11 @@
       "group": "art",
       "status": "working",
       "fields": [
-        { "key": "screenscraper-user", "input": "user", "required": true },
+        {
+          "key": "screenscraper-user",
+          "input": "user",
+          "required": true
+        },
         {
           "key": "screenscraper-password",
           "input": "password",
@@ -63,8 +71,16 @@
       "group": "names",
       "status": "working",
       "fields": [
-        { "key": "igdb-client-id", "input": "client-id", "required": true },
-        { "key": "igdb-client-secret", "input": "secret", "required": true }
+        {
+          "key": "igdb-client-id",
+          "input": "client-id",
+          "required": true
+        },
+        {
+          "key": "igdb-client-secret",
+          "input": "secret",
+          "required": true
+        }
       ],
       "test": "igdb",
       "help_url": "https://api-docs.igdb.com/",
@@ -79,7 +95,11 @@
       "group": "achievements",
       "status": "working",
       "fields": [
-        { "key": "retroachievements-user", "input": "user", "required": true },
+        {
+          "key": "retroachievements-user",
+          "input": "user",
+          "required": true
+        },
         {
           "key": "retroachievements-api-key",
           "input": "secret",
@@ -91,6 +111,37 @@
       "credits": ["retroachievements"],
       "setting": "sources.achievements.retroachievements",
       "powers": ["achievements"]
+    },
+    {
+      "id": "gametdb",
+      "name": "GameTDB",
+      "kind": "dataset",
+      "group": "art",
+      "status": "working",
+      "credits": ["gametdb"],
+      "source": "gametdb",
+      "setting": "sources.order.gametdb",
+      "powers": ["fill", "sheet"]
+    },
+    {
+      "id": "wikidata",
+      "name": "Wikidata",
+      "kind": "dataset",
+      "group": "names",
+      "status": "working",
+      "credits": ["wikidata"],
+      "setting": "sources.metadata.wikidata",
+      "powers": ["fill", "sheet"]
+    },
+    {
+      "id": "x360db",
+      "name": "x360db",
+      "kind": "dataset",
+      "group": "names",
+      "status": "working",
+      "credits": ["x360db"],
+      "setting": "sources.metadata.x360db",
+      "powers": ["sheet"]
     },
     {
       "id": "thegamesdb",
@@ -115,22 +166,6 @@
       "name": "Microsoft Store",
       "kind": "dataset",
       "group": "art",
-      "status": "planned",
-      "roadmap": "31-fuentes-de-nombres-y-arte-por-title-id"
-    },
-    {
-      "id": "gametdb",
-      "name": "GameTDB",
-      "kind": "dataset",
-      "group": "art",
-      "status": "planned",
-      "roadmap": "31-fuentes-de-nombres-y-arte-por-title-id"
-    },
-    {
-      "id": "wikidata",
-      "name": "Wikidata",
-      "kind": "dataset",
-      "group": "names",
       "status": "planned",
       "roadmap": "31-fuentes-de-nombres-y-arte-por-title-id"
     }

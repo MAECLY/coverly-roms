@@ -2965,7 +2965,7 @@ fn facts_of_older_versions_are_read_again() {
     };
     plan(&world, dir.path(), opts.clone());
     let mut stored = stored_facts(&world, &rom).expect("facts memoised");
-    assert_eq!(stored["v"], 13);
+    assert_eq!(stored["v"], 14);
 
     // A version 10 row with a stale verdict is not trusted.
     stored["v"] = 10.into();
@@ -2984,7 +2984,7 @@ fn facts_of_older_versions_are_read_again() {
         .find(|i| i.system_id.as_deref() == Some("gba"));
     assert!(item.is_some(), "the header is read again");
     let stored = stored_facts(&world, &rom).unwrap();
-    assert_eq!(stored["v"], 13);
+    assert_eq!(stored["v"], 14);
     assert_eq!(
         stored["inspection"]["payloads"][0]["sniff"]["hits"][0]["system"],
         "gba"

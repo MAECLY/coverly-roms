@@ -218,7 +218,9 @@
       "noLimit": "No limit",
       "maxWidth": "{profile}: maximum width",
       "maxHeight": "{profile}: maximum height",
-      "mediaHint": "Only written to layouts with a folder for that type; for the others, Coverly keeps your choice and shows it in the game panel."
+      "mediaHint": "Only written to layouts with a folder for that type; for the others, Coverly keeps your choice and shows it in the game panel.",
+      "boxGroup": "Box, media and arcade",
+      "boxGroupCount": "({n} of {total})"
     },
     "matching": {
       "strategy": "How the art is picked",
@@ -244,11 +246,16 @@
         "libretro": "libretro-thumbnails",
         "steamgriddb": "SteamGridDB",
         "screenscraper": "ScreenScraper",
-        "embedded": "Image from the game files"
+        "embedded": "Image from the game files",
+        "gametdb": "GameTDB",
+        "titledb": "eShop images (Switch)"
       },
       "hint": {
-        "embedded": "Uses the icon some games carry: first for PS4, PS5, Xbox One and Xbox Series; for PS3, PS Vita, Wii U, 3DS and Xbox 360, when no other source has a cover"
+        "embedded": "Uses the icon some games carry: first for PS4, PS5, Xbox One and Xbox Series; for PS3, PS Vita, Wii U, 3DS and Xbox 360, when no other source has a cover",
+        "gametdb": "Boxes and discs for Wii, GameCube, Wii U, 3DS, DS and PS3. Asks for one image every 30 seconds: a large fill takes hours",
+        "titledb": "Icon, banner and screenshots of Switch games. Uses the Switch catalogue"
       },
+      "titledbUnmet": "Icon, banner and screenshots of Switch games. Finds nothing until the Switch catalogue and its “Switch icons” option are on",
       "notBuilt": "Not available in this build",
       "up": "Move {name} up",
       "down": "Move {name} down"
@@ -433,14 +440,15 @@
     },
     "sheetSources": {
       "title": "Game sheets",
-      "local": "GameTDB and libretro: data Coverly already has on your computer.",
+      "local": "Always on: libretro's lists and the GameTDB ones libretro publishes.",
       "screenscraperLabel": "Synopses, dates and ratings",
       "screenscraper": "From ScreenScraper, with your account.",
       "igdb": "IGDB",
       "igdbNote": "Free for non-commercial use with your Twitch account. IGDB data is shown but not saved.",
       "igdbNeedsKeys": "Needs the Client ID and the Client Secret.",
       "igdbKeys": "Client ID and Client Secret in Integrations",
-      "igdbCredit": "About IGDB"
+      "igdbCredit": "About IGDB",
+      "more": "More facts by the ID of each game, if you turn them on in Integrations:"
     }
   },
   "about": {
@@ -546,7 +554,13 @@
       "logo": "Logo",
       "icon": "Icon",
       "screenshot": "Screenshot",
-      "title": "Title screen"
+      "title": "Title screen",
+      "marquee": "Arcade marquee",
+      "box-back": "Back cover",
+      "box-spine": "Spine",
+      "box-3d": "3D box",
+      "physical": "Cartridge or disc",
+      "bezel": "Bezel"
     },
     "mark": {
       "present": "present",
@@ -557,7 +571,18 @@
     "none": {
       "cover": "No cover",
       "screenshot": "No screenshot",
-      "title": "No title screen"
+      "title": "No title screen",
+      "cover-wide": "No wide cover",
+      "cover-square": "No square cover",
+      "background": "No background",
+      "logo": "No logo",
+      "icon": "No icon",
+      "marquee": "No arcade marquee",
+      "box-back": "No back cover",
+      "box-spine": "No spine",
+      "box-3d": "No 3D box",
+      "physical": "No cartridge or disc",
+      "bezel": "No bezel"
     },
     "style": {
       "alternate": "Alternate",
@@ -569,6 +594,12 @@
       "white": "White",
       "black": "Black",
       "custom": "Custom"
+    },
+    "origin": {
+      "from": "From {source}",
+      "fromBy": "From {source}, by {author}",
+      "changed": "Changed since: this is no longer the image Coverly wrote.",
+      "open": "See the original"
     }
   },
   "errors": {
@@ -593,11 +624,14 @@
     "bad-request": "This cannot be done: {detail}",
     "nothing-to-undo": "There is nothing to undo.",
     "network": "The art source could not be reached: {detail}",
+    "source-down": "{detail} is not responding right now, so it is not known whether it has images for this game. Try again later.",
     "bad-image": "This file is not a usable image: {detail}",
     "write-denied": "Coverly ROMs cannot write to the library (read-only or no permission): {detail}",
     "disk-full": "The library disk is full.",
     "name-invalid": "This file name is not valid on SD cards: {detail}",
     "volume-gone": "The library volume was removed or is no longer reachable: {detail}",
+    "undo-unfinished": "Everything that could be undone was. Still pending: {detail}. Undo the job again to finish.",
+    "undo-in-use": "Open in another program: {detail}. That game stays where it was and the rest was undone. Close the program and undo the job again to finish.",
     "keychain-unavailable": "This system has no credential store (keychain) Coverly ROMs can use.",
     "keychain-locked": "The keychain is locked. Unlock it and try again.",
     "keychain-denied": "The system did not allow access to the keychain.",
@@ -630,6 +664,7 @@
     "later-jobs": "Newer jobs changed files under this folder ({detail}). Undo them too, or keep this organisation.",
     "no-space": "There is not enough free space for this copy (needed/free bytes: {detail}).",
     "no-dedupe-plan": "That duplicates search is no longer kept. Look for duplicates again.",
+    "dedupe-plan-changed": "What stays was no longer what this list showed, so nothing was moved. The list is up to date now: check it and set the copies aside again.",
     "keeper-required": "Every group needs one copy that stays. Pick the copy to keep ({detail}).",
     "quarantine-in-system-folder": "The duplicates folder cannot be inside a system folder, or hold one ({detail}). Choose another folder.",
     "large-transfer": "The size has to be confirmed before writing",
@@ -654,6 +689,7 @@
     "location-online": "That location is already connected; its path doesn't need updating.",
     "location-mismatch": "That folder doesn't look like the one before: most of its games are missing.",
     "location-matches": "This folder looks like {detail}. Update its path instead of adding it?",
+    "disk-unconfirmed": "Coverly can't confirm that the disk at {detail} is the one this job used, so nothing changed. Connect the original disk and try again. If it is that one, send the games back with “Move to…”.",
     "location-read-only": "{detail} can't be changed. Check that the drive isn't write-protected.",
     "location-busy": "Coverly is writing to {detail}. Wait until it ends and try again.",
     "disk-has-location": "That folder's drive already has a location: {detail}. You can import its games there.",
@@ -797,6 +833,7 @@
       "cover": "Stays: it has a cover; the other doesn't.",
       "catalogueName": "Stays: named as in the catalogue.",
       "wuaOverFolder": "Stays: a .wua can bundle the update and DLC the folder may lack.",
+      "sameFolder": "Stays: a game of almost the same name stays in this folder, and they may be discs of one game.",
       "tie": "They are identical; the oldest stays. Pick another if you prefer.",
       "tieSettled": "They are identical; the oldest stays.",
       "raCompatible": "It's the version RetroAchievements supports."
@@ -859,14 +896,19 @@
       "chdMetadataDiffers": "Same content, different CHD metadata",
       "titleId": "Same title id; the contents were not compared",
       "folderGame": "Game folder: reported only, never set aside",
-      "hasChildren": "Has updates or DLC in its folder: not removed",
-      "sameFile": "One file seen through two locations: there is no other copy"
+      "hasChildren": "Has updates or DLC that would stay without it: not removed",
+      "sameFile": "One file seen in two places: there is no other copy",
+      "notComparable": "Coverly can't check that the one that stays has everything: nothing moves",
+      "otherGame": "The one that stays is in another game's folder: each game keeps its own",
+      "splitsSet": "The game has, or may have, other discs or tracks: they are not split up"
     },
     "notRom": "Not a ROM",
     "skip": {
       "destinationLimit": "{folder} can't hold this file ({why}); still in place.",
       "keeperChanged": "The file that stays has changed; nothing in this game was moved.",
-      "sameFile": "It is the same file as the one that stays, seen through another location; it was not moved.",
+      "sameFile": "It is the same file as the one that stays, seen in another place; it was not moved.",
+      "mayBeSameFile": "Coverly can't tell if it is another copy or the file that stays, seen in another place; it was not moved.",
+      "notInKeeper": "Not everything in this copy is in the one that stays, or it could not be read; it was not moved.",
       "changed": "Changed since the proposal; still in place.",
       "sourceMissing": "It was no longer there; not moved.",
       "excluded": "You left it out; still in place.",
@@ -874,7 +916,9 @@
       "cancelled": "Cancelled before reaching it; still in place.",
       "trashUnavailable": "Its drive has no Trash; still in place.",
       "reportOnly": "This game is only reported; still in place.",
-      "taken": "{folder} already holds a file with that name; still in place."
+      "taken": "{folder} already holds a file with that name; still in place.",
+      "setStays": "Another disc of the game, or its update, stays: they go together, so it was not moved.",
+      "inUse": "A program has it open, so it was not moved. Close it and look for duplicates again."
     },
     "delta": "+{count} files",
     "bulk": {
@@ -921,8 +965,8 @@
       "action": "Put back {count} files",
       "notInTrash": "Not in the Trash any more: {path}",
       "button": "Undo",
-      "notBack": "{count} files did not go back: another file is in their place, or they changed since.",
-      "notBackOne": "1 file did not go back: another file is in its place, or it changed since."
+      "notBack": "{count} files did not go back: another file is in their place, they changed since, or a program has them open.",
+      "notBackOne": "1 file did not go back: another file is in its place, it changed since, or a program has its game open."
     },
     "empty": {
       "title": "No duplicates in {systems} systems.",
@@ -1030,6 +1074,7 @@
       "hasCover": "Cover",
       "catalogueName": "Catalogue name",
       "wuaOverFolder": ".wua archive",
+      "sameFolder": "Same folder",
       "tie": "Tie",
       "runnerUp": "Otherwise {name} would win on {rule}",
       "raCompatible": "RetroAchievements-compatible"
@@ -1180,11 +1225,22 @@
     "art": "Art",
     "artOptions": {
       "all": "All",
-      "missing-any": "Missing any art",
+      "missing-any": "Missing cover, screenshot or title",
       "missing-cover": "Missing cover",
       "missing-screenshot": "Missing screenshot",
       "missing-title": "Missing title screen",
-      "complete": "Has all art"
+      "missing-cover-wide": "Missing wide cover",
+      "missing-cover-square": "Missing square cover",
+      "missing-background": "Missing background",
+      "missing-logo": "Missing logo",
+      "missing-icon": "Missing icon",
+      "missing-marquee": "Missing arcade marquee",
+      "missing-box-back": "Missing back cover",
+      "missing-box-spine": "Missing spine",
+      "missing-box-3d": "Missing 3D box",
+      "missing-physical": "Missing cartridge or disc",
+      "missing-bezel": "Missing bezel",
+      "complete": "Has cover, screenshot and title"
     },
     "systems": "System",
     "exts": "Extension",
@@ -1278,6 +1334,7 @@
     "method": {
       "hash": "Content hash",
       "arcade-dat": "Arcade set name",
+      "serial": "By serial number",
       "name": "File name",
       "unknown": "Unknown",
       "manual": "Chosen by you"
@@ -1397,6 +1454,7 @@
     "run": "Run ({n})",
     "discard": "Discard the plan",
     "failed": "The dry run failed: {detail}",
+    "sourceDown": "{source} is not responding right now, so art it does have may be missing here. Nothing is wrong with your games: repeat the fill later.",
     "pausedHint": "The dry run paused. Resume it when the connection is back."
   },
   "jobs": {
@@ -1605,7 +1663,8 @@
     "errors": {
       "slotsOrder": "Either every slot template uses {rel_dir} or none does.",
       "slotsRequired": "Turn on at least one slot."
-    }
+    },
+    "bezelRatio": "Bezel shape"
   },
   "organize": {
     "action": {
@@ -1898,6 +1957,9 @@
     },
     "copiedNotRemoved": "Copied; the original couldn't be removed",
     "copiedNotRemovedCount": "Copied without removing the original: {count}",
+    "inUse": "A program had it open, so the original stays. What it saves from now on is only in the original: close it and move the game again",
+    "originalRenamed": "Another file took the name of this original just as it was about to go, so it stays under this new name",
+    "companionLeft": "It stayed where it was: it could not go with its game",
     "licenceLeft": "The licence stayed where it was: it could not be moved with its game",
     "licenceStays": "Its licence stays where it was; Coverly does not open it",
     "companion": {
@@ -1913,7 +1975,9 @@
       "failed": "Error: {reason}",
       "skipped": {
         "changed-since-plan": "Skipped: changed since the proposal",
+        "keeper-unproven": "Skipped: Coverly could not check that the copy that stays is whole",
         "source-missing": "Skipped: no longer there",
+        "moved-on": "Skipped: the game was moved elsewhere since; what was left of it stays where it was",
         "already-present": "Skipped: already in the target",
         "collision-set": "Skipped: another game already uses those names",
         "not-decided": "Skipped: no system chosen",
@@ -2176,20 +2240,24 @@
       "downloading": "Downloading",
       "ready": "Ready",
       "on-launch": "On launch",
-      "manual": "Manual"
+      "manual": "Manual",
+      "on": "On"
     },
     "stateLine": {
       "off": {
         "fill": "Turn it on to use it when filling covers.",
         "organize": "Turn it on to use its names when organising.",
         "sheet": "Turn it on in Sources to use it in game sheets.",
+        "sheetHere": "Turn it on to use it in game sheets.",
         "achievements": "Turn it on to see achievements in game sheets."
       },
       "missing": {
         "api-key": "The API key is missing.",
         "account": "The account is missing.",
         "user": "The user name is missing.",
-        "password": "The password is missing."
+        "password": "The password is missing.",
+        "client-id": "The Client ID is missing.",
+        "secret": "The secret key is missing."
       },
       "saved": "Not checked in this session.",
       "connected": "Checked {time}.",
@@ -2223,7 +2291,7 @@
       "check": "Check for update",
       "remove": "Delete catalogue",
       "icons": "Switch icons",
-      "iconsHint": "Fetched only when shown, and shown only in Coverly.",
+      "iconsHint": "Fetched only when shown, and shown only in Coverly. The “eShop images (Switch)” source also needs this on to fill art.",
       "fallback": "Online fallback",
       "fallbackUrl": "Fallback address",
       "fallbackHint": "When a game is not in the catalogue, its title ID is sent to this service to ask for the name.",
@@ -2248,22 +2316,22 @@
       "switchOff": "Switch names come from the file; turn on the Switch catalogue to use the official ones."
     },
     "keywords": {
-      "planned": "coming later, igdb, retroachievements, thegamesdb, rawg, microsoft store, gametdb, wikidata, twitch",
+      "planned": "coming soon, thegamesdb, rawg, microsoft store",
       "fallback": "nlib, api.nlib.cc, title ID, fallback"
     },
     "service": {
       "steamgriddb": {
         "use": "Community-made covers for games libretro does not have.",
-        "unlocks": "Vertical covers; later, wide covers, backgrounds, logos and icons.",
+        "unlocks": "Vertical, wide and square covers, backgrounds, logos and icons.",
         "steps": "Sign in with Steam, open Preferences › API and generate a key.",
-        "privacy": "The name of the game being looked up and your key are sent. Never paths, hashes or the rest of your library.",
+        "privacy": "The name of the game being looked up, or its id, and your key are sent. Never paths, hashes or the rest of your library.",
         "keywords": "api key, key, token, steam"
       },
       "screenscraper": {
         "use": "Media and hash identification in Organise, with your account.",
-        "unlocks": "Screenshots, title screens and exact ROM identification.",
+        "unlocks": "Screenshots, title screens, boxes, discs, marquees, bezels and exact ROM identification.",
         "steps": "Create a free account and use its user name and password here.",
-        "privacy": "The file name, its size, its CRC, MD5 and SHA-1 hashes and the system (or the title when there is no hash) are sent, with your user name and password, over HTTPS. Never the full path or the file contents.",
+        "privacy": "The file name, its size, its CRC, MD5 and SHA-1 hashes and the system (or its serial or title when there is no hash) are sent, with your user name and password, over HTTPS. Never the full path or the file contents.",
         "keywords": "user, password, account, login, quota, threads"
       },
       "switch-catalog": {
@@ -2294,19 +2362,31 @@
         "keywords": "retroachievements, achievements, trophies, hash, web api key, hardcore"
       },
       "thegamesdb": {
-        "use": "Fanart, logos and game details"
+        "use": "Under review: it publishes no terms of use"
       },
       "rawg": {
-        "use": "Backgrounds and details, view only"
+        "use": "Under review: backgrounds and details, view only"
       },
       "microsoft-store": {
-        "use": "Art and names by store ID"
+        "use": "Its terms do not allow copying its catalogue"
       },
       "gametdb": {
-        "use": "Boxes, discs and names by game ID"
+        "use": "Names, dates, covers, 3D boxes and discs for Wii, GameCube, Wii U, 3DS, DS and PS3.",
+        "unlocks": "Downloads one list per console (up to 60 MB) every 30 days at most, and asks for images one at a time, every 30 seconds.",
+        "privacy": "Public lists are downloaded; nothing from your library is sent. When an image is asked for, GameTDB sees that game's ID.",
+        "keywords": "gametdb, wii, gamecube, wii u, 3ds, ds, ps3, 3d box, disc, back cover, spine"
       },
       "wikidata": {
-        "use": "A bridge between each service's IDs"
+        "use": "Finds each game in the other services by the ID the game itself carries.",
+        "unlocks": "Exact heroes and logos on SteamGridDB for Switch, PS3, PS4, PS5 and PS Vita games, and title, publisher and date on the game sheet.",
+        "privacy": "Game IDs are sent (Switch title IDs and PlayStation Store IDs), in groups. Never file names, paths or hashes.",
+        "keywords": "wikidata, bridge, id, ids, playstation store, title id, cc0"
+      },
+      "x360db": {
+        "use": "Name, developer, publisher and genres of Xbox 360 games.",
+        "unlocks": "Game sheet facts for Xbox 360 games by title ID. Text only: its images are not used.",
+        "privacy": "One public file per game is downloaded from GitHub, which sees that game's title ID. Never file names, paths or hashes.",
+        "keywords": "x360db, xbox 360, title id, sheet"
       }
     },
     "ra": {
@@ -2316,7 +2396,8 @@
       "keyLabel": "Web key",
       "saveAndTest": "Save and test",
       "testKey": "Test key"
-    }
+    },
+    "errorsToday": "No match: {used} of {max}"
   },
   "content": {
     "filters": {
@@ -3536,6 +3617,7 @@
         "offline": "{label} is not connected",
         "read-only": "{label} is read only",
         "same-location": "It is already in that location",
+        "halfway": "An earlier move stopped halfway; resume it or undo it first",
         "symlink": "It contains a symbolic link",
         "too-big-fat32": "{file} is over 4 GB and that drive is FAT32",
         "licence": "It has a licence file ({files}), and Coverly doesn't read them or copy them to another drive"
@@ -3564,14 +3646,15 @@
       "onHold": "Paused",
       "undone": "Move undone",
       "undoneBody": "The games are back in their location.",
-      "undoneLeft": "{n} files did not come back because they changed or their place is taken.",
-      "undoneLeftOne": "1 file did not come back because it changed or its place is taken.",
+      "undoneLeft": "{n} files did not come back because they changed, are gone or their place is taken.",
+      "undoneLeftOne": "1 file did not come back because it changed, is gone or its place is taken.",
       "notRemoved": "{n} games were copied, but the original could not be deleted.",
       "notRemovedOne": "1 game was copied, but the original could not be deleted.",
       "notMoved": "{n} games were not moved",
       "notMovedOne": "1 game was not moved",
       "failed": "It could not be moved: {reason}",
       "skipped": "It changed, or its place was taken meanwhile",
+      "movedOn": "It was moved elsewhere since; what was left of it stays where it was",
       "notStarted": "It was not reached",
       "paused": {
         "volume-gone": "A drive was disconnected. Connect it and resume.",

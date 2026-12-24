@@ -510,6 +510,8 @@ fn match_companions(
     let mut attached: Vec<Vec<Comp>> = items.iter().map(|_| Vec::new()).collect();
     let mut left = Vec::new();
     let mut by_stem: HashMap<(PathBuf, String), Vec<usize>> = HashMap::new();
+    // Some emulators name the save after the whole file: `Game.gba.sav`.
+    let mut by_name: HashMap<(PathBuf, String), Vec<usize>> = HashMap::new();
     let mut sources: HashSet<&Path> = HashSet::new();
     // Every `.wbfs` of the pile by stem, moving or not: a split part with
     // none is an incomplete set, one whose image stays stays with it.
@@ -530,6 +532,10 @@ fn match_companions(
         let stem = split_name(&file_name(primary)).0.to_string();
         by_stem
             .entry((parent(primary), name_key(&stem)))
+            .or_default()
+            .push(pos);
+        by_name
+            .entry((parent(primary), name_key(&file_name(primary))))
             .or_default()
             .push(pos);
     }
@@ -584,9 +590,11 @@ fn match_companions(
                 if !companion_ext_matches(&layout.companion_exts, ext) {
                     return None;
                 }
-                by_stem
-                    .get(&(folder.clone(), name_key(&name[..i])))
-                    .map(|matches| (ext, matches))
+                let key = (folder.clone(), name_key(&name[..i]));
+                by_stem.get(&key).map(|matches| (ext, matches)).or_else(|| {
+                    let stem = name[..i].rfind('.')?;
+                    Some((&name[stem + 1..], by_name.get(&key)?))
+                })
             });
         let Some((ext, matches)) = found else {
             continue;
@@ -646,6 +654,7 @@ pub(crate) fn attach_set_aside_companions(
         if staying.contains(&key) {
             continue;
         }
+        let whole = name_key(&file_name(primary));
         // The quarantine folder: `dest` without the primary's own path.
         let mut base = dest.clone();
         if !dest.ends_with(primary) || !primary.components().all(|_| base.pop()) {
@@ -664,7 +673,8 @@ pub(crate) fn attach_set_aside_companions(
                 .filter(|&i| i > 0 && i + 1 < name.len())
                 .any(|i| {
                     let ext = &name[i + 1..];
-                    name_key(&name[..i]) == key.1
+                    let of = name_key(&name[..i]);
+                    (of == key.1 || of == whole)
                         && if is_wbfs_part(ext) {
                             is_wbfs(primary)
                         } else {
@@ -2445,24 +2455,34 @@ pub fn file_system_is_fat32(path: &Path) -> bool {
 
 #[cfg(target_os = "macos")]
 fn fs_is_fat32(path: &Path) -> bool {
+    file_system_name(path).is_some_and(|n| n == "msdos")
+}
+
+#[cfg(windows)]
+fn fs_is_fat32(path: &Path) -> bool {
+    file_system_name(path).is_some_and(|n| n.eq_ignore_ascii_case("FAT32"))
+}
+
+/// What the system calls the file system of `path`, which exists: `apfs`,
+/// `msdos`.
+#[cfg(target_os = "macos")]
+pub(crate) fn file_system_name(path: &Path) -> Option<String> {
     use std::ffi::{CStr, CString};
     use std::os::unix::ffi::OsStrExt;
 
-    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
+    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::zeroed();
     // SAFETY: `c_path` is a valid nul-terminated string and `stat` points
     // to writable memory of the right size; it is read only on success.
     let ok = unsafe { libc::statfs(c_path.as_ptr(), stat.as_mut_ptr()) } == 0;
     if !ok {
-        return false;
+        return None;
     }
     // SAFETY: `statfs` succeeded and filled the struct.
     let stat = unsafe { stat.assume_init() };
     // SAFETY: the kernel nul-terminates `f_fstypename` within its bounds.
     let kind = unsafe { CStr::from_ptr(stat.f_fstypename.as_ptr()) };
-    kind.to_bytes() == b"msdos"
+    Some(kind.to_string_lossy().into_owned())
 }
 
 #[cfg(target_os = "linux")]
@@ -2506,8 +2526,9 @@ fn mount_fs_type(mountinfo: &str, path: &Path) -> Option<String> {
     best.map(|(_, kind)| kind)
 }
 
+/// What the system calls the file system of `path`: `NTFS`, `FAT32`.
 #[cfg(windows)]
-fn fs_is_fat32(path: &Path) -> bool {
+pub(crate) fn file_system_name(path: &Path) -> Option<String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
 
@@ -2516,7 +2537,7 @@ fn fs_is_fat32(path: &Path) -> bool {
     // SAFETY: `wide` is nul-terminated and `root` holds `len` u16s.
     let ok = unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) };
     if ok == 0 {
-        return false;
+        return None;
     }
     let mut fs_name = [0u16; 64];
     // SAFETY: `root` was nul-terminated by the call above; the name buffer
@@ -2534,13 +2555,13 @@ fn fs_is_fat32(path: &Path) -> bool {
         )
     };
     if ok == 0 {
-        return false;
+        return None;
     }
     let end = fs_name
         .iter()
         .position(|&c| c == 0)
         .unwrap_or(fs_name.len());
-    String::from_utf16_lossy(&fs_name[..end]).eq_ignore_ascii_case("FAT32")
+    Some(String::from_utf16_lossy(&fs_name[..end]))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
@@ -2888,6 +2909,7 @@ mod tests {
             title_source: None,
             game: None,
             action: OrganizeAction::Auto,
+            read_at: None,
         }
     }
 

@@ -9,9 +9,10 @@ use std::sync::atomic::AtomicBool;
 
 use clap::{Args, Subcommand, ValueEnum};
 use coverly_core::library::import::{resumable_job, ImportCounts, ImportStatus};
+use coverly_core::library::job_disks::confirm_claimed;
 use coverly_core::library::moves::{
-    check_leg_places, check_place, plan_move, MoveLeg, MovePreview, MoveRefusal, MoveRequest,
-    RefusedGame,
+    check_leg_places, check_place, job_disks, plan_move, MoveLeg, MovePreview, MoveRefusal,
+    MoveRequest, RefusedGame,
 };
 use coverly_core::library::reclaim::{
     reclaim_plans, set_aside_rels, suggest, ReclaimItem, ReclaimKind,
@@ -28,7 +29,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::utc_date;
 use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
-use coverly_core::write::{new_group_id, JournalTag, LocationTag};
+use coverly_core::write::{new_group_id, HeldDisks, JournalTag, LocationTag};
 use serde_json::json;
 
 use crate::library::{
@@ -584,6 +585,8 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
                 library_id: library.id.clone(),
                 root_id: root_id.clone(),
             }),
+            disks: job_disks(&OsVolumeResolver, &plan.target_root, None),
+            held: None,
         };
         check_place(&db, &OsVolumeResolver, root_id, &plan.target_root).map_err(library_failure)?;
         let report = with_env(&data, tag, |env| apply_organize(plan, env))
@@ -653,6 +656,9 @@ fn refusal_text(why: &MoveRefusal) -> String {
         MoveRefusal::Offline { label } => format!("{} is not connected", one_line(label)),
         MoveRefusal::ReadOnly { label } => format!("{} takes no changes", one_line(label)),
         MoveRefusal::SameLocation => "it is already there".into(),
+        MoveRefusal::Halfway => {
+            "an earlier move of it stopped halfway; resume or undo that one first".into()
+        }
         MoveRefusal::Symlink => "there is a symbolic link in it".into(),
         MoveRefusal::TooBigFat32 { file } => {
             format!("{} is too big for a FAT32 disk", one_line(file))
@@ -814,7 +820,7 @@ fn move_report_text(report: &OrganizeReport, games: usize) -> String {
             ItemStatus::Failed { kind, detail } => {
                 let _ = writeln!(out, "  failed: {}: {}", kind.as_str(), one_line(detail));
             }
-            ItemStatus::CopiedNotRemoved => out.push_str(
+            ItemStatus::CopiedNotRemoved if o.in_use.is_empty() => out.push_str(
                 "  one was copied, but the original could not be removed: it is in both places\n",
             ),
             _ => {}
@@ -826,6 +832,21 @@ fn move_report_text(report: &OrganizeReport, games: usize) -> String {
                 one_line(&left.display().to_string())
             );
         }
+        for open in &o.in_use {
+            let _ = writeln!(
+                out,
+                "  open in a program, so its game is in both places: {} \
+                 (what is saved now is only in the original)",
+                one_line(&open.display().to_string())
+            );
+        }
+    }
+    for to in &report.originals_renamed {
+        let _ = writeln!(
+            out,
+            "  another file took the name of an original that was about to go; the original is now {}",
+            one_line(&to.display().to_string())
+        );
     }
     if let Some(job) = &report.job {
         let _ = writeln!(out, "Undo with `coverly undo --job {job}`");
@@ -894,6 +915,7 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
         &layout,
         &SystemDb::builtin(),
         &cli.settings.organize.companion_exts,
+        &data,
         &MoveRequest { games, to },
     )
     .map_err(|e| match e {
@@ -933,6 +955,9 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
     let mut paused = None;
     for leg in &preview.legs {
         // The question about a large move may have waited a long time.
+        let (from, to) = (&leg.plan.source_root, &leg.plan.target_root);
+        let held = Some(HeldDisks::of(to, from));
+        let disks = job_disks(&OsVolumeResolver, to, Some(from));
         check_leg_places(&db, &OsVolumeResolver, leg).map_err(library_failure)?;
         let (row, lease) = db.claim_move(leg, now_unix()).map_err(library_failure)?;
         let mut plan = leg.plan.clone();
@@ -940,12 +965,16 @@ pub(crate) fn move_games(dir: &Path, args: &MoveArgs) -> Result<(), Failure> {
             library_id: library.id.clone(),
             import_id: row.id.clone(),
         });
+        confirm_claimed(&mut db, &OsVolumeResolver, &row.id, disks.as_ref(), &plan)
+            .map_err(library_failure)?;
         let tag = JournalTag {
             group: group.clone(),
             location: Some(LocationTag {
                 library_id: library.id.clone(),
                 root_id: leg.to.clone(),
             }),
+            disks,
+            held,
         };
         let outcome = with_env(&data, tag, |env| apply_organize(&plan, env));
         record_move(&mut db, dir, &data, &library, &row.id, &outcome)?;
@@ -1023,6 +1052,17 @@ mod tests {
     use super::*;
     use clap::Parser;
     use coverly_core::organize::{ItemKind, OrganizeItem, OrganizePlan, TransferMode};
+
+    #[test]
+    fn a_move_names_the_originals_that_were_renamed() {
+        let report = OrganizeReport {
+            copied: 1,
+            originals_renamed: vec![PathBuf::from("Boy (1).gb")],
+            ..OrganizeReport::default()
+        };
+        let text = move_report_text(&report, 1);
+        assert!(text.contains("the original is now Boy (1).gb"), "{text}");
+    }
 
     #[derive(Parser)]
     struct Cli {

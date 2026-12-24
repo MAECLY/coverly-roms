@@ -8,7 +8,7 @@ import { setBackend } from '@/ipc/backend';
 import { BackendError } from '@/ipc/errors';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
-import { MEDIA } from '@/ipc/types';
+import { BOX_MEDIA, MEDIA } from '@/ipc/types';
 import { DEFAULT_REGION_ORDER } from '@/lib/fill';
 import { resetLibraryStore } from '@/stores/libraryStore';
 import {
@@ -168,12 +168,43 @@ describe('settings sections', () => {
       within(group)
         .getAllByRole('checkbox')
         .map((c) => c.getAttribute('id')),
-    ).toEqual(MEDIA.map((m) => `setting-art-media-${m}`));
+    ).toEqual(
+      MEDIA.filter((m) => !BOX_MEDIA.includes(m)).map(
+        (m) => `setting-art-media-${m}`,
+      ),
+    );
     expect(
       within(group).getByText(
         'Only written to layouts with a folder for that type; for the others, Coverly keeps your choice and shows it in the game panel.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('art: the box, media and arcade types are folded and count what is on', async () => {
+    const panel = await open('art');
+    const fold = within(panel).getByRole('button', {
+      name: 'Box, media and arcade (0 of 6)',
+    });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    fold.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(
+      within(panel).getByRole('checkbox', { name: 'Back cover' }),
+    );
+    expect(
+      within(panel).getByRole('button', {
+        name: 'Box, media and arcade (1 of 6)',
+      }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect((await saved()).art.media).toContain('box-back');
+  });
+
+  it('art: that group starts open when one of them is on', async () => {
+    await backend.updateSettings({ art: { media: ['cover', 'bezel'] } });
+    const panel = await open('art');
+    expect(
+      within(panel).getByRole('checkbox', { name: 'Bezel' }),
+    ).toBeChecked();
   });
 
   it('choosing_cover_square_as_single_slot_also_activates_it', async () => {

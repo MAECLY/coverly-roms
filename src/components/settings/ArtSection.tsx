@@ -1,6 +1,13 @@
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -9,12 +16,14 @@ import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import {
   type BackgroundFit,
+  BOX_MEDIA,
   MEDIA,
   type Media,
   type OutputFormat,
   type OverwriteSetting,
   type ProfileInfo,
 } from '@/ipc/types';
+import { useNavStore } from '@/stores/navStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 import {
@@ -131,6 +140,91 @@ const SINGLE_SLOT_MEDIA: readonly Media[] = [
   'title',
 ];
 
+/** One type of art the fill asks for. */
+function MediaRow({ media }: { media: Media }) {
+  const t = useT();
+  const on = useSettingsStore((s) => s.settings!.art.media);
+  const update = useSettingsStore((s) => s.update);
+  const error = useFieldError('art.media');
+  const cid = settingId(`art.media.${media}`);
+  return (
+    <div className="flex items-center gap-2.5">
+      <Checkbox
+        id={cid}
+        name={`media-${media}`}
+        checked={on.includes(media)}
+        aria-invalid={error ? true : undefined}
+        onCheckedChange={(checked) =>
+          void update({
+            art: {
+              media:
+                checked === true
+                  ? [...on, media]
+                  : on.filter((x) => x !== media),
+            },
+          })
+        }
+      />
+      <Label htmlFor={cid} className="font-normal">
+        {t(`art.media.${media}`)}
+      </Label>
+    </div>
+  );
+}
+
+const BOX_FOLD = 'art-box-media';
+
+/** The box, media and arcade types, folded until one is on: most layouts
+ * have no folder for them. The person's own open or close wins. */
+function BoxMediaFold() {
+  const t = useT();
+  const on = useSettingsStore((s) => s.settings!.art.media);
+  const count = BOX_MEDIA.filter((m) => on.includes(m)).length;
+  const open = useNavStore((s) => s.openFolds.includes(BOX_FOLD));
+  const setFold = useNavStore((s) => s.setFold);
+  const [some] = useState(count > 0);
+  useEffect(() => {
+    if (some) setFold(BOX_FOLD, true);
+  }, [some, setFold]);
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={(o) => setFold(BOX_FOLD, o)}
+      data-advanced-fold={BOX_FOLD}
+      className="grid gap-2"
+    >
+      <CollapsibleTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="group -ml-1 justify-self-start px-1"
+        >
+          <ChevronRight
+            aria-hidden
+            className="transition-transform duration-fast ease-standard group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+          />
+          {t('settings.art.boxGroup')}{' '}
+          <span className="font-normal text-cr-text-secondary">
+            {t('settings.art.boxGroupCount', {
+              n: count,
+              total: BOX_MEDIA.length,
+            })}
+          </span>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent
+        forceMount
+        hidden={!open}
+        className="grid gap-2 pl-6 data-[state=closed]:hidden"
+      >
+        {BOX_MEDIA.map((m) => (
+          <MediaRow key={m} media={m} />
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export function ArtSection() {
   const t = useT();
   const art = useSettingsStore((s) => s.settings!.art);
@@ -156,32 +250,10 @@ export function ArtSection() {
         aria-describedby={mediaError ? 'art-media-error' : undefined}
       >
         <legend className={legendClass}>{t('settings.art.media')}</legend>
-        {MEDIA.map((m) => {
-          const cid = settingId(`art.media.${m}`);
-          return (
-            <div key={m} className="flex items-center gap-2.5">
-              <Checkbox
-                id={cid}
-                name={`media-${m}`}
-                checked={art.media.includes(m)}
-                aria-invalid={mediaError ? true : undefined}
-                onCheckedChange={(on) =>
-                  void update({
-                    art: {
-                      media:
-                        on === true
-                          ? [...art.media, m]
-                          : art.media.filter((x) => x !== m),
-                    },
-                  })
-                }
-              />
-              <Label htmlFor={cid} className="font-normal">
-                {t(`art.media.${m}`)}
-              </Label>
-            </div>
-          );
-        })}
+        {MEDIA.filter((m) => !BOX_MEDIA.includes(m)).map((m) => (
+          <MediaRow key={m} media={m} />
+        ))}
+        <BoxMediaFold />
         <p className={hintText}>{t('settings.art.mediaHint')}</p>
         {mediaError && (
           <p id="art-media-error" role="alert" className={errorText}>
