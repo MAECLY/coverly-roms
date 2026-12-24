@@ -1463,6 +1463,7 @@ describe('wire contract', () => {
       'also_on',
       'by_user',
       'device',
+      'from_card',
       'library',
       'library_offline',
       'odd_sheet',

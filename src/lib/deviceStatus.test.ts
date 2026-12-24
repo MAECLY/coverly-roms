@@ -16,13 +16,13 @@ const side = (incomplete = false): DeviceRowSide => ({
 const same = (
   proof: DeviceProof,
   read_at: number,
-  from_card: false,
   over: Partial<DeviceRow> = {},
 ): DeviceRow => ({
   status: 'same',
   proof,
   whole: false,
   read_at,
+  from_card: false,
   system_id: 'gba',
   library: side(),
   device: side(),
