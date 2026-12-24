@@ -743,12 +743,16 @@ export function createMockDevices(
     },
     async deviceComparison(id, q) {
       await host.tick();
-      find(id);
       const text = q.text.trim().toLowerCase();
       const title = (r: DeviceRow) => (r.library ?? r.device)!.title;
       const bytes = (r: DeviceRow) => (r.library ?? r.device)!.bytes;
-      const named = (rows.get(id) ?? []).filter((r) =>
-        title(r).toLowerCase().includes(text),
+      const off = new Set(
+        find(id)
+          .systems.filter((x) => x.accepted === false)
+          .map((x) => x.system_id),
+      );
+      const named = (rows.get(id) ?? []).filter(
+        (r) => !off.has(r.system_id) && title(r).toLowerCase().includes(text),
       );
       const systems = new Map<string, number>();
       for (const r of named)

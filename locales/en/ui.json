@@ -3882,7 +3882,7 @@
       "androidNo": "No, Linux",
       "androidUnknown": "I don't know",
       "androidSeen": "The card has an Android folder, so it runs Android.",
-      "androidHow": "Look at the console: if its settings have a section for apps, or you can install one, it runs Android. If it only shows lists of games, it is Linux. This card has no Android folder, so for now we treat it as Linux. You can change it here or later.",
+      "androidHow": "Look at the console: if its settings have a section for apps, or you can install one, it runs Android. If it only shows lists of games, it is Linux.",
       "cardN": "{name}, card {n}",
       "names": {
         "anbernic": "My Anbernic",
@@ -3892,7 +3892,8 @@
       "pick": "Choose…",
       "noFolder": "Choose the card's folder",
       "pickWhere": "Choose the device's folder",
-      "anbernic": "Anbernic"
+      "anbernic": "Anbernic",
+      "androidNone": "This card has no Android folder, so for now we treat it as Linux. You can change it here or later."
     },
     "because": {
       "knulli": "We recognised it by Knulli's files.",
@@ -3928,7 +3929,8 @@
       "folderOf": "Folder of {system}",
       "asProfile": "Same as {profile}",
       "asProfileOf": "Set {system} same as {profile}",
-      "noSystems": "Systems appear here once Coverly reads the device."
+      "noSystems": "Systems appear here once Coverly reads the device.",
+      "gamesHint": "From the games folder. Empty, same as {profile}."
     },
     "forget": {
       "title": "Forget {name}?",

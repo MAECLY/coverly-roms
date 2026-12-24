@@ -62,8 +62,8 @@ export function UsesField({
   children,
 }: {
   value: string | null;
-  /** The card has an `Android` folder. */
-  android: boolean;
+  /** The card has an `Android` folder; undefined: nobody looked. */
+  android?: boolean;
   onChange(profile: string | null): void;
   /** Why it is that one. */
   children?: ReactNode;
@@ -78,9 +78,8 @@ export function UsesField({
 
   function tell(answer: Told) {
     setTold(answer);
-    onChange(
-      answer === 'yes' || (answer === 'unknown' && android) ? ANDROID : LINUX,
-    );
+    const runs = answer === 'unknown' ? android : answer === 'yes';
+    onChange(runs === undefined ? null : runs ? ANDROID : LINUX);
   }
 
   return (
@@ -143,6 +142,9 @@ export function UsesField({
                 : android
                   ? t('devices.form.androidSeen')
                   : t('devices.form.androidHow')}
+              {told === 'unknown' &&
+                android === false &&
+                ` ${t('devices.form.androidNone')}`}
             </p>
           </div>
         </div>

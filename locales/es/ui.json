@@ -3882,7 +3882,7 @@
       "androidNo": "No, Linux",
       "androidUnknown": "No lo sé",
       "androidSeen": "La tarjeta tiene una carpeta Android, así que lleva Android.",
-      "androidHow": "Mira en la consola: si en sus ajustes hay un apartado de aplicaciones, o puedes instalar una, lleva Android. Si solo salen listas de juegos, es Linux. Esta tarjeta no tiene carpeta Android, así que de momento la tratamos como Linux. Puedes cambiarlo aquí o más tarde.",
+      "androidHow": "Mira en la consola: si en sus ajustes hay un apartado de aplicaciones, o puedes instalar una, lleva Android. Si solo salen listas de juegos, es Linux.",
       "cardN": "{name}, tarjeta {n}",
       "names": {
         "anbernic": "Mi Anbernic",
@@ -3892,7 +3892,8 @@
       "pick": "Elegir…",
       "noFolder": "Elige la carpeta de la tarjeta",
       "pickWhere": "Elegir la carpeta del dispositivo",
-      "anbernic": "Anbernic"
+      "anbernic": "Anbernic",
+      "androidNone": "Esta tarjeta no tiene carpeta Android, así que de momento la tratamos como Linux. Puedes cambiarlo aquí o más tarde."
     },
     "because": {
       "knulli": "Lo hemos reconocido por los archivos de Knulli.",
@@ -3928,7 +3929,8 @@
       "folderOf": "Carpeta de {system}",
       "asProfile": "Como en {profile}",
       "asProfileOf": "Dejar {system} como en {profile}",
-      "noSystems": "Los sistemas aparecen aquí cuando Coverly lee el dispositivo."
+      "noSystems": "Los sistemas aparecen aquí cuando Coverly lee el dispositivo.",
+      "gamesHint": "Desde la carpeta de los juegos. Vacía, como en {profile}."
     },
     "forget": {
       "title": "¿Olvidar {name}?",
