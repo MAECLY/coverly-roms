@@ -180,7 +180,8 @@ desarrolladora, editora, fecha de lanzamiento, géneros, jugadores, nota,
 clasificaciones por edad, serie, idiomas y descripción, cada dato con la fuente
 de la que viene. Los datos salen de lo que Coverly ya tiene en tu equipo
 (GameTDB, `metadat/` de libretro, titledb para Switch), de ScreenScraper con tu
-cuenta y, solo si lo activas con tus claves de Twitch, de IGDB, que se muestra
+cuenta (las versiones publicadas aún no lo incluyen) y, solo si lo activas con
+tus claves de Twitch, de IGDB, que se muestra
 en vivo y no se guarda. Edita cualquier campo en el sitio: tu valor manda sobre
 todas las fuentes, sobrevive a un nuevo escaneo o a un cambio de nombre, y
 «Volver a GameTDB» (o a la fuente que sea) recupera el de la fuente. Las listas

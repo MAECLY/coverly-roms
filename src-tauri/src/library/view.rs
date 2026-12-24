@@ -387,6 +387,20 @@ pub struct LocationView {
     pub loose_files: u32,
     /// Online and not read-only: imports may target it.
     pub writable: bool,
+    /// Covers this location keeps where the library does not look.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_covers: Option<OtherCovers>,
+}
+
+/// Covers laid out for a device in a library location. The library reads
+/// every location with its own layout, so these games show without one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OtherCovers {
+    /// The layout that finds them (a profile id) and its name.
+    pub layout: String,
+    pub name: String,
+    /// Games with a cover there and none in the library's place.
+    pub games: u32,
 }
 
 /// The layout profile used.

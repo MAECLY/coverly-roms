@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -102,5 +102,32 @@ describe('settings screen scrolls like a preferences window', () => {
     const search = narrowRule('.settings-nav > .settings-search');
     expect(search).toMatch(/position: relative;/);
     expect(search).toMatch(/top: auto;/);
+  });
+
+  it('grows with its content on a screen without a scroller of its own', () => {
+    // Duplicates and Organise: the window scrolls them, so the wheel and
+    // PageDown, End and Space work wherever the focus is.
+    const page = rule('.settings-screen--page');
+    expect(page).toMatch(/height: auto;/);
+    expect(page).toMatch(/min-height: 100dvh;/);
+    expect(page).toMatch(/overflow: visible;/);
+    expect(css.indexOf('\n.settings-screen--page {')).toBeGreaterThan(
+      css.indexOf('\n.settings-screen {'),
+    );
+  });
+
+  it('every screen of the window either scrolls inside or with the page', () => {
+    const dir = path.resolve(__dirname, '../screens');
+    const users = readdirSync(dir)
+      .filter((f) => f.endsWith('Screen.tsx'))
+      .map((f) => [f, readFileSync(path.join(dir, f), 'utf8')] as const)
+      .filter(([, src]) => /className="settings-screen/.test(src));
+    expect(users.length).toBeGreaterThanOrEqual(4);
+    const stuck = users.filter(
+      ([, src]) =>
+        !/settings-screen settings-screen--page/.test(src) &&
+        !/className="(settings|storage)-body/.test(src),
+    );
+    expect(stuck.map(([f]) => f)).toEqual([]);
   });
 });

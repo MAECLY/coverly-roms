@@ -166,7 +166,8 @@ many mods, cheats, extras and saves the game's folders hold.
 publisher, release date, genres, players, score, age ratings, series,
 languages and a description, each with the source it came from. The facts
 come from data Coverly already has on your computer (GameTDB, libretro's
-`metadat/`, titledb for Switch), from ScreenScraper with your account, and,
+`metadat/`, titledb for Switch), from ScreenScraper
+with your account (the published builds do not include it yet), and,
 only if you turn it on with your own Twitch keys, from IGDB, which is shown
 live and never saved. Edit any field in place; your value wins over every
 source, survives a rescan or a rename, and «Revert to GameTDB» (or whichever

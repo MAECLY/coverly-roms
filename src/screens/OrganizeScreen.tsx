@@ -51,6 +51,7 @@ import { toast } from '@/components/ui/toaster';
 import { SimpleTooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { LocaleContext } from '@/i18n/core';
 import { useRichT, type RichTFunction } from '@/i18n/rich';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useT, type TFunction } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
@@ -374,9 +375,25 @@ export function OrganizeScreen() {
   const applyButton = useRef<HTMLButtonElement>(null);
   const stale = status !== 'ready';
   const shown = error ?? exportError;
+  // The page scrolls and the action bar sticks to the window: an apply that
+  // failed brings its message to the person, and the focus with it.
+  const applyErrors = useOrganizeStore((s) => s.applyErrors);
+  const errorsSeen = useRef(applyErrors);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    if (errorsSeen.current === applyErrors) return;
+    errorsSeen.current = applyErrors;
+    const alert = errorRef.current;
+    alert?.focus({ preventScroll: true });
+    alert?.scrollIntoView({
+      block: 'center',
+      behavior: reduce ? 'auto' : 'smooth',
+    });
+  }, [applyErrors, reduce]);
 
   return (
-    <main className="settings-screen">
+    <main className="settings-screen settings-screen--page">
       <header className="settings-header">
         <Button disabled={status === 'applying'} onClick={back}>
           <ArrowLeft aria-hidden />
@@ -503,6 +520,8 @@ export function OrganizeScreen() {
         )}
         {shown && !showResult && !applying && (
           <Alert
+            ref={errorRef}
+            tabIndex={-1}
             variant="danger"
             action={
               planFailed && (

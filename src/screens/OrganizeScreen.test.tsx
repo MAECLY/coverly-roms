@@ -13,6 +13,7 @@ import App from '@/App';
 import { Toaster } from '@/components/ui/toaster';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { setBackend } from '@/ipc/backend';
+import { BackendError } from '@/ipc/errors';
 import { MOCK_HUGE } from '@/ipc/mock/adjustFixture';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
@@ -898,6 +899,65 @@ describe('OrganizeScreen', () => {
     expect(
       screen.queryByText(/^These must be undone first/),
     ).not.toBeInTheDocument();
+  });
+
+  describe('an apply that fails', () => {
+    function spyOnScroll() {
+      const scroll = vi.fn();
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scroll);
+      return scroll;
+    }
+
+    /** Presses apply and waits for the answer; how it was scrolled to. */
+    async function applyAndFail(scroll: ReturnType<typeof vi.fn>) {
+      scroll.mockClear();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Organise 19 files' }),
+      );
+      const alert = await screen.findByRole('alert');
+      await waitFor(() => expect(alert).toHaveFocus());
+      expect(scroll.mock.contexts).toEqual([alert]);
+      return scroll.mock.calls[0]![0] as ScrollIntoViewOptions;
+    }
+
+    it('comes into view and focus, each time', async () => {
+      vi.spyOn(b, 'organizeApply').mockRejectedValue(
+        new BackendError('job-running'),
+      );
+      const scroll = spyOnScroll();
+      renderScreen(MOCK_DOWNLOADS);
+      await ready();
+      expect(await applyAndFail(scroll)).toMatchObject({ behavior: 'smooth' });
+      await applyAndFail(scroll);
+      expect(b.organizeApply).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not glide with reduced motion', async () => {
+      const real = window.matchMedia;
+      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+        ...real(query),
+        matches: query.includes('reduce'),
+      }));
+      vi.spyOn(b, 'organizeApply').mockRejectedValue(
+        new BackendError('job-running'),
+      );
+      const scroll = spyOnScroll();
+      renderScreen(MOCK_DOWNLOADS);
+      await ready();
+      expect(await applyAndFail(scroll)).toMatchObject({ behavior: 'auto' });
+    });
+
+    it('a size question is not an error: nothing scrolls', async () => {
+      const scroll = spyOnScroll();
+      renderScreen(MOCK_HUGE);
+      await ready();
+      await userEvent.click(
+        screen.getByRole('button', { name: /^Organise \d+ files?$/ }),
+      );
+      await screen.findByRole('alertdialog');
+      expect(useOrganizeStore.getState().applyErrors).toBe(0);
+      expect(scroll).not.toHaveBeenCalled();
+    });
   });
 
   it('a paused apply offers resume', async () => {
