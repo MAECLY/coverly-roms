@@ -3,6 +3,7 @@
 //! device, not even a date, and only its own places are ever listed.
 
 pub mod card_format;
+pub mod card_store;
 pub mod compare;
 pub mod dates;
 pub mod detect;
@@ -19,6 +20,7 @@ pub mod read;
 pub mod store;
 pub mod twins;
 pub mod view;
+pub mod watch;
 pub mod whole;
 
 use std::fs::{self, Metadata, ReadDir};

@@ -7,6 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::card_store::OWN_DIR;
 use super::dates::card_shift;
 use super::detect::{device_profiles, spelled};
 use super::evidence::Evidence;
@@ -25,9 +26,6 @@ use crate::scan::{scan_library_with, ScanMemory, ScanOptions};
 use crate::systems::SystemDb;
 use crate::volumes::{DiskSpace, VolumeResolver};
 use crate::write::name_key;
-
-/// Coverly's own folder on a card (spec V45). It holds no games.
-const OWN_DIR: &str = ".coverly";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadGame {

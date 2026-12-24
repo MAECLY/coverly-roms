@@ -346,6 +346,45 @@ fn os_disk_space(path: &Path) -> Option<DiskSpace> {
     })
 }
 
+#[cfg(unix)]
+fn os_read_only(path: &Path) -> Option<bool> {
+    // The field types differ between platforms.
+    #[allow(clippy::unnecessary_cast)]
+    Some(statvfs_of(path)?.f_flag as u64 & libc::ST_RDONLY as u64 != 0)
+}
+
+#[cfg(windows)]
+fn os_read_only(path: &Path) -> Option<bool> {
+    use windows_sys::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+    // `FILE_READ_ONLY_VOLUME`, from `winnt.h`.
+    const READ_ONLY: u32 = 0x0008_0000;
+    let wide = wide_path(path);
+    let mut root = [0u16; 1024];
+    let mut flags = 0u32;
+    // SAFETY: `wide` is NUL-terminated and `root` holds `len` u16s; the
+    // second call reads the path the first one ended with a NUL, writes
+    // `flags` and skips every null output.
+    let ok = unsafe {
+        GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) != 0
+            && GetVolumeInformationW(
+                root.as_ptr(),
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut flags,
+                std::ptr::null_mut(),
+                0,
+            ) != 0
+    };
+    ok.then_some(flags & READ_ONLY != 0)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn os_read_only(_: &Path) -> Option<bool> {
+    None
+}
+
 #[cfg(windows)]
 pub(crate) fn wide_path(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -392,6 +431,11 @@ pub trait VolumeResolver: Send + Sync {
     /// Whether the volume holding `path` is of this computer and not on the
     /// network. `None`: it cannot be told.
     fn is_local(&self, _path: &Path) -> Option<bool> {
+        None
+    }
+    /// Whether nothing can be written on the volume holding `path`: a card
+    /// with its tab down. `None`: it cannot be told.
+    fn read_only(&self, _path: &Path) -> Option<bool> {
         None
     }
     /// How big the volume holding `path` is and what is free on it.
@@ -484,6 +528,10 @@ impl VolumeResolver for OsVolumeResolver {
         os_is_local(path)
     }
 
+    fn read_only(&self, path: &Path) -> Option<bool> {
+        os_read_only(path)
+    }
+
     #[cfg(windows)]
     fn serial(&self, path: &Path) -> Option<u32> {
         // The made-up volumes are all on one disk, whose number is not theirs.
@@ -516,6 +564,8 @@ pub mod testing {
         pub spaces: Mutex<BTreeMap<String, DiskSpace>>,
         /// The volume ids that are on the network.
         pub remote: Mutex<BTreeSet<String>>,
+        /// The volume ids that nothing can be written on.
+        pub locked: Mutex<BTreeSet<String>>,
     }
 
     impl FakeResolver {
@@ -584,6 +634,11 @@ pub mod testing {
         fn is_local(&self, path: &Path) -> Option<bool> {
             let id = self.identity(path)?.id;
             Some(!self.remote.lock().unwrap().contains(&id))
+        }
+
+        fn read_only(&self, path: &Path) -> Option<bool> {
+            let id = self.identity(path)?.id;
+            Some(self.locked.lock().unwrap().contains(&id))
         }
 
         fn space(&self, path: &Path) -> Option<DiskSpace> {
