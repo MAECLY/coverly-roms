@@ -84,7 +84,7 @@ fn a_device_of_twelve_thousand_games() {
     db.create_library(
         "Library",
         &layout.id,
-        &[library.clone()],
+        std::slice::from_ref(&library),
         &known,
         &forbidden,
         &fake,
