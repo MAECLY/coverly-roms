@@ -1,0 +1,454 @@
+//! The games of a device against the library's, stored (devices spec V12 to
+//! V14, V51).
+
+use std::collections::{HashMap, HashSet};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
+
+use super::compare::{
+    checksums, compare, GamePair, PairHints, PairState, Proof, SideFile, SideGame, Whole,
+};
+use super::evidence::{full_evidence, Evidence, FileEvidence};
+use super::gather::{is_as_listed, is_learned, learn_file, only_track};
+use super::kept::{evidence_json, kept_games, KeptGame};
+use super::read::{connected, still_there, unix_now, ReadEnv};
+use super::whole::extension;
+use super::{inside, DeviceError};
+use crate::consoles::open_rom;
+use crate::dedupe::source::DatLookup;
+use crate::library::snapshot::{FileRole, GameKind};
+use crate::library::LibraryDb;
+
+/// Says which game of the library each game of the device is, with what is
+/// known of both. It opens no file.
+pub fn pair_games(
+    db: &mut LibraryDb,
+    device_id: &str,
+    dats: &dyn DatLookup,
+) -> Result<(), DeviceError> {
+    let device = db.device(device_id)?;
+    for storage in &device.storages {
+        let kept: Vec<KeptGame> = (kept_games(db, &storage.id)?.into_iter())
+            .filter(|g| g.missing_since.is_none())
+            .collect();
+        let systems: HashSet<&str> = kept.iter().map(|g| g.system_id.as_str()).collect();
+        let library = library_games(db, &systems, dats)?;
+        let there: HashSet<&str> = library.iter().map(|g| g.key.as_str()).collect();
+        let mut hints = PairHints::default();
+        for g in kept.iter().filter(|g| g.by_user) {
+            match &g.game_id {
+                Some(id) if there.contains(id.as_str()) => {
+                    hints.same.push((id.clone(), g.id.clone()));
+                }
+                // Its game is out for now: no other takes its place.
+                Some(_) => {
+                    hints.alone.insert(g.id.clone());
+                }
+                // Its game left the library for good.
+                None if g.relation.is_some() => {}
+                None => {
+                    hints.alone.insert(g.id.clone());
+                }
+            }
+        }
+        let device: Vec<SideGame> = kept.iter().map(|g| device_side(g, dats)).collect();
+        let pairs = compare(&library, &device, &hints);
+        let kept: HashMap<&str, &KeptGame> = kept.iter().map(|g| (g.id.as_str(), g)).collect();
+        let tx = db
+            .conn_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut update = tx.prepare(
+                "UPDATE device_games SET game_id = ?2, relation = ?3, proof = ?4, whole = ?5,
+                   by_user = ?6 WHERE id = ?1",
+            )?;
+            for pair in &pairs {
+                let Some(row) = (pair.device.as_deref()).and_then(|id| kept.get(id)) else {
+                    continue;
+                };
+                let out = row.by_user && row.game_id.is_some() && pair.library.is_none();
+                let new = Columns::of(pair);
+                let game_id = if out { &row.game_id } else { &pair.library };
+                let relation = if out { Some("unsure") } else { new.relation };
+                let same = *game_id == row.game_id
+                    && relation == row.relation.as_deref()
+                    && new.proof == row.proof.as_deref()
+                    && new.whole == row.whole.as_deref()
+                    && pair.by_user == row.by_user;
+                if !same {
+                    update.execute(params![
+                        row.id,
+                        game_id,
+                        relation,
+                        new.proof,
+                        new.whole,
+                        pair.by_user
+                    ])?;
+                }
+            }
+        }
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+/// A pair as `device_games` keeps it.
+struct Columns {
+    relation: Option<&'static str>,
+    proof: Option<&'static str>,
+    whole: Option<&'static str>,
+}
+
+impl Columns {
+    fn of(pair: &GamePair) -> Columns {
+        let (relation, proof) = match pair.state {
+            PairState::Same(proof) => (Some("same"), Some(proof.as_str())),
+            PairState::OtherFormat => (Some("other-format"), None),
+            PairState::OtherVersion => (Some("other-version"), None),
+            PairState::Unsure => (Some("unsure"), None),
+            PairState::OnlyLibrary | PairState::OnlyDevice => (None, None),
+        };
+        let whole = match (pair.library_whole, pair.device_whole) {
+            (Whole::No, Whole::No) => Some("no-both"),
+            (Whole::No, _) => Some("no-library"),
+            (_, Whole::No) => Some("no-device"),
+            (Whole::Yes, Whole::Yes) => Some("yes"),
+            _ => None,
+        };
+        Columns {
+            relation,
+            proof,
+            whole,
+        }
+    }
+}
+
+impl Proof {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Proof::Full => "full",
+            Proof::Declared => "declared",
+            Proof::Title => "title",
+            Proof::Prefix => "prefix",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Proof> {
+        [Proof::Full, Proof::Declared, Proof::Title, Proof::Prefix]
+            .into_iter()
+            .find(|p| p.as_str() == s)
+    }
+}
+
+fn device_side(g: &KeptGame, dats: &dyn DatLookup) -> SideGame {
+    let files = (g.files.iter())
+        .map(|f| SideFile {
+            rel_path: f.rel_path.clone(),
+            role: FileRole::parse(&f.role),
+            size: f.size,
+            evidence: (f.evidence.as_ref()).map_or_else(Vec::new, |e| e.items.clone()),
+        })
+        .collect();
+    let game = SideGame {
+        key: g.id.clone(),
+        system_id: g.system_id.clone(),
+        title: g.title.clone(),
+        rel_path: g.rel_path.clone(),
+        kind: GameKind::parse(&g.kind),
+        files,
+        odd_sheet: g.odd_sheet,
+        catalogue: None,
+    };
+    named(game, dats)
+}
+
+/// `game` with its name in the catalogue: the one that lists all its files.
+fn named(mut game: SideGame, dats: &dyn DatLookup) -> SideGame {
+    let Some(sums) = checksums(&game) else {
+        return game;
+    };
+    let mut names: Option<Vec<String>> = None;
+    for (crc32, size) in sums {
+        let hits: Vec<String> = (dats.by_crc(&game.system_id, crc32, size).into_iter())
+            .filter(|h| !h.is_bios)
+            .map(|h| h.game)
+            .collect();
+        let left = match names {
+            None => hits,
+            Some(names) => names.into_iter().filter(|n| hits.contains(n)).collect(),
+        };
+        if left.is_empty() {
+            return game;
+        }
+        names = Some(left);
+    }
+    game.catalogue = names.and_then(|names| names.into_iter().min());
+    game
+}
+
+/// The library's games of `systems` that are there, with what is known of
+/// their files as they are now.
+fn library_games(
+    db: &LibraryDb,
+    systems: &HashSet<&str>,
+    dats: &dyn DatLookup,
+) -> Result<Vec<SideGame>, DeviceError> {
+    let mut query = db.conn().prepare(
+        "SELECT id, system_id, title, rel_path, kind FROM games WHERE missing_since IS NULL
+         ORDER BY rel_path, id",
+    )?;
+    let mut games: Vec<SideGame> = query
+        .query_map([], |r| {
+            Ok(SideGame {
+                key: r.get(0)?,
+                system_id: r.get(1)?,
+                title: r.get(2)?,
+                rel_path: r.get(3)?,
+                kind: GameKind::parse(&r.get::<_, String>(4)?),
+                files: Vec::new(),
+                odd_sheet: false,
+                catalogue: None,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    games.retain(|g| systems.contains(g.system_id.as_str()));
+    let at: HashMap<String, usize> = (games.iter().enumerate())
+        .map(|(i, g)| (g.key.clone(), i))
+        .collect();
+    let mut query = db.conn().prepare(
+        "SELECT f.game_id, f.rel_path, f.role, f.size, f.crc32, e.evidence_json
+         FROM files f LEFT JOIN file_evidence e ON e.root_id = f.root_id
+           AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns
+         WHERE f.missing_since IS NULL ORDER BY f.rel_path",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        let Some(i) = at.get(&r.get::<_, String>(0)?) else {
+            continue;
+        };
+        let rel_path: String = r.get(1)?;
+        let known: Option<FileEvidence> =
+            (r.get::<_, Option<String>>(5)?).and_then(|e| serde_json::from_str(&e).ok());
+        let mut evidence = known.map_or_else(Vec::new, |e| e.items);
+        // «Comprobar la biblioteca» read it whole. Of a zip it keeps the
+        // checksum of what is in it, not of the file.
+        let checked = (r.get::<_, Option<String>>(4)?)
+            .filter(|_| extension(&rel_path) != "zip")
+            .and_then(|c| u32::from_str_radix(&c, 16).ok());
+        if let Some(crc32) = checked {
+            if !evidence.iter().any(|e| matches!(e, Evidence::Full { .. })) {
+                evidence.push(Evidence::Full { crc32, read_at: 0 });
+            }
+        }
+        games[*i].files.push(SideFile {
+            rel_path,
+            role: FileRole::parse(&r.get::<_, String>(2)?),
+            size: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
+            evidence,
+        });
+    }
+    Ok(games.into_iter().map(|g| named(g, dats)).collect())
+}
+
+/// One file to read whole.
+struct ToRead {
+    path: PathBuf,
+    rel_path: String,
+    root: Option<String>,
+    size: u64,
+    mtime_ns: i64,
+    known: Option<FileEvidence>,
+    only_track: bool,
+}
+
+/// «Comprobar del todo»: reads both sides of one game whole. The library's
+/// is left when it is not connected. `progress` has the bytes read and all.
+pub fn check_game(
+    db: &mut LibraryDb,
+    device_game_id: &str,
+    env: &ReadEnv,
+    dats: &dyn DatLookup,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), DeviceError> {
+    let storage_id: String = (db.conn())
+        .query_row(
+            "SELECT storage_id FROM device_games WHERE id = ?1 AND missing_since IS NULL",
+            [device_game_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(DeviceError::NotFound)?;
+    let device_id = db.device_storage(&storage_id)?.device_id;
+    let (path, _) = connected(db, &storage_id, env)?;
+    let game = (kept_games(db, &storage_id)?.into_iter())
+        .find(|g| g.id == device_game_id)
+        .ok_or(DeviceError::NotFound)?;
+    let mut todo = Vec::new();
+    let single = only_track(&game.system_id, game.files.iter().map(|f| &*f.rel_path));
+    for f in game.files.iter().filter(|f| is_learned(&f.rel_path)) {
+        todo.push(ToRead {
+            path: inside(&path, &f.rel_path)?,
+            rel_path: f.rel_path.clone(),
+            root: None,
+            size: f.size,
+            mtime_ns: f.mtime_ns,
+            known: f.evidence.clone(),
+            only_track: single,
+        });
+    }
+    if let Some(id) = &game.game_id {
+        let mut library = library_whole(db, id, env)?;
+        let only = only_track(&game.system_id, library.iter().map(|t| &*t.rel_path));
+        library.iter_mut().for_each(|t| t.only_track = only);
+        todo.extend(library);
+    }
+    let total = todo.iter().map(|t| t.size).sum();
+    let mut done = 0;
+    for t in todo {
+        let read = read_whole(&t, env, &mut |n| {
+            done += n;
+            progress(done, total);
+        });
+        let crc = match read {
+            Ok(crc) => crc,
+            Err(_) if env.cancel.load(Ordering::Relaxed) => return Err(DeviceError::Cancelled),
+            Err(e) => {
+                return Err(match still_there(db, &storage_id, env, &path)? {
+                    true => DeviceError::Io(e),
+                    false => DeviceError::Changed,
+                })
+            }
+        };
+        if !still_there(db, &storage_id, env, &path)? {
+            return Err(DeviceError::Changed);
+        }
+        let mut known = match t.known.filter(FileEvidence::is_read) {
+            Some(known) => known,
+            None => learn_file(&t.path, &game.system_id, t.size, t.mtime_ns, t.only_track)?
+                .ok_or(DeviceError::Changed)?,
+        };
+        known.items.retain(|e| !matches!(e, Evidence::Full { .. }));
+        known.items.push(crc);
+        let json = evidence_json(&Some(known))?;
+        let size = i64::try_from(t.size).unwrap_or(i64::MAX);
+        match t.root {
+            // A disc of two lists has a row in each.
+            None => db.conn().execute(
+                "UPDATE device_files SET evidence_json = ?1
+                 WHERE rel_path = ?2 AND size = ?3 AND mtime_ns = ?4 AND device_game_id IN
+                   (SELECT id FROM device_games WHERE storage_id = ?5)",
+                params![json, t.rel_path, size, t.mtime_ns, storage_id],
+            )?,
+            Some(root) => db.conn().execute(
+                "INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
+                 SELECT id, ?2, ?3, ?4, ?1 FROM roots WHERE id = ?5
+                 ON CONFLICT (root_id, rel_path) DO UPDATE SET size = excluded.size,
+                   mtime_ns = excluded.mtime_ns, evidence_json = excluded.evidence_json",
+                params![json, t.rel_path, size, t.mtime_ns, root],
+            )?,
+        };
+    }
+    pair_games(db, &device_id, dats)
+}
+
+/// The files of a game of the library whose location is connected.
+fn library_whole(db: &LibraryDb, id: &str, env: &ReadEnv) -> Result<Vec<ToRead>, DeviceError> {
+    let roots: HashMap<String, PathBuf> = (db.roots(env.resolver)?.into_iter())
+        .filter_map(|r| Some((r.id, r.path?)))
+        .collect();
+    let mut query = db.conn().prepare(
+        "SELECT f.root_id, f.rel_path, f.size, f.mtime_ns, e.evidence_json
+         FROM files f LEFT JOIN file_evidence e ON e.root_id = f.root_id
+           AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns
+         WHERE f.game_id = ?1 AND f.missing_since IS NULL ORDER BY f.rel_path",
+    )?;
+    let mut rows = query.query([id])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let (root, rel_path): (String, String) = (r.get(0)?, r.get(1)?);
+        let Some(base) = roots.get(&root).filter(|_| is_learned(&rel_path)) else {
+            continue;
+        };
+        out.push(ToRead {
+            path: inside(base, &rel_path)?,
+            rel_path,
+            root: Some(root),
+            size: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
+            mtime_ns: r.get(3)?,
+            known: (r.get::<_, Option<String>>(4)?).and_then(|e| serde_json::from_str(&e).ok()),
+            only_track: false,
+        });
+    }
+    Ok(out)
+}
+
+/// Reads a file that is, before and after, the one that was listed.
+fn read_whole(t: &ToRead, env: &ReadEnv, more: &mut dyn FnMut(u64)) -> io::Result<Evidence> {
+    let as_listed = |path: &Path| match is_as_listed(path, t.size, t.mtime_ns)? {
+        true => Ok(()),
+        false => Err(io::Error::other("the file changed since it was listed")),
+    };
+    as_listed(&t.path)?;
+    let mut file = Counting {
+        file: open_rom(&t.path)?,
+        more,
+    };
+    let read = full_evidence(&mut file, unix_now(), env.cancel)?;
+    as_listed(&t.path)?;
+    Ok(read)
+}
+
+struct Counting<'a, R> {
+    file: R,
+    more: &'a mut dyn FnMut(u64),
+}
+
+impl<R: Read> Read for Counting<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.file.read(buf)?;
+        (self.more)(n as u64);
+        Ok(n)
+    }
+}
+
+/// The user says which game of the library it is, or with `None` that it is
+/// none. What the pair is, [`pair_games`] says after it.
+pub fn pair_by_hand(
+    db: &mut LibraryDb,
+    device_game_id: &str,
+    library_game: Option<&str>,
+) -> Result<(), DeviceError> {
+    let tx = db
+        .conn_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(id) = library_game {
+        let there = tx
+            .query_row("SELECT 1 FROM games WHERE id = ?1", [id], |_| Ok(()))
+            .optional()?;
+        if there.is_none() {
+            return Err(DeviceError::NotFound);
+        }
+        // One game of the library is one of each storage.
+        tx.execute(
+            "UPDATE device_games SET game_id = NULL, relation = NULL, proof = NULL, whole = NULL,
+               by_user = 0
+             WHERE game_id = ?1 AND id <> ?2
+               AND storage_id = (SELECT storage_id FROM device_games WHERE id = ?2)",
+            [id, device_game_id],
+        )?;
+    }
+    let changed = tx.execute(
+        "UPDATE device_games SET game_id = ?2, by_user = 1, proof = NULL, whole = NULL,
+           relation = CASE WHEN ?2 IS NULL THEN NULL ELSE 'unsure' END
+         WHERE id = ?1",
+        params![device_game_id, library_game],
+    )?;
+    if changed == 0 {
+        return Err(DeviceError::NotFound);
+    }
+    tx.commit()?;
+    Ok(())
+}

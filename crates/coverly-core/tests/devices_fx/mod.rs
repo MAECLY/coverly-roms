@@ -141,3 +141,12 @@ pub fn chd(sha1: u8, data: usize) -> Vec<u8> {
     out.extend([3; 200]);
     out
 }
+
+/// A zip with one file.
+pub fn zip_of(name: &str, body: &[u8]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file(name, options).unwrap();
+    std::io::Write::write_all(&mut zip, body).unwrap();
+    zip.finish().unwrap().into_inner()
+}

@@ -10,9 +10,11 @@ pub mod gather;
 pub mod identity;
 pub mod kept;
 pub mod listing;
+pub mod pairs;
 pub mod places;
 pub mod read;
 pub mod store;
+pub mod view;
 pub mod whole;
 
 use std::path::{Path, PathBuf};

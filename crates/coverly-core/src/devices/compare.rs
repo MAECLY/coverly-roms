@@ -309,6 +309,15 @@ fn content(f: &SideFile) -> Option<(u32, u64)> {
     }
 }
 
+/// Checksum and size of the content of every file of a game, when all are
+/// known.
+pub(super) fn checksums(game: &SideGame) -> Option<Vec<(u32, u64)>> {
+    let all: Option<Vec<_>> = (Side::new(game).content.iter())
+        .map(|f| content(f))
+        .collect();
+    all.filter(|all| !all.is_empty())
+}
+
 type Key = fn(&Side) -> Option<String>;
 
 /// The clues two games are paired by, the strongest first (V12), and names

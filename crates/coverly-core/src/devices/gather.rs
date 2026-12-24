@@ -191,7 +191,7 @@ impl Pass<'_> {
     }
 
     fn open(&mut self, t: &Todo) -> io::Result<Option<FileEvidence>> {
-        let found = learn_file(t);
+        let found = learn_file(&t.path, &t.system, t.size, t.mtime_ns, t.only_track);
         if matches!(found, Ok(Some(_))) {
             self.read += 1;
         }
@@ -263,21 +263,29 @@ impl Pass<'_> {
     }
 }
 
-/// Reads the few bytes that say what a file is. `None` when it is not the
-/// one that was listed any more.
-fn learn_file(t: &Todo) -> io::Result<Option<FileEvidence>> {
-    let meta = fs::symlink_metadata(&t.path)?;
-    let same = meta.is_file()
-        && meta.len() == t.size
-        && unchanged(t.mtime_ns, mtime_ns(meta.modified()?), None);
-    if !same {
+/// The file at `path` is there with this size and date.
+pub(super) fn is_as_listed(path: &Path, size: u64, date: i64) -> io::Result<bool> {
+    let meta = fs::symlink_metadata(path)?;
+    Ok(meta.is_file() && meta.len() == size && unchanged(date, mtime_ns(meta.modified()?), None))
+}
+
+/// Reads the few bytes that say what the file at `path` is. `None` when it
+/// is not the one that was listed any more.
+pub(super) fn learn_file(
+    path: &Path,
+    system: &str,
+    size: u64,
+    date: i64,
+    only_track: bool,
+) -> io::Result<Option<FileEvidence>> {
+    if !is_as_listed(path, size, date)? {
         return Ok(None);
     }
-    let name = t.path.file_name().unwrap_or_default().to_string_lossy();
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
     let at = unix_now();
-    let mut file = FileAt(open_rom(&t.path)?);
-    let mut items = cheap_evidence(&t.system, &name, &mut file, t.size)?;
-    let whole = looks_whole(&t.system, &name, &mut file, t.size, t.only_track)?;
+    let mut file = FileAt(open_rom(path)?);
+    let mut items = cheap_evidence(system, &name, &mut file, size)?;
+    let whole = looks_whole(system, &name, &mut file, size, only_track)?;
     items.extend(whole.map(|yes| Evidence::Whole { yes }));
     Ok(Some(FileEvidence {
         at,
