@@ -1,4 +1,3 @@
-use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -251,13 +250,10 @@ fn same_host_redirects_stop_after_five_hops() {
 
 #[test]
 fn a_closed_port_is_offline() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // Not one that the system just gave and took back: the server of
+    // another test may get it. Nobody listens at tcpmux.
     let err = client()
-        .get(&HttpRequest::get(format!("http://127.0.0.1:{port}/x")))
+        .get(&HttpRequest::get("http://127.0.0.1:1/x"))
         .unwrap_err();
     assert!(matches!(err, NetError::Offline(_)), "{err}");
 }

@@ -597,12 +597,10 @@ fn errors_never_carry_credentials_whatever_failed() {
     );
     assert_scrubbed(&e);
 
-    // Offline: a port nobody listens on.
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = closed.local_addr().unwrap().port();
-    drop(closed);
+    // Offline: a port nobody listens on, and that the system gives to no
+    // other test.
     let mut off = w();
-    off.cfg.base = format!("http://127.0.0.1:{port}/ss");
+    off.cfg.base = "http://127.0.0.1:1/ss".into();
     let e = odd_run(&off);
     assert!(
         matches!(&e, SourceError::Net(NetError::Offline(_))),
