@@ -165,7 +165,9 @@ fn at_both(dir: &str) -> Fx {
     f
 }
 
-/// Whichever copy the user keeps has all they said about either.
+/// The original, when it is the one kept, has all that was said about either:
+/// its bytes are there to tell. When the copy is, nothing tells any more what
+/// was at the old place: each row keeps its own.
 #[test]
 fn the_copy_that_is_kept_has_the_tags() {
     for dir in ["SNES", "SNES/Night"] {
@@ -187,7 +189,12 @@ fn the_copy_that_is_kept_has_the_tags() {
                 look(&mut f, 34);
                 let kept = f.game(keeps, &rel);
                 let what = format!("{dir} keeps {keeps} {scanned_first}");
-                assert_eq!(tags(&f, &kept), ["mine", "since"], "{what}");
+                if keeps == "A" {
+                    assert_eq!(tags(&f, &kept), ["mine", "since"], "{what}");
+                } else {
+                    assert_eq!(tags(&f, &kept), ["mine"], "{what}");
+                    assert_eq!(tags(&f, new), ["since"], "{what}");
+                }
                 assert!(!f.row(&kept).2, "{what}");
             }
         }

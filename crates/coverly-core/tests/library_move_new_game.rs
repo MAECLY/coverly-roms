@@ -1,0 +1,286 @@
+//! A game was left at both places by a move, its original was deleted, and a
+//! new game took that name: nothing said about the new one passes to the game
+//! that moved, and nothing of either is lost.
+mod move_fx;
+use coverly_core::art::choices::{ArtChoice, ArtChoices, CHOICES_FILE};
+use coverly_core::identify::overrides::{ManualIdentity, Overrides, OVERRIDES_FILE};
+use coverly_core::profiles::Media;
+use coverly_core::write::set_copy_fault;
+use move_fx::{across, fx, Fx};
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+const DISKS: [&str; 2] = ["A", "B"];
+const NIGHT: &str = "SNES/Night.sfc";
+const DATE: u64 = 851_385_600;
+/// What the library keeps about a game, by the column that says whose it is.
+const KINDS: [(&str, &str); 8] = [
+    ("game_tags", "tag_id"),
+    ("collection_members", "substr(collection_id, 3)"),
+    ("game_play", "value"),
+    ("game_fields", "value"),
+    ("game_ext_ids", "value"),
+    ("game_variants", "value"),
+    ("game_sheet_state", "refresh_note"),
+    ("art_assets", "store_sha1"),
+];
+
+fn look(f: &mut Fx, now: i64) {
+    f.settle(now);
+    for d in DISKS {
+        if f.root(d).exists() {
+            f.rescan(d, now + 1);
+        }
+    }
+}
+
+fn dated(path: &Path, secs: u64) {
+    let file = File::options().write(true).open(path).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(secs))
+        .unwrap();
+}
+
+/// Everything the user can say about game `id` at `path`, all of it `word`.
+fn say(f: &mut Fx, id: &str, path: &Path, word: &str) {
+    let lib = f.db.library().unwrap().unwrap().id;
+    let sql = format!(
+        "INSERT INTO tags VALUES ('{word}','{lib}','{word}','{word}',1,1);
+         INSERT INTO game_tags VALUES ('{id}','{word}',1);
+         INSERT INTO collections (id,library_id,kind,name,name_norm,position,created_at,updated_at)
+           VALUES ('c-{word}','{lib}','manual','{word}','{word}',5,1,1);
+         INSERT INTO collection_members VALUES ('c-{word}','{id}',1,1);
+         INSERT INTO game_play VALUES ('{id}','notes','user','{word}',1);
+         INSERT INTO game_fields VALUES ('{id}','title','','user','{word}',1);
+         INSERT INTO game_ext_ids VALUES ('{id}','igdb','user','{word}',1);
+         INSERT INTO game_variants VALUES ('{id}','user','{word}',1);
+         INSERT INTO game_sheet_state VALUES ('{id}',1,1,'{word}');
+         INSERT INTO art_assets (game_id,slot,store_sha1,source,chosen,added_at)
+           VALUES ('{id}','cover','{word}','user',1,1);"
+    );
+    f.db.conn_mut().execute_batch(&sql).unwrap();
+    let choices = f.data().join(CHOICES_FILE);
+    let mut all = ArtChoices::load_for_update(&choices);
+    let choice = ArtChoice {
+        source: "user".into(),
+        asset_id: None,
+        url: String::new(),
+        style: None,
+        size: None,
+        animated: false,
+        author: Some(word.into()),
+        language: None,
+        sha1: None,
+        ext: None,
+        chosen_at: 1,
+        previous: None,
+        job: None,
+    };
+    all.pin(path, Media::Cover, choice);
+    all.save(&choices).unwrap();
+    let overrides = f.data().join(OVERRIDES_FILE);
+    let mut all = Overrides::load_for_update(&overrides);
+    let identity = ManualIdentity {
+        name: word.into(),
+        source: "user".into(),
+        set_at: 1,
+    };
+    assert!(all.set(path, identity));
+    all.save(&overrides).unwrap();
+}
+
+/// Every word said about game `id`, and in how many kinds.
+fn rows_of(f: &Fx, id: &str) -> (usize, BTreeSet<String>) {
+    let mut kinds = 0;
+    let mut words = BTreeSet::new();
+    for (table, column) in KINDS {
+        let sql = format!("SELECT {column} FROM {table} WHERE game_id = ?1");
+        let mut stmt = f.db.conn().prepare(&sql).unwrap();
+        let rows = stmt.query_map([id], |r| r.get::<_, String>(0)).unwrap();
+        let rows: Vec<String> = rows.map(Result::unwrap).collect();
+        kinds += usize::from(!rows.is_empty());
+        words.extend(rows);
+    }
+    (kinds, words)
+}
+
+/// The art and the name chosen by hand for what is at `path`.
+fn by_hand(f: &Fx, path: &Path) -> [Option<String>; 2] {
+    let choices = ArtChoices::load_for_update(&f.data().join(CHOICES_FILE));
+    let overrides = Overrides::load_for_update(&f.data().join(OVERRIDES_FILE));
+    [
+        (choices.slot(path, Media::Cover)).and_then(|c| c.author.clone()),
+        overrides.get(path).map(|o| o.name.clone()),
+    ]
+}
+
+/// Night and Zelda went from A to B in one move with the saves of `open` in
+/// use: those games are at both places. With `said`, Night had data before.
+fn left_at_both(open: &[&str], said: bool) -> (Fx, String) {
+    let mut f = fx(&DISKS);
+    for (n, game) in ["Night", "Zelda"].iter().enumerate() {
+        let body = vec![7 + u8::try_from(n).unwrap(); 4000];
+        dated(&f.put("A", &format!("SNES/{game}.sfc"), &body), DATE);
+        dated(&f.put("A", &format!("SNES/{game}.srm"), b"the save"), DATE);
+    }
+    DISKS.iter().for_each(|d| f.rescan(d, 10));
+    let ids = ["Night", "Zelda"].map(|n| f.game("A", &format!("SNES/{n}.sfc")));
+    if said {
+        let path = f.root("A").join(NIGHT);
+        say(&mut f, &ids[0], &path, "old");
+    }
+    let leg = f.plan(&[&ids[0], &ids[1]], "B").unwrap().legs.remove(0);
+    let held: Vec<File> = open
+        .iter()
+        .map(|n| f.root("A").join(format!("SNES/{n}.srm")))
+        .map(|p| File::options().read(true).write(true).open(p).unwrap())
+        .collect();
+    set_copy_fault(Some(across));
+    f.apply(&leg, 20).unwrap();
+    set_copy_fault(None);
+    drop(held);
+    look(&mut f, 21);
+    look(&mut f, 24);
+    let [night, _] = ids;
+    assert_eq!(f.game("B", NIGHT), night);
+    (f, night)
+}
+
+fn delete_original(f: &Fx) {
+    for ext in ["sfc", "srm"] {
+        fs::remove_file(f.root("A").join(format!("SNES/Night.{ext}"))).unwrap();
+    }
+}
+
+/// A new game where the original was; with `twin`, of its size and date.
+fn new_game(f: &Fx, twin: bool) -> PathBuf {
+    let (size, date) = if twin {
+        (4000, DATE)
+    } else {
+        (7777, DATE + 90_000_000)
+    };
+    let path = f.put("A", NIGHT, &vec![9; size]);
+    dated(&path, date);
+    path
+}
+
+/// The new game is renamed or deleted, and all is looked at again.
+fn goes(f: &mut Fx, path: &Path, renamed: bool) {
+    if renamed {
+        fs::rename(path, f.root("A").join("SNES/Metroid.sfc")).unwrap();
+    } else {
+        fs::remove_file(path).unwrap();
+    }
+    look(f, 40);
+}
+
+/// Each game has all that was said about it and nothing of the other.
+fn each_has_its_own(f: &Fx, night: &str, new: &str, said: bool, what: &str) {
+    assert_eq!(f.game("B", NIGHT), night, "{what}");
+    let (kinds, words) = rows_of(f, night);
+    let old = said.then(|| "old".to_string());
+    assert_eq!(words, old.iter().cloned().collect(), "{what}: moved");
+    assert_eq!(kinds, if said { KINDS.len() } else { 0 }, "{what}");
+    let at_b = by_hand(f, &f.root("B").join(NIGHT));
+    assert_eq!(at_b, [old.clone(), old], "{what}: moved, by hand");
+    let (kinds, words) = rows_of(f, new);
+    assert_eq!(words, BTreeSet::from(["new".to_string()]), "{what}: new");
+    assert_eq!(kinds, KINDS.len(), "{what}: new");
+    let at_a = by_hand(f, &f.root("A").join(NIGHT));
+    let word = Some("new".to_string());
+    assert_eq!(at_a, [word.clone(), word], "{what}: new, by hand");
+}
+
+fn cases() -> impl Iterator<Item = (bool, bool, bool, String)> {
+    (0..8).map(|n| {
+        let (twin, renamed, said) = (n & 1 > 0, n & 2 > 0, n & 4 > 0);
+        let what = format!("twin {twin}, renamed {renamed}, said {said}");
+        (twin, renamed, said, what)
+    })
+}
+
+#[test]
+fn a_new_game_at_the_old_place_keeps_its_data() {
+    for (twin, renamed, said, what) in cases() {
+        let (mut f, night) = left_at_both(&["Night"], said);
+        delete_original(&f);
+        let path = new_game(&f, twin);
+        look(&mut f, 30);
+        let new = f.game("A", NIGHT);
+        say(&mut f, &new, &path, "new");
+        goes(&mut f, &path, renamed);
+        look(&mut f, 44);
+        each_has_its_own(&f, &night, &new, said, &what);
+    }
+}
+
+#[test]
+fn a_new_game_keeps_its_data_with_the_other_disk_away() {
+    for (twin, renamed, said, what) in cases() {
+        let (mut f, night) = left_at_both(&["Night"], said);
+        f.unplug("B");
+        delete_original(&f);
+        look(&mut f, 28);
+        let path = new_game(&f, twin);
+        look(&mut f, 30);
+        let new = f.game("A", NIGHT);
+        say(&mut f, &new, &path, "new");
+        goes(&mut f, &path, renamed);
+        f.plug("B");
+        look(&mut f, 50);
+        look(&mut f, 54);
+        each_has_its_own(&f, &night, &new, said, &what);
+    }
+}
+
+#[test]
+fn a_new_game_keeps_its_data_while_another_of_the_move_is_at_both() {
+    for (twin, renamed, said, what) in cases() {
+        let (mut f, night) = left_at_both(&["Night", "Zelda"], said);
+        delete_original(&f);
+        look(&mut f, 28);
+        let path = new_game(&f, twin);
+        look(&mut f, 30);
+        look(&mut f, 34);
+        let new = f.game("A", NIGHT);
+        say(&mut f, &new, &path, "new");
+        goes(&mut f, &path, renamed);
+        look(&mut f, 44);
+        each_has_its_own(&f, &night, &new, said, &what);
+    }
+}
+
+#[test]
+fn a_new_game_keeps_its_data_after_an_undo() {
+    for (twin, renamed, said, what) in cases() {
+        let (mut f, night) = left_at_both(&["Night"], said);
+        delete_original(&f);
+        let path = new_game(&f, twin);
+        look(&mut f, 30);
+        let new = f.game("A", NIGHT);
+        say(&mut f, &new, &path, "new");
+        f.undo(35);
+        look(&mut f, 36);
+        goes(&mut f, &path, renamed);
+        look(&mut f, 44);
+        each_has_its_own(&f, &night, &new, said, &what);
+    }
+}
+
+/// It came and went between two looks at the move: nobody saw that it was
+/// not the original, and nothing proves that it was.
+#[test]
+fn a_new_game_only_a_scan_saw_keeps_its_data() {
+    for (twin, renamed, said, what) in cases() {
+        let (mut f, night) = left_at_both(&["Night"], said);
+        delete_original(&f);
+        let path = new_game(&f, twin);
+        f.rescan("A", 30);
+        let new = f.game("A", NIGHT);
+        say(&mut f, &new, &path, "new");
+        goes(&mut f, &path, renamed);
+        look(&mut f, 44);
+        each_has_its_own(&f, &night, &new, said, &what);
+    }
+}

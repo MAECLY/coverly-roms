@@ -1113,10 +1113,6 @@ impl Rename {
 /// was open in a program): its row follows the copy the user keeps. Such a
 /// move holds nothing else back, as one that is not settled (0) does.
 const WATCHED: i64 = 2;
-/// The same, when something else than that original was found at the old
-/// place once, or it is too big to be read each time to tell: what is said
-/// about the row there may be about another game, and never joins this one's.
-const WATCHED_IN_DOUBT: i64 = 3;
 
 /// A row of `import_games` with its import.
 struct Pending {
@@ -1127,8 +1123,6 @@ struct Pending {
     undone_at: Option<i64>,
     /// The game was at both places the last time ([`WATCHED`]).
     watched: bool,
-    /// And so far its bytes said so ([`WATCHED_IN_DOUBT`]).
-    in_doubt: bool,
     from_root: String,
     to_root: String,
     game: String,
@@ -1303,11 +1297,11 @@ impl LibraryDb {
                     g.game_id, g.item, g.from_rel, g.to_rel, g.unit_from, g.unit_to, g.size,
                     i.undone_at, i.settled
              FROM imports i JOIN import_games g ON g.import_id = i.id
-             WHERE i.settled IN (0, ?1, ?2) AND i.from_root IS NOT NULL AND i.root_id IS NOT NULL
+             WHERE i.settled IN (0, ?1) AND i.from_root IS NOT NULL AND i.root_id IS NOT NULL
              ORDER BY i.started_at, i.rowid, g.item, g.game_id",
         )?;
         let mut rows = stmt
-            .query_map([WATCHED, WATCHED_IN_DOUBT], |r| {
+            .query_map([WATCHED], |r| {
                 Ok(Pending {
                     import: r.get(0)?,
                     status: super::import::ImportStatus::parse(&r.get::<_, String>(1)?),
@@ -1325,7 +1319,6 @@ impl LibraryDb {
                     size: r.get::<_, i64>(12)?.max(0) as u64,
                     undone_at: r.get(13)?,
                     watched: r.get::<_, i64>(14)? != 0,
-                    in_doubt: r.get::<_, i64>(14)? == WATCHED_IN_DOUBT,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1650,15 +1643,15 @@ fn nothing_said(tx: &rusqlite::Connection, game: &str) -> Result<bool, LibraryDb
     Ok(true)
 }
 
-/// [`merge`]s into `game` the row first seen at `rel` of `root` since `since`.
-/// With `in_doubt` it may be another game: only when there is nothing to mix.
+/// Drops the row first seen at `rel` of `root` since `since`, of the original
+/// of `game` that is gone, only when nothing was said about it: it may be of
+/// another game that took its place, and nothing proves that it is not.
 fn absorb(
     tx: &rusqlite::Connection,
     game: &str,
     root: &str,
     rel: &str,
     since: i64,
-    in_doubt: bool,
 ) -> Result<(), LibraryDbError> {
     let other: Option<String> = tx
         .query_row(
@@ -1669,8 +1662,9 @@ fn absorb(
         )
         .optional()?;
     match other {
-        Some(other) if in_doubt && !nothing_said(tx, &other)? => Ok(()),
-        Some(other) if !is_moving(tx, &other)? => merge(tx, game, &other),
+        Some(other) if nothing_said(tx, &other)? && !is_moving(tx, &other)? => {
+            merge(tx, game, &other)
+        }
         _ => Ok(()),
     }
 }
@@ -1744,12 +1738,6 @@ pub fn settle_moved_games(
     out
 }
 
-/// The file at `path` is read at each settling to tell whose it is: an
-/// original that stayed may be there for months, on a slow card.
-fn is_small(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.len() <= 4 << 20)
-}
-
 /// How many games follow their files in one transaction: each game is all
 /// or nothing, a commit is a slow write to the disk, and other writers of
 /// the library wait for one.
@@ -1806,9 +1794,6 @@ fn settle_pending(
     let mut waits: HashSet<&str> = HashSet::new();
     let mut elsewhere: Vec<&Pending> = Vec::new();
     let mut watched: HashSet<&str> = HashSet::new();
-    let mut doubts: HashSet<&str> = (pending.iter().filter(|p| p.in_doubt))
-        .map(|p| p.import.as_str())
-        .collect();
     let mut in_batch = 0;
     for p in &pending {
         // Where a game kept at both places goes is no news to wait for.
@@ -1823,15 +1808,6 @@ fn settle_pending(
             wait();
             continue;
         };
-        // Before a scan reads what is there, and with the other disk away
-        // too: once it is gone nobody can tell what it was.
-        let original = join(&ends.from.path, &ends.from.rel);
-        if p.watched && !p.in_doubt && ends.from_online && is_there(&original) {
-            let trace = traces.of(p);
-            if !is_small(&original) || !trace.is_original(&p.from_rel, &original, true) {
-                doubts.insert(&p.import);
-            }
-        }
         let away = !ends.to_online;
         if away || !ends.from_online {
             wait();
@@ -1935,24 +1911,10 @@ fn settle_pending(
             let original = join(&from.path, &from.rel);
             if trace.is_original(&p.from_rel, &original, false) {
                 watched.insert(&p.import);
-                let known = p.watched
-                    || (is_small(&original) && trace.is_original(&p.from_rel, &original, true));
-                if !known {
-                    doubts.insert(&p.import);
-                }
             } else if p.watched && !is_there(&original) {
-                // The user keeps the copy: what was said of the original
-                // since is the game's too.
+                // The user keeps the copy.
                 let tx = db.conn.savepoint()?;
-                let in_doubt = p.in_doubt || doubts.contains(p.import.as_str());
-                absorb(
-                    &tx,
-                    &p.game,
-                    &from.root,
-                    &from.rel,
-                    ends.started_at,
-                    in_doubt,
-                )?;
+                absorb(&tx, &p.game, &from.root, &from.rel, ends.started_at)?;
                 tx.commit()?;
             }
         }
@@ -1976,7 +1938,14 @@ fn settle_pending(
             is_at(gone) || parked || missing || (!away && to_dest && coarser_times(db, p, to)?);
         // What the user said about the row that is there would join this
         // game's: a size and a date are no proof that it is the same one.
-        if follows && !away && db.is_said_of_another(here, &p.game, since)? {
+        if follows && db.is_said_of_another(here, &p.game, since)? {
+            if away {
+                // Its disk has to be there to tell.
+                out.waiting += 1;
+                open.insert(&p.import);
+                waits.insert(&p.game);
+                continue;
+            }
             // It may be a big file: nobody waits for the library meanwhile.
             if in_batch > 0 {
                 db.conn.execute_batch("COMMIT")?;
@@ -2050,6 +2019,13 @@ fn settle_pending(
                 }
             }
             for (root, path, rel) in olds {
+                // Those of a game left at both places went with it when it
+                // moved: what is there since may be another game's.
+                let left_at =
+                    |q: &&Pending| q.watched && (&q.from_root, &q.from_rel) == (root, rel);
+                if games[p.game.as_str()].iter().any(left_at) {
+                    continue;
+                }
                 if (root, rel) != (&here.root, &here.rel)
                     && !db.has_other_game(root, rel, &p.game)?
                 {
@@ -2082,19 +2058,10 @@ fn settle_pending(
     let imports: HashSet<&str> = pending.iter().map(|p| p.import.as_str()).collect();
     for import in imports {
         if !open.contains(import) {
-            let settled = match (watched.contains(import), doubts.contains(import)) {
-                (true, true) => WATCHED_IN_DOUBT,
-                (true, false) => WATCHED,
-                (false, _) => 1,
-            };
+            let settled = if watched.contains(import) { WATCHED } else { 1 };
             db.conn.execute(
                 "UPDATE imports SET settled = ?2 WHERE id = ?1",
                 params![import, settled],
-            )?;
-        } else if doubts.contains(import) {
-            db.conn.execute(
-                "UPDATE imports SET settled = ?2 WHERE id = ?1 AND settled = ?3",
-                params![import, WATCHED_IN_DOUBT, WATCHED],
             )?;
         }
     }

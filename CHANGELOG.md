@@ -348,13 +348,17 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   The same goes for what a stopped extraction had put in place, for a playlist or
   a list of games the job made, and for a copy whose disk has just left.
 - When a game was open while it moved, and so is on both disks, its tags, notes,
-  collections and art follow the copy you keep, whichever you delete, with what
-  you said about the other one since. After undoing two such moves, they no longer
-  pass to another game of the same size and date. Nor does an undo give them to such a
-  game that took the place a move had left. Tags of
-  two games are only joined when the bytes of the file prove that they are one: an
-  original over 4 MB that you delete keeps, in its own entry, what you had said
-  about it.
+  collections and art follow the copy you keep, whichever you delete. After undoing
+  two such moves, they no longer pass to another game of the same size and date. Nor
+  does an undo give them to such a game that took the place a move had left. Tags of
+  two games are only joined when the bytes of the file prove that they are one. If
+  you delete the original, what you had said about it since the move stays in its own
+  entry, marked as missing: a new game may have had that name meanwhile, and its
+  tags, art and name no longer pass to the one that moved.
+- Undoing a job again works when the first undo left a file that was open, or was
+  stopped, and you had put that file back by hand. Coverly said that it was not the
+  disk the job used. The same for a job that was stopped. A copy of the disk made
+  before the job is still refused.
 - A game that a stopped move left half on each disk is not moved on to a third
   one: resume or undo that move first, or take the game back. If you moved it by
   hand, the old job leaves the rest where it is and says so.
