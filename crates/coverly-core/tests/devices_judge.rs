@@ -157,6 +157,12 @@ fn what_the_table_leaves_between_its_rows() {
         assert_eq!(judge(target, &clones), Ask(SharedId, ids(["a", "b"])));
     }
     assert_eq!(judge("nobody", &clones), No);
+    // Its id on a disk of another size may be a copy on a bigger card.
+    let bigger = Score {
+        other_disk: true,
+        ..s("a", Same, 64, 64)
+    };
+    assert_eq!(judge("a", &[bigger]), Ask(OtherCard, ids(["a"])));
 }
 
 /// Over every combination of clues, one folder is never two cards at once.

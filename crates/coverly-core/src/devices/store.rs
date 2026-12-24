@@ -261,14 +261,18 @@ impl LibraryDb {
             ],
         )?;
         // A copy, or one more card whose own id and folder are those of
-        // another device: from now on that id settles nothing (spec V7).
+        // another device: from now on that id settles nothing (spec V7). Two
+        // numbers under one id are two cards in one slot, not a copy.
         if !place.identity.weak {
             tx.execute(
                 "UPDATE device_storages SET volume_shared = 1
                  WHERE volume_id = ?1 AND volume_weak = 0
+                   AND (volume_serial IS NULL OR ?4 IS NULL OR volume_serial = ?4)
                    AND (?2 OR (SELECT count(*) FROM device_storages
-                               WHERE volume_id = ?1 AND rel_path = ?3) > 1)",
-                params![place.identity.id, new.is_copy, place.rel_path],
+                               WHERE volume_id = ?1 AND rel_path = ?3
+                                 AND (volume_serial IS NULL OR ?4 IS NULL
+                                      OR volume_serial = ?4)) > 1)",
+                params![place.identity.id, new.is_copy, place.rel_path, place.serial],
             )?;
         }
         put_places(&tx, &storage, &new.places)?;
