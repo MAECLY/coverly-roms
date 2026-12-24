@@ -1998,12 +1998,19 @@ fn settle_pending(
             } else {
                 out.placed.push(settled);
             }
-            // What another game has at the old place is that game's. A stop
-            // in the middle of a chain of moves may have left the user's name
-            // and art at any place the game was at.
+            // The user's name and art go with the game when its move is
+            // settled, once. A watched move did that already: what is at its
+            // paths since may be another game's, and only a row that goes to
+            // the other copy now takes them along.
+            let mut olds = Vec::new();
+            if !p.watched || is_at(gone) {
+                olds.push((&gone.root, gone.path.as_path(), &gone.rel));
+            }
+            // A stop in the middle of a chain of moves may have left them at
+            // any place the game was at.
             let new = join(&here.path, &here.rel);
-            let mut olds = vec![(&gone.root, gone.path.as_path(), &gone.rel)];
-            for q in games[p.game.as_str()].iter().rev() {
+            let chain = games[p.game.as_str()].iter().rev();
+            for q in chain.filter(|q| !q.watched) {
                 for (root, rel) in [
                     (&q.to_root, &q.planned_rel),
                     (&q.to_root, &q.to_rel),
@@ -2019,9 +2026,7 @@ fn settle_pending(
                 }
             }
             for (root, path, rel) in olds {
-                if left_before(&games[p.game.as_str()], root, rel) {
-                    continue;
-                }
+                // What another game has at the old place is that game's.
                 if (root, rel) != (&here.root, &here.rel)
                     && !db.has_other_game(root, rel, &p.game)?
                 {
@@ -2320,18 +2325,6 @@ struct Onward {
     at_dest: bool,
     returned: Option<(i64, bool)>,
     away: bool,
-}
-
-/// The last of the moves `all` of a game that has to do with `rel` of `root`
-/// took the game from there, and was looked at already: what the user chose by
-/// hand went with it then, and what is chosen for that path since may be
-/// another game's. Its move may still be watched for the sake of another game,
-/// so a later one that brought this game back, or took it again, counts more.
-fn left_before(all: &[&Pending], root: &str, rel: &str) -> bool {
-    let from = |q: &Pending| q.from_root == root && q.from_rel == rel;
-    let to = |q: &Pending| q.to_root == root && (q.to_rel == rel || q.planned_rel == rel);
-    let last = all.iter().rev().find(|q| from(q) || to(q));
-    last.is_some_and(|q| q.watched && from(q))
 }
 
 /// The location and the path of the game of `p` on one side of its move.
