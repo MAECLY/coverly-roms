@@ -42,7 +42,9 @@ struct Card {
 }
 
 impl Card {
-    fn new(name: &str, newfs: &[&str]) -> Card {
+    /// `part`: the type of its partition. macOS mounts a FAT32 only in one
+    /// that says so.
+    fn new(name: &str, part: &str, newfs: &[&str]) -> Card {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/card-file-dmg");
         fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
@@ -60,7 +62,7 @@ impl Card {
             "-layout",
             "MBRSPUD",
             "-partitionType",
-            "Windows_NTFS",
+            part,
             "-size",
             "64m",
             dmg,
@@ -148,10 +150,12 @@ fn cards(kind: &str) -> Vec<Card> {
     vec![
         Card::new(
             &format!("{kind}-fat32"),
+            "Windows_FAT_32",
             &["newfs_msdos", "-F", "32", "-c", "1", "-v", "CARDFAT"],
         ),
         Card::new(
             &format!("{kind}-exfat"),
+            "Windows_NTFS",
             &["newfs_exfat", "-v", "CARDEXFAT"],
         ),
     ]
