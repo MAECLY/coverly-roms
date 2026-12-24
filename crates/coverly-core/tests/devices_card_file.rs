@@ -148,7 +148,7 @@ fn an_unconfirmed_answer_does_not_write() {
     c.answers.say(&c.f.fake, &path, &storage);
     c.compare();
     assert_eq!(c.update(How::Create), Err(CardFileError::Unconfirmed));
-    c.answers.confirm(&storage.id);
+    c.answers.confirm(&c.f.fake, &path, &storage);
     assert_eq!(c.update(How::Create), Err(CardFileError::Unconfirmed));
     assert_eq!(tree(&path), before);
     confirm_answer(&mut c.f.db, &storage.id, Some((&c.f.fake, &path))).unwrap();
@@ -186,8 +186,8 @@ fn a_copy_gets_its_own_id() {
     let first = (c.path.clone(), c.device.clone(), c.storage.clone());
     (c.device, c.storage) = c.add(&b, "La copia", true);
     c.path = b.clone();
-    let storage = c.storage.clone();
-    c.answers.confirm(&storage);
+    let added = c.stored();
+    c.answers.confirm(&c.f.fake, &b, &added);
     c.compare();
     assert_eq!(line(c.update(How::Create)).no, 1);
     assert_ne!(id(&b), was);
@@ -396,4 +396,77 @@ fn a_doubtful_file_is_not_told() {
         files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
         [rom(1), rom(2), rom(3)]
     );
+}
+
+/// Two cards with the same games: the one that is connected is not the
+/// known one, and it is added. All of it while it stays connected.
+#[test]
+fn another_card_keeps_its_file_while_it_is_connected() {
+    for is_copy in [false, true] {
+        let (_tmp, a) = card(20);
+        let mut c = Computer::with(&a);
+        c.compare();
+        line(c.update(How::Create));
+        let b = a.with_file_name("other");
+        copy_tree(&a, &b);
+        if !is_copy {
+            std::fs::remove_dir_all(b.join(".coverly")).unwrap();
+        }
+        c.unplug();
+        c.f.fake.mount(&b, "uuid:ANOTHER");
+        let first = c.stored();
+        c.answers.deny(&c.f.fake, &b, &first);
+        (c.device, c.storage) = c.add(&b, "La otra", is_copy);
+        c.path = b.clone();
+        let added = c.stored();
+        c.answers.confirm(&c.f.fake, &b, &added);
+        c.compare();
+        line(c.update(How::Create));
+        // Later, still connected.
+        std::fs::remove_file(b.join(rom(3))).unwrap();
+        put(&b, &rom(50), &noise(77), T + 60);
+        c.compare();
+        assert_eq!(
+            c.count("SELECT count(*) FROM device_games WHERE missing_since > 0"),
+            1
+        );
+        line(c.update(How::Update));
+        assert_eq!(c.delete_file(), Ok(true));
+    }
+}
+
+/// Known by elimination: the other one was denied, and nobody said yes.
+#[test]
+fn a_card_left_by_a_no_can_be_confirmed() {
+    let (_tmp, a) = card(20);
+    let mut c = Computer::with(&a);
+    c.compare();
+    let b = a.with_file_name("other");
+    copy_tree(&a, &b);
+    let first = c.stored();
+    c.unplug();
+    c.f.fake.mount(&b, "uuid:ANOTHER");
+    (c.device, c.storage) = c.add(&b, "La otra", false);
+    c.path = b.clone();
+    c.compare();
+    c.unplug();
+    c.f.fake.mount(&b, VOLUME);
+    c.answers.deny(&c.f.fake, &b, &first);
+    let second = c.stored();
+    if !matches!(c.find(), StorageMatch::Sure { .. }) {
+        c.answers.say(&c.f.fake, &b, &second);
+    }
+    c.compare();
+    let before = tree(&b);
+    assert_eq!(c.update(How::Create), Err(CardFileError::Unconfirmed));
+    assert_eq!(tree(&b), before);
+    confirm_answer(&mut c.f.db, &second.id, Some((&c.f.fake, &b))).unwrap();
+    c.answers.confirm(&c.f.fake, &b, &second);
+    line(c.update(How::Create));
+    c.compare();
+    line_or_same(c.update(How::Update));
+}
+
+fn line_or_same(written: Result<Written, CardFileError>) {
+    assert!(written.is_ok(), "{written:?}");
 }

@@ -742,7 +742,8 @@ fn confirm(db: &mut LibraryDb, id: &str, answers: &mut Answers) -> Result<(), Fa
     let found = resolve_storage(db, &r, id, answers).map_err(failure)?;
     if let StorageMatch::Sure { path, .. } = found {
         confirm_answer(db, id, Some((&r, &path))).map_err(failure)?;
-        answers.confirm(id);
+        answers.confirm(&r, &path, &db.device_storage(id).map_err(failure)?);
+        answers.settle(db, &r, id).map_err(failure)?;
     }
     Ok(())
 }
@@ -819,7 +820,7 @@ fn card_file(
         let mut answers = answer(db, storage(&target)?, args.same_as.as_deref(), false)?;
         if args.apply {
             if args.same_as.is_some() {
-                answers.confirm(&id);
+                confirm(db, &id, &mut answers)?;
             }
             let env = WriteEnv {
                 resolver: &r,

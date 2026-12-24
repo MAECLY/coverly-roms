@@ -292,14 +292,19 @@ impl Answers {
         });
     }
 
-    /// «Yes, it is this one»: from now on it can be written on.
-    pub fn confirm(&mut self, storage: &str) {
-        for a in self.0.iter_mut().filter(|a| a.yes && a.storage == storage) {
+    /// «Yes, it is this one»: from now on it can be written on. Also when
+    /// it was only what was left after a no to another one.
+    pub fn confirm(&mut self, r: &dyn VolumeResolver, place: &Path, storage: &DeviceStorage) {
+        let said = |a: &Answer| a.yes && a.storage == storage.id && a.place == place;
+        if !self.0.iter().any(said) {
+            self.say(r, place, storage);
+        }
+        for a in self.0.iter_mut().filter(|a| said(a)) {
             a.confirmed = true;
         }
     }
 
-    pub fn is_confirmed(&self, storage: &str) -> bool {
+    fn is_confirmed(&self, storage: &str) -> bool {
         (self.0.iter()).any(|a| a.yes && a.storage == storage && a.confirmed)
     }
 
@@ -317,7 +322,7 @@ impl Answers {
     }
 
     /// After a read was stored: if its content already says which card it
-    /// is, there is no need of what was said of it.
+    /// is by itself, there is no need of what was said of it.
     pub fn settle(
         &mut self,
         db: &LibraryDb,
@@ -326,7 +331,15 @@ impl Answers {
     ) -> Result<(), DeviceError> {
         let mut without = self.clone();
         without.forget(storage);
-        if let StorageMatch::Sure { .. } = resolve_storage(db, r, storage, &without)? {
+        let found = resolve_storage(db, r, storage, &without)?;
+        let by_itself = matches!(
+            found,
+            StorageMatch::Sure {
+                answered: false,
+                ..
+            }
+        );
+        if by_itself || !self.is_confirmed(storage) && matches!(found, StorageMatch::Sure { .. }) {
             *self = without;
         }
         Ok(())
@@ -434,7 +447,7 @@ pub fn resolve_storage(
             Some(true) => {
                 return Ok(StorageMatch::Sure {
                     path: place,
-                    answered: true,
+                    answered: !answers.is_confirmed(&target.id),
                 })
             }
             Some(false) => continue,

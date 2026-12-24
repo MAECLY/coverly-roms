@@ -60,7 +60,7 @@ fn gate<'a>(
     if again != path {
         return Err(CardFileError::Left);
     }
-    if answered && !env.answers.is_confirmed(storage_id) {
+    if answered {
         return Err(CardFileError::Unconfirmed);
     }
     if is_unconfirmed(db, storage_id).map_err(failed)? {

@@ -729,7 +729,7 @@ impl AppState {
         let stored = storage(&added)?;
         // They pointed at this very card.
         inner.answers.say(&*r, &real, stored);
-        inner.answers.confirm(&stored.id);
+        inner.answers.confirm(&*r, &real, stored);
         inner.connected.insert(added.id.clone(), connection(real));
         if new.card_file {
             inner.write_after.insert(added.id.clone(), How::Create);
@@ -865,7 +865,7 @@ impl AppState {
             (Answer::Confirm, StorageMatch::Sure { path, .. }) => {
                 confirm_answer(&mut db, &storage.id, Some((&*r, &path)))?;
                 let mut inner = self.devices.lock();
-                inner.answers.confirm(&storage.id);
+                inner.answers.confirm(&*r, &path, &storage);
                 let mut answers = inner.answers.clone();
                 answers.settle(&db, &*r, &storage.id)?;
                 inner.answers = answers;
