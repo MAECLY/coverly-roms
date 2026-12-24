@@ -20,12 +20,13 @@ pub mod whole;
 
 use std::fs::{self, Metadata, ReadDir};
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::consoles::never_travels;
 use crate::library::LibraryDbError;
+use crate::paths::is_plain_name;
 use crate::write::is_junk_name;
 
 /// A file in the folder of a game that is no part of it: a licence, or what
@@ -229,23 +230,12 @@ pub(crate) fn inside(base: &Path, rel: &str) -> Result<PathBuf, DeviceError> {
     }
     let mut path = base.to_path_buf();
     for piece in rel.split('/').filter(|p| !p.is_empty()) {
-        if !is_plain(piece) {
+        if !is_plain_name(piece) {
             return Err(bad());
         }
         path.push(piece);
     }
     Ok(path)
-}
-
-/// Whether `piece` is one name and nothing else. `\` and `:` may be in one
-/// everywhere but on Windows, and a card read there may have them.
-fn is_plain(piece: &str) -> bool {
-    let mut parts = Path::new(piece).components();
-    matches!(
-        (parts.next(), parts.next()),
-        (Some(Component::Normal(name)), None) if name == piece
-    ) && !piece.contains('\0')
-        && !(cfg!(windows) && piece.contains(['\\', ':']))
 }
 
 /// Why something of a device is not looked at.

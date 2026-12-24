@@ -21,6 +21,7 @@ use super::{
     set_aside, ForbiddenDirs, LibraryDb, LibraryDbError, LocationRow, RootState, LIBRARY_FILE,
     SCHEMA_VERSION,
 };
+use crate::paths::is_plain_name;
 use crate::volumes::VolumeResolver;
 
 /// The file extension, without the dot.
@@ -833,20 +834,9 @@ fn without_devices(db: &Path) -> Result<(), ExportError> {
 /// names only, neither absolute nor with `..`. The folder itself (`root`)
 /// only for a location at the top of its volume.
 pub(crate) fn stays_inside(rel: &str, root: bool) -> bool {
-    use std::path::Component;
     (root || !rel.is_empty())
-        && !rel.contains('\0')
         && !rel.starts_with('/')
-        // Each piece as it is joined: a whole path that is fine may have one
-        // that leads out, as `a/C:/x` does on Windows. `\` and `:` may be in
-        // a name everywhere else.
-        && rel.split('/').filter(|p| !p.is_empty()).all(|piece| {
-            let mut parts = Path::new(piece).components();
-            matches!(
-                (parts.next(), parts.next()),
-                (Some(Component::Normal(name)), None) if name == piece
-            ) && !(cfg!(windows) && piece.contains(['\\', ':']))
-        })
+        && (rel.split('/').filter(|p| !p.is_empty())).all(is_plain_name)
 }
 
 /// Whether `real` holds ≥ 80 % of location `id`'s sampled snapshot files
