@@ -342,7 +342,9 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   twice in the moment its original goes, and the job says it then. Known: in the
   app, only the window of a move shows the new name; the command line always does.
 - Undoing a move keeps both copies of a save, and names the one left behind, when
-  one program has the returned one open and another writes the other.
+  one program has the returned one open and another writes the other. A copy that
+  a job takes away again, because its original was written meanwhile or another
+  file of its game failed, stays when it was written too or a program has it open.
 - When a game was open while it moved, and so is on both disks, its tags, notes,
   collections and art follow the copy you keep, whichever you delete, with what
   you said about the other one since. After undoing two such moves, they no longer
@@ -355,7 +357,11 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   one: resume or undo that move first, or take the game back. If you moved it by
   hand, the old job leaves the rest where it is and says so.
 - A game you start while the undo of a large move is still taking others back
-  stays whole where you play it. Its ROM went back without its save.
+  stays whole where you play it. Its ROM went back without its save. Known: this
+  is so for moves and imports. With Duplicates, «Organise loose files» and «Free up
+  space», a game you played after the job and closed goes back without its new save,
+  which stays where you played it: no save is lost, but you have to put it beside
+  the game by hand. The undo names it only if the job had moved that save.
 - Duplicates that went to a folder you picked, outside the library, can be undone
   and resumed. Coverly refused, saying that the drive was somewhere else.
 - A save named `Game.gba.sav` goes with its game.

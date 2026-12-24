@@ -280,7 +280,7 @@ fn a_failed_source_delete_is_reported_as_copied() {
         } else {
             18
         })),
-        CopyStage::Delete | CopyStage::Aside => {
+        CopyStage::Delete | CopyStage::Aside | CopyStage::Back => {
             Some(io::Error::from(io::ErrorKind::PermissionDenied))
         }
         CopyStage::Verify => None,
@@ -1325,6 +1325,67 @@ mod plans {
             ["Game.bin", "Game.cue"],
             "the whole set"
         );
+    }
+
+    thread_local! {
+        /// Whether a program keeps the copy of the sheet open, or writes it
+        /// and closes it, and the file it has open.
+        static SHEET: std::cell::RefCell<Option<(bool, Option<fs::File>)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    fn sheet_in_use_and_bad_track(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        if stage != CopyStage::Verify || path.extension().is_none_or(|e| e != "bin") {
+            return None;
+        }
+        SHEET.with(|s| {
+            if let Some((stays_open, held)) = s.borrow_mut().as_mut() {
+                let sheet = path.with_file_name("Game.cue");
+                if *stays_open {
+                    let mut how = fs::File::options();
+                    *held = Some(how.read(true).write(true).open(sheet).unwrap());
+                } else {
+                    fs::write(sheet, b"written by a program").unwrap();
+                }
+            }
+        });
+        Some(io::Error::new(io::ErrorKind::InvalidData, "bad copy"))
+    }
+
+    /// A set is copied, one of its files fails and the copies go again: not
+    /// the one that a program wrote meanwhile, or has open.
+    #[test]
+    fn a_copy_in_use_stays_when_its_set_is_rolled_back() {
+        for stays_open in [false, true] {
+            let (tmp, pile, data) = pile();
+            put(
+                &pile.join("Game.cue"),
+                b"FILE \"Game.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n",
+            );
+            put(&pile.join("Game.bin"), &fx::psx_iso(true, false));
+            let card = tmp.path().join("card");
+            fs::create_dir_all(&card).unwrap();
+            let plan = World::new().plan(
+                &pile,
+                OrganizeOptions {
+                    target: Some(card.clone()),
+                    mode: Some(TransferMode::Copy),
+                    ..offline()
+                },
+            );
+            let id = id_of(&plan, "Game.cue");
+            let sheet = card.join(plan.items[id].target.as_ref().unwrap());
+            SHEET.with(|s| *s.borrow_mut() = Some((stays_open, None)));
+            set_copy_fault(Some(sheet_in_use_and_bad_track));
+            let report = apply(&plan, &data);
+            set_copy_fault(None);
+            let (_, held) = SHEET.with(|s| s.borrow_mut().take()).unwrap();
+            assert_eq!(held.is_some(), stays_open);
+            assert!(sheet.is_file(), "{stays_open} {report:?}");
+            let said = format!("{:?}", outcome(&report, id));
+            assert!(said.contains("Game.cue"), "{said}");
+            assert_eq!(tree(&pile).len(), 2, "the originals stay");
+        }
     }
 
     #[test]

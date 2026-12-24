@@ -857,6 +857,8 @@ pub struct Writer {
     /// target: the source and, once finished, the target's fingerprint. A
     /// resumed folder copy skips what they finished (resume only).
     prior_copies: HashMap<PathBuf, (PathBuf, Option<Fingerprint>)>,
+    /// The copies this run made whose originals stay, as it made them.
+    copied: HashMap<PathBuf, Fingerprint>,
     /// Folders earlier runs of the job created (resume only).
     prior_dirs: HashSet<PathBuf>,
     /// Target folders apply created before this job began (D19), outermost
@@ -940,6 +942,7 @@ impl Writer {
             changes: 0,
             resumed: false,
             prior_copies: HashMap::new(),
+            copied: HashMap::new(),
             prior_dirs: HashSet::new(),
             created_roots: meta.created_roots.clone(),
             together: Default::default(),
@@ -1050,6 +1053,7 @@ impl Writer {
             changes: 0,
             resumed: true,
             prior_copies,
+            copied: HashMap::new(),
             prior_dirs,
             created_roots: Vec::new(),
             // Journaled resolved and absolute at begin.
@@ -1667,6 +1671,9 @@ impl Writer {
             (Some(log), Op::Moved { .. }, Some(item)) => log.of(item, &target),
             _ => Vec::new(),
         };
+        if let (Op::Copied { .. }, Some(fp)) = (&op, fp) {
+            self.copied.insert(target.clone(), fp);
+        }
         self.append(&Line::Entry {
             target,
             op,

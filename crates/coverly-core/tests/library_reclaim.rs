@@ -13,8 +13,8 @@ use coverly_core::organize::{
     apply_organize, resume_organize, ApplyEnv, ItemStatus, OrganizeReport, SkipReason,
 };
 use coverly_core::write::trash::{FakeTrash, TrashBackend, TrashError};
-use coverly_core::write::Fingerprint;
-use move_fx::{fx, tree, Fx};
+use coverly_core::write::{set_copy_fault, CopyFault, Fingerprint};
+use move_fx::{across, fx, tree, Fx};
 
 const Q: &str = "_Duplicados";
 
@@ -418,5 +418,25 @@ fn a_newest_update_of_another_title_suggests_nothing() {
         f.put("A", &format!("{dir}/Game [v131072].nsp"), &update(other));
         f.rescan("A", 1);
         assert_eq!(found(&f).len(), n, "{other}");
+    }
+}
+
+/// A demo is played for the first time in the quarantine, and then the job is
+/// undone. Known limit: the demo goes back and its save stays, as it was.
+#[test]
+fn a_save_made_in_the_quarantine_is_kept_there() {
+    for other_disk in [false, true] {
+        let mut f = fx(&["A"]);
+        f.put("A", "SFC/Night (USA).sfc", b"full");
+        let demo = f.put("A", "SFC/Night (USA) (Demo).sfc", b"demo!");
+        f.rescan("A", 1);
+        set_copy_fault(other_disk.then_some(across as CopyFault));
+        let report = run(&mut f, false, 2);
+        assert_eq!(report.set_aside, 1, "{report:?}");
+        let save = f.put("A", &format!("{Q}/SFC/Night (USA) (Demo).srm"), b"played");
+        f.undo_job(report.job.as_deref().unwrap());
+        set_copy_fault(None);
+        assert!(demo.is_file(), "{other_disk}");
+        assert_eq!(std::fs::read(&save).unwrap(), b"played", "{other_disk}");
     }
 }

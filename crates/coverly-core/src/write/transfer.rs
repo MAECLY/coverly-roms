@@ -77,6 +77,9 @@ pub enum CopyStage {
     Delete,
     /// The source has its other name (the path) and is not deleted yet.
     Aside,
+    /// A copy just made (the path) is taken away again: right before it is
+    /// read to know it, and once more right after.
+    Back,
 }
 
 /// A fault hook: an error to return instead of doing `stage` on the path.
@@ -323,6 +326,33 @@ fn name_back(aside: &Path, path: &Path, renamed: &mut Vec<PathBuf>) -> io::Resul
         renamed.push(to);
     }
     Ok(())
+}
+
+/// Takes away the copy that `job` just made at `path`, which is already a
+/// file that a program may open and write: `false` when it is not the copy
+/// (`is_copy`) or it is open, and it stays. What is compared and what is told
+/// right before the delete is one reading. With two, what is written between
+/// them passes for the copy.
+pub(super) fn take_back(
+    path: &Path,
+    job: &str,
+    is_copy: impl FnOnce(&Seen) -> bool,
+) -> Result<bool, WriteError> {
+    if let Some(e) = fault(CopyStage::Back, path) {
+        return Err(map_io(e, path));
+    }
+    if Seen::before(path).is_none() {
+        return Ok(false);
+    }
+    let seen = Seen::now(path)?;
+    if let Some(e) = fault(CopyStage::Back, path) {
+        return Err(map_io(e, path));
+    }
+    if !is_copy(&seen) {
+        return Ok(false);
+    }
+    let done = remove_unwritten(path, &seen, job, &mut Vec::new()).map_err(|e| map_io(e, path))?;
+    Ok(done == Removed::Yes)
 }
 
 /// Where `path` waits to be deleted by `job`. No clean-up of temp files
@@ -682,7 +712,8 @@ impl Writer {
     }
 
     /// Deletes a copy this run just made of `from` at `to` (a set rolled
-    /// back by its caller), only while the source is there.
+    /// back by its caller), only while the source is there. One that a
+    /// program wrote or has open stays.
     pub(crate) fn drop_copy(
         &mut self,
         to: &Path,
@@ -693,8 +724,12 @@ impl Writer {
         let to = self.ensure_within_any(to)?;
         let from = ensure_within(&self.source_root, from)?;
         fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
-        with_sharing_retries(|| noclobber::remove_file(&to)).map_err(|e| map_io(e, &to))?;
-        remove_apple_doubles(std::slice::from_ref(&to));
+        let made = self.copied.get(&to).copied();
+        if !take_back(&to, &self.job, |copy| {
+            made.is_some_and(|fp| copy.is_what(&fp))
+        })? {
+            return Err(keeps_changing(&to));
+        }
         self.append_not_moved(&to, item);
         Ok(())
     }
@@ -747,9 +782,7 @@ impl Writer {
                     .map_err(|e| map_io(e, &to))?;
                 if done != Removed::Yes {
                     // A save written there too is not the copy: both stay.
-                    if crc_of(&from).is_ok_and(|crc| crc == seen.crc32) {
-                        let _ = noclobber::remove_file(&from);
-                    }
+                    let _ = take_back(&from, &self.job, |back| back.same_bytes(&seen));
                     return Err(keeps_changing(&to));
                 }
                 Ok(())
@@ -1200,6 +1233,7 @@ impl Writer {
         stream_copy_with(
             from,
             to,
+            &self.job,
             &prefix,
             &mut self.counter,
             list_target,
@@ -1390,7 +1424,7 @@ impl Writer {
                     dirs: Vec::new(),
                     files: Vec::new(),
                 };
-                roll_back_tree(top, &empty.dirs, &[]);
+                roll_back_tree(top, &empty.dirs, &[], &self.job);
                 return Err(e);
             }
         };
@@ -1431,7 +1465,7 @@ impl Writer {
             // A disk that left still has what was copied to it.
             self.still_there()?;
             if !matches!(e, WriteError::DiskFull | WriteError::Denied(_)) {
-                roll_back_tree(top, &dirs, &copied);
+                roll_back_tree(top, &dirs, &copied, &self.job);
                 self.still_there()?;
                 for file in &copied {
                     let gone = fs::symlink_metadata(&file.target)
@@ -1536,6 +1570,7 @@ impl Writer {
                     let (fp, seen) = stream_copy_with(
                         &source,
                         &target,
+                        &self.job,
                         &prefix,
                         &mut self.counter,
                         false,
@@ -1625,22 +1660,11 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<(), WriteError> {
         self.still_there()?;
-        if still_the_copy(target, fp) {
-            with_sharing_retries(|| noclobber::remove_file(target))
-                .map_err(|e| map_io(e, target))?;
-            remove_apple_doubles(&[target.to_path_buf()]);
+        if take_back(target, &self.job, |copy| copy.is_what(fp))? {
             self.append_not_moved(target, item);
         }
         Ok(())
     }
-}
-
-/// `target` is the copy the job made, byte for byte: a save written over it
-/// in the same two seconds, which is what FAT tells apart, has its size and
-/// its time.
-fn still_the_copy(target: &Path, fp: &Fingerprint) -> bool {
-    let same = |crc| crc_of(target).is_ok_and(|now| now == crc);
-    file_matches_fp(target, fp) && fp.crc32.is_none_or(same)
 }
 
 enum DirRenamed {
@@ -1751,14 +1775,13 @@ fn list_tree(root: &Path) -> Result<Tree, WriteError> {
 /// left it, then the folders bottom-up when empty (best effort; the
 /// journal still lets undo finish the job).
 /// A copy whose source is gone is the only one left: it stays.
-fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
+fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile], job: &str) {
     for CopiedFile {
         source, target, fp, ..
     } in copied
     {
-        if fs::symlink_metadata(source).is_ok() && still_the_copy(target, fp) {
-            let _ = with_sharing_retries(|| noclobber::remove_file(target));
-            remove_apple_doubles(std::slice::from_ref(target));
+        if fs::symlink_metadata(source).is_ok() {
+            let _ = take_back(target, job, |copy| copy.is_what(fp));
         }
     }
     let mut dirs: Vec<&PathBuf> = dirs.iter().collect();
@@ -1877,11 +1900,12 @@ pub(super) fn clean_job_temps(job: &str, dirs: &[PathBuf]) {
 pub(super) fn stream_copy(
     from: &Path,
     to: &Path,
+    job: &str,
     tmp_prefix: &str,
     counter: &mut u32,
     list_target: bool,
 ) -> Result<(Fingerprint, Seen), WriteError> {
-    stream_copy_with(from, to, tmp_prefix, counter, list_target, &mut |_| {})
+    stream_copy_with(from, to, job, tmp_prefix, counter, list_target, &mut |_| {})
 }
 
 /// [`stream_copy`], telling `progress` the bytes copied so far after each
@@ -1890,6 +1914,7 @@ pub(super) fn stream_copy(
 fn stream_copy_with(
     from: &Path,
     to: &Path,
+    job: &str,
     tmp_prefix: &str,
     counter: &mut u32,
     list_target: bool,
@@ -1901,11 +1926,9 @@ fn stream_copy_with(
             return Ok((fp, seen));
         }
         // A save written there too is not the copy: both stay.
-        if crc_of(to)? != seen.crc32 {
+        if !take_back(to, job, |copy| copy.same_bytes(&seen))? {
             break;
         }
-        with_sharing_retries(|| noclobber::remove_file(to)).map_err(|e| map_io(e, to))?;
-        remove_apple_doubles(&[to.to_path_buf()]);
     }
     Err(keeps_changing(from))
 }

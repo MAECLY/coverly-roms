@@ -375,3 +375,127 @@ fn a_save_replaced_as_it_goes_is_not_left_hidden() {
     assert_eq!(at(&f, b"save 0003"), ["A/GBA/Aurora.sav"], "{done:#?}");
     assert_eq!(at(&f, b"save 0002"), ["A/GBA/Aurora (1).sav"], "{done:#?}");
 }
+
+/// Writes `bytes` over the save, as a program does that closes it at once;
+/// `same_time` leaves its date as it was.
+fn save_and_close(path: &Path, bytes: &[u8], same_time: bool) {
+    let time = std::fs::metadata(path).unwrap().modified().unwrap();
+    std::fs::write(path, bytes).unwrap();
+    if same_time {
+        open(path).set_modified(time).unwrap();
+    }
+}
+
+/// The save that was going is written, so its copy is taken away again: and
+/// the copy is written too, right before or right after it is read to know
+/// it. Both stay.
+#[test]
+fn an_undo_keeps_a_save_written_as_its_copy_is_taken_away() {
+    thread_local! {
+        /// The save where it was and where it is, the times the hook lets
+        /// pass, and whether the write keeps the date.
+        static AT: RefCell<Option<([PathBuf; 2], usize, bool)>> = const { RefCell::new(None) };
+    }
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        AT.with(|at| {
+            let mut at = at.borrow_mut();
+            let Some(([a, b], passes, same_time)) = at.as_mut() else {
+                return;
+            };
+            if stage == CopyStage::Delete && a.exists() {
+                std::fs::write(b, b"save 000B").unwrap();
+            } else if stage == CopyStage::Back && path == a.as_path() {
+                if *passes > 0 {
+                    *passes -= 1;
+                    return;
+                }
+                save_and_close(a, b"save 000A", *same_time);
+                *at = None;
+            }
+        });
+        across(stage, path)
+    }
+    for (passes, same_time) in [(0, false), (0, true), (1, false), (1, true)] {
+        let (mut f, game) = aurora("GBA");
+        set_copy_fault(Some(across));
+        assert_eq!(move_to_b(&mut f, &game).status, ItemStatus::Moved);
+        let saves = ["A", "B"].map(|d| f.root(d).join("GBA/Aurora.sav"));
+        AT.with(|at| *at.borrow_mut() = Some((saves.clone(), passes, same_time)));
+        set_copy_fault(Some(hook));
+        let job = list_jobs(&f.data()).unwrap()[0].job.clone();
+        let undone = undo_job(&f.data(), &job);
+        set_copy_fault(None);
+        assert!(AT.with(|at| at.borrow().is_none()));
+        let why = format!("{passes} {same_time} {undone:#?}");
+        assert_eq!(at(&f, b"save 000A"), ["A/GBA/Aurora.sav"], "{why}");
+        assert_eq!(at(&f, b"save 000B"), ["B/GBA/Aurora.sav"], "{why}");
+        assert_eq!(undone.unwrap().skipped_occupied, saves[1..], "{why}");
+    }
+}
+
+/// A save is written while it is copied back, so the copy is made again: not
+/// when a program has the first one open by then.
+#[test]
+fn a_copy_that_is_open_is_not_made_again() {
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        if stage == CopyStage::Verify && path.ends_with("A/R/GBA/Aurora.sav") {
+            let there = path.to_string_lossy().replace("/A/R/", "/B/R/");
+            save_and_close(Path::new(&there), b"save 000B", false);
+        }
+        opened_at(stage, path)
+    }
+    let (mut f, game) = aurora("GBA");
+    set_copy_fault(Some(across));
+    assert_eq!(move_to_b(&mut f, &game).status, ItemStatus::Moved);
+    STAGE.with(|s| *s.borrow_mut() = Some(CopyStage::Back));
+    set_copy_fault(Some(hook));
+    let job = list_jobs(&f.data()).unwrap()[0].job.clone();
+    let undone = undo_job(&f.data(), &job);
+    set_copy_fault(None);
+    let (_, mut file) = HELD.with(|h| h.borrow_mut().take()).unwrap();
+    save(&mut file, b"save 000A");
+    assert_eq!(at(&f, b"save 000A"), ["A/GBA/Aurora.sav"], "{undone:#?}");
+    assert_eq!(at(&f, b"save 000B"), ["B/GBA/Aurora.sav"], "{undone:#?}");
+}
+
+/// Two folders, as two disks, and a job that moves loose files between them.
+fn pile_and_card() -> (tempfile::TempDir, PathBuf, PathBuf, Writer) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let [pile, card, data] = ["pile", "card", "data"].map(|d| base.join(d));
+    for dir in [&pile, &card, &data] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let meta = JobMeta {
+        kind: JobKind::Organize,
+        source_root: Some(pile.clone()),
+        ..JobMeta::default()
+    };
+    let w = Writer::begin_with(&card, &data, meta).unwrap();
+    (tmp, pile, card, w)
+}
+
+/// A move is taken back, and the file it had put there is written as it goes:
+/// the one that came back stays when a program has it open.
+#[test]
+fn a_file_that_came_back_and_is_open_stays() {
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        if stage == CopyStage::Aside && path.parent().unwrap().ends_with("card") {
+            std::fs::write(path, b"save 000B").unwrap();
+        }
+        opened_at(stage, path)
+    }
+    let (_tmp, pile, card, mut w) = pile_and_card();
+    let (from, to) = (pile.join("Aurora.sav"), card.join("Aurora.sav"));
+    std::fs::write(&from, b"save 0001").unwrap();
+    set_copy_fault(Some(hook));
+    w.move_file(&from, &to, Collision::Skip, Some(0)).unwrap();
+    STAGE.with(|s| *s.borrow_mut() = Some(CopyStage::Back));
+    let back = w.move_back(&to, &from, Some(0));
+    set_copy_fault(None);
+    let (_, mut file) = HELD.with(|h| h.borrow_mut().take()).unwrap();
+    save(&mut file, b"save 000A");
+    assert!(back.is_err());
+    assert_eq!(std::fs::read(&from).unwrap(), b"save 000A");
+    assert_eq!(std::fs::read(&to).unwrap(), b"save 000B");
+}

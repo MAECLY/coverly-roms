@@ -25,7 +25,7 @@ use super::in_use::{is_open, open_among};
 use super::noclobber::{self, is_cross_device, rename_dir_noclobber, with_sharing_retries};
 use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, is_junk_name, keeps_changing, mtime_ns,
-    put_asides_back, remove_unwritten, same_entry, stream_copy, Removed, Seen, TRIES,
+    put_asides_back, remove_unwritten, same_entry, stream_copy, take_back, Removed, Seen, TRIES,
 };
 use super::trash::TrashBackend;
 use super::undo_log::{brought_back, UndoLog, Unmade};
@@ -1425,7 +1425,7 @@ fn put_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Write
 fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, WriteError> {
     let prefix = format!(".coverly-undo-{}-", ctx.job);
     for _ in 0..TRIES {
-        let (fp, seen) = match stream_copy(target, from, &prefix, &mut ctx.counter, false) {
+        let (_, seen) = match stream_copy(target, from, ctx.job, &prefix, &mut ctx.counter, false) {
             Ok(done) => done,
             Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
             Err(e) => return Err(e),
@@ -1447,15 +1447,9 @@ fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Writ
             log.left(from)?;
         }
         // Both were written, or are open: both stay, and the user says.
-        if !file_matches_fp(from, &fp) || !has_its_bytes(from, &fp)? {
-            return Ok(false);
-        }
-        let back = Seen::now(from)?;
         ctx.disks.still_there()?;
-        match remove_unwritten(from, &back, ctx.job, &mut Vec::new()) {
-            Ok(Removed::Yes) => {}
-            Ok(Removed::Written | Removed::InUse) => return Ok(false),
-            Err(e) => return Err(map_io(e, from)),
+        if !take_back(from, ctx.job, |back| back.same_bytes(&seen))? {
+            return Ok(false);
         }
         gone?;
     }
