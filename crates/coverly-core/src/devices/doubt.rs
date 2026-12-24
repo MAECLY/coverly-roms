@@ -3,6 +3,7 @@
 //! going by what is known without opening them.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
 use super::whole::reads_disc;
 use crate::dedupe::keys::has_title_ids;
@@ -120,6 +121,17 @@ impl Content {
     }
 }
 
+/// The first by name of the files that would do: the same one is named
+/// each time, in whatever order the games come.
+fn first<'a>(known: Option<&'a str>, path: &'a str) -> Option<&'a str> {
+    Some(known.map_or(path, |known| known.min(path)))
+}
+
+fn keep_first<'a, K: Eq + Hash>(of: &mut HashMap<K, &'a str>, key: K, path: &'a str) {
+    let known = of.entry(key).or_insert(path);
+    *known = (*known).min(path);
+}
+
 /// The games of one side that may still turn out to be one of the other's,
 /// by system. Each is told by the path of a file of it.
 #[derive(Default)]
@@ -147,25 +159,25 @@ impl<'a> Doubts<'a> {
         let key = (game.folder, game.holds.len());
         match (game.sizes(), &game.holds[..]) {
             (Some(sizes), _) => {
-                of.sized.entry((game.folder, sizes)).or_insert(path);
+                keep_first(&mut of.sized, (game.folder, sizes), path);
             }
             (None, [Holds::Archive(size)]) if !game.folder => {
-                if of.archive.is_none_or(|(least, _)| *size < least) {
+                if of.archive.is_none_or(|least| (*size, path) < least) {
                     of.archive = Some((*size, path));
                 }
             }
             (None, [_]) if !game.folder => {
-                of.unknown.get_or_insert(path);
+                of.unknown = first(of.unknown, path);
             }
             (None, _) => {
-                of.packed.entry(key).or_insert(path);
+                keep_first(&mut of.packed, key, path);
             }
         }
         if key == (false, 1) {
-            of.single.get_or_insert(path);
+            of.single = first(of.single, path);
         }
         if game.disc {
-            of.disc.get_or_insert(path);
+            of.disc = first(of.disc, path);
         }
     }
 
@@ -217,7 +229,7 @@ pub(super) struct Twins<'a> {
 impl<'a> Twins<'a> {
     pub fn add(&mut self, system: &'a str, game: &'a Content) {
         if let Some(size) = game.loose() {
-            self.loose.entry((system, size)).or_insert(&game.path);
+            keep_first(&mut self.loose, (system, size), &game.path);
         }
         if let Some((_, size)) = game.packed() {
             self.packed.insert((system, size));
@@ -291,5 +303,35 @@ mod tests {
         let mut known = tracks(6);
         known.serial = true;
         assert!(may(&known, &tracks(5)));
+    }
+
+    #[test]
+    fn the_same_file_is_named_in_any_order() {
+        const MB: u64 = 1 << 20;
+        let raw = game(&[("gba", MB, true, None)]);
+        let loose = |path: &str| Content {
+            path: path.into(),
+            ..game(&[("gba", MB, true, None)])
+        };
+        let zip = Content {
+            listed: Some((7, MB)),
+            ..game(&[("zip", MB / 2, true, Some(MB))])
+        };
+        let two = [loose("a.gba"), loose("b.gba")];
+        for order in [[0, 1], [1, 0]] {
+            for ext in ["gba", "zip", "xyz"] {
+                let other = game(&[(ext, MB, false, None)]);
+                let mut doubts = Doubts::default();
+                for i in order {
+                    doubts.add("gba", &other, &two[i].path);
+                }
+                assert_eq!(doubts.of("gba", &raw), Some("a.gba"), "{ext}");
+            }
+            let mut twins = Twins::default();
+            for i in order {
+                twins.add("gba", &two[i]);
+            }
+            assert_eq!(twins.held_by("gba", &zip), Some("a.gba"));
+        }
     }
 }
