@@ -5,7 +5,7 @@
 - **Scope:** all of block 4 of [TODO.md](../../../TODO.md) («Sincronizar con dispositivos»), plus the RetroAchievements rule that [TRACKER.md](../../TRACKER.md) leaves for this block. Saves are block 5: this spec keeps their place and designs nothing else about them.
 - **Reads:** [what exists in the code](../../02-research/devices-code-map.md), [how other programs do it](../../02-research/devices-sync-ux.md), [what each frontend expects](../../02-research/devices-storage-layouts.md), [his three consoles](../../02-research/devices-consoles.md), [the file on the card](../../02-research/devices-card-index.md), [the cable with ADB](../../02-research/devices-adb.md), [the cable with MTP](../../02-research/devices-android-access.md), and the [storage spec](2026-12-22-storage-design.md) (S1–S31), whose safety rules apply here. Its rule for telling disks apart is made stricter (§4).
 - **Plan of the first tanda:** [2026-12-22-devices-1.md](../plans/2026-12-22-devices-1.md)
-- **Written against:** `main` at `0e09bd79`, with PR #83 and PR #84 merged. Names marked **new** do not exist; the types and functions of §2 and of the plan were looked up there on 2026-12-22, and they exist. The branch `fix/storage-safety-2` is not merged. It already changes the disk checks, the undo and the duplicates this block builds on (points 9 and 10 of §2, among others), and brings `Disks` and `is_whole`, used in V8 and V51. Tanda A1 starts after it is merged, and begins by checking §2 again.
+- **Written against:** `main` at `0e09bd79`, with PR #83 and PR #84 merged. Names marked **new** do not exist; the types and functions of §2 and of the plan were looked up there on 2026-12-22, and they exist. Checked again on 2026-12-24 at `3e5e643e`, with PRs #83 to #88 merged: the storage fixes brought `Disks`, `is_whole` and `VolumeResolver::serial`, and the schema is still 7.
 - **Not tested on hardware.** Nothing here has been tried on a console, a card or a phone. The external facts live in the research documents with their URL and reading date; the few repeated here link to them.
 
 ## 1. What the user gets
@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS device_storages (
   volume_id      TEXT NOT NULL,
   volume_weak    INTEGER NOT NULL,
   volume_shared  INTEGER NOT NULL DEFAULT 0, -- a clone was seen: always ask
+  volume_serial  INTEGER,                   -- the volume's own number, when the system gives one (V7)
   volume_label   TEXT,                      -- these, disk_total and fat32: as the computer sees it (V7)
   rel_path       TEXT NOT NULL,             -- from the volume's root
   last_path      TEXT NOT NULL,             -- shown, never trusted
@@ -347,6 +348,7 @@ Rules around them:
 Clues:
 
 - The volume id, when the volume has its own. It is one clue, not a verdict: a card copied sector by sector has the same one.
+- The volume's own number (`VolumeResolver::serial`), when the system gives one. On Windows the id of a removable drive may be that of the reader's slot, the same for every card put in it. So when both numbers are known, they decide whether the id is the same: different numbers are different ids.
 - The **sample**: up to 64 game files with path, size and date, stored at the last sure read. Dates use the tolerance of `same_time` in `job_disks.rs`. At least 3 files must be found, and at least 80 % of the sample.
 - The size of the volume and whether it is FAT32. A different total size rules a storage out, when both were read by the same route.
 - The **card id**, the random number in Coverly's own file (V10), when it is there. It is stronger than the volume id between computers and between routes, because every one of them reads the same number. It is still one clue: a file can be copied. The disk's own partition id is not used at all, because it comes with the firmware's image and different consoles share it ([consoles](../../02-research/devices-consoles.md) §2.2).
@@ -378,7 +380,7 @@ The connected place is scored against **all** stored storages, connected or not.
 - When a row that asks and one that recognises both apply, Coverly asks.
 - **A card id alone never settles anything.** If the volume has no id of its own, the content must agree too, and a second storage with the same games still makes Coverly ask.
 - **No file on the card is a normal case,** not a sign of a new, empty or different card. The other clues decide.
-- `volume_shared` is set on every storage with that volume id or card id when two mounted volumes have it at once, or when a card is added whose id belongs to another device. Adding it asks «¿Es una copia de esa tarjeta?». After «Es una copia», the new card gets a file and a card id of its own at the next allowed write, over the copied one. From then on the card ids differ, and Coverly stops asking.
+- `volume_shared` is set on every storage with that volume id or card id when two mounted volumes have it at once (macOS gives the second one an id made up on the spot, which Coverly takes as no identity: there the content asks instead), or when a card is added whose id belongs to another device. Adding it asks «¿Es una copia de esa tarjeta?». After «Es una copia», the new card gets a file and a card id of its own at the next allowed write, over the copied one. From then on the card ids differ, and Coverly stops asking.
 - **An answer lasts while that card stays mounted.** The app forgets it when the volume disappears from the mounted list, and the command line asks for it in each command. Before each use the content is compared with what it was when the user answered.
 - **An answer that is not confirmed only allows reading.** The preview of the first write (11.4, 11.6) asks once more, with the name, the size and three games that are on the card: «Vas a escribir en esta tarjeta. ¿Es Mi Anbernic?» [Sí, es esta] [No]. Accepting it confirms the answer. «No era esta tarjeta» exists only until then, so it never leaves a job under the wrong storage.
 - **What the sample holds.** Only files that belong to a recognised game, inside the system folders. Licences, saves and anything unrecognised never enter it, so a card that also has photos or documents leaves no trace of them. Files that no other stored storage has are taken first, because they are the ones that tell two cards apart.
@@ -394,7 +396,7 @@ A twin that Coverly has never seen, such as a full copy of a card kept in a draw
 - before each file is created, renamed or deleted;
 - after that file's last sync, and before it is noted as done.
 
-If the volume has no identity of its own, the last file this job left there must also still be there with its size. Any difference pauses the job, and that file is **not** recorded. `fix/storage-safety-2` already brings the first half, `Disks::still_there` in `write/disks.rs`, which compares the volume's number; two cards can get the same number, so the identity is added.
+If the volume has no identity of its own, the last file this job left there must also still be there with its size. Any difference pauses the job, and that file is **not** recorded. `Disks::still_there` in `write/disks.rs` is already the first half: it compares the volume's number; two cards can get the same number, so the identity is added.
 
 This covers every write on the card: games, art, lists, moving misplaced covers (B1), temporaries and their cleaning, the card's own file at the end of a job, and «Borrar la ficha».
 
@@ -544,7 +546,7 @@ Step 5 runs when the user asks («Comprobar del todo»), and always on the files
 
 | Content | How it is known |
 |---|---|
-| NSP, NSZ, XCI, XCZ, CIA, 3DS, WUA | Every part its own table names ends inside the file, and the last bytes are not all zero (`consoles/whole.rs`, which `fix/storage-safety-2` brings) |
+| NSP, NSZ, XCI, XCZ, CIA, 3DS, WUA | Every part its own table names ends inside the file, and the last bytes are not all zero (`consoles/whole.rs`) |
 | CHD | The file reaches the end of its map and of its metadata |
 | zip, 7z | The directory at the end can be read, and no entry goes past it |
 | ISO and data tracks | The size the volume declares against the real one, with 300 sectors of tolerance (a proposal to check in A1: some good dumps are a little short) |
@@ -1608,7 +1610,7 @@ It passes with 1 to 5, 7, 8 and 13. If `libadb` is what fails, the next try is o
 | A console that formats a card it cannot mount | Ejecting offered and explained (V32); the tests that pull the card use a spare one |
 | `mtp-rs` changes or stops | It comes last (V50), in one file |
 | Too much in one screen | Rare states inside «Más», one main button |
-| `fix/storage-safety-2` changes what this block builds on | Tanda A starts by checking §2 again |
+| The storage fixes (#83 to #88) changed what this block builds on | §2 was checked again on 2026-12-24, before tanda A1 |
 
 ## 18. Left for later
 
