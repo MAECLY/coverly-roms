@@ -243,6 +243,10 @@ pub fn probe_loadiine(l: &DirListing) -> Option<FolderMatch> {
     let (mut id, probe) = match from_meta {
         Some(found) => found,
         None => {
+            // A link there may lead anywhere.
+            if !l.is_dir(Path::new(code)) {
+                return None;
+            }
             let rel = PathBuf::from(code).join("app.xml");
             (parse_app_xml(&read(&rel)?)?, rel)
         }
