@@ -358,7 +358,9 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 - Undoing a job again works when the first undo left a file that was open, or was
   stopped, and you had put that file back by hand. Coverly said that it was not the
   disk the job used. The same for a job that was stopped. A copy of the disk made
-  before the job is still refused.
+  before the job is still refused. Known: another card with the same identity (a
+  clone) can be taken for it after a stopped job, if its files were copied again
+  since or all have dates in the future.
 - A game that a stopped move left half on each disk is not moved on to a third
   one: resume or undo that move first, or take the game back. If you moved it by
   hand, the old job leaves the rest where it is and says so.
