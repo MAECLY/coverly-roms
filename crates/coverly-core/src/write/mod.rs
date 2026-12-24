@@ -2173,7 +2173,7 @@ fn journals(data_dir: &Path) -> Result<Vec<Journal>, WriteError> {
     Ok(out)
 }
 
-fn valid_job_id(job: &str) -> bool {
+pub(crate) fn valid_job_id(job: &str) -> bool {
     !job.is_empty()
         && job
             .bytes()

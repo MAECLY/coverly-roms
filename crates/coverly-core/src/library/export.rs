@@ -182,6 +182,13 @@ pub enum ExportError {
     /// The destination is inside a location or an app folder.
     #[error("that folder cannot hold the copy")]
     ForbiddenDir,
+    /// A path of the copy that cannot be on a Windows disk. It may be a
+    /// legal one of the Mac or the Linux it comes from.
+    #[error(
+        "Windows does not allow \\ or : in a name, and the copy has \"{0}\"; rename it on the \
+         computer it comes from, read the location again and export it again"
+    )]
+    WindowsName(String),
     /// The copy would pass a limit of the import: nothing is written.
     #[error("the library is too large for one copy: {0}")]
     TooLarge(String),
@@ -197,7 +204,7 @@ impl ExportError {
         match self {
             ExportError::NotEmpty => "library-not-empty",
             ExportError::Newer { .. } => "library-newer",
-            ExportError::Format(_) => "import-format",
+            ExportError::Format(_) | ExportError::WindowsName(_) => "import-format",
             ExportError::Expired => "import-expired",
             ExportError::ForbiddenDir => "forbidden-dir",
             ExportError::TooLarge(_) => "export-too-large",
@@ -770,18 +777,29 @@ fn check_staged_db(
         while let Some(r) = rows.next().map_err(fail)? {
             let rel: String = r.get(0).map_err(fail)?;
             if !stays_inside(&rel, root) {
-                return Err(bad("a path leaves its location"));
+                return Err(if cfg!(windows) && rel.contains(['\\', ':']) {
+                    ExportError::WindowsName(rel)
+                } else {
+                    bad("a path leaves its location")
+                });
             }
         }
     }
     // An import's id names its lock file. Every version made it with
     // `new_id`; other tables hold ids of other forms, never used as names.
-    let mut st = conn.prepare("SELECT id FROM imports").map_err(fail)?;
+    // Its job names a journal.
+    let mut st = conn
+        .prepare("SELECT id, job_id FROM imports")
+        .map_err(fail)?;
     let mut rows = st.query([]).map_err(fail)?;
     while let Some(r) = rows.next().map_err(fail)? {
         let id: String = r.get(0).map_err(fail)?;
         if !super::is_new_id(&id) {
             return Err(bad("an import has an id that is not Coverly's"));
+        }
+        let job: Option<String> = r.get(1).map_err(fail)?;
+        if job.is_some_and(|job| !crate::write::valid_job_id(&job)) {
+            return Err(bad("an import has a job that is not Coverly's"));
         }
     }
     read_counts(&conn)
@@ -794,10 +812,16 @@ fn stays_inside(rel: &str, root: bool) -> bool {
     use std::path::Component;
     (root || !rel.is_empty())
         && !rel.contains('\0')
-        && Path::new(rel).components().all(|c| match c {
-            Component::Normal(_) => true,
-            Component::CurDir => root,
-            _ => false,
+        && !rel.starts_with('/')
+        // Each piece as it is joined: a whole path that is fine may have one
+        // that leads out, as `a/C:/x` does on Windows. `\` and `:` may be in
+        // a name everywhere else.
+        && rel.split('/').filter(|p| !p.is_empty()).all(|piece| {
+            let mut parts = Path::new(piece).components();
+            matches!(
+                (parts.next(), parts.next()),
+                (Some(Component::Normal(name)), None) if name == piece
+            ) && !(cfg!(windows) && piece.contains(['\\', ':']))
         })
 }
 
