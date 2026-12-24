@@ -187,6 +187,7 @@ fn a_kind_of_tomorrow_is_skipped() {
     let known: FileEvidence = serde_json::from_str(json).unwrap();
     let want = FileEvidence {
         at: 5,
+        settled: false,
         items: vec![Evidence::Prefix { crc32: 7 }],
     };
     assert_eq!(known, want);

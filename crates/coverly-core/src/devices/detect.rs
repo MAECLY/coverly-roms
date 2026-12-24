@@ -201,7 +201,7 @@ impl Root<'_> {
 
 /// `name` below `root` as the volume spells it: on FAT every spelling of
 /// [`ANDROID_NAMES`] answers, and the root is not listed to see which.
-fn spelled(root: &Path, name: &str) -> String {
+pub(super) fn spelled(root: &Path, name: &str) -> String {
     fs::canonicalize(root.join(name))
         .ok()
         .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))

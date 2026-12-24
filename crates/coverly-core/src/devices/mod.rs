@@ -7,8 +7,10 @@ pub mod dates;
 pub mod detect;
 pub mod evidence;
 pub mod identity;
+pub mod kept;
 pub mod listing;
 pub mod places;
+pub mod read;
 pub mod store;
 pub mod whole;
 

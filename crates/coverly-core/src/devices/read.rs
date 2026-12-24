@@ -1,0 +1,484 @@
+//! Reading the games of a device (devices spec V11). Nothing is written on
+//! it, and a read that is not whole gives an error and no games.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::dates::card_shift;
+use super::detect::{device_profiles, spelled};
+use super::evidence::Evidence;
+use super::identity::{resolve_storage, Answers, StorageMatch};
+use super::kept::{kept_games, KeptGame};
+use super::listing::{below, disagreements, is_below, join, list_places, ListScope, Listing};
+use super::{inside, Device, DeviceError, PlaceRole};
+use crate::consoles::never_travels;
+use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
+use crate::library::LibraryDb;
+use crate::organize::file_system_is_fat32;
+use crate::profiles::{Profile, ProfileFolder};
+use crate::scan::classify::{is_skipped_dir, is_skipped_entry};
+use crate::scan::{scan_library_with, ScanMemory, ScanOptions};
+use crate::systems::SystemDb;
+use crate::volumes::{DiskSpace, VolumeResolver};
+use crate::write::name_key;
+
+/// Coverly's own folder on a card (spec V45). It holds no games.
+const OWN_DIR: &str = ".coverly";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadGame {
+    pub game: ScannedGame,
+    /// A sheet of it names a file that is not there, or not in its folder.
+    pub odd_sheet: bool,
+}
+
+/// A complete read of one storage.
+#[derive(Clone, Debug)]
+pub struct DeviceRead {
+    pub storage_id: String,
+    pub path: PathBuf,
+    /// The user said that it is this card.
+    pub answered: bool,
+    pub games: Vec<ReadGame>,
+    /// Folders beside the ones of the systems that no system claims.
+    pub unknown_folders: Vec<String>,
+    pub space: Option<DiskSpace>,
+    pub fat32: Option<bool>,
+    /// When it started (Unix seconds).
+    pub at: i64,
+    /// How much its dates moved since the last one (spec V15).
+    pub shift: Option<i64>,
+    /// What the scan had to open, by file: its memory for the next one.
+    pub learned: BTreeMap<String, Evidence>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadStep {
+    Listing,
+    System {
+        name: String,
+        done: usize,
+        total: usize,
+    },
+}
+
+/// What a read needs to know besides the database.
+#[derive(Clone, Copy)]
+pub struct ReadEnv<'a> {
+    pub resolver: &'a dyn VolumeResolver,
+    pub systems: &'a SystemDb,
+    pub answers: &'a Answers,
+    pub cancel: &'a AtomicBool,
+}
+
+pub(super) fn unix_now() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// The profile of `device` with the user's corrections: its games folder,
+/// and the folders of its systems.
+pub fn device_profile(
+    db: &LibraryDb,
+    device: &Device,
+    systems: &SystemDb,
+) -> Result<Profile, DeviceError> {
+    let mut profile = (device_profiles().into_iter())
+        .map(|p| p.profile)
+        .find(|p| p.id == device.profile_id)
+        .ok_or(DeviceError::BadProfile)?;
+    if let Some(storage) = device.storages.first() {
+        let places = db.device_places(&storage.id)?;
+        if let Some(roms) = places.into_iter().find(|p| p.role == PlaceRole::Roms) {
+            profile.roms_root = roms.rel_path;
+        }
+    }
+    for s in db.device_systems(&device.id)? {
+        let Some(folder) = s.folder.filter(|_| systems.get(&s.system_id).is_some()) else {
+            continue;
+        };
+        // One folder is of one system: the one the user said.
+        let key = folder.to_lowercase();
+        (profile.folders)
+            .retain(|_, f| !matches!(f, ProfileFolder::Named(n) if n.to_lowercase() == key));
+        (profile.folders).insert(s.system_id, ProfileFolder::Named(folder));
+    }
+    Ok(profile)
+}
+
+/// Where the storage is, when it is certain or the user said it.
+pub(super) fn connected(
+    db: &LibraryDb,
+    storage_id: &str,
+    env: &ReadEnv,
+) -> Result<(PathBuf, bool), DeviceError> {
+    match resolve_storage(db, env.resolver, storage_id, env.answers)? {
+        StorageMatch::Sure { path, answered } => Ok((path, answered)),
+        StorageMatch::Ask(question) => Err(DeviceError::NeedsAnswer(question)),
+        StorageMatch::Offline => Err(DeviceError::NotConnected),
+    }
+}
+
+/// The same card is still at `path`.
+pub(super) fn still_there(
+    db: &LibraryDb,
+    storage_id: &str,
+    env: &ReadEnv,
+    path: &Path,
+) -> Result<bool, DeviceError> {
+    match connected(db, storage_id, env) {
+        Ok((now, _)) => Ok(now == path),
+        Err(DeviceError::NeedsAnswer(_) | DeviceError::NotConnected) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Reads the games of a storage, listing only its own places.
+pub fn read_storage(
+    db: &LibraryDb,
+    storage_id: &str,
+    env: &ReadEnv,
+    progress: &mut dyn FnMut(ReadStep),
+) -> Result<DeviceRead, DeviceError> {
+    let at = unix_now();
+    let storage = db.device_storage(storage_id)?;
+    let device = db.device(&storage.device_id)?;
+    let (path, answered) = connected(db, storage_id, env)?;
+    let read = read_folder(db, storage_id, &device, &path, env, progress);
+    // A card that left in the middle looks like one with holes.
+    if !matches!(read, Err(DeviceError::Cancelled)) && !still_there(db, storage_id, env, &path)? {
+        return Err(DeviceError::Changed);
+    }
+    let folder = read?;
+    Ok(DeviceRead {
+        storage_id: storage_id.to_string(),
+        space: env.resolver.space(&path),
+        fat32: Some(file_system_is_fat32(&path)),
+        path,
+        answered,
+        games: folder.games,
+        unknown_folders: folder.unknown,
+        at,
+        shift: folder.shift,
+        learned: folder.learned,
+    })
+}
+
+struct ReadFolder {
+    games: Vec<ReadGame>,
+    unknown: Vec<String>,
+    shift: Option<i64>,
+    learned: BTreeMap<String, Evidence>,
+}
+
+fn read_folder(
+    db: &LibraryDb,
+    storage_id: &str,
+    device: &Device,
+    path: &Path,
+    env: &ReadEnv,
+    progress: &mut dyn FnMut(ReadStep),
+) -> Result<ReadFolder, DeviceError> {
+    let mut profile = device_profile(db, device, env.systems)?;
+    let roms = std::mem::take(&mut profile.roms_root);
+    let games_dir = inside(path, &roms)?;
+    if profile.id == "minui" && !roms.is_empty() {
+        tagged_folders(db, device, &games_dir, &mut profile, env.systems)?;
+    }
+    let mut opts = ScanOptions {
+        confine_references: true,
+        ..ScanOptions::default()
+    };
+    let mut skip = vec![OWN_DIR.to_string(), join(&roms, OWN_DIR)];
+    for place in db.device_places(storage_id)? {
+        // The folders of saves are not entered (spec V6).
+        let saves = matches!(place.role, PlaceRole::Saves | PlaceRole::States);
+        if saves && place.rel_path != roms && is_below(&place.rel_path, &roms) {
+            let name = place.rel_path.rsplit('/').next().unwrap_or_default();
+            if env.systems.resolve_folder(name).is_none() {
+                opts.ignored_dirs.push(name.to_string());
+                skip.push(place.rel_path);
+            }
+        }
+    }
+    progress(ReadStep::Listing);
+    let mut unknown = Vec::new();
+    if roms.is_empty() {
+        let (known, others) = root_folders(path, &profile, env.systems, &opts, &skip)?;
+        opts.only_folders = Some(known);
+        unknown = others;
+    }
+    let enter: Option<BTreeSet<String>> =
+        (opts.only_folders.as_ref()).map(|names| names.iter().cloned().collect());
+    let scope = ListScope {
+        roms: &roms,
+        enter: enter.as_ref(),
+        skip: &skip,
+    };
+    let listing = list_places(path, &scope, env.cancel)?;
+    if !listing.unread.is_empty() {
+        return Err(DeviceError::Incomplete {
+            folders: listing.unread,
+        });
+    }
+
+    let kept = kept_games(db, storage_id)?;
+    let shift = shift_since(&kept, &listing);
+    let mut memory = CardMemory::new(path, &kept, &listing, shift);
+    // `root` is the games folder, so that the one above is not listed.
+    let scan = scan_library_with(
+        &games_dir,
+        &profile,
+        env.systems,
+        &opts,
+        &mut memory,
+        &mut |p| {
+            progress(ReadStep::System {
+                name: p.folder,
+                done: p.done,
+                total: p.total,
+            });
+        },
+    );
+    if env.cancel.load(Ordering::Relaxed) {
+        return Err(DeviceError::Cancelled);
+    }
+    let scanned = ScannedRoot::from_scan(&scan, path, &games_dir);
+    let mut holes: BTreeSet<String> = disagreements(&listing, &scanned).into_iter().collect();
+    holes.extend(scanned.unread.iter().cloned());
+    let had_games = kept.iter().any(|g| g.missing_since.is_none());
+    if !scanned.readable || (scanned.games.is_empty() && had_games) {
+        holes.insert(roms.clone());
+    }
+    if !holes.is_empty() {
+        return Err(DeviceError::Incomplete {
+            folders: holes.into_iter().collect(),
+        });
+    }
+
+    let odd: HashSet<String> = (scan.warnings.iter())
+        .filter(|w| w.missing_reference)
+        .map(|w| rel(&w.path, path))
+        .collect();
+    if !roms.is_empty() {
+        unknown = (scan.systems.into_iter())
+            .filter(|s| s.system_id.is_none())
+            .map(|s| s.folder_name)
+            .filter(|name| is_unknown(&join(&roms, name), &profile, &opts, &skip))
+            .collect();
+    }
+    let games: Vec<ReadGame> = (scanned.games.into_iter())
+        .map(|mut game| {
+            game.files.retain(|f| {
+                let name = f.rel_path.rsplit('/').next().unwrap_or_default();
+                !never_travels(name)
+            });
+            ReadGame {
+                odd_sheet: game.files.iter().any(|f| odd.contains(&f.rel_path)),
+                game,
+            }
+        })
+        .collect();
+    Ok(ReadFolder {
+        learned: memory.learned_by_file(&games),
+        games,
+        unknown,
+        shift,
+    })
+}
+
+/// MinUI names a folder as its user likes and puts the system in a tag at
+/// the end: `Game Boy Advance (GBA)`. One folder per system; a second one
+/// is among the unknown ones, to be pointed at.
+fn tagged_folders(
+    db: &LibraryDb,
+    device: &Device,
+    games_dir: &Path,
+    profile: &mut Profile,
+    systems: &SystemDb,
+) -> Result<(), DeviceError> {
+    let mut taken: HashSet<String> = (db.device_systems(&device.id)?.into_iter())
+        .filter(|s| s.folder.is_some())
+        .map(|s| s.system_id)
+        .collect();
+    // What cannot be listed here, the listing says.
+    let mut names: Vec<String> = (fs::read_dir(games_dir).into_iter().flatten().flatten())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort_unstable();
+    for name in names {
+        if systems.resolve_folder_in(Some(profile), &name).is_some() {
+            continue;
+        }
+        let tag = name.strip_suffix(')').and_then(|n| n.rsplit_once('('));
+        let system = tag.and_then(|(_, tag)| systems.resolve_folder_in(Some(profile), tag));
+        if let Some(id) = system.map(|s| s.id.clone()) {
+            if taken.insert(id.clone()) {
+                profile.folders.insert(id, ProfileFolder::Named(name));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The folders of a storage that is its own games folder: the ones of a
+/// system, and the rest. In an Android device the root is not listed: it is
+/// asked for each name a system may have, and the rest is not told.
+fn root_folders(
+    root: &Path,
+    profile: &Profile,
+    systems: &SystemDb,
+    opts: &ScanOptions,
+    skip: &[String],
+) -> Result<(Vec<String>, Vec<String>), DeviceError> {
+    let is_dir =
+        |name: &str| fs::symlink_metadata(root.join(name)).is_ok_and(|m| m.file_type().is_dir());
+    let mut known = BTreeSet::new();
+    let mut unknown = Vec::new();
+    if is_dir("Android") {
+        let named = profile.folders.values().filter_map(|f| match f {
+            ProfileFolder::Named(n) => Some(n),
+            ProfileFolder::Absent => None,
+        });
+        for name in systems.all().iter().flat_map(|s| &s.aliases).chain(named) {
+            for name in [name.clone(), name.to_lowercase(), name.to_uppercase()] {
+                if inside(root, &name).is_ok() && is_dir(&name) {
+                    known.insert(spelled(root, &name));
+                }
+            }
+        }
+    } else {
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            if systems.resolve_folder_in(Some(profile), &name).is_some() {
+                known.insert(name);
+            } else if is_unknown(&name, profile, opts, skip) {
+                unknown.push(name);
+            }
+        }
+    }
+    known.retain(|name| !is_skipped_entry(name, opts));
+    unknown.sort_unstable();
+    Ok((known.into_iter().collect(), unknown))
+}
+
+/// The folder at `rel_path`, which no system claims, may be one of games
+/// that the user can point at.
+fn is_unknown(rel_path: &str, profile: &Profile, opts: &ScanOptions, skip: &[String]) -> bool {
+    let name = rel_path.rsplit('/').next().unwrap_or_default();
+    let key = name_key(rel_path);
+    !is_skipped_entry(name, opts)
+        && !is_skipped_dir(name, &profile.art_dir_names, opts)
+        && !name.eq_ignore_ascii_case("System Volume Information")
+        && skip.iter().all(|s| name_key(s) != key)
+}
+
+/// The one shift of the dates of the card since its last read.
+pub(super) fn shift_since(kept: &[KeptGame], listing: &Listing) -> Option<i64> {
+    let mut seen = HashSet::new();
+    let pairs: Vec<(i64, i64)> = (kept.iter().flat_map(|g| &g.files))
+        .filter(|f| seen.insert(f.rel_path.as_str()))
+        .filter_map(|f| {
+            let now = listing.files.get(&f.rel_path)?;
+            (now.size == f.size).then_some((f.mtime_ns, now.mtime_ns))
+        })
+        .collect();
+    card_shift(&pairs)
+}
+
+/// What the sheets and the folder games said at the last read, while they
+/// did not change.
+struct CardMemory<'a> {
+    root: &'a Path,
+    sheets: HashMap<&'a str, &'a [String]>,
+    folders: HashMap<&'a str, bool>,
+    learned: BTreeMap<String, Evidence>,
+}
+
+impl<'a> CardMemory<'a> {
+    fn new(
+        root: &'a Path,
+        kept: &'a [KeptGame],
+        listing: &Listing,
+        shift: Option<i64>,
+    ) -> CardMemory<'a> {
+        let mut out = CardMemory {
+            root,
+            sheets: HashMap::new(),
+            folders: HashMap::new(),
+            learned: BTreeMap::new(),
+        };
+        for g in kept {
+            let as_it_was = |f: &super::kept::KeptFile| {
+                (listing.files.get(&f.rel_path)).is_some_and(|l| f.holds(l.size, l.mtime_ns, shift))
+            };
+            for f in g.files.iter().filter(|f| as_it_was(f)) {
+                for item in f.evidence.iter().flat_map(|e| &e.items) {
+                    if let Evidence::Sheet { names } = item {
+                        out.sheets.insert(&f.rel_path, names);
+                    }
+                }
+            }
+            let console = (g.files.iter().filter_map(|f| f.evidence.as_ref()))
+                .flat_map(|e| &e.items)
+                .find_map(|e| match e {
+                    Evidence::Folder { console } => Some(*console),
+                    _ => None,
+                });
+            if let Some(console) = console {
+                // Every file of the folder must be the one that was there.
+                let there = below(listing, &g.rel_path)
+                    .filter(|(rel, _)| !never_travels(rel.rsplit('/').next().unwrap_or_default()))
+                    .count();
+                if there == g.files.len() && g.files.iter().all(as_it_was) {
+                    out.folders.insert(&g.rel_path, console);
+                }
+            }
+        }
+        out
+    }
+
+    /// What was learned, by the file whose row keeps it: a folder game's is
+    /// in its first one. A folder that is no game opens nothing worth it.
+    fn learned_by_file(&self, games: &[ReadGame]) -> BTreeMap<String, Evidence> {
+        let mut out = BTreeMap::new();
+        for g in games.iter().map(|g| &g.game) {
+            for f in &g.files {
+                if let Some(sheet) = self.learned.get(&f.rel_path) {
+                    out.insert(f.rel_path.clone(), sheet.clone());
+                }
+            }
+            if let (GameKind::Folder, Some(is), Some(first)) =
+                (g.kind, self.learned.get(&g.rel_path), g.files.first())
+            {
+                out.entry(first.rel_path.clone())
+                    .or_insert_with(|| is.clone());
+            }
+        }
+        out
+    }
+}
+
+impl ScanMemory for CardMemory<'_> {
+    fn sheet(&self, path: &Path) -> Option<Vec<String>> {
+        let names = self.sheets.get(rel(path, self.root).as_str())?;
+        Some(names.to_vec())
+    }
+    fn console_folder(&self, dir: &Path) -> Option<bool> {
+        self.folders.get(rel(dir, self.root).as_str()).copied()
+    }
+    fn learned_sheet(&mut self, path: &Path, names: &[String]) {
+        let names = names.to_vec();
+        (self.learned).insert(rel(path, self.root), Evidence::Sheet { names });
+    }
+    fn learned_folder(&mut self, dir: &Path, is: bool) {
+        (self.learned).insert(rel(dir, self.root), Evidence::Folder { console: is });
+    }
+}

@@ -57,28 +57,46 @@ pub fn list_places(
     let mut out = Listing::default();
     let mut unread = BTreeSet::new();
     let mut entries = 0;
-    let mut todo = vec![(scope.roms.to_string(), 0)];
+    let mut todo = Vec::new();
+    match scope.enter {
+        None => todo.push((scope.roms.to_string(), 0)),
+        // The folder they are in is not listed.
+        Some(names) => {
+            for name in names {
+                let rel = join(scope.roms, name);
+                if skip.contains(&name_key(&rel)) {
+                    continue;
+                }
+                match fs::symlink_metadata(inside(root, &rel)?) {
+                    Ok(m) if m.is_dir() => {
+                        out.dirs.insert(rel.clone());
+                        todo.push((rel, 1));
+                    }
+                    Ok(_) => {}
+                    Err(_) => {
+                        unread.insert(rel);
+                    }
+                }
+            }
+        }
+    }
     while let Some((dir, depth)) = todo.pop() {
         if depth > MAX_DEPTH || entries > MAX_ENTRIES {
             unread.insert(dir);
             continue;
         }
-        let only = scope.enter.filter(|_| depth == 0);
         let whole = read_dir(root, &dir, cancel, &mut |name, kind, meta| {
             entries += 1;
             if entries > MAX_ENTRIES {
                 return Err(io::ErrorKind::Other.into());
             }
-            let rel = match dir.as_str() {
-                "" => name.to_string(),
-                dir => format!("{dir}/{name}"),
-            };
+            let rel = join(&dir, name);
             if kind.is_dir() {
-                if only.is_none_or(|only| only.contains(name)) && !skip.contains(&name_key(&rel)) {
+                if !skip.contains(&name_key(&rel)) {
                     out.dirs.insert(rel.clone());
                     todo.push((rel, depth + 1));
                 }
-            } else if kind.is_file() && only.is_none() {
+            } else if kind.is_file() {
                 let meta = meta()?;
                 out.files.insert(
                     rel,
@@ -96,6 +114,13 @@ pub fn list_places(
     }
     out.unread = unread.into_iter().collect();
     Ok(out)
+}
+
+pub(crate) fn join(dir: &str, name: &str) -> String {
+    match dir {
+        "" => name.to_string(),
+        dir => format!("{dir}/{name}"),
+    }
 }
 
 type Meta<'a> = &'a dyn Fn() -> io::Result<fs::Metadata>;

@@ -68,6 +68,10 @@ pub enum Evidence {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEvidence {
     pub at: i64,
+    /// A later read found the file as it was, long enough after `at`: its
+    /// date hid no change (spec V15).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settled: bool,
     /// A kind this version does not know is left out.
     #[serde(deserialize_with = "known_items")]
     pub items: Vec<Evidence>,
@@ -78,6 +82,20 @@ fn known_items<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Evidence>, D::Erro
     Ok((items.into_iter())
         .filter_map(|v| serde_json::from_value(v).ok())
         .collect())
+}
+
+impl FileEvidence {
+    /// What was learned of the file itself, and not for the scan.
+    pub fn is_read(&self) -> bool {
+        self.items.iter().any(|e| !e.is_memory())
+    }
+}
+
+impl Evidence {
+    /// It is for the next scan, and says nothing of the content.
+    pub fn is_memory(&self) -> bool {
+        matches!(self, Evidence::Sheet { .. } | Evidence::Folder { .. })
+    }
 }
 
 /// The evidence of the `size` bytes behind `bytes`, whose file is `name` in
