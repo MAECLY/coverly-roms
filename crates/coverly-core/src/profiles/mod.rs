@@ -10,6 +10,7 @@ mod builtin;
 pub mod custom;
 mod detect;
 mod fit;
+pub mod frontends;
 pub mod naming;
 mod template;
 
