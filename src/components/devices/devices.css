@@ -34,6 +34,7 @@
   display: grid;
   flex: 1 1 24rem;
   grid-template-columns: 8.5rem minmax(0, 1fr) 6.5rem;
+  align-items: center;
   gap: 0 0.75rem;
   min-width: 0;
   color: var(--cr-text-secondary);
@@ -240,6 +241,10 @@
   font: var(--cr-type-app-base);
 }
 @media (max-width: 1000px) {
+  /* The search and the system go down together. */
+  .device-filters .storage-tools__search {
+    flex-basis: 18rem;
+  }
   .device-wide {
     display: none;
   }

@@ -193,6 +193,21 @@ describe('what it says of the device', () => {
     expect(stop).toHaveBeenCalledWith('dev-1');
   });
 
+  it('a read that was already going can be stopped before it says more', async () => {
+    await open('two', {
+      view: (v) => ({
+        ...v,
+        devices: v.devices.map((d) =>
+          d.id === 'dev-1' ? { ...d, state: 'reading' as const } : d,
+        ),
+      }),
+    });
+    expect(
+      await screen.findByText('Mirando qué hay en la tarjeta'),
+    ).toBeInTheDocument();
+    expect(button('Parar')).toBeEnabled();
+  });
+
   it('not connected: what it had, with its date, and no button to compare', async () => {
     await open('offline');
     expect(

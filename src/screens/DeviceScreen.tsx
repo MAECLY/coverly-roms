@@ -42,7 +42,7 @@ import {
 import { formatDate, formatRelative } from '@/lib/format';
 import { counted } from '@/lib/storage';
 import { answerQuestion } from '@/stores/answerQuestion';
-import { useDevicesStore } from '@/stores/devicesStore';
+import { useDevicesStore, type ReadProgress } from '@/stores/devicesStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 
@@ -56,6 +56,14 @@ const SECTIONS: readonly DeviceSection[] = [
   'systems',
 ];
 
+const startOf = (id: string): ReadProgress => ({
+  id,
+  step: 'listing',
+  system: null,
+  done: 0,
+  total: 0,
+});
+
 export function DeviceScreen(): JSX.Element {
   const t = useT();
   const id = useNavStore((s) => s.deviceId);
@@ -64,7 +72,10 @@ export function DeviceScreen(): JSX.Element {
   const device = useDevicesStore((s) =>
     s.view?.devices.find((d) => d.id === id),
   );
-  const reading = useDevicesStore((s) => (id ? s.reading[id] : undefined));
+  const progress = useDevicesStore((s) => (id ? s.reading[id] : undefined));
+  // Until the first event of a read that was already going.
+  const reading =
+    progress ?? (device?.state === 'reading' ? startOf(device.id) : undefined);
   const [dialog, setDialog] = useState<DeviceSection | 'forget' | null>(null);
   // In state, not a ref: the table measures it as soon as it is there.
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -108,7 +119,7 @@ export function DeviceScreen(): JSX.Element {
               <span className="text-ui text-cr-text-secondary">
                 {profileName(t, device.profile_id)}
               </span>
-              <span className="text-ui">
+              <span className="flex items-center text-ui">
                 <DeviceState state={device.state} />
               </span>
               <span className="ml-auto flex items-center gap-2">
@@ -171,6 +182,7 @@ export function DeviceScreen(): JSX.Element {
             {device ? (
               <Content
                 device={device}
+                reading={reading !== undefined}
                 scroller={scroller}
                 onSystems={() => setDialog('systems')}
               />
@@ -237,10 +249,12 @@ function Skeleton(): JSX.Element {
 
 function Content({
   device: d,
+  reading,
   scroller,
   onSystems,
 }: {
   device: DeviceCard;
+  reading: boolean;
   scroller: HTMLElement | null;
   onSystems(): void;
 }): JSX.Element {
@@ -249,7 +263,6 @@ function Content({
   const rows = useDevicesStore((s) => (s.rows?.id === d.id ? s.rows : null));
   const rowsError = useDevicesStore((s) => s.rowsError);
   const query = useDevicesStore((s) => s.query);
-  const reading = useDevicesStore((s) => s.reading[d.id]);
   const failed = useDevicesStore((s) => s.failed[d.id]);
   const [pairing, setPairing] = useState<DeviceRow | null>(null);
   const store = useDevicesStore.getState;
@@ -282,7 +295,7 @@ function Content({
         {date !== null && d.games > 0 && (
           <span>{gamesText(t, d.games, locale)}</span>
         )}
-        {date !== null && d.games === 0 && !reading && (
+        {date !== null && d.games === 0 && !reading && rows?.total !== 0 && (
           <span>{t('devices.deviceEmpty', { name })}</span>
         )}
         {noLibrary && <span>{t('devices.libraryEmpty')}</span>}
@@ -319,8 +332,16 @@ function Content({
           }
         />
       )}
-      {rows?.total === 0 && !filtered && d.path === null && (
-        <EmptyState size="sm" title={t('devices.nothingYet', { name })} />
+      {rows?.total === 0 && !filtered && !reading && (
+        <EmptyState
+          size="sm"
+          title={t(
+            date === null ? 'devices.nothingYet' : 'devices.deviceEmpty',
+            {
+              name,
+            },
+          )}
+        />
       )}
       {pairing && (
         <PairDialog
