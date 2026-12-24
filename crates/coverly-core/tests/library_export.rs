@@ -1107,6 +1107,121 @@ fn paths_that_leave_the_location_are_refused() {
     }
 }
 
+/// Every column whose paths are joined to a location.
+const JOINED: [(&str, &str); 7] = [
+    ("games", "rel_path"),
+    ("files", "rel_path"),
+    ("roots", "rel_path"),
+    ("import_games", "from_rel"),
+    ("import_games", "to_rel"),
+    ("import_games", "unit_from"),
+    ("import_games", "unit_to"),
+];
+
+/// A copy with `rel` in `column` of one row of `table`.
+fn with_path(f: &Fx, file: &Path, (table, column): (&str, &str), rel: &str) -> PathBuf {
+    let out = f.base.join(format!("{table}-{column}.coverly-library"));
+    let _ = std::fs::remove_file(&out);
+    let sql = format!(
+        "INSERT INTO imports (id, library_id, root_id, source_path, mode, status, started_at)
+           SELECT '{IMPORT_ID}', library_id, id, '/x', 'move', 'done', 1 FROM roots;
+         INSERT INTO import_games VALUES ('{IMPORT_ID}', '{game}', 0, 'a', 'b', 'a', 'b', 1);
+         UPDATE {table} SET {column} = '{rel}' WHERE rowid = (SELECT min(rowid) FROM {table});",
+        game = f.games[0]
+    );
+    rezip(file, &out, false, |e| edit_db(e, &sql));
+    out
+}
+
+/// The paths are joined piece by piece: each has to be one plain name.
+#[test]
+fn a_piece_of_a_path_that_is_not_a_name_is_refused() {
+    let f = fx();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    for at in JOINED {
+        for rel in ["a/./b", "a/..", "../a", "/a", "//a", "."] {
+            let out = with_path(&f, &file, at, rel);
+            let err = inspect(&out, &target, &f.fake, now()).unwrap_err();
+            assert_eq!(err.code(), "import-format", "{at:?} {rel}");
+            assert!(staging_dirs(&target).is_empty());
+        }
+    }
+}
+
+/// Fine as a whole, but not once joined: a piece with a drive or a root of
+/// its own leaves the location. A legal name of a Mac with those characters
+/// cannot be on this disk either: the message names it.
+#[cfg(windows)]
+#[test]
+fn a_name_windows_does_not_allow_is_refused_and_named() {
+    let f = fx();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    for at in JOINED {
+        for rel in [
+            "a/C:/x",
+            "a/C:x",
+            r"a/\Windows",
+            r"a/\\server\share",
+            r"a/..\..\x",
+            "SNES/Zelda: A Link.sfc",
+            r"SNES/AC\DC.sfc",
+        ] {
+            let out = with_path(&f, &file, at, rel);
+            let err = inspect(&out, &target, &f.fake, now()).unwrap_err();
+            assert_eq!(err.code(), "import-format", "{at:?} {rel}");
+            assert!(err.to_string().contains(rel), "{at:?} {rel}: {err}");
+            assert!(err.to_string().contains("Windows does not allow"));
+            assert!(staging_dirs(&target).is_empty());
+            assert!(!LibraryDb::path_in(&target).exists());
+        }
+    }
+}
+
+/// Those characters are part of legal names here.
+#[cfg(not(windows))]
+#[test]
+fn names_with_a_colon_or_a_backslash_import() {
+    let f = fx();
+    let file = export(&f, true);
+    for (n, at) in JOINED.into_iter().enumerate() {
+        for (m, rel) in ["SNES/Zelda: A Link.sfc", r"SNES/AC\DC.sfc", "a/C:/x"]
+            .into_iter()
+            .enumerate()
+        {
+            let out = with_path(&f, &file, at, rel);
+            let target = f.base.join(format!("New{n}{m}"));
+            let preview = import_into(&f, &out, &target);
+            apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+            if at.0 == "games" {
+                let games = LibraryDb::open(&target).unwrap();
+                let sql = "SELECT count(*) FROM games WHERE rel_path = ?1";
+                let found: i64 = games.conn().query_row(sql, [rel], |r| r.get(0)).unwrap();
+                assert_eq!(found, 1, "{rel}");
+            }
+        }
+    }
+}
+
+/// The job of an import names its journal.
+#[test]
+fn a_job_that_is_not_a_name_is_refused() {
+    let f = fx();
+    let file = export(&f, true);
+    let target = f.base.join("New");
+    for (n, job) in ["../../x", "/tmp/x", "C:x", ""].into_iter().enumerate() {
+        let out = f.base.join(format!("job{n}.coverly-library"));
+        let sql = import_sql(&format!("'{IMPORT_ID}'"), "done");
+        rezip(&file, &out, false, |e| {
+            edit_db(e, &format!("{sql}; UPDATE imports SET job_id = '{job}'"))
+        });
+        let err = inspect(&out, &target, &f.fake, now()).unwrap_err();
+        assert_eq!(err.code(), "import-format", "{job}");
+        assert!(staging_dirs(&target).is_empty());
+    }
+}
+
 const IMPORT_ID: &str = "3f2b8c1e-7a4d-4c55-9b1e-0a6f5d2c7e90";
 
 /// SQL that adds an import `id` with `status` to a copy.
