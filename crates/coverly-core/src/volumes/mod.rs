@@ -404,8 +404,38 @@ pub trait VolumeResolver: Send + Sync {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OsVolumeResolver;
 
+/// Test builds only: a folder whose own folders are the mounted volumes,
+/// without an id of their own. End-to-end tests of devices need no card,
+/// and look at none of this computer's.
+#[cfg(feature = "test-util")]
+pub const VOLUMES_ENV: &str = "COVERLY_TEST_VOLUMES";
+
+#[cfg(feature = "test-util")]
+fn test_volumes() -> Option<Vec<MountedVolume>> {
+    let base = std::fs::canonicalize(std::env::var_os(VOLUMES_ENV)?).ok()?;
+    let volumes = std::fs::read_dir(base).into_iter().flatten().flatten();
+    Some(
+        volumes
+            .filter(|e| e.path().is_dir())
+            .map(|e| MountedVolume {
+                identity: VolumeIdentity {
+                    id: format!("path:{}", e.path().display()),
+                    weak: true,
+                    mount: e.path(),
+                    label: Some(e.file_name().to_string_lossy().into_owned()),
+                },
+                mount: e.path(),
+            })
+            .collect(),
+    )
+}
+
 impl VolumeResolver for OsVolumeResolver {
     fn mounted(&self) -> Vec<MountedVolume> {
+        #[cfg(feature = "test-util")]
+        if let Some(volumes) = test_volumes() {
+            return volumes;
+        }
         let mut paths: Vec<PathBuf> = Vec::new();
         #[cfg(windows)]
         {
@@ -439,6 +469,14 @@ impl VolumeResolver for OsVolumeResolver {
     }
 
     fn identity(&self, path: &Path) -> Option<VolumeIdentity> {
+        #[cfg(feature = "test-util")]
+        if let Some(volumes) = test_volumes() {
+            let real = std::fs::canonicalize(path).ok()?;
+            let held = volumes.into_iter().find(|v| real.starts_with(&v.mount));
+            if let Some(v) = held {
+                return Some(v.identity);
+            }
+        }
         volume_identity(path)
     }
 
