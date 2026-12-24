@@ -14,6 +14,7 @@ pub(crate) mod multifile;
 pub use classify::not_a_game;
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::{self, FileType};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -225,6 +226,9 @@ pub struct ScanOptions {
     /// sheet names only files inside it, and links to files are not
     /// followed either. For what comes from a card.
     pub confine_references: bool,
+    /// Look for these folders of the ROMs folder and do not list it: what
+    /// else is there is none of Coverly's business (devices spec V11).
+    pub only_folders: Option<Vec<String>>,
 }
 
 /// The quarantine folder names every scan skips by default: the two names
@@ -245,6 +249,7 @@ impl Default for ScanOptions {
             ]),
             quarantine_names: strings(&QUARANTINE_NAMES),
             confine_references: false,
+            only_folders: None,
         }
     }
 }
@@ -368,29 +373,40 @@ fn scan_filtered(
         });
         return scan;
     };
-    let entries = match fs::read_dir(&roms_dir) {
-        Ok(entries) => entries,
-        Err(err) => {
-            scan.warnings.push(io_warning(&roms_dir, &err));
-            return scan;
-        }
-    };
+    let entries: Vec<std::io::Result<(OsString, PathBuf, std::io::Result<FileType>)>> =
+        match &opts.only_folders {
+            Some(names) => (names.iter())
+                .map(|name| {
+                    let dir = roms_dir.join(name);
+                    let kind = fs::symlink_metadata(&dir).map(|m| m.file_type());
+                    Ok((name.into(), dir, kind))
+                })
+                .collect(),
+            None => match fs::read_dir(&roms_dir) {
+                Ok(entries) => entries
+                    .map(|e| e.map(|e| (e.file_name(), e.path(), e.file_type())))
+                    .collect(),
+                Err(err) => {
+                    scan.warnings.push(io_warning(&roms_dir, &err));
+                    return scan;
+                }
+            },
+        };
 
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
     for entry in entries {
-        let entry = match entry {
+        let (folder_name, dir, file_type) = match entry {
             Ok(entry) => entry,
             Err(err) => {
                 scan.warnings.push(io_warning(&roms_dir, &err));
                 continue;
             }
         };
-        let folder_name = entry.file_name().to_string_lossy().into_owned();
+        let folder_name = folder_name.to_string_lossy().into_owned();
         if is_skipped_entry(&folder_name, opts) || is_quarantine(&folder_name, opts) {
             continue;
         }
-        let dir = entry.path();
-        let Ok(file_type) = entry.file_type() else {
+        let Ok(file_type) = file_type else {
             continue;
         };
         if !matches!(kind(&dir, file_type, opts, &mut scan.warnings), Kind::Dir) {
