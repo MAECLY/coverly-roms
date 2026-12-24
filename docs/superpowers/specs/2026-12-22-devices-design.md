@@ -169,6 +169,7 @@ CREATE TABLE IF NOT EXISTS device_storages (
   last_read_at   INTEGER,                   -- last COMPLETE read
   links_json     TEXT NOT NULL DEFAULT '[]', -- links it went past (V11)
   paired_from    INTEGER,                   -- what its games were compared from (V13)
+  said_json      TEXT,                      -- pairs made by hand since an answer (V7)
   UNIQUE (device_id, position)
 );
 
@@ -387,7 +388,7 @@ The connected place is scored against **all** stored storages, connected or not.
 - **An answer lasts while that card stays mounted.** The app forgets it when the volume disappears from the mounted list, and the command line asks for it in each command. Before each use the content is compared with what it was when the user answered.
 - **An answer that is not confirmed only allows reading.** The preview of the first write (11.4, 11.6) asks once more, with the name, the size and three games that are on the card: «Vas a escribir en esta tarjeta. ¿Es Mi Anbernic?» [Sí, es esta] [No]. Accepting it confirms the answer. «No era esta tarjeta» exists only until then, so it never leaves a job under the wrong storage.
 - **What the sample holds.** Only files that belong to a recognised game, inside the system folders. Licences, saves and anything unrecognised never enter it, so a card that also has photos or documents leaves no trace of them. Files that no other stored storage has are taken first, because they are the ones that tell two cards apart.
-- **When it is replaced.** After a complete read of a card recognised without a question. After a read that followed an answer, the previous sample and rows are kept in `before_json` and nothing is marked as missing or held. «No era esta tarjeta» puts them back. So does the next recognition without a question: the sample is still the one of before the answer, so the card that matches it by itself is the right one, whatever was answered. They are restored before that read is stored, and what is missing is counted against them. The answer may have been right, so a pair the user made by hand since then stays when its files are on this card too. They are dropped only when the user confirms «Sí, es esta». «No era esta tarjeta» denies a card only if it was taken for this one by an answer, never one that is recognised by itself.
+- **When it is replaced.** After a complete read of a card recognised without a question. After a read that followed an answer, the previous sample and rows are kept in `before_json` and nothing is marked as missing or held. «No era esta tarjeta» puts them back. So does the next recognition without a question: the sample is still the one of before the answer, so the card that matches it by itself is the right one, whatever was answered. They are restored when it is recognised, before it is read, so that the table never has the games of another card, and what is missing is counted against them. The answer may have been right, so a pair the user made by hand since then stays when its files are on this card too, and wins over an older one of the same file or of the same game of the library (`said_json` keeps them until that read ends). They are dropped only when the user confirms «Sí, es esta». «No era esta tarjeta» denies a card only if it was taken for this one by an answer, never one that is recognised by itself.
 - On Windows the volume id is assigned by that computer, so on another PC the card id and the content answer.
 
 A twin that Coverly has never seen, such as a full copy of a card kept in a drawer, cannot be told apart until one of the two is used: then its index is older than the remembered one, or comes from another branch, and Coverly asks. §17 lists what limits the damage.
@@ -577,13 +578,15 @@ Step 5 runs when the user asks («Comprobar del todo»), and always on the files
 | Other version | Same game by catalogue or title id, other region, revision or number (`VersionKey`) | «Otra versión» with both |
 | Changed there (from C1) | Coverly left it and its bytes are now different | «Cambió en {dispositivo}» |
 | Unsure | Same system and same clean name, and nothing above settles it | «Puede ser el mismo» |
-| Only in the library, only on the device | No candidate | «Solo en la biblioteca», «Solo en {dispositivo}» |
+| Only in the library, only on the device | No candidate, and no unread file of that system on the other side that could be it | «Solo en la biblioteca», «Solo en {dispositivo}» |
 
 The five «same» states share one filter, «Al día», and each row says how it is known. From C1, a game whose copy was left halfway is «Falta terminar» before any of these (V28). A name alone never makes two games the same: it only suggests a candidate. The user can pair or split two rows by hand (`device_games.by_user`), and later reads respect it. A pair made by hand proves nothing about the bytes.
 
 **A stored verdict holds only for the facts it was made from.** Each row keeps a number made from both games as they were compared (names, files, sizes, dates and evidence), and each storage one made from all of them. A row whose number is not the one of now says nothing but «Sin comprobar», and when the one of the storage differs, because the library or the card changed since, the games are paired again before the table is shown. Whatever copies or deletes by this table goes by the same rule.
 
 **«Sin comprobar» is a file of which nothing was learned yet,** by whatever kind of evidence V12 gives it: a zip that lists its checksum was read, although nobody took its first 128 KiB. `.DS_Store`, `Thumbs.db`, `desktop.ini` and `._*` are no part of a game.
+
+**«Solo en…» waits for what may be it.** A game without a pair is «Sin comprobar» while a file of the other side that was not read may be that game, and the row says which file. What may be it is decided without opening anything (`doubt.rs`): two files that are not packed have to have the same size, an archive cannot be much bigger than what it holds, and nothing is known of what a CHD holds. A game with the id of its title, or of its disc, may have another version there of any size, so there an unread game of one file, or an unread track, is enough. What the user paired or split by hand does not wait.
 
 **V14. A game is compared by parts.** The base can match while the device lacks an update. From B2 the row says «Faltan una actualización y 2 DLC», counting only the parts the user wants there and the device can hold (§6). A part that stays in the library because the emulator installs it (V24) is never missing. **Art** is present when the slot has any image: `process_image` rewrites it, so its bytes are not compared with the library's. Art alone never makes a game «Por actualizar».
 

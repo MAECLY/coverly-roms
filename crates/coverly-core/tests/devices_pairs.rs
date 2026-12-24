@@ -528,3 +528,90 @@ fn what_a_system_leaves_in_a_folder_is_not_of_the_game() {
     assert_eq!((now.status, now.proof), (clean.status, clean.proof));
     assert_eq!((now.library, now.device), (clean.library, clean.device));
 }
+
+/// A game is said to be on one side only when nothing unread of the other
+/// may be it (V13).
+#[test]
+fn a_game_alone_waits_for_what_may_be_it() {
+    let mut p = Pair::new(&[
+        ("gba/A.gba", &noise(500)),
+        ("gba/B.gba", &noise(600)),
+        ("gba/Only library.gba", &noise(650)),
+    ]);
+    let card = p.path("console");
+    put(&card, "roms/gba/A.gba", &noise(500), T);
+    put(&card, "roms/gba/B.gba", &noise(600), T);
+    put(&card, "roms/gba/Zelda.gba", &noise(5_000), T);
+    put(&card, "roms/gba/Only card.gba", &noise(5_100), T);
+    let d = p.compared("console");
+    let of = |p: &Pair, title: &str| -> DeviceRow {
+        let rows = p.rows(&d).rows.into_iter();
+        let named = |r: &DeviceRow| (r.library.iter().chain(&r.device)).any(|s| s.title == title);
+        rows.into_iter().find(named).unwrap()
+    };
+    assert_eq!(of(&p, "Zelda").status, Status::OnlyDevice);
+
+    // Renamed, and added with another name, while the card is away.
+    std::fs::rename(p.root().join("gba/B.gba"), p.root().join("gba/Renamed.gba")).unwrap();
+    put(&p.root(), "gba/The Minish Cap.gba", &noise(5_000), T);
+    library_fx::rescan(&mut p.f, 3);
+    pair_games(&mut p.f.db, &d.id, &NoDats).unwrap();
+    for (title, file) in [
+        ("B", "gba/Renamed.gba"),
+        ("Zelda", "gba/The Minish Cap.gba"),
+    ] {
+        let row = of(&p, title);
+        assert_eq!(row.status, Status::Unchecked, "{title}");
+        assert_eq!(row.unread_library.as_deref(), Some(file));
+        assert_eq!(row.unread_device, None);
+    }
+    // No unread file has their size.
+    assert_eq!(of(&p, "Only card").status, Status::OnlyDevice);
+    assert_eq!(of(&p, "Only library").status, Status::OnlyLibrary);
+    p.gather(&d, Again::Changed);
+    assert_eq!(of(&p, "Zelda").status, Status::Same);
+    assert_eq!(of(&p, "B").status, Status::Same);
+}
+
+/// One file that cannot be read leaves in doubt only what may be it.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_twin_is_a_doubt() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: PathBuf, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let mut p = Pair::new(&[
+        ("gba/Minish.gba", &noise(5_000)),
+        ("gba/Fusion.gba", &noise(5_100)),
+        ("gba/Other.gba", &noise(5_200)),
+        ("snes/Zip.zip", &zip_of("Zip.sfc", &noise(700))),
+    ]);
+    let card = p.path("console");
+    put(&card, "roms/gba/Zelda.gba", &noise(5_000), T);
+    put(&card, "roms/gba/Metroid.gba", &noise(5_100), T);
+    put(&card, "roms/gba/Mine.gba", &noise(5_300), T);
+    put(&card, "roms/snes/Raw.sfc", &noise(700), T);
+    let shut = [
+        card.join("roms/gba/Zelda.gba"),
+        p.root().join("gba/Fusion.gba"),
+        p.root().join("snes/Zip.zip"),
+    ];
+    shut.iter().for_each(|f| mode(f.clone(), 0));
+    let d = p.compared("console");
+    shut.iter().for_each(|f| mode(f.clone(), 0o644));
+    let rows = p.rows(&d).rows;
+    let seen = |title: &str| {
+        let named = |r: &&DeviceRow| (r.library.iter().chain(&r.device)).any(|s| s.title == title);
+        let r = rows.iter().find(named).unwrap();
+        let file = |f: &Option<String>| f.clone().unwrap_or_default();
+        (r.status, file(&r.unread_library), file(&r.unread_device))
+    };
+    let unchecked = |l: &str, d: &str| (Status::Unchecked, l.to_string(), d.to_string());
+    assert_eq!(seen("Minish"), unchecked("", "roms/gba/Zelda.gba"));
+    assert_eq!(seen("Zelda"), unchecked("", "roms/gba/Zelda.gba"));
+    assert_eq!(seen("Metroid"), unchecked("gba/Fusion.gba", ""));
+    assert_eq!(seen("Raw"), unchecked("snes/Zip.zip", ""));
+    assert_eq!(seen("Other").0, Status::OnlyLibrary);
+    assert_eq!(seen("Mine").0, Status::OnlyDevice);
+}

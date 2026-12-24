@@ -91,15 +91,38 @@ impl FileEvidence {
     }
 }
 
-/// [`FileEvidence::is_read`] of the stored text, for tables of thousands
-/// of files.
-pub(super) fn json_is_read(json: &str) -> bool {
-    const KIND: &str = "\"kind\":\"";
-    // A quote inside a name is written with a backslash before it.
-    (json.match_indices(KIND)).any(|(at, _)| {
-        let kind = &json[at + KIND.len()..];
-        !kind.starts_with("sheet\"") && !kind.starts_with("folder\"")
-    })
+/// What the table needs of the stored text of a [`FileEvidence`], for
+/// thousands of files.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Gist {
+    /// [`FileEvidence::is_read`].
+    pub read: bool,
+    pub title: bool,
+    pub serial: bool,
+    /// The size of what an archive lists.
+    pub listed: Option<u64>,
+}
+
+impl Gist {
+    pub fn of(json: &str) -> Gist {
+        const KIND: &str = "\"kind\":\"";
+        let mut out = Gist::default();
+        // A quote inside a name is written with a backslash before it.
+        for (at, _) in json.match_indices(KIND) {
+            let kind = &json[at + KIND.len()..];
+            let is = |name: &str| kind.strip_prefix(name).is_some_and(|k| k.starts_with('"'));
+            out.read |= !is("sheet") && !is("folder");
+            out.title |= is("title");
+            out.serial |= is("serial");
+            if is("listed") {
+                out.listed = (kind.split_once("\"size\":")).and_then(|(_, size)| {
+                    let end = size.find(|c: char| !c.is_ascii_digit())?;
+                    size[..end].parse().ok()
+                });
+            }
+        }
+        out
+    }
 }
 
 impl Evidence {
@@ -328,13 +351,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_stored_text_says_whether_it_was_read() {
+    fn the_stored_text_says_what_it_has() {
         let sheet = || Evidence::Sheet {
             names: vec!["\"kind\":\"prefix\"".into()],
         };
         let folder = Evidence::Folder { console: true };
         let (crc32, size) = (1, 2);
+        let id = || String::from("ab");
         let read = [
+            Evidence::Title {
+                id: id(),
+                version: None,
+            },
+            Evidence::Serial {
+                id: id(),
+                disc: Some(1),
+            },
             Evidence::Prefix { crc32 },
             Evidence::Listed { crc32, size },
             Evidence::Chd { sha1: "ab".into() },
@@ -347,7 +379,14 @@ mod tests {
                 ..FileEvidence::default()
             };
             let json = serde_json::to_string(&known).unwrap();
-            assert_eq!(json_is_read(&json), known.is_read(), "{json}");
+            let has = |like: fn(&Evidence) -> bool| known.items.iter().any(like);
+            let gist = Gist {
+                read: known.is_read(),
+                title: has(|e| matches!(e, Evidence::Title { .. })),
+                serial: has(|e| matches!(e, Evidence::Serial { .. })),
+                listed: has(|e| matches!(e, Evidence::Listed { .. })).then_some(size),
+            };
+            assert_eq!(Gist::of(&json), gist, "{json}");
         }
     }
 }

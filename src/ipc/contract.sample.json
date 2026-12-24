@@ -6222,6 +6222,8 @@
         "read_at": 1700000000,
         "status": "incomplete",
         "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
         "whole": false
       },
       {
@@ -6251,6 +6253,8 @@
         "read_at": 1700000000,
         "status": "same",
         "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
         "whole": true
       },
       {
@@ -6280,6 +6284,8 @@
         "read_at": 1700000000,
         "status": "other-format",
         "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
         "whole": false
       },
       {
@@ -6309,6 +6315,8 @@
         "read_at": 1700000000,
         "status": "other-version",
         "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
         "whole": false
       },
       {
@@ -6338,6 +6346,8 @@
         "read_at": 1700000000,
         "status": "unsure",
         "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
         "whole": false
       },
       {
@@ -6359,6 +6369,8 @@
         "read_at": 1700000000,
         "status": "only-library",
         "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
         "whole": false
       },
       {
@@ -6380,6 +6392,8 @@
         "read_at": 1700000000,
         "status": "only-device",
         "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
         "whole": false
       },
       {
@@ -6409,6 +6423,8 @@
         "read_at": 1700000000,
         "status": "unchecked",
         "system_id": "gba",
+        "unread_device": null,
+        "unread_library": "gba/B.gba",
         "whole": false
       }
     ],

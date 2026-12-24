@@ -228,6 +228,8 @@ function makeRows(
       odd_sheet: status !== 'only-library' && i % 101 === 10,
       by_user: false,
       library_offline: library !== null && i % 71 === 3,
+      unread_library: null,
+      unread_device: status === 'unchecked' ? device!.rel_path : null,
       also_on:
         status === 'only-library' && i % 15 === 0 ? ['Mi Anbernic SP'] : [],
     };

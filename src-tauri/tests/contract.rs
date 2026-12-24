@@ -4728,6 +4728,8 @@ fn device_samples() -> Value {
             odd_sheet: false,
             by_user: false,
             library_offline: false,
+            unread_library: (status == Status::Unchecked).then(|| "gba/B.gba".into()),
+            unread_device: None,
             also_on: vec!["RG SP".into()],
         })
         .collect();

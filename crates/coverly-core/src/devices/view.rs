@@ -8,11 +8,13 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use super::compare::Proof;
-use super::evidence::{json_is_read, Evidence, FileEvidence};
+use super::doubt::{Content, Doubts, Holds};
+use super::evidence::{Evidence, FileEvidence, Gist};
 use super::facts::{Facts, Seen};
 use super::gather::is_learned;
 use super::whole::extension;
 use super::{is_left_out, Device, DeviceError};
+use crate::library::snapshot::{FileRole, GameKind};
 use crate::library::LibraryDb;
 
 /// What a row of the table is (spec V13): the first that applies.
@@ -26,7 +28,8 @@ pub enum Status {
     Unsure,
     OnlyLibrary,
     OnlyDevice,
-    /// Nothing was read yet of one of its sides.
+    /// Something of one of its sides was not read yet; or it is on one side,
+    /// and a file of the other that was not read may be it.
     Unchecked,
 }
 
@@ -100,6 +103,10 @@ pub struct DeviceRow {
     pub odd_sheet: bool,
     pub by_user: bool,
     pub library_offline: bool,
+    /// Of an unchecked one, the file of each side that is still to be read:
+    /// of the game, or one that may be it.
+    pub unread_library: Option<String>,
+    pub unread_device: Option<String>,
     /// Other devices of the same profile that have it.
     pub also_on: Vec<String>,
 }
@@ -125,9 +132,22 @@ struct Side {
     side: RowSide,
     system: String,
     root: String,
-    /// Something of it was not read yet.
-    pending: bool,
+    kind: GameKind,
+    /// The first file of it that was not read yet.
+    pending: Option<String>,
+    content: Content,
     cut: bool,
+}
+
+impl Side {
+    /// Notes it when it may still be a game of the other side; `new`: it was
+    /// not compared as it is.
+    fn doubt<'a>(&'a self, doubts: &mut Doubts<'a>, new: bool) {
+        let file = (self.content.unread.as_deref()).or(new.then_some(self.side.rel_path.as_str()));
+        if let Some(file) = file {
+            doubts.add(&self.system, &self.content, file);
+        }
+    }
 }
 
 /// A row of `device_games`.
@@ -162,6 +182,30 @@ pub fn device_rows(
     let on_device: HashSet<&str> = kept.iter().map(|k| k.side.system.as_str()).collect();
     let in_library: HashSet<&str> = library.values().map(|s| s.system.as_str()).collect();
 
+    // What each side has that may still be a game of the other: what was
+    // not read, and what was not compared as it is now. What the user paired
+    // is settled.
+    let mut by_hand: HashSet<&str> = HashSet::new();
+    let mut settled: HashSet<&str> = HashSet::new();
+    let mut of_device = Doubts::default();
+    for k in &kept {
+        let id = k.game_id.as_deref();
+        if k.by_user {
+            by_hand.extend(id);
+            continue;
+        }
+        settled.extend(id.filter(|_| k.holds));
+        let new = !k.holds || (outdated && id.is_none());
+        k.side.doubt(&mut of_device, new);
+    }
+    let mut of_library = Doubts::default();
+    for lib in library.values() {
+        let id = lib.side.id.as_str();
+        if !by_hand.contains(id) {
+            lib.doubt(&mut of_library, outdated && !settled.contains(id));
+        }
+    }
+
     let mut taken: HashSet<&str> = HashSet::new();
     let mut rows: Vec<DeviceRow> = Vec::with_capacity(kept.len() + library.len());
     for k in &kept {
@@ -177,7 +221,13 @@ pub fn device_rows(
         if let Some(other) = &mut other {
             other.incomplete = cut("no-library");
         }
-        let pending = !k.holds || k.side.pending || lib.is_some_and(|l| l.pending);
+        let own = k.side.pending.as_deref();
+        let theirs = match lib {
+            Some(lib) => lib.pending.as_deref(),
+            None if k.by_user => None,
+            None => of_library.of(&k.side.system, &k.side.content),
+        };
+        let pending = !k.holds || own.is_some() || theirs.is_some();
         let status = if device.incomplete || other.as_ref().is_some_and(|o| o.incomplete) {
             Status::Incomplete
         } else {
@@ -194,8 +244,14 @@ pub fn device_rows(
                 (None, _) => Status::OnlyDevice,
             }
         };
+        let unread = |file: Option<&str>| {
+            file.filter(|_| status == Status::Unchecked)
+                .map(str::to_string)
+        };
         rows.push(DeviceRow {
             status,
+            unread_library: unread(theirs),
+            unread_device: unread(own),
             proof: (k.proof.as_deref().filter(|_| k.holds)).and_then(Proof::parse),
             whole: whole == "yes",
             read_at: None,
@@ -212,13 +268,24 @@ pub fn device_rows(
         if taken.contains(lib.side.id.as_str()) {
             continue;
         }
-        let status = match lib {
-            l if l.cut => Status::Incomplete,
-            l if l.pending && on_device.contains(l.system.as_str()) => Status::Unchecked,
+        let own = lib.pending.as_deref();
+        // The user said that a game is none of the library's, and not which
+        // ones the device does not have.
+        let theirs = of_device.of(&lib.system, &lib.content);
+        let status = match (own, theirs) {
+            _ if lib.cut => Status::Incomplete,
+            (None, None) => Status::OnlyLibrary,
+            _ if on_device.contains(lib.system.as_str()) => Status::Unchecked,
             _ => Status::OnlyLibrary,
+        };
+        let unread = |file: Option<&str>| {
+            file.filter(|_| status == Status::Unchecked)
+                .map(str::to_string)
         };
         rows.push(DeviceRow {
             status,
+            unread_library: unread(own),
+            unread_device: unread(theirs),
             proof: None,
             whole: false,
             read_at: None,
@@ -380,7 +447,13 @@ fn side(r: &rusqlite::Row, root: String) -> rusqlite::Result<Side> {
         },
         system: r.get(1)?,
         root,
-        pending: false,
+        kind: GameKind::parse(&r.get::<_, String>(4)?),
+        pending: None,
+        content: Content {
+            // Until its own file is seen.
+            folder: true,
+            ..Content::default()
+        },
         cut: false,
     })
 }
@@ -389,17 +462,33 @@ fn side(r: &rusqlite::Row, root: String) -> rusqlite::Result<Side> {
 fn add_file(side: &mut Side, r: &rusqlite::Row) -> rusqlite::Result<()> {
     let rel_path = r.get_ref(1)?.as_str().unwrap_or_default();
     let known = r.get_ref(5)?.as_str_or_null()?.unwrap_or_default();
-    let read = json_is_read(known);
+    let gist = Gist::of(known);
     // What is left out is never read.
-    if !read && is_left_out(rel_path) {
+    if !gist.read && is_left_out(rel_path) {
         return Ok(());
     }
     side.side.files += 1;
-    side.side.bytes += u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0);
-    side.pending |= !read && is_learned(rel_path);
+    let size = u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0);
+    side.side.bytes += size;
     side.cut |= known.contains("\"kind\":\"whole\",\"yes\":false");
     if rel_path == side.side.rel_path {
         side.side.format = extension(rel_path);
+        side.content.folder = false;
+    }
+    if !is_learned(rel_path) {
+        return Ok(());
+    }
+    if !gist.read && side.pending.is_none() {
+        side.pending = Some(rel_path.to_string());
+    }
+    // Updates are parts of their own (V14).
+    let role = FileRole::parse(r.get_ref(2)?.as_str()?);
+    if !matches!(role, FileRole::Update | FileRole::Dlc) || side.kind == GameKind::Unknown {
+        let ext = extension(rel_path);
+        let holds = Holds::of(&ext, size, gist.read, gist.listed);
+        (side.content).add(&side.system, rel_path, &ext, holds, gist.read);
+        side.content.titled |= gist.title;
+        side.content.serial |= gist.serial;
     }
     Ok(())
 }

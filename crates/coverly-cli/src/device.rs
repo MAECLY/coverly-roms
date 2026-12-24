@@ -787,6 +787,19 @@ fn how(r: &DeviceRow) -> String {
         Some(Proof::Prefix) => out.push("same size and start".into()),
         None => {}
     }
+    let files = [(&r.unread_library, "library"), (&r.unread_device, "device")];
+    for (file, side) in files {
+        let Some(file) = file else { continue };
+        let theirs = match side {
+            "library" => r.library.is_none(),
+            _ => r.device.is_none(),
+        };
+        let file = one_line(file);
+        out.push(match theirs {
+            true => format!("may be {file} of the {side}, not read yet"),
+            false => format!("{file} of the {side} is not read yet"),
+        });
+    }
     let cut = |s: &Option<RowSide>| s.as_ref().is_some_and(|s| s.incomplete);
     if cut(&r.library) {
         out.push("seems cut in the library".into());

@@ -292,6 +292,42 @@ describe('what it says of the device', () => {
 
   it.each([
     [
+      'only-library',
+      [null, 'Roms/GBA/Z.gba'],
+      /Puede que esté en Mi Anbernic con otro nombre: no se ha leído el contenido de Roms\/GBA\/Z\.gba\./,
+    ],
+    [
+      'only-device',
+      ['gba/Z.gba', null],
+      /Puede que esté en la biblioteca con otro nombre: no se ha leído el contenido de gba\/Z\.gba\./,
+    ],
+    [
+      'same',
+      ['gba/Z.gba', 'Roms/GBA/Z.gba'],
+      /Todavía no se ha leído el contenido de gba\/Z\.gba y Roms\/GBA\/Z\.gba\./,
+    ],
+    [
+      'same',
+      [null, null],
+      /Coverly todavía no ha leído el contenido de alguno de los dos\./,
+    ],
+  ] as const)(
+    'says which file an unchecked row waits for: %s %j',
+    async (like, [unread_library, unread_device], text) => {
+      const over = {
+        status: 'unchecked' as const,
+        proof: null,
+        unread_library,
+        unread_device,
+      };
+      await open('two', { rows: only(over, (r) => r.status === like) });
+      const table = await openRow();
+      expect(table.getByText(text)).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    [
       ['Roms/GBA'],
       'No se ha leído «Roms/GBA» porque es un enlace. Lo que haya en él puede salir como «Solo en la biblioteca».',
     ],

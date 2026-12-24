@@ -226,6 +226,10 @@ export interface DeviceRow {
   odd_sheet: boolean;
   by_user: boolean;
   library_offline: boolean;
+  /** Of an unchecked one, the file of each side that is still to be read:
+   * of the game, or one that may be it. */
+  unread_library: string | null;
+  unread_device: string | null;
   /** Other devices with the same frontend that have it. */
   also_on: string[];
 }

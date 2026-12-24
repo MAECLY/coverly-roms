@@ -28,6 +28,8 @@ const same = (
   odd_sheet: false,
   by_user: false,
   library_offline: false,
+  unread_library: null,
+  unread_device: null,
   also_on: [],
   ...over,
 });

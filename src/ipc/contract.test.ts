@@ -1470,6 +1470,8 @@ describe('wire contract', () => {
       'read_at',
       'status',
       'system_id',
+      'unread_device',
+      'unread_library',
       'whole',
     ] satisfies (keyof DeviceRow)[]);
     expect(keys(table.rows[0]!.library!)).toEqual([

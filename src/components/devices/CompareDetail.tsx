@@ -47,8 +47,25 @@ export function CompareDetail({
     if (row.proof === 'prefix') notes.push(t('devices.detail.start'));
     if (row.proof === 'declared') notes.push(t('devices.detail.declared'));
     if (row.proof === 'title') notes.push(t('devices.detail.title'));
-  } else if (row.status === 'unsure' || row.status === 'unchecked')
-    notes.push(t(`devices.detail.${row.status}`));
+  } else if (row.status === 'unsure') notes.push(t('devices.detail.unsure'));
+  else if (row.status === 'unchecked') {
+    const { unread_library, unread_device } = row;
+    if (!own && unread_device !== null)
+      notes.push(
+        t('devices.detail.mayBeDevice', { name, file: unread_device }),
+      );
+    else if (!lib && unread_library !== null)
+      notes.push(t('devices.detail.mayBeLibrary', { file: unread_library }));
+    else if (unread_library !== null || unread_device !== null)
+      notes.push(
+        t('devices.detail.unread', {
+          files: new Intl.ListFormat(locale).format(
+            [unread_library, unread_device].filter((f) => f !== null),
+          ),
+        }),
+      );
+    else notes.push(t('devices.detail.unchecked'));
+  }
   if (row.by_user)
     notes.push(t(`devices.detail.${lib ? 'byUser' : 'splitByUser'}`));
   if (row.odd_sheet) notes.push(t('devices.detail.oddSheet'));
