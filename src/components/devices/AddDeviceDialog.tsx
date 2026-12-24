@@ -184,6 +184,7 @@ export function AddDeviceDialog({
       is_copy: choice.copy,
       other_folder: choice.otherFolder,
       other_card: choice.otherCard,
+      card_file: false,
     });
     if (!ok) {
       setSending(false);

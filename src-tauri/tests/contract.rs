@@ -4584,13 +4584,16 @@ fn storage_views_match_the_shared_sample() {
 /// Devices (devices spec §13): a card per state, a question per reason, a
 /// row per state and proof.
 fn device_samples() -> Value {
+    use coverly_core::devices::card_file::CardState;
     use coverly_core::devices::compare::Proof;
     use coverly_core::devices::detect::Marker;
     use coverly_core::devices::store::SystemPatch;
     use coverly_core::devices::view::{DeviceRow, DeviceRows, RowSide, Status};
+    use coverly_core::devices::CardWant;
     use coverly_roms_lib::devices::{
-        Answer, DeviceCard, DeviceReadEvent, DeviceState, DeviceVolume, DevicesView, PlaceView,
-        ProbeView, ProfileChoice, QuestionOption, QuestionView, Step,
+        Answer, CardFileAction, CardFileView, DeviceCard, DeviceReadEvent, DeviceState,
+        DeviceVolume, DevicesView, PlaceView, ProbeView, ProfileChoice, QuestionOption,
+        QuestionView, Step,
     };
 
     let place = PlaceView {
@@ -4603,6 +4606,38 @@ fn device_samples() -> Value {
         folder: Some("PS1".into()),
         ..SystemPatch::default()
     };
+    let no_file = CardFileView {
+        want: CardWant::Off,
+        state: Some(CardState::Absent),
+        written_at: None,
+        bytes: Some(0),
+        problem: None,
+        examples: vec![],
+    };
+    let card_file = CardFileView {
+        want: CardWant::On,
+        state: Some(CardState::Ok),
+        written_at: Some(1_700_000_000),
+        bytes: Some(1_600_000),
+        ..no_file.clone()
+    };
+    let files: Vec<CardFileView> = [
+        (CardWant::Ask, Some(CardState::Absent), None),
+        (CardWant::On, Some(CardState::Gone), Some("failed")),
+        (CardWant::On, Some(CardState::Ok), Some("full")),
+        (CardWant::On, Some(CardState::Damaged), Some("read-only")),
+        (CardWant::On, Some(CardState::Newer), None),
+        (CardWant::On, Some(CardState::Foreign), None),
+        (CardWant::Off, None, None),
+    ]
+    .into_iter()
+    .map(|(want, state, problem)| CardFileView {
+        want,
+        state,
+        problem: problem.map(str::to_string),
+        ..no_file.clone()
+    })
+    .collect();
     let card = |id: &str, state| DeviceCard {
         id: id.into(),
         nickname: "RG Rotate".into(),
@@ -4624,6 +4659,7 @@ fn device_samples() -> Value {
         problem: None,
         places: vec![place.clone()],
         systems: vec![],
+        card_file: card_file.clone(),
     };
     let question = |why: &str| QuestionView {
         why: why.into(),
@@ -4654,6 +4690,10 @@ fn device_samples() -> Value {
                     before: 220,
                 }),
                 systems: vec![system.clone()],
+                card_file: CardFileView {
+                    examples: vec!["Aurora Tales".into()],
+                    ..card_file.clone()
+                },
                 ..card("d1", DeviceState::Connected)
             },
             DeviceCard {
@@ -4699,6 +4739,8 @@ fn device_samples() -> Value {
         same_as: Some("d1".into()),
         looks_like_library: false,
         android: false,
+        card_file: CardState::Ok,
+        read_only: false,
     };
     let side = |id: &str| RowSide {
         id: id.into(),
@@ -4752,6 +4794,14 @@ fn device_samples() -> Value {
             question("id-and-content-disagree"),
             question("shared-id"),
             question("empty"),
+            question("maybe-copy"),
+            question("older-copy"),
+            question("other-branch"),
+        ],
+        "device_card_files": files,
+        "device_card_file_actions": [
+            CardFileAction::Create, CardFileAction::Update, CardFileAction::Delete,
+            CardFileAction::Off,
         ],
         "device_probe": probe,
         "device_markers": [
@@ -4794,6 +4844,7 @@ fn device_samples() -> Value {
             IpcError::DeviceNotAllowed { why: "home".into() },
             IpcError::DeviceBadFolder { folder: "../PS1".into() },
             IpcError::DeviceManyMissing { missing: 60, before: 220 },
+            IpcError::DeviceCardFile { why: "read-only".into() },
         ],
     })
 }
@@ -4825,13 +4876,13 @@ fn print_device_samples() {
 #[test]
 fn rust_reads_the_shared_device_requests() {
     use coverly_core::devices::view::{RowsQuery, Status};
-    use coverly_roms_lib::devices::{AddDevice, Answer, DeviceChange};
+    use coverly_roms_lib::devices::{AddDevice, Answer, CardFileAction, DeviceChange};
     let req: Value =
         serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
     let add: AddDevice = serde_json::from_value(req["device_add"].clone()).unwrap();
     assert_eq!(add.places[0].role, "roms");
     assert_eq!(add.systems[0].folder.as_deref(), Some("PS1"));
-    assert!(add.other_card && !add.is_copy && !add.other_folder);
+    assert!(add.other_card && !add.is_copy && !add.other_folder && add.card_file);
     let change: DeviceChange = serde_json::from_value(req["device_update"].clone()).unwrap();
     assert_eq!(change.nickname.as_deref(), Some("RG SP"));
     assert!(change.profile_id.is_none() && change.places.is_empty());
@@ -4840,4 +4891,7 @@ fn rust_reads_the_shared_device_requests() {
     assert_eq!((query.offset, query.limit, query.by_size), (200, 200, true));
     let answers: Vec<Answer> = serde_json::from_value(req["device_answers"].clone()).unwrap();
     assert_eq!(answers.len(), 5);
+    let actions: Vec<CardFileAction> =
+        serde_json::from_value(req["device_card_file_actions"].clone()).unwrap();
+    assert_eq!(actions.len(), 4);
 }

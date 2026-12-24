@@ -742,6 +742,7 @@
     "device-is-library": "Esta carpeta es de tu biblioteca.",
     "device-not-allowed": "Esta carpeta no puede ser un dispositivo.",
     "device-bad-folder": "Esa carpeta no sirve: {detail}. Tiene que estar dentro de la tarjeta.",
+    "device-card-file": "No se pudo borrar la ficha de la tarjeta. Tus juegos están bien.",
     "device-many-missing": "Faltan muchos juegos de los que había. No hemos cambiado nada."
   },
   "sidebar": {

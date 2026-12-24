@@ -35,7 +35,11 @@ import {
   DEVICE_STATES,
   DEVICE_STATUSES,
   DEVICE_STEPS,
+  CARD_FILE_ACTIONS,
+  CARD_STATES,
+  CARD_WANTS,
   QUESTION_WHYS,
+  type CardFile,
   type AddDevice,
   type DeviceCard,
   type DeviceChange,
@@ -1394,6 +1398,7 @@ describe('wire contract', () => {
     );
     expect(keys(view.devices[0]!)).toEqual([
       'answered',
+      'card_file',
       'connected_since',
       'free',
       'games',
@@ -1440,6 +1445,7 @@ describe('wire contract', () => {
       'android',
       'because',
       'boot',
+      'card_file',
       'choices',
       'games',
       'looks_like_library',
@@ -1447,6 +1453,7 @@ describe('wire contract', () => {
       'path',
       'places',
       'profile_ids',
+      'read_only',
       'refused',
       'same_as',
       'same_profile',
@@ -1501,7 +1508,23 @@ describe('wire contract', () => {
       ['device-not-allowed', 'home'],
       ['device-bad-folder', '../PS1'],
       ['device-many-missing', undefined],
+      ['device-card-file', 'read-only'],
     ]);
+    const files = sample.device_card_files as CardFile[];
+    expect(keys(files[0]!)).toEqual([
+      'bytes',
+      'examples',
+      'problem',
+      'state',
+      'want',
+      'written_at',
+    ] satisfies (keyof CardFile)[]);
+    expect(new Set(files.map((f) => f.state))).toEqual(
+      new Set([...CARD_STATES, null]),
+    );
+    expect(new Set(files.map((f) => f.want))).toEqual(new Set(CARD_WANTS));
+    expect(sample.device_card_file_actions).toEqual([...CARD_FILE_ACTIONS]);
+    expect(requests.device_card_file_actions).toEqual([...CARD_FILE_ACTIONS]);
     expect(requests.device_add satisfies AddDevice).toBeTruthy();
     expect(requests.device_update satisfies DeviceChange).toBeTruthy();
     expect(requests.device_rows_query as DeviceRowsQuery).toBeTruthy();

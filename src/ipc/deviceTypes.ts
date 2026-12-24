@@ -23,6 +23,10 @@ export const QUESTION_WHYS = [
   'id-and-content-disagree',
   'shared-id',
   'empty',
+  // What Coverly's own file on the card tells.
+  'maybe-copy',
+  'older-copy',
+  'other-branch',
 ] as const;
 export type QuestionWhy = (typeof QUESTION_WHYS)[number];
 
@@ -56,6 +60,37 @@ export interface DeviceSystem {
   folder: string | null;
 }
 
+export const CARD_WANTS = ['ask', 'on', 'off'] as const;
+export type CardWant = (typeof CARD_WANTS)[number];
+
+/** What a card has where Coverly's own file goes. */
+export const CARD_STATES = [
+  'absent',
+  'gone',
+  'ok',
+  'damaged',
+  'newer',
+  'foreign',
+] as const;
+export type CardState = (typeof CARD_STATES)[number];
+
+/** Coverly's own file on a card. */
+export interface CardFile {
+  want: CardWant;
+  /** Null: it is not connected. */
+  state: CardState | null;
+  /** Unix seconds. */
+  written_at: number | null;
+  bytes: number | null;
+  /** Of its last write. */
+  problem: 'full' | 'read-only' | 'failed' | null;
+  /** After an answer: some of its games, to confirm which card it is. */
+  examples: string[];
+}
+
+export const CARD_FILE_ACTIONS = ['create', 'update', 'delete', 'off'] as const;
+export type CardFileAction = (typeof CARD_FILE_ACTIONS)[number];
+
 export interface DeviceCard {
   id: string;
   nickname: string;
@@ -86,6 +121,7 @@ export interface DeviceCard {
   problem: WireError | null;
   places: DevicePlace[];
   systems: DeviceSystem[];
+  card_file: CardFile;
 }
 
 /** A connected card that was not added. */
@@ -149,6 +185,8 @@ export interface DeviceProbe {
   looks_like_library: boolean;
   /** It was in an Android console. */
   android: boolean;
+  card_file: CardState;
+  read_only: boolean;
 }
 
 export interface AddDevice {
@@ -164,6 +202,8 @@ export interface AddDevice {
   other_folder: boolean;
   /** «Es otra»: it has the games of a known one. */
   other_card: boolean;
+  /** Keep Coverly's own file on the card. */
+  card_file: boolean;
 }
 
 /** What is missing stays as it was. */

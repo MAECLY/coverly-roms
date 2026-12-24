@@ -121,6 +121,7 @@ export const ERROR_CODES = [
   'device-not-allowed',
   'device-bad-folder',
   'device-many-missing',
+  'device-card-file',
   'unknown',
 ] as const;
 
@@ -240,7 +241,8 @@ export function toBackendError(e: unknown): BackendError {
     if (
       code === 'extras-refused' ||
       code === 'root-invalid' ||
-      code === 'device-not-allowed'
+      code === 'device-not-allowed' ||
+      code === 'device-card-file'
     ) {
       // A struct variant: the kebab reason the UI renders (part D D20).
       const why =

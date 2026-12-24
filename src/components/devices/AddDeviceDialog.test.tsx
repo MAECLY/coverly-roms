@@ -125,6 +125,7 @@ describe('«Añadir dispositivo»', () => {
       is_copy: false,
       other_folder: false,
       other_card: false,
+      card_file: false,
     });
   });
 

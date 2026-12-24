@@ -321,6 +321,10 @@ pub enum IpcError {
     /// A folder of a system or a place that does not fit the device.
     #[error("that folder does not fit the device")]
     DeviceBadFolder { folder: String },
+    /// Coverly's own file on a card could not be deleted; `why` is the
+    /// kebab-case reason.
+    #[error("the file of the card: {why}")]
+    DeviceCardFile { why: String },
     /// Many games are gone at once: nothing is concluded until the user
     /// says so.
     #[error("{missing} of {before} games are missing")]

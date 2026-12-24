@@ -339,6 +339,17 @@ impl LibraryDb {
         }
     }
 
+    /// Some of its games, to tell which card it is.
+    pub fn device_game_titles(&self, id: &str, most: usize) -> Result<Vec<String>, DeviceError> {
+        let mut q = self.conn().prepare(
+            "SELECT DISTINCT g.title FROM device_games g
+             JOIN device_storages s ON s.id = g.storage_id
+             WHERE s.device_id = ?1 AND g.missing_since IS NULL ORDER BY g.title LIMIT ?2",
+        )?;
+        let titles = q.query_map(params![id, as_i64(most as u64)], |r| r.get(0))?;
+        Ok(titles.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Its games at the last complete read.
     pub fn device_game_count(&self, id: &str) -> Result<usize, DeviceError> {
         let games: i64 = self.conn().query_row(

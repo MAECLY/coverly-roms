@@ -193,6 +193,18 @@ pub enum CardState {
     Foreign,
 }
 
+impl From<PeekState> for CardState {
+    fn from(state: PeekState) -> CardState {
+        match state {
+            PeekState::Absent => CardState::Absent,
+            PeekState::Ok => CardState::Ok,
+            PeekState::Damaged => CardState::Damaged,
+            PeekState::Newer => CardState::Newer,
+            PeekState::Foreign => CardState::Foreign,
+        }
+    }
+}
+
 /// Coverly's own file on a connected card, to be shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CardLook {
@@ -204,11 +216,7 @@ pub struct CardLook {
 pub fn look_at_card_file(root: &Path, storage: &DeviceStorage) -> CardLook {
     let state = match peek(root).state {
         PeekState::Absent if storage.card_id.is_some() => CardState::Gone,
-        PeekState::Absent => CardState::Absent,
-        PeekState::Ok => CardState::Ok,
-        PeekState::Damaged => CardState::Damaged,
-        PeekState::Newer => CardState::Newer,
-        PeekState::Foreign => CardState::Foreign,
+        state => state.into(),
     };
     let (written_at, bytes) = weigh(root);
     CardLook {

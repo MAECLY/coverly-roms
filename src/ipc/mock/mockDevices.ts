@@ -278,6 +278,14 @@ export function createMockDevices(
       { role: 'saves', emulator: 'RetroArch', rel_path: 'RetroArch/saves' },
     ],
     systems: [],
+    card_file: {
+      want: 'off',
+      state: 'absent',
+      written_at: null,
+      bytes: 0,
+      problem: null,
+      examples: [],
+    },
     ...patch,
   });
   const ayaneo = card({
@@ -599,6 +607,8 @@ export function createMockDevices(
       same_as: null,
       looks_like_library: scenario === 'looks-library',
       android: anbernic,
+      card_file: 'absent',
+      read_only: false,
     };
     if (root) return { ...seen, refused: 'library', games: 0, systems: 0 };
     if (known) return { ...seen, refused: 'added', same_as: known.id };

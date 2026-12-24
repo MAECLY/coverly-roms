@@ -742,6 +742,7 @@
     "device-is-library": "This folder is part of your library.",
     "device-not-allowed": "This folder cannot be a device.",
     "device-bad-folder": "That folder does not work: {detail}. It has to be inside the card.",
+    "device-card-file": "The card's file could not be deleted. Your games are fine.",
     "device-many-missing": "Many of the games it had are missing. Nothing was changed."
   },
   "sidebar": {

@@ -12,13 +12,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use coverly_core::devices::card_file::CardState;
 use coverly_core::devices::compare::Proof;
 use coverly_core::devices::view::{RowsQuery, Status};
+use coverly_core::devices::CardWant;
+use coverly_core::library::LibraryDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::volumes::watch::testing::{FakeWake, FakeWatcher};
 use coverly_roms_lib::devices::{
-    self, AddDevice, Answer, DeviceCard, DeviceChange, DeviceEvents, DeviceReadEvent, DeviceState,
-    DevicesView, Step,
+    self, AddDevice, Answer, CardFileAction, DeviceCard, DeviceChange, DeviceEvents,
+    DeviceReadEvent, DeviceState, DevicesView, Step,
 };
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::FillConfig;
@@ -136,6 +139,7 @@ impl Fx {
             is_copy: false,
             other_folder: false,
             other_card: false,
+            card_file: false,
         }
     }
 
@@ -159,6 +163,23 @@ impl Fx {
         devices::read_device(&self.st, id, false, &self.events).unwrap();
         self.wait_ended(before + 1);
         self.last().error
+    }
+
+    fn act(&self, id: &str, action: CardFileAction) -> Result<DevicesView, IpcError> {
+        devices::device_card_file(&self.st, id, action, &self.events)
+    }
+
+    /// The action, and the read that it starts.
+    fn write(&self, id: &str, action: CardFileAction) {
+        let before = self.ended();
+        self.act(id, action).unwrap();
+        self.wait_ended(before + 1);
+        assert_eq!(self.last().error, None);
+    }
+
+    /// Adds the card with the tick of its file on.
+    fn add_with_file(&self, name: &str) -> String {
+        self.add_with(name, |r| r.card_file = true)
     }
 
     fn answer(&self, id: &str, answer: Answer) -> DevicesView {
@@ -315,7 +336,7 @@ fn nothing_writes_on_the_card() {
     assert_eq!(row(Status::Same).proof, Some(Proof::Full));
     f.st.pair_device_game(&game, None).unwrap();
     assert_eq!(f.rows(&id).counts.get(&Status::Same), None);
-    f.st.forget_device(&id).unwrap();
+    f.st.forget_device(&id, false).unwrap();
     assert_eq!((tree(&f.path("Uno")), tree(&f.path("Library"))), before);
 }
 
@@ -467,7 +488,7 @@ fn forgetting_stops_its_read() {
     let done = AtomicBool::new(false);
     f.during(move |e| {
         if e.step == Step::Games && !done.swap(true, Ordering::SeqCst) {
-            st.forget_device(&device).unwrap();
+            st.forget_device(&device, false).unwrap();
         }
     });
     assert_eq!(f.read(&id), None);
@@ -589,6 +610,7 @@ fn paths_and_names_are_not_logged() {
     let dir = f.base.join("logs");
     coverly_roms_lib::logging::init(&dir, LogLevel::Debug);
     f.card("Zanahoria", "uuid:UNO", 4);
+    f.resolver.set_space("uuid:UNO", 1_000_000_000, 500_000_000);
     f.put("Zanahoria", "roms/gb/Berenjena.gb", 900);
     let id = f.add("Zanahoria");
     let closed = f.path("Zanahoria").join("roms/gb");
@@ -596,13 +618,25 @@ fn paths_and_names_are_not_logged() {
     let failed = f.read(&id);
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(matches!(failed, Some(IpcError::DeviceIncomplete { .. })));
+    f.write(&id, CardFileAction::Create);
+    f.resolver.set_space("uuid:UNO", 1_000_000_000, 1);
+    f.put("Zanahoria", "roms/gba/Nabo.gba", 901);
+    assert_eq!(f.read(&id), None);
+    f.act(&id, CardFileAction::Delete).unwrap();
     let log = fs::read_to_string(dir.join("coverly.log")).unwrap();
     assert!(
         log.contains(&id) && log.contains("device-incomplete"),
         "{log}"
     );
     let base = f.base.display().to_string();
-    for word in ["Zanahoria", "Berenjena", "roms/gb", &base] {
+    for word in [
+        "Zanahoria",
+        "Berenjena",
+        "Nabo",
+        "roms/gb",
+        ".coverly",
+        &base,
+    ] {
         assert!(!log.contains(word), "{word}: {log}");
     }
 }
@@ -854,4 +888,274 @@ fn it_was_not_this_card_is_not_said_of_the_right_one() {
     let card = f.device(&id);
     assert_eq!((card.state, card.games), (DeviceState::Connected, 20));
     monitor.stop();
+}
+
+type Tree = std::collections::BTreeMap<String, devices_fx::Entry>;
+
+/// But for Coverly's own folder and the date of the root.
+fn others(tree: Tree) -> Tree {
+    let ours = |k: &String| k.is_empty() || k.starts_with(".coverly");
+    tree.into_iter().filter(|(k, _)| !ours(k)).collect()
+}
+
+#[test]
+fn adding_with_the_tick_writes_one_folder() {
+    // The second has no id of its own.
+    for id in ["uuid:UNO", "path:UNO"] {
+        let f = Fx::new();
+        f.card("Uno", id, 20);
+        let (card, library) = (tree(&f.path("Uno")), tree(&f.path("Library")));
+        let device = f.add_with_file("Uno");
+        assert_eq!(f.last().error, None);
+        assert!(f.path("Uno").join(".coverly/index-a.coverly").is_file());
+        assert_eq!(others(tree(&f.path("Uno"))), others(card));
+        assert_eq!(tree(&f.path("Library")), library);
+        let file = f.device(&device).card_file;
+        assert_eq!((file.want, file.state), (CardWant::On, Some(CardState::Ok)));
+        assert!(file.bytes.unwrap() > 0 && file.written_at.is_some());
+        assert_eq!(file.problem, None);
+        // Pressed again, with and without news.
+        f.put("Uno", "roms/gba/New.gba", 950);
+        let before = tree(&f.path("Uno"));
+        assert_eq!(f.read(&device), None);
+        let after = tree(&f.path("Uno"));
+        assert_ne!(after, before, "{id}");
+        assert_eq!(others(after), others(before));
+    }
+}
+
+#[test]
+fn without_the_tick_nothing_is_written() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let before = tree(&f.path("Uno"));
+    let id = f.add("Uno");
+    f.read(&id);
+    assert_eq!(f.device(&id).card_file.want, CardWant::Off);
+    assert_eq!(tree(&f.path("Uno")), before);
+    // And later it can be asked for.
+    f.write(&id, CardFileAction::Create);
+    assert_eq!(f.device(&id).card_file.state, Some(CardState::Ok));
+}
+
+#[test]
+fn connecting_never_writes() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add_with_file("Uno");
+    let (monitor, wake) = f.monitor();
+    f.unplug("Uno");
+    wake.wake();
+    f.wait_told_offline(&id);
+    assert_eq!(f.device(&id).card_file.state, None);
+    f.put("Uno-away", "roms/gba/New.gba", 950);
+    let (before, reads) = (tree(&f.path("Uno-away")), f.ended());
+    f.plug("Uno", "uuid:UNO");
+    wake.wake();
+    f.wait_ended(reads + 1);
+    assert_eq!(f.device(&id).games, 21);
+    assert_eq!(tree(&f.path("Uno")), before);
+    monitor.stop();
+}
+
+#[test]
+fn comparing_updates_it() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add_with_file("Uno");
+    f.put("Uno", "roms/gba/New.gba", 950);
+    let before = tree(&f.path("Uno"));
+    assert_eq!(f.read(&id), None);
+    let after = tree(&f.path("Uno"));
+    assert_ne!(after, before);
+    assert_eq!(f.read(&id), None);
+    assert_eq!(tree(&f.path("Uno")), after);
+}
+
+#[test]
+fn comparing_during_the_read_by_itself_updates_it() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add_with_file("Uno");
+    f.put("Uno", "roms/gba/New.gba", 950);
+    let before = tree(&f.path("Uno"));
+    // A corrected folder is read by itself, and writes nothing.
+    let (st, events, device) = (f.st.clone(), f.events.clone(), id.clone());
+    let pressed = AtomicBool::new(false);
+    f.during(move |e| {
+        if e.step == Step::Contents && !e.finished && !pressed.swap(true, Ordering::Relaxed) {
+            devices::read_device(&st, &device, false, &events).unwrap();
+        }
+    });
+    let reads = f.ended();
+    let change = DeviceChange {
+        profile_id: Some("batocera".into()),
+        ..DeviceChange::default()
+    };
+    devices::update_device(&f.st, &id, change, &f.events).unwrap();
+    f.wait_ended(reads + 1);
+    assert_ne!(tree(&f.path("Uno")), before);
+    assert_eq!(f.ended(), reads + 1);
+}
+
+#[test]
+fn a_stopped_read_writes_nothing() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add_with_file("Uno");
+    f.put("Uno", "roms/gba/New.gba", 950);
+    let before = tree(&f.path("Uno"));
+    let (st, device) = (f.st.clone(), id.clone());
+    f.during(move |e| {
+        if e.step == Step::Contents {
+            st.stop_device_read(&device);
+        }
+    });
+    assert_eq!(f.read(&id), None);
+    assert_eq!(tree(&f.path("Uno")), before);
+    // The next one by itself does not write what that one had to.
+    *f.rec.hook.lock().unwrap() = None;
+    let reads = f.ended();
+    let change = DeviceChange {
+        profile_id: Some("batocera".into()),
+        ..DeviceChange::default()
+    };
+    devices::update_device(&f.st, &id, change, &f.events).unwrap();
+    f.wait_ended(reads + 1);
+    assert_eq!(tree(&f.path("Uno")), before);
+}
+
+#[test]
+fn many_missing_write_nothing() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 60);
+    let id = f.add_with_file("Uno");
+    let gone = f.path("Uno").join("roms/gba");
+    fs::rename(&gone, f.path("gone")).unwrap();
+    f.put("Uno", "roms/gba/Game 00.gba", 700);
+    let before = tree(&f.path("Uno"));
+    assert!(f.read(&id).is_some());
+    assert_eq!(tree(&f.path("Uno")), before);
+}
+
+#[test]
+fn a_device_of_before_is_asked() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add("Uno");
+    let mut db = LibraryDb::open(f.st.library_dir()).unwrap();
+    let storage = db.device(&id).unwrap().storages[0].id.clone();
+    db.set_card_want(&storage, CardWant::Ask).unwrap();
+    let before = tree(&f.path("Uno"));
+    assert_eq!(f.read(&id), None);
+    assert_eq!(f.device(&id).card_file.want, CardWant::Ask);
+    assert_eq!(tree(&f.path("Uno")), before);
+    f.act(&id, CardFileAction::Off).unwrap();
+    assert_eq!(f.device(&id).card_file.want, CardWant::Off);
+    assert_eq!(tree(&f.path("Uno")), before);
+    f.write(&id, CardFileAction::Create);
+    let file = f.device(&id).card_file;
+    assert_eq!((file.want, file.state), (CardWant::On, Some(CardState::Ok)));
+}
+
+#[test]
+fn a_full_card_is_a_notice() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    f.resolver.set_space("uuid:UNO", 1_000_000_000, 1);
+    let before = tree(&f.path("Uno"));
+    let id = f.add_with_file("Uno");
+    assert_eq!(f.last().error, None);
+    let card = f.device(&id);
+    assert_eq!((card.games, card.problem), (20, None));
+    assert_eq!(card.card_file.problem.as_deref(), Some("full"));
+    assert_eq!(tree(&f.path("Uno")), before);
+    f.resolver.set_space("uuid:UNO", 1_000_000_000, 500_000_000);
+    f.write(&id, CardFileAction::Update);
+    assert_eq!(f.device(&id).card_file.problem, None);
+}
+
+#[test]
+fn deleting_and_forgetting_with_the_tick() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let before = others(tree(&f.path("Uno")));
+    let own = f.path("Uno").join(".coverly");
+    let id = f.add_with_file("Uno");
+    f.act(&id, CardFileAction::Delete).unwrap();
+    assert!(!own.exists());
+    assert_eq!(f.device(&id).card_file.want, CardWant::Off);
+    assert_eq!(f.read(&id), None);
+    assert!(!own.exists());
+    f.write(&id, CardFileAction::Create);
+    let with = tree(&f.path("Uno"));
+    f.st.forget_device(&id, false).unwrap();
+    assert_eq!(tree(&f.path("Uno")), with);
+    let id = f.add_with_file("Uno");
+    let view = f.st.forget_device(&id, true).unwrap();
+    assert!(view.devices.is_empty() && !own.exists());
+    assert_eq!(others(tree(&f.path("Uno"))), before);
+}
+
+#[test]
+fn forgetting_stops_if_the_file_cannot_go() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add_with_file("Uno");
+    f.resolver.locked.lock().unwrap().insert("uuid:UNO".into());
+    let before = tree(&f.path("Uno"));
+    let failed = f.st.forget_device(&id, true);
+    let why = IpcError::DeviceCardFile {
+        why: "read-only".into(),
+    };
+    assert_eq!(failed.unwrap_err(), why);
+    assert_eq!(f.act(&id, CardFileAction::Delete).unwrap_err(), why);
+    assert_eq!(f.device(&id).games, 20);
+    assert_eq!(tree(&f.path("Uno")), before);
+}
+
+#[test]
+fn an_answer_is_confirmed_before_writing() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add_with_file("Uno");
+    f.unplug("Uno");
+    // Another card in its place, with a few of its games.
+    f.card("Uno", "uuid:UNO", 5);
+    f.monitor().0.stop();
+    let reads = f.ended();
+    assert_eq!(f.device(&id).state, DeviceState::NeedsAnswer);
+    f.answer(&id, Answer::ItIs);
+    f.wait_ended(reads + 1);
+    if f.last().error.is_some() {
+        f.answer(&id, Answer::AcceptMissing);
+        f.wait_ended(reads + 2);
+    }
+    let before = tree(&f.path("Uno"));
+    let card = f.device(&id);
+    assert!(card.answered);
+    assert_eq!(card.card_file.examples.len(), 3);
+    f.write(&id, CardFileAction::Create);
+    assert_eq!(tree(&f.path("Uno")), before);
+    f.answer(&id, Answer::Confirm);
+    f.write(&id, CardFileAction::Create);
+    let card = f.device(&id);
+    assert_eq!(card.card_file.state, Some(CardState::Ok));
+    assert!(card.card_file.examples.is_empty());
+}
+
+#[test]
+fn the_window_knows_what_a_card_has() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 5);
+    let probe = |f: &Fx| {
+        let path = f.path("Uno").display().to_string();
+        f.st.probe_device(&path, None, vec![], vec![]).unwrap()
+    };
+    let seen = probe(&f);
+    assert_eq!((seen.card_file, seen.read_only), (CardState::Absent, false));
+    f.resolver.locked.lock().unwrap().insert("uuid:UNO".into());
+    assert!(probe(&f).read_only);
+    f.put("Uno", ".coverly/card.coverly", 40);
+    assert_eq!(probe(&f).card_file, CardState::Foreign);
 }
