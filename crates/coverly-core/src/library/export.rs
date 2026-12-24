@@ -49,7 +49,7 @@ pub const IMPORT_STAGING_PREFIX: &str = "import-";
 /// import expires by it, never by a time the caller hands back.
 const PREVIEW_RECORD: &str = "preview.json";
 
-/// Every table and index a library database of schema v1–v6 may hold.
+/// Every table and index a library database of schema v1–v8 may hold.
 /// An imported database with anything else (or any trigger or view) is
 /// refused; SQLite's own `sqlite_autoindex_*`/`sqlite_stat*`/
 /// `sqlite_sequence` are allowed too.
@@ -96,7 +96,21 @@ pub const KNOWN_TABLES: &[&str] = &[
     "location_rules",
     "import_games",
     "import_games_game",
+    "devices",
+    "device_storages",
+    "device_places",
+    "device_systems",
+    "device_games",
+    "device_games_game",
+    "device_files",
+    "file_evidence",
 ];
+
+/// The rows that never leave this computer nor come from another: the
+/// user's devices hold nicknames, volume ids and paths, and `file_evidence`
+/// is worked out again (devices spec V43). The rest of the device tables go
+/// with `devices`.
+const DEVICE_ROWS: &str = "DELETE FROM devices; DELETE FROM file_evidence;";
 
 /// The manifest's library identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -369,6 +383,7 @@ impl LibraryDb {
         )));
         self.conn()
             .execute("VACUUM INTO ?1", [snap.0.to_string_lossy().as_ref()])?;
+        without_devices(&snap.0)?;
         let (db_sha1, db_bytes) = sha1_of_file(&snap.0)?;
         let schema: i32 = self
             .conn()
@@ -787,6 +802,15 @@ fn check_staged_db(
     read_counts(&conn)
 }
 
+/// Takes the devices out of the copy at `db`, and out of its free pages.
+fn without_devices(db: &Path) -> Result<(), ExportError> {
+    let conn = rusqlite::Connection::open(db)?;
+    conn.execute_batch(&format!(
+        "PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; {DEVICE_ROWS} VACUUM;"
+    ))?;
+    Ok(())
+}
+
 /// Whether `rel` names something below the folder it is joined to: plain
 /// names only, neither absolute nor with `..`. The folder itself (`root`)
 /// only for a location at the top of its volume.
@@ -1168,13 +1192,14 @@ pub fn apply_import(
     };
     // What only means something on the computer that made the copy: the
     // moves it had half done and the disks it saw (storage spec §5).
-    if let Err(e) = db.conn_mut().execute_batch(
+    if let Err(e) = db.conn_mut().execute_batch(&format!(
         "BEGIN IMMEDIATE;
          DELETE FROM import_games;
          UPDATE imports SET settled = 1 WHERE settled <> 1;
          UPDATE roots SET disk_total = NULL, disk_free = NULL, disk_seen_at = NULL;
-         COMMIT;",
-    ) {
+         {DEVICE_ROWS}
+         COMMIT;"
+    )) {
         drop(db);
         put_back();
         return Err(super::LibraryDbError::from(e).into());
