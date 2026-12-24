@@ -41,7 +41,9 @@ export function CompareDetail({
           })
         : t('devices.detail.cutAlone', { where }),
     );
-  } else if (row.status === 'same') {
+  } else if (row.status === 'same' && row.from_card)
+    notes.push(t('devices.detail.fromCard'));
+  else if (row.status === 'same') {
     if (row.proof === 'full' && !row.whole)
       notes.push(t('devices.detail.identical'));
     if (row.proof === 'prefix') notes.push(t('devices.detail.start'));
@@ -83,7 +85,9 @@ export function CompareDetail({
 
   /** Reading it whole says more than what is known. */
   const checkable =
-    own !== null && row.proof !== 'full' && !row.library_offline;
+    own !== null &&
+    (row.proof !== 'full' || row.from_card) &&
+    !row.library_offline;
   const connected = device.state === 'connected';
 
   const line = (label: string, side: DeviceRowSide | null) => (

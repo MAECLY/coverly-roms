@@ -231,4 +231,43 @@ describe('forgetting a device', () => {
     ).not.toContain('dev-1');
     onForgotten.mockReset();
   });
+
+  const tick = 'Borrar también la ficha de la tarjeta';
+  const confirm = () =>
+    userEvent.click(
+      screen.getByRole('button', { name: 'Olvidar dispositivo' }),
+    );
+
+  it.each([false, true])(
+    "the card's own file goes only if it is asked for (%s)",
+    async (also) => {
+      const { b, d } = await open('forget');
+      const forget = vi.spyOn(b, 'forgetDevice');
+      expect(d.getByRole('checkbox', { name: tick })).not.toBeChecked();
+      expect(
+        d.getByText(
+          'Si vas a dar o vender la tarjeta, bórrala: guarda la lista de sus juegos.',
+        ),
+      ).toBeInTheDocument();
+      if (also) await userEvent.click(d.getByRole('checkbox', { name: tick }));
+      await confirm();
+      await waitFor(() => expect(forget).toHaveBeenCalledWith('dev-1', also));
+    },
+  );
+
+  it('with no file there is no tick', async () => {
+    const { d } = await open('forget', 'file-ask');
+    expect(d.queryByRole('checkbox')).toBeNull();
+    expect(d.queryByText(/\.coverly/)).toBeNull();
+  });
+
+  it('one that is not connected keeps its file, and it says where', async () => {
+    const { d } = await open('forget', 'file-offline');
+    expect(d.queryByRole('checkbox')).toBeNull();
+    expect(
+      d.getByText(
+        'La ficha se queda en la tarjeta. Puedes borrar a mano su carpeta .coverly.',
+      ),
+    ).toBeInTheDocument();
+  });
 });

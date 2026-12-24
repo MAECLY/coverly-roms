@@ -12,6 +12,7 @@ import type {
 } from './storageTypes';
 import type {
   AddDevice,
+  CardFileAction,
   DeviceAnswer,
   DeviceChange,
   DevicePlace,
@@ -229,7 +230,9 @@ export interface Backend {
   addDevice(request: AddDevice): Promise<DevicesView>;
   updateDevice(id: string, patch: DeviceChange): Promise<DevicesView>;
   /** None of its files is touched. */
-  forgetDevice(id: string): Promise<DevicesView>;
+  forgetDevice(id: string, cardFile: boolean): Promise<DevicesView>;
+  /** Coverly's own file on the card; `create` and `update` read it first. */
+  deviceCardFile(id: string, action: CardFileAction): Promise<DevicesView>;
   answerDevice(id: string, answer: DeviceAnswer): Promise<DevicesView>;
   /** Reads it in the background (`onDeviceRead`); `all`, every file again. */
   readDevice(id: string, all: boolean): Promise<void>;

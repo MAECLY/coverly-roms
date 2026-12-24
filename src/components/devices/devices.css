@@ -93,6 +93,31 @@
   gap: 0.5rem;
 }
 
+/* An offer that can wait: one line and its two answers. */
+.device-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  font: var(--cr-type-app-base);
+}
+.device-ask p {
+  margin: 0 0.5rem 0 0;
+}
+.device-check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  font: var(--cr-type-app-base);
+}
+.device-check > label {
+  font-weight: 600;
+}
+.device-check > p {
+  grid-column: 2;
+}
+
 /* The window that adds or corrects one: a name, a value, its button. */
 .device-form {
   display: grid;

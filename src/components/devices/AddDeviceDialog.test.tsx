@@ -75,13 +75,15 @@ async function open(
   return { dialog, d: within(dialog) };
 }
 const submit = () => screen.getByRole('button', { name: 'Añadir y comparar' });
+const keep = () =>
+  screen.getByRole('checkbox', { name: 'Guardar una ficha en la tarjeta' });
 const uses = () =>
   screen.getByRole<HTMLSelectElement>('combobox', { name: 'Usa' });
 const added = () => b.devicesAdded.at(-1);
 
 describe('«Añadir dispositivo»', () => {
   it('shows everything that was recognised, and why', async () => {
-    const { d, dialog } = await open('none');
+    const { d } = await open('none');
     expect(d.getByText(MOCK_NEW_CARD)).toBeInTheDocument();
     expect(d.getByRole('textbox', { name: 'Nombre' })).toHaveValue(
       'Mi Anbernic',
@@ -98,15 +100,11 @@ describe('«Añadir dispositivo»', () => {
     expect(d.getByText('MUOS/save')).toBeInTheDocument();
     expect(d.getByText('Coverly no las toca todavía.')).toBeInTheDocument();
     expect(
-      d.getByText('Coverly no escribe nada en la tarjeta.'),
-    ).toBeInTheDocument();
-    expect(
       d.getByText('Encontrado: 903 juegos de 14 sistemas.'),
     ).toBeInTheDocument();
     expect(
       d.getByText('Nadie ha probado todavía Coverly en una consola con muOS.'),
     ).toBeInTheDocument();
-    expect(within(dialog).queryByRole('checkbox')).toBeNull();
   });
 
   it('adds it as it is on the screen, and opens it', async () => {
@@ -125,8 +123,53 @@ describe('«Añadir dispositivo»', () => {
       is_copy: false,
       other_folder: false,
       other_card: false,
-      card_file: false,
+      card_file: true,
     });
+  });
+
+  it('the tick of its own file is on, says what it is, and is sent', async () => {
+    const { d } = await open('none');
+    expect(keep()).toBeChecked();
+    expect(keep()).toHaveAccessibleDescription(
+      /^Una carpeta pequeña, de 4 MB como mucho.*Puedes borrarla cuando quieras\.$/,
+    );
+    await userEvent.click(d.getByRole('button', { name: 'Añadir y comparar' }));
+    await waitFor(() => expect(added()).toMatchObject({ card_file: true }));
+  });
+
+  it('turned off it says that nothing is written', async () => {
+    await open('none');
+    await userEvent.click(keep());
+    expect(keep()).not.toBeChecked();
+    expect(keep()).toHaveAccessibleDescription(
+      /^Coverly no escribirá nada en la tarjeta\./,
+    );
+    await userEvent.click(submit());
+    await waitFor(() => expect(added()).toMatchObject({ card_file: false }));
+  });
+
+  it('one that has a file of another computer uses the same', async () => {
+    await open('file-there');
+    expect(keep()).toBeChecked();
+    expect(keep()).toHaveAccessibleDescription(
+      'Ya tiene una ficha de otro ordenador con Coverly. Usaremos la misma.',
+    );
+  });
+
+  it.each([
+    ['file-locked', 'La tarjeta está protegida contra escritura.'],
+    ['file-newer', 'Esta tarjeta la preparó una versión más nueva de Coverly.'],
+    [
+      'file-foreign',
+      'La tarjeta ya tiene algo llamado .coverly que no es de Coverly. No lo tocaremos.',
+    ],
+  ] as const)('%s: off, disabled, and why', async (scenario, why) => {
+    await open(scenario);
+    expect(keep()).toBeDisabled();
+    expect(keep()).not.toBeChecked();
+    expect(keep()).toHaveAccessibleDescription(why);
+    await userEvent.click(submit());
+    await waitFor(() => expect(added()).toMatchObject({ card_file: false }));
   });
 
   it('the button waits until a frontend is chosen', async () => {

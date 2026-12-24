@@ -12,7 +12,7 @@ export interface StatusText {
 
 type Facts = Pick<
   DeviceRow,
-  'status' | 'proof' | 'whole' | 'read_at' | 'library' | 'device'
+  'status' | 'proof' | 'whole' | 'read_at' | 'from_card' | 'library' | 'device'
 >;
 
 const PLAIN = {
@@ -40,7 +40,8 @@ const isOld = (row: Facts, since: number | null) =>
   since === null || (row.read_at !== null && row.read_at < since);
 
 /** The state, and how it is known. `since` is when the card was connected;
- * null: it is not. «Comprobado» is only for a game that is whole. */
+ * null: it is not. «Comprobado» is only for a game that is whole, and never
+ * for what another computer read (V47). */
 export function statusText(row: Facts, since: number | null): StatusText {
   const say = (key: string, values: StatusText['values'] = {}) => ({
     key: `devices.status.${key}`,
@@ -51,6 +52,7 @@ export function statusText(row: Facts, since: number | null): StatusText {
   if (row.status !== 'same') return say(PLAIN[row.status]);
   const old = isOld(row, since);
   const date = row.read_at;
+  if (row.from_card) return say(old ? 'asLastRead' : 'fromCard');
   if (row.proof === 'full') {
     const key = row.whole ? 'checked' : 'identical';
     return old && date !== null ? say(`${key}On`, { date }) : say(key);

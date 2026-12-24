@@ -60,6 +60,15 @@ describe('statusText', () => {
   });
 
   it.each(['full', 'declared', 'title', 'prefix'] as const)(
+    'one that another computer read is never «comprobado» (%s)',
+    (proof) => {
+      const told = same(proof, 200, { whole: true, from_card: true });
+      expect(statusText(told, 100).key).toBe('devices.status.fromCard');
+      expect(statusText(told, null).key).toBe('devices.status.asLastRead');
+    },
+  );
+
+  it.each(['full', 'declared', 'title', 'prefix'] as const)(
     'one that is cut says on which side, whatever the proof (%s)',
     (proof) => {
       const cut = (library: boolean, device: boolean) =>

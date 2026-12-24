@@ -35,6 +35,7 @@ import { counted } from '@/lib/storage';
 import { answerQuestion } from '@/stores/answerQuestion';
 import { useDevicesStore } from '@/stores/devicesStore';
 
+import { CheckLine } from './CheckLine';
 import { FolderField, NameFields, UsesField } from './DeviceForm';
 import { UnknownFolders } from './UnknownFolders';
 
@@ -59,8 +60,8 @@ const NOTHING: Choice = {
 
 /**
  * «Añadir dispositivo» (devices spec §11.2): one window with everything
- * that was recognised, to look at and correct. Nothing is written on the
- * card.
+ * that was recognised, to look at and correct. On the card only Coverly's
+ * own file is written, and only with its tick.
  */
 export function AddDeviceDialog({
   path: initial,
@@ -87,6 +88,8 @@ export function AddDeviceDialog({
   const [icon, setIcon] = useState(HANDHELD);
   const [choice, setChoice] = useState<Choice>(NOTHING);
   const [outside, setOutside] = useState(false);
+  /** The tick of the card's own file. */
+  const [keep, setKeep] = useState(true);
   const [sending, setSending] = useState(false);
   const [answer, setAnswer] = useState<{
     key: string;
@@ -184,7 +187,7 @@ export function AddDeviceDialog({
       is_copy: choice.copy,
       other_folder: choice.otherFolder,
       other_card: choice.otherCard,
-      card_file: false,
+      card_file: keep && barred === null,
     });
     if (!ok) {
       setSending(false);
@@ -251,6 +254,14 @@ export function AddDeviceDialog({
     probe !== null &&
     (probe.boot || (probe.refused !== null && probe.refused !== 'same-id'));
   const error = refused ?? shown?.error ?? null;
+  /** Why it cannot have a file of ours. */
+  const barred = !probe
+    ? null
+    : probe.card_file === 'newer' || probe.card_file === 'foreign'
+      ? probe.card_file
+      : probe.read_only
+        ? 'locked'
+        : null;
   const saves = probe?.places.filter((p) => p.role === 'saves') ?? [];
   const romsPath = probe ? romsOf(probe.places)?.rel_path : undefined;
   const untried =
@@ -355,7 +366,21 @@ export function AddDeviceDialog({
                 value={systems}
                 onChange={(next) => patch({ systems: next })}
               />
-              <p className="device-note">{t('devices.form.nothingWritten')}</p>
+              <CheckLine
+                label={t('devices.cardFile.keep')}
+                hint={t(
+                  barred !== null
+                    ? `devices.cardFile.${barred}`
+                    : !keep
+                      ? 'devices.form.nothingWritten'
+                      : probe.card_file === 'ok'
+                        ? 'devices.cardFile.there'
+                        : 'devices.cardFile.keepHint',
+                )}
+                checked={keep && barred === null}
+                disabled={barred !== null}
+                onChange={setKeep}
+              />
             </>
           )}
           {path !== null && !final && !shown?.error && (

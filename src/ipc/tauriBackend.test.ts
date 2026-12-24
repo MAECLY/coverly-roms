@@ -480,6 +480,22 @@ describe('Tauri backend', () => {
     ]);
   });
 
+  it("tells whether the card's own file goes too, and what to do with it", async () => {
+    const calls: [string, unknown][] = [];
+    const view = { devices: [], volumes: [], profiles: [], systems: [] };
+    mockIPC((cmd, args) => {
+      calls.push([cmd, args]);
+      return view;
+    });
+    const b = createTauriBackend();
+    await b.forgetDevice('d1', true);
+    await b.deviceCardFile('d1', 'update');
+    expect(calls).toEqual([
+      ['forget_device', { id: 'd1', cardFile: true }],
+      ['device_card_file', { id: 'd1', action: 'update' }],
+    ]);
+  });
+
   it('lists the known systems', async () => {
     const calls: [string, unknown][] = [];
     mockIPC((cmd, args) => {

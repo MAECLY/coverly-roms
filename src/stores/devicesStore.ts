@@ -9,6 +9,7 @@ import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
 import type {
   AddDevice,
+  CardFileAction,
   DeviceAnswer,
   DeviceChange,
   DeviceReadEvent,
@@ -66,7 +67,9 @@ interface DevicesState {
   refresh(): Promise<void>;
   add(request: AddDevice): Promise<boolean>;
   update(id: string, patch: DeviceChange): Promise<BackendError | null>;
-  forget(id: string): Promise<boolean>;
+  /** With `cardFile`, Coverly's own file goes from the card too. */
+  forget(id: string, cardFile?: boolean): Promise<boolean>;
+  cardFile(id: string, action: CardFileAction): Promise<boolean>;
   answer(id: string, answer: DeviceAnswer): Promise<boolean>;
   read(id: string, all?: boolean): Promise<void>;
   stop(id: string): Promise<void>;
@@ -260,7 +263,10 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
     add: async (request) =>
       (await change((b) => b.addDevice(request))) === null,
     update: (id, patch) => change((b) => b.updateDevice(id, patch)),
-    forget: async (id) => (await change((b) => b.forgetDevice(id))) === null,
+    forget: async (id, cardFile = false) =>
+      (await change((b) => b.forgetDevice(id, cardFile))) === null,
+    cardFile: async (id, action) =>
+      (await change((b) => b.deviceCardFile(id, action))) === null,
     async answer(id, answer) {
       const ok = (await change((b) => b.answerDevice(id, answer))) === null;
       if (ok && get().id === id) await refresh();
