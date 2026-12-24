@@ -246,12 +246,14 @@ CREATE TABLE IF NOT EXISTS file_evidence (
 Drafts; each one is settled in its tanda.
 
 ```sql
--- A2. The card's own file (V10). 'ask': added before A2, still to be asked.
+-- A2, schema v9: a library opened with a build of main already has v8.
+-- The card's own file (V10). 'ask': added before A2, still to be asked.
 ALTER TABLE device_storages ADD COLUMN card_file TEXT NOT NULL DEFAULT 'ask'
   CHECK (card_file IN ('ask','on','off'));
 ALTER TABLE device_storages ADD COLUMN card_id TEXT;           -- the id in its card.coverly
-ALTER TABLE device_storages ADD COLUMN card_index_no INTEGER;  -- last index this computer wrote or used
-ALTER TABLE device_storages ADD COLUMN card_index_sha TEXT;    -- and its SHA-1
+ALTER TABLE device_storages ADD COLUMN card_shared INTEGER NOT NULL DEFAULT 0; -- that id was seen in two cards
+ALTER TABLE device_storages ADD COLUMN card_index TEXT;        -- last index this computer wrote or used:
+                                                               -- number, SHA-1 and ancestors, as JSON
 ALTER TABLE device_files ADD COLUMN evidence_from TEXT NOT NULL DEFAULT 'read'
   CHECK (evidence_from IN ('read','card'));                    -- V47
 -- E. A storage can be reached by more than one route (V9).
@@ -448,12 +450,12 @@ Facts, sources and measurements: [devices-card-index](../../02-research/devices-
   index-b.coverly   the other copy
 ```
 
-- **`card.coverly`** is readable text: format version, a random card id, the total size and file system when it was written and by which route, and one sentence: «Hecho por Coverly para reconocer esta tarjeta y leerla más rápido. Puedes borrarlo; no se pierde ningún juego», also in English.
-- **Each index** has one header line and a compressed body of JSON lines, one per file of a recognised game: path from the root, size, date, evidence (V12) and the **day** it was read, without the time. The header has the format, the card id, a number that grows with each write, the sizes of the body and its SHA-1, which finds damage and proves nothing about who wrote it. A file with a doubtful date (V15) is left out: it is read again anyway.
-- **It carries its ancestors:** the numbers and SHA-1 of the last 64 indexes it comes from, about 3 KB. A computer accepts a newer index only when the one it remembers is in that list. Otherwise, or beyond those 64, it asks (V7).
+- **`card.coverly`** is readable text: format version, a random card id, the total size and file system when it was written and by which operating system (they are compared only with the same one, since each counts in its own way), and one sentence: «Hecho por Coverly para reconocer esta tarjeta y leerla más rápido. Puedes borrarlo; no se pierde ningún juego», also in English.
+- **Each index** has one header line and a compressed body of JSON lines, one per file of a recognised game: path from the root, size, date, system, the folder of a folder game, evidence (V12) and the **day** it was read, without the time. The header has the format, the card id, a number that grows with each write, the sizes of the body and a SHA-1 of the header and the body, which finds damage and proves nothing about who wrote it. A file with a doubtful date (V15) is left out: it is read again anyway.
+- **It carries its ancestors:** the numbers and SHA-1 of the last 64 indexes it comes from, about 3 KB. The computer keeps them too, so that a file made again after being deleted goes on from them. A computer accepts a newer index only when the one it remembers is in that list. Otherwise, or beyond those 64, it asks (V7).
 - **Never in it:** the nickname, the name of the computer or the user, paths of the library, collections, the choice of what goes, saves, licences, BIOS files, anything not recognised, or serial numbers. A licence is not even listed by name.
 - **It does hold the list of the games on the card,** and the screen says so. A game removed on the console stays in the list until the next «Comparar ahora» or job.
-- **It is small.** With invented names: 52 KB for 1,000 files, 0.61 MB for 12,000 and 1.9 MB for 39,440, for each of the two copies: under 4 MB in all for the largest case this design is measured against. The libraries it needs (`serde_json`, `flate2`, `sha1`) are already in the repo.
+- **It is small.** With invented names: 52 KB for 1,000 files, 0.61 MB for 12,000 and 1.9 MB for 39,440, for each of the two copies: under 4 MB in all for the largest case this design is measured against. A copy that would pass 1.99 MB leaves out entries until it fits, and those files are read again elsewhere. The libraries it needs (`serde_json`, `flate2`, `sha1`) are already in the repo.
 - If the card already has a `card.coverly` of another Coverly, such as Miguel's other computer, its id is kept and used. Two computers share one file.
 - The ending `.coverly` is no game extension, and the folder is at the root because ES-DE shows hidden files by default. On Windows the folder gets the hidden attribute. The `._` twins macOS adds to these three files are cleaned.
 - On an Android console the internal memory and the card are two storages, with one folder each.
@@ -463,7 +465,7 @@ Facts, sources and measurements: [devices-card-index](../../02-research/devices-
 | Moment | What is written |
 |---|---|
 | A card is connected and read by itself | **Nothing**, even if the read found changes |
-| The device is added, with the tick on | The identity, and the first index when the first read ends |
+| The device is added, with the tick on | The identity and the first index, when the first read ends |
 | «Comparar ahora», when it ends whole and something changed | One index |
 | Before a job that will write over or beside known paths | **Both** copies **without** those paths, and only if they had any |
 | The end of a copy or an undo of one | One index, after the games are safely written and before «Ya puedes expulsar» |
@@ -474,7 +476,7 @@ Facts, sources and measurements: [devices-card-index](../../02-research/devices-
 - **Never written** when the identity needed an answer that is still to be confirmed («Sí, es esta»), when the read was incomplete, while the question of the many missing games is open, on a place that looks like the library (V9), or on a boot partition. Each write goes through V8.
 - **Never once per game.** One write of the index took 19 to 27 disk writes in the tests, so the wear is negligible.
 - **How it is written.** The older of the two copies is written over, whole, with the next number; the system is asked to save it; then it is read back and its SHA-1 checked. The good copy is never touched, so a cut leaves one valid. When both must change, the second is written only after the first was read back.
-- **Two computers are never merged by their clocks.** Before writing, both headers are read again. The valid copy with the highest number is the base, whoever wrote it, and only what this computer read or wrote **in this connection** is put over it. An older copy, or this computer's memory of another day, never brings back a path the base does not have. An entry whose day is after tomorrow is ignored.
+- **Two computers are never merged by their clocks.** Before writing, both headers are read again. The valid copy with the highest number is the base, whoever wrote it. An older copy, or this computer's memory of another day, never brings back a path the base does not have. This is settled when reading: an index that is not the one this computer last wrote or used is taken into its database first, and there a file that the index does not have, or tells differently, becomes unknown and is read again. What is written is then what the database knows, and only if the base is still the one that was taken. An entry whose day is after tomorrow is ignored.
 - **After a job that did not finish,** every path of its journal counts as unread, whatever the index or the database says.
 - Failing to write it never makes a copy fail. The next connection reads more, and the device's menu says «La ficha no se pudo actualizar».
 

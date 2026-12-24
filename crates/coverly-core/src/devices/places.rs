@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use super::card_format::CardId;
+use super::card_store::peek;
 use super::listing::join;
 use super::store::CheckedPlace;
 use super::{inside, list_dir, real_file, DeviceError, DeviceStorage, NotAllowedWhy};
@@ -75,6 +77,7 @@ pub fn check_copy_place(
         serial: r.serial(&checked.real),
         space: r.space(&checked.real),
         fat32: Some(file_system_is_fat32(&checked.real)),
+        card_id: peek(&checked.real).id,
         rel_path: checked.rel,
         identity: checked.identity,
         real: checked.real,
@@ -82,8 +85,12 @@ pub fn check_copy_place(
 }
 
 /// `place` is the folder of `s`. Without an id of its own the path says it,
-/// unless the content is another.
+/// unless the content is another. Coverly's own file says it on any volume.
 fn is_here(s: &DeviceStorage, place: &CheckedPlace) -> bool {
+    let card = place.card_id.as_ref().map(CardId::as_str);
+    if card.is_some() && s.card_id.as_deref() == card {
+        return true;
+    }
     if s.volume_id != place.identity.id || s.rel_path != place.rel_path {
         return false;
     }

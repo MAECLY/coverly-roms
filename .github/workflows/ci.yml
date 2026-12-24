@@ -127,3 +127,10 @@ jobs:
 
       - name: cargo test
         run: cargo test --workspace --no-fail-fast
+
+      # What Coverly writes on a console's card, on real FAT32 and exFAT disk
+      # images: a full card, a locked one and one pulled while it writes.
+      - name: Card file on disk images
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: scripts/dev/card-file-dmg.sh

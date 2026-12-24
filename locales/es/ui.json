@@ -746,6 +746,7 @@
     "device-is-library": "Esta carpeta es de tu biblioteca.",
     "device-not-allowed": "Esta carpeta no puede ser un dispositivo.",
     "device-bad-folder": "Esa carpeta no sirve: {detail}. Tiene que estar dentro de la tarjeta.",
+    "device-card-file": "No se pudo borrar la ficha de la tarjeta. Tus juegos están bien.",
     "device-many-missing": "Faltan muchos juegos de los que había. No hemos cambiado nada."
   },
   "sidebar": {
@@ -3830,7 +3831,10 @@
       "itIsAnother": "Es otra tarjeta",
       "answered": "Has dicho que es {name}.",
       "itWasNot": "No era esta tarjeta",
-      "confirm": "Sí, es esta"
+      "confirm": "Sí, es esta",
+      "maybe-copy": "¿Es una copia de la tarjeta de {name}?",
+      "older-copy": "Parece una copia antigua de {name}.",
+      "other-branch": "Parece una copia de {name} usada en otro ordenador."
     },
     "form": {
       "title": "Añadir dispositivo",
@@ -3846,7 +3850,7 @@
       "root": "La raíz de la tarjeta",
       "saves": "Partidas",
       "savesHint": "Coverly no las toca todavía.",
-      "nothingWritten": "Coverly no escribe nada en la tarjeta.",
+      "nothingWritten": "Coverly no escribirá nada en la tarjeta. Al conectarla en otro ordenador tardará más y puede preguntarte cuál es.",
       "outside": "Esa carpeta no está dentro de la tarjeta.",
       "looking": "Mirando la carpeta…",
       "found": "Encontrado: {games} de {systems}.",
@@ -3940,7 +3944,10 @@
     "forget": {
       "title": "¿Olvidar {name}?",
       "body": "Se olvida el dispositivo. No se borra ningún juego.",
-      "confirm": "Olvidar dispositivo"
+      "confirm": "Olvidar dispositivo",
+      "cardFile": "Borrar también la ficha de la tarjeta",
+      "cardFileHint": "Si vas a dar o vender la tarjeta, bórrala: guarda la lista de sus juegos.",
+      "cardFileStays": "La ficha se queda en la tarjeta. Puedes borrar a mano su carpeta .coverly."
     },
     "back": "Inicio",
     "compareNow": "Comparar ahora",
@@ -3951,7 +3958,8 @@
       "name": "Cambiar nombre o icono…",
       "uses": "Cambiar qué usa…",
       "folders": "Cambiar carpetas…",
-      "systems": "Elegir sistemas…"
+      "systems": "Elegir sistemas…",
+      "cardFile": "Ficha de la tarjeta…"
     },
     "incomplete": "No pudimos leer {folders} de la tarjeta. No sacamos conclusiones de lo que falta.",
     "linked": "{n} de ellas son enlaces a otro lugar. Coverly no sigue los enlaces de una tarjeta.",
@@ -4030,7 +4038,8 @@
       "onlyLibrary": "Solo en la biblioteca",
       "onlyDevice": "Solo en {name}",
       "unchecked": "Sin comprobar",
-      "identicalOn": "Al día, copia igual el {date}"
+      "identicalOn": "Al día, copia igual el {date}",
+      "fromCard": "Al día, según la ficha de la tarjeta"
     },
     "where": {
       "library": "en la biblioteca",
@@ -4058,7 +4067,8 @@
       "checkConnect": "Conecta {name} para comprobarlo.",
       "split": "No son el mismo juego",
       "pair": "Son el mismo juego que…",
-      "readOn": "Leído el {date}."
+      "readOn": "Leído el {date}.",
+      "fromCard": "Lo leyó otro ordenador con Coverly. Compruébalo del todo para leerlo aquí."
     },
     "pair": {
       "title": "¿Qué juego de la biblioteca es {title}?",
@@ -4066,6 +4076,39 @@
       "none": "Ningún juego de la biblioteca coincide.",
       "submit": "Son el mismo juego",
       "games": "Juegos de la biblioteca"
+    },
+    "cardFile": {
+      "title": "Ficha de la tarjeta",
+      "keep": "Guardar una ficha en la tarjeta",
+      "keepHint": "Una carpeta pequeña, de 4 MB como mucho, para reconocerla y no leer todos los juegos cada vez. Guarda la lista de los juegos que hay en la tarjeta. Es lo único que Coverly escribe ahora. Puedes borrarla cuando quieras.",
+      "there": "Ya tiene una ficha de otro ordenador con Coverly. Usaremos la misma.",
+      "locked": "La tarjeta está protegida contra escritura.",
+      "newer": "Esta tarjeta la preparó una versión más nueva de Coverly.",
+      "foreign": "La tarjeta ya tiene algo llamado .coverly que no es de Coverly. No lo tocaremos.",
+      "offer": "Guardar una ficha para no leer todos los juegos cada vez",
+      "create": "Guardarla",
+      "no": "No",
+      "gone": "La ficha ya no está en la tarjeta.",
+      "createAgain": "Crearla otra vez",
+      "off": "No usar ficha",
+      "updated": "Actualizada {when}. Ocupa {size}.",
+      "about": "Sirve para reconocer la tarjeta y no leer todos los juegos cada vez. Guarda la lista de los juegos que hay en la tarjeta. No guarda tu nombre, tus partidas ni el nombre de tu consola.",
+      "absent": "Esta tarjeta no tiene ficha.",
+      "damaged": "La ficha está dañada. Al actualizarla se arregla.",
+      "offline": "Conecta {name} para ver su ficha.",
+      "stays": "Coverly ya no la actualiza.",
+      "update": "Actualizar",
+      "delete": "Borrar la ficha",
+      "offHere": "No usar ficha en esta tarjeta",
+      "close": "Cerrar",
+      "confirm": "Vas a escribir en esta tarjeta. ¿Es {name}?",
+      "confirmFacts": "{size}. Tiene {games}.",
+      "confirmYes": "Sí, es esta",
+      "problem": {
+        "full": "La tarjeta está llena. La ficha no se pudo actualizar; tus juegos están bien.",
+        "read-only": "La tarjeta está protegida contra escritura. Mira su pestaña de bloqueo.",
+        "failed": "La ficha de la tarjeta no se pudo actualizar. Tus juegos están bien."
+      }
     }
   }
 }

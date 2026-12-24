@@ -93,6 +93,9 @@ struct Todo {
     memory: Vec<Evidence>,
     /// What it said the last time, to see that it says the same.
     said: Option<Vec<Evidence>>,
+    /// The card's own file said it, and the first bytes prove all of it: a
+    /// checksum of the whole file stays the other computer's (spec V47).
+    from_card: bool,
     rows: Vec<Row>,
 }
 
@@ -124,7 +127,7 @@ fn probed(storage: &str, seed: u64) -> bool {
 /// learn it all again.
 pub fn forget_evidence(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceError> {
     db.conn().execute(
-        "UPDATE device_files SET evidence_json = NULL WHERE device_game_id IN
+        "UPDATE device_files SET evidence_json = NULL, evidence_from = 'read' WHERE device_game_id IN
            (SELECT id FROM device_games WHERE storage_id = ?1)",
         [storage_id],
     )?;
@@ -186,6 +189,7 @@ pub fn gather_evidence(
                 liar = true;
                 break;
             }
+            pass.confirm(probe)?;
         }
         done += 1;
         progress(done, total);
@@ -251,6 +255,20 @@ impl Pass<'_> {
         found
     }
 
+    /// What the card's own file said of `t` was read here now.
+    fn confirm(&self, t: &Todo) -> Result<(), DeviceError> {
+        for row in t.rows.iter().filter(|_| t.from_card) {
+            if let Row::Card { game, rel_path } = row {
+                self.db.conn().execute(
+                    "UPDATE device_files SET evidence_from = 'read'
+                     WHERE device_game_id = ?1 AND rel_path = ?2",
+                    [game, rel_path],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn learn(&mut self, t: &Todo, mut found: FileEvidence) -> Result<(), DeviceError> {
         found.items.extend(t.memory.iter().cloned());
         self.learned
@@ -273,7 +291,7 @@ impl Pass<'_> {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         {
             let mut card = tx.prepare_cached(
-                "UPDATE device_files SET evidence_json = ?3
+                "UPDATE device_files SET evidence_json = ?3, evidence_from = 'read'
                  WHERE device_game_id = ?1 AND rel_path = ?2 AND size = ?4 AND mtime_ns = ?5",
             )?;
             // The location may have been removed in the meantime.
@@ -379,6 +397,8 @@ fn card_files(db: &LibraryDb, storage_id: &str, path: &Path) -> Result<Vec<Todo>
                 continue;
             }
             let known = f.evidence.as_ref();
+            let has_full = (known.into_iter().flat_map(|e| &e.items))
+                .any(|e| matches!(e, Evidence::Full { .. }));
             let (memory, said): (Vec<_>, Vec<_>) = (known.into_iter().flat_map(|e| &e.items))
                 .filter(|e| !matches!(e, Evidence::Full { .. }))
                 .cloned()
@@ -392,6 +412,7 @@ fn card_files(db: &LibraryDb, storage_id: &str, path: &Path) -> Result<Vec<Todo>
                 only_track,
                 memory,
                 said: (!said.is_empty()).then_some(said),
+                from_card: f.from_card && !has_full,
                 rows: vec![row],
             });
         }
@@ -451,6 +472,7 @@ fn library_files(
             only_track: false,
             memory: Vec::new(),
             said: None,
+            from_card: false,
             rows: vec![Row::Library { root, rel_path }],
         });
     }
@@ -471,7 +493,8 @@ fn forget_all_but_memory(db: &mut LibraryDb, card: &[Todo]) -> Result<(), Device
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
     {
         let mut update = tx.prepare(
-            "UPDATE device_files SET evidence_json = ?3 WHERE device_game_id = ?1 AND rel_path = ?2",
+            "UPDATE device_files SET evidence_json = ?3, evidence_from = 'read'
+             WHERE device_game_id = ?1 AND rel_path = ?2",
         )?;
         for t in card.iter().filter(|t| t.said.is_some()) {
             let memory = (!t.memory.is_empty()).then(|| FileEvidence {

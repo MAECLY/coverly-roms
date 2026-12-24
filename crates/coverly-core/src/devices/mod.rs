@@ -2,6 +2,9 @@
 //! one, compared game by game with the library. Nothing here writes on a
 //! device, not even a date, and only its own places are ever listed.
 
+pub mod card_file;
+pub mod card_format;
+pub mod card_store;
 pub mod compare;
 pub mod dates;
 pub mod detect;
@@ -18,6 +21,7 @@ pub mod read;
 pub mod store;
 pub mod twins;
 pub mod view;
+pub mod watch;
 pub mod whole;
 
 use std::fs::{self, Metadata, ReadDir};
@@ -76,6 +80,61 @@ pub struct DeviceStorage {
     pub last_read_at: Option<i64>,
     /// Links it went past, from the storage: games may be behind them.
     pub skipped_links: Vec<String>,
+    /// Whether the user wants Coverly's own file on it.
+    pub card_want: CardWant,
+    /// The id in that file, the last time.
+    pub card_id: Option<String>,
+    /// That id was seen in two cards.
+    pub card_shared: bool,
+    /// The last index this computer read from it or wrote on it.
+    pub card_index: Option<Lineage>,
+}
+
+/// What the user said of keeping a file of Coverly's on a card (spec V10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CardWant {
+    /// Not asked yet.
+    Ask,
+    On,
+    Off,
+}
+
+impl CardWant {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CardWant::Ask => "ask",
+            CardWant::On => "on",
+            CardWant::Off => "off",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<CardWant> {
+        [CardWant::Ask, CardWant::On, CardWant::Off]
+            .into_iter()
+            .find(|w| w.as_str() == s)
+    }
+}
+
+/// Which index of a card: its number and SHA-1, and those of the ones it
+/// comes from, the newest first (spec V45).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lineage {
+    pub no: u64,
+    pub sha1: String,
+    pub from: Vec<(u64, String)>,
+}
+
+impl Lineage {
+    /// It is the same index.
+    pub fn is(&self, other: &Lineage) -> bool {
+        (self.no, &self.sha1) == (other.no, &other.sha1)
+    }
+
+    /// `older` is one of those it comes from.
+    pub fn comes_from(&self, older: &Lineage) -> bool {
+        (self.from.iter()).any(|(no, sha1)| (*no, sha1) == (older.no, &older.sha1))
+    }
 }
 
 /// A game file that helps to know its card again.
@@ -155,6 +214,12 @@ pub enum AskWhy {
     SharedId,
     /// Nothing to compare.
     Empty,
+    /// It has Coverly's file of that card, in a place that is not its own.
+    MaybeCopy,
+    /// Its index is older than the one remembered: a copy from before.
+    OlderCopy,
+    /// Its index is newer, and does not come from the one remembered.
+    OtherBranch,
 }
 
 /// Which card is it? `options` are the storages it may be.

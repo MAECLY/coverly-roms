@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -617,4 +624,86 @@ it('12,000 games draw fewer than 80 rows', async () => {
   const drawn = within(table).getAllByRole('row').length;
   expect(drawn).toBeGreaterThan(10);
   expect(drawn).toBeLessThan(80);
+});
+
+describe("the card's own file", () => {
+  it.each([
+    [
+      'file-ask',
+      'Guardar una ficha para no leer todos los juegos cada vez',
+      'Guardarla',
+      'No',
+    ],
+    [
+      'file-gone',
+      'La ficha ya no está en la tarjeta.',
+      'Crearla otra vez',
+      'No usar ficha',
+    ],
+  ] as const)(
+    '%s: one line that either button ends',
+    async (s, text, ...how) => {
+      for (const [i, action] of (['create', 'off'] as const).entries()) {
+        await open(s);
+        const act = vi.spyOn(b, 'deviceCardFile');
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        await userEvent.click(button(how[i]!));
+        expect(act).toHaveBeenCalledWith('dev-1', action);
+        await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+        cleanup();
+        reset();
+      }
+    },
+  );
+
+  it('one that is wanted and was not written is offered again', async () => {
+    // Its first read was stopped, or the card left.
+    await open('file-unwritten');
+    expect(
+      await screen.findByText(
+        'Guardar una ficha para no leer todos los juegos cada vez',
+      ),
+    ).toBeInTheDocument();
+    const act = vi.spyOn(b, 'deviceCardFile');
+    await userEvent.click(button('Guardarla'));
+    expect(act).toHaveBeenCalledWith('dev-1', 'create');
+  });
+
+  it('one that keeps no file is not asked again', async () => {
+    await open('up-to-date');
+    await grid();
+    expect(screen.queryByText(/ficha/)).toBeNull();
+  });
+
+  it('it is in the menu, and the focus goes back there', async () => {
+    await open();
+    const menu = await screen.findByRole('button', {
+      name: 'Acciones de Mi Anbernic',
+    });
+    await userEvent.click(menu);
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Ficha de la tarjeta…' }),
+    );
+    await screen.findByRole('dialog', { name: 'Ficha de la tarjeta' });
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(menu).toHaveFocus();
+  });
+
+  it('a game that another computer read can be checked here', async () => {
+    await open('two', {
+      rows: only({ from_card: true, proof: 'full', whole: true }, same),
+    });
+    const table = await openRow();
+    expect(
+      table.getAllByText('Al día, según la ficha de la tarjeta')[0],
+    ).toBeInTheDocument();
+    expect(
+      table.getByText(/Lo leyó otro ordenador con Coverly\./),
+    ).toBeInTheDocument();
+    expect(table.queryByText(/comprobado/i)).toBeNull();
+    expect(
+      table.getByRole('button', { name: 'Comprobar del todo' }),
+    ).toBeEnabled();
+  });
 });

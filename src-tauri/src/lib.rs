@@ -138,6 +138,7 @@ pub fn run() {
             ipc::probe_device,
             ipc::add_device,
             ipc::update_device,
+            ipc::device_card_file,
             ipc::forget_device,
             ipc::answer_device,
             ipc::read_device,

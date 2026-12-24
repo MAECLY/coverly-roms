@@ -260,7 +260,10 @@ export function createTauriBackend(): Backend {
     addDevice: (request) => call<DevicesView>('add_device', { request }),
     updateDevice: (id, patch) =>
       call<DevicesView>('update_device', { id, patch }),
-    forgetDevice: (id) => call<DevicesView>('forget_device', { id }),
+    forgetDevice: (id, cardFile) =>
+      call<DevicesView>('forget_device', { id, cardFile }),
+    deviceCardFile: (id, action) =>
+      call<DevicesView>('device_card_file', { id, action }),
     answerDevice: (id, answer) =>
       call<DevicesView>('answer_device', { id, answer }),
     readDevice: (id, all) => call<void>('read_device', { id, all }),

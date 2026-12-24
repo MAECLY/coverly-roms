@@ -46,6 +46,7 @@ fn add(f: &mut Fx, path: &Path) -> String {
         systems: Vec::new(),
         apart_ok: false,
         is_copy: false,
+        card_want: coverly_core::devices::CardWant::Ask,
     };
     f.db.add_device(&new, 1).unwrap().id
 }
@@ -358,4 +359,30 @@ fn not_proven_apart() {
         assert!(!proven_apart(&f.fake, other, &a), "{other:?}");
     }
     assert!(!proven_apart(&Mute(&f.fake), &a, &b));
+}
+
+/// Its own file says that a folder of another volume is a card there is
+/// already, or a copy of it.
+#[test]
+fn a_known_card_id_is_already_added_or_a_copy() {
+    let mut f = fx();
+    let (a, b) = (dir(&f, "a"), dir(&f, "b"));
+    f.fake.mount(&a, "uuid:A");
+    f.fake.mount(&b, "uuid:B");
+    let device = add(&mut f, &a);
+    let id = "ab".repeat(16);
+    let file = format!("{{\n  \"coverly\": 1,\n  \"card\": \"{id}\",\n  \"os\": \"linux\"\n}}\n");
+    put(&b, ".coverly/card.coverly", file.as_bytes(), T);
+    check_place(&f.db, &f.fake, &forbidden(&f), &b).unwrap();
+    f.db.conn()
+        .execute("UPDATE device_storages SET card_id = ?1", [&id])
+        .unwrap();
+    match refused(&f, &b) {
+        DeviceError::NotAllowed(NotAllowedWhy::OtherDevice { device_id }) => {
+            assert_eq!(device_id, device)
+        }
+        other => panic!("{other:?}"),
+    }
+    let copy = check_copy_place(&f.db, &f.fake, &forbidden(&f), &b).unwrap();
+    assert_eq!(copy.card_id.unwrap().as_str(), id);
 }

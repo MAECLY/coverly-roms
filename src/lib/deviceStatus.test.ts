@@ -22,6 +22,7 @@ const same = (
   proof,
   whole: false,
   read_at,
+  from_card: false,
   system_id: 'gba',
   library: side(),
   device: side(),
@@ -57,6 +58,16 @@ describe('statusText', () => {
       values: { date: 50 },
     });
   });
+
+  it.each(['full', 'declared', 'title', 'prefix'] as const)(
+    'one that another computer read is never «comprobado» (%s)',
+    (proof) => {
+      // The card dates what it tells by the day, before any connection.
+      const told = same(proof, 50, { whole: true, from_card: true });
+      expect(statusText(told, 100).key).toBe('devices.status.fromCard');
+      expect(statusText(told, null).key).toBe('devices.status.fromCard');
+    },
+  );
 
   it.each(['full', 'declared', 'title', 'prefix'] as const)(
     'one that is cut says on which side, whatever the proof (%s)',

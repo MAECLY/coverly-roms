@@ -1,7 +1,7 @@
 //! Devices (devices spec): the user's consoles and cards, their reads and
-//! their comparison with the library. Nothing is written on a device. What
-//! the user answers about a card, and since when it is connected, live here
-//! in memory only.
+//! their comparison with the library. Nothing is written on a device but
+//! Coverly's own file, when the user compares. What the user answers about a
+//! card, and since when it is connected, live here in memory only.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::dedupe::source::{CacheDats, DatLookup, NoDats};
+use coverly_core::devices::card_file::{
+    delete_card_file, look_at_card_file, update_card_file, CardState, How, WriteEnv,
+};
+use coverly_core::devices::card_store::{peek, CardFileError};
 use coverly_core::devices::detect::{device_profiles, places_for, probe, Marker, ProfileGuess};
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
@@ -24,7 +28,7 @@ use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
 use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{device_of_game, device_rows, DeviceRows, RowsQuery};
 use coverly_core::devices::{
-    AskWhy, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
+    AskWhy, CardWant, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
 };
 use coverly_core::library::roots::is_within;
 use coverly_core::library::LibraryDb;
@@ -95,6 +99,33 @@ pub struct DeviceCard {
     pub places: Vec<PlaceView>,
     /// What the user corrected per system.
     pub systems: Vec<SystemPatch>,
+    pub card_file: CardFileView,
+}
+
+/// Coverly's own file on a card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CardFileView {
+    pub want: CardWant,
+    /// None: it is not connected.
+    pub state: Option<CardState>,
+    pub written_at: Option<i64>,
+    pub bytes: Option<u64>,
+    /// Of its last write: `full`, `read-only` or `failed`.
+    pub problem: Option<String>,
+    /// After an answer: three games that are on it, to confirm which card
+    /// it is before writing.
+    pub examples: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CardFileAction {
+    /// It is wanted, and written after a read.
+    Create,
+    Update,
+    Delete,
+    /// It is not wanted; the one there stays.
+    Off,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -147,6 +178,9 @@ pub struct ProbeView {
     pub looks_like_library: bool,
     /// It was in an Android device.
     pub android: bool,
+    /// What it has where Coverly's own file goes.
+    pub card_file: CardState,
+    pub read_only: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -179,6 +213,8 @@ pub struct AddDevice {
     pub other_folder: bool,
     /// «Es otra»: it has the games of a known one.
     pub other_card: bool,
+    /// Keep Coverly's own file on the card.
+    pub card_file: bool,
 }
 
 /// What changes in a device; what is missing stays.
@@ -268,15 +304,28 @@ struct Inner {
     /// Of the card, and of the library.
     unread: HashMap<String, (Vec<String>, Vec<String>)>,
     accept_missing: HashSet<String>,
+    /// The cards whose file is written when their read ends, because the
+    /// user asked for that read.
+    write_after: HashMap<String, How>,
+    /// Why the file of a card was not written the last time.
+    card_problems: HashMap<String, &'static str>,
 }
 
 /// What the app keeps about devices while it is open.
 #[derive(Default)]
-pub(crate) struct Devices(Mutex<Inner>);
+pub(crate) struct Devices {
+    inner: Mutex<Inner>,
+    /// Held while the file of a card is written or deleted.
+    card: Mutex<()>,
+}
 
 impl Devices {
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_card(&self) -> MutexGuard<'_, ()> {
+        self.card.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn answers(&self) -> Answers {
@@ -292,6 +341,7 @@ impl Inner {
 
     /// Stops what is done or waits for `id`.
     fn stop(&mut self, id: &str) {
+        self.write_after.remove(id);
         self.queue.retain(|t| t.device != id);
         if let Some((_, _, cancel)) = self.current.iter().find(|(d, ..)| d == id) {
             cancel.store(true, Ordering::Relaxed);
@@ -322,6 +372,33 @@ impl From<DeviceError> for IpcError {
             DeviceError::Db(e) => e.into(),
             DeviceError::Io(e) => IpcError::Io(e.to_string()),
         }
+    }
+}
+
+impl From<CardFileError> for IpcError {
+    fn from(e: CardFileError) -> IpcError {
+        match e {
+            CardFileError::Left => IpcError::DeviceNotConnected,
+            CardFileError::Unconfirmed => IpcError::DeviceNeedsAnswer,
+            e => IpcError::DeviceCardFile {
+                why: card_problem(e).unwrap_or("failed").into(),
+            },
+        }
+    }
+}
+
+/// What is told of a file that was not written. None: there is nothing to
+/// tell, or its state says it.
+fn card_problem(e: CardFileError) -> Option<&'static str> {
+    match e {
+        CardFileError::Off | CardFileError::Gone | CardFileError::Unconfirmed => None,
+        CardFileError::Foreign | CardFileError::Newer => None,
+        CardFileError::Full => Some("full"),
+        CardFileError::ReadOnly => Some("read-only"),
+        CardFileError::Left
+        | CardFileError::Moved
+        | CardFileError::NotAllowed
+        | CardFileError::Failed => Some("failed"),
     }
 }
 
@@ -408,6 +485,10 @@ impl AppState {
         let storage = storage(device)?;
         let answers = self.devices.answers();
         let found = resolve_storage(db, &*self.resolver(), &storage.id, &answers)?;
+        let look = match &found {
+            StorageMatch::Sure { path, .. } => Some(look_at_card_file(path, storage)),
+            _ => None,
+        };
         let inner = self.devices.lock();
         // One recognised by itself is not the one of an answer.
         let by_itself = matches!(
@@ -431,6 +512,19 @@ impl AppState {
             StorageMatch::Offline => (DeviceState::Offline, None, None),
         };
         let connected = path.is_some() && question.is_none();
+        let answered = !by_itself && is_unconfirmed(db, &storage.id)?;
+        let card_file = CardFileView {
+            want: storage.card_want,
+            state: look.map(|l| l.state),
+            written_at: look.and_then(|l| l.written_at),
+            bytes: look.map(|l| l.bytes),
+            problem: (inner.card_problems.get(&device.id)).map(|p| p.to_string()),
+            examples: if answered && connected {
+                db.device_game_titles(&device.id, 3)?
+            } else {
+                Vec::new()
+            },
+        };
         let card = DeviceCard {
             id: device.id.clone(),
             nickname: device.nickname.clone(),
@@ -445,7 +539,7 @@ impl AppState {
             connected_since: (inner.connected.get(&device.id))
                 .filter(|_| connected)
                 .map(|c| c.since),
-            answered: !by_itself && is_unconfirmed(db, &storage.id)?,
+            answered,
             question,
             unknown_folders: inner.unknown.get(&device.id).cloned().unwrap_or_default(),
             skipped_links: storage.skipped_links.clone(),
@@ -454,6 +548,7 @@ impl AppState {
             problem: inner.problems.get(&device.id).cloned(),
             places: place_views(&db.device_places(&storage.id)?),
             systems: db.device_systems(&device.id)?,
+            card_file,
         };
         Ok((card, path))
     }
@@ -491,6 +586,8 @@ impl AppState {
             same_as: None,
             looks_like_library: false,
             android: false,
+            card_file: CardState::Absent,
+            read_only: false,
         };
         let forbidden = self.forbidden_dirs();
         let checked = match check_place(&db, &*r, &forbidden, Path::new(path)) {
@@ -522,6 +619,8 @@ impl AppState {
             .map_err(|e| IpcError::Unreadable(e.to_string()))?;
         view.boot = probe.boot;
         view.android = probe.android;
+        view.card_file = peek(&checked.real).state.into();
+        view.read_only = r.read_only(&checked.real) == Some(true);
         match (&profile_id, &probe.guess) {
             (Some(id), _) => view.profile_ids = vec![id.clone()],
             (None, ProfileGuess::Sure { profile_id, .. }) => {
@@ -619,12 +718,22 @@ impl AppState {
                 systems: new.systems.clone(),
                 apart_ok: new.other_folder,
                 is_copy: new.is_copy,
+                card_want: match new.card_file {
+                    true => CardWant::On,
+                    false => CardWant::Off,
+                },
             },
             now_unix(),
         )?;
         let mut inner = self.devices.lock();
-        inner.answers.say(&*r, &real, storage(&added)?);
+        let stored = storage(&added)?;
+        // They pointed at this very card.
+        inner.answers.say(&*r, &real, stored);
+        inner.answers.confirm(&*r, &real, stored);
         inner.connected.insert(added.id.clone(), connection(real));
+        if new.card_file {
+            inner.write_after.insert(added.id.clone(), How::Create);
+        }
         log::info!("device {} added", added.id);
         Ok(added.id)
     }
@@ -646,10 +755,55 @@ impl AppState {
         Ok(again)
     }
 
-    /// Its reads stop first; none of its files is touched.
-    pub fn forget_device(&self, id: &str) -> Result<DevicesView, IpcError> {
+    /// Deletes Coverly's own file from the card; its reads stop first.
+    fn delete_file(&self, db: &mut LibraryDb, device: &Device) -> Result<(), IpcError> {
+        let env = WriteEnv {
+            resolver: &*self.resolver(),
+            answers: &self.devices.answers(),
+            forbidden: &self.forbidden_dirs(),
+        };
+        delete_card_file(db, &storage(device)?.id, &env)?;
+        self.devices.lock().card_problems.remove(&device.id);
+        log::info!("device {}: file of the card deleted", device.id);
+        Ok(())
+    }
+
+    /// After a read that the user asked for. What goes wrong is told on its
+    /// card, and is no error of the read.
+    fn write_file(&self, id: &str, how: How) -> Result<(), IpcError> {
+        let _one = self.devices.lock_card();
+        let (mut db, _) = self.require_library_db()?;
+        let storage = storage(&db.device(id)?)?.id.clone();
+        let env = WriteEnv {
+            resolver: &*self.resolver(),
+            answers: &self.devices.answers(),
+            forbidden: &self.forbidden_dirs(),
+        };
+        let problem = match update_card_file(&mut db, &storage, how, &env) {
+            Ok(_) => None,
+            Err(e) => {
+                log::info!("device {id}: file of the card not written: {e}");
+                card_problem(e)
+            }
+        };
+        let mut inner = self.devices.lock();
+        match problem {
+            Some(why) => inner.card_problems.insert(id.into(), why),
+            None => inner.card_problems.remove(id),
+        };
+        Ok(())
+    }
+
+    /// Its reads stop first. With `card_file`, Coverly's own file is deleted
+    /// from the card, and if it cannot be, the device stays.
+    pub fn forget_device(&self, id: &str, card_file: bool) -> Result<DevicesView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         let device = db.device(id)?;
+        self.devices.lock().stop(id);
+        let _one = self.devices.lock_card();
+        if card_file {
+            self.delete_file(&mut db, &device)?;
+        }
         {
             let mut inner = self.devices.lock();
             inner.stop(id);
@@ -660,6 +814,7 @@ impl AppState {
             inner.problems.remove(id);
             inner.unknown.remove(id);
             inner.unread.remove(id);
+            inner.card_problems.remove(id);
         }
         db.forget_device(id)?;
         log::info!("device {id} forgotten");
@@ -710,6 +865,7 @@ impl AppState {
             (Answer::Confirm, StorageMatch::Sure { path, .. }) => {
                 confirm_answer(&mut db, &storage.id, Some((&*r, &path)))?;
                 let mut inner = self.devices.lock();
+                inner.answers.confirm(&*r, &path, &storage);
                 let mut answers = inner.answers.clone();
                 answers.settle(&db, &*r, &storage.id)?;
                 inner.answers = answers;
@@ -727,6 +883,16 @@ impl AppState {
             // Somebody else answered meanwhile.
             (Answer::ItIs | Answer::ItIsAnother, StorageMatch::Sure { .. }) => Ok(false),
             (Answer::AcceptMissing, StorageMatch::Ask(_)) => Err(IpcError::DeviceNeedsAnswer),
+        }
+    }
+
+    /// The read of `id` that is under way, or the next one, ends by writing
+    /// its file.
+    fn write_after(&self, id: &str, how: How) {
+        let mut inner = self.devices.lock();
+        let asked = inner.write_after.entry(id.into()).or_insert(how);
+        if how == How::Create {
+            *asked = how;
         }
     }
 
@@ -814,6 +980,7 @@ impl AppState {
                         inner.stop(&device.id);
                         inner.connected.remove(&device.id);
                         inner.problems.remove(&device.id);
+                        inner.card_problems.remove(&device.id);
                     }
                 }
             }
@@ -840,6 +1007,9 @@ fn question_view(db: &LibraryDb, q: &Question) -> Result<QuestionView, IpcError>
         AskWhy::IdAndContentDisagree => ("id-and-content-disagree", None, None),
         AskWhy::SharedId => ("shared-id", None, None),
         AskWhy::Empty => ("empty", None, None),
+        AskWhy::MaybeCopy => ("maybe-copy", None, None),
+        AskWhy::OlderCopy => ("older-copy", None, None),
+        AskWhy::OtherBranch => ("other-branch", None, None),
     };
     let mut options = Vec::new();
     for d in db.devices()? {
@@ -922,8 +1092,16 @@ pub fn update_device<H: StateHost + Clone>(
     events: &Arc<dyn DeviceEvents>,
 ) -> Result<DevicesView, IpcError> {
     if host.state().change_device(id, change)? && host.state().is_connected(id) {
-        // One that is under way has the old folders.
-        host.state().stop_device_read(id);
+        // One that is under way has the old folders. What it had to write
+        // after it, the new one does.
+        {
+            let mut inner = host.state().devices.lock();
+            let how = inner.write_after.remove(id);
+            inner.stop(id);
+            if let Some(how) = how {
+                inner.write_after.insert(id.into(), how);
+            }
+        }
         start(host, id, Work::Read { all: false }, events);
     }
     host.state().list_devices()
@@ -951,8 +1129,44 @@ pub fn read_device<H: StateHost + Clone>(
 ) -> Result<(), IpcError> {
     let (db, _) = host.state().require_library_db()?;
     db.device(id)?;
+    host.state().write_after(id, How::Update);
     start(host, id, Work::Read { all }, events);
     Ok(())
+}
+
+/// Coverly's own file on the card of a device.
+pub fn device_card_file<H: StateHost + Clone>(
+    host: &H,
+    id: &str,
+    action: CardFileAction,
+    events: &Arc<dyn DeviceEvents>,
+) -> Result<DevicesView, IpcError> {
+    let state = host.state();
+    let (mut db, _) = state.require_library_db()?;
+    let device = db.device(id)?;
+    let storage = &storage(&device)?.id;
+    match action {
+        CardFileAction::Create | CardFileAction::Update => {
+            let how = if action == CardFileAction::Create {
+                db.set_card_want(storage, CardWant::On)?;
+                How::Create
+            } else {
+                How::Update
+            };
+            state.write_after(id, how);
+            start(host, id, Work::Read { all: false }, events);
+        }
+        CardFileAction::Delete => {
+            state.devices.lock().stop(id);
+            let _one = state.devices.lock_card();
+            state.delete_file(&mut db, &device)?;
+        }
+        CardFileAction::Off => {
+            db.set_card_want(storage, CardWant::Off)?;
+            state.devices.lock().card_problems.remove(id);
+        }
+    }
+    state.list_devices()
 }
 
 /// «Comprobar del todo».
@@ -1035,8 +1249,19 @@ fn run(state: &AppState, events: &dyn DeviceEvents) {
                 Some(e)
             }
         };
-        {
+        loop {
             let mut inner = state.devices.lock();
+            if matches!(task.work, Work::Read { .. }) && !task.cancel.load(Ordering::Relaxed) {
+                // Asked for until the very end: the read ends with the lock.
+                let how = inner.write_after.remove(&task.device);
+                if let (true, Some(how)) = (error.is_none(), how) {
+                    drop(inner);
+                    if let Err(e) = state.write_file(&task.device, how) {
+                        log::warn!("device {}: {}", task.device, code(&e));
+                    }
+                    continue;
+                }
+            }
             inner.current = None;
             inner.accept_missing.remove(&task.device);
             if matches!(task.work, Work::Read { .. }) {
@@ -1049,6 +1274,7 @@ fn run(state: &AppState, events: &dyn DeviceEvents) {
                     }
                 }
             }
+            break;
         }
         tell(state, events);
         teller.finish(error);

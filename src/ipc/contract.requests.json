@@ -476,7 +476,8 @@
     ],
     "is_copy": false,
     "other_folder": false,
-    "other_card": true
+    "other_card": true,
+    "card_file": true
   },
   "device_update": {
     "nickname": "RG SP"
@@ -495,5 +496,6 @@
     "it-was-not",
     "confirm",
     "accept-missing"
-  ]
+  ],
+  "device_card_file_actions": ["create", "update", "delete", "off"]
 }

@@ -1,6 +1,6 @@
 # Devices (a card beside the library)
 
-> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. Nothing is written on the device, not even a date. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranche A1 (add, read, compare).
+> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. The only thing written on the device is Coverly's own small file, if the user keeps one there. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare) and A2 (the card's own file).
 
 ## Pipeline
 
@@ -18,11 +18,11 @@ pair_games       pairs.rs          compare() + the pairs made by hand → device
 device_rows      view.rs           the table: states, counts, search, pages
 ```
 
-The app runs the reads in the background ([`src-tauri/src/devices.rs`](../../src-tauri/src/devices.rs)), one per device and none while a job writes. The command line is `coverly device`. The tables are in schema v8 of the library database; they are not part of an exported library.
+The app runs the reads in the background ([`src-tauri/src/devices.rs`](../../src-tauri/src/devices.rs)), one per device and none while a job writes. The command line is `coverly device`. The tables are in schemas v8 and v9 of the library database; they are not part of an exported library.
 
 ## Which card is it
 
-No clue decides alone. `resolve_storage` weighs the volume's id, its serial number, its size and file system, and a sample of up to 64 game files with path, size and date. It answers with a path only when one card fits and no other comes close. If two cards have the same games, an id contradicts the content, or the content changed a lot, **it asks**. An answer lasts while the card is mounted and allows reading only; what the read replaced is kept until the answer is confirmed, so «It was not this card» goes back.
+No clue decides alone. `resolve_storage` weighs the volume's id, its serial number, its size and file system, and a sample of up to 64 game files with path, size and date. It answers with a path only when one card fits and no other comes close. If two cards have the same games, an id contradicts the content, or the content changed a lot, **it asks**. An answer lasts while the card is mounted and allows reading only, until the user confirms it; what the read replaced is kept until the answer is confirmed, so «It was not this card» goes back.
 
 ## A read is complete or concludes nothing
 
@@ -46,6 +46,29 @@ No clue decides alone. `resolve_storage` weighs the volume's id, its serial numb
 - **Equal is not whole.** A file that ends before what it declares, on either side, is «Seems incomplete», whatever else matches (`whole.rs`).
 - None of the cheap steps will ever authorise replacing or deleting a file.
 
+## The card's own file
+
+A folder `.coverly` at the root of the card, 4 MB at most, so that another computer knows the card and does not read every game again. In the interface it is «la ficha».
+
+| File | Holds |
+|---|---|
+| `card.coverly` | A random id, the size of the card and the system that measured it |
+| `index-a.coverly`, `index-b.coverly` | Each game file with its size, date and what was read of it. Written in turns, so one is always whole |
+
+It has the list of the games on the card. It has no name of the user, the library, the console or a computer, no save, and nothing from outside the places.
+
+```text
+card_format.rs   bytes ↔ entries; limits on size, lines and paths; SHA-1
+card_store.rs    the three files on a disk: put, read back, delete, take turns
+watch.rs         the disk at that path is still the same one, asked before each write
+card_file.rs     the gate, update_card_file, delete_card_file, look_at_card_file
+```
+
+- **`update_card_file` is the only function that writes on a card**, and `delete_card_file` the only one that deletes. Both go through one gate: the card is recognised by itself or confirmed by the user, it is not the library nor a boot partition, it can be written on, and what is there is Coverly's and not of a later version. Nothing else on the card changes, and with the wish off nothing at all.
+- **It is written after a complete read that the user asked for**: when adding the card with its tick, with «Comparar ahora», or from «Ficha de la tarjeta…». Connecting a card only reads it. If it says the same already, nothing is written.
+- **It is a note, not a proof.** The id is one more clue for `resolve_storage`: two cards with one id, an older copy, or one that went on elsewhere are asked about. A fact it tells holds while the file has the same size and date, and 32 games at random are read each time to check it. A whole-file checksum that another computer read is shown as «Al día, según la ficha de la tarjeta», never as checked.
+- A copy that is damaged is ignored and written again. Anything with that name that Coverly did not make is never touched. No text of the file is shown, logged or put in an error.
+
 ## What is never listed
 
 - Outside the places, only the names at the root are looked at, to recognise the frontend. A card with an `Android` folder is not even listed there.
@@ -54,6 +77,6 @@ No clue decides alone. `resolve_storage` weighs the volume's id, its serial numb
 
 ## Limits
 
-- Read on folders and synthetic files only: no console has been tried yet. [`scripts/dev/check-device.sh`](../../scripts/dev/check-device.sh) is the first check on a spare card.
+- Tried on folders, synthetic files and disk images only: no console has been tried yet. [`scripts/dev/check-device.sh`](../../scripts/dev/check-device.sh) is the first check on a spare card; with `--ficha` it tries its own file too. [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) writes it on FAT32 and exFAT images (macOS).
 - What the comparison cannot tell yet is listed in [TODO](../../TODO.md), block 4.
 - Scale: 12,000 games on each side, `src-tauri/tests/devices_scale.rs`; figures in the [tracker](../TRACKER.md).

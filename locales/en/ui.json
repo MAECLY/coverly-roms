@@ -746,6 +746,7 @@
     "device-is-library": "This folder is part of your library.",
     "device-not-allowed": "This folder cannot be a device.",
     "device-bad-folder": "That folder does not work: {detail}. It has to be inside the card.",
+    "device-card-file": "The card's file could not be deleted. Your games are fine.",
     "device-many-missing": "Many of the games it had are missing. Nothing was changed."
   },
   "sidebar": {
@@ -3830,7 +3831,10 @@
       "itIsAnother": "It is another card",
       "answered": "You said it is {name}.",
       "itWasNot": "It was not this card",
-      "confirm": "Yes, it is this one"
+      "confirm": "Yes, it is this one",
+      "maybe-copy": "Is this a copy of the card of {name}?",
+      "older-copy": "This looks like an old copy of {name}.",
+      "other-branch": "This looks like a copy of {name} used on another computer."
     },
     "form": {
       "title": "Add device",
@@ -3846,7 +3850,7 @@
       "root": "The root of the card",
       "saves": "Saves",
       "savesHint": "Coverly does not touch them yet.",
-      "nothingWritten": "Coverly writes nothing on the card.",
+      "nothingWritten": "Coverly will write nothing on the card. On another computer it will take longer, and it may ask you which card it is.",
       "outside": "That folder is not inside the card.",
       "looking": "Looking at the folder…",
       "found": "Found: {games} in {systems}.",
@@ -3940,7 +3944,10 @@
     "forget": {
       "title": "Forget {name}?",
       "body": "The device is forgotten. No game is deleted.",
-      "confirm": "Forget device"
+      "confirm": "Forget device",
+      "cardFile": "Also delete the card's file",
+      "cardFileHint": "If you are going to give away or sell the card, delete it: it holds the list of its games.",
+      "cardFileStays": "The file stays on the card. You can delete its .coverly folder by hand."
     },
     "back": "Home",
     "compareNow": "Compare now",
@@ -3951,7 +3958,8 @@
       "name": "Change name or icon…",
       "uses": "Change what it uses…",
       "folders": "Change folders…",
-      "systems": "Choose systems…"
+      "systems": "Choose systems…",
+      "cardFile": "Card's file…"
     },
     "incomplete": "We could not read {folders} of the card. We draw no conclusions about what is missing.",
     "linked": "{n} of them are links to another place. Coverly does not follow the links on a card.",
@@ -4030,7 +4038,8 @@
       "onlyLibrary": "Only in the library",
       "onlyDevice": "Only on {name}",
       "unchecked": "Not checked",
-      "identicalOn": "Up to date, identical copy on {date}"
+      "identicalOn": "Up to date, identical copy on {date}",
+      "fromCard": "Up to date, according to the card's file"
     },
     "where": {
       "library": "in the library",
@@ -4058,7 +4067,8 @@
       "checkConnect": "Connect {name} to check it.",
       "split": "They are not the same game",
       "pair": "It is the same game as…",
-      "readOn": "Read on {date}."
+      "readOn": "Read on {date}.",
+      "fromCard": "Another computer with Coverly read it. Check it fully to read it here."
     },
     "pair": {
       "title": "Which game in the library is {title}?",
@@ -4066,6 +4076,39 @@
       "none": "No game in the library matches.",
       "submit": "They are the same game",
       "games": "Library games"
+    },
+    "cardFile": {
+      "title": "Card's file",
+      "keep": "Keep a file on the card",
+      "keepHint": "A small folder, 4 MB at most, to recognise the card and not read every game each time. It holds the list of the games on the card. It is the only thing Coverly writes for now. You can delete it whenever you like.",
+      "there": "It already has a file from another computer with Coverly. We will use the same one.",
+      "locked": "The card is write-protected.",
+      "newer": "A newer version of Coverly prepared this card.",
+      "foreign": "The card already has something called .coverly that is not Coverly's. We will not touch it.",
+      "offer": "Keep a file so that not every game is read each time",
+      "create": "Keep it",
+      "no": "No",
+      "gone": "The file is no longer on the card.",
+      "createAgain": "Create it again",
+      "off": "Do not use a file",
+      "updated": "Updated {when}. It takes up {size}.",
+      "about": "It is there to recognise the card and not read every game each time. It holds the list of the games on the card. It does not hold your name, your saves or the name of your console.",
+      "absent": "This card has no file.",
+      "damaged": "The file is damaged. Updating it repairs it.",
+      "offline": "Connect {name} to see its file.",
+      "stays": "Coverly no longer updates it.",
+      "update": "Update",
+      "delete": "Delete the file",
+      "offHere": "Do not use a file on this card",
+      "close": "Close",
+      "confirm": "You are about to write on this card. Is it {name}?",
+      "confirmFacts": "{size}. It has {games}.",
+      "confirmYes": "Yes, it is this one",
+      "problem": {
+        "full": "The card is full. Its file could not be updated; your games are fine.",
+        "read-only": "The card is write-protected. Check its lock tab.",
+        "failed": "The card's file could not be updated. Your games are fine."
+      }
     }
   }
 }

@@ -1,6 +1,6 @@
 //! Which card is this, on paper (devices spec V7, the table).
 
-use coverly_core::devices::identity::{judge, IdClue, Score, Verdict};
+use coverly_core::devices::identity::{judge, CardClue, IdClue, Score, Verdict};
 use coverly_core::devices::AskWhy;
 
 fn ids<const N: usize>(all: [&str; N]) -> Vec<String> {
@@ -16,6 +16,9 @@ fn verdicts() {
         other_disk: false,
         found,
         sample,
+        card: CardClue::Unknown,
+        card_shared: false,
+        odd: None,
     };
     use {AskWhy::*, IdClue::*, Verdict::*};
     // its id and its content; no id, content alone
@@ -117,6 +120,9 @@ fn what_the_table_leaves_between_its_rows() {
         other_disk: false,
         found,
         sample,
+        card: CardClue::Unknown,
+        card_shared: false,
+        odd: None,
     };
     use {AskWhy::*, IdClue::*, Verdict::*};
     // The content of one on the card of the other: it asks for both.
@@ -185,6 +191,9 @@ fn a_question_wins_over_a_yes() {
         other_disk,
         found,
         sample: 64,
+        card: CardClue::Unknown,
+        card_shared: false,
+        odd: None,
     };
     let mut sure = 0;
     for a in &all {
@@ -197,4 +206,143 @@ fn a_question_wins_over_a_yes() {
         }
     }
     assert!(sure > 0);
+}
+
+/// The clues of the card's own file (V45), row by row.
+#[test]
+fn verdicts_with_a_card_file() {
+    let s = |storage: &str, id, found, card| Score {
+        storage_id: storage.into(),
+        id,
+        shared: false,
+        other_disk: false,
+        found,
+        sample: 64,
+        card,
+        card_shared: false,
+        odd: None,
+    };
+    use {AskWhy::*, CardClue as C, IdClue::*, Verdict::*};
+    let bigger = |s| Score {
+        other_disk: true,
+        ..s
+    };
+    // 1: another disk, and nothing else says it is this one
+    assert_eq!(judge("a", &[bigger(s("a", Other, 64, C::Other))]), No);
+    assert_eq!(judge("a", &[bigger(s("a", Unknown, 64, C::Unknown))]), No);
+    // 2: its file on another volume, or on one of another size
+    assert_eq!(
+        judge("a", &[s("a", Other, 64, C::Same)]),
+        Ask(MaybeCopy, ids(["a"]))
+    );
+    assert_eq!(
+        judge("a", &[bigger(s("a", Same, 64, C::Same))]),
+        Ask(MaybeCopy, ids(["a"]))
+    );
+    // 3: its place or its index are not what they should be
+    for odd in [MaybeCopy, OlderCopy, OtherBranch] {
+        let a = Score {
+            odd: Some(odd),
+            ..s("a", Same, 64, C::Same)
+        };
+        assert_eq!(judge("a", &[a]), Ask(odd, ids(["a"])));
+    }
+    // 4: seen in two cards
+    let shared = |storage| Score {
+        card_shared: true,
+        ..s(storage, Same, 64, C::Same)
+    };
+    assert_eq!(
+        judge(
+            "a",
+            &[shared("a"), shared("b"), s("c", Other, 64, C::Other)]
+        ),
+        Ask(SharedId, ids(["a", "b"]))
+    );
+    // 5: it is the file of another one
+    let b = s("b", Unknown, 64, C::Same);
+    assert_eq!(judge("a", &[s("a", Unknown, 64, C::Other), b.clone()]), No);
+    assert_eq!(
+        judge("a", &[s("a", Same, 64, C::Other), b.clone()]),
+        Ask(IdAndContentDisagree, ids(["a", "b"]))
+    );
+    let two = Score {
+        shared: true,
+        ..s("a", Same, 64, C::Other)
+    };
+    assert_eq!(judge("a", &[two, b.clone()]), No);
+    // 6: a file that nobody here has
+    assert_eq!(
+        judge("a", &[s("a", Same, 64, C::Other)]),
+        Ask(OtherCard, ids(["a"]))
+    );
+    assert_eq!(
+        judge("a", &[s("a", Unknown, 64, C::Other)]),
+        Ask(OtherCard, ids(["a"]))
+    );
+    assert_eq!(judge("a", &[s("a", Unknown, 20, C::Other)]), No);
+    // 7: the id of the volume is in two cards, and the file tells them apart
+    let two = |card| Score {
+        shared: true,
+        ..s("a", Same, 64, card)
+    };
+    assert_eq!(judge("a", &[two(C::Unknown)]), Ask(SharedId, ids(["a"])));
+    assert_eq!(judge("a", &[two(C::Same)]), Sure);
+    // 8: the volume says one, and the file another
+    assert_eq!(
+        judge("a", &[s("a", Same, 64, C::Unknown), b.clone()]),
+        Ask(IdAndContentDisagree, ids(["a", "b"]))
+    );
+    // 9: both, whoever else has the same games
+    assert_eq!(
+        judge(
+            "a",
+            &[s("a", Same, 64, C::Same), s("b", Unknown, 64, C::Unknown)]
+        ),
+        Sure
+    );
+    let empty = Score {
+        sample: 0,
+        ..s("a", Same, 0, C::Same)
+    };
+    assert_eq!(judge("a", &[empty]), Sure);
+    // 10: the file alone settles nothing
+    let little = s("a", Unknown, 2, C::Same);
+    assert_eq!(
+        judge("a", &[little.clone(), s("b", Unknown, 64, C::Unknown)]),
+        Ask(IdAndContentDisagree, ids(["a", "b"]))
+    );
+    assert_eq!(
+        judge(
+            "a",
+            &[Score {
+                found: 0,
+                sample: 0,
+                ..little.clone()
+            }]
+        ),
+        Ask(Empty, ids(["a"]))
+    );
+    assert_eq!(
+        judge("a", &[little]),
+        Ask(
+            ChangedALot {
+                found: 2,
+                sample: 64
+            },
+            ids(["a"])
+        )
+    );
+    // without an id, its file and its games are enough, unless another has them
+    assert_eq!(judge("a", &[s("a", Unknown, 64, C::Same)]), Sure);
+    assert_eq!(
+        judge(
+            "a",
+            &[
+                s("a", Unknown, 64, C::Same),
+                s("b", Unknown, 64, C::Unknown)
+            ]
+        ),
+        Ask(Alike, ids(["a", "b"]))
+    );
 }

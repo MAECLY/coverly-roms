@@ -1772,7 +1772,7 @@ impl ExtrasJob<'_> {
 /// Hides the set-aside folder on Windows, where a dot name hides nothing
 /// (D8); best effort. Scan, Organizar and Duplicados skip it by name.
 #[cfg(windows)]
-fn hide(path: &Path) {
+pub(crate) fn hide(path: &Path) {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         GetFileAttributesW, SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, INVALID_FILE_ATTRIBUTES,
@@ -1789,7 +1789,7 @@ fn hide(path: &Path) {
 }
 
 #[cfg(not(windows))]
-fn hide(_path: &Path) {}
+pub(crate) fn hide(_path: &Path) {}
 
 #[cfg(test)]
 mod tests {

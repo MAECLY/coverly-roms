@@ -868,6 +868,27 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - Un ROM suelto y un comprimido con contenido del mismo tamaño se comprueban leyendo entero el suelto. Con imágenes de disco de tamaño fijo (GameCube, Wii) sin emparejar pueden ser muchos GB la primera vez; se puede parar y seguir. Si el comprimido ya se emparejó por el nombre con otro juego («Puede ser el mismo»), no se busca a su verdadero gemelo: se arregla con «Comprobar del todo» y emparejando a mano.
 - Al añadir un dispositivo, la cuenta de juegos de la ventana no se puede parar: en una tarjeta grande hay que esperar a que termine, aunque se cierre la ventana.
 
+### Límites conocidos de la tanda A2
+
+- Lo que Coverly relee después de escribir la ficha puede salir de la memoria del ordenador y no de la tarjeta. La comprobación desde la tarjeta llega con las copias (V32).
+- Un clon de una tarjeta que nunca se ha visto no se distingue de ella hasta que una de las dos se usa.
+- Un clon con la ficha de otra tarjeta guardada, si no se quiere ficha en él, pregunta cuál es en cada conexión.
+- Dos programas de Coverly del mismo ordenador escribiendo a la vez en la misma tarjeta: gana el último. Se pierde lo que hubiera aprendido el otro, no la ficha.
+- Cuando una versión nueva aprenda más de cada archivo, la tarjeta se leerá entera una vez. También se lee más entre ordenadores con versiones distintas o con carpetas corregidas de otra forma.
+- La primera ficha, si se corta justo al escribirse y quedan datos viejos de la tarjeta en su sitio, se toma por algo que no es de Coverly: hay que borrar a mano la carpeta `.coverly`.
+- Si no cabe la primera ficha, puede quedar solo `card.coverly`. No molesta y se borra con «Borrar la ficha».
+- Si se cambia un disco por otro en la misma ruta en los microsegundos entre la comprobación y la escritura, una parte de la ficha puede quedar en el otro. Nunca encima de un archivo suyo.
+- Entre dos ordenadores con zonas horarias distintas, la ficha de una tarjeta FAT32 se reescribe en cada comparación.
+- Un nombre con `:` o `\` (posible en ext4) hace que Windows no use la ficha: lee la tarjeta entera.
+- La puerta que comprueba la tarjeta antes de escribir no repite el aviso de «parece tu biblioteca vista por otro camino», que sí sale al añadirla.
+- Al confirmar una tarjeta que lleva otro número y cuya ficha no se puede leer, se conserva el historial del número anterior: puede preguntar una vez de más.
+- Después de aceptar que faltan juegos, la ficha se actualiza en el siguiente «Comparar ahora».
+- Al olvidar un dispositivo que solo se conoce por una respuesta, borrar también su ficha se rechaza: antes hay que decir «Sí, es esta» en su pantalla.
+- Al olvidar un dispositivo que no está conectado y en el que se eligió «No usar ficha», no se dice que la que tenga se queda en la tarjeta.
+- En Linux, una tarjeta ext4 con archivos de otro usuario se anuncia como protegida contra escritura, y se manda mirar una pestaña de bloqueo que no es la causa.
+- «Leer todo otra vez» pedido mientras otra lectura está en marcha no actualiza la ficha al terminar. En la ventana no se puede pedir: el botón está apagado.
+- En la línea de comandos, `card-file` sin `--apply` dice «It would write» también cuando después no podría: ficha de otra versión, algo que no es de Coverly o tarjeta protegida.
+
 ### Cómo lo resuelve hoy la gente (investigación)
 
 - **Syncthing** es lo más usado entre portátiles retro, pero exige firmware personalizado (Knulli lo trae instalado; en el firmware de fábrica de Anbernic no se puede) y se recomienda sincronizar solo las partidas, no la carpeta de ROMs entera, porque bloquea la SD durante minutos u horas ([Knulli](https://knulli.org/configure/syncthing/), [Retro Game Corps](https://retrogamecorps.com/2024/08/11/guide-using-syncthing-with-retro-handhelds/)).

@@ -3,19 +3,22 @@
 //! when they do not settle it.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use unicode_normalization::UnicodeNormalization;
 
+use super::card_format::CardId;
+use super::card_store::{peek, read_copies, DiskCard, Peek};
 use super::{
     inside, real_dir, real_file, AskWhy, DeviceError, DeviceStorage, Question, SampleFile,
 };
 use crate::cache::mtime_ns;
 use crate::library::job_disks::same_time;
 use crate::library::LibraryDb;
+use crate::organize::file_system_is_fat32;
 use crate::volumes::{MountedVolume, VolumeIdentity, VolumeResolver};
 use crate::write::name_key;
 
@@ -37,6 +40,15 @@ pub enum IdClue {
     Unknown,
 }
 
+/// The card id in Coverly's own file there against the stored one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardClue {
+    Same,
+    Other,
+    /// One of them has none.
+    Unknown,
+}
+
 /// What a connected folder has of one stored storage.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Score {
@@ -49,6 +61,12 @@ pub struct Score {
     /// Files of its sample that are there.
     pub found: usize,
     pub sample: usize,
+    pub card: CardClue,
+    /// Its card id was seen in two cards.
+    pub card_shared: bool,
+    /// The card id is the same, and its place or its index are not what
+    /// they should be.
+    pub odd: Option<AskWhy>,
 }
 
 impl Score {
@@ -84,7 +102,7 @@ pub fn judge(target: &str, scores: &[Score]) -> Verdict {
     let Some(t) = scores.iter().find(|s| s.storage_id == target) else {
         return Verdict::No;
     };
-    if t.other_disk && t.id != IdClue::Same {
+    if t.other_disk && t.id != IdClue::Same && t.card != CardClue::Same {
         return Verdict::No;
     }
     let others = || (scores.iter()).filter(|s| s.storage_id != target && !s.other_disk);
@@ -99,13 +117,16 @@ pub fn judge(target: &str, scores: &[Score]) -> Verdict {
         sample: t.sample,
     };
 
+    if let Some(verdict) = by_card(t, scores, changed) {
+        return verdict;
+    }
     // Its id on a disk of another size: a copy on a bigger card, or it was
     // formatted again.
     if t.other_disk {
         return ask(AskWhy::OtherCard, &|_| false);
     }
     // Its id is in two cards.
-    if t.id == IdClue::Same && t.shared {
+    if t.id == IdClue::Same && t.shared && t.card != CardClue::Same {
         return ask(AskWhy::SharedId, &|s| s.id == IdClue::Same);
     }
     // The id says one storage and the content another.
@@ -155,6 +176,44 @@ pub fn judge(target: &str, scores: &[Score]) -> Verdict {
     }
 }
 
+/// What Coverly's own file settles (spec V45). It never does alone: a
+/// folder can be copied with it.
+fn by_card(t: &Score, scores: &[Score], changed: AskWhy) -> Option<Verdict> {
+    let others = || scores.iter().filter(|s| s.storage_id != t.storage_id);
+    let ask = |why, with: &dyn Fn(&Score) -> bool| {
+        let options = (scores.iter())
+            .filter(|s| s.storage_id == t.storage_id || with(s))
+            .map(|s| s.storage_id.clone());
+        Some(Verdict::Ask(why, options.collect()))
+    };
+    let has_it = |s: &Score| s.card == CardClue::Same;
+    let reaches = |s: &Score| !s.other_disk && s.reaches();
+    let same_id = t.id == IdClue::Same;
+    match t.card {
+        // Its file on another volume, or on one of another size.
+        CardClue::Same if t.id == IdClue::Other || t.other_disk => ask(AskWhy::MaybeCopy, &has_it),
+        CardClue::Same if t.odd.is_some() => ask(t.odd?, &has_it),
+        CardClue::Same if t.card_shared => ask(AskWhy::SharedId, &has_it),
+        // Both ids: the same games in another card do not matter.
+        CardClue::Same if same_id && (t.reaches() || t.sample == 0) => Some(Verdict::Sure),
+        CardClue::Same if same_id || t.reaches() => None,
+        CardClue::Same if others().any(reaches) => ask(AskWhy::IdAndContentDisagree, &reaches),
+        CardClue::Same if t.sample == 0 => ask(AskWhy::Empty, &|_| false),
+        CardClue::Same => ask(changed, &|_| false),
+        // It is the file of another one.
+        CardClue::Other if others().any(has_it) => match same_id && !t.shared {
+            true => ask(AskWhy::IdAndContentDisagree, &has_it),
+            false => Some(Verdict::No),
+        },
+        CardClue::Other if same_id || t.reaches() => ask(AskWhy::OtherCard, &|_| false),
+        CardClue::Other => Some(Verdict::No),
+        CardClue::Unknown if same_id && !t.shared && others().any(has_it) => {
+            ask(AskWhy::IdAndContentDisagree, &has_it)
+        }
+        CardClue::Unknown => None,
+    }
+}
+
 /// Where a storage is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StorageMatch {
@@ -183,6 +242,8 @@ struct Answer {
     /// The sample there was then: a read stores another one.
     sample: Vec<SampleFile>,
     signature: u64,
+    /// The user was asked again, before writing.
+    confirmed: bool,
 }
 
 impl Answers {
@@ -227,7 +288,24 @@ impl Answers {
             yes,
             sample: storage.sample.clone(),
             signature: signature(place, &storage.sample),
+            confirmed: false,
         });
+    }
+
+    /// «Yes, it is this one»: from now on it can be written on. Also when
+    /// it was only what was left after a no to another one.
+    pub fn confirm(&mut self, r: &dyn VolumeResolver, place: &Path, storage: &DeviceStorage) {
+        let said = |a: &Answer| a.yes && a.storage == storage.id && a.place == place;
+        if !self.0.iter().any(said) {
+            self.say(r, place, storage);
+        }
+        for a in self.0.iter_mut().filter(|a| said(a)) {
+            a.confirmed = true;
+        }
+    }
+
+    fn is_confirmed(&self, storage: &str) -> bool {
+        (self.0.iter()).any(|a| a.yes && a.storage == storage && a.confirmed)
     }
 
     /// What was said of `storage` at `place`, if it still holds.
@@ -244,7 +322,7 @@ impl Answers {
     }
 
     /// After a read was stored: if its content already says which card it
-    /// is, there is no need of what was said of it.
+    /// is by itself, there is no need of what was said of it.
     pub fn settle(
         &mut self,
         db: &LibraryDb,
@@ -253,7 +331,15 @@ impl Answers {
     ) -> Result<(), DeviceError> {
         let mut without = self.clone();
         without.forget(storage);
-        if let StorageMatch::Sure { .. } = resolve_storage(db, r, storage, &without)? {
+        let found = resolve_storage(db, r, storage, &without)?;
+        let by_itself = matches!(
+            found,
+            StorageMatch::Sure {
+                answered: false,
+                ..
+            }
+        );
+        if by_itself || !self.is_confirmed(storage) && matches!(found, StorageMatch::Sure { .. }) {
             *self = without;
         }
         Ok(())
@@ -361,7 +447,7 @@ pub fn resolve_storage(
             Some(true) => {
                 return Ok(StorageMatch::Sure {
                     path: place,
-                    answered: true,
+                    answered: !answers.is_confirmed(&target.id),
                 })
             }
             Some(false) => continue,
@@ -379,13 +465,21 @@ pub fn resolve_storage(
         let (denied, left): (Vec<_>, Vec<_>) = all.iter().partition(|s| said(s) == Some(false));
         let serial = r.serial(&volume.mount);
         let total = r.space(&volume.mount).map(|s| s.total);
-        let scores = left
+        let own_file = peek(&place);
+        let mut scores = left
             .iter()
-            .map(|s| score(s, target, &volume, serial, total))
+            .map(|s| score(s, target, &volume, serial, total, &own_file))
             .collect::<Result<Vec<_>, _>>()?;
+        for s in scores.iter_mut().filter(|s| s.storage_id == target.id) {
+            if s.card == CardClue::Same {
+                s.odd = oddity(target, &place, &own_file, total);
+            }
+        }
         let own = scores.iter().find(|s| s.storage_id == target.id);
         let named = v.id == target.volume_id;
-        if !own.is_some_and(|s| s.found > 0 || s.id == IdClue::Same || named) {
+        if !own.is_some_and(|s| {
+            s.found > 0 || s.id == IdClue::Same || s.card == CardClue::Same || named
+        }) {
             continue;
         }
         match judge(&target.id, &scores) {
@@ -420,6 +514,7 @@ fn score(
     volume: &MountedVolume,
     serial: Option<u32>,
     total: Option<u64>,
+    own_file: &Peek,
 ) -> Result<Score, DeviceError> {
     inside(&volume.mount, &s.rel_path)?;
     let place = real_dir(&volume.mount, &s.rel_path).ok();
@@ -437,7 +532,45 @@ fn score(
             s.sample.iter().filter(|f| is_there(&place, f)).count()
         }),
         sample: s.sample.len(),
+        card: match (&s.card_id, &own_file.id) {
+            (Some(then), Some(now)) if then == now.as_str() => CardClue::Same,
+            (Some(_), Some(_)) => CardClue::Other,
+            _ => CardClue::Unknown,
+        },
+        card_shared: s.card_shared,
+        odd: None,
     })
+}
+
+/// Coverly's file at `place` is the one of `s`: whether it is where it was
+/// written, and its index the remembered one or one that comes from it.
+fn oddity(s: &DeviceStorage, place: &Path, found: &Peek, total: Option<u64>) -> Option<AskWhy> {
+    // Each system counts the size in its own way.
+    let noted = (found.identity.as_ref()).filter(|i| i.os == std::env::consts::OS);
+    if let Some(i) = noted {
+        let fat32 = Some(file_system_is_fat32(place));
+        let differ = |a: Option<u64>, b: Option<u64>| a.zip(b).is_some_and(|(a, b)| a != b);
+        let moved =
+            differ(i.total, total) || i.fat32.zip(fat32).is_some_and(|(then, now)| then != now);
+        // The user said it is this one, and its file is not written yet.
+        let known = total.is_some() && s.disk_total == total && s.fat32 == fat32;
+        if moved && !known {
+            return Some(AskWhy::MaybeCopy);
+        }
+    }
+    let known = s.card_index.as_ref()?;
+    let head = &found.head.as_ref()?.line;
+    if known.is(head) || (head.no > known.no && head.comes_from(known)) {
+        return None;
+    }
+    // The first line is not proven: now all of it.
+    let copies = read_copies(&DiskCard::to_read(place), found.id.as_ref(), i64::MAX / 2);
+    let newest = &copies.newest?.1.head.line;
+    if newest.no > known.no {
+        return (!newest.comes_from(known)).then_some(AskWhy::OtherBranch);
+    }
+    // One damaged copy beside an older one is a write that was cut.
+    (copies.both && !known.is(newest)).then_some(AskWhy::OlderCopy)
 }
 
 /// The devices whose games are in the folder at `place`, which is not known
@@ -476,6 +609,28 @@ pub fn note_clones(db: &mut LibraryDb, r: &dyn VolumeResolver) -> Result<bool, D
                 "UPDATE device_storages SET volume_shared = 1
                  WHERE volume_id = ?1 AND volume_weak = 0 AND volume_shared = 0",
                 [&a.identity.id],
+            )? > 0;
+        }
+    }
+    // And the ones with one file of Coverly's.
+    let folders: BTreeSet<String> = (db.devices()?.into_iter())
+        .flat_map(|d| d.storages)
+        .filter(|s| s.card_id.is_some())
+        .map(|s| s.rel_path)
+        .collect();
+    let mut seen: HashSet<CardId> = HashSet::new();
+    for place in (r.mounted().iter())
+        .flat_map(|m| folders.iter().filter_map(|f| real_dir(&m.mount, f).ok()))
+        .collect::<BTreeSet<_>>()
+    {
+        let Some(id) = peek(&place).id else {
+            continue;
+        };
+        if !seen.insert(id.clone()) {
+            changed |= db.conn().execute(
+                "UPDATE device_storages SET card_shared = 1
+                 WHERE card_id = ?1 AND card_shared = 0",
+                [id.as_str()],
             )? > 0;
         }
     }

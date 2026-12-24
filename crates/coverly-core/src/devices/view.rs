@@ -98,6 +98,8 @@ pub struct DeviceRow {
     pub whole: bool,
     /// When the files of the device were read (Unix seconds).
     pub read_at: Option<i64>,
+    /// Another computer read one of them, and wrote it on the card.
+    pub from_card: bool,
     pub system_id: String,
     pub library: Option<RowSide>,
     pub device: Option<RowSide>,
@@ -288,6 +290,7 @@ pub fn device_rows(
             proof: (k.proof.as_deref().filter(|_| k.holds)).and_then(Proof::parse),
             whole: whole == "yes",
             read_at: None,
+            from_card: false,
             system_id: k.side.system.clone(),
             library: other,
             device: Some(device),
@@ -327,6 +330,7 @@ pub fn device_rows(
             proof: None,
             whole: false,
             read_at: None,
+            from_card: false,
             system_id: lib.system.clone(),
             library: Some(RowSide {
                 incomplete: lib.cut,
@@ -377,7 +381,7 @@ pub fn device_rows(
     let mut rows: Vec<DeviceRow> = rows.into_iter().skip(q.offset).take(q.limit).collect();
     for r in &mut rows {
         if let Some(device) = &r.device {
-            r.read_at = read_at(db, &device.id, r.proof == Some(Proof::Full))?;
+            (r.read_at, r.from_card) = read_at(db, &device.id, r.proof == Some(Proof::Full))?;
         }
         if let Some(library) = &r.library {
             r.also_on = also_on(db, device_id, &library.id)?;
@@ -536,13 +540,15 @@ fn add_file(side: &mut Side, r: &rusqlite::Row, checked: bool) -> rusqlite::Resu
     Ok(())
 }
 
-/// When the files of a game of the device were read: the first of them.
-fn read_at(db: &LibraryDb, id: &str, full: bool) -> Result<Option<i64>, DeviceError> {
+/// When the files of a game of the device were read: the first of them, and
+/// whether the card's own file says what is known of one.
+fn read_at(db: &LibraryDb, id: &str, full: bool) -> Result<(Option<i64>, bool), DeviceError> {
     let mut query = db.conn().prepare_cached(
-        "SELECT rel_path, evidence_json FROM device_files WHERE device_game_id = ?1",
+        "SELECT rel_path, evidence_json, evidence_from FROM device_files WHERE device_game_id = ?1",
     )?;
     let mut rows = query.query([id])?;
     let mut first: Option<i64> = None;
+    let mut from_card = false;
     while let Some(r) = rows.next()? {
         let json: Option<String> = r.get(1)?;
         if !is_learned(&r.get::<_, String>(0)?) {
@@ -558,8 +564,9 @@ fn read_at(db: &LibraryDb, id: &str, full: bool) -> Result<Option<i64>, DeviceEr
         });
         let at = whole.unwrap_or(known.at);
         first = Some(first.map_or(at, |f| f.min(at)));
+        from_card |= r.get::<_, String>(2)? == "card";
     }
-    Ok(first)
+    Ok((first, from_card))
 }
 
 fn also_on(db: &LibraryDb, device_id: &str, game: &str) -> Result<Vec<String>, DeviceError> {

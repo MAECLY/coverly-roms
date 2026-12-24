@@ -6,11 +6,13 @@ use std::path::Path;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use super::card_format::IndexEntry;
 use super::dates::{is_doubtful, unchanged};
 use super::evidence::{Evidence, FileEvidence};
 use super::identity::take_sample;
 use super::read::DeviceRead;
-use super::{DeviceError, DeviceStorage, SampleFile};
+use super::{DeviceError, DeviceStorage, Lineage, SampleFile};
+use crate::library::snapshot::GameKind;
 use crate::library::{new_id, LibraryDb};
 use crate::organize::file_system_is_fat32;
 use crate::scan::multifile::is_list_extension;
@@ -50,6 +52,9 @@ pub(crate) struct KeptFile {
     pub size: u64,
     pub mtime_ns: i64,
     pub evidence: Option<FileEvidence>,
+    /// The card's own file says it: it was not read here.
+    #[serde(default)]
+    pub from_card: bool,
 }
 
 impl KeptFile {
@@ -71,6 +76,31 @@ struct Before {
     last_read_at: Option<i64>,
     #[serde(default)]
     skipped_links: Vec<String>,
+    /// Who the card of the answer says it is, for when the user confirms it.
+    #[serde(default)]
+    card: Option<(String, Option<Lineage>)>,
+}
+
+/// The last index of the card that was taken or written here: after an
+/// answer, the one of the card that the answer was for.
+pub(super) fn remembered(
+    db: &LibraryDb,
+    storage: &DeviceStorage,
+    answered: bool,
+) -> Result<Option<Lineage>, DeviceError> {
+    let json: Option<String> = match answered {
+        true => db.conn().query_row(
+            "SELECT before_json FROM device_storages WHERE id = ?1",
+            [&storage.id],
+            |r| r.get(0),
+        )?,
+        false => None,
+    };
+    let of_answer = json.map(|j| before_from(&j)).transpose()?;
+    Ok(match of_answer.and_then(|b| b.card) {
+        Some((_, line)) => line,
+        None => storage.card_index.clone(),
+    })
 }
 
 /// Every game of a storage, missing ones too.
@@ -106,7 +136,8 @@ pub(crate) fn kept_games(db: &LibraryDb, storage_id: &str) -> Result<Vec<KeptGam
         .map(|(i, g)| (g.id.clone(), i))
         .collect();
     let mut files = db.conn().prepare(
-        "SELECT f.device_game_id, f.rel_path, f.role, f.size, f.mtime_ns, f.evidence_json
+        "SELECT f.device_game_id, f.rel_path, f.role, f.size, f.mtime_ns, f.evidence_json,
+           f.evidence_from
          FROM device_files f JOIN device_games g ON g.id = f.device_game_id
          WHERE g.storage_id = ?1 ORDER BY f.id",
     )?;
@@ -118,6 +149,7 @@ pub(crate) fn kept_games(db: &LibraryDb, storage_id: &str) -> Result<Vec<KeptGam
             size: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
             mtime_ns: r.get(4)?,
             evidence: evidence.and_then(|e| serde_json::from_str(&e).ok()),
+            from_card: r.get::<_, String>(6)? == "card",
         };
         Ok((r.get::<_, String>(0)?, file))
     })?;
@@ -182,6 +214,13 @@ pub fn store_read(
         gone.clear();
     }
     let missing: Vec<String> = gone.iter().map(|g| g.id.clone()).collect();
+    // Of a copy, until it has an id of its own, the file says nothing.
+    let card = (read.card.as_ref())
+        .filter(|c| {
+            let id = Some(c.id.as_str());
+            !(others.iter()).any(|s| s.id != read.storage_id && s.card_id.as_deref() == id)
+        })
+        .map(|c| (c.id.as_str().to_string(), c.line.clone()));
 
     let files = (read.games.iter().flat_map(|g| &g.game.files))
         .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
@@ -197,16 +236,23 @@ pub fn store_read(
         )?;
         // The last sure read, however many answers came after it. A card
         // just added has nothing to go back to.
-        if first.is_none() && storage.last_read_at.is_some() {
-            let json = to_json(&Before {
+        let before = match first {
+            Some(json) => Some(before_from(&json)?),
+            None => (storage.last_read_at.is_some()).then(|| Before {
                 sample: storage.sample.clone(),
                 games: kept.clone(),
                 last_read_at: storage.last_read_at,
                 skipped_links: storage.skipped_links.clone(),
-            })?;
+                card: None,
+            }),
+        };
+        if let Some(mut before) = before {
+            if let Some((id, line)) = &card {
+                before.card = Some((id.clone(), line.clone()));
+            }
             tx.execute(
                 "UPDATE device_storages SET before_json = ?2 WHERE id = ?1",
-                params![read.storage_id, json],
+                params![read.storage_id, to_json(&before)?],
             )?;
         }
         for g in kept.iter().filter(|g| !there.contains(g.rel_path.as_str())) {
@@ -220,6 +266,13 @@ pub fn store_read(
             )?;
         }
     }
+    // An index that another computer wrote since: of a copy, once.
+    let there_now: HashMap<&str, (u64, i64)> = (read.games.iter().flat_map(|g| &g.game.files))
+        .map(|f| (f.rel_path.as_str(), (f.size, f.mtime_ns)))
+        .collect();
+    let told = (read.card.as_ref())
+        .filter(|c| c.files.is_some() && (card.is_some() || storage.last_read_at.is_none()))
+        .map(|c| c.holding(&|rel| there_now.get(rel).copied()));
     let mut old: HashMap<String, KeptGame> =
         (kept.drain(..)).map(|g| (g.rel_path.clone(), g)).collect();
     // The answer may have been right: what the user paired since then
@@ -256,7 +309,10 @@ pub fn store_read(
         }
     }
     for g in &read.games {
-        let game = merged(old.remove(&g.game.rel_path), g, read, now);
+        let mut game = merged(old.remove(&g.game.rel_path), g, read, now);
+        if let Some(told) = &told {
+            take_told(&mut game, told);
+        }
         put_game(&tx, &read.storage_id, &game)?;
     }
     if !read.answered {
@@ -286,11 +342,107 @@ pub fn store_read(
             to_json(&read.skipped_links)?
         ],
     )?;
+    if let Some((id, line)) = card.filter(|_| own) {
+        // What is left of a write that was cut: the next one goes after it.
+        let cut = (storage.card_index.as_ref().zip(line.as_ref()))
+            .is_some_and(|(known, line)| !read.answered && known.comes_from(line));
+        let line = line.filter(|_| !cut);
+        set_card(&tx, &read.storage_id, &id, line.as_ref())?;
+    }
     tx.commit()?;
     Ok(Stored::Done {
         games: read.games.len(),
         missing: missing.len(),
     })
+}
+
+/// What another computer wrote of the files of `game`, over what is known
+/// here: that computer had the card since. What it tells differently, or
+/// not at all, is to be read; what is new here is taken as it says.
+fn take_told(game: &mut KeptGame, told: &HashMap<&str, &IndexEntry>) {
+    let folder = (game.kind == GameKind::Folder.as_str()).then(|| game.rel_path.clone());
+    for f in &mut game.files {
+        let entry = (told.get(f.rel_path.as_str()))
+            .filter(|e| e.system == game.system_id && e.folder == folder);
+        match (entry, &f.evidence) {
+            (Some(e), None) => {
+                f.evidence = Some(e.evidence());
+                f.from_card = true;
+            }
+            (Some(e), Some(known)) if says_the_same(&known.items, &e.items) => {}
+            (None, None) => {}
+            _ => {
+                f.evidence = None;
+                f.from_card = false;
+            }
+        }
+    }
+}
+
+/// What each says that the other says too is the same, and neither says
+/// something of the file that the other does not. The checksum of all of it
+/// may be known to one of them, and the memory of the scan too.
+fn says_the_same(a: &[Evidence], b: &[Evidence]) -> bool {
+    let full = |all: &[Evidence]| {
+        all.iter().find_map(|e| match e {
+            Evidence::Full { crc32, .. } => Some(*crc32),
+            _ => None,
+        })
+    };
+    let rest = |all: &[Evidence]| -> Vec<Evidence> {
+        (all.iter())
+            .filter(|e| !e.is_memory() && !matches!(e, Evidence::Full { .. }))
+            .cloned()
+            .collect()
+    };
+    let (rest_a, rest_b) = (rest(a), rest(b));
+    full(a).zip(full(b)).is_none_or(|(a, b)| a == b)
+        && rest_a.len() == rest_b.len()
+        && rest_a.iter().all(|e| rest_b.contains(e))
+}
+
+/// What the index of a card says of a storage: the files of its games that
+/// are there, of which something certain is known.
+pub fn index_entries(db: &LibraryDb, storage_id: &str) -> Result<Vec<IndexEntry>, DeviceError> {
+    let games = kept_games(db, storage_id)?;
+    Ok((games.into_iter())
+        .filter(|g| g.missing_since.is_none())
+        .flat_map(|g| {
+            let folder = (g.kind == GameKind::Folder.as_str()).then_some(g.rel_path);
+            let system = g.system_id;
+            g.files.into_iter().filter_map(move |f| {
+                let doubtful = |e: &FileEvidence| {
+                    !e.settled && is_doubtful(f.mtime_ns, e.at.saturating_mul(1_000_000_000))
+                };
+                let known = f.evidence.filter(|e| !e.items.is_empty() && !doubtful(e))?;
+                Some(IndexEntry {
+                    path: f.rel_path,
+                    size: f.size,
+                    mtime_ns: f.mtime_ns,
+                    day: known.at.div_euclid(86_400),
+                    system: system.clone(),
+                    folder: folder.clone(),
+                    items: known.items,
+                })
+            })
+        })
+        .collect())
+}
+
+/// Which card it says it is, and the index it has. Without one, the last
+/// that is known stays.
+pub(super) fn set_card(
+    tx: &Transaction<'_>,
+    storage_id: &str,
+    id: &str,
+    line: Option<&Lineage>,
+) -> Result<(), DeviceError> {
+    tx.execute(
+        "UPDATE device_storages SET card_id = ?2, card_index = COALESCE(?3, card_index)
+         WHERE id = ?1",
+        params![storage_id, id, line.map(to_json).transpose()?],
+    )?;
+    Ok(())
 }
 
 /// The pairs the user made since an answer, until a sure read says which of
@@ -414,15 +566,17 @@ fn merged(
         .collect();
     let files = (new.game.files.iter())
         .map(|f| {
-            let kept = (known.remove(&f.rel_path))
-                .filter(|k| k.holds(f.size, f.mtime_ns, read.shift))
-                .and_then(|k| k.evidence);
+            let kept =
+                (known.remove(&f.rel_path)).filter(|k| k.holds(f.size, f.mtime_ns, read.shift));
+            let from_card = kept.as_ref().is_some_and(|k| k.from_card);
+            let kept = kept.and_then(|k| k.evidence);
             KeptFile {
                 rel_path: f.rel_path.clone(),
                 role: f.role.as_str().to_string(),
                 size: f.size,
                 mtime_ns: f.mtime_ns,
                 evidence: with_memory(kept, read.learned.get(&f.rel_path), read.at),
+                from_card,
             }
         })
         .collect();
@@ -506,8 +660,8 @@ fn put_game(tx: &Transaction<'_>, storage: &str, g: &KeptGame) -> Result<(), Dev
     ])?;
     let mut file = tx.prepare_cached(
         "INSERT OR IGNORE INTO device_files
-           (device_game_id, rel_path, role, size, mtime_ns, evidence_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+           (device_game_id, rel_path, role, size, mtime_ns, evidence_json, evidence_from)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     for f in &g.files {
         file.execute(params![
@@ -516,7 +670,8 @@ fn put_game(tx: &Transaction<'_>, storage: &str, g: &KeptGame) -> Result<(), Dev
             f.role,
             i64::try_from(f.size).unwrap_or(i64::MAX),
             f.mtime_ns,
-            evidence_json(&f.evidence)?
+            evidence_json(&f.evidence)?,
+            if f.from_card { "card" } else { "read" }
         ])?;
     }
     Ok(())
@@ -635,6 +790,12 @@ pub fn confirm_answer(
         .flat_map(|g| &g.files)
         .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
     let sample = to_json(&sample_of(files, &all, storage_id))?;
+    let before: String = db.conn().query_row(
+        "SELECT before_json FROM device_storages WHERE id = ?1",
+        [storage_id],
+        |r| r.get(0),
+    )?;
+    let card = before_from(&before)?.card;
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -643,6 +804,9 @@ pub fn confirm_answer(
          WHERE id = ?1",
         params![storage_id, sample],
     )?;
+    if let Some((id, line)) = card {
+        set_card(&tx, storage_id, &id, line.as_ref())?;
+    }
     if let Some((r, path)) = at {
         if let Some(v) = r.identity(path) {
             let total = r.space(path).and_then(|s| i64::try_from(s.total).ok());

@@ -25,8 +25,8 @@ use crate::dedupe::view::{
 };
 use crate::dedupe::DedupeEvents;
 use crate::devices::{
-    self, AddDevice, Answer, DeviceChange, DeviceEvents, DeviceReadEvent, DevicesView, PlaceView,
-    ProbeView,
+    self, AddDevice, Answer, CardFileAction, DeviceChange, DeviceEvents, DeviceReadEvent,
+    DevicesView, PlaceView, ProbeView,
 };
 use crate::error::IpcError;
 use crate::jobs::view::{
@@ -384,10 +384,30 @@ pub async fn update_device(
     .await
 }
 
-/// Forgets a device in Coverly; its card is not touched.
+/// Forgets a device in Coverly. With `card_file`, Coverly's own file is
+/// deleted from its card first; nothing else on it is touched.
 #[tauri::command]
-pub async fn forget_device(app: AppHandle, id: String) -> Result<DevicesView, IpcError> {
-    blocking(move || app.state::<AppState>().forget_device(&id)).await
+pub async fn forget_device(
+    app: AppHandle,
+    id: String,
+    card_file: bool,
+) -> Result<DevicesView, IpcError> {
+    blocking(move || app.state::<AppState>().forget_device(&id, card_file)).await
+}
+
+/// Coverly's own file on the card: written after a read, deleted, or not
+/// used.
+#[tauri::command]
+pub async fn device_card_file(
+    app: AppHandle,
+    id: String,
+    action: CardFileAction,
+) -> Result<DevicesView, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        devices::device_card_file(&host, &id, action, &events)
+    })
+    .await
 }
 
 /// Which card it is, said by the user.

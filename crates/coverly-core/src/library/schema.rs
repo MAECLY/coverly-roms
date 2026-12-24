@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 8;
+pub const SCHEMA_VERSION: i32 = 9;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -488,6 +488,20 @@ CREATE TABLE IF NOT EXISTS file_evidence (
 );
 ";
 
+/// v8 → v9 (devices spec §3, V45): Coverly's own file on a card, whether the
+/// user wants it, and what it said when it was last read or written.
+pub(crate) const SCHEMA_V9: &str = "
+-- 'ask': added before there was one, still to be asked.
+ALTER TABLE device_storages ADD COLUMN card_file TEXT NOT NULL DEFAULT 'ask'
+  CHECK (card_file IN ('ask','on','off'));
+ALTER TABLE device_storages ADD COLUMN card_id TEXT;       -- the id in its card.coverly
+ALTER TABLE device_storages ADD COLUMN card_shared INTEGER NOT NULL DEFAULT 0; -- that id was seen in two cards
+ALTER TABLE device_storages ADD COLUMN card_index TEXT;    -- the last index read or written: a Lineage
+-- 'card': nobody read the file here, the card's own file says it (V47).
+ALTER TABLE device_files ADD COLUMN evidence_from TEXT NOT NULL DEFAULT 'read'
+  CHECK (evidence_from IN ('read','card'));
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -499,6 +513,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         5 => Some(SCHEMA_V6),
         6 => Some(SCHEMA_V7),
         7 => Some(SCHEMA_V8),
+        8 => Some(SCHEMA_V9),
         _ => None,
     }
 }

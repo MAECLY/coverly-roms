@@ -81,6 +81,7 @@ impl Pair {
             systems: Vec::new(),
             apart_ok: false,
             is_copy: false,
+            card_want: coverly_core::devices::CardWant::Ask,
         };
         let device = self.f.db.add_device(&new, 1).unwrap();
         (self.answers).say(&self.f.fake, &path, &device.storages[0]);
@@ -708,4 +709,20 @@ fn a_loose_rom_of_that_size_that_is_another_game() {
     p.read(&d);
     p.gather(&d, Again::Changed);
     assert_eq!((p.twins(&d), p.rows(&d).counts), (0, alone.into()));
+}
+
+#[test]
+fn a_row_says_that_the_card_told_it() {
+    let body = noise(200_000);
+    let mut p = Pair::new(&[("gba/A.gba", &body)]);
+    put(&p.path("console"), "roms/gba/A.gba", &body, T);
+    let d = p.compared("console");
+    assert!(!p.only(&d).from_card);
+    (p.f.db.conn())
+        .execute("UPDATE device_files SET evidence_from = 'card'", [])
+        .unwrap();
+    let row = p.only(&d);
+    assert_eq!((row.from_card, row.status), (true, Status::Same));
+    p.check(&d, &NoDats);
+    assert!(!p.only(&d).from_card);
 }

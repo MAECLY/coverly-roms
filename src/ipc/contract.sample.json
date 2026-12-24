@@ -69,7 +69,9 @@
     "opened_at": 1700000000,
     "available": true
   },
-  "library_settings": { "ignored_dirs": ["bios"] },
+  "library_settings": {
+    "ignored_dirs": ["bios"]
+  },
   "settings": {
     "version": 3,
     "general": {
@@ -173,7 +175,10 @@
         "wikidata": false,
         "x360db": false
       },
-      "achievements": { "retroachievements": false, "show_badges": true }
+      "achievements": {
+        "retroachievements": false,
+        "show_badges": true
+      }
     },
     "network": {
       "concurrency": 4,
@@ -230,30 +235,79 @@
       "quarantine_dir": null,
       "quarantine_name": null,
       "keep_rules": [
-        { "rule": "has_save", "on": true },
-        { "rule": "played", "on": true },
-        { "rule": "in_library", "on": true },
-        { "rule": "verified", "on": true },
-        { "rule": "ra_compatible", "on": false },
-        { "rule": "retail", "on": true },
-        { "rule": "region", "on": true },
-        { "rule": "revision", "on": true },
-        { "rule": "container", "on": true },
-        { "rule": "cover", "on": true },
-        { "rule": "catalogue_name", "on": true }
+        {
+          "rule": "has_save",
+          "on": true
+        },
+        {
+          "rule": "played",
+          "on": true
+        },
+        {
+          "rule": "in_library",
+          "on": true
+        },
+        {
+          "rule": "verified",
+          "on": true
+        },
+        {
+          "rule": "ra_compatible",
+          "on": false
+        },
+        {
+          "rule": "retail",
+          "on": true
+        },
+        {
+          "rule": "region",
+          "on": true
+        },
+        {
+          "rule": "revision",
+          "on": true
+        },
+        {
+          "rule": "container",
+          "on": true
+        },
+        {
+          "rule": "cover",
+          "on": true
+        },
+        {
+          "rule": "catalogue_name",
+          "on": true
+        }
       ],
       "container_order": {
-        "*": { "arcade": ["zip"] },
+        "*": {
+          "arcade": ["zip"]
+        },
         "anbernic-stock": {
           "disc": ["chd", "pbp", "cue", "iso", "img", "bin"]
         },
-        "batocera": { "disc": ["chd", "cue", "pbp", "iso", "img", "bin"] },
-        "esde": { "disc": ["chd", "cue", "pbp", "iso", "img", "bin"] },
-        "garlicos": { "disc": ["chd", "pbp", "cue", "iso", "img", "bin"] },
-        "minui": { "disc": ["chd", "pbp", "cue", "iso", "img", "bin"] },
-        "muos": { "disc": ["chd", "pbp", "cue", "iso", "img", "bin"] },
-        "onion": { "disc": ["chd", "pbp", "cue", "iso", "img", "bin"] },
-        "retroarch": { "disc": ["chd", "cue", "pbp", "iso", "img", "bin"] }
+        "batocera": {
+          "disc": ["chd", "cue", "pbp", "iso", "img", "bin"]
+        },
+        "esde": {
+          "disc": ["chd", "cue", "pbp", "iso", "img", "bin"]
+        },
+        "garlicos": {
+          "disc": ["chd", "pbp", "cue", "iso", "img", "bin"]
+        },
+        "minui": {
+          "disc": ["chd", "pbp", "cue", "iso", "img", "bin"]
+        },
+        "muos": {
+          "disc": ["chd", "pbp", "cue", "iso", "img", "bin"]
+        },
+        "onion": {
+          "disc": ["chd", "pbp", "cue", "iso", "img", "bin"]
+        },
+        "retroarch": {
+          "disc": ["chd", "cue", "pbp", "iso", "img", "bin"]
+        }
       },
       "exclude_systems": ["ports", "bios", "apps"],
       "max_dat_downloads": 12,
@@ -363,9 +417,16 @@
         "kind": "title-exact",
         "score": 95,
         "confidence": 0.5,
-        "votes": { "up": 8, "down": 1 },
+        "votes": {
+          "up": 8,
+          "down": 1
+        },
         "origin": "game 5248 · grid 80211",
-        "reason": { "why": "votes", "score": 7, "next": 2 }
+        "reason": {
+          "why": "votes",
+          "score": 7,
+          "next": 2
+        }
       }
     ],
     "replaces_existing": false,
@@ -430,7 +491,10 @@
     "same_volume": false,
     "volume_label": "NO NAME"
   },
-  "structure_undo": { "removed": 2, "kept": 1 },
+  "structure_undo": {
+    "removed": 2,
+    "kept": 1
+  },
   "error": {
     "code": "not-found",
     "detail": "/Volumes/SD"
@@ -449,10 +513,20 @@
     "current": "0.2.0",
     "latest": "0.2.0"
   },
-  "update_check_skipped": { "kind": "skipped" },
-  "update_progress": { "downloaded": 512, "total": 1024 },
-  "update_install": { "restart_required": true },
-  "volume": { "path": "/Volumes/SD", "name": "SD" },
+  "update_check_skipped": {
+    "kind": "skipped"
+  },
+  "update_progress": {
+    "downloaded": 512,
+    "total": 1024
+  },
+  "update_install": {
+    "restart_required": true
+  },
+  "volume": {
+    "path": "/Volumes/SD",
+    "name": "SD"
+  },
   "item_error_kinds": [
     "no-art",
     "network",
@@ -608,7 +682,6 @@
     {
       "profile": {
         "id": "anbernic-stock",
-
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -740,7 +813,6 @@
     {
       "profile": {
         "id": "garlicos",
-
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -885,7 +957,6 @@
     {
       "profile": {
         "id": "onion",
-
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -1030,7 +1101,6 @@
     {
       "profile": {
         "id": "muos",
-
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -1212,7 +1282,6 @@
     {
       "profile": {
         "id": "minui",
-
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -1318,7 +1387,10 @@
           "zxspectrum": "retroarch"
         },
         "accepts_containers": ["zip"],
-        "disc_layout": { "kind": "game-folder", "m3u_for_multi": true },
+        "disc_layout": {
+          "kind": "game-folder",
+          "m3u_for_multi": true
+        },
         "folder_names": {
           "amstradcpc": "CPC",
           "c128": "C128",
@@ -1332,7 +1404,10 @@
         "roms_root": "Roms",
         "art_dirs": [".media", ".res"],
         "gamelist": false,
-        "host_folders": { "msx2": "msx", "satellaview": "snes" },
+        "host_folders": {
+          "msx2": "msx",
+          "satellaview": "snes"
+        },
         "slots": {
           "cover": {
             "template": "{system_dir}/{rel_dir}/.media/{stem}.png",
@@ -1348,7 +1423,6 @@
     {
       "profile": {
         "id": "esde",
-
         "emulators": {
           "3do": "retroarch",
           "3ds": "azahar",
@@ -1463,9 +1537,14 @@
           "zx81": "retroarch",
           "zxspectrum": "retroarch"
         },
-        "folder_game_suffix": { "ps3": ".ps3" },
+        "folder_game_suffix": {
+          "ps3": ".ps3"
+        },
         "folder_stem_keeps_suffix": true,
-        "disc_layout": { "kind": "game-folder", "m3u_for_multi": true },
+        "disc_layout": {
+          "kind": "game-folder",
+          "m3u_for_multi": true
+        },
         "folder_names": {
           "3do": "3do",
           "3ds": "n3ds",
@@ -1597,7 +1676,6 @@
     {
       "profile": {
         "id": "batocera",
-
         "emulators": {
           "3do": "retroarch",
           "3ds": "azahar",
@@ -1712,9 +1790,17 @@
           "zx81": "retroarch",
           "zxspectrum": "retroarch"
         },
-        "folder_game_suffix": { "ps3": ".ps3", "ps4": ".ps4" },
-        "dlc_folder": { "ps4": "DLC/{title_id}" },
-        "disc_layout": { "kind": "flat", "m3u_for_multi": true },
+        "folder_game_suffix": {
+          "ps3": ".ps3",
+          "ps4": ".ps4"
+        },
+        "dlc_folder": {
+          "ps4": "DLC/{title_id}"
+        },
+        "disc_layout": {
+          "kind": "flat",
+          "m3u_for_multi": true
+        },
         "folder_names": {
           "3do": "3do",
           "3ds": "3ds",
@@ -1853,7 +1939,6 @@
     {
       "profile": {
         "id": "retroarch",
-
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -1958,7 +2043,10 @@
           "zx81": "retroarch",
           "zxspectrum": "retroarch"
         },
-        "disc_layout": { "kind": "flat", "m3u_for_multi": true },
+        "disc_layout": {
+          "kind": "flat",
+          "m3u_for_multi": true
+        },
         "name": "RetroArch",
         "roms_root": "",
         "art_dirs": ["thumbnails"],
@@ -2112,12 +2200,28 @@
     "unavailable"
   ],
   "pick_reasons": [
-    { "why": "only" },
-    { "why": "consensus", "count": 3, "next": 1 },
-    { "why": "source-order", "source": "libretro" },
-    { "why": "embedded-first" },
-    { "why": "region", "rom": true },
-    { "why": "user" }
+    {
+      "why": "only"
+    },
+    {
+      "why": "consensus",
+      "count": 3,
+      "next": 1
+    },
+    {
+      "why": "source-order",
+      "source": "libretro"
+    },
+    {
+      "why": "embedded-first"
+    },
+    {
+      "why": "region",
+      "rom": true
+    },
+    {
+      "why": "user"
+    }
   ],
   "folder_probe": {
     "broad_root": false,
@@ -2150,7 +2254,9 @@
           "action": "auto",
           "alternatives": [],
           "catalogue_name": "Tetris Worlds (USA)",
-          "transfer": { "kind": "as-is" },
+          "transfer": {
+            "kind": "as-is"
+          },
           "disc": null,
           "companions": [],
           "confidence": 1.0,
@@ -2187,7 +2293,9 @@
           "action": "review",
           "alternatives": [["gbc", 0.25]],
           "catalogue_name": null,
-          "transfer": { "kind": "as-is" },
+          "transfer": {
+            "kind": "as-is"
+          },
           "disc": null,
           "companions": [],
           "confidence": 0.5,
@@ -2226,7 +2334,9 @@
           "action": "left",
           "alternatives": [],
           "catalogue_name": null,
-          "transfer": { "kind": "as-is" },
+          "transfer": {
+            "kind": "as-is"
+          },
           "disc": null,
           "companions": [],
           "confidence": 0.0,
@@ -2271,7 +2381,10 @@
       ]
     },
     "plan_id": 3,
-    "drop_rest": { "count": 1, "folder": "/Users/me/Desktop/More" },
+    "drop_rest": {
+      "count": 1,
+      "folder": "/Users/me/Desktop/More"
+    },
     "rule_legs": [
       {
         "root_id": "019f3a4b-0000-7000-8000-000000000003",
@@ -2568,10 +2681,16 @@
               "modification": "translation",
               "modification_from": "file-name",
               "other": ["Virtual Console"],
-              "played": { "count": 4, "last": "20260102T101010" },
+              "played": {
+                "count": 4,
+                "last": "20260102T101010"
+              },
               "regions": ["usa"],
               "revision": "Rev 1",
-              "saves": { "count": 1, "last_ns": 1700000050000000000 },
+              "saves": {
+                "count": 1,
+                "last_ns": 1700000050000000000
+              },
               "tags_from": "catalogue"
             },
             "id": 0,
@@ -3233,10 +3352,22 @@
   },
   "adjustments_title_sources": ["header", "titledb", "nlib", "file-name"],
   "catalog_statuses": [
-    { "state": "off" },
-    { "state": "pending" },
-    { "state": "downloading", "done": 12582912, "total": 91750400 },
-    { "state": "downloading", "done": 1048576, "total": null },
+    {
+      "state": "off"
+    },
+    {
+      "state": "pending"
+    },
+    {
+      "state": "downloading",
+      "done": 12582912,
+      "total": 91750400
+    },
+    {
+      "state": "downloading",
+      "done": 1048576,
+      "total": null
+    },
     {
       "state": "ready",
       "count": 17342,
@@ -3249,19 +3380,36 @@
       "updated": "2026-10-30",
       "fallback": true
     },
-    { "state": "failed-old", "updated": "2026-10-23" },
-    { "state": "failed-none" },
-    { "state": "rejected" },
-    { "state": "remove-failed" }
+    {
+      "state": "failed-old",
+      "updated": "2026-10-23"
+    },
+    {
+      "state": "failed-none"
+    },
+    {
+      "state": "rejected"
+    },
+    {
+      "state": "remove-failed"
+    }
   ],
   "integration_views": [
     {
       "id": "steamgriddb",
       "enabled": true,
       "built": true,
-      "fields": [{ "key": "steamgriddb-api-key", "set": true }],
+      "fields": [
+        {
+          "key": "steamgriddb-api-key",
+          "set": true
+        }
+      ],
       "state": "error",
-      "reason": { "kind": "check", "detail": "invalid" },
+      "reason": {
+        "kind": "check",
+        "detail": "invalid"
+      },
       "checked_at": 1793577600
     },
     {
@@ -3269,8 +3417,14 @@
       "enabled": true,
       "built": true,
       "fields": [
-        { "key": "screenscraper-user", "set": true },
-        { "key": "screenscraper-password", "set": true }
+        {
+          "key": "screenscraper-user",
+          "set": true
+        },
+        {
+          "key": "screenscraper-password",
+          "set": true
+        }
       ],
       "state": "quota",
       "checked_at": 1793577600,
@@ -3292,20 +3446,37 @@
       "id": "steamgriddb",
       "enabled": true,
       "built": true,
-      "fields": [{ "key": "steamgriddb-api-key", "set": false }],
+      "fields": [
+        {
+          "key": "steamgriddb-api-key",
+          "set": false
+        }
+      ],
       "state": "not-configured",
-      "reason": { "kind": "missing", "detail": "api-key" }
+      "reason": {
+        "kind": "missing",
+        "detail": "api-key"
+      }
     },
     {
       "id": "screenscraper",
       "enabled": true,
       "built": true,
       "fields": [
-        { "key": "screenscraper-user", "set": false },
-        { "key": "screenscraper-password", "set": false }
+        {
+          "key": "screenscraper-user",
+          "set": false
+        },
+        {
+          "key": "screenscraper-password",
+          "set": false
+        }
       ],
       "state": "error",
-      "reason": { "kind": "keychain", "detail": "locked" }
+      "reason": {
+        "kind": "keychain",
+        "detail": "locked"
+      }
     },
     {
       "id": "updates",
@@ -3335,25 +3506,56 @@
       "max_errors_per_day": 2000
     }
   },
-  "integration_test_result_bare": { "verdict": "invalid" },
+  "integration_test_result_bare": {
+    "verdict": "invalid"
+  },
   "source_troubles": [
-    { "source": "steamgriddb", "kind": "missing-key" },
-    { "source": "steamgriddb", "kind": "auth" },
-    { "source": "screenscraper", "kind": "exhausted" },
-    { "source": "libretro", "kind": "not-responding" }
+    {
+      "source": "steamgriddb",
+      "kind": "missing-key"
+    },
+    {
+      "source": "steamgriddb",
+      "kind": "auth"
+    },
+    {
+      "source": "screenscraper",
+      "kind": "exhausted"
+    },
+    {
+      "source": "libretro",
+      "kind": "not-responding"
+    }
   ],
   "integration_notices": [
-    { "integration": "steamgriddb", "problem": "missing" },
-    { "integration": "screenscraper", "problem": "rejected" },
-    { "integration": "screenscraper", "problem": "quota" },
-    { "integration": "switch-catalog", "problem": "off" }
+    {
+      "integration": "steamgriddb",
+      "problem": "missing"
+    },
+    {
+      "integration": "screenscraper",
+      "problem": "rejected"
+    },
+    {
+      "integration": "screenscraper",
+      "problem": "quota"
+    },
+    {
+      "integration": "switch-catalog",
+      "problem": "off"
+    }
   ],
   "game_folder_item": {
     "id": 2,
     "sources": ["pky-update.cia"],
     "kind": "file",
     "size": 300000000,
-    "fps": [{ "size": 300000000, "mtime_ns": 1700000000000000000 }],
+    "fps": [
+      {
+        "size": 300000000,
+        "mtime_ns": 1700000000000000000
+      }
+    ],
     "target": "3DS/Pokemon Y/Updates/Pokemon Y (v1.5).cia",
     "set_targets": [],
     "system_id": "3ds",
@@ -3361,11 +3563,24 @@
     "confidence": 0.95,
     "method": "header",
     "why": [
-      { "kind": "header", "system": "3ds", "weight": 0.95, "detail": "CIA" }
+      {
+        "kind": "header",
+        "system": "3ds",
+        "weight": 0.95,
+        "detail": "CIA"
+      }
     ],
     "alternatives": [],
-    "rename": { "kind": "game-folder", "from": "pky-update.cia" },
-    "notes": [{ "kind": "update", "of": "Pokemon Y" }],
+    "rename": {
+      "kind": "game-folder",
+      "from": "pky-update.cia"
+    },
+    "notes": [
+      {
+        "kind": "update",
+        "of": "Pokemon Y"
+      }
+    ],
     "companions": [
       {
         "source": "pky-update.tik",
@@ -3374,9 +3589,14 @@
       }
     ],
     "catalogue_name": null,
-    "transfer": { "kind": "as-is" },
+    "transfer": {
+      "kind": "as-is"
+    },
     "disc": null,
-    "title_id": { "id": "0004000E00055E00", "source": "header" },
+    "title_id": {
+      "id": "0004000E00055E00",
+      "source": "header"
+    },
     "game": {
       "role": "update",
       "version": "1.5",
@@ -3388,15 +3608,36 @@
     "action": "auto"
   },
   "game_folder_reasons": [
-    { "kind": "game-folder-content", "folder": "mods", "of": "Pokemon Y" },
-    { "kind": "not-a-rom", "what": "emulator-cache" },
-    { "kind": "not-a-rom", "what": "emulator-config" },
-    { "kind": "not-a-rom", "what": "music" },
-    { "kind": "licence-of", "of": "Resistance.pkg" }
+    {
+      "kind": "game-folder-content",
+      "folder": "mods",
+      "of": "Pokemon Y"
+    },
+    {
+      "kind": "not-a-rom",
+      "what": "emulator-cache"
+    },
+    {
+      "kind": "not-a-rom",
+      "what": "emulator-config"
+    },
+    {
+      "kind": "not-a-rom",
+      "what": "music"
+    },
+    {
+      "kind": "licence-of",
+      "of": "Resistance.pkg"
+    }
   ],
   "game_folder_notes": [
-    { "kind": "demo-of", "of": "Pokemon Y" },
-    { "kind": "base-missing" }
+    {
+      "kind": "demo-of",
+      "of": "Pokemon Y"
+    },
+    {
+      "kind": "base-missing"
+    }
   ],
   "game_folder_fixed_folders": [
     "updates",
@@ -3600,12 +3841,26 @@
   ],
   "header_fits": ["matches", "needs-headerless", "needs-headered"],
   "unlinked_whys": [
-    { "kind": "no-match" },
-    { "count": 3, "kind": "several" },
-    { "count": 400, "kind": "many" },
-    { "kind": "no-key" },
-    { "kind": "budget" },
-    { "kind": "partial" }
+    {
+      "kind": "no-match"
+    },
+    {
+      "count": 3,
+      "kind": "several"
+    },
+    {
+      "count": 400,
+      "kind": "many"
+    },
+    {
+      "kind": "no-key"
+    },
+    {
+      "kind": "budget"
+    },
+    {
+      "kind": "partial"
+    }
   ],
   "not_supported_whys": [
     "rpcs3-mods",
@@ -4665,7 +4920,10 @@
     "kind": "title-exact",
     "score": 95,
     "confidence": 0.5,
-    "votes": { "up": 12, "down": 0 },
+    "votes": {
+      "up": 12,
+      "down": 0
+    },
     "origin": "game 5248 · grid 7001 · 800x310 custom",
     "reason": null,
     "has_thumb": true,
@@ -4796,8 +5054,14 @@
     "name": "Super Nintendo",
     "roms": 4,
     "location_dirs": [
-      { "location": 0, "dir": "SFC" },
-      { "location": 1, "dir": "snes" }
+      {
+        "location": 0,
+        "dir": "SFC"
+      },
+      {
+        "location": 1,
+        "dir": "snes"
+      }
     ]
   },
   "library_errors": [
@@ -4882,13 +5146,19 @@
         "field": "title",
         "origin": "nointro",
         "qualifier": "",
-        "value": { "kind": "text", "text": "Lantern Harbor" }
+        "value": {
+          "kind": "text",
+          "text": "Lantern Harbor"
+        }
       },
       {
         "alternatives": [
           {
             "source": "gametdb",
-            "value": { "items": ["Harbor Works"], "kind": "list" }
+            "value": {
+              "items": ["Harbor Works"],
+              "kind": "list"
+            }
           }
         ],
         "edited": true,
@@ -4896,7 +5166,10 @@
         "field": "developer",
         "origin": "user",
         "qualifier": "",
-        "value": { "items": ["Tidal Studio"], "kind": "list" }
+        "value": {
+          "items": ["Tidal Studio"],
+          "kind": "list"
+        }
       },
       {
         "alternatives": [],
@@ -4905,7 +5178,10 @@
         "field": "release-date",
         "origin": "gametdb",
         "qualifier": "",
-        "value": { "date": "2003-11", "kind": "date" }
+        "value": {
+          "date": "2003-11",
+          "kind": "date"
+        }
       },
       {
         "alternatives": [],
@@ -4914,7 +5190,11 @@
         "field": "players",
         "origin": "libretro",
         "qualifier": "",
-        "value": { "kind": "players", "max": 4, "min": 1 }
+        "value": {
+          "kind": "players",
+          "max": 4,
+          "min": 1
+        }
       },
       {
         "alternatives": [],
@@ -4923,7 +5203,10 @@
         "live": true,
         "origin": "igdb",
         "qualifier": "",
-        "value": { "kind": "score", "score": 81 }
+        "value": {
+          "kind": "score",
+          "score": 81
+        }
       },
       {
         "alternatives": [],
@@ -4932,7 +5215,11 @@
         "field": "series",
         "origin": "screenscraper",
         "qualifier": "",
-        "value": { "kind": "series", "name": "Harbor", "number": "2" }
+        "value": {
+          "kind": "series",
+          "name": "Harbor",
+          "number": "2"
+        }
       },
       {
         "alternatives": [],
@@ -5004,10 +5291,20 @@
     "serial": "GTSE01"
   },
   "game_sheet_errors": [
-    { "code": "bad-field", "detail": "players" },
-    { "code": "bad-ext-id", "detail": "wikidata" },
-    { "code": "no-game-id" },
-    { "code": "art-store-full" }
+    {
+      "code": "bad-field",
+      "detail": "players"
+    },
+    {
+      "code": "bad-ext-id",
+      "detail": "wikidata"
+    },
+    {
+      "code": "no-game-id"
+    },
+    {
+      "code": "art-store-full"
+    }
   ],
   "game_sheet_offline": {
     "editable": false,
@@ -5073,10 +5370,24 @@
                 "field": "art",
                 "in": ["missing-cover"]
               },
-              { "field": "favorite", "is": true },
-              { "field": "region", "in": ["japan"], "not": true },
-              { "field": "year", "from": 1990, "to": 1999 },
-              { "field": "players", "atLeast": 2 }
+              {
+                "field": "favorite",
+                "is": true
+              },
+              {
+                "field": "region",
+                "in": ["japan"],
+                "not": true
+              },
+              {
+                "field": "year",
+                "from": 1990,
+                "to": 1999
+              },
+              {
+                "field": "players",
+                "atLeast": 2
+              }
             ],
             "v": 1
           },
@@ -5218,10 +5529,24 @@
               "field": "art",
               "in": ["missing-cover"]
             },
-            { "field": "favorite", "is": true },
-            { "field": "region", "in": ["japan"], "not": true },
-            { "field": "year", "from": 1990, "to": 1999 },
-            { "field": "players", "atLeast": 2 }
+            {
+              "field": "favorite",
+              "is": true
+            },
+            {
+              "field": "region",
+              "in": ["japan"],
+              "not": true
+            },
+            {
+              "field": "year",
+              "from": 1990,
+              "to": 1999
+            },
+            {
+              "field": "players",
+              "atLeast": 2
+            }
           ],
           "v": 1
         },
@@ -6043,6 +6368,12 @@
         "before": 220,
         "missing": 60
       }
+    },
+    {
+      "code": "device-card-file",
+      "detail": {
+        "why": "read-only"
+      }
     }
   ],
   "device_markers": [
@@ -6061,6 +6392,7 @@
     "android": false,
     "because": ["muos"],
     "boot": false,
+    "card_file": "ok",
     "choices": [
       {
         "id": "muos",
@@ -6080,6 +6412,7 @@
       }
     ],
     "profile_ids": ["muos"],
+    "read_only": false,
     "refused": "same-id",
     "same_as": "d1",
     "same_profile": 1,
@@ -6164,6 +6497,45 @@
       "path": "/Volumes/CARD",
       "sample": null,
       "why": "empty"
+    },
+    {
+      "found": null,
+      "options": [
+        {
+          "device_id": "d1",
+          "last_seen_at": 1700000000,
+          "nickname": "RG Rotate"
+        }
+      ],
+      "path": "/Volumes/CARD",
+      "sample": null,
+      "why": "maybe-copy"
+    },
+    {
+      "found": null,
+      "options": [
+        {
+          "device_id": "d1",
+          "last_seen_at": 1700000000,
+          "nickname": "RG Rotate"
+        }
+      ],
+      "path": "/Volumes/CARD",
+      "sample": null,
+      "why": "older-copy"
+    },
+    {
+      "found": null,
+      "options": [
+        {
+          "device_id": "d1",
+          "last_seen_at": 1700000000,
+          "nickname": "RG Rotate"
+        }
+      ],
+      "path": "/Volumes/CARD",
+      "sample": null,
+      "why": "other-branch"
     }
   ],
   "device_read_events": [
@@ -6212,6 +6584,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "from_card": false,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -6243,6 +6616,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "from_card": false,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -6274,6 +6648,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "from_card": false,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -6305,6 +6680,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "from_card": true,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -6336,6 +6712,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "from_card": false,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -6359,6 +6736,7 @@
         "also_on": ["RG SP"],
         "by_user": false,
         "device": null,
+        "from_card": false,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -6390,6 +6768,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "from_card": false,
         "library": null,
         "library_offline": false,
         "odd_sheet": false,
@@ -6413,6 +6792,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "from_card": false,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -6441,6 +6821,14 @@
     "devices": [
       {
         "answered": true,
+        "card_file": {
+          "bytes": 1600000,
+          "examples": ["Aurora Tales"],
+          "problem": null,
+          "state": "ok",
+          "want": "on",
+          "written_at": 1700000000
+        },
         "connected_since": 1700000100,
         "free": 1500000000,
         "games": 220,
@@ -6482,6 +6870,14 @@
       },
       {
         "answered": false,
+        "card_file": {
+          "bytes": 1600000,
+          "examples": [],
+          "problem": null,
+          "state": "ok",
+          "want": "on",
+          "written_at": 1700000000
+        },
         "connected_since": null,
         "free": null,
         "games": 220,
@@ -6510,6 +6906,14 @@
       },
       {
         "answered": false,
+        "card_file": {
+          "bytes": 1600000,
+          "examples": [],
+          "problem": null,
+          "state": "ok",
+          "want": "on",
+          "written_at": 1700000000
+        },
         "connected_since": 1700000100,
         "free": 1500000000,
         "games": 220,
@@ -6550,6 +6954,14 @@
       },
       {
         "answered": false,
+        "card_file": {
+          "bytes": 1600000,
+          "examples": [],
+          "problem": null,
+          "state": "ok",
+          "want": "on",
+          "written_at": 1700000000
+        },
         "connected_since": 1700000100,
         "free": 1500000000,
         "games": 220,
@@ -6587,5 +6999,64 @@
         "total": 64000000000
       }
     ]
-  }
+  },
+  "device_card_file_actions": ["create", "update", "delete", "off"],
+  "device_card_files": [
+    {
+      "bytes": 0,
+      "examples": [],
+      "problem": null,
+      "state": "absent",
+      "want": "ask",
+      "written_at": null
+    },
+    {
+      "bytes": 0,
+      "examples": [],
+      "problem": "failed",
+      "state": "gone",
+      "want": "on",
+      "written_at": null
+    },
+    {
+      "bytes": 0,
+      "examples": [],
+      "problem": "full",
+      "state": "ok",
+      "want": "on",
+      "written_at": null
+    },
+    {
+      "bytes": 0,
+      "examples": [],
+      "problem": "read-only",
+      "state": "damaged",
+      "want": "on",
+      "written_at": null
+    },
+    {
+      "bytes": 0,
+      "examples": [],
+      "problem": null,
+      "state": "newer",
+      "want": "on",
+      "written_at": null
+    },
+    {
+      "bytes": 0,
+      "examples": [],
+      "problem": null,
+      "state": "foreign",
+      "want": "on",
+      "written_at": null
+    },
+    {
+      "bytes": 0,
+      "examples": [],
+      "problem": null,
+      "state": null,
+      "want": "off",
+      "written_at": null
+    }
+  ]
 }

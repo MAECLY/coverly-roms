@@ -1,10 +1,15 @@
 /**
  * A device (devices spec §11.3): its games beside the library's, one line
- * each. It reads and compares; it writes nothing on the card.
+ * each. It reads and compares; on the card it writes only Coverly's own
+ * file, if it is kept there.
  */
 import { ArrowLeft, Ellipsis } from 'lucide-react';
 import { useContext, useEffect, useState, type JSX } from 'react';
 
+import {
+  CardFileNotice,
+  CardFilePanel,
+} from '@/components/devices/CardFilePanel';
 import { CompareFilters } from '@/components/devices/CompareFilters';
 import { CompareTable } from '@/components/devices/CompareTable';
 import { DeviceIcon } from '@/components/devices/DeviceIcon';
@@ -78,7 +83,9 @@ export function DeviceScreen(): JSX.Element {
   // Until the first event of a read that was already going.
   const reading =
     progress ?? (device?.state === 'reading' ? startOf(device.id) : undefined);
-  const [dialog, setDialog] = useState<DeviceSection | 'forget' | null>(null);
+  const [dialog, setDialog] = useState<
+    DeviceSection | 'forget' | 'card-file' | null
+  >(null);
   // In state, not a ref: the table measures it as soon as it is there.
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const back = () => useNavStore.getState().closeDevice();
@@ -159,6 +166,9 @@ export function DeviceScreen(): JSX.Element {
                     >
                       {t('devices.menuItem.readAll')}
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setDialog('card-file')}>
+                      {t('devices.menuItem.cardFile')}
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     {SECTIONS.map((s) => (
                       <DropdownMenuItem key={s} onSelect={() => setDialog(s)}>
@@ -210,16 +220,26 @@ export function DeviceScreen(): JSX.Element {
             onForgotten={back}
           />
         )}
-        {device && dialog !== null && dialog !== 'forget' && (
-          <DeviceSettingsDialog
+        {device && dialog === 'card-file' && (
+          <CardFilePanel
             device={device}
-            section={dialog}
-            onClose={() => {
-              setDialog(null);
-              void useDevicesStore.getState().refresh();
-            }}
+            reading={reading !== undefined}
+            onClose={() => setDialog(null)}
           />
         )}
+        {device &&
+          dialog !== null &&
+          dialog !== 'forget' &&
+          dialog !== 'card-file' && (
+            <DeviceSettingsDialog
+              device={device}
+              section={dialog}
+              onClose={() => {
+                setDialog(null);
+                void useDevicesStore.getState().refresh();
+              }}
+            />
+          )}
       </main>
     </TooltipProvider>
   );
@@ -303,6 +323,7 @@ function Content({
         {noLibrary && <span>{t('devices.libraryEmpty')}</span>}
       </p>
       <Notices device={d} failed={failed} onSystems={onSystems} />
+      <CardFileNotice device={d} reading={reading} />
       {upToDate && (
         <Alert variant="success">{t('devices.upToDate', { name })}</Alert>
       )}

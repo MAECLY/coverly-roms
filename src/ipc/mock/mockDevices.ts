@@ -7,6 +7,8 @@
 import type { Backend } from '../backend';
 import type {
   AddDevice,
+  CardFile,
+  CardState,
   DeviceCard,
   DeviceProbe,
   DeviceProof,
@@ -41,6 +43,18 @@ export const MOCK_DEVICES_SCENARIOS = [
   'up-to-date',
   'cut-games',
   '12000',
+  // Of the card's own file.
+  'file-ask',
+  'file-offline',
+  'file-unwritten',
+  'file-gone',
+  'file-full',
+  'file-damaged',
+  'file-newer',
+  'file-foreign',
+  'file-answered',
+  'file-there',
+  'file-locked',
   // Of the window that adds one.
   'boot',
   'unknown-frontend',
@@ -77,6 +91,7 @@ export type MockDevicesApi = Pick<
   | 'addDevice'
   | 'updateDevice'
   | 'forgetDevice'
+  | 'deviceCardFile'
   | 'answerDevice'
   | 'readDevice'
   | 'stopDeviceRead'
@@ -96,6 +111,22 @@ const GB = 1_000 * MB;
 /** The card that is not added yet, in the scenarios of its window. */
 export const MOCK_NEW_CARD = '/Volumes/SIN TITULO';
 export const MOCK_CARD = '/Volumes/ANBERNIC-2';
+
+/** A card without Coverly's own file. */
+const NO_FILE: CardFile = {
+  want: 'off',
+  state: 'absent',
+  written_at: null,
+  bytes: 0,
+  problem: null,
+  examples: [],
+};
+/** What the card that is not added yet has. */
+const ON_NEW: Partial<Record<MockDevicesScenario, CardState>> = {
+  'file-there': 'ok',
+  'file-newer': 'newer',
+  'file-foreign': 'foreign',
+};
 
 const PROFILES: readonly ProfileChoice[] = [
   { id: 'anbernic-android', name: 'Anbernic con Android', tried: null },
@@ -222,6 +253,7 @@ function makeRows(
       proof,
       whole: status === 'same' && i % 2 === 0,
       read_at: device ? (i % 5 === 0 ? now - 10 * DAY : now - 60) : null,
+      from_card: false,
       system_id: SYSTEMS[i % SYSTEMS.length]![0],
       library,
       device,
@@ -277,8 +309,16 @@ export function createMockDevices(
       { role: 'saves', emulator: 'RetroArch', rel_path: 'RetroArch/saves' },
     ],
     systems: [],
+    card_file: patch.path === null ? { ...NO_FILE, state: null } : NO_FILE,
     ...patch,
   });
+  const KEPT: CardFile = {
+    ...NO_FILE,
+    want: 'on',
+    state: 'ok',
+    written_at: now - 2 * DAY,
+    bytes: 1.6 * MB,
+  };
   const ayaneo = card({
     id: 'dev-2',
     nickname: 'Mi Ayaneo',
@@ -291,6 +331,7 @@ export function createMockDevices(
     last_read_at: now - 10 * DAY,
     connected_since: null,
     places: [{ role: 'roms', emulator: '', rel_path: 'ROMs' }],
+    card_file: { ...KEPT, state: null, written_at: null, bytes: null },
   });
   const ask = (
     why: QuestionWhy,
@@ -385,11 +426,56 @@ export function createMockDevices(
         ];
       case 'answered':
         return [card({ answered: true })];
+      case 'file-ask':
+        return [card({ card_file: { ...NO_FILE, want: 'ask' } })];
+      case 'file-unwritten':
+        return [card({ card_file: { ...NO_FILE, want: 'on' } })];
+      case 'file-offline':
+        return [
+          card({
+            state: 'offline',
+            path: null,
+            connected_since: null,
+            card_file: { ...KEPT, state: null, written_at: null, bytes: null },
+          }),
+        ];
+      case 'file-gone':
+        return [card({ card_file: { ...KEPT, state: 'gone', bytes: 0 } })];
+      case 'file-full':
+        return [card({ card_file: { ...KEPT, problem: 'full' } })];
+      case 'file-damaged':
+        return [
+          card({
+            card_file: { ...KEPT, state: 'damaged', problem: 'read-only' },
+          }),
+        ];
+      case 'file-newer':
+      case 'file-foreign':
+        return [
+          card({
+            card_file: {
+              ...KEPT,
+              state: scenario === 'file-newer' ? 'newer' : 'foreign',
+            },
+          }),
+        ];
+      case 'file-answered':
+        return [
+          card({
+            answered: true,
+            card_file: {
+              ...NO_FILE,
+              want: 'ask',
+              examples: ['Aurora Circuit', 'Bright Garden', 'Copper Harbor'],
+            },
+          }),
+        ];
       default:
         return [
           card({
             unknown_folders:
               scenario === 'two' ? ['Mis juegos de PS1', 'Homebrew'] : [],
+            card_file: scenario === 'two' ? KEPT : NO_FILE,
           }),
           ...(scenario === 'up-to-date' ? [] : [ayaneo]),
         ];
@@ -515,7 +601,7 @@ export function createMockDevices(
     event(last, null, 0, 0, true);
   }
 
-  function read(id: string, all: boolean): void {
+  function read(id: string, all: boolean, write = false): void {
     if (reading.has(id)) return;
     const systems = SYSTEMS.map((s) => s[0]);
     const total = 320;
@@ -545,6 +631,9 @@ export function createMockDevices(
       ],
       () => {
         set(id, { last_read_at: now, problem: null });
+        const file = find(id).card_file;
+        if (write && file.want === 'on' && file.state !== 'gone')
+          set(id, { card_file: { ...KEPT, written_at: now } });
         rows.set(
           id,
           (rows.get(id) ?? []).map((r) =>
@@ -598,6 +687,8 @@ export function createMockDevices(
       same_as: null,
       looks_like_library: scenario === 'looks-library',
       android: anbernic,
+      card_file: ON_NEW[scenario] ?? 'absent',
+      read_only: scenario === 'file-locked',
     };
     if (root) return { ...seen, refused: 'library', games: 0, systems: 0 };
     if (known) return { ...seen, refused: 'added', same_as: known.id };
@@ -652,10 +743,11 @@ export function createMockDevices(
           connected_since: now,
           places: request.places,
           systems: request.systems.filter((s) => s.folder !== null),
+          card_file: { ...NO_FILE, want: request.card_file ? 'on' : 'off' },
         }),
       ];
       rows.set(id, []);
-      read(id, false);
+      read(id, false, true);
       rows.set(id, makeRows(scenario, now, 320));
       return view();
     },
@@ -714,6 +806,24 @@ export function createMockDevices(
       rows.delete(id);
       return Promise.resolve(view());
     },
+    deviceCardFile(id, action) {
+      const file = find(id).card_file;
+      switch (action) {
+        case 'create':
+          set(id, { card_file: { ...file, want: 'on', state: 'absent' } });
+          read(id, false, true);
+          break;
+        case 'update':
+          read(id, false, true);
+          break;
+        case 'delete':
+          set(id, { card_file: NO_FILE });
+          break;
+        case 'off':
+          set(id, { card_file: { ...file, want: 'off', problem: null } });
+      }
+      return Promise.resolve(view());
+    },
     answerDevice(id, answer) {
       switch (answer) {
         case 'it-is':
@@ -736,7 +846,10 @@ export function createMockDevices(
           });
           break;
         case 'confirm':
-          set(id, { answered: false });
+          set(id, {
+            answered: false,
+            card_file: { ...find(id).card_file, examples: [] },
+          });
           break;
         case 'accept-missing':
           set(id, { problem: null });
@@ -747,7 +860,7 @@ export function createMockDevices(
     readDevice(id, all) {
       try {
         if (!find(id).path) throw new BackendError('device-not-connected');
-        read(id, all);
+        read(id, all, true);
         return Promise.resolve();
       } catch (e) {
         return Promise.reject(toBackendError(e));

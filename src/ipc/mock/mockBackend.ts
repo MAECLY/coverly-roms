@@ -1185,6 +1185,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     addDevice: devices.addDevice,
     updateDevice: devices.updateDevice,
     forgetDevice: devices.forgetDevice,
+    deviceCardFile: devices.deviceCardFile,
     answerDevice: devices.answerDevice,
     readDevice: devices.readDevice,
     stopDeviceRead: devices.stopDeviceRead,
