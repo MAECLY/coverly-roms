@@ -40,7 +40,7 @@ lz4_flex = { version = "=0.14.0", default-features = false, features = ["std", "
 tar = { version = "=0.4.46", default-features = false }
 # Default features select the pure-Rust libbz2-rs-sys backend.
 bzip2 = "=0.6.1"
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 directories = "6"
 ureq = "3.4"
 flate2 = "1"

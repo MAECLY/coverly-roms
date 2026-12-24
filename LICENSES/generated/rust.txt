@@ -1,4 +1,4 @@
-lock-sha256: d816530bdffc3ebcae98919b2acf6266afa31376457fe9cf2661bae3af683088
+lock-sha256: 2687ccabf8e11bf75a2a1904f530e658e8b3a27d431c4cb10c683c4450c14ccd
 
 ================================================================================
 Package: ring 0.17.14
@@ -2496,8 +2496,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-Package: libsqlite3-sys 0.38.2
-Package: rusqlite 0.40.2
+Package: libsqlite3-sys 0.39.1
+Package: rusqlite 0.41.1
 License: MIT
 --------------------------------------------------------------------------------
 Copyright (c) 2014 The rusqlite developers
