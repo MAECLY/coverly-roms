@@ -3,10 +3,12 @@
 //! device, not even a date, and only its own places are ever listed.
 
 pub mod detect;
+pub mod evidence;
 pub mod identity;
 pub mod listing;
 pub mod places;
 pub mod store;
+pub mod whole;
 
 use std::path::{Path, PathBuf};
 

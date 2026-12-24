@@ -77,3 +77,67 @@ pub fn tree(root: &Path) -> BTreeMap<String, Entry> {
     out.insert(String::new(), Entry::Dir(own));
     out
 }
+
+/// Bytes that count what is read of them.
+pub struct Counted {
+    pub bytes: Vec<u8>,
+    pub read: usize,
+    pub fails: bool,
+}
+
+impl Counted {
+    pub fn new(bytes: &[u8]) -> Counted {
+        Counted {
+            bytes: bytes.to_vec(),
+            read: 0,
+            fails: false,
+        }
+    }
+}
+
+impl coverly_core::identify::sniff::ReadAt for Counted {
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.fails {
+            return Err(std::io::Error::other("the card left"));
+        }
+        self.read += buf.len();
+        coverly_core::identify::sniff::SliceAt(&self.bytes).read_at(offset, buf)
+    }
+}
+
+/// Bytes with no pattern an archive could shorten.
+pub fn noise(n: usize) -> Vec<u8> {
+    let mut x = 0x2545_F491u32;
+    std::iter::repeat_with(|| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x as u8
+    })
+    .take(n)
+    .collect()
+}
+
+/// A CHD v5 with one piece of metadata, `data` bytes of content and its map
+/// at the end; `sha1` fills its combined SHA-1.
+pub fn chd(sha1: u8, data: usize) -> Vec<u8> {
+    let mut out = vec![0; 124];
+    out[..8].copy_from_slice(b"MComprHD");
+    out[8..12].copy_from_slice(&124u32.to_be_bytes());
+    out[12..16].copy_from_slice(&5u32.to_be_bytes());
+    out[16..20].copy_from_slice(b"cdlz");
+    out[48..56].copy_from_slice(&124u64.to_be_bytes());
+    out[64..84].fill(sha1 ^ 0xFF);
+    out[84..104].fill(sha1);
+    out.extend(b"CHT2");
+    out.extend([1, 0, 0, 10]);
+    out.extend([0; 8]);
+    out.extend([b'm'; 10]);
+    out.extend(noise(data));
+    let map = out.len() as u64;
+    out[40..48].copy_from_slice(&map.to_be_bytes());
+    out.extend(200u32.to_be_bytes());
+    out.extend([0; 12]);
+    out.extend([3; 200]);
+    out
+}

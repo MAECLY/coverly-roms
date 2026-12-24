@@ -1600,7 +1600,7 @@ pub fn title_key_string(id: &ConsoleId, system: &str) -> Option<String> {
 /// other. A PS3, Vita or Xbox 360 DLC keeps no version: every pack of a
 /// game carries the game's title id, so only a version would let two
 /// different packs act (D14 f, i); they stay report-only.
-fn title_of(id: &ConsoleId, system: &str) -> Option<ExactKey> {
+pub(crate) fn title_of(id: &ConsoleId, system: &str) -> Option<ExactKey> {
     if id.system != system {
         return None;
     }
