@@ -207,6 +207,133 @@ fn another_game_in_the_old_place_gets_no_tags() {
     assert!(tags(&f, &there).is_empty());
 }
 
+/// The original goes and another game with its name, size and date takes its
+/// place, with tags of its own: they never pass to the game that moved,
+/// whatever becomes of that one, and with the disk of the copy away too.
+#[test]
+fn a_twin_in_the_old_place_keeps_its_tags() {
+    for then in ["renamed", "deleted", "other disk"] {
+        for away in [false, true] {
+            let mut f = at_both("SNES");
+            let what = format!("{then}, away {away}");
+            let old = f.root("A").join("SNES/Night.sfc");
+            let date = fs::metadata(&old).unwrap().modified().unwrap();
+            for ext in ["sfc", "srm"] {
+                fs::remove_file(old.with_extension(ext)).unwrap();
+            }
+            if away {
+                f.unplug("B");
+            }
+            f.put("A", "SNES/Night.sfc", &[9; 4000]);
+            let file = File::options().write(true).open(&old).unwrap();
+            file.set_modified(date).unwrap();
+            drop(file);
+            f.settle(30);
+            f.rescan("A", 31);
+            let twin = f.game("A", "SNES/Night.sfc");
+            tag(&mut f, &twin, "twin");
+            let ends = match then {
+                "renamed" => Some(("A", "SNES/Zelda.sfc")),
+                "other disk" => Some(("C", "SNES/Night.sfc")),
+                _ => None,
+            };
+            if let Some((disk, rel)) = ends {
+                fs::create_dir_all(f.root(disk).join("SNES")).unwrap();
+                fs::rename(&old, f.root(disk).join(rel)).unwrap();
+            } else {
+                fs::remove_file(&old).unwrap();
+            }
+            if away {
+                f.settle(35);
+                f.plug("B");
+            }
+            look(&mut f, 40);
+            look(&mut f, 44);
+            let moved = f.game("B", "SNES/Night.sfc");
+            assert_eq!(tags(&f, &moved), ["mine"], "{what}");
+            assert_eq!(tags(&f, &twin), ["twin"], "{what}");
+            if then == "renamed" {
+                assert_eq!(f.game("A", "SNES/Zelda.sfc"), twin, "{what}");
+            }
+        }
+    }
+}
+
+/// A move was undone and its other disk left before the library followed it. A
+/// scan gave the game that came back a row; then another game of its size and
+/// date was written over it: what is said about that row is not the first's.
+#[test]
+fn a_twin_written_over_a_game_that_came_back_keeps_its_tags() {
+    for twin in [false, true] {
+        let mut f = fx(&DISKS);
+        let old = f.put("A", "SNES/Night.sfc", &[7; 4000]);
+        let date = fs::metadata(&old).unwrap().modified().unwrap();
+        DISKS.iter().for_each(|d| f.rescan(d, 10));
+        let id = f.game("A", "SNES/Night.sfc");
+        tag(&mut f, &id, "mine");
+        let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+        set_copy_fault(Some(across));
+        let job = f.apply(&leg, 20).unwrap().job.unwrap();
+        look(&mut f, 21);
+        f.undo_job(&job);
+        set_copy_fault(None);
+        f.db.mark_undone(&job, 30).unwrap();
+        f.unplug("B");
+        f.settle(31);
+        f.rescan("A", 32);
+        let early = f.game("A", "SNES/Night.sfc");
+        assert_ne!(early, id);
+        if twin {
+            fs::write(&old, [9; 4000]).unwrap();
+            let file = File::options().write(true).open(&old).unwrap();
+            file.set_modified(date).unwrap();
+        }
+        tag(&mut f, &early, "said");
+        f.plug("B");
+        look(&mut f, 40);
+        look(&mut f, 44);
+        let there = f.game("A", "SNES/Night.sfc");
+        let expect: &[&str] = if twin { &["said"] } else { &["mine", "said"] };
+        assert_eq!(tags(&f, &there), expect, "twin {twin}");
+        assert_eq!(
+            tags(&f, &id),
+            if twin { ["mine"].as_slice() } else { expect }
+        );
+    }
+}
+
+/// An original too big to be read at every start: what was said about it
+/// stays with its own row, and one with nothing said leaves none behind.
+#[test]
+fn a_big_original_that_goes_keeps_what_was_said_of_it() {
+    for said in [false, true] {
+        let mut f = fx(&DISKS);
+        let big = f.put("A", "SNES/Big.sfc", &vec![7; (4 << 20) + 1]);
+        DISKS.iter().for_each(|d| f.rescan(d, 10));
+        let id = f.game("A", "SNES/Big.sfc");
+        tag(&mut f, &id, "mine");
+        let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+        let open = File::options().read(true).write(true).open(&big).unwrap();
+        set_copy_fault(Some(across));
+        f.apply(&leg, 20).unwrap();
+        drop(open);
+        set_copy_fault(None);
+        look(&mut f, 21);
+        look(&mut f, 24);
+        let other = f.game("A", "SNES/Big.sfc");
+        assert_ne!(other, id);
+        if said {
+            tag(&mut f, &other, "since");
+        }
+        fs::remove_file(&big).unwrap();
+        look(&mut f, 30);
+        assert_eq!(tags(&f, &f.game("B", "SNES/Big.sfc")), ["mine"]);
+        let rows = f.db.game_ids_by_path(&f.id("A")).unwrap();
+        assert_eq!(rows.contains_key("SNES/Big.sfc"), said);
+        assert_eq!(tags(&f, &other).len(), usize::from(said));
+    }
+}
+
 /// Its undo touches neither, since both have a save: the tags still follow the
 /// one that is kept.
 #[test]

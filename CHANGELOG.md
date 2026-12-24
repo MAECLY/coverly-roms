@@ -347,7 +347,10 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
   collections and art follow the copy you keep, whichever you delete, with what
   you said about the other one since. After undoing two such moves, they no longer
   pass to another game of the same size and date. Nor does an undo give them to such a
-  game that took the place a move had left.
+  game that took the place a move had left. Tags of
+  two games are only joined when the bytes of the file prove that they are one: an
+  original over 4 MB that you delete keeps, in its own entry, what you had said
+  about it.
 - A game that a stopped move left half on each disk is not moved on to a third
   one: resume or undo that move first, or take the game back. If you moved it by
   hand, the old job leaves the rest where it is and says so.

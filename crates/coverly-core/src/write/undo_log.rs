@@ -784,6 +784,20 @@ impl MoveTrace {
         })
     }
 
+    /// The file at `at` has the bytes the job read from `rel`; read whole. True
+    /// too when the journal has no checksum of it, as for a rename.
+    pub fn may_be(&self, rel: &str, at: &Path) -> bool {
+        let known = |f: &MovedFile| f.fp.and_then(|fp| Some((fp.size, fp.crc32?)));
+        let mut sums = (self.files.get(rel).into_iter().flatten())
+            .filter_map(known)
+            .peekable();
+        sums.peek().is_none()
+            || sums.any(|(size, crc)| {
+                at.metadata().is_ok_and(|m| m.len() == size)
+                    && super::crc_of(at).is_ok_and(|now| now == crc)
+            })
+    }
+
     /// The journal has a line for the file at `rel`, or a folder above it.
     pub fn names(&self, rel: &str) -> bool {
         self.moved(rel).is_some()
