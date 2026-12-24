@@ -3347,6 +3347,11 @@ fn library_samples() -> Value {
             games: 3,
             loose_files: 0,
             writable: false,
+            other_covers: Some(coverly_roms_lib::library::view::OtherCovers {
+                layout: "anbernic-stock".into(),
+                name: "Anbernic (stock)".into(),
+                games: 812,
+            }),
         },
         "library_system_merged": SystemView {
             index: 0,

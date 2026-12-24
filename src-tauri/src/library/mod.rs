@@ -25,14 +25,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use coverly_core::art::children::{child_stem, present};
-use coverly_core::art::resolve_art;
+use coverly_core::art::{resolve_art, ArtState};
 use coverly_core::catalog::latest::{version_facts, version_in_name};
 use coverly_core::dedupe::keeper::version_order;
 use coverly_core::game_folder::ChildRole;
 use coverly_core::identify::names::parse_name;
 use coverly_core::organize::{count_library_loose_roms, DEFAULT_LAYOUT};
 use coverly_core::profiles::custom::{find_profile, ProfileFile};
-use coverly_core::profiles::{detect_with_fallback, fit_to_root, Media, Profile};
+use coverly_core::profiles::{detect, detect_with_fallback, fit_to_root, Media, Profile};
 use coverly_core::scan::{
     scan_library_with_progress, ChildEntry, LibraryScan, RomEntry, ScanOptions, ScanProgress,
 };
@@ -41,8 +41,8 @@ use coverly_core::systems::SystemDb;
 
 use crate::error::IpcError;
 use view::{
-    ArtMarks, ChildView, DemoView, EntryView, FolderCountsView, GameContent, LibraryView,
-    NewerView, ProfileView, SystemView, WarningView,
+    ArtMark, ArtMarks, ChildView, DemoView, EntryView, FolderCountsView, GameContent, LibraryView,
+    NewerView, OtherCovers, ProfileView, SystemView, WarningView,
 };
 
 /// One folder of the ROMs root, as the backend needs it later.
@@ -286,6 +286,39 @@ pub fn open_session_scan(
         entries,
     };
     Ok((session, view, scan))
+}
+
+/// The covers `scan` keeps where a device layout found at `root` puts them
+/// and `view` (the same scan, read with the library's layout) misses them.
+/// The library keeps one layout for all its locations, so it only says so.
+/// Read-only.
+pub fn other_covers(
+    root: &Path,
+    scan: &LibraryScan,
+    view: &LibraryView,
+    systems: &SystemDb,
+) -> Option<OtherCovers> {
+    if view.entries.iter().all(|e| e.art.cover != ArtMark::Missing) {
+        return None;
+    }
+    detect(root).into_iter().find_map(|found| {
+        let device = find_profile(&[], &found.profile_id)?;
+        // The same scan gives the same games in the same order.
+        let games = resolve_art(scan, &device, systems, &[Media::Cover])
+            .iter()
+            .flat_map(|s| &s.roms)
+            .zip(&view.entries)
+            .filter(|(there, here)| {
+                here.art.cover == ArtMark::Missing
+                    && matches!(there.art.get(&Media::Cover), Some(ArtState::Present { .. }))
+            })
+            .count();
+        (games > 0).then(|| OtherCovers {
+            layout: device.id,
+            name: device.name,
+            games: u32::try_from(games).unwrap_or(u32::MAX),
+        })
+    })
 }
 
 /// The profile the library at `root` is read with, picked and fitted as

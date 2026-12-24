@@ -262,7 +262,7 @@ export function DuplicatesScreen({ launch }: DuplicatesScreenProps) {
   return (
     // One provider for the replan hint and the relation badges' tooltips.
     <TooltipProvider>
-      <main className="settings-screen">
+      <main className="settings-screen settings-screen--page">
         <header className="settings-header">
           <Button disabled={applying} onClick={back}>
             <ArrowLeft aria-hidden />

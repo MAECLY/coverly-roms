@@ -46,4 +46,24 @@ describe('library toolbar breakpoints', () => {
     const [labels] = breakpoints('max', '.toolbar-label');
     expect(segments).toBeLessThan(labels!);
   });
+
+  // Measured the same way with a library open: «Importar…» and
+  // «Almacenamiento» need 1707px, before the name gets any.
+  const LIBRARY_ROW_WITH_LABELS = 1707;
+  const NAME = 110;
+
+  it('hides the labels of a library until its name fits beside them', () => {
+    const [labels] = breakpoints('max', '.toolbar--library .toolbar-label');
+    expect(labels).toBeGreaterThanOrEqual(LIBRARY_ROW_WITH_LABELS + NAME);
+    const icons = breakpoints('min', '.toolbar-icon');
+    expect(icons).toContain(labels! + 1);
+  });
+
+  it('keeps room for the name where the six segments come in', () => {
+    // 1200px is the default window: the search box gives way, not the name.
+    const [tight] = breakpoints('max', '.toolbar-title');
+    const [segments] = breakpoints('max', '.view-switcher__segments');
+    expect(tight).toBeGreaterThan(1200);
+    expect(tight).toBeGreaterThan(segments!);
+  });
 });

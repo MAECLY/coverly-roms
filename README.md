@@ -47,7 +47,7 @@
 </p>
 
 > [!NOTE]
-> **Early days, said plainly.** v0.5.3 is the current release. Coverly ROMs has
+> **Early days, said plainly.** v0.6.0 is the current release. Coverly ROMs has
 > not been tested on real handhelds yet. The builds are not signed with an
 > Apple or Microsoft certificate yet, so the first launch shows a warning (see
 > [Download](#download)). If you try it on a handheld, an
@@ -57,7 +57,7 @@
 ## What it does
 
 - **Audits** a folder or SD card, read-only: every system, every ROM and which
-  art each one has (cover, screenshot, title screen).
+  art each one has, from covers and screenshots to logos and backgrounds.
 - **Fills the gaps in bulk**, matching each ROM by fingerprint or name.
   Confident matches go through; doubtful ones wait in a review queue.
 - **Never overwrites** your art unless you ask, and keeps a copy first.
@@ -65,6 +65,11 @@
   layout, identifying them inside zip, 7z and other archives.
 - **Gives each game its own folder** with its updates, DLC, mods, cheats and
   extras, with the "Coverly" layout.
+- **Keeps one library** of the games on all your drives, also while a drive is
+  unplugged, with collections, tags, game sheets and what you played.
+- **Shows what takes the space**, moves games between drives, and checks them
+  against the catalogues.
+- **Shows your RetroAchievements**, if you connect your account.
 - **Finds duplicates** by content, never by name, and sets them aside instead
   of deleting them.
 - **Covers 133 systems** and 8 firmware and frontend layouts, from the Atari
@@ -183,6 +188,8 @@ coverly fill /Volumes/SD                      # dry run: the plan, nothing writt
 coverly fill /Volumes/SD --apply --auto-only --system gba,snes --media cover
 coverly organize ~/Downloads/roms             # dry run: a proposal by system
 coverly dedupe /Volumes/SD                    # dry run: which copy stays, where the rest go
+coverly library create --name "My library" --location ~/ROMs
+coverly library storage                       # what each location takes
 coverly undo                                  # undo the last job
 ```
 
@@ -212,7 +219,7 @@ The full list, and what each service receives, is in
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [Features](docs/guide/features.md)                                    | Every feature in detail, and how a fill job runs                                       |
 | [Layouts, systems and art sources](docs/guide/layouts-and-systems.md) | The 8 layouts, all 133 systems with their folder aliases, and where the art comes from |
-| [Integrations, privacy and safety](docs/guide/integrations.md)        | SteamGridDB, ScreenScraper, the Switch name catalogue, and what is sent                |
+| [Integrations, privacy and safety](docs/guide/integrations.md)        | Every service you can turn on, how to set it up, and what is sent                      |
 | [Command line](docs/guide/command-line.md)                            | Every command, the useful flags and the environment variables                          |
 | [Questions](docs/guide/faq.md)                                        | FAQ, what it doesn't do yet, and how it compares with other tools                      |
 | [Contributing and building](docs/guide/development.md)                | How to help, the stack, and building from source                                       |

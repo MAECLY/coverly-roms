@@ -10,8 +10,8 @@ AGPL-3.0.
 ### Does it come with ROMs or cover art?
 
 No. Coverly ROMs bundles no ROMs, BIOS files or game art. Images are downloaded
-from libretro-thumbnails and, if you add your own key, SteamGridDB. Every image
-belongs to its owners.
+from libretro-thumbnails, from SteamGridDB if you add your own key, and from the
+other sources you turn on. Every image belongs to its owners.
 
 ### Does it need console keys?
 
@@ -93,9 +93,9 @@ middle of a job. The command line uses `coverly update`.
 
 ## What it doesn't do yet
 
-- ScreenScraper as an art source: planned, not available yet.
-- Videos, mixed images, marquees or wheels.
-- Editing metadata, renaming or verifying ROMs.
+- ScreenScraper: the published builds do not include it yet.
+- Videos and mixed images.
+- Syncing the library with a handheld.
 - Running on the handheld itself.
 - It has not been tested on real handhelds yet.
 - The builds are not signed with an Apple or Microsoft certificate yet.
@@ -103,7 +103,8 @@ middle of a job. The command line uses `coverly update`.
 ## Compared with other tools
 
 Skraper, Skyscraper and ARRM use ScreenScraper and bring videos, mixed images
-and metadata; Coverly ROMs only fills images. Mini Scraper also works without
+and metadata from it; Coverly ROMs has no videos or mixed images, and its game
+sheets use other sources. Mini Scraper also works without
 an account and already has releases out. Where Coverly ROMs differs: a native
 build for macOS (Apple silicon and Intel), Windows and Linux (x64 and ARM64),
 the Anbernic `Imgs/` layout built in, no account, and a dry run and undo for
