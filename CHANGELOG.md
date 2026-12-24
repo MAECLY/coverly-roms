@@ -46,7 +46,7 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   how each game was identified in `coverly fill`, and the IDs and image
   origins in `coverly library game show`.
 - **Devices.** Add the card of a console and compare it with your library,
-  game by game. Coverly writes nothing on it.
+  game by game.
   - It recognises Anbernic (Linux and Android), muOS, Knulli, Batocera, ES-DE
     and other layouts from their folders, and you can correct the name, the
     icon, the folders and the systems.
@@ -59,8 +59,14 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     instead of guessing. A card that is away still shows what it had.
   - If a folder can't be read, Coverly says which one and concludes nothing
     about what is missing.
+  - **A small file on the card, if you want it.** Coverly can keep a folder
+    `.coverly` on the card, 4 MB at most, so that another computer knows the
+    card and does not read every game again. It holds the list of the games
+    on the card, and no name, save or console. It is the only thing Coverly
+    writes there: a tick when you add the card, on at the start, and «Card's
+    file…» in its menu to update it, delete it or stop using it.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
-    `split`, `set` and `forget`.
+    `split`, `set`, `card-file` and `forget`.
 - **Storage.** A new screen (from Home, the library toolbar and the
   «Locations» tab) shows each location with its drive, a bar of what your
   games, other files and free space take, and how many games it holds; a drive

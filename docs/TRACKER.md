@@ -1114,3 +1114,15 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-a1/shots/`, todos los estados simulados, es/en, claro/oscuro, 1440×900 y 900×600, sin errores de consola ni desbordes.
 - **Sin verificar:** ninguna tarjeta ni consola real, ni Windows ni Linux reales. Primera prueba, con una tarjeta de repuesto: `scripts/dev/check-device.sh`.
 - **Límites conocidos:** TODO §4.
+
+### 2026-12-24 — Bloque 4, tanda A2: la ficha de la tarjeta
+
+- **Rama:** `feat/devices-a2` (worktree `../coverly-roms-devices-a2`). Diseño: [spec](superpowers/specs/2026-12-22-devices-design.md) (V10, V45 a V47), [plan](superpowers/plans/2026-12-24-devices-2.md), [arquitectura](04-architecture/devices.md#the-cards-own-file).
+- **Hecho:**
+  - Núcleo: carpeta `.coverly` con la identidad y dos copias por turnos del índice; una sola puerta para escribir y borrar; la ficha como pista de la identidad y como memoria de lo leído. Esquema v9 de la biblioteca.
+  - App: casilla al añadir, «Ficha de la tarjeta…», avisos en la pantalla del dispositivo y casilla al olvidar.
+  - CLI: `coverly device card-file` y `compare --update-card-file`.
+- **Solo cambia `.coverly/`:** el resto del árbol, con sus fechas, es igual antes y después; con la casilla apagada, o si solo se conecta, no cambia nada.
+- **Escala (12.000 juegos, versión release, disco del ordenador):** escribir la ficha 0,06 s; una copia, 117 KB; otro ordenador la lee en 1,2 s (primera lectura sin ficha, 2,2 s) y abre 32 juegos y 3 archivos de Coverly como mucho. 40.000 juegos inventados: 2,8 MB en total (`src-tauri/tests/devices_scale.rs`). En el disco del ordenador casi todo el tiempo es la biblioteca; la ventaja de verdad se medirá en una tarjeta.
+- **Sin verificar:** ninguna tarjeta ni consola real, ni Windows ni Linux reales. Prueba para Miguel, con una tarjeta de repuesto: `scripts/dev/check-device.sh CARPETA --ficha`. **No publicar una versión con A2 antes.**
+- **Límites conocidos:** TODO §4.
