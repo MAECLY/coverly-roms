@@ -14,6 +14,7 @@ pub mod credentials;
 pub mod credits;
 mod csv_util;
 pub mod dedupe;
+pub mod devices;
 pub mod disc;
 pub mod extras;
 pub mod fill;

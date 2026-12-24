@@ -814,7 +814,7 @@ fn without_devices(db: &Path) -> Result<(), ExportError> {
 /// Whether `rel` names something below the folder it is joined to: plain
 /// names only, neither absolute nor with `..`. The folder itself (`root`)
 /// only for a location at the top of its volume.
-fn stays_inside(rel: &str, root: bool) -> bool {
+pub(crate) fn stays_inside(rel: &str, root: bool) -> bool {
     use std::path::Component;
     (root || !rel.is_empty())
         && !rel.contains('\0')
