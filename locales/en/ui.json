@@ -4092,7 +4092,7 @@
       "absent": "This card has no file.",
       "damaged": "The file is damaged. Updating it repairs it.",
       "offline": "Connect {name} to see its file.",
-      "stays": "Coverly does not use or update it on this card.",
+      "stays": "Coverly no longer updates it.",
       "update": "Update",
       "delete": "Delete the file",
       "offHere": "Do not use a file on this card",

@@ -373,7 +373,7 @@ export function AddDeviceDialog({
                     ? `devices.cardFile.${barred}`
                     : !keep
                       ? 'devices.form.nothingWritten'
-                      : probe.card_file === 'ok'
+                      : probe.card_file === 'ok' && !choice.copy
                         ? 'devices.cardFile.there'
                         : 'devices.cardFile.keepHint',
                 )}

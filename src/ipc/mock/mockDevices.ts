@@ -46,6 +46,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   // Of the card's own file.
   'file-ask',
   'file-offline',
+  'file-unwritten',
   'file-gone',
   'file-full',
   'file-damaged',
@@ -427,6 +428,8 @@ export function createMockDevices(
         return [card({ answered: true })];
       case 'file-ask':
         return [card({ card_file: { ...NO_FILE, want: 'ask' } })];
+      case 'file-unwritten':
+        return [card({ card_file: { ...NO_FILE, want: 'on' } })];
       case 'file-offline':
         return [
           card({

@@ -1092,8 +1092,16 @@ pub fn update_device<H: StateHost + Clone>(
     events: &Arc<dyn DeviceEvents>,
 ) -> Result<DevicesView, IpcError> {
     if host.state().change_device(id, change)? && host.state().is_connected(id) {
-        // One that is under way has the old folders.
-        host.state().stop_device_read(id);
+        // One that is under way has the old folders. What it had to write
+        // after it, the new one does.
+        {
+            let mut inner = host.state().devices.lock();
+            let how = inner.write_after.remove(id);
+            inner.stop(id);
+            if let Some(how) = how {
+                inner.write_after.insert(id.into(), how);
+            }
+        }
         start(host, id, Work::Read { all: false }, events);
     }
     host.state().list_devices()

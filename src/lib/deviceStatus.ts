@@ -50,9 +50,9 @@ export function statusText(row: Facts, since: number | null): StatusText {
   if (row.status === 'incomplete')
     return say('incomplete', { where: cutWhere(row) });
   if (row.status !== 'same') return say(PLAIN[row.status]);
+  if (row.from_card) return say('fromCard');
   const old = isOld(row, since);
   const date = row.read_at;
-  if (row.from_card) return say(old ? 'asLastRead' : 'fromCard');
   if (row.proof === 'full') {
     const key = row.whole ? 'checked' : 'identical';
     return old && date !== null ? say(`${key}On`, { date }) : say(key);

@@ -105,8 +105,10 @@ export function CardFileNotice({
     return (
       <ConfirmCard device={d} onYes={() => void confirm()} onNo={cancel} />
     );
+  // One that is wanted and not there: its first read was cut short.
+  const unwritten = want === 'on' && state === 'absent' && !reading && !problem;
   const offered =
-    want === 'ask' &&
+    (want === 'ask' || unwritten) &&
     d.last_read_at !== null &&
     state !== 'newer' &&
     state !== 'foreign';

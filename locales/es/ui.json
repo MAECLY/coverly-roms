@@ -4092,7 +4092,7 @@
       "absent": "Esta tarjeta no tiene ficha.",
       "damaged": "La ficha está dañada. Al actualizarla se arregla.",
       "offline": "Conecta {name} para ver su ficha.",
-      "stays": "Coverly no la usa ni la actualiza en esta tarjeta.",
+      "stays": "Coverly ya no la actualiza.",
       "update": "Actualizar",
       "delete": "Borrar la ficha",
       "offHere": "No usar ficha en esta tarjeta",

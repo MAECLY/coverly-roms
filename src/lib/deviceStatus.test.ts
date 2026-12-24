@@ -62,9 +62,10 @@ describe('statusText', () => {
   it.each(['full', 'declared', 'title', 'prefix'] as const)(
     'one that another computer read is never «comprobado» (%s)',
     (proof) => {
-      const told = same(proof, 200, { whole: true, from_card: true });
+      // The card dates what it tells by the day, before any connection.
+      const told = same(proof, 50, { whole: true, from_card: true });
       expect(statusText(told, 100).key).toBe('devices.status.fromCard');
-      expect(statusText(told, null).key).toBe('devices.status.asLastRead');
+      expect(statusText(told, null).key).toBe('devices.status.fromCard');
     },
   );
 

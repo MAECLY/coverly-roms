@@ -879,6 +879,10 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - Al confirmar una tarjeta que lleva otro número y cuya ficha no se puede leer, se conserva el historial del número anterior: puede preguntar una vez de más.
 - Después de aceptar que faltan juegos, la ficha se actualiza en el siguiente «Comparar ahora».
 - Al olvidar un dispositivo que solo se conoce por una respuesta, borrar también su ficha se rechaza: antes hay que decir «Sí, es esta» en su pantalla.
+- Al olvidar un dispositivo que no está conectado y en el que se eligió «No usar ficha», no se dice que la que tenga se queda en la tarjeta.
+- En Linux, una tarjeta ext4 con archivos de otro usuario se anuncia como protegida contra escritura, y se manda mirar una pestaña de bloqueo que no es la causa.
+- «Leer todo otra vez» pedido mientras otra lectura está en marcha no actualiza la ficha al terminar. En la ventana no se puede pedir: el botón está apagado.
+- En la línea de comandos, `card-file` sin `--apply` dice «It would write» también cuando después no podría: ficha de otra versión, algo que no es de Coverly o tarjeta protegida.
 
 ### Cómo lo resuelve hoy la gente (investigación)
 

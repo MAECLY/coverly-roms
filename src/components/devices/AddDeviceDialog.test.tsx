@@ -156,6 +156,15 @@ describe('«Añadir dispositivo»', () => {
     );
   });
 
+  it('a copy does not keep the file it came with', async () => {
+    const { d } = await open('same-id', {
+      probe: (p) => ({ ...p, card_file: 'ok' }),
+    });
+    expect(keep()).toHaveAccessibleDescription(/Usaremos la misma/);
+    await userEvent.click(d.getByRole('button', { name: 'Es una copia' }));
+    expect(keep()).toHaveAccessibleDescription(/^Una carpeta pequeña/);
+  });
+
   it.each([
     ['file-locked', 'La tarjeta está protegida contra escritura.'],
     ['file-newer', 'Esta tarjeta la preparó una versión más nueva de Coverly.'],

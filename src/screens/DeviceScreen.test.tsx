@@ -656,6 +656,19 @@ describe("the card's own file", () => {
     },
   );
 
+  it('one that is wanted and was not written is offered again', async () => {
+    // Its first read was stopped, or the card left.
+    await open('file-unwritten');
+    expect(
+      await screen.findByText(
+        'Guardar una ficha para no leer todos los juegos cada vez',
+      ),
+    ).toBeInTheDocument();
+    const act = vi.spyOn(b, 'deviceCardFile');
+    await userEvent.click(button('Guardarla'));
+    expect(act).toHaveBeenCalledWith('dev-1', 'create');
+  });
+
   it('one that keeps no file is not asked again', async () => {
     await open('up-to-date');
     await grid();

@@ -1026,6 +1026,26 @@ fn a_stopped_read_writes_nothing() {
 }
 
 #[test]
+fn a_correction_during_the_first_read_keeps_the_tick() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 20);
+    let (st, events) = (f.st.clone(), f.events.clone());
+    let done = AtomicBool::new(false);
+    f.during(move |e| {
+        if e.step == Step::Contents && !e.finished && !done.swap(true, Ordering::SeqCst) {
+            let change = DeviceChange {
+                profile_id: Some("batocera".into()),
+                ..DeviceChange::default()
+            };
+            devices::update_device(&st, &e.id, change, &events).unwrap();
+        }
+    });
+    let id = f.add_with_file("Uno");
+    f.wait_ended(2);
+    assert_eq!(f.device(&id).card_file.state, Some(CardState::Ok));
+}
+
+#[test]
 fn many_missing_write_nothing() {
     let f = Fx::new();
     f.card("Uno", "uuid:UNO", 60);
