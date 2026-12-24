@@ -290,6 +290,24 @@ describe('what it says of the device', () => {
     },
   );
 
+  it('names the files that could not be read, on each side', async () => {
+    await open('unread');
+    expect(
+      await screen.findByText(/^No pudimos leer 2 archivos de la tarjeta/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^No pudimos leer un archivo de tu biblioteca/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('PS1/Juego 03.chd')).toBeNull();
+    const [card, library] = screen.getAllByRole('button', {
+      name: 'Ver archivos',
+    });
+    await userEvent.click(card!);
+    expect(screen.getByText('Roms/PS/Juego 02.chd')).toBeInTheDocument();
+    await userEvent.click(library!);
+    expect(screen.getByText('PS1/Juego 03.chd')).toBeInTheDocument();
+  });
+
   it('many are missing: it asks before believing it', async () => {
     await open('many-missing');
     expect(

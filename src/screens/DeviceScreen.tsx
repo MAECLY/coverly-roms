@@ -17,6 +17,7 @@ import { ForgetDeviceDialog } from '@/components/devices/ForgetDeviceDialog';
 import { PairDialog } from '@/components/devices/PairDialog';
 import { QuestionTag } from '@/components/devices/Question';
 import { ReadLine } from '@/components/devices/ReadLine';
+import { UnreadFiles } from '@/components/devices/UnreadFiles';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -467,6 +468,8 @@ function Notices({
         </Alert>
       )}
       {other && other.code !== 'cancelled' && <Refusal error={other} />}
+      <UnreadFiles of="card" files={d.unread_files} />
+      <UnreadFiles of="library" files={d.unread_library} />
       {d.unknown_folders.length > 0 && (
         <p className="m-0 flex flex-wrap items-center gap-x-2 text-ui">
           {counted(

@@ -3954,6 +3954,16 @@
     "seeFolders": "Show folders",
     "hideFolders": "Hide folders",
     "retry": "Try again",
+    "unread": {
+      "card": "We could not read {n} files on the card. Their games stay “Not checked”.",
+      "cardOne": "We could not read one file on the card. Its game stays “Not checked”.",
+      "library": "We could not read {n} files in your library. Their games stay “Not checked”.",
+      "libraryOne": "We could not read one file in your library. Its game stays “Not checked”.",
+      "see": "Show files",
+      "hide": "Hide files",
+      "more": "And {n} more",
+      "moreOne": "And one more"
+    },
     "manyMissing": "{missing} of the {before} games it had are missing. Did you remove them?",
     "acceptMissing": "Yes, I removed them",
     "lookAgain": "No, look again",
