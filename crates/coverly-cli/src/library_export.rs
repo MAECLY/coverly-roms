@@ -51,6 +51,7 @@ pub(crate) fn export_failure(e: ExportError) -> Failure {
              update Coverly first"
         )),
         ExportError::Format(why) => fail(format!("import-format: {why}")),
+        ExportError::WindowsName(_) => fail(crate::table::one_line(&format!("import-format: {e}"))),
         ExportError::Expired => fail("import-expired: inspect the file again"),
         ExportError::ForbiddenDir => Failure::usage(
             "forbidden-dir: a library copy never goes inside a location or Coverly's own folders",

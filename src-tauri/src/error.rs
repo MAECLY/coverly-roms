@@ -335,6 +335,7 @@ impl From<coverly_core::library::export::ExportError> for IpcError {
             E::NotEmpty => IpcError::LibraryNotEmpty,
             E::Newer { .. } => IpcError::LibraryNewer,
             E::Format(why) => IpcError::ImportFormat(why),
+            E::WindowsName(path) => IpcError::ImportFormat(format!("windows-name:{path}")),
             E::Expired => IpcError::ImportExpired,
             E::ForbiddenDir => IpcError::ForbiddenDir,
             E::TooLarge(what) => IpcError::ExportTooLarge(what),

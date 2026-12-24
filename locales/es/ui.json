@@ -3467,6 +3467,7 @@
     "undone": "Importación deshecha",
     "newer": "Esta copia es de una versión más nueva de Coverly.",
     "badFile": "Ese archivo no es una copia de biblioteca de Coverly, o está dañado.",
+    "windowsName": "Windows no permite \\ ni : en los nombres, y esta copia tiene «{name}». No se importó nada. Cambia ese nombre en el equipo de origen, escanea allí la ubicación y exporta la biblioteca otra vez.",
     "exportFirst": "Exportar primero",
     "noLibrary": "Aún no hay biblioteca que exportar.",
     "offlineCount": "{count} ubicaciones sin conectar: sus juegos se ven en gris.",
