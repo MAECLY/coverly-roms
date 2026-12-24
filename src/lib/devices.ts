@@ -1,6 +1,11 @@
 // «Dispositivos» (devices spec §11): pure pieces of the screens.
 import type { TFunction } from '@/i18n/useT';
-import type { DeviceCard, DevicePlace, DeviceReadEvent } from '@/ipc/types';
+import type {
+  DeviceCard,
+  DevicePlace,
+  DeviceReadEvent,
+  DeviceRowSide,
+} from '@/ipc/types';
 
 import { counted } from './storage';
 
@@ -157,3 +162,15 @@ export const isAsLast = (d: DeviceCard): boolean =>
 
 export const gamesText = (t: TFunction, n: number, locale: string) =>
   counted(t, 'devices.games', n, locale);
+
+/** `chd`, or `chd, 3 archivos`. */
+export function formatOf(
+  t: TFunction,
+  side: DeviceRowSide,
+  locale: string,
+): string {
+  const format = side.format || t('devices.folder');
+  return side.files > 1
+    ? `${format}, ${counted(t, 'devices.files', side.files, locale)}`
+    : format;
+}

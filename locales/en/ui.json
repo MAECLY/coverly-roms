@@ -3987,7 +3987,8 @@
       "state": "Status",
       "size": "Size",
       "absent": "Not there",
-      "rowName": "{title}, {state}"
+      "rowName": "{title}, {state}",
+      "details": "Details of {title}"
     },
     "files": "{n} files",
     "filesOne": "1 file",
@@ -4007,7 +4008,8 @@
       "unsure": "May be the same game",
       "onlyLibrary": "Only in the library",
       "onlyDevice": "Only on {name}",
-      "unchecked": "Not checked"
+      "unchecked": "Not checked",
+      "identicalOn": "Up to date, identical copy on {date}"
     },
     "where": {
       "library": "in the library",
@@ -4031,7 +4033,8 @@
       "check": "Check fully",
       "checkConnect": "Connect {name} to check it.",
       "split": "They are not the same game",
-      "pair": "It is the same game as…"
+      "pair": "It is the same game as…",
+      "readOn": "Read on {date}."
     },
     "pair": {
       "title": "Which game in the library is {title}?",

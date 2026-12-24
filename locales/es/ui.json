@@ -3987,7 +3987,8 @@
       "state": "Estado",
       "size": "Tamaño",
       "absent": "No está",
-      "rowName": "{title}, {state}"
+      "rowName": "{title}, {state}",
+      "details": "Detalles de {title}"
     },
     "files": "{n} archivos",
     "filesOne": "1 archivo",
@@ -4007,7 +4008,8 @@
       "unsure": "Puede ser el mismo",
       "onlyLibrary": "Solo en la biblioteca",
       "onlyDevice": "Solo en {name}",
-      "unchecked": "Sin comprobar"
+      "unchecked": "Sin comprobar",
+      "identicalOn": "Al día, copia igual el {date}"
     },
     "where": {
       "library": "en la biblioteca",
@@ -4031,7 +4033,8 @@
       "check": "Comprobar del todo",
       "checkConnect": "Conecta {name} para comprobarlo.",
       "split": "No son el mismo juego",
-      "pair": "Son el mismo juego que…"
+      "pair": "Son el mismo juego que…",
+      "readOn": "Leído el {date}."
     },
     "pair": {
       "title": "¿Qué juego de la biblioteca es {title}?",
