@@ -249,6 +249,31 @@ impl Default for ScanOptions {
     }
 }
 
+/// What sheets and folders said last time, so that a scan does not open
+/// them again (devices spec V12).
+pub trait ScanMemory {
+    /// The names the list file `path` has, as written in it.
+    fn sheet(&self, path: &Path) -> Option<Vec<String>>;
+    /// Whether the folder `dir` is one console game.
+    fn console_folder(&self, dir: &Path) -> Option<bool>;
+    fn learned_sheet(&mut self, path: &Path, names: &[String]);
+    fn learned_folder(&mut self, dir: &Path, is: bool);
+}
+
+/// Remembers nothing: everything is read.
+pub(crate) struct NoMemory;
+
+impl ScanMemory for NoMemory {
+    fn sheet(&self, _: &Path) -> Option<Vec<String>> {
+        None
+    }
+    fn console_folder(&self, _: &Path) -> Option<bool> {
+        None
+    }
+    fn learned_sheet(&mut self, _: &Path, _: &[String]) {}
+    fn learned_folder(&mut self, _: &Path, _: bool) {}
+}
+
 /// Scans `root` laid out as `profile`.
 ///
 /// System dirs are the children of `root/profile.roms_root` (each
@@ -276,7 +301,20 @@ pub fn scan_library_with_progress(
     opts: &ScanOptions,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> LibraryScan {
-    scan_filtered(root, profile, systems, opts, None, progress)
+    scan_filtered(root, profile, systems, opts, None, &mut NoMemory, progress)
+}
+
+/// [`scan_library_with_progress`] that asks `memory` before opening a sheet
+/// or a folder, and tells it what it had to read.
+pub fn scan_library_with(
+    root: &Path,
+    profile: &Profile,
+    systems: &SystemDb,
+    opts: &ScanOptions,
+    memory: &mut dyn ScanMemory,
+    progress: &mut dyn FnMut(ScanProgress),
+) -> LibraryScan {
+    scan_filtered(root, profile, systems, opts, None, memory, progress)
 }
 
 /// [`scan_library`] that walks only the system folders resolving to one
@@ -290,7 +328,15 @@ pub fn scan_systems(
     opts: &ScanOptions,
     only: &[String],
 ) -> LibraryScan {
-    scan_filtered(root, profile, systems, opts, Some(only), &mut |_| {})
+    scan_filtered(
+        root,
+        profile,
+        systems,
+        opts,
+        Some(only),
+        &mut NoMemory,
+        &mut |_| {},
+    )
 }
 
 fn is_quarantine(name: &str, opts: &ScanOptions) -> bool {
@@ -305,6 +351,7 @@ fn scan_filtered(
     systems: &SystemDb,
     opts: &ScanOptions,
     only: Option<&[String]>,
+    memory: &mut dyn ScanMemory,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> LibraryScan {
     let mut scan = LibraryScan {
@@ -365,7 +412,7 @@ fn scan_filtered(
         let wanted = |s: &System| only.is_none_or(|ids| ids.contains(&s.id));
         let roms = system
             .filter(|s| wanted(s))
-            .map(|s| scan_system(&dir, s, profile, opts, &mut scan.warnings))
+            .map(|s| scan_system(&dir, s, profile, opts, memory, &mut scan.warnings))
             .unwrap_or_default();
         found += roms.len();
         progress(ScanProgress {
@@ -404,6 +451,7 @@ fn scan_system(
     system: &System,
     profile: &Profile,
     opts: &ScanOptions,
+    memory: &mut dyn ScanMemory,
     warnings: &mut Vec<ScanWarning>,
 ) -> Vec<RomEntry> {
     let suffix = profile
@@ -484,7 +532,7 @@ fn scan_system(
             }
             let listed = list_dir(e.path()).unwrap_or_default();
             let suffixed = suffix.filter(|s| strip_suffix_ignoring_case(&name, s).is_some());
-            let folder_game = suffixed.is_some() || is_console_folder(e.path(), &listed);
+            let folder_game = suffixed.is_some() || is_console_folder(e.path(), &listed, memory);
             let shape = game_folder_shape(&listed, system, opts, folder_game);
             let mut fixed_dirs = Vec::new();
             if let DirShape::GameFolder { base, fixed } = shape {
@@ -542,7 +590,7 @@ fn scan_system(
     }
 
     let within = opts.confine_references.then_some(dir);
-    let mut roms: Vec<RomEntry> = multifile::group_sets(candidates, warnings, within)
+    let mut roms: Vec<RomEntry> = multifile::group_sets(candidates, warnings, within, memory)
         .into_iter()
         .filter_map(|(path, companions)| rom_entry(dir, path, companions, warnings))
         .collect();
@@ -561,7 +609,7 @@ fn scan_system(
         }
     }
     attach_children(
-        dir, system, profile, opts, &game_dirs, child_dirs, &mut roms, warnings,
+        dir, system, profile, opts, &game_dirs, child_dirs, &mut roms, memory, warnings,
     );
     set_fixed_counts(&game_dirs, &counted_dirs, opts, &mut roms);
     for rom in &mut roms {
@@ -662,6 +710,7 @@ fn attach_children(
     game_dirs: &HashMap<PathBuf, GameBase>,
     child_dirs: Vec<(PathBuf, ChildRole, PathBuf)>,
     roms: &mut Vec<RomEntry>,
+    memory: &mut dyn ScanMemory,
     warnings: &mut Vec<ScanWarning>,
 ) {
     if child_dirs.is_empty() {
@@ -676,7 +725,7 @@ fn attach_children(
         .collect();
     let mut orphans: Vec<RomEntry> = Vec::new();
     for (fixed_dir, role, game_dir) in child_dirs {
-        let children = list_children(dir, &fixed_dir, role, system, profile, opts);
+        let children = list_children(dir, &fixed_dir, role, system, profile, opts, memory);
         let base = game_dirs
             .get(&game_dir)
             .and_then(|base| index.get(&base_key(&game_dir, base)).copied());
@@ -829,6 +878,7 @@ fn list_children(
     system: &System,
     profile: &Profile,
     opts: &ScanOptions,
+    memory: &mut dyn ScanMemory,
 ) -> Vec<ChildEntry> {
     let mut out = Vec::new();
     let mut folders: Vec<PathBuf> = Vec::new();
@@ -850,7 +900,7 @@ fn list_children(
                 return false;
             }
             let listed = list_dir(e.path()).unwrap_or_default();
-            if is_console_folder(e.path(), &listed) {
+            if is_console_folder(e.path(), &listed, memory) {
                 folders.push(e.path().to_path_buf());
                 return false;
             }
@@ -929,15 +979,24 @@ fn release_class_word(class: ReleaseClass) -> Option<&'static str> {
 /// probe recognises but leaves in place (a GDK `PC` build, an unreadable
 /// config: systems batch 3 plan P-2), which Organise never takes for a
 /// console game.
-fn is_console_folder(dir: &Path, listed: &[(String, PathBuf, bool)]) -> bool {
+fn is_console_folder(
+    dir: &Path,
+    listed: &[(String, PathBuf, bool)],
+    memory: &mut dyn ScanMemory,
+) -> bool {
     if listed.is_empty() {
         return false;
     }
+    if let Some(is) = memory.console_folder(dir) {
+        return is;
+    }
     let names: Vec<String> = listed.iter().map(|(n, _, _)| n.clone()).collect();
-    matches!(
+    let is = matches!(
         identify_dir_on_disk(dir, &names),
         Ok(Some(found)) if found.leave.is_none()
-    )
+    );
+    memory.learned_folder(dir, is);
+    is
 }
 
 /// The entry of a folder game (spec D26): measured from metadata only

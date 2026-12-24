@@ -12,7 +12,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use super::classify::extension;
-use super::ScanWarning;
+use super::{ScanMemory, ScanWarning};
 use crate::write::name_key;
 
 /// List files larger than this are not text sheets; only this much is read.
@@ -122,6 +122,7 @@ pub(crate) fn group_sets(
     candidates: Vec<PathBuf>,
     warnings: &mut Vec<ScanWarning>,
     within: Option<&Path>,
+    memory: &mut dyn ScanMemory,
 ) -> Vec<(PathBuf, Vec<PathBuf>)> {
     let mut sets = Sets {
         within,
@@ -129,7 +130,7 @@ pub(crate) fn group_sets(
     };
     let closures: Vec<Vec<PathBuf>> = candidates
         .iter()
-        .map(|c| sets.closure(c, warnings))
+        .map(|c| sets.closure(c, memory, warnings))
         .collect();
     let keys: Vec<String> = candidates.iter().map(|c| key(c)).collect();
     let closure_keys: Vec<HashSet<String>> = closures
@@ -176,10 +177,15 @@ struct Sets<'a> {
 impl Sets<'_> {
     /// Every file `path` names, transitively, depth-first in listing order,
     /// without `path` itself and without repeats.
-    fn closure(&mut self, path: &Path, warnings: &mut Vec<ScanWarning>) -> Vec<PathBuf> {
+    fn closure(
+        &mut self,
+        path: &Path,
+        memory: &mut dyn ScanMemory,
+        warnings: &mut Vec<ScanWarning>,
+    ) -> Vec<PathBuf> {
         let mut seen = HashSet::from([key(path)]);
         let mut out = Vec::new();
-        self.visit(path, &mut seen, &mut out, warnings);
+        self.visit(path, &mut seen, &mut out, memory, warnings);
         out
     }
 
@@ -188,19 +194,25 @@ impl Sets<'_> {
         path: &Path,
         seen: &mut HashSet<String>,
         out: &mut Vec<PathBuf>,
+        memory: &mut dyn ScanMemory,
         warnings: &mut Vec<ScanWarning>,
     ) {
-        for child in self.direct_refs(path, warnings) {
+        for child in self.direct_refs(path, memory, warnings) {
             if seen.insert(key(&child)) {
                 out.push(child.clone());
-                self.visit(&child, seen, out, warnings);
+                self.visit(&child, seen, out, memory, warnings);
             }
         }
     }
 
     /// The existing files a list file names directly (empty for other
     /// files). Parsed once; warnings are emitted once.
-    fn direct_refs(&mut self, path: &Path, warnings: &mut Vec<ScanWarning>) -> Vec<PathBuf> {
+    fn direct_refs(
+        &mut self,
+        path: &Path,
+        memory: &mut dyn ScanMemory,
+        warnings: &mut Vec<ScanWarning>,
+    ) -> Vec<PathBuf> {
         let ext = extension(path);
         if !is_list_extension(&ext) {
             return Vec::new();
@@ -208,12 +220,9 @@ impl Sets<'_> {
         if let Some(refs) = self.refs.get(&key(path)) {
             return refs.clone();
         }
-        let names = match read_text(path) {
-            Ok(text) => match ext.as_str() {
-                "cue" => parse_cue(&text),
-                "m3u" => parse_m3u(&text),
-                _ => parse_gdi(&text),
-            },
+        let known = memory.sheet(path);
+        let names = match known.map_or_else(|| read_names(path, &ext, memory), Ok) {
+            Ok(names) => names,
             Err(err) => {
                 warnings.push(ScanWarning {
                     path: path.to_path_buf(),
@@ -336,6 +345,18 @@ impl Sets<'_> {
     }
 }
 
+/// The names a list file has, told to `memory`.
+fn read_names(path: &Path, ext: &str, memory: &mut dyn ScanMemory) -> std::io::Result<Vec<String>> {
+    let text = read_text(path)?;
+    let names = match ext {
+        "cue" => parse_cue(&text),
+        "m3u" => parse_m3u(&text),
+        _ => parse_gdi(&text),
+    };
+    memory.learned_sheet(path, &names);
+    Ok(names)
+}
+
 /// Reads at most [`MAX_LIST_BYTES`] of a list file as (lossy) UTF-8.
 fn read_text(path: &Path) -> std::io::Result<String> {
     let mut bytes = Vec::new();
@@ -347,6 +368,7 @@ fn read_text(path: &Path) -> std::io::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::NoMemory;
     use super::*;
 
     #[test]
@@ -414,7 +436,12 @@ mod tests {
         fs::write(&a, "b.m3u\n").unwrap();
         fs::write(&b, "a.m3u\n").unwrap();
         let mut warnings = Vec::new();
-        let games = group_sets(vec![a.clone(), b.clone()], &mut warnings, None);
+        let games = group_sets(
+            vec![a.clone(), b.clone()],
+            &mut warnings,
+            None,
+            &mut NoMemory,
+        );
         assert!(warnings.is_empty());
         let primaries: Vec<&PathBuf> = games.iter().map(|(p, _)| p).collect();
         assert_eq!(primaries, [&a, &b]);
@@ -462,7 +489,7 @@ mod tests {
         for (name, found) in cases {
             fs::write(&sheet, &name).unwrap();
             let mut warnings = Vec::new();
-            let sets = group_sets(vec![sheet.clone()], &mut warnings, Some(&s));
+            let sets = group_sets(vec![sheet.clone()], &mut warnings, Some(&s), &mut NoMemory);
             assert_eq!(!sets[0].1.is_empty(), found, "{name}");
             assert_eq!(
                 warnings.iter().any(|w| w.missing_reference),
@@ -472,7 +499,7 @@ mod tests {
         }
         // Without a limit they are followed, as in the library.
         fs::write(&sheet, "../../outside.bin").unwrap();
-        let sets = group_sets(vec![sheet], &mut Vec::new(), None);
+        let sets = group_sets(vec![sheet], &mut Vec::new(), None, &mut NoMemory);
         assert_eq!(sets[0].1.len(), 1);
     }
 }
