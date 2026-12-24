@@ -213,7 +213,9 @@ fn big_card_written_within_the_same_tick(ahead: u64) {
     f.put("A", "PS2/Aurora/Aurora.iso", &[b'i'; 5000]);
     let card = f.put("A", "PS2/Aurora/Aurora.ps2", &vec![1; 5 << 20]);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let tick = UNIX_EPOCH + Duration::from_secs(now.as_secs() / 2 * 2 + ahead);
+    // Rounded up, as FAT does: a slow computer has four seconds or more to
+    // begin the copy before the card is no longer one just written.
+    let tick = UNIX_EPOCH + Duration::from_secs((now.as_secs() / 2 + 1) * 2 + ahead);
     stamp(&card, tick);
     scan(&mut f, 10);
     let g = f.game("A", "PS2/Aurora/Aurora.iso");
