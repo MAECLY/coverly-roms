@@ -369,6 +369,7 @@ function Notices({
   const [listed, setListed] = useState(false);
   const store = useDevicesStore.getState;
   const folders = unreadFolders(d.problem);
+  const links = unreadFolders(d.problem, 'links');
   const missing = missingGames(d.problem);
   const n = (v: number) => new Intl.NumberFormat(locale).format(v);
   const other =
@@ -430,6 +431,13 @@ function Notices({
               ),
             })}
           </p>
+          {links.length > 0 && (
+            <p className="m-0">
+              {counted(t, 'devices.linked', links.length, locale, {
+                folder: links[0]!,
+              })}
+            </p>
+          )}
           {listed && (
             <ul className="m-0 list-none p-0 font-mono text-caption">
               {folders.map((f) => (

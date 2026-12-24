@@ -3949,6 +3949,8 @@
       "systems": "Elegir sistemas…"
     },
     "incomplete": "No pudimos leer {folders} de la tarjeta. No sacamos conclusiones de lo que falta.",
+    "linked": "{n} de ellas son enlaces a otro lugar. Coverly no sigue los enlaces de una tarjeta.",
+    "linkedOne": "«{folder}» es un enlace a otro lugar. Coverly no sigue los enlaces de una tarjeta.",
     "seeFolders": "Ver carpetas",
     "hideFolders": "Ocultar carpetas",
     "retry": "Reintentar",

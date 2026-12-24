@@ -297,7 +297,9 @@ impl From<DeviceError> for IpcError {
             DeviceError::NotConnected => IpcError::DeviceNotConnected,
             DeviceError::NeedsAnswer(_) => IpcError::DeviceNeedsAnswer,
             DeviceError::NotTheSame | DeviceError::Changed => IpcError::DeviceChanged,
-            DeviceError::Incomplete { folders } => IpcError::DeviceIncomplete { folders },
+            DeviceError::Incomplete { folders, links } => {
+                IpcError::DeviceIncomplete { folders, links }
+            }
             DeviceError::IsLibrary | DeviceError::LooksLikeLibrary { .. } => {
                 IpcError::DeviceIsLibrary
             }

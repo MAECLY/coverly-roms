@@ -265,6 +265,31 @@ describe('what it says of the device', () => {
     expect(read).toHaveBeenCalledWith('dev-1', false);
   });
 
+  it.each([
+    [[], null],
+    [['Roms/PS'], '«Roms/PS» es un enlace a otro lugar.'],
+    [['Roms/PS', 'Roms/GBA'], '2 de ellas son enlaces a otro lugar.'],
+  ])(
+    'says when a link is why a folder was not read: %j',
+    async (links, text) => {
+      const detail = { folders: ['Roms/PS', 'Roms/GBA'], links };
+      await open('incomplete', {
+        view: (v) => ({
+          ...v,
+          devices: v.devices.map((d) => ({
+            ...d,
+            problem: { code: 'device-incomplete' as const, detail },
+          })),
+        }),
+      });
+      await screen.findByText(/^No pudimos leer 2 carpetas/);
+      const said = screen.queryByText(/no sigue los enlaces de una tarjeta\.$/);
+      expect(said?.textContent ?? null).toBe(
+        text && `${text} Coverly no sigue los enlaces de una tarjeta.`,
+      );
+    },
+  );
+
   it('many are missing: it asks before believing it', async () => {
     await open('many-missing');
     expect(

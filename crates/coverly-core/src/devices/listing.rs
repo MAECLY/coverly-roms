@@ -9,7 +9,7 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{inside, DeviceError};
+use super::{inside, list_dir, real_dir, DeviceError, NoWay};
 use crate::cache::mtime_ns;
 use crate::library::snapshot::ScannedRoot;
 use crate::write::name_key;
@@ -33,6 +33,15 @@ pub struct Listing {
     pub dirs: BTreeSet<String>,
     /// Folders not read whole.
     pub unread: Vec<String>,
+    /// Links, which are not followed: what is behind one is not known.
+    pub links: BTreeSet<String>,
+}
+
+impl Listing {
+    /// The links inside the folder `dir`.
+    pub(crate) fn links_below<'a>(&'a self, dir: &'a str) -> impl Iterator<Item = &'a String> {
+        (self.links.range(format!("{dir}/")..)).take_while(move |link| is_below(link, dir))
+    }
 }
 
 /// Where to look.
@@ -46,8 +55,9 @@ pub struct ListScope<'a> {
     pub skip: &'a [String],
 }
 
-/// Lists the files of `scope` under `root`. Links are not followed nor
-/// listed, and nothing is opened.
+/// Lists the files of `scope` under `root`. Links are noted and never
+/// followed, and nothing is opened. A folder of `scope` that is one, or is
+/// behind one, is unread.
 pub fn list_places(
     root: &Path,
     scope: &ListScope,
@@ -67,13 +77,17 @@ pub fn list_places(
                 if skip.contains(&name_key(&rel)) {
                     continue;
                 }
-                match fs::symlink_metadata(inside(root, &rel)?) {
-                    Ok(m) if m.is_dir() => {
+                inside(root, &rel)?;
+                match real_dir(root, &rel) {
+                    Ok(_) => {
                         out.dirs.insert(rel.clone());
                         todo.push((rel, 1));
                     }
-                    Ok(_) => {}
-                    Err(_) => {
+                    Err(NoWay::Io(e)) if e.kind() == io::ErrorKind::NotADirectory => {}
+                    Err(e) => {
+                        if matches!(e, NoWay::Link) {
+                            out.links.insert(rel.clone());
+                        }
                         unread.insert(rel);
                     }
                 }
@@ -85,7 +99,7 @@ pub fn list_places(
             unread.insert(dir);
             continue;
         }
-        let whole = read_dir(root, &dir, cancel, &mut |name, kind, meta| {
+        let read = read_dir(root, &dir, cancel, &mut |name, kind, meta| {
             entries += 1;
             if entries > MAX_ENTRIES {
                 return Err(io::ErrorKind::Other.into());
@@ -105,11 +119,16 @@ pub fn list_places(
                         mtime_ns: mtime_ns(meta.modified()?),
                     },
                 );
+            } else if kind.is_symlink() {
+                out.links.insert(rel);
             }
             Ok(())
         })?;
-        if !whole {
-            unread.insert(dir);
+        if read != Read::Whole {
+            unread.insert(dir.clone());
+        }
+        if read == Read::Link {
+            out.links.insert(dir);
         }
     }
     out.unread = unread.into_iter().collect();
@@ -125,15 +144,26 @@ pub(crate) fn join(dir: &str, name: &str) -> String {
 
 type Meta<'a> = &'a dyn Fn() -> io::Result<fs::Metadata>;
 
-/// Gives every entry of `dir` to `each`; false when one could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Read {
+    Whole,
+    Partly,
+    /// Not at all: a link is in the way.
+    Link,
+}
+
+/// Gives every entry of `dir` to `each`.
 fn read_dir(
     root: &Path,
     dir: &str,
     cancel: &AtomicBool,
     each: &mut dyn FnMut(&str, fs::FileType, Meta) -> io::Result<()>,
-) -> Result<bool, DeviceError> {
-    let Ok(entries) = fs::read_dir(inside(root, dir)?) else {
-        return Ok(false);
+) -> Result<Read, DeviceError> {
+    inside(root, dir)?;
+    let entries = match list_dir(root, dir) {
+        Ok(entries) => entries,
+        Err(NoWay::Link) => return Ok(Read::Link),
+        Err(_) => return Ok(Read::Partly),
     };
     let mut whole = true;
     for entry in entries {
@@ -150,7 +180,10 @@ fn read_dir(
         });
         whole &= read.is_ok();
     }
-    Ok(whole)
+    Ok(match whole {
+        true => Read::Whole,
+        false => Read::Partly,
+    })
 }
 
 /// Folders where the scan and the listing disagree: something changed in

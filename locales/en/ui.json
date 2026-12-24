@@ -3949,6 +3949,8 @@
       "systems": "Choose systems…"
     },
     "incomplete": "We could not read {folders} of the card. We draw no conclusions about what is missing.",
+    "linked": "{n} of them are links to another place. Coverly does not follow the links on a card.",
+    "linkedOne": "“{folder}” is a link to another place. Coverly does not follow the links on a card.",
     "seeFolders": "Show folders",
     "hideFolders": "Hide folders",
     "retry": "Try again",

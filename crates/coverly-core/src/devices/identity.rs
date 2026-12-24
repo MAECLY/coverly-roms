@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::{inside, AskWhy, DeviceError, DeviceStorage, Question, SampleFile};
+use super::{
+    inside, real_dir, real_file, AskWhy, DeviceError, DeviceStorage, Question, SampleFile,
+};
 use crate::cache::mtime_ns;
 use crate::library::job_disks::same_time;
 use crate::library::LibraryDb;
@@ -283,13 +285,10 @@ fn signature(place: &Path, sample: &[SampleFile]) -> u64 {
 /// macOS writes one and most others the other.
 fn is_there(place: &Path, file: &SampleFile) -> bool {
     let same = |rel: &str| {
-        inside(place, rel).is_ok_and(|p| {
-            fs::symlink_metadata(p).is_ok_and(|m| {
-                m.is_file()
-                    && m.len() == file.size
-                    && m.modified()
-                        .is_ok_and(|t| same_time(mtime_ns(t), file.mtime_ns))
-            })
+        real_file(place, rel).is_ok_and(|(_, m)| {
+            m.len() == file.size
+                && m.modified()
+                    .is_ok_and(|t| same_time(mtime_ns(t), file.mtime_ns))
         })
     };
     let rel = &file.rel_path;
@@ -352,10 +351,11 @@ pub fn resolve_storage(
     let mut sure: Vec<(PathBuf, bool)> = Vec::new();
     let mut asked: Option<Question> = None;
     for volume in r.mounted() {
-        let place = inside(&volume.mount, &target.rel_path)?;
-        if !place.is_dir() {
+        inside(&volume.mount, &target.rel_path)?;
+        // The way to it had no links when it was added.
+        let Ok(place) = real_dir(&volume.mount, &target.rel_path) else {
             continue;
-        }
+        };
         let v = &volume.identity;
         match answers.about(v, &place, target) {
             Some(true) => {
@@ -369,7 +369,7 @@ pub fn resolve_storage(
         }
         // The user said it is another of them, or that it is not one.
         let said = |s: &DeviceStorage| {
-            let there = inside(&volume.mount, &s.rel_path).ok()?;
+            let there = real_dir(&volume.mount, &s.rel_path).ok()?;
             answers.about(v, &there, s)
         };
         let here = |s: &&DeviceStorage| s.rel_path == target.rel_path;
@@ -421,7 +421,8 @@ fn score(
     serial: Option<u32>,
     total: Option<u64>,
 ) -> Result<Score, DeviceError> {
-    let place = inside(&volume.mount, &s.rel_path)?;
+    inside(&volume.mount, &s.rel_path)?;
+    let place = real_dir(&volume.mount, &s.rel_path).ok();
     let mut id = id_clue(s, &volume.identity, serial);
     if id == IdClue::Same && s.rel_path != target.rel_path {
         // Another folder of the same disk is another device.
@@ -432,7 +433,9 @@ fn score(
         id,
         shared: s.volume_shared,
         other_disk: matches!((s.disk_total, total), (Some(then), Some(now)) if then != now),
-        found: s.sample.iter().filter(|f| is_there(&place, f)).count(),
+        found: place.map_or(0, |place| {
+            s.sample.iter().filter(|f| is_there(&place, f)).count()
+        }),
         sample: s.sample.len(),
     })
 }

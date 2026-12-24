@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{Place, PlaceRole};
+use super::{list_dir, real_file, Place, PlaceRole};
 use crate::profiles::{self, builtin_profiles, Profile};
 use crate::systems::SystemDb;
 
@@ -121,9 +121,10 @@ pub fn device_profiles() -> Vec<DeviceProfile> {
 /// The names of one folder, by their lower case; the exact one wins.
 type Names = BTreeMap<String, (String, bool)>;
 
-fn names_of(dir: &Path) -> io::Result<Names> {
+/// Of the folder `dir` of the storage `root`.
+fn names_of(root: &Path, dir: &str) -> io::Result<Names> {
     let mut out = Names::new();
-    for entry in fs::read_dir(dir)? {
+    for entry in list_dir(root, dir)? {
         let entry = entry?;
         let Ok(kind) = entry.file_type() else {
             continue;
@@ -151,7 +152,7 @@ impl Root<'_> {
         if !is_dir("Android") {
             return Ok(Root {
                 path,
-                names: names_of(path)?,
+                names: names_of(path, "")?,
                 android: false,
             });
         }
@@ -179,10 +180,15 @@ impl Root<'_> {
         self.names.get(name).is_some_and(|(_, is_dir)| !is_dir)
     }
 
+    /// The file at `rel` from the root.
+    fn has(&self, rel: &str) -> bool {
+        real_file(self.path, rel).is_ok()
+    }
+
     /// What is in the folder `name` of the root.
     fn below(&self, name: &str) -> Names {
         self.dir(name)
-            .and_then(|n| names_of(&self.path.join(n)).ok())
+            .and_then(|n| names_of(self.path, n).ok())
             .unwrap_or_default()
     }
 
@@ -191,7 +197,7 @@ impl Root<'_> {
         let mut parts = rel.split('/');
         let mut out = self.dir(parts.next()?)?.to_string();
         for part in parts {
-            let names = names_of(&self.path.join(&out)).ok()?;
+            let names = names_of(self.path, &out).ok()?;
             let (name, _) = names.get(&part.to_lowercase()).filter(|(_, d)| *d)?;
             out = format!("{out}/{name}");
         }
@@ -259,7 +265,7 @@ fn marks(r: &Root, roms: Option<&str>) -> Vec<Marker> {
     if system.contains_key("knulli.conf") {
         out.push(Marker::Knulli);
     } else if system.contains_key("batocera.conf")
-        || external.is_some_and(|d| is_file(&r.path.join(d).join("batocera.conf")))
+        || external.is_some_and(|d| r.has(&format!("{d}/batocera.conf")))
     {
         out.push(Marker::Batocera);
     }
@@ -296,24 +302,19 @@ fn marks(r: &Root, roms: Option<&str>) -> Vec<Marker> {
     out
 }
 
-fn is_file(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
-}
-
 /// `ES-DE/` with its settings, or the lists it leaves among the games: its
 /// own folder is often in the memory of the console.
 fn is_esde(r: &Root, roms: Option<&str>) -> bool {
-    let own = r.dir("ES-DE").map(|d| r.path.join(d));
-    if own.is_some_and(|d| is_file(&d.join("settings/es_settings.xml"))) {
+    let own = r.dir("ES-DE");
+    if own.is_some_and(|d| r.has(&format!("{d}/settings/es_settings.xml"))) {
         return true;
     }
-    let Some(games) = roms.map(|n| r.path.join(n)) else {
+    let Some(games) = roms else {
         return false;
     };
-    is_file(&games.join("systems.txt"))
-        || names_of(&games).is_ok_and(|names| {
-            (names.values())
-                .any(|(name, d)| *d && is_file(&games.join(name).join("systeminfo.txt")))
+    r.has(&format!("{games}/systems.txt"))
+        || names_of(r.path, games).is_ok_and(|names| {
+            (names.values()).any(|(name, d)| *d && r.has(&format!("{games}/{name}/systeminfo.txt")))
         })
 }
 

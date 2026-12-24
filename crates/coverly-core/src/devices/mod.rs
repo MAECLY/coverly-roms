@@ -17,7 +17,9 @@ pub mod store;
 pub mod view;
 pub mod whole;
 
-use std::path::{Path, PathBuf};
+use std::fs::{self, Metadata, ReadDir};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -172,7 +174,11 @@ pub enum DeviceError {
     NotTheSame,
     /// Folders of the device's own places that could not be read whole.
     #[error("the device could not be read whole")]
-    Incomplete { folders: Vec<String> },
+    /// `links`: the ones of them not read because a link is in the way.
+    Incomplete {
+        folders: Vec<String>,
+        links: Vec<String>,
+    },
     #[error("the card changed while it was read")]
     Changed,
     #[error("that folder is in your library")]
@@ -203,13 +209,170 @@ impl From<rusqlite::Error> for DeviceError {
 }
 
 /// `rel` (from a table or the user) below `base`. Checked each time a path
-/// is built, not only when it is stored.
+/// is built, not only when it is stored, and each piece as it is joined: a
+/// whole path that is fine may have one that leads out, as `a/C:/x` does
+/// on Windows.
 pub(crate) fn inside(base: &Path, rel: &str) -> Result<PathBuf, DeviceError> {
-    if !crate::library::export::stays_inside(rel, rel.is_empty()) {
-        return Err(DeviceError::BadFolder(rel.to_string()));
+    let bad = || DeviceError::BadFolder(rel.to_string());
+    if rel.starts_with('/') {
+        return Err(bad());
     }
-    Ok(rel
-        .split('/')
-        .filter(|c| !c.is_empty())
-        .fold(base.to_path_buf(), |p, c| p.join(c)))
+    let mut path = base.to_path_buf();
+    for piece in rel.split('/').filter(|p| !p.is_empty()) {
+        if !is_plain(piece) {
+            return Err(bad());
+        }
+        path.push(piece);
+    }
+    Ok(path)
+}
+
+/// Whether `piece` is one name and nothing else. `\` and `:` may be in one
+/// everywhere but on Windows, and a card read there may have them.
+fn is_plain(piece: &str) -> bool {
+    let mut parts = Path::new(piece).components();
+    matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(name)), None) if name == piece
+    ) && !piece.contains('\0')
+        && !(cfg!(windows) && piece.contains(['\\', ':']))
+}
+
+/// Why something of a device is not looked at.
+#[derive(Debug)]
+pub(crate) enum NoWay {
+    /// The path is not one below the device.
+    Bad,
+    /// A link, or on Windows a junction, is there or on the way to it.
+    Link,
+    Io(io::Error),
+}
+
+impl From<io::Error> for NoWay {
+    fn from(e: io::Error) -> Self {
+        NoWay::Io(e)
+    }
+}
+
+impl From<NoWay> for io::Error {
+    fn from(e: NoWay) -> Self {
+        match e {
+            NoWay::Bad => io::Error::new(io::ErrorKind::InvalidInput, "not below the device"),
+            NoWay::Link => io::Error::new(io::ErrorKind::PermissionDenied, "a link is in the way"),
+            NoWay::Io(e) => e,
+        }
+    }
+}
+
+/// The one door to what is below `root`, the folder the user chose, which
+/// may itself be behind a link: no link below it is followed, wherever it
+/// leads. Asked just before each folder is listed and each file opened;
+/// one put there in between is an accepted limit.
+fn way(root: &Path, rel: &str) -> Result<(PathBuf, Metadata), NoWay> {
+    inside(root, rel).map_err(|_| NoWay::Bad)?;
+    let mut path = root.to_path_buf();
+    let mut meta = fs::metadata(root)?;
+    for piece in rel.split('/').filter(|p| !p.is_empty()) {
+        path.push(piece);
+        meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            return Err(NoWay::Link);
+        }
+    }
+    Ok((path, meta))
+}
+
+/// The folder `rel` of a device.
+pub(crate) fn real_dir(root: &Path, rel: &str) -> Result<PathBuf, NoWay> {
+    match way(root, rel)? {
+        (path, meta) if meta.is_dir() => Ok(path),
+        _ => Err(NoWay::Io(io::ErrorKind::NotADirectory.into())),
+    }
+}
+
+/// What is in the folder `rel` of a device.
+pub(crate) fn list_dir(root: &Path, rel: &str) -> Result<ReadDir, NoWay> {
+    Ok(fs::read_dir(real_dir(root, rel)?)?)
+}
+
+/// The regular file `rel` of a device.
+pub(crate) fn real_file(root: &Path, rel: &str) -> Result<(PathBuf, Metadata), NoWay> {
+    match way(root, rel)? {
+        (path, meta) if meta.is_file() => Ok((path, meta)),
+        _ => Err(NoWay::Io(io::ErrorKind::InvalidInput.into())),
+    }
+}
+
+/// Where a file to open is: on a device, or in the library, whose folders
+/// are the user's own and may be links.
+#[derive(Clone, Debug)]
+pub(crate) enum Spot {
+    Card { root: PathBuf, rel: String },
+    Library(PathBuf),
+}
+
+impl Spot {
+    pub(crate) fn card(root: &Path, rel: &str) -> Result<Spot, DeviceError> {
+        inside(root, rel)?;
+        Ok(Spot::Card {
+            root: root.to_path_buf(),
+            rel: rel.to_string(),
+        })
+    }
+
+    pub(crate) fn library(root: &Path, rel: &str) -> Result<Spot, DeviceError> {
+        Ok(Spot::Library(inside(root, rel)?))
+    }
+
+    /// Asked each time, for what is there now.
+    pub(crate) fn file(&self) -> io::Result<(PathBuf, Metadata)> {
+        match self {
+            Spot::Card { root, rel } => Ok(real_file(root, rel)?),
+            Spot::Library(path) => Ok((path.clone(), fs::symlink_metadata(path)?)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_checked_as_it_is_joined() {
+        let base = Path::new("base");
+        for rel in ["..", "a/../b", "a/..", "/a", "//a", ".", "a/./b", "a\0b"] {
+            assert!(inside(base, rel).is_err(), "{rel:?}");
+        }
+        assert_eq!(inside(base, "").unwrap(), base);
+        assert_eq!(inside(base, "a//b/").unwrap(), base.join("a").join("b"));
+    }
+
+    const ODD: [&str; 7] = [
+        "a/C:/x",
+        "a/C:",
+        "C:x",
+        r"a/\Windows",
+        r"a/\\server\share",
+        r"a\b",
+        "a/b:c",
+    ];
+
+    #[cfg(windows)]
+    #[test]
+    fn a_piece_that_leads_out_is_refused() {
+        for rel in ODD {
+            assert!(inside(Path::new(r"E:\card"), rel).is_err(), "{rel}");
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_piece_that_is_a_name_here_is_kept() {
+        for rel in ODD {
+            assert_eq!(
+                inside(Path::new("/card"), rel).unwrap(),
+                Path::new("/card").join(rel)
+            );
+        }
+    }
 }

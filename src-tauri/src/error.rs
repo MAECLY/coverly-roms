@@ -305,7 +305,11 @@ pub enum IpcError {
     DeviceNeedsAnswer,
     /// Folders of games that could not be read, so nothing was kept.
     #[error("the games of the device could not all be read")]
-    DeviceIncomplete { folders: Vec<String> },
+    /// `links`: the ones of them that are, or are behind, a link.
+    DeviceIncomplete {
+        folders: Vec<String>,
+        links: Vec<String>,
+    },
     /// The card was changed for another, or its files changed, meanwhile.
     #[error("the device changed while it was being read")]
     DeviceChanged,

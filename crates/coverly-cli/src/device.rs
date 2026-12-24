@@ -234,10 +234,16 @@ fn failure(e: DeviceError) -> Failure {
         _ => 1,
     };
     let message = match &e {
-        DeviceError::Incomplete { folders } => format!(
-            "the device could not be read whole, so nothing was changed: {}",
-            some(folders)
-        ),
+        DeviceError::Incomplete { folders, links } => {
+            let why = match links.is_empty() {
+                true => String::new(),
+                false => format!("; links on a device are not followed: {}", some(links)),
+            };
+            format!(
+                "the device could not be read whole, so nothing was changed: {}{why}",
+                some(folders)
+            )
+        }
         DeviceError::BadFolder(name) => {
             format!("a folder must be inside the device: {}", one_line(name))
         }

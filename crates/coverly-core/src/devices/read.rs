@@ -2,7 +2,7 @@
 //! it, and a read that is not whole gives an error and no games.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -14,7 +14,7 @@ use super::identity::{resolve_storage, Answers, StorageMatch};
 use super::kept::{kept_games, KeptGame};
 use super::listing::{below, disagreements, is_below, join, list_places, ListScope, Listing};
 use super::store::SystemPatch;
-use super::{inside, Device, DeviceError, Place, PlaceRole};
+use super::{list_dir, real_dir, Device, DeviceError, NoWay, Place, PlaceRole};
 use crate::consoles::never_travels;
 use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
 use crate::library::LibraryDb;
@@ -244,9 +244,19 @@ fn read_folder(
 ) -> Result<ReadFolder, DeviceError> {
     let (path, mut profile, kept) = (card.path, card.profile, card.kept);
     let roms = std::mem::take(&mut profile.roms_root);
-    let games_dir = inside(path, &roms)?;
+    let games_dir = match real_dir(path, &roms) {
+        Ok(dir) => dir,
+        Err(NoWay::Bad) => return Err(DeviceError::BadFolder(roms)),
+        Err(e) => {
+            let link = matches!(e, NoWay::Link).then(|| roms.clone());
+            return Err(DeviceError::Incomplete {
+                folders: vec![roms],
+                links: link.into_iter().collect(),
+            });
+        }
+    };
     if profile.id == "minui" && !roms.is_empty() {
-        tagged_folders(&card.corrected, &games_dir, &mut profile, systems);
+        tagged_folders(&card.corrected, path, &roms, &mut profile, systems);
     }
     let mut opts = ScanOptions {
         confine_references: true,
@@ -266,10 +276,12 @@ fn read_folder(
     }
     progress(ReadStep::Listing);
     let mut unknown = Vec::new();
+    let mut links = BTreeSet::new();
     if roms.is_empty() {
-        let (known, others) = root_folders(path, &profile, systems, &opts, &skip)?;
-        opts.only_folders = Some(known);
-        unknown = others;
+        let found = root_folders(path, &profile, systems, &opts, &skip)?;
+        opts.only_folders = Some(found.known);
+        unknown = found.unknown;
+        links = found.links;
     }
     let enter: Option<BTreeSet<String>> =
         (opts.only_folders.as_ref()).map(|names| names.iter().cloned().collect());
@@ -278,11 +290,19 @@ fn read_folder(
         enter: enter.as_ref(),
         skip: &skip,
     };
-    let listing = list_places(path, &scope, cancel)?;
-    if !listing.unread.is_empty() {
-        return Err(DeviceError::Incomplete {
-            folders: listing.unread,
-        });
+    let mut listing = list_places(path, &scope, cancel)?;
+    listing.links.append(&mut links);
+    let mut holes: BTreeSet<String> = std::mem::take(&mut listing.unread).into_iter().collect();
+    // One the user pointed at is read, or said not to be.
+    for folder in card.corrected.iter().filter_map(|s| s.folder.as_deref()) {
+        let rel = join(&roms, folder);
+        if matches!(real_dir(path, &rel), Err(NoWay::Link)) {
+            listing.links.insert(rel.clone());
+            holes.insert(rel);
+        }
+    }
+    if !holes.is_empty() {
+        return Err(incomplete(holes, &listing));
     }
 
     let shift = shift_since(&kept, &listing);
@@ -306,16 +326,15 @@ fn read_folder(
         return Err(DeviceError::Cancelled);
     }
     let scanned = ScannedRoot::from_scan(&scan, path, &games_dir);
-    let mut holes: BTreeSet<String> = disagreements(&listing, &scanned).into_iter().collect();
+    holes.extend(disagreements(&listing, &scanned));
+    holes.extend(hidden_by_links(&kept, &listing, &scanned));
     holes.extend(scanned.unread.iter().cloned());
     let had_games = kept.iter().any(|g| g.missing_since.is_none());
     if !scanned.readable || (scanned.games.is_empty() && had_games) {
         holes.insert(roms.clone());
     }
     if !holes.is_empty() {
-        return Err(DeviceError::Incomplete {
-            folders: holes.into_iter().collect(),
-        });
+        return Err(incomplete(holes, &listing));
     }
 
     let odd: HashSet<String> = (scan.warnings.iter())
@@ -349,12 +368,44 @@ fn read_folder(
     })
 }
 
+fn incomplete(folders: BTreeSet<String>, listing: &Listing) -> DeviceError {
+    DeviceError::Incomplete {
+        links: folders.intersection(&listing.links).cloned().collect(),
+        folders: folders.into_iter().collect(),
+    }
+}
+
+/// The links that took the place of something the last read found: what
+/// they hide is not known, and it is not gone. The others hide nothing
+/// Coverly knew of; some systems come with a few.
+fn hidden_by_links(kept: &[KeptGame], listing: &Listing, scanned: &ScannedRoot) -> Vec<String> {
+    if listing.links.is_empty() {
+        return Vec::new();
+    }
+    let now: HashSet<&str> = scanned.games.iter().map(|g| g.rel_path.as_str()).collect();
+    let mut out = Vec::new();
+    for g in kept.iter().filter(|g| g.missing_since.is_none()) {
+        if !now.contains(g.rel_path.as_str()) {
+            out.extend(listing.links_below(&g.rel_path).cloned());
+        }
+        for f in &g.files {
+            if !listing.files.contains_key(&f.rel_path) {
+                let ends = f.rel_path.match_indices('/').map(|(i, _)| i);
+                let ways = ends.chain([f.rel_path.len()]).map(|i| &f.rel_path[..i]);
+                out.extend(ways.filter_map(|way| listing.links.get(way)).cloned());
+            }
+        }
+    }
+    out
+}
+
 /// MinUI names a folder as its user likes and puts the system in a tag at
 /// the end: `Game Boy Advance (GBA)`. One folder per system; a second one
 /// is among the unknown ones, to be pointed at.
 fn tagged_folders(
     corrected: &[SystemPatch],
-    games_dir: &Path,
+    root: &Path,
+    roms: &str,
     profile: &mut Profile,
     systems: &SystemDb,
 ) {
@@ -363,7 +414,8 @@ fn tagged_folders(
         .map(|s| s.system_id.clone())
         .collect();
     // What cannot be listed here, the listing says.
-    let mut names: Vec<String> = (fs::read_dir(games_dir).into_iter().flatten().flatten())
+    let mut names: Vec<String> = (list_dir(root, roms).into_iter().flatten().flatten())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     names.sort_unstable();
@@ -381,8 +433,16 @@ fn tagged_folders(
     }
 }
 
-/// The folders of a storage that is its own games folder: the ones of a
-/// system, and the rest. In an Android device the root is not listed: it is
+/// What the root of a storage has, when it is its own games folder.
+struct RootFolders {
+    /// The ones of a system.
+    known: Vec<String>,
+    unknown: Vec<String>,
+    /// Links, which are neither.
+    links: BTreeSet<String>,
+}
+
+/// The folders of a storage that is its own games folder. In an Android device the root is not listed: it is
 /// asked for each name a system may have, and the rest is not told.
 fn root_folders(
     root: &Path,
@@ -390,29 +450,39 @@ fn root_folders(
     systems: &SystemDb,
     opts: &ScanOptions,
     skip: &[String],
-) -> Result<(Vec<String>, Vec<String>), DeviceError> {
-    let is_dir =
-        |name: &str| fs::symlink_metadata(root.join(name)).is_ok_and(|m| m.file_type().is_dir());
+) -> Result<RootFolders, DeviceError> {
     let mut known = BTreeSet::new();
     let mut unknown = Vec::new();
-    if is_dir("Android") {
+    let mut links = BTreeSet::new();
+    if real_dir(root, "Android").is_ok() {
         let named = profile.folders.values().filter_map(|f| match f {
             ProfileFolder::Named(n) => Some(n),
             ProfileFolder::Absent => None,
         });
         for name in systems.all().iter().flat_map(|s| &s.aliases).chain(named) {
             for name in [name.clone(), name.to_lowercase(), name.to_uppercase()] {
-                if inside(root, &name).is_ok() && is_dir(&name) {
-                    known.insert(spelled(root, &name));
+                match real_dir(root, &name) {
+                    Ok(_) => {
+                        known.insert(spelled(root, &name));
+                    }
+                    Err(NoWay::Link) => {
+                        links.insert(name);
+                    }
+                    Err(_) => {}
                 }
             }
         }
     } else {
-        for entry in fs::read_dir(root)? {
+        for entry in list_dir(root, "").map_err(io::Error::from)? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
-                continue;
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => {}
+                Ok(t) if t.is_symlink() => {
+                    links.insert(name);
+                    continue;
+                }
+                _ => continue,
             }
             if systems.resolve_folder_in(Some(profile), &name).is_some() {
                 known.insert(name);
@@ -423,7 +493,11 @@ fn root_folders(
     }
     known.retain(|name| !is_skipped_entry(name, opts));
     unknown.sort_unstable();
-    Ok((known.into_iter().collect(), unknown))
+    Ok(RootFolders {
+        known: known.into_iter().collect(),
+        unknown,
+        links,
+    })
 }
 
 /// The folder at `rel_path`, which no system claims, may be one of games
@@ -456,6 +530,7 @@ struct CardMemory<'a> {
     root: &'a Path,
     sheets: HashMap<&'a str, &'a [String]>,
     folders: HashMap<&'a str, bool>,
+    listing: &'a Listing,
     learned: BTreeMap<String, Evidence>,
 }
 
@@ -463,13 +538,14 @@ impl<'a> CardMemory<'a> {
     fn new(
         root: &'a Path,
         kept: &'a [KeptGame],
-        listing: &Listing,
+        listing: &'a Listing,
         shift: Option<i64>,
     ) -> CardMemory<'a> {
         let mut out = CardMemory {
             root,
             sheets: HashMap::new(),
             folders: HashMap::new(),
+            listing,
             learned: BTreeMap::new(),
         };
         for g in kept {
@@ -529,7 +605,12 @@ impl ScanMemory for CardMemory<'_> {
         Some(names.to_vec())
     }
     fn console_folder(&self, dir: &Path) -> Option<bool> {
-        self.folders.get(rel(dir, self.root).as_str()).copied()
+        let dir = rel(dir, self.root);
+        // The probes read files further down, and would go through one.
+        if self.listing.links_below(&dir).next().is_some() {
+            return Some(false);
+        }
+        self.folders.get(dir.as_str()).copied()
     }
     fn learned_sheet(&mut self, path: &Path, names: &[String]) {
         let names = names.to_vec();

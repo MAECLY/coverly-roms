@@ -6010,7 +6010,8 @@
     {
       "code": "device-incomplete",
       "detail": {
-        "folders": ["roms/gba"]
+        "folders": ["roms/gba"],
+        "links": ["roms/gba"]
       }
     },
     {

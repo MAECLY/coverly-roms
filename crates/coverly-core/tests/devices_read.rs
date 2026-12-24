@@ -82,7 +82,7 @@ impl Card {
     /// Why it was not whole.
     fn holes(&self) -> Vec<String> {
         match self.read() {
-            Err(DeviceError::Incomplete { folders }) => folders,
+            Err(DeviceError::Incomplete { folders, .. }) => folders,
             other => panic!("{other:?}"),
         }
     }

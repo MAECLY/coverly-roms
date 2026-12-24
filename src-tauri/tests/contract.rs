@@ -4775,7 +4775,10 @@ fn device_samples() -> Value {
         "device_errors": [
             IpcError::DeviceNotConnected,
             IpcError::DeviceNeedsAnswer,
-            IpcError::DeviceIncomplete { folders: vec!["roms/gba".into()] },
+            IpcError::DeviceIncomplete {
+                folders: vec!["roms/gba".into()],
+                links: vec!["roms/gba".into()],
+            },
             IpcError::DeviceChanged,
             IpcError::DeviceIsLibrary,
             IpcError::DeviceNotAllowed { why: "home".into() },

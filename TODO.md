@@ -858,6 +858,7 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - Una lista de discos de la **biblioteca** a la que le falta una pista no se marca; en el dispositivo, sí.
 - En la primera lectura, la tabla se llena al terminar de mirar toda la tarjeta, no sistema por sistema.
 - Un sistema tiene una sola carpeta en cada dispositivo.
+- Los enlaces de una tarjeta no se siguen. Si uno ocupa el lugar de juegos que ya se habían leído, la lectura queda incompleta y lo dice; si ya estaba en la primera lectura, se pasa por alto sin avisar.
 
 ### Cómo lo resuelve hoy la gente (investigación)
 

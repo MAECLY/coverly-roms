@@ -2,7 +2,6 @@
 //! bytes at a time and once (devices spec V12, V15, V16, V47).
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -13,11 +12,10 @@ use rusqlite::{params, TransactionBehavior};
 
 use super::dates::{is_doubtful, unchanged};
 use super::evidence::{cheap_evidence, Evidence, FileEvidence};
-use super::inside;
 use super::kept::{evidence_json, kept_games, KeptGame};
 use super::read::{connected, still_there, unix_now, ReadEnv};
 use super::whole::{extension, looks_whole, reads_disc};
-use super::DeviceError;
+use super::{DeviceError, Spot};
 use crate::cache::mtime_ns;
 use crate::consoles::{never_travels, open_rom};
 use crate::identify::sniff::FileAt;
@@ -50,7 +48,7 @@ pub enum Again {
 /// One file to open.
 #[derive(Clone)]
 struct Todo {
-    path: PathBuf,
+    at: Spot,
     system: String,
     size: u64,
     mtime_ns: i64,
@@ -191,7 +189,7 @@ impl Pass<'_> {
     }
 
     fn open(&mut self, t: &Todo) -> io::Result<Option<FileEvidence>> {
-        let found = learn_file(&t.path, &t.system, t.size, t.mtime_ns, t.only_track);
+        let found = learn_file(&t.at, &t.system, t.size, t.mtime_ns, t.only_track);
         if matches!(found, Ok(Some(_))) {
             self.read += 1;
         }
@@ -263,27 +261,29 @@ impl Pass<'_> {
     }
 }
 
-/// The file at `path` is there with this size and date.
-pub(super) fn is_as_listed(path: &Path, size: u64, date: i64) -> io::Result<bool> {
-    let meta = fs::symlink_metadata(path)?;
-    Ok(meta.is_file() && meta.len() == size && unchanged(date, mtime_ns(meta.modified()?), None))
+/// The path to open, if what is at `spot` has this size and date.
+pub(super) fn as_listed(spot: &Spot, size: u64, date: i64) -> io::Result<Option<PathBuf>> {
+    let (path, meta) = spot.file()?;
+    let same =
+        meta.is_file() && meta.len() == size && unchanged(date, mtime_ns(meta.modified()?), None);
+    Ok(same.then_some(path))
 }
 
-/// Reads the few bytes that say what the file at `path` is. `None` when it
+/// Reads the few bytes that say what the file at `spot` is. `None` when it
 /// is not the one that was listed any more.
 pub(super) fn learn_file(
-    path: &Path,
+    spot: &Spot,
     system: &str,
     size: u64,
     date: i64,
     only_track: bool,
 ) -> io::Result<Option<FileEvidence>> {
-    if !is_as_listed(path, size, date)? {
+    let Some(path) = as_listed(spot, size, date)? else {
         return Ok(None);
-    }
+    };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let at = unix_now();
-    let mut file = FileAt(open_rom(path)?);
+    let mut file = FileAt(open_rom(&path)?);
     let mut items = cheap_evidence(system, &name, &mut file, size)?;
     let whole = looks_whole(system, &name, &mut file, size, only_track)?;
     items.extend(whole.map(|yes| Evidence::Whole { yes }));
@@ -330,7 +330,7 @@ fn card_files(db: &LibraryDb, storage_id: &str, path: &Path) -> Result<Vec<Todo>
                 .partition(Evidence::is_memory);
             at.insert(&f.rel_path, out.len());
             out.push(Todo {
-                path: inside(path, &f.rel_path)?,
+                at: Spot::card(path, &f.rel_path)?,
                 system: g.system_id.clone(),
                 size: f.size,
                 mtime_ns: f.mtime_ns,
@@ -389,7 +389,7 @@ fn library_files(
             continue;
         };
         todo.push(Todo {
-            path: inside(base, &rel_path)?,
+            at: Spot::library(base, &rel_path)?,
             system,
             size: u64::try_from(size).unwrap_or(0),
             mtime_ns,

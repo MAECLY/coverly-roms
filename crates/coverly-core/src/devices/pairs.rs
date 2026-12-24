@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
@@ -12,11 +12,11 @@ use super::compare::{
     checksums, compare, GamePair, PairHints, PairState, Proof, SideFile, SideGame, Whole,
 };
 use super::evidence::{full_evidence, Evidence, FileEvidence};
-use super::gather::{is_as_listed, is_learned, learn_file, only_track};
+use super::gather::{as_listed, is_learned, learn_file, only_track};
 use super::kept::{evidence_json, kept_games, KeptGame};
 use super::read::{connected, still_there, unix_now, ReadEnv};
 use super::whole::extension;
-use super::{inside, DeviceError};
+use super::{DeviceError, Spot};
 use crate::consoles::open_rom;
 use crate::dedupe::source::DatLookup;
 use crate::library::snapshot::{FileRole, GameKind};
@@ -255,7 +255,7 @@ fn library_games(
 
 /// One file to read whole.
 struct ToRead {
-    path: PathBuf,
+    at: Spot,
     rel_path: String,
     root: Option<String>,
     size: u64,
@@ -302,7 +302,7 @@ pub fn check_files(
     let single = only_track(&game.system_id, game.files.iter().map(|f| &*f.rel_path));
     for f in game.files.iter().filter(|f| is_learned(&f.rel_path)) {
         todo.push(ToRead {
-            path: inside(&path, &f.rel_path)?,
+            at: Spot::card(&path, &f.rel_path)?,
             rel_path: f.rel_path.clone(),
             root: None,
             size: f.size,
@@ -339,7 +339,7 @@ pub fn check_files(
         }
         let mut known = match t.known.filter(FileEvidence::is_read) {
             Some(known) => known,
-            None => learn_file(&t.path, &game.system_id, t.size, t.mtime_ns, t.only_track)?
+            None => learn_file(&t.at, &game.system_id, t.size, t.mtime_ns, t.only_track)?
                 .ok_or(DeviceError::Changed)?,
         };
         known.items.retain(|e| !matches!(e, Evidence::Full { .. }));
@@ -385,7 +385,7 @@ fn library_whole(db: &LibraryDb, id: &str, env: &ReadEnv) -> Result<Vec<ToRead>,
             continue;
         };
         out.push(ToRead {
-            path: inside(base, &rel_path)?,
+            at: Spot::library(base, &rel_path)?,
             rel_path,
             root: Some(root),
             size: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
@@ -399,17 +399,17 @@ fn library_whole(db: &LibraryDb, id: &str, env: &ReadEnv) -> Result<Vec<ToRead>,
 
 /// Reads a file that is, before and after, the one that was listed.
 fn read_whole(t: &ToRead, env: &ReadEnv, more: &mut dyn FnMut(u64)) -> io::Result<Evidence> {
-    let as_listed = |path: &Path| match is_as_listed(path, t.size, t.mtime_ns)? {
-        true => Ok(()),
-        false => Err(io::Error::other("the file changed since it was listed")),
+    let as_it_was = || {
+        as_listed(&t.at, t.size, t.mtime_ns)?
+            .ok_or_else(|| io::Error::other("the file changed since it was listed"))
     };
-    as_listed(&t.path)?;
+    let path = as_it_was()?;
     let mut file = Counting {
-        file: open_rom(&t.path)?,
+        file: open_rom(&path)?,
         more,
     };
     let read = full_evidence(&mut file, unix_now(), env.cancel)?;
-    as_listed(&t.path)?;
+    as_it_was()?;
     Ok(read)
 }
 

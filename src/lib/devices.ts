@@ -132,13 +132,16 @@ export function readingText(
   }
 }
 
-/** The folders of `device-incomplete`. */
-export function unreadFolders(problem: DeviceCard['problem']): string[] {
+/** The folders of `device-incomplete`; with `links`, only the ones
+ * that a link hides. */
+export function unreadFolders(
+  problem: DeviceCard['problem'],
+  only: 'folders' | 'links' = 'folders',
+): string[] {
   if (problem?.code !== 'device-incomplete') return [];
-  const folders = (problem.detail as { folders?: unknown } | undefined)
-    ?.folders;
-  return Array.isArray(folders)
-    ? folders.filter((f): f is string => typeof f === 'string')
+  const list = (problem.detail as Record<string, unknown> | undefined)?.[only];
+  return Array.isArray(list)
+    ? list.filter((f): f is string => typeof f === 'string')
     : [];
 }
 
