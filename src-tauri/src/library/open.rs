@@ -16,7 +16,9 @@ use std::sync::Arc;
 use coverly_core::library::RootState;
 
 use super::refresh::EntryArtUpdate;
-use super::view::{EntryView, LibraryRootRef, LibraryView, LocationDir, LocationView, SystemView};
+use super::view::{
+    EntryView, LibraryRootRef, LibraryView, LocationDir, LocationView, OtherCovers, SystemView,
+};
 use super::Session;
 
 /// Where a part's files are, and how a person names it.
@@ -69,9 +71,16 @@ pub struct Part {
     pub view: LibraryView,
     pub loose_files: u32,
     pub writable: bool,
+    pub other_covers: Option<OtherCovers>,
 }
 
 impl Part {
+    /// This part, with the covers it keeps for another layout.
+    pub fn with_other_covers(mut self, covers: Option<OtherCovers>) -> Part {
+        self.other_covers = covers;
+        self
+    }
+
     /// A live part.
     pub fn live(
         location: LocationRef,
@@ -90,6 +99,7 @@ impl Part {
             view,
             loose_files,
             writable,
+            other_covers: None,
         }
     }
 
@@ -107,6 +117,7 @@ impl Part {
             view,
             loose_files: 0,
             writable: false,
+            other_covers: None,
         }
     }
 
@@ -171,6 +182,8 @@ impl Part {
             view,
             loose_files: self.loose_files,
             writable: self.writable,
+            // As of the last read of the location.
+            other_covers: self.other_covers.clone(),
         }
     }
 }
@@ -311,6 +324,7 @@ impl OpenLibrary {
                 games: len,
                 loose_files: part.loose_files,
                 writable: part.writable && !part.is_gone(),
+                other_covers: part.other_covers.clone(),
             });
             slots.push(Slot {
                 offset,
@@ -461,6 +475,7 @@ impl OpenLibrary {
                 games: s.len,
                 loose_files: s.part.loose_files,
                 writable: s.part.writable && !s.part.is_gone(),
+                other_covers: s.part.other_covers.clone(),
             })
             .collect()
     }

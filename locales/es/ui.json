@@ -74,7 +74,7 @@
       "defaultName": "Mi biblioteca",
       "layout": "Estructura",
       "layoutMaster": "Estructura maestra de Coverly",
-      "deviceLayout": "Esta carpeta sigue el formato de {profile}. La biblioteca la leerá con su estructura maestra; para reordenarla, usa Organizar.",
+      "deviceLayout": "Esta carpeta sigue el formato de {profile}. La biblioteca la leerá con su estructura maestra: las portadas guardadas en ese formato no se verán en ella, pero no se borran. Para reordenarla, usa Organizar.",
       "submit": "Crear biblioteca",
       "cancel": "Cancelar",
       "remove": "Quitar {name}",
@@ -524,6 +524,10 @@
     "locationOffline": "No conectada",
     "updatePath": "Actualizar ruta…",
     "updatePathOf": "Actualizar ruta de {volume}…",
+    "otherCovers": {
+      "body": "Portadas de {location} guardadas con el formato {layout}: {n}. La biblioteca no lee ese formato, así que esos juegos salen sin portada aquí. No se ha borrado nada.",
+      "open": "Abrir la carpeta con sus portadas"
+    },
     "emptySystem": {
       "title": "Todavía no hay juegos de {system}",
       "libraryTitle": "Todavía no hay juegos en tu biblioteca",

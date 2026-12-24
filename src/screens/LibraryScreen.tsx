@@ -16,6 +16,7 @@ import { DetailDrawer } from '@/components/library/DetailDrawer';
 import { GameSheet } from '@/components/library/sheet/GameSheet';
 import { FilterPanel } from '@/components/library/FilterPanel';
 import { OfflineBanner } from '@/components/library/OfflineBanner';
+import { OtherCoversNote } from '@/components/library/OtherCoversNote';
 import { OrphansList } from '@/components/library/OrphansList';
 import { Sidebar } from '@/components/library/Sidebar';
 import { StatusBar } from '@/components/library/StatusBar';
@@ -483,6 +484,7 @@ export function LibraryScreen() {
           />
           <main className="library-main">
             {away.length > 0 && <OfflineBanner away={away} />}
+            {view.library && <OtherCoversNote locations={view.locations} />}
             <UpdateBanner />
             {/* «Mostrar juegos que» above the views (D14, Q5); the orphans
               list is add-ons, not games, so it has no chips. */}

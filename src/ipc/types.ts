@@ -498,6 +498,17 @@ export interface LocationView {
   loose_files: number;
   /** Online and not read-only: imports may target it. */
   writable: boolean;
+  /** Covers it keeps in a device's layout, which the library does not
+   * read: those games show without one. Absent when there are none. */
+  other_covers?: OtherCovers;
+}
+
+export interface OtherCovers {
+  /** The layout that finds them (a profile id) and its name. */
+  layout: string;
+  name: string;
+  /** Games with a cover there and none in the library's place. */
+  games: number;
 }
 
 /** Payload of `library-locations` (library A.2 §6.2): the open view's

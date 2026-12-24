@@ -30,7 +30,7 @@ use crate::library::view::{
     ArtMark, ArtMarks, EntryView, LibraryRootRef, LibraryView, ProfileView, ScanProgressEvent,
     SystemView, WarningView,
 };
-use crate::library::{open_session_scan, OpenRequest};
+use crate::library::{open_session_scan, other_covers, OpenRequest};
 use crate::state::gallery::overlay_kept;
 use crate::state::AppState;
 use crate::storage::LibraryHandle;
@@ -730,7 +730,10 @@ impl AppState {
                         }
                         self.sync_from_scan(&mut db, root, path, &scan, &session.profile);
                         stamp_game_ids(&db, &root.id, &mut view);
-                        parts.push(Arc::new(Part::live(location, session, view, true)));
+                        let covers = other_covers(path, &scan, &view, &systems);
+                        parts.push(Arc::new(
+                            Part::live(location, session, view, true).with_other_covers(covers),
+                        ));
                         continue;
                     }
                     Err(e) => {
@@ -1053,7 +1056,10 @@ impl AppState {
         }
         self.sync_from_scan(&mut db, &root, &path, &scan, &session.profile);
         stamp_game_ids(&db, &root.id, &mut view);
-        let part = Arc::new(Part::live(location_ref(&root), session, view, true));
+        let covers = other_covers(&path, &scan, &view, &SystemDb::builtin());
+        let part = Arc::new(
+            Part::live(location_ref(&root), session, view, true).with_other_covers(covers),
+        );
         let parts: Vec<Arc<Part>> = current
             .slots
             .iter()
