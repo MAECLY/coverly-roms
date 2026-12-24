@@ -401,8 +401,12 @@ fn read_folder(
 }
 
 fn incomplete(folders: BTreeSet<String>, listing: &Listing) -> DeviceError {
+    let links: HashSet<String> = listing.links.iter().map(|l| name_key(l)).collect();
     DeviceError::Incomplete {
-        links: folders.intersection(&listing.links).cloned().collect(),
+        links: (folders.iter())
+            .filter(|f| links.contains(&name_key(f)))
+            .cloned()
+            .collect(),
         folders: folders.into_iter().collect(),
     }
 }
@@ -505,22 +509,37 @@ fn plain(path: &Path) -> &Path {
 
 /// The links that took the place of something the last read found: what
 /// they hide is not known, and it is not gone. The others hide nothing
-/// Coverly knew of; some systems come with a few.
+/// Coverly knew of; some systems come with a few. A name may come back in
+/// other capitals or with its accents apart, and in the root of an Android
+/// device a link is known by the name that was asked for.
 fn hidden_by_links(kept: &[KeptGame], listing: &Listing, scanned: &ScannedRoot) -> Vec<String> {
     if listing.links.is_empty() {
         return Vec::new();
     }
     let now: HashSet<&str> = scanned.games.iter().map(|g| g.rel_path.as_str()).collect();
+    let folded: BTreeMap<String, &String> = (listing.links.iter())
+        .map(|link| (name_key(link), link))
+        .collect();
+    // One that is there by another spelling hides nothing.
+    let dirs: HashSet<String> = listing.dirs.iter().map(|dir| name_key(dir)).collect();
+    let hidden = |way: &str| {
+        let key = name_key(way);
+        listing.links.contains(way) || (folded.contains_key(&key) && !dirs.contains(&key))
+    };
     let mut out = Vec::new();
     for g in kept.iter().filter(|g| g.missing_since.is_none()) {
         if !now.contains(g.rel_path.as_str()) {
-            out.extend(listing.links_below(&g.rel_path).cloned());
+            let dir = name_key(&g.rel_path);
+            let below = folded.range(format!("{dir}/")..);
+            out.extend(
+                (below.take_while(|(link, _)| is_below(link, &dir))).map(|(_, l)| (*l).clone()),
+            );
         }
         for f in &g.files {
             if !listing.files.contains_key(&f.rel_path) {
                 let ends = f.rel_path.match_indices('/').map(|(i, _)| i);
                 let ways = ends.chain([f.rel_path.len()]).map(|i| &f.rel_path[..i]);
-                out.extend(ways.filter_map(|way| listing.links.get(way)).cloned());
+                out.extend(ways.filter(|way| hidden(way)).map(String::from));
             }
         }
     }

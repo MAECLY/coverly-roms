@@ -286,6 +286,39 @@ fn a_link_that_hides_nothing_known_does_not_stop_the_read() {
     }
 }
 
+/// In the root of an Android device a link is known by the name that was
+/// asked for, and not by its own; and a name may come back spelled in
+/// another way.
+#[test]
+fn a_link_with_another_spelling_hides_games_too() {
+    for name in ["Snes", "SNES", "snes"] {
+        let game = format!("{name}/c.sfc");
+        let mut c = device("", &["gba/a.gba", "gba/b.gba", &game]);
+        std::fs::create_dir_all(c.path.join("Android")).unwrap();
+        c.say();
+        // Where capitals count, only the usual names are asked for.
+        if !c.games().contains(&game) {
+            continue;
+        }
+        c.keep();
+        c.turn_into_a_link(name);
+        assert_eq!(c.holes(), both(name));
+    }
+    for (old, new) in [
+        ("roms/gba/Sub", "roms/gba/SUB"),
+        ("roms/gba/Pok\u{e9}mon", "roms/gba/Poke\u{301}mon"),
+    ] {
+        let mut c = device("roms", &["roms/gba/a.gba", &format!("{old}/x.gba")]);
+        c.say();
+        c.keep();
+        let to = c.outside.join("moved");
+        std::fs::rename(c.path.join(old), &to).unwrap();
+        link(&to, &c.path.join(new));
+        c.say();
+        assert_eq!(c.holes(), both(old), "{new}");
+    }
+}
+
 /// The console shows those games: the read says that it did not look.
 #[test]
 fn a_link_of_the_first_read_is_told() {
