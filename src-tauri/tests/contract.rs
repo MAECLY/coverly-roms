@@ -4722,6 +4722,7 @@ fn device_samples() -> Value {
             proof,
             whole: status == Status::Same,
             read_at: Some(1_700_000_000),
+            from_card: proof == Some(Proof::Prefix),
             system_id: "gba".into(),
             library: (status != Status::OnlyDevice).then(|| side("g1")),
             device: (status != Status::OnlyLibrary).then(|| side("dg1")),

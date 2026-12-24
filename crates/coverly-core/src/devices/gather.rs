@@ -93,6 +93,8 @@ struct Todo {
     memory: Vec<Evidence>,
     /// What it said the last time, to see that it says the same.
     said: Option<Vec<Evidence>>,
+    /// The card's own file said it, and not a read of this computer.
+    from_card: bool,
     rows: Vec<Row>,
 }
 
@@ -186,6 +188,7 @@ pub fn gather_evidence(
                 liar = true;
                 break;
             }
+            pass.confirm(probe)?;
         }
         done += 1;
         progress(done, total);
@@ -249,6 +252,20 @@ impl Pass<'_> {
             self.read += 1;
         }
         found
+    }
+
+    /// What the card's own file said of `t` was read here now.
+    fn confirm(&self, t: &Todo) -> Result<(), DeviceError> {
+        for row in t.rows.iter().filter(|_| t.from_card) {
+            if let Row::Card { game, rel_path } = row {
+                self.db.conn().execute(
+                    "UPDATE device_files SET evidence_from = 'read'
+                     WHERE device_game_id = ?1 AND rel_path = ?2",
+                    [game, rel_path],
+                )?;
+            }
+        }
+        Ok(())
     }
 
     fn learn(&mut self, t: &Todo, mut found: FileEvidence) -> Result<(), DeviceError> {
@@ -392,6 +409,7 @@ fn card_files(db: &LibraryDb, storage_id: &str, path: &Path) -> Result<Vec<Todo>
                 only_track,
                 memory,
                 said: (!said.is_empty()).then_some(said),
+                from_card: f.from_card,
                 rows: vec![row],
             });
         }
@@ -451,6 +469,7 @@ fn library_files(
             only_track: false,
             memory: Vec::new(),
             said: None,
+            from_card: false,
             rows: vec![Row::Library { root, rel_path }],
         });
     }

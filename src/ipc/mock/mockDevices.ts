@@ -222,6 +222,7 @@ function makeRows(
       proof,
       whole: status === 'same' && i % 2 === 0,
       read_at: device ? (i % 5 === 0 ? now - 10 * DAY : now - 60) : null,
+      from_card: false,
       system_id: SYSTEMS[i % SYSTEMS.length]![0],
       library,
       device,

@@ -6,11 +6,13 @@ use std::path::Path;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use super::card_format::IndexEntry;
 use super::dates::{is_doubtful, unchanged};
 use super::evidence::{Evidence, FileEvidence};
 use super::identity::take_sample;
 use super::read::DeviceRead;
 use super::{DeviceError, DeviceStorage, Lineage, SampleFile};
+use crate::library::snapshot::GameKind;
 use crate::library::{new_id, LibraryDb};
 use crate::organize::file_system_is_fat32;
 use crate::scan::multifile::is_list_extension;
@@ -264,6 +266,13 @@ pub fn store_read(
             )?;
         }
     }
+    // An index that another computer wrote since: of a copy, once.
+    let there_now: HashMap<&str, (u64, i64)> = (read.games.iter().flat_map(|g| &g.game.files))
+        .map(|f| (f.rel_path.as_str(), (f.size, f.mtime_ns)))
+        .collect();
+    let told = (read.card.as_ref())
+        .filter(|c| c.files.is_some() && (card.is_some() || storage.last_read_at.is_none()))
+        .map(|c| c.holding(&|rel| there_now.get(rel).copied()));
     let mut old: HashMap<String, KeptGame> =
         (kept.drain(..)).map(|g| (g.rel_path.clone(), g)).collect();
     // The answer may have been right: what the user paired since then
@@ -300,7 +309,10 @@ pub fn store_read(
         }
     }
     for g in &read.games {
-        let game = merged(old.remove(&g.game.rel_path), g, read, now);
+        let mut game = merged(old.remove(&g.game.rel_path), g, read, now);
+        if let Some(told) = &told {
+            take_told(&mut game, told);
+        }
         put_game(&tx, &read.storage_id, &game)?;
     }
     if !read.answered {
@@ -342,6 +354,79 @@ pub fn store_read(
         games: read.games.len(),
         missing: missing.len(),
     })
+}
+
+/// What another computer wrote of the files of `game`, over what is known
+/// here: that computer had the card since. What it tells differently, or
+/// not at all, is to be read; what is new here is taken as it says.
+fn take_told(game: &mut KeptGame, told: &HashMap<&str, &IndexEntry>) {
+    let folder = (game.kind == GameKind::Folder.as_str()).then(|| game.rel_path.clone());
+    for f in &mut game.files {
+        let entry = (told.get(f.rel_path.as_str()))
+            .filter(|e| e.system == game.system_id && e.folder == folder);
+        match (entry, &f.evidence) {
+            (Some(e), None) => {
+                f.evidence = Some(e.evidence());
+                f.from_card = true;
+            }
+            (Some(e), Some(known)) if says_the_same(&known.items, &e.items) => {}
+            (None, None) => {}
+            _ => {
+                f.evidence = None;
+                f.from_card = false;
+            }
+        }
+    }
+}
+
+/// What each says that the other says too is the same, and neither says
+/// something of the file that the other does not. The checksum of all of it
+/// may be known to one of them, and the memory of the scan too.
+fn says_the_same(a: &[Evidence], b: &[Evidence]) -> bool {
+    let full = |all: &[Evidence]| {
+        all.iter().find_map(|e| match e {
+            Evidence::Full { crc32, .. } => Some(*crc32),
+            _ => None,
+        })
+    };
+    let rest = |all: &[Evidence]| -> Vec<Evidence> {
+        (all.iter())
+            .filter(|e| !e.is_memory() && !matches!(e, Evidence::Full { .. }))
+            .cloned()
+            .collect()
+    };
+    let (rest_a, rest_b) = (rest(a), rest(b));
+    full(a).zip(full(b)).is_none_or(|(a, b)| a == b)
+        && rest_a.len() == rest_b.len()
+        && rest_a.iter().all(|e| rest_b.contains(e))
+}
+
+/// What the index of a card says of a storage: the files of its games that
+/// are there, of which something certain is known.
+pub fn index_entries(db: &LibraryDb, storage_id: &str) -> Result<Vec<IndexEntry>, DeviceError> {
+    let games = kept_games(db, storage_id)?;
+    Ok((games.into_iter())
+        .filter(|g| g.missing_since.is_none())
+        .flat_map(|g| {
+            let folder = (g.kind == GameKind::Folder.as_str()).then_some(g.rel_path);
+            let system = g.system_id;
+            g.files.into_iter().filter_map(move |f| {
+                let doubtful = |e: &FileEvidence| {
+                    !e.settled && is_doubtful(f.mtime_ns, e.at.saturating_mul(1_000_000_000))
+                };
+                let known = f.evidence.filter(|e| !e.items.is_empty() && !doubtful(e))?;
+                Some(IndexEntry {
+                    path: f.rel_path,
+                    size: f.size,
+                    mtime_ns: f.mtime_ns,
+                    day: known.at.div_euclid(86_400),
+                    system: system.clone(),
+                    folder: folder.clone(),
+                    items: known.items,
+                })
+            })
+        })
+        .collect())
 }
 
 /// Which card it says it is, and the index it has. Without one, the last

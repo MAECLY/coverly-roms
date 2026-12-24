@@ -422,7 +422,7 @@ fn it_was_not_this_card_gives_back_its_id_and_index() {
             sha1: no.to_string().repeat(40),
             from: Vec::new(),
         }),
-        files: Vec::new(),
+        files: None,
     };
     let store = |k: &mut Kept, no: u64, answered: bool| {
         let read = DeviceRead {

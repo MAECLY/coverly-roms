@@ -16,6 +16,7 @@ const side = (incomplete = false): DeviceRowSide => ({
 const same = (
   proof: DeviceProof,
   read_at: number,
+  from_card: false,
   over: Partial<DeviceRow> = {},
 ): DeviceRow => ({
   status: 'same',

@@ -220,6 +220,8 @@ export interface DeviceRow {
   whole: boolean;
   /** When the files of the device were read (Unix seconds). */
   read_at: number | null;
+  /** Another computer read one of them, and wrote it on the card. */
+  from_card: boolean;
   system_id: string;
   library: DeviceRowSide | null;
   device: DeviceRowSide | null;

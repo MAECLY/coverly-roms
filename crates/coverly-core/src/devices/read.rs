@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::card_format::{CardId, IndexEntry};
 use super::card_store::{peek, read_copies, DiskCard, OWN_DIR};
-use super::dates::card_shift;
+use super::dates::{card_shift, unchanged};
 use super::detect::{device_profiles, spelled};
 use super::evidence::Evidence;
 use super::identity::{resolve_storage, Answers, StorageMatch};
@@ -66,8 +66,31 @@ pub struct DeviceRead {
 pub struct TakenCard {
     pub id: CardId,
     pub line: Option<Lineage>,
-    /// Empty when this computer took or wrote that index already.
-    pub files: Vec<IndexEntry>,
+    /// `None` when there is nothing to take: this computer took or wrote
+    /// that index already, or there is none.
+    pub files: Option<Vec<IndexEntry>>,
+}
+
+impl TakenCard {
+    /// Its entries that are of a file that is there, by path: with its size
+    /// and, but for a trip of the whole card, its date.
+    pub(super) fn holding<'a>(
+        &'a self,
+        now: &dyn Fn(&str) -> Option<(u64, i64)>,
+    ) -> HashMap<&'a str, &'a IndexEntry> {
+        let there: Vec<(&IndexEntry, i64)> = (self.files.iter().flatten())
+            .filter_map(|e| {
+                let (size, date) = now(&e.path)?;
+                (size == e.size).then_some((e, date))
+            })
+            .collect();
+        let dates: Vec<_> = there.iter().map(|(e, d)| (e.mtime_ns, *d)).collect();
+        let shift = card_shift(&dates);
+        (there.into_iter())
+            .filter(|(e, date)| unchanged(e.mtime_ns, *date, shift))
+            .map(|(e, _)| (e.path.as_str(), e))
+            .collect()
+    }
 }
 
 /// The index of the card at `path`, unless it is the one that is remembered.
@@ -82,15 +105,15 @@ fn take_card(
     let id = peek(path).id?;
     let newest = read_copies(&DiskCard::to_read(path), Some(&id), at.div_euclid(86_400)).newest;
     let (line, files) = match newest {
-        Some((_, index)) => (Some(index.head.line), index.files),
-        None => (None, Vec::new()),
+        Some((_, index)) => (Some(index.head.line), Some(index.files)),
+        None => (None, None),
     };
     let taken = (remembered.zip(line.as_ref()))
         .is_some_and(|(r, line)| r.is(line) || (!answered && r.comes_from(line)));
     Some(TakenCard {
         id,
         line,
-        files: if taken { Vec::new() } else { files },
+        files: files.filter(|_| !taken),
     })
 }
 
@@ -209,13 +232,13 @@ pub fn read_storage(
             true => kept_games(db, storage_id)?,
             false => sure_games(db, storage_id)?,
         },
+        own: take_card(
+            &path,
+            remembered(db, &storage, answered)?.as_ref(),
+            answered,
+            at,
+        ),
     };
-    let own = take_card(
-        &path,
-        remembered(db, &storage, answered)?.as_ref(),
-        answered,
-        at,
-    );
     let read = read_folder(card, env.systems, env.cancel, progress);
     // A card that left in the middle looks like one with holes.
     if !matches!(read, Err(DeviceError::Cancelled)) && !still_there(db, storage_id, env, &path)? {
@@ -234,7 +257,7 @@ pub fn read_storage(
         at,
         shift: folder.shift,
         learned: folder.learned,
-        card: own,
+        card: folder.own,
     })
 }
 
@@ -261,6 +284,7 @@ pub fn look_at(
         places: places.to_vec(),
         corrected: corrected.to_vec(),
         kept: Vec::new(),
+        own: None,
     };
     let found = read_folder(card, systems, cancel, &mut |_| {})?;
     let of: HashSet<&str> = (found.games.iter().map(|g| g.game.system_id.as_str())).collect();
@@ -278,6 +302,7 @@ struct Card<'a> {
     places: Vec<Place>,
     corrected: Vec<SystemPatch>,
     kept: Vec<KeptGame>,
+    own: Option<TakenCard>,
 }
 
 struct ReadFolder {
@@ -286,6 +311,7 @@ struct ReadFolder {
     skipped_links: Vec<String>,
     shift: Option<i64>,
     learned: BTreeMap<String, Evidence>,
+    own: Option<TakenCard>,
 }
 
 fn read_folder(
@@ -359,6 +385,9 @@ fn read_folder(
 
     let shift = shift_since(&kept, &listing);
     let mut memory = CardMemory::new(path, &kept, &listing, shift);
+    if let Some(own) = &card.own {
+        memory.add_index(own);
+    }
     // `root` is the games folder, so that the one above is not listed.
     let scan = scan_library_with(
         &games_dir,
@@ -440,6 +469,7 @@ fn read_folder(
         unknown,
         skipped_links,
         shift,
+        own: card.own,
     })
 }
 
@@ -775,6 +805,34 @@ impl<'a> CardMemory<'a> {
             }
         }
         out
+    }
+
+    /// The same, as another computer learned it.
+    fn add_index(&mut self, own: &'a TakenCard) {
+        let listing = self.listing;
+        let holding = own.holding(&|rel| {
+            let f = listing.files.get(rel)?;
+            Some((f.size, f.mtime_ns))
+        });
+        for (path, e) in &holding {
+            for item in &e.items {
+                match (item, e.folder.as_deref()) {
+                    (Evidence::Sheet { names }, _) => {
+                        self.sheets.entry(path).or_insert(names);
+                    }
+                    (Evidence::Folder { console }, Some(folder)) => {
+                        // Every file of the folder must be as it was.
+                        let all = below(listing, folder)
+                            .filter(|(rel, _)| !is_left_out(rel))
+                            .all(|(rel, _)| holding.contains_key(rel.as_str()));
+                        if all {
+                            self.folders.entry(folder).or_insert(*console);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// What was learned, by the file whose row keeps it: a folder game's is
