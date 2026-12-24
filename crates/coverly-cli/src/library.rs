@@ -22,7 +22,7 @@ use coverly_core::library::import::{
     self, check_source, ImportCounts, ImportMode, ImportRow, ImportStatus,
 };
 use coverly_core::library::job_disks::{
-    check_job_disks, check_keepers, check_kept_disks, job_disks, still_the_disks,
+    check_job_disks, check_keepers, check_kept_disks, confirm_claimed, job_disks,
 };
 use coverly_core::library::moves::{check_place, settle_moved_games, Settled};
 use coverly_core::library::snapshot::{self, SyncOutcome};
@@ -42,7 +42,7 @@ use coverly_core::settings::OrganizeDedupeMode;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
-use coverly_core::write::{list_jobs, JobSummary};
+use coverly_core::write::{list_jobs, HeldDisks, JobSummary};
 
 /// Seconds since the Unix epoch.
 pub(crate) fn now_unix() -> i64 {
@@ -990,17 +990,9 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         |import: &str, job: Option<&str>| import::resumable_job(&dirs.data, import, job);
     db.settle_interrupted(&resumable).map_err(library_failure)?;
     settle(&mut db, dir, &dirs.data)?;
+    let held = HeldDisks::of(&plan.target_root, &plan.source_root);
     // Another disk may be there since the plan was made.
     check_place(&db, &OsVolumeResolver, &root.id, &root_path).map_err(library_failure)?;
-    if let Some(disks) = &disks {
-        still_the_disks(
-            &OsVolumeResolver,
-            disks,
-            &plan.target_root,
-            &plan.source_root,
-        )
-        .map_err(library_failure)?;
-    }
     // Held until the import is recorded below (§9).
     let (row, _lease) = db
         .claim_import(&root.id, &source, source_volume.as_deref(), mode, now)
@@ -1009,6 +1001,8 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
         library_id: library.id.clone(),
         import_id: row.id.clone(),
     });
+    confirm_claimed(&mut db, &OsVolumeResolver, &row.id, disks.as_ref(), &plan)
+        .map_err(library_failure)?;
     let trash = process_trash();
     let apply_env = ApplyEnv {
         volume_lost: None,
@@ -1018,12 +1012,13 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
                 library_id: library.id.clone(),
                 root_id: root.id.clone(),
             }),
-            // A copy leaves its source alone: that disk may go.
-            disks: job_disks(
-                &OsVolumeResolver,
-                &plan.target_root,
-                (plan.mode == TransferMode::Move).then_some(&*plan.source_root),
-            ),
+            // The ones just confirmed, not whatever is there now. A copy
+            // leaves its source alone: that disk may go.
+            disks: disks.map(|d| coverly_core::write::JobDisks {
+                source: d.source.filter(|_| plan.mode == TransferMode::Move),
+                ..d
+            }),
+            held: Some(held),
         },
         overrides_dir: None,
         data_dir: &dirs.data,

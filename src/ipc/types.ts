@@ -2342,7 +2342,9 @@ export type OrganizeSkipReason =
   /** The external tool the plan used is gone or another version now. */
   | 'tool-gone'
   /** Its place is taken and the plan refuses another name. */
-  | 'target-taken';
+  | 'target-taken'
+  /** The game went on from where the stopped job had put it. */
+  | 'moved-on';
 
 export type OrganizeItemStatus =
   | { status: 'moved' }
@@ -2372,6 +2374,9 @@ export type OrganizeItemOutcome = OrganizeItemStatus & {
   /** Its other companions (saves, art) that stayed (absolute): they could
    * not be read or written, or their name is taken there. */
   companions_left?: string[];
+  /** Its files that a program had open (absolute): its originals stay
+   * besides the copies. */
+  in_use?: string[];
 };
 
 /** What an apply (or resume) did. */
@@ -2399,6 +2404,9 @@ export interface OrganizeReport {
   /** `Extras/` folders whose placed extras got no record (the index could
    * not be written); absent when none. */
   extras_unwritten?: string[];
+  /** Originals that stay under another name, because another file took
+   * theirs; absent when none. */
+  originals_renamed?: string[];
 }
 
 export type OrganizeJobState =

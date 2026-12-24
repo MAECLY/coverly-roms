@@ -12,7 +12,7 @@ use std::time::Duration;
 use coverly_core::identify::sniff::fixtures::gba_tagged;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::write::trash::FakeTrash;
-use coverly_roms_lib::dedupe::{view::*, DedupeEvents};
+use coverly_roms_lib::dedupe::{keepers, view::*, DedupeEvents};
 use coverly_roms_lib::jobs::FillConfig;
 use coverly_roms_lib::state::AppState;
 
@@ -95,7 +95,8 @@ fn undone_on_its_own_card(quarantine_elsewhere: bool) {
         .dedupe_plan(card.as_path(), &req, Arc::new(End::default()))
         .unwrap();
     let end = Arc::new(End::default());
-    st.dedupe_apply(plan.plan_id, end.clone()).unwrap();
+    let shown: Vec<_> = keepers(&plan.plan).into_iter().collect();
+    st.dedupe_apply(plan.plan_id, &shown, end.clone()).unwrap();
     let job = end.job();
     assert_ne!(tree(&card), before);
     let aside = tree(&base.join("q"));

@@ -357,6 +357,7 @@ impl AppState {
                             root_id: root_id.clone(),
                         }),
                         disks: dedupe_disks(&*lib.resolver, &plan, &part),
+                        held: None,
                     };
                     let end = PartEnd {
                         lib: lib.clone(),

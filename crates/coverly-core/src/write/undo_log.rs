@@ -21,7 +21,7 @@ use super::{
     absolute_from, file_matches_fp, file_number, map_io, transfers, Fingerprint, Line, Op,
     WriteError,
 };
-use crate::time::now_unix;
+use crate::time::{now_unix, rfc3339_utc};
 
 /// A file as the folder entry it is: a rename keeps all three.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +132,29 @@ pub(super) fn log_path(data_dir: &Path, job: &str) -> PathBuf {
     data_dir.join("jobs").join(format!("{job}.returned.jsonl"))
 }
 
+/// `<job>.undoing`: when the first undo of a job of no import began. Those of
+/// an import have the log above.
+pub(super) fn undoing_path(data_dir: &Path, job: &str) -> PathBuf {
+    data_dir.join("jobs").join(format!("{job}.undoing"))
+}
+
+/// Notes that an undo of `job` begins, unless an earlier one did. It is only
+/// a help for the next one to know the disk: the undo goes on without it.
+pub(super) fn note_undoing(data_dir: &Path, job: &str) {
+    let path = undoing_path(data_dir, job);
+    if !path.exists() {
+        let now = rfc3339_utc(std::time::SystemTime::now());
+        let _ = fs::write(path, now);
+    }
+}
+
+/// When the first undo of `job` began, as [`note_undoing`] wrote it.
+pub(super) fn undoing_since(data_dir: &Path, job: &str) -> Option<String> {
+    let text = fs::read_to_string(undoing_path(data_dir, job)).ok()?;
+    // One cut short says nothing.
+    (text.len() == 20 && text.ends_with('Z')).then_some(text)
+}
+
 /// An undo of `job` began.
 pub(super) fn began(data_dir: &Path, job: &str) -> bool {
     log_path(data_dir, job).exists()
@@ -211,7 +234,11 @@ impl UndoLog {
         self.file
             .write_all(text.as_bytes())
             .and_then(|()| self.file.sync_all())
-            .map_err(|e| map_io(e, &self.path))
+            .map_err(|e| match map_io(e, &self.path) {
+                // Not of the file being undone: the undo stops.
+                WriteError::Io(e) => WriteError::Journal(e.to_string()),
+                e => e,
+            })
     }
 
     pub fn moving(&mut self, target: &Path, from: &Path) -> Result<(), WriteError> {
@@ -763,6 +790,35 @@ impl MoveTrace {
                 })
             })
         })
+    }
+
+    /// `at`, the old place of the file at `rel`, still has the file that was
+    /// copied: by size and date, and with `whole` by its bytes too.
+    pub fn is_original(&self, rel: &str, at: &Path, whole: bool) -> bool {
+        self.files.get(rel).into_iter().flatten().any(|f| {
+            f.fp.is_some_and(|fp| {
+                // A rename has no checksum, and leaves no original.
+                fp.crc32.is_some_and(|crc| {
+                    !at.is_dir()
+                        && file_matches_fp(at, &fp)
+                        && (!whole || super::crc_of(at).is_ok_and(|now| now == crc))
+                })
+            })
+        })
+    }
+
+    /// The file at `at` has the bytes the job read from `rel`; read whole. True
+    /// too when the journal has no checksum of it, as for a rename.
+    pub fn may_be(&self, rel: &str, at: &Path) -> bool {
+        let known = |f: &MovedFile| f.fp.and_then(|fp| Some((fp.size, fp.crc32?)));
+        let mut sums = (self.files.get(rel).into_iter().flatten())
+            .filter_map(known)
+            .peekable();
+        sums.peek().is_none()
+            || sums.any(|(size, crc)| {
+                at.metadata().is_ok_and(|m| m.len() == size)
+                    && super::crc_of(at).is_ok_and(|now| now == crc)
+            })
     }
 
     /// The journal has a line for the file at `rel`, or a folder above it.

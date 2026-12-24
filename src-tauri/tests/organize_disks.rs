@@ -36,9 +36,13 @@ impl OrganizeEvents for End {
 
 impl End {
     fn job(&self) -> String {
+        self.view().report.unwrap().job.unwrap()
+    }
+
+    fn view(&self) -> OrganizeJobView {
         for _ in 0..2000 {
             if let Some(view) = self.0.lock().unwrap().clone() {
-                return view.report.unwrap().job.unwrap();
+                return view;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -204,4 +208,54 @@ fn an_undo_waits_for_the_disk_of_the_job() {
             assert_eq!((f.tree("CARD"), f.tree("pile")), before, "{other} {import}");
         }
     }
+}
+
+/// The first import of the day copies the library's database once it has
+/// looked at the disks: another card that takes the path meanwhile gets
+/// nothing, and the import can be made again. So does one that takes it
+/// right after the last look.
+#[test]
+fn an_import_looks_at_the_disks_after_the_copy_of_the_database() {
+    for after_the_look in [false, true] {
+        import_with_a_swap(after_the_look);
+    }
+}
+
+fn import_with_a_swap(after_the_look: bool) {
+    let f = Fx::new("uuid:B");
+    let backups = f.st.library_dir().join("backups");
+    let (base, volumes) = (f.base.clone(), f.resolver.clone());
+    let swap = move || {
+        let card = base.join("CARD");
+        volumes.unmount(&card);
+        fs::rename(&card, base.join("CARD-A")).unwrap();
+        fs::rename(base.join("CARD-B"), &card).unwrap();
+        volumes.mount(&card, "uuid:B");
+    };
+    let during = Arc::new(common::DuringTheClaim {
+        volumes: f.resolver.clone(),
+        backups: backups.clone(),
+        act: Mutex::new(None),
+        last: after_the_look.then(|| f.base.join("pile")),
+    });
+    let fill = FillConfig::new(f.base.join("cache"), f.base.join("data"));
+    let st = AppState::new(f.base.join("config"), fill)
+        .with_volume_resolver(during.clone())
+        .with_trash(Arc::new(FakeTrash::new(f.base.join("trash"))));
+    st.open_my_library(&mut |_| {}).unwrap();
+    let f = Fx { st, ..f };
+    let plan = f.plan(true);
+    let _ = fs::remove_dir_all(&backups);
+    *during.act.lock().unwrap() = Some(Box::new(swap));
+    let (other, pile) = (f.tree("CARD-B"), f.tree("pile"));
+    let end = Arc::new(End::default());
+    match f.st.organize_apply(plan, &[], None, end.clone()) {
+        Err(e) => assert!(format!("{e:?}").contains("DiskUnconfirmed"), "{e:?}"),
+        Ok(_) => assert!(after_the_look && end.view().error.is_some()),
+    }
+    assert!(during.act.lock().unwrap().is_none());
+    assert_eq!((f.tree("CARD"), f.tree("pile")), (other, pile));
+    f.right_in();
+    f.apply(f.plan(true)).unwrap();
+    assert!(!f.base.join("pile/Alpha (USA).gba").exists());
 }

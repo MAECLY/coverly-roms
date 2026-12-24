@@ -9,6 +9,7 @@ use coverly_core::net::testing::{HangingServer, MockResponse};
 use coverly_core::net::NetConfig;
 use coverly_core::profiles::Media;
 use coverly_core::systems::SystemDb;
+use coverly_core::write::set_remove_fault;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::view::{JobProgressEvent, JobState, JobView};
 use coverly_roms_lib::jobs::{FillConfig, JobEvents};
@@ -210,4 +211,38 @@ fn a_planned_job_whose_folder_went_away_does_not_run() {
     // Back where it was, the same job runs.
     st.run_fill(id, ev.clone()).unwrap();
     wait_for(&ev.rec, JobState::Done);
+}
+
+/// An undo that one image does not let end: the next one ends it, and the
+/// library sees all that both took away.
+#[test]
+fn an_undo_in_two_goes_updates_every_game() {
+    fn no_adventure(path: &std::path::Path) -> Option<std::io::Error> {
+        (path.to_string_lossy().contains("Adventure"))
+            .then(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+    }
+    let w = fill_world();
+    let (st, ev, generation) = opened(&w, (*w.cfg).clone());
+    let id = st
+        .start_fill(generation, &request(None), ev.clone())
+        .unwrap()
+        .id;
+    wait_for(&ev.rec, JobState::Planned);
+    st.jobs().run(id, ev.clone()).unwrap();
+    wait_for(&ev.rec, JobState::Done);
+
+    set_remove_fault(Some(no_adventure));
+    let first = st.undo_last_job(generation);
+    set_remove_fault(None);
+    assert!(
+        matches!(first, Err(IpcError::UndoUnfinished(_))),
+        "{first:?}"
+    );
+    let covers = |n| read_art_bytes(&st.session(generation).unwrap(), n, Media::Cover).is_ok();
+    assert_eq!([covers(0), covers(1)].iter().filter(|c| **c).count(), 1);
+
+    let undo = st.undo_last_job(generation).unwrap();
+    assert_eq!(undo.removed, 1);
+    assert_eq!(undo.entries.len(), 2);
+    assert!(undo.entries.iter().all(|e| e.art.cover == ArtMark::Missing));
 }

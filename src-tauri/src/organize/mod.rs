@@ -857,6 +857,7 @@ mod tests {
             targets: Vec::new(),
             licences_left: Vec::new(),
             companions_left: Vec::new(),
+            in_use: Vec::new(),
         });
         assert_eq!(end_state(&report), OrganizeJobState::Cancelled);
         report.paused = Some(coverly_core::progress::PauseKind::Volume);

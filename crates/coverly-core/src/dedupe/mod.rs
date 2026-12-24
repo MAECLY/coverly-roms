@@ -14,6 +14,7 @@ use crate::identify::names::{DumpFlags, ModClass, Region, ReleaseClass};
 use crate::profiles::Media;
 use crate::settings::{DedupeLevel, DedupeSettings, RuleToggle};
 
+mod alike;
 pub mod apply;
 pub mod archive;
 pub mod art;
@@ -25,6 +26,7 @@ pub mod group;
 pub mod keeper;
 pub mod keys;
 pub mod locations;
+mod one_place;
 pub mod plan;
 pub(crate) mod proof;
 mod same_file;
@@ -218,6 +220,10 @@ pub struct Member {
     pub travels: Vec<Travel>,
     /// Shared files that stay with the keeper.
     pub stays: Vec<SharedStay>,
+    /// Every save of this copy when the plan was made, blank ones too: it
+    /// is not set aside once one of them changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saves_seen: Vec<SaveInfo>,
     /// Where the copy goes; `None` for the keeper and report-only groups.
     pub dest: Option<PathBuf>,
     pub catalogue_name: Option<String>,
@@ -397,12 +403,33 @@ pub struct DedupePlan {
     /// plans saved before this was, when they may not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools_outside: Option<Vec<PathBuf>>,
+    /// The folders of the systems that saves were looked for in, so they
+    /// are looked for again before a copy leaves. `None` in the plans saved
+    /// before this was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_systems: Option<Vec<PathBuf>>,
+    /// The locations of a plan over several, all of them in each part too:
+    /// an emulator on one disk plays the games of the others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub save_places: Vec<SavePlace>,
+    /// Copies that leave all together or not at all, as `(group id, member
+    /// id)`: the discs of a game, a game and its update.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub together: Vec<Vec<(u64, usize)>>,
     /// What the planner knew, so options and picks can change without
     /// reading the library again. Not serialised: a plan read back from
     /// disk has none.
     #[doc(hidden)]
     #[serde(skip)]
     pub internals: PlanInternals,
+}
+
+/// A location where saves are looked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavePlace {
+    pub root: PathBuf,
+    /// What is in it was set aside: it is of no game.
+    pub quarantine: PathBuf,
 }
 
 impl Default for DedupePlan {
@@ -426,6 +453,9 @@ impl Default for DedupePlan {
             trash: false,
             locations: Vec::new(),
             tools_outside: None,
+            save_systems: None,
+            save_places: Vec::new(),
+            together: Vec::new(),
             internals: PlanInternals::default(),
         }
     }
@@ -560,6 +590,7 @@ mod tests {
                     kind: TravelKind::AppleDouble,
                 },
             ],
+            saves_seen: Vec::new(),
             stays: vec![SharedStay {
                 path: PathBuf::from("PS/Crash Bash.srm"),
                 with: 0,

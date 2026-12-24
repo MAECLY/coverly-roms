@@ -630,6 +630,8 @@
     "disk-full": "El disco de la biblioteca está lleno.",
     "name-invalid": "Este nombre de archivo no es válido en tarjetas SD: {detail}",
     "volume-gone": "El volumen de la biblioteca se ha retirado o ya no está accesible: {detail}",
+    "undo-unfinished": "Se ha deshecho todo lo posible. Queda pendiente: {detail}. Vuelve a deshacer el trabajo para terminar.",
+    "undo-in-use": "Otro programa tiene abierto: {detail}. Ese juego sigue donde estaba y el resto se ha deshecho. Cierra el programa y vuelve a deshacer el trabajo para terminar.",
     "keychain-unavailable": "Este sistema no tiene un almacén de credenciales (llavero) que Coverly ROMs pueda usar.",
     "keychain-locked": "El llavero está bloqueado. Desbloquéalo y vuelve a intentarlo.",
     "keychain-denied": "El sistema no dio permiso para usar el llavero.",
@@ -662,6 +664,7 @@
     "later-jobs": "Trabajos posteriores cambiaron archivos en esta carpeta ({detail}). Deshazlos también o conserva esta organización.",
     "no-space": "No hay espacio libre suficiente para esta copia (bytes necesarios/libres: {detail}).",
     "no-dedupe-plan": "Esa búsqueda de duplicados ya no se conserva. Vuelve a buscar duplicados.",
+    "dedupe-plan-changed": "Lo que se queda ya no era lo que mostraba esta lista, así que no se ha movido nada. La lista ya está al día: revísala y vuelve a apartar las copias.",
     "keeper-required": "Cada grupo necesita una copia que se quede. Elige la copia que conservas ({detail}).",
     "quarantine-in-system-folder": "La carpeta de duplicados no puede estar dentro de una carpeta de sistema ni contener una ({detail}). Elige otra carpeta.",
     "large-transfer": "Hace falta confirmar el tamaño antes de escribir",
@@ -830,6 +833,7 @@
       "cover": "Se queda: tiene portada; la otra no.",
       "catalogueName": "Se queda: se llama como en el catálogo.",
       "wuaOverFolder": "Se queda: un .wua puede incluir la actualización y los DLC que a la carpeta le falten.",
+      "sameFolder": "Se queda: en esta carpeta se queda un juego de nombre casi igual, y pueden ser discos del mismo.",
       "tie": "Son idénticas; se queda la más antigua. Elige otra si prefieres.",
       "tieSettled": "Son idénticas; se queda la más antigua.",
       "raCompatible": "Es la versión compatible con RetroAchievements."
@@ -896,7 +900,7 @@
       "sameFile": "Es un solo archivo visto en dos sitios: no hay otra copia",
       "notComparable": "No se puede comprobar que la que se queda lo tenga todo: no se mueve",
       "otherGame": "La que se queda es de la carpeta de otro juego: cada juego conserva la suya",
-      "splitsSet": "El juego tiene otros discos o pistas: no se separan"
+      "splitsSet": "El juego tiene, o puede tener, otros discos o pistas: no se separan"
     },
     "notRom": "No es una ROM",
     "skip": {
@@ -912,7 +916,9 @@
       "cancelled": "Cancelado antes de llegar a él; sigue en su sitio.",
       "trashUnavailable": "Su disco no tiene Papelera; sigue en su sitio.",
       "reportOnly": "Solo se informa de este juego; sigue en su sitio.",
-      "taken": "{folder} ya tiene un archivo con ese nombre; sigue en su sitio."
+      "taken": "{folder} ya tiene un archivo con ese nombre; sigue en su sitio.",
+      "setStays": "Otro disco del juego, o su actualización, se queda: van juntos, así que no se ha movido.",
+      "inUse": "Un programa lo tiene abierto, así que no se ha movido. Ciérralo y vuelve a buscar duplicados."
     },
     "delta": "+{count} archivos",
     "bulk": {
@@ -959,8 +965,8 @@
       "action": "Devolver {count} archivos",
       "notInTrash": "No estaba en la Papelera: {path}",
       "button": "Deshacer",
-      "notBack": "{count} archivos no han vuelto a su sitio: allí ya hay otro archivo o cambiaron después.",
-      "notBackOne": "1 archivo no ha vuelto a su sitio: allí ya hay otro archivo o cambió después."
+      "notBack": "{count} archivos no han vuelto a su sitio: allí ya hay otro archivo, cambiaron después o un programa los tiene abiertos.",
+      "notBackOne": "1 archivo no ha vuelto a su sitio: allí ya hay otro archivo, cambió después o un programa tiene abierto su juego."
     },
     "empty": {
       "title": "No hay duplicados en {systems} sistemas.",
@@ -1068,6 +1074,7 @@
       "hasCover": "Portada",
       "catalogueName": "Nombre del catálogo",
       "wuaOverFolder": "Archivo .wua",
+      "sameFolder": "Misma carpeta",
       "tie": "Empate",
       "runnerUp": "Si no, ganaría {name} por {rule}",
       "raCompatible": "Compatible con RetroAchievements"
@@ -1950,6 +1957,8 @@
     },
     "copiedNotRemoved": "Copiado; el original no se pudo borrar",
     "copiedNotRemovedCount": "Copiados sin borrar el original: {count}",
+    "inUse": "Un programa lo tenía abierto, así que el original se queda. Lo que guarde a partir de ahora solo estará en el original: ciérralo y vuelve a mover el juego",
+    "originalRenamed": "Otro archivo tomó el nombre de este original justo cuando iba a borrarse, así que se queda con este nombre nuevo",
     "companionLeft": "Se ha quedado donde estaba: no se pudo llevar con su juego",
     "licenceLeft": "La licencia se ha quedado donde estaba: no se pudo mover con su juego",
     "licenceStays": "Su licencia se queda donde estaba; Coverly no la abre",
@@ -1968,6 +1977,7 @@
         "changed-since-plan": "Omitido: ha cambiado desde la propuesta",
         "keeper-unproven": "Omitido: no se pudo comprobar que la copia que se queda esté entera",
         "source-missing": "Omitido: ya no está",
+        "moved-on": "Omitido: el juego se movió a otro sitio después; lo que quedaba sigue donde estaba",
         "already-present": "Omitido: ya está en el destino",
         "collision-set": "Omitido: otro juego ya usa esos nombres",
         "not-decided": "Omitido: sin sistema elegido",
@@ -3607,6 +3617,7 @@
         "offline": "{label} no está conectada",
         "read-only": "{label} es de solo lectura",
         "same-location": "Ya está en esa ubicación",
+        "halfway": "Un movimiento anterior se quedó a medias; reanúdalo o deshazlo antes",
         "symlink": "Contiene un enlace simbólico",
         "too-big-fat32": "{file} pasa de 4 GB y ese disco es FAT32",
         "licence": "Tiene un archivo de licencia ({files}), y Coverly no los lee ni los copia a otro disco"
@@ -3635,14 +3646,15 @@
       "onHold": "En pausa",
       "undone": "Movimiento deshecho",
       "undoneBody": "Los juegos han vuelto a su ubicación.",
-      "undoneLeft": "{n} archivos no han vuelto porque cambiaron o su sitio está ocupado.",
-      "undoneLeftOne": "1 archivo no ha vuelto porque cambió o su sitio está ocupado.",
+      "undoneLeft": "{n} archivos no han vuelto porque cambiaron, ya no están o su sitio está ocupado.",
+      "undoneLeftOne": "1 archivo no ha vuelto porque cambió, ya no está o su sitio está ocupado.",
       "notRemoved": "{n} juegos se copiaron, pero el original no se pudo borrar.",
       "notRemovedOne": "1 juego se copió, pero el original no se pudo borrar.",
       "notMoved": "{n} juegos no se movieron",
       "notMovedOne": "1 juego no se movió",
       "failed": "No se pudo mover: {reason}",
       "skipped": "Cambió o su sitio se ocupó mientras tanto",
+      "movedOn": "Se movió a otro sitio después; lo que quedaba sigue donde estaba",
       "notStarted": "No se llegó a mover",
       "paused": {
         "volume-gone": "Se ha desconectado un disco. Conéctalo y reanuda.",

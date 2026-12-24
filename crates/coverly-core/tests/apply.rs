@@ -275,6 +275,7 @@ fn fill_apply_writes_tag() {
             root_id: "R".into(),
         }),
         disks: None,
+        held: None,
     };
     apply(
         &w,

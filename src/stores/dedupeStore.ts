@@ -10,6 +10,7 @@ import { create } from 'zustand';
 
 import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
+import { keepersOf } from '@/lib/dedupe';
 import {
   DEDUPE_PHASES,
   type DedupeActionSetting,
@@ -97,6 +98,9 @@ interface DedupeState {
   job: DedupeJobView | null;
   undone: OrganizeUndoView | null;
   error: BackendError | null;
+  /** Applies that were refused or could not start: each one brings its
+   * `error` into view, also when it is the same again. */
+  applyErrors: number;
   exported: string | null;
   launch: DedupeLaunch;
   /** The plan-read settings when Settings was opened from this screen
@@ -152,6 +156,7 @@ const initial = {
   job: null,
   undone: null,
   error: null,
+  applyErrors: 0,
   exported: null,
   launch: {} as DedupeLaunch,
   settingsStamp: null as string | null,
@@ -285,7 +290,13 @@ export const useDedupeStore = create<DedupeState>()((set, get) => {
       shown(next, remount);
     } catch (e) {
       if (mine !== seq) return;
-      set({ busy: false, error: toBackendError(e) });
+      // New groups: the screen drops what you asked for and was not done.
+      const groups = plan.groups.map((g) => ({ ...g }));
+      set({
+        busy: false,
+        error: toBackendError(e),
+        plan: { ...plan, groups },
+      });
     }
   }
 
@@ -416,7 +427,20 @@ export const useDedupeStore = create<DedupeState>()((set, get) => {
     async apply() {
       const { plan, status, busy } = get();
       if (!plan || status !== 'ready' || busy) return;
-      await run((b) => b.dedupeApply(plan.plan_id), plan.plan_id);
+      await run(
+        (b) => b.dedupeApply(plan.plan_id, keepersOf(plan)),
+        plan.plan_id,
+      );
+      // The plan is not the one on screen: show it, and say so.
+      const { error } = get();
+      if (!error) return;
+      if (error.code === 'dedupe-plan-changed')
+        await edit((b, id) => b.dedupeRegroup(id, {}), true);
+      if (get().status === 'ready')
+        set((s) => ({
+          error: s.error ?? error,
+          applyErrors: s.applyErrors + 1,
+        }));
     },
     async resume() {
       const job = get().job?.job;

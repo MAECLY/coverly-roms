@@ -40,7 +40,7 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig, SCREEN
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::trash::process_trash;
-use coverly_core::write::{JobDisks, JournalTag};
+use coverly_core::write::{HeldDisks, JobDisks, JournalTag};
 
 use crate::catalog::{catalog_http, ui_locale};
 use crate::dedupe::{reason_text, relation_text};
@@ -970,6 +970,7 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
             dirs.data.display()
         ))
     })?;
+    let held = Some(HeldDisks::of(&plan.target_root, &plan.source_root));
     if let Some(disks) = &disks {
         still_the_disks(
             &OsVolumeResolver,
@@ -988,6 +989,7 @@ pub fn run(args: &OrganizeArgs) -> Result<(), Failure> {
                 source: d.source.filter(|_| plan.mode == TransferMode::Move),
                 ..d
             }),
+            held,
             ..JournalTag::default()
         },
         overrides_dir: None,
@@ -2239,6 +2241,13 @@ pub(crate) fn render_report(plan: &OrganizePlan, report: &OrganizeReport) -> Str
             extras.display()
         );
     }
+    for to in &report.originals_renamed {
+        let _ = writeln!(
+            out,
+            "  another file took the name of an original that was about to go; the original is now {}",
+            table::one_line(&to.display().to_string())
+        );
+    }
     if let Some(j) = &report.job {
         if report.paused.is_some() {
             let _ = writeln!(
@@ -2281,6 +2290,14 @@ fn left_beside_text(report: &OrganizeReport) -> String {
             name.to_string_lossy()
         );
     }
+    for path in report.items.iter().flat_map(|o| &o.in_use) {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let _ = writeln!(
+            out,
+            "  {}  open in a program: the original stays, and what is saved now is only there",
+            name.to_string_lossy()
+        );
+    }
     out
 }
 
@@ -2308,6 +2325,9 @@ fn skip_text(r: SkipReason) -> &'static str {
         SkipReason::Cancelled => "cancelled",
         SkipReason::ToolGone => "the archive tool the plan used is gone",
         SkipReason::TargetTaken => "something is already there: it stays where it was",
+        SkipReason::MovedOn => {
+            "the game was moved on since: what was left of it stays where it was"
+        }
         SkipReason::TrashUnavailable => "no Trash on its volume: it stays where it was",
     }
 }
@@ -3339,9 +3359,11 @@ mod tests {
                 .join("PS3")
                 .join("Resistance")
                 .join("Extras")],
+            originals_renamed: vec![PathBuf::from("Boy (1).gb")],
             ..OrganizeReport::default()
         };
         let text = render_report(&plan, &report);
+        assert!(text.contains("the original is now Boy (1).gb"), "{text}");
         assert!(
             text.contains("extras.json could not be read; a copy was kept: "),
             "{text}"
@@ -3385,6 +3407,7 @@ mod tests {
             title_source: None,
             game: None,
             action: OrganizeAction::Auto,
+            read_at: None,
         }
     }
 
@@ -3416,6 +3439,8 @@ mod tests {
             target_anchor: None,
             translated: Vec::new(),
             emulator_roots: Vec::new(),
+            save_places: Vec::new(),
+            save_systems: Vec::new(),
         }
     }
 
@@ -3501,6 +3526,7 @@ mod tests {
                 targets: vec![std::path::Path::new("lib").join("Resistance.pkg")],
                 licences_left: vec![std::path::Path::new("pile").join("BLUS30001.rap")],
                 companions_left: vec![std::path::Path::new("pile").join("Resistance.srm")],
+                in_use: Vec::new(),
             }],
             ..OrganizeReport::default()
         };

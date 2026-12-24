@@ -529,6 +529,7 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
         title_source: None,
         action,
         game: None,
+        read_at: None,
     };
     let auto = OrganizeItem {
         target: Some("/Users/me/ROMs-Downloaded/ROMS/GBA/Tetris Worlds (USA).zip".into()),
@@ -609,6 +610,8 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
         target_anchor: None,
         translated: Vec::new(),
         emulator_roots: Vec::new(),
+        save_places: Vec::new(),
+        save_systems: Vec::new(),
     }
 }
 
@@ -692,6 +695,7 @@ fn organize_extract_item_sample() -> coverly_core::organize::OrganizeItem {
         title_source: None,
         action: OrganizeAction::Auto,
         game: None,
+        read_at: None,
     }
 }
 
@@ -732,12 +736,14 @@ fn archive_and_disc_views_match_the_shared_sample() {
                 ],
                 licences_left: Vec::new(),
                 companions_left: Vec::new(),
+                in_use: Vec::new(),
             }],
             paused: None,
             pause_reason: None,
             resumable_items: vec![],
             extras_saved: vec![],
             extras_unwritten: vec![],
+            originals_renamed: vec![],
         },
         "organize_undo_archive_lost": UndoReport {
             job: job.into(),
@@ -812,6 +818,7 @@ fn organise_views_match_the_shared_sample() {
                         targets: vec!["/Users/me/ROMs-Downloaded/ROMS/GBA/Tetris Worlds (USA).zip".into()],
                         licences_left: Vec::new(),
                         companions_left: Vec::new(),
+                        in_use: Vec::new(),
                     },
                     ItemOutcome {
                         item: 1,
@@ -819,6 +826,7 @@ fn organise_views_match_the_shared_sample() {
                         targets: vec![],
                         licences_left: Vec::new(),
                         companions_left: Vec::new(),
+                        in_use: Vec::new(),
                     },
                 ],
                 paused: Some(PauseKind::Volume),
@@ -826,6 +834,7 @@ fn organise_views_match_the_shared_sample() {
                 resumable_items: vec![],
                 extras_saved: vec![],
                 extras_unwritten: vec![],
+                originals_renamed: vec![],
             }),
             target_root: "/Users/me/ROMs-Downloaded".into(),
             layout: "anbernic-stock".into(),
@@ -1019,6 +1028,7 @@ fn dedupe_plan_sample() -> coverly_core::dedupe::DedupePlan {
         sums: Vec::new(),
         travels: Vec::new(),
         stays: Vec::new(),
+        saves_seen: Vec::new(),
         dest: dest.map(Into::into),
         catalogue_name: Some("Tetris Worlds (USA)".into()),
         serials: Vec::new(),
@@ -1196,6 +1206,9 @@ fn dedupe_contract_samples_match_views() {
             IpcError::NoDedupePlan,
             IpcError::KeeperRequired("duplicates group 17 would keep no copy".into()),
             IpcError::QuarantineInSystemFolder("/Volumes/SD/ROMS/GBA/dups".into()),
+            IpcError::UndoUnfinished("/Volumes/SD/ROMS/GB/Tetris.gb".into()),
+            IpcError::UndoInUse("/Volumes/SD/_Duplicados/PS1/Quest (Disc 2).iso".into()),
+            IpcError::DedupePlanChanged,
         ],
     });
     let expected: Value =
@@ -1305,6 +1318,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
             dest: "_Duplicados/Tetris (1).gb".into(),
         },
         game: None,
+        read_at: None,
     };
     let actual = json!({
         "organize_set_aside_item": item,
@@ -1329,6 +1343,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     .into(),
             ],
             extras_unwritten: vec!["/Users/me/ROMs/PS3/Tidewalker/Extras".into()],
+            originals_renamed: vec!["/Users/me/pile/Boy (1).gb".into()],
             ..OrganizeReport::default()
         },
         "organize_report_set_aside": OrganizeReport {
@@ -1341,6 +1356,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     targets: vec!["/Users/me/ROMs-Downloaded/_Duplicados/Tetris (1).gb".into()],
                     licences_left: Vec::new(),
                     companions_left: Vec::new(),
+                    in_use: Vec::new(),
                 },
                 ItemOutcome {
                     item: 5,
@@ -1348,6 +1364,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
                     targets: vec![],
                     licences_left: Vec::new(),
                     companions_left: Vec::new(),
+                    in_use: Vec::new(),
                 },
             ],
             ..OrganizeReport::default()
@@ -1462,6 +1479,7 @@ fn systems_batch_2_items_match_the_shared_sample() {
         title_source: None,
         action: OrganizeAction::Auto,
         game: None,
+        read_at: None,
     };
     let sources: Vec<IdSource> = vec![
         IdSource::ParamSfo,
@@ -1565,6 +1583,7 @@ fn systems_batch_3_items_match_the_shared_sample() {
         title_source: None,
         action: OrganizeAction::Auto,
         game: None,
+        read_at: None,
     };
     let folder: Value = serde_json::from_str(&serde_json::to_string(&folder).unwrap()).unwrap();
     let actual = json!({
@@ -1633,6 +1652,7 @@ fn adjustment_values_match_the_shared_sample() {
         title_source: Some(TitleSource::Titledb),
         action: OrganizeAction::Auto,
         game: None,
+        read_at: None,
     };
     let cartridge: Value =
         serde_json::from_str(&serde_json::to_string(&cartridge).unwrap()).unwrap();
@@ -1782,6 +1802,7 @@ fn game_folder_values_match_the_shared_sample() {
         title_source: None,
         game: Some(link),
         action: OrganizeAction::Auto,
+        read_at: None,
     };
     let update: Value = serde_json::from_str(&serde_json::to_string(&update).unwrap()).unwrap();
     let actual = json!({
@@ -2051,6 +2072,7 @@ fn addon_values_match_the_shared_sample() {
         title_source: None,
         game: Some(link),
         action: OrganizeAction::Auto,
+        read_at: None,
     };
     let cheat: Value = serde_json::from_str(&serde_json::to_string(&cheat).unwrap()).unwrap();
     let actual = json!({
@@ -3119,6 +3141,7 @@ fn extras_organize_and_media_values_match_the_shared_sample() {
         title_source: None,
         game: Some(link),
         action: OrganizeAction::Auto,
+        read_at: None,
     };
     let extra: Value = serde_json::from_str(&serde_json::to_string(&extra).unwrap()).unwrap();
     let actual = json!({
@@ -4448,6 +4471,7 @@ fn storage_views_match_the_shared_sample() {
                 label: "TinyExt".into(),
             }),
             refused(MoveRefusal::SameLocation),
+            refused(MoveRefusal::Halfway),
             refused(MoveRefusal::Symlink),
             refused(MoveRefusal::TooBigFat32 {
                 file: "game.nsp".into(),

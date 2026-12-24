@@ -766,8 +766,13 @@ export interface Backend {
   /** Forgets the keepers chosen for `root` (`systems`, or all); how many. */
   dedupeResetChoices(root: string | null, systems?: string[]): Promise<number>;
   /** Sets the extras of plan `planId` aside; the end arrives via
-   * `onDedupeChanged`. `job-running` while a fill or organise job writes. */
-  dedupeApply(planId: number): Promise<DedupeJobView>;
+   * `onDedupeChanged`. `job-running` while a fill or organise job writes.
+   * `keepers` are the groups that act on the screen, each with the copy
+   * that stays: `dedupe-plan-changed` when the plan has others. */
+  dedupeApply(
+    planId: number,
+    keepers: [group: number, member: number][],
+  ): Promise<DedupeJobView>;
   /** Stops the running duplicates apply between groups. */
   dedupeCancelApply(): Promise<void>;
   /** The current (or last) duplicates apply of this session. */

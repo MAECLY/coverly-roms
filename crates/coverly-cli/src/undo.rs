@@ -183,8 +183,8 @@ fn trashed_archives(data: &std::path::Path, ids: &[String]) -> BTreeSet<PathBuf>
         .collect()
 }
 
-/// `Undid organise job …: moved back 2, removed 0 copies, kept 0 changed,
-/// 2 folders removed`, then the files left as they are, the folders the
+/// `Undid organise job …: moved back 2, removed 0 copies, kept 0 changed
+/// or open, 2 folders removed`, then the files left as they are, the folders the
 /// job created and kept because they aren't empty, the archives
 /// brought back from the Trash and the ones that could not be. A
 /// duplicates job (`kind` dedupe) reads the same, with its own name and
@@ -197,7 +197,7 @@ fn trashed_archives(data: &std::path::Path, ids: &[String]) -> BTreeSet<PathBuf>
 fn organize_text(report: &UndoReport, trashed: &BTreeSet<PathBuf>, kind: JobKind) -> String {
     let trash_words = matches!(kind, JobKind::Dedupe | JobKind::Extras);
     let mut text = format!(
-        "Undid {} job {}: moved back {}, removed {} copies, kept {} changed, {} folders removed",
+        "Undid {} job {}: moved back {}, removed {} copies, kept {} changed or open, {} folders removed",
         match kind {
             JobKind::Dedupe => "dedupe",
             JobKind::Extras => "extras",

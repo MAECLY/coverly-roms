@@ -197,6 +197,7 @@ fn extras_op_writes_tag() {
             root_id: "R".into(),
         }),
         disks: None,
+        held: None,
     };
     set_tags(&ctx, &l, i, &tags(&["x"])).unwrap();
     let jobs = list_jobs(fx.data.path()).unwrap();

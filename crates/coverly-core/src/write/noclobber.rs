@@ -65,7 +65,9 @@ fn rename_noclobber_inner(
 
 /// Runs `rename` on `from`, and again with its name composed and
 /// decomposed when it is there and still not found: the FAT of macOS lists
-/// an accent in one spelling and renames the file only in the other.
+/// an accent in one spelling and renames the file only in the other, and its
+/// exFAT opens a file under both and deletes it only under the one it was
+/// first opened with since the disk was connected.
 fn as_spelled(from: &Path, rename: &dyn Fn(&Path) -> io::Result<()>) -> io::Result<()> {
     use unicode_normalization::UnicodeNormalization;
     let first = rename(from);
@@ -85,6 +87,57 @@ fn as_spelled(from: &Path, rename: &dyn Fn(&Path) -> io::Result<()>) -> io::Resu
         }
     }
     first
+}
+
+/// A fault of the deletes: an error to return instead of deleting the path.
+#[cfg(feature = "test-util")]
+pub type RemoveFault = fn(&Path) -> Option<io::Error>;
+
+#[cfg(feature = "test-util")]
+thread_local! {
+    static REMOVE_FAULT: std::cell::Cell<Option<RemoveFault>> = const { std::cell::Cell::new(None) };
+}
+
+/// Test hook: makes the deletes of the calling thread fail for the paths
+/// (as they are spelled) `f` returns an error for. `None` clears it.
+#[doc(hidden)]
+#[cfg(feature = "test-util")]
+pub fn set_remove_fault(f: Option<RemoveFault>) {
+    REMOVE_FAULT.with(|c| c.set(f));
+}
+
+fn remove_fault(path: &Path) -> io::Result<()> {
+    #[cfg(feature = "test-util")]
+    if let Some(e) = REMOVE_FAULT.with(|c| c.get()).and_then(|f| f(path)) {
+        return Err(e);
+    }
+    let _ = path;
+    Ok(())
+}
+
+/// [`std::fs::remove_file`], under the spelling the disk takes
+/// ([`remove_as_spelled`]).
+pub(crate) fn remove_file(path: &Path) -> io::Result<()> {
+    remove_as_spelled(path, &|p| std::fs::remove_file(p))
+}
+
+/// [`std::fs::remove_dir`], under the spelling the disk takes
+/// ([`remove_as_spelled`]).
+pub(crate) fn remove_dir(path: &Path) -> io::Result<()> {
+    remove_as_spelled(path, &|p| std::fs::remove_dir(p))
+}
+
+/// Runs `remove` on `path`, and on its other spelling ([`as_spelled`]) only
+/// when that names this very file: a disk that tells the two apart may hold
+/// another file there.
+fn remove_as_spelled(path: &Path, remove: &dyn Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    as_spelled(path, &|p| {
+        if p != path && !super::same_entry(p, path) {
+            return Err(io::Error::from(ErrorKind::NotFound));
+        }
+        remove_fault(p)?;
+        remove(p)
+    })
 }
 
 fn rename_noclobber_as(

@@ -57,7 +57,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     and can be resumed or undone; tags, player state, collections, art,
     achievements and checks go with the game. A paused move stays in sight
     until you resume or undo it. Undo and resume only act on the disks the
-    job used: if Coverly can't confirm one, it changes nothing and says so. A
+    job used: if Coverly can't confirm one, it changes nothing and says so, also
+    when a job wrote in an emulator's folder on another disk. A
     memory card with no identity of its own is recognised by what is in it. If
     another game took the old place, both games keep their files and
     everything you said about them, and undoing several moves of one game
@@ -72,7 +73,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - **Free up space.** Old updates (Switch, 3DS and Wii U, when their versions
     can be compared) and demos of games you have, to the Trash or set aside,
     always with a list to confirm and an undo. An update is old only when a
-    newer one is whole.
+    newer one is whole. A demo of several files leaves whole or not at all,
+    and one played since the location was last read stays.
   - **Verify a location.** Reads it again and lists what is missing or
     changed.
   - On the command line: `coverly library storage`, `move`, `reclaim`, and
@@ -83,10 +85,15 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   cover), or one it can't tell from the copy that stays. Right before a copy
   leaves, Coverly reads both and checks that the one that stays has all of it;
   if it is cut short or damaged, even in its music, nothing moves. The
-  discs of one game (`CD1`, `(Disk 1 of 2)`, `disc2.iso`…), its update and
-  DLC, and the files it needs beside it (a split Wii game, `.sbi`, `.mdf`,
-  MSU-1 music) are not left apart, and the copy you played stays, also when
-  your emulator keeps its saves in another folder. The audit exports every connected location to one file
+  discs of one game (`CD1`, `(Disk 1 of 2)`, `(Disc One)`, `D1`, `disc2.iso`…), its update and
+  DLC, and the files it needs beside it (a split Wii game, `.sbi`,
+  `.sub`, `.lsd`, `.toc`, `.mdf`, MSU-1 music) are not left apart, and the copy you played stays, also when
+  your emulator keeps its saves in another folder. The discs of a game leave
+  together or not at all, also when one of them turns out damaged, changed,
+  played or open in a program at the last moment, or when a stopped job goes
+  on: the ones that had left come back. A game played since the list was made
+  stays, wherever its save is, in any location. An undo that was cut leaves no
+  hidden piece of a game behind once it is run again. The audit exports every connected location to one file
   with a `location` column. On the command line, `coverly dedupe --library` and `coverly audit --library`.
 - **RetroAchievements.** Connect your account in Settings → Integrations (your
   user name and web API key, kept in the OS keychain) and each game's sheet
@@ -291,24 +298,103 @@ list|rename|delete|undo` and `coverly library play import|undo` (a dry run
 - Renaming works on FAT32 cards on macOS when a name has accents, and on disks
   that tell capitals apart.
 - Moving a game while an emulator writes its save keeps the new save.
+- A game whose save is open in an emulator is no longer deleted after its copy
+  to another drive: it stays in both places, and Coverly names the open file
+  and says that what you save from then on is only in the original. Undo leaves
+  an open game whole where it is, with the other discs of its game, says which
+  file to close, and the job can be undone again to bring it back.
+- Files dated in the future, from a console whose clock is ahead, no longer
+  take several seconds each to move on FAT32.
+- Undo takes a game back when a save of its name, or of another game of the
+  same name, was already in the folder it went to.
+- An import or a move no longer writes on another card swapped in while
+  Coverly copies its database, right before it starts.
+- A folder game that a stopped Duplicates job was setting aside on another
+  drive goes on in the same folder, with no second copy.
 - A moved game keeps its tags and state when its folder there is spelled
   another way, when the move was stopped halfway, or when the drive it came
   from is unplugged.
 - Undo and resume tell apart two memory cards that look alike by the files the
   job left on them, also for the duplicates of an open folder. A card swapped
-  in the middle of a job stops it.
-- Duplicates never leaves a game in two halves: discs of one game in different
-  places, or an update away from its game, are only reported.
+  in the middle of a job stops it. A network share, or a card without a serial
+  number, is known by the games on it: with the quarantine on the computer, a
+  small library with games deleted or changed since may be refused too, and
+  then nothing changes.
+- Duplicates no longer splits a game in two: discs of one game in different
+  places, or an update away from its game, are only reported. The discs of a
+  game leave together or not at all, also when their names are not known as
+  discs but differ in one short part (`FF7 pt1` and `FF7 pt2`), so a sequel in
+  the same folder may stay with a game that is refused. Such games also stay in
+  one folder: when only the dates chose the copy of one disc, the one beside the
+  disc you played stays instead, and when each disc was played in a different
+  folder or disk both copies are left alone. If the disk is pulled
+  or Coverly is closed by force between two discs, the copy that was leaving is
+  in two places until you resume or undo the job; the one that stays is whole.
+- Duplicates shows the copy that will really stay: when what you pick in one game
+  changes the copy of another one, both show it, and a pick or a «Leave this game
+  alone» that could not be done is no longer shown as done. If the list on the
+  screen is not the one Coverly would apply, nothing is moved and the list is
+  brought up to date. When setting copies aside cannot start, the screen goes to
+  the message that says why.
+- If Coverly is closed by force right before it deletes an original, and another
+  file takes its name, the original gets a name that can be seen beside it, and
+  undoing or resuming the job says which. The same happens when a game saves
+  twice in the moment its original goes, and the job says it then. Known: in the
+  app, only the window of a move shows the new name; the command line always does.
+- Undoing a move keeps both copies of a save, and names the one left behind, when
+  one program has the returned one open and another writes the other. A copy that
+  a job takes away again, because its original was written meanwhile or another
+  file of its game failed, stays when it was written too or a program has it open.
+  The same goes for what a stopped extraction had put in place, for a playlist or
+  a list of games the job made, and for a copy whose disk has just left.
+- When a game was open while it moved, and so is on both disks, its tags, notes,
+  collections and art follow the copy you keep, whichever you delete. After undoing
+  two such moves, they no longer pass to another game of the same size and date. Nor
+  does an undo give them to such a game that took the place a move had left. Tags of
+  two games are only joined when the bytes of the file prove that they are one. If
+  you delete the original, what you had said about it since the move stays in its own
+  entry, marked as missing: a new game may have had that name meanwhile, and its
+  tags, art and name no longer pass to the one that moved.
+- Undoing a job again works when the first undo left a file that was open, or was
+  stopped, and you had put that file back by hand. Coverly said that it was not the
+  disk the job used. The same for a job that was stopped. A copy of the disk made
+  before the job is still refused. Known: another card with the same identity (a
+  clone) can be taken for it after a stopped job, if its files were copied again
+  since or all have dates in the future.
+- A game that a stopped move left half on each disk is not moved on to a third
+  one: resume or undo that move first, or take the game back. If you moved it by
+  hand, the old job leaves the rest where it is and says so.
+- A game you start while the undo of a large move is still taking others back
+  stays whole where you play it. Its ROM went back without its save. Known: this
+  is so for moves and imports. With Duplicates, «Organise loose files» and «Free up
+  space», a game you played after the job and closed goes back without its new save,
+  which stays where you played it: no save is lost, but you have to put it beside
+  the game by hand. The undo names it only if the job had moved that save.
+- Duplicates that went to a folder you picked, outside the library, can be undone
+  and resumed. Coverly refused, saying that the drive was somewhere else.
 - A save named `Game.gba.sav` goes with its game.
 - «Free up space» suggests nothing when the newest update found belongs to
   another game.
+- Undoing a job no longer stops with «No such file or directory» when a game
+  with an accent in its name is on an exFAT card on a Mac, which happened after
+  the card was taken out and put back. Nothing was lost, but the rest of the job
+  could not be undone.
+- One file that cannot be undone no longer stops the undo of all the others.
+  What can go back goes back, the message names what is left, and the job can be
+  undone again to finish it. This holds for every kind of job.
+- A duplicates, «Organise loose files», import, move or «Free up space» job
+  whose disk is pulled right when an original is deleted after its copy pauses,
+  instead of ending with failed files. Resuming the job deletes that original,
+  and no longer makes a second copy of it or leaves it behind.
 - **A short outage of libretro-thumbnails no longer hides its covers for two
   days.** When its server answered with an empty list, Coverly remembered it as
   «this system is not there». An empty list, a server error or a page that is
   not the list, also in the middle of a fill, now counts as the server being
   down: it is never kept, the last good list is used instead, and lists
-  emptied by an earlier version are asked for again. The fill, the gallery, the title
-  search and `coverly fill` say that the source is not responding, and
+  emptied by an earlier version are asked for again. A game for which an
+  earlier version found nothing during the outage may take up to two days to
+  be looked for again; `coverly fill --refresh` does it at once. The fill, the gallery, the
+  title search and `coverly fill` say that the source is not responding, and
   repeating the fill later finds the art.
 - A libretro catalogue already downloaded is kept when its server answers once
   that it does not exist.

@@ -585,6 +585,7 @@ fn apply_library(
                     root_id: root_id.clone(),
                 }),
                 disks: dedupe_disks(&OsVolumeResolver, plan, part),
+                held: None,
             },
             ..*env
         };
@@ -820,6 +821,7 @@ pub(crate) fn reason_text(reason: &KeepReason) -> String {
             "a .wua can bundle the update and DLC the folder may lack".into()
         }
         KeepReason::RaCompatible => "the version RetroAchievements supports".into(),
+        KeepReason::SameFolder => "in the folder where a game of almost its name stays".into(),
         KeepReason::Tie => "tie: the oldest file stays".into(),
         _ => "chosen by the rules".into(),
     }
@@ -855,7 +857,7 @@ fn report_text(why: &ReportWhy) -> String {
             "report only: an update or DLC of another game's folder, each game keeps its own".into()
         }
         ReportWhy::SplitsSet => {
-            "report only: the game has other discs or tracks, it would be split in two places"
+            "report only: it has, or may have, other discs or tracks, and the game would be split in two places"
                 .into()
         }
         ReportWhy::HasChildren => {
@@ -1182,6 +1184,10 @@ fn skip_text(reason: &DedupeSkip) -> String {
         DedupeSkip::NotInKeeper => {
             "not everything in it is in the copy that stays, or it could not be read".into()
         }
+        DedupeSkip::SetStays => {
+            "another disc of its game, or its update, stays: they go together".into()
+        }
+        DedupeSkip::InUse => "a program has it open: close it and try again".into(),
         DedupeSkip::ChangedSincePlan => "changed since the plan".into(),
         DedupeSkip::SourceMissing => "no longer there".into(),
         DedupeSkip::DestinationLimit { why } => match why {
@@ -1265,6 +1271,13 @@ fn render_report(plan: &DedupePlan, report: &DedupeReport) -> String {
                     out,
                     "{} is left without some art.",
                     table::one_line(&keeper.display().to_string())
+                );
+            }
+            DedupeApplyNote::OriginalRenamed { to } => {
+                let _ = writeln!(
+                    out,
+                    "Another file took the name of an original that was about to go; the original is now {}.",
+                    table::one_line(&to.display().to_string())
                 );
             }
             _ => {}

@@ -630,6 +630,8 @@
     "disk-full": "The library disk is full.",
     "name-invalid": "This file name is not valid on SD cards: {detail}",
     "volume-gone": "The library volume was removed or is no longer reachable: {detail}",
+    "undo-unfinished": "Everything that could be undone was. Still pending: {detail}. Undo the job again to finish.",
+    "undo-in-use": "Open in another program: {detail}. That game stays where it was and the rest was undone. Close the program and undo the job again to finish.",
     "keychain-unavailable": "This system has no credential store (keychain) Coverly ROMs can use.",
     "keychain-locked": "The keychain is locked. Unlock it and try again.",
     "keychain-denied": "The system did not allow access to the keychain.",
@@ -662,6 +664,7 @@
     "later-jobs": "Newer jobs changed files under this folder ({detail}). Undo them too, or keep this organisation.",
     "no-space": "There is not enough free space for this copy (needed/free bytes: {detail}).",
     "no-dedupe-plan": "That duplicates search is no longer kept. Look for duplicates again.",
+    "dedupe-plan-changed": "What stays was no longer what this list showed, so nothing was moved. The list is up to date now: check it and set the copies aside again.",
     "keeper-required": "Every group needs one copy that stays. Pick the copy to keep ({detail}).",
     "quarantine-in-system-folder": "The duplicates folder cannot be inside a system folder, or hold one ({detail}). Choose another folder.",
     "large-transfer": "The size has to be confirmed before writing",
@@ -830,6 +833,7 @@
       "cover": "Stays: it has a cover; the other doesn't.",
       "catalogueName": "Stays: named as in the catalogue.",
       "wuaOverFolder": "Stays: a .wua can bundle the update and DLC the folder may lack.",
+      "sameFolder": "Stays: a game of almost the same name stays in this folder, and they may be discs of one game.",
       "tie": "They are identical; the oldest stays. Pick another if you prefer.",
       "tieSettled": "They are identical; the oldest stays.",
       "raCompatible": "It's the version RetroAchievements supports."
@@ -896,7 +900,7 @@
       "sameFile": "One file seen in two places: there is no other copy",
       "notComparable": "Coverly can't check that the one that stays has everything: nothing moves",
       "otherGame": "The one that stays is in another game's folder: each game keeps its own",
-      "splitsSet": "The game has other discs or tracks: they are not split up"
+      "splitsSet": "The game has, or may have, other discs or tracks: they are not split up"
     },
     "notRom": "Not a ROM",
     "skip": {
@@ -912,7 +916,9 @@
       "cancelled": "Cancelled before reaching it; still in place.",
       "trashUnavailable": "Its drive has no Trash; still in place.",
       "reportOnly": "This game is only reported; still in place.",
-      "taken": "{folder} already holds a file with that name; still in place."
+      "taken": "{folder} already holds a file with that name; still in place.",
+      "setStays": "Another disc of the game, or its update, stays: they go together, so it was not moved.",
+      "inUse": "A program has it open, so it was not moved. Close it and look for duplicates again."
     },
     "delta": "+{count} files",
     "bulk": {
@@ -959,8 +965,8 @@
       "action": "Put back {count} files",
       "notInTrash": "Not in the Trash any more: {path}",
       "button": "Undo",
-      "notBack": "{count} files did not go back: another file is in their place, or they changed since.",
-      "notBackOne": "1 file did not go back: another file is in its place, or it changed since."
+      "notBack": "{count} files did not go back: another file is in their place, they changed since, or a program has them open.",
+      "notBackOne": "1 file did not go back: another file is in its place, it changed since, or a program has its game open."
     },
     "empty": {
       "title": "No duplicates in {systems} systems.",
@@ -1068,6 +1074,7 @@
       "hasCover": "Cover",
       "catalogueName": "Catalogue name",
       "wuaOverFolder": ".wua archive",
+      "sameFolder": "Same folder",
       "tie": "Tie",
       "runnerUp": "Otherwise {name} would win on {rule}",
       "raCompatible": "RetroAchievements-compatible"
@@ -1950,6 +1957,8 @@
     },
     "copiedNotRemoved": "Copied; the original couldn't be removed",
     "copiedNotRemovedCount": "Copied without removing the original: {count}",
+    "inUse": "A program had it open, so the original stays. What it saves from now on is only in the original: close it and move the game again",
+    "originalRenamed": "Another file took the name of this original just as it was about to go, so it stays under this new name",
     "companionLeft": "It stayed where it was: it could not go with its game",
     "licenceLeft": "The licence stayed where it was: it could not be moved with its game",
     "licenceStays": "Its licence stays where it was; Coverly does not open it",
@@ -1968,6 +1977,7 @@
         "changed-since-plan": "Skipped: changed since the proposal",
         "keeper-unproven": "Skipped: Coverly could not check that the copy that stays is whole",
         "source-missing": "Skipped: no longer there",
+        "moved-on": "Skipped: the game was moved elsewhere since; what was left of it stays where it was",
         "already-present": "Skipped: already in the target",
         "collision-set": "Skipped: another game already uses those names",
         "not-decided": "Skipped: no system chosen",
@@ -3607,6 +3617,7 @@
         "offline": "{label} is not connected",
         "read-only": "{label} is read only",
         "same-location": "It is already in that location",
+        "halfway": "An earlier move stopped halfway; resume it or undo it first",
         "symlink": "It contains a symbolic link",
         "too-big-fat32": "{file} is over 4 GB and that drive is FAT32",
         "licence": "It has a licence file ({files}), and Coverly doesn't read them or copy them to another drive"
@@ -3635,14 +3646,15 @@
       "onHold": "Paused",
       "undone": "Move undone",
       "undoneBody": "The games are back in their location.",
-      "undoneLeft": "{n} files did not come back because they changed or their place is taken.",
-      "undoneLeftOne": "1 file did not come back because it changed or its place is taken.",
+      "undoneLeft": "{n} files did not come back because they changed, are gone or their place is taken.",
+      "undoneLeftOne": "1 file did not come back because it changed, is gone or its place is taken.",
       "notRemoved": "{n} games were copied, but the original could not be deleted.",
       "notRemovedOne": "1 game was copied, but the original could not be deleted.",
       "notMoved": "{n} games were not moved",
       "notMovedOne": "1 game was not moved",
       "failed": "It could not be moved: {reason}",
       "skipped": "It changed, or its place was taken meanwhile",
+      "movedOn": "It was moved elsewhere since; what was left of it stays where it was",
       "notStarted": "It was not reached",
       "paused": {
         "volume-gone": "A drive was disconnected. Connect it and resume.",

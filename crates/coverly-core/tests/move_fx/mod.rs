@@ -128,12 +128,30 @@ impl Fx {
         to: &str,
         exts: &[String],
     ) -> Result<MovePreview, LibraryDbError> {
+        self.plan_in(&self.data(), games, to, exts)
+    }
+
+    /// Plans without a look at the jobs, as older versions did. They moved on
+    /// a game that another move had left halfway, and what they left has to
+    /// be followed too.
+    pub fn plan_unaware(&self, game: &str, to: &str) -> Result<MovePreview, LibraryDbError> {
+        self.plan_in(&self.base.join("no-jobs"), &[game], to, &[])
+    }
+
+    fn plan_in(
+        &self,
+        data: &Path,
+        games: &[&str],
+        to: &str,
+        exts: &[String],
+    ) -> Result<MovePreview, LibraryDbError> {
         plan_move(
             &self.db,
             &self.fake,
             &self.layout,
             &self.systems,
             exts,
+            data,
             &MoveRequest {
                 games: games.iter().map(|g| g.to_string()).collect(),
                 to: self.id(to),
@@ -163,7 +181,7 @@ impl Fx {
         self.base.join("data")
     }
 
-    fn with_env<T>(&self, f: impl FnOnce(&ApplyEnv) -> T) -> T {
+    pub fn with_env<T>(&self, f: impl FnOnce(&ApplyEnv) -> T) -> T {
         let cancel = AtomicBool::new(false);
         let trash = FakeTrash::new(self.base.join("trash"));
         let data = self.data();

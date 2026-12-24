@@ -94,6 +94,23 @@ describe('dedupeStore', () => {
     expect(plan().totals.extras).toBe(extras);
   });
 
+  it('an apply of what the screen does not show does nothing, and shows it', async () => {
+    await store().start(ROOT);
+    const ecco = plan().groups.find((g) => g.title === 'Ecco the Dolphin')!;
+    const other = ecco.members.find((m) => m.id !== ecco.keeper)!;
+    // The backend has a pick whose answer never got here.
+    await b.dedupeSetKeeper(plan().plan_id, ecco.id, other.id);
+    await store().apply();
+    expect(store().status).toBe('ready');
+    expect(store().error?.code).toBe('dedupe-plan-changed');
+    expect(plan().groups.find((g) => g.id === ecco.id)!.keeper).toBe(other.id);
+    expect(await b.dedupeJob()).toBeNull();
+
+    await store().apply();
+    expect(store().error).toBeNull();
+    await settled('done');
+  });
+
   it('regroups when an option changes, without a new plan', async () => {
     await store().start(ROOT);
     const id = plan().plan_id;

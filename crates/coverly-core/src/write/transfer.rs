@@ -12,12 +12,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use super::in_use::{is_open, open_among};
 use super::noclobber::{
-    is_cross_device, rename_dir_noclobber, rename_noclobber_indexed, with_sharing_retries,
+    self, is_cross_device, rename_dir_noclobber, rename_noclobber_indexed, with_sharing_retries,
 };
 use super::undo_organize::{file_matches_fp, same_mtime};
 use super::{
-    ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
+    create_dirs, ensure_within, find_twin, is_job_temp, map_io, name_key, remove_apple_doubles,
     rename_noclobber, safe_file_name, same_volume, Fingerprint, Op, Via, WriteError, Writer,
 };
 use crate::dedupe::saves::is_save_name;
@@ -40,7 +41,8 @@ pub enum MoveOutcome {
     /// A copy is at `to`; the source stays (asked for).
     Copied { to: PathBuf, renamed: bool },
     /// A move across volumes copied the file but could not delete the
-    /// source: both exist.
+    /// source, or a program has it open ([`Writer::take_in_use`]): both
+    /// exist.
     CopiedNotRemoved { to: PathBuf, renamed: bool },
     /// The target name is taken and the collision policy is
     /// [`Collision::Skip`].
@@ -56,8 +58,9 @@ pub enum DirOutcome {
     /// A copy of the tree is at `to`; the source stays (asked for).
     Copied { to: PathBuf, renamed: bool },
     /// Every file copied and verified, but the source tree could not be
-    /// removed (a file that is not the job's is still in it, or a delete
-    /// failed): what could not go stays at the source.
+    /// removed (a file that is not the job's is still in it, a program has
+    /// one open, or a delete failed): what could not go stays at the source.
+    /// With a file open ([`Writer::take_in_use`]) that is the whole tree.
     CopiedNotRemoved { to: PathBuf, renamed: bool },
     /// The target name is taken and the policy is [`Collision::Skip`].
     SkippedExists { existing: PathBuf },
@@ -74,6 +77,9 @@ pub enum CopyStage {
     Delete,
     /// The source has its other name (the path) and is not deleted yet.
     Aside,
+    /// A copy just made (the path) is taken away again: right before it is
+    /// read to know it, and once more right after.
+    Back,
 }
 
 /// A fault hook: an error to return instead of doing `stage` on the path.
@@ -124,9 +130,9 @@ pub(super) struct Seen {
     len: u64,
     mtime_ns: i64,
     crc32: u32,
-    /// It was written right before it was read: a disk that keeps times by
-    /// whole seconds gives the next write the same one, so its time says
-    /// nothing.
+    /// It was written right before it was read, or later by the clock of this
+    /// computer: a disk that keeps times by whole seconds gives the next
+    /// write the same one, so its time says nothing and its bytes do.
     fresh: bool,
 }
 
@@ -157,22 +163,44 @@ impl Seen {
         })
     }
 
+    pub(super) fn fingerprint(&self) -> Fingerprint {
+        Fingerprint {
+            size: self.len,
+            mtime_ns: self.mtime_ns,
+            crc32: Some(self.crc32),
+        }
+    }
+
+    /// It is the file of `fp`: its bytes where they are known, else its
+    /// size and its time.
+    pub(super) fn is_what(&self, fp: &Fingerprint) -> bool {
+        self.len == fp.size
+            && match fp.crc32 {
+                Some(crc) => self.crc32 == crc,
+                None => same_mtime(self.mtime_ns, fp.mtime_ns),
+            }
+    }
+
     /// Its bytes are the ones of `other`.
     pub(super) fn same_bytes(&self, other: &Seen) -> bool {
         (self.len, self.crc32) == (other.len, other.crc32)
     }
 
     /// Waits until the next write of the file gets another time: FAT keeps
-    /// them by two seconds, exFAT by a hundredth. At most those.
+    /// them by two seconds, exFAT by a hundredth. At most twice those. A time
+    /// further ahead than that is of a device with another clock: what is
+    /// written here gets another one already.
     fn let_its_time_pass(&self) {
         const STEPS: [i64; 3] = [2_000_000_000, 1_000_000_000, 10_000_000];
         let Some(step) = STEPS.into_iter().find(|s| self.mtime_ns % s == 0) else {
             return;
         };
-        let ends = self.mtime_ns.saturating_add(step);
-        let left = ends.saturating_sub(mtime_ns(SystemTime::now()));
-        if left > 0 {
-            let left = u64::try_from(left.min(step)).unwrap_or(0);
+        let ahead = self
+            .mtime_ns
+            .saturating_sub(self::mtime_ns(SystemTime::now()));
+        let left = ahead.saturating_add(step);
+        if ahead <= step && left > 0 {
+            let left = u64::try_from(left).unwrap_or(0);
             std::thread::sleep(std::time::Duration::from_nanos(left));
         }
     }
@@ -206,22 +234,63 @@ impl Seen {
     }
 }
 
+/// What [`remove_unwritten`] did with a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Removed {
+    Yes,
+    /// It was written since it was read: it stays.
+    Written,
+    /// A program has it open and may write in it at any time: it stays.
+    InUse,
+}
+
+/// The files of a game that move one by one: none of the originals goes
+/// while a program has one of them open.
+#[derive(Default)]
+pub(super) struct Together {
+    paths: Vec<PathBuf>,
+    /// Whether one was open when the first original was about to go.
+    held: Option<bool>,
+    /// The ones that were open.
+    open: Vec<PathBuf>,
+}
+
+impl Together {
+    fn found(&mut self, open: impl IntoIterator<Item = PathBuf>) {
+        for path in open {
+            if !self.open.contains(&path) {
+                self.open.push(path);
+            }
+        }
+    }
+}
+
 /// Deletes `path`, whose copy is elsewhere, unless it was written since it
-/// was read as `seen`: `false`, and it stays. It takes the name `aside`
-/// first: a game that had it open writes at once, and one that opens it
-/// from then on finds nothing. [`put_asides_back`] knows it by that name
-/// when the job stops here.
-pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Result<bool> {
+/// was read as `seen` or a program has it open: it stays then. It takes the
+/// name `aside` first, so whoever opens it from then on finds nothing, and
+/// who has it open is asked with that name. What was written before is told
+/// after that: nobody can write any more. [`put_asides_back`] knows it by
+/// that name when the job stops here. One that stays and whose name another
+/// file took meanwhile gets another, which goes to `renamed`.
+pub(super) fn remove_unwritten(
+    path: &Path,
+    seen: &Seen,
+    job: &str,
+    renamed: &mut Vec<PathBuf>,
+) -> io::Result<Removed> {
     if !seen.still(path) {
-        return Ok(false);
+        return Ok(Removed::Written);
     }
     // A name with no room for it is deleted where it is.
     let aside = aside_of(path, job);
     match with_sharing_retries(|| rename_noclobber_indexed(path, &aside)) {
         Ok(()) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => return Err(e),
-        Err(_) if !seen.still(path) => return Ok(false),
-        Err(_) => return with_sharing_retries(|| fs::remove_file(path)).map(|()| true),
+        Err(_) if is_open(path) => return Ok(Removed::InUse),
+        Err(_) if !seen.still(path) => return Ok(Removed::Written),
+        Err(_) => {
+            return with_sharing_retries(|| noclobber::remove_file(path)).map(|()| Removed::Yes)
+        }
     }
     if let Some(e) = fault(CopyStage::Aside, &aside) {
         return Err(e);
@@ -230,16 +299,60 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Resul
     if save {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let as_read = Seen::before(&aside) == Some((seen.len, seen.mtime_ns));
-    if !as_read || (save && !seen.still(&aside)) {
-        return rename_noclobber(&aside, path).map(|()| false);
+    let stays = if is_open(&aside) {
+        Some(Removed::InUse)
+    } else if Seen::before(&aside) != Some((seen.len, seen.mtime_ns))
+        || (save && !seen.still(&aside))
+    {
+        Some(Removed::Written)
+    } else {
+        None
+    };
+    if let Some(why) = stays {
+        return name_back(&aside, path, renamed).map(|()| why);
     }
-    if let Err(e) = with_sharing_retries(|| fs::remove_file(&aside)) {
-        let _ = rename_noclobber(&aside, path);
+    if let Err(e) = with_sharing_retries(|| noclobber::remove_file(&aside)) {
+        let _ = name_back(&aside, path, renamed);
         return Err(e);
     }
     remove_apple_doubles(&[path.to_path_buf(), aside]);
-    Ok(true)
+    Ok(Removed::Yes)
+}
+
+/// [`name_again`], noting in `renamed` a file that did not get its name.
+fn name_back(aside: &Path, path: &Path, renamed: &mut Vec<PathBuf>) -> io::Result<()> {
+    let to = name_again(aside, path, &[]).inspect_err(|_| renamed.push(aside.to_path_buf()))?;
+    if to != path {
+        renamed.push(to);
+    }
+    Ok(())
+}
+
+/// Takes away the copy that `job` just made at `path`, which is already a
+/// file that a program may open and write: `false` when it is not the copy
+/// (`is_copy`) or it is open, and it stays. What is compared and what is told
+/// right before the delete is one reading. With two, what is written between
+/// them passes for the copy.
+pub(super) fn take_back(
+    path: &Path,
+    job: &str,
+    is_copy: impl FnOnce(&Seen) -> bool,
+) -> Result<bool, WriteError> {
+    if let Some(e) = fault(CopyStage::Back, path) {
+        return Err(map_io(e, path));
+    }
+    if Seen::before(path).is_none() {
+        return Ok(false);
+    }
+    let seen = Seen::now(path)?;
+    if let Some(e) = fault(CopyStage::Back, path) {
+        return Err(map_io(e, path));
+    }
+    if !is_copy(&seen) {
+        return Ok(false);
+    }
+    let done = remove_unwritten(path, &seen, job, &mut Vec::new()).map_err(|e| map_io(e, path))?;
+    Ok(done == Removed::Yes)
 }
 
 /// Where `path` waits to be deleted by `job`. No clean-up of temp files
@@ -251,13 +364,50 @@ fn aside_of(path: &Path, job: &str) -> PathBuf {
 }
 
 /// Gives the files of `paths` that `job` was about to delete when it
-/// stopped their names again. One whose name is taken by now stays.
-pub(crate) fn put_asides_back<'p>(job: &str, paths: impl IntoIterator<Item = &'p Path>) {
+/// stopped their names again. One whose name is taken by now may hold a save
+/// that is nowhere else: it gets a name beside it that can be seen, none of
+/// `paths`. Returns where those are.
+pub(crate) fn put_asides_back(job: &str, paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut renamed = Vec::new();
     for path in paths {
         let aside = aside_of(path, job);
-        if fs::symlink_metadata(&aside).is_ok_and(|m| m.file_type().is_file()) {
-            let _ = rename_noclobber(&aside, path);
+        if !fs::symlink_metadata(&aside).is_ok_and(|m| m.file_type().is_file()) {
+            continue;
         }
+        match name_again(&aside, path, paths) {
+            Ok(to) if to == *path => {}
+            Ok(to) => renamed.push(to),
+            Err(_) => renamed.push(aside),
+        }
+    }
+    renamed
+}
+
+/// Gives `aside` its name `path` again, or, when another file has it by now, a
+/// free one beside it. Returns the one it has.
+fn name_again(aside: &Path, path: &Path, taken: &[PathBuf]) -> io::Result<PathBuf> {
+    let Err(e) = rename_noclobber(aside, path) else {
+        return Ok(path.to_path_buf());
+    };
+    if let Some(to) = beside(path, taken) {
+        if rename_noclobber(aside, &to).is_ok() {
+            return Ok(to);
+        }
+    }
+    Err(e)
+}
+
+/// A free name beside `path`, and none of `taken`.
+fn beside(path: &Path, taken: &[PathBuf]) -> Option<PathBuf> {
+    let (dir, name) = (path.parent()?, path.file_name()?.to_str()?);
+    let mut n = 1;
+    loop {
+        let (free, at) = next_free(dir, name, n).ok()?;
+        let to = dir.join(free);
+        if !taken.contains(&to) {
+            return Some(to);
+        }
+        n = at + 1;
     }
 }
 
@@ -337,6 +487,55 @@ struct Prepared {
 }
 
 impl Writer {
+    /// The next files to move are the ones of one game, `paths` (absolute):
+    /// while a program has one of them open, none of the originals goes
+    /// after its copy. [`Writer::take_in_use`] ends it.
+    pub(crate) fn move_together(&mut self, paths: Vec<PathBuf>) {
+        self.together = Together {
+            paths,
+            ..Together::default()
+        };
+    }
+
+    /// The files that a program had open since [`Writer::move_together`] (or
+    /// the last call), whose originals stay.
+    pub fn take_in_use(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.together).open
+    }
+
+    /// The originals that stay with another name, as another file took theirs
+    /// when they were about to go.
+    pub(crate) fn take_renamed(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.renamed)
+    }
+
+    /// Whether the original `from`, or one that goes with it, is open.
+    fn held_open<'p>(&mut self, from: impl IntoIterator<Item = &'p Path>) -> bool {
+        if let Some(held) = self.together.held {
+            return held;
+        }
+        let alone = self.together.paths.is_empty();
+        let mut paths: HashSet<PathBuf> = self.together.paths.iter().cloned().collect();
+        paths.extend(from.into_iter().map(Path::to_path_buf));
+        let open = open_among(paths.iter().map(PathBuf::as_path));
+        let held = !open.is_empty();
+        self.together.found(open);
+        self.together.held = (!alone).then_some(held);
+        held
+    }
+
+    /// [`remove_unwritten`] of an original, noting the one that is open.
+    fn remove_original(&mut self, from: &Path, seen: &Seen) -> io::Result<Removed> {
+        let done = match fault(CopyStage::Delete, from) {
+            Some(e) => Err(e),
+            None => remove_unwritten(from, seen, &self.job, &mut self.renamed),
+        }?;
+        if done == Removed::InUse {
+            self.together.found([from.to_path_buf()]);
+        }
+        Ok(done)
+    }
+
     /// Creates `dir` (inside the root) and its missing parents, journaling
     /// each folder before creating it so undo can remove the ones the job
     /// made. Folders that already exist are not journaled.
@@ -513,7 +712,8 @@ impl Writer {
     }
 
     /// Deletes a copy this run just made of `from` at `to` (a set rolled
-    /// back by its caller), only while the source is there.
+    /// back by its caller), only while the source is there. One that a
+    /// program wrote or has open stays.
     pub(crate) fn drop_copy(
         &mut self,
         to: &Path,
@@ -524,9 +724,40 @@ impl Writer {
         let to = self.ensure_within_any(to)?;
         let from = ensure_within(&self.source_root, from)?;
         fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
-        with_sharing_retries(|| fs::remove_file(&to)).map_err(|e| map_io(e, &to))?;
-        remove_apple_doubles(std::slice::from_ref(&to));
+        let made = self.copied.get(&to).copied();
+        if !take_back(&to, &self.job, |copy| {
+            made.is_some_and(|fp| copy.is_what(&fp))
+        })? {
+            return Err(keeps_changing(&to));
+        }
         self.append_not_moved(&to, item);
+        Ok(())
+    }
+
+    /// Deletes the copy at `to` that this job made (`fp`) of `from`, whose
+    /// original stays: unless `from` is gone, or the copy is not as it was
+    /// made or is open. The journal says that the move is not one after all.
+    pub(crate) fn drop_own_copy(
+        &mut self,
+        to: &Path,
+        from: &Path,
+        fp: &Fingerprint,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.still_there()?;
+        let to = self.ensure_within_any(to)?;
+        let from = ensure_within(&self.source_root, from)?;
+        let seen = Seen::now(&to)?;
+        let there = fs::symlink_metadata(&from).map_err(|e| map_io(e, &from))?;
+        if !there.is_file() || same_entry(&from, &to) || !seen.is_what(fp) {
+            return Err(keeps_changing(&to));
+        }
+        match remove_unwritten(&to, &seen, &self.job, &mut Vec::new())
+            .map_err(|e| map_io(e, &to))?
+        {
+            Removed::Yes => self.append_not_moved(&to, item),
+            Removed::Written | Removed::InUse => return Err(keeps_changing(&to)),
+        }
         Ok(())
     }
 
@@ -534,6 +765,10 @@ impl Writer {
         self.still_there()?;
         let to = self.ensure_within_any(to)?;
         let from = ensure_within(&self.source_root, from)?;
+        // The folders of a game kept as one went with it.
+        if let Some(parent) = from.parent() {
+            remove_apple_doubles(&create_dirs(parent)?);
+        }
         let renamed = with_sharing_retries(|| match fault(CopyStage::Rename, &to) {
             Some(e) => Err(e),
             None => rename_noclobber(&to, &from),
@@ -542,12 +777,12 @@ impl Writer {
             Ok(()) => Ok(()),
             Err(e) if is_cross_device(&e) => {
                 let (_, seen) = self.stream_copy(&to, &from, true)?;
-                self.kept_on_its_disk(&from)?;
-                if !remove_unwritten(&to, &seen, &self.job).map_err(|e| map_io(e, &to))? {
+                self.kept_on_its_disk(&from, &seen)?;
+                let done = remove_unwritten(&to, &seen, &self.job, &mut Vec::new())
+                    .map_err(|e| map_io(e, &to))?;
+                if done != Removed::Yes {
                     // A save written there too is not the copy: both stay.
-                    if crc_of(&from).is_ok_and(|crc| crc == seen.crc32) {
-                        let _ = fs::remove_file(&from);
-                    }
+                    let _ = take_back(&from, &self.job, |back| back.same_bytes(&seen));
                     return Err(keeps_changing(&to));
                 }
                 Ok(())
@@ -692,7 +927,7 @@ impl Writer {
                         // Not journaled as done, so no undo would remove
                         // it: renamed into place this very moment, it is
                         // ours to drop.
-                        let _ = fs::remove_file(&target);
+                        let _ = noclobber::remove_file(&target);
                         remove_apple_doubles(&[target]);
                         return Err(e);
                     }
@@ -719,6 +954,12 @@ impl Writer {
     /// in the middle of a copy leaves behind.
     pub fn clean_temps(&self, dirs: &[PathBuf]) {
         clean_job_temps(&self.job, dirs);
+    }
+
+    /// The folders earlier runs of this job made: where a crash may have
+    /// left a temp file of a tree it was copying.
+    pub(crate) fn made_before(&self) -> &HashSet<PathBuf> {
+        &self.prior_dirs
     }
 
     fn transfer(
@@ -895,7 +1136,7 @@ impl Writer {
                 }
                 Err(e) => return Err(e),
             };
-            self.kept_on_its_disk(&target)?;
+            self.kept_on_its_disk(&target, &seen)?;
             self.changes += 1;
             self.append_entry(target.clone(), op(), None, Some(fp), item)?;
             let renamed = p.name != p.asked;
@@ -911,7 +1152,8 @@ impl Writer {
     }
 
     /// The end of a move by copy: the source goes, or the journal says
-    /// both stayed. One written since it was copied stays.
+    /// both stayed. One written since it was copied stays, and so does one
+    /// that a program has open, or whose game has a file open.
     fn remove_copied(
         &mut self,
         from: &Path,
@@ -922,13 +1164,14 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<MoveOutcome, WriteError> {
         self.still_there()?;
-        let deleted = match fault(CopyStage::Delete, from) {
-            Some(e) => Err(e),
-            None => remove_unwritten(from, seen, &self.job),
-        };
-        if deleted.is_ok_and(|deleted| deleted) {
+        let gone = !self.held_open([from])
+            && (self.remove_original(from, seen)).is_ok_and(|done| done == Removed::Yes);
+        if gone {
             return Ok(MoveOutcome::Moved { to, renamed });
         }
+        // It did not stay: its disk left. The job waits, as if it had been
+        // stopped before the delete.
+        self.still_there()?;
         let op = Op::Copied {
             from: from.to_path_buf(),
         };
@@ -938,11 +1181,18 @@ impl Writer {
 
     /// The copy just made at `at` is on the disk it was meant for: when a
     /// disk left meanwhile it goes, since the folder where a disk is
-    /// mounted may stay and be of another one.
-    fn kept_on_its_disk(&self, at: &Path) -> Result<(), WriteError> {
+    /// mounted may stay and be of another one. Not one that a program wrote
+    /// or has open.
+    fn kept_on_its_disk(&self, at: &Path, seen: &Seen) -> Result<(), WriteError> {
         self.still_there().inspect_err(|_| {
-            let _ = fs::remove_file(at);
+            let _ = take_back(at, &self.job, |copy| copy.same_bytes(seen));
         })
+    }
+
+    /// Deletes the file `at` that this job extracted (`fp`), and says whether
+    /// it did: one that a program wrote or has open stays.
+    pub(crate) fn drop_extracted(&self, at: &Path, fp: &Fingerprint) -> Result<bool, WriteError> {
+        take_back(at, &self.job, |file| file.is_what(fp))
     }
 
     /// Whether an earlier run of this job copied (or began to copy) `from`
@@ -990,6 +1240,7 @@ impl Writer {
         stream_copy_with(
             from,
             to,
+            &self.job,
             &prefix,
             &mut self.counter,
             list_target,
@@ -1180,7 +1431,7 @@ impl Writer {
                     dirs: Vec::new(),
                     files: Vec::new(),
                 };
-                roll_back_tree(top, &empty.dirs, &[]);
+                roll_back_tree(top, &empty.dirs, &[], &self.job);
                 return Err(e);
             }
         };
@@ -1221,7 +1472,7 @@ impl Writer {
             // A disk that left still has what was copied to it.
             self.still_there()?;
             if !matches!(e, WriteError::DiskFull | WriteError::Denied(_)) {
-                roll_back_tree(top, &dirs, &copied);
+                roll_back_tree(top, &dirs, &copied, &self.job);
                 self.still_there()?;
                 for file in &copied {
                     let gone = fs::symlink_metadata(&file.target)
@@ -1238,14 +1489,15 @@ impl Writer {
             return Ok(DirOutcome::Copied { to, renamed });
         }
         let mut kept = false;
+        let held = self.held_open(copied.iter().map(|c| c.source.as_path()));
         for file in &copied {
             self.still_there()?;
             let source = &file.source;
-            let deleted = match fault(CopyStage::Delete, source) {
-                Some(e) => Err(e),
-                None => remove_unwritten(source, &file.seen, &self.job).and_then(|deleted| {
-                    let written = || io::Error::from(ErrorKind::InvalidData);
-                    deleted.then_some(()).ok_or_else(written)
+            let deleted = match held {
+                true => Err(io::Error::from(ErrorKind::ResourceBusy)),
+                false => self.remove_original(source, &file.seen).and_then(|done| {
+                    let stays = || io::Error::from(ErrorKind::ResourceBusy);
+                    (done == Removed::Yes).then_some(()).ok_or_else(stays)
                 }),
             };
             let gone = |e: &io::Error| {
@@ -1253,6 +1505,7 @@ impl Writer {
                     && fs::symlink_metadata(source).is_err_and(|e| e.kind() == ErrorKind::NotFound)
             };
             if deleted.is_err_and(|e| !gone(&e)) {
+                self.still_there()?;
                 kept = true;
                 // Both exist now: undo removes the copy, never the source.
                 let op = Op::Copied {
@@ -1266,7 +1519,7 @@ impl Writer {
         for rel in dirs.iter().rev().chain([&PathBuf::new()]) {
             let dir = from.join(rel);
             remove_junk_in(&dir);
-            if fs::remove_dir(&dir).is_err() {
+            if noclobber::remove_dir(&dir).is_err() {
                 kept = true;
             }
         }
@@ -1274,6 +1527,7 @@ impl Writer {
             remove_apple_doubles(&[from.to_path_buf()]);
             Ok(DirOutcome::Moved { to, renamed })
         } else {
+            self.still_there()?;
             Ok(DirOutcome::CopiedNotRemoved { to, renamed })
         }
     }
@@ -1323,12 +1577,13 @@ impl Writer {
                     let (fp, seen) = stream_copy_with(
                         &source,
                         &target,
+                        &self.job,
                         &prefix,
                         &mut self.counter,
                         false,
                         &mut |n| progress(done + n),
                     )?;
-                    self.kept_on_its_disk(&target)?;
+                    self.kept_on_its_disk(&target, &seen)?;
                     self.changes += 1;
                     self.append_entry(target.clone(), op(), None, Some(fp), item)?;
                     (fp, seen)
@@ -1412,21 +1667,11 @@ impl Writer {
         item: Option<usize>,
     ) -> Result<(), WriteError> {
         self.still_there()?;
-        if still_the_copy(target, fp) {
-            with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
-            remove_apple_doubles(&[target.to_path_buf()]);
+        if take_back(target, &self.job, |copy| copy.is_what(fp))? {
             self.append_not_moved(target, item);
         }
         Ok(())
     }
-}
-
-/// `target` is the copy the job made, byte for byte: a save written over it
-/// in the same two seconds, which is what FAT tells apart, has its size and
-/// its time.
-fn still_the_copy(target: &Path, fp: &Fingerprint) -> bool {
-    let same = |crc| crc_of(target).is_ok_and(|now| now == crc);
-    file_matches_fp(target, fp) && fp.crc32.is_none_or(same)
 }
 
 enum DirRenamed {
@@ -1537,14 +1782,13 @@ fn list_tree(root: &Path) -> Result<Tree, WriteError> {
 /// left it, then the folders bottom-up when empty (best effort; the
 /// journal still lets undo finish the job).
 /// A copy whose source is gone is the only one left: it stays.
-fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
+fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile], job: &str) {
     for CopiedFile {
         source, target, fp, ..
     } in copied
     {
-        if fs::symlink_metadata(source).is_ok() && still_the_copy(target, fp) {
-            let _ = with_sharing_retries(|| fs::remove_file(target));
-            remove_apple_doubles(std::slice::from_ref(target));
+        if fs::symlink_metadata(source).is_ok() {
+            let _ = take_back(target, job, |copy| copy.is_what(fp));
         }
     }
     let mut dirs: Vec<&PathBuf> = dirs.iter().collect();
@@ -1553,7 +1797,7 @@ fn roll_back_tree(top: &Path, dirs: &[PathBuf], copied: &[CopiedFile]) {
     for rel in dirs.into_iter().rev().chain([&whole]) {
         let dir = top.join(rel);
         remove_junk_in(&dir);
-        if fs::remove_dir(&dir).is_ok() {
+        if noclobber::remove_dir(&dir).is_ok() {
             remove_apple_doubles(&[dir]);
         }
     }
@@ -1577,7 +1821,7 @@ fn remove_junk_in(dir: &Path) {
         junk.push(path);
     }
     for path in junk {
-        let _ = fs::remove_file(path);
+        let _ = noclobber::remove_file(&path);
     }
 }
 
@@ -1645,7 +1889,7 @@ pub(super) fn clean_job_temps(job: &str, dirs: &[PathBuf]) {
             let ours = is_job_temp(job, name);
             let path = entry.path();
             if ours && fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
-                let _ = fs::remove_file(&path);
+                let _ = noclobber::remove_file(&path);
                 remove_apple_doubles(&[path]);
             }
         }
@@ -1663,11 +1907,12 @@ pub(super) fn clean_job_temps(job: &str, dirs: &[PathBuf]) {
 pub(super) fn stream_copy(
     from: &Path,
     to: &Path,
+    job: &str,
     tmp_prefix: &str,
     counter: &mut u32,
     list_target: bool,
 ) -> Result<(Fingerprint, Seen), WriteError> {
-    stream_copy_with(from, to, tmp_prefix, counter, list_target, &mut |_| {})
+    stream_copy_with(from, to, job, tmp_prefix, counter, list_target, &mut |_| {})
 }
 
 /// [`stream_copy`], telling `progress` the bytes copied so far after each
@@ -1676,6 +1921,7 @@ pub(super) fn stream_copy(
 fn stream_copy_with(
     from: &Path,
     to: &Path,
+    job: &str,
     tmp_prefix: &str,
     counter: &mut u32,
     list_target: bool,
@@ -1687,11 +1933,9 @@ fn stream_copy_with(
             return Ok((fp, seen));
         }
         // A save written there too is not the copy: both stay.
-        if crc_of(to)? != seen.crc32 {
+        if !take_back(to, job, |copy| copy.same_bytes(&seen))? {
             break;
         }
-        with_sharing_retries(|| fs::remove_file(to)).map_err(|e| map_io(e, to))?;
-        remove_apple_doubles(&[to.to_path_buf()]);
     }
     Err(keeps_changing(from))
 }
@@ -1795,7 +2039,7 @@ fn copy_through(
     let done = match named {
         Ok(done) => done,
         Err(e) => {
-            let _ = fs::remove_file(&tmp);
+            let _ = noclobber::remove_file(&tmp);
             remove_apple_doubles(&[tmp]);
             return Err(e);
         }

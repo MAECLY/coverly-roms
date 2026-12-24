@@ -32,6 +32,15 @@ pub struct Fx {
     pub listing: ArchiveEntryListing,
     pub discs: ReaderDiscProbe,
     pub follow: bool,
+    /// Where the copies go, instead of the default folder.
+    pub quarantine: Option<QuarantineChoice>,
+    /// All is in location A: what is of another one is in a folder of it.
+    pub one: bool,
+}
+/// A file that macOS writes beside each one on FAT.
+pub fn is_sidecar(path: &std::path::Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("._"))
 }
 pub fn fx_new() -> Fx {
     let tmp = TempDir::new().unwrap();
@@ -50,11 +59,29 @@ pub fn fx_new() -> Fx {
         listing: ArchiveEntryListing::new(Limits::default()),
         discs: ReaderDiscProbe::new(ArchiveEntryListing::new(Limits::default())),
         follow: false,
+        quarantine: None,
+        one: false,
     }
+}
+/// With the copies in one location, or each in its own.
+pub fn fx_of(one: bool) -> Fx {
+    let mut f = fx_new();
+    f.one = one;
+    f
 }
 impl Fx {
     pub fn at(&self, disk: &str, rel: &str) -> PathBuf {
-        self.base.join(disk).join(rel)
+        match rel.split_once('/') {
+            Some((system, rest)) if self.one && disk != "A" => {
+                self.base.join("A").join(system).join(disk).join(rest)
+            }
+            _ => self.base.join(disk).join(rel),
+        }
+    }
+    /// The locations there are of `disks`.
+    pub fn places<'d>(&self, disks: &[&'d str]) -> Vec<&'d str> {
+        let there = |d: &&&str| !self.one || **d == "A";
+        disks.iter().filter(there).copied().collect()
     }
     pub fn put(&self, disk: &str, rel: &str, b: &[u8]) -> PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
@@ -69,6 +96,10 @@ impl Fx {
             follow_symlinks: self.follow,
             ..Default::default()
         };
+        let disks = &self.places(disks)[..];
+        for disk in disks {
+            fs::create_dir_all(self.base.join(disk)).unwrap();
+        }
         let scans: Vec<LibraryScan> = disks
             .iter()
             .map(|d| scan_library(&self.base.join(d), &self.profile, &self.db, &so))
@@ -85,6 +116,9 @@ impl Fx {
             .collect();
         let cancel = AtomicBool::new(false);
         let mut opts = DedupeOptions::from_settings(&self.settings.dedupe);
+        if let Some(choice) = &self.quarantine {
+            opts.quarantine = choice.clone();
+        }
         if trash {
             opts.quarantine = QuarantineChoice::Trash;
         }
@@ -125,5 +159,11 @@ impl Fx {
                 })
             })
             .collect()
+    }
+    /// [`Fx::apply_all`] of a plan that only takes from one location.
+    pub fn apply(&self, plan: &DedupePlan) -> DedupeReport {
+        let mut reports = self.apply_all(plan);
+        assert_eq!(reports.len(), 1);
+        reports.remove(0)
     }
 }

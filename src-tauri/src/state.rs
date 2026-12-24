@@ -60,8 +60,9 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
-    group_members, later_jobs, list_jobs, new_group_id, undo_group, undo_jobs_until_error,
-    JobDisks, JobKind, JobSummary, JournalTag, LocationTag, OverwritePolicy,
+    group_members, job_targets, later_jobs, list_jobs, new_group_id, undo_group,
+    undo_jobs_until_error, undone_jobs, HeldDisks, JobDisks, JobKind, JobSummary, JournalTag,
+    LocationTag, OverwritePolicy,
 };
 
 use crate::error::IpcError;
@@ -1004,6 +1005,7 @@ impl AppState {
                     group: Some(group.clone()),
                     location,
                     disks,
+                    held: None,
                 },
                 label: slot.part.location.label.clone(),
                 volume_id: slot.part.location.volume_id.clone(),
@@ -1324,40 +1326,39 @@ impl AppState {
             // A drive without an identity is told by what is in it.
             self.check_job_places(m)?;
         }
-        let reports = undo_group(&data_dir, &job.job)?;
+        // Everything the jobs wrote, not only what this undo takes back: an
+        // earlier one that could not end took the rest.
+        let wrote: Vec<Vec<PathBuf>> = (members.iter())
+            .map(|m| job_targets(&data_dir, &m.job).unwrap_or_default())
+            .collect();
+        let reports = undo_group(&data_dir, &job.job);
+        let undone = undone_jobs(&data_dir);
         // A gallery pick written by those jobs goes with them (its
         // previous pin, if any, comes back).
         let cfg = self.fill_config();
-        for m in &members {
+        for m in members.iter().filter(|m| undone.contains(&m.job)) {
             if let Err(e) = self.update_choices_if(&cfg, |c| c.unpin_job(&m.job)) {
                 log::warn!("art choice of the undone job not taken back: {e}");
             }
         }
         let mut ids = Vec::new();
-        for (m, report) in members.iter().zip(&reports) {
+        for (m, paths) in members.iter().zip(&wrote) {
             let Some(k) = slot_of(m) else { continue };
             let slot = &library.slots[k];
             let Some(session) = slot.part.any_session() else {
                 continue;
             };
-            let paths: Vec<PathBuf> = report
-                .removed
-                .iter()
-                .chain(&report.restored)
-                .cloned()
-                .collect();
             ids.extend(
-                ids_for_art_paths(session, &paths)
+                ids_for_art_paths(session, paths)
                     .into_iter()
                     .map(|l| slot.global(l)),
             );
         }
-        let report = merged_undo(reports);
         // The undo is done; a library reopened meanwhile only loses the refresh.
         let entries = self
             .refresh_entries(generation, &ids, &SystemDb::builtin())
             .unwrap_or_default();
-        Ok(UndoView::new(&report, entries))
+        Ok(UndoView::new(&merged_undo(reports?), entries))
     }
 
     /// The live session holding global entry `id` of the open library
@@ -1494,6 +1495,7 @@ impl AppState {
             group: None,
             location,
             disks,
+            held: None,
         }
     }
 
@@ -3430,6 +3432,7 @@ impl AppState {
         check_organize_data_dir(&cfg, &[&plan.source_root, &plan.target_root])?;
         let guard = self.organize_guard()?;
         fs::create_dir_all(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
+        let held = Some(HeldDisks::of(&plan.target_root, &plan.source_root));
         // Another disk may be there since the plan was made.
         if let Some(disks) = &stored.disks {
             still_the_disks(
@@ -3439,6 +3442,14 @@ impl AppState {
                 &plan.source_root,
             )?;
         }
+        // It is undone and resumed on its own disks only.
+        let disks = stored.disks.clone().or_else(|| {
+            job_disks(
+                &*self.resolver(),
+                &plan.target_root,
+                Some(&plan.source_root),
+            )
+        });
         // An import claims its row last, once nothing else can refuse it
         // (library spec §9): the tag goes into the journal header.
         let hook = match &stored.request.import {
@@ -3449,22 +3460,22 @@ impl AppState {
                     }
                     _ => coverly_core::library::import::ImportMode::Copy,
                 };
-                let (tag, hook) = self.claim_import(&import.root_id, &plan, mode)?;
+                let (tag, hook) =
+                    self.claim_import(&import.root_id, &plan, mode, disks.as_ref())?;
                 plan.import = Some(tag);
                 Some(hook)
             }
             None => None,
         };
         let in_library = plan.counts.in_library;
-        // It is undone and resumed on its own disks only; a copy leaves its
-        // source alone, so that one may go.
+        // A copy leaves its source alone, so that disk may go.
+        let moves = plan.mode == coverly_core::organize::TransferMode::Move;
         let tag = JournalTag {
-            disks: job_disks(
-                &*self.resolver(),
-                &plan.target_root,
-                (plan.mode == coverly_core::organize::TransferMode::Move)
-                    .then_some(&*plan.source_root),
-            ),
+            disks: disks.map(|d| JobDisks {
+                source: d.source.filter(|_| moves),
+                ..d
+            }),
+            held,
             ..JournalTag::default()
         };
         self.organize.forget_all();
@@ -3912,16 +3923,22 @@ impl AppState {
     /// the extras go to the quarantine (or the Trash), journaled. Refused
     /// while a fill, an organise job or another write runs; progress and
     /// the end arrive through `events`. The kept plans are dropped: the
-    /// library changes.
+    /// library changes. `shown` are the groups that act on the screen with
+    /// the copy that stays in each: when the plan has others, the user
+    /// approved something else, and nothing is done.
     pub fn dedupe_apply(
         &self,
         plan_id: u64,
+        shown: &[(u64, usize)],
         events: Arc<dyn DedupeEvents>,
     ) -> Result<DedupeJobView, IpcError> {
         let cfg = self.fill_config();
         let kept = self.dedupe.get(plan_id)?;
         let (plan, decisions) = {
             let stored = lock(&kept);
+            if crate::dedupe::keepers(&stored.plan) != shown.iter().copied().collect() {
+                return Err(IpcError::DedupePlanChanged);
+            }
             (stored.plan.clone(), stored.decisions())
         };
         if !plan.locations.is_empty() {
@@ -4227,6 +4244,7 @@ mod tests {
             travels: Vec::new(),
             sums: Vec::new(),
             stays: Vec::new(),
+            saves_seen: Vec::new(),
             dest: None,
             catalogue_name: None,
             serials: Vec::new(),
@@ -4524,6 +4542,8 @@ mod tests {
             target_anchor: None,
             translated: Vec::new(),
             emulator_roots: Vec::new(),
+            save_places: Vec::new(),
+            save_systems: Vec::new(),
         };
         let id = st.organize.next_id();
         st.organize.store(

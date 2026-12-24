@@ -1099,3 +1099,55 @@ fn a_move_the_library_lost_the_job_of_is_undone_with_its_tags() {
     assert!(at(&f, "A", "Alpha"));
     assert_eq!(rows(&f, &st, "Alpha"), [(f.id(&st, "A"), false, 1)]);
 }
+
+/// The first move of the day copies the library's database once it has
+/// looked at the disks: another one that takes the path of «C» meanwhile
+/// gets nothing, and the game can be moved once the right one is back. So
+/// does one that takes it right after the last look.
+#[test]
+fn a_move_looks_at_the_disks_after_the_copy_of_the_database() {
+    for after_the_look in [false, true] {
+        move_with_a_swap(after_the_look);
+    }
+}
+
+fn move_with_a_swap(after_the_look: bool) {
+    let (f, st) = three();
+    let backups = st.library_dir().join("backups");
+    drop(st);
+    let during = Arc::new(common::DuringTheClaim {
+        volumes: f.resolver.clone(),
+        backups: backups.clone(),
+        act: Mutex::new(None),
+        last: after_the_look.then(|| f.root("A")),
+    });
+    let st = Arc::new(
+        AppState::new(
+            f.base.join("config"),
+            FillConfig::new(f.base.join("cache"), f.base.join("data")),
+        )
+        .with_volume_resolver(during.clone())
+        .with_trash(Arc::new(FakeTrash::new(f.base.join("trash")))),
+    );
+    st.open_my_library(&mut |_| {}).unwrap();
+    let preview = st
+        .plan_move(&[game(&st, "Alpha").0], &f.id(&st, "C"))
+        .unwrap();
+    let _ = fs::remove_dir_all(&backups);
+    let (base, volumes) = (f.base.clone(), f.resolver.clone());
+    *during.act.lock().unwrap() = Some(Box::new(move || {
+        volumes.unmount(&base.join("C"));
+        fs::rename(base.join("C"), base.join("C-away")).unwrap();
+        fs::create_dir_all(base.join("C/R")).unwrap();
+        volumes.mount(&base.join("C"), "uuid:OTHER");
+    }));
+    let rec = Arc::new(Recorder::default());
+    match st.apply_move(preview.plan_id, None, rec.clone()) {
+        Err(e) => assert!(matches!(e, IpcError::DiskUnconfirmed { .. }), "{e:?}"),
+        Ok(_) => assert!(after_the_look && rec.end().error.is_some()),
+    }
+    assert!(at(&f, "A", "Alpha") && !at(&f, "C", "Alpha"));
+    swap_c_back(&f);
+    alpha_in_c(&f, &st);
+    assert!(at(&f, "C", "Alpha") && !at(&f, "A", "Alpha"));
+}

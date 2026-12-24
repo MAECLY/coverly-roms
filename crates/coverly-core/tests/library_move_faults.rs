@@ -15,8 +15,8 @@ use coverly_core::organize::ItemStatus;
 use coverly_core::progress::PauseKind;
 use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
-    later_jobs, set_copy_fault, set_volume_hook, undo_jobs_until_error, CopyFault, CopyStage,
-    UndoReport,
+    later_jobs, set_copy_fault, set_volume_hook, undo_job_with, undo_jobs_until_error, CopyFault,
+    CopyStage, UndoReport, WriteError,
 };
 use move_fx::{across, fx, tree, Fx};
 
@@ -491,4 +491,282 @@ fn another_game_where_an_undo_was_killed_gets_no_tags() {
     open_and_scan(&mut f, 200, &["A", "B"]);
     assert_eq!(tags_at(&f, "A", "PS/N/N.cue"), ["mine"]);
     assert_eq!(tags_at(&f, "B", "PS/N/N.cue"), Vec::<String>::new());
+}
+
+/// The exFAT of macOS deletes a file only under the spelling it was first
+/// opened with: a move and its undo delete it all the same.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_game_with_an_accent_goes_and_comes_back() {
+    use coverly_core::write::set_remove_fault;
+    use unicode_normalization::UnicodeNormalization;
+    fn only_decomposed(path: &Path) -> Option<io::Error> {
+        let name = path.file_name()?.to_str()?;
+        (name.nfd().collect::<String>() != name).then(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+    let files: &[(&str, &[u8])] = &[
+        ("GBA/Pok\u{e9}mon.gba", &[1; 90]),
+        ("GBA/Pok\u{e9}mon.sav", &[2; 40]),
+    ];
+    let (mut f, id) = tagged(&["A", "B", "C"], files, "GBA/Pok\u{e9}mon.gba");
+    let before = tree(&f.root("A"));
+    set_remove_fault(Some(only_decomposed));
+    let job = moved(&mut f, &id, "B", 20);
+    let (left, there) = (names(&f, "A"), names(&f, "B").len());
+    let trash = FakeTrash::new(f.base.join("trash"));
+    let undo = with_fault(across, || {
+        undo_jobs_until_error(&f.data(), std::slice::from_ref(&job), &trash)
+    });
+    set_remove_fault(None);
+    assert_eq!((left, there), (Vec::<String>::new(), 2));
+    let (_, stop) = undo.unwrap();
+    assert!(stop.is_none(), "{stop:?}");
+    assert_eq!(tree(&f.root("A")), before);
+    assert_eq!(names(&f, "B"), Vec::<String>::new());
+}
+
+fn zeldas_save_cannot_come_back(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    let there = path.iter().any(|c| c == "B");
+    if stage == CopyStage::Rename && there && path.ends_with("Zelda.srm") {
+        return Some(io::Error::from(io::ErrorKind::NotFound));
+    }
+    across(stage, path)
+}
+
+/// One file cannot go back: its game waits, whole, where the move put it,
+/// the others go back with what is said of them, and the next undo ends it.
+#[test]
+fn a_file_that_cannot_come_back_keeps_only_its_game() {
+    let (mut f, id) = tagged(
+        &["A", "B", "C"],
+        &[
+            ("SNES/Aurora.sfc", &[1; 1000]),
+            ("SNES/Zelda.sfc", &[9; 900]),
+            ("SNES/Zelda.srm", &[7; 90]),
+        ],
+        "SNES/Aurora.sfc",
+    );
+    let zelda = f.game("A", "SNES/Zelda.sfc");
+    tag(&mut f, &zelda, "his");
+    let before = tree(&f.root("A"));
+    let leg = f.plan(&[&zelda, &id], "B").unwrap().legs.remove(0);
+    let report = with_fault(across, || f.apply(&leg, 100)).unwrap().unwrap();
+    let job = report.job.unwrap();
+    open_and_scan(&mut f, 101, &["A", "B"]);
+
+    let trash = FakeTrash::new(f.base.join("trash"));
+    let (reports, stop) = with_fault(zeldas_save_cannot_come_back, || {
+        undo_jobs_until_error(&f.data(), std::slice::from_ref(&job), &trash)
+    })
+    .unwrap();
+    assert!(reports.is_empty());
+    let Some(WriteError::Unfinished { left, .. }) = &stop else {
+        panic!("{stop:?}");
+    };
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0].0.ends_with("Zelda.srm"));
+    assert_eq!(names(&f, "A"), ["SNES/Aurora.sfc"]);
+    assert_eq!(names(&f, "B"), ["SNES/Zelda.sfc", "SNES/Zelda.srm"]);
+    f.db.unsettle_move(&job).unwrap();
+    open_and_scan(&mut f, 130, &["A", "B"]);
+    assert_eq!(tags_at(&f, "A", "SNES/Aurora.sfc"), ["mine"]);
+    assert_eq!(tags_at(&f, "B", "SNES/Zelda.sfc"), ["his"]);
+
+    undone(&mut f, &[job], 140);
+    assert_eq!(tree(&f.root("A")), before);
+    assert_eq!(tags_at(&f, "A", "SNES/Aurora.sfc"), ["mine"]);
+    assert_eq!(tags_at(&f, "A", "SNES/Zelda.sfc"), ["his"]);
+}
+
+/// Before anything goes back the undo compares a file with the one that has
+/// its old place: one that cannot be read there keeps only its game.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_compared_keeps_only_its_game() {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut f, id) = tagged(
+        &["A", "B", "C"],
+        &[
+            ("SNES/Aurora.sfc", &[1; 1000]),
+            ("SNES/Zelda.sfc", &[9; 900]),
+        ],
+        "SNES/Aurora.sfc",
+    );
+    let zelda = f.game("A", "SNES/Zelda.sfc");
+    let leg = f.plan(&[&zelda, &id], "B").unwrap().legs.remove(0);
+    let report = with_fault(across, || f.apply(&leg, 100)).unwrap().unwrap();
+    let job = report.job.unwrap();
+    open_and_scan(&mut f, 101, &["A", "B"]);
+    let taken = f.put("A", "SNES/Zelda.sfc", &[4; 900]);
+    let there = f.root("B").join("SNES/Zelda.sfc");
+    // A disk that takes no writes would stop it all; this is one file.
+    let mode = |m| std::fs::set_permissions(&there, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if std::fs::read(&there).is_ok() {
+        return; // root reads everything
+    }
+    let trash = FakeTrash::new(f.base.join("trash"));
+    let undo = with_fault(across, || {
+        undo_jobs_until_error(&f.data(), std::slice::from_ref(&job), &trash)
+    });
+    mode(0o644);
+    let (_, stop) = undo.unwrap();
+    assert!(f.root("A").join("SNES/Aurora.sfc").is_file(), "{stop:?}");
+    assert_eq!(std::fs::read(&taken).unwrap(), [4; 900]);
+    assert_eq!(std::fs::read(&there).unwrap(), [9; 900]);
+}
+
+thread_local! {
+    /// The name of the original whose disk leaves as it is deleted.
+    static LAST: RefCell<&'static str> = const { RefCell::new("") };
+}
+
+fn leaves_at_the_deletion(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    if stage == CopyStage::Delete && path.ends_with(LAST.with(|l| *l.borrow())) {
+        if let Some((from, to)) = LEAVES.with(|l| l.borrow_mut().take()) {
+            std::fs::rename(from, to).unwrap();
+            return Some(io::Error::from(io::ErrorKind::NotFound));
+        }
+    }
+    across(stage, path)
+}
+
+/// The disk a game leaves is pulled between the copy of a file and the
+/// deletion of its original: the move waits, and ends with one of each.
+#[test]
+fn a_disk_pulled_at_the_last_deletion_pauses_the_move() {
+    const LOOSE: &[(&str, &[u8])] = &[("GBA/Mario.gba", &[1; 90]), ("GBA/Mario.sav", &[2; 40])];
+    const DISC: &[(&str, &[u8])] = &[("PS/N.bin", &[2; 2352]), ("PS/N.cue", CUE)];
+    for (files, main, last) in [
+        (LOOSE, "GBA/Mario.gba", "Mario.gba"),
+        (LOOSE, "GBA/Mario.gba", "Mario.sav"),
+        (DISC, "PS/N.cue", "N.bin"),
+        (DISC, "PS/N.cue", "N.cue"),
+        (FOLDER, "PS/N/N.cue", "N.bin"),
+        (FOLDER, "PS/N/N.cue", "N.cue"),
+        (FOLDER, "PS/N/N.cue", "N.srm"),
+    ] {
+        let (mut f, id) = tagged(&["A", "B", "C"], files, main);
+        let before = tree(&f.root("A"));
+        let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+        LAST.with(|l| *l.borrow_mut() = last);
+        LEAVES.with(|l| *l.borrow_mut() = Some((f.base.join("A"), f.base.join("A-away"))));
+        let report = with_fault(leaves_at_the_deletion, || f.apply(&leg, 100));
+        let report = report.unwrap().unwrap();
+        assert!(report.paused.is_some(), "{last}: {report:?}");
+        assert!(report.resumable_items.len() == 1, "{last}: {report:?}");
+        std::fs::rename(f.base.join("A-away"), f.base.join("A")).unwrap();
+        let job = report.job.unwrap();
+        let report = with_fault(across, || f.resume(105)).unwrap();
+        assert!(report.paused.is_none(), "{last}: {report:?}");
+        assert_eq!(names(&f, "A"), Vec::<String>::new(), "{last}: {report:?}");
+        assert_eq!(names(&f, "B").len(), files.len(), "{last}: {report:?}");
+        open_and_scan(&mut f, 110, &["A", "B"]);
+        assert_eq!(tags_at(&f, "B", main), ["mine"], "{last}");
+        undone(&mut f, &[job], 120);
+        assert_eq!(tree(&f.root("A")), before, "{last}");
+        assert_eq!(names(&f, "B"), Vec::<String>::new(), "{last}");
+    }
+}
+
+/// The same while the move is undone: the disk the game goes back from is
+/// pulled right as the copy there is deleted. The undo stops, and once the
+/// disk is back it ends with the game whole at its place and nowhere else.
+#[test]
+fn a_disk_pulled_at_the_last_deletion_of_an_undo_is_finished_later() {
+    const LOOSE: &[(&str, &[u8])] = &[("GBA/Mario.gba", &[1; 90]), ("GBA/Mario.sav", &[2; 40])];
+    for (files, main, last) in [
+        (LOOSE, "GBA/Mario.gba", "Mario.gba"),
+        (LOOSE, "GBA/Mario.gba", "Mario.sav"),
+        (FOLDER, "PS/N/N.cue", "N.bin"),
+        (FOLDER, "PS/N/N.cue", "N.cue"),
+        (FOLDER, "PS/N/N.cue", "N.srm"),
+    ] {
+        let (mut f, id) = tagged(&["A", "B", "C"], files, main);
+        let before = tree(&f.root("A"));
+        let leg = f.plan(&[&id], "B").unwrap().legs.remove(0);
+        let report = with_fault(across, || f.apply(&leg, 100));
+        let job = report.unwrap().unwrap().job.unwrap();
+        LAST.with(|l| *l.borrow_mut() = last);
+        LEAVES.with(|l| *l.borrow_mut() = Some((f.base.join("B"), f.base.join("B-away"))));
+        let stopped = with_fault(leaves_at_the_deletion, || {
+            undo_job_with(&f.data(), &job, &FakeTrash::new(f.base.join("trash")))
+        });
+        assert!(LEAVES.with(|l| l.borrow().is_none()), "{last}: not pulled");
+        std::fs::rename(f.base.join("B-away"), f.base.join("B")).unwrap();
+        let stopped = stopped.unwrap();
+        assert!(stopped.is_err(), "{last}: {stopped:?}");
+        undone(&mut f, &[job], 120);
+        assert_eq!(tree(&f.root("A")), before, "{last}");
+        assert_eq!(names(&f, "B"), Vec::<String>::new(), "{last}");
+    }
+}
+
+thread_local! {
+    /// The save that a game starts to write once «Zelda» goes back, and
+    /// whether the game keeps it open.
+    static PLAYED: RefCell<Option<(PathBuf, bool)>> = const { RefCell::new(None) };
+    static HELD: RefCell<Option<std::fs::File>> = const { RefCell::new(None) };
+}
+
+fn aurora_starts_when_zelda_goes(stage: CopyStage, path: &Path) -> Option<io::Error> {
+    if path.to_string_lossy().contains("Zelda") {
+        if let Some((save, stays_open)) = PLAYED.with(|p| p.borrow_mut().take()) {
+            if stays_open {
+                let file = std::fs::File::options().write(true).open(save).unwrap();
+                HELD.with(|h| *h.borrow_mut() = Some(file));
+            } else {
+                std::fs::write(save, b"played").unwrap();
+            }
+        }
+    }
+    across(stage, path)
+}
+
+/// Several games go back, and one that waits for its turn is started: it
+/// stays whole where it is played.
+#[test]
+fn a_game_started_before_its_turn_stays_whole() {
+    for (folder, stays_open, first_save) in [
+        (false, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, false, false),
+        (true, true, false),
+        (true, false, true),
+    ] {
+        let mut f = fx(&["A", "B", "C"]);
+        let at = |game: &str, ext: &str| match folder {
+            true => format!("GBA/{game}/{game}.{ext}"),
+            false => format!("GBA/{game}.{ext}"),
+        };
+        for (n, game) in ["Aurora", "Zelda"].into_iter().enumerate() {
+            f.put("A", &at(game, "gba"), &[n as u8 + 1; 900]);
+            if game == "Zelda" || !first_save {
+                f.put("A", &at(game, "sav"), &[n as u8 + 5; 90]);
+            }
+        }
+        f.rescan("A", 10);
+        let ids = ["Aurora", "Zelda"].map(|game| f.game("A", &at(game, "gba")));
+        tag(&mut f, &ids[0], "mine");
+        let leg = f.plan(&[&ids[0], &ids[1]], "B").unwrap().legs.remove(0);
+        let report = with_fault(across, || f.apply(&leg, 100));
+        let job = report.unwrap().unwrap().job.unwrap();
+        open_and_scan(&mut f, 101, &["A", "B"]);
+
+        let save = f.root("B").join(at("Aurora", "sav"));
+        PLAYED.with(|p| *p.borrow_mut() = Some((save, stays_open)));
+        let trash = FakeTrash::new(f.base.join("trash"));
+        let undone = with_fault(aurora_starts_when_zelda_goes, || {
+            undo_job_with(&f.data(), &job, &trash)
+        });
+        HELD.with(|h| h.borrow_mut().take());
+        assert!(PLAYED.with(|p| p.borrow().is_none()));
+        let what = format!("{folder} {stays_open} {first_save}: {undone:?}");
+        assert_eq!(names(&f, "A").len(), 2, "{what}");
+        let here = [at("Aurora", "gba"), at("Aurora", "sav")];
+        assert_eq!(names(&f, "B"), here, "{what}");
+        open_and_scan(&mut f, 130, &["A", "B"]);
+        assert_eq!(tags_at(&f, "B", &here[0]), ["mine"], "{what}");
+    }
 }

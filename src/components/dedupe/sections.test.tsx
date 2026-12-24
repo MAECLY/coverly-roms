@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -633,6 +640,33 @@ describe('DedupeResult', () => {
     expect(alert).toHaveTextContent('más de 4 GB en FAT32');
     expect(alert).toHaveTextContent('No se ha movido nada más.');
     expect(alert).toHaveTextContent('Adventures of Dolphins.sms');
+  });
+
+  it('a copy the one that stays does not have in full says why it was left', () => {
+    for (const [kind, text] of [
+      ['same-file', 'Es el mismo archivo que se queda, visto en otro sitio'],
+      ['may-be-same-file', 'No se puede saber si es otra copia'],
+      ['not-in-keeper', 'No todo lo de esta copia está en la que se queda'],
+      ['set-stays', 'Otro disco del juego, o su actualización, se queda'],
+      ['in-use', 'Un programa lo tiene abierto, así que no se ha movido'],
+    ] as const) {
+      const plan = dedupeFixture();
+      const r = report(plan);
+      const [a] = r.outcomes;
+      r.outcomes[0] = {
+        group: a!.group,
+        member: a!.member,
+        files: [],
+        status: 'skipped',
+        reason: { kind },
+      };
+      result(plan, r);
+      const alert = screen
+        .getAllByRole('status')
+        .find((e) => e.getAttribute('data-variant') === 'warning')!;
+      expect(alert).toHaveTextContent(text);
+      cleanup();
+    }
   });
 
   it('copies the plan never meant to move keep the result a success', () => {

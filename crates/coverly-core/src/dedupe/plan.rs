@@ -15,7 +15,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -38,15 +38,16 @@ use super::companions::{
 };
 use super::group::{build_groups, GroupOpts, RawGroup};
 use super::keeper::{
-    choose_at, container_name, played_from_gamelist, region_order, remembered_pick_holds,
-    saves_fingerprint, Candidate, ContainerOrder, Played,
+    choose_at, container_name, only_dates_chose, played_from_gamelist, region_order,
+    remembered_pick_holds, saves_fingerprint, Candidate, ContainerOrder, KeepReason, Played,
 };
 use super::keys::{
     catalogue_crcs, level_one, level_three, level_two, title_region, workers_for, ExactKey,
     FileBytes, FormatKey, KeyCtx, KeyedUnit, VersionKey,
 };
 use super::locations::PlanLocation;
-use super::proof::comparable;
+use super::one_place::{keep_in_one_place, Ties};
+use super::proof::{comparable, loses_its_sheet};
 use super::same_file::{same_by_metadata, share_a_file, unnamed_volume};
 use super::saves::{conflict, off_card, OffCard, SaveIndex, SaveInfo};
 use super::source::{CacheDats, DatHit, DatLookup, DiscProbe, EntryListing};
@@ -54,7 +55,8 @@ use super::units::{units_from_scan, Exclusion, Unit, UnitKind, UnitOptions};
 use super::whole::{Kept, SetKey};
 use super::{
     group_id, ArtSeen, DedupeOptions, DedupePhase, DedupePlan, DupGroup, GroupAction, Member,
-    MemberFacts, PlayedSeen, QuarantineChoice, ReportWhy, SavesSeen, Totals, PLAN_VERSION,
+    MemberFacts, PlayedSeen, QuarantineChoice, ReportWhy, SavePlace, SavesSeen, Totals,
+    PLAN_VERSION,
 };
 
 /// The quarantine folder's name until the app fixes one from its language
@@ -195,6 +197,7 @@ struct PlanState {
     /// Raw groups with their ids, in plan order.
     raw: Vec<(u64, RawGroup)>,
     opts: DedupeOptions,
+    ties: OnceLock<Ties>,
 }
 
 /// Everything read once: units, keys, catalogue answers, saves.
@@ -251,6 +254,8 @@ struct Place {
     system_dirs: Vec<PathBuf>,
     profile: Profile,
     saves: SaveIndex,
+    /// The saves of its own games, once another location asks.
+    owned: OnceLock<HashSet<PathBuf>>,
     volume: Option<String>,
     /// The system gives its volume no lasting identity (a network share).
     unnamed: bool,
@@ -267,6 +272,7 @@ impl Place {
             roms_dir: spot.roms_dir.clone(),
             spot,
             saves: SaveIndex::with_systems(&profile.id, &scan.root, &with_games),
+            owned: OnceLock::new(),
             system_dirs: scan.systems.iter().map(|s| s.dir.clone()).collect(),
             profile: profile.clone(),
             volume: crate::volumes::volume_uuid(&scan.root),
@@ -323,6 +329,8 @@ fn choice_keys(
 /// What the keeper rules know about one unit.
 struct UnitFacts {
     saves: Vec<SaveInfo>,
+    /// Blank ones too.
+    saves_seen: Vec<SaveInfo>,
     played: Option<Played>,
     /// The art slots found, with each file's size.
     art: Vec<(Media, PathBuf, u64)>,
@@ -551,7 +559,12 @@ pub(super) fn plan_places(
         .collect();
     let roots = |n: usize| places[place_of[n]].root.clone();
     let [here, together] = Kept::families(&units, &l1, &roots);
-    let kept = vec![Kept::discs(&units, &beside), here, together];
+    let content: Vec<Option<String>> = (units.iter().zip(&l1))
+        .map(|(u, k)| k.group_key(&u.system))
+        .collect();
+    let alike = |a: usize, b: usize| content[a].is_some() && content[a] == content[b];
+    let discs = Kept::discs(&units, &beside, env.db, &alike);
+    let kept = vec![discs, here, together];
     let base = Arc::new(Base {
         places,
         place_of,
@@ -576,6 +589,12 @@ pub(super) fn plan_places(
         skipped: Mutex::new(HashSet::new()),
         ra_compatible,
     });
+    let with_games = inputs
+        .iter()
+        .flat_map(|(scan, ..)| &scan.systems)
+        .filter(|s| !s.roms.is_empty())
+        .map(|s| s.dir.clone())
+        .collect();
     let mut plan = DedupePlan {
         version: PLAN_VERSION,
         root,
@@ -585,6 +604,7 @@ pub(super) fn plan_places(
         unreadable,
         no_catalogue,
         chd_unread,
+        save_systems: Some(with_games),
         tools_outside: (env.settings.organize.external_tools == ExternalTools::Auto).then(Vec::new),
         ..DedupePlan::default()
     };
@@ -594,6 +614,7 @@ pub(super) fn plan_places(
             base,
             raw,
             opts: opts.clone(),
+            ties: OnceLock::new(),
         }),
     );
     Ok(plan)
@@ -740,6 +761,7 @@ pub fn group_units(
             root: env.root.to_path_buf(),
             roms_dir: env.roms_dir.to_path_buf(),
             saves: SaveIndex::with_systems(&env.profile.id, env.root, &system_dirs),
+            owned: OnceLock::new(),
             spot,
             system_dirs: Vec::new(),
             profile: env.profile.clone(),
@@ -774,7 +796,7 @@ pub fn group_units(
     };
     Ok(raw
         .iter()
-        .map(|(id, group)| base.build_group(*id, group, &no_dest))
+        .map(|(id, group)| base.build_group(*id, group, &no_dest, None))
         .collect())
 }
 
@@ -827,6 +849,7 @@ pub fn regroup(plan: &DedupePlan, opts: &DedupeOptions) -> Result<DedupePlan, De
             base,
             raw,
             opts: opts.clone(),
+            ties: OnceLock::new(),
         }),
     );
     Ok(out)
@@ -890,7 +913,7 @@ pub fn set_keeper(
             .map_or(0, |d| d.as_secs() as i64),
     })?;
     lock(&base.session).push(unit);
-    plan.groups[pos] = base.build_group(group, raw, &state.opts);
+    plan.groups[pos] = base.build_group(group, raw, &state.opts, None);
     keep_sets_whole(plan, &state);
     plan.totals = totals(&plan.groups);
     Ok(())
@@ -923,7 +946,7 @@ pub fn skip_group(plan: &mut DedupePlan, group: u64, skip: bool) {
     } else if g.action == skipped {
         let rebuilt = plan.internals.0.as_ref().and_then(|state| {
             let (_, raw) = state.raw.iter().find(|(id, _)| *id == group)?;
-            Some(state.base.build_group(group, raw, &state.opts))
+            Some(state.base.build_group(group, raw, &state.opts, None))
         });
         match rebuilt {
             Some(new) => *g = new,
@@ -959,7 +982,8 @@ pub fn skip_group(plan: &mut DedupePlan, group: u64, skip: bool) {
 
 /// Discs of one game, and a game with its update, leave a folder all
 /// together and for one other place, or the ones whose copy stays elsewhere
-/// are only reported: a game with a disc on each disk plays from none.
+/// are only reported: a game with a disc on each disk plays from none. So
+/// do the ones that may be discs of one game ([`keep_in_one_place`]).
 fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
     let base = &state.base;
     let raw: HashMap<u64, &RawGroup> = state.raw.iter().map(|(id, r)| (*id, r)).collect();
@@ -969,13 +993,34 @@ fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
             &g.action,
             GroupAction::ReportOnly { why } if base.kept.iter().any(|k| k.why == *why)
         );
-        if let (true, Some(raw)) = (held, raw.get(&g.id)) {
-            *g = base.build_group(g.id, raw, &state.opts);
+        let followed = g.reason == KeepReason::SameFolder;
+        if let (true, Some(raw)) = (held || followed, raw.get(&g.id)) {
+            *g = base.build_group(g.id, raw, &state.opts, None);
         }
     }
+    let in_a_set: HashSet<usize> = (base.kept.iter())
+        .flat_map(|kept| kept.sets.iter().flat_map(|(_, of_it)| of_it))
+        .flatten()
+        .copied()
+        .collect();
+    let ties = state.ties.get_or_init(|| Ties::of(&plan.groups));
+    let mut apart = keep_in_one_place(
+        &mut plan.groups,
+        ties,
+        &|g| {
+            let of_it = raw.get(&g.id).map(|raw| &raw.members);
+            of_it.is_none_or(|of_it| of_it.iter().any(|(u, _)| in_a_set.contains(u)))
+        },
+        &|n, member| {
+            let (id, raw) = &state.raw[n];
+            let g = base.build_group(*id, raw, &state.opts, Some(member));
+            (g.keeper == member && g.action == GroupAction::Act).then_some(g)
+        },
+    );
+    // Where each disc that leaves has its copy, and by which group.
+    let mut goes: HashMap<usize, (usize, usize)> = HashMap::new();
     loop {
-        // Where each disc that leaves has its copy, and by which group.
-        let mut goes: HashMap<usize, (usize, usize)> = HashMap::new();
+        goes.clear();
         for (n, g) in plan.groups.iter().enumerate() {
             let (GroupAction::Act, Some(raw)) = (&g.action, raw.get(&g.id)) else {
                 continue;
@@ -984,7 +1029,10 @@ fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
             let leave = raw.members.iter().map(|(u, _)| *u);
             goes.extend(leave.filter(|u| *u != keeper).map(|u| (u, (keeper, n))));
         }
-        let mut split: BTreeMap<usize, ReportWhy> = BTreeMap::new();
+        let mut split: BTreeMap<usize, ReportWhy> = std::mem::take(&mut apart)
+            .into_iter()
+            .map(|n| (n, ReportWhy::SplitsSet))
+            .collect();
         for kept in &base.kept {
             for (key, of_it) in &kept.sets {
                 let away: Vec<(Option<&SetKey>, usize)> = of_it
@@ -1011,6 +1059,34 @@ fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
             }
         }
     }
+    // The sets with a disc in common are one.
+    let mut together: Vec<BTreeSet<usize>> = Vec::new();
+    for kept in &base.kept {
+        for (key, of_it) in &kept.sets {
+            let leaves = |u: &usize| {
+                goes.get(u)
+                    .is_some_and(|(to, _)| kept.of.get(to) != Some(key))
+            };
+            let mut set: BTreeSet<usize> = of_it.iter().flatten().copied().filter(leaves).collect();
+            together.retain(|other| {
+                let one = !set.is_disjoint(other);
+                if one {
+                    set.extend(other);
+                }
+                !one
+            });
+            if set.len() > 1 {
+                together.push(set);
+            }
+        }
+    }
+    let id = |u: usize| {
+        let g = &plan.groups[goes.get(&u)?.1];
+        let member = raw.get(&g.id)?.members.iter().position(|(m, _)| *m == u)?;
+        Some((g.id, g.members[member].id))
+    };
+    let ids = |set: BTreeSet<usize>| set.into_iter().filter_map(id).collect();
+    plan.together = together.into_iter().map(ids).collect();
 }
 
 /// The game folder that has the update or DLC `unit` in one of its fixed
@@ -1068,10 +1144,18 @@ fn fill(plan: &mut DedupePlan, state: Arc<PlanState>) {
             })
         })
         .collect();
+    let several = plan.locations.len() > 1;
+    plan.save_places = (plan.locations.iter())
+        .filter(|_| several)
+        .map(|l| SavePlace {
+            root: l.root.clone(),
+            quarantine: l.quarantine.clone(),
+        })
+        .collect();
     plan.groups = state
         .raw
         .iter()
-        .map(|(id, raw)| base.build_group(*id, raw, &state.opts))
+        .map(|(id, raw)| base.build_group(*id, raw, &state.opts, None))
         .collect();
     keep_sets_whole(plan, &state);
     plan.off_card_saves = if off_card(&base.places[0].profile.id) == OffCard::Internal {
@@ -1109,8 +1193,10 @@ impl Base {
         } else {
             None
         };
+        let (saves, saves_seen) = self.saves_of(i, &serials);
         UnitFacts {
-            saves: place.saves.saves_for(u, &serials),
+            saves,
+            saves_seen,
             played,
             art: art_slots(u, &self.companion_ctx(place)),
             tags: self.l2[i]
@@ -1125,6 +1211,48 @@ impl Base {
             region: title_region(&u.system, self.l1[i].exact.as_ref()),
             headered_functional: headered(u, &self.l1[i]),
         }
+    }
+
+    /// The saves of unit `i`, and all there are of it, blank ones too: the
+    /// ones of its location, and the ones by its name in the save folders
+    /// of the others, where the emulator may be. One that is there for a
+    /// game of that location is of that one.
+    fn saves_of(&self, i: usize, serials: &[String]) -> (Vec<SaveInfo>, Vec<SaveInfo>) {
+        let u = &self.units[i];
+        let (mut real, mut all) = self.place(i).saves.saves_of(u, serials);
+        for (n, place) in self.places.iter().enumerate() {
+            if n == self.place_of[i] {
+                continue;
+            }
+            let (saves, seen) = place.saves.saves_of(u, serials);
+            if seen.is_empty() {
+                continue;
+            }
+            let owned = place.owned.get_or_init(|| self.saves_in_use(n));
+            real.extend(saves.into_iter().filter(|s| !owned.contains(&s.path)));
+            all.extend(seen);
+        }
+        for saves in [&mut real, &mut all] {
+            saves.sort_by(|a, b| a.path.cmp(&b.path));
+            saves.dedup_by(|a, b| a.path == b.path);
+        }
+        (real, all)
+    }
+
+    /// The saves that the games of place `n` have in it.
+    fn saves_in_use(&self, n: usize) -> HashSet<PathBuf> {
+        let place = &self.places[n];
+        let units = self.units.iter().enumerate();
+        let own = units.filter(|(i, _)| self.place_of[*i] == n).map(|(i, u)| {
+            let serials = self.l3[i].as_ref().map(|k| k.serials.as_slice());
+            (u, serials.unwrap_or_default())
+        });
+        let beside = self.bystanders.iter();
+        let beside = beside.filter(|u| u.primary.starts_with(&place.root));
+        own.chain(beside.map(|u| (u, &[][..])))
+            .flat_map(|(u, serials)| place.saves.found(&u.files, u.kind, serials))
+            .map(|(path, _)| path)
+            .collect()
     }
 
     /// Units `a` and `b` are one file on the disk, or have one in common:
@@ -1251,8 +1379,15 @@ impl Base {
     }
 
     /// The group as the plan shows it: keeper, reason, relations to the
-    /// keeper, companions and destinations.
-    fn build_group(&self, id: u64, raw: &RawGroup, opts: &DedupeOptions) -> DupGroup {
+    /// keeper, companions and destinations. The member `along` stays instead
+    /// of one that only the dates chose, when it may.
+    fn build_group(
+        &self,
+        id: u64,
+        raw: &RawGroup,
+        opts: &DedupeOptions,
+        along: Option<usize>,
+    ) -> DupGroup {
         let facts: Vec<Arc<UnitFacts>> =
             raw.members.iter().map(|(u, _)| self.facts_of(*u)).collect();
         let cands = self.candidates(raw, &facts);
@@ -1311,6 +1446,20 @@ impl Base {
             forced,
             &|m| self.place_of[raw.members[m].0],
         );
+        let along = along.filter(|m| {
+            let files = |m: usize| &self.units[raw.members[m].0].files;
+            reason == KeepReason::Tie
+                && *m != keeper
+                && only_dates_chose(&allowed, &opts.rules, &self.regions, &order, keeper, *m)
+                && !loses_its_sheet(files(*m), files(keeper))
+        });
+        let (keeper, reason, runner_up, tie) = match along {
+            Some(m) => {
+                let other = Some((keeper, KeepReason::SameFolder));
+                (m, KeepReason::SameFolder, other, false)
+            }
+            None => (keeper, reason, runner_up, tie),
+        };
 
         let keeper_unit = raw.members[keeper].0;
         let relations = raw.relations_to(keeper_unit);
@@ -1416,6 +1565,7 @@ impl Base {
                     },
                     travels,
                     stays,
+                    saves_seen: facts[m].saves_seen.clone(),
                     dest,
                     catalogue_name: facts[m].dat_name.clone(),
                     serials: self.l3[*u]

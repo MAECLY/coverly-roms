@@ -336,7 +336,7 @@ pub(crate) fn same_files(pairs: &[(PathBuf, PathBuf)], cancel: &AtomicBool) -> P
     Proof::when(held)
 }
 
-fn db() -> &'static SystemDb {
+pub(super) fn db() -> &'static SystemDb {
     static DB: OnceLock<SystemDb> = OnceLock::new();
     DB.get_or_init(SystemDb::builtin)
 }

@@ -27,6 +27,7 @@ use crate::dedupe::source::{CacheDats, DiscProbe, EntryListing, ListedEntry};
 use crate::dedupe::units::{
     units_from_facts, units_from_folders, units_from_scan, units_from_sets, UnitOptions,
 };
+use crate::dedupe::SavePlace;
 use crate::dedupe::{
     group_units, DedupeOptions, DupGroup, GroupAction, GroupEnv, KeepReason, QuarantineChoice,
     Relation, ReportWhy, DEFAULT_QUARANTINE_NAME,
@@ -920,6 +921,10 @@ pub struct OrganizeItem {
     /// out of the JSON when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<GameLink>,
+    /// When the library last read a demo that is to go (Unix seconds): one
+    /// with a save written since stays. Left out of the JSON when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<i64>,
     #[serde(flatten)]
     pub action: OrganizeAction,
 }
@@ -953,6 +958,7 @@ impl OrganizeItem {
             playlist: None,
             title_source: None,
             game: None,
+            read_at: None,
             action: OrganizeAction::Review,
         }
     }
@@ -1389,6 +1395,13 @@ pub struct OrganizePlan {
     /// (left out of the JSON when it takes another name).
     #[serde(default, skip_serializing_if = "OnTaken::is_rename")]
     pub on_taken: OnTaken,
+    /// Where the saves of an item with [`OrganizeItem::read_at`] may be:
+    /// every location, and the folders of their systems (absolute). Left
+    /// out of the JSON when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub save_places: Vec<SavePlace>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub save_systems: Vec<PathBuf>,
 }
 
 impl OrganizePlan {
@@ -1421,6 +1434,8 @@ impl OrganizePlan {
             emulator_roots: Vec::new(),
             import: None,
             on_taken: OnTaken::default(),
+            save_places: Vec::new(),
+            save_systems: Vec::new(),
         }
     }
 }
@@ -4049,6 +4064,7 @@ pub fn plan_from_survey(
             playlist: None,
             title_source: None,
             game: None,
+            read_at: None,
         };
         let mut key = None;
         match (&entry.left, &entry.identification) {
@@ -4552,6 +4568,7 @@ pub fn plan_from_survey(
             playlist: None,
             title_source: None,
             game: None,
+            read_at: None,
         });
     }
 
@@ -4647,6 +4664,8 @@ pub fn plan_from_survey(
         translated: translated.views,
         emulator_roots: translated.roots,
         import: None,
+        save_places: Vec::new(),
+        save_systems: Vec::new(),
     };
     // Informational: the gate runs on the decided plan at apply time; a
     // folder game extraction under the threshold is asked then, with no
@@ -5970,6 +5989,7 @@ mod tests {
             title_source: None,
             game: None,
             action: OrganizeAction::Auto,
+            read_at: None,
         };
         let bare = serde_json::to_value(&item).unwrap();
         assert!(bare.get("content_id").is_none(), "{bare}");
@@ -6008,6 +6028,7 @@ mod tests {
             title_source: None,
             game: None,
             action: OrganizeAction::Auto,
+            read_at: None,
         }
     }
 

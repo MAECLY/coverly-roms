@@ -2745,6 +2745,17 @@
     {
       "code": "quarantine-in-system-folder",
       "detail": "/Volumes/SD/ROMS/GBA/dups"
+    },
+    {
+      "code": "undo-unfinished",
+      "detail": "/Volumes/SD/ROMS/GB/Tetris.gb"
+    },
+    {
+      "code": "undo-in-use",
+      "detail": "/Volumes/SD/_Duplicados/PS1/Quest (Disc 2).iso"
+    },
+    {
+      "code": "dedupe-plan-changed"
     }
   ],
   "organize_counts_set_aside": {
@@ -2780,6 +2791,7 @@
     "items": [],
     "job": "20261114T120000Z-1bfb-0005",
     "moved": 2,
+    "originals_renamed": ["/Users/me/pile/Boy (1).gb"],
     "pause_reason": null,
     "paused": null,
     "resumable_items": [],
@@ -5784,6 +5796,11 @@
       {
         "game_id": "g2",
         "reason": "same-location",
+        "title": "Night Harbor"
+      },
+      {
+        "game_id": "g2",
+        "reason": "halfway",
         "title": "Night Harbor"
       },
       {

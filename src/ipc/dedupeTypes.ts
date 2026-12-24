@@ -127,6 +127,7 @@ export const KEEP_REASON_KINDS = [
   'catalogue-name',
   'wua-over-folder',
   'ra-compatible',
+  'same-folder',
   'tie',
 ] as const;
 
@@ -147,6 +148,8 @@ export type KeepReasonView =
   | { kind: 'wua-over-folder' }
   /** The copy RetroAchievements supports (optional rule, off by default). */
   | { kind: 'ra-compatible' }
+  /** Only the dates chose another one; a game that may be another disc of it stays in this folder. */
+  | { kind: 'same-folder' }
   | { kind: 'tie' };
 
 export const REPORT_WHY_KINDS = [
@@ -434,6 +437,8 @@ export const DEDUPE_SKIP_KINDS = [
   'same-file',
   'may-be-same-file',
   'not-in-keeper',
+  'set-stays',
+  'in-use',
 ] as const;
 
 /** Why an extra copy stayed where it was. */
@@ -455,7 +460,11 @@ export type DedupeSkipView =
   /** Nothing tells it from the copy that stays: it may be the only one. */
   | { kind: 'may-be-same-file' }
   /** Something of it is not in the copy that stays. */
-  | { kind: 'not-in-keeper' };
+  | { kind: 'not-in-keeper' }
+  /** Another disc of its game, or its update, stays. */
+  | { kind: 'set-stays' }
+  /** A program has a file of it open. */
+  | { kind: 'in-use' };
 
 export type DedupeItemStatusView =
   /** `to`: where its primary file landed in the quarantine. */
@@ -479,7 +488,10 @@ export type DedupeApplyNoteView =
    * into: its entries stay. */
   | { kind: 'gamelist-not-updated'; system: string }
   /** Art left with a copy and `keeper` has none in that slot now. */
-  | { kind: 'art-leaves'; keeper: string };
+  | { kind: 'art-leaves'; keeper: string }
+  /** Another file took the name of an original that a killed job was about
+   * to delete: the original is `to` now. */
+  | { kind: 'original-renamed'; to: string };
 
 /** What an apply (or a resume) did. */
 export interface DedupeReportView {

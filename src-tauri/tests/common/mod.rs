@@ -116,3 +116,40 @@ pub fn tree_names(root: &Path) -> Vec<String> {
     out.sort();
     out
 }
+
+/// The volumes of a [`FakeResolver`], where something happens to a disk
+/// while a claim copies the library's database: once `backups` has a copy,
+/// the next look at a volume finds it done. With `last`, it happens right
+/// after the look at that folder, the last one before the first write.
+///
+/// [`FakeResolver`]: coverly_core::volumes::testing::FakeResolver
+#[allow(dead_code)]
+pub struct DuringTheClaim {
+    pub volumes: std::sync::Arc<coverly_core::volumes::testing::FakeResolver>,
+    pub backups: std::path::PathBuf,
+    pub act: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    pub last: Option<std::path::PathBuf>,
+}
+
+impl coverly_core::volumes::VolumeResolver for DuringTheClaim {
+    fn mounted(&self) -> Vec<coverly_core::volumes::MountedVolume> {
+        self.volumes.mounted()
+    }
+
+    fn identity(&self, path: &std::path::Path) -> Option<coverly_core::volumes::VolumeIdentity> {
+        let copied = std::fs::read_dir(&self.backups).is_ok_and(|mut d| d.next().is_some());
+        let now = copied && self.last.as_ref().is_none_or(|last| last == path);
+        let before = self.volumes.identity(path);
+        let act = now.then(|| self.act.lock().unwrap().take()).flatten();
+        let Some(act) = act else { return before };
+        act();
+        match self.last {
+            Some(_) => before,
+            None => self.volumes.identity(path),
+        }
+    }
+
+    fn space(&self, path: &std::path::Path) -> Option<coverly_core::volumes::DiskSpace> {
+        self.volumes.space(path)
+    }
+}

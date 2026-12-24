@@ -84,6 +84,9 @@ pub enum KeepReason {
     WuaOverFolder,
     /// The copy RetroAchievements supports (tanda D T12).
     RaCompatible,
+    /// Only the dates chose another copy; this one is in the folder where a
+    /// game that may be another disc of it stays.
+    SameFolder,
     Tie,
 }
 
@@ -609,6 +612,34 @@ pub fn choose_at(
         Some((runner.member, reason)),
         tie,
     )
+}
+
+/// Whether only the dates, or the location, chose `keeper` over `other` (both `Member::id`): no
+/// enabled rule tells the two apart, nor prefers another copy to `other`. The
+/// reason of [`choose`] only speaks of the keeper and its runner-up.
+pub(super) fn only_dates_chose(
+    cands: &[Candidate],
+    rules: &[RuleToggle],
+    regions: &[Region],
+    order: &ContainerOrder,
+    keeper: usize,
+    other: usize,
+) -> bool {
+    let ctx = Ctx {
+        rules,
+        regions,
+        order,
+        // Which location is the main one is no rule either.
+        place: &|_| 0,
+    };
+    let Some(it) = cands.iter().find(|c| c.member == other) else {
+        return false;
+    };
+    let mut others = cands.iter().filter(|c| c.member != other);
+    others.all(|c| {
+        let (ord, reason) = compare(c, it, &ctx);
+        reason == KeepReason::Tie || (c.member != keeper && ord == Ordering::Less)
+    })
 }
 
 /// A fingerprint of every member's real saves (their contents, whatever

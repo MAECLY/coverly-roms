@@ -18,21 +18,24 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use super::noclobber::{is_cross_device, rename_dir_noclobber, with_sharing_retries};
+use super::beside::{self, is_save_of, is_unchanged};
+use super::in_use::{is_open, open_among};
+use super::noclobber::{self, is_cross_device, rename_dir_noclobber, with_sharing_retries};
 use super::transfer::{
     clean_job_temps, crc_of, dir_matches_fp, fault, is_junk_name, keeps_changing, mtime_ns,
-    put_asides_back, remove_unwritten, same_entry, stream_copy, Seen, TRIES,
+    put_asides_back, remove_unwritten, same_entry, stream_copy, take_back, Removed, Seen, TRIES,
 };
 use super::trash::TrashBackend;
 use super::undo_log::{brought_back, UndoLog, Unmade};
 use super::{
     absolute_from, apple_double, create_dirs, ensure_within, find_twin, is_another_file,
-    is_job_temp, map_io, name_key, remove_apple_doubles, rename_noclobber_indexed, CopyStage,
-    Disks, Fingerprint, Line, Op, UndoReport, Via, WriteError,
+    is_disk_gone, is_job_temp, map_io, name_key, remove_apple_doubles, rename_noclobber_indexed,
+    CopyStage, Disks, Fingerprint, Line, Op, UndoReport, Via, WriteError,
 };
 use crate::art::choices::{ArtChoices, CHOICES_FILE};
-use crate::dedupe::saves::is_save_suffix;
+use crate::dedupe::saves::is_save_name;
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
 
 /// How deep an emptied folder is searched for leftovers before it counts
@@ -65,7 +68,8 @@ pub(super) struct Ctx<'a> {
     /// Extraction temps whose intent is settled by a later line (a
     /// completion or a rollback), so the intent itself decides nothing.
     pub settled_temps: HashSet<String>,
-    /// Items no file of which goes back ([`items_that_stay`]).
+    /// Items no file of which goes back ([`items_that_stay`]), by what was
+    /// found before anything did and right before the turn of each one.
     pub staying: HashMap<usize, Stay>,
     /// The lines that announce what did not happen, or that an earlier
     /// line undoes, by their place in the journal.
@@ -79,6 +83,97 @@ pub(super) struct Ctx<'a> {
     pub ino: Option<u64>,
     /// What goes back, for the library (imports and moves only).
     pub log: Option<UndoLog>,
+    /// What could not be undone, and why ([`Ctx::leave`]).
+    pub left: Vec<(PathBuf, String)>,
+    /// The first of `left`, while each of them only lacked leave to write.
+    pub denied: Option<PathBuf>,
+    /// Items one file of which could not go back while the others were still
+    /// where the job put them: they wait with it.
+    pub held: HashSet<usize>,
+    /// Items with a file back at its old place.
+    pub returned: HashSet<usize>,
+    /// The files that a program has open.
+    pub open: Vec<PathBuf>,
+}
+
+impl Ctx<'_> {
+    /// `e` stopped the undo of `target`. One file that fails stays, and is
+    /// named, and the others go back; an error of the whole disk (it left,
+    /// is full or takes no writes) or of the journal stops the undo.
+    pub fn leave(&mut self, target: PathBuf, e: WriteError) -> Result<(), WriteError> {
+        self.disks.still_there()?;
+        let of_the_file = match &e {
+            WriteError::Io(_) => !is_disk_gone(&e),
+            WriteError::CrossDevice(_) | WriteError::InUse(_) => true,
+            // A locked file, or a disk that takes no writes.
+            WriteError::Denied(_) => {
+                let ends = [self.root, self.source_root].into_iter();
+                (ends.chain(self.extra_roots.iter().map(PathBuf::as_path)))
+                    .filter(|dir| dir.is_dir())
+                    .all(|dir| takes_writes(dir, self.job))
+            }
+            _ => false,
+        };
+        if !of_the_file {
+            return Err(e);
+        }
+        self.denied = match (&e, self.left.is_empty()) {
+            (WriteError::Denied(at), true) => Some(at.clone()),
+            (WriteError::Denied(_), false) => self.denied.take(),
+            _ => None,
+        };
+        let why = match e {
+            WriteError::InUse(open) => {
+                self.has_open(open);
+                "open in another program: close it".into()
+            }
+            e => e.to_string(),
+        };
+        self.left.push((target, why));
+        Ok(())
+    }
+
+    /// Whether the undo of `target` already failed: its older lines wait too.
+    pub fn is_left(&self, target: &Path) -> bool {
+        self.left.iter().any(|(path, _)| path == target)
+    }
+
+    /// A program has `file` open.
+    pub fn has_open(&mut self, file: PathBuf) {
+        if !self.open.contains(&file) {
+            self.open.push(file);
+        }
+    }
+
+    /// A game of the library is never split by a file that fails: while no
+    /// other file of its item went back, they all wait for the next undo.
+    pub fn hold(&mut self, item: Option<usize>, old_place: Option<&Path>) {
+        let back = old_place.is_some_and(|p| fs::symlink_metadata(p).is_ok());
+        if let Some(item) = item.filter(|i| {
+            let waits = self.returned.contains(i) || self.staying.contains_key(i);
+            self.log.is_some() && !waits
+        }) {
+            if !back {
+                self.held.insert(item);
+            }
+        }
+    }
+}
+
+/// Whether files can be made in `dir`. Windows only says so when asked for
+/// one.
+fn takes_writes(dir: &Path, job: &str) -> bool {
+    if !cfg!(windows) {
+        return crate::organize::plan::dir_writable(dir);
+    }
+    let probe = dir.join(format!(".coverly-{job}-0.tmp"));
+    let made = fs::File::create_new(&probe);
+    let takes = !matches!(&made, Err(e) if e.kind() != ErrorKind::AlreadyExists);
+    if made.is_ok() {
+        drop(made);
+        let _ = noclobber::remove_file(&probe);
+    }
+    takes
 }
 
 /// Why no file of an item goes back.
@@ -89,6 +184,8 @@ pub(super) enum Stay {
     /// One of its files changed where the job put it (a save, once the
     /// game was played there).
     Changed,
+    /// A program has one of its files open: the next undo brings it back.
+    Open,
 }
 
 /// Whether `op` is one of the organise ops this module undoes.
@@ -142,10 +239,13 @@ pub(super) fn undo_entry(
             Ok(())
         }
         Op::Moved { from, via } => {
-            let target = within_either(ctx, &target)?;
+            let named = target;
+            let target = within_either(ctx, &named)?;
             let from = source_path(ctx.source_root, &from)?;
-            if let Some(why) = item.and_then(|i| ctx.staying.get(&i)).copied() {
-                return keep_moved(ctx, &target, &from, fp, why, report);
+            match item.and_then(|i| ctx.staying.get(&i)).copied() {
+                Some(Stay::Open) => return wait_for_it(ctx, named, &target),
+                Some(why) => return keep_moved(ctx, &target, &from, fp, why, report),
+                None => {}
             }
             match fp {
                 Some(fp) => undo_move(ctx, &target, &from, via, &fp, report),
@@ -251,59 +351,164 @@ fn is_art(path: &Path) -> bool {
 /// went, what it was and its number.
 type Moved<'l> = (usize, &'l Path, Via, &'l Fingerprint, Option<u64>);
 
-/// The saves and states made at the new place of each item since: any file
-/// but art in the folder of a folder game, and what is named after a loose
-/// one beside it. `last` has every file the job put there.
-fn made_since(
-    ctx: &Ctx<'_>,
-    entries: &[Line],
-    last: &HashMap<&Path, Option<Moved<'_>>>,
-) -> Result<Vec<(usize, PathBuf)>, WriteError> {
-    let key = |p: &Path| name_key(&p.to_string_lossy());
-    let known: HashSet<String> = last.keys().map(|p| key(p)).collect();
-    let strange =
-        |p: &Path, name: &str| !is_junk_name(name) && !is_art(p) && !known.contains(&key(p));
-    let mut out: Vec<(usize, PathBuf)> = Vec::new();
-    for line in entries {
-        if let Line::Entry {
-            target,
-            op: Op::DirCreated,
-            item: Some(item),
-            ..
-        } = line
-        {
-            for file in files_below(&within_either(ctx, target)?, LITTER_DEPTH) {
-                let name = file.file_name().unwrap_or_default().to_string_lossy();
-                if strange(&file, &name) && !is_job_temp(ctx.job, &name) {
-                    out.push((*item, file));
+/// The games of a journal: what is asked of each one before it goes back.
+pub(super) struct Games<'l> {
+    /// The last line of a target says what it is.
+    last: HashMap<&'l Path, Option<Moved<'l>>>,
+    /// The targets of each item, and the folders made for it.
+    of: HashMap<usize, (Vec<&'l Path>, Vec<&'l Path>)>,
+    /// The [`name_key`] of every target.
+    known: HashSet<String>,
+    was_there: HashMap<(usize, String), Fingerprint>,
+    listed: Listings,
+}
+
+impl<'l> Games<'l> {
+    pub fn read(ctx: &Ctx<'_>, entries: &'l [Line]) -> Games<'l> {
+        let mut last: HashMap<&Path, Option<Moved<'_>>> = HashMap::new();
+        let mut of: HashMap<usize, (Vec<&Path>, Vec<&Path>)> = HashMap::new();
+        for (n, line) in entries.iter().enumerate() {
+            let Line::Entry {
+                target,
+                op,
+                fp,
+                item,
+                ino,
+                ..
+            } = line
+            else {
+                continue;
+            };
+            if let (Op::DirCreated, Some(item)) = (op, item) {
+                of.entry(*item).or_default().1.push(target);
+            }
+            if ctx.unmade.contains_key(&n) {
+                continue;
+            }
+            match (op, fp, item) {
+                (Op::Moved { from, via }, Some(fp), Some(item)) => {
+                    last.insert(target, Some((*item, from, *via, fp, *ino)));
                 }
+                (Op::Moved { .. } | Op::Copied { .. }, ..) => {
+                    last.insert(target, None);
+                }
+                _ => {}
+            }
+        }
+        for (target, moved) in &last {
+            if let Some((item, ..)) = moved {
+                of.entry(*item).or_default().0.push(target);
+            }
+        }
+        let known = last.keys().map(|p| name_key(&p.to_string_lossy()));
+        Games {
+            known: known.collect(),
+            was_there: beside::told(entries),
+            listed: Listings::default(),
+            last,
+            of,
+        }
+    }
+
+    /// The files of the job where it put them, or those of one item.
+    fn files(&self, only: Option<usize>) -> Vec<(&'l Path, Option<Moved<'l>>)> {
+        match only {
+            None => self.last.iter().map(|(p, m)| (*p, *m)).collect(),
+            Some(item) => {
+                let of = self.of.get(&item).into_iter().flat_map(|(files, _)| files);
+                of.map(|p| (*p, self.last[p])).collect()
             }
         }
     }
-    let mut listed: HashMap<PathBuf, Vec<(String, PathBuf)>> = HashMap::new();
-    for (target, moved) in last {
+
+    fn folders(&self, only: Option<usize>) -> Vec<(usize, &'l Path)> {
+        let of = self
+            .of
+            .iter()
+            .filter(|(i, _)| only.is_none_or(|o| o == **i));
+        of.flat_map(|(i, (_, dirs))| dirs.iter().map(|d| (*i, *d)))
+            .collect()
+    }
+}
+
+/// What is in folders, by [`name_key`]. A folder that takes long to read
+/// is not read again for each of its games: the reading takes at most a
+/// twentieth of the time.
+#[derive(Default)]
+struct Listings(HashMap<PathBuf, Listing>);
+
+struct Listing {
+    at: Instant,
+    took: Duration,
+    names: HashSet<String>,
+    files: Vec<(String, PathBuf)>,
+}
+
+impl Listings {
+    fn of(&mut self, dir: &Path) -> &Listing {
+        let old = |l: &Listing| l.at.elapsed() > l.took * 20;
+        if self.0.get(dir).is_none_or(old) {
+            let began = Instant::now();
+            let (mut names, mut files) = (HashSet::new(), Vec::new());
+            for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let name = name_key(&entry.file_name().to_string_lossy());
+                if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                    files.push((name.clone(), entry.path()));
+                }
+                names.insert(name);
+            }
+            let listing = Listing {
+                took: began.elapsed(),
+                at: Instant::now(),
+                names,
+                files,
+            };
+            self.0.insert(dir.to_path_buf(), listing);
+        }
+        &self.0[dir]
+    }
+}
+
+/// The saves and states made at the new place of each item since: any file
+/// but art in the folder of a folder game, and what is named after a loose
+/// one beside it, unless the journal says that it was there before and is
+/// the same.
+fn made_since(
+    ctx: &Ctx<'_>,
+    games: &mut Games<'_>,
+    only: Option<usize>,
+) -> Result<Vec<(usize, PathBuf)>, WriteError> {
+    let key = |p: &Path| name_key(&p.to_string_lossy());
+    let (files, folders) = (games.files(only), games.folders(only));
+    let Games {
+        known,
+        was_there,
+        listed,
+        ..
+    } = games;
+    let strange =
+        |p: &Path, name: &str| !is_junk_name(name) && !is_art(p) && !known.contains(&key(p));
+    let mut out: Vec<(usize, PathBuf)> = Vec::new();
+    for (item, dir) in folders {
+        for file in files_below(&within_either(ctx, dir)?, LITTER_DEPTH) {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            if strange(&file, &name) && !is_job_temp(ctx.job, &name) {
+                out.push((item, file));
+            }
+        }
+    }
+    for (target, moved) in files {
         let (Some((item, ..)), Some(dir)) = (moved, target.parent()) else {
             continue;
         };
-        let stems = [target.file_stem(), target.file_name()];
-        let there = listed.entry(dir.to_path_buf()).or_insert_with(|| {
-            files_below(dir, 0)
-                .into_iter()
-                .map(|f| {
-                    (
-                        name_key(&f.file_name().unwrap_or_default().to_string_lossy()),
-                        f,
-                    )
-                })
-                .collect()
-        });
-        for stem in stems.into_iter().flatten() {
-            let stem = name_key(&stem.to_string_lossy());
-            for (name, file) in there.iter() {
-                let suffix = name.strip_prefix(&stem).and_then(|r| r.strip_prefix('.'));
-                if suffix.is_some_and(is_save_suffix) && strange(file, name) {
-                    out.push((*item, within_either(ctx, file)?));
-                }
+        for (name, file) in &listed.of(dir).files {
+            if !is_save_of(name, target) || !strange(file, name) {
+                continue;
+            }
+            let was = was_there.get(&(item, key(file)));
+            let file = within_either(ctx, file)?;
+            if !was.is_some_and(|was| is_unchanged(&file, was)) {
+                out.push((item, file));
             }
         }
     }
@@ -328,21 +533,76 @@ fn files_below(dir: &Path, depth: u32) -> Vec<PathBuf> {
 }
 
 /// What the job, or an undo of it that stopped, was about to delete is
-/// where it was again.
-pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
+/// where it was again, or beside the file that took its name, which is named.
+pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line], report: &mut UndoReport) {
     let mut paths: HashSet<PathBuf> = HashSet::new();
     for line in entries {
-        if let Line::Entry {
-            target,
-            op: Op::Moved { from, .. } | Op::Copied { from },
-            ..
-        } = line
-        {
+        if let Line::Entry { target, op, .. } = line {
+            if let Op::Moved { from, .. } | Op::Copied { from } = op {
+                paths.extend(source_path(ctx.source_root, from));
+            } else if !matches!(op, Op::Extracted { .. } | Op::CopiedIn { .. }) {
+                continue;
+            }
             paths.extend(within_either(ctx, target));
-            paths.extend(source_path(ctx.source_root, from));
         }
     }
-    put_asides_back(ctx.job, paths.iter().map(PathBuf::as_path));
+    let mut paths: Vec<PathBuf> = paths.into_iter().collect();
+    paths.sort();
+    for renamed in put_asides_back(ctx.job, &paths) {
+        occupied(report, &renamed);
+    }
+    // The pieces of a copy an undo was making when it was killed: what it
+    // copied is still whole where it was.
+    let dirs: HashSet<PathBuf> = (paths.iter().filter_map(|p| p.parent()))
+        .map(Path::to_path_buf)
+        .collect();
+    let dirs: Vec<PathBuf> = dirs.into_iter().collect();
+    clean_job_temps(&format!("undo-{}", ctx.job), &dirs);
+}
+
+/// The items that stay where they are, whole: a program has a file of them
+/// open there, and undoing them would delete it after its copy went back. One
+/// that a rename takes back stays open, and loses nothing. Of an item that
+/// stopped halfway the rest is still at the old place: what went follows it.
+/// The items of one of `sets` stay together. Also the files that are open.
+pub(super) fn items_in_use(
+    ctx: &Ctx<'_>,
+    games: &Games<'_>,
+    sets: &[Vec<usize>],
+    only: Option<usize>,
+) -> (HashSet<usize>, Vec<PathBuf>) {
+    let mut copied: HashMap<PathBuf, usize> = HashMap::new();
+    let mut halfway: HashSet<usize> = HashSet::new();
+    let asked: Vec<Option<usize>> = match only {
+        None => vec![None],
+        Some(item) => together(sets, item).into_iter().map(Some).collect(),
+    };
+    for (target, moved) in asked.into_iter().flat_map(|i| games.files(i)) {
+        let Some((item, from, via, ..)) = moved else {
+            continue;
+        };
+        if fs::symlink_metadata(absolute_from(ctx.source_root, from.to_path_buf())).is_ok() {
+            halfway.insert(item);
+        } else if let (Via::Copy, Ok(target)) = (via, within_either(ctx, target)) {
+            copied.insert(target, item);
+        }
+    }
+    copied.retain(|_, item| !halfway.contains(item));
+    let open = open_among(copied.keys().map(PathBuf::as_path));
+    let mut out: HashSet<usize> = open.iter().map(|path| copied[path]).collect();
+    for set in sets {
+        let one_stays = set.iter().any(|item| out.contains(item));
+        if one_stays && !set.iter().any(|item| halfway.contains(item)) {
+            out.extend(set);
+        }
+    }
+    (out, open)
+}
+
+/// `item` and the ones that go back with it.
+pub(super) fn together(sets: &[Vec<usize>], item: usize) -> Vec<usize> {
+    let set = sets.iter().find(|set| set.contains(&item));
+    set.cloned().unwrap_or_else(|| vec![item])
 }
 
 /// The items of a library import or move that stay whole where the job put
@@ -350,57 +610,72 @@ pub(super) fn put_back_asides(ctx: &Ctx<'_>, entries: &[Line]) {
 /// half a disc, or a game away from its save, is no game at either place.
 /// So is a game that was played where it is now: a save or a state that the
 /// job did not put there is named in `report`.
-/// Reads names, and whole files only to know a copy from its source.
+/// Reads names, and whole files only to know a copy from its source. The
+/// items it could not tell about are in the second list, with the file.
+/// Asked of all the items before anything goes back, and of each one (`only`)
+/// right before its turn: a game may be started meanwhile.
 pub(super) fn items_that_stay(
     ctx: &Ctx<'_>,
-    entries: &[Line],
+    games: &mut Games<'_>,
+    only: Option<usize>,
     report: &mut UndoReport,
-) -> Result<HashMap<usize, Stay>, WriteError> {
-    // The last line of a target says what it is.
-    let mut last: HashMap<&Path, Option<Moved<'_>>> = HashMap::new();
-    for (n, line) in entries.iter().enumerate() {
-        if ctx.unmade.contains_key(&n) {
-            continue;
-        }
-        let Line::Entry {
-            target,
-            op,
-            fp,
-            item,
-            ino,
-            ..
-        } = line
-        else {
-            continue;
-        };
-        match (op, fp, item) {
-            (Op::Moved { from, via }, Some(fp), Some(item)) => {
-                last.insert(target, Some((*item, from, *via, fp, *ino)));
-            }
-            (Op::Moved { .. } | Op::Copied { .. }, ..) => {
-                last.insert(target, None);
-            }
-            _ => {}
-        }
-    }
+) -> Result<Look, WriteError> {
+    let last = games.files(only);
     let mut out = HashMap::new();
     // Of a move that stopped halfway, the rest is still at the old place:
     // what went follows it back, and the save is only named.
-    let halfway: HashSet<usize> = last
-        .values()
-        .flatten()
+    let halfway: HashSet<usize> = (last.iter())
+        .filter_map(|(_, moved)| moved.as_ref())
         .filter(|(_, from, ..)| {
             fs::symlink_metadata(absolute_from(ctx.source_root, from.to_path_buf())).is_ok()
         })
         .map(|(item, ..)| *item)
         .collect();
-    for (item, file) in made_since(ctx, entries, &last)? {
+    for (item, file) in made_since(ctx, games, only)? {
         if !halfway.contains(&item) {
             out.insert(item, Stay::Changed);
         }
-        report.skipped_modified.push(file);
+        modified(report, &file);
     }
-    let mut names: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+    // The user moved it on, or deleted it: what is left of it stays, and what
+    // is not there is named.
+    let mut gone: HashMap<usize, Option<PathBuf>> = HashMap::new();
+    for (target, moved) in &last {
+        let Some((item, from, ..)) = moved.as_ref().filter(|(_, from, ..)| !is_art(from)) else {
+            continue;
+        };
+        let away = fs::symlink_metadata(target).is_err()
+            && fs::symlink_metadata(absolute_from(ctx.source_root, from.to_path_buf())).is_err();
+        if away {
+            if let Some(first) = gone
+                .entry(*item)
+                .or_insert_with(|| Some(target.to_path_buf()))
+            {
+                if *target < first.as_path() && !is_save_name(target) {
+                    *first = target.to_path_buf();
+                }
+            }
+        } else if !is_save_name(target) {
+            gone.insert(*item, None);
+        }
+    }
+    for (item, file) in gone {
+        if let Some(file) = file.filter(|file| !is_save_name(file)) {
+            out.insert(item, Stay::Changed);
+            modified(report, &file);
+        }
+    }
+    // A game that is open where it is now is being played there. One that a
+    // rename takes back stays open, and loses nothing.
+    let copied = |(target, moved): &(&Path, Option<Moved<'_>>)| {
+        let (item, _, via, ..) = (*moved)?;
+        let goes = via == Via::Copy && !halfway.contains(&item) && !out.contains_key(&item);
+        goes.then(|| Some((within_either(ctx, target).ok()?, item)))?
+    };
+    let copied: HashMap<PathBuf, usize> = last.iter().filter_map(copied).collect();
+    let open = open_among(copied.keys().map(PathBuf::as_path));
+    out.extend(open.iter().map(|path| (copied[path], Stay::Open)));
+    let mut untold: Vec<Untold> = Vec::new();
     for (target, moved) in last {
         let Some((item, from, via, fp, ino)) = moved else {
             continue;
@@ -418,27 +693,59 @@ pub(super) fn items_that_stay(
         let (Some(dir), Some(name)) = (from.parent(), from.file_name()) else {
             continue;
         };
-        // Each folder is listed once, however many games were in it.
-        let there = names.entry(dir.to_path_buf()).or_insert_with(|| {
-            fs::read_dir(dir)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| name_key(&e.file_name().to_string_lossy()))
-                .collect()
-        });
-        if !there.contains(&name_key(&name.to_string_lossy())) {
+        let name = name_key(&name.to_string_lossy());
+        if !games.listed.of(dir).names.contains(&name) {
             continue;
         }
-        let Some(occupant) = occupant(&from)? else {
-            continue;
-        };
-        if moved && !is_spare_copy(&occupant, &from, &target, via)? {
+        let why = || -> Result<Option<Stay>, WriteError> {
+            let Some(occupant) = occupant(&from)? else {
+                return Ok(None);
+            };
+            if !moved || is_spare_copy(&occupant, &from, &target, via)? {
+                return Ok(None);
+            }
             let ours = has_its_bytes(&target, fp)?;
-            out.insert(item, if ours { Stay::Taken } else { Stay::Changed });
+            Ok(Some(if ours { Stay::Taken } else { Stay::Changed }))
+        };
+        match why() {
+            Ok(Some(why)) => {
+                out.insert(item, why);
+            }
+            Ok(None) => {}
+            Err(e) => untold.push((item, target, e)),
         }
     }
-    Ok(out)
+    untold.sort_by(|a, b| a.1.cmp(&b.1));
+    Ok(Look {
+        stay: out,
+        untold,
+        open,
+    })
+}
+
+/// What [`items_that_stay`] found.
+pub(super) struct Look {
+    pub stay: HashMap<usize, Stay>,
+    pub untold: Vec<Untold>,
+    pub open: Vec<PathBuf>,
+}
+
+/// An item, a file of it that could not be looked at, and why.
+type Untold = (usize, PathBuf, WriteError);
+
+/// A file of an item one of whose files is open: it is left for the next
+/// undo, and so named.
+fn wait_for_it(ctx: &mut Ctx<'_>, named: PathBuf, target: &Path) -> Result<(), WriteError> {
+    if target_meta(ctx, target)?.is_none() {
+        return Ok(());
+    }
+    if ctx.open.iter().any(|p| p == target) {
+        return Err(WriteError::InUse(target.to_path_buf()));
+    }
+    let why = "waits for a file of its game that is open";
+    ctx.left.push((named, why.into()));
+    ctx.denied = None;
+    Ok(())
 }
 
 /// A file of an item that stays whole: it is said to, and nothing moves.
@@ -460,9 +767,7 @@ fn keep_moved(
         }
         note_kept(ctx, from)?;
     }
-    if !report.skipped_modified.iter().any(|p| p == target) {
-        report.skipped_modified.push(target.to_path_buf());
-    }
+    modified(report, target);
     Ok(())
 }
 
@@ -587,14 +892,21 @@ pub(super) fn restore_archives(
         if matches!(state.last, ArchiveLast::Kept) {
             continue;
         }
-        let from = source_path(ctx.source_root, &state.from)?;
-        match restore_archive(ctx, &from, &state, trash)? {
-            Restore::NeverLeft => {}
-            Restore::Back => report.restored.push(from),
-            Restore::Lost => {
+        let restored = source_path(ctx.source_root, &state.from)
+            .and_then(|from| Ok((restore_archive(ctx, &from, &state, trash)?, from)));
+        match restored {
+            Ok((Restore::NeverLeft, _)) => {}
+            Ok((Restore::Back, from)) => report.restored.push(from),
+            Ok((Restore::Lost, from)) => {
                 ctx.lost_archives.insert(state.from.clone());
                 ctx.lost_items.extend(state.item);
                 report.archive_lost.push(from);
+            }
+            Err(e) => {
+                // What was extracted from it stays until it is back.
+                ctx.lost_archives.insert(state.from.clone());
+                ctx.lost_items.extend(state.item);
+                ctx.leave(state.from, e)?;
             }
         }
     }
@@ -667,7 +979,7 @@ fn restore_archive(
 /// its journal line): the file at `target` is the job's only when its
 /// size and a full CRC-32 re-read equal what the archive lists.
 fn undo_extract_intent(
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     target: &Path,
     size: u64,
     crc32: Option<u32>,
@@ -679,18 +991,35 @@ fn undo_extract_intent(
     if !meta.file_type().is_file() {
         return Ok(());
     }
-    let ours = meta.len() == size
-        && match crc32 {
-            Some(crc) => crc_of(target)? == crc,
-            None => false,
-        };
-    if ours {
-        delete_ours(ctx, target)?;
-        report.removed.push(target.to_path_buf());
-    } else {
-        report.skipped_modified.push(target.to_path_buf());
+    let fp = crc32.map(|crc| Fingerprint {
+        size,
+        mtime_ns: 0,
+        crc32: Some(crc),
+    });
+    match fp {
+        Some(fp) => undo_copy(ctx, target, &fp, report),
+        None => {
+            modified(report, target);
+            Ok(())
+        }
     }
-    Ok(())
+}
+
+/// Deletes the playlist or the list of games at `target` that the job made,
+/// which was `bytes` when it was read: `false` when it was written since.
+/// One that a program has open waits for the next undo.
+pub(super) fn delete_list(
+    ctx: &mut Ctx<'_>,
+    target: &Path,
+    bytes: &[u8],
+) -> Result<bool, WriteError> {
+    let seen = Seen::now(target)?;
+    let read = Fingerprint {
+        size: bytes.len() as u64,
+        mtime_ns: 0,
+        crc32: Some(crc32fast::hash(bytes)),
+    };
+    Ok(seen.is_what(&read) && delete_unless_written(ctx, target, &seen)?)
 }
 
 /// Deletes the job temp `temp` next to `target` (best effort; a name that
@@ -704,7 +1033,7 @@ fn remove_job_temp(ctx: &Ctx<'_>, target: &Path, temp: &str) {
     }
     let path = dir.join(temp);
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
-        let _ = fs::remove_file(&path);
+        let _ = noclobber::remove_file(&path);
         remove_apple_doubles(&[path]);
     }
 }
@@ -819,6 +1148,14 @@ fn occupied(report: &mut UndoReport, target: &Path) {
     }
 }
 
+/// Reports `target` as kept because it changed or is open, once: a copy has
+/// two lines, its intent and its end.
+fn modified(report: &mut UndoReport, target: &Path) {
+    if !report.skipped_modified.iter().any(|p| p == target) {
+        report.skipped_modified.push(target.to_path_buf());
+    }
+}
+
 /// Whether `occupant` (what [`occupant`] found for `from`) is the file at
 /// `from` itself, under any spelling the volume folds to it, rather than
 /// a case/NFC twin a case-sensitive volume keeps beside it.
@@ -847,17 +1184,10 @@ fn source_still_there(from: &Path, fp: &Fingerprint) -> bool {
     fs::symlink_metadata(from).is_ok_and(|m| m.file_type().is_file() && m.len() == fp.size)
 }
 
-/// Deletes `target` (a file the job made) and its AppleDouble sidecar.
-fn delete_ours(ctx: &Ctx<'_>, target: &Path) -> Result<(), WriteError> {
-    ctx.disks.still_there()?;
-    with_sharing_retries(|| fs::remove_file(target)).map_err(|e| map_io(e, target))?;
-    remove_apple_doubles(&[target.to_path_buf()]);
-    Ok(())
-}
-
 /// Deletes `target`, a file that is also at its old place, unless it was
-/// written since it was read as `seen`: `false`, and it stays. A game can
-/// save while its move is undone. One that is gone was not written over.
+/// written since it was read as `seen` (`false`) or is open
+/// ([`WriteError::InUse`]): it stays. A game can save while its move is
+/// undone. One that is gone was not written over.
 fn delete_unless_written(
     ctx: &mut Ctx<'_>,
     target: &Path,
@@ -867,9 +1197,14 @@ fn delete_unless_written(
     if let Some(e) = fault(CopyStage::Delete, target) {
         return Err(map_io(e, target));
     }
-    match remove_unwritten(target, seen, ctx.job) {
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
-        done => done.map_err(|e| map_io(e, target)),
+    match remove_unwritten(target, seen, ctx.job, &mut Vec::new()) {
+        Err(e) if e.kind() == ErrorKind::NotFound && fs::symlink_metadata(target).is_err() => {
+            Ok(true)
+        }
+        Ok(Removed::InUse) => Err(WriteError::InUse(target.to_path_buf())),
+        done => done
+            .map(|done| done == Removed::Yes)
+            .map_err(|e| map_io(e, target)),
     }
 }
 
@@ -927,8 +1262,11 @@ fn undo_move(
         };
         return drop_spare(ctx, target, from, &seen, true, report);
     }
+    if via == Via::Copy && is_open(target) {
+        return Err(WriteError::InUse(target.to_path_buf()));
+    }
     if via == Via::Copy && !has_its_bytes(target, fp)? {
-        report.skipped_modified.push(target.to_path_buf());
+        modified(report, target);
         return Ok(());
     }
     if let Some(log) = &mut ctx.log {
@@ -988,7 +1326,7 @@ fn drop_spare(
         log.returned(from, true)?;
     }
     if !delete_unless_written(ctx, target, seen)? {
-        report.skipped_modified.push(target.to_path_buf());
+        modified(report, target);
     } else if moved {
         report.restored.push(from.to_path_buf());
     } else {
@@ -1096,30 +1434,33 @@ fn put_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, Write
 fn copy_back(ctx: &mut Ctx<'_>, target: &Path, from: &Path) -> Result<bool, WriteError> {
     let prefix = format!(".coverly-undo-{}-", ctx.job);
     for _ in 0..TRIES {
-        let (fp, seen) = match stream_copy(target, from, &prefix, &mut ctx.counter, false) {
+        let (_, seen) = match stream_copy(target, from, ctx.job, &prefix, &mut ctx.counter, false) {
             Ok(done) => done,
             Err(WriteError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
             Err(e) => return Err(e),
         };
         // The disk of `from` left: the copy is on another one.
         if let Err(e) = ctx.disks.still_there() {
-            let _ = fs::remove_file(from);
+            let _ = take_back(from, ctx.job, |back| back.same_bytes(&seen));
             return Err(e);
         }
         if let Some(log) = &mut ctx.log {
             log.returned(from, false)?;
         }
-        if delete_unless_written(ctx, target, &seen)? {
-            return Ok(true);
-        }
+        let gone = match delete_unless_written(ctx, target, &seen) {
+            Ok(true) => return Ok(true),
+            Err(e) if !matches!(e, WriteError::InUse(_)) => return Err(e),
+            gone => gone,
+        };
         if let Some(log) = &mut ctx.log {
             log.left(from)?;
         }
-        // Both were written: both stay, and the user says.
-        if !file_matches_fp(from, &fp) || !has_its_bytes(from, &fp)? {
+        // Both were written, or are open: both stay, and the user says.
+        ctx.disks.still_there()?;
+        if !take_back(from, ctx.job, |back| back.same_bytes(&seen))? {
             return Ok(false);
         }
-        delete_ours(ctx, from)?;
+        gone?;
     }
     Err(keeps_changing(target))
 }
@@ -1157,7 +1498,7 @@ fn undo_intent(
 
 /// A finished copy: remove it unless it changed.
 fn undo_copy(
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     target: &Path,
     fp: &Fingerprint,
     report: &mut UndoReport,
@@ -1165,17 +1506,19 @@ fn undo_copy(
     let Some(meta) = target_meta(ctx, target)? else {
         return Ok(());
     };
-    // Looked at again once it was read: a save may be written meanwhile.
-    let as_it_was = || {
-        fs::symlink_metadata(target)
-            .is_ok_and(|now| (now.len(), now.modified().ok()) == (meta.len(), meta.modified().ok()))
+    // As it was read: a save may be written meanwhile.
+    let ours = if meta.file_type().is_file() && meta.len() == fp.size {
+        let seen = Seen::now(target)?;
+        seen.is_what(fp).then_some(seen)
+    } else {
+        None
     };
-    if !meta.file_type().is_file() || !is_ours(target, &meta, fp)? || !as_it_was() {
-        report.skipped_modified.push(target.to_path_buf());
-        return Ok(());
+    match ours {
+        Some(seen) if delete_unless_written(ctx, target, &seen)? => {
+            report.removed.push(target.to_path_buf());
+        }
+        _ => modified(report, target),
     }
-    delete_ours(ctx, target)?;
-    report.removed.push(target.to_path_buf());
     Ok(())
 }
 
@@ -1221,10 +1564,10 @@ fn remove_litter(dir: &Path) {
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => {
                 remove_litter(&path);
-                let _ = fs::remove_dir(&path);
+                let _ = noclobber::remove_dir(&path);
             }
             Ok(kind) if kind.is_file() => {
-                let _ = fs::remove_file(&path);
+                let _ = noclobber::remove_file(&path);
             }
             _ => {}
         }
@@ -1246,10 +1589,10 @@ fn remove_created_dir(ctx: &Ctx<'_>, dir: &Path, report: &mut UndoReport) {
         return;
     }
     remove_litter(&dir);
-    if fs::remove_dir(&dir).is_ok() {
+    if noclobber::remove_dir(&dir).is_ok() {
         // The folder's own sidecar in its parent is the job's too.
         if let Some(sidecar) = apple_double(&dir) {
-            let _ = fs::remove_file(sidecar);
+            let _ = noclobber::remove_file(&sidecar);
         }
         report.dirs_removed.push(dir);
     }
@@ -1298,9 +1641,9 @@ fn remove_created_root(ctx: &Ctx<'_>, dir: &Path, report: &mut UndoReport) {
         return;
     }
     remove_litter(dir);
-    if fs::remove_dir(dir).is_ok() {
+    if noclobber::remove_dir(dir).is_ok() {
         if let Some(sidecar) = apple_double(dir) {
-            let _ = fs::remove_file(sidecar);
+            let _ = noclobber::remove_file(&sidecar);
         }
         report.dirs_removed.push(dir.to_path_buf());
     }

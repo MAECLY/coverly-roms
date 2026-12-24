@@ -225,6 +225,15 @@ expression: "normalised(&plan, root)"
           },
           "id": 0,
           "relation": "exact",
+          "saves_seen": [
+            {
+              "keyed_by": "stem",
+              "mtime_ns": 0,
+              "path": "[root]/ROMS/MD/Sonic.srm",
+              "sha1": "f9f56c39a0938401609454cce396a2773f375c75",
+              "size": 8192
+            }
+          ],
           "serials": [],
           "size": 8192,
           "stays": [],
@@ -251,6 +260,15 @@ expression: "normalised(&plan, root)"
           },
           "id": 1,
           "relation": "exact",
+          "saves_seen": [
+            {
+              "keyed_by": "stem",
+              "mtime_ns": 0,
+              "path": "[root]/ROMS/MD/Sonic (1).srm",
+              "sha1": "93b6f1d91fbee319ddd5c8591173dc6f50c7f99a",
+              "size": 8192
+            }
+          ],
           "serials": [],
           "size": 8192,
           "stays": [],
@@ -522,6 +540,14 @@ expression: "normalised(&plan, root)"
   "roms_dir": "[root]/ROMS",
   "root": "[root]",
   "same_volume": true,
+  "save_systems": [
+    "[root]/ROMS/FC",
+    "[root]/ROMS/GB",
+    "[root]/ROMS/GBA",
+    "[root]/ROMS/MD",
+    "[root]/ROMS/PS",
+    "[root]/ROMS/SFC"
+  ],
   "tools_outside": [
     "[root]",
     "[root]/_Duplicados"

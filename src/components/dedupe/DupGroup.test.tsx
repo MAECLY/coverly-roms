@@ -77,8 +77,8 @@ interface Opts {
   systemName?: string;
 }
 
-function renderGroup(group: DupGroupView, opts: Opts = {}) {
-  return render(
+function groupUi(group: DupGroupView, opts: Opts = {}) {
+  return (
     <I18nProvider locale={opts.locale ?? 'es'}>
       <TooltipProvider delayDuration={0}>
         <DupGroup
@@ -94,8 +94,12 @@ function renderGroup(group: DupGroupView, opts: Opts = {}) {
           systemName={opts.systemName}
         />
       </TooltipProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
+}
+
+function renderGroup(group: DupGroupView, opts: Opts = {}) {
+  return render(groupUi(group, opts));
 }
 
 afterEach(() => {
@@ -198,6 +202,58 @@ describe('DupGroup', () => {
     ).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(200));
     expect(screen.queryByRole('button', { name: 'Deshacer' })).toBeNull();
+  });
+
+  describe('when the plan changes', () => {
+    const two = [member(0, 'GB/A.gb'), member(1, 'GB/B.gb')];
+    const checked = () =>
+      screen
+        .getAllByRole('radio')
+        .filter((r) => r.getAttribute('aria-checked') === 'true')
+        .map((r) => r.closest('[data-member]')?.getAttribute('data-member'));
+
+    it('shows the copy another game made stay, not as your pick', () => {
+      const onKeeperChange = vi.fn();
+      const { rerender } = renderGroup(groupOf(two), { onKeeperChange });
+      expect(checked()).toEqual(['0']);
+      rerender(
+        groupUi(groupOf(two, { keeper: 1, reason: { kind: 'same-folder' } }), {
+          onKeeperChange,
+        }),
+      );
+      expect(checked()).toEqual(['1']);
+      expect(screen.queryByText('Se queda: lo has elegido tú.')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Deshacer' })).toBeNull();
+      expect(onKeeperChange).not.toHaveBeenCalled();
+    });
+
+    it('keeps «Deshacer» of your pick when the plan answers it', () => {
+      const onKeeperChange = vi.fn();
+      const { rerender } = renderGroup(groupOf(two), { onKeeperChange });
+      fireEvent.click(screen.getByRole('radio', { name: /^Quedarme con/ }));
+      expect(checked()).toEqual(['1']);
+      rerender(
+        groupUi(groupOf(two, { keeper: 1, reason: { kind: 'user-choice' } }), {
+          onKeeperChange,
+        }),
+      );
+      expect(checked()).toEqual(['1']);
+      fireEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+      expect(checked()).toEqual(['0']);
+      expect(onKeeperChange.mock.calls).toEqual([
+        [77, 1],
+        [77, 0],
+      ]);
+    });
+
+    it('follows the plan when it does not take your pick', () => {
+      const { rerender } = renderGroup(groupOf(two));
+      fireEvent.click(screen.getByRole('radio', { name: /^Quedarme con/ }));
+      expect(checked()).toEqual(['1']);
+      rerender(groupUi(groupOf(two)));
+      expect(checked()).toEqual(['0']);
+      expect(screen.queryByRole('button', { name: 'Deshacer' })).toBeNull();
+    });
   });
 
   it('arrow keys move within the group, Tab leaves it, X toggles "No tocar este juego"', async () => {

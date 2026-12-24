@@ -28,21 +28,29 @@ use unicode_normalization::UnicodeNormalization;
 use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
+mod beside;
 mod disks;
+#[cfg(windows)]
+pub(crate) use disks::serial_number;
+mod in_use;
 mod noclobber;
 mod transfer;
 pub mod trash;
 mod undo_log;
 mod undo_organize;
 pub(crate) use disks::Disks;
+pub use disks::HeldDisks;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use disks::{set_volume_hook, VolumeHook};
 use noclobber::is_cross_device;
-pub(crate) use noclobber::rename_noclobber_indexed;
+pub(crate) use noclobber::{remove_dir, remove_file, rename_noclobber_indexed};
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
 #[doc(hidden)]
 pub use noclobber::{rename_dir_noclobber_using, rename_noclobber_using};
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub use noclobber::{set_remove_fault, RemoveFault};
 pub(crate) use transfer::crc_of;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
@@ -105,8 +113,49 @@ pub enum WriteError {
     NotEmpty(PathBuf),
     #[error("job journal is damaged: {0}")]
     Journal(String),
+    /// An undo that did what it could: `done` files are back or gone, and
+    /// `left` names the others, each with why. `open` are the ones to close
+    /// first. The job is still there to be undone again.
+    #[error(
+        "undid {done} file(s) but could not undo {}; undo the job again to finish it",
+        said_left(left)
+    )]
+    Unfinished {
+        done: usize,
+        left: Vec<(PathBuf, String)>,
+        /// The first of `left`, when each of them only lacked leave to write.
+        denied: Option<PathBuf>,
+        open: Vec<PathBuf>,
+    },
+    /// A program has the file open, and what it writes in it would be lost.
+    #[error("{0} is open in another program: close it")]
+    InUse(PathBuf),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl WriteError {
+    /// An undo that changed nothing because it may not write there was
+    /// refused, not left halfway.
+    fn or_denied(self) -> WriteError {
+        match self {
+            WriteError::Unfinished {
+                done: 0,
+                denied: Some(at),
+                ..
+            } => WriteError::Denied(at),
+            e => e,
+        }
+    }
+}
+
+/// `2: <path> (<why>), <path> (<why>)`, on one line whatever the names hold.
+fn said_left(left: &[(PathBuf, String)]) -> String {
+    let names: Vec<String> = left
+        .iter()
+        .map(|(path, why)| format!("{} ({why})", path.display()).replace(char::is_control, " "))
+        .collect();
+    format!("{}: {}", names.len(), names.join(", "))
 }
 
 const RESERVED: [&str; 22] = [
@@ -252,7 +301,7 @@ pub fn clean_apple_doubles(dir: &Path) -> usize {
                 .and_then(|mut f| io::Read::read_exact(&mut f, &mut head))
                 .is_ok()
             && head == APPLE_DOUBLE_MAGIC;
-        if magic && fs::remove_file(&path).is_ok() {
+        if magic && noclobber::remove_file(&path).is_ok() {
             removed += 1;
         }
     }
@@ -321,6 +370,9 @@ pub struct DiskId {
     /// one. FAT gives the same ones on every card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<u64>,
+    /// The number its volume got when it was formatted (Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<u32>,
     /// When that folder was made, for a weak one that says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub born: Option<i64>,
@@ -387,6 +439,8 @@ pub struct JournalTag {
     /// The disks it is about to write on: an undo or a resume does nothing
     /// on any other one, whatever the library says by then.
     pub disks: Option<JobDisks>,
+    /// Those disks, held from before they were identified (not journaled).
+    pub held: Option<HeldDisks>,
 }
 
 /// Enough of a file's state to tell, at undo time, whether it is still the
@@ -487,13 +541,17 @@ enum Line {
         /// with it never left.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ino: Option<u64>,
+        /// The saves of that name beside `target` before the item got there
+        /// (library jobs). Journals of 0.5.2 and before do not say.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        beside: Vec<beside::Beside>,
     },
     Done,
 }
 
 // The organise ops are written by `Writer::move_file` / `copy_file` /
 // `ensure_dir` and the override rewrite of `organize::apply`.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 enum Op {
     Created,
@@ -799,6 +857,8 @@ pub struct Writer {
     /// target: the source and, once finished, the target's fingerprint. A
     /// resumed folder copy skips what they finished (resume only).
     prior_copies: HashMap<PathBuf, (PathBuf, Option<Fingerprint>)>,
+    /// The copies this run made whose originals stay, as it made them.
+    copied: HashMap<PathBuf, Fingerprint>,
     /// Folders earlier runs of the job created (resume only).
     prior_dirs: HashSet<PathBuf>,
     /// Target folders apply created before this job began (D19), outermost
@@ -810,6 +870,12 @@ pub struct Writer {
     extra_roots: Vec<(PathBuf, PathBuf)>,
     /// The disks of the folders above, as this run found them.
     disks: Disks,
+    /// The files that go together with the one being moved.
+    together: transfer::Together,
+    /// See [`Writer::take_renamed`].
+    renamed: Vec<PathBuf>,
+    /// The saves beside the targets, for a library job.
+    beside: Option<beside::BesideLog>,
 }
 
 impl Writer {
@@ -840,6 +906,15 @@ impl Writer {
                 _ => Err(WriteError::OutsideRoot(d.clone())),
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let disks = Disks::of(
+            [root, meta.source_root.as_deref().unwrap_or(root)]
+                .into_iter()
+                .chain(extra_roots.iter().map(|(_, c)| c.as_path())),
+        );
+        // Asked after they are taken: they are the ones identified.
+        if let Some(held) = &meta.tag.held {
+            held.still_there()?;
+        }
         let jobs = data_dir.join("jobs");
         fs::create_dir_all(&jobs).map_err(|e| map_io(e, &jobs))?;
         let (job, journal, journal_path) = loop {
@@ -867,13 +942,13 @@ impl Writer {
             changes: 0,
             resumed: false,
             prior_copies: HashMap::new(),
+            copied: HashMap::new(),
             prior_dirs: HashSet::new(),
             created_roots: meta.created_roots.clone(),
-            disks: Disks::of(
-                [root, meta.source_root.as_deref().unwrap_or(root)]
-                    .into_iter()
-                    .chain(extra_roots.iter().map(|(_, c)| c.as_path())),
-            ),
+            together: Default::default(),
+            renamed: Vec::new(),
+            beside: meta.import.as_ref().map(|_| Default::default()),
+            disks,
             extra_roots,
         };
         let header = Line::Header {
@@ -919,6 +994,7 @@ impl Writer {
             source_root,
             kind,
             extra_roots,
+            import,
             ..
         } = header
         else {
@@ -962,6 +1038,9 @@ impl Writer {
         );
         Ok(Writer {
             disks,
+            together: Default::default(),
+            renamed: Vec::new(),
+            beside: import.map(|_| beside::BesideLog::after(&entries)),
             root: root.to_path_buf(),
             source_root: source_root.unwrap_or_else(|| root.to_path_buf()),
             kind,
@@ -974,6 +1053,7 @@ impl Writer {
             changes: 0,
             resumed: true,
             prior_copies,
+            copied: HashMap::new(),
             prior_dirs,
             created_roots: Vec::new(),
             // Journaled resolved and absolute at begin.
@@ -1174,7 +1254,7 @@ impl Writer {
         )?;
         // A failed delete leaves the file as it was: the entry stays in the
         // journal (its undo is a no-op) but it is not a change.
-        fs::remove_file(&target).map_err(|e| map_io(e, &target))?;
+        noclobber::remove_file(&target).map_err(|e| map_io(e, &target))?;
         self.changes += 1;
         Ok(RemoveOutcome::Removed {
             path: target,
@@ -1204,7 +1284,7 @@ impl Writer {
         self.append_entry(dir.clone(), Op::DirRemoved, None, None, None)?;
         // A failed removal leaves the folder as it was: the entry stays
         // (its undo finds the folder there and does nothing).
-        fs::remove_dir(&dir).map_err(|e| match e.kind() {
+        noclobber::remove_dir(&dir).map_err(|e| match e.kind() {
             ErrorKind::DirectoryNotEmpty => WriteError::NotEmpty(dir.clone()),
             _ => map_io(e, &dir),
         })?;
@@ -1391,6 +1471,22 @@ impl Writer {
         self.append_entry(from, op, None, None, item)
     }
 
+    /// Puts a file that `item` sent to the Trash, and that is at `at` in it,
+    /// back at its place `from`, never over another one. When its line can't
+    /// be written, undo finds it where it is.
+    pub(crate) fn back_from_trash(
+        &mut self,
+        at: &Path,
+        from: &Path,
+        item: Option<usize>,
+    ) -> Result<(), WriteError> {
+        self.still_there()?;
+        let from = ensure_within(&self.source_root, from)?;
+        rename_noclobber(at, &from).map_err(|e| map_io(e, at))?;
+        let _ = self.archive_kept(&from, item);
+        Ok(())
+    }
+
     /// Writes the new file `target` (inside the root, in an existing
     /// folder) with `bytes` for plan item `item`: a job temp created with
     /// `create_new`, synced, then renamed without ever replacing a file
@@ -1438,7 +1534,7 @@ impl Writer {
                 noclobber::rename_noclobber_indexed(&tmp, &target)
             });
         if let Err(e) = result {
-            let _ = fs::remove_file(&tmp);
+            let _ = noclobber::remove_file(&tmp);
             remove_apple_doubles(&[tmp]);
             return Err(if e.kind() == ErrorKind::AlreadyExists {
                 WriteError::Io(e)
@@ -1457,7 +1553,7 @@ impl Writer {
         if let Err(e) = journaled {
             // Not in the journal, so no undo would ever find it: the file
             // was renamed into place this very moment, it is ours to drop.
-            let _ = fs::remove_file(&target);
+            let _ = noclobber::remove_file(&target);
             remove_apple_doubles(&[target]);
             return Err(e);
         }
@@ -1571,6 +1667,13 @@ impl Writer {
             | Op::DirMoved { from } => file_number(from),
             _ => None,
         };
+        let beside = match (&mut self.beside, &op, item) {
+            (Some(log), Op::Moved { .. }, Some(item)) => log.of(item, &target),
+            _ => Vec::new(),
+        };
+        if let (Op::Copied { .. }, Some(fp)) = (&op, fp) {
+            self.copied.insert(target.clone(), fp);
+        }
         self.append(&Line::Entry {
             target,
             op,
@@ -1578,6 +1681,7 @@ impl Writer {
             fp,
             item,
             ino,
+            beside,
         })
     }
 
@@ -1734,7 +1838,7 @@ fn apple_double(path: &Path) -> Option<PathBuf> {
 /// paths this writer created, or whose sidecar did not exist before.
 pub(crate) fn remove_apple_doubles(paths: &[PathBuf]) {
     for sidecar in paths.iter().filter_map(|p| apple_double(p)) {
-        let _ = fs::remove_file(sidecar);
+        let _ = noclobber::remove_file(&sidecar);
     }
 }
 
@@ -1775,7 +1879,7 @@ fn atomic_write(dest: &Path, bytes: &[u8], tmp_name: &str) -> Result<(), WriteEr
         fs::rename(&tmp, dest).map_err(|e| map_io(e, dest))
     })();
     if result.is_err() {
-        let _ = fs::remove_file(&tmp);
+        let _ = noclobber::remove_file(&tmp);
     }
     remove_apple_doubles(&[tmp]);
     if result.is_ok() && !dest_had_sidecar {
@@ -1806,6 +1910,18 @@ fn map_io(e: io::Error, path: &Path) -> WriteError {
     }
 }
 
+/// The error is one Windows gives only when the disk left: a pulled drive
+/// may still answer to its letter for a moment. Not 1117 (a bad sector gives
+/// it too) nor 2 and 3 (nothing at that path): for those the folders of the
+/// job are looked at.
+pub(crate) fn is_disk_gone(e: &WriteError) -> bool {
+    /// Not ready, no such device, no media, volume or device removed, and
+    /// the ones of a network share that went away.
+    const CODES: [i32; 12] = [21, 53, 55, 59, 64, 67, 433, 1006, 1112, 1167, 1231, 1617];
+    let WriteError::Io(e) = e else { return false };
+    cfg!(windows) && e.raw_os_error().is_some_and(|code| CODES.contains(&code))
+}
+
 /// What [`undo_job`] did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UndoReport {
@@ -1815,7 +1931,8 @@ pub struct UndoReport {
     /// Files changed (or deleted) after the job: left as they are.
     pub skipped_modified: Vec<PathBuf>,
     /// Moved files whose original place is taken again by another file:
-    /// both are left as they are.
+    /// both are left as they are. Also an original that had not been deleted
+    /// yet when the job was killed, under the name it was given beside it.
     pub skipped_occupied: Vec<PathBuf>,
     /// Folders the job created and the undo removed (they held nothing
     /// of the user's).
@@ -1861,6 +1978,10 @@ pub struct JobSummary {
     /// smallest first: its bytes tell the disk ([`DiskId::files`]).
     #[serde(skip)]
     pub left: Vec<(PathBuf, Fingerprint)>,
+    /// What it set aside when a disk of it has no identity, in the Trash or
+    /// in a quarantine: no other job puts files there.
+    #[serde(skip)]
+    pub aside: Vec<(PathBuf, Fingerprint)>,
     /// What tells the disks of the job from a copy of one of them.
     #[serde(skip)]
     pub trace: JobTrace,
@@ -1879,6 +2000,9 @@ pub struct JobTrace {
     pub moves: HashMap<PathBuf, PathBuf>,
     /// An undo of it began, so both may say anything.
     pub undo_began: bool,
+    /// Since when files of `took` may be back at their place (RFC 3339): an
+    /// undo of a job of no import began, or the job stopped before its end.
+    pub back_since: Option<String>,
 }
 
 impl JobTrace {
@@ -1946,6 +2070,7 @@ impl JobTrace {
                 .collect(),
             made: moved.into_keys().collect(),
             undo_began: false,
+            back_since: None,
         }
     }
 
@@ -2464,11 +2589,22 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     trace.took.retain(|p| !newer.has(p));
                     trace.moves.retain(|_, to| !newer.has(to));
                     trace.undo_began = undo_log::began(data_dir, &journal.job);
+                    trace.back_since = undo_log::undoing_since(data_dir, &journal.job)
+                        .or_else(|| (!done).then(|| created_at.clone()));
                 }
                 if !journal.undone {
                     newer.note(from, &entries);
                 }
+                let weak = disks.as_ref().is_some_and(|d| {
+                    let ends = d.root.iter().chain(&d.source);
+                    ends.chain(d.extra.iter().map(|(_, e)| e)).any(|d| d.weak)
+                });
                 JobSummary {
+                    aside: if weak {
+                        set_aside_by(kind, &entries)
+                    } else {
+                        Vec::new()
+                    },
                     job: journal.job,
                     root,
                     created_at,
@@ -2509,6 +2645,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 location: None,
                 disks: None,
                 left: Vec::new(),
+                aside: Vec::new(),
                 trace: JobTrace::default(),
             },
         };
@@ -2555,6 +2692,32 @@ fn left_by(entries: &[Line]) -> Vec<(PathBuf, Fingerprint)> {
     left
 }
 
+/// What a job sent to the Trash, where it is there and what it was, and
+/// for one of duplicates what is in its quarantine.
+fn set_aside_by(kind: JobKind, entries: &[Line]) -> Vec<(PathBuf, Fingerprint)> {
+    let mut out = match kind {
+        JobKind::Dedupe => left_by(entries),
+        _ => Vec::new(),
+    };
+    let mut going: HashMap<&Path, Fingerprint> = HashMap::new();
+    for line in entries {
+        let Line::Entry { op, fp, .. } = line else {
+            continue;
+        };
+        match (op, fp) {
+            (Op::ArchiveTrash { from }, Some(fp)) => {
+                going.insert(from, *fp);
+            }
+            (Op::ArchiveTrashed { from, trash }, _) => {
+                let was = going.get(from.as_path());
+                out.extend(trash.clone().zip(was.copied()));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// Undoes the newest job that is not undone yet (archives come back from
 /// the OS Trash).
 pub fn undo_last(data_dir: &Path) -> Result<UndoReport, WriteError> {
@@ -2585,6 +2748,15 @@ pub fn undo_job_with(
     job: &str,
     trash: &dyn trash::TrashBackend,
 ) -> Result<UndoReport, WriteError> {
+    undo_one(data_dir, job, trash).map_err(WriteError::or_denied)
+}
+
+/// [`undo_job_with`], for one job of several.
+fn undo_one(
+    data_dir: &Path,
+    job: &str,
+    trash: &dyn trash::TrashBackend,
+) -> Result<UndoReport, WriteError> {
     if !valid_job_id(job) {
         return Err(WriteError::NothingToUndo);
     }
@@ -2597,7 +2769,11 @@ pub fn undo_job_with(
 
 /// Undoes a journal, newest line first. Undo is idempotent: an undo
 /// stopped half way (an error, a crash) is simply run again, and finds
-/// what it already did done (files gone, archives back).
+/// what it already did done (files gone, archives back). A file that fails
+/// or that is open does not stop the others: the undo ends with
+/// [`WriteError::Unfinished`], which names it, and the job stays to be undone
+/// again. A file that changed since, or whose place is taken, is the user's
+/// to settle: the report names it and the job is done.
 fn undo_journal(
     data_dir: &Path,
     journal: &Journal,
@@ -2695,8 +2871,20 @@ fn undo_journal(
         ino: None,
         data_dir,
         log: None,
+        left: Vec::new(),
+        held: Default::default(),
+        returned: Default::default(),
+        denied: None,
+        open: Vec::new(),
     };
-    undo_organize::put_back_asides(&ctx, &entries);
+    undo_organize::put_back_asides(&ctx, &entries, &mut report);
+    let mut games = undo_organize::Games::read(&ctx, &entries);
+    // What leaves together comes back together.
+    let sets = match kind {
+        JobKind::Dedupe => crate::dedupe::apply::items_together(data_dir, &journal.job),
+        _ => Vec::new(),
+    };
+    let mut looked_at: std::collections::HashSet<usize> = Default::default();
     // The library follows what goes back file by file, and a game of it is
     // never split between two places.
     if import.is_some() && organise(|op| matches!(op, Op::Moved { .. } | Op::DirMoved { .. })) {
@@ -2705,8 +2893,10 @@ fn undo_journal(
             &journal.job,
             entries.len(),
         )?);
-        ctx.staying = undo_organize::items_that_stay(&ctx, &entries, &mut report)?;
+    } else {
+        undo_log::note_undoing(data_dir, &journal.job);
     }
+    look_at_games(&mut ctx, &mut games, &sets, None, &mut report)?;
     // Archives first: an extracted file is only deleted once its archive
     // is back (or never left).
     undo_organize::restore_archives(&mut ctx, &entries, trash, &mut report)?;
@@ -2715,7 +2905,7 @@ fn undo_journal(
     // last write is restored, the earlier replace entries are done too.
     let mut restored_here: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
     let lines = entries.len();
-    for (n, entry) in entries.into_iter().rev().enumerate() {
+    for (n, entry) in entries.iter().rev().enumerate() {
         let Line::Entry {
             target,
             op,
@@ -2723,92 +2913,56 @@ fn undo_journal(
             fp,
             item,
             ino,
+            beside: _,
         } = entry
         else {
             continue;
         };
+        let (target, op, item) = (target.clone(), op.clone(), *item);
+        let (sha1, fp, ino) = (sha1.clone(), *fp, *ino);
+        // Its newer line could not be undone: this one waits for it.
+        if ctx.is_left(&target) || item.is_some_and(|i| ctx.held.contains(&i)) {
+            continue;
+        }
         // On a disk that left every file looks gone, that is, undone.
         disks.still_there()?;
+        // The game may have been started while others went back.
+        if let Some(item) = item.filter(|item| !looked_at.contains(item)) {
+            looked_at.extend(undo_organize::together(&sets, item));
+            if !ctx.staying.contains_key(&item) {
+                look_at_games(&mut ctx, &mut games, &sets, Some(item), &mut report)?;
+                if ctx.held.contains(&item) {
+                    continue;
+                }
+            }
+        }
         if let Some(why) = ctx.unmade.get(&(lines - 1 - n)).copied() {
             undo_organize::skip_unmade(&ctx, &target, &op, fp, why, &mut report);
             continue;
         }
         ctx.sure = ino.is_some() || !op.is_rename();
         ctx.ino = ino;
-        // Organise ops never read whole files unless a CRC must decide.
-        if undo_organize::is_organize_op(&op) {
-            undo_organize::undo_entry(&mut ctx, target, op, fp, item, &mut report)?;
-            continue;
-        }
-        // The playlist of an item whose archive is lost stays with its
-        // extracted files.
-        if item.is_some_and(|i| ctx.lost_items.contains(&i)) {
-            continue;
-        }
-        let target = ensure_within(&root, &target)?;
-        if matches!(op, Op::Replaced { .. }) && restored_here.contains(&target) {
-            continue;
-        }
-        // A fill entry without its checksum cannot prove the file is still
-        // the one the job wrote: leave it.
-        let Some(sha1) = sha1 else {
-            report.skipped_modified.push(target);
-            continue;
+        let place = target.clone();
+        let old_place = match &op {
+            Op::Moved { from, .. } | Op::DirMoved { from } => {
+                Some(absolute_from(&source_root, from.clone()))
+            }
+            _ => None,
         };
-        let current = match fs::read(&target) {
-            Ok(bytes) => Some(bytes),
-            Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Err(e) => return Err(map_io(e, &target)),
+        let restored = report.restored.len();
+        let line = Undoing {
+            n,
+            target,
+            op,
+            sha1,
+            fp,
+            item,
         };
-        match (op, current) {
-            // Already gone: nothing to remove.
-            (Op::Created, None) => {}
-            (Op::Replaced { .. }, None) => report.skipped_modified.push(target),
-            (Op::Removed { backup }, None) => {
-                let backup = ensure_within(&backups, &backup)?;
-                let old = fs::read(&backup).map_err(|e| map_io(e, &backup))?;
-                if let Some(parent) = target.parent() {
-                    remove_apple_doubles(&create_dirs(parent)?);
-                }
-                let tmp = format!(".coverly-undo-{}-{n}.tmp", journal.job);
-                atomic_write(&target, &old, &tmp)?;
-                restored_here.insert(target.clone());
-                report.restored.push(target);
-            }
-            // The delete never happened (crash between journal and delete).
-            (Op::Removed { .. }, Some(bytes)) if sha1_hex(&bytes) == sha1 => {}
-            (Op::Removed { .. }, Some(_)) => report.skipped_modified.push(target),
-            (_, Some(bytes)) if sha1_hex(&bytes) != sha1 => report.skipped_modified.push(target),
-            (Op::Created, Some(_)) => {
-                fs::remove_file(&target).map_err(|e| map_io(e, &target))?;
-                report.removed.push(target);
-            }
-            (Op::Replaced { backup }, Some(_)) => {
-                let backup = ensure_within(&backups, &backup)?;
-                let old = fs::read(&backup).map_err(|e| map_io(e, &backup))?;
-                let tmp = format!(".coverly-undo-{}-{n}.tmp", journal.job);
-                atomic_write(&target, &old, &tmp)?;
-                restored_here.insert(target.clone());
-                report.restored.push(target);
-            }
-            // Organise ops are undone above; unknown ones refused before.
-            (
-                Op::Moved { .. }
-                | Op::Copied { .. }
-                | Op::DirCreated
-                | Op::DirMoved { .. }
-                | Op::OverrideMoved { .. }
-                | Op::ChoiceMoved { .. }
-                | Op::Extracted { .. }
-                | Op::RolledBack { .. }
-                | Op::ArchiveTrash { .. }
-                | Op::ArchiveTrashed { .. }
-                | Op::ArchiveKept { .. }
-                | Op::DirRemoved
-                | Op::CopiedIn { .. }
-                | Op::Unknown,
-                _,
-            ) => unreachable!("handled or refused before reading the target"),
+        if let Err(e) = undo_line(&mut ctx, line, &backups, &mut restored_here, &mut report) {
+            ctx.leave(place, e)?;
+            ctx.hold(item, old_place.as_deref());
+        } else if report.restored.len() > restored {
+            ctx.returned.extend(item);
         }
     }
     undo_organize::restore_overrides(&mut ctx)?;
@@ -2822,6 +2976,14 @@ fn undo_journal(
         kind == JobKind::Structure,
         &mut report,
     );
+    if !ctx.left.is_empty() {
+        return Err(WriteError::Unfinished {
+            done: report.restored.len() + report.removed.len(),
+            left: ctx.left,
+            denied: ctx.denied.filter(|_| report.dirs_removed.is_empty()),
+            open: ctx.open,
+        });
+    }
     if let Some(log) = &mut ctx.log {
         log.done()?;
     }
@@ -2829,7 +2991,154 @@ fn undo_journal(
         .path
         .with_file_name(format!("{}.undone.jsonl", journal.job));
     fs::rename(&journal.path, &undone).map_err(|e| map_io(e, &journal.path))?;
+    let _ = fs::remove_file(undo_log::undoing_path(data_dir, &journal.job));
     Ok(report)
+}
+
+/// Which games stay whole where they are, of all or of one and those that
+/// left with it (`sets`).
+fn look_at_games(
+    ctx: &mut undo_organize::Ctx<'_>,
+    games: &mut undo_organize::Games<'_>,
+    sets: &[Vec<usize>],
+    only: Option<usize>,
+    report: &mut UndoReport,
+) -> Result<(), WriteError> {
+    let open = if ctx.log.is_some() {
+        let look = undo_organize::items_that_stay(ctx, games, only, report)?;
+        ctx.staying.extend(look.stay);
+        for (item, file, e) in look.untold {
+            ctx.leave(file, e)?;
+            ctx.held.insert(item);
+        }
+        look.open
+    } else {
+        let (stay, open) = undo_organize::items_in_use(ctx, games, sets, only);
+        let stay = stay.into_iter().map(|i| (i, undo_organize::Stay::Open));
+        ctx.staying.extend(stay);
+        open
+    };
+    open.into_iter().for_each(|file| ctx.has_open(file));
+    Ok(())
+}
+
+/// One line of a journal being undone, the `n`th from its end.
+struct Undoing {
+    n: usize,
+    target: PathBuf,
+    op: Op,
+    sha1: Option<String>,
+    fp: Option<Fingerprint>,
+    item: Option<usize>,
+}
+
+/// A playlist or a list of games, by its extension.
+fn is_list(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str());
+    ext.is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("xml"))
+}
+
+/// Undoes one line. A target replaced twice in one job is restored once
+/// (`restored_here`).
+fn undo_line(
+    ctx: &mut undo_organize::Ctx<'_>,
+    line: Undoing,
+    backups: &Path,
+    restored_here: &mut std::collections::BTreeSet<PathBuf>,
+    report: &mut UndoReport,
+) -> Result<(), WriteError> {
+    let Undoing {
+        n,
+        target,
+        op,
+        sha1,
+        fp,
+        item,
+    } = line;
+    // Organise ops never read whole files unless a CRC must decide.
+    if undo_organize::is_organize_op(&op) {
+        undo_organize::undo_entry(ctx, target, op, fp, item, report)?;
+        return Ok(());
+    }
+    // The playlist of an item whose archive is lost stays with its
+    // extracted files.
+    if item.is_some_and(|i| ctx.lost_items.contains(&i)) {
+        return Ok(());
+    }
+    let target = ensure_within(ctx.root, &target)?;
+    if matches!(op, Op::Replaced { .. }) && restored_here.contains(&target) {
+        return Ok(());
+    }
+    // A fill entry without its checksum cannot prove the file is still
+    // the one the job wrote: leave it.
+    let Some(sha1) = sha1 else {
+        report.skipped_modified.push(target);
+        return Ok(());
+    };
+    let current = match fs::read(&target) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(map_io(e, &target)),
+    };
+    match (op, current) {
+        // Already gone: nothing to remove.
+        (Op::Created, None) => {}
+        (Op::Replaced { .. }, None) => report.skipped_modified.push(target),
+        (Op::Removed { backup }, None) => {
+            let backup = ensure_within(backups, &backup)?;
+            let old = fs::read(&backup).map_err(|e| map_io(e, &backup))?;
+            if let Some(parent) = target.parent() {
+                remove_apple_doubles(&create_dirs(parent)?);
+            }
+            let tmp = format!(".coverly-undo-{}-{n}.tmp", ctx.job);
+            atomic_write(&target, &old, &tmp)?;
+            restored_here.insert(target.clone());
+            report.restored.push(target);
+        }
+        // The delete never happened (crash between journal and delete).
+        (Op::Removed { .. }, Some(bytes)) if sha1_hex(&bytes) == sha1 => {}
+        (Op::Removed { .. }, Some(_)) => report.skipped_modified.push(target),
+        (_, Some(bytes)) if sha1_hex(&bytes) != sha1 => report.skipped_modified.push(target),
+        // A program may write its lists, not the pictures.
+        (Op::Created, Some(bytes)) if is_list(&target) => {
+            if undo_organize::delete_list(ctx, &target, &bytes)? {
+                report.removed.push(target);
+            } else {
+                report.skipped_modified.push(target);
+            }
+        }
+        (Op::Created, Some(_)) => {
+            noclobber::remove_file(&target).map_err(|e| map_io(e, &target))?;
+            report.removed.push(target);
+        }
+        (Op::Replaced { backup }, Some(_)) => {
+            let backup = ensure_within(backups, &backup)?;
+            let old = fs::read(&backup).map_err(|e| map_io(e, &backup))?;
+            let tmp = format!(".coverly-undo-{}-{n}.tmp", ctx.job);
+            atomic_write(&target, &old, &tmp)?;
+            restored_here.insert(target.clone());
+            report.restored.push(target);
+        }
+        // Organise ops are undone above; unknown ones refused before.
+        (
+            Op::Moved { .. }
+            | Op::Copied { .. }
+            | Op::DirCreated
+            | Op::DirMoved { .. }
+            | Op::OverrideMoved { .. }
+            | Op::ChoiceMoved { .. }
+            | Op::Extracted { .. }
+            | Op::RolledBack { .. }
+            | Op::ArchiveTrash { .. }
+            | Op::ArchiveTrashed { .. }
+            | Op::ArchiveKept { .. }
+            | Op::DirRemoved
+            | Op::CopiedIn { .. }
+            | Op::Unknown,
+            _,
+        ) => unreachable!("handled or refused before reading the target"),
+    }
+    Ok(())
 }
 
 /// The jobs newer than `job` that are not undone and wrote under its
@@ -2892,7 +3201,8 @@ fn undo_order<'j>(data_dir: &Path, jobs: &'j [String]) -> Result<Vec<&'j str>, W
 }
 
 /// [`undo_jobs_in_order_with`], telling what was undone before a failure:
-/// those journals are done with, and the caller has to say so.
+/// those journals are done with, and the caller has to say so. A file that
+/// cannot go back does not stop the other parts of its group.
 pub fn undo_jobs_until_error(
     data_dir: &Path,
     jobs: &[String],
@@ -2903,13 +3213,90 @@ pub fn undo_jobs_until_error(
         Err(e) => return (Vec::new(), Some(e)),
     };
     let mut out = Vec::with_capacity(ids.len());
+    let mut unfinished: Option<Unfinished> = None;
     for id in ids {
-        match undo_job_with(data_dir, id, trash) {
+        if unfinished.as_ref().is_some_and(|u| !u.lets(data_dir, id)) {
+            break;
+        }
+        match undo_one(data_dir, id, trash) {
             Ok(report) => out.push(report),
+            Err(WriteError::Unfinished {
+                done,
+                left,
+                denied,
+                open,
+            }) => {
+                let so_far = unfinished.get_or_insert_with(|| Unfinished {
+                    group: group_of(data_dir, id),
+                    done: 0,
+                    left: Vec::new(),
+                    denied: denied.clone(),
+                    open: Vec::new(),
+                });
+                so_far.denied = so_far.denied.take().filter(|_| denied.is_some());
+                so_far.done += done;
+                so_far.left.extend(left);
+                so_far.open.extend(open);
+            }
             Err(e) => return (out, Some(e)),
         }
     }
-    (out, None)
+    let stopped = unfinished.map(|u| {
+        let e = WriteError::Unfinished {
+            done: u.done,
+            left: u.left,
+            denied: u.denied,
+            open: u.open,
+        };
+        if out.is_empty() {
+            e.or_denied()
+        } else {
+            e
+        }
+    });
+    (out, stopped)
+}
+
+/// What the undo of several jobs has left so far.
+struct Unfinished {
+    group: Option<String>,
+    done: usize,
+    left: Vec<(PathBuf, String)>,
+    denied: Option<PathBuf>,
+    open: Vec<PathBuf>,
+}
+
+impl Unfinished {
+    /// Whether job `id` can be undone all the same: another part of the same
+    /// group that needs no place where a file was left.
+    fn lets(&self, data_dir: &Path, id: &str) -> bool {
+        if self.group.is_none() || group_of(data_dir, id) != self.group {
+            return false;
+        }
+        let journals = journals(data_dir).unwrap_or_default();
+        let Some(Ok((header, entries, _))) = (journals.iter())
+            .find(|j| j.job == id)
+            .map(|j| parse(&j.path))
+        else {
+            return false;
+        };
+        let Line::Header {
+            root, source_root, ..
+        } = header
+        else {
+            return false;
+        };
+        let mut places = Touched::default();
+        places.note(source_root.as_deref().unwrap_or(&root), &entries);
+        !self.left.iter().any(|(path, _)| places.has(path))
+    }
+}
+
+/// The group of job `id`, when it has one.
+fn group_of(data_dir: &Path, id: &str) -> Option<String> {
+    let journals = journals(data_dir).ok()?;
+    let journal = journals.iter().find(|j| j.job == id)?;
+    header_kind_group(&journal.path).1
 }
 
 /// The jobs whose journal was undone; none when the folder cannot be read.
@@ -2964,10 +3351,8 @@ pub fn undo_group_with(
     if let Some(missing) = members.iter().find(|m| !m.root.is_dir()) {
         return Err(WriteError::Denied(missing.root.clone()));
     }
-    members
-        .iter()
-        .map(|m| undo_job_with(data_dir, &m.job, trash))
-        .collect()
+    let ids: Vec<String> = members.into_iter().map(|m| m.job).collect();
+    undo_jobs_in_order_with(data_dir, &ids, trash)
 }
 
 /// Days an organise, duplicates or Extras journal is kept even beyond the
@@ -3048,6 +3433,9 @@ pub fn prune_jobs_at(
             .join(format!("{}.plan.json", journal.job));
         remove_if_present(&plan, |p| fs::remove_file(p))?;
         remove_if_present(&undo_log::log_path(data_dir, &journal.job), |p| {
+            fs::remove_file(p)
+        })?;
+        remove_if_present(&undo_log::undoing_path(data_dir, &journal.job), |p| {
             fs::remove_file(p)
         })?;
         remove_if_present(&data_dir.join("backups").join(&journal.job), |p| {

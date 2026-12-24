@@ -141,6 +141,7 @@ export const MOVE_REFUSALS = [
   'offline',
   'read-only',
   'same-location',
+  'halfway',
   'symlink',
   'too-big-fat32',
   'licence',

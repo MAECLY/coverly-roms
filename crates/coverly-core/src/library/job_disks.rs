@@ -13,15 +13,18 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::import::ImportMode;
+use super::import::{ImportCounts, ImportMode, ImportStatus};
 use super::moves::check_place;
 use super::{LibraryDb, LibraryDbError};
 use crate::dedupe::{keepers_elsewhere, DedupePlan};
+use crate::organize::OrganizePlan;
+use crate::time::rfc3339_utc;
 use crate::volumes::{existing_ancestor, VolumeResolver};
 use crate::write::{
-    crc_of, file_number, mtime_ns, same_mtime, DiskId, JobDisks, JobSummary, SeenFile,
+    crc_of, file_number, mtime_ns, same_mtime, DiskId, Fingerprint, JobDisks, JobKind, JobSummary,
+    SeenFile,
 };
 
 /// How many files of a volume without an identity a journal keeps.
@@ -51,6 +54,7 @@ fn disk_of(r: &dyn VolumeResolver, path: &Path, first: &[PathBuf]) -> Option<Dis
         id: v.id,
         weak: v.weak,
         folder: folder_number(path),
+        serial: r.serial(existing_ancestor(path)?),
         born: v.weak.then(|| born(path)).flatten(),
         files,
     })
@@ -244,6 +248,20 @@ fn is_there(root: &Path, file: &SeenFile) -> bool {
 fn may_be(r: &dyn VolumeResolver, path: &Path, disk: &DiskId) -> bool {
     r.identity(path)
         .is_some_and(|v| v.id == disk.id || (disk.weak && !v.weak))
+        && same_serial(r, path, disk) != Some(false)
+}
+
+/// Whether the volume at `path` has the serial number of `disk`; `None`
+/// when one of them has none.
+fn same_serial(r: &dyn VolumeResolver, path: &Path, disk: &DiskId) -> Option<bool> {
+    Some(r.serial(path)? == disk.serial?)
+}
+
+/// `file` is on the volume of `root`: what is on another disk says nothing
+/// of the one at `root`.
+fn on_volume_of(r: &dyn VolumeResolver, root: &Path, file: &Path) -> bool {
+    let id = |p: &Path| Some(r.identity(existing_ancestor(p)?)?.id);
+    id(root).is_some_and(|there| id(file) == Some(there))
 }
 
 /// How many of the files written down for `disk` are at `root`, where they
@@ -268,26 +286,20 @@ fn files_there(root: &Path, disk: &DiskId, job: Option<&JobSummary>) -> usize {
         .count()
 }
 
-/// Whether what the job left, byte for byte; `None` when
+/// Whether `left`, what the job left there, is there byte for byte; `None` when
 /// nothing of it is as it was left. Reads the smallest file whatever its
 /// size when `must`, and more while they are small.
-fn left_there(job: &JobSummary, must: bool) -> Option<bool> {
+fn left_there(left: &[&(PathBuf, Fingerprint)], must: bool) -> Option<bool> {
     const FILES: usize = 4;
     let mut read = 0;
     let mut sure = None;
     let mut seen = 0;
-    for (path, fp) in &job.left {
+    for (path, fp) in left {
         let Some(crc) = fp.crc32 else { continue };
         if seen == FILES || (read + fp.size > READ_AT_MOST && !(must && sure.is_none())) {
             break;
         }
-        let untouched = fs::symlink_metadata(path).is_ok_and(|m| {
-            m.is_file()
-                && m.len() == fp.size
-                && m.modified()
-                    .is_ok_and(|t| same_time(mtime_ns(t), fp.mtime_ns))
-        });
-        if !untouched {
+        if !as_it_was(path, fp) {
             continue;
         }
         (read, seen) = (read + fp.size, seen + 1);
@@ -298,6 +310,15 @@ fn left_there(job: &JobSummary, must: bool) -> Option<bool> {
         }
     }
     sure
+}
+
+fn as_it_was(path: &Path, fp: &Fingerprint) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| {
+        m.is_file()
+            && m.len() == fp.size
+            && m.modified()
+                .is_ok_and(|t| same_time(mtime_ns(t), fp.mtime_ns))
+    })
 }
 
 /// Where a disk was, and what is known of it besides its journal.
@@ -317,7 +338,7 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
     if !path.is_dir() || !may_be(r, path, disk) {
         return Ok(false);
     }
-    if !disk.weak {
+    if !disk.weak || same_serial(r, path, disk) == Some(true) {
         return Ok(true);
     }
     let there = files_there(path, disk, at.job);
@@ -327,13 +348,22 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
         let (found, sampled) = db.sample_counts(id, path)?;
         sure = sampled >= ENOUGH && found * 100 >= sampled * SAME_DISK_PERCENT;
     }
-    match at.left.and_then(|job| left_there(job, !sure)) {
+    let left: Vec<_> = (at.left.iter().flat_map(|job| &job.left))
+        .filter(|(p, _)| on_volume_of(r, path, p))
+        .collect();
+    match left_there(&left, !sure) {
         // Another file of the same name, size and time.
         Some(false) => return Ok(false),
         Some(true) if disk.files.len() < ENOUGH && most => return Ok(true),
         _ => {}
     }
     if sure {
+        return Ok(true);
+    }
+    // Of a few files, one that the user deleted since is much: what the job
+    // set aside on this same disk is on no other.
+    let set_aside = |(p, fp): &(PathBuf, Fingerprint)| on_volume_of(r, path, p) && as_it_was(p, fp);
+    if disk.files.len() < ENOUGH && at.job.is_some_and(|j| j.aside.iter().any(set_aside)) {
         return Ok(true);
     }
     // A job that only put the few files of this disk in order: every one of
@@ -354,7 +384,6 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
     }
     // Too few files to tell: the folder itself, by its number and the
     // moment it was made, with something of what the job left in it.
-    let left = at.left.map_or(&[][..], |job| &job.left);
     let folder = most
         && (left.is_empty() || left.iter().any(|(p, _)| fs::symlink_metadata(p).is_ok()))
         && disk.born.is_some()
@@ -364,10 +393,62 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
     Ok(folder)
 }
 
+/// When the file at `path` came to it, as far as its disk says: whatever its
+/// date, a copy has the time it was made and, but on FAT, a rename leaves its
+/// own too.
+fn came(path: &Path) -> Option<SystemTime> {
+    let meta = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        let secs = u64::try_from(meta.ctime()).ok()?;
+        Some(UNIX_EPOCH + Duration::from_secs(secs))
+    };
+    #[cfg(not(unix))]
+    let changed = None;
+    changed.max(meta.created().ok())
+}
+
+/// The volume at `path` is the very one of `disk`, not another without an
+/// identity in its place: by that, by its number, or by its folder.
+fn same_medium(r: &dyn VolumeResolver, path: &Path, disk: &DiskId) -> bool {
+    let folder = disk.born.is_some()
+        && disk.folder.is_some()
+        && disk.born == born(path)
+        && disk.folder == folder_number(path);
+    !disk.weak || same_serial(r, path, disk) == Some(true) || folder
+}
+
+/// Everything job `job` took is at its place because an undo that began, or
+/// the user after the job stopped, put it back: the disk still has something
+/// the job `left` in it, or every one of those files came there since. On a
+/// copy of the disk made before the job they are older.
+fn put_back(
+    r: &dyn VolumeResolver,
+    job: &JobSummary,
+    path: &Path,
+    disk: &DiskId,
+    left: bool,
+) -> bool {
+    let Some(since) = &job.trace.back_since else {
+        return false;
+    };
+    // FAT keeps a time in steps of two seconds, rounded down.
+    let not_before = |at: SystemTime| rfc3339_utc(at + Duration::from_secs(2)) >= *since;
+    let mut files = job.trace.took.iter().filter(|p| !p.is_dir()).peekable();
+    let came_since = files.peek().is_some() && files.all(|p| came(p).is_some_and(not_before));
+    same_medium(r, path, disk) && (left || came_since)
+}
+
 /// What job `job` did can be seen at `path`, one of its folders. A copy of
 /// the disk has its identity too, and tells itself by this: nothing the job
-/// left is there, or everything it took still is.
-fn shows_the_job(job: &JobSummary, path: &Path) -> bool {
+/// left is there, or everything it took still is, and not [`put_back`].
+fn shows_the_job(
+    r: &dyn VolumeResolver,
+    job: &JobSummary,
+    path: &Path,
+    disk: Option<&DiskId>,
+) -> bool {
     let there = |p: &PathBuf| fs::symlink_metadata(p).is_ok();
     let trace = &job.trace;
     if trace.undo_began {
@@ -385,9 +466,10 @@ fn shows_the_job(job: &JobSummary, path: &Path) -> bool {
     } else {
         Vec::new()
     };
-    let nothing_left = !made.is_empty() && !made.into_iter().any(there);
+    let left = made.iter().any(|p| there(p));
+    let nothing_left = !made.is_empty() && !left;
     let all_back = took && !trace.took.is_empty() && trace.took.iter().all(there);
-    !nothing_left && !all_back
+    !nothing_left && (!all_back || disk.is_some_and(|d| put_back(r, job, path, d, left)))
 }
 
 /// The disks at `root` and `source` are still the ones `then` names, with
@@ -410,6 +492,7 @@ pub fn still_the_disks(
         let at = existing_ancestor(path).unwrap_or(path);
         let there = disk.files.iter().filter(|f| is_there(path, f)).count();
         if r.identity(at).is_none_or(|v| v.id != disk.id)
+            || same_serial(r, at, disk) == Some(false)
             || there * 100 < disk.files.len() * SAME_DISK_PERCENT
         {
             return Err(LibraryDbError::DiskUnconfirmed {
@@ -418,6 +501,25 @@ pub fn still_the_disks(
         }
     }
     Ok(())
+}
+
+/// [`still_the_disks`] once import `import_id` is claimed, right before its
+/// first write: the first claim of a day copies the whole database, and the
+/// disks may change meanwhile. On another disk the import ends as failed.
+pub fn confirm_claimed(
+    db: &mut LibraryDb,
+    r: &dyn VolumeResolver,
+    import_id: &str,
+    then: Option<&JobDisks>,
+    plan: &OrganizePlan,
+) -> Result<(), LibraryDbError> {
+    let Some(then) = then else { return Ok(()) };
+    let still = still_the_disks(r, then, &plan.target_root, &plan.source_root);
+    if still.is_err() {
+        let (failed, none) = (ImportStatus::Failed, ImportCounts::default());
+        db.finish_import(import_id, failed, &none, crate::time::now_unix())?;
+    }
+    still
 }
 
 /// The disks job `job` wrote in or took from are the ones mounted where
@@ -449,7 +551,14 @@ pub fn check_job_disks(
         .map(|tag| tag.root_id.as_str())
         .or_else(|| row.as_ref().and_then(|r| r.root_id.as_deref()));
     let from = row.as_ref().and_then(|r| r.from_root.as_deref());
-    let moved = row.as_ref().is_some_and(|r| r.mode == ImportMode::Move);
+    // Duplicates name the location they are taken from; the folder they go
+    // to may be outside every location.
+    let duplicates = job.kind == JobKind::Dedupe;
+    let (to, from) = match &job.source_root {
+        Some(source) if duplicates && *source != job.root => (None, to),
+        _ => (to, from),
+    };
+    let moved = duplicates || row.as_ref().is_some_and(|r| r.mode == ImportMode::Move);
     // Where an import takes its files from is no location of the library:
     // only a journal that names its disk can tell it. A copy left them
     // there, so nothing goes back to that disk.
@@ -478,7 +587,7 @@ pub fn check_job_disks(
             }
             None => known || !needed || !in_library,
         };
-        if !sure || (job.disks.is_some() && !shows_the_job(job, path)) {
+        if !sure || (job.disks.is_some() && !shows_the_job(r, job, path, disk.as_ref())) {
             return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
         }
     }
@@ -506,7 +615,7 @@ pub fn check_job_disks(
         };
         // A job that ended without writing there does not need it any more.
         let needed = !job.complete || job.trace.made.iter().any(|p| p.starts_with(path));
-        if needed && (!sure || !shows_the_job(job, path)) {
+        if needed && (!sure || !shows_the_job(r, job, path, None)) {
             return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
         }
     }

@@ -23,7 +23,7 @@ use coverly_core::organize::{
 };
 use coverly_core::write::trash::{FakeTrash, TrashBackend};
 use coverly_core::write::{
-    job_archive_steps, job_transfers, undo_job_with, ArchiveStep, TransferRecord,
+    job_archive_steps, job_transfers, undo_job_with, ArchiveStep, TransferRecord, WriteError,
 };
 use filetime::FileTime;
 use tempfile::TempDir;
@@ -156,6 +156,7 @@ fn extract_item(
         playlist: None,
         title_source: None,
         game: None,
+        read_at: None,
     }
 }
 
@@ -190,6 +191,8 @@ fn plan_of(env: &Env, mut items: Vec<OrganizeItem>, mode: TransferMode) -> Organ
         target_anchor: None,
         translated: Vec::new(),
         emulator_roots: Vec::new(),
+        save_places: Vec::new(),
+        save_systems: Vec::new(),
     }
 }
 
@@ -822,4 +825,63 @@ fn resume_of_a_same_volume_extraction_checks_only_what_is_left() {
     assert!(report.paused.is_none(), "{report:?}");
     assert_eq!(report.items[0].status, ItemStatus::Extracted, "{report:?}");
     assert_eq!(names_in(&ps), final_names(&entries));
+}
+
+/// The archive changed since the job stopped, so what it had extracted goes:
+/// not what a program has open. An undo takes it once it is closed.
+#[test]
+fn an_extracted_file_that_is_open_is_not_rolled_back() {
+    use std::io::Write;
+    let env = env();
+    let trash = FakeTrash::new(&env.trash);
+    let (archive, entries) = disc_archive(&env, "Next Tetris, The", 2, "PS");
+    let item = extract_item(&env, &archive, entries.clone(), ArchiveAfter::Trash, None);
+    let plan = plan_of(&env, vec![item], TransferMode::Move);
+    // One final with its line, one without.
+    let job = apply_killed(&env, &plan, &trash, 3 + 1).job.unwrap();
+    fs::write(&archive, b"another download under the same name").unwrap();
+    let there: Vec<PathBuf> = entries[..2]
+        .iter()
+        .map(|e| env.root.join(&e.target))
+        .collect();
+    let open = |p: &PathBuf| fs::File::options().write(true).open(p).unwrap();
+    let held: Vec<fs::File> = there.iter().map(open).collect();
+    resume(&env, &job, &trash);
+    for (mut file, path) in held.into_iter().zip(&there) {
+        assert!(path.is_file(), "{path:?} was deleted");
+        file.write_all(b"X").unwrap();
+        drop(file);
+        assert_eq!(fs::read(path).unwrap()[0], b'X');
+    }
+}
+
+/// The same, and nothing was written in them.
+#[test]
+fn an_extracted_file_that_was_open_goes_with_the_undo() {
+    let env = env();
+    let trash = FakeTrash::new(&env.trash);
+    let (archive, entries) = disc_archive(&env, "Next Tetris, The", 2, "PS");
+    let item = extract_item(&env, &archive, entries.clone(), ArchiveAfter::Trash, None);
+    let plan = plan_of(&env, vec![item], TransferMode::Move);
+    let job = apply_killed(&env, &plan, &trash, 3 + 1).job.unwrap();
+    fs::write(&archive, b"another download under the same name").unwrap();
+    let there = [0, 1].map(|n| env.root.join(&entries[n].target));
+    let held = (there.each_ref()).map(|p| fs::File::options().write(true).open(p).unwrap());
+    resume(&env, &job, &trash);
+    assert!(there.iter().all(|p| p.is_file()));
+    // Still open: the undo names them and can be run again.
+    let undone = undo_job_with(&env.data, &job, &trash);
+    let open = match undone {
+        Err(WriteError::Unfinished { mut open, .. }) => {
+            open.sort();
+            open
+        }
+        other => panic!("{other:?}"),
+    };
+    let mut want = there.to_vec();
+    want.sort();
+    assert_eq!(open, want);
+    drop(held);
+    undo_job_with(&env.data, &job, &trash).unwrap();
+    assert!(there.iter().all(|p| !p.exists()));
 }
