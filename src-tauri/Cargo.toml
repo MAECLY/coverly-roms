@@ -37,3 +37,4 @@ tauri = { version = "2.12", features = ["protocol-asset", "test"] }
 coverly-core = { path = "../crates/coverly-core", features = ["test-util"] }
 tempfile = { workspace = true }
 toml = { workspace = true }
+zip = { workspace = true }

@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 7;
+pub const SCHEMA_VERSION: i32 = 8;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -377,6 +377,117 @@ CREATE TABLE IF NOT EXISTS art_origins (
 );
 ";
 
+/// v7 → v8 (devices spec §3): the user's consoles and cards, what was on
+/// each at its last complete read, and what is known of the files of both
+/// sides without reading them again. A device is never a location (V1), and
+/// none of it leaves in an export (V43).
+pub(crate) const SCHEMA_V8: &str = "
+-- A device of the user: a console or a card, by the name they give it.
+CREATE TABLE IF NOT EXISTS devices (
+  id             TEXT PRIMARY KEY,
+  library_id     TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  position       INTEGER NOT NULL,
+  nickname       TEXT NOT NULL,
+  icon           TEXT NOT NULL,             -- a SystemIcon id or 'handheld'
+  profile_id     TEXT NOT NULL,
+  added_at       INTEGER NOT NULL
+);
+
+-- Each card or folder of it. The path is never the identity (V7).
+CREATE TABLE IF NOT EXISTS device_storages (
+  id             TEXT PRIMARY KEY,
+  device_id      TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  position       INTEGER NOT NULL,
+  kind           TEXT NOT NULL CHECK (kind IN ('path','adb','mtp')),
+  volume_id      TEXT NOT NULL,
+  volume_weak    INTEGER NOT NULL,
+  volume_shared  INTEGER NOT NULL DEFAULT 0, -- a clone was seen: always ask
+  volume_serial  INTEGER,                   -- the volume's own number, when the system gives one (V7)
+  volume_label   TEXT,                      -- these, disk_total and fat32: as the computer sees it (V7)
+  rel_path       TEXT NOT NULL,             -- from the volume's root
+  last_path      TEXT NOT NULL,             -- shown, never trusted
+  sample_json    TEXT NOT NULL DEFAULT '[]', -- up to 64 game files (V7)
+  before_json    TEXT,                      -- the last sure read (V7)
+  apart_ok       INTEGER NOT NULL DEFAULT 0, -- looks like the library, is not (V9)
+  disk_total     INTEGER,
+  disk_free      INTEGER,
+  fat32          INTEGER,
+  last_seen_at   INTEGER,
+  last_read_at   INTEGER,                   -- last COMPLETE read
+  links_json     TEXT NOT NULL DEFAULT '[]', -- links it went past (V11)
+  paired_from    INTEGER,                   -- what its games were compared from (V13)
+  said_json      TEXT,                      -- pairs made by hand since an answer (V7)
+  UNIQUE (device_id, position)
+);
+
+-- The folders it uses. 'saves' and 'states' are stored for block 5 and
+-- nothing reads or writes inside them before it.
+CREATE TABLE IF NOT EXISTS device_places (
+  storage_id     TEXT NOT NULL REFERENCES device_storages(id) ON DELETE CASCADE,
+  role           TEXT NOT NULL CHECK (role IN
+                   ('roms','art','gamelists','emulator-data','saves','states')),
+  emulator       TEXT NOT NULL DEFAULT '',
+  rel_path       TEXT NOT NULL,
+  by_user        INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (storage_id, role, emulator)
+);
+
+-- What the user corrected per system. No row: what the profile says.
+CREATE TABLE IF NOT EXISTS device_systems (
+  device_id      TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  system_id      TEXT NOT NULL,
+  accepted       INTEGER,
+  emulator       TEXT,
+  folder         TEXT,
+  PRIMARY KEY (device_id, system_id)
+);
+
+-- What was on it at the last complete read.
+CREATE TABLE IF NOT EXISTS device_games (
+  id             TEXT PRIMARY KEY,
+  storage_id     TEXT NOT NULL REFERENCES device_storages(id) ON DELETE CASCADE,
+  system_id      TEXT NOT NULL,
+  title          TEXT NOT NULL,
+  rel_path       TEXT NOT NULL,
+  kind           TEXT NOT NULL,
+  odd_sheet      INTEGER NOT NULL DEFAULT 0, -- a sheet names files it should not (V11)
+  game_id        TEXT REFERENCES games(id) ON DELETE SET NULL,
+  relation       TEXT CHECK (relation IN
+                   ('same','other-version','other-format','unsure')),
+  proof          TEXT CHECK (proof IN ('full','prefix','declared','title')),
+  whole          TEXT CHECK (whole IN       -- V51. NULL: unknown
+                   ('yes','no-library','no-device','no-both')),
+  by_user        INTEGER NOT NULL DEFAULT 0, -- the user paired or split it
+  facts          INTEGER,                   -- what relation, proof and whole were said of (V13)
+  first_seen_at  INTEGER NOT NULL,
+  missing_since  INTEGER,
+  UNIQUE (storage_id, rel_path)
+);
+CREATE INDEX IF NOT EXISTS device_games_game ON device_games (game_id);
+
+-- A disc shared by two playlists has a row for each game.
+CREATE TABLE IF NOT EXISTS device_files (
+  id             INTEGER PRIMARY KEY,
+  device_game_id TEXT NOT NULL REFERENCES device_games(id) ON DELETE CASCADE,
+  rel_path       TEXT NOT NULL,             -- from the storage
+  role           TEXT NOT NULL,             -- the roles of files.role
+  size           INTEGER NOT NULL,
+  mtime_ns       INTEGER NOT NULL,
+  evidence_json  TEXT,                      -- V12, valid for size + mtime
+  UNIQUE (device_game_id, rel_path)
+);
+
+-- The same evidence for the library's own files.
+CREATE TABLE IF NOT EXISTS file_evidence (
+  root_id        TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+  rel_path       TEXT NOT NULL,
+  size           INTEGER NOT NULL,
+  mtime_ns       INTEGER NOT NULL,
+  evidence_json  TEXT NOT NULL,
+  PRIMARY KEY (root_id, rel_path)
+);
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -387,6 +498,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         4 => Some(SCHEMA_V5),
         5 => Some(SCHEMA_V6),
         6 => Some(SCHEMA_V7),
+        7 => Some(SCHEMA_V8),
         _ => None,
     }
 }

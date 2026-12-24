@@ -1,0 +1,382 @@
+//! The user's consoles and cards (devices spec, block 4): what is on each
+//! one, compared game by game with the library. Nothing here writes on a
+//! device, not even a date, and only its own places are ever listed.
+
+pub mod compare;
+pub mod dates;
+pub mod detect;
+mod doubt;
+pub mod evidence;
+mod facts;
+pub mod gather;
+pub mod identity;
+pub mod kept;
+pub mod listing;
+pub mod pairs;
+pub mod places;
+pub mod read;
+pub mod store;
+pub mod twins;
+pub mod view;
+pub mod whole;
+
+use std::fs::{self, Metadata, ReadDir};
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::consoles::never_travels;
+use crate::library::LibraryDbError;
+use crate::paths::is_plain_name;
+use crate::write::is_junk_name;
+
+/// A file in the folder of a game that is no part of it: a licence, or what
+/// a system leaves in the folders it shows.
+pub(crate) fn is_left_out(rel_path: &str) -> bool {
+    let name = rel_path.rsplit('/').next().unwrap_or_default();
+    never_travels(name) || is_junk_name(name)
+}
+
+/// A device of the user: a console or a card, by the name they give it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Device {
+    pub id: String,
+    /// Kept only by Coverly: neither the volume nor its folder is renamed.
+    pub nickname: String,
+    /// A `SystemIcon` id or `handheld`.
+    pub icon: String,
+    pub profile_id: String,
+    pub added_at: i64,
+    pub storages: Vec<DeviceStorage>,
+}
+
+/// One card or folder of a device. `last_path` is shown, never trusted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeviceStorage {
+    pub id: String,
+    pub device_id: String,
+    pub volume_id: String,
+    pub volume_weak: bool,
+    /// Another card with the same id was seen: it is always asked.
+    pub volume_shared: bool,
+    pub volume_serial: Option<u32>,
+    pub volume_label: Option<String>,
+    /// From the root of its volume.
+    pub rel_path: String,
+    pub last_path: PathBuf,
+    pub sample: Vec<SampleFile>,
+    /// It looks like the library and the user said it is another folder.
+    pub apart_ok: bool,
+    pub disk_total: Option<u64>,
+    pub disk_free: Option<u64>,
+    pub fat32: Option<bool>,
+    pub last_seen_at: Option<i64>,
+    /// The last complete read.
+    pub last_read_at: Option<i64>,
+    /// Links it went past, from the storage: games may be behind them.
+    pub skipped_links: Vec<String>,
+}
+
+/// A game file that helps to know its card again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SampleFile {
+    /// From the storage.
+    pub rel_path: String,
+    pub size: u64,
+    pub mtime_ns: i64,
+}
+
+/// What a folder of a device is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlaceRole {
+    Roms,
+    Art,
+    Gamelists,
+    EmulatorData,
+    /// Stored and shown; nothing opens or lists it (spec V6).
+    Saves,
+    /// As [`PlaceRole::Saves`].
+    States,
+}
+
+impl PlaceRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PlaceRole::Roms => "roms",
+            PlaceRole::Art => "art",
+            PlaceRole::Gamelists => "gamelists",
+            PlaceRole::EmulatorData => "emulator-data",
+            PlaceRole::Saves => "saves",
+            PlaceRole::States => "states",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<PlaceRole> {
+        [
+            PlaceRole::Roms,
+            PlaceRole::Art,
+            PlaceRole::Gamelists,
+            PlaceRole::EmulatorData,
+            PlaceRole::Saves,
+            PlaceRole::States,
+        ]
+        .into_iter()
+        .find(|r| r.as_str() == s)
+    }
+}
+
+/// A folder of a device, from its storage (`""`: the storage itself).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub role: PlaceRole,
+    /// Whose folder it is; `""` for the frontend.
+    pub emulator: String,
+    pub rel_path: String,
+    pub by_user: bool,
+}
+
+/// Why a connected card cannot be told without asking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AskWhy {
+    /// It may be any of several.
+    Alike,
+    /// It has the games of one, but another id.
+    OtherCard,
+    /// Its id is known, and little of what was there is.
+    ChangedALot {
+        found: usize,
+        sample: usize,
+    },
+    IdAndContentDisagree,
+    /// Its id was seen in two cards.
+    SharedId,
+    /// Nothing to compare.
+    Empty,
+}
+
+/// Which card is it? `options` are the storages it may be.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Question {
+    pub why: AskWhy,
+    pub path: PathBuf,
+    pub options: Vec<String>,
+}
+
+/// Why a folder cannot be a device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotAllowedWhy {
+    NotAFolder,
+    SystemRoot,
+    Home,
+    AppDir,
+    OtherDevice { device_id: String },
+}
+
+/// Why an operation on a device failed. The messages name no file.
+#[derive(Debug, thiserror::Error)]
+pub enum DeviceError {
+    #[error("no such device")]
+    NotFound,
+    #[error("the device is not connected")]
+    NotConnected,
+    #[error("it is not certain which card this is")]
+    NeedsAnswer(Question),
+    #[error("this is not that card")]
+    NotTheSame,
+    /// Folders of the device's own places that could not be read whole.
+    #[error("the device could not be read whole")]
+    /// `links`: the ones of them not read because a link is in the way.
+    Incomplete {
+        folders: Vec<String>,
+        links: Vec<String>,
+    },
+    #[error("the card changed while it was read")]
+    Changed,
+    #[error("that folder is in your library")]
+    IsLibrary,
+    #[error("that folder looks like your library by another route")]
+    LooksLikeLibrary { root_id: String },
+    #[error("that folder cannot be a device")]
+    NotAllowed(NotAllowedWhy),
+    #[error("invalid device name")]
+    BadName,
+    #[error("unknown frontend")]
+    BadProfile,
+    /// The folder as it was given.
+    #[error("a folder of a device must be inside it")]
+    BadFolder(String),
+    #[error("cancelled")]
+    Cancelled,
+    #[error(transparent)]
+    Db(#[from] LibraryDbError),
+    #[error("reading the device: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+impl From<rusqlite::Error> for DeviceError {
+    fn from(err: rusqlite::Error) -> Self {
+        DeviceError::Db(err.into())
+    }
+}
+
+/// `rel` (from a table or the user) below `base`. Checked each time a path
+/// is built, not only when it is stored, and each piece as it is joined: a
+/// whole path that is fine may have one that leads out, as `a/C:/x` does
+/// on Windows.
+pub(crate) fn inside(base: &Path, rel: &str) -> Result<PathBuf, DeviceError> {
+    let bad = || DeviceError::BadFolder(rel.to_string());
+    if rel.starts_with('/') {
+        return Err(bad());
+    }
+    let mut path = base.to_path_buf();
+    for piece in rel.split('/').filter(|p| !p.is_empty()) {
+        if !is_plain_name(piece) {
+            return Err(bad());
+        }
+        path.push(piece);
+    }
+    Ok(path)
+}
+
+/// Why something of a device is not looked at.
+#[derive(Debug)]
+pub(crate) enum NoWay {
+    /// The path is not one below the device.
+    Bad,
+    /// A link, or on Windows a junction, is there or on the way to it.
+    Link,
+    Io(io::Error),
+}
+
+impl From<io::Error> for NoWay {
+    fn from(e: io::Error) -> Self {
+        NoWay::Io(e)
+    }
+}
+
+impl From<NoWay> for io::Error {
+    fn from(e: NoWay) -> Self {
+        match e {
+            NoWay::Bad => io::Error::new(io::ErrorKind::InvalidInput, "not below the device"),
+            NoWay::Link => io::Error::new(io::ErrorKind::PermissionDenied, "a link is in the way"),
+            NoWay::Io(e) => e,
+        }
+    }
+}
+
+/// The one door to what is below `root`, the folder the user chose, which
+/// may itself be behind a link: no link below it is followed, wherever it
+/// leads. Asked just before each folder is listed and each file opened;
+/// one put there in between is an accepted limit.
+fn way(root: &Path, rel: &str) -> Result<(PathBuf, Metadata), NoWay> {
+    inside(root, rel).map_err(|_| NoWay::Bad)?;
+    let mut path = root.to_path_buf();
+    let mut meta = fs::metadata(root)?;
+    for piece in rel.split('/').filter(|p| !p.is_empty()) {
+        path.push(piece);
+        meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            return Err(NoWay::Link);
+        }
+    }
+    Ok((path, meta))
+}
+
+/// The folder `rel` of a device.
+pub(crate) fn real_dir(root: &Path, rel: &str) -> Result<PathBuf, NoWay> {
+    match way(root, rel)? {
+        (path, meta) if meta.is_dir() => Ok(path),
+        _ => Err(NoWay::Io(io::ErrorKind::NotADirectory.into())),
+    }
+}
+
+/// What is in the folder `rel` of a device.
+pub(crate) fn list_dir(root: &Path, rel: &str) -> Result<ReadDir, NoWay> {
+    Ok(fs::read_dir(real_dir(root, rel)?)?)
+}
+
+/// The regular file `rel` of a device.
+pub(crate) fn real_file(root: &Path, rel: &str) -> Result<(PathBuf, Metadata), NoWay> {
+    match way(root, rel)? {
+        (path, meta) if meta.is_file() => Ok((path, meta)),
+        _ => Err(NoWay::Io(io::ErrorKind::InvalidInput.into())),
+    }
+}
+
+/// Where a file to open is: on a device, or in the library, whose folders
+/// are the user's own and may be links.
+#[derive(Clone, Debug)]
+pub(crate) enum Spot {
+    Card { root: PathBuf, rel: String },
+    Library(PathBuf),
+}
+
+impl Spot {
+    pub(crate) fn card(root: &Path, rel: &str) -> Result<Spot, DeviceError> {
+        inside(root, rel)?;
+        Ok(Spot::Card {
+            root: root.to_path_buf(),
+            rel: rel.to_string(),
+        })
+    }
+
+    pub(crate) fn library(root: &Path, rel: &str) -> Result<Spot, DeviceError> {
+        Ok(Spot::Library(inside(root, rel)?))
+    }
+
+    /// Asked each time, for what is there now.
+    pub(crate) fn file(&self) -> io::Result<(PathBuf, Metadata)> {
+        match self {
+            Spot::Card { root, rel } => Ok(real_file(root, rel)?),
+            Spot::Library(path) => Ok((path.clone(), fs::symlink_metadata(path)?)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_checked_as_it_is_joined() {
+        let base = Path::new("base");
+        for rel in ["..", "a/../b", "a/..", "/a", "//a", ".", "a/./b", "a\0b"] {
+            assert!(inside(base, rel).is_err(), "{rel:?}");
+        }
+        assert_eq!(inside(base, "").unwrap(), base);
+        assert_eq!(inside(base, "a//b/").unwrap(), base.join("a").join("b"));
+    }
+
+    const ODD: [&str; 7] = [
+        "a/C:/x",
+        "a/C:",
+        "C:x",
+        r"a/\Windows",
+        r"a/\\server\share",
+        r"a\b",
+        "a/b:c",
+    ];
+
+    #[cfg(windows)]
+    #[test]
+    fn a_piece_that_leads_out_is_refused() {
+        for rel in ODD {
+            assert!(inside(Path::new(r"E:\card"), rel).is_err(), "{rel}");
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_piece_that_is_a_name_here_is_kept() {
+        for rel in ODD {
+            assert_eq!(
+                inside(Path::new("/card"), rel).unwrap(),
+                Path::new("/card").join(rel)
+            );
+        }
+    }
+}

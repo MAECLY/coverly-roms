@@ -48,6 +48,12 @@ import type {
   StorageView,
 } from './storageTypes';
 import type {
+  DeviceProbe,
+  DeviceReadEvent,
+  DeviceRows,
+  DevicesView,
+} from './deviceTypes';
+import type {
   AddFinishedEvent,
   AddFinishedEventWire,
   AddPlanView,
@@ -115,6 +121,8 @@ import type {
 export const SCAN_PROGRESS_EVENT = 'library-scan-progress';
 /** Drives coming and going while the library is open (A.2 §6.2). */
 export const LOCATIONS_EVENT = 'library-locations';
+export const DEVICES_EVENT = 'devices';
+export const DEVICE_READ_EVENT = 'device-read';
 export const JOB_PROGRESS_EVENT = 'fill-job-progress';
 export const JOB_CHANGED_EVENT = 'fill-job-changed';
 export const ENTRIES_UPDATED_EVENT = 'library-entries-updated';
@@ -241,6 +249,31 @@ export function createTauriBackend(): Backend {
       call<PathCheck>('check_location_path', { id, path }),
     removeLibraryLocation: (id, forgetGames) =>
       call<LibraryHome>('remove_library_location', { id, forgetGames }),
+    listDevices: () => call<DevicesView>('list_devices'),
+    probeDevice: (path, choice) =>
+      call<DeviceProbe>('probe_device', {
+        path,
+        profileId: choice?.profileId ?? null,
+        places: choice?.places ?? [],
+        systems: choice?.systems ?? [],
+      }),
+    addDevice: (request) => call<DevicesView>('add_device', { request }),
+    updateDevice: (id, patch) =>
+      call<DevicesView>('update_device', { id, patch }),
+    forgetDevice: (id) => call<DevicesView>('forget_device', { id }),
+    answerDevice: (id, answer) =>
+      call<DevicesView>('answer_device', { id, answer }),
+    readDevice: (id, all) => call<void>('read_device', { id, all }),
+    stopDeviceRead: (id) => call<void>('stop_device_read', { id }),
+    deviceComparison: (id, query) =>
+      call<DeviceRows>('device_comparison', { id, query }),
+    checkDeviceGame: (id, game) =>
+      call<void>('check_device_game', { id, game }),
+    pairDeviceGame: (game, libraryGame) =>
+      call<void>('pair_device_game', { game, libraryGame }),
+    onDevices: (cb) => listen<DevicesView>(DEVICES_EVENT, (e) => cb(e.payload)),
+    onDeviceRead: (cb) =>
+      listen<DeviceReadEvent>(DEVICE_READ_EVENT, (e) => cb(e.payload)),
     libraryStorage: () => call<StorageView>('library_storage'),
     setMainLocation: (id) => call<StorageView>('set_main_location', { id }),
     setLocationRule: (system, id) =>

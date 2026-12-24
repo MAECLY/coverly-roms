@@ -4580,3 +4580,263 @@ fn storage_views_match_the_shared_sample() {
         );
     }
 }
+
+/// Devices (devices spec §13): a card per state, a question per reason, a
+/// row per state and proof.
+fn device_samples() -> Value {
+    use coverly_core::devices::compare::Proof;
+    use coverly_core::devices::detect::Marker;
+    use coverly_core::devices::store::SystemPatch;
+    use coverly_core::devices::view::{DeviceRow, DeviceRows, RowSide, Status};
+    use coverly_roms_lib::devices::{
+        Answer, DeviceCard, DeviceReadEvent, DeviceState, DeviceVolume, DevicesView, PlaceView,
+        ProbeView, ProfileChoice, QuestionOption, QuestionView, Step,
+    };
+
+    let place = PlaceView {
+        role: "roms".into(),
+        emulator: String::new(),
+        rel_path: "roms".into(),
+    };
+    let system = SystemPatch {
+        system_id: "psx".into(),
+        folder: Some("PS1".into()),
+        ..SystemPatch::default()
+    };
+    let card = |id: &str, state| DeviceCard {
+        id: id.into(),
+        nickname: "RG Rotate".into(),
+        icon: "handheld".into(),
+        profile_id: "batocera".into(),
+        state,
+        path: Some("/Volumes/CARD".into()),
+        games: 220,
+        free: Some(1_500_000_000),
+        total: Some(64_000_000_000),
+        last_read_at: Some(1_700_000_000),
+        connected_since: Some(1_700_000_100),
+        answered: false,
+        question: None,
+        unknown_folders: vec![],
+        skipped_links: vec![],
+        unread_files: vec![],
+        unread_library: vec![],
+        problem: None,
+        places: vec![place.clone()],
+        systems: vec![],
+    };
+    let question = |why: &str| QuestionView {
+        why: why.into(),
+        path: "/Volumes/CARD".into(),
+        found: None,
+        sample: None,
+        options: vec![QuestionOption {
+            device_id: "d1".into(),
+            nickname: "RG Rotate".into(),
+            last_seen_at: Some(1_700_000_000),
+        }],
+    };
+    let changed = QuestionView {
+        found: Some(12),
+        sample: Some(64),
+        ..question("changed-a-lot")
+    };
+    let view = DevicesView {
+        devices: vec![
+            DeviceCard {
+                answered: true,
+                unknown_folders: vec!["Mis juegos".into()],
+                skipped_links: vec!["Roms/GB".into()],
+                unread_files: vec!["Roms/GBA/A.gba".into()],
+                unread_library: vec!["PS1/B.chd".into()],
+                problem: Some(IpcError::DeviceManyMissing {
+                    missing: 60,
+                    before: 220,
+                }),
+                systems: vec![system.clone()],
+                ..card("d1", DeviceState::Connected)
+            },
+            DeviceCard {
+                path: None,
+                free: None,
+                total: None,
+                last_read_at: None,
+                connected_since: None,
+                ..card("d2", DeviceState::Offline)
+            },
+            DeviceCard {
+                question: Some(changed.clone()),
+                ..card("d3", DeviceState::NeedsAnswer)
+            },
+            card("d4", DeviceState::Reading),
+        ],
+        volumes: vec![DeviceVolume {
+            path: "/Volumes/CARD2".into(),
+            label: "CARD2".into(),
+            total: Some(64_000_000_000),
+            profile_id: Some("muos".into()),
+            boot: false,
+            games_first: true,
+        }],
+    };
+    let probe = ProbeView {
+        path: "/Volumes/CARD2".into(),
+        name: "muOS".into(),
+        profile_ids: vec!["muos".into()],
+        because: vec![Marker::Muos],
+        choices: vec![ProfileChoice {
+            id: "muos".into(),
+            name: "muOS".into(),
+            tried: Some("RG40XX H".into()),
+        }],
+        boot: false,
+        places: vec![place],
+        games: 40,
+        systems: 3,
+        unknown_folders: vec!["Mis juegos".into()],
+        same_profile: 1,
+        refused: Some("same-id".into()),
+        same_as: Some("d1".into()),
+        looks_like_library: false,
+        android: false,
+    };
+    let side = |id: &str| RowSide {
+        id: id.into(),
+        title: "Aurora Tales".into(),
+        rel_path: "gba/Aurora Tales.gba".into(),
+        format: "gba".into(),
+        files: 1,
+        bytes: 1000,
+        incomplete: false,
+    };
+    let proofs = [
+        Some(Proof::Full),
+        Some(Proof::Declared),
+        Some(Proof::Title),
+        Some(Proof::Prefix),
+        None,
+    ];
+    let rows: Vec<DeviceRow> = (Status::ALL.into_iter().zip(proofs.into_iter().cycle()))
+        .map(|(status, proof)| DeviceRow {
+            status,
+            proof,
+            whole: status == Status::Same,
+            read_at: Some(1_700_000_000),
+            system_id: "gba".into(),
+            library: (status != Status::OnlyDevice).then(|| side("g1")),
+            device: (status != Status::OnlyLibrary).then(|| side("dg1")),
+            odd_sheet: false,
+            by_user: false,
+            library_offline: false,
+            unread_library: (status == Status::Unchecked).then(|| "gba/B.gba".into()),
+            unread_device: None,
+            also_on: vec!["RG SP".into()],
+        })
+        .collect();
+    let read = DeviceReadEvent {
+        id: "d1".into(),
+        step: Step::Games,
+        system: Some("gba".into()),
+        done: 3,
+        total: 10,
+        finished: false,
+        error: None,
+    };
+    json!({
+        "devices_view": view,
+        "device_questions": [
+            question("alike"),
+            question("other-card"),
+            changed,
+            question("id-and-content-disagree"),
+            question("shared-id"),
+            question("empty"),
+        ],
+        "device_probe": probe,
+        "device_markers": [
+            Marker::Knulli, Marker::Batocera, Marker::Muos, Marker::EsDe, Marker::RetroArch,
+            Marker::Onion, Marker::MinUi, Marker::GarlicOs, Marker::AnbernicStock,
+            Marker::Contents,
+        ],
+        "device_rows": DeviceRows {
+            total: rows.len(),
+            counts: Status::ALL.into_iter().map(|s| (s, 1)).collect(),
+            systems: vec![("gba".into(), rows.len())],
+            rows,
+            outdated: false,
+        },
+        "device_read_events": [
+            read.clone(),
+            DeviceReadEvent {
+                finished: true,
+                system: None,
+                error: Some(IpcError::DeviceNotConnected),
+                ..read
+            },
+        ],
+        "device_steps": [
+            Step::Waiting, Step::Listing, Step::Games, Step::Contents, Step::Checking,
+        ],
+        "device_answers": [
+            Answer::ItIs, Answer::ItIsAnother, Answer::ItWasNot, Answer::Confirm,
+            Answer::AcceptMissing,
+        ],
+        "device_errors": [
+            IpcError::DeviceNotConnected,
+            IpcError::DeviceNeedsAnswer,
+            IpcError::DeviceIncomplete {
+                folders: vec!["roms/gba".into()],
+                links: vec!["roms/gba".into()],
+            },
+            IpcError::DeviceChanged,
+            IpcError::DeviceIsLibrary,
+            IpcError::DeviceNotAllowed { why: "home".into() },
+            IpcError::DeviceBadFolder { folder: "../PS1".into() },
+            IpcError::DeviceManyMissing { missing: 60, before: 220 },
+        ],
+    })
+}
+
+#[test]
+fn device_views_match_the_shared_sample() {
+    let expected: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
+    for (key, value) in device_samples().as_object().unwrap() {
+        assert_eq!(
+            value,
+            &expected[key.as_str()],
+            "sample `{key}`:\n{}",
+            serde_json::to_string_pretty(value).unwrap()
+        );
+    }
+}
+
+/// Prints the device samples (run with `--ignored --nocapture`).
+#[test]
+#[ignore]
+fn print_device_samples() {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&device_samples()).unwrap()
+    );
+}
+
+#[test]
+fn rust_reads_the_shared_device_requests() {
+    use coverly_core::devices::view::{RowsQuery, Status};
+    use coverly_roms_lib::devices::{AddDevice, Answer, DeviceChange};
+    let req: Value =
+        serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
+    let add: AddDevice = serde_json::from_value(req["device_add"].clone()).unwrap();
+    assert_eq!(add.places[0].role, "roms");
+    assert_eq!(add.systems[0].folder.as_deref(), Some("PS1"));
+    assert!(add.other_card && !add.is_copy && !add.other_folder);
+    let change: DeviceChange = serde_json::from_value(req["device_update"].clone()).unwrap();
+    assert_eq!(change.nickname.as_deref(), Some("RG SP"));
+    assert!(change.profile_id.is_none() && change.places.is_empty());
+    let query: RowsQuery = serde_json::from_value(req["device_rows_query"].clone()).unwrap();
+    assert_eq!(query.status, Some(Status::OnlyLibrary));
+    assert_eq!((query.offset, query.limit, query.by_size), (200, 200, true));
+    let answers: Vec<Answer> = serde_json::from_value(req["device_answers"].clone()).unwrap();
+    assert_eq!(answers.len(), 5);
+}

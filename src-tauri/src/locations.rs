@@ -18,6 +18,7 @@ use coverly_core::library::{LibraryDb, LocationRow, RootState};
 use coverly_core::volumes::watch::{fingerprint, MountWatcher, Wake};
 use serde::Serialize;
 
+use crate::devices::{self, DeviceEvents};
 use crate::library::view::LocationView;
 use crate::state::AppState;
 
@@ -81,6 +82,28 @@ impl LocationMonitor {
         watcher: Box<dyn MountWatcher>,
         emit: Emit,
     ) -> LocationMonitor {
+        Self::start_looper(host, watcher, emit, None)
+    }
+
+    /// The same, and it follows the devices: a known card that comes back
+    /// is read by itself.
+    pub fn start_with_devices<H: StateHost + Clone>(
+        host: H,
+        watcher: Box<dyn MountWatcher>,
+        emit: Emit,
+        events: Arc<dyn DeviceEvents>,
+    ) -> LocationMonitor {
+        let h = host.clone();
+        let look = Box::new(move || devices::volumes_changed(&h, &events));
+        Self::start_looper(host, watcher, emit, Some(look))
+    }
+
+    fn start_looper<H: StateHost>(
+        host: H,
+        watcher: Box<dyn MountWatcher>,
+        emit: Emit,
+        look_at_devices: Option<Box<dyn Fn() + Send>>,
+    ) -> LocationMonitor {
         let shutdown = Arc::new(AtomicBool::new(false));
         let nudged = Arc::new(AtomicBool::new(false));
         let db_opens = Arc::new(AtomicU64::new(0));
@@ -90,6 +113,7 @@ impl LocationMonitor {
         let mut looper = Looper {
             watcher,
             emit,
+            look_at_devices,
             shutdown: Arc::clone(&shutdown),
             nudged: Arc::clone(&nudged),
             db_opens: Arc::clone(&db_opens),
@@ -140,6 +164,7 @@ impl Drop for LocationMonitor {
 struct Looper {
     watcher: Box<dyn MountWatcher>,
     emit: Emit,
+    look_at_devices: Option<Box<dyn Fn() + Send>>,
     shutdown: Arc<AtomicBool>,
     nudged: Arc<AtomicBool>,
     db_opens: Arc<AtomicU64>,
@@ -236,6 +261,10 @@ impl Looper {
         let again = self.reconcile(state, &changed);
         changed.extend(again);
         self.announce(state, changed);
+        // Last: a slow card delays no location.
+        if let Some(look) = &self.look_at_devices {
+            look();
+        }
     }
 
     /// The open view's locations whose state disagrees with the last

@@ -7,11 +7,11 @@
 //! it leaves zeros there, and what is encrypted or compressed never ends
 //! in them.
 
-use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io;
 use std::path::Path;
 
-use super::open_rom;
+use super::{open_rom, zarchive, Budgeted};
+use crate::identify::sniff::{FileAt, ReadAt};
 
 /// Most entries and bytes of names believed of a package.
 const MAX_ENTRIES: u64 = 4096;
@@ -22,24 +22,45 @@ const TAIL: u64 = 4096;
 /// `Some(false)`: the header says it holds more than there is. `None`: not
 /// a package this module reads.
 pub fn is_whole(path: &Path) -> io::Result<Option<bool>> {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    if !matches!(
-        ext.as_str(),
-        "nsp" | "nsz" | "xci" | "xcz" | "cia" | "3ds" | "cci" | "wua"
-    ) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if !is_package(&name) {
         return Ok(None);
     }
-    let mut file = open_rom(path)?;
+    let file = open_rom(path)?;
     let len = file.metadata()?.len();
-    let whole = match ext.as_str() {
-        "wua" => return super::zarchive::is_whole(path).map(Some),
-        "nsp" | "nsz" => partition(&mut file, 0, b"PFS0", 0x18, len),
-        "xci" | "xcz" => card(&mut file, len),
-        "cia" => cia(&mut file, len),
-        _ => ncsd(&mut file, len),
+    is_whole_at(&name, &mut FileAt(file), len)
+}
+
+fn is_package(name: &str) -> bool {
+    matches!(
+        extension(name).as_str(),
+        "nsp" | "nsz" | "xci" | "xcz" | "cia" | "3ds" | "cci" | "wua"
+    )
+}
+
+fn extension(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// [`is_whole`] of the `len` bytes behind `bytes`, whose file is `name`.
+pub fn is_whole_at(name: &str, bytes: &mut dyn ReadAt, len: u64) -> io::Result<Option<bool>> {
+    if !is_package(name) {
+        return Ok(None);
+    }
+    let whole = match extension(name).as_str() {
+        "wua" => {
+            // `Budgeted` keeps a failed read to itself.
+            read_at(bytes, len.saturating_sub(1), len.min(1) as usize)
+                .map(|_| zarchive::footer(&mut Budgeted::new(bytes, len)))
+                .map(|footer| matches!(footer, Some(Some(_))))
+        }
+        "nsp" | "nsz" => partition(bytes, 0, b"PFS0", 0x18, len),
+        "xci" | "xcz" => card(bytes, len),
+        "cia" => cia(bytes, len),
+        _ => ncsd(bytes, len),
     };
     match whole {
         Ok(whole) => Ok(Some(whole)),
@@ -49,10 +70,18 @@ pub fn is_whole(path: &Path) -> io::Result<Option<bool>> {
     }
 }
 
-fn read_at(file: &mut File, at: u64, n: usize) -> io::Result<Vec<u8>> {
-    file.seek(SeekFrom::Start(at))?;
+/// Exactly `n` bytes at `at`; `UnexpectedEof` when they are not there.
+pub(crate) fn read_at(bytes: &mut dyn ReadAt, at: u64, n: usize) -> io::Result<Vec<u8>> {
     let mut out = vec![0; n];
-    file.read_exact(&mut out)?;
+    let mut got = 0;
+    while got < n {
+        match bytes.read_at(at + got as u64, &mut out[got..]) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(k) => got += k,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
     Ok(out)
 }
 
@@ -70,7 +99,7 @@ fn le64(b: &[u8], at: usize) -> u64 {
 
 /// The PFS0 or HFS0 at `base`: every file of its table ends inside `len`.
 fn partition(
-    file: &mut File,
+    file: &mut dyn ReadAt,
     base: u64,
     magic: &[u8; 4],
     entry: u64,
@@ -106,7 +135,7 @@ fn partition(
 }
 
 /// A game card: its root table says where each of its parts ends.
-fn card(file: &mut File, len: u64) -> io::Result<bool> {
+fn card(file: &mut dyn ReadAt, len: u64) -> io::Result<bool> {
     let head = read_at(file, 0, 0x140)?;
     if &head[0x100..0x104] != b"HEAD" {
         return Ok(false);
@@ -119,7 +148,7 @@ fn card(file: &mut File, len: u64) -> io::Result<bool> {
 }
 
 /// A CIA: its sections one after another, each on a multiple of 64.
-fn cia(file: &mut File, len: u64) -> io::Result<bool> {
+fn cia(file: &mut dyn ReadAt, len: u64) -> io::Result<bool> {
     let head = read_at(file, 0, 0x20)?;
     if le32(&head, 0) != 0x2020 {
         return Ok(false);
@@ -149,7 +178,7 @@ fn cia(file: &mut File, len: u64) -> io::Result<bool> {
 
 /// A 3DS card: each partition of its table ends inside the file. A dump
 /// without the unused space of the card is whole.
-fn ncsd(file: &mut File, len: u64) -> io::Result<bool> {
+fn ncsd(file: &mut dyn ReadAt, len: u64) -> io::Result<bool> {
     let head = read_at(file, 0, 0x160)?;
     if &head[0x100..0x104] != b"NCSD" {
         return Ok(false);

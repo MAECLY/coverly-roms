@@ -22,6 +22,7 @@
 mod audit;
 mod catalog;
 mod dedupe;
+mod device;
 mod fill;
 mod integrations;
 mod keys;
@@ -60,6 +61,9 @@ enum Command {
     /// Report which ROMs of a library lack cover, screenshot or title art
     /// (read-only).
     Audit(audit::AuditArgs),
+    /// Consoles and cards: add one and compare its games with the library.
+    /// Nothing is written on them.
+    Device(device::DeviceArgs),
     /// Manage the optional, downloaded name catalogues (the Switch one
     /// today: status, update, remove).
     Catalog(catalog::CatalogArgs),
@@ -124,6 +128,7 @@ fn main() -> ExitCode {
         Command::Audit(args) => audit::run(&args),
         Command::Catalog(args) => catalog::run(&args),
         Command::Dedupe(args) => dedupe::run(&args),
+        Command::Device(args) => device::run(&args),
         Command::Fill(args) => fill::run(&args),
         Command::Integrations(args) => integrations::run(&args),
         Command::Library(args) => library::run(&args),

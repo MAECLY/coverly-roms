@@ -453,5 +453,47 @@
     "integrity": true,
     "ra": false,
     "download_dats": true
-  }
+  },
+  "device_add": {
+    "path": "/Volumes/CARD2",
+    "nickname": "RG Rotate",
+    "icon": "handheld",
+    "profile_id": "muos",
+    "places": [
+      {
+        "role": "roms",
+        "emulator": "",
+        "rel_path": "ROMS"
+      }
+    ],
+    "systems": [
+      {
+        "system_id": "psx",
+        "accepted": null,
+        "emulator": null,
+        "folder": "PS1"
+      }
+    ],
+    "is_copy": false,
+    "other_folder": false,
+    "other_card": true
+  },
+  "device_update": {
+    "nickname": "RG SP"
+  },
+  "device_rows_query": {
+    "status": "only-library",
+    "system": null,
+    "text": "",
+    "by_size": true,
+    "offset": 200,
+    "limit": 200
+  },
+  "device_answers": [
+    "it-is",
+    "it-is-another",
+    "it-was-not",
+    "confirm",
+    "accept-missing"
+  ]
 }

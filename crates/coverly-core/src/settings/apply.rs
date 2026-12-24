@@ -52,6 +52,8 @@ impl Settings {
                 }
                 names
             },
+            confine_references: false,
+            only_folders: None,
         }
     }
 

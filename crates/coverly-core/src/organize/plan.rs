@@ -69,6 +69,7 @@ use crate::scan::classify::{
     extension, is_appledouble, is_hidden, is_junk_file, is_partial_download, is_zone_identifier,
 };
 use crate::scan::multifile::{group_sets, is_list_extension};
+use crate::scan::NoMemory;
 use crate::scan::{find_dir_ignoring_case, scan_systems, ScanOptions, ScanWarning};
 use crate::settings::{ExternalTools, OrganizeDedupeMode, OrganizeModeSetting, Settings};
 use crate::systems::{System, SystemDb};
@@ -3593,7 +3594,7 @@ fn build_entries(
 ) -> Vec<Pending> {
     let paths: Vec<PathBuf> = candidates.iter().map(|c| c.path.clone()).collect();
     let mut warnings: Vec<ScanWarning> = Vec::new();
-    let sets = group_sets(paths, &mut warnings);
+    let sets = group_sets(paths, &mut warnings, None, &mut NoMemory);
     let by_path: HashMap<&Path, &WalkCandidate> =
         candidates.iter().map(|c| (c.path.as_path(), c)).collect();
 

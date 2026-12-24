@@ -85,6 +85,12 @@ coverly library location rule set ps3 ID                      # but new PS3 game
 coverly library location verify ID                            # what is missing or changed (exit code 1 when anything is)
 coverly dedupe --library                                      # duplicates in every connected location, in one plan
 coverly audit --library --format csv --output audit.csv       # every connected location in one file, with a `location` column
+coverly device add /Volumes/CARD --name "My Anbernic"          # a card or folder of a console; nothing is ever written on it
+coverly device list                                           # your devices, connected or not
+coverly device compare DEVICE_ID                              # read it and show its games beside the library's
+coverly device compare DEVICE_ID --status only-library        # what it does not have
+coverly device compare DEVICE_ID --check --system gba         # read whole, on both sides, the games that are in both
+coverly device pair DEVICE_ID GAME_ID LIBRARY_GAME_ID        # these two are the same game
 coverly undo --list
 coverly undo                                  # undo the last job
 ```
@@ -120,6 +126,15 @@ is refused (exit code 2) while GameTDB is off in the settings.
 each image Coverly wrote, and says when the image has changed since or is gone;
 with `--json`, `ids` and `art_origins` (its `state` is `current`, `changed`,
 `missing` or `unknown`).
+
+**`device add`:** `--profile ID` when its frontend cannot be told,
+`--folder SYSTEM=NAME` (repeatable), `--not-same`/`--is-copy` for a card that
+looks like one you added, `--other-folder` when it only looks like the
+library. **`device compare`:** `--stored` (the last read, without the card),
+`--fresh` (read every file again), `--same-as ID`/`--not-same` (which card it
+is, for this command), `--accept-missing` (many games are gone, and that is
+right), `--json`. **`device set`**, **`split`** and **`forget`** correct a
+device, part two games and forget a device; none of its files is touched.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep PATH` (this copy stays; repeatable),

@@ -1,0 +1,620 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import App from '@/App';
+import { I18nProvider } from '@/i18n/I18nProvider';
+import { setBackend } from '@/ipc/backend';
+import { FIXTURE_NOW } from '@/ipc/mock/fixture';
+import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
+import type { MockDevicesScenario } from '@/ipc/mock/mockDevices';
+import type { DeviceRow, DeviceRows, DevicesView } from '@/ipc/types';
+import { resetDevicesStore, useDevicesStore } from '@/stores/devicesStore';
+import { resetLibraryStore } from '@/stores/libraryStore';
+import { resetMyLibraryStore } from '@/stores/myLibraryStore';
+import { resetNavStore, useNavStore } from '@/stores/navStore';
+import { stubLayout } from '@/test/layout';
+
+let unstub: () => void;
+let b: MockBackend;
+
+function reset() {
+  resetNavStore();
+  resetDevicesStore();
+  resetMyLibraryStore();
+  resetLibraryStore();
+}
+beforeEach(() => {
+  unstub = stubLayout(1200, 800);
+  reset();
+});
+afterEach(() => {
+  act(reset);
+  unstub();
+  vi.restoreAllMocks();
+  setBackend(null);
+});
+
+async function open(
+  devices: MockDevicesScenario = 'two',
+  { view = (v: DevicesView) => v, rows = (r: DeviceRows) => r } = {},
+) {
+  b = createMockBackend({
+    delayMs: 0,
+    now: FIXTURE_NOW,
+    storage: null,
+    devices,
+  });
+  const list = b.listDevices.bind(b);
+  b.listDevices = async () => view(await list());
+  const table = b.deviceComparison.bind(b);
+  b.deviceComparison = async (...a) => rows(await table(...a));
+  setBackend(b);
+  useNavStore.getState().openDevice('dev-1');
+  render(
+    <I18nProvider locale="es">
+      <App />
+    </I18nProvider>,
+  );
+  await waitFor(() => expect(useDevicesStore.getState().rows).not.toBeNull());
+}
+const grid = () =>
+  screen.findByRole('grid', {
+    name: 'Comparación de Mi Anbernic con la biblioteca',
+  });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+
+/** One row only, with what it says. */
+const only =
+  (over: Partial<DeviceRow>, like: (r: DeviceRow) => boolean) =>
+  (r: DeviceRows): DeviceRows => {
+    const row = { ...r.rows.find(like)!, ...over };
+    return { ...r, rows: [row], total: 1, counts: { [row.status]: 1 } };
+  };
+const same = (r: DeviceRow) => r.status === 'same';
+async function openRow() {
+  const table = await grid();
+  await userEvent.click(
+    within(table).getByRole('button', { name: /^Detalles/ }),
+  );
+  return within(table);
+}
+
+describe('the filters', () => {
+  it('show their counts, and «Solo en la biblioteca» is in sight', async () => {
+    await open();
+    const filters = within(
+      await screen.findByRole('radiogroup', { name: 'Mostrar' }),
+    );
+    const counts = useDevicesStore.getState().rows!.counts;
+    for (const [name, status] of [
+      ['Solo en la biblioteca', 'only-library'],
+      ['Solo en Mi Anbernic', 'only-device'],
+      ['Al día', 'same'],
+      ['Otra versión', 'other-version'],
+    ] as const)
+      expect(
+        filters.getByRole('radio', { name: `${name} ${counts[status]}` }),
+      ).toBeInTheDocument();
+    await userEvent.click(filters.getByRole('radio', { name: /^Al día/ }));
+    await waitFor(() =>
+      expect(useDevicesStore.getState().rows!.total).toBe(counts.same),
+    );
+  });
+
+  it('the others are under «Más»', async () => {
+    await open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Más' }));
+    for (const name of [
+      /^Otro formato \d/,
+      /^Puede ser el mismo \d/,
+      /^Parece incompleto \d/,
+      /^Sin comprobar \d/,
+    ])
+      expect(
+        await screen.findByRole('menuitemradio', { name }),
+      ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('menuitemradio', { name: /^Parece incompleto/ }),
+    );
+    await waitFor(() =>
+      expect(useDevicesStore.getState().query.status).toBe('incomplete'),
+    );
+    const table = within(await grid());
+    for (const row of (await table.findAllByRole('row')).slice(1))
+      expect(row).toHaveAccessibleName(/Parece incompleto en Mi Anbernic$/);
+  });
+
+  it('with nothing that matches they can be taken off', async () => {
+    await open();
+    await userEvent.type(
+      await screen.findByRole('searchbox', { name: 'Buscar un juego' }),
+      'zzzz',
+    );
+    expect(await screen.findByText('Ningún juego coincide')).toBeVisible();
+    await userEvent.click(button('Quitar filtros'));
+    expect(await grid()).toBeInTheDocument();
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+  });
+
+  it('there is no copy button, no tick and no «Por copiar»', async () => {
+    await open();
+    await grid();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/Por copiar|Copiar|Sincronizar/)).toBeNull();
+  });
+});
+
+describe('what it says of the device', () => {
+  it('«Comparar ahora» reads and then says when it was compared', async () => {
+    await open('two', {
+      view: (v) => ({
+        ...v,
+        devices: v.devices.map((d) => ({
+          ...d,
+          last_read_at: Math.floor(Date.now() / 1000) - 60,
+          connected_since: d.path ? 1 : null,
+        })),
+      }),
+    });
+    const read = vi.spyOn(b, 'readDevice');
+    await userEvent.click(button('Comparar ahora'));
+    expect(read).toHaveBeenCalledWith('dev-1', false);
+    await waitFor(() =>
+      expect(useDevicesStore.getState().view!.devices[0]!.state).toBe(
+        'connected',
+      ),
+    );
+    expect(await screen.findByText(/^Comparado /)).toBeInTheDocument();
+  });
+
+  it('while it reads there is a line with how far, and it can stop', async () => {
+    await open();
+    const stop = vi.spyOn(b, 'stopDeviceRead');
+    act(() =>
+      useDevicesStore.setState({
+        reading: {
+          'dev-1': {
+            id: 'dev-1',
+            step: 'games',
+            system: 'snes',
+            done: 2,
+            total: 14,
+          },
+        },
+      }),
+    );
+    expect(
+      screen.getByText(/^Leyendo .+, 3 de 14 sistemas$/),
+    ).toBeInTheDocument();
+    expect(await grid()).toBeInTheDocument();
+    expect(button('Comparar ahora')).toBeDisabled();
+    await userEvent.click(button('Parar'));
+    expect(stop).toHaveBeenCalledWith('dev-1');
+  });
+
+  it('a read that was already going can be stopped before it says more', async () => {
+    await open('two', {
+      view: (v) => ({
+        ...v,
+        devices: v.devices.map((d) =>
+          d.id === 'dev-1' ? { ...d, state: 'reading' as const } : d,
+        ),
+      }),
+    });
+    expect(
+      await screen.findByText('Mirando qué hay en la tarjeta'),
+    ).toBeInTheDocument();
+    expect(button('Parar')).toBeEnabled();
+  });
+
+  it('not connected: what it had, with its date, and no button to compare', async () => {
+    await open('offline');
+    expect(
+      await screen.findByText(/^Esto es lo que había el \d+ \w+ \d{4}\.$/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Sin conectar')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Comparar ahora' })).toBeNull();
+    await userEvent.click(screen.getByRole('radio', { name: /^Al día/ }));
+    const table = within(await grid());
+    expect(
+      (
+        await table.findAllByRole('row', {
+          name: /, Igual que en la última lectura$/,
+        })
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('everything is up to date', async () => {
+    await open('up-to-date');
+    expect(
+      await screen.findByText('Mi Anbernic está al día.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('320 juegos')).toBeInTheDocument();
+  });
+
+  it('a card with no games', async () => {
+    await open('empty');
+    expect(
+      await screen.findByText('Mi Anbernic no tiene juegos todavía.'),
+    ).toBeInTheDocument();
+  });
+
+  it('a library with no games', async () => {
+    await open('two', {
+      rows: only({}, (r) => r.status === 'only-device'),
+    });
+    expect(
+      await screen.findByText('Tu biblioteca todavía no tiene juegos.'),
+    ).toBeInTheDocument();
+  });
+
+  it('it could not all be read: which folders, and again', async () => {
+    await open('incomplete');
+    expect(
+      await screen.findByText(
+        'No pudimos leer 2 carpetas de la tarjeta. No sacamos conclusiones de lo que falta.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Roms/PS')).toBeNull();
+    await userEvent.click(button('Ver carpetas'));
+    expect(screen.getByText('Roms/PS')).toBeInTheDocument();
+    const read = vi.spyOn(b, 'readDevice');
+    await userEvent.click(button('Reintentar'));
+    expect(read).toHaveBeenCalledWith('dev-1', false);
+  });
+
+  it.each([
+    [[], null],
+    [['Roms/PS'], '«Roms/PS» es un enlace a otro lugar.'],
+    [['Roms/PS', 'Roms/GBA'], '2 de ellas son enlaces a otro lugar.'],
+  ])(
+    'says when a link is why a folder was not read: %j',
+    async (links, text) => {
+      const detail = { folders: ['Roms/PS', 'Roms/GBA'], links };
+      await open('incomplete', {
+        view: (v) => ({
+          ...v,
+          devices: v.devices.map((d) => ({
+            ...d,
+            problem: { code: 'device-incomplete' as const, detail },
+          })),
+        }),
+      });
+      await screen.findByText(/^No pudimos leer 2 carpetas/);
+      const said = screen.queryByText(/no sigue los enlaces de una tarjeta\.$/);
+      expect(said?.textContent ?? null).toBe(
+        text && `${text} Coverly no sigue los enlaces de una tarjeta.`,
+      );
+    },
+  );
+
+  it.each([
+    [
+      'only-library',
+      [null, 'Roms/GBA/Z.gba'],
+      /Puede que esté en Mi Anbernic con otro nombre: no se ha terminado de leer Roms\/GBA\/Z\.gba\./,
+    ],
+    [
+      'only-device',
+      ['gba/Z.gba', null],
+      /Puede que esté en la biblioteca con otro nombre: no se ha terminado de leer gba\/Z\.gba\./,
+    ],
+    [
+      'same',
+      ['gba/Z.gba', 'Roms/GBA/Z.gba'],
+      /Todavía no se ha terminado de leer gba\/Z\.gba y Roms\/GBA\/Z\.gba\./,
+    ],
+    [
+      'same',
+      [null, null],
+      /Coverly todavía no ha leído el contenido de alguno de los dos\./,
+    ],
+  ] as const)(
+    'says which file an unchecked row waits for: %s %j',
+    async (like, [unread_library, unread_device], text) => {
+      const over = {
+        status: 'unchecked' as const,
+        proof: null,
+        unread_library,
+        unread_device,
+      };
+      await open('two', { rows: only(over, (r) => r.status === like) });
+      const table = await openRow();
+      expect(table.getByText(text)).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    [
+      ['Roms/GBA'],
+      'No se ha leído «Roms/GBA» porque es un enlace. Lo que haya en él puede salir como «Solo en la biblioteca».',
+    ],
+    [
+      ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+      'No se han leído 7 carpetas o archivos porque son enlaces: a, b, c, d, e y 2 más. Lo que haya en ellos puede salir como «Solo en la biblioteca».',
+    ],
+  ])('says which links it went past: %j', async (skipped_links, text) => {
+    await open('links', {
+      view: (v) => ({
+        ...v,
+        devices: v.devices.map((d) => ({ ...d, skipped_links })),
+      }),
+    });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('names the files that could not be read, on each side', async () => {
+    await open('unread');
+    expect(
+      await screen.findByText(/^No pudimos leer 2 archivos de la tarjeta/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^No pudimos leer un archivo de tu biblioteca/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('PS1/Juego 03.chd')).toBeNull();
+    const [card, library] = screen.getAllByRole('button', {
+      name: 'Ver archivos',
+    });
+    await userEvent.click(card!);
+    expect(screen.getByText('Roms/PS/Juego 02.chd')).toBeInTheDocument();
+    await userEvent.click(library!);
+    expect(screen.getByText('PS1/Juego 03.chd')).toBeInTheDocument();
+  });
+
+  it('many are missing: it asks before believing it', async () => {
+    await open('many-missing');
+    expect(
+      await screen.findByText(
+        'Faltan 60 de los 210 juegos que había. ¿Los quitaste tú?',
+      ),
+    ).toBeInTheDocument();
+    const answer = vi.spyOn(b, 'answerDevice');
+    expect(button('No, mirar otra vez')).toBeEnabled();
+    await userEvent.click(button('Sí, los quité'));
+    expect(answer).toHaveBeenCalledWith('dev-1', 'accept-missing');
+  });
+
+  it('it changed a lot: the question is above the last table', async () => {
+    await open('changed');
+    expect(
+      await screen.findByText(
+        /solo 12 siguen igual\. ¿Es la tarjeta de Mi Anbernic\?/,
+      ),
+    ).toBeInTheDocument();
+    expect(await grid()).toBeInTheDocument();
+    expect(button('Comparar ahora')).toBeDisabled();
+  });
+
+  it('which card is it: one button for each', async () => {
+    await open('alike');
+    const answer = vi.spyOn(b, 'answerDevice');
+    expect(
+      await screen.findByRole('button', { name: 'Es Mi Ayaneo' }),
+    ).toBeInTheDocument();
+    await userEvent.click(button('Es Mi Anbernic'));
+    expect(answer).toHaveBeenCalledWith('dev-1', 'it-is');
+  });
+
+  it.each([
+    ['No era esta tarjeta', 'it-was-not'],
+    ['Sí, es esta', 'confirm'],
+  ] as const)('read after an answer: «%s»', async (name, said) => {
+    await open('answered');
+    expect(
+      await screen.findByText('Has dicho que es Mi Anbernic.'),
+    ).toBeInTheDocument();
+    const answer = vi.spyOn(b, 'answerDevice');
+    await userEvent.click(button(name));
+    expect(answer).toHaveBeenCalledWith('dev-1', said);
+  });
+
+  it('folders without a system are one line, and can be told', async () => {
+    await open();
+    expect(
+      await screen.findByText('Hay 2 carpetas que no reconocemos'),
+    ).toBeInTheDocument();
+    await userEvent.click(button('Decir qué sistema es cada una'));
+    expect(
+      await screen.findByRole('combobox', { name: 'Sistema de Homebrew' }),
+    ).toBeInTheDocument();
+  });
+
+  it('a device that is gone says so', async () => {
+    await open('two', { view: (v) => ({ ...v, devices: [] }) });
+    expect(
+      await screen.findByText('Este dispositivo ya no está en Coverly.'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('the menu', () => {
+  const menu = async () => {
+    await screen.findByRole('heading', { name: 'Mi Anbernic' });
+    await userEvent.click(button('Acciones de Mi Anbernic'));
+  };
+  it('«Leer todo otra vez»', async () => {
+    await open();
+    await menu();
+    const read = vi.spyOn(b, 'readDevice');
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Leer todo otra vez' }),
+    );
+    expect(read).toHaveBeenCalledWith('dev-1', true);
+  });
+
+  it.each([
+    ['Cambiar nombre o icono…', 'Nombre e icono'],
+    ['Cambiar qué usa…', 'Qué usa'],
+    ['Cambiar carpetas…', 'Carpetas'],
+    ['Elegir sistemas…', 'Sistemas'],
+  ])('«%s»', async (item, title) => {
+    await open();
+    await menu();
+    await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+    expect(
+      await screen.findByRole('dialog', { name: title }),
+    ).toBeInTheDocument();
+  });
+
+  it('«Olvidar…» goes back to Inicio', async () => {
+    await open();
+    await menu();
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Olvidar…' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Olvidar dispositivo' }),
+    );
+    await waitFor(() => expect(useNavStore.getState().screen).toBe('main'));
+  });
+});
+
+describe('an opened row', () => {
+  it('has both sides, and what can be done', async () => {
+    await open('two', {
+      rows: only({ proof: 'prefix', read_at: FIXTURE_NOW }, same),
+    });
+    const row = await openRow();
+    const detail = within(
+      row
+        .getByText('No son el mismo juego')
+        .closest('[role=gridcell]') as HTMLElement,
+    );
+    expect(detail.getByText('En la biblioteca')).toBeInTheDocument();
+    expect(detail.getByText('En Mi Anbernic')).toBeInTheDocument();
+    expect(
+      detail.getByText(/Tienen el mismo tamaño y el mismo comienzo/),
+    ).toBeInTheDocument();
+    const check = vi.spyOn(b, 'checkDeviceGame');
+    await userEvent.click(
+      detail.getByRole('button', { name: 'Comprobar del todo' }),
+    );
+    expect(check).toHaveBeenCalledWith(
+      'dev-1',
+      useDevicesStore.getState().rows!.rows[0]!.device!.id,
+    );
+  });
+
+  it('the columns of the wide window are hidden by width, never the row', async () => {
+    await open('two', { rows: only({}, same) });
+    const row = await openRow();
+    for (const name of ['En la biblioteca', 'En Mi Anbernic']) {
+      expect(row.getByRole('columnheader', { name })).toHaveClass(
+        'device-wide',
+      );
+      expect(row.getByText(name, { selector: 'dt' })).toBeInTheDocument();
+    }
+  });
+
+  it('one that is cut says on which side and how much', async () => {
+    await open('two', {
+      rows: only({}, (r) => r.status === 'incomplete'),
+    });
+    const row = await openRow();
+    expect(
+      row.getByText(
+        /Parece incompleto en Mi Anbernic: tiene .+ y el otro .+\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('«No son el mismo juego» parts them', async () => {
+    await open('two', { rows: only({}, same) });
+    const pair = vi.spyOn(b, 'pairDeviceGame');
+    const row = await openRow();
+    const id = useDevicesStore.getState().rows!.rows[0]!.device!.id;
+    await userEvent.click(
+      row.getByRole('button', { name: 'No son el mismo juego' }),
+    );
+    expect(pair).toHaveBeenCalledWith(id, null);
+  });
+
+  it('«Son el mismo juego que…» offers the library’s of its system', async () => {
+    await open();
+    await userEvent.click(
+      await screen.findByRole('radio', { name: /^Solo en Mi Anbernic/ }),
+    );
+    await waitFor(() =>
+      expect(
+        useDevicesStore
+          .getState()
+          .rows!.rows.every((r) => r.status === 'only-device'),
+      ).toBe(true),
+    );
+    const pair = vi.spyOn(b, 'pairDeviceGame');
+    const first = useDevicesStore.getState().rows!.rows[0]!;
+    await userEvent.click(
+      within(await grid()).getAllByRole('button', { name: /^Detalles/ })[0]!,
+    );
+    await userEvent.click(button('Son el mismo juego que…'));
+    const dialog = within(
+      await screen.findByRole('dialog', {
+        name: `¿Qué juego de la biblioteca es ${first.device!.title}?`,
+      }),
+    );
+    const games = await dialog.findAllByRole('radio');
+    const submit = dialog.getByRole('button', {
+      name: 'Son el mismo juego',
+    });
+    expect(submit).toBeDisabled();
+    await userEvent.click(games[0]!);
+    await userEvent.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(pair).toHaveBeenCalledWith(
+      first.device!.id,
+      expect.stringMatching(/^l-/),
+    );
+  });
+
+  it.each([
+    [{ odd_sheet: true }, /Su lista de discos no cuadra/],
+    [
+      { library_offline: true },
+      /Está en un disco de la biblioteca sin conectar/,
+    ],
+    [{ also_on: ['Mi SP'] }, /También está en Mi SP\./],
+    [{ by_user: true }, /Tú los emparejaste\./],
+    [{ proof: 'full', whole: false }, /no puede saber si el original/],
+  ] as const)('%o is explained', async (over, text) => {
+    await open('two', {
+      rows: only(over as unknown as Partial<DeviceRow>, same),
+    });
+    const row = await openRow();
+    expect(row.getByText(text)).toBeInTheDocument();
+  });
+});
+
+describe('the keyboard', () => {
+  it('arrows move, Enter opens, Escape closes, and the row is read whole', async () => {
+    await open();
+    const table = await grid();
+    act(() => table.focus());
+    const current = () =>
+      document.getElementById(table.getAttribute('aria-activedescendant')!)!;
+    const first = current();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(current()).not.toBe(first);
+    const row = useDevicesStore.getState().rows!.rows[1]!;
+    expect(current()).toHaveAccessibleName(
+      new RegExp(`^${(row.library ?? row.device)!.title}, .+`),
+    );
+    await userEvent.keyboard('{Enter}');
+    expect(
+      within(current()).getByText('En la biblioteca', { selector: 'dt' }),
+    ).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(within(current()).queryByText('En la biblioteca')).toBeNull();
+    expect(table).toHaveFocus();
+  });
+});
+
+it('12,000 games draw fewer than 80 rows', async () => {
+  await open('12000');
+  const table = await grid();
+  expect(table).toHaveAttribute('aria-rowcount', '12001');
+  const drawn = within(table).getAllByRole('row').length;
+  expect(drawn).toBeGreaterThan(10);
+  expect(drawn).toBeLessThan(80);
+});

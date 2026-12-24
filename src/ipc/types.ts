@@ -10,6 +10,7 @@ import type { BackendError, ErrorCode } from './errors';
 import type { MovedHistory } from './storageTypes';
 
 export * from './dedupeTypes';
+export * from './deviceTypes';
 export * from './storageTypes';
 
 /** Art slots; the serde names of `profiles::Media` (a wire contract). */

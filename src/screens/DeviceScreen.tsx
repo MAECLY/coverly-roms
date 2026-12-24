@@ -1,0 +1,496 @@
+/**
+ * A device (devices spec §11.3): its games beside the library's, one line
+ * each. It reads and compares; it writes nothing on the card.
+ */
+import { ArrowLeft, Ellipsis } from 'lucide-react';
+import { useContext, useEffect, useState, type JSX } from 'react';
+
+import { CompareFilters } from '@/components/devices/CompareFilters';
+import { CompareTable } from '@/components/devices/CompareTable';
+import { DeviceIcon } from '@/components/devices/DeviceIcon';
+import {
+  DeviceSettingsDialog,
+  type DeviceSection,
+} from '@/components/devices/DeviceSettingsDialog';
+import { DeviceState } from '@/components/devices/DeviceState';
+import { ForgetDeviceDialog } from '@/components/devices/ForgetDeviceDialog';
+import { PairDialog } from '@/components/devices/PairDialog';
+import { QuestionTag } from '@/components/devices/Question';
+import { ReadLine } from '@/components/devices/ReadLine';
+import { UnreadFiles } from '@/components/devices/UnreadFiles';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { EmptyState } from '@/components/ui/empty-state';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { LocaleContext } from '@/i18n/core';
+import { useT } from '@/i18n/useT';
+import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
+import type { DeviceCard, DeviceRow } from '@/ipc/types';
+import {
+  gamesText,
+  isAsLast,
+  missingGames,
+  profileName,
+  unreadFolders,
+  someNames,
+} from '@/lib/devices';
+import { formatDate, formatRelative } from '@/lib/format';
+import { counted } from '@/lib/storage';
+import { answerQuestion } from '@/stores/answerQuestion';
+import { useDevicesStore, type ReadProgress } from '@/stores/devicesStore';
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
+import { useNavStore } from '@/stores/navStore';
+
+import '@/components/storage/storage.css';
+import '@/components/devices/devices.css';
+
+const SECTIONS: readonly DeviceSection[] = [
+  'name',
+  'uses',
+  'folders',
+  'systems',
+];
+
+const startOf = (id: string): ReadProgress => ({
+  id,
+  step: 'listing',
+  system: null,
+  done: 0,
+  total: 0,
+});
+
+export function DeviceScreen(): JSX.Element {
+  const t = useT();
+  const id = useNavStore((s) => s.deviceId);
+  const status = useDevicesStore((s) => s.status);
+  const listError = useDevicesStore((s) => s.error);
+  const device = useDevicesStore((s) =>
+    s.view?.devices.find((d) => d.id === id),
+  );
+  const progress = useDevicesStore((s) => (id ? s.reading[id] : undefined));
+  // Until the first event of a read that was already going.
+  const reading =
+    progress ?? (device?.state === 'reading' ? startOf(device.id) : undefined);
+  const [dialog, setDialog] = useState<DeviceSection | 'forget' | null>(null);
+  // In state, not a ref: the table measures it as soon as it is there.
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const back = () => useNavStore.getState().closeDevice();
+
+  useEffect(() => {
+    if (id === null) return;
+    const store = useDevicesStore.getState;
+    const reload = () => {
+      void useMyLibraryStore.getState().load();
+      void store().load();
+      void store().open(id);
+    };
+    const again = () => {
+      void store().load();
+      void store().refresh();
+    };
+    reload();
+    window.addEventListener('focus', again);
+    return () => {
+      window.removeEventListener('focus', again);
+      store().close();
+      store().clearError();
+    };
+  }, [id]);
+
+  return (
+    <TooltipProvider>
+      <main className="settings-screen">
+        <header className="settings-header">
+          <Button onClick={back}>
+            <ArrowLeft aria-hidden />
+            {t('devices.back')}
+          </Button>
+          {device && (
+            <>
+              <h1 className="flex min-w-0 items-center gap-2.5">
+                <DeviceIcon icon={device.icon} size={20} />
+                <span className="truncate">{device.nickname}</span>
+              </h1>
+              <span className="text-ui text-cr-text-secondary">
+                {profileName(t, device.profile_id)}
+              </span>
+              <span className="flex items-center text-ui">
+                <DeviceState state={device.state} />
+              </span>
+              <span className="ml-auto flex items-center gap-2">
+                {device.state !== 'offline' && (
+                  <Button
+                    variant="primary"
+                    disabled={
+                      device.state !== 'connected' || reading !== undefined
+                    }
+                    onClick={() =>
+                      void useDevicesStore.getState().read(device.id)
+                    }
+                  >
+                    {t('devices.compareNow')}
+                  </Button>
+                )}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('devices.menu', { name: device.nickname })}
+                    >
+                      <Ellipsis aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      disabled={
+                        device.state !== 'connected' || reading !== undefined
+                      }
+                      onSelect={() =>
+                        void useDevicesStore.getState().read(device.id, true)
+                      }
+                    >
+                      {t('devices.menuItem.readAll')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    {SECTIONS.map((s) => (
+                      <DropdownMenuItem key={s} onSelect={() => setDialog(s)}>
+                        {t(`devices.menuItem.${s}`)}
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() => setDialog('forget')}
+                    >
+                      {t('devices.menuItem.forget')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </span>
+            </>
+          )}
+        </header>
+        <div className="storage-body" ref={setScroller}>
+          <div className="device-page">
+            {listError && dialog === null && <Refusal error={listError} />}
+            {device ? (
+              <Content
+                device={device}
+                reading={reading !== undefined}
+                scroller={scroller}
+                onSystems={() => setDialog('systems')}
+              />
+            ) : status === 'ready' ? (
+              <EmptyState
+                title={t('devices.gone')}
+                actions={
+                  <Button variant="primary" onClick={back}>
+                    {t('devices.back')}
+                  </Button>
+                }
+              />
+            ) : (
+              status !== 'error' && <Skeleton />
+            )}
+          </div>
+        </div>
+        {reading && <ReadLine progress={reading} />}
+        {device && dialog === 'forget' && (
+          <ForgetDeviceDialog
+            device={device}
+            onClose={() => setDialog(null)}
+            onForgotten={back}
+          />
+        )}
+        {device && dialog !== null && dialog !== 'forget' && (
+          <DeviceSettingsDialog
+            device={device}
+            section={dialog}
+            onClose={() => {
+              setDialog(null);
+              void useDevicesStore.getState().refresh();
+            }}
+          />
+        )}
+      </main>
+    </TooltipProvider>
+  );
+}
+
+function Refusal({ error }: { error: BackendError }): JSX.Element {
+  const t = useT();
+  return (
+    <Alert variant="danger">
+      {t(errorKey(error.code), { detail: error.detail ?? '' })}
+    </Alert>
+  );
+}
+
+function Skeleton(): JSX.Element {
+  const t = useT();
+  return (
+    <div
+      role="status"
+      aria-label={t('devices.loading')}
+      className="storage-skeleton"
+    >
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
+function Content({
+  device: d,
+  reading,
+  scroller,
+  onSystems,
+}: {
+  device: DeviceCard;
+  reading: boolean;
+  scroller: HTMLElement | null;
+  onSystems(): void;
+}): JSX.Element {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const rows = useDevicesStore((s) => (s.rows?.id === d.id ? s.rows : null));
+  const rowsError = useDevicesStore((s) => s.rowsError);
+  const query = useDevicesStore((s) => s.query);
+  const failed = useDevicesStore((s) => s.failed[d.id]);
+  const [pairing, setPairing] = useState<DeviceRow | null>(null);
+  const store = useDevicesStore.getState;
+  const name = d.nickname;
+  const date =
+    d.last_read_at === null ? null : formatDate(d.last_read_at, locale);
+
+  const counts = Object.entries(rows?.counts ?? {});
+  const filtered =
+    query.status !== null || query.system !== null || query.text !== '';
+  const all = !filtered && rows !== null && rows.total > 0;
+  const upToDate =
+    all && !d.problem && counts.every(([s, n]) => s === 'same' || n === 0);
+  const noLibrary = all && counts.every(([s, n]) => s === 'only-device' || !n);
+
+  return (
+    <>
+      <p className="device-facts">
+        <span>
+          {date === null
+            ? t('devices.neverRead')
+            : d.path === null
+              ? t('devices.wasOn', { date })
+              : isAsLast(d)
+                ? `${t('devices.asLast', { date })}.`
+                : t('devices.compared', {
+                    when: formatRelative(d.last_read_at! * 1000, locale),
+                  })}
+        </span>
+        {date !== null && d.games > 0 && (
+          <span>{gamesText(t, d.games, locale)}</span>
+        )}
+        {date !== null && d.games === 0 && !reading && rows?.total !== 0 && (
+          <span>{t('devices.deviceEmpty', { name })}</span>
+        )}
+        {noLibrary && <span>{t('devices.libraryEmpty')}</span>}
+      </p>
+      <Notices device={d} failed={failed} onSystems={onSystems} />
+      {upToDate && (
+        <Alert variant="success">{t('devices.upToDate', { name })}</Alert>
+      )}
+      {rowsError && <Refusal error={rowsError} />}
+      {!rows && !rowsError && <Skeleton />}
+      {rows && (rows.total > 0 || filtered) && (
+        <CompareFilters name={name} rows={rows} />
+      )}
+      {rows && rows.total > 0 && (
+        <CompareTable
+          rows={rows}
+          device={d}
+          scroller={scroller}
+          onPair={setPairing}
+        />
+      )}
+      {rows?.total === 0 && filtered && (
+        <EmptyState
+          size="sm"
+          title={t('devices.noneMatch')}
+          actions={
+            <Button
+              onClick={() =>
+                void store().setQuery({ status: null, system: null, text: '' })
+              }
+            >
+              {t('devices.clearFilters')}
+            </Button>
+          }
+        />
+      )}
+      {rows?.total === 0 && !filtered && !reading && (
+        <EmptyState
+          size="sm"
+          title={t(
+            date === null ? 'devices.nothingYet' : 'devices.deviceEmpty',
+            {
+              name,
+            },
+          )}
+        />
+      )}
+      {pairing && (
+        <PairDialog
+          deviceId={d.id}
+          row={pairing}
+          onClose={() => setPairing(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/** What has to be known or answered before the table is believed. */
+function Notices({
+  device: d,
+  failed,
+  onSystems,
+}: {
+  device: DeviceCard;
+  failed: BackendError | undefined;
+  onSystems(): void;
+}): JSX.Element {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const [listed, setListed] = useState(false);
+  const store = useDevicesStore.getState;
+  const folders = unreadFolders(d.problem);
+  const links = unreadFolders(d.problem, 'links');
+  const missing = missingGames(d.problem);
+  const n = (v: number) => new Intl.NumberFormat(locale).format(v);
+  const other =
+    folders.length === 0 && !missing
+      ? d.problem
+        ? toBackendError(d.problem)
+        : failed
+      : undefined;
+  const answer = (a: Parameters<ReturnType<typeof store>['answer']>[1]) =>
+    void store().answer(d.id, a);
+  return (
+    <>
+      {d.question && (
+        <QuestionTag
+          question={d.question}
+          onAnswer={(to) => void answerQuestion(d.question!, to)}
+        />
+      )}
+      {d.answered && !d.question && (
+        <div className="device-question">
+          <p>{t('devices.question.answered', { name: d.nickname })}</p>
+          <div className="device-question__answers">
+            <Button size="sm" onClick={() => answer('it-was-not')}>
+              {t('devices.question.itWasNot')}
+            </Button>
+            <Button size="sm" onClick={() => answer('confirm')}>
+              {t('devices.question.confirm')}
+            </Button>
+          </div>
+        </div>
+      )}
+      {missing && (
+        <div role="status" className="device-question">
+          <p>
+            {t('devices.manyMissing', {
+              missing: n(missing.missing),
+              before: n(missing.before),
+            })}
+          </p>
+          <div className="device-question__answers">
+            <Button size="sm" onClick={() => answer('accept-missing')}>
+              {t('devices.acceptMissing')}
+            </Button>
+            <Button size="sm" onClick={() => void store().read(d.id)}>
+              {t('devices.lookAgain')}
+            </Button>
+          </div>
+        </div>
+      )}
+      {folders.length > 0 && (
+        <Alert variant="warning">
+          <p className="m-0">
+            {t('devices.incomplete', {
+              folders: counted(
+                t,
+                'devices.form.folders',
+                folders.length,
+                locale,
+              ),
+            })}
+          </p>
+          {links.length > 0 && (
+            <p className="m-0">
+              {counted(t, 'devices.linked', links.length, locale, {
+                folder: links[0]!,
+              })}
+            </p>
+          )}
+          {listed && (
+            <ul className="m-0 list-none p-0 font-mono text-caption">
+              {folders.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={listed}
+              onClick={() => setListed((v) => !v)}
+            >
+              {t(listed ? 'devices.hideFolders' : 'devices.seeFolders')}
+            </Button>
+            {d.state === 'connected' && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void store().read(d.id)}
+              >
+                {t('devices.retry')}
+              </Button>
+            )}
+          </div>
+        </Alert>
+      )}
+      {other && other.code !== 'cancelled' && <Refusal error={other} />}
+      {d.skipped_links.length > 0 && (
+        <p className="m-0 break-words text-ui text-muted-foreground">
+          {counted(t, 'devices.skipped', d.skipped_links.length, locale, {
+            names: someNames(t, d.skipped_links, locale),
+          })}
+        </p>
+      )}
+      <UnreadFiles of="card" files={d.unread_files} />
+      <UnreadFiles of="library" files={d.unread_library} />
+      {d.unknown_folders.length > 0 && (
+        <p className="m-0 flex flex-wrap items-center gap-x-2 text-ui">
+          {counted(
+            t,
+            'devices.unknown.title',
+            d.unknown_folders.length,
+            locale,
+          )}
+          <Button variant="link" size="sm" onClick={onSystems}>
+            {t('devices.unknown.tell')}
+          </Button>
+        </p>
+      )}
+    </>
+  );
+}

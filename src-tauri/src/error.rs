@@ -297,6 +297,34 @@ pub enum IpcError {
     /// No RetroAchievements account is connected (tanda D).
     #[error("no RetroAchievements account is connected")]
     NoRaAccount,
+    /// The card of a device is not there (devices spec §14).
+    #[error("the device is not connected")]
+    DeviceNotConnected,
+    /// Coverly cannot tell which card or folder it is: the user has to say.
+    #[error("the device needs an answer")]
+    DeviceNeedsAnswer,
+    /// Folders of games that could not be read, so nothing was kept.
+    #[error("the games of the device could not all be read")]
+    /// `links`: the ones of them that are, or are behind, a link.
+    DeviceIncomplete {
+        folders: Vec<String>,
+        links: Vec<String>,
+    },
+    /// The card was changed for another, or its files changed, meanwhile.
+    #[error("the device changed while it was being read")]
+    DeviceChanged,
+    #[error("that folder is part of the library")]
+    DeviceIsLibrary,
+    /// A folder that cannot be a device; `why` is the kebab-case reason.
+    #[error("that folder cannot be a device: {why}")]
+    DeviceNotAllowed { why: String },
+    /// A folder of a system or a place that does not fit the device.
+    #[error("that folder does not fit the device")]
+    DeviceBadFolder { folder: String },
+    /// Many games are gone at once: nothing is concluded until the user
+    /// says so.
+    #[error("{missing} of {before} games are missing")]
+    DeviceManyMissing { missing: usize, before: usize },
     /// A library check is already running (tanda D §7.1).
     #[error("a check is already running")]
     Busy,

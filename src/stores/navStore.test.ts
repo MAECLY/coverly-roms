@@ -22,6 +22,16 @@ describe('navStore settings round trip', () => {
     expect(nav().duplicatesRoot).toBe('/Volumes/SD');
   });
 
+  it('opening Settings from a device returns to it', () => {
+    nav().openDevice('dev-1');
+    nav().openSettings();
+    nav().closeSettings();
+    expect(nav().screen).toBe('device');
+    expect(nav().deviceId).toBe('dev-1');
+    nav().closeDevice();
+    expect(nav()).toMatchObject({ screen: 'main', deviceId: null });
+  });
+
   it('does not overwrite settingsFrom from inside Settings', () => {
     nav().openOrganize('/Users/demo/Downloads');
     nav().openSettings('library');

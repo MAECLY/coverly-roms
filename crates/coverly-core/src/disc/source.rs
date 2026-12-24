@@ -9,6 +9,9 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use crate::consoles::whole::read_at;
+use crate::identify::sniff::ReadAt;
+
 /// Bytes of user data in one logical sector.
 pub const USER_BYTES: usize = 2048;
 
@@ -278,6 +281,50 @@ impl SectorSource for FileSource {
         let mut out = vec![0u8; self.layout.sector_size()];
         let offset = u64::from(n) * out.len() as u64;
         Ok(self.read_at(offset, &mut out)?.then_some(out))
+    }
+}
+
+/// A sector source over the `len` bytes behind a [`ReadAt`]: a track that
+/// may not be a file of this computer.
+pub struct AtSource<'a> {
+    bytes: &'a mut dyn ReadAt,
+    len: u64,
+    layout: SectorLayout,
+}
+
+impl<'a> AtSource<'a> {
+    /// Detects the layout from the first sectors.
+    pub fn new(bytes: &'a mut dyn ReadAt, len: u64) -> io::Result<AtSource<'a>> {
+        let head = read_at(bytes, 0, len.min(DETECT_BYTES as u64) as usize)?;
+        Ok(AtSource {
+            layout: detect_layout(&head),
+            bytes,
+            len,
+        })
+    }
+
+    fn read(&mut self, offset: u64, n: usize) -> io::Result<Option<Vec<u8>>> {
+        let end = offset.checked_add(n as u64);
+        if end.is_none_or(|end| end > self.len) {
+            return Ok(None);
+        }
+        read_at(self.bytes, offset, n).map(Some)
+    }
+}
+
+impl SectorSource for AtSource<'_> {
+    fn layout(&self) -> SectorLayout {
+        self.layout
+    }
+
+    fn read_user(&mut self, lba: u32, out: &mut [u8; USER_BYTES]) -> io::Result<bool> {
+        let read = self.read(self.layout.user_at(lba), USER_BYTES)?;
+        Ok(read.is_some_and(|read| copy_at(&read, 0, out)))
+    }
+
+    fn raw_sector(&mut self, n: u32) -> io::Result<Option<Vec<u8>>> {
+        let size = self.layout.sector_size();
+        self.read(u64::from(n) * size as u64, size)
     }
 }
 

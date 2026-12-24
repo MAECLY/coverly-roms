@@ -87,6 +87,12 @@ coverly library location rule set ps3 ID                      # pero los de PS3 
 coverly library location verify ID                            # qué falta o cambió (código de salida 1 si hay algo)
 coverly dedupe --library                                      # duplicados de todas las ubicaciones conectadas, en un plan
 coverly audit --library --format csv --output auditoria.csv   # todas las ubicaciones conectadas en un archivo, con la columna `location`
+coverly device add /Volumes/TARJETA --name "Mi Anbernic"       # una tarjeta o carpeta de una consola; nunca se escribe nada en ella
+coverly device list                                           # tus dispositivos, conectados o no
+coverly device compare ID                                     # lo lee y muestra sus juegos junto a los de la biblioteca
+coverly device compare ID --status only-library               # lo que no tiene
+coverly device compare ID --check --system gba                # lee enteros, en los dos sitios, los juegos que están en ambos
+coverly device pair ID GAME_ID GAME_ID_BIBLIOTECA             # estos dos son el mismo juego
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```
@@ -122,6 +128,16 @@ trucos, parches y mods).
 cada imagen que escribió Coverly, y avisa si la imagen ha cambiado o ya no está;
 con `--json`, `ids` y `art_origins` (su `state` es `current`, `changed`,
 `missing` o `unknown`).
+
+**`device add`:** `--profile ID` si no se sabe qué usa la consola,
+`--folder SISTEMA=NOMBRE` (repetible), `--not-same`/`--is-copy` para una
+tarjeta que se parece a otra ya añadida, `--other-folder` si solo se parece a
+la biblioteca. **`device compare`:** `--stored` (la última lectura, sin la
+tarjeta), `--fresh` (lee otra vez todos los archivos),
+`--same-as ID`/`--not-same` (qué tarjeta es, para este comando),
+`--accept-missing` (faltan muchos juegos, y es correcto), `--json`.
+**`device set`**, **`split`** y **`forget`** corrigen un dispositivo, separan
+dos juegos y olvidan un dispositivo; no se toca ninguno de sus archivos.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep RUTA` (esta copia se queda; repetible),

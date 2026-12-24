@@ -11,6 +11,20 @@ pub const ORG: &str = "Maecly";
 /// Application name of the app directories.
 pub const APP: &str = "CoverlyROMs";
 
+/// Whether `piece` is one name and nothing else. For paths that come from
+/// elsewhere: each piece is asked as it is joined, because a whole path that
+/// is fine may have one that leads out, as `a/C:/x` does on Windows. `\` and
+/// `:` may be in a name everywhere else.
+pub(crate) fn is_plain_name(piece: &str) -> bool {
+    use std::path::{Component, Path};
+    let mut parts = Path::new(piece).components();
+    matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(name)), None) if name == piece
+    ) && !piece.contains('\0')
+        && !(cfg!(windows) && piece.contains(['\\', ':']))
+}
+
 /// Where the app keeps its cache (indexes, DATs, downloaded art) and its
 /// data (job journals, backups).
 #[derive(Clone, Debug, PartialEq, Eq)]

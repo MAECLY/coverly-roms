@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 
 import { StorageJobHost } from './components/storage/StorageJobHost';
+import { DeviceScreen } from './screens/DeviceScreen';
 import { DuplicatesScreen } from './screens/DuplicatesScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { OrganizeScreen } from './screens/OrganizeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { StorageScreen } from './screens/StorageScreen';
 import { StartScreen } from './screens/StartScreen';
+import { useDevicesStore } from './stores/devicesStore';
 import { useJobStore } from './stores/jobStore';
 import { useLibraryStore } from './stores/libraryStore';
 import { useNavStore } from './stores/navStore';
@@ -36,6 +38,25 @@ export default function App() {
       off?.();
     };
   }, [ready]);
+  // A card that is connected, and what is read of it, on any screen.
+  useEffect(() => {
+    let alive = true;
+    let off: (() => void) | undefined;
+    void useDevicesStore
+      .getState()
+      .connect()
+      .then(
+        (release) => {
+          if (alive) off = release;
+          else release();
+        },
+        () => undefined,
+      );
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
   // Back from Settings: focus returns to the control that opened it, on
   // whichever screen that was. A screen can have several openers (the
   // organise options and a «Configurar» notice), so the one clicked is
@@ -78,6 +99,8 @@ export default function App() {
         <DuplicatesScreen />
       ) : screen === 'storage' ? (
         <StorageScreen />
+      ) : screen === 'device' ? (
+        <DeviceScreen />
       ) : ready ? (
         <LibraryScreen />
       ) : (

@@ -57,6 +57,13 @@ async function preview() {
 }
 
 describe('ImportLibraryButton', () => {
+  it('says that the devices do not travel', async () => {
+    show();
+    expect(await preview()).toHaveTextContent(
+      'Tus dispositivos no viajan en este archivo. Añádelos otra vez.',
+    );
+  });
+
   it('preview_lists_locations_states', async () => {
     show();
     const dialog = await preview();

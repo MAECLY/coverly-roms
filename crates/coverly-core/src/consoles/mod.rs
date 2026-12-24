@@ -490,6 +490,61 @@ pub fn is_key_material(name: &str) -> bool {
     }
 }
 
+/// Endings that make a file a copy or a draft of another one.
+const COPY_EXTS: &[&str] = &["txt", "bak", "old", "orig", "tmp"];
+
+/// Whether a file never goes to or comes from a device (devices spec V11):
+/// what [`is_key_material`] knows, and the copies of it that a person or a
+/// system leaves behind under another name (`x.rap.bak`, `x (1).rap`,
+/// `x - copy.rap`, `._x.rap`). By name only.
+pub fn never_travels(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let mut name = lower.trim_start_matches("._").trim_end_matches('~');
+    loop {
+        if is_key_material(name) {
+            return true;
+        }
+        let Some((stem, ext)) = name.rsplit_once('.') else {
+            return false;
+        };
+        let original = without_copy_mark(stem);
+        if original != stem && is_key_material(&format!("{original}.{ext}")) {
+            return true;
+        }
+        if !COPY_EXTS.contains(&ext) {
+            return false;
+        }
+        name = original;
+    }
+}
+
+/// `stem` (lower case) without what a copy adds: ` (2)`, ` - copy`,
+/// ` copy 2`, ` - copia`.
+fn without_copy_mark(stem: &str) -> &str {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let word = |s: &'_ str| -> Option<usize> {
+        [" - copy", " copy", " - copia", " copia"]
+            .iter()
+            .find_map(|m| s.strip_suffix(m).map(str::len))
+    };
+    let mut rest = stem.trim_end();
+    loop {
+        let numbered = rest
+            .strip_suffix(')')
+            .and_then(|s| s.rsplit_once(" ("))
+            .filter(|(_, n)| digits(n))
+            .map(|(s, _)| s.len());
+        let counted = || {
+            let (s, n) = rest.rsplit_once(' ')?;
+            digits(n).then(|| word(s))?
+        };
+        match numbered.or_else(|| word(rest)).or_else(counted) {
+            Some(len) if len > 0 => rest = &rest[..len],
+            _ => return rest,
+        }
+    }
+}
+
 /// Keys an item offers for licence matching (game folders spec D17): its
 /// content id, its title id and its file stem.
 #[derive(Clone, Copy, Debug, Default)]
@@ -1189,6 +1244,42 @@ mod tests {
             "ticket",
         ] {
             assert!(!is_key_material(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn copies_of_keys_never_travel() {
+        for name in [
+            "prod.keys",
+            "PROD.KEYS",
+            "prod.keys.txt",
+            "prod.keys.bak",
+            "prod.keys.bak.old",
+            "prod (1).keys",
+            "prod (1).keys.txt",
+            "prod - copia.keys",
+            "prod - Copy (2).keys",
+            "prod copy.keys",
+            "prod copy 2.keys",
+            "title.keys~",
+            "game.rap",
+            "game.rap.old",
+            "game (2).rif",
+            "._prod.keys",
+        ] {
+            assert!(never_travels(name), "{name}");
+        }
+        for name in [
+            "Donkey Kong.gba",
+            "Keys of Destiny.zip",
+            "map.rapid",
+            "key.txt",
+            "Game (Rev 1).nsp",
+            "Copy.txt",
+            "",
+            "~",
+        ] {
+            assert!(!never_travels(name), "{name}");
         }
     }
 

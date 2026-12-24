@@ -202,6 +202,8 @@ pub struct AppState {
     pub(crate) ids: crate::library::ids_pass::IdsRuntime,
     /// The running library check (tanda D §7.1): one at a time.
     pub(crate) checks: Arc<crate::library::integrity::CheckManager>,
+    /// The devices' reads and what the user answered about them.
+    pub(crate) devices: crate::devices::Devices,
     /// Library import previews by token, kept ten minutes, and the last
     /// import of this session (tanda D T22, T23).
     pub(crate) library_imports: Mutex<crate::library::export::LibraryImports>,
@@ -565,6 +567,7 @@ impl AppState {
             gametdb: Mutex::new(None),
             ids: Default::default(),
             checks: Default::default(),
+            devices: Default::default(),
             library_imports: Mutex::new(Default::default()),
             base,
         }

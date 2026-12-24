@@ -1,0 +1,859 @@
+/**
+ * «Dispositivos» of the mock backend (devices spec §11): consoles and cards
+ * in every state, their reads and their comparison. `?mockDevices=` picks
+ * the scenario (default `none`: nothing added). The scenarios of the window
+ * «Añadir dispositivo» change what its folder says.
+ */
+import type { Backend } from '../backend';
+import type {
+  AddDevice,
+  DeviceCard,
+  DeviceProbe,
+  DeviceProof,
+  DeviceQuestion,
+  DeviceReadEvent,
+  DeviceRow,
+  DeviceRowSide,
+  DeviceStatus,
+  DeviceStep,
+  DevicesView,
+  DeviceVolume,
+  ProfileChoice,
+  QuestionWhy,
+} from '../deviceTypes';
+import { BackendError, toBackendError } from '../errors';
+import type { LibraryRoot } from '../types';
+import { MOCK_DEVICE } from './mockLibraryDb';
+
+export const MOCK_DEVICES_SCENARIOS = [
+  'none',
+  'two',
+  'reading',
+  'offline',
+  'alike',
+  'changed',
+  'empty',
+  'incomplete',
+  'unread',
+  'links',
+  'many-missing',
+  'answered',
+  'up-to-date',
+  'cut-games',
+  '12000',
+  // Of the window that adds one.
+  'boot',
+  'unknown-frontend',
+  'two-frontends',
+  'other-card',
+  'same-id',
+  'looks-library',
+  'anbernic-android',
+  'two-cards',
+] as const;
+export type MockDevicesScenario = (typeof MOCK_DEVICES_SCENARIOS)[number];
+
+export function readMockDevices(): MockDevicesScenario {
+  try {
+    const v = new URLSearchParams(window.location.search).get('mockDevices');
+    return MOCK_DEVICES_SCENARIOS.find((s) => s === v) ?? 'none';
+  } catch {
+    return 'none';
+  }
+}
+
+export interface MockDevicesHost {
+  /** Unix seconds. */
+  now: number;
+  tick(): Promise<void>;
+  /** The library's roots; empty without a library. */
+  roots(): LibraryRoot[];
+}
+
+export type MockDevicesApi = Pick<
+  Backend,
+  | 'listDevices'
+  | 'probeDevice'
+  | 'addDevice'
+  | 'updateDevice'
+  | 'forgetDevice'
+  | 'answerDevice'
+  | 'readDevice'
+  | 'stopDeviceRead'
+  | 'deviceComparison'
+  | 'checkDeviceGame'
+  | 'pairDeviceGame'
+  | 'onDevices'
+  | 'onDeviceRead'
+> & {
+  /** Every request to add one (tests). */
+  added: AddDevice[];
+};
+
+const DAY = 86_400;
+const MB = 1_000_000;
+const GB = 1_000 * MB;
+/** The card that is not added yet, in the scenarios of its window. */
+export const MOCK_NEW_CARD = '/Volumes/SIN TITULO';
+export const MOCK_CARD = '/Volumes/ANBERNIC-2';
+
+const PROFILES: readonly ProfileChoice[] = [
+  { id: 'anbernic-android', name: 'Anbernic con Android', tried: null },
+  { id: 'anbernic-stock', name: 'Anbernic stock', tried: 'RG SP' },
+  { id: 'batocera', name: 'Batocera', tried: null },
+  { id: 'esde', name: 'ES-DE', tried: null },
+  { id: 'garlicos', name: 'GarlicOS', tried: null },
+  { id: 'minui', name: 'MinUI', tried: null },
+  { id: 'muos', name: 'muOS', tried: null },
+  { id: 'onion', name: 'Onion', tried: null },
+  { id: 'retroarch', name: 'RetroArch', tried: null },
+];
+
+const FIRST = [
+  'Aurora',
+  'Bright',
+  'Copper',
+  'Distant',
+  'Ember',
+  'Frozen',
+  'Glass',
+  'Hollow',
+  'Iron',
+  'Jade',
+  'Lunar',
+  'Night',
+];
+const SECOND = [
+  'Circuit',
+  'Garden',
+  'Harbor',
+  'Kingdom',
+  'Lantern',
+  'Orbit',
+  'Racers',
+  'Tales',
+  'Valley',
+  'Voyage',
+];
+const SYSTEMS = [
+  ['gba', 'gba', 8 * MB],
+  ['snes', 'sfc', 2 * MB],
+  ['psx', 'chd', 420 * MB],
+  ['megadrive', 'md', MB],
+  ['nds', 'nds', 64 * MB],
+  ['gb', 'gb', 512_000],
+  ['psp', 'cso', 900 * MB],
+] as const;
+
+function side(
+  who: 'l' | 'd',
+  i: number,
+  patch: Partial<DeviceRowSide> = {},
+): DeviceRowSide {
+  const [system, ext, size] = SYSTEMS[i % SYSTEMS.length]!;
+  const name = `${FIRST[i % FIRST.length]} ${SECOND[Math.floor(i / FIRST.length) % SECOND.length]}`;
+  const round = Math.floor(i / (FIRST.length * SECOND.length));
+  const title = round > 0 ? `${name} ${round + 1}` : name;
+  return {
+    id: `${who}-${i}`,
+    title,
+    rel_path: `${system}/${title}.${ext}`,
+    format: ext,
+    files: 1,
+    bytes: size + (i % 17) * 12_000,
+    incomplete: false,
+    ...patch,
+  };
+}
+
+/** The rows of a device: a bit of everything, or all of one kind. */
+function makeRows(
+  scenario: MockDevicesScenario,
+  now: number,
+  count: number,
+): DeviceRow[] {
+  const proofs: DeviceProof[] = ['prefix', 'declared', 'title', 'full'];
+  return Array.from({ length: count }, (_, i): DeviceRow => {
+    const status: DeviceStatus =
+      scenario === 'up-to-date'
+        ? 'same'
+        : scenario === 'cut-games' && i % 9 === 0
+          ? 'incomplete'
+          : i % 3 === 0
+            ? 'only-library'
+            : i % 23 === 1
+              ? 'only-device'
+              : i % 41 === 2
+                ? 'other-format'
+                : i % 43 === 4
+                  ? 'other-version'
+                  : i % 59 === 5
+                    ? 'unsure'
+                    : i % 61 === 7
+                      ? 'incomplete'
+                      : i % 97 === 8
+                        ? 'unchecked'
+                        : 'same';
+    const both = status !== 'only-library' && status !== 'only-device';
+    const cut = status === 'incomplete';
+    const library = status === 'only-device' ? null : side('l', i);
+    let device = status === 'only-library' ? null : side('d', i);
+    if (device && cut)
+      device = {
+        ...device,
+        incomplete: true,
+        bytes: Math.floor(device.bytes / 3),
+      };
+    if (device && status === 'other-format')
+      device = {
+        ...device,
+        format: 'zip',
+        rel_path: device.rel_path.replace(/\.\w+$/, '.zip'),
+        bytes: Math.floor(device.bytes * 0.7),
+      };
+    if (device && status === 'other-version')
+      device = {
+        ...device,
+        rel_path: device.rel_path.replace(/(\.\w+)$/, ' (Europe)$1'),
+      };
+    const proof = both && status !== 'unchecked' ? proofs[i % 4]! : null;
+    return {
+      status,
+      proof,
+      whole: status === 'same' && i % 2 === 0,
+      read_at: device ? (i % 5 === 0 ? now - 10 * DAY : now - 60) : null,
+      system_id: SYSTEMS[i % SYSTEMS.length]![0],
+      library,
+      device,
+      odd_sheet: status !== 'only-library' && i % 101 === 10,
+      by_user: false,
+      library_offline: library !== null && i % 71 === 3,
+      unread_library: null,
+      unread_device: status === 'unchecked' ? device!.rel_path : null,
+      also_on:
+        status === 'only-library' && i % 15 === 0 ? ['Mi Anbernic SP'] : [],
+    };
+  });
+}
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+export function createMockDevices(
+  host: MockDevicesHost,
+  scenario: MockDevicesScenario = readMockDevices(),
+): MockDevicesApi {
+  const { now } = host;
+  const onView = new Set<(v: DevicesView) => void>();
+  const onRead = new Set<(e: DeviceReadEvent) => void>();
+  const rows = new Map<string, DeviceRow[]>();
+  const added: AddDevice[] = [];
+  /** The reads under way; one that is not here any more stops. */
+  const reading = new Map<string, symbol>();
+  let nextId = 1;
+
+  const card = (patch: Partial<DeviceCard>): DeviceCard => ({
+    id: 'dev-1',
+    nickname: 'Mi Anbernic',
+    icon: 'handheld',
+    profile_id: 'anbernic-android',
+    state: 'connected',
+    path: MOCK_CARD,
+    games: 0,
+    free: 18 * GB,
+    total: 64 * GB,
+    last_read_at: now - 60,
+    connected_since: now - 120,
+    answered: false,
+    question: null,
+    unknown_folders: [],
+    skipped_links: [],
+    unread_files: [],
+    unread_library: [],
+    problem: null,
+    places: [
+      { role: 'roms', emulator: '', rel_path: 'Roms' },
+      { role: 'saves', emulator: 'RetroArch', rel_path: 'RetroArch/saves' },
+    ],
+    systems: [],
+    ...patch,
+  });
+  const ayaneo = card({
+    id: 'dev-2',
+    nickname: 'Mi Ayaneo',
+    icon: 'nds',
+    profile_id: 'esde',
+    state: 'offline',
+    path: null,
+    free: 212 * GB,
+    total: 512 * GB,
+    last_read_at: now - 10 * DAY,
+    connected_since: null,
+    places: [{ role: 'roms', emulator: '', rel_path: 'ROMs' }],
+  });
+  const ask = (
+    why: QuestionWhy,
+    patch: Partial<DeviceQuestion> = {},
+  ): Partial<DeviceCard> => ({
+    state: 'needs-answer',
+    connected_since: null,
+    last_read_at: now - 10 * DAY,
+    question: {
+      why,
+      path: MOCK_CARD,
+      found: null,
+      sample: null,
+      options: [
+        {
+          device_id: 'dev-1',
+          nickname: 'Mi Anbernic',
+          last_seen_at: now - 10 * DAY,
+        },
+      ],
+      ...patch,
+    },
+  });
+
+  function initial(): DeviceCard[] {
+    switch (scenario) {
+      case 'none':
+      case 'boot':
+      case 'unknown-frontend':
+      case 'two-frontends':
+      case 'looks-library':
+      case 'anbernic-android':
+        return [];
+      case 'offline':
+        return [
+          card({
+            state: 'offline',
+            path: null,
+            connected_since: null,
+            last_read_at: now - 10 * DAY,
+          }),
+        ];
+      case 'reading':
+        return [card({ state: 'reading' }), ayaneo];
+      case 'alike': {
+        const options = [
+          {
+            device_id: 'dev-1',
+            nickname: 'Mi Anbernic',
+            last_seen_at: now - 10 * DAY,
+          },
+          {
+            device_id: 'dev-2',
+            nickname: 'Mi Ayaneo',
+            last_seen_at: now - 3 * DAY,
+          },
+        ];
+        return [card(ask('alike', { options })), ayaneo];
+      }
+      case 'changed':
+        return [card(ask('changed-a-lot', { found: 12, sample: 64 }))];
+      case 'empty':
+        return [card({}), ayaneo];
+      case 'incomplete':
+        return [
+          card({
+            last_read_at: now - 10 * DAY,
+            problem: {
+              code: 'device-incomplete',
+              detail: { folders: ['Roms/PS', 'Roms/GBA'] },
+            },
+          }),
+        ];
+      case 'links':
+        return [card({ skipped_links: ['Roms/GBA', 'Roms/SFC/Hacks'] })];
+      case 'unread':
+        return [
+          card({
+            unread_files: ['Roms/GBA/Juego 01.gba', 'Roms/PS/Juego 02.chd'],
+            unread_library: ['PS1/Juego 03.chd'],
+          }),
+        ];
+      case 'many-missing':
+        return [
+          card({
+            last_read_at: now - 10 * DAY,
+            problem: {
+              code: 'device-many-missing',
+              detail: { missing: 60, before: 210 },
+            },
+          }),
+        ];
+      case 'answered':
+        return [card({ answered: true })];
+      default:
+        return [
+          card({
+            unknown_folders:
+              scenario === 'two' ? ['Mis juegos de PS1', 'Homebrew'] : [],
+          }),
+          ...(scenario === 'up-to-date' ? [] : [ayaneo]),
+        ];
+    }
+  }
+
+  let devices = initial();
+  for (const d of devices) {
+    const count =
+      scenario === 'empty' && d.id === 'dev-1'
+        ? 0
+        : scenario === '12000'
+          ? 12_000
+          : 320;
+    rows.set(d.id, makeRows(scenario, now, count));
+  }
+
+  function volumes(): DeviceVolume[] {
+    const taken = new Set(devices.map((d) => d.path));
+    const volume = (patch: Partial<DeviceVolume>): DeviceVolume => ({
+      path: MOCK_NEW_CARD,
+      label: 'SIN TITULO',
+      total: 64 * GB,
+      profile_id: 'muos',
+      boot: false,
+      games_first: true,
+      ...patch,
+    });
+    const list = [
+      volume({
+        path: MOCK_DEVICE,
+        label: 'ANBERNIC',
+        profile_id: 'anbernic-stock',
+      }),
+    ];
+    if (scenario !== 'none')
+      list.unshift(
+        volume({
+          profile_id:
+            scenario === 'unknown-frontend' ||
+            scenario === 'two-frontends' ||
+            scenario === 'anbernic-android'
+              ? null
+              : 'muos',
+        }),
+      );
+    if (scenario === 'boot' || scenario === 'two')
+      list.push(
+        volume({
+          path: '/Volumes/BATOCERA',
+          label: 'BATOCERA',
+          total: 256 * MB,
+          profile_id: null,
+          boot: true,
+          games_first: false,
+        }),
+      );
+    return list.filter((v) => !taken.has(v.path));
+  }
+
+  function view(): DevicesView {
+    const own = host.roots().length > 0 ? devices : [];
+    return clone({
+      devices: own.map((d) => ({
+        ...d,
+        games: (rows.get(d.id) ?? []).filter((r) => r.device).length,
+      })),
+      volumes: volumes(),
+    });
+  }
+
+  function tell(): void {
+    const v = view();
+    onView.forEach((cb) => cb(v));
+  }
+
+  function find(id: string): DeviceCard {
+    const d = devices.find((x) => x.id === id);
+    if (!d) throw new BackendError('bad-request', 'unknown device or game');
+    return d;
+  }
+
+  function set(id: string, patch: Partial<DeviceCard>): void {
+    devices = devices.map((d) => (d.id === id ? { ...d, ...patch } : d));
+  }
+
+  async function run(
+    id: string,
+    steps: [DeviceStep, string | null, number, number][],
+    end: () => void,
+  ): Promise<void> {
+    const mine = Symbol(id);
+    reading.set(id, mine);
+    const event = (
+      step: DeviceStep,
+      system: string | null,
+      done: number,
+      total: number,
+      finished = false,
+      error: DeviceReadEvent['error'] = null,
+    ) =>
+      onRead.forEach((cb) =>
+        cb({ id, step, system, done, total, finished, error }),
+      );
+    const checking = steps[0]?.[0] === 'checking';
+    if (!checking) {
+      set(id, { state: 'reading' });
+      tell();
+    }
+    let last: DeviceStep = 'waiting';
+    for (const [step, system, done, total] of steps) {
+      await host.tick();
+      if (reading.get(id) !== mine) break;
+      last = step;
+      event(step, system, done, total);
+    }
+    const stopped = reading.get(id) !== mine;
+    if (!stopped) reading.delete(id);
+    if (!devices.some((d) => d.id === id)) return;
+    if (!stopped) end();
+    if (!checking) set(id, { state: 'connected' });
+    tell();
+    event(last, null, 0, 0, true);
+  }
+
+  function read(id: string, all: boolean): void {
+    if (reading.has(id)) return;
+    const systems = SYSTEMS.map((s) => s[0]);
+    const total = 320;
+    const contents = [...Array(all ? 20 : 8).keys()];
+    void run(
+      id,
+      [
+        ['listing', null, 0, 0],
+        ...systems.map(
+          (s, i) =>
+            ['games', s, i, systems.length] as [
+              DeviceStep,
+              string,
+              number,
+              number,
+            ],
+        ),
+        ...contents.map(
+          (i) =>
+            [
+              'contents',
+              null,
+              Math.round(((i + 1) * total) / contents.length),
+              total,
+            ] as [DeviceStep, null, number, number],
+        ),
+      ],
+      () => {
+        set(id, { last_read_at: now, problem: null });
+        rows.set(
+          id,
+          (rows.get(id) ?? []).map((r) =>
+            r.device ? { ...r, read_at: now } : r,
+          ),
+        );
+      },
+    );
+  }
+
+  function probe(path: string, profileId: string | null): DeviceProbe {
+    const root = host.roots().find((r) => r.path === path);
+    const known = devices.find((d) => d.path === path);
+    const anbernic = scenario === 'anbernic-android';
+    const guessed =
+      path === MOCK_DEVICE
+        ? ['anbernic-stock']
+        : scenario === 'unknown-frontend' || anbernic
+          ? []
+          : scenario === 'two-frontends'
+            ? ['esde', 'retroarch']
+            : [scenario === 'two-cards' ? 'anbernic-android' : 'muos'];
+    const ids = profileId ? [profileId] : guessed;
+    const markers = {
+      'anbernic-stock': 'anbernic-stock',
+      esde: 'es-de',
+      retroarch: 'retro-arch',
+      muos: 'muos',
+      'anbernic-android': 'contents',
+    } as const;
+    const seen: DeviceProbe = {
+      path,
+      name: PROFILES.find((p) => p.id === ids[0])?.name ?? '',
+      profile_ids: ids,
+      because: profileId
+        ? []
+        : guessed.map((g) => markers[g as keyof typeof markers]),
+      choices: PROFILES.map((p) => ({ ...p })),
+      boot: scenario === 'boot' && path === '/Volumes/BATOCERA',
+      places: [
+        { role: 'roms', emulator: '', rel_path: anbernic ? 'Roms' : 'ROMS' },
+        { role: 'saves', emulator: 'RetroArch', rel_path: 'MUOS/save' },
+      ],
+      games: anbernic ? 660 : 903,
+      systems: anbernic ? 9 : 14,
+      unknown_folders: anbernic
+        ? ['Mis juegos de PS1', 'Homebrew', 'JUEGOS GB', 'Varios']
+        : [],
+      same_profile: devices.filter((d) => d.profile_id === ids[0]).length,
+      refused: null,
+      same_as: null,
+      looks_like_library: scenario === 'looks-library',
+      android: anbernic,
+    };
+    if (root) return { ...seen, refused: 'library', games: 0, systems: 0 };
+    if (known) return { ...seen, refused: 'added', same_as: known.id };
+    if (scenario === 'other-card') seen.same_as = 'dev-1';
+    if (scenario === 'same-id') {
+      seen.same_as = 'dev-1';
+      seen.refused = 'same-id';
+    }
+    return seen;
+  }
+
+  if (scenario === 'reading') read('dev-1', true);
+
+  return {
+    added,
+    listDevices: () => Promise.resolve(view()),
+    async probeDevice(path, choice) {
+      await host.tick();
+      const seen = probe(path, choice?.profileId ?? null);
+      const told = new Set(
+        (choice?.systems ?? []).map((s) => s.folder).filter(Boolean),
+      );
+      const left = seen.unknown_folders.filter((f) => !told.has(f));
+      seen.games += (seen.unknown_folders.length - left.length) * 25;
+      seen.unknown_folders = left;
+      const roms = choice?.places?.find((p) => p.role === 'roms');
+      if (roms)
+        seen.places = seen.places.map((p) => (p.role === 'roms' ? roms : p));
+      return clone(seen);
+    },
+    async addDevice(request) {
+      await host.tick();
+      const seen = probe(request.path, request.profile_id);
+      if (seen.refused === 'library')
+        throw new BackendError('device-is-library');
+      if (seen.looks_like_library && !request.other_folder)
+        throw new BackendError('device-needs-answer');
+      if (seen.same_as && !request.other_card && !request.is_copy)
+        throw new BackendError('device-needs-answer');
+      added.push(clone(request));
+      const id = `dev-new-${nextId}`;
+      nextId += 1;
+      devices = [
+        ...devices,
+        card({
+          id,
+          nickname: request.nickname,
+          icon: request.icon,
+          profile_id: request.profile_id,
+          path: request.path,
+          last_read_at: null,
+          connected_since: now,
+          places: request.places,
+          systems: request.systems.filter((s) => s.folder !== null),
+        }),
+      ];
+      rows.set(id, []);
+      read(id, false);
+      rows.set(id, makeRows(scenario, now, 320));
+      return view();
+    },
+    updateDevice(id, patch) {
+      try {
+        const d = find(id);
+        const bad = [
+          ...(patch.places ?? []).map((p) => p.rel_path),
+          ...(patch.systems ?? []).map((s) => s.folder ?? ''),
+        ].find((p) => p.startsWith('/') || p.includes('..'));
+        if (bad !== undefined)
+          throw toBackendError({
+            code: 'device-bad-folder',
+            detail: { folder: bad },
+          });
+        const changed = patch.systems ?? [];
+        set(id, {
+          ...(patch.nickname !== undefined && { nickname: patch.nickname }),
+          ...(patch.icon !== undefined && { icon: patch.icon }),
+          ...(patch.profile_id !== undefined && {
+            profile_id: patch.profile_id,
+          }),
+          ...(patch.places?.length && {
+            places: d.places.map(
+              (p) =>
+                patch.places!.find(
+                  (n) => n.role === p.role && n.emulator === p.emulator,
+                ) ?? p,
+            ),
+          }),
+          systems: [
+            ...d.systems.filter(
+              (s) => !changed.some((c) => c.system_id === s.system_id),
+            ),
+            ...changed.filter((c) => c.folder !== null || c.accepted !== null),
+          ],
+          unknown_folders: d.unknown_folders.filter(
+            (f) => !changed.some((c) => c.folder === f),
+          ),
+        });
+        if (
+          d.path &&
+          (patch.profile_id !== undefined ||
+            patch.places?.length ||
+            changed.length > 0)
+        )
+          read(id, false);
+        return Promise.resolve(view());
+      } catch (e) {
+        return Promise.reject(toBackendError(e));
+      }
+    },
+    forgetDevice(id) {
+      reading.delete(id);
+      devices = devices.filter((d) => d.id !== id);
+      rows.delete(id);
+      return Promise.resolve(view());
+    },
+    answerDevice(id, answer) {
+      switch (answer) {
+        case 'it-is':
+          set(id, {
+            question: null,
+            state: 'connected',
+            connected_since: now,
+            answered: true,
+          });
+          read(id, false);
+          break;
+        case 'it-is-another':
+        case 'it-was-not':
+          set(id, {
+            question: null,
+            state: 'offline',
+            path: null,
+            connected_since: null,
+            answered: false,
+          });
+          break;
+        case 'confirm':
+          set(id, { answered: false });
+          break;
+        case 'accept-missing':
+          set(id, { problem: null });
+          read(id, false);
+      }
+      return Promise.resolve(view());
+    },
+    readDevice(id, all) {
+      try {
+        if (!find(id).path) throw new BackendError('device-not-connected');
+        read(id, all);
+        return Promise.resolve();
+      } catch (e) {
+        return Promise.reject(toBackendError(e));
+      }
+    },
+    stopDeviceRead(id) {
+      reading.delete(id);
+      return Promise.resolve();
+    },
+    async deviceComparison(id, q) {
+      await host.tick();
+      const text = q.text.trim().toLowerCase();
+      const title = (r: DeviceRow) => (r.library ?? r.device)!.title;
+      const bytes = (r: DeviceRow) => (r.library ?? r.device)!.bytes;
+      const off = new Set(
+        find(id)
+          .systems.filter((x) => x.accepted === false)
+          .map((x) => x.system_id),
+      );
+      const named = (rows.get(id) ?? []).filter(
+        (r) => !off.has(r.system_id) && title(r).toLowerCase().includes(text),
+      );
+      const systems = new Map<string, number>();
+      for (const r of named)
+        systems.set(r.system_id, (systems.get(r.system_id) ?? 0) + 1);
+      const mine = named.filter((r) => !q.system || r.system_id === q.system);
+      const counts: Partial<Record<DeviceStatus, number>> = {};
+      for (const r of mine) counts[r.status] = (counts[r.status] ?? 0) + 1;
+      const shown = mine
+        .filter((r) => !q.status || r.status === q.status)
+        .sort((a, b) =>
+          q.by_size
+            ? bytes(b) - bytes(a)
+            : title(a).localeCompare(title(b), 'en', { numeric: true }),
+        );
+      return clone({
+        rows: shown.slice(q.offset, q.offset + q.limit),
+        total: shown.length,
+        counts,
+        systems: [...systems].sort(([a], [b]) => a.localeCompare(b)),
+      });
+    },
+    checkDeviceGame(id, game) {
+      const row = rows.get(id)?.find((r) => r.device?.id === game);
+      const total = row?.device?.bytes ?? 0;
+      void run(
+        id,
+        [0, 0.25, 0.5, 0.75, 1].map((p) => [
+          'checking',
+          null,
+          Math.round(total * p),
+          total,
+        ]),
+        () =>
+          rows.set(
+            id,
+            (rows.get(id) ?? []).map((r) =>
+              r === row
+                ? {
+                    ...r,
+                    status: r.status === 'unchecked' ? 'same' : r.status,
+                    proof: r.library ? 'full' : null,
+                    whole: true,
+                    read_at: now,
+                  }
+                : r,
+            ),
+          ),
+      );
+      return Promise.resolve();
+    },
+    pairDeviceGame(game, libraryGame) {
+      for (const [id, list] of rows) {
+        const row = list.find((r) => r.device?.id === game);
+        if (!row) continue;
+        const other = list.find((r) => r.library?.id === libraryGame);
+        const rest = list.filter((r) => r !== row && r !== other);
+        const alone = (r: DeviceRow): DeviceRow => ({
+          ...r,
+          status: 'only-library',
+          proof: null,
+          whole: false,
+          device: null,
+          by_user: false,
+        });
+        if (row.library && row.library.id !== libraryGame)
+          rest.push(alone(row));
+        rest.push({
+          ...row,
+          library: other?.library ?? null,
+          status: other ? 'other-version' : 'only-device',
+          proof: null,
+          whole: false,
+          by_user: true,
+        });
+        rows.set(id, rest);
+      }
+      return Promise.resolve();
+    },
+    onDevices(cb) {
+      onView.add(cb);
+      return Promise.resolve(() => void onView.delete(cb));
+    },
+    onDeviceRead(cb) {
+      onRead.add(cb);
+      return Promise.resolve(() => void onRead.delete(cb));
+    },
+  };
+}

@@ -622,6 +622,60 @@ fn v6_library_exports_and_imports() {
     assert_eq!(n("SELECT count(*) FROM location_rules"), 1);
 }
 
+fn count_in(db: &LibraryDb, table: &str) -> i64 {
+    db.conn()
+        .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
+}
+
+/// One device whose texts are in no other row of the library.
+fn device_sql(rel_path: &str) -> String {
+    format!(
+        "INSERT INTO devices (id, library_id, position, nickname, icon, profile_id, added_at)
+           SELECT 'd77', id, 0, 'Consola-de-Prueba-77', 'handheld', 'anbernic-stock', 1 FROM libraries;
+         INSERT INTO device_storages (id, device_id, position, kind, volume_id, volume_weak, rel_path, last_path)
+           VALUES ('s77', 'd77', 0, 'path', 'uuid:X', 0, '{rel_path}', '/Volumes/PERSONAL-77');
+         INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
+           SELECT id, 'GBA/Evidencia-77.gba', 1, 1, '[]' FROM roots;"
+    )
+}
+
+/// The file may be shared: neither the rows nor what they leave in free
+/// pages (devices spec V43).
+#[test]
+fn devices_never_leave_in_an_export() {
+    let f = fx();
+    f.db.conn().execute_batch(&device_sql("")).unwrap();
+    let file = export(&f, false);
+    let db = read_entry(&file, "library.sqlite3");
+    for text in ["Consola-de-Prueba-77", "PERSONAL-77", "Evidencia-77"] {
+        assert!(
+            !db.windows(text.len()).any(|w| w == text.as_bytes()),
+            "{text}"
+        );
+    }
+    assert_eq!(count_in(&f.db, "devices"), 1);
+    assert_eq!(count_in(&f.db, "file_evidence"), 1);
+}
+
+#[test]
+fn an_imported_file_brings_no_devices() {
+    let f = fx();
+    let file = export(&f, false);
+    let edited = f.base.join("edited.coverly-library");
+    rezip(&file, &edited, false, |e| {
+        edit_db(e, &device_sql("../../etc"))
+    });
+    let target = f.base.join("New");
+    let preview = import_into(&f, &edited, &target);
+    apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
+    let new = LibraryDb::open(&target).unwrap();
+    for table in ["devices", "device_storages", "file_evidence"] {
+        assert_eq!(count_in(&new, table), 0, "{table}");
+    }
+    assert_eq!(count_in(&new, "games"), 2);
+}
+
 #[test]
 fn import_games_path_leaving_location_is_refused() {
     for column in ["from_rel", "to_rel", "unit_from", "unit_to"] {

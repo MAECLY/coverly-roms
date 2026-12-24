@@ -21,8 +21,10 @@ import {
   MOCK_LIBRARY_HOME,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
+import type { Volume } from '@/ipc/types';
 import { setOnboardingSkipped } from '@/lib/onboarding';
 import { Root } from '@/Root';
+import { resetDevicesStore } from '@/stores/devicesStore';
 import { resetLibraryStore } from '@/stores/libraryStore';
 import { resetMyLibraryStore } from '@/stores/myLibraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
@@ -38,10 +40,17 @@ function renderApp(locale: 'en' | 'es' = 'en') {
   );
 }
 
+/** What is connected: the list of the drives, and the devices' own. */
+function drives(list: () => Volume[]) {
+  backend.mountedVolumes = () => Promise.resolve(list());
+  backend.listDevices = () => Promise.resolve({ devices: [], volumes: [] });
+}
+
 describe('Start screen', () => {
   beforeEach(() => {
     backend = createMockBackend({ delayMs: 0, now: FIXTURE_NOW });
     setBackend(backend);
+    resetDevicesStore();
     resetLibraryStore();
     resetMyLibraryStore();
     resetSettingsStore();
@@ -175,31 +184,27 @@ describe('Start screen', () => {
   });
 
   it('says so when no drive is connected', async () => {
-    backend.mountedVolumes = () => Promise.resolve([]);
+    drives(() => []);
     renderApp('es');
     const section = await screen.findByRole('region', {
       name: 'Dispositivos',
     });
     expect(
       await within(section).findByText(
-        'No hay ninguna tarjeta ni disco conectado.',
+        'Conecta la tarjeta de tu consola y compárala con tu biblioteca.',
       ),
     ).toBeInTheDocument();
   });
 
   it('reloads the drives when the window regains focus', async () => {
-    let calls = 0;
-    backend.mountedVolumes = () => {
-      calls += 1;
-      return Promise.resolve(
-        calls === 1 ? [] : [{ path: '/mock/Small library', name: 'Card' }],
-      );
-    };
+    let connected: Volume[] = [];
+    drives(() => connected);
     renderApp();
     const section = await screen.findByRole('region', {
       name: 'Devices',
     });
-    await within(section).findByText('No card or drive is connected.');
+    await within(section).findByText(/^Connect your console/);
+    connected = [{ path: '/mock/Small library', name: 'Card' }];
     window.dispatchEvent(new Event('focus'));
     expect(
       await within(section).findByRole('button', { name: 'Open Card' }),
@@ -395,8 +400,7 @@ describe('Start screen', () => {
     });
 
     it('device_holding_a_root_has_no_import', async () => {
-      backend.mountedVolumes = () =>
-        Promise.resolve([{ path: '/Users/demo', name: 'Macintosh HD' }]);
+      drives(() => [{ path: '/Users/demo', name: 'Macintosh HD' }]);
       renderApp();
       const section = await screen.findByRole('region', { name: 'Devices' });
       expect(

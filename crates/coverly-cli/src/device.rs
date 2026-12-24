@@ -1,0 +1,854 @@
+//! `coverly device`: the user's consoles and cards, and what each one has
+//! beside the library (devices spec §13). It reads a device and writes only
+//! in Coverly's own database.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use clap::{Args, Subcommand};
+use coverly_core::cache::Cache;
+use coverly_core::dedupe::source::CacheDats;
+use coverly_core::devices::compare::Proof;
+use coverly_core::devices::detect::{device_profiles, places_for, probe, ProfileGuess};
+use coverly_core::devices::gather::{gather_evidence, Again, Passed};
+use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
+use coverly_core::devices::kept::{store_read, Stored};
+use coverly_core::devices::pairs::{check_files, pair_by_hand, pair_games};
+use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
+use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv};
+use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
+use coverly_core::devices::twins::read_twins;
+use coverly_core::devices::view::{
+    device_of_game, device_rows, DeviceRow, DeviceRows, RowSide, RowsQuery, Status,
+};
+use coverly_core::devices::{
+    AskWhy, Device, DeviceError, DeviceStorage, NotAllowedWhy, PlaceRole, Question,
+};
+use coverly_core::library::LibraryDb;
+use coverly_core::systems::SystemDb;
+use coverly_core::utc_date;
+use coverly_core::volumes::OsVolumeResolver;
+use serde_json::json;
+
+use crate::library::{forbidden, library_dir, library_failure, now_unix, open_db};
+use crate::library_check::open_cache;
+use crate::table::{human_bytes, one_line};
+use crate::{print_stdout, table, Failure};
+
+/// Consoles and cards: what each one has, compared with the library. A
+/// device is only read: these commands change Coverly's database and
+/// nothing on the device.
+#[derive(Debug, Args)]
+pub struct DeviceArgs {
+    /// Folder of the library database (default: the app's).
+    #[arg(long, global = true, value_name = "DIR")]
+    library_dir: Option<PathBuf>,
+    /// Cache folder, for the name catalogues (default: the app's).
+    #[arg(long, global = true, value_name = "DIR")]
+    cache_dir: Option<PathBuf>,
+    #[command(subcommand)]
+    command: DeviceCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum DeviceCommand {
+    /// The devices, connected or not, and when each was last read.
+    List(ListArgs),
+    /// Add a card or a folder of a console, and count its games.
+    Add(AddArgs),
+    /// Correct the name, the frontend or the folders of a device.
+    Set(SetArgs),
+    /// Forget a device. None of its files is touched.
+    Forget(IdArgs),
+    /// Read a device and show its games beside the library's.
+    Compare(CompareArgs),
+    /// Say that a game of the device is one of the library's.
+    Pair(PairArgs),
+    /// Say that a game of the device is not the library's one it is with.
+    Split(SplitArgs),
+}
+
+#[derive(Debug, Args)]
+struct ListArgs {
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct IdArgs {
+    /// The device id (see `coverly device list`).
+    id: String,
+}
+
+#[derive(Debug, Args)]
+struct AddArgs {
+    /// The card, or the folder of the device.
+    path: PathBuf,
+    /// Its name in Coverly (default: the one of its frontend).
+    #[arg(long, value_name = "NAME")]
+    name: Option<String>,
+    /// Its frontend, when it cannot be told from its folders.
+    #[arg(long, value_name = "ID")]
+    profile: Option<String>,
+    /// Its icon: `handheld`, or the id of a system.
+    #[arg(long, value_name = "ID")]
+    icon: Option<String>,
+    /// The folder of a system, inside the games folder (repeatable).
+    #[arg(long = "folder", value_name = "SYSTEM=NAME")]
+    folders: Vec<String>,
+    /// It is another card, although it has the games of one that Coverly
+    /// knows.
+    #[arg(long)]
+    not_same: bool,
+    /// It is a copy of a card that Coverly knows.
+    #[arg(long)]
+    is_copy: bool,
+    /// It is not the library, although it looks like it.
+    #[arg(long)]
+    other_folder: bool,
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct SetArgs {
+    /// The device id (see `coverly device list`).
+    id: String,
+    /// Its name in Coverly.
+    #[arg(long, value_name = "NAME")]
+    name: Option<String>,
+    /// Its icon: `handheld`, or the id of a system.
+    #[arg(long, value_name = "ID")]
+    icon: Option<String>,
+    /// Its frontend.
+    #[arg(long, value_name = "ID")]
+    profile: Option<String>,
+    /// The folder of a system, inside the games folder (repeatable; an
+    /// empty name goes back to the one of the frontend).
+    #[arg(long = "folder", value_name = "SYSTEM=NAME")]
+    folders: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+struct CompareArgs {
+    /// The device id (see `coverly device list`).
+    id: String,
+    /// Only the games in this state.
+    #[arg(long, value_name = "STATUS", value_parser = status)]
+    status: Option<Status>,
+    /// Only the games of this system.
+    #[arg(long, value_name = "SYSTEM_ID")]
+    system: Option<String>,
+    /// Read whole, on both sides, the games shown that are in both.
+    #[arg(long, conflicts_with = "stored")]
+    check: bool,
+    /// Show the last read, without looking at the device.
+    #[arg(long)]
+    stored: bool,
+    /// Read every file again, as the first time.
+    #[arg(long, conflicts_with = "stored")]
+    fresh: bool,
+    /// The card that is connected is this device (only for this command).
+    #[arg(long, value_name = "DEVICE_ID", conflicts_with = "stored")]
+    same_as: Option<String>,
+    /// The card that is connected is another one (only for this command).
+    #[arg(long, conflicts_with_all = ["stored", "same_as"])]
+    not_same: bool,
+    /// Many games are gone, and that is right.
+    #[arg(long, conflicts_with = "stored")]
+    accept_missing: bool,
+    /// Print JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct PairArgs {
+    /// The device id (see `coverly device list`).
+    id: String,
+    /// The game of the device (see `coverly device compare --json`).
+    game: String,
+    /// The game of the library.
+    library_game: String,
+}
+
+#[derive(Debug, Args)]
+struct SplitArgs {
+    /// The device id (see `coverly device list`).
+    id: String,
+    /// The game of the device (see `coverly device compare --json`).
+    game: String,
+}
+
+fn status(text: &str) -> Result<Status, String> {
+    Status::parse(text).ok_or_else(|| {
+        let all: Vec<&str> = Status::ALL.iter().map(|s| s.as_str()).collect();
+        format!("one of {}", all.join(", "))
+    })
+}
+
+fn fail(message: impl Into<String>) -> Failure {
+    Failure {
+        code: 1,
+        message: message.into(),
+    }
+}
+
+pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
+    let dir = library_dir(args.library_dir.as_deref())?;
+    let mut db = open_db(&dir)?;
+    let cache = || open_cache(args.cache_dir.as_deref());
+    match &args.command {
+        DeviceCommand::List(a) => list(&db, a),
+        DeviceCommand::Add(a) => add(&mut db, &dir, a),
+        DeviceCommand::Set(a) => set(&mut db, a),
+        DeviceCommand::Forget(a) => {
+            let device = device(&db, &a.id)?;
+            db.forget_device(&a.id).map_err(failure)?;
+            print_stdout(&format!(
+                "Forgot {}. None of its files was touched.\n",
+                one_line(&device.nickname)
+            ))
+        }
+        DeviceCommand::Compare(a) => compare(&mut db, &cache()?, a),
+        DeviceCommand::Pair(a) => pair(&mut db, &cache()?, &a.id, &a.game, Some(&a.library_game)),
+        DeviceCommand::Split(a) => pair(&mut db, &cache()?, &a.id, &a.game, None),
+    }
+}
+
+/// Exit codes: 2 for a wrong command, 3 for a device that is not there.
+fn failure(e: DeviceError) -> Failure {
+    let code = match &e {
+        DeviceError::Db(_) => {
+            let DeviceError::Db(e) = e else {
+                unreachable!()
+            };
+            return library_failure(e);
+        }
+        DeviceError::NotConnected => 3,
+        DeviceError::BadName | DeviceError::BadProfile | DeviceError::BadFolder(_) => 2,
+        _ => 1,
+    };
+    let message = match &e {
+        DeviceError::Incomplete { folders, links } => {
+            let why = match links.is_empty() {
+                true => String::new(),
+                false => format!("; links on a device are not followed: {}", some(links)),
+            };
+            format!(
+                "the device could not be read whole, so nothing was changed: {}{why}",
+                some(folders)
+            )
+        }
+        DeviceError::BadFolder(name) => {
+            format!("a folder must be inside the device: {}", one_line(name))
+        }
+        DeviceError::BadProfile => format!("unknown frontend; {}", profile_list(None)),
+        DeviceError::NotAllowed(why) => match why {
+            NotAllowedWhy::NotAFolder => "that is not a folder".into(),
+            NotAllowedWhy::SystemRoot => "that is the disk of the system".into(),
+            NotAllowedWhy::Home => "that is, or holds, your home folder".into(),
+            NotAllowedWhy::AppDir => "that folder is Coverly's own".into(),
+            NotAllowedWhy::OtherDevice { device_id } => format!(
+                "that folder is the device {device_id} already. If this card is a copy of that \
+                 one, add it with --is-copy"
+            ),
+        },
+        _ => e.to_string(),
+    };
+    Failure { code, message }
+}
+
+/// A few names of a list, and how many more.
+fn some(names: &[String]) -> String {
+    let shown: Vec<String> = names.iter().take(5).map(|n| in_place(n)).collect();
+    match names.len().saturating_sub(5) {
+        0 => shown.join(", "),
+        more => format!("{} and {more} more", shown.join(", ")),
+    }
+}
+
+/// A folder from the storage; the storage itself is `.`.
+fn in_place(rel: &str) -> String {
+    match rel {
+        "" => ".".into(),
+        rel => one_line(rel),
+    }
+}
+
+/// The frontends to choose from, or only `ids`.
+fn profile_list(ids: Option<&[String]>) -> String {
+    let all = device_profiles();
+    let shown = (all.iter())
+        .filter(|p| ids.is_none_or(|ids| ids.contains(&p.profile.id)))
+        .map(|p| format!("  {}  {}", p.profile.id, p.profile.name));
+    format!(
+        "choose one with --profile:\n{}",
+        shown.collect::<Vec<_>>().join("\n")
+    )
+}
+
+fn device(db: &LibraryDb, id: &str) -> Result<Device, Failure> {
+    db.device(id).map_err(|e| match e {
+        DeviceError::NotFound => Failure::usage(format!(
+            "no device {}; see `coverly device list`",
+            one_line(id)
+        )),
+        e => failure(e),
+    })
+}
+
+fn storage(device: &Device) -> Result<&DeviceStorage, Failure> {
+    (device.storages.first()).ok_or_else(|| failure(DeviceError::NotFound))
+}
+
+fn folders(given: &[String], systems: &SystemDb) -> Result<Vec<SystemPatch>, Failure> {
+    (given.iter())
+        .map(|text| {
+            let (system, name) = (text.split_once('='))
+                .ok_or_else(|| Failure::usage("--folder is SYSTEM=NAME, as psx=PS1"))?;
+            if systems.get(system).is_none() {
+                return Err(Failure::usage(format!(
+                    "unknown system {}; see `coverly systems`",
+                    one_line(system)
+                )));
+            }
+            Ok(SystemPatch {
+                system_id: system.to_string(),
+                folder: (!name.is_empty()).then(|| name.to_string()),
+                ..SystemPatch::default()
+            })
+        })
+        .collect()
+}
+
+fn list(db: &LibraryDb, args: &ListArgs) -> Result<(), Failure> {
+    let answers = Answers::default();
+    let mut rows = vec![["ID", "NAME", "FRONTEND", "STATE", "LAST READ", "FREE"]
+        .map(String::from)
+        .to_vec()];
+    let mut out = Vec::new();
+    for device in db.devices().map_err(failure)? {
+        let storage = storage(&device)?;
+        let (state, path) =
+            match resolve_storage(db, &OsVolumeResolver, &storage.id, &answers).map_err(failure)? {
+                StorageMatch::Sure { path, .. } => ("connected", Some(path)),
+                StorageMatch::Ask(q) => ("needs-answer", Some(q.path)),
+                StorageMatch::Offline => ("offline", None),
+            };
+        rows.push(vec![
+            device.id.clone(),
+            one_line(&device.nickname),
+            device.profile_id.clone(),
+            state.into(),
+            storage.last_read_at.map_or("never".into(), utc_date),
+            storage.disk_free.map_or(String::new(), human_bytes),
+        ]);
+        out.push(json!({
+            "id": device.id,
+            "nickname": device.nickname,
+            "icon": device.icon,
+            "profile_id": device.profile_id,
+            "state": state,
+            "path": path,
+            "last_read_at": storage.last_read_at,
+            "free": storage.disk_free,
+            "total": storage.disk_total,
+        }));
+    }
+    if args.json {
+        return print_json(&json!({ "devices": out }));
+    }
+    if out.is_empty() {
+        return print_stdout("No devices yet. Add one with `coverly device add PATH`.\n");
+    }
+    print_stdout(&table::render(&rows))
+}
+
+fn print_json(value: &serde_json::Value) -> Result<(), Failure> {
+    print_stdout(&format!("{value:#}\n"))
+}
+
+fn add(db: &mut LibraryDb, dir: &Path, args: &AddArgs) -> Result<(), Failure> {
+    let r = OsVolumeResolver;
+    let systems = SystemDb::builtin();
+    let patches = folders(&args.folders, &systems)?;
+    let path = std::path::absolute(&args.path)?;
+    let check = if args.is_copy {
+        check_copy_place
+    } else {
+        check_place
+    };
+    let place = check(db, &r, &forbidden(dir), &path).map_err(failure)?;
+    let probe = probe(&place.real, place.identity.label.as_deref())?;
+    let profile_id = match (&args.profile, &probe.guess) {
+        (Some(id), _) => match device_profiles().iter().any(|p| p.profile.id == *id) {
+            true => id.clone(),
+            false => return Err(failure(DeviceError::BadProfile)),
+        },
+        (None, ProfileGuess::Sure { profile_id, .. }) => profile_id.clone(),
+        (None, ProfileGuess::Several(all)) => {
+            let ids: Vec<String> = all.iter().map(|(id, _)| id.clone()).collect();
+            return Err(Failure::usage(format!(
+                "it may be of several frontends; {}",
+                profile_list(Some(&ids))
+            )));
+        }
+        (None, ProfileGuess::Unknown) => {
+            return Err(Failure::usage(format!(
+                "its frontend cannot be told from its folders; {}",
+                profile_list(None)
+            )))
+        }
+    };
+    let places = places_for(&place.real, &profile_id)?;
+    let roms = (places.iter().find(|p| p.role == PlaceRole::Roms))
+        .map_or(String::new(), |p| p.rel_path.clone());
+    if !args.other_folder
+        && looks_like_library(db, &r, &place.real, &roms)
+            .map_err(failure)?
+            .is_some()
+    {
+        return Err(fail(
+            "that folder looks like your library by another route. If it is another folder, add \
+             it with --other-folder",
+        ));
+    }
+    if !args.not_same && !args.is_copy {
+        if let Some(known) = alike(db, &place.real).map_err(failure)?.first() {
+            let known = device(db, known)?;
+            return Err(fail(format!(
+                "it has the games of {name} ({id}). If it is that card, use `coverly device \
+                 compare {id} --same-as {id}`; if it is another one, add it with --not-same",
+                name = one_line(&known.nickname),
+                id = known.id
+            )));
+        }
+    }
+    let name = (device_profiles().into_iter())
+        .find(|p| p.profile.id == profile_id)
+        .map_or(String::new(), |p| p.profile.name);
+    let new = NewDevice {
+        nickname: args.name.clone().unwrap_or(name),
+        icon: args.icon.clone().unwrap_or_default(),
+        profile_id,
+        places,
+        systems: patches,
+        apart_ok: args.other_folder,
+        is_copy: args.is_copy,
+        place,
+    };
+    let added = db.add_device(&new, now_unix()).map_err(failure)?;
+    let mut answers = Answers::default();
+    answers.say(&r, &new.place.real, storage(&added)?);
+    let read = read(db, &added, &systems, &mut answers, true).map_err(|e| Failure {
+        code: e.code,
+        message: format!("{} was added, but: {}", added.id, e.message),
+    })?;
+    let found: HashSet<&str> = read.games.iter().map(|g| &*g.game.system_id).collect();
+    if args.json {
+        return print_json(&json!({
+            "device": added,
+            "boot": probe.boot,
+            "games": read.games.len(),
+            "systems": found.len(),
+            "unknown_folders": read.unknown_folders,
+            "skipped_links": read.skipped_links,
+        }));
+    }
+    let mut out = format!(
+        "Added {} ({}). Nothing was written on it.\n{} games of {} systems.\n",
+        one_line(&added.nickname),
+        added.id,
+        read.games.len(),
+        found.len()
+    );
+    if probe.boot {
+        out.push_str(
+            "It looks like the partition the console starts from: the games may be in another \
+             one.\n",
+        );
+    }
+    out.push_str(&unknown(&read));
+    out.push_str(&skipped(&read.skipped_links));
+    print_stdout(&out)
+}
+
+/// The folders to point at with `--folder`.
+fn unknown(read: &DeviceRead) -> String {
+    if read.unknown_folders.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "Folders whose system is not known (say it with `coverly device set ID --folder \
+         SYSTEM=NAME`):\n",
+    );
+    for name in &read.unknown_folders {
+        let _ = writeln!(out, "  {}", one_line(name));
+    }
+    out
+}
+
+/// The links that were not followed.
+fn skipped(links: &[String]) -> String {
+    if links.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "Not read because they are links (what is in them may show as only in the library):\n",
+    );
+    for name in links {
+        let _ = writeln!(out, "  {}", one_line(name));
+    }
+    out
+}
+
+/// The files whose content could not be learned.
+fn unread(passed: &Passed) -> String {
+    let mut out = String::new();
+    for (files, whose) in [
+        (&passed.unread, "the device"),
+        (&passed.unread_library, "the library"),
+    ] {
+        if !files.is_empty() {
+            let _ = writeln!(out, "Files of {whose} that could not be read:");
+        }
+        for name in files {
+            let _ = writeln!(out, "  {}", one_line(name));
+        }
+    }
+    out
+}
+
+fn set(db: &mut LibraryDb, args: &SetArgs) -> Result<(), Failure> {
+    device(db, &args.id)?;
+    let patch = DevicePatch {
+        nickname: args.name.clone(),
+        icon: args.icon.clone(),
+        profile_id: args.profile.clone(),
+        systems: folders(&args.folders, &SystemDb::builtin())?,
+        ..DevicePatch::default()
+    };
+    let device = db.update_device(&args.id, &patch).map_err(failure)?;
+    print_stdout(&format!(
+        "Changed {} in Coverly. Nothing was written on it.\n",
+        one_line(&device.nickname)
+    ))
+}
+
+/// Reads a device and keeps the read.
+fn read(
+    db: &mut LibraryDb,
+    device: &Device,
+    systems: &SystemDb,
+    answers: &mut Answers,
+    accept_missing: bool,
+) -> Result<DeviceRead, Failure> {
+    let r = OsVolumeResolver;
+    let id = &storage(device)?.id;
+    let env = ReadEnv {
+        resolver: &r,
+        systems,
+        answers,
+        cancel: &AtomicBool::new(false),
+    };
+    let read = read_storage(db, id, &env, &mut |_| {}).map_err(|e| ask(db, e))?;
+    match store_read(db, &read, accept_missing, now_unix()).map_err(failure)? {
+        Stored::Done { .. } => {}
+        Stored::ManyMissing { missing, before } => {
+            return Err(fail(format!(
+                "{missing} of its {before} games are not there any more, so nothing was changed. \
+                 If that is right, use --accept-missing"
+            )))
+        }
+    }
+    answers.settle(db, &r, id).map_err(failure)?;
+    Ok(read)
+}
+
+/// What the user can answer when a card cannot be told.
+fn ask(db: &LibraryDb, e: DeviceError) -> Failure {
+    let DeviceError::NeedsAnswer(q) = e else {
+        return failure(e);
+    };
+    let devices = db.devices().unwrap_or_default();
+    let mut out = format!(
+        "it is not certain which card is at {}: {}.",
+        one_line(&q.path.display().to_string()),
+        why(&q)
+    );
+    for d in devices.iter().filter(|d| is_option(d, &q)) {
+        let _ = write!(
+            out,
+            "\n  if it is {}, use --same-as {}",
+            one_line(&d.nickname),
+            d.id
+        );
+    }
+    out.push_str("\n  if it is another one, use --not-same");
+    fail(out)
+}
+
+fn is_option(d: &Device, q: &Question) -> bool {
+    d.storages.iter().any(|s| q.options.contains(&s.id))
+}
+
+fn why(q: &Question) -> String {
+    match q.why {
+        AskWhy::Alike => "several have the same games".into(),
+        AskWhy::OtherCard => "it has the games of a known one, but it is another card".into(),
+        AskWhy::ChangedALot { found, sample } => {
+            format!("only {found} of {sample} known files are there")
+        }
+        AskWhy::IdAndContentDisagree => "its id is of one and its games of another".into(),
+        AskWhy::SharedId => "two cards have its id".into(),
+        AskWhy::Empty => "there is nothing to compare it by".into(),
+    }
+}
+
+/// Answers the question of the connected card, as the command says.
+fn answer(db: &LibraryDb, target: &DeviceStorage, args: &CompareArgs) -> Result<Answers, Failure> {
+    let r = OsVolumeResolver;
+    let mut answers = Answers::default();
+    if args.same_as.is_none() && !args.not_same {
+        return Ok(answers);
+    }
+    // One question for each card it may be.
+    for _ in 0..32 {
+        let StorageMatch::Ask(q) =
+            resolve_storage(db, &r, &target.id, &answers).map_err(failure)?
+        else {
+            break;
+        };
+        match &args.same_as {
+            Some(id) => {
+                let said = device(db, id)?;
+                if !is_option(&said, &q) {
+                    return Err(ask(db, DeviceError::NeedsAnswer(q)));
+                }
+                answers.say(&r, &q.path, storage(&said)?);
+            }
+            None => answers.deny(&r, &q.path, target),
+        }
+    }
+    Ok(answers)
+}
+
+fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), Failure> {
+    let r = OsVolumeResolver;
+    let systems = SystemDb::builtin();
+    let target = device(db, &args.id)?;
+    let id = storage(&target)?.id.clone();
+    if let Some(system) = args.system.as_deref().filter(|s| systems.get(s).is_none()) {
+        return Err(Failure::usage(format!(
+            "unknown system {}; see `coverly systems`",
+            one_line(system)
+        )));
+    }
+    let query = RowsQuery {
+        status: args.status,
+        system: args.system.clone(),
+        limit: usize::MAX,
+        ..RowsQuery::default()
+    };
+    let mut unknown_folders = Vec::new();
+    let (mut unread_files, mut unread_library) = (BTreeSet::new(), BTreeSet::new());
+    let mut note = String::new();
+    if !args.stored {
+        note_clones(db, &r).map_err(failure)?;
+        let mut answers = answer(db, storage(&target)?, args)?;
+        let read = read(db, &target, &systems, &mut answers, args.accept_missing)?;
+        note = unknown(&read);
+        unknown_folders = read.unknown_folders;
+        let dats = CacheDats::new(cache, &systems);
+        let env = ReadEnv {
+            resolver: &r,
+            systems: &systems,
+            answers: &answers,
+            cancel: &AtomicBool::new(false),
+        };
+        let again = if args.fresh {
+            Again::All
+        } else {
+            Again::Changed
+        };
+        let seed =
+            (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |d| d.as_nanos() as u64);
+        let mut passed = Passed::default();
+        gather_evidence(db, &id, again, seed, &env, &mut passed, &mut |_, _| {})
+            .map_err(failure)?;
+        pair_games(db, &target.id, &dats).map_err(failure)?;
+        if read_twins(db, &id, &env, &mut passed, &mut |_, _| {}).map_err(failure)? > 0 {
+            pair_games(db, &target.id, &dats).map_err(failure)?;
+        }
+        note.push_str(&unread(&passed));
+        unread_files = passed.unread;
+        unread_library = passed.unread_library;
+        if args.check {
+            let both: Vec<RowSide> = (rows(db, &target.id, &query)?.rows.into_iter())
+                .filter(|r| r.library.is_some())
+                .filter_map(|r| r.device)
+                .collect();
+            for (i, game) in both.iter().enumerate() {
+                eprintln!(
+                    "checking {}/{} {}",
+                    i + 1,
+                    both.len(),
+                    one_line(&game.title)
+                );
+                check_files(db, &game.id, &env, &mut |_, _| {}).map_err(failure)?;
+            }
+            pair_games(db, &target.id, &dats).map_err(failure)?;
+        }
+    }
+    let mut view = rows(db, &target.id, &query)?;
+    if view.outdated {
+        // The library changed since the last time.
+        let dats = CacheDats::new(cache, &systems);
+        pair_games(db, &target.id, &dats).map_err(failure)?;
+        view = rows(db, &target.id, &query)?;
+    }
+    let seen = db.device_storage(&id).map_err(failure)?;
+    let read_at = seen.last_read_at;
+    note.push_str(&skipped(&seen.skipped_links));
+    if args.json {
+        return print_json(&json!({
+            "device": target.id,
+            "read_at": read_at,
+            "rows": view.rows,
+            "total": view.total,
+            "counts": view.counts,
+            "systems": view.systems,
+            "unknown_folders": unknown_folders,
+            "skipped_links": seen.skipped_links,
+            "unread_files": unread_files,
+            "unread_library": unread_library,
+        }));
+    }
+    let when = match (args.stored, read_at) {
+        (true, Some(at)) => format!(", as it was read on {}", utc_date(at)),
+        (true, None) => ", which was never read".into(),
+        _ => String::new(),
+    };
+    print_stdout(&format!(
+        "{}{when}\n\n{}{note}",
+        one_line(&target.nickname),
+        text(&view)
+    ))
+}
+
+fn rows(db: &LibraryDb, id: &str, query: &RowsQuery) -> Result<DeviceRows, Failure> {
+    let offline: HashSet<String> = (db.roots(&OsVolumeResolver).map_err(library_failure)?)
+        .into_iter()
+        .filter(|r| r.path.is_none())
+        .map(|r| r.id)
+        .collect();
+    device_rows(db, id, &offline, query).map_err(failure)
+}
+
+fn text(view: &DeviceRows) -> String {
+    let names: HashMap<Status, String> = (view.counts.iter())
+        .map(|(s, n)| (*s, format!("{n} {}", s.as_str())))
+        .collect();
+    let counts: Vec<&str> = (Status::ALL.iter())
+        .filter_map(|s| names.get(s).map(String::as_str))
+        .collect();
+    if view.rows.is_empty() {
+        return format!("No games to show ({}).\n", counts.join(", "));
+    }
+    let mut lines = vec![["STATUS", "SYSTEM", "LIBRARY", "DEVICE", "HOW"]
+        .map(String::from)
+        .to_vec()];
+    for r in &view.rows {
+        let side = |s: &Option<RowSide>| match s {
+            Some(s) => format!("{} ({})", one_line(&s.title), human_bytes(s.bytes)),
+            None => "-".into(),
+        };
+        lines.push(vec![
+            r.status.as_str().into(),
+            r.system_id.clone(),
+            side(&r.library),
+            side(&r.device),
+            how(r),
+        ]);
+    }
+    format!("{}\n{}\n", table::render(&lines), counts.join(", "))
+}
+
+/// How the state of a row is known, and what else there is to say of it.
+fn how(r: &DeviceRow) -> String {
+    let mut out: Vec<String> = Vec::new();
+    match r.proof {
+        Some(Proof::Full) if r.whole => out.push("every byte read".into()),
+        Some(Proof::Full) => out.push("every byte read, an equal copy".into()),
+        Some(Proof::Declared) => out.push("the file itself says so".into()),
+        Some(Proof::Title) => out.push("same title and version".into()),
+        Some(Proof::Prefix) => out.push("same size and start".into()),
+        None => {}
+    }
+    let files = [(&r.unread_library, "library"), (&r.unread_device, "device")];
+    for (file, side) in files {
+        let Some(file) = file else { continue };
+        let theirs = match side {
+            "library" => r.library.is_none(),
+            _ => r.device.is_none(),
+        };
+        let file = one_line(file);
+        out.push(match theirs {
+            true => format!("may be {file} of the {side}, not fully read yet"),
+            false => format!("{file} of the {side} is not fully read yet"),
+        });
+    }
+    let cut = |s: &Option<RowSide>| s.as_ref().is_some_and(|s| s.incomplete);
+    if cut(&r.library) {
+        out.push("seems cut in the library".into());
+    }
+    if cut(&r.device) {
+        out.push("seems cut on the device".into());
+    }
+    if r.odd_sheet {
+        out.push("its disc list names files that are not in its folder".into());
+    }
+    if r.by_user {
+        out.push("you said so".into());
+    }
+    if r.library_offline {
+        out.push("the library's disk is not connected".into());
+    }
+    if !r.also_on.is_empty() {
+        let names: Vec<String> = r.also_on.iter().map(|n| one_line(n)).collect();
+        out.push(format!("also on {}", names.join(", ")));
+    }
+    out.join("; ")
+}
+
+fn pair(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    id: &str,
+    game: &str,
+    library: Option<&str>,
+) -> Result<(), Failure> {
+    device(db, id)?;
+    let no_game = || Failure::usage("no such game; see `coverly device compare --json`");
+    match device_of_game(db, game) {
+        Ok(of) if of == id => {}
+        Ok(_) | Err(DeviceError::NotFound) => return Err(no_game()),
+        Err(e) => return Err(failure(e)),
+    }
+    pair_by_hand(db, game, library).map_err(|e| match e {
+        DeviceError::NotFound => no_game(),
+        e => failure(e),
+    })?;
+    let systems = SystemDb::builtin();
+    pair_games(db, id, &CacheDats::new(cache, &systems)).map_err(failure)?;
+    print_stdout(match library {
+        Some(_) => "They are the same game from now on. No file was touched.\n",
+        None => "It is a game of its own from now on. No file was touched.\n",
+    })
+}

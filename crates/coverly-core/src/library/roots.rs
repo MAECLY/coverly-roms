@@ -203,7 +203,7 @@ fn same_component(a: &Component<'_>, b: &Component<'_>) -> bool {
 }
 
 /// Whether `inner` is `outer` or below it, by component.
-pub(crate) fn is_within(inner: &Path, outer: &Path) -> bool {
+pub fn is_within(inner: &Path, outer: &Path) -> bool {
     let mut inner = inner.components();
     for o in outer.components() {
         match inner.next() {
@@ -219,7 +219,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 /// `path` canonical when it exists, else as given.
-fn canonical_or_same(path: &Path) -> PathBuf {
+pub(crate) fn canonical_or_same(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -289,10 +289,10 @@ pub(super) fn same_disk(a: (&str, bool), b: (&str, bool)) -> bool {
 }
 
 /// A folder accepted as a root: its canonical path and volume identity.
-struct Checked {
-    real: PathBuf,
-    identity: VolumeIdentity,
-    rel: String,
+pub(crate) struct Checked {
+    pub(crate) real: PathBuf,
+    pub(crate) identity: VolumeIdentity,
+    pub(crate) rel: String,
 }
 
 /// D10 for one folder, against the other roots' paths.
@@ -302,6 +302,29 @@ fn check_folder(
     forbidden: &ForbiddenDirs,
     r: &dyn VolumeResolver,
 ) -> Result<Checked, LibraryDbError> {
+    check_folder_or_drive(path, others, forbidden, r, false)
+}
+
+/// Whether `drive`, which has no parent, is the one of the system. On
+/// Windows every card is a drive of its own.
+fn is_system_drive(drive: &Path) -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    let letter = |s: &str| s.trim_start_matches(r"\\?\").to_ascii_uppercase();
+    letter(&drive.to_string_lossy()).starts_with(&letter(&system))
+}
+
+/// [`check_folder`]; with `whole_drive`, also for the root of a drive that
+/// is not the system's.
+pub(crate) fn check_folder_or_drive(
+    path: &Path,
+    others: &[PathBuf],
+    forbidden: &ForbiddenDirs,
+    r: &dyn VolumeResolver,
+    whole_drive: bool,
+) -> Result<Checked, LibraryDbError> {
     let invalid = |why| Err(LibraryDbError::RootInvalid(why));
     let Ok(real) = std::fs::canonicalize(path) else {
         return invalid(RootInvalid::NotAFolder);
@@ -309,7 +332,7 @@ fn check_folder(
     if !real.is_dir() {
         return invalid(RootInvalid::NotAFolder);
     }
-    if real.parent().is_none() {
+    if real.parent().is_none() && !(whole_drive && !is_system_drive(&real)) {
         return invalid(RootInvalid::SystemRoot);
     }
     if let Some(home) = &forbidden.home {
