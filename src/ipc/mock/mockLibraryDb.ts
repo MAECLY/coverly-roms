@@ -35,6 +35,8 @@ export type MockLibraryScenario =
   | 'none'
   | 'two-roots'
   | 'two-locations'
+  /** As `two-roots`, with covers kept in a device's layout. */
+  | 'device-covers'
   | 'fresh'
   | 'all-offline'
   | 'corrupt'
@@ -47,6 +49,7 @@ export const MOCK_LIBRARY_SCENARIOS: readonly MockLibraryScenario[] = [
   'none',
   'two-roots',
   'two-locations',
+  'device-covers',
   'fresh',
   'all-offline',
   'corrupt',
@@ -327,7 +330,7 @@ export function createMockLibraryDb(
     folders: string[];
     undone: boolean;
   }[] = [];
-  if (scenario === 'two-roots') seedTwoRoots();
+  if (scenario === 'two-roots' || scenario === 'device-covers') seedTwoRoots();
   if (
     scenario === 'two-locations' ||
     scenario === 'one-disk-two-locations' ||
@@ -626,6 +629,15 @@ export function createMockLibraryDb(
           ...rootLocation(r, view.entries.length),
           index,
           loose_files: view.loose_files,
+          ...(scenario === 'device-covers'
+            ? {
+                other_covers: {
+                  layout: 'anbernic-stock',
+                  name: 'Anbernic (stock)',
+                  games: 812,
+                },
+              }
+            : {}),
         });
         return;
       }

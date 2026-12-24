@@ -10,8 +10,8 @@ AGPL-3.0.
 ### ¿Trae ROMs o portadas?
 
 No. Coverly ROMs no incluye ROMs, BIOS ni arte de juegos. Las imágenes se
-descargan de libretro-thumbnails y, si pones tu propia clave, de SteamGridDB.
-Cada imagen es de sus dueños.
+descargan de libretro-thumbnails, de SteamGridDB si pones tu propia clave, y de
+las demás fuentes que actives. Cada imagen es de sus dueños.
 
 ### ¿Necesita claves de consola?
 
@@ -97,9 +97,9 @@ un trabajo. La línea de comandos usa `coverly update`.
 
 ## Lo que aún no hace
 
-- ScreenScraper como fuente de imágenes: previsto, aún no disponible.
-- Vídeos, mezclas de imágenes, marquesinas o logos.
-- Editar metadatos, renombrar o verificar ROMs.
+- ScreenScraper: las versiones publicadas aún no lo incluyen.
+- Vídeos y mezclas de imágenes.
+- Sincronizar la biblioteca con una consola.
 - Funcionar en la propia consola.
 - Aún no se ha probado en consolas reales.
 - Las versiones aún no están firmadas con un certificado de Apple ni de
@@ -108,7 +108,8 @@ un trabajo. La línea de comandos usa `coverly update`.
 ## Frente a otras herramientas
 
 Skraper, Skyscraper y ARRM usan ScreenScraper y traen vídeos, mezclas de
-imágenes y metadatos; Coverly ROMs solo rellena imágenes. Mini Scraper también
+imágenes y metadatos de ahí; Coverly ROMs no trae vídeos ni mezclas de
+imágenes, y sus fichas usan otras fuentes. Mini Scraper también
 funciona sin cuenta y ya tiene versiones publicadas. En lo que Coverly ROMs se
 distingue: versión nativa para macOS (Apple silicon e Intel), Windows y Linux
 (x64 y ARM64), el formato `Imgs/` de Anbernic de serie, sin cuenta, y

@@ -47,7 +47,7 @@
 </p>
 
 > [!NOTE]
-> **Primeros pasos, dicho claro.** La v0.5.3 es la versión actual. Coverly ROMs
+> **Primeros pasos, dicho claro.** La v0.6.0 es la versión actual. Coverly ROMs
 > aún no se ha probado en consolas reales. Las versiones todavía no están
 > firmadas con un certificado de Apple ni de Microsoft, así que la primera vez
 > aparece un aviso (ver [Descargar](#descargar)). Si lo pruebas en una consola,
@@ -57,7 +57,7 @@
 ## Qué hace
 
 - **Audita** una carpeta o una tarjeta SD, solo lectura: cada sistema, cada ROM
-  y qué imágenes tiene cada una (portada, captura, pantalla de título).
+  y qué imágenes tiene cada una, de portadas y capturas a logos y fondos.
 - **Rellena los huecos de una vez**, identificando cada ROM por su huella o su
   nombre. Las coincidencias seguras van solas; las dudosas esperan en una cola
   de revisión.
@@ -66,6 +66,12 @@
   firmware, y las identifica también dentro de zip, 7z y otros comprimidos.
 - **Da a cada juego su propia carpeta** con sus actualizaciones, DLC, mods,
   trucos y extras, con el formato «Coverly».
+- **Tiene una sola biblioteca** con los juegos de todos tus discos, también
+  mientras un disco está desconectado, con colecciones, etiquetas, fichas y lo
+  que has jugado.
+- **Enseña qué ocupa el espacio**, mueve juegos entre discos y los comprueba
+  con los catálogos.
+- **Muestra tus logros de RetroAchievements**, si conectas tu cuenta.
 - **Encuentra duplicados** por su contenido, nunca por el nombre, y los aparta
   en vez de borrarlos.
 - **Cubre 133 sistemas** y 8 formatos de firmware y frontend, de la Atari 2600
@@ -189,6 +195,8 @@ coverly fill /Volumes/SD                      # simulación: el plan, sin escrib
 coverly fill /Volumes/SD --apply --auto-only --system gba,snes --media cover
 coverly organize ~/Downloads/roms             # simulación: propuesta por sistema
 coverly dedupe /Volumes/SD                    # simulación: qué copia se queda y adónde van las demás
+coverly library create --name "Mi biblioteca" --location ~/ROMs
+coverly library storage                       # lo que ocupa cada ubicación
 coverly undo                                  # deshace el último trabajo
 ```
 
@@ -222,7 +230,7 @@ La lista completa, y qué recibe cada servicio, está en
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | [Funciones](docs/guide/features.es.md)                                           | Cada función en detalle, y cómo funciona un relleno                                        |
 | [Formatos, sistemas y fuentes de imágenes](docs/guide/layouts-and-systems.es.md) | Los 8 formatos, los 133 sistemas con sus nombres de carpeta, y de dónde salen las imágenes |
-| [Integraciones, privacidad y seguridad](docs/guide/integrations.es.md)           | SteamGridDB, ScreenScraper, el catálogo de nombres de Switch, y qué se envía               |
+| [Integraciones, privacidad y seguridad](docs/guide/integrations.es.md)           | Cada servicio que puedes activar, cómo configurarlo y qué se envía                         |
 | [Línea de comandos](docs/guide/command-line.es.md)                               | Cada orden, las opciones útiles y las variables de entorno                                 |
 | [Preguntas](docs/guide/faq.es.md)                                                | Preguntas frecuentes, lo que aún no hace y cómo se compara con otras herramientas          |
 | [Contribuir y compilar](docs/guide/development.es.md)                            | Cómo ayudar, la tecnología y cómo compilar desde el código                                 |

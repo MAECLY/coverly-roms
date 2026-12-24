@@ -66,6 +66,14 @@ describe('StorageScreen', () => {
     setBackend(null);
   });
 
+  it('the_keyboard_scrolls_the_page_from_the_start', async () => {
+    // PageDown, End and Space go to the focused element's scroller.
+    await open();
+    const body = document.querySelector<HTMLElement>('.storage-body')!;
+    expect(body).toHaveFocus();
+    expect(body.tabIndex).toBe(-1);
+  });
+
   it('each_location_shows_three_figures', async () => {
     await open();
     for (const name of ['Macintosh HD', 'TinyExt']) {

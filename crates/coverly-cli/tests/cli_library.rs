@@ -87,6 +87,20 @@ fn pile(base: &Path) -> PathBuf {
     pile
 }
 
+#[test]
+fn a_root_given_as_the_folder_around_roms_is_its_roms() {
+    let f = Fx::new();
+    write_old(&f.root().join("GBA/Alpha (USA).gba"), &fx::gba_tagged(1));
+    f.library(&["create", "--name", "Mi biblioteca", "--root"])
+        .arg(&f.base)
+        .assert()
+        .success();
+    assert_eq!(
+        f.status()["roots"][0]["path"],
+        f.root().display().to_string()
+    );
+}
+
 /// Sorted relative paths of every file under `root`.
 fn files(root: &Path) -> Vec<String> {
     fn visit(root: &Path, dir: &Path, out: &mut Vec<String>) {

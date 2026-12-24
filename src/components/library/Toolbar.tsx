@@ -41,6 +41,7 @@ import { Tip } from './Tip';
 import { ViewOptions } from './ViewOptions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { looseFilesLocations, viewOffline } from '@/lib/locations';
+import { cn } from '@/lib/utils';
 
 export function Toolbar({
   view,
@@ -107,7 +108,7 @@ export function Toolbar({
       : t('toolbar.jobs');
 
   return (
-    <header className="toolbar">
+    <header className={cn('toolbar', view.library && 'toolbar--library')}>
       {/* Closing the library goes back to the start screen: a back
           affordance before the title, so it never wraps onto its own row. */}
       <Tip content={t('library.close')}>
@@ -274,7 +275,7 @@ export function Toolbar({
           {t('toolbar.fill')}
         </Button>
       )}
-      {/* Secondary actions: text buttons on wide windows; below 1180px they
+      {/* Secondary actions: text buttons on wide windows; on narrower ones they
           turn into icon buttons (.toolbar-icon) and the label moves to the
           tooltip (.toolbar-label), so the toolbar stays on one row. */}
       <Tip content={jobsLabel}>

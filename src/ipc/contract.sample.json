@@ -5039,7 +5039,12 @@
     "read_at": 1765900000,
     "games": 3,
     "loose_files": 0,
-    "writable": false
+    "writable": false,
+    "other_covers": {
+      "layout": "anbernic-stock",
+      "name": "Anbernic (stock)",
+      "games": 812
+    }
   },
   "library_system_merged": {
     "index": 0,

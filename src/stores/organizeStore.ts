@@ -62,6 +62,9 @@ interface OrganizeState {
   job: OrganizeJobView | null;
   undo: OrganizeUndoView | null;
   error: BackendError | null;
+  /** Applies that were refused or could not start: each one brings its
+   * `error` into view, also when it is the same again. */
+  applyErrors: number;
   /** Organising the loose files of a library: its layout and target stay. */
   locked: boolean;
   /** An import into the library (library spec D23, §8.4): copy by
@@ -150,6 +153,7 @@ const initial = {
   job: null,
   undo: null,
   error: null,
+  applyErrors: 0,
   locked: false,
   importing: null as NonNullable<OrganizeLaunch['import']> | null,
   dropRest: null as DropRest | null,
@@ -448,7 +452,13 @@ export const useOrganizeStore = create<OrganizeState>()((set, get) => {
           progress: null,
         });
       } else {
-        set({ status: before, error: err, progress: null });
+        set((s) => ({
+          status: before,
+          error: err,
+          progress: null,
+          // A refused resume shows in the result, which is on screen.
+          applyErrors: s.applyErrors + (plan === null ? 0 : 1),
+        }));
       }
     } finally {
       set({ submitting: false });

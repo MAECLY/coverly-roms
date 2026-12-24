@@ -74,7 +74,7 @@
       "defaultName": "My library",
       "layout": "Structure",
       "layoutMaster": "Coverly master structure",
-      "deviceLayout": "This folder follows the {profile} layout. The library reads it with its master structure; to reorder it, use Organise.",
+      "deviceLayout": "This folder follows the {profile} layout. The library reads it with its master structure: covers kept in that layout won't show in it, but they aren't deleted. To reorder it, use Organise.",
       "submit": "Create library",
       "cancel": "Cancel",
       "remove": "Remove {name}",
@@ -523,6 +523,10 @@
     "locationOffline": "Not connected",
     "updatePath": "Update path…",
     "updatePathOf": "Update path of {volume}…",
+    "otherCovers": {
+      "body": "Covers in {location} kept in the {layout} layout: {n}. The library doesn't read that layout, so those games show without a cover here. Nothing was deleted.",
+      "open": "Open the folder with its covers"
+    },
     "emptySystem": {
       "title": "No {system} games yet",
       "libraryTitle": "No games in your library yet",

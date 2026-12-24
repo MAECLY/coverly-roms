@@ -190,6 +190,7 @@ import {
   type JobView,
   type LibraryView,
   type LocationView,
+  type OtherCovers,
   type FolderProbe,
   type OrganizeItemOutcome,
   type LeftReason,
@@ -357,7 +358,9 @@ const LOCATION_KEYS = [
   'games',
   'loose_files',
   'writable',
+  'other_covers',
 ] as const;
+const OTHER_COVERS_KEYS = ['layout', 'name', 'games'] as const;
 const PROFILE_KEYS = [
   'id',
   'name',
@@ -925,6 +928,11 @@ const checks: [string, readonly string[], object][] = [
     'LocationView',
     LOCATION_KEYS satisfies AllKeys<LocationView, typeof LOCATION_KEYS>,
     sample.library_location,
+  ],
+  [
+    'OtherCovers',
+    OTHER_COVERS_KEYS satisfies AllKeys<OtherCovers, typeof OTHER_COVERS_KEYS>,
+    sample.library_location.other_covers,
   ],
   [
     'ProfileView',

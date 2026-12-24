@@ -5,6 +5,10 @@
   overflow: auto;
   scrollbar-gutter: stable;
 }
+/* Focused by script on open, not a control: no ring. */
+.storage-body:focus {
+  outline: none;
+}
 .storage-page {
   display: grid;
   gap: 2.25rem;

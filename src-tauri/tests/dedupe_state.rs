@@ -720,6 +720,10 @@ fn duplicates_apply_pauses_when_its_location_leaves() {
     .unwrap();
     let view = st.open_my_library(&mut |_| {}).unwrap();
     let id = view.locations[0].id.clone().unwrap();
+    // The location is the `ROMS/` that holds the systems (D8), and the
+    // library's duplicates are planned there.
+    let root = root.join("ROMS");
+    assert_eq!(view.locations[0].path, root.display().to_string());
     let req = DedupeRequest {
         quarantine: Some(coverly_core::dedupe::QuarantineChoice::Trash),
         ..request()
@@ -737,5 +741,5 @@ fn duplicates_apply_pauses_when_its_location_leaves() {
     let ended = done.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(ended.state, DedupeJobState::Paused, "{ended:?}");
     assert!(ended.job.is_some(), "a journal to resume");
-    assert_eq!(snapshot(&root).len(), 3, "one extra set aside");
+    assert_eq!(snapshot(lib.path()).len(), 3, "one extra set aside");
 }

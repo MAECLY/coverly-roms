@@ -24,7 +24,7 @@ use crate::translate::EmulatorId;
 
 pub use builtin::{builtin_art_dir_names, builtin_profiles, LIBRARY_PROFILE_ID};
 pub use detect::{detect, detect_with_fallback, Detection};
-pub use fit::fit_to_root;
+pub use fit::{fit_to_root, games_folder};
 pub use template::{render, TemplateVars};
 
 /// How organise names the system folders it creates (spec §8.1).

@@ -10,41 +10,6 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
-- **Games recognised by the ID inside them.** When a file's hash is in no
-  catalogue, Coverly now uses the serial or title ID the game itself carries
-  (GameCube, Wii, Wii U, DS, 3DS, PlayStation, PSP, Vita, Xbox 360…), so a
-  game with an unhelpful file name still gets its real name and its art. A
-  hash still wins, a serial shared by different games names none, and a hack
-  is never named after the game it changes. Scanning is as fast as before:
-  the IDs are read in the background afterwards, and only once per file.
-- **New sources, all off until you turn them on** in Settings → Integrations
-  and Settings → Sources:
-  - **GameTDB**: names, dates, covers, 3D boxes, discs, backs and spines for
-    Wii, GameCube, Wii U, 3DS, DS and PS3. It is asked for one thing every 30
-    seconds, so a large fill takes hours.
-  - **Wikidata**: turns a Switch, PS3, PS4, PS5 or Vita ID into the exact game
-    on SteamGridDB, with its title, publisher and date.
-  - **x360db**: names, studios and genres of Xbox 360 games. Text only.
-  - **eShop images**: icon, banner and screenshots of Switch games, with the
-    Switch catalogue and its «Switch icons» option on.
-- **Six more kinds of art:** arcade marquee, back cover, spine, 3D box,
-  cartridge or disc, and bezel (16:9 or 4:3). ES-DE and Batocera get the ones
-  they can show; Coverly's own library keeps them all. Off by default.
-- **Backgrounds and icons from the games themselves** on PS4, PS5, Xbox, Xbox
-  360, Xbox One and Series, without the network.
-- **Where each image comes from.** The game panel says the source, author,
-  language, format and size of every image Coverly wrote, links the original,
-  and tells you when the file has changed since.
-- **Find what is missing.** Filters, smart collections, the art gaps view and
-  the audit know every kind of art you use, for example «Missing background».
-- **ScreenScraper** also finds games by serial, remembers the ones it found,
-  asks for images at the size your layout uses, and shows the daily limit of
-  failed searches next to the quota. Near that limit, games it could not find
-  for certain are left for another day, and Coverly says how many.
-- The game sheet follows your region order.
-- On the command line: `coverly catalog gametdb`, the new types in `--media`,
-  how each game was identified in `coverly fill`, and the IDs and image
-  origins in `coverly library game show`.
 - **Devices.** Add the card of a console and compare it with your library,
   game by game.
   - It recognises Anbernic (Linux and Android), muOS, Knulli, Batocera, ES-DE
@@ -67,407 +32,195 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     file…» in its menu to update it, delete it or stop using it.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file` and `forget`.
-- **Storage.** A new screen (from Home, the library toolbar and the
-  «Locations» tab) shows each location with its drive, a bar of what your
-  games, other files and free space take, and how many games it holds; a drive
-  that is away stays listed with what was last seen. Below, every game with
-  its size split into base game, updates, DLC, demos, mods and cheats, extras
-  and art; sort by size, filter by system or location, see totals per system.
-  - **Move games** between locations with everything that is theirs. Coverly
-    checks the space first, copies, reads the copy back, and only then removes
-    the original. It never overwrites, pauses if a drive is unplugged or full
-    and can be resumed or undone; tags, player state, collections, art,
-    achievements and checks go with the game. A paused move stays in sight
-    until you resume or undo it. Undo and resume only act on the disks the
-    job used: if Coverly can't confirm one, it changes nothing and says so, also
-    when a job wrote in an emulator's folder on another disk. A
-    memory card with no identity of its own is recognised by what is in it. If
-    another game took the old place, both games keep their files and
-    everything you said about them, and undoing several moves of one game
-    together takes it, with its tags, back to where it was. A copy of a disk
-    is told from the disk the job used by what the job left there.
-    A save written while its game moves, or while the move is undone, is
-    noticed and kept, and a game you played in its new place stays there with
-    its save.
-  - **Where new games go.** Choose the main location and, if you like, another
-    one for some systems. Rules never move the games you already have; the
-    screen offers to.
-  - **Free up space.** Old updates (Switch, 3DS and Wii U, when their versions
-    can be compared) and demos of games you have, to the Trash or set aside,
-    always with a list to confirm and an undo. An update is old only when a
-    newer one is whole. A demo of several files leaves whole or not at all,
-    and one played since the location was last read stays.
-  - **Verify a location.** Reads it again and lists what is missing or
-    changed.
-  - On the command line: `coverly library storage`, `move`, `reclaim`, and
-    `location main|rule|verify`.
-- **Duplicates and audit for the whole library.** Duplicates compares every
-  connected location in one plan and says where each copy is, and never sets
-  aside a file that two places both show (a linked folder, a shared save or
-  cover), or one it can't tell from the copy that stays. Right before a copy
-  leaves, Coverly reads both and checks that the one that stays has all of it;
-  if it is cut short or damaged, even in its music, nothing moves. The
-  discs of one game (`CD1`, `(Disk 1 of 2)`, `(Disc One)`, `D1`, `disc2.iso`…), its update and
-  DLC, and the files it needs beside it (a split Wii game, `.sbi`,
-  `.sub`, `.lsd`, `.toc`, `.mdf`, MSU-1 music) are not left apart, and the copy you played stays, also when
-  your emulator keeps its saves in another folder. The discs of a game leave
-  together or not at all, also when one of them turns out damaged, changed,
-  played or open in a program at the last moment, or when a stopped job goes
-  on: the ones that had left come back. A game played since the list was made
-  stays, wherever its save is, in any location. An undo that was cut leaves no
-  hidden piece of a game behind once it is run again. The audit exports every connected location to one file
-  with a `location` column. On the command line, `coverly dedupe --library` and `coverly audit --library`.
-- **RetroAchievements.** Connect your account in Settings → Integrations (your
-  user name and web API key, kept in the OS keychain) and each game's sheet
-  shows its achievements, the ones you earned (normal and hardcore), your
-  points and the last unlock. Covers show a badge for «has achievements», «all
-  earned» and «version not supported», and the sheet names the supported
-  versions. New filters and smart collection fields, for example «with
-  achievements left». An optional rule in Duplicates, off by default, keeps the
-  copy RetroAchievements supports. Everything is off without an account;
-  answers are cached and asked for slowly.
-- **Check the library.** Compares every game with its catalogue: good, bad or
-  unknown, with the reason; with an account it also looks up the achievements
-  of every game. It reads each file once, writes nothing on your drives, looks
-  inside a zipped game, judges a game of several discs disc by disc, skips the drives that are away, and can
-  be cancelled; the next run only reads what changed. The sheet, the filters
-  and smart collections show the result, and files that are missing or changed
-  since the last scan. A disc whose catalogue lists only its first track is
-  «unknown», with that track compared.
-- **Export and import the library.** One `.coverly-library` file with the
-  library's database and the art you chose, never games, console keys or
-  passwords. The import shows what is in it and where each location is before
-  anything changes, goes only into a new or empty library, and can be undone.
-  A copy with a path that leaves its location is refused. On Windows, so is one
-  from a Mac or Linux with `\` or `:` in a name, and the message says which name.
-- On the command line: `coverly library check`, `library export`, `library
-import FILE.coverly-library` (a preview unless `--apply`), and `library game
-achievements|integrity`.
 
-- **Collections.** Group games however you like; a collection is a label and
-  never moves a file. Add games from a game's menu, from the new selection
-  bar (⌘/Ctrl-click or Shift-click several) or by dragging them onto a
-  collection in the sidebar, which has a «Collections» tab and a «Pinned»
-  block. Every change can be undone. **Favorites** (a star on covers and in
-  the sheet) and **Hidden** come with every library; hidden games leave
-  every view, search and count unless «Show hidden» is on. **Smart
-  collections** are saved filters with “any of” within a field and “is not”,
-  and a live count while you edit them; «Save this filter as a collection»
-  makes one from the filters you have on. Each collection keeps its own sort,
-  and manual ones can be put in your own order. Group by collection is in
-  Covers, Details and Shelves. Export as Coverly JSON, an ES-DE custom
-  collection or a RetroArch playlist; import with a preview that shows how
-  each game was matched, and import RetroArch or ES-DE favorites into
-  Favorites. When a file with the export's name is already there, the app
-  asks whether to replace it or save the new one with a number; it never
-  replaces one without asking. An export keeps hidden games; one «Undo» takes back a whole
-  import. Removing a location whose games are in collections asks first.
-  On the command line: `coverly library collection list`, `show`, `create`,
-  `add`, `remove`, `rename`, `delete` (asks first, or `--yes`), `undo` (by
-  the undo id a change prints), `export` (`--force` to replace files) and
-  `import`.
-- **The Showcase.** A library view in shelves: «Recently added» (the last
-  30 days, leaving out the games of the library's first scan), «Favorites»,
-  «Missing cover» and one per pinned collection, each with its own sort, added,
-  removed and reordered as you like (⌘7). The newest game with a background
-  opens the page with its logo.
+## [0.6.0] - 2026-12-24
 
-- **Tags, variants and what you played.** Give games free tags from the
-  sheet, from «Tag…» on the selection bar or the game's menu, or with
-  `coverly library game tag`; rename or delete a tag for every game at once
-  in «Manage tags…», each with «Undo». Tags survive a rescan. Games carry
-  variant labels (beta, demo, prototype, translation, hack, unlicensed, not a
-  game) from their file name, the DATs and ScreenScraper's flags; correct
-  them in the sheet and your labels stay. Smart collections that use tags
-  keep the tag names when exported, so an import finds (or makes) the same
-  tags. Removing a location now always asks first, and says that the tags,
-  player state and sheet edits of its games go with it. The sheet has a «Player» section: status (not played,
-  played, completed), your rating, notes, play time, last played and times
-  played, each with where it came from; your value wins and can go back to
-  the source. «Import play time…» reads RetroArch's logs, its history or
-  ES-DE's `gamelist.xml` without changing them, shows a preview (games found
-  only by name are left unticked) and can be undone. Filters, smart
-  collections, sort and group now cover tags, variants and player state, and
-  the Showcase opens with «Continue playing». On the command line:
-  `coverly library game tag|state|variants`, `coverly library tag
-list|rename|delete|undo` and `coverly library play import|undo` (a dry run
-  unless `--apply`).
-- **A sheet for every game.** Each game in the library has a sheet:
-  developer, publisher, release date, genres, players, score, age ratings,
-  series, languages and a description, each showing where it came from
-  (GameTDB, libretro, titledb, ScreenScraper with your account, or IGDB if you
-  turn it on with your own keys; IGDB is shown live and never saved). Edit any
-  field in place; your value wins, survives a rescan or a rename, and can be
-  reverted to the source. External ids can be corrected and open the game's
-  page. «Open full sheet» shows the game's background across the view with
-  its logo on it. The art you choose is kept by the library and marked
-  «Chosen» in the gallery, so a game on a disconnected drive still shows its
-  sheet and art, read-only. On the command line: `coverly library game show`,
-  `edit`, `ids` and `refresh`.
-- **One view of the whole library.** Opening the library now shows the games
-  of every location together, with no folder switcher. The header says how
-  many locations there are and how many are not connected. Games on a
-  disconnected drive stay in view from their last read, greyed. A banner names
-  the drives that are away.
-- **Drives are followed live.** Unplugging a drive greys its games within
-  seconds. Plugging it back in reads that location again, and the selection
-  stays on the same game. A write never starts on a drive that has gone; it
-  stops with a message that names the drive.
-- Filling art and undoing work per location. Every job records its location
-  in the journal, so an undo goes back to the right drive. An undo is refused,
-  with a clear message, while a drive it needs is away or mounted at another
-  path.
-- Organise reports twins inside the pile you are sorting as «already in the
-  source», not «already in the library».
-- **Locations.** Inicio calls the library's folders «Locations», with the
-  main one starred. Every view shows a game on a disconnected drive greyed,
-  with a chip that names the drive. Its panel says which drive to connect
-  and keeps its actions off until then. The panel also shows each game's
-  location and path.
-- **Filter and group by location.** The library has a «Locations» tab, a
-  location filter and a «Location» grouping; each group names the location,
-  its path and how many games it holds, and an offline one names its drive.
-- **One fill across every location.** Filling art runs on every connected
-  location in one job, one location after another, and one undo reverts it
-  all. The plan names the games left out because their drive is away. The
-  jobs panel shows how far each location got, and the history shows one row
-  per job with its locations.
-- **A job pauses the moment its drive leaves.** Unplug a drive while a job
-  writes to it and the job pauses before its next file, naming the drive.
-  Resume once the drive is back, or carry on without it; it never resumes on
-  its own. A job across several locations shows one progress bar from start
-  to end. If the drive comes back at another path, the jobs panel says the
-  job can't continue there and offers to carry on without it.
-- **Update path…** for a location that moved: Coverly checks a sample of the
-  files in the new folder, and whether it is the same drive, before it
-  changes anything. Below 80 % of the sample it will not save and says why.
-- **First-run guide.** With no library yet, Inicio offers «I already have
-  games» (read a folder and see what it holds) or «I'm starting from scratch»
-  (create the folders for the systems you pick, with a picture of how a game's
-  folder is laid out, and undo them from the last step). «Not now» is
-  remembered; «See the first-run guide» brings it back as a tour. The summary
-  says what Coverly will and won't write in the folder, and the per-game
-  picture uses the picked system's file type.
-- An empty library or system offers «Import…» and takes files dropped on the
-  window as an import. With every drive away it says which one to connect
-  instead.
-- «Organise loose files» lists the locations that have loose files when there
-  is more than one. The audit export names the location it read in the file
-  name.
-- `coverly library location list|add|remove|update-path`, and `--location`
-  on `create`, `scan` and `import`. `add-root` and `--root` still work.
-  `coverly organize --resume` of a paused import records it in the library.
+Coverly now keeps a library: all your games in one place, whichever drive they
+are on, with their sheets, collections and play state. Opening a folder or a
+card as before still works.
 
-- **Your library.** Inicio is now the home of one library on this computer:
-  its folders (on this disk or on external drives), a shelf of its systems
-  with how many games each holds, and the state of every folder (connected,
-  not connected, not found, or on two identical drives). Create it from
-  Inicio, with a suggested folder; nothing is written into its folders.
-- **Folders on unplugged drives stay visible.** A folder whose drive is not
-  connected opens from its last read, with a banner that names the drive;
-  actions that need the files wait until it is back.
-- **Import into the library.** Pick a folder, or a card or drive from the new
-  «Devices» list, and Organise opens as an import: it copies by default
-  (the source is left as it is), skips games already in the library, and can
-  move instead. Undo it like any organise job.
-- **`coverly library`** for the terminal: `create`, `list`, `status`,
-  `add-root`, `scan` and `import` (copies unless `--move`; dry run unless
-  `--apply`).
-- The library lives in its own database in the app data folder, with a daily
-  copy (the newest 7 are kept); «Clear cache» never touches it. A damaged
-  database is never rebuilt on its own: Inicio offers to restore the last
-  copy.
-- Five new art slots: wide cover, square cover, background, logo and icon.
-  They are off by default; turn them on in Settings › Art. ES-DE gets
-  `marquees/` and `fanart/`, Batocera and Knulli get `-marquee` and
-  `-fanart` images (also in `gamelist.xml`), and RetroArch gets
-  `Named_Logos/`. On a layout without the folder, Coverly keeps the image
-  you choose so it is not lost.
-- An art gallery in the game panel, with one tab per shape. It groups the
-  candidates by source, filters by SteamGridDB style and loads more on
-  request. You can tell it which SteamGridDB game the ROM is, by search, ID
-  or Steam store link. Your choice survives rescans and Organise.
-- SteamGridDB now gives wide and square covers, backgrounds (heroes), logos
-  and icons, with your preferred styles first. Logos also come from
-  libretro's `Named_Logos`, and ScreenScraper gives wheels, fanart and
-  wide covers.
-- The game panel shows the game's background in its header with the logo
-  on top of it.
-- Details can show wide covers as thumbnails (View options › Thumbnail).
-- Settings › Sources › SteamGridDB has style order per type, animated art
-  and the NSFW, humour and epilepsy filters. Animated art you pick is kept
-  as is for the app, and only its first frame goes into a frontend's
-  folders. It never plays with reduced motion.
-- **Backgrounds: whole or cropped to 16:9.** Settings › Art › Backgrounds
-  keeps them whole (the default) or crops their centre to 16:9. It applies
-  to the game panel's header, the gallery preview, fills, and backgrounds
-  you pick in the gallery. «Whole» now shows the entire image in the panel
-  (it was cut to a 3:1 band). The downloaded original is never changed.
-- **muOS backgrounds.** The muOS layout now has a background slot, its
-  catalogue's `splash/` folder.
+### Upgrading from 0.5
 
-### Fixed
+- Nothing on your cards or folders changes when you update. Your settings are
+  kept, and the folders you had opened are under «Other folders» on the start
+  screen, now called «Recent folders».
+- The library is new and starts empty. Create it from the start screen, or
+  choose «Not now» and go on opening folders. Creating it writes nothing into
+  your folders; its database lives in the app's data folder.
+- New kinds of art and new online sources are off until you turn them on, so a
+  fill does not start writing new folders on a card you already use.
 
-- Duplicates and «Organise loose files» no longer set aside a good copy when
-  the one that would stay is cut short, empty, damaged or gone. Copies that
-  can't be compared (two CHD files, an NSP and an XCI, or two dumps that only
-  share a title ID) are now only reported.
-- Duplicates keeps the saves, patches and disc tracks that another game still
-  uses through a link.
-- «Organise loose files» remembers which disks it used. Applying or undoing on
-  another disk at the same path changes nothing and says so.
-- A job pauses when its disk leaves, even if the system keeps its folder.
-- «Organise loose files» says which saves and pictures could not go with their
-  game.
-- Renaming works on FAT32 cards on macOS when a name has accents, and on disks
-  that tell capitals apart.
-- Moving a game while an emulator writes its save keeps the new save.
-- A game whose save is open in an emulator is no longer deleted after its copy
-  to another drive: it stays in both places, and Coverly names the open file
-  and says that what you save from then on is only in the original. Undo leaves
-  an open game whole where it is, with the other discs of its game, says which
-  file to close, and the job can be undone again to bring it back.
-- Files dated in the future, from a console whose clock is ahead, no longer
-  take several seconds each to move on FAT32.
-- Undo takes a game back when a save of its name, or of another game of the
-  same name, was already in the folder it went to.
-- An import or a move no longer writes on another card swapped in while
-  Coverly copies its database, right before it starts.
-- A folder game that a stopped Duplicates job was setting aside on another
-  drive goes on in the same folder, with no second copy.
-- A moved game keeps its tags and state when its folder there is spelled
-  another way, when the move was stopped halfway, or when the drive it came
-  from is unplugged.
-- Undo and resume tell apart two memory cards that look alike by the files the
-  job left on them, also for the duplicates of an open folder. A card swapped
-  in the middle of a job stops it. A network share, or a card without a serial
-  number, is known by the games on it: with the quarantine on the computer, a
-  small library with games deleted or changed since may be refused too, and
-  then nothing changes.
-- Duplicates no longer splits a game in two: discs of one game in different
-  places, or an update away from its game, are only reported. The discs of a
-  game leave together or not at all, also when their names are not known as
-  discs but differ in one short part (`FF7 pt1` and `FF7 pt2`), so a sequel in
-  the same folder may stay with a game that is refused. Such games also stay in
-  one folder: when only the dates chose the copy of one disc, the one beside the
-  disc you played stays instead, and when each disc was played in a different
-  folder or disk both copies are left alone. If the disk is pulled
-  or Coverly is closed by force between two discs, the copy that was leaving is
-  in two places until you resume or undo the job; the one that stays is whole.
-- Duplicates shows the copy that will really stay: when what you pick in one game
-  changes the copy of another one, both show it, and a pick or a «Leave this game
-  alone» that could not be done is no longer shown as done. If the list on the
-  screen is not the one Coverly would apply, nothing is moved and the list is
-  brought up to date. When setting copies aside cannot start, the screen goes to
-  the message that says why.
-- If Coverly is closed by force right before it deletes an original, and another
-  file takes its name, the original gets a name that can be seen beside it, and
-  undoing or resuming the job says which. The same happens when a game saves
-  twice in the moment its original goes, and the job says it then. Known: in the
-  app, only the window of a move shows the new name; the command line always does.
-- Undoing a move keeps both copies of a save, and names the one left behind, when
-  one program has the returned one open and another writes the other. A copy that
-  a job takes away again, because its original was written meanwhile or another
-  file of its game failed, stays when it was written too or a program has it open.
-  The same goes for what a stopped extraction had put in place, for a playlist or
-  a list of games the job made, and for a copy whose disk has just left.
-- When a game was open while it moved, and so is on both disks, its tags, notes,
-  collections and art follow the copy you keep, whichever you delete. After undoing
-  two such moves, they no longer pass to another game of the same size and date. Nor
-  does an undo give them to such a game that took the place a move had left. Tags of
-  two games are only joined when the bytes of the file prove that they are one. If
-  you delete the original, what you had said about it since the move stays in its own
-  entry, marked as missing: a new game may have had that name meanwhile, and its
-  tags, art and name no longer pass to the one that moved.
-- Undoing a job again works when the first undo left a file that was open, or was
-  stopped, and you had put that file back by hand. Coverly said that it was not the
-  disk the job used. The same for a job that was stopped. A copy of the disk made
-  before the job is still refused. Known: another card with the same identity (a
-  clone) can be taken for it after a stopped job, if its files were copied again
-  since or all have dates in the future.
-- A game that a stopped move left half on each disk is not moved on to a third
-  one: resume or undo that move first, or take the game back. If you moved it by
-  hand, the old job leaves the rest where it is and says so.
-- A game you start while the undo of a large move is still taking others back
-  stays whole where you play it. Its ROM went back without its save. Known: this
-  is so for moves and imports. With Duplicates, «Organise loose files» and «Free up
-  space», a game you played after the job and closed goes back without its new save,
-  which stays where you played it: no save is lost, but you have to put it beside
-  the game by hand. The undo names it only if the job had moved that save.
-- Duplicates that went to a folder you picked, outside the library, can be undone
-  and resumed. Coverly refused, saying that the drive was somewhere else.
-- A save named `Game.gba.sav` goes with its game.
-- «Free up space» suggests nothing when the newest update found belongs to
-  another game.
-- Undoing a job no longer stops with «No such file or directory» when a game
-  with an accent in its name is on an exFAT card on a Mac, which happened after
-  the card was taken out and put back. Nothing was lost, but the rest of the job
-  could not be undone.
-- One file that cannot be undone no longer stops the undo of all the others.
-  What can go back goes back, the message names what is left, and the job can be
-  undone again to finish it. This holds for every kind of job.
-- A duplicates, «Organise loose files», import, move or «Free up space» job
-  whose disk is pulled right when an original is deleted after its copy pauses,
-  instead of ending with failed files. Resuming the job deletes that original,
-  and no longer makes a second copy of it or leaves it behind.
-- **A short outage of libretro-thumbnails no longer hides its covers for two
-  days.** When its server answered with an empty list, Coverly remembered it as
-  «this system is not there». An empty list, a server error or a page that is
-  not the list, also in the middle of a fill, now counts as the server being
-  down: it is never kept, the last good list is used instead, and lists
-  emptied by an earlier version are asked for again. A game for which an
-  earlier version found nothing during the outage may take up to two days to
-  be looked for again; `coverly fill --refresh` does it at once. The fill, the gallery, the
-  title search and `coverly fill` say that the source is not responding, and
-  repeating the fill later finds the art.
-- A libretro catalogue already downloaded is kept when its server answers once
-  that it does not exist.
-- A disc that lost one of its tracks kept every missing file of its folder from
-  being noticed by the scan. They are now marked as missing.
-- The filter panel no longer makes the window scroll, and the toolbar fits a
-  narrow window while filters are on.
-- A drive that came back while a job ran no longer stays read-only until the
-  library is reopened.
-- Applying or resuming a fill checks that its drive is still there and is the
-  same drive. Another drive at the same letter or mount path is refused.
-- An undo after a drive came back at another mount path says so, and no
-  longer marks the connected drive as away.
-- Dropping a game into an import no longer brings games whose names start
-  the same way (`Zelda` brought `Zelda II`). Only split archive parts and
-  disc tracks come with it.
-- «Organise loose files» and «Duplicates» open on a connected location.
-- **A paused fill resumes on a drive that came back at another mount point**
-  (`/Volumes/TinyExt` back as `/Volumes/TinyExt 1`), once Coverly has checked
-  it is the same drive with the same games and the same files it wrote. The
-  job's undo then works at the new path. If any check fails nothing changes
-  and the job can still go on without that drive (#74).
-- «Start from scratch» proposes `Documents/ROMs` on Linux too, not `~/ROMs`
-  (#74).
-- The first-run guide calls the group of Doom, ScummVM, PICO-8, TIC-80 and
-  friends «Engines and fantasy consoles», like the rest of the app (#74).
-- The library sidebar tabs fit on one row. In a narrow window the ones that do
-  not fit go under «More»; the open tab always stays in the row (#74).
+### Added
+
+#### One library, on all your drives
+
+- **Locations.** A library can have a folder on this computer, on an external
+  drive and on a card, one per drive, and shows their games together. Filter or
+  group by location.
+- **Unplugged drives stay visible.** Their games are greyed, with the name of
+  the drive to connect, and their sheet and chosen art still open. Plugging the
+  drive in reads it again.
+- **One fill for every connected location**, with one undo. If a drive leaves,
+  the job pauses and names it; resume it, or carry on without that drive.
+- **Import** from a folder, card or drive. It copies unless you ask to move,
+  skips the games you already have and can be undone.
+- **Update path…** for a location that moved: Coverly checks a sample of its
+  files before it changes anything.
+- A first-run guide, for people with games and for people starting from scratch.
+  Choose the folder of your games or the one around it: Coverly finds the
+  `ROMS` folder that «Organise loose files» made.
+- The library is backed up once a day on the days it changes, and the last seven
+  copies are kept. A damaged one is never rebuilt by itself: Coverly offers to
+  restore a copy.
+
+#### Collections and the Showcase
+
+- **Collections** are labels: no file moves. Add games from their menu, by
+  selecting several or by dragging them. **Favorites** and **Hidden** come with
+  the library, and **smart collections** are saved filters that keep up to date.
+- Export a collection as Coverly JSON, an ES-DE custom collection or a RetroArch
+  playlist, and import them back with a preview. RetroArch and ES-DE favorites
+  can be imported too.
+- **The Showcase** (⌘7 or Ctrl+7) shows the library in shelves: continue
+  playing, recently added, favorites, missing cover and your pinned collections.
+
+#### Game sheets, tags and what you played
+
+- **A sheet for every game**: developer, publisher, date, genres, players,
+  description and more, each with its source. Edit any field; your value wins
+  and can go back to the source.
+- **Tags**, and labels for betas, demos, translations and hacks that you can
+  correct.
+- **Status, rating, notes, play time and last played.** Import play time from
+  RetroArch or ES-DE, with a preview and an undo.
+
+#### RetroAchievements
+
+- Connect your account in Settings → Integrations to see each game's
+  achievements, the ones you earned and whether your version is supported, in
+  the sheet, on the covers and in the filters. Without an account nothing is
+  asked. An optional rule in Duplicates keeps the supported copy.
+
+#### Check the library against the catalogues
+
+- **Check the library…** says which games are good, bad or unknown, and why. It
+  only reads, can be cancelled, and the next run only reads what changed.
+
+#### Take your library with you
+
+- Export it to one `.coverly-library` file with the sheets, chosen art,
+  collections, tags and play state; never games, console keys or passwords. The
+  import shows what is inside first, only goes into a new or empty library, and
+  can be undone.
+
+#### Storage
+
+- **See what takes the space**: each location with its free space, and each game
+  split into base game, updates, DLC, demos, mods and cheats, extras and art.
+- **Move games to another location** with their saves and everything you said
+  about them. Coverly checks the space, copies, reads the copy back and only then
+  removes the original. A move pauses if a drive is unplugged or full, and can be
+  resumed or undone.
+- **Choose where new games go**, for all systems or for some.
+- **Free up space** from old updates (Switch, 3DS and Wii U) and demos of games
+  you have. You confirm the list, and it can be undone.
+- **Verify a location** to see which files are missing or changed.
+- Duplicates and the audit can cover every connected location at once.
+
+#### Art and sources
+
+- **Games are recognised by the ID inside them** when no catalogue knows the
+  file (GameCube, Wii, Wii U, DS, 3DS, PlayStation, PSP, Vita, Xbox 360…), so a
+  badly named file still gets its name and art.
+- **Eleven more kinds of art**: wide and square covers, backgrounds, logos,
+  icons, marquees, back covers, spines, 3D boxes, cartridges or discs, and
+  bezels. Turn them on in Settings → Art. Each layout gets the ones it can show;
+  muOS and ES-DE get backgrounds too.
+- **An art gallery in the game panel**, by kind of image, where you can say which
+  SteamGridDB game yours is. Every image says where it came from.
+- **SteamGridDB** gives all its kinds of image, with your order of styles,
+  animated art, and filters for adult, humour and epilepsy content.
+- **New sources, off until you turn them on**: GameTDB, Wikidata, x360db and the
+  eShop images of Switch games. IGDB fills sheets with your own Twitch keys; what
+  it says is shown and never saved.
+- Backgrounds from inside PS4, PS5, Xbox One and Xbox Series games, and icons
+  from the Xbox family, without the network.
+- Filters and the audit can look for any kind of art, such as «Missing
+  background».
+
+#### Command line
+
+- `coverly library` creates and manages the library, with `scan`, `import`,
+  `export`, `move`, `storage`, `reclaim`, `check`, `game`, `collection`, `tag`,
+  `play` and `location`. `coverly dedupe --library` and `coverly audit --library`
+  cover every connected location, and `coverly catalog gametdb` manages the
+  GameTDB lists.
 
 ### Changed
 
-- **The library file moves to schema v5** (collections, tags, player state,
-  achievements and integrity) and the cache to v5. An older build refuses to
-  open the library; the backup taken before each migration keeps its version.
-- The group of Doom, ScummVM, PICO-8 and friends is now called «Game
-  engines» everywhere.
-- Filling missing art, in the app and with `coverly fill`, keeps art you
-  uploaded or picked without a link in the library: it counts as chosen and
-  is not replaced.
-
-- «Recent libraries» is now «Recent folders», under «Other folders».
-- SteamGridDB images keep SteamGridDB's own order: its API currently sends
-  no votes, so tiles no longer show «0 votes», and animated images no
-  longer try to load a video as their thumbnail.
+- The images of SteamGridDB follow its own order and no longer say «0 votes»,
+  because its service sends no votes now.
+- Game engines such as Doom, ScummVM and PICO-8 are called «Game engines»
+  everywhere.
 
 ### Fixed
 
-- With «Keep the aspect ratio» off, logos and icons were stretched when a
-  fill wrote them; they now always keep their shape.
+- Duplicates and «Organise loose files» scroll again with the wheel, Page Down,
+  End and Space. What did not fit in the window could not be reached.
+- When «Organise loose files» can't start, the reason comes into view instead of
+  staying at the top of the page.
+- «Organise loose files» checks the disks again before it starts, and changes
+  nothing if another card is in the same place. When it finishes, it says which
+  saves and pictures could not go with their game.
+- When a disc set fails halfway in «Organise loose files», a copy that a program
+  wrote or has open meanwhile is kept. This was a known limit of 0.5.3.
+- An undo or a resume tells the disk of the job from most copies of it, by what
+  the job left there.
+- Undoing a job again works after you put back by hand a file that the first undo
+  had left. Coverly said that it was not the disk the job used.
+- Applying or resuming a fill makes sure that its drive is still the same one. A
+  paused fill can go on when the drive comes back with another path, once Coverly
+  has checked that it is the same.
+
+### Known limits
+
+- **Not tested on real handhelds yet**, and the builds are not signed with an
+  Apple or Microsoft certificate.
+- **ScreenScraper is not available in the published builds yet.** You can save
+  your account for when it is.
+- **Close your games before you move them or undo a job.** A game that is open
+  while it moves to another drive stays whole on both, and you choose which one
+  to keep. After you undo Duplicates, «Organise loose files» or «Free up space»,
+  a save made since the job stays where you played it, and you have to put it
+  beside the game by hand.
+- Coverly can't see that a file is open in a program of another user or on
+  another computer of the network. If you move such a game to another drive, what
+  that program saves afterwards can be lost.
+- Two cards cloned from one image can be taken for each other. Use the card the
+  job was done on.
+- The library does not show covers kept in a console's own layout, such as the
+  `Imgs` folders of an Anbernic card. It says how many there are and opens the
+  folder with its covers; nothing is deleted.
+- A card or network share with no identity of its own is known by its files. If
+  you deleted or changed many since, Coverly may refuse to undo or resume. Then
+  nothing changes.
+- A move waits for its drive to come back at the same path, does not update
+  `gamelist.xml`, and leaves games with a licence file on their drive. Large
+  numbers of small games take a while: about a minute for 12,000.
+- If you delete a game and put another there with the same system, size and date
+  before Coverly reads the folder again, the new one gets the tags of the old one.
+  After a move that was cut short, tags or chosen art can stay with the wrong
+  copy. No game or save is changed.
+- Removing a location forgets the tags, play state and sheet edits of its games.
+  Coverly asks first; the files stay.
+- The library check can't judge arcade sets, games that are a folder, files over
+  4 GB and formats with no comparable catalogue: they are «unknown».
+- Two CHD files, or an NSP and an XCI, are only reported as duplicates, never set
+  aside.
+- GameTDB is asked for one thing every 30 seconds, so a large fill takes hours.
+  Its images have not been tried yet against the real service.
+- When Duplicates or «Organise loose files» gives an original a new name because
+  another file took its place, only the command line says so.
 
 ## [0.5.3] - 2026-12-24
 
