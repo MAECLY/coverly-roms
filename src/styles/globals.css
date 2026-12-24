@@ -2306,12 +2306,20 @@ time {
 /* Narrow windows: secondary toolbar actions go icon-only (the label stays
    for screen readers and shows in the tooltip), so the toolbar keeps one
    row down to 900px instead of wrapping. With the six view segments and
-   every label the row needs ~1460px, so the labels go below 1480px. */
+   every label a folder's row needs ~1460px, so the labels go below 1480px.
+   A library adds «Importar…» and «Almacenamiento» and needs ~1820px: its
+   labels go below 1920px. */
 .toolbar-search {
   width: 14rem;
 }
 
 @media (min-width: 1481px) {
+  .toolbar:not(.toolbar--library) .toolbar-icon {
+    display: none;
+  }
+}
+
+@media (min-width: 1921px) {
   .toolbar-icon {
     display: none;
   }
@@ -2397,18 +2405,48 @@ time {
   }
 }
 
-/* Near the minimum width the search box gives up some room so the library
-   name keeps a readable stretch (after the 1480px block, which it narrows). */
-@media (max-width: 1040px) {
+@media (max-width: 1920px) {
+  .toolbar--library .toolbar-search {
+    width: 11rem;
+  }
+
+  .toolbar--library .toolbar-lang {
+    min-width: 0;
+  }
+
+  .toolbar--library .toolbar-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* The six view segments come in at 1181px: up to 1280px the row is tight
+   again, so the search box gives up room before the library name does. */
+@media (max-width: 1280px) {
   .toolbar {
     gap: 0.25rem;
   }
 
-  /* It shrinks a little more while the filter button shows its count. */
-  .toolbar-search {
+  .toolbar .toolbar-search {
     flex-shrink: 1;
-    width: 6.5rem;
     min-width: 5rem;
+  }
+
+  .toolbar-title {
+    min-width: 7rem;
+  }
+}
+
+/* Near the minimum width the search box gives up some room so the library
+   name keeps a readable stretch (after the 1480px block, which it narrows). */
+@media (max-width: 1040px) {
+  /* It shrinks a little more while the filter button shows its count. */
+  .toolbar .toolbar-search {
+    width: 6.5rem;
   }
 
   /* A library root adds «Importar…» and the root switcher: the name and
