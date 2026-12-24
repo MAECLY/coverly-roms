@@ -463,6 +463,7 @@ mod tests {
             fs::create_dir_all(tmp.join(rel).parent().unwrap()).unwrap();
             fs::write(tmp.join(rel), "x").unwrap();
         }
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut cases = vec![
             ("sub/ok.bin".to_string(), true),
             ("sub/../up.bin".into(), true),

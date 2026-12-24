@@ -6,7 +6,9 @@ mod devices_fx;
 mod library_fx;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 use coverly_core::devices::detect::probe;
@@ -14,7 +16,9 @@ use coverly_core::devices::identity::Answers;
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv, ReadStep};
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
-use coverly_core::devices::{Device, DeviceError, Place, PlaceRole};
+use coverly_core::devices::{Device, DeviceError};
+#[cfg(unix)]
+use coverly_core::devices::{Place, PlaceRole};
 use coverly_core::library::ForbiddenDirs;
 use coverly_core::systems::SystemDb;
 use devices_fx::{files, put, tree, T};
