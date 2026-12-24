@@ -14,6 +14,7 @@ use super::card_format::{
 };
 use super::watch::StorageWatch;
 use super::{real_dir, real_file, Lineage, NoWay};
+use crate::cache::mtime_ns;
 use crate::consoles::open_rom;
 use crate::extras::ops::hide;
 use crate::volumes::disk_space;
@@ -79,7 +80,8 @@ pub enum CardFileError {
     /// Another computer wrote it since it was read.
     #[error("another computer wrote it since")]
     Moved,
-    #[error("there is no such device")]
+    /// The user, or a cleaner, deleted it from the card.
+    #[error("it was deleted from the card")]
     Gone,
     #[error("it is not certain that this is that card")]
     Unconfirmed,
@@ -200,17 +202,13 @@ impl<'a> DiskCard<'a> {
     }
 
     /// The old file, which may be deleted.
-    fn ours(
-        &self,
-        name: CardName,
-        newer_too: bool,
-    ) -> Result<Option<(PathBuf, u64)>, CardFileError> {
+    fn ours(&self, name: CardName) -> Result<Option<(PathBuf, u64)>, CardFileError> {
         let Some(file) = self.file(name)? else {
             return Ok(None);
         };
         match standing(self, name)? {
             Standing::Foreign => Err(CardFileError::Foreign),
-            Standing::Newer if !newer_too => Err(CardFileError::Newer),
+            Standing::Newer => Err(CardFileError::Newer),
             _ => Ok(Some(file)),
         }
     }
@@ -289,7 +287,7 @@ impl CardStore for DiskCard<'_> {
 
     fn put(&mut self, name: CardName, bytes: &[u8]) -> Result<(), CardFileError> {
         let watch = self.may_write()?;
-        let old = self.ours(name, false)?;
+        let old = self.ours(name)?;
         let free = watch
             .free()
             .map(|f| f + old.as_ref().map_or(0, |(_, size)| *size));
@@ -326,8 +324,7 @@ impl CardStore for DiskCard<'_> {
 
     fn delete(&mut self, name: CardName) -> Result<(), CardFileError> {
         let watch = self.may_write()?;
-        // The user asks for it: also what a later version wrote.
-        if let Some((path, _)) = self.ours(name, true)? {
+        if let Some((path, _)) = self.ours(name)? {
             fs::remove_file(path).map_err(|e| watch.told(&e))?;
         }
         Ok(())
@@ -511,6 +508,17 @@ pub fn peek(root: &Path) -> Peek {
     }
 }
 
+/// The date of the last write and the bytes of the three files.
+pub fn weigh(root: &Path) -> (Option<i64>, u64) {
+    let store = DiskCard::to_read(root);
+    let files = (CardName::ALL.into_iter()).filter_map(|n| store.file(n).ok()?);
+    files.fold((None, 0), |(last, bytes), (path, size)| {
+        let at = (fs::metadata(path).and_then(|m| m.modified()).ok())
+            .map(|t| mtime_ns(t).div_euclid(1_000_000_000));
+        (last.max(at), bytes + size)
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Written {
     /// It said that already.
@@ -586,6 +594,9 @@ pub fn delete_all(store: &mut dyn CardStore) -> Result<bool, CardFileError> {
     // The whole ones last: they tell that the others are ours.
     let (whole, rest): (Vec<_>, Vec<_>) = (CardName::ALL.into_iter())
         .partition(|n| *n != CardName::Identity && look(store, *n) == Ok(Standing::Whole));
+    if (rest.iter()).any(|n| look(store, *n) == Ok(Standing::Newer)) {
+        return Err(CardFileError::Newer);
+    }
     for name in rest.into_iter().chain(whole) {
         match store.delete(name) {
             Ok(()) | Err(CardFileError::Foreign) => {}

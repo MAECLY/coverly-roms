@@ -419,6 +419,7 @@ fn a_newer_file_stays() {
         Err(CardFileError::Newer)
     );
     assert!(c.copies().newer);
+    assert_eq!(delete_all(&mut c.store()), Err(CardFileError::Newer));
     assert_eq!(tree(&c.path), before);
 }
 

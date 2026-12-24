@@ -8,6 +8,8 @@ use std::sync::{Mutex, PoisonError};
 
 use coverly_core::consoles::{start_open_log, take_open_log};
 use coverly_core::dedupe::source::NoDats;
+use coverly_core::devices::card_file::{delete_card_file, update_card_file, How, WriteEnv};
+use coverly_core::devices::card_store::{CardFileError, Written};
 use coverly_core::devices::evidence::FileEvidence;
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{resolve_storage, Answers, StorageMatch};
@@ -20,6 +22,7 @@ use coverly_core::devices::view::{device_rows, RowsQuery, Status};
 use coverly_core::devices::{CardWant, DeviceError, DeviceStorage, Place, PlaceRole};
 use coverly_core::library::ForbiddenDirs;
 use coverly_core::systems::SystemDb;
+use coverly_core::volumes::VolumeResolver;
 
 use crate::library_fx::{fx, Fx};
 
@@ -127,6 +130,30 @@ impl Computer {
         let seed = self.seed;
         let path = self.path.clone();
         opened(&path, || self.try_read(Again::Changed, seed).unwrap())
+    }
+
+    pub fn update(&mut self, how: How) -> Result<Written, CardFileError> {
+        let env = WriteEnv {
+            resolver: &self.f.fake,
+            answers: &self.answers,
+            forbidden: &ForbiddenDirs::default(),
+        };
+        update_card_file(&mut self.f.db, &self.storage, how, &env)
+    }
+
+    pub fn delete_file(&mut self) -> Result<bool, CardFileError> {
+        let env = WriteEnv {
+            resolver: &self.f.fake,
+            answers: &self.answers,
+            forbidden: &ForbiddenDirs::default(),
+        };
+        delete_card_file(&mut self.f.db, &self.storage, &env)
+    }
+
+    /// The card leaves, and what was said of it goes too.
+    pub fn unplug(&mut self) {
+        self.f.fake.unmount(&self.path);
+        self.answers.keep_mounted(&self.f.fake.mounted());
     }
 
     /// Title and state of each game of the card.
