@@ -58,7 +58,10 @@ pub fn tree(root: &Path) -> BTreeMap<String, Entry> {
     let mut todo = vec![root.to_path_buf()];
     while let Some(dir) = todo.pop() {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let (path, meta) = (e.path(), e.metadata().unwrap());
+            let path = e.path();
+            // Not of the entry: Windows answers with what the folder
+            // remembers, and its dates lag.
+            let meta = std::fs::symlink_metadata(&path).unwrap();
             let date = meta.modified().unwrap();
             let entry = if meta.is_dir() {
                 todo.push(path.clone());

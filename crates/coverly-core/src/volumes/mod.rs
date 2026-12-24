@@ -486,6 +486,11 @@ impl VolumeResolver for OsVolumeResolver {
 
     #[cfg(windows)]
     fn serial(&self, path: &Path) -> Option<u32> {
+        // The made-up volumes are all on one disk, whose number is not theirs.
+        #[cfg(feature = "test-util")]
+        if test_volumes().is_some() {
+            return None;
+        }
         crate::write::serial_number(path)
     }
 }
