@@ -13,13 +13,14 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::import::{ImportCounts, ImportMode, ImportStatus};
 use super::moves::check_place;
 use super::{LibraryDb, LibraryDbError};
 use crate::dedupe::{keepers_elsewhere, DedupePlan};
 use crate::organize::OrganizePlan;
+use crate::time::rfc3339_utc;
 use crate::volumes::{existing_ancestor, VolumeResolver};
 use crate::write::{
     crc_of, file_number, mtime_ns, same_mtime, DiskId, Fingerprint, JobDisks, JobKind, JobSummary,
@@ -392,10 +393,62 @@ fn is_disk(r: &dyn VolumeResolver, at: &Place, disk: &DiskId) -> Result<bool, Li
     Ok(folder)
 }
 
+/// When the file at `path` came to it, as far as its disk says: whatever its
+/// date, a copy has the time it was made and, but on FAT, a rename leaves its
+/// own too.
+fn came(path: &Path) -> Option<SystemTime> {
+    let meta = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        let secs = u64::try_from(meta.ctime()).ok()?;
+        Some(UNIX_EPOCH + Duration::from_secs(secs))
+    };
+    #[cfg(not(unix))]
+    let changed = None;
+    changed.max(meta.created().ok())
+}
+
+/// The volume at `path` is the very one of `disk`, not another without an
+/// identity in its place: by that, by its number, or by its folder.
+fn same_medium(r: &dyn VolumeResolver, path: &Path, disk: &DiskId) -> bool {
+    let folder = disk.born.is_some()
+        && disk.folder.is_some()
+        && disk.born == born(path)
+        && disk.folder == folder_number(path);
+    !disk.weak || same_serial(r, path, disk) == Some(true) || folder
+}
+
+/// Everything job `job` took is at its place because an undo that began, or
+/// the user after the job stopped, put it back: the disk still has something
+/// the job `left` in it, or every one of those files came there since. On a
+/// copy of the disk made before the job they are older.
+fn put_back(
+    r: &dyn VolumeResolver,
+    job: &JobSummary,
+    path: &Path,
+    disk: &DiskId,
+    left: bool,
+) -> bool {
+    let Some(since) = &job.trace.back_since else {
+        return false;
+    };
+    // FAT keeps a time in steps of two seconds, rounded down.
+    let not_before = |at: SystemTime| rfc3339_utc(at + Duration::from_secs(2)) >= *since;
+    let mut files = job.trace.took.iter().filter(|p| !p.is_dir()).peekable();
+    let came_since = files.peek().is_some() && files.all(|p| came(p).is_some_and(not_before));
+    same_medium(r, path, disk) && (left || came_since)
+}
+
 /// What job `job` did can be seen at `path`, one of its folders. A copy of
 /// the disk has its identity too, and tells itself by this: nothing the job
-/// left is there, or everything it took still is.
-fn shows_the_job(job: &JobSummary, path: &Path) -> bool {
+/// left is there, or everything it took still is, and not [`put_back`].
+fn shows_the_job(
+    r: &dyn VolumeResolver,
+    job: &JobSummary,
+    path: &Path,
+    disk: Option<&DiskId>,
+) -> bool {
     let there = |p: &PathBuf| fs::symlink_metadata(p).is_ok();
     let trace = &job.trace;
     if trace.undo_began {
@@ -413,9 +466,10 @@ fn shows_the_job(job: &JobSummary, path: &Path) -> bool {
     } else {
         Vec::new()
     };
-    let nothing_left = !made.is_empty() && !made.into_iter().any(there);
+    let left = made.iter().any(|p| there(p));
+    let nothing_left = !made.is_empty() && !left;
     let all_back = took && !trace.took.is_empty() && trace.took.iter().all(there);
-    !nothing_left && !all_back
+    !nothing_left && (!all_back || disk.is_some_and(|d| put_back(r, job, path, d, left)))
 }
 
 /// The disks at `root` and `source` are still the ones `then` names, with
@@ -533,7 +587,7 @@ pub fn check_job_disks(
             }
             None => known || !needed || !in_library,
         };
-        if !sure || (job.disks.is_some() && !shows_the_job(job, path)) {
+        if !sure || (job.disks.is_some() && !shows_the_job(r, job, path, disk.as_ref())) {
             return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
         }
     }
@@ -561,7 +615,7 @@ pub fn check_job_disks(
         };
         // A job that ended without writing there does not need it any more.
         let needed = !job.complete || job.trace.made.iter().any(|p| p.starts_with(path));
-        if needed && (!sure || !shows_the_job(job, path)) {
+        if needed && (!sure || !shows_the_job(r, job, path, None)) {
             return Err(LibraryDbError::DiskUnconfirmed { path: path.clone() });
         }
     }

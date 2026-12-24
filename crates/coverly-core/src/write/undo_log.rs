@@ -21,7 +21,7 @@ use super::{
     absolute_from, file_matches_fp, file_number, map_io, transfers, Fingerprint, Line, Op,
     WriteError,
 };
-use crate::time::now_unix;
+use crate::time::{now_unix, rfc3339_utc};
 
 /// A file as the folder entry it is: a rename keeps all three.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +130,29 @@ pub(crate) enum There {
 /// `<job>.returned.jsonl` beside the journals: its name is not a job's.
 pub(super) fn log_path(data_dir: &Path, job: &str) -> PathBuf {
     data_dir.join("jobs").join(format!("{job}.returned.jsonl"))
+}
+
+/// `<job>.undoing`: when the first undo of a job of no import began. Those of
+/// an import have the log above.
+pub(super) fn undoing_path(data_dir: &Path, job: &str) -> PathBuf {
+    data_dir.join("jobs").join(format!("{job}.undoing"))
+}
+
+/// Notes that an undo of `job` begins, unless an earlier one did. It is only
+/// a help for the next one to know the disk: the undo goes on without it.
+pub(super) fn note_undoing(data_dir: &Path, job: &str) {
+    let path = undoing_path(data_dir, job);
+    if !path.exists() {
+        let now = rfc3339_utc(std::time::SystemTime::now());
+        let _ = fs::write(path, now);
+    }
+}
+
+/// When the first undo of `job` began, as [`note_undoing`] wrote it.
+pub(super) fn undoing_since(data_dir: &Path, job: &str) -> Option<String> {
+    let text = fs::read_to_string(undoing_path(data_dir, job)).ok()?;
+    // One cut short says nothing.
+    (text.len() == 20 && text.ends_with('Z')).then_some(text)
 }
 
 /// An undo of `job` began.

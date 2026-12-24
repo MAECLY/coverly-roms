@@ -2000,6 +2000,9 @@ pub struct JobTrace {
     pub moves: HashMap<PathBuf, PathBuf>,
     /// An undo of it began, so both may say anything.
     pub undo_began: bool,
+    /// Since when files of `took` may be back at their place (RFC 3339): an
+    /// undo of a job of no import began, or the job stopped before its end.
+    pub back_since: Option<String>,
 }
 
 impl JobTrace {
@@ -2067,6 +2070,7 @@ impl JobTrace {
                 .collect(),
             made: moved.into_keys().collect(),
             undo_began: false,
+            back_since: None,
         }
     }
 
@@ -2585,6 +2589,8 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     trace.took.retain(|p| !newer.has(p));
                     trace.moves.retain(|_, to| !newer.has(to));
                     trace.undo_began = undo_log::began(data_dir, &journal.job);
+                    trace.back_since = undo_log::undoing_since(data_dir, &journal.job)
+                        .or_else(|| (!done).then(|| created_at.clone()));
                 }
                 if !journal.undone {
                     newer.note(from, &entries);
@@ -2887,6 +2893,8 @@ fn undo_journal(
             &journal.job,
             entries.len(),
         )?);
+    } else {
+        undo_log::note_undoing(data_dir, &journal.job);
     }
     look_at_games(&mut ctx, &mut games, &sets, None, &mut report)?;
     // Archives first: an extracted file is only deleted once its archive
@@ -2983,6 +2991,7 @@ fn undo_journal(
         .path
         .with_file_name(format!("{}.undone.jsonl", journal.job));
     fs::rename(&journal.path, &undone).map_err(|e| map_io(e, &journal.path))?;
+    let _ = fs::remove_file(undo_log::undoing_path(data_dir, &journal.job));
     Ok(report)
 }
 
@@ -3424,6 +3433,9 @@ pub fn prune_jobs_at(
             .join(format!("{}.plan.json", journal.job));
         remove_if_present(&plan, |p| fs::remove_file(p))?;
         remove_if_present(&undo_log::log_path(data_dir, &journal.job), |p| {
+            fs::remove_file(p)
+        })?;
+        remove_if_present(&undo_log::undoing_path(data_dir, &journal.job), |p| {
             fs::remove_file(p)
         })?;
         remove_if_present(&data_dir.join("backups").join(&journal.job), |p| {
