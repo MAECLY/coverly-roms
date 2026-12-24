@@ -11,11 +11,10 @@ use super::dates::card_shift;
 use super::detect::{device_profiles, spelled};
 use super::evidence::Evidence;
 use super::identity::{resolve_storage, Answers, StorageMatch};
-use super::kept::{kept_games, KeptGame};
+use super::kept::{kept_games, sure_games, KeptGame};
 use super::listing::{below, disagreements, is_below, join, list_places, ListScope, Listing};
 use super::store::SystemPatch;
-use super::{list_dir, real_dir, Device, DeviceError, NoWay, Place, PlaceRole};
-use crate::consoles::never_travels;
+use super::{is_left_out, list_dir, real_dir, Device, DeviceError, NoWay, Place, PlaceRole};
 use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
 use crate::library::LibraryDb;
 use crate::organize::file_system_is_fat32;
@@ -165,7 +164,12 @@ pub fn read_storage(
         profile: device_profile(db, &device, env.systems)?,
         places: db.device_places(storage_id)?,
         corrected: db.device_systems(&device.id)?,
-        kept: kept_games(db, storage_id)?,
+        // Recognised by itself, it is the card of the last sure read, and
+        // not the one an answer was given for.
+        kept: match answered {
+            true => kept_games(db, storage_id)?,
+            false => sure_games(db, storage_id)?,
+        },
     };
     let read = read_folder(card, env.systems, env.cancel, progress);
     // A card that left in the middle looks like one with holes.
@@ -350,10 +354,7 @@ fn read_folder(
     }
     let games: Vec<ReadGame> = (scanned.games.into_iter())
         .map(|mut game| {
-            game.files.retain(|f| {
-                let name = f.rel_path.rsplit('/').next().unwrap_or_default();
-                !never_travels(name)
-            });
+            game.files.retain(|f| !is_left_out(&f.rel_path));
             ReadGame {
                 odd_sheet: game.files.iter().any(|f| odd.contains(&f.rel_path)),
                 game,
@@ -524,6 +525,15 @@ pub(super) fn shift_since(kept: &[KeptGame], listing: &Listing) -> Option<i64> {
     card_shift(&pairs)
 }
 
+/// The name a sheet has is of a file in its folder, or below it, that may
+/// be told.
+fn stays_beside(name: &str) -> bool {
+    let mut pieces = name.split(['/', '\\']);
+    !name.contains(':')
+        && pieces.all(|p| !p.is_empty() && p != "..")
+        && !is_left_out(&name.replace('\\', "/"))
+}
+
 /// What the sheets and the folder games said at the last read, while they
 /// did not change.
 struct CardMemory<'a> {
@@ -568,7 +578,7 @@ impl<'a> CardMemory<'a> {
             if let Some(console) = console {
                 // Every file of the folder must be the one that was there.
                 let there = below(listing, &g.rel_path)
-                    .filter(|(rel, _)| !never_travels(rel.rsplit('/').next().unwrap_or_default()))
+                    .filter(|(rel, _)| !is_left_out(rel))
                     .count();
                 if there == g.files.len() && g.files.iter().all(as_it_was) {
                     out.folders.insert(&g.rel_path, console);
@@ -613,6 +623,11 @@ impl ScanMemory for CardMemory<'_> {
         self.folders.get(dir.as_str()).copied()
     }
     fn learned_sheet(&mut self, path: &Path, names: &[String]) {
+        // Nothing outside its folder is told, nor a licence: such a sheet
+        // is read each time, and found odd each time.
+        if !names.iter().all(|n| stays_beside(n)) {
+            return;
+        }
         let names = names.to_vec();
         (self.learned).insert(rel(path, self.root), Evidence::Sheet { names });
     }

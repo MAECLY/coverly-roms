@@ -251,6 +251,36 @@ fn a_sure_read_drops_the_way_back() {
     assert_eq!(k.sample().len(), 20);
 }
 
+/// The answer may have been right: what the user split since then stays, but
+/// not what was said of files that this card does not have.
+#[test]
+fn a_sure_read_goes_back_and_keeps_what_the_user_said() {
+    let mut k = Kept::new();
+    k.store(20, false, false);
+    let ids = |k: &Kept| {
+        let mut q = (k.f.db.conn())
+            .prepare("SELECT id FROM device_games ORDER BY rel_path")
+            .unwrap();
+        let ids = q.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        ids.map(Result::unwrap).collect::<Vec<_>>()
+    };
+    let before = ids(&k);
+    let mut other = game("gba", 1);
+    other.game.files[0].size += 1;
+    k.put(vec![game("gba", 0), other, game("psx", 9)], true, false);
+    let sql = "UPDATE device_games SET by_user = 1";
+    assert_eq!(k.f.db.conn().execute(sql, []).unwrap(), 3);
+    let done = Stored::Done {
+        games: 20,
+        missing: 0,
+    };
+    assert_eq!(k.store(20, false, false), done);
+    assert!(!k.way_back());
+    assert_eq!(ids(&k), before);
+    assert_eq!(k.count("by_user = 1"), 1);
+    assert_eq!(k.count("by_user = 1 AND title = 'Game 000'"), 1);
+}
+
 #[test]
 fn the_sample_is_made_from_the_games() {
     let mut k = Kept::new();

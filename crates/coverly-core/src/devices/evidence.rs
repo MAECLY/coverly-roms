@@ -91,6 +91,17 @@ impl FileEvidence {
     }
 }
 
+/// [`FileEvidence::is_read`] of the stored text, for tables of thousands
+/// of files.
+pub(super) fn json_is_read(json: &str) -> bool {
+    const KIND: &str = "\"kind\":\"";
+    // A quote inside a name is written with a backslash before it.
+    (json.match_indices(KIND)).any(|(at, _)| {
+        let kind = &json[at + KIND.len()..];
+        !kind.starts_with("sheet\"") && !kind.starts_with("folder\"")
+    })
+}
+
 impl Evidence {
     /// It is for the next scan, and says nothing of the content.
     pub fn is_memory(&self) -> bool {
@@ -309,5 +320,34 @@ impl Seek for SeekAt<'_> {
 impl SourceStamp for SeekAt<'_> {
     fn stamp(&self) -> io::Result<Option<(u64, Option<SystemTime>)>> {
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stored_text_says_whether_it_was_read() {
+        let sheet = || Evidence::Sheet {
+            names: vec!["\"kind\":\"prefix\"".into()],
+        };
+        let folder = Evidence::Folder { console: true };
+        let (crc32, size) = (1, 2);
+        let read = [
+            Evidence::Prefix { crc32 },
+            Evidence::Listed { crc32, size },
+            Evidence::Chd { sha1: "ab".into() },
+        ];
+        let mut all = vec![vec![], vec![sheet()], vec![folder]];
+        all.extend(read.into_iter().map(|e| vec![sheet(), e]));
+        for items in all {
+            let known = FileEvidence {
+                items,
+                ..FileEvidence::default()
+            };
+            let json = serde_json::to_string(&known).unwrap();
+            assert_eq!(json_is_read(&json), known.is_read(), "{json}");
+        }
     }
 }

@@ -3,7 +3,7 @@
 //! the user answers about a card, and since when it is connected, live here
 //! in memory only.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::dedupe::source::{CacheDats, DatLookup, NoDats};
 use coverly_core::devices::detect::{device_profiles, places_for, probe, Marker, ProfileGuess};
-use coverly_core::devices::gather::{gather_evidence, Again};
+use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::kept::{
     confirm_answer, is_unconfirmed, store_read, undo_answer, Stored,
@@ -83,6 +83,10 @@ pub struct DeviceCard {
     pub answered: bool,
     pub question: Option<QuestionView>,
     pub unknown_folders: Vec<String>,
+    /// Files whose content its last read could not learn, from the card.
+    pub unread_files: Vec<String>,
+    /// The same of the library, from its location.
+    pub unread_library: Vec<String>,
     /// Why its last read did not end.
     pub problem: Option<IpcError>,
     pub places: Vec<PlaceView>,
@@ -258,6 +262,8 @@ struct Inner {
     working: bool,
     problems: HashMap<String, IpcError>,
     unknown: HashMap<String, Vec<String>>,
+    /// Of the card, and of the library.
+    unread: HashMap<String, (Vec<String>, Vec<String>)>,
     accept_missing: HashSet<String>,
 }
 
@@ -400,6 +406,16 @@ impl AppState {
         let answers = self.devices.answers();
         let found = resolve_storage(db, &*self.resolver(), &storage.id, &answers)?;
         let inner = self.devices.lock();
+        // One recognised by itself is not the one of an answer.
+        let by_itself = matches!(
+            found,
+            StorageMatch::Sure {
+                answered: false,
+                ..
+            }
+        );
+        let (unread_files, unread_library) =
+            inner.unread.get(&device.id).cloned().unwrap_or_default();
         let (state, path, question) = match found {
             StorageMatch::Sure { path, .. } if inner.is_reading(&device.id) => {
                 (DeviceState::Reading, Some(path), None)
@@ -426,9 +442,11 @@ impl AppState {
             connected_since: (inner.connected.get(&device.id))
                 .filter(|_| connected)
                 .map(|c| c.since),
-            answered: is_unconfirmed(db, &storage.id)?,
+            answered: !by_itself && is_unconfirmed(db, &storage.id)?,
             question,
             unknown_folders: inner.unknown.get(&device.id).cloned().unwrap_or_default(),
+            unread_files,
+            unread_library,
             problem: inner.problems.get(&device.id).cloned(),
             places: place_views(&db.device_places(&storage.id)?),
             systems: db.device_systems(&device.id)?,
@@ -637,6 +655,7 @@ impl AppState {
             inner.connected.remove(id);
             inner.problems.remove(id);
             inner.unknown.remove(id);
+            inner.unread.remove(id);
         }
         db.forget_device(id)?;
         log::info!("device {id} forgotten");
@@ -669,6 +688,13 @@ impl AppState {
                 self.devices.lock().stop(id);
                 undo_answer(&mut db, &storage.id)?;
                 let mut inner = self.devices.lock();
+                if let StorageMatch::Sure {
+                    answered: false, ..
+                } = found
+                {
+                    // The one that is there now is the right one.
+                    return Ok(true);
+                }
                 inner.answers.forget(&storage.id);
                 inner.connected.remove(id);
                 if let StorageMatch::Sure { path, .. } = found {
@@ -710,12 +736,22 @@ impl AppState {
         id: &str,
         mut query: RowsQuery,
     ) -> Result<DeviceRows, IpcError> {
-        let (db, _) = self.require_library_db()?;
+        let (mut db, _) = self.require_library_db()?;
         let offline = (db.roots(&*self.resolver())?.into_iter())
             .filter(|r| r.path.is_none())
             .map(|r| r.id)
             .collect();
         query.limit = query.limit.min(PAGE);
+        let rows = device_rows(&db, id, &offline, &query)?;
+        // A read pairs by itself as it learns.
+        if !rows.outdated || self.devices.lock().is_reading(id) {
+            return Ok(rows);
+        }
+        if let Err(e) = self.with_dats(|dats| pair_games(&mut db, id, dats)) {
+            // Its rows say only what still holds.
+            log::warn!("device {id} not compared again: {}", code(&e.into()));
+            return Ok(rows);
+        }
         Ok(device_rows(&db, id, &offline, &query)?)
     }
 
@@ -1119,6 +1155,7 @@ fn perform(state: &AppState, task: &Task, teller: &mut Teller) -> Result<(), Ipc
         _ => Again::Changed,
     };
     let mut before = 0;
+    let mut passed = Passed::default();
     teller.say(Step::Contents, None, 0, 0);
     loop {
         let round = AtomicBool::new(stopped());
@@ -1136,6 +1173,7 @@ fn perform(state: &AppState, task: &Task, teller: &mut Teller) -> Result<(), Ipc
             again,
             seed,
             &env,
+            &mut passed,
             &mut |done, total| {
                 done_now = done;
                 teller.say(
@@ -1151,6 +1189,11 @@ fn perform(state: &AppState, task: &Task, teller: &mut Teller) -> Result<(), Ipc
         )?;
         again = Again::Changed;
         before += done_now;
+        let unread = |files: &BTreeSet<String>| files.iter().cloned().collect();
+        (state.devices.lock().unread).insert(
+            device.id.clone(),
+            (unread(&passed.unread), unread(&passed.unread_library)),
+        );
         state.with_dats(|dats| pair_games(&mut db, &device.id, dats))?;
         if stopped() {
             return Err(IpcError::Cancelled);

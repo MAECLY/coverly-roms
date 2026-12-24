@@ -2,7 +2,7 @@
 //! beside the library (devices spec §13). It reads a device and writes only
 //! in Coverly's own database.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -13,7 +13,7 @@ use coverly_core::cache::Cache;
 use coverly_core::dedupe::source::CacheDats;
 use coverly_core::devices::compare::Proof;
 use coverly_core::devices::detect::{device_profiles, places_for, probe, ProfileGuess};
-use coverly_core::devices::gather::{gather_evidence, Again};
+use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::kept::{store_read, Stored};
 use coverly_core::devices::pairs::{check_files, pair_by_hand, pair_games};
@@ -491,6 +491,23 @@ fn unknown(read: &DeviceRead) -> String {
     out
 }
 
+/// The files whose content could not be learned.
+fn unread(passed: &Passed) -> String {
+    let mut out = String::new();
+    for (files, whose) in [
+        (&passed.unread, "the device"),
+        (&passed.unread_library, "the library"),
+    ] {
+        if !files.is_empty() {
+            let _ = writeln!(out, "Files of {whose} that could not be read:");
+        }
+        for name in files {
+            let _ = writeln!(out, "  {}", one_line(name));
+        }
+    }
+    out
+}
+
 fn set(db: &mut LibraryDb, args: &SetArgs) -> Result<(), Failure> {
     device(db, &args.id)?;
     let patch = DevicePatch {
@@ -623,6 +640,7 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
         ..RowsQuery::default()
     };
     let mut unknown_folders = Vec::new();
+    let (mut unread_files, mut unread_library) = (BTreeSet::new(), BTreeSet::new());
     let mut note = String::new();
     if !args.stored {
         note_clones(db, &r).map_err(failure)?;
@@ -644,7 +662,12 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
         };
         let seed =
             (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |d| d.as_nanos() as u64);
-        gather_evidence(db, &id, again, seed, &env, &mut |_, _| {}).map_err(failure)?;
+        let mut passed = Passed::default();
+        gather_evidence(db, &id, again, seed, &env, &mut passed, &mut |_, _| {})
+            .map_err(failure)?;
+        note.push_str(&unread(&passed));
+        unread_files = passed.unread;
+        unread_library = passed.unread_library;
         pair_games(db, &target.id, &dats).map_err(failure)?;
         if args.check {
             let both: Vec<RowSide> = (rows(db, &target.id, &query)?.rows.into_iter())
@@ -663,7 +686,13 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
             pair_games(db, &target.id, &dats).map_err(failure)?;
         }
     }
-    let view = rows(db, &target.id, &query)?;
+    let mut view = rows(db, &target.id, &query)?;
+    if view.outdated {
+        // The library changed since the last time.
+        let dats = CacheDats::new(cache, &systems);
+        pair_games(db, &target.id, &dats).map_err(failure)?;
+        view = rows(db, &target.id, &query)?;
+    }
     let read_at = db.device_storage(&id).map_err(failure)?.last_read_at;
     if args.json {
         return print_json(&json!({
@@ -674,6 +703,8 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
             "counts": view.counts,
             "systems": view.systems,
             "unknown_folders": unknown_folders,
+            "unread_files": unread_files,
+            "unread_library": unread_library,
         }));
     }
     let when = match (args.stored, read_at) {

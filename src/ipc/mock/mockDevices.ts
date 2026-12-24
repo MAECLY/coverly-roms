@@ -34,6 +34,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   'changed',
   'empty',
   'incomplete',
+  'unread',
   'many-missing',
   'answered',
   'up-to-date',
@@ -264,6 +265,8 @@ export function createMockDevices(
     answered: false,
     question: null,
     unknown_folders: [],
+    unread_files: [],
+    unread_library: [],
     problem: null,
     places: [
       { role: 'roms', emulator: '', rel_path: 'Roms' },
@@ -355,6 +358,13 @@ export function createMockDevices(
               code: 'device-incomplete',
               detail: { folders: ['Roms/PS', 'Roms/GBA'] },
             },
+          }),
+        ];
+      case 'unread':
+        return [
+          card({
+            unread_files: ['Roms/GBA/Juego 01.gba', 'Roms/PS/Juego 02.chd'],
+            unread_library: ['PS1/Juego 03.chd'],
           }),
         ];
       case 'many-missing':

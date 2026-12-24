@@ -6,6 +6,7 @@ pub mod compare;
 pub mod dates;
 pub mod detect;
 pub mod evidence;
+mod facts;
 pub mod gather;
 pub mod identity;
 pub mod kept;
@@ -23,7 +24,16 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::consoles::never_travels;
 use crate::library::LibraryDbError;
+use crate::write::is_junk_name;
+
+/// A file in the folder of a game that is no part of it: a licence, or what
+/// a system leaves in the folders it shows.
+pub(crate) fn is_left_out(rel_path: &str) -> bool {
+    let name = rel_path.rsplit('/').next().unwrap_or_default();
+    never_travels(name) || is_junk_name(name)
+}
 
 /// A device of the user: a console or a card, by the name they give it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

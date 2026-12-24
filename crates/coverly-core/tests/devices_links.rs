@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use coverly_core::devices::detect::{probe, Marker, ProfileGuess};
-use coverly_core::devices::gather::{gather_evidence, Again};
+use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::kept::store_read;
 use coverly_core::devices::listing::{list_places, ListScope, Listing};
@@ -360,8 +360,20 @@ fn evidence_is_not_read_through_a_link() {
         cancel: &AtomicBool::new(false),
     };
     // The one of `snes` only; the other stays unknown.
-    match gather_evidence(&mut c.f.db, &id, Again::Changed, 7, &env, &mut |_, _| {}) {
-        Ok(done) => assert_eq!((done.read, done.left), (1, 1)),
+    let mut passed = Passed::default();
+    match gather_evidence(
+        &mut c.f.db,
+        &id,
+        Again::Changed,
+        7,
+        &env,
+        &mut passed,
+        &mut |_, _| {},
+    ) {
+        Ok(done) => {
+            assert_eq!((done.read, done.left), (1, 0));
+            assert_eq!(Vec::from_iter(passed.unread), ["roms/gba/a.gba"]);
+        }
         Err(e) => assert!(matches!(e, DeviceError::Changed), "{e:?}"),
     }
 }

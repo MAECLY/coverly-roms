@@ -76,6 +76,10 @@ export interface DeviceCard {
   question: DeviceQuestion | null;
   /** Folders of games of no known system. */
   unknown_folders: string[];
+  /** Files whose content its last read could not learn, from the card. */
+  unread_files: string[];
+  /** The same of the library, from its location. */
+  unread_library: string[];
   /** Why its last read did not end. */
   problem: WireError | null;
   places: DevicePlace[];

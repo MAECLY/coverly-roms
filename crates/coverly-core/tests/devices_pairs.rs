@@ -14,7 +14,7 @@ use coverly_core::consoles::testing::nsp;
 use coverly_core::dedupe::source::{DatLookup, NoDats};
 use coverly_core::dedupe::testing::FakeDats;
 use coverly_core::devices::compare::Proof;
-use coverly_core::devices::gather::{gather_evidence, Again};
+use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::store_read;
 use coverly_core::devices::pairs::{check_game, pair_by_hand, pair_games};
@@ -25,7 +25,7 @@ use coverly_core::devices::view::{device_rows, DeviceRow, DeviceRows, RowsQuery,
 use coverly_core::devices::{Device, Place, PlaceRole};
 use coverly_core::library::ForbiddenDirs;
 use coverly_core::systems::SystemDb;
-use devices_fx::{copy_tree, noise, put, tree, zip_of, T};
+use devices_fx::{chd, copy_tree, noise, put, tree, zip_of, T};
 use library_fx::{fx, Fx};
 
 struct Pair {
@@ -109,7 +109,16 @@ impl Pair {
             cancel: &self.cancel,
         };
         let id = &d.storages[0].id;
-        gather_evidence(&mut self.f.db, id, again, 1, &env, &mut |_, _| {}).unwrap();
+        gather_evidence(
+            &mut self.f.db,
+            id,
+            again,
+            1,
+            &env,
+            &mut Passed::default(),
+            &mut |_, _| {},
+        )
+        .unwrap();
         pair_games(&mut self.f.db, &d.id, &NoDats).unwrap();
     }
 
@@ -460,4 +469,62 @@ fn duplicated_library_games_are_only_library() {
     let d = p.compared("console");
     let counts = [(Status::Same, 1), (Status::OnlyLibrary, 1)];
     assert_eq!(p.rows(&d).counts, counts.into());
+}
+
+#[test]
+fn an_archive_that_was_read_is_not_unchecked() {
+    let mut p = Pair::new(&[
+        ("gba/Both.zip", &zip_of("Both.gba", &noise(700))),
+        ("gba/Library.zip", &zip_of("Library.gba", &noise(710))),
+        ("psx/Library.chd", &chd(1, 900)),
+    ]);
+    let card = p.path("console");
+    let zip = zip_of("Both.gba", &noise(701));
+    put(&card, "roms/gba/Both.zip", &zip, T);
+    let zip = zip_of("Device.gba", &noise(720));
+    put(&card, "roms/gba/Device.zip", &zip, T);
+    put(&card, "roms/psx/Device.chd", &chd(2, 950), T);
+    let d = p.compared("console");
+    let rows = p.rows(&d);
+    let mut seen = statuses(&rows);
+    seen.sort_unstable();
+    let want = [
+        ("Both", Status::Unsure),
+        ("Device", Status::OnlyDevice),
+        ("Device", Status::OnlyDevice),
+        ("Library", Status::OnlyLibrary),
+        ("Library", Status::OnlyLibrary),
+    ];
+    assert_eq!(seen, want);
+}
+
+#[test]
+fn what_a_system_leaves_in_a_folder_is_not_of_the_game() {
+    let sfo = coverly_core::consoles::testing::ps3_sfo("BLES00001", "DG");
+    let mut p = Pair::new(&[
+        ("ps3/Hero/PS3_GAME/PARAM.SFO", &sfo),
+        ("ps3/Hero/PS3_GAME/USRDIR/EBOOT.BIN", &noise(4000)),
+        ("ps3/Hero/PS3_DISC.SFB", &noise(200)),
+    ]);
+    let card = p.path("console").join("roms");
+    copy_tree(&p.root(), &card);
+    let d = p.compared("console");
+    let clean = p.only(&d);
+    assert_eq!(clean.status, Status::Same, "{clean:#?}");
+    for junk in [
+        ".DS_Store",
+        "Thumbs.db",
+        "PS3_GAME/desktop.ini",
+        "PS3_GAME/._PARAM.SFO",
+    ] {
+        put(&card.join("ps3/Hero"), junk, b"of a system", T);
+        let other = p.root().join("ps3/Hero/PS3_GAME/USRDIR");
+        put(&other, junk, b"other", T);
+    }
+    library_fx::rescan(&mut p.f, 2);
+    p.read(&d);
+    p.gather(&d, Again::Changed);
+    let now = p.only(&d);
+    assert_eq!((now.status, now.proof), (clean.status, clean.proof));
+    assert_eq!((now.library, now.device), (clean.library, clean.device));
 }

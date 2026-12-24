@@ -1410,6 +1410,8 @@ describe('wire contract', () => {
       'systems',
       'total',
       'unknown_folders',
+      'unread_files',
+      'unread_library',
     ] satisfies (keyof DeviceCard)[]);
     expect(keys(view.devices[0]!.places[0]!)).toEqual([
       'emulator',

@@ -12,6 +12,7 @@ use super::compare::{
     checksums, compare, GamePair, PairHints, PairState, Proof, SideFile, SideGame, Whole,
 };
 use super::evidence::{full_evidence, Evidence, FileEvidence};
+use super::facts::Facts;
 use super::gather::{as_listed, is_learned, learn_file, only_track};
 use super::kept::{evidence_json, kept_games, KeptGame};
 use super::read::{connected, still_there, unix_now, ReadEnv};
@@ -23,7 +24,7 @@ use crate::library::snapshot::{FileRole, GameKind};
 use crate::library::LibraryDb;
 
 /// Says which game of the library each game of the device is, with what is
-/// known of both. It opens no file.
+/// known of both, and from which facts it was said. It opens no file.
 pub fn pair_games(
     db: &mut LibraryDb,
     device_id: &str,
@@ -31,11 +32,15 @@ pub fn pair_games(
 ) -> Result<(), DeviceError> {
     let device = db.device(device_id)?;
     for storage in &device.storages {
+        // The facts are the ones that are compared, whoever writes now.
+        let snapshot = db.conn().unchecked_transaction()?;
+        let facts = Facts::of(&snapshot, &storage.id)?;
         let kept: Vec<KeptGame> = (kept_games(db, &storage.id)?.into_iter())
             .filter(|g| g.missing_since.is_none())
             .collect();
         let systems: HashSet<&str> = kept.iter().map(|g| g.system_id.as_str()).collect();
         let library = library_games(db, &systems, dats)?;
+        drop(snapshot);
         let there: HashSet<&str> = library.iter().map(|g| g.key.as_str()).collect();
         let mut hints = PairHints::default();
         for g in kept.iter().filter(|g| g.by_user) {
@@ -63,7 +68,7 @@ pub fn pair_games(
         {
             let mut update = tx.prepare(
                 "UPDATE device_games SET game_id = ?2, relation = ?3, proof = ?4, whole = ?5,
-                   by_user = ?6 WHERE id = ?1",
+                   by_user = ?6, facts = ?7 WHERE id = ?1",
             )?;
             for pair in &pairs {
                 let Some(row) = (pair.device.as_deref()).and_then(|id| kept.get(id)) else {
@@ -73,7 +78,9 @@ pub fn pair_games(
                 let new = Columns::of(pair);
                 let game_id = if out { &row.game_id } else { &pair.library };
                 let relation = if out { Some("unsure") } else { new.relation };
-                let same = *game_id == row.game_id
+                let of = facts.of_pair(&row.id, game_id.as_deref());
+                let same = row.facts == Some(of)
+                    && *game_id == row.game_id
                     && relation == row.relation.as_deref()
                     && new.proof == row.proof.as_deref()
                     && new.whole == row.whole.as_deref()
@@ -85,11 +92,16 @@ pub fn pair_games(
                         relation,
                         new.proof,
                         new.whole,
-                        pair.by_user
+                        pair.by_user,
+                        of
                     ])?;
                 }
             }
         }
+        tx.execute(
+            "UPDATE device_storages SET paired_from = ?2 WHERE id = ?1",
+            params![storage.id, facts.of_all()],
+        )?;
         tx.commit()?;
     }
     Ok(())
@@ -446,7 +458,7 @@ pub fn pair_by_hand(
         // One game of the library is one of each storage.
         tx.execute(
             "UPDATE device_games SET game_id = NULL, relation = NULL, proof = NULL, whole = NULL,
-               by_user = 0
+               by_user = 0, facts = NULL
              WHERE game_id = ?1 AND id <> ?2
                AND storage_id = (SELECT storage_id FROM device_games WHERE id = ?2)",
             [id, device_game_id],
@@ -454,7 +466,7 @@ pub fn pair_by_hand(
     }
     let changed = tx.execute(
         "UPDATE device_games SET game_id = ?2, by_user = 1, proof = NULL, whole = NULL,
-           relation = CASE WHEN ?2 IS NULL THEN NULL ELSE 'unsure' END
+           facts = NULL, relation = CASE WHEN ?2 IS NULL THEN NULL ELSE 'unsure' END
          WHERE id = ?1",
         params![device_game_id, library_game],
     )?;

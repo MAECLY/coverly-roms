@@ -414,6 +414,7 @@ CREATE TABLE IF NOT EXISTS device_storages (
   fat32          INTEGER,
   last_seen_at   INTEGER,
   last_read_at   INTEGER,                   -- last COMPLETE read
+  paired_from    INTEGER,                   -- what its games were compared from (V13)
   UNIQUE (device_id, position)
 );
 
@@ -455,6 +456,7 @@ CREATE TABLE IF NOT EXISTS device_games (
   whole          TEXT CHECK (whole IN       -- V51. NULL: unknown
                    ('yes','no-library','no-device','no-both')),
   by_user        INTEGER NOT NULL DEFAULT 0, -- the user paired or split it
+  facts          INTEGER,                   -- what relation, proof and whole were said of (V13)
   first_seen_at  INTEGER NOT NULL,
   missing_since  INTEGER,
   UNIQUE (storage_id, rel_path)

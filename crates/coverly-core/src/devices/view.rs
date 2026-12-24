@@ -8,10 +8,11 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use super::compare::Proof;
-use super::evidence::{Evidence, FileEvidence};
+use super::evidence::{json_is_read, Evidence, FileEvidence};
+use super::facts::Facts;
 use super::gather::is_learned;
 use super::whole::extension;
-use super::DeviceError;
+use super::{is_left_out, Device, DeviceError};
 use crate::library::LibraryDb;
 
 /// What a row of the table is (spec V13): the first that applies.
@@ -112,6 +113,11 @@ pub struct DeviceRows {
     pub counts: BTreeMap<Status, usize>,
     /// Of the rows with that text, by system.
     pub systems: Vec<(String, usize)>,
+    /// The library or the device is not as it was when they were compared:
+    /// [`super::pairs::pair_games`] is due. Until then no row says more
+    /// than what still holds.
+    #[serde(skip)]
+    pub outdated: bool,
 }
 
 /// One side of a row, before it is known whether it is shown.
@@ -127,6 +133,8 @@ struct Side {
 /// A row of `device_games`.
 struct Kept {
     side: Side,
+    /// What it says was said of the games as they are now.
+    holds: bool,
     game_id: Option<String>,
     relation: Option<String>,
     proof: Option<String>,
@@ -143,8 +151,11 @@ pub fn device_rows(
     offline: &HashSet<String>,
     q: &RowsQuery,
 ) -> Result<DeviceRows, DeviceError> {
-    db.device(device_id)?;
-    let kept = kept_sides(db, device_id)?;
+    let device = db.device(device_id)?;
+    // The facts are the ones of the rows, whoever writes now.
+    let _snapshot = db.conn().unchecked_transaction()?;
+    let (kept, mut outdated) = kept_sides(db, &device)?;
+    outdated |= kept.iter().any(|k| !k.holds);
     let library = library_sides(db)?;
     let on_device: HashSet<&str> = kept.iter().map(|k| k.side.system.as_str()).collect();
     let in_library: HashSet<&str> = library.values().map(|s| s.system.as_str()).collect();
@@ -156,7 +167,7 @@ pub fn device_rows(
         if let Some(lib) = lib {
             taken.insert(&lib.side.id);
         }
-        let whole = k.whole.as_deref().unwrap_or_default();
+        let whole = (k.whole.as_deref()).filter(|_| k.holds).unwrap_or_default();
         let cut = |who: &str| whole == who || whole == "no-both";
         let mut device = k.side.side.clone();
         device.incomplete = cut("no-device");
@@ -164,11 +175,11 @@ pub fn device_rows(
         if let Some(other) = &mut other {
             other.incomplete = cut("no-library");
         }
-        let pending = k.side.pending || lib.is_some_and(|l| l.pending);
+        let pending = !k.holds || k.side.pending || lib.is_some_and(|l| l.pending);
         let status = if device.incomplete || other.as_ref().is_some_and(|o| o.incomplete) {
             Status::Incomplete
         } else {
-            match (lib, k.relation.as_deref()) {
+            match (lib, k.relation.as_deref().filter(|_| k.holds)) {
                 (Some(_), Some("same")) => Status::Same,
                 (Some(_), Some("other-format")) => Status::OtherFormat,
                 (Some(_), Some("other-version")) => Status::OtherVersion,
@@ -183,7 +194,7 @@ pub fn device_rows(
         };
         rows.push(DeviceRow {
             status,
-            proof: k.proof.as_deref().and_then(Proof::parse),
+            proof: (k.proof.as_deref().filter(|_| k.holds)).and_then(Proof::parse),
             whole: whole == "yes",
             read_at: None,
             system_id: k.side.system.clone(),
@@ -270,6 +281,7 @@ pub fn device_rows(
         total,
         counts,
         systems: systems.into_iter().collect(),
+        outdated,
     })
 }
 
@@ -281,18 +293,36 @@ fn fold(text: &str) -> String {
         .to_lowercase()
 }
 
-fn kept_sides(db: &LibraryDb, device_id: &str) -> Result<Vec<Kept>, DeviceError> {
+/// The games of a device, and whether any of its storages is to be paired
+/// again.
+fn kept_sides(db: &LibraryDb, device: &Device) -> Result<(Vec<Kept>, bool), DeviceError> {
+    let mut facts = HashMap::new();
+    let mut outdated = false;
+    for storage in &device.storages {
+        let now = Facts::of(db.conn(), &storage.id)?;
+        let then: Option<i64> = db.conn().query_row(
+            "SELECT paired_from FROM device_storages WHERE id = ?1",
+            [&storage.id],
+            |r| r.get(0),
+        )?;
+        outdated |= then != Some(now.of_all());
+        facts.insert(storage.id.clone(), now);
+    }
     let mut query = db.conn().prepare(
         "SELECT g.id, g.title, g.rel_path, g.system_id, g.game_id, g.relation, g.proof, g.whole,
-           g.odd_sheet, g.by_user
+           g.odd_sheet, g.by_user, g.facts, g.storage_id
          FROM device_games g JOIN device_storages s ON s.id = g.storage_id
          WHERE s.device_id = ?1 AND g.missing_since IS NULL",
     )?;
     let mut kept: Vec<Kept> = query
-        .query_map([device_id], |r| {
+        .query_map([&device.id], |r| {
+            let (id, game_id): (String, Option<String>) = (r.get(0)?, r.get(4)?);
+            let now =
+                (facts.get(r.get_ref(11)?.as_str()?)).map(|f| f.of_pair(&id, game_id.as_deref()));
             Ok(Kept {
-                side: side(r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, String::new()),
-                game_id: r.get(4)?,
+                holds: now.is_some() && now == r.get(10)?,
+                side: side(id, r.get(1)?, r.get(2)?, r.get(3)?, String::new()),
+                game_id,
                 relation: r.get(5)?,
                 proof: r.get(6)?,
                 whole: r.get(7)?,
@@ -305,19 +335,18 @@ fn kept_sides(db: &LibraryDb, device_id: &str) -> Result<Vec<Kept>, DeviceError>
         .map(|(i, k)| (k.side.side.id.clone(), i))
         .collect();
     let mut query = db.conn().prepare(
-        "SELECT f.device_game_id, f.rel_path, f.size,
-           instr(COALESCE(f.evidence_json, ''), '\"kind\":\"prefix\"'), 0
+        "SELECT f.device_game_id, f.rel_path, f.size, f.evidence_json
          FROM device_files f JOIN device_games g ON g.id = f.device_game_id
            JOIN device_storages s ON s.id = g.storage_id
          WHERE s.device_id = ?1 AND g.missing_since IS NULL",
     )?;
-    let mut rows = query.query([device_id])?;
+    let mut rows = query.query([&device.id])?;
     while let Some(r) = rows.next()? {
         if let Some(i) = at.get(r.get_ref(0)?.as_str().unwrap_or_default()) {
             add_file(&mut kept[*i].side, r)?;
         }
     }
-    Ok(kept)
+    Ok((kept, outdated))
 }
 
 fn library_sides(db: &LibraryDb) -> Result<HashMap<String, Side>, DeviceError> {
@@ -332,9 +361,7 @@ fn library_sides(db: &LibraryDb) -> Result<HashMap<String, Side>, DeviceError> {
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut query = db.conn().prepare(
-        "SELECT f.game_id, f.rel_path, f.size,
-           instr(COALESCE(e.evidence_json, ''), '\"kind\":\"prefix\"'),
-           instr(COALESCE(e.evidence_json, ''), '\"kind\":\"whole\",\"yes\":false')
+        "SELECT f.game_id, f.rel_path, f.size, e.evidence_json
          FROM files f LEFT JOIN file_evidence e ON e.root_id = f.root_id
            AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns
          WHERE f.missing_since IS NULL",
@@ -366,14 +393,17 @@ fn side(id: String, title: String, rel_path: String, system: String, root: Strin
     }
 }
 
-/// A file (its path, size, whether it was read and whether it is cut) of a
-/// side.
+/// A file (its path, its size and what is known of it) of a side.
 fn add_file(side: &mut Side, r: &rusqlite::Row) -> rusqlite::Result<()> {
     let rel_path = r.get_ref(1)?.as_str().unwrap_or_default();
+    if is_left_out(rel_path) {
+        return Ok(());
+    }
+    let known = r.get_ref(3)?.as_str_or_null()?.unwrap_or_default();
     side.side.files += 1;
     side.side.bytes += u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0);
-    side.pending |= r.get::<_, i64>(3)? == 0 && is_learned(rel_path);
-    side.cut |= r.get::<_, i64>(4)? != 0;
+    side.pending |= is_learned(rel_path) && !json_is_read(known);
+    side.cut |= known.contains("\"kind\":\"whole\",\"yes\":false");
     if rel_path == side.side.rel_path {
         side.side.format = extension(rel_path);
     }

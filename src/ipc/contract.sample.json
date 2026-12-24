@@ -6454,7 +6454,9 @@
           }
         ],
         "total": 64000000000,
-        "unknown_folders": ["Mis juegos"]
+        "unknown_folders": ["Mis juegos"],
+        "unread_files": ["Roms/GBA/A.gba"],
+        "unread_library": ["PS1/B.chd"]
       },
       {
         "answered": false,
@@ -6479,7 +6481,9 @@
         "state": "offline",
         "systems": [],
         "total": null,
-        "unknown_folders": []
+        "unknown_folders": [],
+        "unread_files": [],
+        "unread_library": []
       },
       {
         "answered": false,
@@ -6516,7 +6520,9 @@
         "state": "needs-answer",
         "systems": [],
         "total": 64000000000,
-        "unknown_folders": []
+        "unknown_folders": [],
+        "unread_files": [],
+        "unread_library": []
       },
       {
         "answered": false,
@@ -6541,7 +6547,9 @@
         "state": "reading",
         "systems": [],
         "total": 64000000000,
-        "unknown_folders": []
+        "unknown_folders": [],
+        "unread_files": [],
+        "unread_library": []
       }
     ],
     "volumes": [

@@ -13,6 +13,7 @@ use std::sync::atomic::AtomicBool;
 
 use coverly_core::devices::detect::probe;
 use coverly_core::devices::identity::Answers;
+use coverly_core::devices::kept::store_read;
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv, ReadStep};
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
@@ -335,4 +336,43 @@ fn an_unplugged_card_and_a_doubt_say_so() {
     assert!(matches!(c.read(), Err(DeviceError::NeedsAnswer(_))));
     c.f.fake.unmount(&c.path);
     assert!(matches!(c.read(), Err(DeviceError::NotConnected)));
+}
+
+#[test]
+fn names_of_a_sheet_that_leave_its_folder_are_not_kept() {
+    let mut c = card("batocera", &["roms/psx/in.bin", "roms/psx/fine.bin"]);
+    let sheets = [
+        ("up", "../../saves/PRIVATE.srm"),
+        ("up2", "..\\..\\saves\\PRIVATE.srm"),
+        ("abs", "/Users/PRIVATE/a.bin"),
+        ("drive", "C:\\PRIVATE\\a.bin"),
+        ("keys", "prod.keys"),
+        ("licence", "sub/PRIVATE.rap"),
+    ];
+    for (name, other) in sheets {
+        let text = format!("FILE \"in.bin\" BINARY\nFILE \"{other}\" BINARY\n");
+        let sheet = format!("roms/psx/{name}.cue");
+        put(&c.path, &sheet, text.as_bytes(), T);
+    }
+    let fine = b"FILE \"fine.bin\" BINARY\n";
+    put(&c.path, "roms/psx/fine.cue", fine, T);
+    // The second read has the memory of the first.
+    for _ in 0..2 {
+        let read = c.read().unwrap();
+        let odd = read.games.iter().filter(|g| g.odd_sheet).count();
+        assert_eq!(odd, sheets.len());
+        store_read(&mut c.f.db, &read, true, 2).unwrap();
+        let kept: String = (c.f.db.conn())
+            .query_row(
+                "SELECT group_concat(evidence_json) FROM device_files",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(kept.contains("fine.bin"), "{kept}");
+        assert!(
+            !kept.contains("PRIVATE") && !kept.contains("prod"),
+            "{kept}"
+        );
+    }
 }

@@ -34,6 +34,9 @@ pub(crate) struct KeptGame {
     pub relation: Option<String>,
     pub proof: Option<String>,
     pub whole: Option<String>,
+    /// What those were said of ([`super::facts`]).
+    #[serde(default)]
+    pub facts: Option<i64>,
     pub by_user: bool,
     pub first_seen_at: i64,
     pub missing_since: Option<i64>,
@@ -74,7 +77,7 @@ pub(crate) fn kept_games(db: &LibraryDb, storage_id: &str) -> Result<Vec<KeptGam
         .conn()
         .prepare(
             "SELECT id, system_id, title, rel_path, kind, odd_sheet, game_id, relation, proof,
-               whole, by_user, first_seen_at, missing_since
+               whole, by_user, first_seen_at, missing_since, facts
              FROM device_games WHERE storage_id = ?1 ORDER BY rel_path",
         )?
         .query_map([storage_id], |r| {
@@ -92,6 +95,7 @@ pub(crate) fn kept_games(db: &LibraryDb, storage_id: &str) -> Result<Vec<KeptGam
                 by_user: r.get(10)?,
                 first_seen_at: r.get(11)?,
                 missing_since: r.get(12)?,
+                facts: r.get(13)?,
                 files: Vec::new(),
             })
         })?
@@ -139,13 +143,21 @@ pub enum Stored {
 }
 
 /// Keeps a complete read, all of it or nothing. After an answer of the user
-/// nothing is taken for missing, and [`undo_answer`] can go back.
+/// nothing is taken for missing, and [`undo_answer`] can go back. A card
+/// recognised by itself is the one of the last sure read: what an answer
+/// put in its place goes first.
 pub fn store_read(
     db: &mut LibraryDb,
     read: &DeviceRead,
     accept_missing: bool,
     now: i64,
 ) -> Result<Stored, DeviceError> {
+    db.device_storage(&read.storage_id)?;
+    let mut answered = Vec::new();
+    if !read.answered && is_unconfirmed(db, &read.storage_id)? {
+        answered = kept_games(db, &read.storage_id)?;
+        undo_answer(db, &read.storage_id)?;
+    }
     let others: Vec<DeviceStorage> = (db.devices()?.into_iter())
         .flat_map(|d| d.storages)
         .collect();
@@ -200,10 +212,6 @@ pub fn store_read(
             tx.execute("DELETE FROM device_games WHERE id = ?1", [&g.id])?;
         }
     } else {
-        tx.execute(
-            "UPDATE device_storages SET before_json = NULL WHERE id = ?1",
-            [&read.storage_id],
-        )?;
         for id in &missing {
             tx.execute(
                 "UPDATE device_games SET missing_since = ?2 WHERE id = ?1",
@@ -213,6 +221,26 @@ pub fn store_read(
     }
     let mut old: HashMap<String, KeptGame> =
         (kept.drain(..)).map(|g| (g.rel_path.clone(), g)).collect();
+    // The answer may have been right: what the user paired since then
+    // stays, of the files that are on this card too.
+    for said in answered.into_iter().filter(|g| g.by_user) {
+        if !is_as_read(&said, read) {
+            continue;
+        }
+        match old.get_mut(&said.rel_path) {
+            Some(own) if own.by_user => {}
+            Some(own) => {
+                own.by_user = true;
+                own.game_id = said.game_id;
+                own.relation = said.relation;
+                own.facts = None;
+            }
+            None => {
+                let files = Vec::new();
+                old.insert(said.rel_path.clone(), KeptGame { files, ..said });
+            }
+        }
+    }
     for g in &read.games {
         let game = merged(old.remove(&g.game.rel_path), g, read, now);
         put_game(&tx, &read.storage_id, &game)?;
@@ -244,6 +272,21 @@ pub fn store_read(
     Ok(Stored::Done {
         games: read.games.len(),
         missing: missing.len(),
+    })
+}
+
+/// The files of `game` are the ones that were read now.
+fn is_as_read(game: &KeptGame, read: &DeviceRead) -> bool {
+    let now = read.games.iter().find(|g| g.game.rel_path == game.rel_path);
+    now.is_some_and(|now| {
+        now.game.files.len() == game.files.len()
+            && now.game.files.iter().all(|f| {
+                (game.files.iter()).any(|k| {
+                    k.rel_path == f.rel_path
+                        && k.size == f.size
+                        && unchanged(k.mtime_ns, f.mtime_ns, read.shift)
+                })
+            })
     })
 }
 
@@ -324,6 +367,7 @@ fn merged(
         relation: same.as_ref().and_then(|g| g.relation.clone()),
         proof: same.as_ref().and_then(|g| g.proof.clone()),
         whole: same.as_ref().and_then(|g| g.whole.clone()),
+        facts: same.as_ref().and_then(|g| g.facts),
         by_user: same.as_ref().is_some_and(|g| g.by_user),
         first_seen_at: same.as_ref().map_or(now, |g| g.first_seen_at),
         missing_since: None,
@@ -370,8 +414,8 @@ fn put_game(tx: &Transaction<'_>, storage: &str, g: &KeptGame) -> Result<(), Dev
     delete.execute([&g.id, storage, &g.rel_path])?;
     let mut game = tx.prepare_cached(
         "INSERT INTO device_games (id, storage_id, system_id, title, rel_path, kind, odd_sheet,
-           game_id, relation, proof, whole, by_user, first_seen_at, missing_since)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+           game_id, relation, proof, whole, by_user, first_seen_at, missing_since, facts)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
     )?;
     game.execute(params![
         g.id,
@@ -387,7 +431,8 @@ fn put_game(tx: &Transaction<'_>, storage: &str, g: &KeptGame) -> Result<(), Dev
         g.whole,
         g.by_user,
         g.first_seen_at,
-        g.missing_since
+        g.missing_since,
+        g.facts
     ])?;
     let mut file = tx.prepare_cached(
         "INSERT OR IGNORE INTO device_files
@@ -407,6 +452,24 @@ fn put_game(tx: &Transaction<'_>, storage: &str, g: &KeptGame) -> Result<(), Dev
     Ok(())
 }
 
+/// The games of the last sure read: the ones of before the answer, when
+/// there was one.
+pub(crate) fn sure_games(db: &LibraryDb, storage_id: &str) -> Result<Vec<KeptGame>, DeviceError> {
+    let json: Option<String> = db.conn().query_row(
+        "SELECT before_json FROM device_storages WHERE id = ?1",
+        [storage_id],
+        |r| r.get(0),
+    )?;
+    match json {
+        Some(json) => Ok(before_from(&json)?.games),
+        None => kept_games(db, storage_id),
+    }
+}
+
+fn before_from(json: &str) -> Result<Before, DeviceError> {
+    serde_json::from_str(json).map_err(|e| DeviceError::Io(e.into()))
+}
+
 /// «It was not this card»: back to its last sure read.
 pub fn undo_answer(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceError> {
     db.device_storage(storage_id)?;
@@ -421,7 +484,7 @@ pub fn undo_answer(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceErr
     let Some(json) = json else {
         return Ok(());
     };
-    let before: Before = serde_json::from_str(&json).map_err(|e| DeviceError::Io(e.into()))?;
+    let before = before_from(&json)?;
     tx.execute(
         "DELETE FROM device_games WHERE storage_id = ?1",
         [storage_id],

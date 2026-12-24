@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 use common::{anbernic_tree, TWENTY_SYSTEMS};
 use coverly_core::consoles::{start_open_log, take_open_log};
 use coverly_core::dedupe::source::NoDats;
-use coverly_core::devices::gather::{gather_evidence, Again, PROBES};
+use coverly_core::devices::gather::{gather_evidence, Again, Passed, PROBES};
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::{store_read, Stored};
 use coverly_core::devices::pairs::pair_games;
@@ -132,7 +132,16 @@ fn a_device_of_twelve_thousand_games() {
     });
     assert!(matches!(stored, Stored::Done { games: GAMES, .. }));
     timed("first contents", Duration::from_secs(120), || {
-        gather_evidence(&mut db, &storage, Again::Changed, 1, &env, &mut |_, _| {}).unwrap()
+        gather_evidence(
+            &mut db,
+            &storage,
+            Again::Changed,
+            1,
+            &env,
+            &mut Passed::default(),
+            &mut |_, _| {},
+        )
+        .unwrap()
     });
     timed("pair_games", Duration::from_secs(5), || {
         pair_games(&mut db, &device.id, &NoDats).unwrap();
@@ -163,7 +172,16 @@ fn a_device_of_twelve_thousand_games() {
     timed("read again", Duration::from_secs(30), || {
         let read = read_storage(&db, &storage, &env, &mut |_| {}).unwrap();
         store_read(&mut db, &read, false, 3).unwrap();
-        gather_evidence(&mut db, &storage, Again::Changed, 2, &env, &mut |_, _| {}).unwrap();
+        gather_evidence(
+            &mut db,
+            &storage,
+            Again::Changed,
+            2,
+            &env,
+            &mut Passed::default(),
+            &mut |_, _| {},
+        )
+        .unwrap();
     });
     let opened = take_open_log();
     let of_card = opened.iter().filter(|p| p.starts_with(&card)).count();

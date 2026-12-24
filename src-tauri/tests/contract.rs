@@ -4618,6 +4618,8 @@ fn device_samples() -> Value {
         answered: false,
         question: None,
         unknown_folders: vec![],
+        unread_files: vec![],
+        unread_library: vec![],
         problem: None,
         places: vec![place.clone()],
         systems: vec![],
@@ -4643,6 +4645,8 @@ fn device_samples() -> Value {
             DeviceCard {
                 answered: true,
                 unknown_folders: vec!["Mis juegos".into()],
+                unread_files: vec!["Roms/GBA/A.gba".into()],
+                unread_library: vec!["PS1/B.chd".into()],
                 problem: Some(IpcError::DeviceManyMissing {
                     missing: 60,
                     before: 220,
@@ -4755,6 +4759,7 @@ fn device_samples() -> Value {
             counts: Status::ALL.into_iter().map(|s| (s, 1)).collect(),
             systems: vec![("gba".into(), rows.len())],
             rows,
+            outdated: false,
         },
         "device_read_events": [
             read.clone(),

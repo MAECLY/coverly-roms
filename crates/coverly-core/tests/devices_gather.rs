@@ -13,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 use coverly_core::consoles::testing::nsp;
 use coverly_core::consoles::{start_open_log, take_open_log};
 use coverly_core::devices::evidence::{Evidence, FileEvidence};
-use coverly_core::devices::gather::{gather_evidence, Again, Gathered, PROBES};
+use coverly_core::devices::gather::{gather_evidence, Again, Gathered, Passed, PROBES};
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::store_read;
 use coverly_core::devices::places::check_place;
@@ -95,6 +95,16 @@ impl Card {
         seed: u64,
         progress: &mut dyn FnMut(usize, &Card2),
     ) -> Result<Gathered, DeviceError> {
+        self.round(again, seed, &mut Passed::default(), progress)
+    }
+
+    fn round(
+        &mut self,
+        again: Again,
+        seed: u64,
+        passed: &mut Passed,
+        progress: &mut dyn FnMut(usize, &Card2),
+    ) -> Result<Gathered, DeviceError> {
         let env = ReadEnv {
             resolver: &self.f.fake,
             systems: &self.systems,
@@ -111,8 +121,22 @@ impl Card {
             again,
             seed,
             &env,
+            passed,
             &mut |done, _| progress(done, &side),
         )
+    }
+
+    /// Eight rounds of one read that end after one file each.
+    fn short_rounds(&mut self, seed: u64) -> Passed {
+        let mut passed = Passed::default();
+        for i in 0..8 {
+            let round = self.round(Again::Changed, seed, &mut passed, &mut |_, c| {
+                c.cancel.store(true, Ordering::Relaxed);
+            });
+            assert_eq!(round.unwrap().left == 0, i >= 5, "round {i}");
+            self.cancel.store(false, Ordering::Relaxed);
+        }
+        passed
     }
 
     fn gather(&mut self, seed: u64) -> Gathered {
@@ -355,4 +379,36 @@ fn reading_changes_nothing() {
     c.connect(2);
     c.try_gather(Again::All, 2, &mut |_, _| {}).unwrap();
     assert_eq!(tree(&c.path), before);
+}
+
+/// Files that fail and use up a round each do not keep the rest waiting.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_does_not_stop_the_rest() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut c = Card::new(4);
+    for bad in ["roms/gba/0 bad.gba", "roms/gba/1 bad.gba"] {
+        let path = put(&c.path, bad, &noise(200), T);
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o0)).unwrap();
+    }
+    c.read();
+    let passed = c.short_rounds(1);
+    assert_eq!(c.unknown(), 2);
+    let told: Vec<String> = passed.unread.into_iter().collect();
+    assert_eq!(told, ["roms/gba/0 bad.gba", "roms/gba/1 bad.gba"]);
+    // The next read tries them again.
+    let bad = c.path.join("roms/gba/0 bad.gba");
+    std::fs::set_permissions(bad, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(c.gather(1), Gathered { read: 1, left: 0 });
+}
+
+/// Nor do the ones that are looked at again, however slow they are.
+#[test]
+fn slow_probes_do_not_stop_the_rest() {
+    let mut c = Card::new(5);
+    c.connect(1);
+    put(&c.path, "roms/gba/New.gba", &noise(900), T);
+    c.read();
+    c.short_rounds(2);
+    assert_eq!(c.unknown(), 0);
 }

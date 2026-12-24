@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::evidence::Evidence;
+use super::is_left_out;
 use super::whole::extension;
-use crate::consoles::never_travels;
 use crate::identify::names::parse_tags;
 use crate::library::snapshot::{FileRole, GameKind};
 use crate::scan::multifile::is_list_extension;
@@ -152,7 +152,7 @@ pub fn compare(library: &[SideGame], device: &[SideGame], hints: &PairHints) -> 
 struct Side<'a> {
     game: &'a SideGame,
     /// The files that are the game: no sheets, whose text changes with the
-    /// names, no licences, and no updates or DLC, which are parts of their
+    /// names, nothing [`is_left_out`], and no updates or DLC, which are parts of their
     /// own (V14).
     content: Vec<&'a SideFile>,
     /// The game is a folder: its files are told apart by their path in it.
@@ -167,7 +167,7 @@ impl<'a> Side<'a> {
         };
         let content = (game.files.iter())
             .filter(|f| !part(f) && !is_list_extension(&extension(&f.rel_path)))
-            .filter(|f| !never_travels(f.rel_path.rsplit('/').next().unwrap_or_default()))
+            .filter(|f| !is_left_out(&f.rel_path))
             .collect();
         Side {
             game,
@@ -236,7 +236,7 @@ impl<'a> Side<'a> {
             return Whole::Yes;
         }
         let files = (self.game.files.iter())
-            .filter(|f| !is_list_extension(&extension(&f.rel_path)))
+            .filter(|f| !is_list_extension(&extension(&f.rel_path)) && !is_left_out(&f.rel_path))
             .map(says_whole);
         let mut all = Whole::Yes;
         let mut any = false;

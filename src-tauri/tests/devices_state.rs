@@ -232,6 +232,7 @@ impl Fx {
 
 mod devices_rows {
     pub type Rows = coverly_core::devices::view::DeviceRows;
+    pub type Side = coverly_core::devices::view::RowSide;
 }
 
 fn wait_until(what: impl Fn() -> bool) {
@@ -591,4 +592,148 @@ fn paths_and_names_are_not_logged() {
     for word in ["Zanahoria", "Berenjena", "roms/gb", &base] {
         assert!(!log.contains(word), "{word}: {log}");
     }
+}
+
+#[test]
+fn a_changed_library_is_compared_again() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    f.put("Uno", "roms/gba/A.gba", 500);
+    let id = f.add("Uno");
+    let of = |title: &str| {
+        let rows = f.rows(&id).rows;
+        let has = |s: &Option<devices_rows::Side>| s.as_ref().is_some_and(|s| s.title == title);
+        let found = rows
+            .into_iter()
+            .filter(|r| has(&r.library) || has(&r.device));
+        found.collect::<Vec<_>>()
+    };
+    let game = of("A")[0].device.clone().unwrap().id;
+    let ended = f.ended();
+    devices::check_device_game(&f.st, &id, &game, &f.events).unwrap();
+    f.wait_ended(ended + 1);
+    assert_eq!(of("A")[0].proof, Some(Proof::Full));
+    // A game is replaced in the library, and one that the card has, added.
+    put(&f.path("Library"), "GBA/A.gba", &noise(950), T + 500_000);
+    f.put("Library", "GBA/Game 00.gba", 700);
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    let a = of("A");
+    assert_eq!((a.len(), a[0].status), (1, Status::Unchecked));
+    assert_eq!(a[0].proof, None);
+    let added = of("Game 00");
+    assert_eq!((added.len(), added[0].status), (1, Status::Unchecked));
+    // And the next read says what they are.
+    assert_eq!(f.read(&id), None);
+    assert_eq!(of("A")[0].status, Status::Unsure);
+    assert_eq!(of("Game 00")[0].status, Status::Same);
+}
+
+#[cfg(unix)]
+#[test]
+fn files_that_cannot_be_read_are_told() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    f.put("Uno", "roms/gba/0 bad.gba", 500);
+    let bad = [("Uno", "roms/gba/0 bad.gba"), ("Library", "GBA/A.gba")];
+    let mode = |mode| {
+        for (disk, rel) in bad {
+            let mode = fs::Permissions::from_mode(mode);
+            fs::set_permissions(f.path(disk).join(rel), mode).unwrap();
+        }
+    };
+    mode(0o0);
+    let id = f.add("Uno");
+    assert_eq!(f.last().error, None);
+    let card = f.device(&id);
+    assert_eq!(card.unread_files, ["roms/gba/0 bad.gba"]);
+    assert_eq!(card.unread_library, ["GBA/A.gba"]);
+    assert_eq!(f.rows(&id).counts[&Status::Unchecked], 2);
+    // The next read has another try.
+    mode(0o644);
+    assert_eq!(f.read(&id), None);
+    let card = f.device(&id);
+    assert_eq!(card.unread_files.len() + card.unread_library.len(), 0);
+    assert_eq!(f.rows(&id).counts.get(&Status::Unchecked), None);
+}
+
+/// A device whose card `Uno` has 20 games, one paired by hand, and then
+/// `other` games of another card that the user took for it. No card is
+/// connected.
+fn a_wrong_answer(f: &Fx, wake: &FakeWake, other: usize) -> (String, devices_rows::Rows) {
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add("Uno");
+    let rows = f.rows(&id).rows;
+    let game = rows.iter().find_map(|r| r.device.clone()).unwrap().id;
+    let library = rows.iter().find_map(|r| r.library.clone()).unwrap().id;
+    f.st.pair_device_game(&game, Some(&library)).unwrap();
+    let before = f.rows(&id);
+    assert_eq!(before.rows.iter().filter(|r| r.by_user).count(), 1);
+    f.unplug("Uno");
+    wake.wake();
+    f.wait_told_offline(&id);
+    for i in 0..other {
+        f.put("Dos", &format!("roms/gba/Other {i:02}.gba"), 2000 + i);
+    }
+    put(&f.path("Dos"), "system/batocera.conf", b"", T);
+    f.resolver.mount(&f.path("Dos"), "uuid:UNO");
+    wake.wake();
+    wait_until(|| f.device(&id).state == DeviceState::NeedsAnswer);
+    let ended = f.ended();
+    f.answer(&id, Answer::ItIs);
+    f.wait_ended(ended + 1);
+    let card = f.device(&id);
+    assert_eq!((card.games, card.answered), (other, true));
+    f.unplug("Dos");
+    wake.wake();
+    f.wait_told_offline(&id);
+    (id, before)
+}
+
+#[test]
+fn the_right_card_has_its_games_after_a_wrong_answer() {
+    for other in [30, 8] {
+        let f = Fx::new();
+        let (monitor, wake) = f.monitor();
+        let (id, before) = a_wrong_answer(&f, &wake, other);
+        let ended = f.ended();
+        f.plug("Uno", "uuid:UNO");
+        wake.wake();
+        f.wait_ended(ended + 1);
+        let card = f.device(&id);
+        assert_eq!((card.problem, card.answered), (None, false));
+        assert_eq!(card.games, 20);
+        let plain = |rows: devices_rows::Rows| {
+            let rows = rows.rows.into_iter();
+            rows.map(|r| (r.status, r.by_user, r.library, r.device))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(plain(f.rows(&id)), plain(before));
+        monitor.stop();
+    }
+}
+
+#[test]
+fn it_was_not_this_card_is_not_said_of_the_right_one() {
+    let f = Fx::new();
+    let (monitor, wake) = f.monitor();
+    let (id, _) = a_wrong_answer(&f, &wake, 30);
+    // The right card comes back, and its read does not end.
+    let (st, device) = (Arc::clone(&f.st), id.clone());
+    f.during(move |e| {
+        if e.step == Step::Listing {
+            st.stop_device_read(&device);
+        }
+    });
+    let ended = f.ended();
+    f.plug("Uno", "uuid:UNO");
+    wake.wake();
+    f.wait_ended(ended + 1);
+    f.during(|_| {});
+    assert!(!f.device(&id).answered, "it was recognised by itself");
+    f.answer(&id, Answer::ItWasNot);
+    f.wait_ended(ended + 2);
+    let card = f.device(&id);
+    assert_eq!((card.state, card.games), (DeviceState::Connected, 20));
+    monitor.stop();
 }

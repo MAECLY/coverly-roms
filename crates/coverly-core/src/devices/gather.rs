@@ -1,7 +1,7 @@
 //! What is known of each file of a card and of the library, learned a few
 //! bytes at a time and once (devices spec V12, V15, V16, V47).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -15,9 +15,9 @@ use super::evidence::{cheap_evidence, Evidence, FileEvidence};
 use super::kept::{evidence_json, kept_games, KeptGame};
 use super::read::{connected, still_there, unix_now, ReadEnv};
 use super::whole::{extension, looks_whole, reads_disc};
-use super::{DeviceError, Spot};
+use super::{is_left_out, DeviceError, Spot};
 use crate::cache::mtime_ns;
-use crate::consoles::{never_travels, open_rom};
+use crate::consoles::open_rom;
 use crate::identify::sniff::FileAt;
 use crate::library::LibraryDb;
 use crate::scan::multifile::is_list_extension;
@@ -33,8 +33,44 @@ const EVERY: Duration = Duration::from_secs(2);
 pub struct Gathered {
     /// Files opened.
     pub read: usize,
-    /// Files of which nothing is known yet.
+    /// Files to open that the stop left for the next call.
     pub left: usize,
+}
+
+/// What one read of the contents went past already, in as many calls as it
+/// takes: none of them starts again at a file that cannot be read.
+#[derive(Debug, Default)]
+pub struct Passed {
+    /// The location of the library, or none for the card, and the path.
+    past: HashSet<(Option<String>, String)>,
+    /// Files of the card that could not be read.
+    pub unread: BTreeSet<String>,
+    /// The same of the library.
+    pub unread_library: BTreeSet<String>,
+}
+
+impl Passed {
+    fn has(&self, t: &Todo) -> bool {
+        self.past.contains(&t.key())
+    }
+
+    /// Goes past `t`, which was opened or could not be.
+    fn add(&mut self, t: &Todo, found: &io::Result<Option<FileEvidence>>) {
+        let (root, rel_path) = t.key();
+        match (found, &root) {
+            (Ok(Some(_)), _) => {}
+            (_, None) => {
+                self.unread.insert(rel_path.clone());
+            }
+            // It changed since the library was scanned, or its disk left.
+            (Ok(None), Some(_)) => {}
+            (Err(e), Some(_)) if e.kind() == io::ErrorKind::NotFound => {}
+            (Err(_), Some(_)) => {
+                self.unread_library.insert(rel_path.clone());
+            }
+        }
+        self.past.insert((root, rel_path));
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +94,16 @@ struct Todo {
     /// What it said the last time, to see that it says the same.
     said: Option<Vec<Evidence>>,
     rows: Vec<Row>,
+}
+
+impl Todo {
+    fn key(&self) -> (Option<String>, String) {
+        match self.rows.first() {
+            Some(Row::Card { rel_path, .. }) => (None, rel_path.clone()),
+            Some(Row::Library { root, rel_path }) => (Some(root.clone()), rel_path.clone()),
+            None => (None, String::new()),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -89,19 +135,22 @@ pub fn forget_evidence(db: &mut LibraryDb, storage_id: &str) -> Result<(), Devic
 /// more at random once per `seed` (one per connection); then the ones of
 /// the library in the same systems. If one of those says something else
 /// than the last time, nothing stored of that card counts and all of it is
-/// read. It stops when `env.cancel` says so, and goes on at the next call.
+/// read. It stops when `env.cancel` says so, and goes on at the next call
+/// with the same `passed`.
 pub fn gather_evidence(
     db: &mut LibraryDb,
     storage_id: &str,
     again: Again,
     seed: u64,
     env: &ReadEnv,
+    passed: &mut Passed,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Gathered, DeviceError> {
     let (path, _) = connected(db, storage_id, env)?;
     let mut card = card_files(db, storage_id, &path)?;
-    let library = library_files(db, storage_id, env)?;
-    let probes = match again {
+    let mut library = library_files(db, storage_id, env)?;
+    library.retain(|t| !passed.has(t));
+    let mut probes = match again {
         Again::All => {
             forget_all_but_memory(db, &card)?;
             card.iter_mut().for_each(|t| t.said = None);
@@ -110,6 +159,7 @@ pub fn gather_evidence(
         Again::Changed if probed(storage_id, seed) => Vec::new(),
         Again::Changed => pick(&card, seed),
     };
+    probes.retain(|i| !passed.has(&card[*i]));
     let mut pass = Pass {
         db,
         storage_id,
@@ -120,16 +170,18 @@ pub fn gather_evidence(
         read: 0,
     };
     let mut done = 0;
-    let news = |card: &[Todo]| card.iter().filter(|t| t.said.is_none()).count();
-    let mut total = probes.len() + news(&card) + library.len();
+    let is_new = |t: &&Todo, passed: &Passed| t.said.is_none() && !passed.has(t);
+    let news = card.iter().filter(|t| is_new(t, passed)).count();
+    let mut total = probes.len() + news + library.len();
     let mut liar = false;
     for i in probes {
         if pass.stopped() {
-            let left = news(&card) + library.len();
-            return pass.end(left);
+            return pass.end(total - done);
         }
         let probe = &card[i];
-        if let Ok(Some(found)) = pass.open(probe) {
+        let found = pass.open(probe);
+        passed.add(probe, &found);
+        if let Ok(Some(found)) = found {
             if probe.said.as_ref() != Some(&found.items) {
                 liar = true;
                 break;
@@ -146,6 +198,7 @@ pub fn gather_evidence(
             t.said = None;
             t.memory.clear();
         }
+        passed.past.clear();
         total = done + card.len() + library.len();
     }
     {
@@ -154,7 +207,7 @@ pub fn gather_evidence(
             .insert(storage_id.to_string(), seed);
     }
 
-    let todo: Vec<&Todo> = (card.iter().filter(|t| t.said.is_none()))
+    let todo: Vec<&Todo> = (card.iter().filter(|t| is_new(t, passed)))
         .chain(&library)
         .collect();
     let mut left = todo.len();
@@ -163,10 +216,12 @@ pub fn gather_evidence(
             break;
         }
         // One that cannot be read now stays unknown.
-        if let Ok(Some(found)) = pass.open(t) {
+        let found = pass.open(t);
+        passed.add(t, &found);
+        if let Ok(Some(found)) = found {
             pass.learn(t, found)?;
-            left -= 1;
         }
+        left -= 1;
         done += 1;
         progress(done, total);
     }
@@ -302,7 +357,7 @@ pub(super) fn only_track<'a>(system: &str, names: impl Iterator<Item = &'a str>)
 /// Nothing is learned of a sheet but its names, which the scan reads.
 pub(super) fn is_learned(rel_path: &str) -> bool {
     let name = rel_path.rsplit('/').next().unwrap_or_default();
-    !is_list_extension(&extension(name)) && !never_travels(name)
+    !is_list_extension(&extension(name)) && !is_left_out(rel_path)
 }
 
 /// The files of the games of a storage, each one once.
