@@ -4,7 +4,7 @@
 mod library_fx;
 
 use coverly_core::devices::store::{CheckedPlace, DevicePatch, NewDevice, SystemPatch};
-use coverly_core::devices::{DeviceError, Place, PlaceRole};
+use coverly_core::devices::{CardWant, DeviceError, Place, PlaceRole};
 use coverly_core::volumes::VolumeIdentity;
 use library_fx::fx;
 
@@ -30,6 +30,7 @@ fn new(path: &str, volume_id: &str, nickname: &str) -> NewDevice {
         systems: Vec::new(),
         apart_ok: false,
         is_copy: false,
+        card_want: CardWant::Ask,
     }
 }
 
@@ -82,6 +83,7 @@ fn a_copied_card_marks_both_ids_as_shared() {
     f.db.add_device(&new("/a", "uuid:X", "A"), 1).unwrap();
     let copy = NewDevice {
         is_copy: true,
+        card_want: CardWant::Ask,
         ..new("/b", "uuid:X", "B")
     };
     f.db.add_device(&copy, 2).unwrap();
@@ -194,4 +196,30 @@ fn devices_keep_their_order() {
     let names: Vec<_> = f.db.devices().unwrap();
     let names: Vec<_> = names.iter().map(|d| d.nickname.as_str()).collect();
     assert_eq!(names, ["Z", "A", "M"]);
+}
+
+#[test]
+fn the_wish_about_the_card_file_is_kept() {
+    let mut f = fx();
+    let d =
+        f.db.add_device(
+            &NewDevice {
+                card_want: CardWant::Off,
+                ..new("/card", "uuid:X", "Mi Anbernic")
+            },
+            10,
+        )
+        .unwrap();
+    let s = &d.storages[0];
+    assert_eq!(
+        (s.card_want, &s.card_id, s.card_shared, &s.card_index),
+        (CardWant::Off, &None, false, &None)
+    );
+    f.db.set_card_want(&s.id, CardWant::On).unwrap();
+    let now = f.db.device_storage(&s.id).unwrap();
+    assert_eq!(now.card_want, CardWant::On);
+    assert!(matches!(
+        f.db.set_card_want("nobody", CardWant::On),
+        Err(DeviceError::NotFound)
+    ));
 }

@@ -46,6 +46,7 @@ fn add(f: &mut Fx, path: &Path) -> String {
         systems: Vec::new(),
         apart_ok: false,
         is_copy: false,
+        card_want: coverly_core::devices::CardWant::Ask,
     };
     f.db.add_device(&new, 1).unwrap().id
 }

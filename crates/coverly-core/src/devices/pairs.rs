@@ -381,7 +381,7 @@ pub(super) fn read_and_keep(
     match t.root {
         // A disc of two lists has a row in each.
         None => db.conn().execute(
-            "UPDATE device_files SET evidence_json = ?1
+            "UPDATE device_files SET evidence_json = ?1, evidence_from = 'read'
                  WHERE rel_path = ?2 AND size = ?3 AND mtime_ns = ?4 AND device_game_id IN
                    (SELECT id FROM device_games WHERE storage_id = ?5)",
             params![json, t.rel_path, size, t.mtime_ns, storage_id],

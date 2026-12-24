@@ -109,6 +109,7 @@ fn a_device_of_twelve_thousand_games() {
         systems: Vec::new(),
         apart_ok: true,
         is_copy: false,
+        card_want: coverly_core::devices::CardWant::Ask,
     };
     let device = db.add_device(&new, 1).unwrap();
     let storage = device.storages[0].id.clone();

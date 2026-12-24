@@ -50,6 +50,9 @@ pub(crate) struct KeptFile {
     pub size: u64,
     pub mtime_ns: i64,
     pub evidence: Option<FileEvidence>,
+    /// The card's own file says it: it was not read here.
+    #[serde(default)]
+    pub from_card: bool,
 }
 
 impl KeptFile {
@@ -106,7 +109,8 @@ pub(crate) fn kept_games(db: &LibraryDb, storage_id: &str) -> Result<Vec<KeptGam
         .map(|(i, g)| (g.id.clone(), i))
         .collect();
     let mut files = db.conn().prepare(
-        "SELECT f.device_game_id, f.rel_path, f.role, f.size, f.mtime_ns, f.evidence_json
+        "SELECT f.device_game_id, f.rel_path, f.role, f.size, f.mtime_ns, f.evidence_json,
+           f.evidence_from
          FROM device_files f JOIN device_games g ON g.id = f.device_game_id
          WHERE g.storage_id = ?1 ORDER BY f.id",
     )?;
@@ -118,6 +122,7 @@ pub(crate) fn kept_games(db: &LibraryDb, storage_id: &str) -> Result<Vec<KeptGam
             size: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
             mtime_ns: r.get(4)?,
             evidence: evidence.and_then(|e| serde_json::from_str(&e).ok()),
+            from_card: r.get::<_, String>(6)? == "card",
         };
         Ok((r.get::<_, String>(0)?, file))
     })?;
@@ -414,15 +419,17 @@ fn merged(
         .collect();
     let files = (new.game.files.iter())
         .map(|f| {
-            let kept = (known.remove(&f.rel_path))
-                .filter(|k| k.holds(f.size, f.mtime_ns, read.shift))
-                .and_then(|k| k.evidence);
+            let kept =
+                (known.remove(&f.rel_path)).filter(|k| k.holds(f.size, f.mtime_ns, read.shift));
+            let from_card = kept.as_ref().is_some_and(|k| k.from_card);
+            let kept = kept.and_then(|k| k.evidence);
             KeptFile {
                 rel_path: f.rel_path.clone(),
                 role: f.role.as_str().to_string(),
                 size: f.size,
                 mtime_ns: f.mtime_ns,
                 evidence: with_memory(kept, read.learned.get(&f.rel_path), read.at),
+                from_card,
             }
         })
         .collect();
@@ -506,8 +513,8 @@ fn put_game(tx: &Transaction<'_>, storage: &str, g: &KeptGame) -> Result<(), Dev
     ])?;
     let mut file = tx.prepare_cached(
         "INSERT OR IGNORE INTO device_files
-           (device_game_id, rel_path, role, size, mtime_ns, evidence_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+           (device_game_id, rel_path, role, size, mtime_ns, evidence_json, evidence_from)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     for f in &g.files {
         file.execute(params![
@@ -516,7 +523,8 @@ fn put_game(tx: &Transaction<'_>, storage: &str, g: &KeptGame) -> Result<(), Dev
             f.role,
             i64::try_from(f.size).unwrap_or(i64::MAX),
             f.mtime_ns,
-            evidence_json(&f.evidence)?
+            evidence_json(&f.evidence)?,
+            if f.from_card { "card" } else { "read" }
         ])?;
     }
     Ok(())

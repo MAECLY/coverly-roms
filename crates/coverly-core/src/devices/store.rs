@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
-use super::{inside, Device, DeviceError, DeviceStorage, Place, PlaceRole};
+use super::{inside, CardWant, Device, DeviceError, DeviceStorage, Place, PlaceRole};
 use crate::library::{new_id, validate_name, LibraryDb};
 use crate::volumes::{DiskSpace, VolumeIdentity};
 
@@ -40,6 +40,7 @@ pub struct NewDevice {
     pub apart_ok: bool,
     /// The user said it is a copy of the card of another device.
     pub is_copy: bool,
+    pub card_want: CardWant,
 }
 
 /// What changes in a device; what is `None` or missing stays.
@@ -67,7 +68,7 @@ pub struct SystemPatch {
 const STORAGE_COLUMNS: &str =
     "id, device_id, volume_id, volume_weak, volume_shared, volume_serial, \
      volume_label, rel_path, last_path, sample_json, apart_ok, disk_total, disk_free, fat32, \
-     last_seen_at, last_read_at, links_json";
+     last_seen_at, last_read_at, links_json, card_file, card_id, card_shared, card_index";
 
 fn storage_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceStorage> {
     let bytes = |v: Option<i64>| v.and_then(|v| u64::try_from(v).ok());
@@ -90,6 +91,10 @@ fn storage_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceStorage> {
         last_seen_at: r.get(14)?,
         last_read_at: r.get(15)?,
         skipped_links: serde_json::from_str(&r.get::<_, String>(16)?).unwrap_or_default(),
+        card_want: CardWant::parse(&r.get::<_, String>(17)?).unwrap_or(CardWant::Off),
+        card_id: r.get(18)?,
+        card_shared: r.get(19)?,
+        card_index: (r.get::<_, Option<String>>(20)?).and_then(|j| serde_json::from_str(&j).ok()),
     })
 }
 
@@ -243,8 +248,8 @@ impl LibraryDb {
         tx.execute(
             "INSERT INTO device_storages (id, device_id, position, kind, volume_id, volume_weak,
                volume_serial, volume_label, rel_path, last_path, apart_ok, disk_total, disk_free,
-               fat32, last_seen_at)
-             VALUES (?1, ?2, 0, 'path', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+               fat32, last_seen_at, card_file)
+             VALUES (?1, ?2, 0, 'path', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 storage,
                 id,
@@ -258,7 +263,8 @@ impl LibraryDb {
                 place.space.map(|s| as_i64(s.total)),
                 place.space.map(|s| as_i64(s.free)),
                 place.fat32,
-                now
+                now,
+                new.card_want.as_str()
             ],
         )?;
         // A copy, or one more card whose own id and folder are those of
@@ -317,6 +323,17 @@ impl LibraryDb {
         put_systems(&tx, id, &patch.systems)?;
         tx.commit()?;
         self.device(id)
+    }
+
+    /// What the user said of keeping a file of Coverly's on it.
+    pub fn set_card_want(&mut self, storage_id: &str, want: CardWant) -> Result<(), DeviceError> {
+        match self.conn().execute(
+            "UPDATE device_storages SET card_file = ?2 WHERE id = ?1",
+            [storage_id, want.as_str()],
+        )? {
+            0 => Err(DeviceError::NotFound),
+            _ => Ok(()),
+        }
     }
 
     /// Its games at the last complete read.

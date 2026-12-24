@@ -25,7 +25,7 @@ use coverly_core::devices::view::{
     device_of_game, device_rows, DeviceRow, DeviceRows, RowSide, RowsQuery, Status,
 };
 use coverly_core::devices::{
-    AskWhy, Device, DeviceError, DeviceStorage, NotAllowedWhy, PlaceRole, Question,
+    AskWhy, CardWant, Device, DeviceError, DeviceStorage, NotAllowedWhy, PlaceRole, Question,
 };
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
@@ -441,6 +441,7 @@ fn add(db: &mut LibraryDb, dir: &Path, args: &AddArgs) -> Result<(), Failure> {
         systems: patches,
         apart_ok: args.other_folder,
         is_copy: args.is_copy,
+        card_want: CardWant::Ask,
         place,
     };
     let added = db.add_device(&new, now_unix()).map_err(failure)?;

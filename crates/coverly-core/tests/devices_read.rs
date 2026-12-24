@@ -52,6 +52,7 @@ fn card(profile: &str, rels: &[&str]) -> Card {
         systems: Vec::new(),
         apart_ok: false,
         is_copy: false,
+        card_want: coverly_core::devices::CardWant::Ask,
     };
     let device = f.db.add_device(&new, 1).unwrap();
     let mut answers = Answers::default();

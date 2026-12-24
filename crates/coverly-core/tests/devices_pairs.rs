@@ -81,6 +81,7 @@ impl Pair {
             systems: Vec::new(),
             apart_ok: false,
             is_copy: false,
+            card_want: coverly_core::devices::CardWant::Ask,
         };
         let device = self.f.db.add_device(&new, 1).unwrap();
         (self.answers).say(&self.f.fake, &path, &device.storages[0]);

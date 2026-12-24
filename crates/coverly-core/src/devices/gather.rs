@@ -124,7 +124,7 @@ fn probed(storage: &str, seed: u64) -> bool {
 /// learn it all again.
 pub fn forget_evidence(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceError> {
     db.conn().execute(
-        "UPDATE device_files SET evidence_json = NULL WHERE device_game_id IN
+        "UPDATE device_files SET evidence_json = NULL, evidence_from = 'read' WHERE device_game_id IN
            (SELECT id FROM device_games WHERE storage_id = ?1)",
         [storage_id],
     )?;
@@ -273,7 +273,7 @@ impl Pass<'_> {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         {
             let mut card = tx.prepare_cached(
-                "UPDATE device_files SET evidence_json = ?3
+                "UPDATE device_files SET evidence_json = ?3, evidence_from = 'read'
                  WHERE device_game_id = ?1 AND rel_path = ?2 AND size = ?4 AND mtime_ns = ?5",
             )?;
             // The location may have been removed in the meantime.
@@ -471,7 +471,8 @@ fn forget_all_but_memory(db: &mut LibraryDb, card: &[Todo]) -> Result<(), Device
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
     {
         let mut update = tx.prepare(
-            "UPDATE device_files SET evidence_json = ?3 WHERE device_game_id = ?1 AND rel_path = ?2",
+            "UPDATE device_files SET evidence_json = ?3, evidence_from = 'read'
+             WHERE device_game_id = ?1 AND rel_path = ?2",
         )?;
         for t in card.iter().filter(|t| t.said.is_some()) {
             let memory = (!t.memory.is_empty()).then(|| FileEvidence {

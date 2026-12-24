@@ -58,6 +58,7 @@ fn store(f: &mut Fx, path: &Path, is_copy: bool) -> DeviceStorage {
         systems: Vec::new(),
         apart_ok: false,
         is_copy,
+        card_want: coverly_core::devices::CardWant::Ask,
     };
     let id = f.db.add_device(&new, 1).unwrap().storages[0].id.clone();
     let sample = serde_json::to_string(&sample_of(path)).unwrap();

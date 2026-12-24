@@ -562,7 +562,10 @@ fn older_v4_export_migrates_on_import() {
     rezip(&file, &old, false, |entries| {
         edit_db(
             entries,
-            "DROP TABLE art_origins; ALTER TABLE art_assets DROP COLUMN language;
+            "DROP TABLE device_files; DROP TABLE device_games; DROP TABLE device_systems;
+             DROP TABLE device_places; DROP TABLE device_storages; DROP TABLE devices;
+             DROP TABLE file_evidence;
+             DROP TABLE art_origins; ALTER TABLE art_assets DROP COLUMN language;
              ALTER TABLE art_assets DROP COLUMN bytes;
              DROP TABLE game_parts; DROP TABLE location_rules; DROP TABLE import_games;
              ALTER TABLE roots DROP COLUMN disk_total; ALTER TABLE roots DROP COLUMN disk_free;
@@ -633,8 +636,9 @@ fn device_sql(rel_path: &str) -> String {
     format!(
         "INSERT INTO devices (id, library_id, position, nickname, icon, profile_id, added_at)
            SELECT 'd77', id, 0, 'Consola-de-Prueba-77', 'handheld', 'anbernic-stock', 1 FROM libraries;
-         INSERT INTO device_storages (id, device_id, position, kind, volume_id, volume_weak, rel_path, last_path)
-           VALUES ('s77', 'd77', 0, 'path', 'uuid:X', 0, '{rel_path}', '/Volumes/PERSONAL-77');
+         INSERT INTO device_storages (id, device_id, position, kind, volume_id, volume_weak, rel_path, last_path, card_id)
+           VALUES ('s77', 'd77', 0, 'path', 'uuid:X', 0, '{rel_path}', '/Volumes/PERSONAL-77',
+             '77777777777777777777777777777777');
          INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
            SELECT id, 'GBA/Evidencia-77.gba', 1, 1, '[]' FROM roots;"
     )
@@ -648,7 +652,12 @@ fn devices_never_leave_in_an_export() {
     f.db.conn().execute_batch(&device_sql("")).unwrap();
     let file = export(&f, false);
     let db = read_entry(&file, "library.sqlite3");
-    for text in ["Consola-de-Prueba-77", "PERSONAL-77", "Evidencia-77"] {
+    for text in [
+        "Consola-de-Prueba-77",
+        "PERSONAL-77",
+        "Evidencia-77",
+        "77777777777777777777777777777777",
+    ] {
         assert!(
             !db.windows(text.len()).any(|w| w == text.as_bytes()),
             "{text}"

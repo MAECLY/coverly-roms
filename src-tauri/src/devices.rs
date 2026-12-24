@@ -24,7 +24,7 @@ use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
 use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{device_of_game, device_rows, DeviceRows, RowsQuery};
 use coverly_core::devices::{
-    AskWhy, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
+    AskWhy, CardWant, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
 };
 use coverly_core::library::roots::is_within;
 use coverly_core::library::LibraryDb;
@@ -619,6 +619,7 @@ impl AppState {
                 systems: new.systems.clone(),
                 apart_ok: new.other_folder,
                 is_copy: new.is_copy,
+                card_want: CardWant::Ask,
             },
             now_unix(),
         )?;
