@@ -4,6 +4,7 @@
 
 pub mod detect;
 pub mod identity;
+pub mod listing;
 pub mod places;
 pub mod store;
 
