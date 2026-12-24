@@ -93,7 +93,8 @@ struct Todo {
     memory: Vec<Evidence>,
     /// What it said the last time, to see that it says the same.
     said: Option<Vec<Evidence>>,
-    /// The card's own file said it, and not a read of this computer.
+    /// The card's own file said it, and the first bytes prove all of it: a
+    /// checksum of the whole file stays the other computer's (spec V47).
     from_card: bool,
     rows: Vec<Row>,
 }
@@ -396,6 +397,8 @@ fn card_files(db: &LibraryDb, storage_id: &str, path: &Path) -> Result<Vec<Todo>
                 continue;
             }
             let known = f.evidence.as_ref();
+            let has_full = (known.into_iter().flat_map(|e| &e.items))
+                .any(|e| matches!(e, Evidence::Full { .. }));
             let (memory, said): (Vec<_>, Vec<_>) = (known.into_iter().flat_map(|e| &e.items))
                 .filter(|e| !matches!(e, Evidence::Full { .. }))
                 .cloned()
@@ -409,7 +412,7 @@ fn card_files(db: &LibraryDb, storage_id: &str, path: &Path) -> Result<Vec<Todo>
                 only_track,
                 memory,
                 said: (!said.is_empty()).then_some(said),
-                from_card: f.from_card,
+                from_card: f.from_card && !has_full,
                 rows: vec![row],
             });
         }

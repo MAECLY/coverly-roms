@@ -251,3 +251,47 @@ fn reading_writes_nothing_on_the_card() {
     Computer::with(&path).compare();
     assert_eq!(tree(&path), before);
 }
+
+/// Every byte of it was read by another computer and not by this one, so
+/// a look at its first bytes does not make it this one's (spec V47).
+#[test]
+fn a_whole_checksum_of_another_computer_stays_its_own() {
+    let (_tmp, path) = card(5);
+    let (_, mut entries) = first(&path);
+    let crc32 = crc32fast::hash(&noise(302));
+    let full = |crc32| Evidence::Full { crc32, read_at: 0 };
+    entries[2].items.push(full(crc32));
+    // And one that is not even right.
+    entries[3].items.push(full(77));
+    write(&path, None, &entries);
+    let mut two = Computer::with(&path);
+    for _ in 0..3 {
+        two.compare();
+        assert!(!two.known(&rom(1)).unwrap().1);
+        let (known, from_card) = two.known(&rom(2)).unwrap();
+        assert!(from_card && known.items.contains(&full(crc32)));
+        assert!(two.known(&rom(3)).unwrap().1);
+    }
+    // «Comprobar del todo» reads it here.
+    let id: String = (two.f.db.conn())
+        .query_row(
+            "SELECT device_game_id FROM device_files WHERE rel_path = ?1",
+            [rom(3)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let env = coverly_core::devices::read::ReadEnv {
+        resolver: &two.f.fake,
+        systems: &two.systems,
+        answers: &two.answers,
+        cancel: &two.cancel,
+    };
+    coverly_core::devices::pairs::check_files(&mut two.f.db, &id, &env, &mut |_, _| {}).unwrap();
+    let (known, from_card) = two.known(&rom(3)).unwrap();
+    let right = crc32fast::hash(&noise(303));
+    assert!(!from_card);
+    assert!(
+        (known.items.iter()).any(|e| matches!(e, Evidence::Full { crc32, .. } if *crc32 == right))
+    );
+    assert!(!known.items.contains(&full(77)));
+}
