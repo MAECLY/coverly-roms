@@ -416,6 +416,7 @@ CREATE TABLE IF NOT EXISTS device_storages (
   last_read_at   INTEGER,                   -- last COMPLETE read
   links_json     TEXT NOT NULL DEFAULT '[]', -- links it went past (V11)
   paired_from    INTEGER,                   -- what its games were compared from (V13)
+  said_json      TEXT,                      -- pairs made by hand since an answer (V7)
   UNIQUE (device_id, position)
 );
 

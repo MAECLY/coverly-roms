@@ -155,10 +155,8 @@ pub fn store_read(
     now: i64,
 ) -> Result<Stored, DeviceError> {
     db.device_storage(&read.storage_id)?;
-    let mut answered = Vec::new();
-    if !read.answered && is_unconfirmed(db, &read.storage_id)? {
-        answered = kept_games(db, &read.storage_id)?;
-        undo_answer(db, &read.storage_id)?;
+    if !read.answered {
+        restore_sure(db, &read.storage_id)?;
     }
     let others: Vec<DeviceStorage> = (db.devices()?.into_iter())
         .flat_map(|d| d.storages)
@@ -226,12 +224,25 @@ pub fn store_read(
         (kept.drain(..)).map(|g| (g.rel_path.clone(), g)).collect();
     // The answer may have been right: what the user paired since then
     // stays, of the files that are on this card too.
-    for said in answered.into_iter().filter(|g| g.by_user) {
-        if !is_as_read(&said, read) {
-            continue;
+    let said = match read.answered {
+        true => Vec::new(),
+        false => said_since(&tx, &read.storage_id)?,
+    };
+    for said in said.into_iter().filter(|g| is_as_read(g, read)) {
+        if let Some(game) = &said.game_id {
+            // One game of the library is one of each storage.
+            free_game(&tx, &read.storage_id, game)?;
+            for own in old
+                .values_mut()
+                .filter(|g| g.game_id.as_ref() == Some(game))
+            {
+                own.by_user = false;
+                own.game_id = None;
+                own.relation = None;
+                own.facts = None;
+            }
         }
         match old.get_mut(&said.rel_path) {
-            Some(own) if own.by_user => {}
             Some(own) => {
                 own.by_user = true;
                 own.game_id = said.game_id;
@@ -247,6 +258,9 @@ pub fn store_read(
     for g in &read.games {
         let game = merged(old.remove(&g.game.rel_path), g, read, now);
         put_game(&tx, &read.storage_id, &game)?;
+    }
+    if !read.answered {
+        keep_said(&tx, &read.storage_id, &[])?;
     }
     if !read.answered || storage.last_read_at.is_none() {
         tx.execute(
@@ -277,6 +291,58 @@ pub fn store_read(
         games: read.games.len(),
         missing: missing.len(),
     })
+}
+
+/// The pairs the user made since an answer, until a sure read says which of
+/// their files are on the card.
+fn said_since(tx: &Transaction<'_>, storage_id: &str) -> Result<Vec<KeptGame>, DeviceError> {
+    let json: Option<String> = tx.query_row(
+        "SELECT said_json FROM device_storages WHERE id = ?1",
+        [storage_id],
+        |r| r.get(0),
+    )?;
+    Ok((json.and_then(|json| serde_json::from_str(&json).ok())).unwrap_or_default())
+}
+
+fn keep_said(tx: &Transaction<'_>, storage_id: &str, said: &[KeptGame]) -> Result<(), DeviceError> {
+    let json = (!said.is_empty()).then(|| to_json(&said)).transpose()?;
+    tx.execute(
+        "UPDATE device_storages SET said_json = ?2 WHERE id = ?1",
+        params![storage_id, json],
+    )?;
+    Ok(())
+}
+
+/// What was said before of this file, or of this game of the library, does
+/// not count any more: the user has just said something else.
+pub(super) fn said_again(
+    tx: &Transaction<'_>,
+    storage_id: &str,
+    rel_path: &str,
+    game: Option<&str>,
+) -> Result<(), DeviceError> {
+    let mut said = said_since(tx, storage_id)?;
+    let before = said.len();
+    said.retain(|g| g.rel_path != rel_path && (game.is_none() || g.game_id.as_deref() != game));
+    match said.len() == before {
+        true => Ok(()),
+        false => keep_said(tx, storage_id, &said),
+    }
+}
+
+/// No game of a storage is `game` of the library.
+pub(super) fn free_game(
+    tx: &Transaction<'_>,
+    storage_id: &str,
+    game: &str,
+) -> Result<(), DeviceError> {
+    tx.execute(
+        "UPDATE device_games SET game_id = NULL, relation = NULL, proof = NULL, whole = NULL,
+           by_user = 0, facts = NULL
+         WHERE game_id = ?1 AND storage_id = ?2",
+        [game, storage_id],
+    )?;
+    Ok(())
 }
 
 /// The files of `game` are the ones that were read now.
@@ -474,12 +540,44 @@ fn before_from(json: &str) -> Result<Before, DeviceError> {
     serde_json::from_str(json).map_err(|e| DeviceError::Io(e.into()))
 }
 
-/// «It was not this card»: back to its last sure read.
+/// «It was not this card»: back to its last sure read, and nothing that
+/// was said of the other one counts.
 pub fn undo_answer(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceError> {
     db.device_storage(storage_id)?;
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    go_back(&tx, storage_id)?;
+    keep_said(&tx, storage_id, &[])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// The card was recognised by itself: it is the one of the last sure read,
+/// and what an answer put in its place goes, before it is read again. The
+/// pairs the user made since then wait for that read.
+pub fn restore_sure(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceError> {
+    if !is_unconfirmed(db, storage_id)? {
+        return Ok(());
+    }
+    let new: Vec<KeptGame> = (kept_games(db, storage_id)?.into_iter())
+        .filter(|g| g.by_user)
+        .collect();
+    let tx = db
+        .conn_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for g in &new {
+        said_again(&tx, storage_id, &g.rel_path, g.game_id.as_deref())?;
+    }
+    let mut said = said_since(&tx, storage_id)?;
+    said.extend(new);
+    go_back(&tx, storage_id)?;
+    keep_said(&tx, storage_id, &said)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn go_back(tx: &Transaction<'_>, storage_id: &str) -> Result<(), DeviceError> {
     let json: Option<String> = tx.query_row(
         "SELECT before_json FROM device_storages WHERE id = ?1",
         [storage_id],
@@ -494,7 +592,7 @@ pub fn undo_answer(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceErr
         [storage_id],
     )?;
     for g in &before.games {
-        put_game(&tx, storage_id, g)?;
+        put_game(tx, storage_id, g)?;
     }
     tx.execute(
         "UPDATE device_storages SET before_json = NULL, sample_json = ?2, last_read_at = ?3,
@@ -506,7 +604,6 @@ pub fn undo_answer(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceErr
             to_json(&before.skipped_links)?
         ],
     )?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -542,7 +639,8 @@ pub fn confirm_answer(
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
-        "UPDATE device_storages SET before_json = NULL, sample_json = ?2 WHERE id = ?1",
+        "UPDATE device_storages SET before_json = NULL, said_json = NULL, sample_json = ?2
+         WHERE id = ?1",
         params![storage_id, sample],
     )?;
     if let Some((r, path)) = at {

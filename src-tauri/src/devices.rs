@@ -15,7 +15,7 @@ use coverly_core::devices::detect::{device_profiles, places_for, probe, Marker, 
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::kept::{
-    confirm_answer, is_unconfirmed, store_read, undo_answer, Stored,
+    confirm_answer, is_unconfirmed, restore_sure, store_read, undo_answer, Stored,
 };
 use coverly_core::devices::pairs::{check_game, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
@@ -798,8 +798,14 @@ impl AppState {
             let before = inner.connected.get(&device.id).map(|c| c.path.clone());
             match found {
                 StorageMatch::Sure { path, .. } if before.as_ref() == Some(&path) => {}
-                StorageMatch::Sure { path, .. } => {
+                StorageMatch::Sure { path, answered } => {
                     inner.connected.insert(device.id.clone(), connection(path));
+                    drop(inner);
+                    if !answered {
+                        // Until it is read, what it had is shown, and not
+                        // what an answer put in its place.
+                        restore_sure(&mut db, &storage(&device)?.id)?;
+                    }
                     came.push(device.id);
                 }
                 StorageMatch::Ask(_) | StorageMatch::Offline => {

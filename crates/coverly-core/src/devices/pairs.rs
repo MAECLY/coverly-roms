@@ -14,7 +14,7 @@ use super::compare::{
 use super::evidence::{full_evidence, Evidence, FileEvidence};
 use super::facts::Facts;
 use super::gather::{as_listed, is_learned, learn_file, only_track};
-use super::kept::{evidence_json, kept_games, KeptGame};
+use super::kept::{evidence_json, free_game, kept_games, said_again, KeptGame};
 use super::read::{connected, still_there, unix_now, ReadEnv};
 use super::whole::extension;
 use super::{DeviceError, Spot};
@@ -448,6 +448,13 @@ pub fn pair_by_hand(
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (storage, rel_path): (String, String) = (tx.query_row(
+        "SELECT storage_id, rel_path FROM device_games WHERE id = ?1",
+        [device_game_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ))
+    .optional()?
+    .ok_or(DeviceError::NotFound)?;
     if let Some(id) = library_game {
         let there = tx
             .query_row("SELECT 1 FROM games WHERE id = ?1", [id], |_| Ok(()))
@@ -456,23 +463,15 @@ pub fn pair_by_hand(
             return Err(DeviceError::NotFound);
         }
         // One game of the library is one of each storage.
-        tx.execute(
-            "UPDATE device_games SET game_id = NULL, relation = NULL, proof = NULL, whole = NULL,
-               by_user = 0, facts = NULL
-             WHERE game_id = ?1 AND id <> ?2
-               AND storage_id = (SELECT storage_id FROM device_games WHERE id = ?2)",
-            [id, device_game_id],
-        )?;
+        free_game(&tx, &storage, id)?;
     }
-    let changed = tx.execute(
+    said_again(&tx, &storage, &rel_path, library_game)?;
+    tx.execute(
         "UPDATE device_games SET game_id = ?2, by_user = 1, proof = NULL, whole = NULL,
            facts = NULL, relation = CASE WHEN ?2 IS NULL THEN NULL ELSE 'unsure' END
          WHERE id = ?1",
         params![device_game_id, library_game],
     )?;
-    if changed == 0 {
-        return Err(DeviceError::NotFound);
-    }
     tx.commit()?;
     Ok(())
 }

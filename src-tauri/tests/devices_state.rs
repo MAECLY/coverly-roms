@@ -726,6 +726,94 @@ fn the_right_card_has_its_games_after_a_wrong_answer() {
     }
 }
 
+/// While the right card is read, and when that read does not end, the table
+/// has its games and not the ones of the other card.
+#[test]
+fn the_other_cards_games_are_not_shown_while_the_right_one_is_read() {
+    let f = Fx::new();
+    let (monitor, wake) = f.monitor();
+    let (id, before) = a_wrong_answer(&f, &wake, 30);
+    let titles = |rows: devices_rows::Rows| -> Vec<String> {
+        let sides = rows.rows.into_iter().filter_map(|r| r.device);
+        sides.map(|s| s.title).collect()
+    };
+    let (st, device) = (Arc::clone(&f.st), id.clone());
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    let there = Arc::clone(&seen);
+    f.during(move |e| {
+        if e.step == Step::Listing {
+            let query = RowsQuery {
+                limit: 100,
+                ..RowsQuery::default()
+            };
+            let rows = st.device_comparison(&device, query).unwrap();
+            let games = st.list_devices().unwrap().devices[0].games;
+            *there.lock().unwrap() = Some((games, titles(rows)));
+            st.stop_device_read(&device);
+        }
+    });
+    let ended = f.ended();
+    f.plug("Uno", "uuid:UNO");
+    wake.wake();
+    f.wait_ended(ended + 1);
+    f.during(|_| {});
+    let want = titles(before);
+    assert_eq!(seen.lock().unwrap().take(), Some((20, want.clone())));
+    assert_eq!(titles(f.rows(&id)), want);
+    monitor.stop();
+}
+
+/// The answer was right: of two pairs made by hand, the last one stays.
+#[test]
+fn the_newest_pair_made_by_hand_stays() {
+    let f = Fx::new();
+    let (monitor, wake) = f.monitor();
+    f.card("Uno", "uuid:UNO", 20);
+    let id = f.add("Uno");
+    let game = |title: &str| {
+        let sides = f.rows(&id).rows.into_iter().filter_map(|r| r.device);
+        sides.into_iter().find(|s| s.title == title).unwrap().id
+    };
+    let library = |title: &str| {
+        let sides = f.rows(&id).rows.into_iter().filter_map(|r| r.library);
+        sides.into_iter().find(|s| s.title == title).unwrap().id
+    };
+    let pairs = || {
+        let rows = f.rows(&id).rows.into_iter().filter(|r| r.by_user);
+        let titles = rows.map(|r| (r.library.unwrap().title, r.device.unwrap().title));
+        let mut titles: Vec<_> = titles.collect();
+        titles.sort();
+        titles
+    };
+    let pair = |lib: &str, own: &str| {
+        f.st.pair_device_game(&game(own), Some(&library(lib)))
+            .unwrap();
+    };
+    let out = || {
+        f.unplug("Uno");
+        wake.wake();
+        f.wait_told_offline(&id);
+    };
+    pair("A", "Game 00");
+    out();
+    f.plug("Uno", "uuid:NEW");
+    wake.wake();
+    wait_until(|| f.device(&id).state == DeviceState::NeedsAnswer);
+    let ended = f.ended();
+    f.answer(&id, Answer::ItIs);
+    f.wait_ended(ended + 1);
+    pair("A", "Game 05");
+    pair("B", "Game 07");
+    let want = [("A", "Game 05"), ("B", "Game 07")].map(|(l, d)| (l.to_string(), d.to_string()));
+    assert_eq!(pairs(), want);
+    out();
+    f.plug("Uno", "uuid:UNO");
+    wake.wake();
+    f.wait_ended(ended + 2);
+    assert_eq!(pairs(), want);
+    monitor.stop();
+}
+
 #[test]
 fn it_was_not_this_card_is_not_said_of_the_right_one() {
     let f = Fx::new();
