@@ -6147,7 +6147,7 @@ time {
 .toolbar-away__narrow {
   display: none;
 }
-@media (max-width: 1180px) {
+@media (max-width: 1400px) {
   .toolbar-away__wide {
     position: absolute;
     width: 1px;
