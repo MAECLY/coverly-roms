@@ -4585,6 +4585,16 @@ time {
   overflow: hidden;
 }
 
+/* A screen with no scroller of its own (Duplicates, Organise) grows with
+   its content and the window scrolls it: the wheel, PageDown, End and Space
+   work wherever the focus is, and its bottom bar sticks to the window. */
+.settings-screen--page {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: visible;
+}
+
 /* Wraps on a narrow window: the screen's settings link drops below the
    title instead of pushing the page wider than the window. */
 .settings-header {

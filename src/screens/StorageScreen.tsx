@@ -66,6 +66,9 @@ export function StorageScreen(): JSX.Element {
   const locations = useAddLocation(changed);
   // In state, not a ref: the table measures it as soon as it is there.
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  // PageDown, End and Space go to the scroller of the focused element: the
+  // screen replaces the one that opened it, so focus starts there.
+  useEffect(() => scroller?.focus({ preventScroll: true }), [scroller]);
 
   function back() {
     void store().leave();
@@ -93,7 +96,7 @@ export function StorageScreen(): JSX.Element {
             </Button>
           )}
         </header>
-        <div className="storage-body" ref={setScroller}>
+        <div className="storage-body" ref={setScroller} tabIndex={-1}>
           <div className="storage-page">
             <Refusal error={view ? (error ?? homeError) : null} />
             {status === 'none' && (
