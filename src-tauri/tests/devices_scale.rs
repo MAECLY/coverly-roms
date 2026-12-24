@@ -2,7 +2,8 @@
 //! spec §15). The ceilings are at least three times what the slowest CI
 //! runner takes in a debug build, so that a busy one does not fail. Going
 //! through all the games for each game would be 144 million steps, far over
-//! them. `--release -- --nocapture` prints the figures.
+//! them. `--release -- --nocapture` prints the figures. The card's own file
+//! goes last: what it takes to write, and what a second computer reads.
 
 mod common;
 
@@ -15,15 +16,21 @@ use std::time::{Duration, Instant, SystemTime};
 use common::{anbernic_tree, TWENTY_SYSTEMS};
 use coverly_core::consoles::{start_open_log, take_open_log};
 use coverly_core::dedupe::source::NoDats;
+use coverly_core::devices::card_file::{update_card_file, How, WriteEnv};
+use coverly_core::devices::card_format::{
+    identity_bytes, index_bytes, CardId, Identity, IndexEntry,
+};
+use coverly_core::devices::card_store::Written;
+use coverly_core::devices::evidence::Evidence;
 use coverly_core::devices::gather::{gather_evidence, Again, Passed, PROBES};
 use coverly_core::devices::identity::Answers;
-use coverly_core::devices::kept::{store_read, Stored};
+use coverly_core::devices::kept::{confirm_answer, store_read, Stored};
 use coverly_core::devices::pairs::pair_games;
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, ReadEnv};
 use coverly_core::devices::store::NewDevice;
 use coverly_core::devices::view::{device_rows, RowsQuery, Status};
-use coverly_core::devices::{Place, PlaceRole};
+use coverly_core::devices::{CardWant, Place, PlaceRole};
 use coverly_core::library::{snapshot, ForbiddenDirs, LibraryDb};
 use coverly_core::scan::ScanOptions;
 use coverly_core::systems::SystemDb;
@@ -73,7 +80,6 @@ fn a_device_of_twelve_thousand_games() {
     // A location of the library is its folder of games.
     let library = library.join("ROMS");
     let data = TempDir::new().unwrap();
-    let mut db = LibraryDb::open(&data.path().join("db")).unwrap();
     let systems = SystemDb::builtin();
     let layout = coverly_core::profiles::builtin_profiles()
         .into_iter()
@@ -83,19 +89,24 @@ fn a_device_of_twelve_thousand_games() {
     fake.mount(&card, "uuid:CARD");
     let forbidden = ForbiddenDirs::default();
     let known = [layout.id.clone()];
-    db.create_library(
-        "Library",
-        &layout.id,
-        std::slice::from_ref(&library),
-        &known,
-        &forbidden,
-        &fake,
-    )
-    .unwrap();
-    let root = db.roots(&fake).unwrap()[0].id.clone();
-    let scanned = snapshot::scan_root(&library, &layout, &systems, &ScanOptions::default());
-    assert_eq!(scanned.games.len(), GAMES);
-    snapshot::sync(&mut db, &root, &scanned, 1).unwrap();
+    let library_db = |name: &str| {
+        let mut db = LibraryDb::open(&data.path().join(name)).unwrap();
+        db.create_library(
+            "Library",
+            &layout.id,
+            std::slice::from_ref(&library),
+            &known,
+            &forbidden,
+            &fake,
+        )
+        .unwrap();
+        let root = db.roots(&fake).unwrap()[0].id.clone();
+        let scanned = snapshot::scan_root(&library, &layout, &systems, &ScanOptions::default());
+        assert_eq!(scanned.games.len(), GAMES);
+        snapshot::sync(&mut db, &root, &scanned, 1).unwrap();
+        db
+    };
+    let mut db = library_db("db");
 
     let new = NewDevice {
         place: check_place(&db, &fake, &forbidden, &card).unwrap(),
@@ -111,7 +122,7 @@ fn a_device_of_twelve_thousand_games() {
         systems: Vec::new(),
         apart_ok: true,
         is_copy: false,
-        card_want: coverly_core::devices::CardWant::Ask,
+        card_want: CardWant::On,
     };
     let device = db.add_device(&new, 1).unwrap();
     let storage = device.storages[0].id.clone();
@@ -189,4 +200,110 @@ fn a_device_of_twelve_thousand_games() {
     let opened = take_open_log();
     let of_card = opened.iter().filter(|p| p.starts_with(&card)).count();
     assert_eq!((of_card, opened.len()), (PROBES, PROBES));
+
+    // Coverly's own file.
+    confirm_answer(&mut db, &storage, Some((&fake, &card))).unwrap();
+    answers.confirm(&fake, &card, &db.device_storage(&storage).unwrap());
+    let write = WriteEnv {
+        resolver: &fake,
+        answers: &answers,
+        forbidden: &forbidden,
+    };
+    let written = timed("write its file", Duration::from_secs(5), || {
+        update_card_file(&mut db, &storage, How::Create, &write).unwrap()
+    });
+    let Written::New {
+        bytes, left_out, ..
+    } = written
+    else {
+        panic!("{written:?}");
+    };
+    eprintln!("12k device: one copy {bytes} bytes");
+    assert!(bytes < 1_000_000 && left_out == 0, "{bytes} {left_out}");
+
+    // Another computer, with the same library, gets the card.
+    let mut db = library_db("other");
+    let device = db.add_device(&new, 1).unwrap();
+    let storage = device.storages[0].id.clone();
+    let mut answers = Answers::default();
+    answers.say(&fake, &card, &device.storages[0]);
+    let env = ReadEnv {
+        resolver: &fake,
+        systems: &systems,
+        answers: &answers,
+        cancel: &cancel,
+    };
+    start_open_log();
+    timed("read by another computer", Duration::from_secs(60), || {
+        let read = read_storage(&db, &storage, &env, &mut |_| {}).unwrap();
+        store_read(&mut db, &read, false, 3).unwrap();
+        gather_evidence(
+            &mut db,
+            &storage,
+            Again::Changed,
+            3,
+            &env,
+            &mut Passed::default(),
+            &mut |_, _| {},
+        )
+        .unwrap();
+    });
+    let opened: HashSet<_> = (take_open_log().into_iter())
+        .filter(|p| p.starts_with(&card))
+        .collect();
+    let of_ours = (opened.iter())
+        .filter(|p| p.starts_with(card.join(".coverly")))
+        .count();
+    assert_eq!(opened.len() - of_ours, PROBES);
+    assert!((1..=3).contains(&of_ours), "{of_ours}");
+}
+
+/// What the window promises: 4 MB at most, for the largest card.
+#[test]
+fn the_file_of_forty_thousand_games_fits_in_four_megabytes() {
+    let mut mix = 0x9E37_79B9_u32;
+    let mut next = move || {
+        mix ^= mix << 13;
+        mix ^= mix >> 17;
+        mix ^= mix << 5;
+        mix
+    };
+    let files: Vec<IndexEntry> = (0..40_000)
+        .map(|i| {
+            let system = TWENTY_SYSTEMS[i % TWENTY_SYSTEMS.len()];
+            let word = |n: u32| {
+                [
+                    "Aurora", "Bright", "Copper", "Dragon", "Ember", "Forest", "Garden", "Harbor",
+                    "Island", "Jungle", "Kingdom", "Lantern", "Meadow", "Night", "Orbit", "Planet",
+                ][n as usize % 16]
+            };
+            let (a, b, c) = (word(next()), word(next()), word(next()));
+            IndexEntry {
+                path: format!("ROMS/{system}/{a} {b} - The {c} {i} (USA, Europe) (Rev 1).zip"),
+                size: u64::from(next()),
+                mtime_ns: 1_700_000_000_000_000_000 + i64::from(next()) * 1_000_000_000,
+                day: 20_000,
+                system: system.to_lowercase(),
+                folder: None,
+                items: vec![
+                    Evidence::Listed {
+                        crc32: next(),
+                        size: u64::from(next()),
+                    },
+                    Evidence::Whole { yes: true },
+                ],
+            }
+        })
+        .collect();
+    let id = CardId::random();
+    let (index, _, left_out) = index_bytes(&id, None, &files);
+    let identity = identity_bytes(&Identity {
+        id,
+        total: Some(512_000_000_000),
+        fat32: Some(true),
+        os: "windows".into(),
+    });
+    let all = 2 * index.len() + identity.len();
+    eprintln!("40k games: {all} bytes, {left_out} left out");
+    assert!(all < 4_000_000, "{all}");
 }
