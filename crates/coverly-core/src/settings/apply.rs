@@ -52,6 +52,7 @@ impl Settings {
                 }
                 names
             },
+            confine_references: false,
         }
     }
 

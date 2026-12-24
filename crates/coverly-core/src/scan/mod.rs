@@ -221,6 +221,10 @@ pub struct ScanOptions {
     /// never listed as a system folder of the ROMs root and never walked
     /// inside a system folder, compared case-insensitively.
     pub quarantine_names: Vec<String>,
+    /// Nothing outside the system folder is read (devices spec V11): a
+    /// sheet names only files inside it, and links to files are not
+    /// followed either. For what comes from a card.
+    pub confine_references: bool,
 }
 
 /// The quarantine folder names every scan skips by default: the two names
@@ -240,6 +244,7 @@ impl Default for ScanOptions {
                 "srm", "sav", "state", "pdf", "md", "nfo", "log", "dat",
             ]),
             quarantine_names: strings(&QUARANTINE_NAMES),
+            confine_references: false,
         }
     }
 }
@@ -536,7 +541,8 @@ fn scan_system(
         }
     }
 
-    let mut roms: Vec<RomEntry> = multifile::group_sets(candidates, warnings)
+    let within = opts.confine_references.then_some(dir);
+    let mut roms: Vec<RomEntry> = multifile::group_sets(candidates, warnings, within)
         .into_iter()
         .filter_map(|(path, companions)| rom_entry(dir, path, companions, warnings))
         .collect();
@@ -851,7 +857,8 @@ fn list_children(
             true
         });
     for entry in walker.flatten() {
-        if !entry.file_type().is_file() && !entry.path_is_symlink() {
+        let linked = entry.path_is_symlink() && !opts.confine_references;
+        if !entry.file_type().is_file() && !linked {
             continue;
         }
         let Ok(meta) = fs::metadata(entry.path()) else {
@@ -1091,6 +1098,9 @@ fn kind(
         } else {
             Kind::Other
         };
+    }
+    if opts.confine_references {
+        return Kind::Other;
     }
     match fs::metadata(path) {
         Ok(meta) if meta.is_file() => Kind::File,

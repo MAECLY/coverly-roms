@@ -114,11 +114,19 @@ pub(crate) fn tokenize(line: &str) -> Vec<String> {
 /// companions in listing order. Candidates named by another candidate's
 /// list are dropped. A named file that does not exist is a warning on the
 /// list file.
+///
+/// With `within`, a name counts only when it leads, without links, to a
+/// file inside that folder (devices spec V11): the sheets of a card are not
+/// trusted.
 pub(crate) fn group_sets(
     candidates: Vec<PathBuf>,
     warnings: &mut Vec<ScanWarning>,
+    within: Option<&Path>,
 ) -> Vec<(PathBuf, Vec<PathBuf>)> {
-    let mut sets = Sets::default();
+    let mut sets = Sets {
+        within,
+        ..Sets::default()
+    };
     let closures: Vec<Vec<PathBuf>> = candidates
         .iter()
         .map(|c| sets.closure(c, warnings))
@@ -156,14 +164,16 @@ fn key(path: &Path) -> String {
 
 /// Parsed list files and directory listings, shared by one system scan.
 #[derive(Default)]
-struct Sets {
+struct Sets<'a> {
+    /// The folder no name may lead out of.
+    within: Option<&'a Path>,
     /// Direct references of each list file, by [`key`].
     refs: HashMap<String, Vec<PathBuf>>,
     /// Entry names of each directory looked into.
     listings: HashMap<PathBuf, Vec<OsString>>,
 }
 
-impl Sets {
+impl Sets<'_> {
     /// Every file `path` names, transitively, depth-first in listing order,
     /// without `path` itself and without repeats.
     fn closure(&mut self, path: &Path, warnings: &mut Vec<ScanWarning>) -> Vec<PathBuf> {
@@ -235,6 +245,9 @@ impl Sets {
     fn resolve(&mut self, base: &Path, reference: &str) -> Option<PathBuf> {
         let reference = reference.trim().replace('\\', "/");
         let reference = Path::new(&reference);
+        if let Some(within) = self.within {
+            return self.resolve_within(within, base, reference);
+        }
         let mut current = if reference.is_absolute() {
             PathBuf::new()
         } else {
@@ -257,6 +270,51 @@ impl Sets {
             .ok()
             .filter(|m| m.is_file())
             .map(|_| current)
+    }
+
+    /// [`Self::resolve`] for a sheet that is not trusted. `..` is worked
+    /// out on the names before looking at the disk, and no part of the way
+    /// may be a link.
+    fn resolve_within(&mut self, within: &Path, base: &Path, name: &Path) -> Option<PathBuf> {
+        let mut parts: Vec<OsString> = (base.strip_prefix(within).ok()?.components())
+            .map(|c| c.as_os_str().to_os_string())
+            .collect();
+        // Levels above `within`: `../psx/a.bin` in `psx/` comes back to it.
+        let mut outside = 0;
+        for component in name.components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir if outside > 0 => outside += 1,
+                Component::ParentDir => {
+                    if parts.pop().is_none() {
+                        outside = 1;
+                    }
+                }
+                Component::Normal(n) if outside > 0 => {
+                    let folder = within.ancestors().nth(outside - 1)?.file_name()?;
+                    if name_key(&n.to_string_lossy()) != name_key(&folder.to_string_lossy()) {
+                        return None;
+                    }
+                    outside -= 1;
+                }
+                Component::Normal(n) => parts.push(n.to_os_string()),
+                Component::RootDir | Component::Prefix(_) => return None,
+            }
+        }
+        if outside > 0 || parts.is_empty() {
+            return None;
+        }
+        let mut current = within.to_path_buf();
+        for (i, part) in parts.iter().enumerate() {
+            let found = self.find_in_dir(&current, part)?;
+            current.push(found);
+            let kind = fs::symlink_metadata(&current).ok()?.file_type();
+            let last = i + 1 == parts.len();
+            if !(if last { kind.is_file() } else { kind.is_dir() }) {
+                return None;
+            }
+        }
+        Some(current)
     }
 
     /// The entry of `dir` named `name`: exact spelling first, then any
@@ -356,9 +414,65 @@ mod tests {
         fs::write(&a, "b.m3u\n").unwrap();
         fs::write(&b, "a.m3u\n").unwrap();
         let mut warnings = Vec::new();
-        let games = group_sets(vec![a.clone(), b.clone()], &mut warnings);
+        let games = group_sets(vec![a.clone(), b.clone()], &mut warnings, None);
         assert!(warnings.is_empty());
         let primaries: Vec<&PathBuf> = games.iter().map(|(p, _)| p).collect();
         assert_eq!(primaries, [&a, &b]);
+    }
+
+    /// Devices spec V11: nothing outside the folder is named, opened or
+    /// followed.
+    #[test]
+    fn confined_sheets_name_only_files_of_their_folder() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let tmp = dir.path();
+        let s = tmp.join("roms/psx");
+        for rel in [
+            "outside.bin",
+            "saves/x.srm",
+            "roms/psx/sub/ok.bin",
+            "roms/psx/Up.bin",
+        ] {
+            fs::create_dir_all(tmp.join(rel).parent().unwrap()).unwrap();
+            fs::write(tmp.join(rel), "x").unwrap();
+        }
+        let mut cases = vec![
+            ("sub/ok.bin".to_string(), true),
+            ("sub/../up.bin".into(), true),
+            ("../psx/sub/ok.bin".into(), true),
+            ("../../roms/psx/sub/ok.bin".into(), true),
+            ("..\\PSX\\sub\\OK.bin".into(), true),
+            ("../../outside.bin".into(), false),
+            ("../../saves/x.srm".into(), false),
+            ("sub".into(), false),
+            ("..".into(), false),
+            (
+                tmp.join("outside.bin").to_string_lossy().into_owned(),
+                false,
+            ),
+            (s.join("sub/ok.bin").to_string_lossy().into_owned(), false),
+        ];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(tmp.join("outside.bin"), s.join("link.bin")).unwrap();
+            std::os::unix::fs::symlink(tmp.join("saves"), s.join("dir")).unwrap();
+            cases.extend([("link.bin".to_string(), false), ("dir/x.srm".into(), false)]);
+        }
+        let sheet = s.join("a.m3u");
+        for (name, found) in cases {
+            fs::write(&sheet, &name).unwrap();
+            let mut warnings = Vec::new();
+            let sets = group_sets(vec![sheet.clone()], &mut warnings, Some(&s));
+            assert_eq!(!sets[0].1.is_empty(), found, "{name}");
+            assert_eq!(
+                warnings.iter().any(|w| w.missing_reference),
+                !found,
+                "{name}"
+            );
+        }
+        // Without a limit they are followed, as in the library.
+        fs::write(&sheet, "../../outside.bin").unwrap();
+        let sets = group_sets(vec![sheet], &mut Vec::new(), None);
+        assert_eq!(sets[0].1.len(), 1);
     }
 }
