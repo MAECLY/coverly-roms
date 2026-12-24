@@ -439,8 +439,8 @@ fn an_undo_keeps_a_save_written_as_its_copy_is_taken_away() {
 fn a_copy_that_is_open_is_not_made_again() {
     fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
         if stage == CopyStage::Verify && path.ends_with("A/R/GBA/Aurora.sav") {
-            let there = path.to_string_lossy().replace("/A/R/", "/B/R/");
-            save_and_close(Path::new(&there), b"save 000B", false);
+            let disk = path.ancestors().nth(3).unwrap().with_file_name("B");
+            save_and_close(&disk.join("R/GBA/Aurora.sav"), b"save 000B", false);
         }
         opened_at(stage, path)
     }
