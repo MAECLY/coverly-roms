@@ -735,7 +735,15 @@
     "rate-limited": "The service asked to slow down. Try again in a few minutes.",
     "busy": "A check is already running.",
     "export-too-large": "The library is too large for one copy ({detail}). Try exporting it without the art. Nothing was written.",
-    "file-unreadable": "The game's file can't be read: {detail}. Scan the location in case it moved."
+    "file-unreadable": "The game's file can't be read: {detail}. Scan the location in case it moved.",
+    "device-not-connected": "The device is not connected. Connect it to continue.",
+    "device-needs-answer": "First we need to know which card this is.",
+    "device-incomplete": "We could not read the whole card. Nothing was changed.",
+    "device-changed": "The card changed while we were reading it. Try again.",
+    "device-is-library": "This folder is part of your library.",
+    "device-not-allowed": "This folder cannot be a device.",
+    "device-bad-folder": "That folder does not work: {detail}. It has to be inside the card.",
+    "device-many-missing": "Many of the games it had are missing. Nothing was changed."
   },
   "sidebar": {
     "moreShort": "More",

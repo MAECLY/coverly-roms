@@ -113,6 +113,14 @@ export const ERROR_CODES = [
   'library-not-empty',
   'export-too-large',
   'file-unreadable',
+  'device-not-connected',
+  'device-needs-answer',
+  'device-incomplete',
+  'device-changed',
+  'device-is-library',
+  'device-not-allowed',
+  'device-bad-folder',
+  'device-many-missing',
   'unknown',
 ] as const;
 
@@ -216,7 +224,24 @@ export function toBackendError(e: unknown): BackendError {
           : undefined,
       );
     }
-    if (code === 'extras-refused' || code === 'root-invalid') {
+    if (
+      code === 'device-incomplete' ||
+      code === 'device-many-missing' ||
+      code === 'device-bad-folder'
+    ) {
+      // Struct variants: a folder is named, and lists and counts stay in
+      // the device's own `problem`.
+      const folder = (detail as { folder?: unknown } | null)?.folder;
+      return new BackendError(
+        code,
+        typeof folder === 'string' ? folder : undefined,
+      );
+    }
+    if (
+      code === 'extras-refused' ||
+      code === 'root-invalid' ||
+      code === 'device-not-allowed'
+    ) {
       // A struct variant: the kebab reason the UI renders (part D D20).
       const why =
         typeof detail === 'object' && detail !== null

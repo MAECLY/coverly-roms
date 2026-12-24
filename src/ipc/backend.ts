@@ -11,6 +11,18 @@ import type {
   StorageView,
 } from './storageTypes';
 import type {
+  AddDevice,
+  DeviceAnswer,
+  DeviceChange,
+  DevicePlace,
+  DeviceProbe,
+  DeviceReadEvent,
+  DeviceRows,
+  DeviceRowsQuery,
+  DeviceSystem,
+  DevicesView,
+} from './deviceTypes';
+import type {
   AddChoice,
   AddFinishedEvent,
   AddPlanView,
@@ -200,6 +212,36 @@ export interface Backend {
   /** Takes a location out of the library; its files are not touched.
    * `forgetGames`: also when it has games (a backup is made first). */
   removeLibraryLocation(id: string, forgetGames: boolean): Promise<LibraryHome>;
+  // «Dispositivos» (devices spec §13).
+  /** The user's consoles and cards, and the connected ones to add. */
+  listDevices(): Promise<DevicesView>;
+  /** What a folder has that may be added, with what the user chose of it. */
+  probeDevice(
+    path: string,
+    choice?: {
+      profileId?: string | null;
+      places?: DevicePlace[];
+      systems?: DeviceSystem[];
+    },
+  ): Promise<DeviceProbe>;
+  /** Adds it and reads it. `device-needs-answer` when it may be the
+   * library or a known card and the request does not say which. */
+  addDevice(request: AddDevice): Promise<DevicesView>;
+  updateDevice(id: string, patch: DeviceChange): Promise<DevicesView>;
+  /** None of its files is touched. */
+  forgetDevice(id: string): Promise<DevicesView>;
+  answerDevice(id: string, answer: DeviceAnswer): Promise<DevicesView>;
+  /** Reads it in the background (`onDeviceRead`); `all`, every file again. */
+  readDevice(id: string, all: boolean): Promise<void>;
+  stopDeviceRead(id: string): Promise<void>;
+  /** A page of its table, as it was last read. */
+  deviceComparison(id: string, query: DeviceRowsQuery): Promise<DeviceRows>;
+  /** Reads one game whole, on both sides. */
+  checkDeviceGame(id: string, game: string): Promise<void>;
+  /** `libraryGame` null: it is none of the library's. */
+  pairDeviceGame(game: string, libraryGame: string | null): Promise<void>;
+  onDevices(cb: (view: DevicesView) => void): Promise<() => void>;
+  onDeviceRead(cb: (event: DeviceReadEvent) => void): Promise<() => void>;
   // «Almacenamiento» (storage spec §6).
   libraryStorage(): Promise<StorageView>;
   setMainLocation(id: string): Promise<StorageView>;

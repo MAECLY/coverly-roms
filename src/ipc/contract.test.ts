@@ -28,6 +28,29 @@ import {
   type ReclaimItem,
   type StorageView,
 } from './storageTypes';
+import {
+  DEVICE_ANSWERS,
+  DEVICE_MARKERS,
+  DEVICE_PROOFS,
+  DEVICE_STATES,
+  DEVICE_STATUSES,
+  DEVICE_STEPS,
+  QUESTION_WHYS,
+  type AddDevice,
+  type DeviceCard,
+  type DeviceChange,
+  type DevicePlace,
+  type DeviceProbe,
+  type DeviceQuestion,
+  type DeviceReadEvent,
+  type DeviceRow,
+  type DeviceRows,
+  type DeviceRowSide,
+  type DeviceRowsQuery,
+  type DeviceSystem,
+  type DevicesView,
+  type DeviceVolume,
+} from './deviceTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
 import type {
@@ -1360,6 +1383,122 @@ describe('wire contract', () => {
       ['disk-has-location', 'TinyExt', 'r1'],
     ]);
     expect(errors[3]!.locationPath).toBe('/Volumes/TinyExt/ROMs');
+  });
+
+  it('«Dispositivos» uses the Rust spellings (devices spec §13)', () => {
+    const keys = (v: object) => Object.keys(v).sort();
+    const view = sample.devices_view as DevicesView;
+    expect(keys(view)).toEqual(['devices', 'volumes']);
+    expect(view.devices.map((d) => d.state).sort()).toEqual(
+      [...DEVICE_STATES].sort(),
+    );
+    expect(keys(view.devices[0]!)).toEqual([
+      'answered',
+      'connected_since',
+      'free',
+      'games',
+      'icon',
+      'id',
+      'last_read_at',
+      'nickname',
+      'path',
+      'places',
+      'problem',
+      'profile_id',
+      'question',
+      'state',
+      'systems',
+      'total',
+      'unknown_folders',
+    ] satisfies (keyof DeviceCard)[]);
+    expect(keys(view.devices[0]!.places[0]!)).toEqual([
+      'emulator',
+      'rel_path',
+      'role',
+    ] satisfies (keyof DevicePlace)[]);
+    expect(keys(view.devices[0]!.systems[0]!)).toEqual([
+      'accepted',
+      'emulator',
+      'folder',
+      'system_id',
+    ] satisfies (keyof DeviceSystem)[]);
+    expect(keys(view.volumes[0]!)).toEqual([
+      'boot',
+      'games_first',
+      'label',
+      'path',
+      'profile_id',
+      'total',
+    ] satisfies (keyof DeviceVolume)[]);
+    const questions = sample.device_questions as DeviceQuestion[];
+    expect(questions.map((q) => q.why)).toEqual([...QUESTION_WHYS]);
+    const probe = sample.device_probe as DeviceProbe;
+    expect(keys(probe)).toEqual([
+      'android',
+      'because',
+      'boot',
+      'choices',
+      'games',
+      'looks_like_library',
+      'name',
+      'path',
+      'places',
+      'profile_ids',
+      'refused',
+      'same_as',
+      'same_profile',
+      'systems',
+      'unknown_folders',
+    ] satisfies (keyof DeviceProbe)[]);
+    expect(sample.device_markers).toEqual([...DEVICE_MARKERS]);
+    const table = sample.device_rows as DeviceRows;
+    expect(table.rows.map((r) => r.status)).toEqual([...DEVICE_STATUSES]);
+    expect(new Set(table.rows.map((r) => r.proof))).toEqual(
+      new Set([...DEVICE_PROOFS, null]),
+    );
+    expect(keys(table.rows[0]!)).toEqual([
+      'also_on',
+      'by_user',
+      'device',
+      'library',
+      'library_offline',
+      'odd_sheet',
+      'proof',
+      'read_at',
+      'status',
+      'system_id',
+      'whole',
+    ] satisfies (keyof DeviceRow)[]);
+    expect(keys(table.rows[0]!.library!)).toEqual([
+      'bytes',
+      'files',
+      'format',
+      'id',
+      'incomplete',
+      'rel_path',
+      'title',
+    ] satisfies (keyof DeviceRowSide)[]);
+    expect(table.systems).toEqual([['gba', table.total]]);
+    const events = sample.device_read_events as DeviceReadEvent[];
+    expect(events.map((e) => e.finished)).toEqual([false, true]);
+    expect(toBackendError(events[1]!.error).code).toBe('device-not-connected');
+    expect(sample.device_steps).toEqual([...DEVICE_STEPS]);
+    expect(sample.device_answers).toEqual([...DEVICE_ANSWERS]);
+    expect(requests.device_answers).toEqual([...DEVICE_ANSWERS]);
+    const errors = (sample.device_errors as unknown[]).map(toBackendError);
+    expect(errors.map((e) => [e.code, e.detail])).toEqual([
+      ['device-not-connected', undefined],
+      ['device-needs-answer', undefined],
+      ['device-incomplete', undefined],
+      ['device-changed', undefined],
+      ['device-is-library', undefined],
+      ['device-not-allowed', 'home'],
+      ['device-bad-folder', '../PS1'],
+      ['device-many-missing', undefined],
+    ]);
+    expect(requests.device_add satisfies AddDevice).toBeTruthy();
+    expect(requests.device_update satisfies DeviceChange).toBeTruthy();
+    expect(requests.device_rows_query as DeviceRowsQuery).toBeTruthy();
   });
 
   it('the game panel answers use the Rust spellings (part C D3, D11)', () => {

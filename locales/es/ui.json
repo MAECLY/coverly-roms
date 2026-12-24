@@ -735,7 +735,15 @@
     "rate-limited": "El servicio pide ir más despacio. Inténtalo en unos minutos.",
     "busy": "Ya hay una comprobación en curso.",
     "export-too-large": "La biblioteca es demasiado grande para una sola copia ({detail}). Prueba a exportarla sin el arte. No se ha escrito nada.",
-    "file-unreadable": "No se puede leer el archivo del juego: {detail}. Escanea la ubicación por si se movió."
+    "file-unreadable": "No se puede leer el archivo del juego: {detail}. Escanea la ubicación por si se movió.",
+    "device-not-connected": "El dispositivo no está conectado. Conéctalo para continuar.",
+    "device-needs-answer": "Antes hay que saber qué tarjeta es.",
+    "device-incomplete": "No pudimos leer toda la tarjeta. No hemos cambiado nada.",
+    "device-changed": "La tarjeta cambió mientras la leíamos. Vuelve a intentarlo.",
+    "device-is-library": "Esta carpeta es de tu biblioteca.",
+    "device-not-allowed": "Esta carpeta no puede ser un dispositivo.",
+    "device-bad-folder": "Esa carpeta no sirve: {detail}. Tiene que estar dentro de la tarjeta.",
+    "device-many-missing": "Faltan muchos juegos de los que había. No hemos cambiado nada."
   },
   "sidebar": {
     "moreShort": "Más",

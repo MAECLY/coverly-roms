@@ -25,6 +25,7 @@ import type {
   RecentLibrary,
   ScanProgress,
 } from '../types';
+import type { AddDevice } from '../deviceTypes';
 import { LEGACY_MEDIA } from '../types';
 import {
   addonDetails,
@@ -75,6 +76,11 @@ import {
   type MockUpdateScenario,
 } from './mockUpdates';
 import { createMockStorage, ruleLegs } from './mockStorage';
+import {
+  createMockDevices,
+  readMockDevices,
+  type MockDevicesScenario,
+} from './mockDevices';
 import { mockShapeImage } from './mockGallery';
 import { escapeXml } from './svg';
 import { RETROARCH_SYSTEMS } from '../../lib/emulators';
@@ -139,6 +145,8 @@ export interface MockOptions {
   /** The external archive tools Settings → Organise lists as found
    * (default none). */
   externalTools?: readonly FoundTool[];
+  /** The devices scenario (default: `?mockDevices=`, else none added). */
+  devices?: MockDevicesScenario;
   /** The integrations scenario (default: `?mockIntegrations=`, else the
    * official build: no ScreenScraper). */
   integrations?: MockIntegrationsScenario | null;
@@ -169,6 +177,8 @@ export interface MockBackend extends Backend {
   /** Updater calls (`check:startup`, `check:manual`, `download`, `install`,
    * `restart`), for tests. */
   readonly updateLog: string[];
+  /** Requests that added a device, for tests. */
+  readonly devicesAdded: AddDevice[];
   /** Adds or removes files of an organise pile between scans (dev, tests). */
   organizeTouch(path: string, change: MockOrganizeTouch): void;
   /** Paths passed to `revealPath`, for tests. */
@@ -1009,6 +1019,15 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       jobs.isBusy() || organize.isApplying() || dedupe.isDedupeApplying(),
   });
 
+  const devices = createMockDevices(
+    {
+      now,
+      tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
+      roots: libraryDb.roots,
+    },
+    opts.devices ?? readMockDevices(),
+  );
+
   const collections = createMockCollections({
     view: () => (current?.library ? current : null),
   });
@@ -1160,6 +1179,20 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     applyMove: moves.applyMove,
     reclaimSuggestions: moves.reclaimSuggestions,
     applyReclaim: moves.applyReclaim,
+    devicesAdded: devices.added,
+    listDevices: devices.listDevices,
+    probeDevice: devices.probeDevice,
+    addDevice: devices.addDevice,
+    updateDevice: devices.updateDevice,
+    forgetDevice: devices.forgetDevice,
+    answerDevice: devices.answerDevice,
+    readDevice: devices.readDevice,
+    stopDeviceRead: devices.stopDeviceRead,
+    deviceComparison: devices.deviceComparison,
+    checkDeviceGame: devices.checkDeviceGame,
+    pairDeviceGame: devices.pairDeviceGame,
+    onDevices: devices.onDevices,
+    onDeviceRead: devices.onDeviceRead,
     libraryHome: libraryDb.libraryHome,
     createLibrary: libraryDb.createLibrary,
     addLibraryRoot: libraryDb.addLibraryRoot,
