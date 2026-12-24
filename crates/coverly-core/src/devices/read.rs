@@ -673,7 +673,7 @@ pub(super) fn shift_since(kept: &[KeptGame], listing: &Listing) -> Option<i64> {
 
 /// The name a sheet has is of a file in its folder, or below it, that may
 /// be told.
-fn stays_beside(name: &str) -> bool {
+pub(super) fn stays_beside(name: &str) -> bool {
     let mut pieces = name.split(['/', '\\']);
     !name.contains(':')
         && pieces.all(|p| !p.is_empty() && p != "..")

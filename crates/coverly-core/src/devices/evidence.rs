@@ -77,7 +77,7 @@ pub struct FileEvidence {
     pub items: Vec<Evidence>,
 }
 
-fn known_items<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Evidence>, D::Error> {
+pub(super) fn known_items<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Evidence>, D::Error> {
     let items = Vec::<serde_json::Value>::deserialize(d)?;
     Ok((items.into_iter())
         .filter_map(|v| serde_json::from_value(v).ok())
