@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 
 use coverly_core::devices::compare::Proof;
 use coverly_core::devices::view::{RowsQuery, Status};
-use coverly_core::settings::LogLevel;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::volumes::watch::testing::{FakeWake, FakeWatcher};
 use coverly_roms_lib::devices::{
@@ -570,6 +569,7 @@ fn a_folder_is_looked_at_before_it_is_added() {
 #[cfg(unix)]
 #[test]
 fn paths_and_names_are_not_logged() {
+    use coverly_core::settings::LogLevel;
     use std::os::unix::fs::PermissionsExt;
     let f = Fx::new();
     let dir = f.base.join("logs");
