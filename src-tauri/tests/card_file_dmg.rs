@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use coverly_core::devices::card_format::{CardId, Identity, IndexEntry};
@@ -39,6 +40,14 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
 struct Card {
     dmg: PathBuf,
     at: PathBuf,
+    /// The whole disk it is attached as.
+    disk: Mutex<String>,
+}
+
+/// The whole disk that `hdiutil attach` says it made.
+fn disk_of(out: &str) -> String {
+    let first = out.split_whitespace().find(|w| w.starts_with("/dev/disk"));
+    first.expect("a disk").to_string()
 }
 
 impl Card {
@@ -51,6 +60,7 @@ impl Card {
         let card = Card {
             dmg: dir.join(format!("{name}.dmg")),
             at: dir.join(name),
+            disk: Mutex::default(),
         };
         let _ = fs::remove_file(&card.dmg);
         fs::create_dir_all(&card.at).unwrap();
@@ -92,21 +102,29 @@ impl Card {
     fn attach(&self, more: &[&str]) {
         let start = Instant::now();
         let (at, dmg) = (self.at.to_str().unwrap(), self.dmg.to_str().unwrap());
-        let args = [
-            &["attach", "-quiet", "-nobrowse", "-mountpoint", at],
-            more,
-            &[dmg],
-        ]
-        .concat();
-        while run("hdiutil", &args).is_none() || !self.is_attached() {
+        let args = [&["attach", "-nobrowse", "-mountpoint", at], more, &[dmg]].concat();
+        loop {
+            if let Some(out) = run("hdiutil", &args) {
+                *self.disk.lock().unwrap() = disk_of(&out);
+                if self.is_attached() {
+                    return;
+                }
+            }
             assert!(start.elapsed() < Duration::from_secs(20), "never mounted");
             std::thread::sleep(Duration::from_millis(500));
         }
     }
 
+    /// The whole disk goes, as when a card is pulled. The system may refuse
+    /// at first while somebody writes on it.
     fn detach(&self) {
-        let at = self.at.to_str().unwrap();
-        assert!(run("hdiutil", &["detach", "-quiet", "-force", at]).is_some());
+        let start = Instant::now();
+        let disk = self.disk.lock().unwrap().clone();
+        let pull = || run("hdiutil", &["detach", "-force", &disk]).is_some();
+        while !pull() && Path::new(&disk).exists() {
+            assert!(start.elapsed() < Duration::from_secs(20), "never left");
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     fn store(&self) -> DiskCard<'static> {
