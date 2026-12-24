@@ -119,6 +119,36 @@ fn add_list_compare_forget() {
     assert_eq!((tree(&c.path("Uno")), tree(&c.path("Library"))), before);
 }
 
+/// What is behind a link is not missing: it was not looked at.
+#[cfg(unix)]
+#[test]
+fn links_that_were_not_followed_are_named() {
+    let c = Cards::new();
+    c.card("Uno", 4);
+    std::fs::create_dir_all(c.base.join("elsewhere")).unwrap();
+    std::os::unix::fs::symlink(c.base.join("elsewhere"), c.path("Uno").join("roms/snes")).unwrap();
+    let path = c.path("Uno");
+    let added = c.json(&["add", path.to_str().unwrap(), "--name", "Uno"]);
+    assert_eq!(added["skipped_links"], serde_json::json!(["roms/snes"]));
+    let id = added["device"]["id"].as_str().unwrap();
+    for more in [&[][..], &["--stored"]] {
+        let args = [&["compare", id], more].concat();
+        assert_eq!(
+            c.json(&args)["skipped_links"],
+            serde_json::json!(["roms/snes"])
+        );
+        let out = c.device(&args).output().unwrap();
+        let all = [out.stdout, out.stderr].concat();
+        let all = String::from_utf8_lossy(&all);
+        assert!(out.status.success(), "{all}");
+        assert!(
+            all.contains("they are links") && all.contains("  roms/snes\n"),
+            "{all}"
+        );
+        assert!(!all.contains("elsewhere"), "{all}");
+    }
+}
+
 #[test]
 fn folders_can_be_pointed_at() {
     let c = Cards::new();

@@ -39,6 +39,7 @@ import {
   missingGames,
   profileName,
   unreadFolders,
+  someNames,
 } from '@/lib/devices';
 import { formatDate, formatRelative } from '@/lib/format';
 import { counted } from '@/lib/storage';
@@ -468,6 +469,13 @@ function Notices({
         </Alert>
       )}
       {other && other.code !== 'cancelled' && <Refusal error={other} />}
+      {d.skipped_links.length > 0 && (
+        <p className="m-0 break-words text-ui text-muted-foreground">
+          {counted(t, 'devices.skipped', d.skipped_links.length, locale, {
+            names: someNames(t, d.skipped_links, locale),
+          })}
+        </p>
+      )}
       <UnreadFiles of="card" files={d.unread_files} />
       <UnreadFiles of="library" files={d.unread_library} />
       {d.unknown_folders.length > 0 && (

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,6 +14,7 @@ use super::identity::{resolve_storage, Answers, StorageMatch};
 use super::kept::{kept_games, sure_games, KeptGame};
 use super::listing::{below, disagreements, is_below, join, list_places, ListScope, Listing};
 use super::store::SystemPatch;
+use super::whole::extension;
 use super::{is_left_out, list_dir, real_dir, Device, DeviceError, NoWay, Place, PlaceRole};
 use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
 use crate::library::LibraryDb;
@@ -45,6 +46,8 @@ pub struct DeviceRead {
     pub games: Vec<ReadGame>,
     /// Folders beside the ones of the systems that no system claims.
     pub unknown_folders: Vec<String>,
+    /// Links where games may be, that were not followed.
+    pub skipped_links: Vec<String>,
     pub space: Option<DiskSpace>,
     pub fat32: Option<bool>,
     /// When it started (Unix seconds).
@@ -185,6 +188,7 @@ pub fn read_storage(
         answered,
         games: folder.games,
         unknown_folders: folder.unknown,
+        skipped_links: folder.skipped_links,
         at,
         shift: folder.shift,
         learned: folder.learned,
@@ -236,6 +240,7 @@ struct Card<'a> {
 struct ReadFolder {
     games: Vec<ReadGame>,
     unknown: Vec<String>,
+    skipped_links: Vec<String>,
     shift: Option<i64>,
     learned: BTreeMap<String, Evidence>,
 }
@@ -345,6 +350,31 @@ fn read_folder(
         .filter(|w| w.missing_reference)
         .map(|w| rel(&w.path, path))
         .collect();
+    let skipped_links = {
+        let system = |name: &str| systems.resolve_folder_in(Some(&profile), name);
+        let seen = Seen {
+            root: path,
+            roms: &roms,
+            listing: &listing,
+            read: (scan.systems.iter())
+                .filter(|s| s.system_id.is_some())
+                .map(|s| s.folder_name.as_str())
+                .collect(),
+        };
+        seen.links_past(&|top, rest| match rest {
+            // What no system claims in the root of a card is not told.
+            None => {
+                is_unknown(&join(&roms, top), &profile, &opts, &skip)
+                    && (system(top).is_some() || (!roms.is_empty() && !top.contains('.')))
+            }
+            Some(rest) => {
+                let ext = extension(rest);
+                let plays = system(top).is_some_and(|s| s.extensions.contains(&ext));
+                (rest.split('/')).all(|name| is_unknown(name, &profile, &opts, &[]))
+                    && (plays || !opts.ignored_exts.contains(&ext))
+            }
+        })
+    };
     if !roms.is_empty() {
         unknown = (scan.systems.into_iter())
             .filter(|s| s.system_id.is_none())
@@ -365,6 +395,7 @@ fn read_folder(
         learned: memory.learned_by_file(&games),
         games,
         unknown,
+        skipped_links,
         shift,
     })
 }
@@ -374,6 +405,102 @@ fn incomplete(folders: BTreeSet<String>, listing: &Listing) -> DeviceError {
         links: folders.intersection(&listing.links).cloned().collect(),
         folders: folders.into_iter().collect(),
     }
+}
+
+/// A card as it was read, to tell which of its links say nothing new.
+struct Seen<'a> {
+    root: &'a Path,
+    roms: &'a str,
+    listing: &'a Listing,
+    /// The folders of systems that were read.
+    read: HashSet<&'a str>,
+}
+
+impl Seen<'_> {
+    /// The links whose games are not in the read, so that nobody takes them
+    /// for missing. `counts` says, of a link of the games folder or of one
+    /// further down (its path from there), whether games may be behind it.
+    fn links_past(&self, counts: &dyn Fn(&str, Option<&str>) -> bool) -> Vec<String> {
+        let mut told = HashSet::new();
+        (self.listing.links.iter())
+            .filter(|link| {
+                let Some(inside) = self.below_roms(link) else {
+                    return false;
+                };
+                match inside.split_once('/') {
+                    None => counts(inside, None),
+                    Some((top, rest)) => self.read.contains(top) && counts(top, Some(rest)),
+                }
+            })
+            .filter(|link| !self.is_another_name(link))
+            // Android is asked for several spellings of one name.
+            .filter(|link| told.insert(name_key(link)))
+            .cloned()
+            .collect()
+    }
+
+    fn below_roms<'r>(&self, rel: &'r str) -> Option<&'r str> {
+        match self.roms {
+            "" => Some(rel),
+            roms => rel.strip_prefix(roms)?.strip_prefix('/'),
+        }
+    }
+
+    /// The link leads to something that was read by its own name.
+    fn is_another_name(&self, link: &str) -> bool {
+        leads_to(self.root, link).is_some_and(|to| {
+            let top = self.below_roms(&to).and_then(|to| to.split('/').next());
+            top.is_some_and(|top| self.read.contains(top))
+                && (self.listing.dirs.contains(&to) || self.listing.files.contains_key(&to))
+        })
+    }
+}
+
+/// Where the link `rel` of a device leads, from its root, going by what is
+/// written in it: nothing is followed, as the way may be out of the card or
+/// to another computer.
+fn leads_to(root: &Path, rel: &str) -> Option<String> {
+    let to = std::fs::read_link(root.join(rel)).ok()?;
+    let mut at: Vec<String> = Vec::new();
+    let rest = if to.is_absolute() {
+        let real = root.canonicalize().ok()?;
+        plain(&to)
+            .strip_prefix(plain(root))
+            .or_else(|_| plain(&to).strip_prefix(plain(&real)))
+            .ok()?
+            .to_path_buf()
+    } else {
+        let parent = rel.rsplit_once('/').map_or("", |(parent, _)| parent);
+        at.extend(
+            parent
+                .split('/')
+                .filter(|p| !p.is_empty())
+                .map(String::from),
+        );
+        to
+    };
+    let mut down = false;
+    for piece in rest.components() {
+        match piece {
+            Component::CurDir => {}
+            // After a name it depends on what that name is.
+            Component::ParentDir if !down => {
+                at.pop()?;
+            }
+            Component::Normal(name) => {
+                down = true;
+                at.push(name.to_str()?.to_string());
+            }
+            _ => return None,
+        }
+    }
+    Some(at.join("/"))
+}
+
+/// Without the mark that Windows puts before some paths.
+fn plain(path: &Path) -> &Path {
+    let text = path.to_str().and_then(|p| p.strip_prefix(r"\\?\"));
+    text.map_or(path, Path::new)
 }
 
 /// The links that took the place of something the last read found: what

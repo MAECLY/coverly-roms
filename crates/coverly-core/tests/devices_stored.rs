@@ -88,6 +88,7 @@ impl Kept {
             answered,
             games,
             unknown_folders: Vec::new(),
+            skipped_links: Vec::new(),
             space: None,
             fat32: None,
             at: 1,

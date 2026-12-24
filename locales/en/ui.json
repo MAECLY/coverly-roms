@@ -3955,6 +3955,10 @@
     "seeFolders": "Show folders",
     "hideFolders": "Hide folders",
     "retry": "Try again",
+    "skipped": "{n} folders or files were not read because they are links: {names}. What is in them may show as “Only in the library”.",
+    "skippedOne": "“{names}” was not read because it is a link. What is in it may show as “Only in the library”.",
+    "namesAndMore": "{names} and {n} more",
+    "namesAndMoreOne": "{names} and one more",
     "unread": {
       "card": "We could not read {n} files on the card. Their games may stay “Not checked”.",
       "cardOne": "We could not read one file on the card. Its game may stay “Not checked”.",

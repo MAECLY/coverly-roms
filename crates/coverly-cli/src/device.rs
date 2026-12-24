@@ -457,6 +457,7 @@ fn add(db: &mut LibraryDb, dir: &Path, args: &AddArgs) -> Result<(), Failure> {
             "games": read.games.len(),
             "systems": found.len(),
             "unknown_folders": read.unknown_folders,
+            "skipped_links": read.skipped_links,
         }));
     }
     let mut out = format!(
@@ -473,6 +474,7 @@ fn add(db: &mut LibraryDb, dir: &Path, args: &AddArgs) -> Result<(), Failure> {
         );
     }
     out.push_str(&unknown(&read));
+    out.push_str(&skipped(&read.skipped_links));
     print_stdout(&out)
 }
 
@@ -486,6 +488,20 @@ fn unknown(read: &DeviceRead) -> String {
          SYSTEM=NAME`):\n",
     );
     for name in &read.unknown_folders {
+        let _ = writeln!(out, "  {}", one_line(name));
+    }
+    out
+}
+
+/// The links that were not followed.
+fn skipped(links: &[String]) -> String {
+    if links.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "Not read because they are links (what is in them may show as only in the library):\n",
+    );
+    for name in links {
         let _ = writeln!(out, "  {}", one_line(name));
     }
     out
@@ -693,7 +709,9 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
         pair_games(db, &target.id, &dats).map_err(failure)?;
         view = rows(db, &target.id, &query)?;
     }
-    let read_at = db.device_storage(&id).map_err(failure)?.last_read_at;
+    let seen = db.device_storage(&id).map_err(failure)?;
+    let read_at = seen.last_read_at;
+    note.push_str(&skipped(&seen.skipped_links));
     if args.json {
         return print_json(&json!({
             "device": target.id,
@@ -703,6 +721,7 @@ fn compare(db: &mut LibraryDb, cache: &Cache, args: &CompareArgs) -> Result<(), 
             "counts": view.counts,
             "systems": view.systems,
             "unknown_folders": unknown_folders,
+            "skipped_links": seen.skipped_links,
             "unread_files": unread_files,
             "unread_library": unread_library,
         }));

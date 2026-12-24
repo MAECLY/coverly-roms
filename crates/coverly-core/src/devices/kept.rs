@@ -69,6 +69,8 @@ struct Before {
     sample: Vec<SampleFile>,
     games: Vec<KeptGame>,
     last_read_at: Option<i64>,
+    #[serde(default)]
+    skipped_links: Vec<String>,
 }
 
 /// Every game of a storage, missing ones too.
@@ -202,6 +204,7 @@ pub fn store_read(
                 sample: storage.sample.clone(),
                 games: kept.clone(),
                 last_read_at: storage.last_read_at,
+                skipped_links: storage.skipped_links.clone(),
             })?;
             tx.execute(
                 "UPDATE device_storages SET before_json = ?2 WHERE id = ?1",
@@ -258,14 +261,15 @@ pub fn store_read(
     tx.execute(
         "UPDATE device_storages SET last_path = ?2, disk_total = COALESCE(?3, disk_total),
            disk_free = COALESCE(?4, disk_free), fat32 = COALESCE(?5, fat32),
-           last_seen_at = ?6, last_read_at = ?6 WHERE id = ?1",
+           last_seen_at = ?6, last_read_at = ?6, links_json = ?7 WHERE id = ?1",
         params![
             read.storage_id,
             read.path.to_string_lossy(),
             read.space.filter(|_| own).map(|s| bytes(s.total)),
             read.space.map(|s| bytes(s.free)),
             read.fat32.filter(|_| own),
-            now
+            now,
+            to_json(&read.skipped_links)?
         ],
     )?;
     tx.commit()?;
@@ -493,9 +497,14 @@ pub fn undo_answer(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceErr
         put_game(&tx, storage_id, g)?;
     }
     tx.execute(
-        "UPDATE device_storages SET before_json = NULL, sample_json = ?2, last_read_at = ?3
-         WHERE id = ?1",
-        params![storage_id, to_json(&before.sample)?, before.last_read_at],
+        "UPDATE device_storages SET before_json = NULL, sample_json = ?2, last_read_at = ?3,
+           links_json = ?4 WHERE id = ?1",
+        params![
+            storage_id,
+            to_json(&before.sample)?,
+            before.last_read_at,
+            to_json(&before.skipped_links)?
+        ],
     )?;
     tx.commit()?;
     Ok(())

@@ -858,7 +858,7 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - Una lista de discos de la **biblioteca** a la que le falta una pista no se marca; en el dispositivo, sí.
 - En la primera lectura, la tabla se llena al terminar de mirar toda la tarjeta, no sistema por sistema.
 - Un sistema tiene una sola carpeta en cada dispositivo.
-- Los enlaces de una tarjeta no se siguen. Si uno ocupa el lugar de juegos que ya se habían leído, la lectura queda incompleta y lo dice; si ya estaba en la primera lectura, se pasa por alto sin avisar.
+- Los enlaces de una tarjeta no se siguen. Si uno ocupa el lugar de juegos que ya se habían leído, la lectura queda incompleta y lo dice; si no, una nota nombra los enlaces que se han pasado por alto, salvo los que son otro nombre de una carpeta ya leída. Un enlace con una ruta de la propia consola (`/userdata/roms/snes`) siempre se nombra, aunque sea uno de esos.
 - Al añadir un dispositivo, la cuenta de juegos de la ventana no se puede parar: en una tarjeta grande hay que esperar a que termine, aunque se cierre la ventana.
 
 ### Cómo lo resuelve hoy la gente (investigación)

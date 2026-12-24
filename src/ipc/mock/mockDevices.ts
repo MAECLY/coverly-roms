@@ -35,6 +35,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   'empty',
   'incomplete',
   'unread',
+  'links',
   'many-missing',
   'answered',
   'up-to-date',
@@ -265,6 +266,7 @@ export function createMockDevices(
     answered: false,
     question: null,
     unknown_folders: [],
+    skipped_links: [],
     unread_files: [],
     unread_library: [],
     problem: null,
@@ -360,6 +362,8 @@ export function createMockDevices(
             },
           }),
         ];
+      case 'links':
+        return [card({ skipped_links: ['Roms/GBA', 'Roms/SFC/Hacks'] })];
       case 'unread':
         return [
           card({

@@ -1406,6 +1406,7 @@ describe('wire contract', () => {
       'problem',
       'profile_id',
       'question',
+      'skipped_links',
       'state',
       'systems',
       'total',

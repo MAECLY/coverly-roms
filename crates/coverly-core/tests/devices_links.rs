@@ -207,6 +207,10 @@ impl Card {
         read.games.into_iter().map(|g| g.game.rel_path).collect()
     }
 
+    fn skipped(&self) -> Vec<String> {
+        self.read().unwrap().skipped_links
+    }
+
     /// The folders not read, and the links among what stopped it.
     fn holes(&self) -> (Vec<String>, Vec<String>) {
         match self.read() {
@@ -277,7 +281,61 @@ fn a_link_that_hides_nothing_known_does_not_stop_the_read() {
         assert_eq!(c.games(), [game.as_str()]);
         c.keep();
         assert_eq!(c.games(), [game.as_str()]);
+        // The other name of a folder that was read is not worth a word.
+        assert_eq!(c.skipped(), [""; 0]);
     }
+}
+
+/// The console shows those games: the read says that it did not look.
+#[test]
+fn a_link_of_the_first_read_is_told() {
+    for (roms, dir) in [("roms", "roms/"), ("", "")] {
+        let game = format!("{dir}snes/c.sfc");
+        let mut c = device(roms, &[&game]);
+        files(&c.outside, &["secret.gba", "sub/secret.sfc"]);
+        std::fs::create_dir_all(c.path.join("own/gb")).unwrap();
+        let at = |c: &Card, rel: &str| c.path.join(format!("{dir}{rel}"));
+        link(&c.outside, &at(&c, "gba"));
+        link(&c.path.join("own/gb"), &at(&c, "gb"));
+        link(&c.outside.join("sub"), &at(&c, "snes/More"));
+        // No games are there.
+        link(&c.outside, &at(&c, "snes/images"));
+        link(&c.outside, &at(&c, "saves"));
+        link(&c.outside, &at(&c, ".hidden"));
+        c.say();
+        let want = ["gb", "gba", "snes/More"].map(|rel| format!("{dir}{rel}"));
+        for _ in 0..2 {
+            assert_eq!(c.games(), [game.as_str()]);
+            assert_eq!(c.skipped(), want);
+            c.keep();
+            let stored = c.f.db.device_storage(c.id()).unwrap();
+            assert_eq!(stored.skipped_links, want);
+        }
+    }
+}
+
+/// A name in the root of a card that no system has may be anything.
+#[test]
+fn a_link_in_the_root_that_is_of_no_system_is_not_told() {
+    let mut c = device("", &["snes/c.sfc"]);
+    link(&c.outside, &c.path.join("PRIVATE"));
+    c.say();
+    assert_eq!(c.skipped(), [""; 0]);
+}
+
+/// Where it leads is read in the link itself, and not guessed.
+#[cfg(unix)]
+#[test]
+fn a_relative_link_is_another_name_only_when_it_surely_is() {
+    let mut c = device("roms", &["roms/snes/c.sfc", "roms/snes/sub/d.sfc"]);
+    let at = |rel: &str| c.path.join("roms").join(rel);
+    link(Path::new("snes"), &at("sfc"));
+    link(Path::new("../c.sfc"), &at("snes/sub/again.sfc"));
+    link(Path::new("snes/../snes"), &at("gba"));
+    link(Path::new("../../outside"), &at("gb"));
+    link(Path::new("nowhere"), &at("nes"));
+    c.say();
+    assert_eq!(c.skipped(), ["roms/gb", "roms/gba", "roms/nes"]);
 }
 
 #[test]

@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS device_storages (
   fat32          INTEGER,
   last_seen_at   INTEGER,
   last_read_at   INTEGER,                   -- last COMPLETE read
+  links_json     TEXT NOT NULL DEFAULT '[]', -- links it went past (V11)
   paired_from    INTEGER,                   -- what its games were compared from (V13)
   UNIQUE (device_id, position)
 );

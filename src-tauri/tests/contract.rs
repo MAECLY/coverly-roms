@@ -4618,6 +4618,7 @@ fn device_samples() -> Value {
         answered: false,
         question: None,
         unknown_folders: vec![],
+        skipped_links: vec![],
         unread_files: vec![],
         unread_library: vec![],
         problem: None,
@@ -4645,6 +4646,7 @@ fn device_samples() -> Value {
             DeviceCard {
                 answered: true,
                 unknown_folders: vec!["Mis juegos".into()],
+                skipped_links: vec!["Roms/GB".into()],
                 unread_files: vec!["Roms/GBA/A.gba".into()],
                 unread_library: vec!["PS1/B.chd".into()],
                 problem: Some(IpcError::DeviceManyMissing {

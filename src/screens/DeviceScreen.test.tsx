@@ -290,6 +290,25 @@ describe('what it says of the device', () => {
     },
   );
 
+  it.each([
+    [
+      ['Roms/GBA'],
+      'No se ha leído «Roms/GBA» porque es un enlace. Lo que haya en él puede salir como «Solo en la biblioteca».',
+    ],
+    [
+      ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+      'No se han leído 7 carpetas o archivos porque son enlaces: a, b, c, d, e y 2 más. Lo que haya en ellos puede salir como «Solo en la biblioteca».',
+    ],
+  ])('says which links it went past: %j', async (skipped_links, text) => {
+    await open('links', {
+      view: (v) => ({
+        ...v,
+        devices: v.devices.map((d) => ({ ...d, skipped_links })),
+      }),
+    });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it('names the files that could not be read, on each side', async () => {
     await open('unread');
     expect(

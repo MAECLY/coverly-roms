@@ -76,6 +76,8 @@ export interface DeviceCard {
   question: DeviceQuestion | null;
   /** Folders of games of no known system. */
   unknown_folders: string[];
+  /** Links its last read went past: games may be behind them. */
+  skipped_links: string[];
   /** Files whose content its last read could not learn, from the card. */
   unread_files: string[];
   /** The same of the library, from its location. */

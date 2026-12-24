@@ -83,6 +83,8 @@ pub struct DeviceCard {
     pub answered: bool,
     pub question: Option<QuestionView>,
     pub unknown_folders: Vec<String>,
+    /// Links its last read went past: games may be behind them.
+    pub skipped_links: Vec<String>,
     /// Files whose content its last read could not learn, from the card.
     pub unread_files: Vec<String>,
     /// The same of the library, from its location.
@@ -445,6 +447,7 @@ impl AppState {
             answered: !by_itself && is_unconfirmed(db, &storage.id)?,
             question,
             unknown_folders: inner.unknown.get(&device.id).cloned().unwrap_or_default(),
+            skipped_links: storage.skipped_links.clone(),
             unread_files,
             unread_library,
             problem: inner.problems.get(&device.id).cloned(),

@@ -145,6 +145,20 @@ export function unreadFolders(
     : [];
 }
 
+/** The first ones, and how many more: a line, not a list. */
+export function someNames(
+  t: TFunction,
+  names: string[],
+  locale: string,
+  most = 5,
+): string {
+  const shown = names.slice(0, most).join(', ');
+  const more = names.length - most;
+  return more > 0
+    ? counted(t, 'devices.namesAndMore', more, locale, { names: shown })
+    : shown;
+}
+
 /** The counts of `device-many-missing`. */
 export function missingGames(
   problem: DeviceCard['problem'],

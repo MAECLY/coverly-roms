@@ -6444,6 +6444,7 @@
         },
         "profile_id": "batocera",
         "question": null,
+        "skipped_links": ["Roms/GB"],
         "state": "connected",
         "systems": [
           {
@@ -6478,6 +6479,7 @@
         "problem": null,
         "profile_id": "batocera",
         "question": null,
+        "skipped_links": [],
         "state": "offline",
         "systems": [],
         "total": null,
@@ -6517,6 +6519,7 @@
           "sample": 64,
           "why": "changed-a-lot"
         },
+        "skipped_links": [],
         "state": "needs-answer",
         "systems": [],
         "total": 64000000000,
@@ -6544,6 +6547,7 @@
         "problem": null,
         "profile_id": "batocera",
         "question": null,
+        "skipped_links": [],
         "state": "reading",
         "systems": [],
         "total": 64000000000,

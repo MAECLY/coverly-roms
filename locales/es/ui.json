@@ -3955,6 +3955,10 @@
     "seeFolders": "Ver carpetas",
     "hideFolders": "Ocultar carpetas",
     "retry": "Reintentar",
+    "skipped": "No se han leído {n} carpetas o archivos porque son enlaces: {names}. Lo que haya en ellos puede salir como «Solo en la biblioteca».",
+    "skippedOne": "No se ha leído «{names}» porque es un enlace. Lo que haya en él puede salir como «Solo en la biblioteca».",
+    "namesAndMore": "{names} y {n} más",
+    "namesAndMoreOne": "{names} y uno más",
     "unread": {
       "card": "No pudimos leer {n} archivos de la tarjeta. Sus juegos pueden seguir «Sin comprobar».",
       "cardOne": "No pudimos leer un archivo de la tarjeta. Su juego puede seguir «Sin comprobar».",

@@ -72,6 +72,8 @@ pub struct DeviceStorage {
     pub last_seen_at: Option<i64>,
     /// The last complete read.
     pub last_read_at: Option<i64>,
+    /// Links it went past, from the storage: games may be behind them.
+    pub skipped_links: Vec<String>,
 }
 
 /// A game file that helps to know its card again.

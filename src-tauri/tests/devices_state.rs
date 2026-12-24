@@ -478,6 +478,19 @@ fn forgetting_stops_its_read() {
     assert_eq!(f.st.list_devices().unwrap().volumes.len(), 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_that_was_not_followed_is_told() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), f.path("Uno").join("roms/snes")).unwrap();
+    let id = f.add("Uno");
+    let card = f.device(&id);
+    assert_eq!(card.state, DeviceState::Connected);
+    assert_eq!(card.skipped_links, ["roms/snes"]);
+}
+
 #[test]
 fn a_corrected_folder_is_read_again() {
     let f = Fx::new();
