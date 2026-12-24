@@ -51,6 +51,11 @@ fn save(file: &mut File, bytes: &[u8]) {
     file.write_all(bytes).unwrap();
 }
 
+/// The end of the path of the save where it was, as [`across`] compares it.
+fn back_in_the_pile() -> PathBuf {
+    Path::new("pile").join("Aurora.sav")
+}
+
 /// Every file goes to another disk, and is opened when [`OPENS`] says.
 fn across(stage: CopyStage, path: &Path) -> Option<io::Error> {
     let now = OPENS.with(|o| {
@@ -478,7 +483,7 @@ fn a_copy_that_is_open_is_not_made_again() {
     }
     let f = aurora();
     let report = f.apply();
-    OPENS.with(|o| *o.borrow_mut() = Some((CopyStage::Back, "pile/Aurora.sav".into())));
+    OPENS.with(|o| *o.borrow_mut() = Some((CopyStage::Back, back_in_the_pile())));
     set_copy_fault(Some(hook));
     let undone = undo_job(&f.data, report.job.as_deref().unwrap());
     set_copy_fault(None);
@@ -515,7 +520,7 @@ fn a_file_that_came_back_and_is_open_stays() {
     set_copy_fault(Some(hook));
     let mut w = Writer::begin_with(&card, &data, meta).unwrap();
     w.move_file(&from, &to, Collision::Skip, Some(0)).unwrap();
-    OPENS.with(|o| *o.borrow_mut() = Some((CopyStage::Back, "pile/Aurora.sav".into())));
+    OPENS.with(|o| *o.borrow_mut() = Some((CopyStage::Back, back_in_the_pile())));
     let back = w.move_back(&to, &from, Some(0));
     set_copy_fault(None);
     let mut file = HELD.with(|h| h.borrow_mut().take()).unwrap();
