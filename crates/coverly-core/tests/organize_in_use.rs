@@ -21,8 +21,8 @@ use coverly_core::profiles::builtin_profiles;
 use coverly_core::systems::SystemDb;
 use coverly_core::write::trash::FakeTrash;
 use coverly_core::write::{
-    set_copy_fault, undo_job, Collision, CopyStage, JobKind, JobMeta, MoveOutcome, UndoReport,
-    WriteError, Writer,
+    set_copy_fault, undo_job, Collision, CopyFault, CopyStage, JobKind, JobMeta, MoveOutcome,
+    UndoReport, WriteError, Writer,
 };
 use tempfile::TempDir;
 
@@ -122,6 +122,9 @@ fn aurora() -> Fx {
 
 impl Fx {
     fn apply(&self) -> OrganizeReport {
+        self.apply_with(across)
+    }
+    fn apply_with(&self, hook: CopyFault) -> OrganizeReport {
         let env = ApplyEnv {
             data_dir: &self.data,
             progress: &|_| {},
@@ -129,7 +132,7 @@ impl Fx {
             trash: &FakeTrash::unavailable("no-trash"),
             tools: Some(&[]),
         };
-        set_copy_fault(Some(across));
+        set_copy_fault(Some(hook));
         let report = apply_organize(&self.plan, &env);
         set_copy_fault(None);
         report.unwrap()
@@ -325,4 +328,82 @@ fn an_undo_leaves_a_moved_file_that_is_open() {
 #[test]
 fn an_undo_leaves_a_copy_that_is_open() {
     one_file_undone(true);
+}
+
+/// While the save goes back, a program opens the copy that just arrived and
+/// another one writes, or has open, the one that was about to go: both have
+/// something of the user's, so both stay, and the undo says so.
+#[test]
+fn an_undo_keeps_both_saves_when_both_are_in_use() {
+    thread_local! {
+        static BOTH: RefCell<Option<([PathBuf; 2], bool)>> = const { RefCell::new(None) };
+        static OTHER: RefCell<Option<File>> = const { RefCell::new(None) };
+    }
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        let arrived = BOTH.with(|b| b.borrow().as_ref().is_some_and(|([a, _], _)| a.exists()));
+        if arrived && stage == CopyStage::Delete {
+            let ([a, b], stays_open) = BOTH.with(|b| b.borrow_mut().take()).unwrap();
+            HELD.with(|h| *h.borrow_mut() = Some(open(&a)));
+            if stays_open {
+                OTHER.with(|o| *o.borrow_mut() = Some(open(&b)));
+            } else {
+                fs::write(b, b"save 000B").unwrap();
+            }
+        }
+        across(stage, path)
+    }
+    for stays_open in [false, true] {
+        let f = aurora();
+        let report = f.apply();
+        let mut targets = report.items[0].targets.iter();
+        let there = targets.find(|p| p.ends_with("Aurora.sav")).unwrap();
+        let saves = [f.pile.join("Aurora.sav"), there.clone()];
+        BOTH.with(|b| *b.borrow_mut() = Some((saves.clone(), stays_open)));
+        set_copy_fault(Some(hook));
+        let undone = undo_job(&f.data, report.job.as_deref().unwrap());
+        set_copy_fault(None);
+        let mut file = HELD.with(|h| h.borrow_mut().take()).unwrap();
+        save(&mut file, b"save 000A");
+        if let Some(mut file) = OTHER.with(|o| o.borrow_mut().take()) {
+            save(&mut file, b"save 000B");
+        }
+        assert_eq!(fs::read(&saves[0]).unwrap(), b"save 000A", "{undone:#?}");
+        assert_eq!(fs::read(&saves[1]).unwrap(), b"save 000B", "{undone:#?}");
+        let left = std::slice::from_ref(&saves[1]);
+        if stays_open {
+            // It can be undone again, once that file is closed.
+            assert_eq!(waiting(undone), (left.to_vec(), left.to_vec()));
+            f.undo(report.job.as_deref().unwrap()).unwrap();
+            assert_eq!(fs::read(&saves[0]).unwrap(), b"save 000A");
+            assert_eq!(fs::read(&saves[1]).unwrap(), b"save 000B");
+        } else {
+            assert_eq!(undone.unwrap().skipped_occupied, left);
+        }
+    }
+}
+
+/// The program saves twice right as the original goes: in the file it had, and
+/// then in a new one. Neither is left under a hidden name.
+#[test]
+fn a_save_replaced_as_it_goes_is_not_left_hidden() {
+    fn hook(stage: CopyStage, path: &Path) -> Option<io::Error> {
+        if stage == CopyStage::Aside && path.to_string_lossy().ends_with("Aurora.sav") {
+            fs::write(path, b"save 0002").unwrap();
+            fs::write(path.with_file_name("Aurora.sav"), b"save 0003").unwrap();
+        }
+        across(stage, path)
+    }
+    let f = aurora();
+    let report = f.apply_with(hook);
+    let here = names(&f.pile);
+    let saves: Vec<_> = here.iter().map(|(n, b)| (n.as_str(), &b[..])).collect();
+    // Both stay where they were written, and both can be seen.
+    assert_eq!(
+        saves,
+        [
+            ("Aurora (1).sav", &b"save 0002"[..]),
+            ("Aurora.sav", b"save 0003")
+        ],
+        "{report:#?}"
+    );
 }

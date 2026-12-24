@@ -292,10 +292,10 @@ pub(super) fn remove_unwritten(path: &Path, seen: &Seen, job: &str) -> io::Resul
         None
     };
     if let Some(why) = stays {
-        return rename_noclobber(&aside, path).map(|()| why);
+        return name_again(&aside, path, &[]).map(|_| why);
     }
     if let Err(e) = with_sharing_retries(|| noclobber::remove_file(&aside)) {
-        let _ = rename_noclobber(&aside, path);
+        let _ = name_again(&aside, path, &[]);
         return Err(e);
     }
     remove_apple_doubles(&[path.to_path_buf(), aside]);
@@ -318,15 +318,30 @@ pub(crate) fn put_asides_back(job: &str, paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut renamed = Vec::new();
     for path in paths {
         let aside = aside_of(path, job);
-        if !fs::symlink_metadata(&aside).is_ok_and(|m| m.file_type().is_file())
-            || rename_noclobber(&aside, path).is_ok()
-        {
+        if !fs::symlink_metadata(&aside).is_ok_and(|m| m.file_type().is_file()) {
             continue;
         }
-        let seen = beside(path, paths).filter(|to| rename_noclobber(&aside, to).is_ok());
-        renamed.push(seen.unwrap_or(aside));
+        match name_again(&aside, path, paths) {
+            Ok(to) if to == *path => {}
+            Ok(to) => renamed.push(to),
+            Err(_) => renamed.push(aside),
+        }
     }
     renamed
+}
+
+/// Gives `aside` its name `path` again, or, when another file has it by now, a
+/// free one beside it. Returns the one it has.
+fn name_again(aside: &Path, path: &Path, taken: &[PathBuf]) -> io::Result<PathBuf> {
+    let Err(e) = rename_noclobber(aside, path) else {
+        return Ok(path.to_path_buf());
+    };
+    if let Some(to) = beside(path, taken) {
+        if rename_noclobber(aside, &to).is_ok() {
+            return Ok(to);
+        }
+    }
+    Err(e)
 }
 
 /// A free name beside `path`, and none of `taken`.

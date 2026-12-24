@@ -57,7 +57,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   the other discs of its game, and says so; «Organise loose files» keeps the
   original besides the copy and names the open file. Undoing a job leaves a game
   that is open whole where it is, with the other discs of its game, says which
-  file to close, and the job can be undone again to bring it back.
+  file to close, and the job can be undone again to bring it back. When one
+  program has the save that just came back open and another writes the one left
+  behind, both stay, and the undo names the one left.
 - Files dated in the future, from a console whose clock is ahead, no longer
   take several seconds each to go to another disk on FAT32.
 - A stopped duplicates job that goes on says when it could not delete an
@@ -69,7 +71,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   An undo that was cut leaves no hidden piece of a game behind once it is run
   again. If Coverly is closed by force right before it deletes an original, and
   another file takes its name, the original gets a name that can be seen beside
-  it, and undoing or resuming the job says which. Known: when a job is
+  it, and undoing or resuming the job says which. A game that saves twice in the
+  moment its original goes keeps both saves, the older one under such a name. Known: when a job is
   resumed only the command line says it, not the app.
 - Undoing a job no longer stops with «No such file or directory» when a game
   with an accent in its name is on an exFAT card on a Mac, which happened after
