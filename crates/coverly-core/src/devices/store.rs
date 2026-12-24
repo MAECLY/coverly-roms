@@ -97,9 +97,9 @@ fn device_name(name: &str) -> Result<String, DeviceError> {
 }
 
 fn known_profile(id: &str) -> Result<(), DeviceError> {
-    match crate::profiles::builtin_profiles()
+    match super::detect::device_profiles()
         .iter()
-        .any(|p| p.id == id)
+        .any(|p| p.profile.id == id)
     {
         true => Ok(()),
         false => Err(DeviceError::BadProfile),

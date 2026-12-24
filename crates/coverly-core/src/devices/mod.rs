@@ -2,6 +2,7 @@
 //! one, compared game by game with the library. Nothing here writes on a
 //! device, not even a date, and only its own places are ever listed.
 
+pub mod detect;
 pub mod places;
 pub mod store;
 
