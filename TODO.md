@@ -832,7 +832,7 @@ Origen de la idea: tener una Anbernic RG SP y una Ayaneo Pocket DS y poder lleva
 
 ### Respuestas de Miguel (2026-12-22)
 
-Diseño: [`2026-12-22-devices-design.md`](docs/superpowers/specs/2026-12-22-devices-design.md). Plan de la primera tanda (A1: añadir una tarjeta y compararla, sin escribir nada en ella): [`2026-12-22-devices-1.md`](docs/superpowers/plans/2026-12-22-devices-1.md). Nada de esto está programado todavía. Donde esta lista y las casillas de abajo no coincidan, manda esta lista.
+Diseño: [`2026-12-22-devices-design.md`](docs/superpowers/specs/2026-12-22-devices-design.md). Plan de la primera tanda (A1: añadir una tarjeta y compararla, sin escribir nada en ella): [`2026-12-22-devices-1.md`](docs/superpowers/plans/2026-12-22-devices-1.md). La tanda A1 está programada y sin probar en ninguna consola; lo demás, no. Donde esta lista y las casillas de abajo no coincidan, manda esta lista.
 
 - **Juego borrado en la consola:** se muestra y decide él. No se borra ni se vuelve a copiar solo.
 - **Quitar un juego de la consola:** antes se comprueba entero. Solo se guarda una copia en el ordenador si la biblioteca no tiene uno idéntico.
@@ -851,6 +851,13 @@ Diseño: [`2026-12-22-devices-design.md`](docs/superpowers/specs/2026-12-22-devi
 - **Sus consolas:** Anbernic RG Rotate, Anbernic RG SP y Ayaneo Pocket DS. No sabe qué sistema llevan ni dónde está ES-DE. Traerá las tarjetas del sistema y de los juegos para analizarlas, pero no hay que meterlas en el ordenador hasta tener el script que evita que el Mac escriba en ellas.
 
 Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apartado 20.2 del diseño.
+
+### Límites conocidos de la tanda A1
+
+- Los nombres de catálogo usan la suma del archivo entero: un juego con cabecera (NES, por ejemplo) no encuentra el suyo y puede quedar en «Puede ser el mismo».
+- Una lista de discos de la **biblioteca** a la que le falta una pista no se marca; en el dispositivo, sí.
+- En la primera lectura, la tabla se llena al terminar de mirar toda la tarjeta, no sistema por sistema.
+- Un sistema tiene una sola carpeta en cada dispositivo.
 
 ### Cómo lo resuelve hoy la gente (investigación)
 

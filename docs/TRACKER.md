@@ -1101,3 +1101,16 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **GitHub como lista de reserva, descartado:** `raw` no lista carpetas y `api.github.com` no está en la lista de direcciones permitidas. Medido: un árbol por sistema, 9–12 MB, sin truncar (DS, MAME, PlayStation), con 60 peticiones por hora.
 - **Comprobado con el servidor caído (18:20–18:45, UTC-5):** `coverly fill` dice que la fuente no responde y no deja nada de libretro en la caché.
 - **Sin verificar:** la vuelta del servidor real, solo con el servidor de pruebas. Si vuelve a medias (una raíz con parte de los sistemas), los que falten se dan por inexistentes hasta que caduque la lista.
+
+### 2026-12-24 — Bloque 4, tanda A1: añadir una tarjeta y compararla
+
+- **Rama:** `feat/devices` (worktree `../coverly-roms-devices`). Diseño: [spec](superpowers/specs/2026-12-22-devices-design.md), [plan](superpowers/plans/2026-12-22-devices-1.md) (tareas 0 a 25), [arquitectura](04-architecture/devices.md).
+- **Hecho:**
+  - Núcleo (`coverly_core::devices`): reconocer el frontend, no confundir un dispositivo con la biblioteca, identidad de cada tarjeta con preguntas cuando hay duda, lectura completa o ninguna, evidencia de cada archivo, si está entero, parejas y tabla. Esquema v8 de la biblioteca.
+  - App: «Dispositivos» en el inicio, añadir, corregir, olvidar y la pantalla de comparación. Lectura en segundo plano al conectar.
+  - CLI: `coverly device`.
+- **No se escribe nada en la tarjeta:** el árbol, las fechas y los permisos son iguales antes y después, en el núcleo, la app y la CLI.
+- **Escala (12.000 juegos en cada lado, versión release, disco del ordenador):** listado 0,17 s, guardar 0,11 s, contenido de los dos lados 1,7 s, emparejar 0,15 s, abrir 0,04 s, filtrar 0,04 s, leer otra vez 0,5 s con 32 archivos abiertos (`src-tauri/tests/devices_scale.rs`). Una tarjeta real será más lenta.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-a1/shots/`, todos los estados simulados, es/en, claro/oscuro, 1440×900 y 900×600, sin errores de consola ni desbordes.
+- **Sin verificar:** ninguna tarjeta ni consola real, ni Windows ni Linux reales. Primera prueba, con una tarjeta de repuesto: `scripts/dev/check-device.sh`.
+- **Límites conocidos:** TODO §4.

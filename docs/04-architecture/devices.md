@@ -1,0 +1,56 @@
+# Devices (a card beside the library)
+
+> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. Nothing is written on the device, not even a date. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranche A1 (add, read, compare).
+
+## Pipeline
+
+```text
+probe        devices/detect.rs     which frontend, from its marks (root, one level)
+check_place  devices/places.rs     not the library, not home, not Coverly's data
+   │
+resolve_storage  identity.rs       which stored card is it?  Sure | Ask | Offline
+list_places      listing.rs        every file of the games folders, or «incomplete»
+read_storage     read.rs           the scan's games, checked against the listing
+store_read       kept.rs           all of it or nothing; many missing → a question
+   │
+gather_evidence  gather.rs         a few KB of what is new, changed or doubtful
+pair_games       pairs.rs          compare() + the pairs made by hand → device_games
+device_rows      view.rs           the table: states, counts, search, pages
+```
+
+The app runs the reads in the background ([`src-tauri/src/devices.rs`](../../src-tauri/src/devices.rs)), one per device and none while a job writes. The command line is `coverly device`. The tables are in schema v8 of the library database; they are not part of an exported library.
+
+## Which card is it
+
+No clue decides alone. `resolve_storage` weighs the volume's id, its serial number, its size and file system, and a sample of up to 64 game files with path, size and date. It answers with a path only when one card fits and no other comes close. If two cards have the same games, an id contradicts the content, or the content changed a lot, **it asks**. An answer lasts while the card is mounted and allows reading only; what the read replaced is kept until the answer is confirmed, so «It was not this card» goes back.
+
+## A read is complete or concludes nothing
+
+- `list_places` counts every file of the places. A folder that cannot be opened, or a game the scan reports with files the listing does not have, makes the read incomplete: the folders are named and the last table stays.
+- If the card leaves or changes in the middle, the read is thrown away.
+- When 20 % of the games, and at least 10, are gone, or a whole system with at least 10, Coverly asks before believing it.
+
+## How a state is known
+
+| Evidence | Reads | The table says |
+|---|---|---|
+| The whole file, on both sides | All of it, only on request | «Up to date, checked» if it is known to be whole, else «identical copy» |
+| Checksums listed in a zip or 7z, the SHA-1 of a CHD | A few KB | «according to the file itself» |
+| Title id and version | A few KB | «same game and version, not checked» |
+| Same system, size and first 128 KiB | 128 KiB | «not fully checked» |
+
+- Facts are kept with the file's path, size and date, and hold while those are the same. A card that returns opens only what is new or changed, plus 32 files at random: if one of them says something else, the whole card is read again.
+- **Equal is not whole.** A file that ends before what it declares, on either side, is «Seems incomplete», whatever else matches (`whole.rs`).
+- None of the cheap steps will ever authorise replacing or deleting a file.
+
+## What is never listed
+
+- Outside the places, only the names at the root are looked at, to recognise the frontend. A card with an `Android` folder is not even listed there.
+- Names found outside the places, saves, and console keys or licences never reach the database, a log, an error or `--json`. Licences are recognised by name and never opened.
+- Boot partitions, and disks that hold a location of the library, cannot be added.
+
+## Limits
+
+- Read on folders and synthetic files only: no console has been tried yet. [`scripts/dev/check-device.sh`](../../scripts/dev/check-device.sh) is the first check on a spare card.
+- What the comparison cannot tell yet is listed in [TODO](../../TODO.md), block 4.
+- Scale: 12,000 games on each side, `src-tauri/tests/devices_scale.rs`; figures in the [tracker](../TRACKER.md).

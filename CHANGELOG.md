@@ -45,6 +45,22 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - On the command line: `coverly catalog gametdb`, the new types in `--media`,
   how each game was identified in `coverly fill`, and the IDs and image
   origins in `coverly library game show`.
+- **Devices.** Add the card of a console and compare it with your library,
+  game by game. Coverly writes nothing on it.
+  - It recognises Anbernic (Linux and Android), muOS, Knulli, Batocera, ES-DE
+    and other layouts from their folders, and you can correct the name, the
+    icon, the folders and the systems.
+  - Each game says whether it is only in the library, only on the device, up
+    to date, another version or format, or seems incomplete, and how that is
+    known: every byte read, what the file declares, or only its start. «Check
+    fully» reads both files whole, and you can pair or part two games.
+  - A card that comes back is recognised and read by itself, opening only what
+    changed. If two cards look alike, or many games are gone, Coverly asks
+    instead of guessing. A card that is away still shows what it had.
+  - If a folder can't be read, Coverly says which one and concludes nothing
+    about what is missing.
+  - On the command line: `coverly device add`, `list`, `compare`, `pair`,
+    `split`, `set` and `forget`.
 - **Storage.** A new screen (from Home, the library toolbar and the
   «Locations» tab) shows each location with its drive, a bar of what your
   games, other files and free space take, and how many games it holds; a drive
