@@ -257,6 +257,11 @@ fn a_locked_card_is_not_tried() {
 #[test]
 fn a_card_that_left_gets_nothing() {
     for at in [Step::Begin, Step::Deleted, Step::Half, Step::Written] {
+        // Windows does not rename a folder with an open file in it, and the
+        // new one is open from here on.
+        if cfg!(windows) && matches!(at, Step::Half | Step::Written) {
+            continue;
+        }
         let c = card();
         let one = c.line(None, 1);
         let away = c.path.with_file_name("away");
