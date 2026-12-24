@@ -8,104 +8,141 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-24
+
+Fixes for Duplicates, for undoing and resuming jobs, and for covers that went
+missing after an outage of libretro-thumbnails.
+
 ### Fixed
+
+#### Duplicates: which copy leaves
 
 - **Duplicates no longer sets aside a good copy when the one that would stay is
   cut short, empty, damaged or gone.** Right before a copy leaves, everything
-  in it is looked for in the copy that stays; if something is missing or can't
-  be read, both stay and the result says why. Copies that can't be compared
-  (two different CHD files, an NSP and an XCI, or two dumps that only share a title
-  ID) are now only reported, also when «Organise loose files» finds them.
-- Duplicates no longer splits a game in two: discs of one game in different
-  places (also when they are called `CD1`, `(Disk 1 of 2)`, `[Disc 1]`,
-  `(Disc One)`, `D1`, `(1)` or `disc2.iso`, or start with their serial), tracks without their CUE, a game whose update or DLC would stay
-  without it, or an update in another game's folder, are only reported. The
-  discs of a game leave together or not at all, also when one of them turns out
-  damaged, changed or played at the last moment, or when a stopped job goes on:
-  the ones that had left come back. This also holds for names that are not known
-  as discs, when they differ in one short part (`FF7 pt1` and `FF7 pt2`), so a
-  sequel in the same folder may stay with a game that is refused. Such games also
-  stay in one folder: when only the dates chose the copy of one disc, the one
-  beside the disc you played stays instead, and when each disc was played in a
-  different folder both copies are left alone. If the disk is pulled or Coverly is closed by force between two
-  discs, the copy that was leaving is in two places until you resume or undo
-  the job; the one that stays is whole.
-- Duplicates shows the copy that will really stay: when what you pick in one game
-  changes the copy of another one, both show it, and a pick or a «Leave this game
-  alone» that could not be done is no longer shown as done. If the list on the
-  screen is not the one Coverly would apply, nothing is moved and the list is
-  brought up to date. When setting copies aside cannot start, the screen goes to the message that says why.
-- The files a game needs beside it (the other parts of a split `.wbfs`, `.mdf`,
-  `.sbi`, `.sub`, `.lsd`, `.toc`, PS3 keys, MSU-1 music) count: a copy that has them does not leave when
-  the one that stays lacks them.
+  in it is looked for in the copy that stays. If something is missing or can't
+  be read, both stay and the result says why. This includes damage in the music
+  of a disc and in the table of contents of a PBP.
+- Copies that can't be compared (two different CHD files, an NSP and an XCI, or
+  two dumps that only share a title ID) are now only reported, also when
+  «Organise loose files» finds them.
+- The files a game needs beside it count: the other parts of a split `.wbfs`,
+  `.mdf`, `.sbi`, `.sub`, `.lsd`, `.toc`, PS3 keys and MSU-1 music. A copy that
+  has them does not leave when the one that stays lacks them.
 - The copy you played stays also when your emulator keeps its saves in another
   folder (`NDS/saves/`, `RetroArch/saves/`, `Saves/CurrentProfile/`…), gives
   them another extension (`.ss1`, `.1.mcr`, `.bkr`…) or writes accents in
-  another form. A game played since the list was made is left in place, also
-  when its save was there already, was blank, or is in another folder, and also
-  when a stopped job goes on.
-- Damage in the music of a disc or in the table of contents of a PBP is noticed.
-- Comparing copies follows the «External tools» setting and `--no-external-tools`,
-  and never runs a program that is inside the library.
-- Duplicates keeps the saves, patches and disc tracks that another game still
-  uses through a link, and one file seen in two places is not taken for a copy.
-- A save named `Game.gba.sav` goes with its game.
-- A save or a game written while Duplicates copies it to another disk, or while
-  that job is undone, is kept, also a memory card over 4 MB on a FAT32 card.
+  another form. A save named `Game.gba.sav` goes with its game.
+- A game you played after the list was made is left in place, also when a
+  stopped job goes on.
+- Saves, patches and disc tracks that another game still uses through a link
+  stay, and one file seen in two places is not taken for a copy.
+- Comparing copies follows the «External tools» setting and
+  `--no-external-tools`, and never runs a program that is inside the library.
+
+#### Duplicates: games with several discs, updates or DLC
+
+- Duplicates no longer splits a game in two. Its discs leave together or not at
+  all: if one turns out damaged, changed or played at the last moment, the ones
+  that had left come back, also when a stopped job goes on. Discs in different
+  places, tracks without their CUE, a game whose update or DLC would stay
+  without it, and an update in another game's folder are only reported.
+- Discs are known by more names: `CD1`, `(Disk 1 of 2)`, `[Disc 1]`,
+  `(Disc One)`, `D1`, `(1)`, `disc2.iso`, and names that start with a serial.
+  Names that only differ in one short part, such as `FF7 pt1` and `FF7 pt2`,
+  are kept together too.
+- The discs that stay are in one folder. When only the dates chose the copy of
+  one disc, the one beside the disc you played stays instead. When you played
+  each disc in a different folder, both copies are left alone.
+
+#### Duplicates: the screen
+
+- Duplicates shows the copy that will really stay. When your pick in one game
+  changes the copy of another, both show it, and a pick or a «Leave this game
+  alone» that could not be done is no longer shown as done.
+- If the list on the screen is not the one Coverly would apply, nothing is moved
+  and the list is brought up to date. When setting copies aside can't start, the
+  screen goes to the message that says why.
+- A stopped job that goes on says when it could not delete an original, instead
+  of counting it as set aside.
+
+#### Games and saves in use
+
 - A game that a program has open is no longer deleted after its copy to another
-  disk, where what it saved next was lost. Duplicates leaves it in place with
-  the other discs of its game, and says so; «Organise loose files» keeps the
-  original besides the copy and names the open file. Undoing a job leaves a game
-  that is open whole where it is, with the other discs of its game, says which
-  file to close, and the job can be undone again to bring it back. When one
-  program has the save that just came back open and another writes the one left
-  behind, both stay, and the undo names the one left. A copy that a job takes
-  away again, because its original was written meanwhile, stays when it was
-  written too or a program has it open.
+  disk, which lost what it saved next. Duplicates leaves it in place with the
+  other discs of its game and says so. «Organise loose files» keeps the original
+  besides the copy and names the open file.
+- A save or a game written while Duplicates copies it to another disk, or while
+  that job is undone, is kept, also a memory card over 4 MB on a FAT32 card. A
+  copy that Duplicates or an undo takes away again stays if a program wrote it
+  or has it open. A game that saves twice in the moment its original goes keeps
+  both saves, the older one under a new name beside it.
 - Files dated in the future, from a console whose clock is ahead, no longer
   take several seconds each to go to another disk on FAT32.
-- A stopped duplicates job that goes on says when it could not delete an
-  original, instead of counting it as set aside.
+
+#### Undoing and resuming a job
+
 - Undoing a duplicates job never deletes the only copy left of a game, nor a
-  file that is not the one it set aside. A job stopped halfway resumes without
-  leaving a disc apart from its tracks, compares again what is left before it
-  goes, and carries on in the folder it had begun instead of making another.
-  An undo that was cut leaves no hidden piece of a game behind once it is run
-  again. If Coverly is closed by force right before it deletes an original, and
-  another file takes its name, the original gets a name that can be seen beside
-  it, and undoing or resuming the job says which. A game that saves twice in the
-  moment its original goes keeps both saves, the older one under such a name. Known: when a job is
-  resumed only the command line says it, not the app.
+  file that is not the one it set aside.
+- One file that can't be undone no longer stops the undo of all the others, in
+  every kind of job. What can go back goes back, the message names what is left,
+  and you can undo the job again to finish it.
+- An undo leaves a game that is open where it is, whole, with its other discs,
+  and says which file to close before you undo again.
 - Undoing a job no longer stops with «No such file or directory» when a game
-  with an accent in its name is on an exFAT card on a Mac, which happened after
-  the card was taken out and put back. Nothing was lost, but the rest of the job
-  could not be undone.
-- One file that cannot be undone no longer stops the undo of all the others.
-  What can go back goes back, the message names what is left, and the job can be
-  undone again to finish it. This holds for every kind of job.
-- A duplicates or «Organise loose files» job whose disk is pulled right when an
-  original is deleted after its copy pauses, instead of ending with failed
-  files. Resuming the job deletes that original, and no longer makes a second
-  copy of it or leaves it behind.
-- A duplicates job pauses when its disk leaves, even if the system keeps its
-  folder. Undoing or resuming it with another card at the same path changes
-  nothing and says so, also when the quarantine is on the computer. A network
-  share, or a card without a serial number, is known by the games on it: with
-  the quarantine on that same disk it is still known after you delete or change
-  games, but with the quarantine on the computer a small library with games
-  deleted or changed since may be refused too, and then nothing changes.
+  with an accent in its name is on an exFAT card on a Mac, after the card was
+  taken out and put back.
+- A duplicates job pauses when its disk leaves, and so does an «Organise loose
+  files» job whose disk is pulled right when an original is deleted after its
+  copy. Resuming finishes that original, without a second copy of it and without
+  leaving a disc apart from its tracks.
+- Undoing or resuming a job with another card at the same path changes nothing
+  and says so.
+- An undo that was cut leaves no hidden piece of a game behind once it is run
+  again. An original that lost its name to another file gets a new one that you
+  can see beside it.
+
+#### Covers
+
 - **A short outage of libretro-thumbnails no longer hides its covers for two
-  days.** When its server answered with an empty list, Coverly remembered it as
-  «this system is not there». An empty list, a server error or a page that is
-  not the list, also in the middle of a fill, now counts as the server being
-  down: it is never kept, the last good list is used instead, and lists
-  emptied by an earlier version are asked for again. A game for which an
-  earlier version found nothing during the outage may take up to two days to
-  be looked for again; `coverly fill --refresh` does it at once. The fill, the gallery, the
-  title search and `coverly fill` say that the source is not responding, and
-  repeating the fill later finds the art.
+  days.** An empty list or a server error now counts as the server being down:
+  the last good list is used, and the fill, the gallery, the title search and
+  `coverly fill` say that the source is not responding. Repeat the fill later to
+  find the art. A game that an earlier version did not find during the outage
+  may take up to two days to be looked for again; `coverly fill --refresh` does
+  it at once.
 - A libretro catalogue already downloaded is kept when its server answers once
   that it does not exist.
+
+### Known limits
+
+- **Close your games before you undo a job.** If you played a game after the
+  job, its ROM goes back but its new save stays where you played it. No save is
+  lost, but you have to put it beside the game by hand. The undo only names, or
+  counts, a save that the job had moved, so the first save of a game is not
+  mentioned.
+- Coverly can't see that a file is open in a program of another user, or on
+  another computer that uses the same network share.
+- Discs whose names Coverly does not know are kept together by how alike they
+  are. A sequel in the same folder may stay in place with a game that is left
+  alone, and discs with very different names are not recognised as one game.
+- With «Organise loose files», if a program writes to a disc file that was just
+  copied and a later file of the same set then fails, what it wrote to that copy
+  is lost. The original always stays, and saves are copied after the set, so
+  they are not at risk. This was already so in 0.5.2.
+- If the disk is pulled or Coverly is closed by force between two discs, one
+  copy is in two places until you resume or undo the job. The one that stays is
+  whole.
+- On some FAT and exFAT cards the system can't refuse to replace a file while
+  another is renamed. Coverly checks right before, but a file that another
+  program creates with that very name in that instant could be replaced.
+- Two cards cloned from one image have the same identity, and Coverly can't tell
+  them apart. Undo or resume a job with the card it was done on. Jobs done with
+  an earlier version don't check the card at all.
+- A network share or a card without a serial number is known by the games on it.
+  If the folder of set-aside copies is on the computer and you have deleted or
+  changed games since, a small library may be refused; then nothing changes.
+- When a resumed job gives an original a new name, only the command line says
+  so, not the app.
 
 ## [0.5.2] - 2026-11-15
 
