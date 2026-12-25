@@ -4631,7 +4631,7 @@ fn device_samples() -> Value {
     use coverly_core::devices::choice::{ChoicePart, From, Goes, Picked, Resolved, Take};
     use coverly_core::devices::compare::Proof;
     use coverly_core::devices::detect::Marker;
-    use coverly_core::devices::draft::{Choice, ChoiceGame, ChoiceItem};
+    use coverly_core::devices::draft::{Choice, ChoiceGame, ChoiceItem, GameOn};
     use coverly_core::devices::follow::{Followed, FollowedCollection};
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
@@ -4640,6 +4640,7 @@ fn device_samples() -> Value {
     use coverly_core::devices::{ArtPlace, CardWant};
     use coverly_core::library::collections::SystemKey;
     use coverly_core::translate::NotSupportedWhy;
+    use coverly_roms_lib::device_choice::{ByCollection, GameOnDevice};
     use coverly_roms_lib::devices::{
         Answer, CardFileAction, CardFileView, DeviceCard, DeviceReadEvent, DeviceState,
         DeviceVolume, DevicesView, PlaceView, ProbeView, ProfileChoice, QuestionOption,
@@ -4977,6 +4978,32 @@ fn device_samples() -> Value {
             all_updates: 1,
             ids: Vec::new(),
         },
+        "game_on_devices": [GameOnDevice {
+            device_id: "d1".into(),
+            nickname: "Mi Anbernic".into(),
+            by: Some(ByCollection {
+                name: String::new(),
+                system_key: Some(SystemKey::Favorites),
+            }),
+            on: GameOn {
+                goes: Some(Goes::Collection),
+                will: Will::Copy,
+                there: false,
+                collection: Some("c1".into()),
+                own: true,
+                alone: false,
+                parts: vec![(
+                    ChoicePart::Dlc,
+                    Resolved {
+                        take: Take::No,
+                        from: From::Game,
+                    },
+                )],
+                items: vec![],
+                gone: vec!["DLC/Extra.nsp".into()],
+                art_place: Some(ArtPlace::Card),
+            },
+        }],
         "device_rules": Answers {
             take_all: false,
             parts: vec![(

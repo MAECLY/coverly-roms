@@ -59,6 +59,7 @@ import {
   type DeviceRowsQuery,
   type DeviceSpace,
   type DeviceAnswers,
+  type GameOnDevice,
   type DeviceChoice,
   type DeviceOwnAnswer,
   type DeviceSystemEmulator,
@@ -1650,6 +1651,23 @@ describe('wire contract', () => {
       stays: table.stays,
       all_updates: 1,
     });
+    const sheet = sample.game_on_devices as unknown as GameOnDevice[];
+    expect(keys(sheet[0]!)).toEqual([
+      'alone',
+      'art_place',
+      'by',
+      'collection',
+      'device_id',
+      'goes',
+      'gone',
+      'items',
+      'nickname',
+      'own',
+      'parts',
+      'there',
+      'will',
+    ] satisfies (keyof GameOnDevice)[]);
+    expect(sheet[0]!.by).toEqual({ name: '', system_key: 'favorites' });
     const answers = sample.device_rules as unknown as DeviceAnswers;
     expect(keys(answers)).toEqual([
       'emulators',

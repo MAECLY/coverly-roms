@@ -1360,6 +1360,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     deviceDraftSpace: devices.deviceDraftSpace,
     takeDeviceDraft: devices.takeDeviceDraft,
     deviceAnswers: devices.deviceAnswers,
+    setDeviceItem: devices.setDeviceItem,
+    gameOnDevices: devices.gameOnDevices,
     setDeviceRule: devices.setDeviceRule,
     forgetDeviceAnswers: devices.forgetDeviceAnswers,
     wholeLibrarySpace: devices.wholeLibrarySpace,

@@ -1372,6 +1372,12 @@ fn choosing_writes_nothing_on_the_card() {
         .unwrap();
     let said = f.st.device_answers(&id).unwrap();
     assert_eq!((said.take_all, said.own.len()), (true, 1));
+    let sheet = f.st.game_on_devices(game).unwrap();
+    assert_eq!((sheet.len(), sheet[0].on.own), (1, true));
+    f.st.set_device_item(&id, game, "DLC/None.nsp", Some(true))
+        .unwrap();
+    let sheet = f.st.game_on_devices(game).unwrap();
+    assert_eq!(sheet[0].on.gone, ["DLC/None.nsp"]);
     f.st.forget_device_answers(&id, game).unwrap();
     f.st.set_device_rule(&id, None, &part, None).unwrap();
     f.st.take_whole_library(&id, false).unwrap();

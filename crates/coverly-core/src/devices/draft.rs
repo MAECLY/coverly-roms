@@ -8,12 +8,12 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::choice::{
-    item_goes, load_rules, pick_with, put_rule, resolve, rules_of, ChoicePart, GameAnswer, Goes,
-    Picked, Resolved, Rules, Take,
+    item_goes, item_key, load_rules, pick_with, put_rule, resolve, rules_of, ChoicePart,
+    GameAnswer, Goes, Picked, Resolved, Rules, Take,
 };
 use super::parts::{game_parts, Fit, Item};
 use super::space::{going, Space, Wanted};
-use super::view::{matching, whole, RowsQuery, Shown};
+use super::view::{matching, whole, RowsQuery, Shown, Will};
 use super::{ArtPlace, DeviceError};
 use crate::library::LibraryDb;
 
@@ -86,6 +86,79 @@ pub struct Draft {
     /// Only what goes with them is answered: one that a collection or the
     /// whole library takes is not chosen by hand.
     pub keep: bool,
+}
+
+/// One game of the library on a device, for its sheet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GameOn {
+    /// `None`: the device does not take its system.
+    pub goes: Option<Goes>,
+    pub will: Will,
+    pub there: bool,
+    /// The collection that takes it.
+    pub collection: Option<String>,
+    /// Something of it was answered apart: it can go back to what the
+    /// device says.
+    pub own: bool,
+    /// An update or a DLC without its game: it goes whole, or not at all.
+    pub alone: bool,
+    /// Of [`ASKED`].
+    pub parts: Vec<(ChoicePart, Resolved)>,
+    /// All its updates and DLC, also the ones that are there or stay in
+    /// the library.
+    pub items: Vec<ChoiceItem>,
+    /// Answered by themselves, and no longer in the library.
+    pub gone: Vec<String>,
+    pub art_place: Option<ArtPlace>,
+}
+
+/// `game` on a device: whether it goes, why, and what goes with it.
+pub fn on_device(
+    db: &LibraryDb,
+    device_id: &str,
+    offline: &HashSet<String>,
+    base: &RowsQuery,
+    game: &str,
+) -> Result<GameOn, DeviceError> {
+    let device = db.device(device_id)?;
+    let _snapshot = db.conn().unchecked_transaction()?;
+    let system: String = (db.conn())
+        .query_row("SELECT system_id FROM games WHERE id = ?1", [game], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .ok_or(DeviceError::ChoiceChanged)?;
+    let rows = matching(db, &device, offline, &whole(base))?.rows;
+    let row = (rows.into_iter()).find(|r| r.library.as_ref().is_some_and(|l| l.id == game));
+    let rules = load_rules(db, device_id)?;
+    let parts = game_parts(db, &device, Some(&[game.to_string()]))?.remove(game);
+    let alone = parts.as_ref().is_some_and(|p| p.alone);
+    let items: Vec<ChoiceItem> = (parts.into_iter().flat_map(|p| p.items))
+        .map(|item| ChoiceItem {
+            take: item_goes(&rules, &system, game, &item.part, &item.rel, item.newest),
+            item,
+        })
+        .collect();
+    let here: HashSet<String> = items.iter().map(|i| item_key(&i.item.rel)).collect();
+    let mut gone: Vec<String> = (rules.items_of(game))
+        .filter(|(rel, _)| !here.contains(&item_key(rel)))
+        .map(|(rel, _)| rel.to_string())
+        .collect();
+    gone.sort();
+    Ok(GameOn {
+        goes: row.as_ref().map(|r| r.goes),
+        will: row.as_ref().map_or(Will::Nothing, |r| r.will),
+        there: row.as_ref().is_some_and(|r| r.device.is_some()),
+        collection: row.and_then(|r| r.collection),
+        own: rules.is_exception(game),
+        alone,
+        parts: ASKED
+            .map(|p| (p.clone(), resolve(&rules, &system, game, &p)))
+            .into(),
+        items,
+        gone,
+        art_place: device.storages.first().and_then(|s| s.art_place),
+    })
 }
 
 /// The games of the panel, in the order of the table. Of `base`, only what

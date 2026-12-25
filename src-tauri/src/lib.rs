@@ -155,6 +155,8 @@ pub fn run() {
             ipc::device_answers,
             ipc::set_device_rule,
             ipc::forget_device_answers,
+            ipc::set_device_item,
+            ipc::game_on_devices,
             ipc::whole_library_space,
             ipc::take_whole_library,
             ipc::follow_device_collections,

@@ -5,12 +5,15 @@
 use std::collections::HashSet;
 
 use coverly_core::devices::answers::{answers, forget_answers, whole_space, Answers};
-use coverly_core::devices::choice::{set_rule, take_all, ChoicePart, Picked, Take};
-use coverly_core::devices::draft::{choice, draft_space, take_draft, Choice, Draft, Which};
+use coverly_core::devices::choice::{set_item, set_rule, take_all, ChoicePart, Picked, Take};
+use coverly_core::devices::draft::{
+    choice, draft_space, on_device, take_draft, Choice, Draft, GameOn, Which,
+};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::view::{outcome, RowsQuery, Shown};
+use coverly_core::library::collections::SystemKey;
 use coverly_core::library::LibraryDb;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::devices::PickFilter;
 use crate::error::IpcError;
@@ -24,6 +27,24 @@ pub struct ChoiceOf {
     /// Without a filter.
     pub games: Vec<String>,
     pub filter: Option<PickFilter>,
+}
+
+/// The collection that takes a game, to name it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ByCollection {
+    /// Empty for Favorites, which each language names.
+    pub name: String,
+    pub system_key: Option<SystemKey>,
+}
+
+/// A game of the library on one device, for its sheet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GameOnDevice {
+    pub device_id: String,
+    pub nickname: String,
+    pub by: Option<ByCollection>,
+    #[serde(flatten)]
+    pub on: GameOn,
 }
 
 impl AppState {
@@ -101,6 +122,41 @@ impl AppState {
     ) -> Result<(), IpcError> {
         let (mut db, _) = self.require_library_db()?;
         Ok(set_rule(&mut db, id, game, part, take)?)
+    }
+
+    /// One game on every device, in the order they were added.
+    pub fn game_on_devices(&self, game: &str) -> Result<Vec<GameOnDevice>, IpcError> {
+        let (db, _) = self.require_library_db()?;
+        let mut all = Vec::new();
+        for d in db.devices()? {
+            let (offline, base) = self.query_for_device(&db, &d.id)?;
+            let on = on_device(&db, &d.id, &offline, &base, game)?;
+            let by = (base.followed.collections().iter())
+                .find(|c| Some(&c.id) == on.collection.as_ref())
+                .map(|c| ByCollection {
+                    name: c.name.clone(),
+                    system_key: c.system_key,
+                });
+            all.push(GameOnDevice {
+                device_id: d.id,
+                nickname: d.nickname,
+                by,
+                on,
+            });
+        }
+        Ok(all)
+    }
+
+    /// Answers one update or DLC of a game. `None`: as its part says.
+    pub fn set_device_item(
+        &self,
+        id: &str,
+        game: &str,
+        item: &str,
+        take: Option<bool>,
+    ) -> Result<(), IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        Ok(set_item(&mut db, id, game, item, take)?)
     }
 
     /// A game goes as the device says.

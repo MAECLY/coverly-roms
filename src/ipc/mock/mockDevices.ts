@@ -10,6 +10,7 @@ import type {
   CardFile,
   CardState,
   DeviceAnswers,
+  GameOnDevice,
   DeviceCard,
   DeviceChoiceOf,
   DeviceDraft,
@@ -44,9 +45,11 @@ import {
   choiceOf,
   cloneRules,
   itemGoes,
+  isOwn,
   itemsOf,
   noRules,
   resolve,
+  setItem,
   setPart,
   type MockRules,
 } from './mockDeviceRules';
@@ -133,6 +136,8 @@ export type MockDevicesApi = Pick<
   | 'deviceDraftSpace'
   | 'takeDeviceDraft'
   | 'deviceAnswers'
+  | 'setDeviceItem'
+  | 'gameOnDevices'
   | 'setDeviceRule'
   | 'forgetDeviceAnswers'
   | 'wholeLibrarySpace'
@@ -778,7 +783,7 @@ export function createMockDevices(
 
   /** The games that are named, or the ones of a filter. */
   function namedBy(id: string, of: DeviceChoiceOf): Set<string> {
-    if ('games' in of) return new Set(of.games);
+    if ('games' in of) return new Set(of.games.map((g) => gameOf(id, g)));
     const { query, stamp, except } = of.filter;
     const found = matching(id, query).shown.filter(
       (r) => r.library !== null && !r.alone,
@@ -835,6 +840,46 @@ export function createMockDevices(
               },
             ]
           : [],
+    };
+  }
+
+  /** The mock's library names its games in another way: any of them is
+   * one of the rows, always the same. */
+  function rowOf(id: string, game: string): DeviceRow {
+    const mine = (rows.get(id) ?? []).filter((r) => r.library);
+    const all = mine.filter((r) => !r.alone);
+    const same = mine.find((r) => r.library!.id === game);
+    const n = [...game].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+    return same ?? all[n % all.length]!;
+  }
+
+  const gameOf = (id: string, game: string) => rowOf(id, game).library!.id;
+
+  function sheetOf(d: DeviceCard, game: string): GameOnDevice {
+    const r = rowOf(d.id, game);
+    const id = r.library!.id;
+    const rules = rulesOf(d.id);
+    const items = mayBring(d.id)(r);
+    const here = new Set(items.map((i) => i.rel));
+    const said = [...(rules.games.get(id)?.items.keys() ?? [])];
+    const by = followed(d.id).find((c) => c.id === r.collection);
+    return {
+      device_id: d.id,
+      nickname: d.nickname,
+      by: by ? { name: by.name, system_key: by.system_key } : null,
+      goes: r.goes,
+      will: r.will,
+      there: r.device !== null,
+      collection: r.collection,
+      own: isOwn(rules, id) || r.goes === 'refused',
+      alone: false,
+      parts: ASKED.map((p) => [p, resolve(rules, id, p)]),
+      items: [...items, ...r.stays].map((i) => ({
+        ...i,
+        take: itemGoes(rules, id, i),
+      })),
+      gone: said.filter((rel) => !here.has(rel)),
+      art_place: space(d.id).art_place,
     };
   }
 
@@ -1394,16 +1439,27 @@ export function createMockDevices(
     },
     async setDeviceRule(id, game, part, value) {
       await host.tick();
-      setPart(rulesOf(id), game, part, value);
+      const mine = game === null ? null : gameOf(id, game);
+      setPart(rulesOf(id), mine, part, value);
       settleAll(id);
+    },
+    async setDeviceItem(id, game, item, value) {
+      await host.tick();
+      setItem(rulesOf(id), gameOf(id, game), item, value);
+      settleAll(id);
+    },
+    async gameOnDevices(game) {
+      await host.tick();
+      return clone(devices.map((d) => sheetOf(d, game)));
     },
     async forgetDeviceAnswers(id, game) {
       await host.tick();
-      rulesOf(id).games.delete(game);
+      const mine = gameOf(id, game);
+      rulesOf(id).games.delete(mine);
       rows.set(
         id,
         (rows.get(id) ?? []).map((r) =>
-          r.library?.id === game && r.goes === 'refused'
+          r.library?.id === mine && r.goes === 'refused'
             ? settle(id, { ...r, goes: goesAtFirst(r.status) })
             : settle(id, r),
         ),

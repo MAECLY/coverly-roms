@@ -8,14 +8,15 @@ mod library_fx;
 mod pair;
 
 use coverly_core::consoles::testing::nsp;
+use coverly_core::devices::answers::forget_answers;
 use coverly_core::devices::choice::{
     load_rules, set_item, set_rule, take_all, ChoicePart, From, GameAnswer, Goes, Take,
 };
 use coverly_core::devices::draft::{
-    choice, draft_space, take_draft, Choice, ChoiceGame, Draft, Which,
+    choice, draft_space, on_device, take_draft, Choice, ChoiceGame, Draft, GameOn, Which,
 };
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
-use coverly_core::devices::view::{RowsQuery, Shown, Todo};
+use coverly_core::devices::view::{RowsQuery, Shown, Todo, Will};
 use coverly_core::devices::{Device, DeviceError};
 use devices_fx::{noise, put, T};
 use pair::{all, Pair};
@@ -363,4 +364,77 @@ fn an_answer_with_keep_picks_nothing_by_hand() {
         let dlc = i.item.part == ChoicePart::Dlc;
         i.take != dlc
     }));
+}
+
+fn sheet(p: &Pair, d: &Device, id: &str) -> GameOn {
+    on_device(&p.f.db, &d.id, &p.offline, &RowsQuery::default(), id).unwrap()
+}
+
+#[test]
+fn the_sheet_of_a_game_says_what_goes_and_why() {
+    let (mut p, d, ids) = panel();
+    let new = sheet(&p, &d, &ids[NEW]);
+    assert_eq!((new.goes, new.will), (Some(Goes::No), Will::Nothing));
+    assert!(!new.there && !new.own && new.gone.is_empty());
+    let from: Vec<_> = new.parts.iter().map(|(_, r)| (r.take, r.from)).collect();
+    let normal = |t| (t, From::Normal);
+    assert_eq!(
+        from,
+        [normal(Take::Latest), normal(Take::All), normal(Take::All)]
+    );
+    assert_eq!(new.items.len(), 3);
+
+    // Of the one that is there, what it has already is told apart.
+    let old = sheet(&p, &d, &ids[OLD]);
+    assert_eq!((old.goes, old.there), (Some(Goes::AsIs), true));
+    let has: Vec<_> = (old.items.iter())
+        .map(|i| (i.item.rel.as_str(), i.item.on_device))
+        .collect();
+    assert_eq!(
+        has,
+        [
+            ("DLC/Costume.nsp", Some(true)),
+            ("DLC/Stage.nsp", Some(false))
+        ]
+    );
+
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    let new = sheet(&p, &d, &ids[NEW]);
+    assert_eq!((new.goes, new.will), (Some(Goes::Everything), Will::Copy));
+}
+
+#[test]
+fn an_item_that_left_the_library_is_said_until_it_is_forgotten() {
+    let (mut p, d, ids) = panel();
+    let id = &ids[NEW];
+    for rel in ["DLC/Music.nsp", "DLC/Not there.nsp"] {
+        set_item(&mut p.f.db, &d.id, id, rel, Some(false)).unwrap();
+    }
+    let new = sheet(&p, &d, id);
+    assert_eq!(new.gone, ["DLC/Not there.nsp"]);
+    assert!(new.own);
+    let off: Vec<_> = new.items.iter().filter(|i| !i.take).collect();
+    assert_eq!(off.len(), 1);
+    assert_eq!(off[0].item.rel, "DLC/Music.nsp");
+    forget_answers(&p.f.db, &d.id, id).unwrap();
+    let new = sheet(&p, &d, id);
+    assert!(new.gone.is_empty() && !new.own);
+}
+
+#[test]
+fn a_game_of_a_system_that_is_off_says_so() {
+    let (mut p, d, ids) = panel();
+    let patch = DevicePatch {
+        systems: vec![SystemPatch {
+            system_id: "gba".into(),
+            accepted: Some(false),
+            ..SystemPatch::default()
+        }],
+        ..DevicePatch::default()
+    };
+    p.f.db.update_device(&d.id, &patch).unwrap();
+    assert_eq!(sheet(&p, &d, &ids[PLAIN]).goes, None);
+    let base = RowsQuery::default();
+    let none = on_device(&p.f.db, &d.id, &p.offline, &base, "nobody");
+    assert!(matches!(none, Err(DeviceError::ChoiceChanged)));
 }

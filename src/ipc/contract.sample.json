@@ -7840,5 +7840,33 @@
       ]
     ],
     "take_all": false
-  }
+  },
+  "game_on_devices": [
+    {
+      "alone": false,
+      "art_place": "card",
+      "by": {
+        "name": "",
+        "system_key": "favorites"
+      },
+      "collection": "c1",
+      "device_id": "d1",
+      "goes": "collection",
+      "gone": ["DLC/Extra.nsp"],
+      "items": [],
+      "nickname": "Mi Anbernic",
+      "own": true,
+      "parts": [
+        [
+          "dlc",
+          {
+            "from": "game",
+            "take": "no"
+          }
+        ]
+      ],
+      "there": false,
+      "will": "copy"
+    }
+  ]
 }

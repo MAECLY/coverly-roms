@@ -24,7 +24,7 @@ use crate::dedupe::view::{
     DEDUPE_PROGRESS_EVENT,
 };
 use crate::dedupe::DedupeEvents;
-use crate::device_choice::ChoiceOf;
+use crate::device_choice::{ChoiceOf, GameOnDevice};
 use crate::device_follow::{follow_collections, look_again};
 use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceChange, DeviceEvents, DeviceReadEvent,
@@ -549,6 +549,28 @@ pub async fn set_device_rule(
     blocking(move || {
         app.state::<AppState>()
             .set_device_rule(&id, game.as_deref(), &part, take)
+    })
+    .await
+}
+
+/// One game on every device, for its sheet.
+#[tauri::command]
+pub async fn game_on_devices(app: AppHandle, game: String) -> Result<Vec<GameOnDevice>, IpcError> {
+    blocking(move || app.state::<AppState>().game_on_devices(&game)).await
+}
+
+/// Answers one update or DLC of a game; none, as its part says.
+#[tauri::command]
+pub async fn set_device_item(
+    app: AppHandle,
+    id: String,
+    game: String,
+    item: String,
+    take: Option<bool>,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_device_item(&id, &game, &item, take)
     })
     .await
 }

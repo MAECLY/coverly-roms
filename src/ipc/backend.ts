@@ -21,6 +21,7 @@ import type {
   DeviceRows,
   DeviceRowsQuery,
   DeviceAnswers,
+  GameOnDevice,
   DeviceChoice,
   DeviceChoiceOf,
   DeviceDraft,
@@ -272,6 +273,15 @@ export interface Backend {
     part: string,
     take: DeviceTake | null,
   ): Promise<void>;
+  /** Without `take`, as its part says. `item`: its path in the game. */
+  setDeviceItem(
+    id: string,
+    game: string,
+    item: string,
+    take: boolean | null,
+  ): Promise<void>;
+  /** One game on every device. */
+  gameOnDevices(game: string): Promise<GameOnDevice[]>;
   /** The game goes as its device says. */
   forgetDeviceAnswers(id: string, game: string): Promise<void>;
   /** The space of everything with the whole library; nothing is stored. */

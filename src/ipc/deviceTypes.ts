@@ -540,6 +540,29 @@ export interface DeviceAnswers {
   emulators: DeviceSystemEmulator[];
 }
 
+/** A game of the library on one device, for its sheet. */
+export interface GameOnDevice {
+  device_id: string;
+  nickname: string;
+  /** The collection that takes it; Favorites has no name of its own. */
+  by: Pick<FollowedCollection, 'name' | 'system_key'> | null;
+  /** null: the device does not take its system. */
+  goes: DeviceRow['goes'] | null;
+  will: DeviceRow['will'];
+  there: boolean;
+  collection: string | null;
+  /** Something of it was answered apart. */
+  own: boolean;
+  /** An update or a DLC without its game. */
+  alone: boolean;
+  parts: [string, DeviceResolved][];
+  /** All of them, also the ones that are there or stay in the library. */
+  items: DeviceChoiceItem[];
+  /** Answered by themselves, and no longer in the library. */
+  gone: string[];
+  art_place: DeviceChoice['art_place'];
+}
+
 /** What the user said in the panel. */
 export interface DeviceDraft {
   /** The ones that are taken. */
