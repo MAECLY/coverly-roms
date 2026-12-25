@@ -97,15 +97,15 @@ function OnDevice({
 }): JSX.Element {
   const t = useT();
   const id = useId();
+  const title = useRef<HTMLHeadingElement>(null);
   const locale = useContext(LocaleContext);
   const { device_id, nickname: name, goes } = on;
   const say = (key: string, vars = {}) =>
     t(`devices.sheet.${key}`, { name, ...vars });
   const wanted =
     goes === 'picked' || goes === 'collection' || goes === 'everything';
-  const lacks = on.items.some(
-    (i) => i.fit.kind === 'goes' && i.on_device === false,
-  );
+  // What the device does not take would not be added.
+  const lacks = on.items.some((i) => goesNow(i) && i.take);
   // Only what will really be copied.
   const adds =
     on.will === 'copy' || on.will === 'complete'
@@ -135,7 +135,7 @@ function OnDevice({
 
   return (
     <section aria-labelledby={id} className="on-device">
-      <h3 id={id} className="game-sheet__h">
+      <h3 id={id} ref={title} tabIndex={-1} className="game-sheet__h">
         {say('title')}
       </h3>
       <p className="on-device__line">
@@ -144,11 +144,16 @@ function OnDevice({
             ? say('goes.off')
             : on.by && goes === 'collection'
               ? say('goes.collection', { collection: collectionName(t, on.by) })
-              : say(`goes.${goes}`)}{' '}
+              : say(`goes.${on.unsure ? 'unsure' : goes}`)}{' '}
           {wanted && <Will on={on} />}
         </span>
         {button}
       </p>
+      {on.instead !== null && (
+        <p className="device-note">
+          {t('devices.choice.detail.instead', { name, title: on.instead })}
+        </p>
+      )}
       {wanted && !on.alone && (
         <div className="on-device__parts">
           {ASKED_PARTS.map((part) => (
@@ -175,7 +180,11 @@ function OnDevice({
         <Button
           variant="link"
           size="sm"
-          onClick={() => act((b) => b.forgetDeviceAnswers(device_id, gameId))}
+          onClick={() => {
+            // It goes when it is stored.
+            title.current?.focus({ preventScroll: true });
+            act((b) => b.forgetDeviceAnswers(device_id, gameId));
+          }}
         >
           {t('devices.goes.asDevice', { name })}
         </Button>

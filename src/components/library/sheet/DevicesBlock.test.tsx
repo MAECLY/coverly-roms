@@ -143,6 +143,63 @@ describe('the devices of a game, in its sheet', () => {
     ).toBeInTheDocument();
   });
 
+  it('what is not known yet is not a no', async () => {
+    start('followed');
+    const id = await find((r) => r.goes === 'no');
+    show(id);
+    const on = await block();
+    expect(on.getByText(/^Todavía no se sabe/)).toBeVisible();
+    expect(on.queryByText('No se lleva.')).toBeNull();
+    // On the other device no collection is followed.
+    expect(
+      (await block('En Mi Ayaneo')).queryByText(/^Todavía no se sabe/),
+    ).toBeNull();
+  });
+
+  it('another version that goes instead is said', async () => {
+    start('chosen');
+    const id = await find((r) => r.goes === 'no');
+    const real = b.gameOnDevices.bind(b);
+    b.gameOnDevices = async (game) =>
+      (await real(game)).map((o) => ({ ...o, instead: 'Star (Rev 1)' }));
+    show(id);
+    expect(
+      (await block()).getByText(/otra versión: Star \(Rev 1\)\.$/),
+    ).toBeVisible();
+  });
+
+  it('nothing is offered when all that it lacks does not go', async () => {
+    start('two');
+    const id = await find((r) => r.goes === 'as-is' && r.missing.length > 0);
+    for (const part of ['updates', 'dlc'])
+      await b.setDeviceRule('dev-1', null, part, 'no');
+    show(id);
+    const on = await block();
+    expect(on.getByText('Ya está, y se queda como está.')).toBeVisible();
+    expect(on.queryByRole('button', { name: /Añadir lo que/ })).toBeNull();
+  });
+
+  it('a «no» wins, and going back keeps the keys there', async () => {
+    start('chosen');
+    const id = await find((r) => r.will === 'copy' && r.brings.dlc > 1);
+    show(id);
+    const on = await block();
+    const [first] = on.getAllByRole('checkbox', { name: /^DLC:/ });
+    await user.click(first!);
+    expect(await on.findByText('1 de 2, elegido aquí')).toBeVisible();
+    await user.click(first!);
+    expect(await on.findByText('2 de 2, como en Mi Anbernic')).toBeVisible();
+    expect(on.queryByRole('button', { name: /^Volver a lo de/ })).toBeNull();
+    await user.selectOptions(
+      on.getByRole('combobox', { name: 'DLC en Mi Anbernic' }),
+      'No',
+    );
+    expect(await on.findByText('0 de 2, elegido aquí')).toBeVisible();
+    await user.click(on.getByRole('button', { name: /^Volver a lo de/ }));
+    expect(await on.findByText('2 de 2, como en Mi Anbernic')).toBeVisible();
+    expect(on.getByRole('heading', { name: 'En Mi Anbernic' })).toHaveFocus();
+  });
+
   it('the part of a game is changed there', async () => {
     start('chosen');
     const id = await find((r) => r.will === 'copy' && r.brings.dlc > 0);

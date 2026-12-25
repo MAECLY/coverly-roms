@@ -188,6 +188,28 @@ describe('«Llevar a…» in the library', () => {
     expect(useNavStore.getState().screen).toBe('main');
   });
 
+  it('a system that is off says so, and nothing is chosen', async () => {
+    await open('offline');
+    const tile = await tileWith(true);
+    const { system_id } = (
+      await b.deviceChoice('dev-1', { games: [entryOf(tile).game_id!] })
+    ).games[0]!;
+    await b.updateDevice('dev-1', {
+      systems: [{ system_id, accepted: false, emulator: null, folder: null }],
+    });
+    const pick = vi.spyOn(b, 'pickDeviceGames');
+    const menu = await menuOf(tile);
+    await user.click(
+      menu.getByRole('menuitem', { name: 'Llevar a Mi Anbernic' }),
+    );
+    expect(
+      await screen.findByText(
+        'No se lleva: quitaste su sistema de Mi Anbernic.',
+      ),
+    ).toBeVisible();
+    expect(pick).not.toHaveBeenCalled();
+  });
+
   it('one that fails says why', async () => {
     await open('offline');
     b.deviceChoice = () =>

@@ -8,6 +8,7 @@ import { errorKey, toBackendError } from '@/ipc/errors';
 import type { DeviceCard } from '@/ipc/types';
 import { takenText } from '@/lib/deviceChoice';
 import type { Game } from '@/lib/games';
+import { counted } from '@/lib/storage';
 import { useDeviceChoiceStore } from '@/stores/deviceChoiceStore';
 import { useDevicesStore } from '@/stores/devicesStore';
 import { useNavStore } from '@/stores/navStore';
@@ -50,14 +51,24 @@ export function useTakeTo(library: boolean): TakeTo {
         if (got === 'open') return open();
         if (got === 'stale') return;
         if (got !== 'nothing') return fail(got);
+        const name =
+          useDevicesStore.getState().view?.devices.find((d) => d.id === id)
+            ?.nickname ?? '';
+        // The ones of a system that is off there cannot go.
+        const { asked } = useDeviceChoiceStore.getState();
+        const said: string[] = [];
         try {
-          const done = await (
-            await getBackend()
-          ).pickDeviceGames(id, { games, take: true });
-          const name =
-            useDevicesStore.getState().view?.devices.find((d) => d.id === id)
-              ?.nickname ?? '';
-          toast(takenText(t, { ...done, take: true }, name, locale), {
+          if (asked.games.length > 0) {
+            const done = await (
+              await getBackend()
+            ).pickDeviceGames(id, { games: asked.games, take: true });
+            said.push(takenText(t, { ...done, take: true }, name, locale));
+          }
+          if (asked.off > 0)
+            said.push(
+              counted(t, 'devices.choice.off', asked.off, locale, { name }),
+            );
+          toast(said.join(' '), {
             action: { label: t('devices.sheet.see', { name }), onClick: open },
           });
         } catch (e) {
