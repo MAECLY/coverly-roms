@@ -290,7 +290,7 @@ pub fn open_session_scan(
         systems: session_systems,
         entries,
         misplaced: misplaced::MisplacedView::of(root, &profile, &art),
-        new_catalogue: profile.id == "muos" && !misplaced::has_catalogue(root),
+        new_catalogue: misplaced::new_catalogue(root, &profile),
     };
     Ok((session, view, scan))
 }
