@@ -144,8 +144,12 @@ it, Coverly may not know if its updates and DLC can go.
 **`device pick`:** `--game ID` (repeatable), or `--system` and `--search`
 (together, the games that fit both); `--no` to stop taking them,
 `--updates latest|all|none`, `--dlc all|none`, `--art yes|no`,
-`--item PATH=yes|no` for one update or DLC of one game, `--json`.
-**`device missing`:** without `--take` it only lists; `--game ID` for some.
+`--item PATH=yes|no` for one update or DLC of one game, `--json`. It says how
+many games will be copied, how many wait for a decision because the device has
+another version or format, and which updates and DLC stay in the library, and
+why. An update without its game is only chosen with `--game`.
+**`device missing`:** without `--take` it only lists, also what is
+already chosen; `--game ID` for some.
 **`device rules`:** without options it shows what goes and who said it;
 `--games all|chosen` (the whole library, or what you choose), `--take`,
 `--skip` and `--inherit` (go back to what the device says) with `updates`,

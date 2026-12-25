@@ -77,14 +77,16 @@ Choosing changes Coverly's database only. Nothing copies to a device yet.
 choice.rs   which games go, and which of their parts: the rules and who said each one
 parts.rs    the updates and DLC of each game: fits there, is there, is missing
 space.rs    which version goes, and the blocks everything takes
-view.rs     `goes`, `will` and `missing` of each row; `pick_filter` for a whole filter
+view.rs     `goes`, `will`, `missing` and `stays` of each row; `pick_filter` for a whole filter; `outcome` of a pick
 ```
 
 - **Does the game go?** `Rules::goes`: the user's yes or no on the game, else «the whole library» (`devices.take_all`), which leaves out demos and updates without their game. Of the parts, the first that says something wins: the game, its system, the device, and what is normal. `resolve` returns the answer **and where it comes from**.
 - **What was there stays as it is.** After a complete read, a game that is on both sides gets a pick with `as_is`. It counts only while the game is on the card. No read removes a pick, since «you removed it» (V29) will need it; a cut read stores nothing.
 - **An update or DLC** goes only if the emulator of the device takes it from a folder, which `translate` answers. With no known emulator it is «not known»: neither counted nor missing. `device set --emulator` settles it.
-- **One version of each game goes.** In order: the one on the card, the one chosen in the settings, the highest revision, one in a connected location, the path.
-- **`device_space_needed` is the only sum of space**, for the screen and for the copy to come: whole blocks, folders, covers and the reserve. The cluster and the place of the covers are stored at each read, so it answers with the card away.
+- **What stays in the library is said with its reason** (`Fit::key`), in the foot of the table and by `device pick` and `device missing`. An update without its game only goes by hand: no filter takes it.
+- **Two versions written in different ways** (`v1.2.0`, `v65536`) are not compared: it is not known if the update is there.
+- **One version of each game goes.** Releases of a region in other languages, `(En,Fr)` and `(Es,It)`, are two games here, though duplicates and versions treat them as one elsewhere. In order: the one on the card, the one chosen in the settings, the best dump (`dump_rank`, the order of duplicates), the highest revision, one in a connected location, the path.
+- **`device_space_needed` is the only sum of space**, for the screen and for the copy to come: whole blocks, folders, covers and the reserve. The cluster and the place of the covers are stored at each read, so it answers with the card away. A game that was not compared yet counts, and the figure is not `sure`. One that is there in another version or format, or that may be the same, is `Will::Decide`: `waiting`, out of the figure and always said.
 - **A filter is taken by its games, not by its count.** `pick_filter` receives the `stamp` of what was on screen, a hash of the ids, and refuses with `ChoiceChanged` if they are others.
 
 ## The folders a frontend reads

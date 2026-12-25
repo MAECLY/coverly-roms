@@ -148,7 +148,12 @@ puede que Coverly no sepa si sus actualizaciones y DLC pueden ir.
 los juegos que cumplen los dos); `--no` para no llevarlos más,
 `--updates latest|all|none`, `--dlc all|none`, `--art yes|no`,
 `--item RUTA=yes|no` para una actualización o un DLC de un juego, `--json`.
-**`device missing`:** sin `--take` solo los muestra; `--game ID` para algunos.
+Dice cuántos juegos se copiarán, cuántos esperan una decisión porque en el
+dispositivo hay otra versión u otro formato, y qué actualizaciones y DLC se
+quedan en la biblioteca, y por qué. Una actualización sin su juego solo se
+elige con `--game`.
+**`device missing`:** sin `--take` solo los muestra, también lo que ya
+está elegido; `--game ID` para algunos.
 **`device rules`:** sin opciones enseña qué va y quién lo dijo;
 `--games all|chosen` (toda la biblioteca, o lo que elijas), `--take`, `--skip`
 e `--inherit` (vuelve a lo que diga el dispositivo) con `updates`,

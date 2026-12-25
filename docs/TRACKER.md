@@ -1161,6 +1161,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - Núcleo: esquema 10; qué juegos van y con qué partes, con quién lo dijo; qué actualizaciones y DLC faltan y cuáles puede usar el emulador; una sola versión de cada juego; el espacio en bloques enteros.
   - App: marcas en la tabla (también el filtro entero), «Qué pasará», «Por copiar», «Por actualizar», la barra de espacio y lo que les falta a los juegos que ya estaban.
   - CLI: `coverly device pick`, `missing`, `rules` y `set --emulator`.
+  - Tras dos revisiones independientes: la cifra y los textos solo prometen lo que se copiará. «Por decidir», lo que se queda en la biblioteca y por qué, lo que aún no se ha comparado, los volcados malos y los juegos en otros idiomas.
 - **No se escribe nada en el dispositivo:** solo cambia la base de datos de Coverly. Copiar es C1a.
 - **Escala (12.000 juegos en cada lado, versión release, disco del ordenador).** Caso extremo: cada juego con una actualización y un DLC, más de 36.000 archivos.
 

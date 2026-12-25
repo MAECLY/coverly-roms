@@ -930,7 +930,11 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Un disco que comparten dos listas `.m3u` se cuenta una vez. Si solo se elige la segunda lista, el espacio sale corto en ese disco.
 - Solo se sabe cuál es la última actualización en Switch, 3DS, Wii U y PS4. En los demás sistemas van todas.
 - Marcar un juego y ver el espacio nuevo tarda 163 ms con 12.000 juegos si todos tienen una actualización y un DLC (objetivo, 100 ms). Con 600 que los tengan, la lectura baja a 78 ms. Si se nota, guardar los totales por juego en memoria (diseño §15).
-- `coverly device missing --take dlc` elige el juego con sus DLC y deja escrito que sus actualizaciones no van, si también le faltan. Para cambiarlo: `--take updates` o `device rules --game`.
+- `coverly device missing --take dlc` elige el juego con sus DLC y deja escrito que sus actualizaciones no van, si también le faltan. Para cambiarlo: `device pick --game ID --updates latest` o `device rules --game`.
+- Una actualización o un DLC que es una carpeta con muchos archivos pequeños cuenta como un solo archivo: el espacio sale corto y no se dice que sea aproximado.
+- Si un juego marcado sale de la biblioteca antes de pulsar «Llevar», falla toda la elección con un error general y las marcas se quedan.
+- Con miles de filas cargadas, cada recarga pide otra vez todas las páginas. Durante una lectura empieza una cada segundo y cancela la anterior, así que la tabla puede no cambiar hasta que la lectura acaba.
+- Decir que no a una demo que va con su juego no hace nada. La línea de comandos lo dice; para que no vaya, `device rules --skip demo`.
 
 ### Límites conocidos de la tanda B1b
 
