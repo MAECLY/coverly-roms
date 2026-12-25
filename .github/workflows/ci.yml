@@ -134,3 +134,10 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 15
         run: scripts/dev/card-file-dmg.sh
+
+      # Copies to a device on FAT32 and exFAT images that are pulled out and
+      # give errors. A runner that lacks something fails and says what.
+      - name: Device copies on disk images
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        run: sudo CI=true scripts/dev/device-copy-loop.sh check
