@@ -116,6 +116,12 @@ mod disc_layouts_and_containers {
                 },
             ),
             (
+                "knulli",
+                DiscLayout::Flat {
+                    m3u_for_multi: true,
+                },
+            ),
+            (
                 "retroarch",
                 DiscLayout::Flat {
                     m3u_for_multi: true,

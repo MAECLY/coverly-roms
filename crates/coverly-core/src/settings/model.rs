@@ -13,8 +13,9 @@ use crate::profiles::Media;
 use crate::scan::ScanOptions;
 
 /// Format version written by this build (`library.json` was 1; version 3
-/// added the `embedded` source, turned on once for older files).
-pub const SETTINGS_VERSION: u32 = 3;
+/// added the `embedded` source, turned on once for older files; version 4
+/// gave Knulli a profile of its own).
+pub const SETTINGS_VERSION: u32 = 4;
 /// Recent libraries kept.
 pub const MAX_RECENT: usize = 10;
 /// Libraries whose revision defaults are kept (addon views D7): past this,
@@ -719,7 +720,7 @@ fn default_container_order() -> BTreeMap<String, BTreeMap<String, Vec<String>>> 
     for p in ["anbernic-stock", "garlicos", "onion", "muos", "minui"] {
         out.insert(p.to_string(), disc(&HANDHELD_DISC_ORDER));
     }
-    for p in ["esde", "batocera", "retroarch"] {
+    for p in ["esde", "batocera", "knulli", "retroarch"] {
         out.insert(p.to_string(), disc(&FRONTEND_DISC_ORDER));
     }
     // Never prefer an unzipped arcade set.
@@ -971,8 +972,8 @@ impl Settings {
 
     /// Points every reference to profile `from` at `to` (a custom profile
     /// kept under a new id, game folders spec D2): the default layout and
-    /// profile, and the per-profile art sizes, folder names, arcade orders
-    /// and game folder overrides. An entry already under `to` is kept.
+    /// profile, and the per-profile art sizes, folder names, arcade orders,
+    /// game folder overrides and container orders. An entry already under `to` is kept.
     pub fn rename_profile(&mut self, from: &str, to: &str) {
         fn rekey<V>(map: &mut BTreeMap<String, V>, from: &str, to: &str) {
             if let Some(v) = map.remove(from) {
@@ -989,6 +990,23 @@ impl Settings {
         rekey(&mut self.organize.folder_names, from, to);
         rekey(&mut self.organize.arcade_order, from, to);
         rekey(&mut self.organize.game_folders, from, to);
+        rekey(&mut self.dedupe.container_order, from, to);
+    }
+
+    /// What the user set for the profile `from`, also for `to`, which has
+    /// nothing of its own yet. Not the default layout or profile.
+    pub(super) fn copy_profile(&mut self, from: &str, to: &str) {
+        fn copy<V: Clone>(map: &mut BTreeMap<String, V>, from: &str, to: &str) {
+            match map.get(from).cloned() {
+                Some(v) => map.insert(to.to_string(), v),
+                None => map.remove(to),
+            };
+        }
+        copy(&mut self.art.max_size, from, to);
+        copy(&mut self.organize.folder_names, from, to);
+        copy(&mut self.organize.arcade_order, from, to);
+        copy(&mut self.organize.game_folders, from, to);
+        copy(&mut self.dedupe.container_order, from, to);
     }
 
     /// Cleans what can be cleaned without asking: list spelling and

@@ -41,41 +41,42 @@ const SYSTEMS: &[(&str, Family, bool)] = &[
 /// (profile, id, expected folder, on device): spot checks of spec §6.
 const TARGETS: &[(&str, &str, &str, Option<bool>)] = &[
     // Task 7.
-    ("esde", "gamecube", "gc", None),
-    ("batocera", "gamecube", "gamecube", None),
-    ("esde", "wii", "wii", None),
-    ("batocera", "wii", "wii", None),
+    ("esde", "gamecube", "gc", Some(true)),
+    ("batocera", "gamecube", "gamecube", Some(true)),
+    ("esde", "wii", "wii", Some(true)),
+    ("batocera", "wii", "wii", Some(true)),
     ("muos", "wii", "wii", Some(false)),
     ("onion", "gamecube", "GAMECUBE", Some(false)),
     ("anbernic-stock", "wii", "WII", Some(false)),
     // Task 8.
-    ("esde", "3ds", "n3ds", None),
+    ("esde", "3ds", "n3ds", Some(true)),
     ("muos", "3ds", "3ds", None),
-    ("batocera", "3ds", "3ds", None),
+    ("batocera", "3ds", "3ds", Some(true)),
     ("minui", "3ds", "3DS", Some(false)),
     ("onion", "3ds", "3DS", Some(false)),
     // Task 9.
-    ("esde", "wiiu", "wiiu", None),
-    ("batocera", "wiiu", "wiiu", None),
+    ("esde", "wiiu", "wiiu", Some(true)),
+    ("batocera", "wiiu", "wiiu", Some(true)),
     ("muos", "wiiu", "wiiu", Some(false)),
     ("minui", "wiiu", "WIIU", Some(false)),
     // Task 10: Named on the shared Batocera/Knulli profile (D19).
-    ("esde", "switch", "switch", None),
-    ("batocera", "switch", "switch", None),
+    ("esde", "switch", "switch", Some(true)),
+    ("batocera", "switch", "switch", Some(false)),
+    ("knulli", "switch", "switch", Some(true)),
     ("muos", "switch", "switch", Some(false)),
     ("onion", "switch", "SWITCH", Some(false)),
     // Task 11.
-    ("esde", "ps3", "ps3", None),
-    ("batocera", "ps3", "ps3", None),
-    ("esde", "psvita", "psvita", None),
-    ("batocera", "psvita", "psvita", None),
+    ("esde", "ps3", "ps3", Some(true)),
+    ("batocera", "ps3", "ps3", Some(true)),
+    ("esde", "psvita", "psvita", Some(true)),
+    ("batocera", "psvita", "psvita", Some(true)),
     ("muos", "ps3", "ps3", Some(false)),
     ("onion", "psvita", "PSVITA", Some(false)),
     // Task 12.
-    ("esde", "xbox", "xbox", None),
-    ("batocera", "xbox", "xbox", None),
-    ("esde", "xbox360", "xbox360", None),
-    ("batocera", "xbox360", "xbox360", None),
+    ("esde", "xbox", "xbox", Some(true)),
+    ("batocera", "xbox", "xbox", Some(true)),
+    ("esde", "xbox360", "xbox360", Some(true)),
+    ("batocera", "xbox360", "xbox360", Some(true)),
     ("onion", "xbox", "XBOX", Some(false)),
     ("muos", "xbox360", "xbox360", Some(false)),
 ];
@@ -640,23 +641,24 @@ fn vita_folder_is_scoped_but_psvita_is_global() {
     );
 }
 
-/// D13: ES-DE and Batocera show a PS3 folder game only when it ends in
+/// D13: ES-DE, Batocera and Knulli show a PS3 folder game only when it ends in
 /// `.ps3`; no other built-in profile has a suffix.
 #[test]
-fn ps3_folder_suffix_is_on_es_de_and_batocera_only() {
+fn ps3_folder_suffix_is_on_es_de_batocera_and_knulli_only() {
     for p in builtin_profiles() {
-        let want = matches!(p.id.as_str(), "esde" | "batocera").then_some(".ps3");
+        let want = matches!(p.id.as_str(), "esde" | "batocera" | "knulli").then_some(".ps3");
         assert_eq!(
             p.folder_game_suffix.get("ps3").map(String::as_str),
             want,
             "{}",
             p.id
         );
-        // Batch 3 adds `ps4` on Batocera only (D16).
+        // Batch 3 adds `ps4` on Batocera and Knulli only (D16).
         assert!(
             p.folder_game_suffix
                 .keys()
-                .all(|k| k == "ps3" || (k == "ps4" && p.id == "batocera")),
+                .all(|k| k == "ps3"
+                    || (k == "ps4" && ["batocera", "knulli"].contains(&p.id.as_str()))),
             "{}: {:?}",
             p.id,
             p.folder_game_suffix

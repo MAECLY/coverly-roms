@@ -344,6 +344,9 @@ pub struct Profile {
     /// before the global aliases (spec D5, D6). Systems not listed use the
     /// naming rule as before.
     pub folders: BTreeMap<String, ProfileFolder>,
+    /// Names the frontend had in earlier versions, newest first (system
+    /// id → names). A folder with one of them is still its own.
+    pub older_folders: BTreeMap<String, Vec<String>>,
     /// Suffix a folder game of a system must end in on this layout
     /// (system id → suffix with its dot: `ps3` → `.ps3` on ES-DE and
     /// Batocera, systems batch 2 D13). Empty elsewhere.

@@ -46,8 +46,9 @@ export const AVAILABLE_SOURCES: readonly SourceId[] = [
   'titledb',
 ];
 /** Version of the settings format (Rust `SETTINGS_VERSION`): 3 added the
- * `embedded` source, turned on once for older settings. */
-export const SETTINGS_VERSION = 3;
+ * `embedded` source, turned on once for older settings; 4 gave Knulli a
+ * profile of its own (the backend copies Batocera's settings to it). */
+export const SETTINGS_VERSION = 4;
 
 /** Built-in profile ids (`builtin_profiles` in Rust). */
 export const BUILTIN_LAYOUTS: readonly string[] = [
@@ -58,6 +59,7 @@ export const BUILTIN_LAYOUTS: readonly string[] = [
   'minui',
   'esde',
   'batocera',
+  'knulli',
   'retroarch',
   'coverly-library',
 ];
@@ -205,6 +207,7 @@ export const DEFAULT_SETTINGS: Settings = {
       batocera: { disc: ['chd', 'cue', 'pbp', 'iso', 'img', 'bin'] },
       esde: { disc: ['chd', 'cue', 'pbp', 'iso', 'img', 'bin'] },
       garlicos: { disc: ['chd', 'pbp', 'cue', 'iso', 'img', 'bin'] },
+      knulli: { disc: ['chd', 'cue', 'pbp', 'iso', 'img', 'bin'] },
       minui: { disc: ['chd', 'pbp', 'cue', 'iso', 'img', 'bin'] },
       muos: { disc: ['chd', 'pbp', 'cue', 'iso', 'img', 'bin'] },
       onion: { disc: ['chd', 'pbp', 'cue', 'iso', 'img', 'bin'] },
@@ -798,10 +801,7 @@ export function normaliseSettings(input: Settings): Settings {
   const s = cloneSettings(input);
   // Settings older than version 3 get the embedded source on, once, at
   // the end (like `settings/load.rs`); the loop below would append it off.
-  if (
-    (s.version ?? 0) < SETTINGS_VERSION &&
-    !s.sources.order.some((e) => e.id === 'embedded')
-  )
+  if ((s.version ?? 0) < 3 && !s.sources.order.some((e) => e.id === 'embedded'))
     s.sources.order = [...s.sources.order, { id: 'embedded', enabled: true }];
   s.version = SETTINGS_VERSION;
   const dirs: string[] = [];

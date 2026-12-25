@@ -343,9 +343,10 @@ fn custom_profiles_are_listed_after_the_builtins_and_found_by_id() {
 }
 
 #[test]
-fn only_batocera_writes_a_gamelist() {
+fn only_batocera_and_knulli_write_a_gamelist() {
     for p in builtin_profiles() {
-        assert_eq!(p.gamelist, p.id == "batocera", "{}", p.id);
+        let reads_it = ["batocera", "knulli"].contains(&p.id.as_str());
+        assert_eq!(p.gamelist, reads_it, "{}", p.id);
     }
 }
 
@@ -886,6 +887,38 @@ fn a_custom_profile_with_the_library_id_is_kept_under_a_new_id() {
     let again = store.load_all();
     assert_eq!(again.files, loaded.files);
     assert!(again.renamed.is_empty() && again.warnings.is_empty());
+}
+
+/// Somebody who cloned the profile of Batocera and called it «Knulli».
+#[test]
+fn a_custom_knulli_is_kept_under_a_new_id_with_its_settings() {
+    use coverly_core::settings::{load_settings_with_renames, SETTINGS_FILE};
+    let dir = tempfile::tempdir().unwrap();
+    let pdir = dir.path().join(PROFILES_DIR);
+    fs::create_dir_all(&pdir).unwrap();
+    let mut mine = sample();
+    mine.id = "knulli".into();
+    mine.name = "Knulli".into();
+    fs::write(pdir.join("knulli.toml"), mine.to_toml()).unwrap();
+    let loaded = ProfileStore::new(pdir).load_all();
+    assert_eq!(loaded.files[0].id, "knulli-custom");
+    assert_eq!(loaded.files[0].slots, mine.slots);
+
+    fs::write(
+        dir.path().join(SETTINGS_FILE),
+        r#"{"version":3,
+            "organize":{"default_layout":"knulli",
+                        "folder_names":{"knulli":{"gba":"GBA"},"batocera":{"snes":"SFC"}}},
+            "dedupe":{"container_order":{"knulli":{"disc":["iso"]}}}}"#,
+    )
+    .unwrap();
+    let mut known = builtin_ids();
+    known.push("knulli-custom".into());
+    let (s, _) = load_settings_with_renames(dir.path(), &known, &loaded.renamed);
+    assert_eq!(s.organize.default_layout, "knulli-custom");
+    assert_eq!(s.organize.folder_names["knulli-custom"]["gba"], "GBA");
+    assert_eq!(s.organize.folder_names["knulli"]["snes"], "SFC");
+    assert_eq!(s.dedupe.container_order["knulli-custom"]["disc"], ["iso"]);
 }
 
 #[test]
