@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::facts::stamp;
 use super::listing::join;
@@ -41,7 +41,7 @@ const TEMP_NAME: &str = ".coverly-00000000-0000-0000-0000-000000000000-000000000
 const DEEPEST: usize = 32;
 
 /// A file to copy: from a location of the library to the storage.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedFile {
     pub root_id: String,
     pub from: String,
@@ -51,7 +51,7 @@ pub struct PlannedFile {
 }
 
 /// Something to say of a game that goes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Warn {
     /// Nobody published what this frontend shows.
@@ -60,7 +60,7 @@ pub enum Warn {
     NotOnAndroid { ext: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedGame {
     pub game: String,
     pub title: String,

@@ -1,0 +1,289 @@
+//! What a copy to a device did, step by step (devices spec V44). It is on
+//! the computer, each line is on the disk before the next step, and it is
+//! the one that counts: the database is made again from it.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rusqlite::OptionalExtension;
+use serde::{Deserialize, Serialize};
+
+use super::plan::PlannedGame;
+use super::DeviceError;
+use crate::library::LibraryDb;
+use crate::write::{device_lines, plan_path, JobKind, JobMeta, JournalTag, WriteError, Writer};
+
+/// Enough to know the card again when its device was forgotten.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceTag {
+    pub device: String,
+    pub storage: String,
+    pub library: String,
+    pub nickname: String,
+    pub volume_id: String,
+    pub volume_weak: bool,
+    pub serial: Option<u32>,
+    pub label: Option<String>,
+    /// From the root of its volume.
+    pub rel_path: String,
+    /// The id in Coverly's own file on it.
+    pub card_id: Option<String>,
+}
+
+impl DeviceTag {
+    pub fn of(db: &LibraryDb, storage: &str) -> Result<DeviceTag, DeviceError> {
+        let s = db.device_storage(storage)?;
+        let (nickname, library) = (db.conn())
+            .query_row(
+                "SELECT nickname, library_id FROM devices WHERE id = ?1",
+                [&s.device_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or(DeviceError::NotFound)?;
+        Ok(DeviceTag {
+            device: s.device_id,
+            storage: s.id,
+            library,
+            nickname,
+            volume_id: s.volume_id,
+            volume_weak: s.volume_weak,
+            serial: s.volume_serial,
+            label: s.volume_label,
+            rel_path: s.rel_path,
+            card_id: s.card_id,
+        })
+    }
+}
+
+/// A game that is about to be written. The paths of the card are from its
+/// folder, and are checked each time one is used.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenGame {
+    pub game: String,
+    pub title: String,
+    pub system: String,
+    /// In the order they get their names.
+    pub files: Vec<OpenFile>,
+    /// The folder of a game that is new there: it gets its name whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<OpenFolder>,
+    /// The folders that are not there and will be made, the outer ones
+    /// first. Those inside `folder` go with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dirs: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenFile {
+    pub root_id: String,
+    /// In its location of the library.
+    pub from: String,
+    pub to: String,
+    /// Where it is until all of the game are whole.
+    pub temp: String,
+    pub size: u64,
+    /// Of the file of the library.
+    pub mtime_ns: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenFolder {
+    pub to: String,
+    pub temp: String,
+}
+
+/// What was read back of a file, from the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadyFile {
+    pub crc32: String,
+    pub sha1: String,
+    /// The date as the card keeps it.
+    pub mtime_ns: i64,
+}
+
+/// A line of the journal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GameStep {
+    Open(Box<OpenGame>),
+    /// Of each of its files, in their order.
+    Ready(Vec<ReadyFile>),
+    Done,
+    Dropped(String),
+    Undone,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameState {
+    /// Its files, if any, have temporary names and prove nothing.
+    Open,
+    /// They are whole. Some may have their final names.
+    Ready,
+    Done,
+    /// It was left out, and why.
+    Dropped(String),
+    Undone,
+}
+
+/// A game that a job began.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JobGame {
+    /// Its place in the plan.
+    pub item: usize,
+    /// The last time it was opened, with every folder that was missing at
+    /// any of them. `None`: it was left out before.
+    pub open: Option<OpenGame>,
+    pub ready: Option<Vec<ReadyFile>>,
+    pub state: GameState,
+}
+
+impl JobGame {
+    /// Its files with what was read of them, once all were.
+    pub fn files(&self) -> impl Iterator<Item = (&OpenFile, &ReadyFile)> {
+        let files = self.open.iter().flat_map(|g| &g.files);
+        files.zip(self.ready.iter().flatten())
+    }
+}
+
+/// A copy to a device that is not undone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceJob {
+    pub job: String,
+    /// The folder of the card when it began.
+    pub root: PathBuf,
+    pub tag: DeviceTag,
+    pub created_at: String,
+    pub planned: Vec<PlannedGame>,
+    /// In the order they were begun.
+    pub games: Vec<JobGame>,
+    /// It got to its end, or the user said that it is done with.
+    pub complete: bool,
+}
+
+pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
+    let lines = device_lines(data_dir, job)?;
+    let plan = plan_path(&data_dir.join("jobs"), job);
+    let bad = |e: &dyn std::fmt::Display| WriteError::Journal(format!("{}: {e}", plan.display()));
+    let bytes = std::fs::read(&plan).map_err(|e| bad(&e))?;
+    let planned: Vec<PlannedGame> = serde_json::from_slice(&bytes).map_err(|e| bad(&e))?;
+    let mut games: Vec<JobGame> = Vec::new();
+    let mut at: BTreeMap<usize, usize> = BTreeMap::new();
+    for (item, step) in lines.steps {
+        let n = *at.entry(item).or_insert_with(|| {
+            games.push(JobGame {
+                item,
+                open: None,
+                ready: None,
+                state: GameState::Open,
+            });
+            games.len() - 1
+        });
+        let game = &mut games[n];
+        match step {
+            GameStep::Open(mut open) => {
+                if let Some(before) = game.open.take() {
+                    // Made by the job all the same.
+                    let known = |d: &String| !open.dirs.contains(d);
+                    let mut dirs: Vec<String> = before.dirs.into_iter().filter(known).collect();
+                    dirs.append(&mut open.dirs);
+                    open.dirs = dirs;
+                }
+                (game.open, game.ready) = (Some(*open), None);
+                game.state = GameState::Open;
+            }
+            GameStep::Ready(files) => {
+                let of = game.open.as_ref().map_or(0, |g| g.files.len());
+                if files.len() != of {
+                    return Err(WriteError::Journal(format!("{job}: a game lacks files")));
+                }
+                (game.ready, game.state) = (Some(files), GameState::Ready);
+            }
+            GameStep::Done => game.state = GameState::Done,
+            GameStep::Dropped(why) => game.state = GameState::Dropped(why),
+            GameStep::Undone => game.state = GameState::Undone,
+        }
+    }
+    Ok(DeviceJob {
+        job: job.to_string(),
+        root: lines.root,
+        tag: lines.tag,
+        created_at: lines.created_at,
+        planned,
+        games,
+        complete: lines.complete,
+    })
+}
+
+/// The journal of a copy, open to be written.
+pub struct DeviceJournal {
+    writer: Writer,
+}
+
+impl DeviceJournal {
+    /// Begins a job that copies `games` to the card at `root`.
+    pub fn begin(
+        root: &Path,
+        data_dir: &Path,
+        tag: DeviceTag,
+        group: Option<String>,
+        games: &[PlannedGame],
+    ) -> Result<DeviceJournal, WriteError> {
+        let plan = serde_json::to_vec(games).map_err(|e| WriteError::Journal(e.to_string()))?;
+        let meta = JobMeta {
+            kind: JobKind::Device,
+            tag: JournalTag {
+                group,
+                ..JournalTag::default()
+            },
+            device: Some(tag),
+            plan: Some(plan),
+            ..JobMeta::default()
+        };
+        let writer = Writer::begin_with(root, data_dir, meta)?;
+        Ok(DeviceJournal { writer })
+    }
+
+    /// Goes on with `job`, on the same folder.
+    pub fn resume(root: &Path, data_dir: &Path, job: &str) -> Result<DeviceJournal, WriteError> {
+        device_lines(data_dir, job)?;
+        let writer = Writer::resume(root, data_dir, job)?;
+        Ok(DeviceJournal { writer })
+    }
+
+    pub fn job(&self) -> &str {
+        self.writer.job_id()
+    }
+
+    pub fn open(&mut self, item: usize, game: OpenGame) -> Result<(), WriteError> {
+        let target = game.files.last().map_or("", |f| &f.to).to_string();
+        let step = GameStep::Open(Box::new(game));
+        self.writer.note_game(item, &target, step)
+    }
+
+    pub fn ready(&mut self, item: usize, files: Vec<ReadyFile>) -> Result<(), WriteError> {
+        self.writer.note_game(item, "", GameStep::Ready(files))
+    }
+
+    pub fn done(&mut self, item: usize) -> Result<(), WriteError> {
+        self.writer.note_game(item, "", GameStep::Done)
+    }
+
+    pub fn dropped(&mut self, item: usize, why: &str) -> Result<(), WriteError> {
+        self.writer
+            .note_game(item, "", GameStep::Dropped(why.into()))
+    }
+
+    pub fn undone(&mut self, item: usize) -> Result<(), WriteError> {
+        self.writer.note_game(item, "", GameStep::Undone)
+    }
+
+    /// Nothing more is copied by this job. It can still be undone.
+    pub fn finish(self) -> Result<String, WriteError> {
+        self.writer.finish()
+    }
+
+    /// Nothing of it is on the card any more.
+    pub fn finish_undone(self) -> Result<(), WriteError> {
+        self.writer.finish_undone()
+    }
+}

@@ -526,6 +526,7 @@ impl From<coverly_core::write::WriteError> for IpcError {
             }
             W::Unfinished { open, .. } => IpcError::UndoInUse(some_of(open.iter())),
             W::InUse(p) => IpcError::UndoInUse(p.display().to_string()),
+            other @ W::DeviceJob(_) => IpcError::BadRequest(other.to_string()),
             other @ (W::NotAFile(_)
             | W::NotEmpty(_)
             | W::CrossDevice(_)

@@ -18,7 +18,9 @@ pub mod follow;
 pub mod gather;
 mod held;
 pub mod identity;
+pub mod journal;
 pub mod kept;
+pub mod lease;
 pub mod leave;
 pub mod listing;
 pub mod pairs;
@@ -48,7 +50,7 @@ use crate::organize::walk::is_folder_per_game;
 use crate::paths::is_plain_name;
 use crate::profiles::{art_is_here, Profile};
 use crate::scan::classify::is_bios_name;
-use crate::write::is_junk_name;
+use crate::write::{is_junk_name, WriteError};
 
 /// A file in the folder of a game that is no part of it: a licence, or what
 /// a system leaves in the folders it shows.
@@ -362,8 +364,13 @@ pub enum DeviceError {
     BadChoice,
     #[error("the games on screen are no longer those")]
     ChoiceChanged,
+    /// Another program, or another window of this one, is writing on it.
+    #[error("something else is copying to that card")]
+    Working,
     #[error("cancelled")]
     Cancelled,
+    #[error("the journal of the copy: {0}")]
+    Journal(#[from] WriteError),
     #[error(transparent)]
     Db(#[from] LibraryDbError),
     #[error("reading the device: {0}")]

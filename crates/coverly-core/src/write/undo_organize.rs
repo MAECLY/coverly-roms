@@ -292,7 +292,15 @@ pub(super) fn undo_entry(
                 }
             }
         }
-        Op::Created | Op::Replaced { .. } | Op::Removed { .. } | Op::Unknown => {
+        Op::Created
+        | Op::Replaced { .. }
+        | Op::Removed { .. }
+        | Op::GameOpen(_)
+        | Op::GameReady { .. }
+        | Op::GameDone
+        | Op::GameDropped { .. }
+        | Op::GameUndone
+        | Op::Unknown => {
             unreachable!("only organise ops reach here")
         }
         Op::Extracted {

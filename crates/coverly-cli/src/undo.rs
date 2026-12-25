@@ -117,6 +117,8 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             JobKind::Fill => fill_text(r),
             JobKind::Structure => structure_text(r),
             JobKind::Covers => covers_text(r),
+            // Its own undo tells it.
+            JobKind::Device => String::new(),
         })
         .collect();
     print_stdout(&text)?;
@@ -131,6 +133,7 @@ fn kind_name(kind: JobKind) -> &'static str {
         JobKind::Extras => "extras",
         JobKind::Structure => "structure",
         JobKind::Covers => "covers",
+        JobKind::Device => "device",
     }
 }
 
