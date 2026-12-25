@@ -36,7 +36,7 @@ use coverly_core::library::job_disks::dedupe_disks;
 use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::paths::AppDirs;
-use coverly_core::profiles::{fit_to_root, Profile};
+use coverly_core::profiles::{fit_art, fit_to_root, Profile};
 use coverly_core::scan::{scan_library, LibraryScan};
 use coverly_core::settings::{DedupeLevel, ExternalTools, KeepRule, RuleToggle};
 use coverly_core::systems::SystemDb;
@@ -440,10 +440,11 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
     let scans: Vec<(Profile, LibraryScan)> = roots
         .iter()
         .map(|root| {
-            // A location may hold the system folders itself.
+            // Each folder keeps its art in its own place, and a location
+            // may hold the system folders itself.
             let here = match &whole {
                 Some(_) => fit_to_root(profile, root, &db),
-                None => profile.clone(),
+                None => fit_art(profile, root),
             };
             let scan = scan_library(root, &here, &db, &s.scan_options());
             (here, scan)

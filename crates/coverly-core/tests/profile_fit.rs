@@ -1,8 +1,11 @@
 mod common;
 
+use std::fs;
+use std::path::Path;
+
 use common::{profile, write};
-use coverly_core::art::{resolve_art, ArtState};
-use coverly_core::profiles::{fit_to_root, Media};
+use coverly_core::art::{resolve_art, target_path, ArtState};
+use coverly_core::profiles::{detect, fit_to_root, Media, Profile};
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::systems::SystemDb;
 use tempfile::TempDir;
@@ -58,7 +61,187 @@ fn profiles_with_art_outside_system_folders_are_never_fitted() {
     let dir = TempDir::new().unwrap();
     write(dir.path(), "snes/Zelda (USA).sfc", "z");
     let fitted = fit_to_root(&profile("esde"), dir.path(), &SystemDb::builtin());
-    assert_eq!(fitted, profile("esde"));
+    assert_eq!(fitted.roms_root, "ROMs");
+}
+
+/// Where the art of `system` goes on the card at `root`, and the other
+/// places it may already be in.
+fn art_places(id: &str, root: &Path, system: &str, folder: &str) -> (String, Vec<String>) {
+    let db = SystemDb::builtin();
+    let p = fit_to_root(&profile(id), root, &db);
+    let place = |p: &Profile| {
+        let dir = root.join(&p.roms_root).join(folder);
+        let system = db.get(system).unwrap();
+        let path = target_path(root, p, &dir, system, Path::new(""), "x", Media::Cover).unwrap();
+        let dir = path.parent().unwrap().parent().unwrap();
+        let rel = dir.strip_prefix(root).unwrap();
+        rel.to_string_lossy().replace('\\', "/")
+    };
+    let now = place(&p);
+    let mut old = Vec::new();
+    for template in p.old_slots.get(&Media::Cover).into_iter().flatten() {
+        let mut p = p.clone();
+        p.slots.get_mut(&Media::Cover).unwrap().template = template.clone();
+        let there = place(&p);
+        if there != now && !old.contains(&there) {
+            old.push(there);
+        }
+    }
+    (now, old)
+}
+
+fn esde(root: &Path) -> (String, Vec<String>) {
+    art_places("esde", root, "a2600", "atari2600")
+}
+
+fn media_setting(root: &Path, dir: &str) {
+    let text = format!(
+        "<?xml version=\"1.0\"?>\n<bool name=\"A\" value=\"true\" />\n\
+         <string name=\"MediaDirectory\" value=\"{dir}\" />\n<string name=\"Z\" value=\"\" />\n"
+    );
+    write(root, "ES-DE/settings/es_settings.xml", &text);
+}
+
+#[test]
+fn esde_with_its_folder_keeps_the_art_there() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write(root, "downloaded_media/a2600/covers/x.png", "p");
+    write(root, "ES-DE/gamelists/snes/gamelist.xml", "g");
+    let want = (
+        "ES-DE/downloaded_media/atari2600".to_string(),
+        vec![
+            "ES-DE/downloaded_media/a2600".to_string(),
+            "downloaded_media/atari2600".into(),
+            "downloaded_media/a2600".into(),
+        ],
+    );
+    assert_eq!(esde(root), want);
+    // Its default, written or not.
+    media_setting(root, "");
+    assert_eq!(esde(root), want);
+    // A name that never changed is only in another root.
+    let (now, old) = art_places("esde", root, "snes", "snes");
+    assert_eq!(now, "ES-DE/downloaded_media/snes");
+    assert_eq!(old, ["downloaded_media/snes"]);
+}
+
+#[test]
+fn esde_without_its_folder_keeps_the_media_there_is() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    assert_eq!(esde(root).0, "ES-DE/downloaded_media/atari2600");
+    write(root, "downloaded_media/snes/covers/x.png", "p");
+    let (now, old) = esde(root);
+    assert_eq!(now, "downloaded_media/atari2600");
+    assert!(old.contains(&"downloaded_media/a2600".into()));
+}
+
+#[test]
+fn another_media_folder_is_respected() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("ES-DE/downloaded_media")).unwrap();
+    let inside = root.join("Media/Art").to_string_lossy().replace('\\', "/");
+    media_setting(root, &inside);
+    let (now, old) = esde(root);
+    assert_eq!(now, "Media/Art/atari2600");
+    for there in ["ES-DE/downloaded_media/atari2600", "downloaded_media/a2600"] {
+        assert!(old.contains(&there.to_string()), "{old:?}");
+    }
+    let fit = || fit_to_root(&profile("esde"), root, &SystemDb::builtin());
+    assert!(!fit().art_elsewhere);
+    // Outside, or written as ES-DE does: nothing is known of that place.
+    let up = format!("{inside}/../../../x");
+    for other in [
+        "/storage/1234-ABCD/media",
+        "~/media",
+        "%ESPATH%/media",
+        up.as_str(),
+    ] {
+        media_setting(root, other);
+        assert_eq!(esde(root).0, "downloaded_media/a2600", "{other}");
+        assert!(fit().art_elsewhere, "{other}");
+    }
+}
+
+#[test]
+fn odd_settings_of_esde_are_ignored() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    let inside = root.join("Art").to_string_lossy().replace('\\', "/");
+    let file = root.join("ES-DE/settings/es_settings.xml");
+    let line = format!("<string name=\"MediaDirectory\" value=\"{inside}\" />");
+    media_setting(root, &inside);
+    assert_eq!(esde(root).0, "Art/atari2600");
+    let long = format!("{line}<!--{}-->", "x".repeat(1024 * 1024));
+    let doctype = format!("<!DOCTYPE x>{line}");
+    for text in [long.as_str(), "not xml <<<", doctype.as_str(), ""] {
+        fs::write(&file, text).unwrap();
+        assert_eq!(esde(root).0, "ES-DE/downloaded_media/atari2600");
+    }
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert_eq!(esde(root).0, "ES-DE/downloaded_media/atari2600");
+    #[cfg(unix)]
+    {
+        fs::remove_dir(&file).unwrap();
+        write(root, "real.xml", &line);
+        std::os::unix::fs::symlink(root.join("real.xml"), &file).unwrap();
+        assert_eq!(esde(root).0, "ES-DE/downloaded_media/atari2600");
+    }
+}
+
+#[test]
+fn retroarch_with_its_folder_keeps_the_art_there() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    let name = "Atari - 2600";
+    let at = || art_places("retroarch", root, "a2600", "a2600");
+    // A folder of that name says nothing by itself.
+    fs::create_dir_all(root.join("RetroArch/roms")).unwrap();
+    assert_eq!(at(), (format!("thumbnails/{name}"), vec![]));
+    for mark in ["playlists", "saves", "thumbnails"] {
+        fs::create_dir_all(root.join("RetroArch").join(mark)).unwrap();
+        let old = vec![format!("thumbnails/{name}")];
+        assert_eq!(at(), (format!("RetroArch/thumbnails/{name}"), old));
+        fs::remove_dir(root.join("RetroArch").join(mark)).unwrap();
+    }
+}
+
+#[test]
+fn fitting_twice_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let db = SystemDb::builtin();
+    fs::create_dir_all(dir.path().join("ES-DE")).unwrap();
+    fs::create_dir_all(dir.path().join("RetroArch/saves")).unwrap();
+    for id in ["esde", "retroarch", "muos", "batocera"] {
+        let once = fit_to_root(&profile(id), dir.path(), &db);
+        assert_eq!(fit_to_root(&once, dir.path(), &db), once, "{id}");
+    }
+    // A copy is the user's: its places are what its file says.
+    let mut copy = profile("esde");
+    copy.id = "mine".into();
+    assert_eq!(fit_to_root(&copy, dir.path(), &db), copy);
+}
+
+#[test]
+fn a_card_is_still_known_after_its_covers_moved() {
+    let found = |files: &[&str]| {
+        let dir = TempDir::new().unwrap();
+        for f in files {
+            write(dir.path(), f, "x");
+        }
+        detect(dir.path()).first().map(|d| d.profile_id.clone())
+    };
+    let esde = Some("esde".to_string());
+    assert_eq!(found(&["ES-DE/downloaded_media/snes/covers/x.png"]), esde);
+    assert_eq!(found(&["ES-DE/settings/es_settings.xml"]), esde);
+    assert_eq!(found(&["ES-DE/notes.txt"]), None);
+    let ra = "RetroArch/thumbnails/Atari - 2600/Named_Boxarts/x.png";
+    assert_eq!(found(&[ra]).as_deref(), Some("retroarch"));
+    // An Android card with both plays from ES-DE.
+    assert_eq!(found(&[ra, "downloaded_media/snes/covers/x.png"]), esde);
 }
 
 mod disc_layouts_and_containers {

@@ -254,6 +254,7 @@ impl ProfileFile {
             art_folders: self.art_folders.clone(),
             // The file is the user's: Coverly never moved its places.
             old_slots: HashMap::new(),
+            art_elsewhere: false,
             disc_layout: self.disc_layout,
             accepts_containers: self.accepts_containers.clone(),
             container_overrides: self.container_overrides.clone(),

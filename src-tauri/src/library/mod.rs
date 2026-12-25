@@ -32,7 +32,7 @@ use coverly_core::game_folder::ChildRole;
 use coverly_core::identify::names::parse_name;
 use coverly_core::organize::{count_library_loose_roms, DEFAULT_LAYOUT};
 use coverly_core::profiles::custom::{find_profile, ProfileFile};
-use coverly_core::profiles::{detect, detect_with_fallback, fit_to_root, Media, Profile};
+use coverly_core::profiles::{detect, detect_with_fallback, fit_art, fit_to_root, Media, Profile};
 use coverly_core::scan::{
     scan_library_with_progress, ChildEntry, LibraryScan, RomEntry, ScanOptions, ScanProgress,
 };
@@ -302,7 +302,7 @@ pub fn other_covers(
         return None;
     }
     detect(root).into_iter().find_map(|found| {
-        let device = find_profile(&[], &found.profile_id)?;
+        let device = fit_art(&find_profile(&[], &found.profile_id)?, root);
         // The same scan gives the same games in the same order.
         let games = resolve_art(scan, &device, systems, &[Media::Cover])
             .iter()
