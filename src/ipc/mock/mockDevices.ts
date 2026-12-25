@@ -9,6 +9,7 @@ import type {
   AddDevice,
   CardFile,
   CardState,
+  DeviceAnswers,
   DeviceCard,
   DeviceChoiceOf,
   DeviceDraft,
@@ -46,6 +47,7 @@ import {
   itemsOf,
   noRules,
   resolve,
+  setPart,
   type MockRules,
 } from './mockDeviceRules';
 import { MOCK_DEVICE } from './mockLibraryDb';
@@ -130,6 +132,12 @@ export type MockDevicesApi = Pick<
   | 'deviceChoice'
   | 'deviceDraftSpace'
   | 'takeDeviceDraft'
+  | 'deviceAnswers'
+  | 'setDeviceRule'
+  | 'forgetDeviceAnswers'
+  | 'wholeLibrarySpace'
+  | 'takeWholeLibrary'
+  | 'followDeviceCollections'
   | 'onDevices'
   | 'onDeviceRead'
 > & {
@@ -422,11 +430,31 @@ function sums(rows: DeviceRow[]) {
   };
 }
 
+/** What a device answers, in the core's order. */
+const PARTS = [
+  'updates',
+  'dlc',
+  'art',
+  'demo',
+  'mods',
+  'cheats',
+  ...[
+    'soundtrack',
+    'manuals',
+    'artwork',
+    'videos',
+    'themes',
+    'guides',
+    'root',
+  ].map((e) => `extras:${e}`),
+];
+
 /** What the collections of `mockCollections` hold, for a device. */
 const MOCK_FOLLOWED: Record<
   string,
   { name: string; pending?: boolean; has(i: number): boolean }
 > = {
+  'c-favorites': { name: '', has: (i) => i % 9 === 0 },
   'c-anbernic': { name: 'Para la Anbernic', has: (i) => i % 6 === 0 },
   'c-rpg': { name: 'RPG pendientes', has: (i) => i % 10 === 3 },
   'c-snes-nocover': {
@@ -696,8 +724,15 @@ export function createMockDevices(
   /** What goes by itself, and what will happen. */
   function settle(id: string, r: DeviceRow): DeviceRow {
     const by = collectionOf(id, r);
-    const free = r.goes === 'no' || r.goes === 'collection';
-    const goes = !free ? r.goes : by === null ? 'no' : 'collection';
+    const free = ['no', 'collection', 'everything'].includes(r.goes);
+    const alike = r.library && !r.alone && rulesOf(id).all;
+    const goes = !free
+      ? r.goes
+      : by !== null
+        ? 'collection'
+        : alike
+          ? 'everything'
+          : 'no';
     const now = { ...r, goes, collection: goes === 'collection' ? by : null };
     if (r.library && !r.alone) {
       const rules = rulesOf(id);
@@ -718,7 +753,8 @@ export function createMockDevices(
       id,
       (rows.get(id) ?? []).map((r) => {
         const mine = r.library !== null && games.has(r.library.id);
-        const stays = draft.keep && r.goes === 'collection';
+        const stays =
+          draft.keep && ['collection', 'everything'].includes(r.goes);
         return settle(id, mine && !stays ? { ...r, goes: 'picked' } : r);
       }),
     );
@@ -754,12 +790,60 @@ export function createMockDevices(
     return games;
   }
 
+  /** What a device says changed: everything is worked out again. */
+  const settleAll = (id: string) =>
+    rows.set(
+      id,
+      (rows.get(id) ?? []).map((r) => settle(id, r)),
+    );
+
+  function answersOf(id: string): DeviceAnswers {
+    const rules = rulesOf(id);
+    const d = find(id);
+    const extras = [...rules.device.keys()].filter((p) => !PARTS.includes(p));
+    const own = (rows.get(id) ?? []).flatMap((r) => {
+      const game = r.library ? rules.games.get(r.library.id) : undefined;
+      const refused = r.goes === 'refused';
+      if (!r.library || (!game && !refused)) return [];
+      return [
+        {
+          id: r.library.id,
+          title: r.library.title,
+          system_id: r.system_id,
+          refused,
+          parts: [...(game?.parts ?? [])],
+          items: game?.items.size ?? 0,
+        },
+      ];
+    });
+    const said = d.systems.find((s) => s.system_id === 'switch')?.emulator;
+    return {
+      take_all: rules.all,
+      parts: [...PARTS, ...extras].map((p) => [p, resolve(rules, null, p)]),
+      own: own.sort((a, b) => a.title.localeCompare(b.title)),
+      emulators:
+        scenario === 'chosen' || said
+          ? [
+              {
+                system_id: 'switch',
+                said: said ?? null,
+                may_be: [
+                  ['eden', 'Eden'],
+                  ['ryujinx', 'Ryujinx'],
+                ],
+                games: said ? 0 : 3,
+              },
+            ]
+          : [],
+    };
+  }
+
   function followed(id: string): FollowedCollection[] {
     const all = rows.get(id) ?? [];
     return (follows.get(id) ?? []).map((c) => ({
       id: c,
       name: MOCK_FOLLOWED[c]?.name ?? '',
-      system_key: null,
+      system_key: c === 'c-favorites' ? ('favorites' as const) : null,
       games: all.filter(
         (r) =>
           r.library && MOCK_FOLLOWED[c]?.has(Number(r.library.id.slice(2))),
@@ -1131,7 +1215,10 @@ export function createMockDevices(
             ...d.systems.filter(
               (s) => !changed.some((c) => c.system_id === s.system_id),
             ),
-            ...changed.filter((c) => c.folder !== null || c.accepted !== null),
+            ...changed.filter(
+              (c) =>
+                c.folder !== null || c.accepted !== null || c.emulator !== null,
+            ),
           ],
           unknown_folders: d.unknown_folders.filter(
             (f) => !changed.some((c) => c.folder === f),
@@ -1256,7 +1343,7 @@ export function createMockDevices(
         if (!named(r)) return r;
         const goes = request.take
           ? 'picked'
-          : collectionOf(id, r) !== null
+          : collectionOf(id, r) !== null || rulesOf(id).all
             ? 'refused'
             : goesAtFirst(r.status);
         return settle(id, { ...r, goes });
@@ -1300,6 +1387,48 @@ export function createMockDevices(
         (r) => r.library && games.has(r.library.id),
       );
       return { ...outcome(now), kept_own };
+    },
+    async deviceAnswers(id) {
+      await host.tick();
+      return clone(answersOf(id));
+    },
+    async setDeviceRule(id, game, part, value) {
+      await host.tick();
+      setPart(rulesOf(id), game, part, value);
+      settleAll(id);
+    },
+    async forgetDeviceAnswers(id, game) {
+      await host.tick();
+      rulesOf(id).games.delete(game);
+      rows.set(
+        id,
+        (rows.get(id) ?? []).map((r) =>
+          r.library?.id === game && r.goes === 'refused'
+            ? settle(id, { ...r, goes: goesAtFirst(r.status) })
+            : settle(id, r),
+        ),
+      );
+    },
+    async wholeLibrarySpace(id) {
+      await host.tick();
+      const before = rulesOf(id).all;
+      const was = rows.get(id) ?? [];
+      rulesOf(id).all = true;
+      settleAll(id);
+      const then = space(id);
+      rulesOf(id).all = before;
+      rows.set(id, was);
+      return then;
+    },
+    async takeWholeLibrary(id, on) {
+      await host.tick();
+      rulesOf(id).all = on;
+      settleAll(id);
+    },
+    async followDeviceCollections(id, collections) {
+      await host.tick();
+      follows.set(id, [...collections]);
+      settleAll(id);
     },
     checkDeviceGame(id, game) {
       const row = rows.get(id)?.find((r) => r.device?.id === game);

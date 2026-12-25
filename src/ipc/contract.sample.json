@@ -7810,5 +7810,35 @@
       ]
     ],
     "off": 1
+  },
+  "device_rules": {
+    "emulators": [
+      {
+        "games": 3,
+        "may_be": [["eden", "Eden"]],
+        "said": null,
+        "system_id": "switch"
+      }
+    ],
+    "own": [
+      {
+        "id": "g1",
+        "items": 2,
+        "parts": [["dlc", "no"]],
+        "refused": false,
+        "system_id": "gba",
+        "title": "A"
+      }
+    ],
+    "parts": [
+      [
+        "updates",
+        {
+          "from": "normal",
+          "take": "latest"
+        }
+      ]
+    ],
+    "take_all": false
   }
 }

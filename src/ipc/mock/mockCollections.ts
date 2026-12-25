@@ -39,6 +39,8 @@ export function readMockCollections(): MockCollectionsScenario {
 export interface MockCollectionsHost {
   /** The open library view (library mode), or `null`. */
   view(): LibraryView | null;
+  /** There is one, open or not. */
+  exists(): boolean;
 }
 
 export type MockCollectionsApi = Pick<
@@ -208,8 +210,7 @@ export function createMockCollections(
     return state;
   }
 
-  function view(): CollectionsView {
-    const s = st();
+  function view(s = st()): CollectionsView {
     return {
       collections: clone(
         [...s.collections].sort((a, b) => a.position - b.position),
@@ -321,6 +322,8 @@ export function createMockCollections(
 
   const api: MockCollectionsApi = {
     async libraryCollections() {
+      // Like Rust: it is in the database, whatever is open.
+      if (!host.view() && host.exists()) return view(state ?? seed());
       return view();
     },
     async libraryGameFacts() {

@@ -4626,6 +4626,7 @@ fn storage_views_match_the_shared_sample() {
 /// Devices (devices spec §13): a card per state, a question per reason, a
 /// row per state and proof.
 fn device_samples() -> Value {
+    use coverly_core::devices::answers::{Answers, OwnAnswer, SystemEmulator};
     use coverly_core::devices::card_file::CardState;
     use coverly_core::devices::choice::{ChoicePart, From, Goes, Picked, Resolved, Take};
     use coverly_core::devices::compare::Proof;
@@ -4976,6 +4977,30 @@ fn device_samples() -> Value {
             all_updates: 1,
             ids: Vec::new(),
         },
+        "device_rules": Answers {
+            take_all: false,
+            parts: vec![(
+                ChoicePart::Updates,
+                Resolved {
+                    take: Take::Latest,
+                    from: From::Normal,
+                },
+            )],
+            own: vec![OwnAnswer {
+                id: "g1".into(),
+                title: "A".into(),
+                system_id: "gba".into(),
+                refused: false,
+                parts: vec![(ChoicePart::Dlc, Take::No)],
+                items: 2,
+            }],
+            emulators: vec![SystemEmulator {
+                system_id: "switch".into(),
+                said: None,
+                may_be: vec![("eden", "Eden")],
+                games: 3,
+            }],
+        },
         "device_choice": Choice {
             games: vec![ChoiceGame {
                 id: "g1".into(),
@@ -5112,6 +5137,11 @@ fn rust_reads_the_shared_device_requests() {
     assert_eq!(draft.all, [(ChoicePart::Dlc, Take::No)]);
     assert_eq!(draft.own[0].1.items, [("DLC/Extra.nsp".into(), true)]);
     assert!(draft.next && !draft.keep);
+    let rule = &req["device_rule"];
+    let part: ChoicePart = serde_json::from_value(rule["part"].clone()).unwrap();
+    assert_eq!(part, ChoicePart::Extras("manuals".into()));
+    let take: Option<Take> = serde_json::from_value(rule["take"].clone()).unwrap();
+    assert_eq!(take, Some(Take::All));
     let answers: Vec<Answer> = serde_json::from_value(req["device_answers"].clone()).unwrap();
     assert_eq!(answers.len(), 5);
     let actions: Vec<CardFileAction> =

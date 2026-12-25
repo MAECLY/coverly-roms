@@ -4,7 +4,8 @@
 
 use std::collections::HashSet;
 
-use coverly_core::devices::choice::Picked;
+use coverly_core::devices::answers::{answers, forget_answers, whole_space, Answers};
+use coverly_core::devices::choice::{set_rule, take_all, ChoicePart, Picked, Take};
 use coverly_core::devices::draft::{choice, draft_space, take_draft, Choice, Draft, Which};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::view::{outcome, RowsQuery, Shown};
@@ -81,5 +82,43 @@ impl AppState {
         let mut picked = take_draft(&db, id, &base, draft)?;
         outcome(&db, id, &offline, &base, &mut picked)?;
         Ok(picked)
+    }
+
+    /// «Qué se lleva»: what `id` says, and the games that say another thing.
+    pub fn device_answers(&self, id: &str) -> Result<Answers, IpcError> {
+        let (db, _) = self.require_library_db()?;
+        Ok(answers(&db, id)?)
+    }
+
+    /// Answers one part of the device, or of a game. `None`: as it was
+    /// before anybody said anything.
+    pub fn set_device_rule(
+        &self,
+        id: &str,
+        game: Option<&str>,
+        part: &ChoicePart,
+        take: Option<Take>,
+    ) -> Result<(), IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        Ok(set_rule(&mut db, id, game, part, take)?)
+    }
+
+    /// A game goes as the device says.
+    pub fn forget_device_answers(&self, id: &str, game: &str) -> Result<(), IpcError> {
+        let (db, _) = self.require_library_db()?;
+        Ok(forget_answers(&db, id, game)?)
+    }
+
+    /// The space of everything, with the whole library.
+    pub fn whole_library_space(&self, id: &str) -> Result<Space, IpcError> {
+        let (db, _) = self.require_library_db()?;
+        let (offline, base) = self.query_for_device(&db, id)?;
+        Ok(whole_space(&db, id, &offline, &base)?)
+    }
+
+    /// The whole library goes, or only what is chosen.
+    pub fn take_whole_library(&self, id: &str, on: bool) -> Result<(), IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        Ok(take_all(&mut db, id, on)?)
     }
 }

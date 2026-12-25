@@ -20,10 +20,12 @@ import type {
   DeviceReadEvent,
   DeviceRows,
   DeviceRowsQuery,
+  DeviceAnswers,
   DeviceChoice,
   DeviceChoiceOf,
   DeviceDraft,
   DeviceSpace,
+  DeviceTake,
   PickedGames,
   PickGames,
   DeviceSystem,
@@ -261,6 +263,22 @@ export interface Backend {
   deviceDraftSpace(id: string, draft: DeviceDraft): Promise<DeviceSpace>;
   /** Stores a draft, all or nothing; nothing is copied. */
   takeDeviceDraft(id: string, draft: DeviceDraft): Promise<PickedGames>;
+  /** What a device says of all that goes, and who says another thing. */
+  deviceAnswers(id: string): Promise<DeviceAnswers>;
+  /** `take` null: as inherited. Without `game`, of the device. */
+  setDeviceRule(
+    id: string,
+    game: string | null,
+    part: string,
+    take: DeviceTake | null,
+  ): Promise<void>;
+  /** The game goes as its device says. */
+  forgetDeviceAnswers(id: string, game: string): Promise<void>;
+  /** The space of everything with the whole library; nothing is stored. */
+  wholeLibrarySpace(id: string): Promise<DeviceSpace>;
+  takeWholeLibrary(id: string, on: boolean): Promise<void>;
+  /** The device follows these collections and no other. */
+  followDeviceCollections(id: string, collections: string[]): Promise<void>;
   /** Reads one game whole, on both sides. */
   checkDeviceGame(id: string, game: string): Promise<void>;
   /** `libraryGame` null: it is none of the library's. */

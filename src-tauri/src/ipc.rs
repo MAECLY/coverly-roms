@@ -25,7 +25,7 @@ use crate::dedupe::view::{
 };
 use crate::dedupe::DedupeEvents;
 use crate::device_choice::ChoiceOf;
-use crate::device_follow::look_again;
+use crate::device_follow::{follow_collections, look_again};
 use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceChange, DeviceEvents, DeviceReadEvent,
     DevicesView, PickGames, PlaceView, ProbeView,
@@ -56,7 +56,8 @@ use crate::update::{
     UpdateProgressEvent,
 };
 use crate::AppHost;
-use coverly_core::devices::choice::Picked;
+use coverly_core::devices::answers::Answers;
+use coverly_core::devices::choice::{ChoicePart, Picked, Take};
 use coverly_core::devices::draft::{Choice, Draft};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::store::SystemPatch;
@@ -528,6 +529,64 @@ pub async fn take_device_draft(
     draft: Draft,
 ) -> Result<Picked, IpcError> {
     blocking(move || app.state::<AppState>().take_device_draft(&id, &draft)).await
+}
+
+/// «Qué se lleva»: what a device says, and who says another thing.
+#[tauri::command]
+pub async fn device_answers(app: AppHandle, id: String) -> Result<Answers, IpcError> {
+    blocking(move || app.state::<AppState>().device_answers(&id)).await
+}
+
+/// Answers one part of a device, or of a game on it; none, as inherited.
+#[tauri::command]
+pub async fn set_device_rule(
+    app: AppHandle,
+    id: String,
+    game: Option<String>,
+    part: ChoicePart,
+    take: Option<Take>,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_device_rule(&id, game.as_deref(), &part, take)
+    })
+    .await
+}
+
+/// A game goes as its device says.
+#[tauri::command]
+pub async fn forget_device_answers(
+    app: AppHandle,
+    id: String,
+    game: String,
+) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().forget_device_answers(&id, &game)).await
+}
+
+/// The space that the whole library would take, before it is chosen.
+#[tauri::command]
+pub async fn whole_library_space(app: AppHandle, id: String) -> Result<Space, IpcError> {
+    blocking(move || app.state::<AppState>().whole_library_space(&id)).await
+}
+
+/// The whole library goes, or only what is chosen. Nothing is copied.
+#[tauri::command]
+pub async fn take_whole_library(app: AppHandle, id: String, on: bool) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().take_whole_library(&id, on)).await
+}
+
+/// The collections that a device follows: these and no other.
+#[tauri::command]
+pub async fn follow_device_collections(
+    app: AppHandle,
+    id: String,
+    collections: Vec<String>,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        follow_collections(&host, &id, &collections, &events)
+    })
+    .await
 }
 
 /// «Almacenamiento»: locations, games and systems with their sizes, and

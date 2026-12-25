@@ -58,7 +58,10 @@ import {
   type DeviceItem,
   type DeviceRowsQuery,
   type DeviceSpace,
+  type DeviceAnswers,
   type DeviceChoice,
+  type DeviceOwnAnswer,
+  type DeviceSystemEmulator,
   type DeviceChoiceGame,
   type DeviceChoiceItem,
   type DeviceDraft,
@@ -1646,6 +1649,29 @@ describe('wire contract', () => {
       waiting: 4,
       stays: table.stays,
       all_updates: 1,
+    });
+    const answers = sample.device_rules as unknown as DeviceAnswers;
+    expect(keys(answers)).toEqual([
+      'emulators',
+      'own',
+      'parts',
+      'take_all',
+    ] satisfies (keyof DeviceAnswers)[]);
+    expect(answers.own[0] satisfies DeviceOwnAnswer | undefined).toEqual({
+      id: 'g1',
+      title: 'A',
+      system_id: 'gba',
+      refused: false,
+      parts: [['dlc', 'no']],
+      items: 2,
+    });
+    expect(
+      answers.emulators[0] satisfies DeviceSystemEmulator | undefined,
+    ).toEqual({
+      system_id: 'switch',
+      said: null,
+      may_be: [['eden', 'Eden']],
+      games: 3,
     });
     const panel = sample.device_choice as unknown as DeviceChoice;
     expect(keys(panel)).toEqual([

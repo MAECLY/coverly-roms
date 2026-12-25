@@ -604,5 +604,6 @@
     ],
     "next": true,
     "keep": false
-  }
+  },
+  "device_rule": { "part": "extras:manuals", "take": "all" }
 }

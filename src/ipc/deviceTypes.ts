@@ -510,6 +510,36 @@ export interface DeviceChoice {
   art_place: DeviceArtPlace | null;
 }
 
+/** A game that does not go as its device says. */
+export interface DeviceOwnAnswer {
+  id: string;
+  title: string;
+  system_id: string;
+  /** The user said that it does not go. */
+  refused: boolean;
+  parts: [string, DeviceTake][];
+  /** How many updates and DLC were answered by themselves. */
+  items: number;
+}
+
+/** A system whose emulator has to be said, or was said by the user. */
+export interface DeviceSystemEmulator {
+  system_id: string;
+  said: string | null;
+  /** By id and name. */
+  may_be: [string, string][];
+  /** How many games wait for it. */
+  games: number;
+}
+
+/** «Qué se lleva»: what the device says, and who says another thing. */
+export interface DeviceAnswers {
+  take_all: boolean;
+  parts: [string, DeviceResolved][];
+  own: DeviceOwnAnswer[];
+  emulators: DeviceSystemEmulator[];
+}
+
 /** What the user said in the panel. */
 export interface DeviceDraft {
   /** The ones that are taken. */

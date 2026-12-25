@@ -24,8 +24,15 @@ async function rejection(p: Promise<unknown>): Promise<BackendError> {
 }
 
 describe('mock collections', () => {
-  it('needs an open library', async () => {
-    const b = backend();
+  it('needs a library, open or not', async () => {
+    const some = await backend().libraryCollections();
+    expect(some.collections.length).toBeGreaterThan(0);
+    const b = createMockBackend({
+      delayMs: 0,
+      now: NOW,
+      storage: null,
+      library: 'none',
+    });
     expect((await rejection(b.libraryCollections())).code).toBe('no-library');
   });
 

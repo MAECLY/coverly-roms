@@ -1361,6 +1361,22 @@ fn choosing_writes_nothing_on_the_card() {
     assert_eq!((picked.games, picked.to_copy), (1, 1));
     let rows = f.rows(&id);
     assert_eq!((rows.space, rows.to_copy), (space, 1));
+
+    // «Qué se lleva».
+    let whole = f.st.whole_library_space(&id).unwrap();
+    f.st.take_whole_library(&id, true).unwrap();
+    assert_eq!(f.rows(&id).space, whole);
+    let game = panel.games[0].id.as_str();
+    let part = ChoicePart::Dlc;
+    f.st.set_device_rule(&id, Some(game), &part, Some(Take::All))
+        .unwrap();
+    let said = f.st.device_answers(&id).unwrap();
+    assert_eq!((said.take_all, said.own.len()), (true, 1));
+    f.st.forget_device_answers(&id, game).unwrap();
+    f.st.set_device_rule(&id, None, &part, None).unwrap();
+    f.st.take_whole_library(&id, false).unwrap();
+    let said = f.st.device_answers(&id).unwrap();
+    assert!(!said.take_all && said.own.is_empty());
     assert_eq!((tree(&f.path("Uno")), tree(&f.path("Library"))), before);
 }
 
