@@ -902,7 +902,7 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - Con el mismo juego en dos carpetas de un sistema (`ROMs/moto` y `ROMs/to8`), cambiar la portada de uno puede quitar la imagen vieja que compartían. Hay copia y se deshace.
 - Con dos carpetas de un sistema, un archivo suelto con el nombre del juego en la otra (`ROMs/megadrive/Sonic.srm`) hace que la portada vieja de `ROMs/genesis/Sonic.md` cuente como que falta: rellenar la descargaría otra vez.
 - Al mover imágenes, se quedan vacías `downloaded_media/` o una carpeta de `thumbnails/`: es lo que dice de quién es la tarjeta.
-- muOS: solo las portadas se ajustan a 250 x 360. Las capturas (`preview/`) salen en una pantalla aparte y conservan su tamaño. Una portada grande que ya estaba en su carpeta no se toca, y una en WebP, GIF u otro formato se mueve sin ajustar.
+- muOS: solo las portadas se ajustan a 250 x 360. Las capturas (`preview/`) salen en una pantalla aparte y conservan su tamaño; no se ha mirado cómo se ve ahí una muy grande. Una portada grande que ya estaba en su carpeta no se toca, y una en WebP, GIF u otro formato se mueve sin ajustar.
 - Organizar con el paso de duplicados apagado puede hacer una segunda copia de un juego si está en la más antigua de dos carpetas del mismo sistema.
 - En muOS, FBNeo y MAME comparten la imagen de un juego con el mismo nombre: al cambiarla en uno, la fila del otro no se actualiza hasta releer la carpeta.
 - Mover muchas imágenes tarda: cada una se apunta en el disco antes de moverse (unos 5 ms por imagen; 36.000, 3 minutos y medio en el disco del ordenador). Deshacerlo mira la carpeta entera por cada una, como al deshacer cualquier movimiento: con miles en una sola carpeta tarda más que en proporción.
