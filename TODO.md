@@ -921,6 +921,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [ ] **En las notas de esa versión: volver a la 0.6.1.** La 0.6.1 no abre una biblioteca que esta versión ya abrió: lo dice y no cambia nada. Para volver hay que poner a mano la copia de `backups/` de antes del cambio, que dura alrededor de una semana de uso, y se pierde lo hecho desde entonces.
 - [ ] **C1a: «lo quitaste» (V29) para los juegos que ya estaban en la tarjeta.** Hasta entonces salen en «Solo en la biblioteca». Todo lo que hace falta está guardado: la elección `as_is` de `device_picks`, que ninguna lectura borra, y la fila de `device_games` con su juego y su `missing_since`. Hay que mirarlas antes de ofrecer un juego, también con «toda la biblioteca», y pasarlo a `device_held`.
 - [ ] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
+- [ ] **C1a: resolver los juegos «Por decidir».** Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a tiene que dejar que el usuario lo resuelva: quedarse con el que hay allí, cambiarlo o tener los dos. Hoy nada lo resuelve.
 - [ ] **C1b:** poner el arte y las listas en las carpetas propias del dispositivo, que pueden estar en otra raíz (V18).
 
 ### Límites conocidos de la tanda B2a
@@ -942,6 +943,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Mods, trucos y extras se contestan en «Qué se lleva», que dice que Coverly todavía no los copia ni los cuenta. El panel de los juegos no los pregunta (B3).
 - Una colección con una regla sobre el arte no sabe si entran los juegos de un disco sin conectar: lo dice y no los cuenta hasta que el disco vuelve.
 - «Llevar a…» lleva la versión que la biblioteca enseña de cada juego, no todas.
+- El espacio de lo que se dice en el panel y el de toda la biblioteca se calculan guardando la respuesta y deshaciéndola: cada cifra toma el permiso de escritura de la base de datos y espera hasta 5 s si lo tiene otro. Una escritura muy larga en otra parte de Coverly podría enseñar un error en la barra. No se ha visto pasar.
 - En la línea de comandos, `device pick --collection` no admite respuestas por juego: se dicen con `device rules`.
 
 ### Límites conocidos de la tanda B1b

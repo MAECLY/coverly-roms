@@ -1193,16 +1193,18 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 
   | Qué | Medido |
   |---|---|
-  | Abrir el panel con los 12.000 | 226 ms |
-  | Espacio de lo que se dice en el panel | 227 ms |
-  | Guardar el panel / leer después qué pasará | 64 ms / 153 ms (217 ms en total) |
-  | Elegir un filtro entero sin panel, sin la lectura de después | 223 ms |
-  | «Qué se lleva» con 12.000 juegos con respuesta propia | 89 ms |
-  | Espacio de toda la biblioteca | 154 ms |
-  | La ficha de un juego, por dispositivo | 193 ms |
-  | Tres colecciones seguidas / el arte del disco para la que tiene una regla | 51 ms / 143 ms |
+  | Abrir el panel con los 12.000 | 223 ms |
+  | Espacio de lo que se dice en el panel, con los 12.000 dentro / con uno dentro y los demás ya elegidos | 310 ms / 229 ms |
+  | Guardar el panel / leer después qué pasará | 77 ms / 151 ms (228 ms en total) |
+  | Guardar el panel si cada juego lleva su propia respuesta | 197 ms |
+  | Elegir un filtro entero sin panel, sin la lectura de después | 220 ms |
+  | «Qué se lleva» con 12.000 juegos con respuesta propia | 87 ms |
+  | Espacio de toda la biblioteca | 151 ms |
+  | La ficha de un juego, por dispositivo | 190 ms |
+  | Tres colecciones seguidas / el arte del disco para la que tiene una regla | 51 ms / 139 ms |
   | Abrir con ellas | 57 ms |
-  | Marcar un juego y ver el espacio nuevo | 166 ms |
+  | Marcar un juego y ver el espacio nuevo | 164 ms |
 
   Elegir un filtro entero tarda unos 0,4 s en total, así que no se enseña el progreso.
+- **Revisión:** dos revisiones independientes de `bbcb961f`, una del núcleo y otra de las pantallas. Lo que encontraron está corregido, cada cosa con su prueba, o en TODO §4. Las correcciones no han tenido una segunda revisión.
 - **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
