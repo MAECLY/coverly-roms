@@ -21,6 +21,7 @@
 
 mod audit;
 mod catalog;
+mod covers;
 mod dedupe;
 mod fill;
 mod integrations;
@@ -63,6 +64,9 @@ enum Command {
     /// Manage the optional, downloaded name catalogues (the Switch one
     /// today: status, update, remove).
     Catalog(catalog::CatalogArgs),
+    /// Show the pictures that are where the frontend does not look, and
+    /// move them to the folder it reads (dry run unless --apply).
+    Covers(covers::CoversArgs),
     /// Find the same game stored more than once inside one system, show
     /// which copy stays and set the others aside (dry run unless --apply).
     Dedupe(Box<dedupe::DedupeArgs>),
@@ -81,7 +85,7 @@ enum Command {
     Profiles,
     /// List the known systems and their folder aliases.
     Systems,
-    /// Undo the last job (fill or organise), or the one given with --job.
+    /// Undo the last job (fill, organise, covers…), or the one given with --job.
     Undo(undo::UndoArgs),
     /// Check for a newer coverly, or install it (verified with minisign).
     Update(update::UpdateArgs),
@@ -123,6 +127,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Audit(args) => audit::run(&args),
         Command::Catalog(args) => catalog::run(&args),
+        Command::Covers(args) => covers::run(&args),
         Command::Dedupe(args) => dedupe::run(&args),
         Command::Fill(args) => fill::run(&args),
         Command::Integrations(args) => integrations::run(&args),

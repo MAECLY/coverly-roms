@@ -116,7 +116,7 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             JobKind::Extras => organize_text(r, &trashed, JobKind::Extras),
             JobKind::Fill => fill_text(r),
             JobKind::Structure => structure_text(r),
-            JobKind::Covers => organize_text(r, &trashed, JobKind::Covers),
+            JobKind::Covers => covers_text(r),
         })
         .collect();
     print_stdout(&text)?;
@@ -147,6 +147,24 @@ fn structure_text(report: &UndoReport) -> String {
             "\n  kept folder {}; it isn't empty",
             table::one_line(&p.display().to_string())
         );
+    }
+    text.push('\n');
+    text
+}
+
+/// A covers job: the pictures back in their old folders. The folders made
+/// again are in `restored` too, and are not counted.
+fn covers_text(report: &UndoReport) -> String {
+    let back = report.restored.iter().filter(|p| !p.is_dir()).count();
+    let mut text = format!(
+        "Undid covers job {}: moved back {}",
+        report.job,
+        crate::covers::pictures(back)
+    );
+    let kept = (report.skipped_modified.iter()).chain(&report.skipped_occupied);
+    for p in kept {
+        let p = table::one_line(&p.display().to_string());
+        let _ = write!(text, "\n  kept {p}: it or its place changed since");
     }
     text.push('\n');
     text
@@ -203,7 +221,6 @@ fn organize_text(report: &UndoReport, trashed: &BTreeSet<PathBuf>, kind: JobKind
         match kind {
             JobKind::Dedupe => "dedupe",
             JobKind::Extras => "extras",
-            JobKind::Covers => "covers",
             _ => "organise",
         },
         report.job,
