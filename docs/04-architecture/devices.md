@@ -1,6 +1,6 @@
 # Devices (a card beside the library)
 
-> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. The only thing written on the device is Coverly's own small file, if the user keeps one there. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file) and B2 (choose what goes).
+> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. The only thing written on the device is Coverly's own small file, if the user keeps one there. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file), B2 (choose what goes) and C1a-1 (the exact list of a copy, which nothing carries out yet).
 
 ## Pipeline
 
@@ -18,7 +18,7 @@ pair_games       pairs.rs          compare() + the pairs made by hand → device
 device_rows      view.rs           the table: states, counts, search, pages
 ```
 
-The app runs the reads in the background ([`src-tauri/src/devices.rs`](../../src-tauri/src/devices.rs)), one per device and none while a job writes. The command line is `coverly device`. The tables are in schemas v8 to v10 of the library database; they are not part of an exported library.
+The app runs the reads in the background ([`src-tauri/src/devices.rs`](../../src-tauri/src/devices.rs)), one per device and none while a job writes. The command line is `coverly device`. The tables are in schemas v8 to v11 of the library database; they are not part of an exported library.
 
 ## Which card is it
 
@@ -71,7 +71,7 @@ card_file.rs     the gate, update_card_file, delete_card_file, look_at_card_file
 
 ## What goes on it
 
-Choosing changes Coverly's database only. Nothing copies to a device yet.
+Choosing changes Coverly's database only. Nothing copies games to a device yet.
 
 ```text
 choice.rs   which games go, and which of their parts: the rules and who said each one
@@ -84,7 +84,7 @@ view.rs     `goes`, `will`, `missing` and `stays` of each row; `pick_filter` for
 ```
 
 - **Does the game go?** `Rules::goes`: the user's yes or no on the game, else «the whole library» (`devices.take_all`), which leaves out demos and updates without their game. Of the parts, the first that says something wins: the game, its system, the device, and what is normal. `resolve` returns the answer **and where it comes from**.
-- **What was there stays as it is.** After a complete read, a game that is on both sides gets a pick with `as_is`. It counts only while the game is on the card. No read removes a pick, since «you removed it» (V29) will need it; a cut read stores nothing.
+- **What was there stays as it is.** After a complete read, a game that is on both sides gets a pick with `as_is`. It counts only while the game is on the card. No read removes a pick, since «you removed it» needs it; a cut read stores nothing.
 - **An update or DLC** goes only if the emulator of the device takes it from a folder, which `translate` answers. With no known emulator it is «not known»: neither counted nor missing. `device set --emulator` settles it.
 - **What stays in the library is said with its reason** (`Fit::key`), in the foot of the table and by `device pick` and `device missing`. An update without its game only goes by hand: no filter takes it.
 - **Two versions written in different ways** (`v1.2.0`, `v65536`) are not compared: it is not known if the update is there.
@@ -96,6 +96,25 @@ view.rs     `goes`, `will`, `missing` and `stays` of each row; `pick_filter` for
 - **The last word counts.** A «no» for a part of a game takes away what was said of its single items, and an item that says the same as its part is not stored.
 - **An answer and its origin go together** in every screen: the game, the device or what is normal. Going back to the inherited one deletes the row.
 - **«Llevar a…» in the library** and the block in the sheet of a game (`on_device`) use the same commands. They only write in the database, so no disk has to be connected.
+
+## What was removed there
+
+`held.rs`. A game that was on the card at the last complete read and is gone at the next one, of a card recognised without a question, goes to `device_held`. Its row is `Will::Held`: neither copied nor counted, whatever would take it (a pick, a collection or the whole library), and no other version is offered in its place. It is let go when it is on the card again, or when the user says yes or no to it. A read after an answer, a cut one, or one with the question of many missing games open holds nothing.
+
+## What a copy would write
+
+```text
+shows.rs   does the frontend list this format, and which folder has the system
+plan.rs    plan_sync: the exact files of each game, or the reason it stays out
+view.rs    `both` of a row to decide, and `decide_games`: keep what is there, or have both
+leave.rs   who may be written on: ask_to_write → accept → one job, on one held disk
+```
+
+- **`plan_sync` writes nothing** and has no step that removes, replaces or renames a file on the card. It reads both sides now: the library's files, the names on the card, the free space. Today only `coverly device sync` calls it.
+- **A game goes whole or stays out with one reason** (`LeftOut`). Licences, BIOS files and saves are told by name and never opened; an archive with one inside, or whose list cannot be read, stays.
+- **The stamp** changes with the card, the library or the choice. The copy will compare it before it begins.
+- **Another version that is there** waits (`Will::Decide`). «Have both» is stored as `device_picks.beside` and only offered when no name of the game is on the card.
+- **`leave.rs` has no caller yet.** Two cards of one factory can have the same id and the same games, so only the card's own file proves a card, and only after a first copy that was asked about. Everything else is asked before each job, and the yes is good for that disk while it stays.
 
 ## The folders a frontend reads
 

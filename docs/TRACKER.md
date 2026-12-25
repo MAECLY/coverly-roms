@@ -1208,3 +1208,22 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   Elegir un filtro entero tarda unos 0,4 s en total, así que no se enseña el progreso.
 - **Revisión:** dos revisiones independientes de `bbcb961f`, una del núcleo y otra de las pantallas. Lo que encontraron está corregido, cada cosa con su prueba, o en TODO §4. Las correcciones no han tenido una segunda revisión.
 - **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
+
+### 2026-12-25 — Bloque 4, tanda C1a-1: qué se copiaría, y por qué no
+
+- **Rama:** `feat/devices-c1a` (worktree `../coverly-roms-devices-b2`). [Plan](superpowers/plans/2026-12-25-devices-c1a.md) (tareas 1 a 7), [arquitectura](04-architecture/devices.md#what-a-copy-would-write).
+- **Hecho:**
+  - Esquema 11. Se ha probado desde el 10 con colecciones y respuestas sueltas, y directamente desde una biblioteca de la 0.6.1, también con el fallo a la mitad.
+  - En qué tarjeta se puede escribir: la primera copia se pregunta siempre, y después solo la ficha de la tarjeta la da por conocida. Nada lo usa todavía.
+  - «Lo quitaste»: lo que se borra en la consola no se vuelve a ofrecer.
+  - «Por decidir»: quedarse con el que hay o tener los dos, uno a uno o todos.
+  - La lista exacta de archivos de una copia, o el motivo de cada juego que se queda: `coverly device sync`.
+- **No se escribe ningún juego en el dispositivo.** Copiar es C1a-2, y las dos salen juntas en una versión.
+- **Escala (12.000 juegos en cada lado, versión release, disco del ordenador):**
+
+  | Qué | Medido | Objetivo |
+  |---|---|---|
+  | La lista de una copia de 12.000 juegos a una tarjeta vacía | 161 ms | 2 s |
+  | Abrir sin nada elegido / con todo elegido | 58 ms / 158 ms (antes, 56 y 157) | no más de un 10 % sobre B2b |
+
+- **Sin verificar:** ninguna consola ni tarjeta real, ni imágenes de disco: todo son carpetas y volúmenes simulados. Límites conocidos: TODO §4.

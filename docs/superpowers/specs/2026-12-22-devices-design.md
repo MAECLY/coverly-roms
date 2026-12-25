@@ -301,7 +301,7 @@ CREATE TABLE IF NOT EXISTS device_left (
   size           INTEGER NOT NULL,
   mtime_ns       INTEGER NOT NULL,
   crc32          TEXT NOT NULL,
-  sha256         TEXT NOT NULL,             -- both worked out in the same pass, by any route (V40)
+  sha1           TEXT NOT NULL,             -- both worked out in the same pass, by any route (V40)
   verified       INTEGER NOT NULL,          -- 0: only its size was checked (MTP, V50), or not read back yet
   job            TEXT NOT NULL,             -- to read some of them again later (V32)
   PRIMARY KEY (storage_id, rel_path)
@@ -740,6 +740,8 @@ If it does not fit, the button to copy is disabled and the text says how much is
 **V27. One version of each game.** With several revisions in the library, the one that goes is the default the user chose (`revision_default`), or the newest without one. V31 can change it.
 
 ## 7. Copying to the device (tandas C1 and C2)
+
+> **As built in C1a** (2026-12-25, [plan](../plans/2026-12-25-devices-c1a.md) §2 and §3), where it differs from the text below: the plan is a type of its own, `DevicePlan`, and not an `OrganizePlan`; there is one journal for each job; `device_left` keeps SHA-1 and CRC-32, not SHA-256; and an answer «Sí, es esta» allows reading only. Writing asks again for each job, unless the card's own file proves which card it is.
 
 **V28. One plan, the same one that is shown and applied, by card or by cable.** The cable changes only who carries it out (V40). `plan_sync` (**new**, `devices/plan.rs`) builds one `OrganizePlan` per library location and storage from the rows, as `plan_leg` does for moves: mode `TransferMode::Copy`, `OnTaken::Refuse`, and a list of exact files. It names its target storage. All its journals share one group (`new_group_id`), so the history shows one job and undoes it whole. The plan is made again if the device, the library or the choice changed since it was shown.
 

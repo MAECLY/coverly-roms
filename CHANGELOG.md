@@ -44,8 +44,15 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - **From the library too.** «Take to…» in the menu of a game and with
     several selected, also with the disks away, and a block in the sheet of
     each game that says whether it goes on each device, and why.
+  - **Another version on the card.** When the card has another version or
+    format of a game you chose, keep the one that is there or have both, one
+    by one or all at once. If both cannot be there, Coverly says why.
+  - **What you removed on the console is not offered again.** It is listed
+    apart, as «You removed it», until you ask for it or say no.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
-    `split`, `set`, `card-file`, `forget`, `pick`, `missing` and `rules`.
+    `split`, `set`, `card-file`, `forget`, `pick`, `missing`, `rules`
+    and `sync`, which lists what a copy would write and what would stay out,
+    and why. It does not copy yet.
 - **Formats a frontend does not show.** When you organize for ES-DE, Batocera
   or Knulli, Coverly says which games will not appear in its list because of
   their format, like a `.cia` in ES-DE. They still go.
