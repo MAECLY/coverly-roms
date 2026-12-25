@@ -718,7 +718,11 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
       gamelist: false,
       system_folder: 'id',
       slots: {
-        cover: png('{root}/MUOS/info/catalogue/{system_folder}/box/{stem}.png'),
+        cover: {
+          ...png('{root}/MUOS/info/catalogue/{system_folder}/box/{stem}.png'),
+          max_width: 250,
+          max_height: 360,
+        },
         screenshot: png(
           '{root}/MUOS/info/catalogue/{system_folder}/preview/{stem}.png',
         ),
