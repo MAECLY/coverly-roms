@@ -406,6 +406,30 @@ pub fn pick_filter(
     Ok(out)
 }
 
+/// Chooses `games`, or stops taking them, while all of the filter `shown` is
+/// ticked. What it leaves out says nothing here.
+pub fn pick_seen(
+    db: &LibraryDb,
+    device_id: &str,
+    offline: &HashSet<String>,
+    shown: Shown<'_>,
+    games: &[String],
+    take: bool,
+    answer: &GameAnswer,
+) -> Result<Picked, DeviceError> {
+    let device = db.device(device_id)?;
+    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+    let now = || Ok::<_, DeviceError>(matching(db, &device, offline, shown.query)?.stamp);
+    let same = now()? == shown.stamp;
+    let followed = &shown.query.followed;
+    let mut out = pick_in(&tx, device_id, games, take, answer, followed)?;
+    if same {
+        out.seen = Some(now()?);
+    }
+    tx.commit()?;
+    Ok(out)
+}
+
 /// Adds what stays in the library, by its reason.
 fn tally(left: &mut BTreeMap<&'static str, Tally>, stays: &[Item]) {
     for i in stays {
@@ -960,10 +984,13 @@ fn say_both(
 }
 
 /// The games that were decided, and the ones that could not be so.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Decided {
     pub done: usize,
     pub left: usize,
+    /// The stamp that the filter on screen has after it, when before it had
+    /// the one it was seen with: only this changed it.
+    pub seen: Option<String>,
 }
 
 /// The games a decision is of.
@@ -971,6 +998,8 @@ pub struct Decided {
 pub enum Decide<'a> {
     /// With what is not in the database.
     Games(&'a [String], &'a RowsQuery),
+    /// The same, while all of a filter is ticked.
+    Seen(&'a [String], Shown<'a>),
     Filter(Shown<'a>),
 }
 
@@ -985,8 +1014,14 @@ pub fn decide_games(
 ) -> Result<Decided, DeviceError> {
     let device = db.device(device_id)?;
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+    let now =
+        |shown: &Shown| Ok::<_, DeviceError>(matching(db, &device, offline, shown.query)?.stamp);
+    let seen = match of {
+        Decide::Seen(_, shown) if now(&shown)? == shown.stamp => Some(shown),
+        _ => None,
+    };
     let (rows, ids): (Vec<DeviceRow>, HashSet<&str>) = match of {
-        Decide::Games(ids, base) => (
+        Decide::Games(ids, base) | Decide::Seen(ids, Shown { query: base, .. }) => (
             matching(db, &device, offline, &whole(base))?.rows,
             ids.iter().map(String::as_str).collect(),
         ),
@@ -1001,7 +1036,7 @@ pub fn decide_games(
             )
         }
     };
-    let listed = matches!(of, Decide::Games(..));
+    let listed = !matches!(of, Decide::Filter(_));
     let mut out = Decided::default();
     for r in rows.iter().filter(|r| listed || !r.alone) {
         let Some(id) = r.library.as_ref().map(|l| &*l.id) else {
@@ -1033,6 +1068,9 @@ pub fn decide_games(
                 )?
                 .execute(params![device_id, id, decision == Decision::KeepTheirs])?,
         };
+    }
+    if let Some(shown) = seen {
+        out.seen = Some(now(&shown)?);
     }
     tx.commit()?;
     Ok(out)

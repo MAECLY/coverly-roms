@@ -14,7 +14,8 @@ use coverly_core::devices::choice::{take_all, GameAnswer, Goes};
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
 use coverly_core::devices::view::{
-    decide_games, Both, Decide, Decided, Decision, DeviceRow, RowsQuery, Shown, Todo, Will,
+    decide_games, pick_seen, Both, Decide, Decided, Decision, DeviceRow, RowsQuery, Shown, Todo,
+    Will,
 };
 use coverly_core::devices::{Device, DeviceError};
 use devices_fx::{noise, put, tree, T};
@@ -71,8 +72,16 @@ fn plan(p: &Pair, d: &Device) -> DevicePlan {
     plan_sync(&p.f.db, d, &p.path("console"), &q).unwrap()
 }
 
-const DONE: Decided = Decided { done: 1, left: 0 };
-const LEFT: Decided = Decided { done: 0, left: 1 };
+const DONE: Decided = Decided {
+    done: 1,
+    left: 0,
+    seen: None,
+};
+const LEFT: Decided = Decided {
+    done: 0,
+    left: 1,
+    seen: None,
+};
 
 #[test]
 fn keeping_the_one_there_asks_no_more() {
@@ -191,8 +200,83 @@ fn a_whole_filter_is_decided_at_once() {
     assert!(matches!(stale, Err(DeviceError::ChoiceChanged)));
     let seen = p.page(&d, &q);
     assert_eq!(seen.total, 3);
-    assert_eq!(of(&seen.stamp).unwrap(), Decided { done: 1, left: 1 });
+    let done = of(&seen.stamp).unwrap();
+    assert_eq!((done.done, done.left), (1, 1));
     assert_eq!((p.rows(&d).to_copy, p.rows(&d).to_decide), (1, 2));
+}
+
+/// What the user says of one game does not make a filter that is ticked
+/// another one. What came from anywhere else does.
+#[test]
+fn one_is_decided_while_the_filter_is_ticked() {
+    let own = ["gba/A.gba", "gba/B.gba", "gba/C.gba", "gba/D.gba"];
+    let bodies: Vec<Vec<u8>> = (0..4).map(|i| noise(500 + i)).collect();
+    let files: Vec<(&str, &[u8])> = own
+        .iter()
+        .copied()
+        .zip(bodies.iter().map(|b| &**b))
+        .collect();
+    let mut p = Pair::new(&files);
+    for (rel, body) in &files {
+        let there = format!("roms/{}", rel.replace(".gba", " (2).gba"));
+        put(&p.path("console"), &there, body, T);
+    }
+    let d = p.compared("console");
+    let sql = "UPDATE device_games SET relation = 'other-format'";
+    p.f.db.conn().execute(sql, []).unwrap();
+    let ids = library_fx::ids(&p.f, &own);
+    pick(&mut p, &d, &ids);
+    let q = RowsQuery {
+        todo: Some(Todo::ToDecide),
+        ..all()
+    };
+    let first = p.page(&d, &q).stamp;
+    let say = |i: usize, stamp: &str| {
+        let of = Decide::Seen(&ids[i..=i], all_of(&q, stamp));
+        decide_games(&p.f.db, &d.id, &p.offline, of, Decision::KeepTheirs).unwrap()
+    };
+    let one = say(0, &first);
+    assert_eq!((one.done, one.left), (1, 0));
+    let second = one.seen.unwrap();
+    assert_ne!(second, first);
+    assert_eq!(p.page(&d, &q).stamp, second);
+    // Another program decides one in between.
+    assert_eq!(decide(&p, &d, &ids[1..2], Decision::KeepTheirs), DONE);
+    assert_eq!(say(2, &second).seen, None);
+    // And the same with a yes or a no.
+    let none = GameAnswer::default();
+    let third = p.page(&d, &q).stamp;
+    let no = |stamp: &str| {
+        let ids = &ids[3..];
+        pick_seen(
+            &p.f.db,
+            &d.id,
+            &p.offline,
+            all_of(&q, stamp),
+            ids,
+            false,
+            &none,
+        )
+        .unwrap()
+    };
+    assert_eq!(no(&second).seen, None);
+    pick_games_again(&p, &d, &ids[3..]);
+    assert_eq!(p.page(&d, &q).stamp, third);
+    assert_eq!(no(&third).seen, Some(p.page(&d, &q).stamp));
+}
+
+fn all_of<'a>(query: &'a RowsQuery, stamp: &'a str) -> Shown<'a> {
+    Shown {
+        query,
+        stamp,
+        except: &[],
+    }
+}
+
+fn pick_games_again(p: &Pair, d: &Device, ids: &[String]) {
+    let q = all();
+    let none = GameAnswer::default();
+    pick_seen(&p.f.db, &d.id, &p.offline, all_of(&q, ""), ids, true, &none).unwrap();
 }
 
 /// A game that is only to be copied is not decided.

@@ -560,6 +560,19 @@
   },
   "device_decide_games": {
     "games": ["g1"],
+    "seen": {
+      "query": {
+        "status": null,
+        "todo": "to-decide",
+        "chosen": false,
+        "system": null,
+        "text": "",
+        "by_size": false,
+        "offset": 0,
+        "limit": 200
+      },
+      "stamp": "3f"
+    },
     "decision": "keep-theirs"
   },
   "device_decide_filter": {

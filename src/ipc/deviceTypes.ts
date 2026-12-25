@@ -278,6 +278,9 @@ export type DeviceDecision = 'keep-theirs' | 'both';
 export interface DecidedGames {
   done: number;
   left: number;
+  /** The stamp that the ticked filter has after it, when only this changed
+   * it. */
+  seen: string | null;
 }
 
 /** The rows with something to do. */
@@ -484,9 +487,16 @@ export interface DeviceGameAnswer {
   over_own: boolean;
 }
 
+/** The filter that is ticked while one game of it is said something of. */
+export interface DeviceSeen {
+  query: DeviceRowsQuery;
+  stamp: string;
+}
+
 /** The games that are named, or every one of a filter. */
 export type PickGames = {
   take: boolean;
+  seen?: DeviceSeen;
   answer?: DeviceGameAnswer;
 } & (
   | { games: string[] }
@@ -514,7 +524,10 @@ export type DeviceChoiceOf =
       filter: { query: DeviceRowsQuery; stamp: string; except: string[] };
     };
 
-export type DecideGames = DeviceChoiceOf & { decision: DeviceDecision };
+export type DecideGames = DeviceChoiceOf & {
+  decision: DeviceDecision;
+  seen?: DeviceSeen;
+};
 
 /** An update or a DLC that may go, and whether it does as things are. */
 export interface DeviceChoiceItem extends DeviceItem {
@@ -625,6 +638,9 @@ export interface DeviceDraft {
 
 export interface PickedGames {
   games: number;
+  /** Of a «no», the others: they are no longer the ones that were removed
+   * there. */
+  freed: number;
   /** They go, with the answer they had of their own. */
   kept_own: number;
   /** What will happen to the ones that were taken now. */
@@ -633,6 +649,8 @@ export interface PickedGames {
   waiting: number;
   stays: DeviceStays;
   all_updates: number;
+  /** As `DecidedGames.seen`. */
+  seen: string | null;
 }
 
 export const DEVICE_STEPS = [

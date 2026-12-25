@@ -1653,15 +1653,18 @@ describe('wire contract', () => {
     expect(sample.device_decided satisfies DecidedGames).toEqual({
       done: 3,
       left: 1,
+      seen: '40',
     });
     expect(sample.device_picked satisfies PickedGames).toEqual({
       games: 38,
+      freed: 2,
       kept_own: 3,
       to_copy: 30,
       to_update: 2,
       waiting: 4,
       stays: table.stays,
       all_updates: 1,
+      seen: null,
     });
     const sheet = sample.game_on_devices as unknown as GameOnDevice[];
     expect(keys(sheet[0]!)).toEqual([

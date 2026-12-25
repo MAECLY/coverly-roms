@@ -848,6 +848,7 @@ fn json_has_a_pinned_shape() {
         [
             "collections",
             "device",
+            "freed",
             "games",
             "held",
             "kept_own",
@@ -1154,6 +1155,28 @@ fn the_reasons_are_said() {
         .collect();
     why.sort_unstable();
     assert_eq!(why, ["held", "to-decide", "to-decide"]);
+    // It was chosen, so it is one that no longer goes.
+    let no = ["pick", &id, "--search", "bravo", "--no"];
+    let b = c.game(&id, "Bravo");
+    let done = c.json(&["pick", &id, "--game", &b, "--no"]);
+    assert_eq!((&done["games"], &done["freed"]), (&1.into(), &0.into()));
+    (c.device(&no).assert().success()).stdout(contains("nothing changed"));
+}
+
+/// One that the user never chose is not «nothing changed» either.
+#[test]
+fn a_no_to_a_removed_one_says_what_it_did() {
+    let c = Cards::new();
+    let id = c.choice();
+    let same = c.game(&id, "Same");
+    std::fs::remove_file(c.path("Uno").join("roms/switch/Same.nsp")).unwrap();
+    c.json(&["compare", &id]);
+    assert_eq!(c.will(&id, "Same"), "no held");
+    c.device(&["pick", &id, "--game", &same, "--no"])
+        .assert()
+        .success()
+        .stdout(contains("1 game you removed there").and(contains("nothing changed").not()));
+    assert_eq!(c.will(&id, "Same"), "no nothing");
 }
 
 #[test]

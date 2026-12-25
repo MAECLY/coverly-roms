@@ -23,6 +23,7 @@ import type {
   DeviceRows,
   DeviceRowSide,
   DeviceRowsQuery,
+  DeviceSeen,
   DeviceStatus,
   DeviceSpace,
   DeviceStays,
@@ -353,6 +354,13 @@ function makeRows(
       row.goes = 'picked';
     else if (scenario === 'chosen' && status === 'only-library' && i % 40 === 9)
       row.held_since = now - 2 * DAY;
+    // The same game was removed after the user had chosen it.
+    if (scenario === 'chosen' && i === 129) row.goes = 'picked';
+    // Another version of it is there; and of one that is cut.
+    if (scenario === 'chosen' && (i === 48 || i === 72) && row.library) {
+      row.instead = `${row.library.title} (Europe)`;
+      row.library.incomplete = i === 72;
+    }
     return decided(row);
   });
 }
@@ -374,6 +382,7 @@ const WANTED: readonly DeviceRow['goes'][] = [
 function willOf(r: DeviceRow): DeviceRow['will'] {
   if (r.held_since !== null) return 'held';
   if (!WANTED.includes(r.goes) || !r.library) return 'nothing';
+  if (r.instead !== null && r.goes === 'picked') return 'decide';
   if (r.status === 'only-library' || !r.device) return 'copy';
   if (r.status !== 'same') return 'decide';
   return r.missing.length > 0 ? 'complete' : 'nothing';
@@ -804,13 +813,27 @@ export function createMockDevices(
     const { stays, all_updates } = sums(now);
     return {
       games: now.length,
+      freed: 0,
       kept_own: 0,
       to_copy: doing('copy'),
       to_update: doing('complete'),
       waiting: doing('decide'),
       stays,
       all_updates,
+      seen: null,
     };
+  }
+
+  const stampNow = (id: string, q: DeviceRowsQuery) =>
+    stampOf(
+      matching(id, q).shown.filter((r) => r.library !== null && !r.alone),
+    );
+  /** The stamp of the ticked filter once `say` is done, when it was the one
+   * that was seen. */
+  function watching(id: string, seen: DeviceSeen | undefined, say: () => void) {
+    const same = !!seen && stampNow(id, seen.query) === seen.stamp;
+    say();
+    return same ? stampNow(id, seen.query) : null;
   }
 
   /** The games that are named, or the ones of a filter. */
@@ -1441,10 +1464,14 @@ export function createMockDevices(
         beside.delete(`${id}|${r.library!.id}`);
         return settle(id, { ...r, goes, held_since: null });
       });
-      rows.set(id, after);
+      const seen = watching(id, request.seen, () => rows.set(id, after));
       const now = request.take ? after.filter(named) : [];
+      const left = (r: DeviceRow) =>
+        named(r) && r.will === 'held' && !WANTED.includes(r.goes);
       return {
         ...outcome(now),
+        seen,
+        freed: request.take ? 0 : before.filter(left).length,
         ...(!request.take && {
           games: before.filter((r) => named(r) && WANTED.includes(r.goes))
             .length,
@@ -1455,22 +1482,21 @@ export function createMockDevices(
       await host.tick();
       const games = namedBy(id, request);
       let done = 0;
-      rows.set(
-        id,
-        (rows.get(id) ?? []).map((r) => {
-          if (!r.library || !games.has(r.library.id) || r.both === null)
-            return r;
-          if (request.decision === 'keep-theirs') {
-            done += 1;
-            return settle(id, { ...r, goes: 'as-is' });
-          }
-          if (r.both !== 'yes') return r;
+      const said = (r: DeviceRow): DeviceRow => {
+        if (!r.library || !games.has(r.library.id) || r.both === null) return r;
+        if (request.decision === 'keep-theirs') {
           done += 1;
-          beside.add(`${id}|${r.library.id}`);
-          return settle(id, r);
-        }),
+          return settle(id, { ...r, goes: r.device ? 'as-is' : 'no' });
+        }
+        if (r.both !== 'yes') return r;
+        done += 1;
+        beside.add(`${id}|${r.library.id}`);
+        return settle(id, { ...r, goes: 'picked' });
+      };
+      const seen = watching(id, request.seen, () =>
+        rows.set(id, (rows.get(id) ?? []).map(said)),
       );
-      return { done, left: games.size - done };
+      return { done, left: games.size - done, seen };
     },
     async deviceChoice(id, of) {
       await host.tick();

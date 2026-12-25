@@ -45,14 +45,16 @@ pub(super) fn let_go_of_what_is_there(
     Ok(())
 }
 
-/// The user said something of `game`: it goes, or it does not.
-pub(super) fn let_go(tx: &Transaction<'_>, device: &str, game: &str) -> Result<(), DeviceError> {
-    tx.prepare_cached(
-        "DELETE FROM device_held WHERE game_id = ?2
+/// The user said something of `game`: it goes, or it does not. Whether it
+/// was held.
+pub(super) fn let_go(tx: &Transaction<'_>, device: &str, game: &str) -> Result<bool, DeviceError> {
+    let n = tx
+        .prepare_cached(
+            "DELETE FROM device_held WHERE game_id = ?2
            AND storage_id IN (SELECT id FROM device_storages WHERE device_id = ?1)",
-    )?
-    .execute([device, game])?;
-    Ok(())
+        )?
+        .execute([device, game])?;
+    Ok(n > 0)
 }
 
 /// What is held of `device`, and since when.

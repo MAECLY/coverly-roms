@@ -230,6 +230,28 @@ fn take_no_more_leaves_a_no_only_if_something_would_take_it() {
     }
 }
 
+/// One that was chosen went; the other only was not to be asked about.
+#[test]
+fn a_no_says_how_many_were_let_go() {
+    let none = GameAnswer::default();
+    for (chosen, games, freed) in [(false, 0, 1), (true, 1, 0)] {
+        let (mut p, d) = removed(&["gba/A.gba"], &[], &[]);
+        if chosen {
+            take(&mut p, &d, "gba/A.gba", true);
+        }
+        std::fs::remove_file(p.path("console/roms/gba/A.gba")).unwrap();
+        again(&mut p, &d);
+        let a = row(&p, &d, "A");
+        assert_eq!((a.goes == Goes::Picked, a.will), (chosen, Will::Held));
+        let ids = id(&p, "gba/A.gba");
+        let out = pick_games(&mut p.f.db, &d.id, &ids, false, &none).unwrap();
+        assert_eq!((out.games, out.freed), (games, freed));
+        // A second time there is nothing.
+        let out = pick_games(&mut p.f.db, &d.id, &ids, false, &none).unwrap();
+        assert_eq!((out.games, out.freed), (0, 0));
+    }
+}
+
 /// Taking everything that is on screen is not asking for what was removed.
 #[test]
 fn a_whole_filter_leaves_it_out_unless_it_is_the_filter() {

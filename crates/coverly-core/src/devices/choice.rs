@@ -414,6 +414,9 @@ pub struct GameAnswer {
 pub struct Picked {
     /// The games that were taken; of a «no», only the ones that went.
     pub games: usize,
+    /// Of a «no», the other ones: they did not go, and are no longer the ones
+    /// that the user removed there (V29).
+    pub freed: usize,
     /// They go, with the answer they had of their own.
     pub kept_own: usize,
     /// Of them, what [`super::view::outcome`] says: the ones to copy, the ones
@@ -425,6 +428,8 @@ pub struct Picked {
     /// take every update, as in [`super::view::DeviceRows`].
     pub stays: BTreeMap<&'static str, Tally>,
     pub all_updates: usize,
+    /// As [`super::view::Decided::seen`].
+    pub seen: Option<String>,
     #[serde(skip)]
     pub ids: Vec<String>,
 }
@@ -507,7 +512,7 @@ pub(super) fn pick_with(
         let Some((system, kind)) = row else {
             return Err(DeviceError::NotFound);
         };
-        let_go(tx, device, game)?;
+        let held = let_go(tx, device, game)?;
         if !take {
             let before = rules.picks.get(game).copied();
             for statement in &mut forget {
@@ -527,6 +532,7 @@ pub(super) fn pick_with(
                 _ => everything,
             };
             out.games += usize::from(went);
+            out.freed += usize::from(held && !went);
             // Nor when nobody knows yet whether a collection has it.
             if everything || (followed.may_take(game) && !matches!(kind, GameKind::Unknown)) {
                 pick.execute(params![device, game, false])?;

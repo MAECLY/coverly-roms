@@ -4981,15 +4981,17 @@ fn device_samples() -> Value {
         },
         "device_art_places": [ArtPlace::Card, ArtPlace::Internal, ArtPlace::Unknown],
         "device_both": [Both::Yes, Both::SameName, Both::CheckFirst, Both::Broken],
-        "device_decided": Decided { done: 3, left: 1 },
+        "device_decided": Decided { done: 3, left: 1, seen: Some("40".into()) },
         "device_picked": Picked {
             games: 38,
+            freed: 2,
             kept_own: 3,
             to_copy: 30,
             to_update: 2,
             waiting: 4,
             stays,
             all_updates: 1,
+            seen: None,
             ids: Vec::new(),
         },
         "game_on_devices": [GameOnDevice {
@@ -5198,6 +5200,7 @@ fn rust_reads_the_shared_device_requests() {
     assert_eq!(filter.except, ["g2"]);
     let one: DecideGames = serde_json::from_value(req["device_decide_games"].clone()).unwrap();
     assert_eq!((one.games.len(), one.filter), (1, None));
+    assert_eq!(one.seen.map(|f| f.stamp).as_deref(), Some("3f"));
     assert_eq!(one.decision, Decision::KeepTheirs);
     let all: DecideGames = serde_json::from_value(req["device_decide_filter"].clone()).unwrap();
     assert_eq!(all.filter.map(|f| f.stamp).as_deref(), Some("3f"));

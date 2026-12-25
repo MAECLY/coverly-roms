@@ -7481,8 +7481,10 @@
   "device_art_places": ["card", "internal", "unknown"],
   "device_picked": {
     "all_updates": 1,
+    "freed": 2,
     "games": 38,
     "kept_own": 3,
+    "seen": null,
     "stays": {
       "extract-first": {
         "dlc": 2,
@@ -7894,6 +7896,7 @@
   "device_both": ["yes", "same-name", "check-first", "broken"],
   "device_decided": {
     "done": 3,
-    "left": 1
+    "left": 1,
+    "seen": "40"
   }
 }

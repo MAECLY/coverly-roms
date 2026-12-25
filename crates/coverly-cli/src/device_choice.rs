@@ -358,11 +358,19 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
     .map_err(failure)?;
     let name = one_line(&target.nickname);
     let mut out = match (picked.games, args.no) {
+        (0, true) if picked.freed > 0 => String::new(),
         (0, true) => "None of them was chosen, so nothing changed.\n".to_string(),
         (0, false) => "No game of the library matches, so nothing changed.\n".to_string(),
         (n, false) => format!("{} chosen for {name}.\n", games_text(n)),
         (n, true) => format!("{} no longer chosen for {name}.\n", games_text(n)),
     };
+    if picked.freed > 0 {
+        let _ = writeln!(
+            out,
+            "{} you removed there: no longer listed as such, and not taken.",
+            games_text(picked.freed)
+        );
+    }
     say_kept(&mut out, &picked);
     if alone > 0 {
         let _ = writeln!(
@@ -530,6 +538,7 @@ fn finish(
             "device": id,
             "collections": view.followed,
             "games": picked.games,
+            "freed": picked.freed,
             "kept_own": picked.kept_own,
             "to_copy": view.to_copy,
             "to_update": view.to_update,
