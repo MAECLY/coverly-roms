@@ -164,6 +164,8 @@ impl Goes {
 struct Pick {
     take: bool,
     as_is: bool,
+    /// It goes beside the other version that is there.
+    beside: bool,
 }
 
 /// Everything the user said of a device.
@@ -313,6 +315,11 @@ impl Rules {
             .collect()
     }
 
+    /// The user wants it and the other version that is there.
+    pub(super) fn is_beside(&self, game: &str) -> bool {
+        self.picks.get(game).is_some_and(|p| p.take && p.beside)
+    }
+
     /// The user said whether it goes, or it was there from the start.
     pub(super) fn is_picked(&self, game: &str) -> bool {
         self.picks.contains_key(game)
@@ -349,13 +356,15 @@ pub(super) fn rules_of(conn: &Connection, device: &str) -> Result<Rules, DeviceE
             .ok_or(DeviceError::NotFound)?,
         ..Rules::default()
     };
-    let mut query =
-        conn.prepare_cached("SELECT game_id, take, as_is FROM device_picks WHERE device_id = ?1")?;
+    let mut query = conn.prepare_cached(
+        "SELECT game_id, take, as_is, beside FROM device_picks WHERE device_id = ?1",
+    )?;
     let mut rows = query.query([device])?;
     while let Some(r) = rows.next()? {
         let pick = Pick {
             take: r.get(1)?,
             as_is: r.get(2)?,
+            beside: r.get(3)?,
         };
         out.picks.insert(r.get(0)?, pick);
     }
@@ -469,7 +478,8 @@ pub(super) fn pick_with(
     let mut game_row = tx.prepare_cached("SELECT system_id, kind FROM games WHERE id = ?1")?;
     let mut pick = tx.prepare_cached(
         "INSERT INTO device_picks (device_id, game_id, take, as_is) VALUES (?1, ?2, ?3, 0)
-         ON CONFLICT (device_id, game_id) DO UPDATE SET take = excluded.take, as_is = 0",
+         ON CONFLICT (device_id, game_id) DO UPDATE SET take = excluded.take, as_is = 0,
+           beside = 0",
     )?;
     let mut forget = [
         tx.prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?,
