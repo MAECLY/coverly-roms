@@ -24,6 +24,7 @@ use coverly_core::devices::kept::{confirm_answer, index_entries, store_read, Sto
 use coverly_core::devices::pairs::{check_files, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv};
+use coverly_core::devices::space::Versions;
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
 use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{
@@ -34,12 +35,15 @@ use coverly_core::devices::{
 };
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
+use coverly_core::translate::EmulatorId;
 use coverly_core::utc_date;
 use coverly_core::volumes::OsVolumeResolver;
 use serde_json::json;
 
+use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
 use crate::library::{forbidden, library_dir, library_failure, now_unix, open_db};
 use crate::library_check::open_cache;
+use crate::settings::load_cli_settings;
 use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, table, Failure};
 
@@ -73,6 +77,13 @@ enum DeviceCommand {
     Compare(CompareArgs),
     /// Show, write or delete the small file that Coverly can keep on a card.
     CardFile(CardFileArgs),
+    /// Choose which games go on a device, and what goes with them. Nothing
+    /// is copied.
+    Pick(PickArgs),
+    /// What the games of a device lack, and choose it for all or for some.
+    Missing(MissingArgs),
+    /// Show or change what goes with every game, or with one.
+    Rules(RulesArgs),
     /// Say that a game of the device is one of the library's.
     Pair(PairArgs),
     /// Say that a game of the device is not the library's one it is with.
@@ -140,6 +151,10 @@ struct SetArgs {
     /// empty name goes back to the one of the frontend).
     #[arg(long = "folder", value_name = "SYSTEM=NAME")]
     folders: Vec<String>,
+    /// The emulator that opens a system, for its updates and DLC
+    /// (repeatable; an empty name goes back to the one of the frontend).
+    #[arg(long = "emulator", value_name = "SYSTEM=ID")]
+    emulators: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -260,13 +275,16 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
         }
         DeviceCommand::Compare(a) => compare(&mut db, &dir, &cache()?, a),
         DeviceCommand::CardFile(a) => card_file(&mut db, &dir, &cache()?, a),
+        DeviceCommand::Pick(a) => device_choice::pick(&mut db, &cache()?, a),
+        DeviceCommand::Missing(a) => device_choice::missing(&mut db, &cache()?, a),
+        DeviceCommand::Rules(a) => device_choice::rules(&mut db, &cache()?, a),
         DeviceCommand::Pair(a) => pair(&mut db, &cache()?, &a.id, &a.game, Some(&a.library_game)),
         DeviceCommand::Split(a) => pair(&mut db, &cache()?, &a.id, &a.game, None),
     }
 }
 
 /// Exit codes: 2 for a wrong command, 3 for a device that is not there.
-fn failure(e: DeviceError) -> Failure {
+pub(crate) fn failure(e: DeviceError) -> Failure {
     let code = match &e {
         DeviceError::Db(_) => {
             let DeviceError::Db(e) = e else {
@@ -275,7 +293,10 @@ fn failure(e: DeviceError) -> Failure {
             return library_failure(e);
         }
         DeviceError::NotConnected => 3,
-        DeviceError::BadName | DeviceError::BadProfile | DeviceError::BadFolder(_) => 2,
+        DeviceError::BadName
+        | DeviceError::BadProfile
+        | DeviceError::BadFolder(_)
+        | DeviceError::BadChoice => 2,
         _ => 1,
     };
     let message = match &e {
@@ -337,7 +358,7 @@ fn profile_list(ids: Option<&[String]>) -> String {
     )
 }
 
-fn device(db: &LibraryDb, id: &str) -> Result<Device, Failure> {
+pub(crate) fn device(db: &LibraryDb, id: &str) -> Result<Device, Failure> {
     db.device(id).map_err(|e| match e {
         DeviceError::NotFound => Failure::usage(format!(
             "no device {}; see `coverly device list`",
@@ -414,7 +435,7 @@ fn list(db: &LibraryDb, args: &ListArgs) -> Result<(), Failure> {
     print_stdout(&table::render(&rows))
 }
 
-fn print_json(value: &serde_json::Value) -> Result<(), Failure> {
+pub(crate) fn print_json(value: &serde_json::Value) -> Result<(), Failure> {
     print_stdout(&format!("{value:#}\n"))
 }
 
@@ -578,11 +599,44 @@ fn unread(passed: &Passed) -> String {
 
 fn set(db: &mut LibraryDb, args: &SetArgs) -> Result<(), Failure> {
     device(db, &args.id)?;
+    let known = SystemDb::builtin();
+    let mut systems = folders(&args.folders, &known)?;
+    // What was said of the same system before stays.
+    let before = db.device_systems(&args.id).map_err(failure)?;
+    let said = |id: &str| before.iter().find(|s| s.system_id == id);
+    for s in &mut systems {
+        if let Some(b) = said(&s.system_id) {
+            (s.accepted, s.emulator) = (b.accepted, b.emulator.clone());
+        }
+    }
+    for text in &args.emulators {
+        let (system, name) = (text.split_once('='))
+            .ok_or_else(|| Failure::usage("--emulator is SYSTEM=ID, as switch=ryujinx"))?;
+        let all: Vec<&str> = (EmulatorId::ALL.iter())
+            .filter(|e| e.systems().contains(&system))
+            .map(|e| e.id())
+            .collect();
+        if !name.is_empty() && !all.contains(&name) {
+            return Err(Failure::usage(match all.is_empty() {
+                true => format!("no emulator is known for {}", one_line(system)),
+                false => format!("the emulator of {system} is one of {}", all.join(", ")),
+            }));
+        }
+        let at = systems.iter().position(|s| s.system_id == system);
+        let at = at.unwrap_or_else(|| {
+            systems.push(said(system).cloned().unwrap_or_else(|| SystemPatch {
+                system_id: system.into(),
+                ..SystemPatch::default()
+            }));
+            systems.len() - 1
+        });
+        systems[at].emulator = (!name.is_empty()).then(|| name.to_string());
+    }
     let patch = DevicePatch {
         nickname: args.name.clone(),
         icon: args.icon.clone(),
         profile_id: args.profile.clone(),
-        systems: folders(&args.folders, &SystemDb::builtin())?,
+        systems,
         ..DevicePatch::default()
     };
     let device = db.update_device(&args.id, &patch).map_err(failure)?;
@@ -956,13 +1010,7 @@ fn compare(
             written = update_card_file(db, &id, How::Update, &env).map(|_| ());
         }
     }
-    let mut view = rows(db, &target.id, &query)?;
-    if view.outdated {
-        // The library changed since the last time.
-        let dats = CacheDats::new(cache, &systems);
-        pair_games(db, &target.id, &dats).map_err(failure)?;
-        view = rows(db, &target.id, &query)?;
-    }
+    let view = rows_now(db, cache, &target.id, &query)?;
     let seen = db.device_storage(&id).map_err(failure)?;
     let read_at = seen.last_read_at;
     note.push_str(&skipped(&seen.skipped_links));
@@ -976,6 +1024,10 @@ fn compare(
             "total": view.total,
             "counts": view.counts,
             "systems": view.systems,
+            "to_copy": view.to_copy,
+            "to_update": view.to_update,
+            "lacking": view.lacking,
+            "space": view.space,
             "unknown_folders": unknown_folders,
             "skipped_links": seen.skipped_links,
             "unread_files": unread_files,
@@ -996,13 +1048,39 @@ fn compare(
     written
 }
 
+/// The locations that are not connected, and the versions the user chose in
+/// the app.
+pub(crate) fn locations(db: &LibraryDb) -> Result<(HashSet<String>, Versions), Failure> {
+    let roots = db.roots(&OsVolumeResolver).map_err(library_failure)?;
+    let folders = (roots.iter()).map(|r| (&*r.id, r.path.as_deref().unwrap_or(&r.last_path)));
+    let versions = Versions::of(&load_cli_settings().settings, folders);
+    let offline = roots.into_iter().filter(|r| r.path.is_none());
+    Ok((offline.map(|r| r.id).collect(), versions))
+}
+
 fn rows(db: &LibraryDb, id: &str, query: &RowsQuery) -> Result<DeviceRows, Failure> {
-    let offline: HashSet<String> = (db.roots(&OsVolumeResolver).map_err(library_failure)?)
-        .into_iter()
-        .filter(|r| r.path.is_none())
-        .map(|r| r.id)
-        .collect();
-    device_rows(db, id, &offline, query).map_err(failure)
+    let (offline, versions) = locations(db)?;
+    let query = RowsQuery {
+        versions,
+        ..query.clone()
+    };
+    device_rows(db, id, &offline, &query).map_err(failure)
+}
+
+/// The same, compared again if the library changed since the last time.
+pub(crate) fn rows_now(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    id: &str,
+    query: &RowsQuery,
+) -> Result<DeviceRows, Failure> {
+    let view = rows(db, id, query)?;
+    if !view.outdated {
+        return Ok(view);
+    }
+    let dats = SystemDb::builtin();
+    pair_games(db, id, &CacheDats::new(cache, &dats)).map_err(failure)?;
+    rows(db, id, query)
 }
 
 fn text(view: &DeviceRows) -> String {

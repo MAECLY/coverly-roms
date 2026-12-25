@@ -245,11 +245,27 @@ impl Rules {
             || self.picks.get(game).is_some_and(|p| !p.take)
     }
 
+    /// The folders of extras that the device, or `game`, says something of.
+    pub fn extras(&self, game: &str) -> BTreeSet<ChoicePart> {
+        let of_game = self.games.get(game).into_iter().flat_map(HashMap::keys);
+        (self.device.keys().chain(of_game))
+            .filter(|p| matches!(p, ChoicePart::Extras(_)))
+            .cloned()
+            .collect()
+    }
+
     /// `part` of the game was answered apart, whole or by items.
     fn has_own(&self, game: &str, parts: &[ChoicePart]) -> bool {
         self.items.contains_key(game)
             || (self.games.get(game)).is_some_and(|own| parts.iter().any(|p| own.contains_key(p)))
     }
+}
+
+pub fn is_in_library(db: &LibraryDb, game: &str) -> Result<bool, DeviceError> {
+    let found = (db.conn())
+        .query_row("SELECT 1 FROM games WHERE id = ?1", [game], |_| Ok(()))
+        .optional()?;
+    Ok(found.is_some())
 }
 
 /// What the user said of `device`, all of it.
