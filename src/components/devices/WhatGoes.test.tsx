@@ -224,6 +224,7 @@ describe('what goes on a device', () => {
     const follow = vi.spyOn(b, 'followDeviceCollections');
     await user.click(ask.getByRole('button', { name: 'Guardar' }));
     expect(follow).toHaveBeenCalledWith('dev-1', ['c-anbernic']);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('Para la Anbernic')).toBeVisible();
     await waitFor(() => expect(rows().space.games).toBeGreaterThan(0));
   });

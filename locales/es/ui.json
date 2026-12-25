@@ -4410,6 +4410,45 @@
         "hint": "Los juegos de estas colecciones se eligen solos, también los que añadas después. Si uno sale de la colección deja de estar elegido, pero no se borra de {name}.",
         "nothing": "Todavía no tienes colecciones."
       }
+    },
+    "sheet": {
+      "title": "En {name}",
+      "take": {
+        "latest": "La última",
+        "no": "No",
+        "all-updates": "Todas",
+        "all-dlc": "Todos",
+        "all-art": "Sí"
+      },
+      "addLacking": "Añadir lo que le falta",
+      "goes": {
+        "picked": "Sí, lo elegiste.",
+        "as-is": "Ya está, y se queda como está.",
+        "collection": "Sí, por la colección «{collection}».",
+        "everything": "Sí, va toda la biblioteca.",
+        "with-its-game": "Sí, va con su juego.",
+        "refused": "No. Dijiste que no se lleve.",
+        "no": "No se lleva.",
+        "off": "No se lleva: quitaste su sistema de {name}."
+      },
+      "will": {
+        "copy": "Todavía no se ha copiado.",
+        "complete": "Todavía le falta algo.",
+        "decide": "Lo que hay allí no es lo mismo o no se sabe: espera una decisión.",
+        "nothing": "No hay nada que copiar."
+      },
+      "count": "{chosen} de {total}, {from}",
+      "from": {
+        "game": "elegido aquí",
+        "device": "como en {name}"
+      },
+      "partOn": "{part} en {name}",
+      "has": "{item}: ya está en {name}",
+      "maybeHas": "{item}: no se sabe si ya está en {name}",
+      "stays": "{item}: se queda en la biblioteca. {why}",
+      "gone": "Dijiste algo de «{item}», que ya no está en la biblioteca.",
+      "adds": "Con lo elegido se añadirán {size} de actualizaciones y DLC.",
+      "takeIt": "Llevarlo"
     }
   }
 }

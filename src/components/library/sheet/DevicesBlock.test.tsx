@@ -1,0 +1,157 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { I18nProvider } from '@/i18n/I18nProvider';
+import { setBackend } from '@/ipc/backend';
+import { FIXTURE_NOW } from '@/ipc/mock/fixture';
+import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
+import type { MockDevicesScenario } from '@/ipc/mock/mockDevices';
+import type { DeviceRow } from '@/ipc/types';
+
+import { DevicesBlock } from './DevicesBlock';
+
+let b: MockBackend;
+const user = userEvent.setup();
+
+afterEach(() => {
+  setBackend(null);
+  vi.restoreAllMocks();
+});
+
+function start(scenario: MockDevicesScenario) {
+  b = createMockBackend({
+    delayMs: 0,
+    now: FIXTURE_NOW,
+    storage: null,
+    devices: scenario,
+  });
+  setBackend(b);
+}
+const find = async (which: (r: DeviceRow) => boolean) => {
+  const { rows } = await b.deviceComparison('dev-1', {
+    status: null,
+    todo: null,
+    chosen: false,
+    system: null,
+    text: '',
+    by_size: false,
+    offset: 0,
+    limit: 500,
+  });
+  return rows.find((r) => r.library !== null && !r.alone && which(r))!.library!
+    .id;
+};
+const show = (id: string) =>
+  render(
+    <I18nProvider locale="es">
+      <DevicesBlock gameId={id} />
+    </I18nProvider>,
+  );
+const block = async (name = 'En Mi Anbernic') =>
+  within(await screen.findByRole('region', { name }));
+
+describe('the devices of a game, in its sheet', () => {
+  it('it says which collection takes it', async () => {
+    start('followed');
+    show(await find((r) => r.goes === 'collection'));
+    const on = await block();
+    expect(
+      on.getByText('Sí, por la colección «Para la Anbernic».'),
+    ).toBeVisible();
+    expect(on.getByText('Todavía no se ha copiado.')).toBeVisible();
+    // «No llevarlo» stays said, and there is a way back.
+    await user.click(on.getByRole('button', { name: 'No llevarlo' }));
+    expect(await on.findByText('No. Dijiste que no se lleve.')).toBeVisible();
+    await user.click(
+      on.getByRole('button', { name: 'Volver a lo de Mi Anbernic' }),
+    );
+    expect(await on.findByText(/^Sí, por la colección/)).toBeVisible();
+  });
+
+  it('one DLC is unticked and the line says 2 de 3', async () => {
+    start('chosen');
+    const id = await find(
+      (r) => r.status === 'only-library' && r.brings.dlc === 2,
+    );
+    await b.pickDeviceGames('dev-1', { games: [id], take: true });
+    // With three, as a real one may have.
+    const real = b.gameOnDevices.bind(b);
+    b.gameOnDevices = async (game) => {
+      const all = await real(game);
+      const dlc = all[0]!.items.find((i) => i.part === 'dlc')!;
+      all[0]!.items.push({ ...dlc, rel: 'DLC/Third.nsp', take: true });
+      return all;
+    };
+    const set = vi.spyOn(b, 'setDeviceItem');
+    show(id);
+    const on = await block();
+    expect(on.getByText('3 de 3, como en Mi Anbernic')).toBeVisible();
+    await user.click(on.getByRole('checkbox', { name: 'DLC: Extra Stages' }));
+    expect(set).toHaveBeenCalledWith(
+      'dev-1',
+      id,
+      'DLC/Extra Stages.nsp',
+      false,
+    );
+    expect(await on.findByText('2 de 3, elegido aquí')).toBeVisible();
+    expect(
+      on.getByRole('checkbox', { name: 'DLC: Extra Stages' }),
+    ).not.toBeChecked();
+    await user.click(
+      on.getByRole('button', { name: 'Volver a lo de Mi Anbernic' }),
+    );
+    expect(await on.findByText('3 de 3, como en Mi Anbernic')).toBeVisible();
+  });
+
+  it('an item that left the library is said', async () => {
+    start('chosen');
+    const id = await find((r) => r.will === 'copy');
+    await b.setDeviceItem('dev-1', id, 'DLC/Lost.nsp', false);
+    show(id);
+    const on = await block();
+    expect(
+      on.getByText('Dijiste algo de «Lost», que ya no está en la biblioteca.'),
+    ).toBeVisible();
+  });
+
+  it('without devices nothing is drawn', async () => {
+    start('none');
+    const ask = vi.spyOn(b, 'gameOnDevices');
+    const { container } = show('l-1');
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('what is there stays as it is until more is asked', async () => {
+    start('two');
+    const id = await find((r) => r.goes === 'as-is' && r.missing.length > 0);
+    show(id);
+    const on = await block();
+    expect(on.getByText('Ya está, y se queda como está.')).toBeVisible();
+    // Its parts are not asked: nothing of it would be copied.
+    expect(on.queryByRole('checkbox')).toBeNull();
+    await user.click(
+      on.getByRole('button', { name: 'Añadir lo que le falta' }),
+    );
+    expect(await on.findByText('Sí, lo elegiste.')).toBeVisible();
+    expect(on.getAllByRole('checkbox').length).toBeGreaterThan(0);
+    // Each device has its own block.
+    expect(
+      screen.getByRole('region', { name: 'En Mi Ayaneo' }),
+    ).toBeInTheDocument();
+  });
+
+  it('the part of a game is changed there', async () => {
+    start('chosen');
+    const id = await find((r) => r.will === 'copy' && r.brings.dlc > 0);
+    show(id);
+    const on = await block();
+    await user.selectOptions(
+      on.getByRole('combobox', { name: 'DLC en Mi Anbernic' }),
+      'No',
+    );
+    expect(await on.findByText('0 de 2, elegido aquí')).toBeVisible();
+  });
+});

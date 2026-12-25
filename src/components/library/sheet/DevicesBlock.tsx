@@ -1,0 +1,308 @@
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
+
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { NativeSelect } from '@/components/ui/select';
+import { LocaleContext } from '@/i18n/core';
+import { useT } from '@/i18n/useT';
+import { getBackend, type Backend } from '@/ipc/backend';
+import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
+import type { DeviceChoiceItem, DeviceTake, GameOnDevice } from '@/ipc/types';
+import { ASKED_PARTS, type AskedPart } from '@/lib/choicePanel';
+import { collectionName, itemName, partText } from '@/lib/deviceChoice';
+import { formatDecimalSize } from '@/lib/format';
+
+import '@/components/devices/devices.css';
+
+type Act = (what: (b: Backend) => Promise<unknown>) => void;
+
+/**
+ * A game's devices (devices spec §11.5), one block each: whether it goes
+ * and why, and what goes with it. It is stored at once, and nothing is
+ * copied. Without devices nothing is drawn.
+ */
+export function DevicesBlock({
+  gameId,
+}: {
+  gameId: string;
+}): JSX.Element | null {
+  const t = useT();
+  const [all, setAll] = useState<GameOnDevice[]>([]);
+  const [error, setError] = useState<BackendError | null>(null);
+  const seq = useRef(0);
+
+  const load = useCallback(async () => {
+    const mine = (seq.current += 1);
+    try {
+      const now = await (await getBackend()).gameOnDevices(gameId);
+      if (mine === seq.current) setAll(now);
+    } catch (e) {
+      if (mine === seq.current) setError(toBackendError(e));
+    }
+  }, [gameId]);
+  useEffect(() => {
+    const counter = seq;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- it asks the backend, and answers later
+    void load();
+    return () => {
+      counter.current += 1;
+    };
+  }, [load]);
+
+  const act: Act = (what) => {
+    setError(null);
+    void (async () => {
+      try {
+        await what(await getBackend());
+      } catch (e) {
+        setError(toBackendError(e));
+      }
+      await load();
+    })();
+  };
+
+  if (all.length === 0) return null;
+  return (
+    <>
+      {error && (
+        <Alert variant="danger">
+          {t(errorKey(error.code), { detail: error.detail ?? '' })}
+        </Alert>
+      )}
+      {all.map((on) => (
+        <OnDevice key={on.device_id} gameId={gameId} on={on} act={act} />
+      ))}
+    </>
+  );
+}
+
+function OnDevice({
+  gameId,
+  on,
+  act,
+}: {
+  gameId: string;
+  on: GameOnDevice;
+  act: Act;
+}): JSX.Element {
+  const t = useT();
+  const id = useId();
+  const locale = useContext(LocaleContext);
+  const { device_id, nickname: name, goes } = on;
+  const say = (key: string, vars = {}) =>
+    t(`devices.sheet.${key}`, { name, ...vars });
+  const wanted =
+    goes === 'picked' || goes === 'collection' || goes === 'everything';
+  const lacks = on.items.some(
+    (i) => i.fit.kind === 'goes' && i.on_device === false,
+  );
+  // Only what will really be copied.
+  const adds =
+    on.will === 'copy' || on.will === 'complete'
+      ? on.items
+          .filter((i) => goesNow(i) && i.take)
+          .reduce((n, i) => n + i.bytes, 0)
+      : 0;
+  const pick = (take: boolean) =>
+    act((b) => b.pickDeviceGames(device_id, { games: [gameId], take }));
+
+  const button =
+    goes === null || goes === 'with-its-game' ? null : wanted ? (
+      <Button size="sm" onClick={() => pick(false)}>
+        {t('devices.choice.stopOne')}
+      </Button>
+    ) : goes === 'as-is' ? (
+      lacks && (
+        <Button size="sm" onClick={() => pick(true)}>
+          {say('addLacking')}
+        </Button>
+      )
+    ) : (
+      <Button size="sm" onClick={() => pick(true)}>
+        {say('takeIt')}
+      </Button>
+    );
+
+  return (
+    <section aria-labelledby={id} className="on-device">
+      <h3 id={id} className="game-sheet__h">
+        {say('title')}
+      </h3>
+      <p className="on-device__line">
+        <span className="on-device__what">
+          {goes === null
+            ? say('goes.off')
+            : on.by && goes === 'collection'
+              ? say('goes.collection', { collection: collectionName(t, on.by) })
+              : say(`goes.${goes}`)}{' '}
+          {wanted && <Will on={on} />}
+        </span>
+        {button}
+      </p>
+      {wanted && !on.alone && (
+        <div className="on-device__parts">
+          {ASKED_PARTS.map((part) => (
+            <Part key={part} part={part} gameId={gameId} on={on} act={act} />
+          ))}
+        </div>
+      )}
+      {on.gone.map((rel) => (
+        <p key={rel} className="device-note">
+          {say('gone', {
+            item: rel
+              .split('/')
+              .at(-1)!
+              .replace(/\.[a-z0-9]{2,4}$/i, ''),
+          })}
+        </p>
+      ))}
+      {adds > 0 && (
+        <p className="device-note">
+          {say('adds', { size: formatDecimalSize(adds, locale) })}
+        </p>
+      )}
+      {on.own && (
+        <Button
+          variant="link"
+          size="sm"
+          onClick={() => act((b) => b.forgetDeviceAnswers(device_id, gameId))}
+        >
+          {t('devices.goes.asDevice', { name })}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+const goesNow = (i: DeviceChoiceItem) =>
+  i.fit.kind === 'goes' && i.on_device === false;
+
+function Will({ on }: { on: GameOnDevice }): JSX.Element {
+  const t = useT();
+  return (
+    <span className="on-device__will">
+      {t(`devices.sheet.will.${on.will}`)}
+    </span>
+  );
+}
+
+/** One part of the game, with its files under it. */
+function Part({
+  part,
+  gameId,
+  on,
+  act,
+}: {
+  part: AskedPart;
+  gameId: string;
+  on: GameOnDevice;
+  act: Act;
+}): JSX.Element | null {
+  const t = useT();
+  const { device_id: device, nickname: name } = on;
+  const say = (key: string, vars = {}) =>
+    t(`devices.sheet.${key}`, { name, ...vars });
+  const says = on.parts.find(([p]) => p === part)?.[1];
+  const mine = on.items.filter((i) => i.part === part);
+  if (!says) return null;
+  const title =
+    part === 'art' ? t('devices.panel.item.art') : partText(t, part);
+  const line = (what: ReactNode, control: ReactNode = null) => (
+    <div className="on-device__part">
+      <span>{title}</span>
+      <span className="on-device__says">{what}</span>
+      {control}
+    </div>
+  );
+
+  // Covers go only with a game that is copied.
+  if (part === 'art') {
+    if (on.there) return null;
+    if (on.art_place !== 'card')
+      return line(
+        t(
+          `devices.choice.covers.${on.art_place === 'internal' ? 'internal' : 'unknown'}`,
+        ),
+      );
+  } else if (mine.length === 0) return null;
+
+  const may = mine.filter(goesNow);
+  const apart =
+    says.from === 'game' ||
+    may.some(
+      (i) =>
+        i.take !==
+        (says.take === 'all' || (says.take === 'latest' && i.newest)),
+    );
+  const from = say(apart ? 'from.game' : 'from.device');
+  const count = say('count', {
+    chosen: may.filter((i) => i.take).length,
+    total: may.length,
+    from,
+  });
+  const options: DeviceTake[] =
+    part === 'updates' ? ['latest', 'all', 'no'] : ['all', 'no'];
+  const which = (
+    <NativeSelect
+      size="sm"
+      className="w-[7.5rem]"
+      aria-label={say('partOn', { part: title })}
+      value={says.take}
+      onChange={(e) => {
+        const take = e.target.value as DeviceTake;
+        act((b) => b.setDeviceRule(device, gameId, part, take));
+      }}
+    >
+      {options.map((take) => (
+        <option key={take} value={take}>
+          {say(`take.${take === 'all' ? `all-${part}` : take}`)}
+        </option>
+      ))}
+    </NativeSelect>
+  );
+  return (
+    <>
+      {may.length > 0 || part === 'art'
+        ? line(part === 'art' ? from : count, which)
+        : line('')}
+      {mine.map((i) =>
+        goesNow(i) ? (
+          <label key={i.rel} className="on-device__item">
+            <Checkbox
+              aria-label={itemName(t, i)}
+              checked={i.take}
+              onCheckedChange={(v) =>
+                act((b) => b.setDeviceItem(device, gameId, i.rel, v === true))
+              }
+            />
+            <span>{itemName(t, i)}</span>
+          </label>
+        ) : (
+          <p key={i.rel} className="on-device__item">
+            <span aria-hidden>–</span>
+            <span>
+              {i.fit.kind === 'goes'
+                ? say(i.on_device ? 'has' : 'maybeHas', {
+                    item: itemName(t, i),
+                  })
+                : say('stays', {
+                    item: itemName(t, i),
+                    why: t(`devices.choice.stays.${i.fit.kind}`),
+                  })}
+            </span>
+          </p>
+        ),
+      )}
+    </>
+  );
+}

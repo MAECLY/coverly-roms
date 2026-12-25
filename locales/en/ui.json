@@ -4410,6 +4410,45 @@
         "hint": "The games in these collections are chosen by themselves, and so are the ones you add later. If one leaves the collection it is no longer chosen, but it is not deleted from {name}.",
         "nothing": "You have no collections yet."
       }
+    },
+    "sheet": {
+      "title": "On {name}",
+      "take": {
+        "latest": "The newest",
+        "no": "No",
+        "all-updates": "All",
+        "all-dlc": "All",
+        "all-art": "Yes"
+      },
+      "addLacking": "Add what it lacks",
+      "goes": {
+        "picked": "Yes, you chose it.",
+        "as-is": "It is there, and stays as it is.",
+        "collection": "Yes, because of the collection “{collection}”.",
+        "everything": "Yes, the whole library goes.",
+        "with-its-game": "Yes, it goes with its game.",
+        "refused": "No. You said it does not go.",
+        "no": "It does not go.",
+        "off": "It does not go: you took its system off {name}."
+      },
+      "will": {
+        "copy": "Not copied yet.",
+        "complete": "It still lacks something.",
+        "decide": "What is there is not the same, or that is not known: it waits for a decision.",
+        "nothing": "There is nothing to copy."
+      },
+      "count": "{chosen} of {total}, {from}",
+      "from": {
+        "game": "chosen here",
+        "device": "as on {name}"
+      },
+      "partOn": "{part} on {name}",
+      "has": "{item}: already on {name}",
+      "maybeHas": "{item}: it is not known whether it is on {name}",
+      "stays": "{item}: stays in the library. {why}",
+      "gone": "You said something about “{item}”, which is no longer in the library.",
+      "adds": "With what is chosen, {size} of updates and DLC will be added.",
+      "takeIt": "Take it"
     }
   }
 }
