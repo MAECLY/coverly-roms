@@ -231,6 +231,9 @@ pub fn companions_with(
     if let Some(k) = keeper_unit {
         kept.note(used_by(k, ctx, &unit_files, dirs.with_links()));
         keeper_art.extend(art_of(k, ctx, dirs.with_links()));
+        let next = next_art_of(k, ctx, dirs.with_links());
+        keeper_art.extend(next.iter().cloned());
+        kept.note(as_art(next));
     }
 
     let mut claimed: HashSet<String> = HashSet::new();
@@ -318,6 +321,7 @@ pub(super) fn leave_what_is_used(
     let own: HashSet<String> = keeper.files.iter().map(|f| path_key(f)).collect();
     let mut used = Used::default();
     used.note(used_by(keeper, ctx, &own, dirs.with_links()));
+    used.note(as_art(next_art_of(keeper, ctx, dirs.with_links())));
     for (travels, stays, _, leaves) in members {
         travels.retain(|t| {
             let keep = used.has(&t.from);
@@ -407,15 +411,8 @@ fn used_by(
                 kind: TravelKind::Patch,
             }),
     );
-    for (media, from) in art_of(unit, ctx, dirs)
-        .into_iter()
-        .chain(old_art_of(unit, ctx, dirs))
-    {
-        out.push(Travel {
-            from,
-            kind: TravelKind::Art(media),
-        });
-    }
+    out.extend(as_art(art_of(unit, ctx, dirs)));
+    out.extend(as_art(old_art_of(unit, ctx, dirs)));
     out
 }
 
@@ -550,6 +547,38 @@ fn art_of(unit: &Unit, ctx: &CompanionCtx, dirs: &mut DirListings) -> Vec<(Media
     found.extend(old);
     found.sort_by_key(|(m, _)| *m);
     found
+}
+
+/// The pictures `unit` shows once the copy that leaves is gone: ES-DE has
+/// two folders for some systems, and up to 0.6.0 one picture served both.
+fn next_art_of(unit: &Unit, ctx: &CompanionCtx, dirs: &mut DirListings) -> Vec<(Media, PathBuf)> {
+    let Some(system) = (ctx.db.get(&unit.system)).filter(|_| !ctx.profile.old_slots.is_empty())
+    else {
+        return Vec::new();
+    };
+    let has: HashSet<Media> = (art_of(unit, ctx, dirs).into_iter())
+        .map(|(m, _)| m)
+        .collect();
+    let dir = system_dir(unit);
+    let places = (dirs.old).get_or_insert_with(|| OldFiles::new(ctx.root));
+    Media::ALL
+        .into_iter()
+        .filter(|m| !has.contains(m))
+        .filter_map(|m| {
+            let all = places.all(ctx.profile, &dir, system, &unit.rel_dir, &unit.stem, m);
+            Some((m, all.into_iter().next()?.0))
+        })
+        .collect()
+}
+
+fn as_art(files: Vec<(Media, PathBuf)>) -> Vec<Travel> {
+    files
+        .into_iter()
+        .map(|(media, from)| Travel {
+            from,
+            kind: TravelKind::Art(media),
+        })
+        .collect()
 }
 
 /// The pictures of `unit` where earlier versions wrote them.

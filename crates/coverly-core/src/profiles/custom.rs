@@ -211,9 +211,11 @@ impl ProfileFile {
         }
     }
 
-    /// The profile this file describes (call on a validated file).
+    /// The profile this file describes (call on a validated file). A slot
+    /// under `{system_folder}` was under `{system_id}` up to 0.6.0: a copy
+    /// made now of a layout still counts what is there.
     pub fn to_profile(&self) -> Profile {
-        let slots = self
+        let slots: HashMap<Media, MediaSlot> = self
             .slots
             .iter()
             .filter_map(|(k, s)| {
@@ -234,6 +236,13 @@ impl ProfileFile {
                 })
             })
             .collect();
+        let old_slots = (slots.iter())
+            .filter(|(_, s): &(&Media, &MediaSlot)| s.template.contains("{system_folder}"))
+            .map(|(m, s)| {
+                let old = s.template.replace("{system_folder}", "{system_id}");
+                (*m, vec![old])
+            })
+            .collect();
         Profile {
             id: self.id.clone(),
             name: self.name.trim().to_string(),
@@ -252,8 +261,7 @@ impl ProfileFile {
             known_folders: Vec::new(),
             older_folders: BTreeMap::new(),
             art_folders: self.art_folders.clone(),
-            // The file is the user's: Coverly never moved its places.
-            old_slots: HashMap::new(),
+            old_slots,
             art_elsewhere: false,
             disc_layout: self.disc_layout,
             accepts_containers: self.accepts_containers.clone(),

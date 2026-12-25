@@ -656,6 +656,39 @@ fn art_in_an_older_place_follows_the_duplicate() {
 }
 
 #[test]
+fn the_copy_that_stays_keeps_the_only_cover() {
+    // Coverly 0.6.0 used `megadrive` for the games of both folders.
+    let lib = Lib::new();
+    let units = vec![
+        unit(
+            0,
+            "megadrive",
+            &lib.root.join("ROMs/genesis"),
+            &["Sonic.md"],
+            UnitKind::Single,
+        ),
+        unit(
+            1,
+            "megadrive",
+            &lib.root.join("ROMs/megadrive"),
+            &["Sonic.md"],
+            UnitKind::Single,
+        ),
+    ];
+    let media = lib.root.join("downloaded_media");
+    let only = touch(&media.join("megadrive/covers/Sonic.png"));
+    let p = profile("esde");
+    let out = companions_for(&group("megadrive", &[0, 1]), 0, &units, &lib.ctx(&p));
+    assert!(out[1].0.is_empty(), "{:?}", out[1].0);
+    assert_eq!(out[1].1.len(), 1);
+    assert!(out[1].3.media.is_empty());
+    // With one of its own, the other leaves.
+    touch(&media.join("genesis/covers/Sonic.png"));
+    let out = companions_for(&group("megadrive", &[0, 1]), 0, &units, &lib.ctx(&p));
+    assert_eq!(out[1].0, vec![travel(&only, TravelKind::Art(Media::Cover))]);
+}
+
+#[test]
 fn esde_marquee_and_fanart_follow_the_duplicate() {
     // ES-DE's `marquees/` and `fanart/` are slots now (art slots spec D17,
     // Q9): a duplicate's logo and background travel like its cover.
