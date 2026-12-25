@@ -1557,6 +1557,7 @@
     "undoTitle": "Deshacer",
     "undo": "Deshacer el último trabajo",
     "undoConfirm": "¿Deshacer el último trabajo? Se quitan las imágenes escritas y se restauran las sustituidas; las que hayas cambiado después se conservan.",
+    "undoMoveConfirm": "¿Deshacer el último trabajo? Las imágenes que se movieron vuelven a la carpeta donde estaban; las que hayas cambiado después se conservan.",
     "undoYes": "Deshacer",
     "undoNo": "Conservar",
     "organizeUndo": {

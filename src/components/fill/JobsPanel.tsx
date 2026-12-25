@@ -194,13 +194,17 @@ export function JobsPanel({
   }, [confirming]);
 
   const errors = finished && failed?.job === jobId ? failed.items : [];
-  // Rust refuses while paused and only undoes fill journals of the open
-  // library (an organise job is undone from its history row below, which
+  // Rust refuses while paused and only undoes jobs on pictures of the
+  // open library (an organise job is undone from its history row below, which
   // checks later jobs first).
-  const canUndo =
-    !running &&
-    job?.state !== 'paused' &&
-    history.some((h) => !h.undone && h.root === view.root && h.kind === 'fill');
+  /** The job «Undo last job» takes back: the newest one on pictures. */
+  const last = history.find(
+    (h) =>
+      !h.undone &&
+      h.root === view.root &&
+      (h.kind === 'fill' || h.kind === 'covers'),
+  );
+  const canUndo = !running && job?.state !== 'paused' && last !== undefined;
 
   // Journal headers come from disk and may be empty or garbage.
   function when(createdAt: string) {
@@ -245,8 +249,12 @@ export function JobsPanel({
       const b = await getBackend();
       const result = await b.organizeUndo(job, includeLater);
       const undone = history.find((h) => h.job === job);
+      const all = [...(undone ? [undone] : []), ...result.later_jobs];
       // Only pictures went back: the games are where they were.
-      if (undone?.kind === 'covers')
+      if (
+        undone?.kind === 'covers' &&
+        all.every((h) => h.kind === 'covers' || h.kind === 'fill')
+      )
         useLibraryStore
           .getState()
           .applyArtPlaces(
@@ -255,8 +263,8 @@ export function JobsPanel({
           );
       else moved.current = true;
       // Its copies are back: the toolbar's count no longer holds.
-      if (undone?.kind === 'dedupe')
-        useDedupeStore.getState().forgetCount(undone.root);
+      for (const h of all)
+        if (h.kind === 'dedupe') useDedupeStore.getState().forgetCount(h.root);
       setOrganizeUndo({
         job,
         done: undoCounts(result),
@@ -628,7 +636,11 @@ export function JobsPanel({
                 }
               >
                 <p id="jobs-undo-confirm" className="m-0">
-                  {t('jobs.undoConfirm')}
+                  {t(
+                    last?.kind === 'covers'
+                      ? 'jobs.undoMoveConfirm'
+                      : 'jobs.undoConfirm',
+                  )}
                 </p>
               </Alert>
             ) : (
