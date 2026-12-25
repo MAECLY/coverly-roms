@@ -1,0 +1,379 @@
+//! What Organizar does with formats the frontend does not list (devices
+//! spec V20): a note, an archive extracted when that helps, and nothing
+//! where the formats are not known. Files are invented.
+
+mod common;
+
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
+
+use common::roms::zip_file;
+use coverly_core::archive::testing::{zip_crafted, ZipMethod, ZipSpec};
+use coverly_core::cache::Cache;
+use coverly_core::consoles::testing as consoles;
+use coverly_core::dedupe::testing::pin_mtime;
+use coverly_core::disc::testing as discs;
+use coverly_core::organize::{
+    apply_organize, plan_from_survey, survey, ApplyEnv, Choice, Decision, ItemNote, ItemStatus,
+    MetaProbe, OrganizeEnv, OrganizeItem, OrganizeOptions, OrganizePlan, Transfer, TransferMode,
+};
+use coverly_core::profiles::custom::ProfileFile;
+use coverly_core::profiles::{builtin_profiles, Profile};
+use coverly_core::systems::SystemDb;
+use coverly_core::write::trash::FakeTrash;
+use tempfile::TempDir;
+
+struct NoCloud;
+
+impl MetaProbe for NoCloud {
+    fn cloud_only(&self, _: &Path, _: &fs::Metadata) -> bool {
+        false
+    }
+}
+
+/// A pile, an empty card and the profiles.
+struct World {
+    db: SystemDb,
+    profiles: Vec<Profile>,
+    cache: Cache,
+    src: TempDir,
+    card: TempDir,
+}
+
+impl World {
+    fn new() -> World {
+        World {
+            db: SystemDb::builtin(),
+            profiles: builtin_profiles(),
+            cache: Cache::in_memory().unwrap(),
+            src: TempDir::new().unwrap(),
+            card: TempDir::new().unwrap(),
+        }
+    }
+
+    fn put(&self, rel: &str, bytes: &[u8]) {
+        let path = self.src.path().join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        pin_mtime(&path, 1);
+    }
+
+    fn put_zip(&self, rel: &str, entries: &[(&str, &[u8])]) {
+        let path = self.src.path().join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let entries: Vec<_> = entries.iter().map(|(n, b)| (*n, *b, true)).collect();
+        zip_file(&path, &entries);
+        pin_mtime(&path, 1);
+    }
+
+    fn plan(&self, layout: &str) -> OrganizePlan {
+        self.plan_as(layout, None)
+    }
+
+    /// `system`: what the user says every item is.
+    fn plan_as(&self, layout: &str, system: Option<&str>) -> OrganizePlan {
+        let env = OrganizeEnv {
+            db: &self.db,
+            profiles: &self.profiles,
+            cache: &self.cache,
+            dats: None,
+            probe: &NoCloud,
+            online: None,
+            titles: None,
+            now: SystemTime::now(),
+        };
+        let opts = OrganizeOptions {
+            layout: layout.into(),
+            target: Some(self.card.path().to_path_buf()),
+            offline: true,
+            mode: Some(TransferMode::Copy),
+            ..OrganizeOptions::default()
+        };
+        let cancel = AtomicBool::new(false);
+        let survey = survey(self.src.path(), &opts, &env, &|_| {}, &cancel).unwrap();
+        let plan = |d: &[Decision]| plan_from_survey(&survey, &opts, d, &env).unwrap();
+        let first = plan(&[]);
+        let Some(system) = system else {
+            return first;
+        };
+        let assign: Vec<Decision> = (first.items.iter())
+            .filter(|i| i.moves_in())
+            .map(|i| Decision {
+                item: i.id,
+                choice: Choice::Assign {
+                    system: system.into(),
+                },
+            })
+            .collect();
+        plan(&assign)
+    }
+}
+
+fn only(p: &OrganizePlan) -> &OrganizeItem {
+    assert_eq!(p.items.len(), 1, "{:#?}", p.items);
+    &p.items[0]
+}
+
+/// The format the note names.
+fn noted(item: &OrganizeItem) -> Option<&str> {
+    item.notes.iter().find_map(|n| match n {
+        ItemNote::FormatNotShown { ext, .. } => Some(ext.as_str()),
+        _ => None,
+    })
+}
+
+fn target(item: &OrganizeItem) -> String {
+    (item.target.as_ref().expect("a target").components())
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+const DISK: &[u8] = &[0x5A; 4096];
+
+#[test]
+fn a_cia_for_esde_is_noted_and_still_goes() {
+    let w = World::new();
+    let cia = consoles::cia(0x0004_0000_0005_5D00, false, true);
+    w.put("Game (Europe).cia", &cia.bytes());
+    let p = w.plan("esde");
+    let item = only(&p);
+    assert!(item.moves_in());
+    assert!(target(item).starts_with("ROMs/n3ds/"));
+    assert!(item.notes.contains(&ItemNote::FormatNotShown {
+        ext: "cia".into(),
+        layout: "ES-DE".into()
+    }));
+    // Batocera lists it.
+    assert_eq!(noted(only(&w.plan("batocera"))), None);
+}
+
+#[test]
+fn a_profile_without_a_list_says_nothing() {
+    let w = World::new();
+    let cia = consoles::cia(0x0004_0000_0005_5D00, false, true);
+    w.put("Game (Europe).cia", &cia.bytes());
+    for layout in ["muos", "anbernic-stock", "retroarch", "coverly-library"] {
+        assert_eq!(noted(only(&w.plan(layout))), None, "{layout}");
+    }
+}
+
+#[test]
+fn one_listed_file_is_enough() {
+    let w = World::new();
+    w.put(
+        "Game (USA).bin",
+        &discs::ps2_iso_booting("cdrom0:\\SLUS_216.20;1"),
+    );
+    w.put(
+        "Game (USA).cue",
+        b"FILE \"Game (USA).bin\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n",
+    );
+    for layout in ["esde", "knulli"] {
+        let p = w.plan_as(layout, Some("ps2"));
+        let item = only(&p);
+        assert_eq!(item.sources.len(), 2, "one set");
+        assert!(item.moves_in());
+        assert_eq!(noted(item), None, "{layout}");
+    }
+}
+
+#[test]
+fn a_package_has_one_explanation() {
+    let w = World::new();
+    let pkg = consoles::pkg(1, "EP0001-NPEB00001_00-GAME000000000001");
+    w.put("Game.pkg", &pkg.bytes());
+    let p = w.plan("esde");
+    let item = only(&p);
+    assert!(item.moves_in());
+    assert!((item.notes.iter()).any(|n| matches!(n, ItemNote::InstallFirst { .. })));
+    assert_eq!(noted(item), None);
+}
+
+#[test]
+fn an_update_is_not_a_game_to_show() {
+    let w = World::new();
+    let game = consoles::cia(0x0004_0000_0005_5D00, false, true);
+    w.put("Game (Europe).cia", &game.bytes());
+    let update = consoles::cia(0x0004_000E_0005_5D00, false, true);
+    w.put("Game (Europe) (Update).cia", &update.bytes());
+    let p = w.plan("esde");
+    let notes: Vec<_> = (p.items.iter())
+        .map(|i| (i.sources[0].to_str().unwrap(), noted(i)))
+        .collect();
+    assert_eq!(notes.len(), 2);
+    assert!(notes.contains(&("Game (Europe).cia", Some("cia"))));
+    assert!(notes.contains(&("Game (Europe) (Update).cia", None)));
+}
+
+#[test]
+fn an_arcade_set_is_never_extracted_for_its_format() {
+    let w = World::new();
+    w.put_zip("vf2.zip", &[("epr-17574.30", DISK)]);
+    let p = w.plan_as("knulli", Some("model2"));
+    assert_eq!(only(&p).transfer, Transfer::AsIs);
+    // Not even if its format were one the frontend does not list.
+    let mut profile = w
+        .profiles
+        .iter()
+        .find(|p| p.id == "knulli")
+        .unwrap()
+        .clone();
+    (profile.unlisted.get_mut("model2").unwrap()).push("zip".into());
+    let w = World {
+        profiles: vec![profile],
+        ..w
+    };
+    assert_eq!(
+        only(&w.plan_as("knulli", Some("model2"))).transfer,
+        Transfer::AsIs
+    );
+}
+
+#[test]
+fn a_hidden_archive_is_extracted() {
+    let w = World::new();
+    w.put_zip("Game (Japan).zip", &[("Game (Japan).d88", DISK)]);
+    let p = w.plan_as("esde", Some("pc88"));
+    let item = only(&p);
+    assert!(matches!(item.transfer, Transfer::Extract { .. }));
+    assert_eq!(target(item), "ROMs/pc88/Game (Japan).d88");
+    assert_eq!(noted(item), None);
+    // muOS says nothing of its formats: as before.
+    assert_eq!(
+        only(&w.plan_as("muos", Some("pc88"))).transfer,
+        Transfer::AsIs
+    );
+}
+
+#[test]
+fn an_archive_with_nothing_listed_inside_goes_as_it_is() {
+    let w = World::new();
+    // Knulli lists neither `.zip` nor `.t88` for PC-88.
+    w.put_zip("Tape (Japan).zip", &[("Tape (Japan).t88", DISK)]);
+    let p = w.plan_as("knulli", Some("pc88"));
+    let item = only(&p);
+    assert_eq!(item.transfer, Transfer::AsIs);
+    assert_eq!(target(item), "roms/pc88/Tape (Japan).zip");
+    assert_eq!(noted(item), Some("zip"));
+}
+
+#[test]
+fn an_archive_that_cannot_be_extracted_goes_as_it_is() {
+    for (spoilt, goes) in [
+        // A password on the game, and a readme without one.
+        (
+            ZipSpec::new("Game (Japan).d88", DISK, ZipMethod::Stored).aes(0),
+            true,
+        ),
+        // A name that leaves the folder: it stays, as before.
+        (
+            ZipSpec::new("../Other (Japan).d88", DISK, ZipMethod::Stored),
+            false,
+        ),
+    ] {
+        let w = World::new();
+        let zip = zip_crafted(&[spoilt, ZipSpec::new("readme.txt", b"hi", ZipMethod::Stored)]);
+        w.put("Game (Japan).zip", &zip);
+        let before = only(&w.plan_as("muos", Some("pc88"))).clone();
+        let p = w.plan_as("esde", Some("pc88"));
+        let item = only(&p);
+        assert_eq!(item.action, before.action, "as where nothing is known");
+        assert_eq!(item.transfer, Transfer::AsIs);
+        assert_eq!(item.moves_in(), goes, "{:?}", item.action);
+        assert_eq!(noted(item), goes.then_some("zip"));
+    }
+}
+
+#[test]
+fn a_hidden_format_inside_an_archive_is_noted() {
+    let mut w = World::new();
+    w.put_zip("Game.zip", &[("Game.2mg", DISK)]);
+    // A layout that takes no archives extracts it anyway.
+    let esde = w.profiles.iter_mut().find(|p| p.id == "esde").unwrap();
+    esde.accepts_containers.clear();
+    let p = w.plan_as("esde", Some("apple2"));
+    let item = only(&p);
+    assert!(matches!(item.transfer, Transfer::Extract { .. }));
+    assert_eq!(noted(item), Some("2mg"));
+}
+
+#[test]
+fn a_custom_profile_plans_as_before() {
+    let mut w = World::new();
+    w.put_zip("Game (Japan).zip", &[("Game (Japan).d88", DISK)]);
+    let esde = w.profiles.iter().find(|p| p.id == "esde").unwrap();
+    let mut copy = ProfileFile::from_profile(esde);
+    copy.id = "my-esde".into();
+    w.profiles.push(copy.to_profile());
+    let p = w.plan_as("my-esde", Some("pc88"));
+    let item = only(&p);
+    assert_eq!(item.transfer, Transfer::AsIs);
+    assert_eq!(noted(item), None);
+}
+
+/// Applies the plan: what became of its only item.
+fn apply(plan: &OrganizePlan) -> ItemStatus {
+    let data = TempDir::new().unwrap();
+    let env = ApplyEnv {
+        volume_lost: None,
+        tag: Default::default(),
+        overrides_dir: None,
+        data_dir: data.path(),
+        progress: &|_| {},
+        cancel: &AtomicBool::new(false),
+        trash: &FakeTrash::unavailable("no-trash"),
+        tools: Some(&[]),
+    };
+    let mut report = apply_organize(plan, &env).unwrap();
+    assert_eq!(report.items.len(), 1);
+    report.items.remove(0).status
+}
+
+/// The files below `dir`, by name.
+fn files(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = (fs::read_dir(dir).unwrap())
+        .flat_map(|e| {
+            let path = e.unwrap().path();
+            match path.is_dir() {
+                true => files(&path),
+                false => vec![path.file_name().unwrap().to_string_lossy().into_owned()],
+            }
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn the_original_archive_is_untouched_when_copying() {
+    let w = World::new();
+    w.put_zip("Game (Japan).zip", &[("Game (Japan).d88", DISK)]);
+    let zip = w.src.path().join("Game (Japan).zip");
+    let before = fs::read(&zip).unwrap();
+    assert_eq!(
+        apply(&w.plan_as("esde", Some("pc88"))),
+        ItemStatus::Extracted,
+    );
+    assert_eq!(files(w.card.path()), ["Game (Japan).d88"]);
+    assert_eq!(fs::read(&zip).unwrap(), before);
+}
+
+#[test]
+fn a_damaged_archive_leaves_nothing_behind() {
+    let w = World::new();
+    // Damage past what planning reads: only unpacking finds it.
+    let disk = vec![0x5A; 24 << 20];
+    let mut zip = zip_crafted(&[ZipSpec::new("Game (Japan).d88", &disk, ZipMethod::Stored)]);
+    zip[20 << 20] ^= 0xFF;
+    w.put("Game (Japan).zip", &zip);
+    let p = w.plan_as("esde", Some("pc88"));
+    assert!(matches!(only(&p).transfer, Transfer::Extract { .. }));
+    let status = apply(&p);
+    assert!(matches!(status, ItemStatus::Failed { .. }), "{status:?}");
+    assert_eq!(files(w.card.path()), Vec::<String>::new());
+    let kept = fs::read(w.src.path().join("Game (Japan).zip")).unwrap();
+    assert!(kept == zip, "the source changed");
+}

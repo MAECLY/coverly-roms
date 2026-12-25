@@ -1859,6 +1859,9 @@ fn note_text(n: &ItemNote) -> Option<String> {
             shown_as,
             layout,
         } => format!("{layout} does not show the folder {folder}; its own is {shown_as}"),
+        ItemNote::FormatNotShown { ext, layout } => {
+            format!("{layout} does not list .{ext} files of this system")
+        }
         ItemNote::ExtensionContradicted { ext, .. } => {
             format!(
                 "the .{} extension says otherwise",

@@ -48,7 +48,8 @@ use crate::organize::evidence::{
 };
 use crate::organize::inspect::{
     inspect_file_with, inspect_set_primary, is_metadata_entry, ArchiveGame, ArchiveIssue,
-    Container, Inspection, Payload, ZipEntryInfo, NOTE_TOOL_FAILED,
+    Container, Inspection, Payload, ZipEntryInfo, NOTE_ENCRYPTED, NOTE_TOOL_FAILED,
+    NOTE_UNSUPPORTED_COMPRESSION,
 };
 use crate::organize::library_bases::{
     demo_free_key, has_demo_tag, library_bases, pick_by_region, single_name_region, LibraryIndex,
@@ -487,6 +488,9 @@ pub enum ItemNote {
         shown_as: String,
         layout: String,
     },
+    /// `layout` does not list files with `ext` for the system, and the
+    /// game has no other (devices spec V20). It goes all the same.
+    FormatNotShown { ext: String, layout: String },
     /// The extension says one system, the contents do not look like it.
     /// `system` is the extension's owner: the item's own system when its
     /// header is missing, another one when a weak owner's header won
@@ -4515,6 +4519,7 @@ pub fn plan_from_survey(
     if fat32 {
         limit_fat_folders(&mut items, &target_root);
     }
+    note_formats(&mut items, &survey.entries, &layout.profile);
     // A base a gate left after its targets holds its siblings too.
     siblings_follow(&mut items, &pairs, &title_of);
     if layout.game_folders {
@@ -5210,7 +5215,9 @@ pub fn space_needed(items: &[OrganizeItem], source_root: &Path, copies: bool, cl
 ///   container is `RepackArcade`.
 /// - A disc archive always extracts its set (sheets, tracks, images).
 /// - A cartridge archive moves as it is when the profile's emulators load
-///   its container for the system, else its ROM entries are extracted.
+///   its container for the system, else its ROM entries are extracted. They
+///   are too when the frontend does not list the archive and that helps
+///   ([`worth_extracting`]).
 /// - An incomplete listing is never extracted: the archive moves as it is.
 /// - Move mode sends the archive to the Trash only when every file entry
 ///   is extracted or OS junk (an unsafe name
@@ -5267,7 +5274,10 @@ fn plan_transfer(
                 (chosen, shape, check)
             }
             None => {
-                if profile.accepts_as_is(system, ContainerKind::of(format)) {
+                let accepted = profile.accepts_as_is(system, ContainerKind::of(format));
+                let hidden = (item.sources.first())
+                    .is_some_and(|p| profile.hides(&system.id, &extension(p)));
+                if accepted && !hidden {
                     return Ok(None);
                 }
                 let chosen: Vec<&ZipEntryInfo> = insp
@@ -5276,6 +5286,9 @@ fn plan_transfer(
                     .filter_map(|p| by_name(&p.name))
                     .collect();
                 if chosen.is_empty() {
+                    return Ok(None);
+                }
+                if accepted && !worth_extracting(insp, &chosen, profile, &system.id) {
                     return Ok(None);
                 }
                 if chosen.len() > 1 {
@@ -5290,6 +5303,76 @@ fn plan_transfer(
         };
     set_extract(item, insp, &chosen, sheet_check, mode)?;
     Ok(Some(shape))
+}
+
+/// Whether to extract an archive only because the frontend does not list it
+/// (devices spec V20): it lists something of what is inside, and nothing in
+/// it says that the extraction would fail. Otherwise it goes as it is.
+fn worth_extracting(
+    insp: &Inspection,
+    chosen: &[&ZipEntryInfo],
+    profile: &Profile,
+    system_id: &str,
+) -> bool {
+    let unreadable = |n: &String| n == NOTE_ENCRYPTED || n == NOTE_UNSUPPORTED_COMPRESSION;
+    !insp.notes.iter().any(unreadable)
+        && (chosen.iter()).all(|e| e.unsafe_why.is_none() && e.index.is_some())
+        && (chosen.iter()).any(|e| !profile.hides(system_id, &extension(Path::new(&e.name))))
+}
+
+/// Notes the games that `profile`'s frontend does not list because of their
+/// format (devices spec V20): none of the files they leave in its folder is
+/// one it lists. What the emulator installs says so already, and a folder
+/// game, an update or an addition is listed by other rules.
+fn note_formats(items: &mut [OrganizeItem], entries: &[SurveyEntry], profile: &Profile) {
+    if profile.unlisted.is_empty() {
+        return;
+    }
+    for item in items.iter_mut().filter(|i| i.moves_in()) {
+        let (Some(system), Some(target)) = (item.system_id.as_deref(), item.target.as_deref())
+        else {
+            continue;
+        };
+        let child = (entries.get(item.id).and_then(title_group))
+            .is_some_and(|(_, kind)| matches!(kind, TitleKind::Update | TitleKind::Dlc));
+        let other = child
+            || (item.game.as_ref())
+                .is_some_and(|g| !matches!(g.role, GameRole::Base | GameRole::Demo))
+            || item.notes.iter().any(|n| {
+                use ItemNote as N;
+                matches!(
+                    n,
+                    N::NoFolderOnDevice { .. }
+                        | N::InstallFirst { .. }
+                        | N::ExtractFirst
+                        | N::NoEmulator
+                )
+            });
+        if other || item.kind == ItemKind::Folder {
+            continue;
+        }
+        let mut files = vec![target];
+        files.extend(item.set_targets.iter().map(PathBuf::as_path));
+        files.extend(item.playlist.as_ref().map(|p| p.path.as_path()));
+        if let Transfer::Extract {
+            entries,
+            m3u,
+            folder_game,
+            ..
+        } = &item.transfer
+        {
+            if *folder_game {
+                continue;
+            }
+            files.extend(entries.iter().map(|e| e.target.as_path()));
+            files.extend(m3u.as_deref());
+        }
+        if files.iter().all(|f| profile.hides(system, &extension(f))) {
+            let ext = extension(target);
+            let layout = profile.name.clone();
+            item.notes.push(ItemNote::FormatNotShown { ext, layout });
+        }
+    }
 }
 
 /// How a folder game found inside an archive at `root` reaches `system`'s
