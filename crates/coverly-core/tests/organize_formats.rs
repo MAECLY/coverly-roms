@@ -377,3 +377,98 @@ fn a_damaged_archive_leaves_nothing_behind() {
     let kept = fs::read(w.src.path().join("Game (Japan).zip")).unwrap();
     assert!(kept == zip, "the source changed");
 }
+
+/// The two discs of a game: a sheet and a track of each.
+fn two_discs(track: &dyn Fn(u8) -> Vec<u8>) -> Vec<(String, Vec<u8>)> {
+    (1..=2u8)
+        .flat_map(|n| {
+            let stem = format!("Final Game (USA) (Disc {n})");
+            let cue = format!(
+                "FILE \"{stem}.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+            );
+            [
+                (format!("{stem}.cue"), cue.into_bytes()),
+                (format!("{stem}.bin"), track(n)),
+            ]
+        })
+        .collect()
+}
+
+fn psx_disc(n: u8) -> Vec<u8> {
+    discs::psx_track(true, &format!("cdrom:\\SLUS_008.6{n};1"))
+}
+
+/// The playlist of the game, loose or in an archive.
+fn playlist(item: &OrganizeItem) -> bool {
+    match &item.transfer {
+        Transfer::Extract { m3u, .. } => m3u.is_some(),
+        Transfer::AsIs => item.playlist.is_some(),
+    }
+}
+
+/// Whether `system` gets a playlist on `layout`: loose, and in an archive.
+fn playlists(layout: &str, system: &str) -> (bool, bool) {
+    let files = two_discs(&psx_disc);
+    let loose = World::new();
+    for (name, bytes) in &files {
+        loose.put(name, bytes);
+    }
+    let packed = World::new();
+    let entries: Vec<_> = files.iter().map(|(n, b)| (n.as_str(), &b[..])).collect();
+    packed.put_zip("Final Game (USA).zip", &entries);
+    let of = |w: &World| {
+        let p = w.plan_as(layout, Some(system));
+        let item = only(&p);
+        assert!(item.moves_in(), "{:?}", item.action);
+        playlist(item)
+    };
+    (of(&loose), of(&packed))
+}
+
+#[test]
+fn neo_geo_cd_gets_no_playlist_where_it_is_not_listed() {
+    for layout in ["esde", "batocera", "knulli"] {
+        assert_eq!(playlists(layout, "neocd"), (false, false), "{layout}");
+    }
+    // Not known: as before.
+    assert_eq!(playlists("retroarch", "neocd"), (true, true));
+}
+
+#[test]
+fn pc_engine_cd_keeps_it_on_esde() {
+    assert_eq!(playlists("esde", "pcenginecd"), (true, true));
+    assert_eq!(playlists("knulli", "pcenginecd"), (false, false));
+}
+
+#[test]
+fn ps1_still_gets_one() {
+    for layout in ["esde", "batocera", "knulli", "retroarch"] {
+        assert_eq!(playlists(layout, "psx"), (true, true), "{layout}");
+    }
+}
+
+#[test]
+fn a_ps2_archive_of_several_discs_gets_no_playlist() {
+    for layout in ["esde", "batocera", "retroarch"] {
+        assert_eq!(playlists(layout, "ps2"), (false, false), "{layout}");
+    }
+}
+
+#[test]
+fn a_playlist_of_the_user_is_kept() {
+    let w = World::new();
+    let mut files = two_discs(&psx_disc);
+    files.push((
+        "Final Game (USA).m3u".into(),
+        b"Final Game (USA) (Disc 1).cue\nFinal Game (USA) (Disc 2).cue\n".to_vec(),
+    ));
+    let entries: Vec<_> = files.iter().map(|(n, b)| (n.as_str(), &b[..])).collect();
+    w.put_zip("Final Game (USA).zip", &entries);
+    let p = w.plan_as("esde", Some("neocd"));
+    let Transfer::Extract { entries, .. } = &only(&p).transfer else {
+        panic!("extracted");
+    };
+    assert!(entries
+        .iter()
+        .any(|e| e.target.ends_with("Final Game (USA).m3u")));
+}

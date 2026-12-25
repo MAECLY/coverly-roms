@@ -42,6 +42,18 @@ const MAX_EXTRACT_DEPTH: usize = 16;
 /// (`20261024T121930Z-ffff-ffff`) and a `u32` counter.
 pub const TEMP_NAME_MAX: usize = ".coverly-".len() + 26 + 1 + 10 + ".tmp".len();
 
+/// Systems whose disc sets get no `.m3u` (adjustments D24): their
+/// emulators swap discs another way.
+const NO_PLAYLIST: [&str; 3] = ["ps2", "xbox", "xbox360"];
+
+/// Whether a game of several discs of `system_id` gets a `.m3u`, loose or
+/// out of an archive: the profile asks for one, the system's emulators read
+/// it, and the frontend lists it (devices spec V20).
+fn writes_playlist(profile: &Profile, system_id: Option<&str>) -> bool {
+    profile.disc_layout.m3u_for_multi()
+        && !system_id.is_some_and(|s| NO_PLAYLIST.contains(&s) || profile.hides(s, "m3u"))
+}
+
 /// Companion extensions followed by default (spec §7.4); `state*` matches
 /// `state`, `state1`, `state.auto`…
 pub const DEFAULT_COMPANION_EXTS: [&str; 12] = [
@@ -194,17 +206,13 @@ pub enum ExtractShape {
     /// Loose discs of one game moved as one set (adjustments spec D24),
     /// laid out like [`ExtractShape::Disc`]: the profile's
     /// [`DiscLayout`] puts them in the system folder or in `<title>/`, the
-    /// members keep their names (relative to their common folder), and
-    /// `playlist` asks for a `<title>.m3u` listing `discs` (each disc's
-    /// sheet or image, relative to the source root) when the profile
-    /// wants one and none is at the target.
+    /// members keep their names (relative to their common folder), and a
+    /// `<title>.m3u` lists `discs` (each disc's sheet or image, relative
+    /// to the source root) when [`writes_playlist`] says so and none is at
+    /// the target.
     ///
     /// [`DiscLayout`]: crate::profiles::DiscLayout
-    LooseDiscs {
-        discs: Vec<PathBuf>,
-        title: String,
-        playlist: bool,
-    },
+    LooseDiscs { discs: Vec<PathBuf>, title: String },
 }
 
 /// `layout.roms_dir`, reusing an existing folder in another casing.
@@ -485,15 +493,10 @@ pub fn assign_targets_in(
             (Some(shape), Transfer::Extract { .. }) => {
                 assign_extract_targets(item, shape, dir, layout, &comps, index)
             }
-            (
-                Some(ExtractShape::LooseDiscs {
-                    discs,
-                    title,
-                    playlist,
-                }),
-                Transfer::AsIs,
-            ) if item.kind == ItemKind::Set => {
-                place_loose_discs(item, (discs, title, *playlist), dir, layout, &comps, index)
+            (Some(ExtractShape::LooseDiscs { discs, title }), Transfer::AsIs)
+                if item.kind == ItemKind::Set =>
+            {
+                place_loose_discs(item, (discs, title), dir, layout, &comps, index)
             }
             _ => match item.kind {
                 ItemKind::Set => plan_set(item, dir, &comps, index, same_content),
@@ -1977,7 +1980,12 @@ fn assign_extract_targets(
             multi_disc,
         } => extract_disc(
             entries,
-            (discs, title, *multi_disc),
+            (
+                discs,
+                title,
+                *multi_disc,
+                writes_playlist(&layout.profile, item.system_id.as_deref()),
+            ),
             dir,
             layout,
             comps,
@@ -2021,7 +2029,7 @@ fn extract_one_rom(
 /// A disc set out of an archive, laid out per the profile.
 fn extract_disc(
     entries: &[ExtractEntry],
-    (discs, title, multi_disc): (&[String], &str, bool),
+    (discs, title, multi_disc, playlist): (&[String], &str, bool, bool),
     dir: &Path,
     layout: &TargetLayout,
     comps: &[&Comp],
@@ -2077,7 +2085,7 @@ fn extract_disc(
             .1
             .is_some_and(|x| x.eq_ignore_ascii_case("m3u"))
     });
-    let m3u = if multi_disc && disc_layout.m3u_for_multi() && !has_playlist {
+    let m3u = if multi_disc && playlist && !has_playlist {
         match safe_stem() {
             Some(safe) => Some(folder.join(format!("{safe}.m3u"))),
             None => return unsafe_stem(),
@@ -2107,12 +2115,12 @@ fn extract_disc(
 /// [`extract_disc`] places an extracted multi-disc archive: in `dir`
 /// (flat) or in `<title>/` (game folder), every member under its own name
 /// relative to the members' common folder, any collision leaving the whole
-/// set (`CollisionSet`). With `playlist` and a profile that asks for one,
+/// set (`CollisionSet`). When the system gets one ([`writes_playlist`]),
 /// `<title>.m3u` is planned unless a file of that name is already there or
 /// claimed: that one is kept and the set gets none (no-clobber).
 fn place_loose_discs(
     item: &OrganizeItem,
-    (discs, title, playlist): (&[PathBuf], &str, bool),
+    (discs, title): (&[PathBuf], &str),
     dir: &Path,
     layout: &TargetLayout,
     comps: &[&Comp],
@@ -2161,7 +2169,8 @@ fn place_loose_discs(
         .filter_map(|d| item.sources.iter().position(|s| s == d))
         .map(|i| targets[i].clone())
         .collect();
-    let m3u = match (&safe, playlist && disc_layout.m3u_for_multi()) {
+    let playlist = writes_playlist(&layout.profile, item.system_id.as_deref());
+    let m3u = match (&safe, playlist) {
         (Some(safe), true) => {
             let name = format!("{safe}.m3u");
             let kept = index.existing(&folder, &name).is_some() || index.claimed(&folder, &name);

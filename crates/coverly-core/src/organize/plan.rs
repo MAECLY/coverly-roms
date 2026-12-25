@@ -2290,10 +2290,6 @@ fn group_loose_discs(entries: Vec<SurveyEntry>, db: &SystemDb) -> Vec<SurveyEntr
     slots.into_iter().flatten().collect()
 }
 
-/// Systems whose loose disc sets get no `.m3u` (adjustments D24): their
-/// emulators swap discs another way.
-const NO_PLAYLIST: [&str; 3] = ["ps2", "xbox", "xbox360"];
-
 /// The base title id and kind of an entry's console header (D11).
 pub(crate) fn title_group(entry: &SurveyEntry) -> Option<((String, String), TitleKind)> {
     let c = entry.console.as_ref()?;
@@ -4317,7 +4313,7 @@ pub fn plan_from_survey(
         }
     }
     // Loose multi-disc sets are laid out like an extracted multi-disc
-    // archive (adjustments D24); PS2, Xbox and Xbox 360 get no playlist.
+    // archive (adjustments D24).
     for item in items
         .iter()
         .filter(|i| i.moves_in() && i.kind == ItemKind::Set)
@@ -4329,14 +4325,9 @@ pub fn plan_from_survey(
         else {
             continue;
         };
-        let playlist = !item
-            .system_id
-            .as_deref()
-            .is_some_and(|s| NO_PLAYLIST.contains(&s));
         shapes[item.id] = Some(ExtractShape::LooseDiscs {
             discs: set.discs.iter().map(|d| rel(src, d)).collect(),
             title: set.title.clone(),
-            playlist,
         });
     }
     let fat32 = file_system_is_fat32(&target_root);
