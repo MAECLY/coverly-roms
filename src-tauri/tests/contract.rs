@@ -4636,7 +4636,9 @@ fn device_samples() -> Value {
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
     use coverly_core::devices::store::SystemPatch;
-    use coverly_core::devices::view::{DeviceRow, DeviceRows, RowSide, Status, Tally, Will};
+    use coverly_core::devices::view::{
+        Both, Decided, DeviceRow, DeviceRows, RowSide, Status, Tally, Will,
+    };
     use coverly_core::devices::{ArtPlace, CardWant};
     use coverly_core::library::collections::SystemKey;
     use coverly_core::translate::NotSupportedWhy;
@@ -4833,6 +4835,8 @@ fn device_samples() -> Value {
         .map(|(status, proof, (goes, will))| DeviceRow {
             goes,
             will,
+            going: Vec::new(),
+            both: (will == Will::Decide).then_some(Both::SameName),
             missing: (will == Will::Complete)
                 .then(|| Item {
                     part: ChoicePart::Dlc,
@@ -4976,6 +4980,8 @@ fn device_samples() -> Value {
             outdated: false,
         },
         "device_art_places": [ArtPlace::Card, ArtPlace::Internal, ArtPlace::Unknown],
+        "device_both": [Both::Yes, Both::SameName, Both::CheckFirst, Both::Broken],
+        "device_decided": Decided { done: 3, left: 1 },
         "device_picked": Picked {
             games: 38,
             kept_own: 3,
@@ -5149,9 +5155,11 @@ fn print_device_samples() {
 fn rust_reads_the_shared_device_requests() {
     use coverly_core::devices::choice::{ChoicePart, Take};
     use coverly_core::devices::draft::Draft;
-    use coverly_core::devices::view::{RowsQuery, Status, Todo};
+    use coverly_core::devices::view::{Decision, RowsQuery, Status, Todo};
     use coverly_roms_lib::device_choice::ChoiceOf;
-    use coverly_roms_lib::devices::{AddDevice, Answer, CardFileAction, DeviceChange, PickGames};
+    use coverly_roms_lib::devices::{
+        AddDevice, Answer, CardFileAction, DecideGames, DeviceChange, PickGames,
+    };
     let req: Value =
         serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
     let add: AddDevice = serde_json::from_value(req["device_add"].clone()).unwrap();
@@ -5187,6 +5195,12 @@ fn rust_reads_the_shared_device_requests() {
         ("3f", Some(Todo::ToCopy))
     );
     assert_eq!(filter.except, ["g2"]);
+    let one: DecideGames = serde_json::from_value(req["device_decide_games"].clone()).unwrap();
+    assert_eq!((one.games.len(), one.filter), (1, None));
+    assert_eq!(one.decision, Decision::KeepTheirs);
+    let all: DecideGames = serde_json::from_value(req["device_decide_filter"].clone()).unwrap();
+    assert_eq!(all.filter.map(|f| f.stamp).as_deref(), Some("3f"));
+    assert_eq!(all.decision, Decision::Both);
     let of: ChoiceOf = serde_json::from_value(req["device_choice_games"].clone()).unwrap();
     assert_eq!((of.games.len(), of.filter), (1, None));
     let of: ChoiceOf = serde_json::from_value(req["device_choice_filter"].clone()).unwrap();

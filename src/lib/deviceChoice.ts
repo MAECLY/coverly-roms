@@ -1,6 +1,8 @@
 // Choosing what goes on a device (devices spec §6 and §11.3): pure pieces.
 import type { TFunction } from '@/i18n/useT';
 import type {
+  DecidedGames,
+  DeviceDecision,
   DeviceChoiceGame,
   DeviceItem,
   DeviceOwnAnswer,
@@ -260,6 +262,24 @@ export function takenText(
   return [...said, say('keptOwn', taken.kept_own)].filter(Boolean).join(' ');
 }
 
+/** What was just decided, and the ones that could not be. */
+export function decidedText(
+  t: TFunction,
+  { decision, done, left }: DecidedGames & { decision: DeviceDecision },
+  name: string,
+  locale: string,
+): string {
+  const say = (key: string, n: number) =>
+    n > 0 ? counted(t, `devices.choice.${key}`, n, locale, { name }) : '';
+  return [
+    say(decision === 'both' ? 'keptBoth' : 'keptTheirs', done),
+    say('notDecided', left),
+    decision === 'both' && done > 0 ? t('devices.choice.notYet') : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** «Qué pasará». */
 export function willText(t: TFunction, row: DeviceRow, locale: string): string {
   const say = (key: string, vars = {}) => t(`devices.choice.will.${key}`, vars);
@@ -267,8 +287,12 @@ export function willText(t: TFunction, row: DeviceRow, locale: string): string {
   if (row.will === 'complete')
     return say('complete', { what: lacks(t, row, locale) });
   if (row.will === 'decide') return say('decide');
+  if (row.will === 'held') return say('held');
   if (row.goes === 'refused') return say('refused');
-  if (row.instead !== null) return say('instead', { title: row.instead });
+  if (row.instead !== null)
+    return say(row.held_since === null ? 'instead' : 'heldOther', {
+      title: row.instead,
+    });
   if (row.alone && row.goes !== 'no' && row.stays.length > 0)
     return say('stays');
   if (row.goes === 'as-is' && row.missing.length > 0)

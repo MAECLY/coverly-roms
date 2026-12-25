@@ -3,9 +3,11 @@ import { useContext, useRef, type JSX } from 'react';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
+import type { DeviceDecision } from '@/ipc/types';
 import {
   bringNotes,
   canDo,
+  decidedText,
   noCovers,
   takenText,
   tickCount,
@@ -35,13 +37,15 @@ export function ChoiceFoot({
   const asking = useDeviceChoiceStore((s) => s.asking);
   const taking = useDevicesStore((s) => s.taking) || asking;
   const taken = useDevicesStore((s) => s.taken);
-  const { take, tickAll } = useDevicesStore.getState();
+  const decided = useDevicesStore((s) => s.decided);
+  const todo = useDevicesStore((s) => s.query.todo);
+  const { take, decide, tickAll } = useDevicesStore.getState();
   const foot = useRef<HTMLDivElement>(null);
   const count = (key: string, n: number) =>
     counted(t, `devices.choice.${key}`, n, locale, { name });
 
   const n = tickCount(ticks);
-  if (n === 0 && !taken) return null;
+  if (n === 0 && !taken && !decided) return null;
   const can = canDo(ticks, rows);
   const covers = noCovers(t, rows);
   const bring = tickedBring(ticks, rows);
@@ -69,6 +73,19 @@ export function ChoiceFoot({
     foot.current?.focus({ preventScroll: true });
     void (on ? ask() : take(false));
   };
+  const settle = (decision: DeviceDecision) => {
+    foot.current?.focus({ preventScroll: true });
+    void decide(decision);
+  };
+  const deciding = todo === 'to-decide';
+  const held = todo === 'held';
+  const stop = held
+    ? n === 1
+      ? 'stopHeld'
+      : 'stopHeldAll'
+    : n === 1
+      ? 'stopOne'
+      : 'stop';
   return (
     <div
       ref={foot}
@@ -80,7 +97,9 @@ export function ChoiceFoot({
       <div className="device-choice__line">
         <span role="status" className="tabular-nums">
           {n === 0
-            ? taken && takenText(t, taken, name, locale)
+            ? taken
+              ? takenText(t, taken, name, locale)
+              : decided && decidedText(t, decided, name, locale)
             : count(ticks.all && ticks.ids.size === 0 ? 'all' : 'picked', n)}
         </span>
         {n > 0 && (
@@ -89,30 +108,49 @@ export function ChoiceFoot({
               {t('devices.choice.clear')}
             </Button>
             <span className="ml-auto flex flex-wrap justify-end gap-2">
-              {can.stop && (
+              {(can.stop || held) && (
                 <Button
                   size="sm"
                   disabled={taking}
                   onClick={() => choose(false)}
                 >
-                  {t(`devices.choice.${n === 1 ? 'stopOne' : 'stop'}`)}
+                  {t(`devices.choice.${stop}`)}
                 </Button>
               )}
-              {can.take && (
+              {deciding && (
+                <>
+                  <Button
+                    size="sm"
+                    disabled={taking}
+                    onClick={() => settle('both')}
+                  >
+                    {t('devices.choice.both')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={taking}
+                    onClick={() => settle('keep-theirs')}
+                  >
+                    {t('devices.choice.keepTheirs')}
+                  </Button>
+                </>
+              )}
+              {can.take && !deciding && (
                 <Button
                   size="sm"
                   variant="primary"
                   disabled={taking}
                   onClick={() => choose(true)}
                 >
-                  {count('take', n)}
+                  {count(held ? 'takeAgain' : 'take', n)}
                 </Button>
               )}
             </span>
           </>
         )}
       </div>
-      {(n > 0 ? can.take : notes.length > 0) && (
+      {(n > 0 ? can.take && !deciding : notes.length > 0) && (
         <p className="device-choice__with">
           {n > 0 && <span>{withEach(t, rows, bring.brings, locale)}</span>}
           {notes.map((note) => (

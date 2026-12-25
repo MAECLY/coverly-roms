@@ -986,8 +986,9 @@ describe('choosing what goes', () => {
     await waitFor(() =>
       expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
     );
-    const { total, takeable, rows } = rowsNow();
-    expect(takeable).toBe(total - 1);
+    const { total, takeable, held, rows } = rowsNow();
+    // Nor what was removed there.
+    expect(takeable).toBe(total - held - 1);
     await user.type(
       screen.getByRole('searchbox', { name: 'Buscar un juego' }),
       rows.find((r) => r.alone)!.library!.title,
@@ -1101,5 +1102,138 @@ describe('the followed collections', () => {
         'De 3 juegos no se sabe si están en «SNES sin portada»: su disco no está conectado o no se pudo leer.',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('what waits for the user', () => {
+  const user = userEvent.setup();
+  const rowsNow = () => useDevicesStore.getState().rows!;
+  const deciding = (r: DeviceRow) => r.will === 'decide';
+  const show = (name: RegExp) =>
+    user.click(screen.getByRole('radio', { name }));
+  const one = (over: Partial<DeviceRow>, like = deciding) =>
+    open('chosen', { rows: only(over, like) });
+
+  it('it never offers to change it', async () => {
+    await one({ both: 'yes' });
+    const row = await openRow();
+    expect(
+      row.getByText(/Cambiar uno por otro todavía no se puede desde Coverly\./),
+    ).toBeVisible();
+    expect(
+      row.getByRole('button', { name: 'Quedarme con el que hay' }),
+    ).toBeEnabled();
+    expect(row.getByRole('button', { name: 'Tener los dos' })).toBeEnabled();
+    expect(
+      row.queryByRole('button', { name: /cambiar|sustituir|reemplazar/i }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ['same-name', /No pueden estar los dos: se llaman igual\./],
+    ['check-first', /Compruébalo del todo antes de tener los dos\./],
+    ['broken', /La copia de la biblioteca parece incompleta/],
+  ] as const)('it says why both cannot be: %s', async (both, why) => {
+    await one({ both });
+    const row = await openRow();
+    expect(row.getByText(why)).toBeVisible();
+    expect(row.queryByRole('button', { name: 'Tener los dos' })).toBeNull();
+    expect(
+      row.getByRole('button', { name: 'Quedarme con el que hay' }),
+    ).toBeEnabled();
+  });
+
+  it('one is decided from its row, and the keys stay in the table', async () => {
+    await one({});
+    const row = await openRow();
+    const decide = vi.spyOn(b, 'decideDeviceGames');
+    const id = rowsNow().rows[0]!.library!.id;
+    await user.click(
+      row.getByRole('button', { name: 'Quedarme con el que hay' }),
+    );
+    expect(decide).toHaveBeenCalledWith('dev-1', {
+      games: [id],
+      decision: 'keep-theirs',
+    });
+    expect(await grid()).toHaveFocus();
+    expect(
+      await screen.findByText('1 juego se queda en Mi Anbernic como está.'),
+    ).toBeVisible();
+  });
+
+  it('several can be decided at once', async () => {
+    await open('chosen');
+    await grid();
+    await show(/^Por decidir \d/);
+    await waitFor(() => expect(rowsNow().rows.every(deciding)).toBe(true));
+    const { total, rows } = rowsNow();
+    const can = rows.filter((r) => r.both === 'yes').length;
+    expect(can).toBeGreaterThan(1);
+    expect(can).toBeLessThan(total);
+    const all = () =>
+      user.click(
+        screen.getByRole('checkbox', {
+          name: 'Elegir todos los de este filtro',
+        }),
+      );
+    await all();
+    const foot = () =>
+      within(screen.getByRole('group', { name: 'Juegos elegidos' }));
+    expect(foot().queryByRole('button', { name: /^Llevar/ })).toBeNull();
+    await user.click(foot().getByRole('button', { name: 'Tener los dos' }));
+    await waitFor(() => expect(rowsNow().total).toBe(total - can));
+    expect(foot().getByRole('status')).toHaveTextContent(
+      new RegExp(
+        `^${can} juegos se copiarán a Mi Anbernic junto al que ya hay\\. ${total - can} no se pueden resolver así`,
+      ),
+    );
+    await all();
+    await user.click(
+      foot().getByRole('button', { name: 'Quedarme con el que hay' }),
+    );
+    await waitFor(() => expect(rowsNow().to_decide).toBe(0));
+  });
+
+  it('a removed game has its two actions', async () => {
+    await open('chosen');
+    await grid();
+    const { held } = rowsNow();
+    expect(held).toBeGreaterThan(1);
+    // It is not among the others.
+    expect(rowsNow().rows.some((r) => r.will === 'held')).toBe(false);
+    await show(new RegExp(`^Lo quitaste ${held}`));
+    await waitFor(() => expect(rowsNow().total).toBe(held));
+    const details = async () => {
+      const table = within(await grid());
+      await user.click(table.getAllByRole('button', { name: /^Detalles/ })[0]!);
+      return table;
+    };
+    let row = await details();
+    expect(
+      row.getByText(/No se vuelve a copiar si no lo pides\./),
+    ).toBeVisible();
+    expect(row.getByRole('button', { name: 'No llevarlo más' })).toBeEnabled();
+    const pick = vi.spyOn(b, 'pickDeviceGames');
+    await user.click(row.getByRole('button', { name: 'Volver a copiarlo' }));
+    await waitFor(() => expect(rowsNow().total).toBe(held - 1));
+    expect(pick.mock.calls[0]![1]).toMatchObject({ take: true });
+    row = await details();
+    await user.click(row.getByRole('button', { name: 'No llevarlo más' }));
+    await waitFor(() => expect(rowsNow().held).toBe(held - 2));
+    expect(pick.mock.calls[1]![1]).toMatchObject({ take: false });
+  });
+
+  it('each reason is a sentence with the keyboard', async () => {
+    await one({ both: 'same-name' });
+    const table = await grid();
+    act(() => table.focus());
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(await within(table).findByText(/se llaman igual\./)).toBeVisible();
+    const keep = within(table).getByRole('button', {
+      name: 'Quedarme con el que hay',
+    });
+    for (let i = 0; i < 12 && document.activeElement !== keep; i += 1)
+      await user.tab();
+    expect(keep).toHaveFocus();
   });
 });

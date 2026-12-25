@@ -3,12 +3,17 @@ import { useContext, type JSX } from 'react';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import type { DeviceCard, DeviceRow, DeviceRowSide } from '@/ipc/types';
+import type {
+  DeviceCard,
+  DeviceDecision,
+  DeviceRow,
+  DeviceRowSide,
+} from '@/ipc/types';
 import { bringNotes, bringOf, collectionName } from '@/lib/deviceChoice';
 import { cutWhere } from '@/lib/deviceStatus';
 import { formatOf } from '@/lib/devices';
 import { formatDate, formatDecimalSize } from '@/lib/format';
-import { useDevicesStore } from '@/stores/devicesStore';
+import { onlyGame, useDevicesStore } from '@/stores/devicesStore';
 
 /** The opened row: what each side has, how it is known, and what can be
  * done about it. */
@@ -17,11 +22,14 @@ export function CompareDetail({
   device,
   onSplit,
   onPair,
+  onDone,
 }: {
   row: DeviceRow;
   device: DeviceCard;
   onSplit(): void;
   onPair(): void;
+  /** Something was said of it, and its buttons may go. */
+  onDone(): void;
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
@@ -29,6 +37,17 @@ export function CompareDetail({
   const size = (n: number) => formatDecimalSize(n, locale);
   const { library: lib, device: own } = row;
   const followed = useDevicesStore((s) => s.rows?.followed) ?? [];
+
+  const taking = useDevicesStore((s) => s.taking);
+  /** The buttons go when it is done: the keys stay in the table. */
+  const decide = (decision: DeviceDecision) => {
+    onDone();
+    void useDevicesStore.getState().decide(decision, onlyGame(lib!.id));
+  };
+  const take = (on: boolean) => {
+    onDone();
+    void useDevicesStore.getState().take(on, onlyGame(lib!.id));
+  };
 
   const notes: string[] = [];
   if (row.status === 'incomplete') {
@@ -90,13 +109,26 @@ export function CompareDetail({
       row.status === 'other-version' || row.status === 'other-format';
     const why = !own ? 'broken' : known ? 'decide' : 'incomplete';
     notes.push(t(`devices.choice.detail.${why}`, { name }));
+    if (row.both !== null && row.both !== 'yes' && row.both !== why)
+      notes.push(t(`devices.choice.detail.both.${row.both}`));
+    if (row.both !== null) notes.push(t('devices.choice.detail.noChange'));
   }
+  if (row.will === 'held')
+    notes.push(
+      t('devices.choice.detail.held', {
+        name,
+        date: formatDate(row.held_since!, locale),
+      }),
+    );
   if (row.will === 'copy' && row.status === 'unchecked')
     notes.push(t('devices.choice.detail.maybe', { name }));
   if (row.alone) notes.push(t('devices.choice.detail.alone'));
   if (row.instead !== null)
     notes.push(
-      t('devices.choice.detail.instead', { name, title: row.instead }),
+      t(
+        `devices.choice.detail.${row.held_since === null ? 'instead' : 'heldOther'}`,
+        { name, title: row.instead },
+      ),
     );
   const by = followed.find((c) => c.id === row.collection);
   if (by)
@@ -155,6 +187,39 @@ export function CompareDetail({
         {line(t('devices.table.device', { name }), own)}
       </dl>
       {notes.length > 0 && <p>{notes.join(' ')}</p>}
+      {lib && (row.both !== null || row.will === 'held') && (
+        <div className="flex flex-wrap items-center gap-2">
+          {row.will === 'held' ? (
+            <>
+              <Button size="sm" disabled={taking} onClick={() => take(true)}>
+                {t('devices.choice.again')}
+              </Button>
+              <Button size="sm" disabled={taking} onClick={() => take(false)}>
+                {t('devices.choice.stopHeld')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                disabled={taking}
+                onClick={() => decide('keep-theirs')}
+              >
+                {t('devices.choice.keepTheirs')}
+              </Button>
+              {row.both === 'yes' && (
+                <Button
+                  size="sm"
+                  disabled={taking}
+                  onClick={() => decide('both')}
+                >
+                  {t('devices.choice.both')}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {own && (
         <div className="flex flex-wrap items-center gap-2">
           {checkable &&

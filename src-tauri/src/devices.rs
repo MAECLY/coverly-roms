@@ -29,7 +29,8 @@ use coverly_core::devices::space::Versions;
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
 use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{
-    device_of_game, device_rows, outcome, pick_filter, DeviceRows, RowsQuery, Shown,
+    decide_games, device_of_game, device_rows, outcome, pick_filter, Decide, Decided, Decision,
+    DeviceRows, RowsQuery, Shown,
 };
 use coverly_core::devices::{
     AskWhy, CardWant, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
@@ -478,6 +479,17 @@ pub struct PickFilter {
     /// The games that were left out by hand.
     #[serde(default)]
     pub except: Vec<String>,
+}
+
+/// What the user says of the games to decide that are named, or of every one
+/// of a filter.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DecideGames {
+    #[serde(default)]
+    pub games: Vec<String>,
+    #[serde(default)]
+    pub filter: Option<PickFilter>,
+    pub decision: Decision,
 }
 
 impl AppState {
@@ -1006,6 +1018,30 @@ impl AppState {
         };
         outcome(&db, id, &offline, &base, &mut picked)?;
         Ok(picked)
+    }
+
+    /// Keeps what a device has of the games to decide, or has both. Only the
+    /// database changes.
+    pub fn decide_device_games(&self, id: &str, request: DecideGames) -> Result<Decided, IpcError> {
+        let (db, _) = self.require_library_db()?;
+        let (offline, base) = self.query_for_device(&db, id)?;
+        let say = |of| decide_games(&db, id, &offline, of, request.decision);
+        Ok(match request.filter {
+            None => say(Decide::Games(&request.games, &base))?,
+            Some(PickFilter {
+                mut query,
+                stamp,
+                except,
+            }) => {
+                query.versions = base.versions.clone();
+                query.followed = base.followed.clone();
+                say(Decide::Filter(Shown {
+                    query: &query,
+                    stamp: &stamp,
+                    except: &except,
+                }))?
+            }
+        })
     }
 
     /// The user says which game of the library it is, or that it is none.

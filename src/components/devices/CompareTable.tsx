@@ -352,6 +352,7 @@ export function CompareTable({
                     row={r}
                     device={device}
                     onPair={() => onPair(r)}
+                    onDone={() => grid.current?.focus({ preventScroll: true })}
                     onSplit={() => {
                       grid.current?.focus({ preventScroll: true });
                       void pair(r.device!.id, null);

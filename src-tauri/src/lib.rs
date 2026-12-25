@@ -149,6 +149,7 @@ pub fn run() {
             ipc::check_device_game,
             ipc::pair_device_game,
             ipc::pick_device_games,
+            ipc::decide_device_games,
             ipc::device_choice,
             ipc::device_draft_space,
             ipc::take_device_draft,

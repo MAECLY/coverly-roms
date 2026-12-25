@@ -133,6 +133,7 @@ export type MockDevicesApi = Pick<
   | 'checkDeviceGame'
   | 'pairDeviceGame'
   | 'pickDeviceGames'
+  | 'decideDeviceGames'
   | 'deviceChoice'
   | 'deviceDraftSpace'
   | 'takeDeviceDraft'
@@ -296,7 +297,8 @@ function makeRows(
         rel_path: device.rel_path.replace(/\.\w+$/, '.zip'),
         bytes: Math.floor(device.bytes * 0.7),
       };
-    if (device && status === 'other-version')
+    // Some have the name of the library's, so both cannot be there.
+    if (device && status === 'other-version' && i % 129 !== 47)
       device = {
         ...device,
         rel_path: device.rel_path.replace(/(\.\w+)$/, ' (Europe)$1'),
@@ -311,6 +313,7 @@ function makeRows(
     const row: DeviceRow = {
       goes: goesAtFirst(status),
       will: 'nothing',
+      both: null,
       missing,
       stays: status === 'only-library' && i % 21 === 6 ? staying() : [],
       brings:
@@ -350,7 +353,7 @@ function makeRows(
       row.goes = 'picked';
     else if (scenario === 'chosen' && status === 'only-library' && i % 40 === 9)
       row.held_since = now - 2 * DAY;
-    return { ...row, will: willOf(row) };
+    return decided(row);
   });
 }
 
@@ -374,6 +377,22 @@ function willOf(r: DeviceRow): DeviceRow['will'] {
   if (r.status === 'only-library' || !r.device) return 'copy';
   if (r.status !== 'same') return 'decide';
   return r.missing.length > 0 ? 'complete' : 'nothing';
+}
+
+/** With what will happen, and whether both may be there. */
+function decided(r: DeviceRow, beside = false): DeviceRow {
+  const will = willOf(r);
+  if (will !== 'decide') return { ...r, will, both: null };
+  if (beside) return { ...r, will: 'copy', both: null };
+  const name = (s: DeviceRowSide | null) => s?.rel_path.split('/').at(-1);
+  const both = r.library?.incomplete
+    ? 'broken'
+    : ['unsure', 'unchecked'].includes(r.status) && r.proof !== 'full'
+      ? 'check-first'
+      : name(r.library) === name(r.device)
+        ? 'same-name'
+        : 'yes';
+  return { ...r, will, both };
 }
 
 function todoOf(r: DeviceRow): DeviceTodo | null {
@@ -490,6 +509,8 @@ export function createMockDevices(
   const { now } = host;
   const onView = new Set<(v: DevicesView) => void>();
   const onRead = new Set<(e: DeviceReadEvent) => void>();
+  /** The ones that go beside the version that is there. */
+  const beside = new Set<string>();
   const rows = new Map<string, DeviceRow[]>();
   const added: AddDevice[] = [];
   /** What each device says of what goes, and what each row may bring. */
@@ -757,7 +778,7 @@ export function createMockDevices(
       if (r.device) now.missing = wanted;
       now.all_updates = r.all_updates && now.brings.updates > 1;
     }
-    return { ...now, will: willOf(now) };
+    return decided(now, beside.has(`${id}|${r.library?.id}`));
   }
 
   /** Stores a draft; how many kept their own answer. */
@@ -1416,6 +1437,7 @@ export function createMockDevices(
           : collectionOf(id, r) !== null || rulesOf(id).all
             ? 'refused'
             : goesAtFirst(r.status);
+        beside.delete(`${id}|${r.library!.id}`);
         return settle(id, { ...r, goes, held_since: null });
       });
       rows.set(id, after);
@@ -1427,6 +1449,27 @@ export function createMockDevices(
             .length,
         }),
       };
+    },
+    async decideDeviceGames(id, request) {
+      await host.tick();
+      const games = namedBy(id, request);
+      let done = 0;
+      rows.set(
+        id,
+        (rows.get(id) ?? []).map((r) => {
+          if (!r.library || !games.has(r.library.id) || r.both === null)
+            return r;
+          if (request.decision === 'keep-theirs') {
+            done += 1;
+            return settle(id, { ...r, goes: 'as-is' });
+          }
+          if (r.both !== 'yes') return r;
+          done += 1;
+          beside.add(`${id}|${r.library.id}`);
+          return settle(id, r);
+        }),
+      );
+      return { done, left: games.size - done };
     },
     async deviceChoice(id, of) {
       await host.tick();

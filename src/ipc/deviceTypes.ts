@@ -262,6 +262,24 @@ export const DEVICE_WILLS = [
 ] as const;
 export type DeviceWill = (typeof DEVICE_WILLS)[number];
 
+/** Whether a game to decide may live beside what is there. */
+export const DEVICE_BOTH = [
+  'yes',
+  'same-name',
+  'check-first',
+  'broken',
+] as const;
+export type DeviceBoth = (typeof DEVICE_BOTH)[number];
+
+/** What the user says of a game to decide; neither removes anything. */
+export type DeviceDecision = 'keep-theirs' | 'both';
+
+/** The games that were decided, and the ones that could not be so. */
+export interface DecidedGames {
+  done: number;
+  left: number;
+}
+
 /** The rows with something to do. */
 export const DEVICE_TODOS = [
   'to-copy',
@@ -347,6 +365,8 @@ export interface DeviceRow {
   also_on: string[];
   goes: DeviceGoes;
   will: DeviceWill;
+  /** Of one to decide that has something there. */
+  both: DeviceBoth | null;
   /** What it lacks of what the user wants there. */
   missing: DeviceItem[];
   /** What the user wants there and stays in the library. */
@@ -493,6 +513,8 @@ export type DeviceChoiceOf =
   | {
       filter: { query: DeviceRowsQuery; stamp: string; except: string[] };
     };
+
+export type DecideGames = DeviceChoiceOf & { decision: DeviceDecision };
 
 /** An update or a DLC that may go, and whether it does as things are. */
 export interface DeviceChoiceItem extends DeviceItem {

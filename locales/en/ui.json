@@ -4054,7 +4054,8 @@
       "unchecked": "Not checked",
       "to-copy": "To copy",
       "to-update": "To update",
-      "to-decide": "To decide"
+      "to-decide": "To decide",
+      "held": "You removed it"
     },
     "table": {
       "label": "Comparison of {name} with the library",
@@ -4197,7 +4198,9 @@
         "instead": "Instead, {title}",
         "lacking": "Nothing. Missing: {what}",
         "nothing": "Nothing",
-        "stays": "Stays in the library"
+        "stays": "Stays in the library",
+        "held": "You removed it",
+        "heldOther": "Nothing. You removed {title}"
       },
       "detail": {
         "decide": "You want to take it, but what is on {name} is not the same. Both stay as they are.",
@@ -4210,7 +4213,15 @@
         "maybe": "It has not been compared yet, so it may already be on {name}. For now it counts as if it were not.",
         "alone": "It is an update or a DLC without its game: it only goes if you choose it by itself.",
         "allUpdates": "All its updates go: which one is the latest is not known.",
-        "collection": "It goes because of the collection “{name}”."
+        "collection": "It goes because of the collection “{name}”.",
+        "held": "It was on {name} and you removed it there: this was seen on {date}. It is not copied again unless you ask.",
+        "heldOther": "You removed {title} from {name}, so this other version is not copied by itself either. If you want it, choose it.",
+        "both": {
+          "same-name": "You cannot have both: they have the same name.",
+          "check-first": "They may be the same game. Check it fully before having both.",
+          "broken": "The copy in the library seems incomplete, so it cannot be taken."
+        },
+        "noChange": "Coverly cannot replace one with the other yet."
       },
       "with": {
         "each": "With each game: {parts}.",
@@ -4270,7 +4281,20 @@
       "news": "{n} games have something new: {what}.",
       "newsOne": "1 game has something new: {what}.",
       "off": "{n} games do not go: you turned their system off on {name}.",
-      "offOne": "It does not go: you turned its system off on {name}."
+      "offOne": "It does not go: you turned its system off on {name}.",
+      "keepTheirs": "Keep the one that is there",
+      "both": "Have both",
+      "again": "Copy it again",
+      "stopHeld": "Stop taking it",
+      "stopHeldAll": "Stop taking them",
+      "takeAgain": "Copy {n} games again",
+      "takeAgainOne": "Copy 1 game again",
+      "keptTheirs": "{n} games stay on {name} as they are.",
+      "keptTheirsOne": "1 game stays on {name} as it is.",
+      "keptBoth": "{n} games will be copied to {name} next to the one that is there.",
+      "keptBothOne": "1 game will be copied to {name} next to the one that is there.",
+      "notDecided": "{n} cannot be settled this way: open them to see why.",
+      "notDecidedOne": "1 cannot be settled this way: open it to see why."
     },
     "panel": {
       "title": {
@@ -4442,7 +4466,8 @@
         "copy": "Not copied yet.",
         "complete": "It still lacks something.",
         "decide": "What is there is not the same, or that is not known: it waits for a decision.",
-        "nothing": "There is nothing to copy."
+        "nothing": "There is nothing to copy.",
+        "held": "You removed it from {name}. It is not copied again unless you ask."
       },
       "count": "{chosen} of {total}, {from}",
       "from": {

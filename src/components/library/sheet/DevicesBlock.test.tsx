@@ -69,6 +69,26 @@ describe('the devices of a game, in its sheet', () => {
     expect(await on.findByText(/^Sí, por la colección/)).toBeVisible();
   });
 
+  it('a game removed there says so, and can be copied again', async () => {
+    start('chosen');
+    const { rows } = await b.deviceComparison('dev-1', {
+      status: null,
+      todo: 'held',
+      chosen: false,
+      system: null,
+      text: '',
+      by_size: false,
+      offset: 0,
+      limit: 500,
+    });
+    show(rows[0]!.library!.id);
+    const on = await block();
+    expect(on.getByText(/^Lo quitaste de Mi Anbernic\./)).toBeVisible();
+    expect(on.getByRole('button', { name: 'No llevarlo más' })).toBeEnabled();
+    await user.click(on.getByRole('button', { name: 'Volver a copiarlo' }));
+    expect(await on.findByText(/Todavía no se ha copiado\./)).toBeVisible();
+  });
+
   it('one DLC is unticked and the line says 2 de 3', async () => {
     start('chosen');
     const id = await find(

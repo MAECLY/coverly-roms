@@ -7046,6 +7046,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": "same-name",
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7091,6 +7092,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 1,
           "updates": 0
@@ -7148,6 +7150,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7193,6 +7196,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7250,6 +7254,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7295,6 +7300,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": "same-name",
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7332,6 +7338,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 1,
           "updates": 0
@@ -7381,6 +7388,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7881,5 +7889,10 @@
     "sure": false,
     "total": null,
     "waiting": 0
+  },
+  "device_both": ["yes", "same-name", "check-first", "broken"],
+  "device_decided": {
+    "done": 3,
+    "left": 1
   }
 }

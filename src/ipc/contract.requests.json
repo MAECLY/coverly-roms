@@ -558,6 +558,27 @@
     },
     "take": false
   },
+  "device_decide_games": {
+    "games": ["g1"],
+    "decision": "keep-theirs"
+  },
+  "device_decide_filter": {
+    "filter": {
+      "query": {
+        "status": null,
+        "todo": "to-decide",
+        "chosen": false,
+        "system": null,
+        "text": "",
+        "by_size": false,
+        "offset": 0,
+        "limit": 200
+      },
+      "stamp": "3f",
+      "except": ["g2"]
+    },
+    "decision": "both"
+  },
   "device_answers": [
     "it-is",
     "it-is-another",
@@ -605,5 +626,8 @@
     "next": true,
     "keep": false
   },
-  "device_rule": { "part": "extras:manuals", "take": "all" }
+  "device_rule": {
+    "part": "extras:manuals",
+    "take": "all"
+  }
 }
