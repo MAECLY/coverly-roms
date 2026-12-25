@@ -24,7 +24,7 @@ use crate::plan::{Plan, PlanAction, PlanItem};
 use crate::profiles::{ImageFormat, Media, Profile};
 use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
 use crate::sources::{ArtSource, Candidate, FetchHint, SourceError};
-use crate::write::{sha1_hex, OverwritePolicy, WriteError, WriteOutcome, Writer};
+use crate::write::{sha1_hex, OverwritePolicy, RemoveOutcome, WriteError, WriteOutcome, Writer};
 
 /// Content-addressed downloads: `<cache dir>/art/<sha1[0..2]>/<sha1>`, with
 /// the URL → SHA-1 map in the cache database.
@@ -808,7 +808,32 @@ impl Ctx<'_, '_> {
     }
 
     fn write(&self, item: &PlanItem, c: &Candidate, bytes: &[u8]) -> ItemStatus {
-        let outcome = lock(self.writer).write(&item.target, bytes, self.opts.overwrite);
+        if self.opts.overwrite == OverwritePolicy::Never && !item.old_files.is_empty() {
+            return ItemStatus::SkippedExists;
+        }
+        let mut writer = lock(self.writer);
+        let mut outcome = writer.write(&item.target, bytes, self.opts.overwrite);
+        // The picture it replaces, where an earlier version wrote it. One
+        // that cannot be removed stays: the frontend reads the new one.
+        if matches!(
+            outcome,
+            Ok(WriteOutcome::Created { .. } | WriteOutcome::Replaced { .. })
+        ) {
+            for old in &item.old_files {
+                let removed = writer.remove(old);
+                if let (
+                    Ok(WriteOutcome::Created { path }),
+                    Ok(RemoveOutcome::Removed { backup, .. }),
+                ) = (&outcome, removed)
+                {
+                    outcome = Ok(WriteOutcome::Replaced {
+                        path: path.clone(),
+                        backup,
+                    });
+                }
+            }
+        }
+        drop(writer);
         match outcome {
             Ok(WriteOutcome::Created { .. }) => ItemStatus::Filled {
                 source: c.source.clone(),

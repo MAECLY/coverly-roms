@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::art::target_path;
+use crate::art::{target_path, OldFiles};
 use crate::gather::Gathered;
 use crate::identify::IdMethod;
 use crate::matching::{
@@ -161,7 +161,8 @@ pub struct PlanItem {
     pub target: PathBuf,
     pub identity_method: IdMethod,
     pub canonical: Option<String>,
-    /// Whether a file already exists at `target` (exact spelling).
+    /// Whether a file already exists at `target` (exact spelling), or in an
+    /// older place.
     pub replaces_existing: bool,
     /// Why this item is in review although its confidence may be high.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -172,6 +173,10 @@ pub struct PlanItem {
     /// The system folder (where a gamelist lives).
     #[serde(skip)]
     pub system_dir: PathBuf,
+    /// Pictures of an earlier version, in places the frontend does not
+    /// read: the new one replaces them too.
+    #[serde(skip)]
+    pub old_files: Vec<PathBuf>,
     #[serde(flatten)]
     pub action: PlanAction,
 }
@@ -382,6 +387,7 @@ pub fn build_plan(
     opts: &PlanOptions,
 ) -> Plan {
     let strategy = strategy_for(opts.strategy);
+    let mut old_places = OldFiles::new(root);
     let mut items = Vec::new();
     let mut totals = Counts::default();
     let mut per_system = BTreeMap::<String, Counts>::new();
@@ -446,19 +452,23 @@ pub fn build_plan(
                 .strip_prefix(&t.system_dir)
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|_| t.path.clone());
+            let old_files =
+                old_places.of(profile, &t.system_dir, system, &t.rel_dir, &t.stem, media);
             items.push(PlanItem {
                 system_id: t.system_id.clone(),
                 folder: t.folder.clone(),
                 rel_path,
                 stem: t.stem.clone(),
                 media,
-                replaces_existing: target.as_deref().is_some_and(Path::exists),
+                replaces_existing: !old_files.is_empty()
+                    || target.as_deref().is_some_and(Path::exists),
                 note,
                 reason,
                 target: target.unwrap_or_default(),
                 identity_method: g.identity.method,
                 canonical: g.identity.canonical.clone(),
                 system_dir: t.system_dir.clone(),
+                old_files,
                 action,
             });
         }
