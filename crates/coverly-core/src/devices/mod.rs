@@ -35,6 +35,7 @@ pub mod shows;
 pub mod space;
 pub mod store;
 pub mod twins;
+pub mod undo;
 pub mod view;
 pub mod watch;
 pub mod whole;

@@ -57,6 +57,7 @@ pub(crate) use transfer::crc_of;
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
 pub(crate) use transfer::{is_junk_name, mtime_ns, put_asides_back, same_entry};
+pub(crate) use transfer::{remove_known, Known};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace, There};
 pub(crate) use undo_organize::file_matches_fp;
@@ -670,6 +671,8 @@ enum Op {
     GameDropped {
         why: String,
     },
+    /// Its files are about to be deleted.
+    GameUndoing,
     GameUndone,
     /// An op this build does not know (a journal from a newer Coverly):
     /// the job is listed but cannot be undone.
@@ -685,6 +688,7 @@ impl Op {
                 | Op::GameReady { .. }
                 | Op::GameDone
                 | Op::GameDropped { .. }
+                | Op::GameUndoing
                 | Op::GameUndone
         )
     }
@@ -1661,6 +1665,7 @@ impl Writer {
             GameStep::Ready(files) => Op::GameReady { files },
             GameStep::Done => Op::GameDone,
             GameStep::Dropped(why) => Op::GameDropped { why },
+            GameStep::Undoing => Op::GameUndoing,
             GameStep::Undone => Op::GameUndone,
         };
         self.changes += 1;
@@ -2847,6 +2852,7 @@ pub(crate) fn device_lines(data_dir: &Path, job: &str) -> Result<DeviceLines, Wr
                 Op::GameReady { files } => GameStep::Ready(files),
                 Op::GameDone => GameStep::Done,
                 Op::GameDropped { why } => GameStep::Dropped(why),
+                Op::GameUndoing => GameStep::Undoing,
                 Op::GameUndone => GameStep::Undone,
                 _ => return None,
             };
@@ -3349,6 +3355,7 @@ fn undo_line(
             | Op::GameReady { .. }
             | Op::GameDone
             | Op::GameDropped { .. }
+            | Op::GameUndoing
             | Op::GameUndone
             | Op::Unknown,
             _,

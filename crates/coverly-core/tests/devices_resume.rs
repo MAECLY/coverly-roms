@@ -13,12 +13,12 @@ use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use copying::{borrowed, each_kind, files_of, once_at, small, Copying};
+use copying::{borrowed, bytes, each_kind, files_of, once_at, small, spoil, Copying};
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, CopyWhy, Paused, Step};
 use coverly_core::devices::journal::{device_job, GameState};
 use coverly_core::devices::resume::{looks_as_left, resume_copy, Left, LeftSays};
 use coverly_core::devices::DeviceError;
-use devices_fx::{copy_tree, noise, put, tree, Entry, T};
+use devices_fx::{copy_tree, noise, put, tree, T};
 
 const STEPS: [Step; 12] = [
     Step::Opened,
@@ -48,26 +48,6 @@ fn resume(c: &mut Copying) -> CopyReport {
     resume_as(c, &job, true).unwrap()
 }
 
-/// Copies until the time `n` of `step`, and is killed there. `false`: it got
-/// to its end.
-fn cut(c: &mut Copying, step: Step, n: usize) -> bool {
-    let plan = c.plan();
-    set_copy_cut(Some((step, n)));
-    let done = c.try_copy_of(&plan);
-    set_copy_cut(None);
-    done.is_err()
-}
-
-/// The bytes of every file of the card, and the folders.
-fn bytes(c: &Copying) -> BTreeMap<String, Option<Vec<u8>>> {
-    (tree(&c.card()).into_iter())
-        .map(|(name, e)| match e {
-            Entry::File { bytes, .. } => (name, Some(bytes)),
-            _ => (name, None),
-        })
-        .collect()
-}
-
 fn rows(c: &Copying) -> Vec<String> {
     let mut q = (c.p.f.db.conn())
         .prepare("SELECT rel_path || size || sha1 || verified FROM device_left ORDER BY 1")
@@ -89,7 +69,7 @@ fn from_a_cut_at_each_step_the_end_is_the_same() {
     for step in STEPS {
         for n in 0..12 {
             let mut c = Copying::new(&each_kind(), &[("roms/snes/Mine.sfc", noise(9))]);
-            if !cut(&mut c, step, n) {
+            if !c.cut(step, n) {
                 break;
             }
             cuts += 1;
@@ -141,7 +121,7 @@ fn a_cut_while_continuing_is_continued() {
     for first in [Step::Part, Step::Ready, Step::Named] {
         for step in STEPS.into_iter().chain([Step::Deleted]) {
             let mut c = Copying::new(&each_kind(), &[("roms/snes/Mine.sfc", noise(9))]);
-            assert!(cut(&mut c, first, 2));
+            assert!(c.cut(first, 2));
             let job = c.job_id();
             set_copy_cut(Some((step, 0)));
             let again = resume_as(&mut c, &job, true);
@@ -157,7 +137,7 @@ fn a_cut_while_continuing_is_continued() {
 #[test]
 fn twice_changes_nothing() {
     let mut c = Copying::new(&each_kind(), &[]);
-    assert!(cut(&mut c, Step::Ready, 1));
+    assert!(c.cut(Step::Ready, 1));
     let first = resume(&mut c);
     let before = (tree(&c.card()), rows(&c), c.job());
     let second = resume(&mut c);
@@ -165,22 +145,12 @@ fn twice_changes_nothing() {
     assert!((tree(&c.card()), rows(&c), c.job()) == before);
 }
 
-/// Changes a byte of the file at `path`, and not its size or its date.
-fn spoil(path: &Path) {
-    let mut bytes = std::fs::read(path).unwrap();
-    bytes[0] ^= 1;
-    let date = path.metadata().unwrap().modified().unwrap();
-    std::fs::write(path, bytes).unwrap();
-    let file = std::fs::File::options().write(true).open(path).unwrap();
-    file.set_modified(date).unwrap();
-}
-
 #[test]
 fn a_ready_file_with_other_bytes_is_copied_again() {
     let end = whole();
     for n in 0..3 {
         let mut c = Copying::new(&each_kind(), &[("roms/snes/Mine.sfc", noise(9))]);
-        assert!(cut(&mut c, Step::Ready, n));
+        assert!(c.cut(Step::Ready, n));
         let job = c.job();
         let open = job.games.last().unwrap().open.clone().unwrap();
         spoil(&c.card().join(&open.files[0].temp));
@@ -194,7 +164,7 @@ fn a_ready_file_with_other_bytes_is_copied_again() {
 #[test]
 fn a_named_file_with_other_bytes_stays_and_is_told() {
     let mut c = Copying::new(&[("snes/A.sfc", noise(900))], &[]);
-    assert!(cut(&mut c, Step::Named, 0));
+    assert!(c.cut(Step::Named, 0));
     spoil(&c.card().join("roms/snes/A.sfc"));
     let before = files_of(&c.card());
     let report = resume(&mut c);
@@ -207,7 +177,7 @@ fn a_named_file_with_other_bytes_stays_and_is_told() {
 fn a_done_game_that_is_gone_is_listed_and_not_copied() {
     let games = small(8);
     let mut c = Copying::new(&borrowed(&games), &[]);
-    assert!(cut(&mut c, Step::Opened, 7));
+    assert!(c.cut(Step::Opened, 7));
     let first = c.job().games[0].open.clone().unwrap();
     std::fs::remove_file(c.card().join(&first.files[0].to)).unwrap();
     let report = resume(&mut c);
@@ -220,7 +190,7 @@ fn a_done_game_that_is_gone_is_listed_and_not_copied() {
 #[test]
 fn the_last_done_game_is_read_after_the_card_left() {
     let mut c = Copying::new(&borrowed(&small(4)), &[]);
-    assert!(cut(&mut c, Step::Opened, 3));
+    assert!(c.cut(Step::Opened, 3));
     let last = c.job().games[2].open.clone().unwrap();
     spoil(&c.card().join(&last.files[0].to));
     let report = resume(&mut c);
@@ -253,7 +223,7 @@ fn what_was_left_says_which_card_it_is() {
 fn a_job_with_no_file_left_can_continue() {
     for step in [Step::Opened, Step::Part] {
         let mut c = Copying::new(&borrowed(&small(2)), &[]);
-        assert!(cut(&mut c, step, 0));
+        assert!(c.cut(step, 0));
         assert_eq!(looks_as_left(&c.card(), &c.job()), Left::default());
         assert_eq!(resume(&mut c).done.len(), 2);
     }
@@ -263,7 +233,7 @@ fn a_job_with_no_file_left_can_continue() {
 fn with_one_and_two_files_a_deletion_does_not_lock_it() {
     for n in [1, 2] {
         let mut c = Copying::new(&borrowed(&small(4)), &[]);
-        assert!(cut(&mut c, Step::Opened, n));
+        assert!(c.cut(Step::Opened, n));
         for g in c.job().games.iter().flat_map(|g| &g.open).take(n) {
             std::fs::remove_file(c.card().join(&g.files[0].to)).unwrap();
         }
@@ -279,7 +249,7 @@ fn a_clone_is_refused() {
     let mut c = Copying::new(&borrowed(&small(9)), &[("roms/snes/Mine.sfc", noise(9))]);
     let (card, twin, away) = (c.card(), c.p.path("twin"), c.p.path("away"));
     copy_tree(&card, &twin);
-    assert!(cut(&mut c, Step::Opened, 7));
+    assert!(c.cut(Step::Opened, 7));
     std::fs::rename(&card, &away).unwrap();
     std::fs::rename(&twin, &card).unwrap();
     let before = (tree(&card), c.job());
@@ -321,7 +291,7 @@ fn with_nothing_of_it_there_the_proof_of_the_card_is_not_enough() {
 fn another_path_changes_nothing() {
     let there = stock();
     let mut c = Copying::new(&borrowed(&small(3)), &borrowed(&there));
-    assert!(cut(&mut c, Step::Ready, 1));
+    assert!(c.cut(Step::Ready, 1));
     let (card, there) = (c.card(), c.p.path("elsewhere"));
     std::fs::rename(&card, &there).unwrap();
     c.p.f.fake.unmount(&card);
@@ -339,7 +309,7 @@ fn another_path_changes_nothing() {
 #[test]
 fn a_job_of_another_card_is_refused() {
     let mut c = Copying::new(&borrowed(&small(3)), &[]);
-    assert!(cut(&mut c, Step::Ready, 1));
+    assert!(c.cut(Step::Ready, 1));
     let job = c.job_id();
     let other = c.p.path("other");
     put(&other, "roms/snes/X.sfc", &noise(9), T);
@@ -363,7 +333,7 @@ fn first_card(c: &Copying) -> std::path::PathBuf {
 #[test]
 fn only_its_own_temporaries_are_deleted() {
     let mut c = Copying::new(&each_kind(), &[]);
-    assert!(cut(&mut c, Step::Part, 1));
+    assert!(c.cut(Step::Part, 1));
     let job = c.job_id();
     // Of another job, of nobody, and one like its own that it never made.
     let theirs = [
@@ -386,7 +356,7 @@ fn only_its_own_temporaries_are_deleted() {
 #[test]
 fn the_rows_are_made_again_from_the_journal() {
     let mut c = Copying::new(&borrowed(&small(3)), &[]);
-    assert!(cut(&mut c, Step::Done, 1));
+    assert!(c.cut(Step::Done, 1));
     c.p.f
         .db
         .conn()
@@ -399,7 +369,7 @@ fn the_rows_are_made_again_from_the_journal() {
 #[test]
 fn the_library_changed_meanwhile() {
     let mut c = Copying::new(&borrowed(&small(5)), &[]);
-    assert!(cut(&mut c, Step::Part, 1));
+    assert!(c.cut(Step::Part, 1));
     let job = c.job();
     let at = |n: usize| c.p.root().join(&job.planned[n].files[0].from);
     let (other, gone, copied) = (at(1), at(2), at(0));

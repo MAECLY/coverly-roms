@@ -9,7 +9,9 @@ use std::rc::Rc;
 use coverly_core::consoles::testing::ps3_sfo;
 use coverly_core::devices::card_file::{update_card_file, How, WriteEnv};
 use coverly_core::devices::choice::take_all;
-use coverly_core::devices::copy::{copy_games, set_copy_hook, Act, CopyEnv, CopyReport, Step};
+use coverly_core::devices::copy::{
+    copy_games, set_copy_cut, set_copy_hook, Act, CopyEnv, CopyReport, Step,
+};
 use coverly_core::devices::journal::{device_job, DeviceJob};
 use coverly_core::devices::leave::{ask_to_write, WriteLeave};
 use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
@@ -25,6 +27,8 @@ pub struct Copying {
     pub p: Pair,
     pub d: Device,
     pub forbidden: ForbiddenDirs,
+    /// The connected locations besides the one of the pair.
+    pub more_roots: HashMap<String, PathBuf>,
 }
 
 impl Copying {
@@ -42,6 +46,7 @@ impl Copying {
             p,
             d,
             forbidden: ForbiddenDirs::default(),
+            more_roots: HashMap::new(),
         }
     }
 
@@ -58,7 +63,9 @@ impl Copying {
     }
 
     pub fn roots(&self) -> HashMap<String, PathBuf> {
-        HashMap::from([(self.p.f.root.clone(), self.p.root())])
+        let mut roots = self.more_roots.clone();
+        roots.insert(self.p.f.root.clone(), self.p.root());
+        roots
     }
 
     pub fn plan(&self) -> DevicePlan {
@@ -152,6 +159,16 @@ impl Copying {
         self.try_copy_of(&plan).unwrap()
     }
 
+    /// Copies until the time `n` of `step`, and is killed there. `false`: it
+    /// got to its end.
+    pub fn cut(&mut self, step: Step, n: usize) -> bool {
+        let plan = self.plan();
+        set_copy_cut(Some((step, n)));
+        let done = self.try_copy_of(&plan);
+        set_copy_cut(None);
+        done.is_err()
+    }
+
     /// The last job, as its journal says.
     pub fn job(&self) -> DeviceJob {
         device_job(&self.data(), &self.job_id()).unwrap()
@@ -184,6 +201,26 @@ impl Copying {
 pub fn files_of(root: &Path) -> BTreeMap<String, Entry> {
     (tree(root).into_iter())
         .filter(|(_, e)| !matches!(e, Entry::Dir(_)))
+        .collect()
+}
+
+/// Changes a byte of the file at `path`, and not its size or its date.
+pub fn spoil(path: &Path) {
+    let mut bytes = std::fs::read(path).unwrap();
+    bytes[0] ^= 1;
+    let date = path.metadata().unwrap().modified().unwrap();
+    std::fs::write(path, bytes).unwrap();
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(date).unwrap();
+}
+
+/// The bytes of every file of the card, and the folders.
+pub fn bytes(c: &Copying) -> BTreeMap<String, Option<Vec<u8>>> {
+    (tree(&c.card()).into_iter())
+        .map(|(name, e)| match e {
+            Entry::File { bytes, .. } => (name, Some(bytes)),
+            _ => (name, None),
+        })
         .collect()
 }
 

@@ -328,6 +328,28 @@ fn name_back(aside: &Path, path: &Path, renamed: &mut Vec<PathBuf>) -> io::Resul
     Ok(())
 }
 
+/// A file that was read whole, and what it was then.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Known {
+    pub len: u64,
+    pub mtime_ns: i64,
+    pub crc32: u32,
+    /// Right before it was opened.
+    pub began: SystemTime,
+}
+
+/// Deletes the file at `path` for `job`, by way of a name of its own, if it
+/// is still as `known`. `false`: it is not, or a program has it open.
+pub(crate) fn remove_known(path: &Path, known: &Known, job: &str) -> io::Result<bool> {
+    let seen = Seen {
+        len: known.len,
+        mtime_ns: known.mtime_ns,
+        crc32: known.crc32,
+        fresh: Seen::is_fresh(known.mtime_ns, known.began),
+    };
+    Ok(remove_unwritten(path, &seen, job, &mut Vec::new())? == Removed::Yes)
+}
+
 /// Takes away the copy that `job` just made at `path`, which is already a
 /// file that a program may open and write: `false` when it is not the copy
 /// (`is_copy`) or it is open, and it stays. What is compared and what is told

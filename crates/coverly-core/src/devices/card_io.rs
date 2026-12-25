@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use sha1::{Digest, Sha1};
 
 use crate::identify::hash::hex_upper;
+#[cfg(not(windows))]
 use crate::organize::extract::bypass_cache;
 
 /// A whole number of blocks of any disk: Windows reads past its memory only

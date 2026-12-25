@@ -112,6 +112,8 @@ pub(crate) enum GameStep {
     Ready(Vec<ReadyFile>),
     Done,
     Dropped(String),
+    /// Its files are about to be deleted.
+    Undoing,
     Undone,
 }
 
@@ -124,6 +126,8 @@ pub enum GameState {
     Done,
     /// It was left out, and why.
     Dropped(String),
+    /// Some of its files may be deleted.
+    Undoing,
     Undone,
 }
 
@@ -222,6 +226,7 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
             }
             GameStep::Done => game.state = GameState::Done,
             GameStep::Dropped(why) => game.state = GameState::Dropped(why),
+            GameStep::Undoing => game.state = GameState::Undoing,
             GameStep::Undone => game.state = GameState::Undone,
         }
     }
@@ -301,6 +306,10 @@ impl DeviceJournal {
     pub fn dropped(&mut self, item: usize, why: &str) -> Result<(), WriteError> {
         self.writer
             .note_game(item, "", GameStep::Dropped(why.into()))
+    }
+
+    pub fn undoing(&mut self, item: usize) -> Result<(), WriteError> {
+        self.writer.note_game(item, "", GameStep::Undoing)
     }
 
     pub fn undone(&mut self, item: usize) -> Result<(), WriteError> {

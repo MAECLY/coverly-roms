@@ -147,11 +147,14 @@ pub fn resume_copy(
     for (item, planned) in read.planned.iter().enumerate() {
         let begun = read.games.iter().find(|g| g.item == item);
         match begun.map(|g| (&g.state, g)) {
-            None | Some((GameState::Open | GameState::Ready, _)) => todo.push(Todo {
-                item,
-                game: planned,
-                begun,
-            }),
+            // One that was being undone is copied whole again.
+            None | Some((GameState::Open | GameState::Ready | GameState::Undoing, _)) => {
+                todo.push(Todo {
+                    item,
+                    game: planned,
+                    begun,
+                })
+            }
             Some((GameState::Undone, _)) => {}
             Some((GameState::Dropped(why), _)) => {
                 let why = CopyWhy::parse(why).unwrap_or(CopyWhy::Unreadable);
@@ -159,7 +162,7 @@ pub fn resume_copy(
             }
             Some((GameState::Done, g)) => {
                 // The last one may be only what the card promised to keep.
-                let now = match is_now(&card, g, Some(item) == last, env) {
+                let now = match is_now(&card, job, g, Some(item) == last, env) {
                     Ok(now) => now,
                     Err(Stop::Pause(why)) => {
                         report.paused = Some(why);
@@ -191,13 +194,20 @@ pub fn resume_copy(
 fn left_of(job: &DeviceJob) -> usize {
     let begun = |item| job.games.iter().find(|g| g.item == item).map(|g| &g.state);
     (0..job.planned.len())
-        .filter(|n| matches!(begun(*n), None | Some(GameState::Open | GameState::Ready)))
+        .filter(|n| {
+            use GameState::{Open, Ready, Undoing};
+            matches!(begun(*n), None | Some(Open | Ready | Undoing))
+        })
         .count()
 }
 
 /// Looks at the files of a game by their final names; `whole`: at all their
 /// bytes, and not only at their size.
-fn is_now(card: &Card, g: &JobGame, whole: bool, env: &CopyEnv) -> Result<Now, Stop> {
+fn is_now(card: &Card, job: &str, g: &JobGame, whole: bool, env: &CopyEnv) -> Result<Now, Stop> {
+    card.there()?;
+    if let Some(open) = &g.open {
+        card.asides_back(job, open);
+    }
     let mut now = Now::Same;
     for (f, r) in g.files() {
         if !card.is_taken(&f.to)? {
@@ -228,6 +238,7 @@ impl Run<'_, '_> {
             self.card.delete_empty(&open.dirs)?;
             return Ok(false);
         };
+        self.card.asides_back(self.journal.job(), open);
         let (mut named, mut whole) = (Vec::new(), true);
         for (f, r) in open.files.iter().zip(ready) {
             let has = self.is_whole(&f.to, f, r)?;
@@ -268,9 +279,12 @@ impl Run<'_, '_> {
     /// it is as it was left.
     fn take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
         for (f, r) in open.files.iter().zip(ready).rev() {
-            if self.is_whole(&f.to, f, r)? {
-                let path = self.card.path(&f.to).map_err(|e| self.card.no_way(e))?;
-                self.card.delete(&path)?;
+            if !self.card.is_taken(&f.to)? {
+                continue;
+            }
+            let path = self.card.path(&f.to).map_err(|e| self.card.no_way(e))?;
+            if let Some(known) = self.card.prove(&path, f, r, self.env.cancel)? {
+                self.card.take_out(&path, &known, self.journal.job())?;
             }
         }
         self.card.delete_temps(open)?;

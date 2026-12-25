@@ -8,6 +8,7 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 use rusqlite::{params, TransactionBehavior};
 use serde::Serialize;
@@ -27,8 +28,8 @@ use super::{inside, real_dir, DeviceError, NoWay};
 use crate::library::LibraryDb;
 use crate::organize::cluster_size;
 use crate::write::{
-    apple_double, mtime_ns, remove_dir, remove_file, rename_dir_noclobber,
-    rename_noclobber_indexed, HeldDisks, WriteError,
+    apple_double, mtime_ns, put_asides_back, remove_dir, remove_file, remove_known,
+    rename_dir_noclobber, rename_noclobber_indexed, HeldDisks, Known, WriteError,
 };
 
 /// Kept free on the card, for its own tables.
@@ -292,17 +293,40 @@ impl Card<'_> {
         }
     }
 
-    /// Deletes a file that is of the job. One that is gone is no matter.
+    /// Deletes a file with its final name that was just proved, by way of
+    /// another name, and looks at it once more. `false`: it stays.
+    pub fn take_out(&self, path: &Path, known: &Known, job: &str) -> Result<bool, Stop> {
+        self.there()?;
+        let gone = match remove_known(path, known, job) {
+            Ok(gone) => gone,
+            Err(e) if e.kind() == ErrorKind::NotFound => true,
+            Err(e) => return Err(self.broke(e)),
+        };
+        self.at(Step::Deleted, path)?;
+        Ok(gone)
+    }
+
+    /// Deletes a file with a temporary name of the job. One that is gone is no matter.
     pub fn delete(&self, path: &Path) -> Result<(), Stop> {
         self.there()?;
         let double = Double::of(path);
         match remove_file(path) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(self.broke(e)),
-            _ => {
+            Ok(()) => {
                 double.clean();
                 self.at(Step::Deleted, path)
             }
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(self.broke(e)),
         }
+    }
+
+    /// Gives the files that a deletion had set aside when it was cut their
+    /// names again.
+    pub fn asides_back(&self, job: &str, open: &OpenGame) {
+        let paths: Vec<PathBuf> = (open.files.iter())
+            .filter_map(|f| self.path(&f.to).ok())
+            .collect();
+        put_asides_back(job, &paths);
     }
 
     /// Deletes folders that the job made, the inner ones first, if nothing is
@@ -348,14 +372,36 @@ impl Card<'_> {
         r: &ReadyFile,
         cancel: &AtomicBool,
     ) -> Result<bool, Stop> {
-        match fs::symlink_metadata(path) {
-            Ok(m) if m.is_file() && m.len() == f.size => {}
-            Ok(_) => return Ok(false),
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Ok(self.prove(path, f, r, cancel)?.is_some())
+    }
+
+    /// Reads the file at `path` whole: what it is, if it is the one that was
+    /// left.
+    pub fn prove(
+        &self,
+        path: &Path,
+        f: &OpenFile,
+        r: &ReadyFile,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Known>, Stop> {
+        let began = SystemTime::now();
+        let mtime_ns = match fs::symlink_metadata(path) {
+            Ok(m) if m.is_file() && m.len() == f.size => m.modified().map_or(0, mtime_ns),
+            Ok(_) => return Ok(None),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(self.broke(e)),
-        }
+        };
         match read_back(path, cancel) {
-            Ok(s) => Ok(s.size == f.size && s.sha1 == r.sha1 && s.crc32 == r.crc32),
+            Ok(s) if s.size == f.size && s.sha1 == r.sha1 && s.crc32 == r.crc32 => {
+                let known = |crc32| Known {
+                    len: s.size,
+                    mtime_ns,
+                    crc32,
+                    began,
+                };
+                Ok(u32::from_str_radix(&s.crc32, 16).ok().map(known))
+            }
+            Ok(_) => Ok(None),
             Err(Broke::Stopped) => Err(Stop::Pause(Paused::Stopped)),
             Err(Broke::From(e) | Broke::To(e)) => Err(self.broke(e)),
         }
@@ -901,9 +947,8 @@ impl<'a, 'e> Run<'a, 'e> {
             for n in given {
                 let (f, r) = (&open.files[n], &ready[n]);
                 let path = card.path(&f.to).map_err(|e| card.no_way(e))?;
-                let is_it = card.is_left(&path, f, r, self.env.cancel)?;
-                if is_it {
-                    card.delete(&path)?;
+                if let Some(known) = card.prove(&path, f, r, self.env.cancel)? {
+                    card.take_out(&path, &known, self.journal.job())?;
                 }
             }
             card.delete_temps(open)?;
