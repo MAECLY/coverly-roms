@@ -559,7 +559,8 @@
       "kept": "{n} did not go back because they changed.",
       "keptOne": "1 did not go back because it changed.",
       "more": "And {n} more folders the same way.",
-      "moreOne": "And one more folder the same way."
+      "moreOne": "And one more folder the same way.",
+      "undoing": "Putting the pictures back"
     },
     "emptySystem": {
       "title": "No {system} games yet",

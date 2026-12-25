@@ -275,6 +275,12 @@ export function MisplacedCoversDialog({
               )}
             </div>
           )}
+          {step.kind === 'done' && step.undoing && (
+            <Progress
+              value={null}
+              aria-label={t('library.misplaced.undoing')}
+            />
+          )}
           {step.kind === 'undone' && (
             <div id={`${id}-what`} role="status" className="grid gap-2">
               <p className="m-0">{t('library.misplaced.undone')}</p>
