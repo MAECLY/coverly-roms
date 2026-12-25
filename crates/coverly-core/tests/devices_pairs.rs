@@ -8,8 +8,6 @@ mod library_fx;
 #[path = "devices_fx/pair.rs"]
 mod pair;
 
-use std::path::PathBuf;
-
 use coverly_core::consoles::testing::nsp;
 use coverly_core::dedupe::source::NoDats;
 use coverly_core::dedupe::testing::FakeDats;
@@ -434,7 +432,7 @@ fn a_game_alone_waits_for_what_may_be_it() {
 #[test]
 fn an_unreadable_twin_is_a_doubt() {
     use std::os::unix::fs::PermissionsExt;
-    let mode = |path: PathBuf, mode| {
+    let mode = |path: std::path::PathBuf, mode| {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     };
     let mut p = Pair::new(&[
