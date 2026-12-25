@@ -5,6 +5,7 @@
 //! resolved player state.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::Serialize;
 
@@ -159,6 +160,35 @@ const FIELDS: [FieldId; 4] = [
 ];
 
 impl LibraryDb {
+    /// It changes when what [`LibraryDb::game_facts`] answers may have
+    /// changed without a read of a location: a tag, a state, a sheet. It is
+    /// worth something only while the app is open.
+    pub fn facts_mark(&self) -> Result<u64, LibraryDbError> {
+        let mut hash = DefaultHasher::new();
+        for sql in [
+            // What a person changes by hand, whole: twice in a second counts.
+            "SELECT game_id, tag_id, '' FROM game_tags ORDER BY game_id, tag_id",
+            "SELECT game_id || field || source, value, updated_at FROM game_play
+              ORDER BY game_id, field, source",
+            "SELECT game_id, source, value FROM game_variants ORDER BY game_id, source",
+            "SELECT count(*), total(fetched_at), total(length(value)) FROM game_fields
+              WHERE field IN ('genres', 'release-date', 'players', 'language')",
+            "SELECT count(*), total(checked_at), max(checked_at) FROM game_integrity",
+            "SELECT count(*), total(resolved_at), total(progress_at) FROM game_achievements",
+        ] {
+            let mut query = self.conn.prepare_cached(sql)?;
+            let mut rows = query.query([])?;
+            while let Some(r) = rows.next()? {
+                for i in 0..3 {
+                    let value: rusqlite::types::Value = r.get(i)?;
+                    format!("{value:?}").hash(&mut hash);
+                }
+            }
+            sql.hash(&mut hash);
+        }
+        Ok(hash.finish())
+    }
+
     /// The facts of every game with sheet rows for the four rule fields,
     /// by game id. A game whose resolved values are all empty is absent.
     pub fn game_facts(

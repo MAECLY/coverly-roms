@@ -121,6 +121,11 @@ fn rule_of(c: &Collection) -> Option<Rule> {
     c.rule_json.as_deref().and_then(|r| Rule::parse(r).ok())
 }
 
+/// Whether one of these depends on the sheets of the games.
+pub fn needs_facts(collections: &[Collection]) -> bool {
+    (collections.iter()).any(|c| rule_of(c).is_some_and(|r| r.uses_facts()))
+}
+
 /// Whether one of these cannot be known without looking at the disks.
 pub fn needs_art(collections: &[Collection]) -> bool {
     collections
@@ -135,8 +140,7 @@ pub fn evaluate(
     collections: &[Collection],
     art: Option<&Art>,
 ) -> Result<Followed, DeviceError> {
-    let uses_facts = |c: &Collection| rule_of(c).is_some_and(|r| r.uses_facts());
-    let facts = match collections.iter().any(uses_facts) {
+    let facts = match needs_facts(collections) {
         true => db.game_facts(&ResolvePrefs::default())?,
         false => BTreeMap::new(),
     };

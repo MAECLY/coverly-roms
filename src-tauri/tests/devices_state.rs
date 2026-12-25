@@ -1297,6 +1297,58 @@ fn a_collection_that_changes_is_known_at_once() {
     assert!(f.rows(&id).followed.collections().is_empty());
 }
 
+/// A tag, the state or the rating of a game is no change of the collection,
+/// and no location was read: it is known at the next question all the same,
+/// and a «no» said then is kept.
+#[test]
+fn a_rule_about_the_sheet_follows_what_the_sheet_says() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    let rows = f.rows(&id);
+    let (a, b) = (named(&rows, "A"), named(&rows, "B"));
+    let tag = |game: &str, add: &[String], remove: &[String]| {
+        let games = [game.to_string()];
+        f.st.tag_games(&games, add, remove).unwrap()
+    };
+    let trip = ["viaje".to_string()];
+    tag(&b, &trip, &[]);
+    let trip_id = f.st.library_tags().unwrap()[0].id.clone();
+    let follows = |field: &str, value: &str| {
+        let rule = serde_json::json!({"v": 1, "all": [{"field": field, "in": [value]}]});
+        let made =
+            f.st.create_collection(field, "smart", Some(&rule), None, None, vec![]);
+        let all = made.unwrap().view.collections;
+        let c = all.iter().find(|c| c.name == field).unwrap().id.clone();
+        follow_collections(&f.st, &id, &[c], &f.events).unwrap();
+    };
+    follows("tag", &trip_id);
+    assert_eq!(followed(&f, &id), "B");
+    tag(&a, &trip, &[]);
+    assert_eq!(followed(&f, &id), "AB");
+    let stop = PickGames {
+        games: vec![a.clone()],
+        ..PickGames::default()
+    };
+    // Tagged and refused with no table opened in between.
+    tag(&a, &[], std::slice::from_ref(&trip_id));
+    assert_eq!(followed(&f, &id), "B");
+    tag(&a, &trip, &[]);
+    f.st.pick_device_games(&id, stop).unwrap();
+    assert_eq!(followed(&f, &id), "B");
+    let on = f.st.game_on_devices(&a).unwrap();
+    assert_eq!(on[0].on.goes, Some(Goes::Refused));
+    // The state of a game too, also when it is said twice in a second.
+    follows("status", "played");
+    assert_eq!(followed(&f, &id), "");
+    for (state, taken) in [("played", "B"), ("completed", ""), ("played", "B")] {
+        let state = serde_json::json!(state);
+        let set = f.st.set_player_field(&b, "status", Some(&state), "set");
+        set.unwrap();
+        assert_eq!(followed(&f, &id), taken);
+    }
+}
+
 fn named(rows: &devices_rows::Rows, title: &str) -> String {
     let of =
         |r: &coverly_core::devices::view::DeviceRow| r.library.clone().filter(|l| l.title == title);

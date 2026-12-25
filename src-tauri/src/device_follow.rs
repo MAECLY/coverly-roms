@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use coverly_core::devices::follow::{
-    evaluate, follow, followed_collections, needs_art, Art, Followed,
+    evaluate, follow, followed_collections, needs_art, needs_facts, Art, Followed,
 };
 use coverly_core::library::collections::evaluate::disk_art;
 use coverly_core::library::collections::{Collection, SystemKey};
@@ -34,6 +34,8 @@ struct From {
     scans: Vec<(String, Option<i64>, u64, u64)>,
     /// Which look at the disks.
     look: u64,
+    /// Of the tags, states and sheets, when a rule asks for them.
+    facts: Option<u64>,
 }
 
 #[derive(Default)]
@@ -102,7 +104,12 @@ impl AppState {
             (inner.art.clone(), inner.look)
         };
         let scans = db.roots(&*self.resolver())?.into_iter();
+        let facts = match needs_facts(&collections) {
+            true => Some(db.facts_mark()?),
+            false => None,
+        };
         let from = From {
+            facts,
             collections,
             favorites: members(db, SystemKey::Favorites)?,
             hidden: members(db, SystemKey::Hidden)?,
