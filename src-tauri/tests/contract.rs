@@ -1473,6 +1473,10 @@ fn systems_batch_2_items_match_the_shared_sample() {
                 shown_as: "atari2600".into(),
                 layout: "ES-DE".into(),
             },
+            ItemNote::FormatNotShown {
+                ext: "cia".into(),
+                layout: "ES-DE".into(),
+            },
         ],
         companions: vec![],
         catalogue_name: None,

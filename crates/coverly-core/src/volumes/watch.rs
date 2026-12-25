@@ -260,7 +260,14 @@ pub mod testing {
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::Duration;
 
-    type Shared = Arc<(Mutex<u32>, Condvar)>;
+    #[derive(Debug, Default)]
+    struct State {
+        wakes: u32,
+        /// Nobody is at work on a wake.
+        idle: bool,
+    }
+
+    type Shared = Arc<(Mutex<State>, Condvar)>;
 
     /// Returns [`Wake::Event`] once per [`FakeWake::wake`], else times out.
     #[derive(Debug, Default)]
@@ -288,21 +295,32 @@ pub mod testing {
 
     impl FakeWake {
         pub fn wake(&self) {
-            let (count, cv) = &*self.shared;
-            *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            let (state, cv) = &*self.shared;
+            let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+            state.wakes += 1;
+            state.idle = false;
             cv.notify_all();
+        }
+
+        /// Whether whoever waits on the watcher has ended what every wake
+        /// so far asked of it, and waits again.
+        pub fn is_done(&self) -> bool {
+            let state = self.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+            state.idle
         }
     }
 
     impl MountWatcher for FakeWatcher {
         fn wait(&mut self, timeout: Duration) -> Wake {
-            let (count, cv) = &*self.shared;
-            let guard = count.lock().unwrap_or_else(|e| e.into_inner());
+            let (state, cv) = &*self.shared;
+            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+            // Without a timeout it only empties the queue, before its work.
+            guard.idle = guard.idle || (guard.wakes == 0 && !timeout.is_zero());
             let (mut guard, _) = cv
-                .wait_timeout_while(guard, timeout, |n| *n == 0)
+                .wait_timeout_while(guard, timeout, |s| s.wakes == 0)
                 .unwrap_or_else(|e| e.into_inner());
-            if *guard > 0 {
-                *guard = 0;
+            if guard.wakes > 0 {
+                guard.wakes = 0;
                 Wake::Event
             } else {
                 Wake::Timeout

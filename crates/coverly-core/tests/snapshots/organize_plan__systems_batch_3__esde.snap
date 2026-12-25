@@ -440,7 +440,13 @@ expression: value
       "id": 7,
       "kind": "file",
       "method": "header",
-      "notes": [],
+      "notes": [
+        {
+          "ext": "zar",
+          "kind": "format-not-shown",
+          "layout": "ES-DE"
+        }
+      ],
       "rename": null,
       "set_targets": [],
       "size": 3277,

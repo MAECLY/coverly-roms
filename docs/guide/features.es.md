@@ -70,7 +70,10 @@ aparece como «Cifrado» en vez de adivinarse. Un juego que es una carpeta (PS3,
 PS Vita, Wii U, PS4, Xbox…) se mueve como un solo elemento y nunca se parte,
 también desde dentro de un zip o un 7z, donde se reconoce por el listado sin
 extraer. Los juegos de varios discos sueltos se agrupan en un solo conjunto con
-un `.m3u`, con un aviso si falta un disco. Cada elemento que escribe 10 GB o
+un `.m3u` donde el frontend lo muestra, con un aviso si falta un disco. Para
+ES-DE, Batocera y Knulli, Coverly dice qué juegos no van a mostrar por su
+formato, y extrae un `.zip` o `.7z` que no muestran si dentro hay un solo juego y
+nada más. Cada elemento que escribe 10 GB o
 más pregunta antes («Sí / Sí a todo / No»), con su tamaño y el espacio libre
 que queda en el destino. En arcade están Cave CV1000 y Taito Type X, donde cada
 carpeta es un juego; Coverly nunca abre nada dentro de un juego de Type X.

@@ -1426,6 +1426,26 @@ describe('mock organise: the systems batch 2 modern pile', () => {
   const SMO = 'Super Mario Odyssey [0100000000010000][v0].nsp';
   const SMO_UPDATE = 'Super Mario Odyssey [0100000000010800][v393216].nsp';
 
+  it('says which games the frontend does not show for their format', async () => {
+    const noted = async (layout: string) => {
+      const { plan } = await backend().organizePlan({
+        source: MOCK_MODERN,
+        layout,
+      });
+      return plan.items.flatMap((i) =>
+        i.notes.flatMap((n) =>
+          n.kind === 'format-not-shown' ? [[i.sources[0], n.ext]] : [],
+        ),
+      );
+    };
+    const vpk = ['Persona 4 Golden.vpk', 'vpk'];
+    const cia = ['Pokemon Y (Europe).cia', 'cia'];
+    // Not the PS3 package: its emulator installs it, and it says so.
+    expect(await noted('esde')).toEqual([vpk, cia]);
+    expect(await noted('batocera')).toEqual([vpk]);
+    expect(await noted('muos')).toEqual([]);
+  });
+
   it('plans the spec 9.3 pile like the Rust snapshot on ES-DE', async () => {
     const { plan } = await backend().organizePlan({
       source: MOCK_MODERN,
@@ -1479,6 +1499,7 @@ describe('mock organise: the systems batch 2 modern pile', () => {
     ]);
     expect(by(plan.items, 'Pokemon Y (Europe).cia').notes).toEqual([
       { kind: 'encrypted-content', emulator: 'Azahar' },
+      { kind: 'format-not-shown', ext: 'cia', layout: 'ES-DE' },
     ]);
     expect(by(plan.items, 'NPUB30024.pkg').notes).toEqual([
       { kind: 'install-first', emulator: 'RPCS3' },

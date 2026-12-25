@@ -3492,6 +3492,11 @@
         "folder": "a2600",
         "shown_as": "atari2600",
         "layout": "ES-DE"
+      },
+      {
+        "kind": "format-not-shown",
+        "ext": "cia",
+        "layout": "ES-DE"
       }
     ],
     "companions": [],

@@ -222,3 +222,130 @@ pub const BATOCERA_OLDER: &[(&str, &[&str])] = &[
     ("odyssey2", &["o2em"]),
     ("bbcmicro", &["bbc"]),
 ];
+
+/// System id -> the extensions of ours a frontend does not list (devices
+/// spec V20), and `m3u` where it lists no playlist of a disc system. Not
+/// listed is not the same as not opened. Read on 2026-12-25.
+pub type Unlisted = &'static [(&'static str, &'static [&'static str])];
+
+/// On none of its four platforms, in the files of [`ESDE_SYSTEMS`]. What
+/// only some of them list (`zso` of PS2) is not here.
+#[rustfmt::skip]
+pub const ESDE_UNLISTED: Unlisted = &[
+    ("3do", &["m3u"]),
+    ("3ds", &["cia", "zcia"]),
+    ("a800", &["bas"]),
+    ("amiga", &["lzh"]),
+    ("amigacd32", &["bin"]),
+    ("apple2", &["2mg", "woz"]),
+    ("bbcmicro", &["uef"]),
+    ("cdi", &["bin", "m3u"]),
+    ("cdtv", &["bin"]),
+    ("coco", &["7z", "zip"]),
+    ("fmtowns", &["bin", "d88", "m3u"]),
+    ("gamecom", &["bin"]),
+    ("jaguarcd", &["chd", "m3u"]),
+    ("naomi2", &["chd"]),
+    ("neocd", &["iso", "m3u"]),
+    ("pc88", &["7z", "zip"]),
+    ("pcfx", &["bin"]),
+    ("ps2", &["cue"]),
+    ("ps3", &["m3u", "pkg", "psn"]),
+    ("ps4", &["pkg", "zar"]),
+    ("psvita", &["pkg", "psvimg", "vpk"]),
+    ("scv", &["rom"]),
+    ("sg1000", &["sc"]),
+    ("switch", &["nsz", "xcz"]),
+    ("ti99", &["bin", "ctg"]),
+    ("uzebox", &["hex"]),
+    ("vic20", &["20", "40", "60"]),
+    ("wonderswan", &["wsc"]),
+    ("xbox", &["m3u"]),
+    ("xbox360", &["m3u", "xbox360"]),
+    ("xboxone", &["msixvc", "xvc", "xvd"]),
+    ("zx81", &["81"]),
+];
+
+/// Batocera and Knulli. Batocera's lists are in the `*.emulator.yml` and
+/// `*.core.yml` of <https://github.com/batocera-linux/batocera.linux> at
+/// c07a4f18, joined as its `registry.py` does: what no emulator lists.
+/// Knulli's are in the file of [`KNULLI_SYSTEMS`].
+#[rustfmt::skip]
+pub const BATOCERA_UNLISTED: Unlisted = &[
+    ("3do", &["bin", "m3u"]),
+    ("a800", &["bas", "com"]),
+    ("amiga", &["7z", "fdi", "hdz", "lzh"]),
+    ("amigacd32", &["m3u"]),
+    ("amstradcpc", &["cpr", "kcr"]),
+    ("arduboy", &["arduboy"]),
+    ("atarixe", &["xex"]),
+    ("bbcmicro", &["uef"]),
+    ("c128", &["crt", "d71", "t64", "tap"]),
+    ("c64", &["p00"]),
+    ("cdi", &["bin", "m3u"]),
+    ("channelf", &["7z"]),
+    ("dos", &["bat", "com", "conf", "exe"]),
+    ("dreamcast", &["iso"]),
+    ("gamecube", &["tgc", "wia"]),
+    ("gbc", &["gb"]),
+    ("jaguar", &["bin"]),
+    ("jaguarcd", &["bin", "chd", "m3u"]),
+    ("lutro", &["lua"]),
+    ("megadrive", &["68k", "sgd"]),
+    ("msx", &["mx2"]),
+    ("naomi2", &["chd"]),
+    ("neocd", &["m3u"]),
+    ("ngp", &["ngc"]),
+    ("ngpc", &["ngpc"]),
+    ("pc88", &["7z", "t88", "zip"]),
+    ("pc98", &["7z"]),
+    ("pcengine", &["chd", "cue", "sgx"]),
+    ("pcenginecd", &["m3u"]),
+    ("pcfx", &["bin"]),
+    ("plus4", &["crt", "t64"]),
+    ("ps2", &["cue"]),
+    ("ps3", &["m3u", "pkg"]),
+    ("ps4", &["pkg"]),
+    ("psvita", &["pkg", "psvimg", "vpk"]),
+    ("psx", &["bin"]),
+    ("quake", &["pak"]),
+    ("scummvm", &["svm"]),
+    ("scv", &["7z"]),
+    ("sg1000", &["sc"]),
+    ("snes", &["bs"]),
+    ("supervision", &["bin"]),
+    ("thomson", &["7z"]),
+    ("ti99", &["bin", "ctg"]),
+    ("uzebox", &["7z", "hex"]),
+    ("virtualboy", &["vboy"]),
+    ("wii", &["wia"]),
+    ("wiiu", &["tmd"]),
+    ("wonderswan", &["wsc"]),
+    ("x1", &["tap"]),
+    ("xbox", &["m3u", "xbe"]),
+    ("xbox360", &["m3u"]),
+    ("zx81", &["81"]),
+    ("zxspectrum", &["sna", "szx"]),
+];
+
+/// Batocera, besides [`BATOCERA_UNLISTED`].
+#[rustfmt::skip]
+pub const BATOCERA_ONLY_UNLISTED: Unlisted = &[
+    ("3ds", &["3dsx", "z3dsx"]),
+];
+
+/// Knulli, besides [`BATOCERA_UNLISTED`].
+#[rustfmt::skip]
+pub const KNULLI_ONLY_UNLISTED: Unlisted = &[
+    ("3ds", &["cia", "z3dsx", "zcci", "zcia", "zcxi"]),
+    ("model2", &["7z"]),
+    ("model3", &["7z"]),
+    ("nds", &["dsi"]),
+    ("ps2", &["zso"]),
+    ("ps3", &["iso"]),
+    ("ps4", &["zar"]),
+    ("scv", &["rom"]),
+    ("switch", &["nca", "nro", "nso", "nsz", "xcz"]),
+    ("uzebox", &["zip"]),
+    ("xbox", &["xiso"]),
+];

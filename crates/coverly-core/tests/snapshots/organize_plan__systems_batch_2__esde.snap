@@ -557,7 +557,13 @@ expression: redact(&p)
       "id": 11,
       "kind": "file",
       "method": "header",
-      "notes": [],
+      "notes": [
+        {
+          "ext": "vpk",
+          "kind": "format-not-shown",
+          "layout": "ES-DE"
+        }
+      ],
       "rename": null,
       "set_targets": [],
       "size": 513,
@@ -608,6 +614,11 @@ expression: redact(&p)
       "notes": [
         {
           "kind": "encrypted-name"
+        },
+        {
+          "ext": "cia",
+          "kind": "format-not-shown",
+          "layout": "ES-DE"
         }
       ],
       "rename": null,

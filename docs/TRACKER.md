@@ -1140,3 +1140,16 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-b1/shots/`.
 - **Sin verificar:** ninguna consola ni tarjeta real. **No publicar antes de ver una portada movida en un ES-DE o un muOS de verdad.**
 - **Límites conocidos:** TODO §4.
+
+### 2026-12-25 — Bloque 4, tanda B1b: los formatos que un frontend no muestra
+
+- **Rama:** `feat/devices-b1b` (worktree `../coverly-roms-devices-b1b`). Diseño: [spec](superpowers/specs/2026-12-22-devices-design.md) (V20), [plan](superpowers/plans/2026-12-25-devices-b1b.md), [investigación](02-research/devices-storage-layouts.md).
+- **Hecho:**
+  - Núcleo: tabla de lo que ES-DE, Batocera y Knulli no listan, comparada con sus fuentes por un script. Organizar lo avisa, extrae el `.zip` o `.7z` que esconde un juego si dentro no hay nada más (nunca en arcade), con el nombre del comprimido, y no escribe un `.m3u` donde no se lista. Varios discos de PS2, Xbox o Xbox 360 en un archivo ya no reciben `.m3u`, como los sueltos.
+  - App y CLI: el aviso en la vista previa.
+- **Arreglado de paso:** lo que va al lado de un archivo que se extrae (partida, carátula) se quedaba atrás, también con los juegos de disco; ahora va con el juego y antes de tirar el archivo. Y una respuesta sobre una tarjeta ya no vale para otra con distinto número de serie en la misma ranura (Windows).
+- **Si no se extrae:** con contraseña, con algo más dentro, si el juego no se lista o si el nombre ya está cogido, el archivo se copia como está, con el aviso. Dañado y descubierto al extraer: no queda nada a medias, el original sigue y el resultado lo dice.
+- **Pasa a otras tandas:** V19 a B2 y C1a, V18 a C1b (TODO §4).
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-b1b/shots/`.
+- **Sin verificar:** ninguna consola ni tarjeta real. Prueba para Miguel: en ES-DE, ¿falta de verdad un `.cia` en la lista, y aparece un juego de PC-88 que venía en `.zip`?
+- **Límites conocidos:** TODO §4.

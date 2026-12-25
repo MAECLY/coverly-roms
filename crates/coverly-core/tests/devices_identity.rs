@@ -270,6 +270,24 @@ fn an_answer_lasts_while_it_is_mounted() {
     assert_eq!(find(&f, &sa, &answers), again);
 }
 
+/// Another card in the same slot, between two looks at what is mounted.
+#[test]
+fn an_answer_is_not_for_another_card_in_the_slot() {
+    let mut f = fx();
+    let slot = card(&f, "slot", "x", 10);
+    f.fake.mount(&slot, "guid:SLOT");
+    f.fake.set_serial("guid:SLOT", 1);
+    let first = store(&mut f, &slot, false);
+    let mut answers = Answers::default();
+    answers.say(&f.fake, &slot, &first);
+    answers.confirm(&f.fake, &slot, &first);
+    assert_eq!(find(&f, &first, &answers), sure(&slot));
+    f.fake.set_serial("guid:SLOT", 2);
+    answers.keep_mounted(&f.fake.mounted());
+    let other = ask(AskWhy::OtherCard, &slot, &[&first]);
+    assert_eq!(find(&f, &first, &answers), other);
+}
+
 #[test]
 fn a_no_lasts_as_long() {
     let (f, a, sa, sb) = asked();

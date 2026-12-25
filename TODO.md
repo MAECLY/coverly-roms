@@ -45,6 +45,9 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 - [x] **`organize --apply` se para con «paused: volume-gone» si la carpeta de destino todavía no existe.** Lo encontró la verificación de la tanda de ajustes (PR #36), y en `origin/main` pasa lo mismo, así que viene de antes. Debería crear la carpeta de destino (o pedir confirmación) y distinguirla de un volumen desconectado de verdad. Hecho en el PR #46: crea la carpeta cuando su volumen y su carpeta padre existen, deshacer la quita, y solo da `volume-gone` si el volumen ya no está.
 
 - [ ] **Test inestable en CI:** `keys::tests::a_store_that_does_not_answer_times_out_as_unavailable` (`crates/coverly-cli/src/keys.rs`) exige que la espera termine en menos de 150 ms, y en un runner de macOS lento se pasa. Pasó al relanzarlo en el PR #44. Hay que medir el tiempo de espera de forma que no dependa de lo rápido que sea el runner (un reloj falso o un margen relativo).
+- [x] **Test inestable en CI de Windows:** `devices_state::an_answer_is_forgotten_with_the_card` (`src-tauri/tests/devices_state.rs`) falló en el PR #94 y en `main` (`4beb8b97`). Era el test: una pasada del monitor que miraba qué había montado antes de sacar la tarjeta podía decir después que no estaba, y el test la volvía a meter sin que el monitor la hubiera visto salir. Reproducido forzando ese orden; ahora espera a que el monitor termine su propia pasada. Lo mismo hacía que `the_newest_pair_made_by_hand_stays` agotara su tiempo, como en el PR #96; también reproducido.
+- [ ] **Decidir antes de C1a: una respuesta puede servir para otra tarjeta.** Si se cambia una tarjeta por otra tan deprisa (o con el equipo dormido) que Coverly no ve salir la primera, lo que el usuario dijo de ella sigue valiendo, y esa respuesta permite escribir. Hace falta que las dos tengan la misma ruta, el mismo identificador o ninguno, y casi los mismos juegos. En Windows ya no pasa si las tarjetas tienen distinto número de serie. En macOS y Linux falta: por ejemplo, volver a preguntar justo antes de copiar.
+- [ ] **La guía de formatos se queda corta con RetroArch** (`docs/guide/layouts-and-systems.md` y su versión en español): dice que guarda portada, captura y título, pero desde la 0.6.0 también se escriben los logos en `Named_Logos`.
 - [ ] **Volver de 0.6.0 a 0.5.3 deja las reglas de Duplicados como de fábrica.** Lo vio la comprobación de 0.6.0 como usuario de 0.5.3 (2026-12-24).
 - [ ] **El diario de un trabajo que está dañado desaparece del historial sin avisar.** Debería salir en la lista, dicho como dañado. Misma comprobación.
 - [ ] **La biblioteca mide 4 px de más a 900x600 en español**: el botón de idioma de la barra se corta y la página se desplaza en horizontal.
@@ -908,6 +911,25 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - Mover muchas imágenes tarda: cada una se apunta en el disco antes de moverse (unos 5 ms por imagen; 36.000, 3 minutos y medio en el disco del ordenador). Deshacerlo mira la carpeta entera por cada una, como al deshacer cualquier movimiento: con miles en una sola carpeta tarda más que en proporción.
 - Abrir una tarjeta con imágenes por mover tarda un 16 % más que en la 0.6.0 (12.000 juegos: 0,45 s en vez de 0,39 s), hasta que se mueven.
 - Si una tarjeta se saca a mitad de un movimiento de imágenes, el movimiento no se reanuda: se vuelve a ofrecer lo que falta.
+
+### Piezas de la tanda B1b que pasan a otra
+
+Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 1).
+
+- [ ] **B2:** la raya de las carátulas en «Anbernic con Android»: «Todavía no sabemos dónde guarda las carátulas esta consola» (V19).
+- [ ] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
+- [ ] **C1b:** poner el arte y las listas en las carpetas propias del dispositivo, que pueden estar en otra raíz (V18).
+
+### Límites conocidos de la tanda B1b
+
+- Solo se conocen los formatos de ES-DE, Batocera y Knulli. Con los demás, y con un formato hecho o copiado por el usuario, Organizar no dice nada.
+- ES-DE no lista lo mismo en todas partes: `zso` de PS2 y `solarus` faltan en Android, `pak` de OpenBOR solo está en macOS y los de Type X dependen del sistema. Organizar no sabe para cuál es la tarjeta y no avisa.
+- Una compilación de Batocera para una máquina concreta puede listar menos formatos de los que miramos.
+- Si se añade una extensión a `systems.toml`, hay que mirar a mano si estos tres la listan.
+- Un `.zip` o `.7z` que el frontend no muestra solo se extrae si dentro hay un único juego, con una extensión de ese sistema que el frontend muestra, y nada más. Con varios discos, una partida, un léeme o cualquier otro archivo dentro, con contraseña, o si el nombre ya está cogido, se copia como está, con el aviso.
+- Si la tarjeta ya tiene el `.zip` que copió la 0.6.1, Organizar lo da por repetido: no lo cambia por el juego extraído ni avisa de que no se ve.
+- Si ese `.zip` o `.7z` está dañado y solo se nota al extraerlo, ese juego no se copia y el resultado lo dice; la 0.6.1 copiaba el archivo dañado. Si lo extraído no cabe, el trabajo no empieza aunque el `.zip` sí cupiera.
+- La 0.6.1 no puede reanudar un trabajo en pausa de esta versión si su plan lleva el aviso nuevo: no lo entiende. No cambia ningún archivo.
 
 ### Cómo lo resuelve hoy la gente (investigación)
 

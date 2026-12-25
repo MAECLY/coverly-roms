@@ -557,7 +557,13 @@ expression: redact(&p)
       "id": 11,
       "kind": "file",
       "method": "header",
-      "notes": [],
+      "notes": [
+        {
+          "ext": "vpk",
+          "kind": "format-not-shown",
+          "layout": "Batocera / EmulationStation"
+        }
+      ],
       "rename": null,
       "set_targets": [],
       "size": 513,

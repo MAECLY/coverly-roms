@@ -655,7 +655,7 @@ Copying to the wrong folder is worse than not copying. The [layouts dossier](../
 - **Art and lists can live in another root.** ES-DE reads `ES-DE/downloaded_media/<system>` and `ES-DE/gamelists/<system>/gamelist.xml`, and RetroArch on Android reads `RetroArch/thumbnails`. By default those folders are in the console's internal memory, not on the card. The slots render from the device's `art` and `gamelists` places. If that place is not known or not connected, no art is copied and it is left out of the total: «Las carátulas de esta consola están en su memoria interna. Se copiarán con el cable».
 - Covers Coverly already wrote in the wrong folder are found and offered as a move with undo. They are never moved unasked.
 - **Settled in the plan of B1,** 2026-12-24:
-  1. B1 is two tandas. **B1a** is the folders, Knulli apart and the offer to move covers. **B1b** is formats and playlists (V20), «Anbernic con Android» (V19) and rendering the art of a device from its own places.
+  1. B1 is two tandas. **B1a** is the folders, Knulli apart and the offer to move covers. **B1b** is formats and playlists in Organizar (V20). What only a device needs goes to the first tanda that reads it ([plan of B1b](../plans/2026-12-25-devices-b1b.md), §1): the dash for covers (V19) to B2; copying to «Anbernic con Android», and the rule of V20 for a device, to C1a; rendering the art of a device from its own places to C1b.
   2. ES-DE's art folder follows the folder the game is in when ES-DE lists that name, and the table only when it does not: it has two systems for some of ours (`megadrive` and `genesis`).
   3. Where ES-DE's art root is: the `MediaDirectory` of `ES-DE/settings/es_settings.xml` if it is inside the root; `ES-DE/downloaded_media` if there is an `ES-DE` folder; `downloaded_media` if it exists; `ES-DE/downloaded_media`. A `MediaDirectory` outside the root leaves everything as it was, and nothing is offered.
   4. The folder of a system, in this order: the name the user chose, the frontend's current name, an older name of the same frontend, and any other folder that resolves to the system. The last kind goes on being used, and the preview says that the frontend does not show it.
@@ -670,10 +670,10 @@ Copying to the wrong folder is worse than not copying. The [layouts dossier](../
 **«Anbernic con Android» is another new profile.** The launcher it comes with has no fixed folder names: each system is pointed at a folder by hand ([guide](https://joeysretrohandhelds.com/guides/anbernics-rglauncher-setup-guide/), read 2026-12-22, about Anbernic's Android consoles in general). So the profile uses the folders that are there, by the names Coverly knows, and asks for the rest once (`device_systems`).
 
 - **In A1 it only reads.** The window says «Hay 4 carpetas que no reconocemos» [Decir qué sistema es cada una], so a full card never shows «0 juegos» without a reason. It is a profile of devices only: it is not offered for organising or filling a folder.
-- **B1 adds formats and copying.** It creates no folder for a new system without saying which, because the user must then point the launcher at it.
+- **C1a adds copying.** Its formats are not known. It creates no folder for a new system without saying which, because the user must then point the launcher at it.
 - **It has no known place for art.** Nothing was found about where that launcher keeps its pictures. So covers are not copied to it, they take no space in the figure, and the part shows a dash with «Todavía no sabemos dónde guarda las carátulas esta consola». Miguel's answer was that each new game brings its cover, so this is one of the first things to find out (§16.2). If he opens his games there with ES-DE or RetroArch, the profile is that one, and V18 applies.
 
-**V20. Formats and playlists only where they work.** Each profile gets a table of formats its frontend does **not** list, per system (dossier §4): for example `cia` for 3DS, `nsz` for Switch and `vpk` for Vita on ES-DE for Android, or `cue` for PS2 on Knulli. A game that only exists in one of them is not copied, and the reason is shown. Where nothing is known (Anbernic with Linux, as sold), it is copied and says «No sabemos si esta consola lo abre». The same table says where an `.m3u` is not listed: there none is written and the discs are copied as they are.
+**V20. Formats and playlists only where they work.** Each profile gets a table of formats its frontend does **not** list, per system (dossier §4): for example `cia` for 3DS, `nsz` for Switch and `vpk` for Vita on ES-DE. A game is shown when **one** of its files is listed: PS2 in `cue` and `bin` is, by its `bin`. A game with none listed is not copied to a device (C1a), and the reason is shown; Organizar takes it and says it (B1b). Where nothing is known (Anbernic with Linux, as sold), it is copied and says «No sabemos si esta consola lo abre». The same table says where an `.m3u` is not listed: there none is written and the discs are copied as they are. Such a file hides nothing; it is only useless. An archive the frontend does not list is extracted when it holds one game that is listed and nothing else, except an arcade set.
 
 ### 6.2 The choice
 
@@ -1684,7 +1684,7 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 
 1. The ROM folder table, and the art folder table apart (V18).
 2. Art and lists in another root.
-3. Knulli apart, and formats and copying for «Anbernic con Android» (V19). Formats and playlists (V20).
+3. Knulli apart (V19). Formats and playlists in Organizar (V20).
 4. The offer to move misplaced covers, with undo.
 
 *Done when* every system of every profile has a folder that frontend knows, or a reason.
@@ -1693,7 +1693,7 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 
 1. `device_picks`, `device_rules` for the device and the game, `device_item_rules` for updates and DLC, followed collections; the first time with `as_is`.
 2. `resolve`, with its random test already for three levels.
-3. `device_space_needed`.
+3. `device_space_needed`. The dash for covers where their place is not known (V19).
 4. `coverly device pick`, `missing` and `rules`.
 5. Counters «Por copiar» and «Por actualizar», «Llevar a…», the tick of the whole filter, the panel of 11.5.1, and 11.5 with the row of the device only.
 
@@ -1703,7 +1703,7 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 
 1. `MasterGame` from library rows, compared in tests with the one from the survey.
 2. `JobKind::Device`, its tag, how long a group is kept, `StorageWatch` at every file, and the undo that reads whole and first looks whether this is the card (V8).
-3. `plan_sync`; what is left out: licences by name, saves, BIOS, unknown types, archives that would need extracting, what seems incomplete.
+3. `plan_sync`; what is left out: licences by name, saves, BIOS, unknown types, archives that would need extracting, what seems incomplete, and formats the frontend does not list (V20), with the ones only Android lacks. «Anbernic con Android»: which folder a new system gets, and «No sabemos si esta consola lo abre» (V19).
 4. Copy, one game whole or nothing (V28), read back from the card; `device_left`, `device_held`, new read of the touched folders, and the second look (V32).
 5. Continue and undo at the same path. At another one it says that it needs the next version, and changes nothing. Ejecting (V32), and the card's own file at both ends of a job.
 6. `coverly device sync`.
@@ -1712,7 +1712,7 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 
 **C1b. Copy the rest**
 
-1. Art and game lists, entry by entry.
+1. Art and game lists, entry by entry, rendered from the device's `art` and `gamelists` places (V18).
 2. Archives: extracted while copying, and looked at for licences inside (V35).
 3. Continue and undo at another path (`rebase_device_job`).
 4. Failures injected at each step of the three.

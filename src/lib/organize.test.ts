@@ -1151,6 +1151,20 @@ describe('systems batch 2 copy (spec §10)', () => {
     ]);
   });
 
+  it('says when the frontend does not show the format, and that it still goes', () => {
+    const row = autoItem(0, 'x.cia', 'n3ds', '3ds', {
+      notes: [{ kind: 'format-not-shown', ext: 'cia', layout: 'ES-DE' }],
+    });
+    const lines = (tt: typeof t) => itemNotes(tt, row, 'ES-DE', (id) => id);
+    const en: typeof t = (key, vars) => translate('en', key, vars ?? {});
+    expect(lines(t)).toEqual([
+      'ES-DE no muestra los archivos .cia de este sistema. Se lleva igual.',
+    ]);
+    expect(lines(en)).toEqual([
+      'ES-DE does not show .cia files of this system. It still goes.',
+    ]);
+  });
+
   it('a title id line names its file, the ticket or the file name', () => {
     expect(titleIdKey({ id: 'BLUS30443', source: 'param-sfo' })).toEqual({
       key: 'organize.why.titleIdFile',

@@ -1859,6 +1859,9 @@ fn note_text(n: &ItemNote) -> Option<String> {
             shown_as,
             layout,
         } => format!("{layout} does not show the folder {folder}; its own is {shown_as}"),
+        ItemNote::FormatNotShown { ext, layout } => {
+            format!("{layout} does not list .{ext} files of this system")
+        }
         ItemNote::ExtensionContradicted { ext, .. } => {
             format!(
                 "the .{} extension says otherwise",
@@ -3101,6 +3104,13 @@ mod tests {
                     layout: "ES-DE".into(),
                 },
                 "renamed to Game.ps3 so ES-DE shows it",
+            ),
+            (
+                ItemNote::FormatNotShown {
+                    ext: "cia".into(),
+                    layout: "ES-DE".into(),
+                },
+                "ES-DE does not list .cia files of this system",
             ),
         ];
         for (note, text) in cases {

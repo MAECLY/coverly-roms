@@ -1965,6 +1965,9 @@ export type ItemNote =
       shown_as: string;
       layout: string;
     }
+  /** `layout` does not list `.ext` files of the system, and the game has no
+   * other. It goes all the same. */
+  | { kind: 'format-not-shown'; ext: string; layout: string }
   /** `system`: the extension's owner, whose header is missing or lost to
    * another system's (spec D24); absent in plans made before it. */
   | { kind: 'extension-contradicted'; ext: string; system?: string }

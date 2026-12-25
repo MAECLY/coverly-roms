@@ -42,6 +42,18 @@ const MAX_EXTRACT_DEPTH: usize = 16;
 /// (`20261024T121930Z-ffff-ffff`) and a `u32` counter.
 pub const TEMP_NAME_MAX: usize = ".coverly-".len() + 26 + 1 + 10 + ".tmp".len();
 
+/// Systems whose disc sets get no `.m3u` (adjustments D24): their
+/// emulators swap discs another way.
+const NO_PLAYLIST: [&str; 3] = ["ps2", "xbox", "xbox360"];
+
+/// Whether a game of several discs of `system_id` gets a `.m3u`, loose or
+/// out of an archive: the profile asks for one, the system's emulators read
+/// it, and the frontend lists it (devices spec V20).
+fn writes_playlist(profile: &Profile, system_id: Option<&str>) -> bool {
+    profile.disc_layout.m3u_for_multi()
+        && !system_id.is_some_and(|s| NO_PLAYLIST.contains(&s) || profile.hides(s, "m3u"))
+}
+
 /// Companion extensions followed by default (spec §7.4); `state*` matches
 /// `state`, `state1`, `state.auto`…
 pub const DEFAULT_COMPANION_EXTS: [&str; 12] = [
@@ -175,6 +187,10 @@ pub enum ExtractShape {
     /// Cartridge ROMs: each lands under its base name in the system
     /// folder; one ROM may take the catalogue name like a loose file.
     Roms,
+    /// The only game of an archive that the emulators load and just the
+    /// frontend does not list (devices spec V20). It takes the archive's
+    /// name; when that name has no place, the archive goes as it is.
+    HiddenRom,
     /// A disc set, laid out by the profile's [`DiscLayout`].
     ///
     /// [`DiscLayout`]: crate::profiles::DiscLayout
@@ -194,17 +210,13 @@ pub enum ExtractShape {
     /// Loose discs of one game moved as one set (adjustments spec D24),
     /// laid out like [`ExtractShape::Disc`]: the profile's
     /// [`DiscLayout`] puts them in the system folder or in `<title>/`, the
-    /// members keep their names (relative to their common folder), and
-    /// `playlist` asks for a `<title>.m3u` listing `discs` (each disc's
-    /// sheet or image, relative to the source root) when the profile
-    /// wants one and none is at the target.
+    /// members keep their names (relative to their common folder), and a
+    /// `<title>.m3u` lists `discs` (each disc's sheet or image, relative
+    /// to the source root) when [`writes_playlist`] says so and none is at
+    /// the target.
     ///
     /// [`DiscLayout`]: crate::profiles::DiscLayout
-    LooseDiscs {
-        discs: Vec<PathBuf>,
-        title: String,
-        playlist: bool,
-    },
+    LooseDiscs { discs: Vec<PathBuf>, title: String },
 }
 
 /// `layout.roms_dir`, reusing an existing folder in another casing.
@@ -478,42 +490,53 @@ pub fn assign_targets_in(
         }
         let comps: Vec<&Comp> = attached[pos].iter().collect();
         let shape = shapes.get(pos).and_then(Option::as_ref);
-        let outcome = match (shape, &item.transfer) {
+        let as_file = |item: &OrganizeItem, index: &mut DirIndex| {
+            let original = file_name(&item.sources[0]);
+            let stem = split_name(&original).0.to_string();
+            plan_single(
+                item,
+                (&original, &stem),
+                game_stem,
+                dir,
+                layout,
+                &comps,
+                index,
+                same_content,
+            )
+        };
+        let mut outcome = match (shape, &item.transfer) {
             (Some(ExtractShape::Folder { root, name }), Transfer::Extract { .. }) => {
                 extract_folder(item, (root, name), dir, layout, !in_dlc, &comps, index)
             }
             (Some(shape), Transfer::Extract { .. }) => {
                 assign_extract_targets(item, shape, dir, layout, &comps, index)
             }
-            (
-                Some(ExtractShape::LooseDiscs {
-                    discs,
-                    title,
-                    playlist,
-                }),
-                Transfer::AsIs,
-            ) if item.kind == ItemKind::Set => {
-                place_loose_discs(item, (discs, title, *playlist), dir, layout, &comps, index)
+            (Some(ExtractShape::LooseDiscs { discs, title }), Transfer::AsIs)
+                if item.kind == ItemKind::Set =>
+            {
+                place_loose_discs(item, (discs, title), dir, layout, &comps, index)
             }
             _ => match item.kind {
                 ItemKind::Set => plan_set(item, dir, &comps, index, same_content),
                 ItemKind::Folder => plan_folder(item, dir, layout, !in_dlc, index),
-                ItemKind::File | ItemKind::Archive => {
-                    let original = file_name(&item.sources[0]);
-                    let stem = split_name(&original).0.to_string();
-                    plan_single(
-                        item,
-                        (&original, &stem),
-                        game_stem,
-                        dir,
-                        layout,
-                        &comps,
-                        index,
-                        same_content,
-                    )
-                }
+                ItemKind::File | ItemKind::Archive => as_file(item, index),
             },
         };
+        if matches!(shape, Some(ExtractShape::HiddenRom)) {
+            let no_place = match &outcome {
+                Planned::Placed(p) => matches!(
+                    p.rename,
+                    Some(RenameReason::Collision { .. } | RenameReason::PathLength)
+                ),
+                Planned::Left(reason) => !matches!(reason, LeftReason::AlreadyPresent { .. }),
+            };
+            if no_place {
+                // Back to the whole archive, without the extraction's note.
+                item.transfer = Transfer::AsIs;
+                item.notes.retain(|n| *n != ItemNote::NoStoredChecksum);
+                outcome = as_file(item, index);
+            }
+        }
         match outcome {
             Planned::Placed(placed) => {
                 for (dir, name) in &placed.claims {
@@ -1225,7 +1248,7 @@ fn extract_folder(
         }
         targets.push(target);
     }
-    place_extracted(targets, None, dir, &folder, layout, comps, index).map_placed(|p| {
+    place_extracted(targets, None, (dir, &folder), None, layout, comps, index).map_placed(|p| {
         p.target = folder.clone();
         p.rename = rename;
         p.claims.push((dir.to_path_buf(), folder_name));
@@ -1954,8 +1977,16 @@ fn assign_extract_targets(
         ExtractShape::Folder { .. } | ExtractShape::LooseDiscs { .. } => {
             Planned::Left(LeftReason::Unknown)
         }
+        ExtractShape::HiddenRom => {
+            let ext = split_name(base_name(&entries[0].name))
+                .1
+                .unwrap_or_default();
+            let name = format!("{}.{ext}", split_name(&file_name(&item.sources[0])).0);
+            extract_one_rom(item, (&entries[0], &name), dir, layout, comps, index)
+        }
         ExtractShape::Roms if entries.len() == 1 => {
-            extract_one_rom(item, &entries[0], dir, layout, comps, index)
+            let name = base_name(&entries[0].name);
+            extract_one_rom(item, (&entries[0], name), dir, layout, comps, index)
         }
         ExtractShape::Roms => {
             let mut targets = Vec::with_capacity(entries.len());
@@ -1969,7 +2000,7 @@ fn assign_extract_targets(
                 };
                 targets.push(dir.join(safe));
             }
-            place_extracted(targets, None, dir, dir, layout, comps, index)
+            place_extracted(targets, None, (dir, dir), None, layout, comps, index)
         }
         ExtractShape::Disc {
             discs,
@@ -1977,7 +2008,12 @@ fn assign_extract_targets(
             multi_disc,
         } => extract_disc(
             entries,
-            (discs, title, *multi_disc),
+            (
+                discs,
+                title,
+                *multi_disc,
+                writes_playlist(&layout.profile, item.system_id.as_deref()),
+            ),
             dir,
             layout,
             comps,
@@ -1986,22 +2022,22 @@ fn assign_extract_targets(
     }
 }
 
-/// One cartridge ROM out of an archive: named like a loose file.
+/// One cartridge ROM out of an archive: named like the loose file
+/// `original`.
 fn extract_one_rom(
     item: &OrganizeItem,
-    entry: &ExtractEntry,
+    (entry, original): (&ExtractEntry, &str),
     dir: &Path,
     layout: &TargetLayout,
     comps: &[&Comp],
     index: &mut DirIndex,
 ) -> Planned {
-    let original = base_name(&entry.name).to_string();
     let archive = file_name(&item.sources[0]);
     let companion_stem = split_name(&archive).0.to_string();
     let same = |existing: &Path, _: &OrganizeItem| same_as_entry(existing, entry);
     let mut planned = plan_single(
         item,
-        (&original, &companion_stem),
+        (original, &companion_stem),
         None,
         dir,
         layout,
@@ -2021,7 +2057,7 @@ fn extract_one_rom(
 /// A disc set out of an archive, laid out per the profile.
 fn extract_disc(
     entries: &[ExtractEntry],
-    (discs, title, multi_disc): (&[String], &str, bool),
+    (discs, title, multi_disc, playlist): (&[String], &str, bool, bool),
     dir: &Path,
     layout: &TargetLayout,
     comps: &[&Comp],
@@ -2077,7 +2113,7 @@ fn extract_disc(
             .1
             .is_some_and(|x| x.eq_ignore_ascii_case("m3u"))
     });
-    let m3u = if multi_disc && disc_layout.m3u_for_multi() && !has_playlist {
+    let m3u = if multi_disc && playlist && !has_playlist {
         match safe_stem() {
             Some(safe) => Some(folder.join(format!("{safe}.m3u"))),
             None => return unsafe_stem(),
@@ -2093,7 +2129,19 @@ fn extract_disc(
     }
     // The playlist's sheet or image first: what the dry run shows.
     let primary = entries.iter().position(|e| e.name == first).unwrap_or(0);
-    place_extracted(targets, m3u, dir, &folder, layout, comps, index).map_placed(|p| {
+    // What the emulator opens names the save: the playlist, else the disc.
+    let opened = file_name(m3u.as_deref().unwrap_or(&targets[primary]));
+    let game = split_name(&opened).0;
+    place_extracted(
+        targets,
+        m3u,
+        (dir, &folder),
+        Some(game),
+        layout,
+        comps,
+        index,
+    )
+    .map_placed(|p| {
         p.target = p.entry_targets[primary].clone();
         // The game folder's own name, so no later item (another archive
         // whose stem differs only in case) shares it.
@@ -2107,12 +2155,12 @@ fn extract_disc(
 /// [`extract_disc`] places an extracted multi-disc archive: in `dir`
 /// (flat) or in `<title>/` (game folder), every member under its own name
 /// relative to the members' common folder, any collision leaving the whole
-/// set (`CollisionSet`). With `playlist` and a profile that asks for one,
+/// set (`CollisionSet`). When the system gets one ([`writes_playlist`]),
 /// `<title>.m3u` is planned unless a file of that name is already there or
 /// claimed: that one is kept and the set gets none (no-clobber).
 fn place_loose_discs(
     item: &OrganizeItem,
-    (discs, title, playlist): (&[PathBuf], &str, bool),
+    (discs, title): (&[PathBuf], &str),
     dir: &Path,
     layout: &TargetLayout,
     comps: &[&Comp],
@@ -2161,7 +2209,8 @@ fn place_loose_discs(
         .filter_map(|d| item.sources.iter().position(|s| s == d))
         .map(|i| targets[i].clone())
         .collect();
-    let m3u = match (&safe, playlist && disc_layout.m3u_for_multi()) {
+    let playlist = writes_playlist(&layout.profile, item.system_id.as_deref());
+    let m3u = match (&safe, playlist) {
         (Some(safe), true) => {
             let name = format!("{safe}.m3u");
             let kept = index.existing(&folder, &name).is_some() || index.claimed(&folder, &name);
@@ -2170,7 +2219,7 @@ fn place_loose_discs(
         (None, true) => return unsafe_title(),
         _ => None,
     };
-    place_extracted(targets, m3u, dir, &folder, layout, comps, index).map_placed(|p| {
+    place_extracted(targets, m3u, (dir, &folder), None, layout, comps, index).map_placed(|p| {
         p.set_targets = p.entry_targets.split_off(1);
         p.target = p.entry_targets.remove(0);
         p.playlist_discs = playlist_discs;
@@ -2227,22 +2276,28 @@ impl Planned {
 }
 
 /// Reserves `targets` (one per extracted entry), the playlist and the
-/// companions (into `folder`, names kept): lengths first, then any name
+/// companions (into `folder`, named after `game` or as they are): lengths first, then any name
 /// taken on disk, by an earlier item or twice within the item →
 /// `CollisionSet`.
 #[allow(clippy::too_many_arguments)]
 fn place_extracted(
     targets: Vec<PathBuf>,
     m3u: Option<PathBuf>,
-    dir: &Path,
-    folder: &Path,
+    (dir, folder): (&Path, &Path),
+    game: Option<&str>,
     layout: &TargetLayout,
     comps: &[&Comp],
     index: &mut DirIndex,
 ) -> Planned {
     let companions: Vec<(PathBuf, PathBuf)> = comps
         .iter()
-        .map(|c| (c.rel.clone(), folder.join(&c.file_name)))
+        .map(|c| {
+            let name = match game {
+                Some(game) => format!("{game}.{}", c.ext),
+                None => c.file_name.clone(),
+            };
+            (c.rel.clone(), folder.join(name))
+        })
         .collect();
     let all: Vec<&PathBuf> = targets
         .iter()

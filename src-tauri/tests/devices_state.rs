@@ -213,8 +213,12 @@ impl Fx {
         wait_until(|| self.ended() >= n);
     }
 
-    /// Waits until the monitor has seen the card leave.
-    fn wait_told_offline(&self, id: &str) {
+    /// Wakes the monitor and waits until it has seen the card leave. That
+    /// it was told offline is not enough: a look from before may tell it,
+    /// after it had looked at what was mounted.
+    fn wait_seen_leaving(&self, wake: &FakeWake, id: &str) {
+        wake.wake();
+        wait_until(|| wake.is_done());
         wait_until(|| {
             let views = self.rec.views.lock().unwrap();
             let last = views
@@ -299,8 +303,7 @@ fn a_card_that_returns_is_read_by_itself() {
     let id = f.add("Uno");
     let (monitor, wake) = f.monitor();
     f.unplug("Uno");
-    wake.wake();
-    f.wait_told_offline(&id);
+    f.wait_seen_leaving(&wake, &id);
     assert_eq!(f.device(&id).state, DeviceState::Offline);
     f.put("Uno-away", "roms/gba/New.gba", 900);
     let before = tree(&f.path("Uno-away"));
@@ -360,8 +363,7 @@ fn an_answer_is_forgotten_with_the_card() {
     let f = Fx::new();
     let (monitor, wake) = f.monitor();
     let id = a_twin(&f);
-    wake.wake();
-    f.wait_told_offline(&id);
+    f.wait_seen_leaving(&wake, &id);
     for _ in 0..2 {
         f.plug("Uno", "path:UNO");
         wake.wake();
@@ -374,8 +376,7 @@ fn an_answer_is_forgotten_with_the_card() {
         assert_eq!(f.last().error, None);
         assert_eq!(f.device(&id).state, DeviceState::Connected);
         f.unplug("Uno");
-        wake.wake();
-        f.wait_told_offline(&id);
+        f.wait_seen_leaving(&wake, &id);
     }
     monitor.stop();
 }
@@ -717,8 +718,7 @@ fn a_wrong_answer(f: &Fx, wake: &FakeWake, other: usize) -> (String, devices_row
     let before = f.rows(&id);
     assert_eq!(before.rows.iter().filter(|r| r.by_user).count(), 1);
     f.unplug("Uno");
-    wake.wake();
-    f.wait_told_offline(&id);
+    f.wait_seen_leaving(wake, &id);
     for i in 0..other {
         f.put("Dos", &format!("roms/gba/Other {i:02}.gba"), 2000 + i);
     }
@@ -732,8 +732,7 @@ fn a_wrong_answer(f: &Fx, wake: &FakeWake, other: usize) -> (String, devices_row
     let card = f.device(&id);
     assert_eq!((card.games, card.answered), (other, true));
     f.unplug("Dos");
-    wake.wake();
-    f.wait_told_offline(&id);
+    f.wait_seen_leaving(wake, &id);
     (id, before)
 }
 
@@ -842,8 +841,7 @@ fn the_newest_pair_made_by_hand_stays() {
     };
     let out = || {
         f.unplug("Uno");
-        wake.wake();
-        f.wait_told_offline(&id);
+        f.wait_seen_leaving(&wake, &id);
     };
     pair("A", "Game 00");
     out();
@@ -945,8 +943,7 @@ fn connecting_never_writes() {
     let id = f.add_with_file("Uno");
     let (monitor, wake) = f.monitor();
     f.unplug("Uno");
-    wake.wake();
-    f.wait_told_offline(&id);
+    f.wait_seen_leaving(&wake, &id);
     assert_eq!(f.device(&id).card_file.state, None);
     f.put("Uno-away", "roms/gba/New.gba", 950);
     let (before, reads) = (tree(&f.path("Uno-away")), f.ended());

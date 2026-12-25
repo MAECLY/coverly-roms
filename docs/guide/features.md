@@ -65,7 +65,10 @@ name cannot be read without keys is labelled "Encrypted" instead of guessed.
 A game that is a folder (PS3, PS Vita, Wii U, PS4, Xbox…) moves as one item and
 is never split, also from inside a zip or 7z, where it is recognised from the
 listing without extracting. Loose multi-disc games are grouped into one set
-with an `.m3u`, with a note when a disc is missing. Each item that writes 10 GB
+with an `.m3u` where the frontend lists it, with a note when a disc is missing.
+For ES-DE, Batocera and Knulli, Coverly says which games they will not show
+because of their format, and extracts a `.zip` or `.7z` they do not show when it
+holds a single game and nothing else. Each item that writes 10 GB
 or more asks first ("Yes / Yes to all / No"), with its size and the free space
 left on the target. Arcade includes Cave CV1000 and Taito Type X, where each
 folder is one game; Coverly never opens anything inside a Type X game.
