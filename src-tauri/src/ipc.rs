@@ -58,7 +58,7 @@ use crate::update::{
 use crate::AppHost;
 use coverly_core::devices::answers::Answers;
 use coverly_core::devices::choice::{ChoicePart, Picked, Take};
-use coverly_core::devices::draft::{Choice, Draft};
+use coverly_core::devices::draft::{Choice, Draft, DraftSpace};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::store::SystemPatch;
 use coverly_core::devices::view::{DeviceRows, RowsQuery};
@@ -517,7 +517,7 @@ pub async fn device_draft_space(
     app: AppHandle,
     id: String,
     draft: Draft,
-) -> Result<Space, IpcError> {
+) -> Result<DraftSpace, IpcError> {
     blocking(move || app.state::<AppState>().device_draft_space(&id, &draft)).await
 }
 

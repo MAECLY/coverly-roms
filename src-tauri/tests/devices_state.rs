@@ -1408,11 +1408,11 @@ fn choosing_writes_nothing_on_the_card() {
         ..Draft::default()
     };
     let space = f.st.device_draft_space(&id, &draft).unwrap();
-    assert_eq!((space.games, f.rows(&id).to_copy), (1, 0));
+    assert_eq!((space.space.games, f.rows(&id).to_copy), (1, 0));
     let picked = f.st.take_device_draft(&id, &draft).unwrap();
     assert_eq!((picked.games, picked.to_copy), (1, 1));
     let rows = f.rows(&id);
-    assert_eq!((rows.space, rows.to_copy), (space, 1));
+    assert_eq!((rows.space, rows.to_copy), (space.space, 1));
 
     // «Qué se lleva».
     let whole = f.st.whole_library_space(&id).unwrap();

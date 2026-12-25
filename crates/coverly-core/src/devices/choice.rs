@@ -8,6 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 
 use super::follow::Followed;
+use super::parts::{game_parts, Item};
 use super::view::Tally;
 use super::DeviceError;
 use crate::library::snapshot::GameKind;
@@ -91,6 +92,15 @@ impl Take {
             (_, 0) => Take::No,
             (ChoicePart::Updates, 1) => Take::Latest,
             _ => Take::All,
+        }
+    }
+
+    /// Whether an item goes when its part says this.
+    fn takes(self, newest: bool) -> bool {
+        match self {
+            Take::No => false,
+            Take::Latest => newest,
+            Take::All => true,
         }
     }
 
@@ -196,11 +206,7 @@ pub fn item_goes(
     if let Some(take) = r.item_rule(game, item) {
         return take;
     }
-    match resolve(r, system, game, part).take {
-        Take::No => false,
-        Take::Latest => newest,
-        Take::All => true,
-    }
+    resolve(r, system, game, part).take.takes(newest)
 }
 
 /// The key of an item: names on a card ignore case, and macOS may split the
@@ -213,6 +219,27 @@ impl Rules {
     /// With what the followed collections hold, which is worked out apart.
     pub fn with_members(self, followed: Followed) -> Rules {
         Rules { followed, ..self }
+    }
+
+    /// As they would be if the device said `parts`.
+    pub(super) fn with_device(mut self, parts: &[(ChoicePart, Take)]) -> Rules {
+        self.device.extend(parts.iter().cloned());
+        self
+    }
+
+    /// The user answered this part of `game`, not only an item of it.
+    pub(super) fn says_part(&self, game: &str, part: &ChoicePart) -> bool {
+        self.games
+            .get(game)
+            .is_some_and(|own| own.contains_key(part))
+    }
+
+    /// A game that does not go may do so when more is known: a collection
+    /// that takes it, or not, is not known yet.
+    pub(super) fn may_go(&self, game: &str, kind: GameKind, there: bool) -> bool {
+        self.goes(game, kind, there) == Goes::No
+            && matches!(kind, GameKind::Base | GameKind::Folder)
+            && self.followed.may_take(game)
     }
 
     /// The followed collection that has `game`.
@@ -551,8 +578,11 @@ pub(super) fn put_rule(
     Ok(())
 }
 
-/// Answers one part of the device, or of a game. `None`: as inherited; of a
-/// game, its single items of that part too are the caller's to forget.
+/// Answers one part of the device, or of a game. The last word is the one
+/// that counts: a «no» for a part of a game takes the place of what was said
+/// of its single items, and an item that says the same as its part says
+/// nothing. `None`: as inherited; of a game, its single items of that part
+/// too are the caller's to forget.
 pub fn set_rule(
     db: &mut LibraryDb,
     device: &str,
@@ -563,6 +593,10 @@ pub fn set_rule(
     if take.is_some_and(|t| t.stored(part).is_none()) {
         return Err(DeviceError::BadChoice);
     }
+    let items = match game {
+        Some(game) => items_of(db, device, game)?,
+        None => Vec::new(),
+    };
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -578,11 +612,44 @@ pub fn set_rule(
         None => None,
     };
     put_rule(&tx, &rules, device, system.as_deref().zip(game), part, take)?;
+    if let (Some(game), Some(take)) = (game, take) {
+        for i in items.iter().filter(|i| i.part == *part) {
+            let said = rules.item_rule(game, &i.rel);
+            if said.is_some_and(|s| take == Take::No || s == take.takes(i.newest)) {
+                forget_item(&tx, &rules, device, game, &i.rel)?;
+            }
+        }
+    }
     tx.commit()?;
     Ok(())
 }
 
-/// Answers one update or DLC of a game. `None`: as its part says.
+fn items_of(db: &LibraryDb, device: &str, game: &str) -> Result<Vec<Item>, DeviceError> {
+    let device = db.device(device)?;
+    let parts = game_parts(db, &device, Some(&[game.to_string()]))?.remove(game);
+    Ok(parts.map(|p| p.items).unwrap_or_default())
+}
+
+/// Takes away what was said of one item, however its path was written.
+pub(super) fn forget_item(
+    tx: &Transaction<'_>,
+    rules: &Rules,
+    device: &str,
+    game: &str,
+    item: &str,
+) -> Result<(), DeviceError> {
+    let kept = (rules.items.get(game)).and_then(|items| items.get(&item_key(item)));
+    if let Some((kept, _)) = kept {
+        tx.prepare_cached(
+            "DELETE FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2 AND item = ?3",
+        )?
+        .execute([device, game, kept])?;
+    }
+    Ok(())
+}
+
+/// Answers one update or DLC of a game. What its part says already is not
+/// stored. `None`: as its part says.
 pub fn set_item(
     db: &mut LibraryDb,
     device: &str,
@@ -590,20 +657,22 @@ pub fn set_item(
     item: &str,
     take: Option<bool>,
 ) -> Result<(), DeviceError> {
+    let items = items_of(db, device, game)?;
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let kept: Vec<String> = tx
-        .prepare("SELECT item FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2")?
-        .query_map([device, game], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    for same in kept.iter().filter(|k| item_key(k) == item_key(item)) {
-        tx.execute(
-            "DELETE FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2 AND item = ?3",
-            [device, game, same],
-        )?;
-    }
-    if let Some(take) = take {
+    let rules = rules_of(&tx, device)?;
+    forget_item(&tx, &rules, device, game, item)?;
+    let system: Option<String> =
+        (tx.query_row("SELECT system_id FROM games WHERE id = ?1", [game], |r| {
+            r.get(0)
+        }))
+        .optional()?;
+    // One that is not in the library has no part to say it.
+    let known = items.iter().find(|i| item_key(&i.rel) == item_key(item));
+    let part_says = (known.zip(system))
+        .map(|(i, system)| resolve(&rules, &system, game, &i.part).take.takes(i.newest));
+    if let Some(take) = take.filter(|t| Some(*t) != part_says) {
         tx.execute(
             "INSERT INTO device_item_rules (device_id, game_id, item, take) VALUES (?1, ?2, ?3, ?4)",
             params![device, game, item, take],

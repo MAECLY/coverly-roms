@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use coverly_core::devices::answers::{answers, forget_answers, whole_space, Answers};
 use coverly_core::devices::choice::{set_item, set_rule, take_all, ChoicePart, Picked, Take};
 use coverly_core::devices::draft::{
-    choice, draft_space, on_device, take_draft, Choice, Draft, GameOn, Which,
+    choice, draft_space, on_device, take_draft, Choice, Draft, DraftSpace, GameOn, Which,
 };
 use coverly_core::devices::space::Space;
 use coverly_core::devices::view::{outcome, RowsQuery, Shown};
@@ -90,7 +90,7 @@ impl AppState {
 
     /// The space that everything would take with `draft`, which is not
     /// stored.
-    pub fn device_draft_space(&self, id: &str, draft: &Draft) -> Result<Space, IpcError> {
+    pub fn device_draft_space(&self, id: &str, draft: &Draft) -> Result<DraftSpace, IpcError> {
         let (db, _) = self.require_library_db()?;
         let (offline, base) = self.query_for_device(&db, id)?;
         Ok(draft_space(&db, id, &offline, &base, draft)?)

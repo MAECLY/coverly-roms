@@ -13,6 +13,7 @@ use std::time::SystemTime;
 
 use coverly_core::cache::Cache;
 use coverly_core::devices::choice::{set_rule, take_all, ChoicePart, GameAnswer, Take};
+use coverly_core::devices::draft::on_device;
 use coverly_core::devices::space::{Space, Versions};
 use coverly_core::devices::store::DevicePatch;
 use coverly_core::devices::view::{device_rows, DeviceRow, RowsQuery, Will};
@@ -278,6 +279,10 @@ fn the_chosen_version_goes_and_the_newest_without_one() {
         (row.will, row.instead.as_deref()),
         (Will::Decide, Some("Star (USA) (Rev 1)"))
     );
+    // Its sheet says it too.
+    let base = RowsQuery::default();
+    let on = on_device(&p.f.db, &d.id, &p.offline, &base, &ids[0]).unwrap();
+    assert_eq!(on.instead.as_deref(), Some("Star (USA) (Rev 1)"));
 }
 
 /// Every game of it is taken.

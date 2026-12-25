@@ -8,13 +8,14 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::choice::{
-    item_goes, item_key, load_rules, pick_with, put_rule, resolve, rules_of, ChoicePart,
-    GameAnswer, Goes, Picked, Resolved, Rules, Take,
+    forget_item, item_goes, item_key, load_rules, pick_with, put_rule, resolve, rules_of,
+    ChoicePart, GameAnswer, Goes, Picked, Resolved, Rules, Take,
 };
 use super::parts::{game_parts, Fit, Item};
 use super::space::{going, Space, Wanted};
-use super::view::{matching, whole, RowsQuery, Shown, Will};
-use super::{ArtPlace, DeviceError};
+use super::view::{matching, whole, DeviceRow, RowsQuery, Shown, Will};
+use super::{ArtPlace, Device, DeviceError};
+use crate::library::snapshot::GameKind;
 use crate::library::LibraryDb;
 
 /// The parts that the panel asks.
@@ -88,6 +89,17 @@ pub struct Draft {
     pub keep: bool,
 }
 
+/// The space with a draft, and what its answer for all would change beyond
+/// it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DraftSpace {
+    #[serde(flatten)]
+    pub space: Space,
+    /// The games that go already, are not in the draft, and would change if
+    /// the device said it from now on: they have no answer of their own.
+    pub others: usize,
+}
+
 /// One game of the library on a device, for its sheet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct GameOn {
@@ -97,6 +109,11 @@ pub struct GameOn {
     pub there: bool,
     /// The collection that takes it.
     pub collection: Option<String>,
+    /// It does not go as far as it is known: a collection may take it, and
+    /// the disk that says so was not looked at or is away.
+    pub unsure: bool,
+    /// Another version or copy of it goes, or is there, instead.
+    pub instead: Option<String>,
     /// Something of it was answered apart: it can go back to what the
     /// device says.
     pub own: bool,
@@ -129,8 +146,12 @@ pub fn on_device(
         .optional()?
         .ok_or(DeviceError::ChoiceChanged)?;
     let rows = matching(db, &device, offline, &whole(base))?.rows;
+    let kind: String =
+        (db.conn()).query_row("SELECT kind FROM games WHERE id = ?1", [game], |r| r.get(0))?;
     let row = (rows.into_iter()).find(|r| r.library.as_ref().is_some_and(|l| l.id == game));
-    let rules = load_rules(db, device_id)?;
+    let rules = load_rules(db, device_id)?.with_members(base.followed.clone());
+    let there = row.as_ref().is_some_and(|r| r.device.is_some());
+    let may_go = rules.may_go(game, GameKind::parse(&kind), there);
     let parts = game_parts(db, &device, Some(&[game.to_string()]))?.remove(game);
     let alone = parts.as_ref().is_some_and(|p| p.alone);
     let items: Vec<ChoiceItem> = (parts.into_iter().flat_map(|p| p.items))
@@ -148,7 +169,10 @@ pub fn on_device(
     Ok(GameOn {
         goes: row.as_ref().map(|r| r.goes),
         will: row.as_ref().map_or(Will::Nothing, |r| r.will),
-        there: row.as_ref().is_some_and(|r| r.device.is_some()),
+        there,
+        // A demo may go with its game.
+        unsure: may_go && row.as_ref().is_some_and(|r| r.goes == Goes::No),
+        instead: row.as_ref().and_then(|r| r.instead.clone()),
         collection: row.and_then(|r| r.collection),
         own: rules.is_exception(game),
         alone,
@@ -277,9 +301,9 @@ pub fn take_draft(
     base: &RowsQuery,
     draft: &Draft,
 ) -> Result<Picked, DeviceError> {
-    db.device(device_id)?;
+    let device = db.device(device_id)?;
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-    let out = apply(&tx, device_id, base, draft)?;
+    let out = apply(db, &tx, &device, base, draft)?;
     tx.commit()?;
     Ok(out)
 }
@@ -292,18 +316,73 @@ pub fn draft_space(
     offline: &HashSet<String>,
     base: &RowsQuery,
     draft: &Draft,
-) -> Result<Space, DeviceError> {
+) -> Result<DraftSpace, DeviceError> {
     let device = db.device(device_id)?;
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-    apply(&tx, device_id, base, draft)?;
-    let space = matching(db, &device, offline, &whole(base))?.space;
+    let before = rules_of(&tx, device_id)?;
+    apply(db, &tx, &device, base, draft)?;
+    let now = matching(db, &device, offline, &whole(base))?;
+    let others = others(db, &device, &before, draft, &now.rows)?;
     tx.rollback()?;
-    Ok(space)
+    Ok(DraftSpace {
+        space: now.space,
+        others,
+    })
+}
+
+/// [`DraftSpace::others`], by comparing what goes with each one.
+fn others(
+    db: &LibraryDb,
+    device: &Device,
+    before: &Rules,
+    draft: &Draft,
+    rows: &[DeviceRow],
+) -> Result<usize, DeviceError> {
+    if draft.all.is_empty() {
+        return Ok(0);
+    }
+    let then = before.clone().with_device(&draft.all);
+    let mine: HashSet<&str> = draft.games.iter().map(String::as_str).collect();
+    let going_there = |r: &&DeviceRow| {
+        matches!(r.goes, Goes::Picked | Goes::Collection | Goes::Everything)
+            && !r.alone
+            && r.instead.is_none()
+            && (r.library.as_ref()).is_some_and(|l| !mine.contains(&*l.id))
+    };
+    let parts = game_parts(db, device, None)?;
+    let mut changed = 0;
+    let mut covers: Vec<Wanted> = Vec::new();
+    let on_card = device.storages.first().and_then(|s| s.art_place) == Some(ArtPlace::Card);
+    for r in rows.iter().filter(going_there) {
+        let Some(lib) = &r.library else { continue };
+        let (id, system, there) = (&*lib.id, &*r.system_id, r.device.is_some());
+        let mut items = parts.get(id).into_iter().flat_map(|p| &p.items);
+        let other = |i: &Item| {
+            let takes = |rules| item_goes(rules, system, id, &i.part, &i.rel, i.newest);
+            i.fit == Fit::Goes
+                && !(there && i.on_device != Some(false))
+                && takes(before) != takes(&then)
+        };
+        let art = |rules| resolve(rules, system, id, &ChoicePart::Art).take;
+        if items.any(other) {
+            changed += 1;
+        } else if on_card && !there && art(before) != art(&then) {
+            covers.push(Wanted {
+                game: id,
+                system,
+                lacks: None,
+                unsure: false,
+            });
+        }
+    }
+    let covers = going(db.conn(), &Rules::default(), &HashMap::new(), &covers)?;
+    Ok(changed + covers.iter().filter(|g| g.image_bytes > 0).count())
 }
 
 fn apply(
+    db: &LibraryDb,
     tx: &Transaction<'_>,
-    device: &str,
+    device: &Device,
     base: &RowsQuery,
     draft: &Draft,
 ) -> Result<Picked, DeviceError> {
@@ -312,42 +391,73 @@ fn apply(
     if apart.keys().any(|id| !taken.contains(id)) {
         return Err(DeviceError::BadChoice);
     }
+    let device_id = &*device.id;
+    let before = rules_of(tx, device_id)?;
     if draft.next {
-        let rules = rules_of(tx, device)?;
         for (part, take) in &draft.all {
-            put_rule(tx, &rules, device, None, part, Some(*take))?;
+            put_rule(tx, &before, device_id, None, part, Some(*take))?;
         }
     }
-    let rules = rules_of(tx, device)?;
+    let rules = rules_of(tx, device_id)?;
+    let mut system_of = tx.prepare_cached("SELECT system_id FROM games WHERE id = ?1")?;
+    let mut system = |id: &str| -> Result<String, DeviceError> {
+        (system_of.query_row([id], |r| r.get(0)).optional()?).ok_or(DeviceError::ChoiceChanged)
+    };
     let pick = |games: &[String], answer: &GameAnswer| {
-        let done = pick_with(tx, &rules, device, games, true, answer, &base.followed);
+        let done = pick_with(tx, &rules, device_id, games, true, answer, &base.followed);
         done.map_err(|e| match e {
             DeviceError::NotFound => DeviceError::ChoiceChanged,
             e => e,
         })
     };
-    let rest: Vec<String> = (draft.games.iter())
+    // One with its own answer, on whatever part, was shown as it is.
+    let (kept, rest): (Vec<String>, Vec<String>) = (draft.games.iter())
         .filter(|id| !apart.contains_key(id.as_str()))
         .cloned()
-        .collect();
-    // An answer for one alone is over its own, and this one is for all.
-    let kept = matches!(&rest[..], [one] if rules.has_own(one, &ASKED));
+        .partition(|id| before.has_own(id, &ASKED));
     let all = GameAnswer {
-        parts: if kept { Vec::new() } else { draft.all.clone() },
+        parts: draft.all.clone(),
         ..GameAnswer::default()
     };
     let mut out = pick(&rest, &all)?;
-    out.kept_own += usize::from(kept);
-    let mut system_of = tx.prepare_cached("SELECT system_id FROM games WHERE id = ?1")?;
+    let as_shown = pick(&kept, &GameAnswer::default())?;
+    out.games += as_shown.games;
+    out.ids.extend(as_shown.ids);
+    out.kept_own = kept.len();
+    for id in kept.iter().filter(|_| draft.next) {
+        // What it took from the device is said of it now.
+        let system = system(id)?;
+        for (part, _) in (draft.all.iter()).filter(|(part, _)| !before.says_part(id, part)) {
+            let was = resolve(&before, &system, id, part).take;
+            put_rule(tx, &rules, device_id, Some((&system, id)), part, Some(was))?;
+        }
+    }
+    let own: Vec<String> = draft.own.iter().map(|(id, _)| id.clone()).collect();
+    let parts = match own.len() {
+        0 => HashMap::new(),
+        // Each game is looked for among these.
+        1..=100 => game_parts(db, device, Some(&own))?,
+        _ => game_parts(db, device, None)?,
+    };
+    let mut is_there = tx.prepare_cached(
+        "SELECT 1 FROM device_games g JOIN device_storages s ON s.id = g.storage_id
+          WHERE s.device_id = ?1 AND g.game_id = ?2 AND g.missing_since IS NULL",
+    )?;
     for (id, answer) in &draft.own {
-        let system: String = (system_of.query_row([id], |r| r.get(0)))
-            .optional()?
-            .ok_or(DeviceError::ChoiceChanged)?;
-        for part in &ASKED {
-            put_rule(tx, &rules, device, Some((&system, id)), part, None)?;
+        let system = system(id)?;
+        for (part, _) in &answer.parts {
+            put_rule(tx, &rules, device_id, Some((&system, id)), part, None)?;
+        }
+        // Only of what the panel showed: what is on the device, or is not in
+        // the library now, keeps what was said of it.
+        let there = is_there.exists([device_id, id])?;
+        let shown = (parts.get(id).into_iter().flat_map(|p| &p.items))
+            .filter(|i| i.fit == Fit::Goes && !(there && i.on_device != Some(false)));
+        for item in shown {
+            forget_item(tx, &rules, device_id, id, &item.rel)?;
         }
         let answer = GameAnswer {
-            over_own: true,
+            over_own: false,
             ..answer.clone()
         };
         let one = pick(std::slice::from_ref(id), &answer)?;
@@ -358,7 +468,7 @@ fn apply(
         let mut forget =
             tx.prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?;
         for id in draft.games.iter().filter(|id| !rules.is_picked(id)) {
-            forget.execute([device, id])?;
+            forget.execute([device_id, id])?;
         }
     }
     Ok(out)
