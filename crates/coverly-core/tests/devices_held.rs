@@ -263,6 +263,44 @@ fn a_whole_filter_leaves_it_out_unless_it_is_the_filter() {
     }
 }
 
+/// Another version, removed to make room for this one, or a copy that was
+/// cut, removed to get a good one.
+#[test]
+fn only_a_whole_copy_of_the_same_game_is_held() {
+    let (mut p, d) = removed(&["gba/A.gba"], &[], &[]);
+    let sql = "UPDATE device_games SET relation = ?1, whole = ?2 WHERE rel_path LIKE '%/A.gba'";
+    for (relation, whole, n) in [
+        ("other-version", Some("yes"), 0),
+        ("other-format", Some("yes"), 0),
+        ("unsure", None, 0),
+        ("same", Some("no-device"), 0),
+        ("same", Some("no-both"), 0),
+        ("same", Some("no-library"), 1),
+        ("same", Some("yes"), 1),
+        // Nobody can tell of most discs.
+        ("same", None, 1),
+    ] {
+        put_back(&p, "gba/A.gba", "gba/A.gba");
+        again(&mut p, &d);
+        let conn = p.f.db.conn();
+        conn.execute(sql, (relation, whole)).unwrap();
+        std::fs::remove_file(p.path("console/roms/gba/A.gba")).unwrap();
+        again(&mut p, &d);
+        assert_eq!(held(&p), n, "{relation} {whole:?}");
+    }
+}
+
+/// A playlist that the user adds on the card makes one game of the discs.
+#[test]
+fn discs_that_are_now_of_a_playlist_are_not_removed() {
+    let discs = ["psx/Duo (Disc 1).chd", "psx/Duo (Disc 2).chd"];
+    let (mut p, d) = removed(&discs, &[], &[]);
+    let list = b"Duo (Disc 1).chd\nDuo (Disc 2).chd\n";
+    put(&p.path("console/roms"), "psx/Duo.m3u", list, T);
+    again(&mut p, &d);
+    assert_eq!(held(&p), 0);
+}
+
 /// What goes with it can be said, and it stays removed.
 #[test]
 fn answering_its_parts_does_not_ask_for_it() {

@@ -589,7 +589,8 @@ CREATE TABLE IF NOT EXISTS device_held (
 CREATE INDEX IF NOT EXISTS device_held_game ON device_held (game_id);
 INSERT OR IGNORE INTO device_held (storage_id, game_id, since)
   SELECT storage_id, game_id, min(missing_since) FROM device_games gone
-  WHERE missing_since IS NOT NULL AND game_id IS NOT NULL AND NOT EXISTS (
+  WHERE missing_since IS NOT NULL AND game_id IS NOT NULL
+    AND relation = 'same' AND COALESCE(whole, '') NOT IN ('no-device', 'no-both') AND NOT EXISTS (
     SELECT 1 FROM device_games g WHERE g.storage_id = gone.storage_id
       AND g.game_id = gone.game_id AND g.missing_since IS NULL)
   GROUP BY storage_id, game_id;

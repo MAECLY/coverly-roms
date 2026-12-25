@@ -9,7 +9,9 @@ use rusqlite::{params, Connection, Transaction};
 
 use super::DeviceError;
 
-/// The games `gone` (of `device_games`) were there and are not now.
+/// The games `gone` (of `device_games`) were there and are not now. Another
+/// version, or a copy that was cut, may have been removed to make room for
+/// the good one.
 pub(super) fn hold(
     tx: &Transaction<'_>,
     storage: &str,
@@ -18,7 +20,8 @@ pub(super) fn hold(
 ) -> Result<(), DeviceError> {
     let mut query = tx.prepare_cached(
         "INSERT OR IGNORE INTO device_held (storage_id, game_id, since)
-         SELECT ?1, game_id, ?3 FROM device_games WHERE id = ?2 AND game_id IS NOT NULL",
+         SELECT ?1, game_id, ?3 FROM device_games WHERE id = ?2 AND game_id IS NOT NULL
+           AND relation = 'same' AND COALESCE(whole, '') NOT IN ('no-device', 'no-both')",
     )?;
     for id in gone {
         query.execute(params![storage, id, now])?;

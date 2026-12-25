@@ -41,7 +41,9 @@ INSERT INTO import_games VALUES ('i1', 'g2', 0, 'GBA/B.gba', 'GBA/B.gba', 'GBA/B
 /// its games, one is there, one was removed, and one changed its place.
 const DEVICE: &str = "
 INSERT INTO games (id, root_id, system_id, title, rel_path, kind, first_seen_at, last_seen_at)
-  VALUES ('g3', 'r1', 'snes', 'C', 'SFC/C.sfc', 'base', 1, 1);
+  VALUES ('g3', 'r1', 'snes', 'C', 'SFC/C.sfc', 'base', 1, 1),
+         ('g4', 'r1', 'snes', 'E', 'SFC/E.sfc', 'base', 1, 1),
+         ('g5', 'r1', 'snes', 'F', 'SFC/F.zip', 'base', 1, 1);
 INSERT INTO collections (id, library_id, kind, name, name_norm, position, created_at, updated_at)
   VALUES ('c2', 'lib', 'manual', 'Cortos', 'cortos', 1, 1, 1);
 INSERT INTO devices (id, library_id, position, nickname, icon, profile_id, added_at, take_all)
@@ -56,6 +58,10 @@ INSERT INTO device_games (id, storage_id, system_id, title, rel_path, kind, game
          ('dg3', 's1', 'snes', 'C', 'Roms/SFC/C.sfc', 'base', 'g3', 'same', 1, 88),
          ('dg4', 's1', 'snes', 'C', 'Roms/SFC/c2.sfc', 'base', 'g3', 'same', 1, NULL),
          ('dg5', 's1', 'snes', 'D', 'Roms/SFC/D.sfc', 'base', NULL, NULL, 1, 99);
+INSERT INTO device_games (id, storage_id, system_id, title, rel_path, kind, game_id, relation,
+    whole, first_seen_at, missing_since)
+  VALUES ('dg6', 's1', 'snes', 'E2', 'Roms/SFC/E2.sfc', 'base', 'g4', 'other-version', 'yes', 1, 66),
+         ('dg7', 's1', 'snes', 'F', 'Roms/SFC/F.zip', 'base', 'g5', 'same', 'no-device', 1, 67);
 INSERT INTO device_collections VALUES ('d1', 'c1'), ('d1', 'c2');
 INSERT INTO device_picks VALUES ('d1', 'g1', 1, 1), ('d1', 'g3', 0, 0);
 INSERT INTO device_rules (device_id, system_id, game_id, part, take)
@@ -155,7 +161,7 @@ fn what_was_missing_is_held_after_the_migration() {
         .map(Result::unwrap)
         .collect();
     // Not the one that changed its place, nor the one that is no game of the
-    // library.
+    // library, nor another version, nor a copy that was cut.
     assert_eq!(held, [("s1".into(), "g2".into(), 77)]);
 }
 

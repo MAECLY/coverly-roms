@@ -223,6 +223,9 @@ pub fn store_read(
         })
         .map(|c| (c.id.as_str().to_string(), c.line.clone()));
 
+    let there_now: HashMap<&str, (u64, i64)> = (read.games.iter().flat_map(|g| &g.game.files))
+        .map(|f| (f.rel_path.as_str(), (f.size, f.mtime_ns)))
+        .collect();
     let files = (read.games.iter().flat_map(|g| &g.game.files))
         .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
     let sample = sample_of(files, &others, &read.storage_id);
@@ -266,12 +269,16 @@ pub fn store_read(
                 params![id, now],
             )?;
         }
-        hold(&tx, &read.storage_id, &missing, now)?;
+        // A playlist that the user added makes one game of several discs.
+        let is_there =
+            |f: &KeptFile| (there_now.get(&*f.rel_path)).is_some_and(|now| now.0 == f.size);
+        let removed: Vec<String> = (gone.iter())
+            .filter(|g| g.files.is_empty() || !g.files.iter().all(is_there))
+            .map(|g| g.id.clone())
+            .collect();
+        hold(&tx, &read.storage_id, &removed, now)?;
     }
     // An index that another computer wrote since: of a copy, once.
-    let there_now: HashMap<&str, (u64, i64)> = (read.games.iter().flat_map(|g| &g.game.files))
-        .map(|f| (f.rel_path.as_str(), (f.size, f.mtime_ns)))
-        .collect();
     let told = (read.card.as_ref())
         .filter(|c| c.files.is_some() && (card.is_some() || storage.last_read_at.is_none()))
         .map(|c| c.holding(&|rel| there_now.get(rel).copied()));
