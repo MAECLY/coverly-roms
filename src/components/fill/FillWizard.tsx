@@ -722,6 +722,11 @@ export function FillWizard({
               {t('fill.gamelist')}
             </p>
           )}
+          {view.locations.some((l) => l.new_catalogue) && (
+            <Alert variant="info" role="note">
+              {t('fill.muosSecondCard')}
+            </Alert>
+          )}
           {body}
           {error && (
             <Alert variant="danger">
