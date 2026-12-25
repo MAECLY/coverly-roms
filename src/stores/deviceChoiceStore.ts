@@ -7,13 +7,15 @@ import { create } from 'zustand';
 
 import { getBackend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
-import type { DeviceChoiceOf, DeviceSpace } from '@/ipc/types';
+import type { DeviceChoiceOf, DeviceDraftSpace } from '@/ipc/types';
 import {
   startPanel,
   toDraft,
   type Panel,
   type PanelKind,
 } from '@/lib/choicePanel';
+
+import { NO_TICKS, type Ticks } from '@/lib/deviceChoice';
 
 import { useDevicesStore } from './devicesStore';
 
@@ -31,12 +33,15 @@ interface DeviceChoiceState {
   panel: Panel | null;
   /** The games are being asked for. */
   asking: boolean;
+  /** Of the last ones that were asked for: the ones that may go, and how
+   * many cannot because their system is off. */
+  asked: { games: string[]; off: number };
   /** The filter whose games had nothing to choose. */
   nothing: PanelTodo | null;
   filter: PanelFilter;
   text: string;
   /** Of the draft; null until it is known. */
-  space: DeviceSpace | null;
+  space: DeviceDraftSpace | null;
   counting: boolean;
   saving: boolean;
   error: BackendError | null;
@@ -58,10 +63,11 @@ const INITIAL = {
   id: null as string | null,
   panel: null as Panel | null,
   asking: false,
+  asked: { games: [] as string[], off: 0 },
   nothing: null as PanelTodo | null,
   filter: 'all' as PanelFilter,
   text: '',
-  space: null as DeviceSpace | null,
+  space: null as DeviceDraftSpace | null,
   counting: false,
   saving: false,
   error: null as BackendError | null,
@@ -73,6 +79,8 @@ const KIND = {
   lacking: 'lacking',
 } as const;
 
+/** The ticks when it was asked for: a later one is of nobody here. */
+let ticked: Ticks = NO_TICKS;
 let askSeq = 0;
 let spaceSeq = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -109,6 +117,7 @@ export const useDeviceChoiceStore = create<DeviceChoiceState>()((set, get) => {
     ...INITIAL,
     async ask(id, of, kind) {
       const mine = (askSeq += 1);
+      ticked = useDevicesStore.getState().ticks;
       still();
       set({ ...INITIAL, asking: true });
       try {
@@ -116,14 +125,19 @@ export const useDeviceChoiceStore = create<DeviceChoiceState>()((set, get) => {
         // Something else was asked, or it was closed.
         if (mine !== askSeq) return 'stale';
         const having = choice.games.filter((g) => g.items.length > 0).length;
+        const asked = {
+          games: choice.games.map((g) => g.id),
+          off: choice.off,
+        };
         if (having === 0) {
-          set({ asking: false });
+          set({ asking: false, asked });
           return 'nothing';
         }
         set({
           id,
           panel: startPanel(choice, kind),
           asking: false,
+          asked,
           filter:
             choice.games.length > MANY && having < choice.games.length
               ? 'with'
@@ -145,6 +159,8 @@ export const useDeviceChoiceStore = create<DeviceChoiceState>()((set, get) => {
         const { stamp } = await (
           await getBackend()
         ).deviceComparison(id, { ...query, offset: 0, limit: 0 });
+        // Meanwhile the user went somewhere else.
+        if (devices().id !== id) return;
         const filter = {
           query: { ...query, offset: 0, limit: 0 },
           stamp,
@@ -162,7 +178,10 @@ export const useDeviceChoiceStore = create<DeviceChoiceState>()((set, get) => {
     change(how) {
       const { panel, saving } = get();
       if (!panel || saving) return;
-      set({ panel: how(panel) });
+      const then = how(panel);
+      set({ panel: then });
+      // The last one of them followed the rest: the list is not empty.
+      if (get().filter === 'own' && then.own.size === 0) set({ filter: 'all' });
       count(PAUSE);
     },
     show: (patch) => set(patch),
@@ -176,7 +195,7 @@ export const useDeviceChoiceStore = create<DeviceChoiceState>()((set, get) => {
           await getBackend()
         ).takeDeviceDraft(id, toDraft(panel));
         set({ ...INITIAL });
-        await useDevicesStore.getState().tookDraft(id, done);
+        await useDevicesStore.getState().tookDraft(id, done, ticked);
         return true;
       } catch (e) {
         set({ saving: false, error: toBackendError(e) });

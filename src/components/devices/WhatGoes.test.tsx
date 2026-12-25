@@ -8,6 +8,7 @@ import { setBackend } from '@/ipc/backend';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
 import type { MockDevicesScenario } from '@/ipc/mock/mockDevices';
+import { resetDeviceAnswersStore } from '@/stores/deviceAnswersStore';
 import { resetDeviceChoiceStore } from '@/stores/deviceChoiceStore';
 import { resetDevicesStore, useDevicesStore } from '@/stores/devicesStore';
 import { resetLibraryStore } from '@/stores/libraryStore';
@@ -24,6 +25,7 @@ function reset() {
   resetNavStore();
   resetDevicesStore();
   resetDeviceChoiceStore();
+  resetDeviceAnswersStore();
   resetMyLibraryStore();
   resetLibraryStore();
 }
@@ -110,6 +112,68 @@ describe('what goes on a device', () => {
     expect(screen.queryByRole('button', { name: /volver a lo normal/ })).toBe(
       null,
     );
+  });
+
+  it('no click is lost while another one is being stored', async () => {
+    await open('chosen');
+    const real = b.setDeviceRule.bind(b);
+    const go: (() => void)[] = [];
+    const said: unknown[] = [];
+    b.setDeviceRule = async (...args) => {
+      said.push(args.slice(2));
+      await new Promise<void>((done) => go.push(done));
+      return real(...args);
+    };
+    await user.click(await tick('DLC'));
+    // It is drawn at once, so that the next click says the opposite.
+    expect(await tick('DLC')).not.toBeChecked();
+    await user.click(await tick('Carátulas'));
+    await user.click(await tick('DLC'));
+    for (let i = 0; i < 3; i += 1) {
+      await waitFor(() => expect(go).toHaveLength(i + 1));
+      await act(async () => go[i]!());
+    }
+    expect(said).toEqual([
+      ['dlc', 'no'],
+      ['art', 'no'],
+      ['dlc', 'all'],
+    ]);
+    await waitFor(async () =>
+      expect(await tick('DLC')).toHaveAccessibleName(/lo normal en Coverly$/),
+    );
+    expect(await tick('DLC')).toBeChecked();
+    expect(await tick('Carátulas')).not.toBeChecked();
+  });
+
+  it('the keys stay where a button was', async () => {
+    await open('two', async (b) => {
+      for (const g of await some(2))
+        await b.setDeviceRule('dev-1', g.id, 'dlc', 'no');
+    });
+    await user.click(await tick('DLC'));
+    await user.click(
+      await screen.findByRole('button', { name: 'DLC: volver a lo normal' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /lo normal$/ })).toBeNull(),
+    );
+    expect(await tick('DLC')).toHaveFocus();
+    await user.click(button('Verlos'));
+    const backs = () =>
+      screen.queryAllByRole('button', { name: /volver a lo/ });
+    await user.click(backs()[0]!);
+    await waitFor(() => expect(backs()).toHaveLength(1));
+    expect(backs()[0]).toHaveFocus();
+    await user.click(backs()[0]!);
+    await waitFor(() => expect(backs()).toHaveLength(0));
+    expect(screen.getByRole('heading', { name: 'Qué se lleva' })).toHaveFocus();
+  });
+
+  it('a double click on the way back does not leave the device', async () => {
+    await open();
+    await user.dblClick(button('Volver a Mi Anbernic'));
+    expect(await screen.findByRole('grid')).toBeVisible();
+    expect(useNavStore.getState().deviceId).toBe('dev-1');
   });
 
   it('changing the device leaves the exceptions and counts them', async () => {

@@ -9,7 +9,7 @@ import {
   applyToAll,
   ASKED_PARTS,
   lineState,
-  takeWhenOn,
+  pressLine,
   type AskedPart,
   type Panel,
 } from '@/lib/choicePanel';
@@ -48,7 +48,6 @@ export function ForAll({
         </div>
       );
     const name = say(`part.${part}`);
-    const on = takeWhenOn(choice, part);
     const set = (take: DeviceTake) =>
       onChange((p) => applyToAll(p, part, take));
     const older =
@@ -65,7 +64,7 @@ export function ForAll({
             total: n(total),
           })}
           checked={state === 'some' ? 'indeterminate' : state === 'all'}
-          onCheckedChange={() => set(all[part] === 'no' ? on : 'no')}
+          onCheckedChange={() => onChange((p) => pressLine(p, part))}
         />
         <span className="choice-all__part">{name}</span>
         <span className="choice-all__take">

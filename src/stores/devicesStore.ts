@@ -20,7 +20,13 @@ import type {
   DevicesView,
   PickedGames,
 } from '@/ipc/types';
-import { NO_TICKS, setTicks, tickAll, type Ticks } from '@/lib/deviceChoice';
+import {
+  NO_TICKS,
+  setTicks,
+  tickAll,
+  ticksSince,
+  type Ticks,
+} from '@/lib/deviceChoice';
 
 export const DEVICE_PAGE = 200;
 /** The most rows the backend gives at once. */
@@ -93,9 +99,10 @@ interface DevicesState {
   /** Every row of the filter, in all its pages; or none. */
   tickAll(on: boolean): void;
   /** The ticked games go on the device, or stop going. */
-  take(on: boolean): Promise<void>;
+  take(on: boolean, asked?: Asked): Promise<void>;
   /** What the panel stored, to say it. */
-  tookDraft(id: string, done: PickedGames): Promise<void>;
+  /** `asked`: the ticks it was opened with. */
+  tookDraft(id: string, done: PickedGames, asked: Ticks): Promise<void>;
   clearError(): void;
 }
 
@@ -131,11 +138,14 @@ function without<T>(from: Record<string, T>, id: string): Record<string, T> {
 
 const rowKey = (r: DeviceRow) => `${r.library?.id ?? ''}|${r.device?.id ?? ''}`;
 
+/** What was ticked, and of which filter. */
+export type Asked = Pick<DevicesState, 'ticks' | 'query'>;
+
 /** The ticked games, as the backend is asked for them. */
 export const tickedGames = ({
   ticks: { all, ids },
   query,
-}: Pick<DevicesState, 'ticks' | 'query'>): DeviceChoiceOf =>
+}: Asked): DeviceChoiceOf =>
   all
     ? {
         filter: {
@@ -368,31 +378,35 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
         ticks: on && s.rows ? tickAll(s.rows) : NO_TICKS,
         taken: null,
       })),
-    async take(on) {
+    async take(on, asked = get()) {
       const { id, taking } = get();
       if (id === null || taking) return;
       set({ taking: true, rowsError: null });
-      const which = tickedGames(get());
+      const which = tickedGames(asked);
+      const rest = () => ticksSince(get().ticks, asked.ticks);
       let error: BackendError | null = null;
       try {
         const done = await (
           await getBackend()
         ).pickDeviceGames(id, { ...which, take: on });
         if (get().id === id)
-          set({ ticks: NO_TICKS, taken: { ...done, take: on } });
+          set({ ticks: rest(), taken: { ...done, take: on } });
       } catch (e) {
         error = toBackendError(e);
         // They are not the ones that were ticked.
         if (error.code === 'device-choice-changed' && get().id === id)
-          set({ ticks: NO_TICKS });
+          set({ ticks: rest() });
       }
       if (get().id === id) await refresh();
       set({ taking: false });
       if (error && get().id === id) set({ rowsError: error });
     },
-    async tookDraft(id, done) {
+    async tookDraft(id, done, asked) {
       if (get().id !== id) return;
-      set({ ticks: NO_TICKS, taken: { ...done, take: true } });
+      set((s) => ({
+        ticks: ticksSince(s.ticks, asked),
+        taken: { ...done, take: true },
+      }));
       await refresh();
     },
     clearError: () => set({ error: null }),

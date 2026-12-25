@@ -10,8 +10,10 @@ import {
   setTicks,
   spaceParts,
   tickAll,
+  ticksSince,
   tickCount,
   tickedBring,
+  type Ticks,
 } from './deviceChoice';
 
 const row = (id: string, goes: DeviceRow['goes']) =>
@@ -20,6 +22,21 @@ const table = (rows: DeviceRow[], takeable: number) =>
   ({ rows, takeable, stamp: 's' }) as unknown as DeviceRows;
 
 describe('ticks', () => {
+  it('the ones that came after the press are left', () => {
+    const none = (...ids: string[]) => setTicks(NO_TICKS, ids, true);
+    const left = (now: Ticks, then: Ticks) => ticksSince(now, then);
+    expect([...left(none('a', 'b'), none('a')).ids]).toEqual(['b']);
+    const all = setTicks(tickAll(table([], 3)), ['a'], false);
+    // Of a whole filter, the one that was left out and is ticked again.
+    expect(left(setTicks(all, ['a'], true), all)).toEqual({
+      all: null,
+      ids: new Set(['a']),
+    });
+    expect(tickCount(left(setTicks(all, ['b'], false), all))).toBe(0);
+    // All of them after one: that one went already.
+    expect([...left(tickAll(table([], 3)), none('a')).ids]).toEqual(['a']);
+  });
+
   it('of a filter, the ones that are taken off are kept apart', () => {
     let t = tickAll(table([], 3));
     expect([tickCount(t), isTicked(t, 'far')]).toEqual([3, true]);

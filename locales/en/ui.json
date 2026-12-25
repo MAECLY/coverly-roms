@@ -4268,7 +4268,9 @@
       "chooseLacking": "Choose what to add",
       "change": "Change what goes with them",
       "news": "{n} games have something new: {what}.",
-      "newsOne": "1 game has something new: {what}."
+      "newsOne": "1 game has something new: {what}.",
+      "off": "{n} games do not go: you turned their system off on {name}.",
+      "offOne": "It does not go: you turned its system off on {name}."
     },
     "panel": {
       "title": {
@@ -4331,8 +4333,12 @@
       "seeOne": "Show it",
       "over": "Use the answer for all on those {n} too",
       "overOne": "Use the answer for all on that one too",
-      "next": "Use it for the next games of {name} too",
+      "next": "Use it for the other games of {name} too",
       "nextSays": "From now on, on {name}: {what}.",
+      "nextOthers": "{n} games that go already and have no answer of their own change too.",
+      "nextOthersOne": "1 game that goes already and has no answer of its own changes too.",
+      "nextOthersNone": "None of the games that go already changes.",
+      "nextOthersMaybe": "The games that go already and have no answer of their own change too.",
       "nextWhat": {
         "updates-no": "updates do not go unless you say so",
         "updates-latest": "the newest update of each game goes",
@@ -4429,7 +4435,8 @@
         "with-its-game": "Yes, it goes with its game.",
         "refused": "No. You said it does not go.",
         "no": "It does not go.",
-        "off": "It does not go: you took its system off {name}."
+        "off": "It does not go: you took its system off {name}.",
+        "unsure": "Not known yet: a collection of {name} depends on disks that were not looked at or are not connected."
       },
       "will": {
         "copy": "Not copied yet.",

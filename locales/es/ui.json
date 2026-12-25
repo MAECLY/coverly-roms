@@ -4268,7 +4268,9 @@
       "chooseLacking": "Elegir qué añadir",
       "change": "Cambiar qué va con ellos",
       "news": "{n} juegos tienen algo nuevo: {what}.",
-      "newsOne": "1 juego tiene algo nuevo: {what}."
+      "newsOne": "1 juego tiene algo nuevo: {what}.",
+      "off": "{n} juegos no se llevan: quitaste su sistema de {name}.",
+      "offOne": "No se lleva: quitaste su sistema de {name}."
     },
     "panel": {
       "title": {
@@ -4331,8 +4333,12 @@
       "seeOne": "Verlo",
       "over": "Aplicar lo de todos también a esos {n}",
       "overOne": "Aplicar lo de todos también a ese",
-      "next": "Usarlo también para los próximos juegos de {name}",
+      "next": "Usarlo también para los demás juegos de {name}",
       "nextSays": "Desde ahora, en {name}: {what}.",
+      "nextOthers": "También cambian {n} juegos que ya van y no tienen su propia elección.",
+      "nextOthersOne": "También cambia 1 juego que ya va y no tiene su propia elección.",
+      "nextOthersNone": "De los juegos que ya van no cambia ninguno.",
+      "nextOthersMaybe": "También cambian los juegos que ya van y no tienen su propia elección.",
       "nextWhat": {
         "updates-no": "las actualizaciones no van salvo que lo digas",
         "updates-latest": "va la última actualización de cada juego",
@@ -4429,7 +4435,8 @@
         "with-its-game": "Sí, va con su juego.",
         "refused": "No. Dijiste que no se lleve.",
         "no": "No se lleva.",
-        "off": "No se lleva: quitaste su sistema de {name}."
+        "off": "No se lleva: quitaste su sistema de {name}.",
+        "unsure": "Todavía no se sabe: una colección de {name} depende de discos que no se han mirado o no están conectados."
       },
       "will": {
         "copy": "Todavía no se ha copiado.",

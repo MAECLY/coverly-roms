@@ -68,6 +68,21 @@ export function WhatGoes({
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
   const name = device.nickname;
+  /** Which of the own answers was taken away, by its place. */
+  const gone = useRef<number | null>(null);
+  const ownList = answers?.own;
+  // Its button goes when it is stored: the keys pass to the next one.
+  useEffect(() => {
+    if (gone.current === null || !ownList) return;
+    const at = Math.min(gone.current, ownList.length - 1);
+    gone.current = null;
+    if (document.activeElement !== document.body) return;
+    const backs =
+      heading.current?.parentElement?.querySelectorAll<HTMLElement>(
+        '.goes__own button',
+      );
+    (backs?.[at] ?? heading.current)?.focus();
+  }, [ownList]);
 
   useEffect(() => {
     void store().open(device.id);
@@ -180,7 +195,13 @@ export function WhatGoes({
           )}
 
           {answers.own.length > 0 && (
-            <OwnAnswers own={answers.own} name={name} />
+            <OwnAnswers
+              own={answers.own}
+              name={name}
+              onForget={(at) => {
+                gone.current = at;
+              }}
+            />
           )}
         </>
       )}
@@ -222,6 +243,7 @@ function PartLine({
   const say = (key: string, vars = {}) => t(`devices.goes.${key}`, vars);
   const { say: answer } = useDeviceAnswersStore.getState();
   const name = partText(t, part);
+  const tick = useRef<HTMLButtonElement>(null);
   const own = says.from === 'device';
   const from = say(own ? 'from.device' : 'from.normal');
   const on = says.take !== 'no';
@@ -231,6 +253,7 @@ function PartLine({
   return (
     <div className="goes__line" data-own={own || undefined}>
       <Checkbox
+        ref={tick}
         aria-label={label(value)}
         checked={on}
         onCheckedChange={() =>
@@ -260,7 +283,11 @@ function PartLine({
           variant="link"
           size="sm"
           aria-label={say('backOf', { part: name })}
-          onClick={() => void answer(part, null)}
+          onClick={() => {
+            // It goes when it is stored.
+            tick.current?.focus();
+            void answer(part, null);
+          }}
         >
           {say('back')}
         </Button>
@@ -333,9 +360,11 @@ function EmulatorLine({
 function OwnAnswers({
   own,
   name,
+  onForget,
 }: {
   own: readonly DeviceOwnAnswer[];
   name: string;
+  onForget(at: number): void;
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
@@ -359,7 +388,7 @@ function OwnAnswers({
       </p>
       {shown > 0 && (
         <ul aria-label={title} className="goes__own">
-          {own.slice(0, shown).map((o) => (
+          {own.slice(0, shown).map((o, at) => (
             <li key={o.id}>
               <span className="truncate">{o.title}</span>
               <span className="goes__why">{ownText(t, o, locale)}</span>
@@ -370,9 +399,10 @@ function OwnAnswers({
                   title: o.title,
                   name,
                 })}
-                onClick={() =>
-                  void useDeviceAnswersStore.getState().forget(o.id)
-                }
+                onClick={() => {
+                  onForget(at);
+                  void useDeviceAnswersStore.getState().forget(o.id);
+                }}
               >
                 {t('devices.goes.asDevice', { name })}
               </Button>

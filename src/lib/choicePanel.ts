@@ -171,7 +171,9 @@ export function setItem(
 ): Panel {
   const g = panel.choice.games.find((x) => x.id === id);
   if (!g) return panel;
-  const ticks = ticksOf(panel, g);
+  // Of a game that was left out nothing was ticked, and only this is now.
+  const none: GameTicks = { on: new Set(), art: false };
+  const ticks = on && panel.left.has(id) ? none : ticksOf(panel, g);
   const next = new Set(ticks.on);
   if (rel !== null && on) next.add(rel);
   else if (rel !== null) next.delete(rel);
@@ -219,6 +221,40 @@ export function lineState(panel: Panel, part: AskedPart): LineState {
   return { state, chosen, total, games, bytes };
 }
 
+/** The answer for all on one part, over the ones that had their own. */
+function applyPartOver(panel: Panel, part: AskedPart): Panel {
+  const own = new Map(panel.own);
+  for (const g of ownGames(panel)) {
+    const { on, art } = ticksOf(panel, g);
+    const all = followAll(panel.all, g);
+    const its = new Set(
+      g.items.filter((i) => i.part === part).map((i) => i.rel),
+    );
+    note(panel, own, g, {
+      on: new Set([
+        ...[...on].filter((r) => !its.has(r)),
+        ...[...all.on].filter((r) => its.has(r)),
+      ]),
+      art: part === 'art' ? all.art : art,
+    });
+  }
+  return { ...panel, own };
+}
+
+/** The tick of a line. The games with their own answer do not follow it, so
+ * what it says may change nothing of what it draws: the other answer then,
+ * and when none does, theirs. */
+export function pressLine(panel: Panel, part: AskedPart): Panel {
+  const { state, chosen } = lineState(panel, part);
+  const on = takeWhenOn(panel.choice, part);
+  const wanted = state === 'all' ? 'no' : on;
+  for (const take of [wanted, wanted === 'no' ? on : 'no'] as const) {
+    const then = applyToAll(panel, part, take);
+    if (lineState(then, part).chosen !== chosen) return then;
+  }
+  return applyPartOver(applyToAll(panel, part, wanted), part);
+}
+
 /** What the device would say from now on, that it does not say yet. */
 export const nextChanges = (panel: Panel): [AskedPart, DeviceTake][] =>
   ASKED_PARTS.filter((p) => panel.all[p] !== normalOf(panel.choice, p)).map(
@@ -226,14 +262,15 @@ export const nextChanges = (panel: Panel): [AskedPart, DeviceTake][] =>
   );
 
 /** The answer of one game: what its parts say, and the items that are not
- * as their part. */
+ * as their part. One that it had before stays on what is not shown. */
 function answerOf(
   panel: Panel,
   g: DeviceChoiceGame,
   { on, art }: GameTicks,
 ): DeviceGameAnswer {
   const out: DeviceGameAnswer = { parts: [], items: [], over_own: true };
-  const only = panel.kind === 'lacking';
+  const kept = g.own && panel.own.has(g.id);
+  const only = panel.kind === 'lacking' || kept;
   for (const part of ['updates', 'dlc'] as const) {
     const items = g.items.filter((i) => i.part === part);
     if (items.length === 0) {
@@ -255,7 +292,9 @@ function answerOf(
     out.parts.push([part, take]);
     for (const i of but(take)) out.items.push([i.rel, on.has(i.rel)]);
   }
-  if (!only) out.parts.push(['art', art ? 'all' : 'no']);
+  const cover = panel.choice.art_place === 'card' && g.art_bytes > 0;
+  if (panel.kind !== 'lacking' && (cover || !kept))
+    out.parts.push(['art', art ? 'all' : 'no']);
   return out;
 }
 

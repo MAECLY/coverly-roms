@@ -13,6 +13,7 @@ import {
   lineState,
   nextChanges,
   ownGames,
+  pressLine,
   setGames,
   setItem,
   startPanel,
@@ -177,6 +178,59 @@ describe('what goes with each game', () => {
     // To tick one of its DLC takes it again.
     p = setItem(p, 'a', 'DLC/x', true);
     expect(toDraft(p).games).toEqual(['a', 'b', 'c']);
+  });
+
+  it('one_of_a_game_that_was_left_out_takes_only_that_one', () => {
+    let p = startPanel(choice([A, B]), 'take');
+    p = setItem(setGames(p, ['a'], false), 'a', 'DLC/x', true);
+    expect(on(p, 'a')).toEqual(['DLC/x']);
+    // Its cover was not ticked either.
+    expect(ticksOf(p, A).art).toBe(false);
+    p = setItem(setGames(p, ['b'], false), 'b', null, true);
+    expect(ticksOf(p, B)).toMatchObject({ art: true });
+    expect(on(p, 'b')).toEqual([]);
+  });
+
+  it('the_tick_of_a_line_always_changes_what_it_draws', () => {
+    const chosen = (p: Panel) => lineState(p, 'dlc').chosen;
+    // One game with two, and one of them unticked.
+    let p = setItem(startPanel(choice([A]), 'take'), 'a', 'DLC/y', false);
+    expect(lineState(p, 'dlc')).toMatchObject({ state: 'some', chosen: 1 });
+    p = pressLine(p, 'dlc');
+    expect(lineState(p, 'dlc')).toMatchObject({ state: 'all', chosen: 2 });
+    expect(chosen(pressLine(p, 'dlc'))).toBe(0);
+    // With another that follows it, and with one answered before.
+    const own = game('o', [item('DLC/q', { take: false })], { own: true });
+    for (const games of [[A, B], [own], [own, B]]) {
+      p = startPanel(choice(games), 'take');
+      if (games.includes(A)) p = setItem(p, 'a', 'DLC/y', false);
+      for (let i = 0; i < 4; i += 1) {
+        const then = pressLine(p, 'dlc');
+        expect(chosen(then)).not.toBe(chosen(p));
+        p = then;
+      }
+    }
+    // The other parts of the game that was answered stay.
+    p = setItem(startPanel(choice([A]), 'take'), 'a', 'Updates/2', false);
+    p = pressLine(setItem(p, 'a', 'DLC/y', false), 'dlc');
+    expect(on(p, 'a')).toEqual(['DLC/x', 'DLC/y']);
+  });
+
+  it('what_a_game_does_not_show_is_not_answered_again', () => {
+    // It has an answer of before on its updates, and none is shown.
+    const own = game('o', [item('DLC/q'), item('DLC/r')], {
+      own: true,
+      there: true,
+      goes: 'picked',
+      art_bytes: 0,
+    });
+    const p = setItem(startPanel(choice([own]), 'change'), 'o', 'DLC/q', false);
+    expect(toDraft(p).own).toEqual([
+      [
+        'o',
+        { parts: [['dlc', 'all']], items: [['DLC/q', false]], over_own: true },
+      ],
+    ]);
   });
 
   it('what_was_there_starts_unticked', () => {

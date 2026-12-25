@@ -4,7 +4,7 @@
  * the card it writes only Coverly's own file, if it is kept there.
  */
 import { ArrowLeft, Ellipsis } from 'lucide-react';
-import { useContext, useEffect, useState, type JSX } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 
 import {
   CardFileNotice,
@@ -41,6 +41,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { focusList } from '@/components/ui/useReturnFocus';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
@@ -110,6 +111,14 @@ export function DeviceScreen(): JSX.Element {
   const [saysOf, setSaysOf] = useState<string | null>(null);
   const says = saysOf !== null && saysOf === id && device && !panel;
   const back = () => useNavStore.getState().closeDevice();
+  const rowsError = useDevicesStore((s) => s.rowsError);
+  const choosing = panel !== null;
+  const chose = useRef(false);
+  // The table is back, and the button that closed the panel is gone.
+  useEffect(() => {
+    if (chose.current && !choosing) focusList();
+    chose.current = choosing;
+  }, [choosing]);
 
   useEffect(() => {
     if (id === null) return;
@@ -146,7 +155,8 @@ export function DeviceScreen(): JSX.Element {
               {t('devices.goes.backTo', { name: device.nickname })}
             </Button>
           ) : (
-            <Button onClick={back}>
+            // Not the second click of the one that closed «Qué se lleva».
+            <Button onClick={(e) => e.detail < 2 && back()}>
               <ArrowLeft aria-hidden />
               {t(inLibrary ? 'devices.backLibrary' : 'devices.back')}
             </Button>
@@ -228,6 +238,7 @@ export function DeviceScreen(): JSX.Element {
         <div className="storage-body" ref={setScroller}>
           <div className="device-page">
             {listError && dialog === null && <Refusal error={listError} />}
+            {panel && rowsError && <Refusal error={rowsError} />}
             {device && panel ? (
               <ChoicePanel panel={panel} device={device} scroller={scroller} />
             ) : says ? (
@@ -253,11 +264,13 @@ export function DeviceScreen(): JSX.Element {
             )}
           </div>
         </div>
+        {device && panel && (
+          <ChoicePanelFoot panel={panel} device={device} rows={rows} />
+        )}
         {device &&
           rows &&
-          (panel ? (
-            <ChoicePanelFoot panel={panel} device={device} rows={rows} />
-          ) : says ? (
+          !panel &&
+          (says ? (
             <WhatGoesFoot device={device} rows={rows} />
           ) : (
             <ChoiceFoot name={device.nickname} rows={rows} />

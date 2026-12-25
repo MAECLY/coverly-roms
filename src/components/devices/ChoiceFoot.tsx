@@ -53,13 +53,15 @@ export function ChoiceFoot({
         : [];
   /** The panel opens when there is something to choose with them. */
   const ask = async () => {
+    // One that is ticked from now on was not asked for.
+    const asked = useDevicesStore.getState();
     const got = await useDeviceChoiceStore
       .getState()
-      .ask(rows.id, tickedGames(useDevicesStore.getState()), 'take');
+      .ask(rows.id, tickedGames(asked), 'take');
     if (got === 'open' || got === 'stale') return;
     // That they are not the ones that were ticked is said by it too.
     if (got === 'nothing' || got.code === 'device-choice-changed')
-      await take(true);
+      await take(true, asked);
     else useDevicesStore.setState({ rowsError: got });
   };
   /** The buttons go when it is done: the keys stay here. */

@@ -180,20 +180,164 @@ describe('the panel of what goes with each game', () => {
     await takeOnly(6);
     await panel();
     const next = () =>
-      screen.queryByRole('checkbox', { name: /^Usarlo también para los/ });
+      screen.queryByRole('checkbox', {
+        name: /^Usarlo también para los demás/,
+      });
     // While nothing differs there is nothing to use.
     expect(next()).toBeNull();
     await user.click(forAll('DLC'));
     expect(next()).not.toBeChecked();
     expect(
       screen.getByText(
-        'Desde ahora, en Mi Anbernic: los DLC no van salvo que lo digas.',
+        /^Desde ahora, en Mi Anbernic: los DLC no van salvo que lo digas\. /,
       ),
     ).toBeVisible();
     await user.click(next()!);
     await user.click(add());
     await waitFor(() => expect(drafts).toHaveLength(1));
     expect(drafts[0]).toMatchObject({ all: [['dlc', 'no']], next: true });
+  });
+
+  it('it says how many of the ones that go already change too', async () => {
+    await open();
+    await takeOnly(20);
+    await user.click(add());
+    await screen.findByText(/^20 juegos se copiarán/);
+    const rows = devices().rows!.rows;
+    const having = rows.filter((r) => r.goes === 'picked' && r.brings.dlc > 0);
+    await act(() => devices().setQuery({ status: 'only-library' }));
+    const more = devices().rows!.rows.filter((r) => r.goes === 'no');
+    act(() => devices().tick([more[0]!.library!.id], true));
+    await user.click(await screen.findByRole('button', { name: /^Llevar 1/ }));
+    await panel();
+    await user.click(forAll('DLC'));
+    expect(
+      await screen.findByText(
+        new RegExp(
+          `También cambian ${having.length} juegos que ya van y no tienen su propia elección\\.$`,
+        ),
+      ),
+    ).toBeVisible();
+  });
+
+  it('one with an answer of before is stored as it is shown', async () => {
+    await open();
+    await act(() => devices().setQuery({ status: 'only-library' }));
+    const rows = devices().rows!.rows.slice(0, 38);
+    const id = rows.find((r) => r.brings.dlc > 1)!.library!.id;
+    await b.setDeviceRule('dev-1', id, 'art', 'no');
+    await takeOnly(38);
+    await panel();
+    await user.click(forAll('DLC'));
+    expect(forAll('DLC')).toBePartiallyChecked();
+    await user.click(add());
+    // Said at the end, as the core does.
+    expect(
+      await screen.findByText(/1 sigue con su propia elección/),
+    ).toBeVisible();
+    const kept = devices().rows!.rows.find((r) => r.library?.id === id)!;
+    expect(kept.brings.dlc).toBe(2);
+  });
+
+  it('the keys stay on the page when a button goes', async () => {
+    await open();
+    await takeOnly(1);
+    const heading = await screen.findByRole('heading', {
+      name: 'Llevar 1 juego',
+    });
+    const row = (await rowsOf())[0]!;
+    await user.click(within(row).getByRole('button', { name: /^Qué va con/ }));
+    await user.click(
+      within(await table()).getByRole('checkbox', { name: /^DLC: Soundtrack/ }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Verlo' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Aplicar lo de todos también a ese' }),
+    );
+    expect(heading).toHaveFocus();
+    // «Con su propia elección» has nobody left: every game is shown.
+    expect(screen.queryByText('Ningún juego coincide.')).toBeNull();
+    expect(await rowsOf()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(await screen.findByRole('grid')).toHaveFocus();
+    await user.click(await screen.findByRole('button', { name: /^Llevar 1/ }));
+    await panel();
+    await user.click(add());
+    await waitFor(() => expect(screen.getByRole('grid')).toHaveFocus());
+  });
+
+  it('a game ticked while the panel is asked for stays ticked', async () => {
+    await open();
+    await act(() => devices().setQuery({ status: 'only-library' }));
+    const ids = devices().rows!.rows.map((r) => r.library!.id);
+    const bare = devices().rows!.rows.find(
+      (r) => r.brings.updates + r.brings.dlc + r.stays.length === 0,
+    )!.library!.id;
+    const other = ids.find((i) => i !== bare && i !== ids[0])!;
+    const real = b.deviceChoice.bind(b);
+    let go = () => {};
+    b.deviceChoice = async (id, of) => {
+      await new Promise<void>((done) => (go = done));
+      return real(id, of);
+    };
+    const pick = vi.spyOn(b, 'pickDeviceGames');
+    // With nothing to choose of it, and with the panel.
+    for (const first of [bare, ids[0]!]) {
+      act(() => {
+        devices().tickAll(false);
+        devices().tick([first], true);
+      });
+      await user.click(
+        await screen.findByRole('button', { name: /^Llevar 1/ }),
+      );
+      act(() => devices().tick([other], true));
+      await act(async () => go());
+      if (first === bare)
+        await waitFor(() =>
+          expect(pick).toHaveBeenCalledWith('dev-1', {
+            games: [bare],
+            take: true,
+          }),
+        );
+      else {
+        await screen.findByRole('heading', { name: 'Llevar 1 juego' });
+        await user.click(add());
+        await waitFor(() => expect(drafts).toHaveLength(1));
+        expect(drafts[0]!.games).toEqual([first]);
+      }
+      await waitFor(() => expect([...devices().ticks.ids]).toEqual([other]));
+    }
+  });
+
+  it('it is not opened for a device that was left', async () => {
+    await open();
+    const real = b.deviceComparison.bind(b);
+    let go = () => {};
+    b.deviceComparison = async (id, query) => {
+      await new Promise<void>((done) => (go = done));
+      return real(id, query);
+    };
+    const ask = vi.spyOn(b, 'deviceChoice');
+    await user.click(
+      await screen.findByRole('button', { name: 'Elegir qué añadir' }),
+    );
+    act(() => useNavStore.getState().closeDevice());
+    await act(async () => go());
+    expect(ask).not.toHaveBeenCalled();
+    expect(useDeviceChoiceStore.getState().panel).toBeNull();
+  });
+
+  it('when the table fails there is a reason and a way out', async () => {
+    await open();
+    await takeOnly(4);
+    await panel();
+    b.deviceComparison = () =>
+      Promise.reject(Object.assign(new Error('x'), { code: 'db-busy' }));
+    act(() => useDevicesStore.setState({ rows: null }));
+    await act(() => devices().refresh());
+    expect(await screen.findByRole('alert')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(useDeviceChoiceStore.getState().panel).toBeNull();
   });
 
   it('what was there already starts with nothing ticked', async () => {

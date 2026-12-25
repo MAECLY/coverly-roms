@@ -51,6 +51,21 @@ export function setTicks(
   return tickCount(next) <= 0 ? NO_TICKS : next;
 }
 
+/** The ticks of `now` that were not there `then`, when those were taken. */
+export function ticksSince(now: Ticks, then: Ticks): Ticks {
+  // A whole filter was taken: only what it left out is still to be taken.
+  if (then.all !== null && now.all === then.all) {
+    const later = [...then.ids].filter((id) => !now.ids.has(id));
+    return { all: null, ids: new Set(later) };
+  }
+  if (now.all === null)
+    return {
+      all: null,
+      ids: new Set([...now.ids].filter((id) => !isTicked(then, id))),
+    };
+  return setTicks(now, [...then.ids], false);
+}
+
 export const tickAll = (rows: DeviceRows): Ticks => ({
   all: { stamp: rows.stamp, games: rows.takeable },
   ids: new Set(),

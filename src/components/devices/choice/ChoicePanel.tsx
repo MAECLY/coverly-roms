@@ -54,6 +54,9 @@ export function ChoicePanel({
 
   const taken = takenGames(panel);
   const own = ownGames(panel);
+  const others = useDeviceChoiceStore((s) =>
+    s.counting ? null : (s.space?.others ?? null),
+  );
   const next = nextChanges(panel);
   // What they lack is of each one, and says nothing of the next ones.
   const mayFollow = panel.kind !== 'lacking' && next.length > 0;
@@ -85,7 +88,15 @@ export function ChoicePanel({
           >
             {say(own.length === 1 ? 'seeOne' : 'see')}
           </Button>
-          <Button size="sm" variant="link" onClick={() => change(applyOver)}>
+          <Button
+            size="sm"
+            variant="link"
+            onClick={() => {
+              // It goes with what it does.
+              title.current?.focus({ preventScroll: true });
+              change(applyOver);
+            }}
+          >
             {count('over', own.length)}
           </Button>
         </p>
@@ -95,12 +106,19 @@ export function ChoicePanel({
           label={say('next', { name })}
           checked={panel.next}
           onChange={(on) => change((p) => ({ ...p, next: on }))}
-          hint={say('nextSays', {
-            name,
-            what: new Intl.ListFormat(locale).format(
-              next.map(([part, take]) => say(`nextWhat.${part}-${take}`)),
-            ),
-          })}
+          hint={[
+            say('nextSays', {
+              name,
+              what: new Intl.ListFormat(locale).format(
+                next.map(([part, take]) => say(`nextWhat.${part}-${take}`)),
+              ),
+            }),
+            others === null
+              ? say('nextOthersMaybe')
+              : others === 0
+                ? say('nextOthersNone')
+                : count('nextOthers', others),
+          ].join(' ')}
         />
       )}
       <OneByOne panel={panel} scroller={scroller} onChange={change} />
@@ -116,7 +134,8 @@ export function ChoicePanelFoot({
 }: {
   panel: Panel;
   device: DeviceCard;
-  rows: OpenRows;
+  /** null: the table could not be read. */
+  rows: OpenRows | null;
 }): JSX.Element {
   const t = useT();
   const space = useDeviceChoiceStore((s) => s.space);
@@ -124,6 +143,7 @@ export function ChoicePanelFoot({
   const saving = useDeviceChoiceStore((s) => s.saving);
   const error = useDeviceChoiceStore((s) => s.error);
   const { add, close } = useDeviceChoiceStore.getState();
+  const shown = space ?? rows?.space;
   const going = panel.kind === 'news' || panel.kind === 'change';
   return (
     <div className="device-foot choice-foot">
@@ -132,14 +152,16 @@ export function ChoicePanelFoot({
           {t(errorKey(error.code), { detail: error.detail ?? '' })}
         </Alert>
       )}
-      <SpaceBar
-        space={space ?? rows.space}
-        device={device}
-        // The panel says by itself how to choose.
-        chosen={Math.max(1, rows.chosen)}
-        followed={rows.followed}
-        busy={counting}
-      />
+      {shown && (
+        <SpaceBar
+          space={shown}
+          device={device}
+          // The panel says by itself how to choose.
+          chosen={Math.max(1, rows?.chosen ?? 1)}
+          followed={rows?.followed ?? []}
+          busy={counting}
+        />
+      )}
       <div className="choice-foot__buttons">
         <Button disabled={saving} onClick={close}>
           {t('devices.panel.cancel')}

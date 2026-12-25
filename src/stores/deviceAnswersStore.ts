@@ -19,6 +19,7 @@ interface DeviceAnswersState {
   /** The device whose screen is open. */
   id: string | null;
   answers: DeviceAnswers | null;
+  /** Something is being stored; what is said meanwhile waits for it. */
   saving: boolean;
   /** The space with the whole library, while it is being asked. */
   whole: DeviceSpace | null;
@@ -49,31 +50,55 @@ const INITIAL = {
 };
 
 let seq = 0;
+/** What is stored, one after another: no click is lost. */
+let tail: Promise<unknown> = Promise.resolve();
+let waiting = 0;
 
 export const useDeviceAnswersStore = create<DeviceAnswersState>()((
   set,
   get,
 ) => {
+  /** Waits for what was said before, and does it. */
+  async function inTurn(
+    job: (b: Backend) => Promise<unknown>,
+  ): Promise<boolean> {
+    const mine = seq;
+    waiting += 1;
+    set({ saving: true, error: null });
+    const turn = tail.then(async () => {
+      try {
+        await job(await getBackend());
+        return true;
+      } catch (e) {
+        if (mine === seq) set({ error: toBackendError(e) });
+        return false;
+      }
+    });
+    tail = turn;
+    const done = await turn;
+    waiting -= 1;
+    return done;
+  }
+
   async function run(
     what: (b: Backend, id: string) => Promise<unknown>,
   ): Promise<boolean> {
-    const { id, saving } = get();
-    if (id === null || saving) return false;
+    const { id } = get();
+    if (id === null) return false;
     const mine = seq;
-    set({ saving: true, error: null });
-    let error: BackendError | null = null;
+    const done = await inTurn((b) => what(b, id));
+    // What is drawn meanwhile is what was said, and the last one reads it.
+    if (waiting > 0) return done;
     try {
-      const b = await getBackend();
-      await what(b, id);
-      const answers = await b.deviceAnswers(id);
-      if (mine === seq) set({ answers });
+      const answers = await (await getBackend()).deviceAnswers(id);
+      if (mine === seq && waiting === 0) set({ answers });
     } catch (e) {
-      error = toBackendError(e);
+      if (mine === seq) set({ error: toBackendError(e) });
     }
     if (useDevicesStore.getState().id === id)
       await useDevicesStore.getState().refresh();
-    if (mine === seq) set({ saving: false, error });
-    return error === null;
+    if (mine === seq && waiting === 0) set({ saving: false });
+    return done;
   }
 
   return {
@@ -92,19 +117,30 @@ export const useDeviceAnswersStore = create<DeviceAnswersState>()((
       seq += 1;
       set({ ...INITIAL });
     },
-    say: (part, take) => run((b, id) => b.setDeviceRule(id, null, part, take)),
+    say(part, take) {
+      const { answers } = get();
+      // Drawn at once, so that a second click says the opposite.
+      if (answers && take !== null)
+        set({
+          answers: {
+            ...answers,
+            parts: answers.parts.map(([p, says]) =>
+              p === part ? [p, { ...says, take }] : [p, says],
+            ),
+          },
+        });
+      return run((b, id) => b.setDeviceRule(id, null, part, take));
+    },
     forget: (game) => run((b, id) => b.forgetDeviceAnswers(id, game)),
     async askWhole() {
-      const { id, saving } = get();
-      if (id === null || saving) return;
+      const { id } = get();
+      if (id === null) return;
       const mine = seq;
-      set({ saving: true, error: null });
-      try {
-        const whole = await (await getBackend()).wholeLibrarySpace(id);
-        if (mine === seq) set({ whole, saving: false });
-      } catch (e) {
-        if (mine === seq) set({ error: toBackendError(e), saving: false });
-      }
+      await inTurn(async (b) => {
+        const whole = await b.wholeLibrarySpace(id);
+        if (mine === seq) set({ whole });
+      });
+      if (mine === seq && waiting === 0) set({ saving: false });
     },
     cancelWhole: () => set({ whole: null }),
     takeWhole(on) {
@@ -128,5 +164,6 @@ export const useDeviceAnswersStore = create<DeviceAnswersState>()((
 
 export function resetDeviceAnswersStore(): void {
   seq += 1;
+  tail = Promise.resolve();
   useDeviceAnswersStore.setState({ ...INITIAL });
 }
