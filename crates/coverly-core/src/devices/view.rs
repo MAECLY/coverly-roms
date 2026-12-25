@@ -180,6 +180,15 @@ pub struct DeviceRows {
     pub to_copy: usize,
     pub to_update: usize,
     pub lacking: usize,
+    /// Of the rows that match, the ones that are in the library: only
+    /// those can be chosen.
+    pub takeable: usize,
+    /// How many games the user chose, whatever is shown, by themselves or
+    /// with the whole library.
+    pub chosen: usize,
+    /// What goes with a game that has no answer of its own, and that is not
+    /// «no».
+    pub with_each: Vec<(ChoicePart, Take)>,
     /// Of all that goes on the device, whatever is shown.
     pub space: Space,
     /// Which games of the library match, in every page: [`pick_filter`]
@@ -267,26 +276,37 @@ pub fn device_rows(
     Ok(out)
 }
 
+/// A filter as the user saw it.
+#[derive(Clone, Copy, Debug)]
+pub struct Shown<'a> {
+    pub query: &'a RowsQuery,
+    /// [`DeviceRows::stamp`] of it.
+    pub stamp: &'a str,
+    /// The games of the library that were left out by hand.
+    pub except: &'a [String],
+}
+
 /// Chooses every game of a filter, or stops taking them. It refuses when
-/// they are not the ones of `seen`, the stamp of what was on screen: a read
-/// may have changed them, even if there are as many.
+/// they are not the ones that were on screen: a read may have changed them,
+/// even if there are as many.
 pub fn pick_filter(
     db: &LibraryDb,
     device_id: &str,
     offline: &HashSet<String>,
-    q: &RowsQuery,
-    seen: &str,
+    shown: Shown<'_>,
     take: bool,
     answer: &GameAnswer,
 ) -> Result<Picked, DeviceError> {
     let device = db.device(device_id)?;
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-    let found = matching(db, &device, offline, q)?;
-    if found.stamp != seen {
+    let found = matching(db, &device, offline, shown.query)?;
+    if found.stamp != shown.stamp {
         return Err(DeviceError::ChoiceChanged);
     }
+    let except: HashSet<&str> = shown.except.iter().map(String::as_str).collect();
     let games: Vec<String> = (found.rows.into_iter())
         .filter_map(|r| Some(r.library?.id))
+        .filter(|id| !except.contains(id.as_str()))
         .collect();
     let out = pick_in(&tx, device_id, &games, take, answer)?;
     tx.commit()?;
@@ -475,12 +495,14 @@ fn matching(
     )?;
     let text = fold(q.text.trim());
     let (mut to_copy, mut to_update, mut lacking) = (0, 0, 0);
+    let mut chosen = 0;
     let mut counts = BTreeMap::new();
     let mut systems: BTreeMap<String, usize> = BTreeMap::new();
     rows.retain(|r| {
         if off.contains(&r.system_id) {
             return false;
         }
+        chosen += usize::from(matches!(r.goes, Goes::Picked | Goes::Everything));
         let has = |s: &Option<RowSide>| s.as_ref().is_some_and(|s| fold(&s.title).contains(&text));
         if !text.is_empty() && !has(&r.library) && !has(&r.device) {
             return false;
@@ -511,10 +533,18 @@ fn matching(
         let size = if q.by_size { u64::MAX - bytes } else { 0 };
         (size, title, r.system_id.clone(), path)
     });
-    let shown = rows.iter().filter_map(|r| Some(&*r.library.as_ref()?.id));
+    let of_library = || rows.iter().filter_map(|r| Some(&*r.library.as_ref()?.id));
+    let with_each = [ChoicePart::Updates, ChoicePart::Dlc, ChoicePart::Art].into_iter();
     Ok(DeviceRows {
         total: rows.len(),
-        stamp: stamp(shown),
+        takeable: of_library().count(),
+        chosen,
+        with_each: with_each
+            // No system and no game are named "": what the device says.
+            .map(|p| (p.clone(), resolve(&rules, "", "", &p).take))
+            .filter(|(_, take)| *take != Take::No)
+            .collect(),
+        stamp: stamp(of_library()),
         rows,
         counts,
         systems: systems.into_iter().collect(),

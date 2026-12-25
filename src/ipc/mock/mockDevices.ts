@@ -10,14 +10,19 @@ import type {
   CardFile,
   CardState,
   DeviceCard,
+  DeviceItem,
   DeviceProbe,
   DeviceProof,
   DeviceQuestion,
   DeviceReadEvent,
   DeviceRow,
+  DeviceRows,
   DeviceRowSide,
+  DeviceRowsQuery,
   DeviceStatus,
+  DeviceSpace,
   DeviceStep,
+  DeviceTodo,
   DevicesView,
   DeviceVolume,
   ProfileChoice,
@@ -43,6 +48,10 @@ export const MOCK_DEVICES_SCENARIOS = [
   'up-to-date',
   'cut-games',
   '12000',
+  // Of what goes on it.
+  'chosen',
+  'no-room',
+  'space-unknown',
   // Of the card's own file.
   'file-ask',
   'file-offline',
@@ -98,6 +107,7 @@ export type MockDevicesApi = Pick<
   | 'deviceComparison'
   | 'checkDeviceGame'
   | 'pairDeviceGame'
+  | 'pickDeviceGames'
   | 'onDevices'
   | 'onDeviceRead'
 > & {
@@ -249,7 +259,14 @@ function makeRows(
         rel_path: device.rel_path.replace(/(\.\w+)$/, ' (Europe)$1'),
       };
     const proof = both && status !== 'unchecked' ? proofs[i % 4]! : null;
-    return {
+    const row: DeviceRow = {
+      goes: goesAtFirst(status),
+      will: 'nothing',
+      missing:
+        status === 'same' && i % 11 === 1 && scenario !== 'up-to-date'
+          ? lacking(i)
+          : [],
+      instead: null,
       status,
       proof,
       whole: status === 'same' && i % 2 === 0,
@@ -266,7 +283,53 @@ function makeRows(
       also_on:
         status === 'only-library' && i % 15 === 0 ? ['Mi Anbernic SP'] : [],
     };
+    const chosen = scenario === 'chosen' || scenario === 'space-unknown';
+    if (
+      (scenario === 'no-room' && status === 'only-library') ||
+      (chosen && i % 24 === 0) ||
+      (chosen && row.missing.length > 0 && i % 4 === 1) ||
+      (chosen && status === 'other-version')
+    )
+      row.goes = 'picked';
+    return { ...row, will: willOf(row) };
   });
+}
+
+/** What was on both sides stays as it is until the user says more. */
+function goesAtFirst(status: DeviceStatus): DeviceRow['goes'] {
+  return ['same', 'other-format', 'other-version'].includes(status)
+    ? 'as-is'
+    : 'no';
+}
+
+function willOf(r: DeviceRow): DeviceRow['will'] {
+  if (r.goes !== 'picked' || !r.library) return 'nothing';
+  if (r.status === 'only-library') return 'copy';
+  if (r.status !== 'same') return 'decide';
+  return r.missing.length > 0 ? 'complete' : 'nothing';
+}
+
+function todoOf(r: DeviceRow): DeviceTodo | null {
+  if (r.will === 'copy') return 'to-copy';
+  if (r.will === 'complete') return 'to-update';
+  return r.goes === 'as-is' && r.missing.length > 0 ? 'lacking' : null;
+}
+
+/** What a game that is there lacks: an update, a DLC or both. */
+function lacking(i: number): DeviceItem[] {
+  const item = (part: 'updates' | 'dlc', bytes: number): DeviceItem => ({
+    part,
+    rel: part === 'dlc' ? 'DLC/Extra Stages.nsp' : 'Updates/v1.2.nsp',
+    bytes,
+    version: part === 'updates' ? '1.2' : null,
+    newest: true,
+    fit: { kind: 'goes' },
+    on_device: false,
+  });
+  return [
+    ...(i % 2 === 0 ? [item('updates', 30 * MB)] : []),
+    ...(i % 3 !== 0 ? [item('dlc', 120 * MB)] : []),
+  ];
 }
 
 function clone<T>(v: T): T {
@@ -474,6 +537,9 @@ export function createMockDevices(
       default:
         return [
           card({
+            ...(scenario === 'chosen' && { profile_id: 'muos' }),
+            ...(scenario === 'no-room' && { free: 9 * GB }),
+            ...(scenario === 'space-unknown' && { free: null, total: null }),
             unknown_folders:
               scenario === 'two' ? ['Mis juegos de PS1', 'Homebrew'] : [],
             card_file: scenario === 'two' ? KEPT : NO_FILE,
@@ -492,6 +558,38 @@ export function createMockDevices(
           ? 12_000
           : 320;
     rows.set(d.id, makeRows(scenario, now, count));
+  }
+
+  /** What copying takes, of all that goes. */
+  function space(id: string): DeviceSpace {
+    const d = find(id);
+    const go = (rows.get(id) ?? []).filter(
+      (r) => r.will === 'copy' || r.will === 'complete',
+    );
+    const of = new Map<string, number>();
+    for (const r of go) {
+      const bytes =
+        r.will === 'copy'
+          ? r.library!.bytes
+          : r.missing.reduce((n, m) => n + m.bytes, 0);
+      of.set(r.system_id, (of.get(r.system_id) ?? 0) + bytes);
+    }
+    const adds = [...of.values()].reduce((a, b) => a + b, 0);
+    const known = d.profile_id !== 'anbernic-android';
+    const art = known ? go.length * 300_000 : 0;
+    const need = go.length > 0 ? adds + art + 100 * MB : 0;
+    return {
+      games: go.length,
+      adds,
+      art,
+      art_place: known ? 'card' : 'unknown',
+      need,
+      free: d.free,
+      total: d.total,
+      short_by: d.free === null ? 0 : Math.max(0, need - d.free),
+      heaviest: [...of].sort((a, b) => b[1] - a[1]).slice(0, 3),
+      sure: d.free !== null,
+    };
   }
 
   function volumes(): DeviceVolume[] {
@@ -701,6 +799,44 @@ export function createMockDevices(
     return seen;
   }
 
+  function matching(id: string, q: DeviceRowsQuery) {
+    const text = q.text.trim().toLowerCase();
+    const title = (r: DeviceRow) => (r.library ?? r.device)!.title;
+    const bytes = (r: DeviceRow) => (r.library ?? r.device)!.bytes;
+    const off = new Set(
+      find(id)
+        .systems.filter((x) => x.accepted === false)
+        .map((x) => x.system_id),
+    );
+    const named = (rows.get(id) ?? []).filter(
+      (r) => !off.has(r.system_id) && title(r).toLowerCase().includes(text),
+    );
+    const systems = new Map<string, number>();
+    for (const r of named)
+      systems.set(r.system_id, (systems.get(r.system_id) ?? 0) + 1);
+    const mine = named.filter((r) => !q.system || r.system_id === q.system);
+    const counts: Partial<Record<DeviceStatus, number>> = {};
+    for (const r of mine) counts[r.status] = (counts[r.status] ?? 0) + 1;
+    const shown = mine
+      .filter(
+        (r) =>
+          (!q.status || r.status === q.status) &&
+          (!q.todo || todoOf(r) === q.todo) &&
+          (!q.chosen || r.goes === 'picked'),
+      )
+      .sort((a, b) =>
+        q.by_size
+          ? bytes(b) - bytes(a)
+          : title(a).localeCompare(title(b), 'en', { numeric: true }),
+      );
+    return { shown, mine, counts, systems };
+  }
+  const stampOf = (of: DeviceRow[]) =>
+    of
+      .map((r) => r.library!.id)
+      .sort()
+      .join();
+
   if (scenario === 'reading') read('dev-1', true);
 
   return {
@@ -873,36 +1009,52 @@ export function createMockDevices(
     },
     async deviceComparison(id, q) {
       await host.tick();
-      const text = q.text.trim().toLowerCase();
-      const title = (r: DeviceRow) => (r.library ?? r.device)!.title;
-      const bytes = (r: DeviceRow) => (r.library ?? r.device)!.bytes;
-      const off = new Set(
-        find(id)
-          .systems.filter((x) => x.accepted === false)
-          .map((x) => x.system_id),
-      );
-      const named = (rows.get(id) ?? []).filter(
-        (r) => !off.has(r.system_id) && title(r).toLowerCase().includes(text),
-      );
-      const systems = new Map<string, number>();
-      for (const r of named)
-        systems.set(r.system_id, (systems.get(r.system_id) ?? 0) + 1);
-      const mine = named.filter((r) => !q.system || r.system_id === q.system);
-      const counts: Partial<Record<DeviceStatus, number>> = {};
-      for (const r of mine) counts[r.status] = (counts[r.status] ?? 0) + 1;
-      const shown = mine
-        .filter((r) => !q.status || r.status === q.status)
-        .sort((a, b) =>
-          q.by_size
-            ? bytes(b) - bytes(a)
-            : title(a).localeCompare(title(b), 'en', { numeric: true }),
-        );
+      const { shown, mine, counts, systems } = matching(id, q);
+      const doing = (what: DeviceTodo) =>
+        mine.filter((r) => todoOf(r) === what).length;
+      const takeable = shown.filter((r) => r.library !== null);
       return clone({
         rows: shown.slice(q.offset, q.offset + q.limit),
         total: shown.length,
         counts,
         systems: [...systems].sort(([a], [b]) => a.localeCompare(b)),
-      });
+        to_copy: doing('to-copy'),
+        to_update: doing('to-update'),
+        lacking: doing('lacking'),
+        takeable: takeable.length,
+        chosen: (rows.get(id) ?? []).filter((r) => r.goes === 'picked').length,
+        with_each: [
+          ['updates', 'latest'],
+          ['dlc', 'all'],
+          ['art', 'all'],
+        ],
+        space: space(id),
+        stamp: stampOf(takeable),
+      } satisfies DeviceRows);
+    },
+    async pickDeviceGames(id, request) {
+      await host.tick();
+      let games: Set<string>;
+      if ('games' in request) games = new Set(request.games);
+      else {
+        const { query, stamp, except } = request.filter;
+        const found = matching(id, query).shown.filter(
+          (r) => r.library !== null,
+        );
+        if (stampOf(found) !== stamp)
+          throw new BackendError('device-choice-changed');
+        games = new Set(found.map((r) => r.library!.id));
+        for (const g of except) games.delete(g);
+      }
+      rows.set(
+        id,
+        (rows.get(id) ?? []).map((r) => {
+          if (!r.library || !games.has(r.library.id)) return r;
+          const goes = request.take ? ('picked' as const) : ('no' as const);
+          return { ...r, goes, will: willOf({ ...r, goes }) };
+        }),
+      );
+      return { games: games.size, kept_own: 0 };
     },
     checkDeviceGame(id, game) {
       const row = rows.get(id)?.find((r) => r.device?.id === game);

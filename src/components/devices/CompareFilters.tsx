@@ -21,7 +21,7 @@ import { NativeSelect } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import type { DeviceStatus } from '@/ipc/types';
+import type { DeviceStatus, DeviceTodo } from '@/ipc/types';
 import { cn } from '@/lib/utils';
 import { useDevicesStore, type OpenRows } from '@/stores/devicesStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
@@ -32,6 +32,8 @@ const FIRST: readonly DeviceStatus[] = [
   'same',
   'other-version',
 ];
+/** What there is to do; the other filters are what each game is. */
+const TODO = ['to-copy', 'to-update'] as const satisfies readonly DeviceTodo[];
 const MORE: readonly DeviceStatus[] = [
   'other-format',
   'unsure',
@@ -87,8 +89,14 @@ export function CompareFilters({
       {n.format(rows.counts[s] ?? 0)}
     </span>
   );
-  const choose = (s: string) =>
-    void setQuery({ status: s === '' ? null : (s as DeviceStatus) });
+  const choose = (s: string) => {
+    const todo = TODO.find((v) => v === s) ?? null;
+    void setQuery({
+      todo,
+      status: s === '' || todo ? null : (s as DeviceStatus),
+    });
+  };
+  const toDo = { 'to-copy': rows.to_copy, 'to-update': rows.to_update };
   const more =
     query.status && MORE.includes(query.status) ? query.status : null;
 
@@ -99,9 +107,15 @@ export function CompareFilters({
         variant="outline"
         aria-label={t('devices.filter.label')}
         className="flex-wrap"
-        value={query.status ?? ''}
+        value={query.todo ?? query.status ?? ''}
         onValueChange={choose}
       >
+        {TODO.map((s) => (
+          <ToggleGroupItem key={s} value={s}>
+            {t(`devices.filter.${s}`)}{' '}
+            <span className="font-mono text-caption">{n.format(toDo[s])}</span>
+          </ToggleGroupItem>
+        ))}
         {FIRST.map((s) => (
           <ToggleGroupItem key={s} value={s}>
             {label(s)} {count(s)}
@@ -140,29 +154,31 @@ export function CompareFilters({
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <span className="storage-tools__search">
-        <Search aria-hidden />
-        <Input
-          type="search"
-          aria-label={t('devices.filter.search')}
-          placeholder={t('devices.filter.searchPlaceholder')}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </span>
-      <NativeSelect
-        className="w-[11rem]"
-        aria-label={t('devices.filter.system')}
-        value={query.system ?? ''}
-        onChange={(e) => void setQuery({ system: e.target.value || null })}
-      >
-        <option value="">{t('devices.filter.allSystems')}</option>
-        {systems.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
-      </NativeSelect>
+      <div className="device-filters__find">
+        <span className="storage-tools__search">
+          <Search aria-hidden />
+          <Input
+            type="search"
+            aria-label={t('devices.filter.search')}
+            placeholder={t('devices.filter.searchPlaceholder')}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </span>
+        <NativeSelect
+          className="w-[11rem]"
+          aria-label={t('devices.filter.system')}
+          value={query.system ?? ''}
+          onChange={(e) => void setQuery({ system: e.target.value || null })}
+        >
+          <option value="">{t('devices.filter.allSystems')}</option>
+          {systems.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </NativeSelect>
+      </div>
     </div>
   );
 }

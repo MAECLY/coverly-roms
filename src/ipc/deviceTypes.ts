@@ -237,6 +237,42 @@ export const DEVICE_STATUSES = [
 ] as const;
 export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
 
+/** Why a game goes on a device, or does not. */
+export const DEVICE_GOES = [
+  'picked',
+  'as-is',
+  'everything',
+  'with-its-game',
+  'refused',
+  'no',
+] as const;
+export type DeviceGoes = (typeof DEVICE_GOES)[number];
+
+/** What the next copy does with a game. */
+export const DEVICE_WILLS = ['copy', 'complete', 'nothing', 'decide'] as const;
+export type DeviceWill = (typeof DEVICE_WILLS)[number];
+
+/** The rows with something to do. */
+export const DEVICE_TODOS = ['to-copy', 'to-update', 'lacking'] as const;
+export type DeviceTodo = (typeof DEVICE_TODOS)[number];
+
+/** Where the frontend of a card keeps the covers. */
+export const DEVICE_ART_PLACES = ['card', 'internal', 'unknown'] as const;
+export type DeviceArtPlace = (typeof DEVICE_ART_PLACES)[number];
+
+/** An update or a DLC of a game. */
+export interface DeviceItem {
+  part: string;
+  /** Its path inside the game. */
+  rel: string;
+  bytes: number;
+  version: string | null;
+  newest: boolean;
+  fit: { kind: string; why?: unknown };
+  /** Null: a file of the device that was not read yet may be it. */
+  on_device: boolean | null;
+}
+
 /** What says that two games are the same, the strongest first. */
 export const DEVICE_PROOFS = ['full', 'declared', 'title', 'prefix'] as const;
 export type DeviceProof = (typeof DEVICE_PROOFS)[number];
@@ -274,10 +310,19 @@ export interface DeviceRow {
   unread_device: string | null;
   /** Other devices with the same frontend that have it. */
   also_on: string[];
+  goes: DeviceGoes;
+  will: DeviceWill;
+  /** What it lacks of what the user wants there. */
+  missing: DeviceItem[];
+  /** Another version or copy of it goes, or is there, instead. */
+  instead: string | null;
 }
 
 export interface DeviceRowsQuery {
   status: DeviceStatus | null;
+  todo: DeviceTodo | null;
+  /** Only the ones that go. */
+  chosen: boolean;
   system: string | null;
   text: string;
   by_size: boolean;
@@ -292,6 +337,74 @@ export interface DeviceRows {
   /** By status, whatever status is asked for; one with none is missing. */
   counts: Partial<Record<DeviceStatus, number>>;
   systems: [string, number][];
+  /** Whatever status is asked for, as `counts`. */
+  to_copy: number;
+  to_update: number;
+  lacking: number;
+  /** Of the rows that match, the ones that can be chosen. */
+  takeable: number;
+  /** How many games the user chose, whatever is shown. */
+  chosen: number;
+  /** What goes with a game that has no answer of its own; no «no». */
+  with_each: [string, DeviceTake][];
+  /** Of all that goes on the device, whatever is shown. */
+  space: DeviceSpace;
+  /** Which games of the library match, in every page: a filter is only
+   * taken if it still says the same. */
+  stamp: string;
+}
+
+/** What copying takes, and what there is. */
+export interface DeviceSpace {
+  games: number;
+  /** What stays on the card, without the covers. */
+  adds: number;
+  /** The covers: about. */
+  art: number;
+  art_place: DeviceArtPlace | null;
+  /** All that has to be free, with a margin. */
+  need: number;
+  free: number | null;
+  total: number | null;
+  short_by: number;
+  /** The systems that take the most. */
+  heaviest: [string, number][];
+  sure: boolean;
+}
+
+/** How much of a part goes with a game. */
+export type DeviceTake = 'no' | 'latest' | 'all';
+
+/** What goes with the games that are chosen; empty: what is normal. */
+export interface DeviceGameAnswer {
+  /** `updates`, `dlc`, `demo`, `mods`, `cheats`, `art`, `extras:<folder>`. */
+  parts: [string, DeviceTake][];
+  /** Updates and DLC, by their path inside the game: of one game only. */
+  items: [string, boolean][];
+  /** Over the games that were answered apart too. */
+  over_own: boolean;
+}
+
+/** The games that are named, or every one of a filter. */
+export type PickGames = {
+  take: boolean;
+  answer?: DeviceGameAnswer;
+} & (
+  | { games: string[] }
+  | {
+      filter: {
+        query: DeviceRowsQuery;
+        stamp: string;
+        /** The games that were left out by hand. */
+        except: string[];
+      };
+    }
+);
+
+export interface PickedGames {
+  games: number;
+  /** They go, with the answer they had of their own. */
+  kept_own: number;
 }
 
 export const DEVICE_STEPS = [

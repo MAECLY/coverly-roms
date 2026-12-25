@@ -146,6 +146,7 @@ pub fn run() {
             ipc::device_comparison,
             ipc::check_device_game,
             ipc::pair_device_game,
+            ipc::pick_device_games,
             ipc::library_storage,
             ipc::set_main_location,
             ipc::set_location_rule,

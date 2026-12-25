@@ -12,6 +12,8 @@ const make = (devices: MockDevicesScenario) =>
   createMockBackend({ delayMs: 0, storage: null, devices });
 const QUERY = {
   status: null,
+  todo: null,
+  chosen: false,
   system: null,
   text: '',
   by_size: false,
@@ -76,6 +78,8 @@ describe('mock devices', () => {
     const only = await b.deviceComparison('dev-1', {
       ...QUERY,
       status: 'only-library',
+      todo: null,
+      chosen: false,
     });
     expect(only.total).toBe(first.counts['only-library']);
     await expect(b.readDevice('dev-2', false)).rejects.toMatchObject({

@@ -13,10 +13,12 @@ import {
 
 import { SortHead } from '@/components/storage/SortHead';
 import { SystemIcon } from '@/components/system/SystemIcon';
+import { Checkbox } from '@/components/ui/checkbox';
 import { SlotMark, type SlotState } from '@/components/ui/slot-mark';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCard, DeviceRow, DeviceRowSide } from '@/ipc/types';
+import { isTicked, tickCount, willText } from '@/lib/deviceChoice';
 import { formatOf } from '@/lib/devices';
 import { statusWords } from '@/lib/deviceStatus';
 import { formatDecimalSize } from '@/lib/format';
@@ -49,7 +51,8 @@ function SlotPair({ row }: { row: DeviceRow }): JSX.Element {
 
 /**
  * Every game of the two sides, one line each. One tab stop: the arrows
- * move, Enter opens the row in place and Escape closes it.
+ * move, Space ticks and Shift extends the range, Enter opens the row in
+ * place and Escape closes it. Only what is in the library can be ticked.
  */
 export function CompareTable({
   rows,
@@ -67,12 +70,15 @@ export function CompareTable({
   const id = useId();
   const names = useMyLibraryStore((s) => s.systemNames);
   const bySize = useDevicesStore((s) => s.query.by_size);
-  const { more, setQuery, pair } = useDevicesStore.getState();
+  const ticks = useDevicesStore((s) => s.ticks);
+  const { more, setQuery, pair, tick, tickAll } = useDevicesStore.getState();
   const grid = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(0);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [cursor, setCursor] = useState(0);
+  /** Where a range starts: a game, as the rows may move. */
+  const anchor = useRef<string | null>(null);
   const games = rows.rows;
   const active = Math.min(cursor, Math.max(0, games.length - 1));
   const name = device.nickname;
@@ -136,6 +142,28 @@ export function CompareTable({
     setOpen(next);
   }
 
+  function toRow(index: number) {
+    setCursor(index);
+    grid.current?.focus({ preventScroll: true });
+  }
+
+  function pick(index: number, range: boolean) {
+    const at = games[index];
+    if (!at) return;
+    toRow(index);
+    const from = range
+      ? games.findIndex((r) => keyOf(r) === anchor.current)
+      : -1;
+    if (from >= 0) {
+      const [a, b] = [Math.min(from, index), Math.max(from, index)];
+      const ids = games.slice(a, b + 1).flatMap((r) => r.library?.id ?? []);
+      if (ids.length > 0) tick(ids, true);
+      return;
+    }
+    anchor.current = keyOf(at);
+    if (at.library) tick([at.library.id], !isTicked(ticks, at.library.id));
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key === 'Escape') {
       // From a button of the opened row too.
@@ -151,7 +179,10 @@ export function CompareTable({
       return;
     const go = (index: number) => {
       const to = Math.max(0, Math.min(games.length - 1, index));
-      setCursor(to);
+      if (e.shiftKey && games[active]) {
+        anchor.current ??= keyOf(games[active]);
+        pick(to, true);
+      } else setCursor(to);
       virtualizer.scrollToIndex(to);
     };
     if (e.key === 'ArrowDown') go(active + 1);
@@ -160,12 +191,16 @@ export function CompareTable({
     else if (e.key === 'PageUp') go(active - 12);
     else if (e.key === 'Home') go(0);
     else if (e.key === 'End') go(games.length - 1);
+    else if (e.key === ' ') pick(active, e.shiftKey);
     else if (e.key === 'Enter' && games[active]) toggle(active);
     else return;
     e.preventDefault();
   }
 
+  const ticked = tickCount(ticks);
+  const everyOne = ticks.all !== null && ticks.ids.size === 0;
   const sort = (by_size: boolean) => {
+    anchor.current = null;
     setCursor(0);
     void setQuery({ by_size });
   };
@@ -182,6 +217,7 @@ export function CompareTable({
       aria-label={t('devices.table.label', { name })}
       aria-rowcount={rows.total + 1}
       aria-activedescendant={games.length > 0 ? `${id}-${active}` : undefined}
+      aria-multiselectable
       tabIndex={0}
       className="games-table"
       onKeyDown={onKeyDown}
@@ -191,6 +227,14 @@ export function CompareTable({
         aria-rowindex={1}
         className="games-row games-row--head device-row"
       >
+        <div role="columnheader">
+          <Checkbox
+            aria-label={t('devices.choice.pickAll')}
+            disabled={rows.takeable === 0}
+            checked={everyOne ? true : ticked > 0 ? 'indeterminate' : false}
+            onCheckedChange={() => tickAll(!everyOne)}
+          />
+        </div>
         <SortHead
           as="div"
           label={t('devices.table.game')}
@@ -204,6 +248,7 @@ export function CompareTable({
           {t('devices.table.device', { name })}
         </div>
         <div role="columnheader">{t('devices.table.state')}</div>
+        <div role="columnheader">{t('devices.choice.will.title')}</div>
         <SortHead
           as="div"
           end
@@ -225,6 +270,9 @@ export function CompareTable({
           const opened = open.has(key);
           const state = statusWords(t, r, device.connected_since, name, locale);
           const system = names[r.system_id] ?? r.system_id;
+          const will = willText(t, r, locale);
+          const doing = r.will !== 'nothing';
+          const on = r.library !== null && isTicked(ticks, r.library.id);
           return (
             <div
               key={key}
@@ -235,8 +283,9 @@ export function CompareTable({
               aria-rowindex={item.index + 2}
               aria-label={t('devices.table.rowName', {
                 title: side.title,
-                state,
+                state: doing ? `${state}, ${will}` : state,
               })}
+              aria-selected={r.library ? on : undefined}
               data-active={item.index === active || undefined}
               className="games-row-box"
               style={{
@@ -245,6 +294,18 @@ export function CompareTable({
               }}
             >
               <div role="none" className="games-row device-row">
+                <div role="gridcell">
+                  {r.library && (
+                    <Checkbox
+                      tabIndex={-1}
+                      aria-label={t('devices.choice.pick', {
+                        title: side.title,
+                      })}
+                      checked={on}
+                      onClick={(e) => pick(item.index, e.shiftKey)}
+                    />
+                  )}
+                </div>
                 <div role="gridcell" className="games-row__name">
                   <button
                     type="button"
@@ -254,8 +315,7 @@ export function CompareTable({
                       title: side.title,
                     })}
                     onClick={() => {
-                      setCursor(item.index);
-                      grid.current?.focus({ preventScroll: true });
+                      toRow(item.index);
                       toggle(item.index);
                     }}
                   >
@@ -279,6 +339,13 @@ export function CompareTable({
                   <span className="truncate" title={state}>
                     {state}
                   </span>
+                </div>
+                <div
+                  role="gridcell"
+                  className="device-row__will"
+                  data-doing={doing || undefined}
+                >
+                  <span title={will}>{will}</span>
                 </div>
                 <div role="gridcell" className="is-end is-size">
                   {formatDecimalSize((r.device ?? r.library)!.bytes, locale)}

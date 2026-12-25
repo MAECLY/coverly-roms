@@ -313,6 +313,10 @@ pub enum IpcError {
     /// The card was changed for another, or its files changed, meanwhile.
     #[error("the device changed while it was being read")]
     DeviceChanged,
+    /// The games of a filter are not the ones that were on screen: none was
+    /// chosen (devices spec §6).
+    #[error("the games on screen are no longer those")]
+    DeviceChoiceChanged,
     #[error("that folder is part of the library")]
     DeviceIsLibrary,
     /// A folder that cannot be a device; `why` is the kebab-case reason.

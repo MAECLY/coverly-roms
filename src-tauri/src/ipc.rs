@@ -26,7 +26,7 @@ use crate::dedupe::view::{
 use crate::dedupe::DedupeEvents;
 use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceChange, DeviceEvents, DeviceReadEvent,
-    DevicesView, PlaceView, ProbeView,
+    DevicesView, PickGames, PlaceView, ProbeView,
 };
 use crate::error::IpcError;
 use crate::jobs::view::{
@@ -54,6 +54,7 @@ use crate::update::{
     UpdateProgressEvent,
 };
 use crate::AppHost;
+use coverly_core::devices::choice::Picked;
 use coverly_core::devices::store::SystemPatch;
 use coverly_core::devices::view::{DeviceRows, RowsQuery};
 use coverly_core::library::reclaim::ReclaimItem;
@@ -478,6 +479,16 @@ pub async fn pair_device_game(
             .pair_device_game(&game, library_game.as_deref())
     })
     .await
+}
+
+/// Chooses games for a device, or stops taking them. Nothing is copied.
+#[tauri::command]
+pub async fn pick_device_games(
+    app: AppHandle,
+    id: String,
+    request: PickGames,
+) -> Result<Picked, IpcError> {
+    blocking(move || app.state::<AppState>().pick_device_games(&id, request)).await
 }
 
 /// «Almacenamiento»: locations, games and systems with their sizes, and

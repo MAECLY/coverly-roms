@@ -19,7 +19,7 @@ use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::store_read;
 use coverly_core::devices::pairs::pair_by_hand;
 use coverly_core::devices::read::read_storage;
-use coverly_core::devices::view::{pick_filter, DeviceRow, RowsQuery, Status, Todo, Will};
+use coverly_core::devices::view::{pick_filter, DeviceRow, RowsQuery, Shown, Status, Todo, Will};
 use coverly_core::devices::{Device, DeviceError};
 use coverly_core::library::snapshot::GameKind;
 use devices_fx::{copy_tree, noise, put, tree, T};
@@ -694,7 +694,12 @@ fn filter(
     take: bool,
 ) -> Result<Picked, DeviceError> {
     let none = GameAnswer::default();
-    pick_filter(&p.f.db, &d.id, &p.offline, q, seen, take, &none)
+    let shown = Shown {
+        query: q,
+        stamp: seen,
+        except: &[],
+    };
+    pick_filter(&p.f.db, &d.id, &p.offline, shown, take, &none)
 }
 
 fn of_gba() -> RowsQuery {
@@ -725,6 +730,33 @@ fn a_filter_takes_every_row_and_not_a_page() {
     assert_eq!(p.page(&d, &other).stamp, page.stamp);
     filter(&p, &d, &of_gba(), &page.stamp, false).unwrap();
     assert_eq!(count(&p, "device_picks WHERE as_is = 0"), 0);
+}
+
+#[test]
+fn some_are_left_out_of_a_filter() {
+    let (mut p, d, ids) = mixed_card();
+    let page = p.page(&d, &of_gba());
+    assert_eq!((page.takeable, page.chosen), (5, 0));
+    let shown = Shown {
+        query: &of_gba(),
+        stamp: &page.stamp,
+        except: &ids[1..2],
+    };
+    let none = GameAnswer::default();
+    let picked = pick_filter(&p.f.db, &d.id, &p.offline, shown, true, &none).unwrap();
+    assert_eq!(picked.games, 4);
+    assert_eq!(will(&p, &d, &ids[1]), (Goes::No, Will::Nothing));
+    let now = p.page(&d, &of_gba());
+    assert_eq!((now.takeable, now.chosen), (5, 4));
+    let each = |p: &Pair| p.page(&d, &of_gba()).with_each;
+    let normal = [
+        (ChoicePart::Updates, Take::Latest),
+        (ChoicePart::Dlc, Take::All),
+        (ChoicePart::Art, Take::All),
+    ];
+    assert_eq!(each(&p), normal);
+    set_rule(&mut p.f.db, &d.id, None, &ChoicePart::Dlc, Some(Take::No)).unwrap();
+    assert_eq!(each(&p), [normal[0].clone(), normal[2].clone()]);
 }
 
 #[test]

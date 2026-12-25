@@ -6815,6 +6815,9 @@
       "detail": {
         "why": "read-only"
       }
+    },
+    {
+      "code": "device-choice-changed"
     }
   ],
   "device_markers": [
@@ -7002,6 +7005,7 @@
     }
   ],
   "device_rows": {
+    "chosen": 4,
     "counts": {
       "incomplete": 1,
       "only-device": 1,
@@ -7012,6 +7016,7 @@
       "unchecked": 1,
       "unsure": 1
     },
+    "lacking": 1,
     "rows": [
       {
         "also_on": ["RG SP"],
@@ -7026,6 +7031,8 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
+        "goes": "picked",
+        "instead": null,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7036,6 +7043,7 @@
           "title": "Aurora Tales"
         },
         "library_offline": false,
+        "missing": [],
         "odd_sheet": false,
         "proof": "full",
         "read_at": 1700000000,
@@ -7043,7 +7051,8 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
-        "whole": false
+        "whole": false,
+        "will": "decide"
       },
       {
         "also_on": ["RG SP"],
@@ -7058,6 +7067,8 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
+        "goes": "as-is",
+        "instead": null,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7068,6 +7079,19 @@
           "title": "Aurora Tales"
         },
         "library_offline": false,
+        "missing": [
+          {
+            "bytes": 2000,
+            "fit": {
+              "kind": "goes"
+            },
+            "newest": true,
+            "on_device": false,
+            "part": "dlc",
+            "rel": "DLC/Extra.nsp",
+            "version": "65536"
+          }
+        ],
         "odd_sheet": false,
         "proof": "declared",
         "read_at": 1700000000,
@@ -7075,7 +7099,8 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
-        "whole": true
+        "whole": true,
+        "will": "complete"
       },
       {
         "also_on": ["RG SP"],
@@ -7090,6 +7115,8 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
+        "goes": "everything",
+        "instead": "Aurora Tales (Rev 2)",
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7100,6 +7127,7 @@
           "title": "Aurora Tales"
         },
         "library_offline": false,
+        "missing": [],
         "odd_sheet": false,
         "proof": "title",
         "read_at": 1700000000,
@@ -7107,7 +7135,8 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
-        "whole": false
+        "whole": false,
+        "will": "nothing"
       },
       {
         "also_on": ["RG SP"],
@@ -7122,6 +7151,8 @@
           "title": "Aurora Tales"
         },
         "from_card": true,
+        "goes": "with-its-game",
+        "instead": null,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7132,6 +7163,7 @@
           "title": "Aurora Tales"
         },
         "library_offline": false,
+        "missing": [],
         "odd_sheet": false,
         "proof": "prefix",
         "read_at": 1700000000,
@@ -7139,7 +7171,8 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
-        "whole": false
+        "whole": false,
+        "will": "copy"
       },
       {
         "also_on": ["RG SP"],
@@ -7154,6 +7187,8 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
+        "goes": "refused",
+        "instead": null,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7164,6 +7199,7 @@
           "title": "Aurora Tales"
         },
         "library_offline": false,
+        "missing": [],
         "odd_sheet": false,
         "proof": null,
         "read_at": 1700000000,
@@ -7171,13 +7207,16 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
-        "whole": false
+        "whole": false,
+        "will": "decide"
       },
       {
         "also_on": ["RG SP"],
         "by_user": false,
         "device": null,
         "from_card": false,
+        "goes": "no",
+        "instead": null,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7188,6 +7227,19 @@
           "title": "Aurora Tales"
         },
         "library_offline": false,
+        "missing": [
+          {
+            "bytes": 2000,
+            "fit": {
+              "kind": "goes"
+            },
+            "newest": true,
+            "on_device": false,
+            "part": "dlc",
+            "rel": "DLC/Extra.nsp",
+            "version": "65536"
+          }
+        ],
         "odd_sheet": false,
         "proof": "full",
         "read_at": 1700000000,
@@ -7195,7 +7247,8 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
-        "whole": false
+        "whole": false,
+        "will": "complete"
       },
       {
         "also_on": ["RG SP"],
@@ -7210,8 +7263,11 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
+        "goes": "picked",
+        "instead": "Aurora Tales (Rev 2)",
         "library": null,
         "library_offline": false,
+        "missing": [],
         "odd_sheet": false,
         "proof": "declared",
         "read_at": 1700000000,
@@ -7219,7 +7275,8 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
-        "whole": false
+        "whole": false,
+        "will": "nothing"
       },
       {
         "also_on": ["RG SP"],
@@ -7234,6 +7291,8 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
+        "goes": "as-is",
+        "instead": null,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7244,6 +7303,7 @@
           "title": "Aurora Tales"
         },
         "library_offline": false,
+        "missing": [],
         "odd_sheet": false,
         "proof": "title",
         "read_at": 1700000000,
@@ -7251,11 +7311,37 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": "gba/B.gba",
-        "whole": false
+        "whole": false,
+        "will": "copy"
       }
     ],
+    "space": {
+      "adds": 6000000,
+      "art": 1000000,
+      "art_place": "card",
+      "free": 40000000,
+      "games": 4,
+      "heaviest": [["gba", 6000000]],
+      "need": 50000000,
+      "short_by": 10000000,
+      "sure": true,
+      "total": 64000000000
+    },
+    "stamp": "3f",
     "systems": [["gba", 8]],
-    "total": 8
+    "takeable": 7,
+    "to_copy": 2,
+    "to_update": 2,
+    "total": 8,
+    "with_each": [
+      ["updates", "latest"],
+      ["dlc", "all"]
+    ]
+  },
+  "device_art_places": ["card", "internal", "unknown"],
+  "device_picked": {
+    "games": 38,
+    "kept_own": 3
   },
   "device_steps": ["waiting", "listing", "games", "contents", "checking"],
   "devices_view": {

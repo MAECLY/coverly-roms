@@ -484,11 +484,40 @@
   },
   "device_rows_query": {
     "status": "only-library",
+    "todo": null,
+    "chosen": false,
     "system": null,
     "text": "",
     "by_size": true,
     "offset": 200,
     "limit": 200
+  },
+  "device_todos": ["to-copy", "to-update", "lacking"],
+  "device_pick_games": {
+    "games": ["g1"],
+    "take": true,
+    "answer": {
+      "parts": [["updates", "latest"]],
+      "items": [["DLC/Extra.nsp", false]],
+      "over_own": false
+    }
+  },
+  "device_pick_filter": {
+    "filter": {
+      "query": {
+        "status": null,
+        "todo": "to-copy",
+        "chosen": false,
+        "system": null,
+        "text": "",
+        "by_size": false,
+        "offset": 0,
+        "limit": 200
+      },
+      "stamp": "3f",
+      "except": ["g2"]
+    },
+    "take": false
   },
   "device_answers": [
     "it-is",

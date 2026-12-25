@@ -779,6 +779,7 @@
     "device-needs-answer": "Antes hay que saber qué tarjeta es.",
     "device-incomplete": "No pudimos leer toda la tarjeta. No hemos cambiado nada.",
     "device-changed": "La tarjeta cambió mientras la leíamos. Vuelve a intentarlo.",
+    "device-choice-changed": "Los juegos de este filtro han cambiado. No se eligió ninguno: míralos y elígelos otra vez.",
     "device-is-library": "Esta carpeta es de tu biblioteca.",
     "device-not-allowed": "Esta carpeta no puede ser un dispositivo.",
     "device-bad-folder": "Esa carpeta no sirve: {detail}. Tiene que estar dentro de la tarjeta.",
@@ -4050,7 +4051,9 @@
       "other-format": "Otro formato",
       "unsure": "Puede ser el mismo",
       "incomplete": "Parece incompleto",
-      "unchecked": "Sin comprobar"
+      "unchecked": "Sin comprobar",
+      "to-copy": "Por copiar",
+      "to-update": "Por actualizar"
     },
     "table": {
       "label": "Comparación de {name} con la biblioteca",
@@ -4153,6 +4156,83 @@
         "read-only": "La tarjeta está protegida contra escritura. Mira su pestaña de bloqueo.",
         "failed": "La ficha de la tarjeta no se pudo actualizar. Tus juegos están bien."
       }
+    },
+    "choice": {
+      "bar": {
+        "used": "Ocupado",
+        "adds": "Por copiar",
+        "left": "Quedarán libres",
+        "free": "Libre",
+        "alt": "{name}: {used} ocupados y {adds} por copiar, de {total}.",
+        "short": "No cabe: faltan {short}.",
+        "heaviest": "Lo que más ocupa: {names}.",
+        "system": "{name} ({size})",
+        "unknown": "No se sabe cuánto espacio libre tiene {name}.",
+        "unknownAdds": "Por copiar: {adds}.",
+        "approx": "La cifra es aproximada.",
+        "seen": "Espacio del {date}.",
+        "nothing": "Nada por copiar.",
+        "none": "Todavía no has elegido qué llevar. Marca los juegos que quieras y pulsa «Llevar».",
+        "counting": "Calculando…"
+      },
+      "lacking": "A {n} juegos les falta algo.",
+      "lackingOne": "A 1 juego le falta algo.",
+      "see": "Verlo",
+      "seeAll": "Ver todos",
+      "lacks": {
+        "updates": "{n} actualizaciones",
+        "updatesOne": "1 actualización",
+        "dlc": "{n} DLC",
+        "dlcOne": "1 DLC"
+      },
+      "will": {
+        "title": "Qué pasará",
+        "copy": "Se copiará",
+        "complete": "Se añadirá: {what}",
+        "decide": "Nada todavía",
+        "refused": "No se lleva",
+        "instead": "En su lugar, {title}",
+        "lacking": "Nada. Le falta: {what}",
+        "nothing": "Nada"
+      },
+      "detail": {
+        "decide": "Quieres llevarlo, pero lo que hay en {name} no es lo mismo. Se quedan los dos como están.",
+        "incomplete": "Quieres llevarlo, pero todavía no se sabe si lo que hay en {name} es lo mismo o está completo. Se quedan los dos como están.",
+        "missing": "Le falta en {name}: {files}.",
+        "file": "{file} ({size})",
+        "instead": "De este juego va, o ya está en {name}, otra copia u otra versión: {title}.",
+        "refused": "Dijiste que no se lleve."
+      },
+      "with": {
+        "each": "Con cada juego: {parts}.",
+        "alone": "Va solo el juego, sin nada más.",
+        "updates-latest": "su última actualización",
+        "updates-all": "todas sus actualizaciones",
+        "dlc": "sus DLC",
+        "art": "su carátula"
+      },
+      "covers": {
+        "unknown": "Carátulas: todavía no sabemos dónde las guarda esta consola, así que no se copian.",
+        "internal": "Carátulas: esta consola las guarda en su propia memoria, no en la tarjeta."
+      },
+      "pick": "Elegir {title}",
+      "pickAll": "Elegir todos los de este filtro",
+      "picked": "{n} juegos elegidos",
+      "pickedOne": "1 juego elegido",
+      "all": "Elegidos los {n} de este filtro",
+      "allOne": "Elegido el único de este filtro",
+      "clear": "Quitar la selección",
+      "take": "Llevar {n} juegos",
+      "takeOne": "Llevar 1 juego",
+      "stop": "No llevarlos",
+      "stopOne": "No llevarlo",
+      "taken": "{n} juegos se llevarán a {name}. Todavía no se ha copiado nada.",
+      "takenOne": "1 juego se llevará a {name}. Todavía no se ha copiado nada.",
+      "keptOwn": "{n} siguen con su propia elección.",
+      "keptOwnOne": "1 sigue con su propia elección.",
+      "stopped": "{n} juegos ya no se llevarán a {name}. No se ha borrado nada.",
+      "stoppedOne": "1 juego ya no se llevará a {name}. No se ha borrado nada.",
+      "foot": "Juegos elegidos"
     }
   }
 }

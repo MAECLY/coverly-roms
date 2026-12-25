@@ -31,7 +31,11 @@ import {
 import {
   DEVICE_ANSWERS,
   DEVICE_MARKERS,
+  DEVICE_ART_PLACES,
+  DEVICE_GOES,
   DEVICE_PROOFS,
+  DEVICE_TODOS,
+  DEVICE_WILLS,
   DEVICE_STATES,
   DEVICE_STATUSES,
   DEVICE_STEPS,
@@ -50,7 +54,11 @@ import {
   type DeviceRow,
   type DeviceRows,
   type DeviceRowSide,
+  type DeviceItem,
   type DeviceRowsQuery,
+  type DeviceSpace,
+  type PickedGames,
+  type PickGames,
   type DeviceSystem,
   type DevicesView,
   type DeviceVolume,
@@ -1529,8 +1537,11 @@ describe('wire contract', () => {
       'by_user',
       'device',
       'from_card',
+      'goes',
+      'instead',
       'library',
       'library_offline',
+      'missing',
       'odd_sheet',
       'proof',
       'read_at',
@@ -1539,7 +1550,56 @@ describe('wire contract', () => {
       'unread_device',
       'unread_library',
       'whole',
+      'will',
     ] satisfies (keyof DeviceRow)[]);
+    expect(new Set(table.rows.map((r) => r.goes))).toEqual(
+      new Set(DEVICE_GOES),
+    );
+    expect(new Set(table.rows.map((r) => r.will))).toEqual(
+      new Set(DEVICE_WILLS),
+    );
+    const item = table.rows.flatMap((r) => r.missing)[0]!;
+    expect(keys(item)).toEqual([
+      'bytes',
+      'fit',
+      'newest',
+      'on_device',
+      'part',
+      'rel',
+      'version',
+    ] satisfies (keyof DeviceItem)[]);
+    expect([item.part, item.fit]).toEqual(['dlc', { kind: 'goes' }]);
+    expect(keys(table)).toEqual([
+      'chosen',
+      'counts',
+      'lacking',
+      'rows',
+      'space',
+      'stamp',
+      'systems',
+      'takeable',
+      'to_copy',
+      'to_update',
+      'total',
+      'with_each',
+    ] satisfies (keyof DeviceRows)[]);
+    expect(keys(table.space)).toEqual([
+      'adds',
+      'art',
+      'art_place',
+      'free',
+      'games',
+      'heaviest',
+      'need',
+      'short_by',
+      'sure',
+      'total',
+    ] satisfies (keyof DeviceSpace)[]);
+    expect(sample.device_art_places).toEqual([...DEVICE_ART_PLACES]);
+    expect(sample.device_picked satisfies PickedGames).toEqual({
+      games: 38,
+      kept_own: 3,
+    });
     expect(keys(table.rows[0]!.library!)).toEqual([
       'bytes',
       'files',
@@ -1567,6 +1627,7 @@ describe('wire contract', () => {
       ['device-bad-folder', '../PS1'],
       ['device-many-missing', undefined],
       ['device-card-file', 'read-only'],
+      ['device-choice-changed', undefined],
     ]);
     const files = sample.device_card_files as CardFile[];
     expect(keys(files[0]!)).toEqual([
@@ -1586,6 +1647,9 @@ describe('wire contract', () => {
     expect(requests.device_add satisfies AddDevice).toBeTruthy();
     expect(requests.device_update satisfies DeviceChange).toBeTruthy();
     expect(requests.device_rows_query as DeviceRowsQuery).toBeTruthy();
+    expect(requests.device_todos).toEqual([...DEVICE_TODOS]);
+    expect(requests.device_pick_games as PickGames).toBeTruthy();
+    expect(requests.device_pick_filter as PickGames).toBeTruthy();
   });
 
   it('the game panel answers use the Rust spellings (part C D3, D11)', () => {

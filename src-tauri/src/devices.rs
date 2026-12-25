@@ -15,6 +15,7 @@ use coverly_core::devices::card_file::{
     delete_card_file, look_at_card_file, update_card_file, CardState, How, WriteEnv,
 };
 use coverly_core::devices::card_store::{peek, CardFileError};
+use coverly_core::devices::choice::{pick_games, GameAnswer, Picked};
 use coverly_core::devices::detect::{device_profiles, places_for, probe, Marker, ProfileGuess};
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
@@ -24,9 +25,12 @@ use coverly_core::devices::kept::{
 use coverly_core::devices::pairs::{check_game, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
 use coverly_core::devices::read::{look_at, read_storage, ReadEnv, ReadStep};
+use coverly_core::devices::space::Versions;
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
 use coverly_core::devices::twins::read_twins;
-use coverly_core::devices::view::{device_of_game, device_rows, DeviceRows, RowsQuery};
+use coverly_core::devices::view::{
+    device_of_game, device_rows, pick_filter, DeviceRows, RowsQuery, Shown,
+};
 use coverly_core::devices::{
     AskWhy, CardWant, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
 };
@@ -369,9 +373,7 @@ impl From<DeviceError> for IpcError {
             DeviceError::BadProfile => IpcError::BadRequest("unknown frontend".into()),
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
             DeviceError::BadChoice => IpcError::BadRequest("that cannot be chosen".into()),
-            DeviceError::ChoiceChanged => {
-                IpcError::BadRequest("the games on screen are no longer those".into())
-            }
+            DeviceError::ChoiceChanged => IpcError::DeviceChoiceChanged,
             DeviceError::Cancelled => IpcError::Cancelled,
             DeviceError::Db(e) => e.into(),
             DeviceError::Io(e) => IpcError::Io(e.to_string()),
@@ -447,6 +449,28 @@ fn place_views(places: &[Place]) -> Vec<PlaceView> {
 
 fn storage(device: &Device) -> Result<&DeviceStorage, IpcError> {
     (device.storages.first()).ok_or_else(|| DeviceError::NotFound.into())
+}
+
+/// Which games go on a device, or stop going.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PickGames {
+    /// Without a filter.
+    pub games: Vec<String>,
+    pub filter: Option<PickFilter>,
+    pub take: bool,
+    pub answer: GameAnswer,
+}
+
+/// Every game of a filter, in all its pages.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PickFilter {
+    pub query: RowsQuery,
+    /// Of the page the user was looking at.
+    pub stamp: String,
+    /// The games that were left out by hand.
+    #[serde(default)]
+    pub except: Vec<String>,
 }
 
 impl AppState {
@@ -911,10 +935,8 @@ impl AppState {
         mut query: RowsQuery,
     ) -> Result<DeviceRows, IpcError> {
         let (mut db, _) = self.require_library_db()?;
-        let offline = (db.roots(&*self.resolver())?.into_iter())
-            .filter(|r| r.path.is_none())
-            .map(|r| r.id)
-            .collect();
+        let offline;
+        (offline, query.versions) = self.locations_for_devices(&db)?;
         query.limit = query.limit.min(PAGE);
         let rows = device_rows(&db, id, &offline, &query)?;
         // A read pairs by itself as it learns.
@@ -927,6 +949,49 @@ impl AppState {
             return Ok(rows);
         }
         Ok(device_rows(&db, id, &offline, &query)?)
+    }
+
+    /// The locations that are not connected, and the versions the user
+    /// chose in each one.
+    fn locations_for_devices(
+        &self,
+        db: &LibraryDb,
+    ) -> Result<(HashSet<String>, Versions), IpcError> {
+        let roots = db.roots(&*self.resolver())?;
+        let folders = (roots.iter()).map(|r| (&*r.id, r.path.as_deref().unwrap_or(&r.last_path)));
+        let versions = Versions::of(&self.settings(), folders);
+        let offline = roots.into_iter().filter(|r| r.path.is_none());
+        Ok((offline.map(|r| r.id).collect(), versions))
+    }
+
+    /// Chooses games for a device, or stops taking them: the ones that are
+    /// named, or every one of a filter. Only the database changes, so the
+    /// card and the disks of the library may be away.
+    pub fn pick_device_games(&self, id: &str, request: PickGames) -> Result<Picked, IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        let PickGames {
+            games,
+            filter,
+            take,
+            answer,
+        } = request;
+        db.device(id)?;
+        let Some(PickFilter {
+            mut query,
+            stamp,
+            except,
+        }) = filter
+        else {
+            return Ok(pick_games(&mut db, id, &games, take, &answer)?);
+        };
+        let offline;
+        (offline, query.versions) = self.locations_for_devices(&db)?;
+        let shown = Shown {
+            query: &query,
+            stamp: &stamp,
+            except: &except,
+        };
+        Ok(pick_filter(&db, id, &offline, shown, take, &answer)?)
     }
 
     /// The user says which game of the library it is, or that it is none.

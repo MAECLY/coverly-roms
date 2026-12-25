@@ -206,10 +206,73 @@
   align-items: center;
   gap: 0.5rem;
 }
+/* The search and the system go down together. */
+.device-filters__find {
+  display: flex;
+  flex: 1 1 28rem;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
 .games-row.device-row {
   grid-template-columns:
-    minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 0.7fr) minmax(0, 1.2fr)
-    5.5rem;
+    1rem minmax(0, 1.5fr) minmax(0, 0.6fr) minmax(0, 0.6fr)
+    minmax(0, 1.1fr) minmax(0, 1.1fr) 5.5rem;
+}
+.device-row__will {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cr-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-row__will[data-doing] {
+  color: var(--cr-text);
+}
+/* What fits on the card: the disks of the library are drawn the same. */
+.device-space {
+  display: grid;
+  gap: 0.375rem;
+}
+.device-space .disk-bar {
+  margin-top: 0;
+}
+.device-space .disk-bar__part[data-part='short'],
+.device-space .disk-key[data-part='short'] {
+  border-color: var(--cr-danger-fill);
+  background: var(--cr-danger-fill);
+}
+.device-space__note,
+.device-lacking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+  margin: 0;
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-base);
+}
+.device-space__note:empty {
+  display: none;
+}
+.device-foot.device-choice {
+  display: grid;
+  gap: 0.25rem;
+  outline: none;
+}
+.device-choice__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  min-height: 2rem;
+}
+.device-choice__with {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin: 0;
+  color: var(--cr-text-secondary);
 }
 .device-wide {
   min-width: 0;
@@ -266,14 +329,12 @@
   font: var(--cr-type-app-base);
 }
 @media (max-width: 1000px) {
-  /* The search and the system go down together. */
-  .device-filters .storage-tools__search {
-    flex-basis: 18rem;
-  }
   .device-wide {
     display: none;
   }
   .games-row.device-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 5.5rem;
+    grid-template-columns:
+      1rem minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)
+      5.5rem;
   }
 }

@@ -32,7 +32,7 @@ use coverly_core::devices::pairs::pair_games;
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, ReadEnv};
 use coverly_core::devices::store::NewDevice;
-use coverly_core::devices::view::{device_rows, pick_filter, RowsQuery, Status};
+use coverly_core::devices::view::{device_rows, pick_filter, RowsQuery, Shown, Status};
 use coverly_core::devices::{CardWant, Place, PlaceRole};
 use coverly_core::library::{snapshot, ForbiddenDirs, LibraryDb};
 use coverly_core::scan::ScanOptions;
@@ -291,7 +291,12 @@ fn choosing(db: &mut LibraryDb, device: &str) {
         ..GameAnswer::default()
     };
     let picked = timed("choose all of a filter", Duration::from_secs(9), || {
-        pick_filter(db, device, &offline, &all, &page.stamp, true, &answer).unwrap()
+        let shown = Shown {
+            query: &all,
+            stamp: &page.stamp,
+            except: &[],
+        };
+        pick_filter(db, device, &offline, shown, true, &answer).unwrap()
     });
     assert_eq!(picked.games, GAMES);
     let page = timed("open, all chosen", Duration::from_secs(4), || {
