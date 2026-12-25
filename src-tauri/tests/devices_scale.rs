@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 use common::{anbernic_tree, TWENTY_SYSTEMS};
 use coverly_core::consoles::{start_open_log, take_open_log};
 use coverly_core::dedupe::source::NoDats;
+use coverly_core::devices::answers::{answers, whole_space};
 use coverly_core::devices::card_file::{update_card_file, How, WriteEnv};
 use coverly_core::devices::card_format::{
     identity_bytes, index_bytes, CardId, Identity, IndexEntry,
@@ -24,8 +25,9 @@ use coverly_core::devices::card_store::Written;
 use coverly_core::devices::choice::{
     load_rules, pick_games, resolve, ChoicePart, GameAnswer, Take,
 };
+use coverly_core::devices::draft::{choice, draft_space, on_device, take_draft, Draft, Which};
 use coverly_core::devices::evidence::Evidence;
-use coverly_core::devices::follow::Followed;
+use coverly_core::devices::follow::{evaluate, follow, followed_collections, Art, Followed};
 use coverly_core::devices::gather::{gather_evidence, Again, Passed, PROBES};
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::{confirm_answer, store_read, Stored};
@@ -33,8 +35,10 @@ use coverly_core::devices::pairs::pair_games;
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, ReadEnv};
 use coverly_core::devices::store::NewDevice;
-use coverly_core::devices::view::{device_rows, pick_filter, RowsQuery, Shown, Status};
+use coverly_core::devices::view::{device_rows, outcome, pick_filter, RowsQuery, Shown, Status};
 use coverly_core::devices::{CardWant, Place, PlaceRole};
+use coverly_core::library::collections::evaluate::disk_art;
+use coverly_core::library::collections::{CollectionKind, NewCollection};
 use coverly_core::library::{snapshot, ForbiddenDirs, LibraryDb};
 use coverly_core::scan::ScanOptions;
 use coverly_core::systems::SystemDb;
@@ -186,6 +190,11 @@ fn a_device_of_twelve_thousand_games() {
     assert_eq!(page.total, 200);
 
     choosing(&mut db, &device.id);
+    let art = |db: &LibraryDb| {
+        let roots = db.roots(&fake).unwrap();
+        disk_art(db, &roots, &layout, &systems).unwrap()
+    };
+    following(&mut db, &device.id, art);
 
     // Connected again, and nothing changed.
     start_open_log();
@@ -287,6 +296,7 @@ fn choosing(db: &mut LibraryDb, device: &str) {
     };
     let page = device_rows(db, device, &offline, &all).unwrap();
     assert_eq!((page.lacking, page.space.games), (GAMES, 0));
+    panel(db, device, &page.stamp);
     let answer = GameAnswer {
         parts: vec![(ChoicePart::Dlc, Take::No)],
         ..GameAnswer::default()
@@ -353,6 +363,92 @@ fn choosing(db: &mut LibraryDb, device: &str) {
     let back = "DELETE FROM files WHERE role IN ('update', 'dlc');
         DELETE FROM device_picks; DELETE FROM device_rules;";
     db.conn().execute_batch(back).unwrap();
+}
+
+/// The panel of every game (B2b): what it is of, the space of what is said
+/// there, and storing it. The choice is as it was after it.
+fn panel(db: &mut LibraryDb, device: &str, stamp: &str) {
+    let most = Duration::from_secs(9);
+    let offline = HashSet::new();
+    let base = RowsQuery::default();
+    let shown = Shown {
+        query: &base,
+        stamp,
+        except: &[],
+    };
+    let panel = timed("the panel of all", most, || {
+        choice(db, device, &offline, &base, Which::Filter(shown)).unwrap()
+    });
+    assert_eq!(panel.games.len(), GAMES);
+    let draft = Draft {
+        games: panel.games.iter().map(|g| g.id.clone()).collect(),
+        all: vec![(ChoicePart::Dlc, Take::No)],
+        ..Draft::default()
+    };
+    let space = timed("the space of a draft", most, || {
+        draft_space(db, device, &offline, &base, &draft).unwrap()
+    });
+    let mut picked = timed("store a draft", most, || {
+        take_draft(db, device, &base, &draft).unwrap()
+    });
+    timed("what will happen to them", most, || {
+        outcome(db, device, &offline, &base, &mut picked).unwrap();
+    });
+    assert_eq!((picked.to_update, space.games), (GAMES, GAMES));
+    let said = timed("what a device says, 12,000 apart", most, || {
+        answers(db, device).unwrap()
+    });
+    assert_eq!(said.own.len(), GAMES);
+    timed("the sheet of a game", most, || {
+        on_device(db, device, &offline, &base, &draft.games[0]).unwrap()
+    });
+    timed("the space of the whole library", most, || {
+        whole_space(db, device, &offline, &base).unwrap()
+    });
+    let back = "DELETE FROM device_picks; DELETE FROM device_rules;";
+    db.conn().execute_batch(back).unwrap();
+}
+
+/// Three followed collections, one with a rule about art.
+fn following(db: &mut LibraryDb, device: &str, art: impl Fn(&LibraryDb) -> Art) {
+    let most = Duration::from_secs(20);
+    let games: Vec<String> = (db.game_listings().unwrap().into_iter())
+        .map(|g| g.id)
+        .collect();
+    let mut ids = Vec::new();
+    for (name, half) in ["one", "two"].into_iter().zip(games.chunks(GAMES / 2)) {
+        let new = NewCollection {
+            name: name.into(),
+            ..NewCollection::default()
+        };
+        let c = db.create_collection(new, 1).unwrap().0;
+        db.add_members(&c.id, &half[..4000], 1).unwrap();
+        ids.push(c.id);
+    }
+    let rule = r#"{"v":1,"all":[{"field":"art","in":["missing-cover"]}]}"#;
+    let new = NewCollection {
+        name: "three".into(),
+        kind: Some(CollectionKind::Smart),
+        rule_json: Some(rule.into()),
+        ..NewCollection::default()
+    };
+    ids.push(db.create_collection(new, 1).unwrap().0.id);
+    follow(db, device, &ids).unwrap();
+    let art = timed("the art of the library", most, || art(db));
+    let followed = timed("three collections", most, || {
+        let all = followed_collections(db, device).unwrap();
+        evaluate(db, &all, Some(&art)).unwrap()
+    });
+    let query = RowsQuery {
+        followed,
+        limit: 200,
+        ..RowsQuery::default()
+    };
+    let page = timed("open, with them", most, || {
+        device_rows(db, device, &HashSet::new(), &query).unwrap()
+    });
+    assert!(page.chosen >= 8000, "{}", page.chosen);
+    follow(db, device, &[]).unwrap();
 }
 
 /// What the window promises: 4 MB at most, for the largest card.
