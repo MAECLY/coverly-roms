@@ -36,6 +36,7 @@ describe('profile templates (mirror of profiles::custom)', () => {
         rel_dir: '',
         stem: 'Zelda',
         system_id: 'snes',
+        system_folder: 'SFC',
         libretro: null,
       }),
     ).toBe('LIB/Roms/SFC/Imgs/Zelda.png');
@@ -49,6 +50,28 @@ describe('profile templates (mirror of profiles::custom)', () => {
         file_name: 'Zelda (USA).sfc',
       }),
     ).toEqual({ cover: 'Roms/SFC/Hacks/Imgs/Zelda (USA).png' });
+  });
+
+  it('takes the art folder of the frontend, or the one of the games', () => {
+    const p: ProfileFile = {
+      ...mine,
+      slots: {
+        cover: {
+          ...mine.slots.cover!,
+          template: '{root}/media/{system_folder}/{stem}.png',
+        },
+      },
+    };
+    const ex = { system_folder: 'SFC', rel_dir: '', file_name: 'Zelda.sfc' };
+    expect(validateProfile(p, builtins)).toEqual([]);
+    expect(previewProfile(p, ex)).toEqual({ cover: 'media/SFC/Zelda.png' });
+    p.art_folders = { snes: 'Nintendo SNES - SFC' };
+    expect(previewProfile(p, ex)).toEqual({
+      cover: 'media/Nintendo SNES - SFC/Zelda.png',
+    });
+    // A system the frontend has no folder for: no art.
+    p.art_folders = { gba: 'Nintendo Game Boy Advance' };
+    expect(previewProfile(p, ex)).toEqual({});
   });
 
   it('refuses templates that escape the library and reserved ids', () => {
@@ -94,6 +117,7 @@ describe('profile templates (mirror of profiles::custom)', () => {
         rel_dir: '',
         stem: 'Mario & Luigi',
         system_id: 'snes',
+        system_folder: 'SFC',
         libretro: null,
       }),
     ).toBe('LIB/Roms/SFC/Imgs/Mario & Luigi.png');

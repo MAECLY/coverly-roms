@@ -3,10 +3,13 @@
 use std::collections::BTreeMap;
 use std::fs;
 
+use std::path::Path;
+
 use coverly_core::archive::ContainerKind;
+use coverly_core::art::target_path;
 use coverly_core::profiles::custom::*;
 use coverly_core::profiles::{
-    builtin_profiles, BezelRatio, DiscLayout, FolderNaming, ImageFormat, Media,
+    builtin_profiles, BezelRatio, DiscLayout, FolderNaming, ImageFormat, Media, Profile,
 };
 use coverly_core::settings::FieldErrorCode;
 use coverly_core::systems::SystemDb;
@@ -35,6 +38,7 @@ fn sample() -> ProfileFile {
         system_folder: FolderNaming::default(),
         folder_names: BTreeMap::new(),
         host_folders: BTreeMap::new(),
+        art_folders: BTreeMap::new(),
         disc_layout: DiscLayout::default(),
         accepts_containers: default_accepts_containers(),
         container_overrides: default_container_overrides(),
@@ -1032,6 +1036,86 @@ fn a_settings_patch_sets_and_removes_one_override() {
         )
         .unwrap_err();
     assert_eq!(err[0].field, "organize.game_folders.nope");
+}
+
+/// Where `profile` puts the cover of `Game` of `system`, whose games are in
+/// `folder`.
+fn cover_of(profile: &Profile, system: &str, folder: &str) -> Option<String> {
+    let root = Path::new("lib");
+    let path = target_path(
+        root,
+        profile,
+        &root.join(&profile.roms_root).join(folder),
+        SystemDb::builtin().get(system).unwrap(),
+        Path::new(""),
+        "Game",
+        Media::Cover,
+    )?;
+    let rel = path.strip_prefix(root).unwrap();
+    Some(rel.to_string_lossy().replace('\\', "/"))
+}
+
+#[test]
+fn a_profile_copied_in_0_6_0_renders_as_before() {
+    let text = include_str!("fixtures/esde_copy_0_6_0.toml");
+    let file = ProfileFile::parse_toml(text).unwrap();
+    assert!(errors(&file).is_empty(), "{:?}", errors(&file));
+    let p = file.to_profile();
+    assert!(p.old_slots.is_empty());
+    for (system, folder) in [
+        ("a2600", "a2600"),
+        ("megadrive", "genesis"),
+        ("snes", "snes"),
+    ] {
+        assert_eq!(
+            cover_of(&p, system, folder).unwrap(),
+            format!("downloaded_media/{system}/covers/Game.png")
+        );
+    }
+    let again = ProfileFile::from_profile(&p).to_toml();
+    assert!(!again.contains("art_folders") && !again.contains("{system_folder}"));
+}
+
+#[test]
+fn a_new_copy_keeps_the_art_folders_of_the_frontend() {
+    let copy = |id: &str| {
+        let b = builtin_profiles().into_iter().find(|p| p.id == id).unwrap();
+        let mut file = ProfileFile::from_profile(&b);
+        file.id = format!("my-{id}");
+        assert!(errors(&file).is_empty(), "{:?}", errors(&file));
+        let copy = ProfileFile::parse_toml(&file.to_toml())
+            .unwrap()
+            .to_profile();
+        (b, copy)
+    };
+    let (muos, mine) = copy("muos");
+    for (system, folder) in [("snes", "SFC"), ("ngpc", "NGPC"), ("ps2", "PS2")] {
+        assert_eq!(
+            cover_of(&mine, system, folder),
+            cover_of(&muos, system, folder)
+        );
+    }
+    let (esde, mine) = copy("esde");
+    for (system, folder) in [
+        ("a2600", "atari2600"),
+        ("megadrive", "genesis"),
+        ("3ds", "n3ds"),
+    ] {
+        assert_eq!(
+            cover_of(&mine, system, folder),
+            cover_of(&esde, system, folder)
+        );
+    }
+}
+
+#[test]
+fn art_folders_are_checked() {
+    let mut p = sample();
+    p.art_folders = BTreeMap::from([("snes".into(), "Super Nintendo".into())]);
+    assert!(errors(&p).is_empty());
+    p.art_folders = BTreeMap::from([("snes".into(), "../x".into()), ("nope".into(), "x".into())]);
+    assert!(has(&p, "art_folders.snes", FieldErrorCode::Invalid));
+    assert!(has(&p, "art_folders.nope", FieldErrorCode::Invalid));
 }
 
 #[test]

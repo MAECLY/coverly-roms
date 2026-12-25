@@ -1106,6 +1106,103 @@
       "mirror_subdirs": false,
       "profile": {
         "art_dirs": [],
+        "art_folders": {
+          "3do": "The 3DO Company - 3DO",
+          "3ds": "Nintendo 3DS",
+          "a2600": "Atari 2600",
+          "a5200": "Atari 5200",
+          "a7800": "Atari 7800",
+          "a800": "Atari 800",
+          "amiga": "Commodore Amiga",
+          "amstradcpc": "Amstrad",
+          "arduboy": "Arduboy",
+          "atarist": "Atari ST-STE-TT-Falcon",
+          "atomiswave": "Sega Atomiswave Naomi",
+          "c128": "Commodore C128",
+          "c64": "Commodore C64",
+          "cavestory": "Cave Story",
+          "cdi": "Philips CDi",
+          "channelf": "Fairchild Channel F",
+          "coco": "Dragon and Tandy",
+          "colecovision": "ColecoVision",
+          "cps1": "Arcade",
+          "cps2": "Arcade",
+          "cps3": "Arcade",
+          "doom": "Doom",
+          "dos": "PC DOS",
+          "dragon": "Dragon and Tandy",
+          "dreamcast": "Sega Dreamcast",
+          "easyrpg": "RPG Maker 2000 - 2003",
+          "fbneo": "Arcade",
+          "fds": "Nintendo Famicom Disk System",
+          "gamegear": "Sega Game Gear",
+          "gb": "Nintendo Game Boy",
+          "gba": "Nintendo Game Boy Advance",
+          "gbc": "Nintendo Game Boy Color",
+          "gw": "Handheld Electronic - Game and Watch",
+          "hbmame": "Arcade",
+          "intellivision": "Mattel Intellivision",
+          "jaguar": "Atari Jaguar",
+          "lowresnx": "LowRes NX",
+          "lynx": "Atari Lynx",
+          "mame": "Arcade",
+          "mastersystem": "Sega Master System",
+          "megadrive": "Sega Mega Drive - Genesis",
+          "megaduck": "Mega Duck - Cougar Boy",
+          "msx": "Microsoft MSX",
+          "msx2": "Microsoft MSX",
+          "n64": "Nintendo N64",
+          "n64dd": "Nintendo N64",
+          "naomi": "Sega Atomiswave Naomi",
+          "nds": "Nintendo DS",
+          "neocd": "SNK Neo Geo CD",
+          "neogeo": "SNK Neo Geo",
+          "nes": "Nintendo NES - Famicom",
+          "ngp": "SNK Neo Geo Pocket - Color",
+          "ngpc": "SNK Neo Geo Pocket - Color",
+          "odyssey2": "Magnavox Odyssey - VideoPac",
+          "openbor": "OpenBOR",
+          "pc88": "NEC PC-8000 - PC-8800 Series",
+          "pc98": "NEC PC98",
+          "pcengine": "NEC PC Engine",
+          "pcenginecd": "NEC PC Engine CD",
+          "pcfx": "NEC PC-FX",
+          "pet": "Commodore PET",
+          "pico": "Sega Pico",
+          "pico8": "PICO-8",
+          "plus4": "Commodore Plus-4",
+          "pokemini": "Nintendo Pokemon Mini",
+          "psp": "Sony PlayStation Portable",
+          "psx": "Sony PlayStation",
+          "quake": "Quake",
+          "satellaview": "Nintendo SNES - SFC",
+          "saturn": "Sega Saturn",
+          "scummvm": "ScummVM",
+          "scv": "Epoch Super Cassette Vision",
+          "sega32x": "Sega 32X",
+          "segacd": "Sega Mega CD - Sega CD",
+          "sg1000": "Sega SG-1000",
+          "snes": "Nintendo SNES - SFC",
+          "sufami": "Nintendo SNES - SFC",
+          "supergrafx": "NEC PC Engine SuperGrafx",
+          "supervision": "Watara Supervision",
+          "thomson": "Thomson MO-TO",
+          "tic80": "TIC-80",
+          "uzebox": "Uzebox",
+          "varcade": "Arcade",
+          "vectrex": "GCE Vectrex",
+          "vic20": "Commodore VIC-20",
+          "vircon32": "Vircon32",
+          "virtualboy": "Nintendo Virtual Boy",
+          "wasm4": "WASM-4",
+          "wolf3d": "Wolfenstein 3D",
+          "wonderswan": "Bandai WonderSwan Color",
+          "wonderswancolor": "Bandai WonderSwan Color",
+          "x1": "Sharp X1",
+          "x68000": "Sharp X68000",
+          "zx81": "Sinclair ZX 81",
+          "zxspectrum": "Sinclair ZX Spectrum"
+        },
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -1264,19 +1361,19 @@
             "format": "png",
             "max_height": 1080,
             "max_width": 1920,
-            "template": "{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png"
+            "template": "{root}/MUOS/info/catalogue/{system_folder}/splash/{stem}.png"
           },
           "cover": {
             "format": "png",
             "max_height": null,
             "max_width": null,
-            "template": "{root}/MUOS/info/catalogue/{system_id}/box/{stem}.png"
+            "template": "{root}/MUOS/info/catalogue/{system_folder}/box/{stem}.png"
           },
           "screenshot": {
             "format": "png",
             "max_height": null,
             "max_width": null,
-            "template": "{root}/MUOS/info/catalogue/{system_id}/preview/{stem}.png"
+            "template": "{root}/MUOS/info/catalogue/{system_folder}/preview/{stem}.png"
           }
         },
         "system_folder": "id"
@@ -1635,49 +1732,49 @@
             "format": "png",
             "max_height": 1080,
             "max_width": 1920,
-            "template": "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png"
+            "template": "{root}/downloaded_media/{system_folder}/fanart/{rel_dir}/{stem}.png"
           },
           "box-3d": {
             "format": "png",
             "max_height": 1024,
             "max_width": 1024,
-            "template": "{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png"
+            "template": "{root}/downloaded_media/{system_folder}/3dboxes/{rel_dir}/{stem}.png"
           },
           "box-back": {
             "format": "png",
             "max_height": 1024,
             "max_width": 1024,
-            "template": "{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png"
+            "template": "{root}/downloaded_media/{system_folder}/backcovers/{rel_dir}/{stem}.png"
           },
           "cover": {
             "format": "png",
             "max_height": null,
             "max_width": null,
-            "template": "{root}/downloaded_media/{system_id}/covers/{rel_dir}/{stem}.png"
+            "template": "{root}/downloaded_media/{system_folder}/covers/{rel_dir}/{stem}.png"
           },
           "logo": {
             "format": "png",
             "max_height": 400,
             "max_width": 800,
-            "template": "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png"
+            "template": "{root}/downloaded_media/{system_folder}/marquees/{rel_dir}/{stem}.png"
           },
           "physical": {
             "format": "png",
             "max_height": 1024,
             "max_width": 1024,
-            "template": "{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png"
+            "template": "{root}/downloaded_media/{system_folder}/physicalmedia/{rel_dir}/{stem}.png"
           },
           "screenshot": {
             "format": "png",
             "max_height": null,
             "max_width": null,
-            "template": "{root}/downloaded_media/{system_id}/screenshots/{rel_dir}/{stem}.png"
+            "template": "{root}/downloaded_media/{system_folder}/screenshots/{rel_dir}/{stem}.png"
           },
           "title": {
             "format": "png",
             "max_height": null,
             "max_width": null,
-            "template": "{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png"
+            "template": "{root}/downloaded_media/{system_folder}/titlescreens/{rel_dir}/{stem}.png"
           }
         },
         "system_folder": "id"

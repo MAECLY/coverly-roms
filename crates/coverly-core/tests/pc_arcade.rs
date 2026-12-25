@@ -751,10 +751,7 @@ fn esde_typex_art_path() {
         Media::Cover,
     )
     .unwrap();
-    // Known limitation (P8, owner question): ES-DE reads
-    // downloaded_media/type-x/, Coverly writes the system id. A later
-    // `{system_folder}` fix changes this on purpose.
-    let want = root.join("downloaded_media").join("typex").join("covers");
+    let want = root.join("downloaded_media").join("type-x").join("covers");
     assert_eq!(got.parent().unwrap(), want);
     assert_eq!(got.file_stem().unwrap(), "Chaos Code.exe");
     assert_eq!(got.extension().unwrap(), "png");
