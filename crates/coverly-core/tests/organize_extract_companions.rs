@@ -191,6 +191,26 @@ fn a_cut_between_the_game_and_its_save_is_finished() {
     }
 }
 
+/// 0.6.1 threw the archive away and left the save, although its plan named
+/// it. A paused job of that version has such games already done.
+#[test]
+fn a_job_paused_by_0_6_1_brings_what_it_left() {
+    let p = Pile::new();
+    let plan = p.plan(TransferMode::Move);
+    let mut without = plan.clone();
+    without.items[0].companions.clear();
+    let job = p.apply(&without).job.unwrap();
+    assert_eq!(p.files("src"), PILE[..2]);
+    let saved = p.dir("data").join(format!("jobs/{job}.plan.json"));
+    fs::write(saved, serde_json::to_vec(&plan).unwrap()).unwrap();
+    let report = p.with_env(|env| resume_organize(&job, env).unwrap());
+    assert_eq!(report.items[0].status, ItemStatus::Extracted);
+    assert_eq!(p.files("card"), all());
+    assert_eq!(p.files("src"), Vec::<String>::new());
+    undo_job_with(&p.dir("data"), &job, &p.trash()).unwrap();
+    assert_eq!(p.files("src"), PILE);
+}
+
 #[test]
 fn a_name_taken_since_the_plan_is_never_overwritten() {
     let p = Pile::new();
