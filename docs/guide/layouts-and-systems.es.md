@@ -53,7 +53,8 @@ de los tres los `.vpk` de PS Vita. Al organizar para uno de ellos, Coverly dice
 qué juegos no van a aparecer, y se llevan igual. Si lo que esconde un juego es su
 `.zip` o `.7z` y dentro no hay nada más que ese juego, Coverly lo extrae con el
 nombre del comprimido, menos en los sistemas de arcade. Si hay algo más dentro,
-como un segundo disco o una partida, el comprimido va como está. No escribe un
+como un segundo disco o una partida, si tiene contraseña o si el frontend tampoco
+mostraría el juego, el comprimido va como está. No escribe un
 `.m3u` donde el frontend no lo lista. Con los demás formatos de carpetas Coverly
 no lo sabe y no dice nada. Estas listas salen del código de cada
 frontend; no se han probado en una consola.
