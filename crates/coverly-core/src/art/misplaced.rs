@@ -166,15 +166,20 @@ pub fn move_covers(
         progress(n + 1);
     }
     if done.stopped.is_none() {
+        let mut marked = false;
         for dir in &emptied {
-            // Up to the first one that holds something. The one at the root
-            // stays: `downloaded_media/` says whose card it is.
-            let inside = |d: &&Path| d.parent().is_some_and(|up| up != root);
-            for dir in dir
-                .ancestors()
-                .take_while(|d| *d != root)
-                .take_while(inside)
+            // What says whose card it is stays, empty: `downloaded_media/`,
+            // and one folder of `thumbnails/`. Without it the folders of
+            // another layout beside the games would decide.
+            let top = dir.strip_prefix(root).ok().and_then(|d| d.iter().next());
+            if top.is_some_and(|d| d.eq_ignore_ascii_case("thumbnails"))
+                && !std::mem::replace(&mut marked, true)
             {
+                continue;
+            }
+            // Up to the first one that holds something.
+            let inside = |d: &&Path| *d != root && d.parent().is_some_and(|up| up != root);
+            for dir in dir.ancestors().take_while(inside) {
                 if writer.remove_empty_dir(dir).is_err() {
                     break;
                 }
