@@ -273,3 +273,29 @@ fn licences_and_saves_are_not_items() {
         .collect();
     assert_eq!(rels, [format!("Updates/{}", title(65536))]);
 }
+
+/// Out of the folder of its game: only what is in it says what it is of.
+#[test]
+fn an_update_beside_the_games_is_known_by_its_title() {
+    let own = |v: u32| {
+        let ticket = "01000000000108000000000000000005.tik";
+        let seed = usize::try_from(v / 65536).unwrap();
+        nsp(&[(ticket, &[1; 704]), ("b.nca", &noise(4000 + seed))]).bytes()
+    };
+    let rel = format!("{UPDATES}/{}", title(65536));
+    for (there, want) in [(131_072, true), (65536, true), (0, false)] {
+        let mut p = Pair::new(&[(BASE, &body(0)), (&rel, &own(65536))]);
+        let card = p.path("console");
+        put(&card, &format!("roms/{BASE}"), &body(0), T);
+        put(
+            &card,
+            &format!("roms/switch/Loose [v{there}].nsp"),
+            &own(there),
+            T,
+        );
+        let d = p.compared("console");
+        let id = library_fx::ids(&p.f, &[BASE]).remove(0);
+        let has = parts(&p, &d, &id).items[0].on_device;
+        assert_eq!(has, Some(want), "{there}");
+    }
+}

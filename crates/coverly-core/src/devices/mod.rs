@@ -20,6 +20,7 @@ pub mod pairs;
 pub mod parts;
 pub mod places;
 pub mod read;
+pub mod space;
 pub mod store;
 pub mod twins;
 pub mod view;

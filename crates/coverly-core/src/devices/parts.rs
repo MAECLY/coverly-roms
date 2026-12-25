@@ -129,8 +129,8 @@ fn parts_of(id: &str, game: &Game, there: &There, target: &Target) -> GameParts 
     };
     let newest = |f: &SideFile| f.role != FileRole::Update || top.is_none_or(|t| t == f.rel_path);
     let fits = target.fits(game, &newest);
-    let items = (game.children.iter())
-        .map(|f| Item {
+    let items = (game.children.iter().zip(fits))
+        .map(|(f, fit)| Item {
             part: match f.role {
                 FileRole::Update => ChoicePart::Updates,
                 _ => ChoicePart::Dlc,
@@ -139,7 +139,7 @@ fn parts_of(id: &str, game: &Game, there: &There, target: &Target) -> GameParts 
             bytes: f.size,
             version: version_of(f),
             newest: newest(f),
-            fit: fits.get(&*f.rel_path).copied().unwrap_or(Fit::NotKnown),
+            fit,
             on_device: there.has(id, system, f),
         })
         .collect();
@@ -225,7 +225,8 @@ fn with_children(
          WHERE f.game_id = ?1 AND f.role NOT IN ('update', 'dlc') AND f.missing_since IS NULL
          ORDER BY f.rel_path",
     )?;
-    for (id, game) in &mut out {
+    // Only this emulator wants the id of the game to place what goes with it.
+    for (id, game) in out.iter_mut().filter(|(_, g)| g.system == "ps4") {
         let mut rows = query.query([id])?;
         while let Some(r) = rows.next()? {
             let (file, _) = side_file(r, 0)?;
@@ -247,11 +248,14 @@ struct OnDevice {
 }
 
 /// What the device has of the systems with something to look for.
-struct There {
-    systems: HashMap<String, Vec<OnDevice>>,
-    /// Places in `systems`, by size and by title.
-    by_size: HashMap<(String, u64), Vec<usize>>,
-    by_title: HashMap<(String, String), Vec<usize>>,
+struct There(HashMap<String, OfSystem>);
+
+#[derive(Default)]
+struct OfSystem {
+    files: Vec<OnDevice>,
+    /// Places in `files`.
+    by_size: HashMap<u64, Vec<usize>>,
+    by_title: HashMap<String, Vec<usize>>,
     /// The updates and DLC of each game.
     by_game: HashMap<String, Vec<usize>>,
 }
@@ -262,14 +266,12 @@ impl There {
         device: &Device,
         library: &HashMap<String, Game>,
     ) -> Result<There, DeviceError> {
-        let mut out = There {
-            systems: (library.values())
-                .map(|g| (g.system.clone(), Vec::new()))
-                .collect(),
-            by_size: HashMap::new(),
-            by_title: HashMap::new(),
-            by_game: HashMap::new(),
-        };
+        let mut out: HashMap<String, OfSystem> = HashMap::new();
+        for g in library.values() {
+            if !out.contains_key(&g.system) {
+                out.insert(g.system.clone(), OfSystem::default());
+            }
+        }
         let mut query = conn.prepare_cached(
             "SELECT g.system_id, g.game_id, f.rel_path, f.role, f.size, f.evidence_json
              FROM device_files f JOIN device_games g ON g.id = f.device_game_id
@@ -278,45 +280,42 @@ impl There {
         for storage in &device.storages {
             let mut rows = query.query([&storage.id])?;
             while let Some(r) = rows.next()? {
-                let Some(files) = out
-                    .systems
-                    .get_mut(r.get_ref(0)?.as_str().unwrap_or_default())
-                else {
+                let system = r.get_ref(0)?.as_str().unwrap_or_default();
+                let Some(of) = out.get_mut(system) else {
                     continue;
                 };
-                let system: String = r.get(0)?;
                 let game: Option<String> = r.get(1)?;
                 let (file, read) = side_file(r, 2)?;
-                let at = files.len();
-                (out.by_size.entry((system.clone(), file.size)).or_default()).push(at);
+                let at = of.files.len();
+                of.by_size.entry(file.size).or_default().push(at);
                 if let Some((id, _)) = title(&file) {
-                    (out.by_title.entry((system, id.to_string())).or_default()).push(at);
+                    of.by_title.entry(id.to_string()).or_default().push(at);
                 }
                 if let Some(game) = &game {
                     if matches!(file.role, FileRole::Update | FileRole::Dlc) {
-                        out.by_game.entry(game.clone()).or_default().push(at);
+                        of.by_game.entry(game.clone()).or_default().push(at);
                     }
                 }
-                files.push(OnDevice { file, game, read });
+                of.files.push(OnDevice { file, game, read });
             }
         }
-        Ok(out)
+        Ok(There(out))
     }
 
     /// Whether the device has `item` of `game`, or a newer one of it.
     fn has(&self, game: &str, system: &str, item: &SideFile) -> Option<bool> {
-        let files = self.systems.get(system)?;
+        let of = self.0.get(system)?;
         let at = |places: Option<&Vec<usize>>| -> Vec<&OnDevice> {
             (places.into_iter().flatten())
-                .filter_map(|i| files.get(*i))
+                .filter_map(|i| of.files.get(*i))
                 .collect()
         };
-        let alike = at(self.by_size.get(&(system.to_string(), item.size)));
-        let id = title(item).map(|(id, _)| (system.to_string(), id.to_string()));
-        let titled = at(id.and_then(|id| self.by_title.get(&id)));
-        let own = at(self.by_game.get(game));
-        let name = item_key(name_of(&item.rel_path));
-        let named = |d: &&OnDevice| item_key(name_of(&d.file.rel_path)) == name;
+        let alike = at(of.by_size.get(&item.size));
+        let titled = at(title(item).and_then(|(id, _)| of.by_title.get(id)));
+        let own = at(of.by_game.get(game));
+        let named = |d: &&OnDevice| {
+            item_key(name_of(&d.file.rel_path)) == item_key(name_of(&item.rel_path))
+        };
         if alike.iter().any(named)
             || (alike.iter().chain(&titled).chain(&own)).any(|d| same_file(item, &d.file))
         {
@@ -383,10 +382,10 @@ impl Target {
             .filter(|e| e.systems().contains(&system))
     }
 
-    /// Of each update and DLC of `game`, by its path in the location.
-    fn fits(&self, game: &Game, newest: &dyn Fn(&SideFile) -> bool) -> HashMap<String, Fit> {
+    /// Of each update and DLC of `game`, in their order.
+    fn fits(&self, game: &Game, newest: &dyn Fn(&SideFile) -> bool) -> Vec<Fit> {
         let Some(emulator) = self.emulator(&game.system) else {
-            return HashMap::new();
+            return vec![Fit::NotKnown; game.children.len()];
         };
         let entry = |rel: &str, f: Option<&SideFile>| {
             // Of a folder of a console there is only its name.
@@ -440,8 +439,12 @@ impl Target {
             game_folders: self.profile.game_folders,
             scope: TranslateScope::Full,
         };
-        (translate(&master, &to).entries.into_iter())
-            .map(|p| (p.from.to_string_lossy().into_owned(), self.fit(&p)))
+        let placed = translate(&master, &to).entries;
+        (game.children.iter())
+            .map(|f| {
+                let of = (placed.iter()).find(|p| p.from.as_os_str() == f.rel_path.as_str());
+                of.map_or(Fit::NotKnown, |p| self.fit(p))
+            })
             .collect()
     }
 

@@ -176,3 +176,20 @@ fn a_choice_goes_with_its_device_and_with_its_game() {
     db.conn().execute("DELETE FROM devices", []).unwrap();
     assert_eq!(n(), 0);
 }
+
+/// `--release -- --nocapture` prints what it takes.
+#[test]
+fn a_large_library_of_0_6_1_opens_soon() {
+    let dir = tempfile::tempdir().unwrap();
+    let many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40000)
+        INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, last_seen_at)
+          SELECT 'g1', 'r1', 'SFC/' || i, 'extra', 10, 1, 1 FROM n;
+        INSERT INTO games (id, root_id, system_id, title, rel_path, kind, first_seen_at, last_seen_at)
+          SELECT 'm' || id, 'r2', 'gba', rel_path, rel_path, 'base', 1, 1 FROM files WHERE role = 'extra' LIMIT 12000;";
+    file(dir.path(), 7, &[SCHEMA_V7, IN_USE, many]);
+    let at = std::time::Instant::now();
+    LibraryDb::open(dir.path()).unwrap();
+    let took = at.elapsed();
+    eprintln!("12k games: from schema 7 {took:?}");
+    assert!(took.as_secs() < 5, "{took:?}");
+}

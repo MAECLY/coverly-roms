@@ -131,6 +131,8 @@ pub enum Goes {
     AsIs,
     /// The whole library goes.
     Everything,
+    /// A demo, with the game it is of.
+    WithItsGame,
     /// «No llevarlo más», of what would go by itself.
     Refused,
     /// Nobody asked for it.
@@ -139,7 +141,7 @@ pub enum Goes {
 
 impl Goes {
     pub fn is_yes(self) -> bool {
-        matches!(self, Goes::Picked | Goes::AsIs | Goes::Everything)
+        !matches!(self, Goes::Refused | Goes::No)
     }
 }
 

@@ -21,6 +21,9 @@ use coverly_core::devices::card_format::{
     identity_bytes, index_bytes, CardId, Identity, IndexEntry,
 };
 use coverly_core::devices::card_store::Written;
+use coverly_core::devices::choice::{
+    load_rules, pick_games, resolve, ChoicePart, GameAnswer, Take,
+};
 use coverly_core::devices::evidence::Evidence;
 use coverly_core::devices::gather::{gather_evidence, Again, Passed, PROBES};
 use coverly_core::devices::identity::Answers;
@@ -29,7 +32,7 @@ use coverly_core::devices::pairs::pair_games;
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, ReadEnv};
 use coverly_core::devices::store::NewDevice;
-use coverly_core::devices::view::{device_rows, RowsQuery, Status};
+use coverly_core::devices::view::{device_rows, pick_filter, RowsQuery, Status};
 use coverly_core::devices::{CardWant, Place, PlaceRole};
 use coverly_core::library::{snapshot, ForbiddenDirs, LibraryDb};
 use coverly_core::scan::ScanOptions;
@@ -181,6 +184,8 @@ fn a_device_of_twelve_thousand_games() {
     });
     assert_eq!(page.total, 200);
 
+    choosing(&mut db, &device.id);
+
     // Connected again, and nothing changed.
     start_open_log();
     timed("read again", Duration::from_secs(30), || {
@@ -256,6 +261,84 @@ fn a_device_of_twelve_thousand_games() {
         .count();
     assert_eq!(opened.len() - of_ours, PROBES);
     assert!((1..=3).contains(&of_ours), "{of_ours}");
+}
+
+/// What goes on the device, with an update and a DLC of each game: forty
+/// thousand files, and an answer for each game. The library is as it was
+/// after it.
+fn choosing(db: &mut LibraryDb, device: &str) {
+    let more = "INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, last_seen_at)
+          SELECT id, root_id, rel_path || '/Updates/' || id || ' [v65536].bin', 'update', 1000, 1, 1
+            FROM games;
+        INSERT INTO files (game_id, root_id, rel_path, role, size, mtime_ns, last_seen_at)
+          SELECT id, root_id, rel_path || '/DLC/' || id || '.bin', 'dlc', 2000, 1, 1 FROM games;";
+    db.conn().execute_batch(more).unwrap();
+    pair_games(db, device, &NoDats).unwrap();
+    let offline = HashSet::new();
+    let some = RowsQuery {
+        text: "game 0".into(),
+        limit: 200,
+        ..RowsQuery::default()
+    };
+    let all = RowsQuery {
+        limit: 200,
+        ..RowsQuery::default()
+    };
+    let page = device_rows(db, device, &offline, &all).unwrap();
+    assert_eq!((page.lacking, page.space.games), (GAMES, 0));
+    let answer = GameAnswer {
+        parts: vec![(ChoicePart::Dlc, Take::No)],
+        ..GameAnswer::default()
+    };
+    let picked = timed("choose all of a filter", Duration::from_secs(9), || {
+        pick_filter(db, device, &offline, &all, &page.stamp, true, &answer).unwrap()
+    });
+    assert_eq!(picked.games, GAMES);
+    let page = timed("open, all chosen", Duration::from_secs(4), || {
+        device_rows(db, device, &offline, &all).unwrap()
+    });
+    assert_eq!((page.to_update, page.space.games), (GAMES, GAMES));
+    timed("search, all chosen", Duration::from_secs(4), || {
+        device_rows(db, device, &offline, &some).unwrap()
+    });
+    let ids: Vec<String> = (page.rows.iter())
+        .filter_map(|r| Some(r.library.as_ref()?.id.clone()))
+        .collect();
+    timed("one tick and its space", Duration::from_secs(4), || {
+        pick_games(db, device, &ids[..1], false, &GameAnswer::default()).unwrap();
+        device_rows(db, device, &offline, &all).unwrap()
+    });
+    let rules = load_rules(db, device).unwrap();
+    let systems: Vec<String> = (0..20).map(|n| format!("system {n}")).collect();
+    let every = [
+        "updates",
+        "dlc",
+        "demo",
+        "mods",
+        "cheats",
+        "art",
+        "extras:root",
+    ];
+    let every = every.map(|p| ChoicePart::parse(p).unwrap());
+    timed("resolve every part", Duration::from_secs(2), || {
+        let yes = (0..GAMES)
+            .flat_map(|i| every.iter().map(move |p| (i, p)))
+            .filter(|(i, p)| resolve(&rules, &systems[i % 20], &ids[i % 200], p).take != Take::No);
+        assert!(yes.count() > GAMES);
+    });
+    // As in an ordinary library: one game of each twenty has an update.
+    db.conn()
+        .execute_batch(
+            "DELETE FROM files WHERE role IN ('update', 'dlc') AND
+               game_id NOT IN (SELECT id FROM games ORDER BY id LIMIT 600)",
+        )
+        .unwrap();
+    timed("the same, 600 with updates", Duration::from_secs(4), || {
+        device_rows(db, device, &offline, &some).unwrap()
+    });
+    let back = "DELETE FROM files WHERE role IN ('update', 'dlc');
+        DELETE FROM device_picks; DELETE FROM device_rules;";
+    db.conn().execute_batch(back).unwrap();
 }
 
 /// What the window promises: 4 MB at most, for the largest card.

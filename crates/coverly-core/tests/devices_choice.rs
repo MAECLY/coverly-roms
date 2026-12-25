@@ -9,6 +9,7 @@ mod pair;
 
 use std::sync::atomic::Ordering;
 
+use coverly_core::consoles::testing::nsp;
 use coverly_core::devices::choice::{
     item_goes, load_rules, pick_games, resolve, set_item, set_rule, take_all, ChoicePart, From,
     GameAnswer, Goes, Picked, Resolved, Rules, Take,
@@ -18,11 +19,11 @@ use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::store_read;
 use coverly_core::devices::pairs::pair_by_hand;
 use coverly_core::devices::read::read_storage;
-use coverly_core::devices::view::{DeviceRow, Status};
+use coverly_core::devices::view::{pick_filter, DeviceRow, RowsQuery, Status, Todo, Will};
 use coverly_core::devices::{Device, DeviceError};
 use coverly_core::library::snapshot::GameKind;
-use devices_fx::{copy_tree, noise, put, T};
-use pair::Pair;
+use devices_fx::{copy_tree, noise, put, tree, T};
+use pair::{all, Pair};
 
 /// Three games in the library, a new card with nothing on it.
 fn empty_card() -> (Pair, Device, Vec<String>) {
@@ -559,4 +560,211 @@ fn picking_ten_thousand_is_one_transaction() {
     let got = pick_games(&mut p.f.db, &d.id, &games, true, &answer).unwrap();
     assert_eq!((got.games, rows(&p)), (10_000, (10_000, 10_000)));
     assert!(start.elapsed().as_secs() < 10);
+}
+
+// --- What the rows say (V14, V21, V48) ---
+
+/// A card where two games are the same, one may be, and others of the
+/// library are not there.
+fn mixed_card() -> (Pair, Device, Vec<String>) {
+    let title = |v: u32| format!("switch/Game/Updates/Game [0100000000010800][v{v}].nsp");
+    let base = "switch/Game/Game [0100000000010000][v0].nsp";
+    let pack = |n: usize| nsp(&[("a.tik", &[1; 704]), ("b.nca", &noise(4000 + n))]).bytes();
+    let up = title(65536);
+    let mut p = Pair::new(&[
+        (base, &pack(0)),
+        (&up, &pack(1)),
+        ("gba/A.gba", &noise(500)),
+        ("gba/B.gba", &noise(600)),
+        ("gba/D (Demo).gba", &noise(650)),
+        ("gba/D.gba", &noise(660)),
+        ("gba/Name.gba", &noise(700)),
+    ]);
+    let card = p.path("console");
+    put(&card, &format!("roms/{base}"), &pack(0), T);
+    put(&card, "roms/gba/A.gba", &noise(500), T);
+    put(&card, "roms/gba/Name.gba", &noise(701)[1..], T);
+    let d = p.compared("console");
+    let rels = [
+        "gba/A.gba",
+        "gba/B.gba",
+        base,
+        "gba/Name.gba",
+        "gba/D.gba",
+        "gba/D (Demo).gba",
+    ];
+    let ids = library_fx::ids(&p.f, &rels);
+    (p, d, ids)
+}
+
+fn will(p: &Pair, d: &Device, id: &str) -> (Goes, Will) {
+    let row = row(p, d, id);
+    (row.goes, row.will)
+}
+
+fn pick(p: &mut Pair, d: &Device, ids: &[String]) {
+    pick_games(&mut p.f.db, &d.id, ids, true, &GameAnswer::default()).unwrap();
+}
+
+#[test]
+fn only_chosen_games_are_to_copy() {
+    let (mut p, d, ids) = mixed_card();
+    let rows = p.rows(&d);
+    assert_eq!((rows.to_copy, rows.to_update, rows.space.need), (0, 0, 0));
+    pick(&mut p, &d, &ids[1..2]);
+    assert_eq!(will(&p, &d, &ids[1]), (Goes::Picked, Will::Copy));
+    let rows = p.rows(&d);
+    assert_eq!((rows.to_copy, rows.space.games), (1, 1));
+    let q = RowsQuery {
+        todo: Some(Todo::ToCopy),
+        ..all()
+    };
+    assert_eq!(p.page(&d, &q).total, 1);
+    let q = RowsQuery {
+        chosen: true,
+        ..all()
+    };
+    // And the two that were there.
+    assert_eq!(p.page(&d, &q).total, 3);
+}
+
+#[test]
+fn a_game_that_was_there_is_lacking_and_not_to_update() {
+    let (mut p, d, ids) = mixed_card();
+    let rows = p.rows(&d);
+    assert_eq!((rows.lacking, rows.to_update, rows.space.games), (1, 0, 0));
+    assert_eq!(will(&p, &d, &ids[2]), (Goes::AsIs, Will::Nothing));
+    assert_eq!(row(&p, &d, &ids[2]).missing.len(), 1);
+    pick(&mut p, &d, &ids[2..3]);
+    assert_eq!(will(&p, &d, &ids[2]), (Goes::Picked, Will::Complete));
+    let rows = p.rows(&d);
+    assert_eq!((rows.lacking, rows.to_update, rows.space.games), (0, 1, 1));
+}
+
+#[test]
+fn other_versions_and_formats_wait_for_a_decision() {
+    for relation in ["other-version", "other-format"] {
+        let (mut p, d, ids) = full_card();
+        let sql = format!("UPDATE device_games SET relation = '{relation}'");
+        p.f.db.conn().execute(&sql, []).unwrap();
+        assert_eq!(row(&p, &d, &ids[0]).status.as_str(), relation);
+        assert_eq!(will(&p, &d, &ids[0]), (Goes::AsIs, Will::Nothing));
+        pick(&mut p, &d, &ids[..1]);
+        assert_eq!(will(&p, &d, &ids[0]), (Goes::Picked, Will::Decide));
+        assert_eq!(p.rows(&d).space.games, 0);
+    }
+}
+
+#[test]
+fn an_unsure_row_is_neither() {
+    let (mut p, d, ids) = mixed_card();
+    assert_eq!(row(&p, &d, &ids[3]).status, Status::Unsure);
+    assert_eq!(will(&p, &d, &ids[3]), (Goes::No, Will::Nothing));
+    pick(&mut p, &d, &ids[3..4]);
+    assert_eq!(will(&p, &d, &ids[3]), (Goes::Picked, Will::Decide));
+    let rows = p.rows(&d);
+    assert_eq!((rows.to_copy, rows.to_update), (0, 0));
+}
+
+#[test]
+fn a_demo_is_not_taken_by_everything() {
+    let (mut p, d, ids) = mixed_card();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    assert_eq!(will(&p, &d, &ids[4]), (Goes::Everything, Will::Copy));
+    assert_eq!(will(&p, &d, &ids[5]), (Goes::No, Will::Nothing));
+    // With its game, if the user takes demos.
+    set_rule(&mut p.f.db, &d.id, None, &ChoicePart::Demo, Some(Take::All)).unwrap();
+    assert_eq!(will(&p, &d, &ids[5]), (Goes::WithItsGame, Will::Copy));
+    pick_games(
+        &mut p.f.db,
+        &d.id,
+        &ids[4..5],
+        false,
+        &GameAnswer::default(),
+    )
+    .unwrap();
+    assert_eq!(will(&p, &d, &ids[5]), (Goes::No, Will::Nothing));
+}
+
+fn filter(
+    p: &Pair,
+    d: &Device,
+    q: &RowsQuery,
+    seen: &str,
+    take: bool,
+) -> Result<Picked, DeviceError> {
+    let none = GameAnswer::default();
+    pick_filter(&p.f.db, &d.id, &p.offline, q, seen, take, &none)
+}
+
+fn of_gba() -> RowsQuery {
+    RowsQuery {
+        system: Some("gba".into()),
+        limit: 2,
+        ..RowsQuery::default()
+    }
+}
+
+#[test]
+fn a_filter_takes_every_row_and_not_a_page() {
+    let (p, d, ids) = mixed_card();
+    let page = p.page(&d, &of_gba());
+    assert_eq!((page.rows.len(), page.total), (2, 5));
+    assert_eq!(
+        filter(&p, &d, &of_gba(), &page.stamp, true).unwrap().games,
+        5
+    );
+    assert_eq!(will(&p, &d, &ids[1]), (Goes::Picked, Will::Copy));
+    assert_eq!(count(&p, "device_picks WHERE as_is = 0"), 5);
+    // The page and the order are not part of it.
+    let other = RowsQuery {
+        offset: 2,
+        by_size: true,
+        ..of_gba()
+    };
+    assert_eq!(p.page(&d, &other).stamp, page.stamp);
+    filter(&p, &d, &of_gba(), &page.stamp, false).unwrap();
+    assert_eq!(count(&p, "device_picks WHERE as_is = 0"), 0);
+}
+
+#[test]
+fn a_filter_that_changed_is_refused() {
+    let (mut p, d, _) = mixed_card();
+    let seen = p.page(&d, &of_gba());
+    put(&p.root(), "gba/New.gba", &noise(990), T);
+    library_fx::rescan(&mut p.f, 7);
+    let refused = |p: &Pair, seen: &str| {
+        let got = filter(p, &d, &of_gba(), seen, true);
+        assert!(matches!(got, Err(DeviceError::ChoiceChanged)));
+        assert_eq!(count(p, "device_picks WHERE as_is = 0"), 0);
+    };
+    refused(&p, &seen.stamp);
+    // One goes and another comes: there are as many as before.
+    let seen = p.page(&d, &of_gba());
+    std::fs::remove_file(p.root().join("gba/New.gba")).unwrap();
+    put(&p.root(), "gba/Newer.gba", &noise(991), T);
+    library_fx::rescan(&mut p.f, 8);
+    let now = p.page(&d, &of_gba());
+    assert_eq!(now.total, seen.total);
+    refused(&p, &seen.stamp);
+    assert_eq!(
+        filter(&p, &d, &of_gba(), &now.stamp, true).unwrap().games,
+        now.total
+    );
+}
+
+#[test]
+fn choosing_changes_nothing_on_the_card() {
+    let (mut p, d, ids) = mixed_card();
+    let before = (tree(&p.path("console")), tree(&p.root()));
+    let answer = parts(&[("dlc", Take::No)]);
+    pick_games(&mut p.f.db, &d.id, &ids[1..2], true, &answer).unwrap();
+    set_rule(&mut p.f.db, &d.id, None, &part("mods"), Some(Take::All)).unwrap();
+    set_item(&mut p.f.db, &d.id, &ids[2], "Updates/x", Some(false)).unwrap();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    let rows = p.rows(&d);
+    assert!(rows.space.need > 0);
+    filter(&p, &d, &all(), &rows.stamp, true).unwrap();
+    filter(&p, &d, &all(), &rows.stamp, false).unwrap();
+    assert_eq!((tree(&p.path("console")), tree(&p.root())), before);
 }

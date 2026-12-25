@@ -1,0 +1,311 @@
+//! The space that what goes on a device will take (devices spec V25, V27).
+//! It reads the database only: a card that is away is counted too.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+use rusqlite::Connection;
+use serde::Serialize;
+
+use super::choice::{item_goes, resolve, ChoicePart, Rules, Take};
+use super::parts::{Fit, GameParts, Item};
+use super::{is_left_out, ArtPlace, Device, DeviceError};
+use crate::identify::names::{parse_tags, Revision};
+use crate::library::snapshot::FileRole;
+use crate::organize::SPACE_RESERVE;
+use crate::settings::{same_rel, Settings};
+
+/// A block of a card whose own is not known yet: the largest a card of up
+/// to 2 TB has from the factory.
+const UNKNOWN_BLOCK: u64 = 128 * 1024;
+
+/// An image is written again for the device, never larger than this.
+const LARGEST_IMAGE: u64 = 512 * 1024;
+
+/// The version the user chose of each game that has several, by location.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Versions(HashMap<String, BTreeMap<String, String>>);
+
+impl Versions {
+    /// `roots`: the id of each location and its folder, also of one that is
+    /// not connected.
+    pub fn of<'a>(settings: &Settings, roots: impl Iterator<Item = (&'a str, &'a Path)>) -> Self {
+        Versions(
+            roots
+                .filter_map(|(id, path)| {
+                    let chosen = settings.revision_defaults_of(path)?;
+                    Some((id.to_string(), chosen.clone()))
+                })
+                .collect(),
+        )
+    }
+
+    fn is_chosen(&self, root: &str, group: &str, rel_path: &str) -> bool {
+        (self.0.get(root).and_then(|groups| groups.get(group)))
+            .is_some_and(|rel| same_rel(rel, rel_path))
+    }
+}
+
+/// What a game that goes is on the device already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Now {
+    There,
+    Absent,
+}
+
+/// The one that goes instead of a game, or is there: of each version group,
+/// one (V27).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Instead {
+    pub title: String,
+    pub there: bool,
+    /// The same revision: another location has it too.
+    pub same: bool,
+}
+
+/// Of the games of `now`, the ones that give way to another.
+pub(super) fn one_of_each(
+    conn: &Connection,
+    now: &HashMap<&str, Now>,
+    versions: &Versions,
+    offline: &HashSet<String>,
+) -> Result<HashMap<String, Instead>, DeviceError> {
+    struct Member {
+        id: String,
+        root: String,
+        rel_path: String,
+        title: String,
+        there: bool,
+    }
+    let mut groups: HashMap<(String, String), Vec<Member>> = HashMap::new();
+    let mut query = conn.prepare_cached(
+        "SELECT id, version_group, root_id, rel_path, title, system_id FROM games
+         WHERE missing_since IS NULL AND version_group IS NOT NULL AND kind <> 'unknown'",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        let Some(state) = now.get(r.get_ref(0)?.as_str().unwrap_or_default()) else {
+            continue;
+        };
+        (groups.entry((r.get(5)?, r.get(1)?)).or_default()).push(Member {
+            id: r.get(0)?,
+            root: r.get(2)?,
+            rel_path: r.get(3)?,
+            title: r.get(4)?,
+            there: *state == Now::There,
+        });
+    }
+    let mut out = HashMap::new();
+    for ((_, group), members) in groups.into_iter().filter(|(_, m)| m.len() > 1) {
+        let revision = |m: &Member| -> Revision {
+            (parse_tags(&m.title).revision).unwrap_or(Revision {
+                major: 0,
+                minor: 0,
+                letter: 0,
+            })
+        };
+        let first = members.iter().max_by_key(|m| {
+            (
+                m.there,
+                versions.is_chosen(&m.root, &group, &m.rel_path),
+                revision(m),
+                !offline.contains(&m.root),
+                std::cmp::Reverse((&m.rel_path, &m.root)),
+            )
+        });
+        let Some(first) = first else { continue };
+        for m in members.iter().filter(|m| !m.there && m.id != first.id) {
+            let instead = Instead {
+                title: first.title.clone(),
+                there: first.there,
+                same: revision(first) == revision(m),
+            };
+            out.insert(m.id.clone(), instead);
+        }
+    }
+    Ok(out)
+}
+
+/// A game that will be copied, with its files: all, or what it lacks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Going {
+    pub game: String,
+    pub system: String,
+    /// The path of each one in its location, and its size.
+    pub files: Vec<(String, u64)>,
+    /// The folders that will be made for it.
+    folders: usize,
+    images: u64,
+    image_bytes: u64,
+}
+
+/// A game to copy: whole, or only `lacks`.
+pub(super) struct Wanted<'a> {
+    pub game: &'a str,
+    pub system: &'a str,
+    pub lacks: Option<&'a [Item]>,
+}
+
+/// The files of each of `wanted`. Mods, cheats and extras are not counted:
+/// nothing copies them yet.
+pub(super) fn going(
+    conn: &Connection,
+    rules: &Rules,
+    parts: &HashMap<String, GameParts>,
+    wanted: &[Wanted],
+) -> Result<Vec<Going>, DeviceError> {
+    let mut out: Vec<Going> = Vec::with_capacity(wanted.len());
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    for w in wanted {
+        if w.lacks.is_none() {
+            at.insert(w.game, out.len());
+        }
+        let items = w.lacks.unwrap_or_default();
+        let mut kinds: Vec<&ChoicePart> = items.iter().map(|i| &i.part).collect();
+        kinds.dedup();
+        out.push(Going {
+            game: w.game.into(),
+            system: w.system.into(),
+            files: items.iter().map(|i| (i.rel.clone(), i.bytes)).collect(),
+            folders: kinds.len(),
+            images: 0,
+            image_bytes: 0,
+        });
+    }
+    if at.is_empty() {
+        return Ok(out);
+    }
+    let mut query = conn.prepare_cached(
+        "SELECT game_id, rel_path, role, size FROM files WHERE missing_since IS NULL",
+    )?;
+    let mut rows = query.query([])?;
+    // A folder of the library is one there, its system's too.
+    let mut dirs: HashSet<String> = HashSet::new();
+    while let Some(r) = rows.next()? {
+        let Some(i) = at.get(r.get_ref(0)?.as_str().unwrap_or_default()) else {
+            continue;
+        };
+        let rel: String = r.get(1)?;
+        let role = FileRole::parse(r.get_ref(2)?.as_str().unwrap_or_default());
+        let counted = matches!(role, FileRole::Rom | FileRole::DiscMember);
+        if !counted || is_left_out(&rel) {
+            continue;
+        }
+        let dir = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
+        if !dirs.contains(dir) {
+            dirs.insert(dir.to_string());
+            out[*i].folders += 1;
+        }
+        let size = u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0);
+        out[*i].files.push((rel, size));
+    }
+    for (game, i) in &at {
+        let Some(parts) = parts.get(*game) else {
+            continue;
+        };
+        let going = &mut out[*i];
+        let mut kinds: HashSet<&ChoicePart> = HashSet::new();
+        for item in parts.items.iter().filter(|i| i.fit == Fit::Goes) {
+            if item_goes(
+                rules,
+                &going.system,
+                game,
+                &item.part,
+                &item.rel,
+                item.newest,
+            ) {
+                kinds.insert(&item.part);
+                going.files.push((item.rel.clone(), item.bytes));
+            }
+        }
+        going.folders += kinds.len();
+    }
+    let mut query =
+        conn.prepare_cached("SELECT game_id, files, bytes FROM game_parts WHERE part = 'art'")?;
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        let id = r.get_ref(0)?.as_str().unwrap_or_default();
+        let Some(going) = at.get(id).map(|i| &mut out[*i]) else {
+            continue;
+        };
+        if resolve(rules, &going.system, id, &ChoicePart::Art).take != Take::No {
+            going.images = u64::from(r.get::<_, u32>(1)?);
+            going.image_bytes = u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0);
+        }
+    }
+    Ok(out)
+}
+
+/// The space that copying takes, and what there is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Space {
+    pub games: usize,
+    /// What stays on the card, in whole blocks, without the covers.
+    pub adds: u64,
+    /// The covers: about, they are written again for the device.
+    pub art: u64,
+    /// Whether the covers go on this card, or where they go is not known.
+    pub art_place: Option<ArtPlace>,
+    /// All that has to be free: what stays, the largest file once more while
+    /// it is written, and a margin.
+    pub need: u64,
+    pub free: Option<u64>,
+    pub total: Option<u64>,
+    pub short_by: u64,
+    /// The systems that take the most.
+    pub heaviest: Vec<(String, u64)>,
+    /// The size of a block of the card is known.
+    pub sure: bool,
+}
+
+/// What copying `going` takes on `device`. `images`: how many of each game
+/// its frontend shows.
+pub(super) fn device_space_needed(device: &Device, going: &[Going], images: usize) -> Space {
+    let storage = device.storages.first();
+    let cluster = storage.and_then(|s| s.cluster).filter(|c| *c > 0);
+    let block = cluster.unwrap_or(UNKNOWN_BLOCK);
+    let round = |n: u64| n.div_ceil(block).saturating_mul(block);
+    let art_place = storage.and_then(|s| s.art_place);
+    let mut systems: BTreeMap<&str, u64> = BTreeMap::new();
+    let (mut adds, mut art, mut largest) = (0u64, 0u64, 0u64);
+    for g in going {
+        let mut bytes = block.saturating_mul(g.folders as u64);
+        for (_, size) in &g.files {
+            bytes = bytes.saturating_add(round(*size));
+            largest = largest.max(round(*size));
+        }
+        adds = adds.saturating_add(bytes);
+        if art_place == Some(ArtPlace::Card) && g.images > 0 {
+            // The library may keep videos and manuals beside the images.
+            let each = (g.image_bytes / g.images).min(LARGEST_IMAGE);
+            let own = g.images.min(images as u64) * round(each);
+            art = art.saturating_add(own);
+            bytes = bytes.saturating_add(own);
+        }
+        *systems.entry(&g.system).or_default() += bytes;
+    }
+    let need = match going.is_empty() {
+        true => 0,
+        false => (adds.saturating_add(art))
+            .saturating_add(largest)
+            .saturating_add(SPACE_RESERVE),
+    };
+    let mut heaviest: Vec<(String, u64)> = (systems.into_iter())
+        .map(|(s, bytes)| (s.to_string(), bytes))
+        .collect();
+    heaviest.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
+    heaviest.truncate(3);
+    let free = storage.and_then(|s| s.disk_free);
+    Space {
+        games: going.len(),
+        adds,
+        art,
+        art_place,
+        need,
+        free,
+        total: storage.and_then(|s| s.disk_total),
+        short_by: free.map_or(0, |free| need.saturating_sub(free)),
+        heaviest,
+        sure: cluster.is_some(),
+    }
+}

@@ -32,7 +32,7 @@ pub use plan::{
     LeftReason, LooseDiscSet, NameMode, OnTaken, OrganizeAction, OrganizeEnv, OrganizeError,
     OrganizeItem, OrganizeOptions, OrganizePhase, OrganizePlan, OrganizeProgress, PlanWarning,
     Playlist, RenameReason, RuleLeg, SheetCheck, SourceFp, Survey, SurveyEntry, Transfer,
-    TransferMode, DEFAULT_LAYOUT, PROBE_LIMIT,
+    TransferMode, DEFAULT_LAYOUT, PROBE_LIMIT, SPACE_RESERVE,
 };
 pub use target::{assign_targets, file_system_is_fat32, folder_dir, DirIndex, TargetLayout};
 pub use walk::{is_broad_root, MetaProbe, OsMetaProbe, WalkCandidate, WalkOptions, Walked};
