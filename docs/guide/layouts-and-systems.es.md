@@ -51,9 +51,11 @@ las mueve. No se ha probado en una consola: mira en la tuya si se ven.
 algunos formatos de cada sistema: ES-DE no muestra los `.cia` de 3DS, y ninguno
 de los tres los `.vpk` de PS Vita. Al organizar para uno de ellos, Coverly dice
 qué juegos no van a aparecer, y se llevan igual. Si lo que esconde un juego es su
-`.zip` o `.7z`, Coverly lo extrae, menos en los sistemas de arcade o si tiene al
-lado una partida o una carátula con su nombre: entonces va como está. No escribe un `.m3u` donde el frontend no lo lista. Con los demás formatos de carpetas
-Coverly no lo sabe y no dice nada. Estas listas salen del código de cada
+`.zip` o `.7z` y dentro no hay nada más que ese juego, Coverly lo extrae con el
+nombre del comprimido, menos en los sistemas de arcade. Si hay algo más dentro,
+como un segundo disco o una partida, el comprimido va como está. No escribe un
+`.m3u` donde el frontend no lo lista. Con los demás formatos de carpetas Coverly
+no lo sabe y no dice nada. Estas listas salen del código de cada
 frontend; no se han probado en una consola.
 
 **Perfiles propios.** La copia que hiciste de un formato conserva sus rutas. Para
