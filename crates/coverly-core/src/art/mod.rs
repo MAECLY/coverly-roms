@@ -153,14 +153,26 @@ pub fn resolve_art(
         let mut roms = Vec::with_capacity(system_scan.roms.len());
         let mut misplaced = Vec::new();
 
+        // Older places with nothing to look for: the folder is not there, or
+        // the place is the one of a template before it.
+        let mut idle: HashSet<&str> = HashSet::new();
+
         if let Some(system) = system {
-            // Folders where art of ROM-less (sub)folders would live too.
-            for template in slots.iter().flat_map(|(m, s)| templates(profile, *m, s)) {
-                let base = Path::new("");
-                if let Some(expected) =
-                    expected(scan, profile, system_scan, system, template, base, "x")
-                {
-                    if let Some(dir) = index.resolve(&expected.dir) {
+            for &(m, slot) in &slots {
+                let mut seen: Vec<PathBuf> = Vec::new();
+                for (n, template) in templates(profile, m, slot).enumerate() {
+                    let base = Path::new("");
+                    let place = expected(scan, profile, system_scan, system, template, base, "x");
+                    let Some(place) = place else { continue };
+                    let dir = index.resolve(&place.dir);
+                    if subfolders_last(template) {
+                        if n > 0 && (dir.is_none() || seen.contains(&place.path)) {
+                            idle.insert(template);
+                        }
+                        seen.push(place.path);
+                    }
+                    // Folders where art of ROM-less (sub)folders would live too.
+                    if let Some(dir) = dir {
                         push_unique(&mut dirs, dir);
                     }
                 }
@@ -179,6 +191,9 @@ pub fn resolve_art(
                     let mut to = None;
                     for (n, template) in templates(profile, m, slot).enumerate() {
                         let old = n > 0;
+                        if old && idle.contains(template) {
+                            continue;
+                        }
                         let Some(want) = expected(
                             scan,
                             profile,
@@ -454,6 +469,17 @@ fn templates<'a>(
     std::iter::once(&slot.template)
         .chain(old)
         .map(String::as_str)
+}
+
+/// Whether the folder of `template` without subfolders holds the ones of
+/// every game: `{rel_dir}`, if it is there, is its last folder.
+fn subfolders_last(template: &str) -> bool {
+    template
+        .rsplit_once('/')
+        .is_some_and(|(dir, _)| match dir.split_once("{rel_dir}") {
+            Some((_, after)) => after.is_empty(),
+            None => true,
+        })
 }
 
 /// `path` with the extension of `like`.
