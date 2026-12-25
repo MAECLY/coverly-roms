@@ -98,7 +98,8 @@ pub fn stays<'a>(r: &Rules, system: &str, game: &str, parts: &'a GameParts) -> V
         .collect()
 }
 
-/// What goes with the game when it is not there.
+/// What goes with the game when it is not there. Its update may be, of a
+/// game that was removed.
 pub(super) fn going_with<'a>(
     r: &Rules,
     system: &str,
@@ -106,7 +107,7 @@ pub(super) fn going_with<'a>(
     parts: &'a GameParts,
 ) -> Vec<&'a Item> {
     (parts.items.iter())
-        .filter(|i| i.fit == Fit::Goes)
+        .filter(|i| i.fit == Fit::Goes && i.on_device != Some(true))
         .filter(|i| parts.alone || item_goes(r, system, game, &i.part, &i.rel, i.newest))
         .collect()
 }
