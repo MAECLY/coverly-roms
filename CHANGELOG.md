@@ -35,7 +35,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - **Knulli** is a layout of its own, with the folders Knulli lists.
 - **Move covers a frontend does not see**, with an undo: a note in the opened
   folder and «Pictures … doesn't see…» in the toolbar, and
-  `coverly covers FOLDER [--apply]` on the command line.
+  `coverly covers FOLDER [--apply]` on the command line. On muOS, which shows
+  covers at their own size, the larger ones are also reduced; undo brings back
+  the originals.
 - Filling a muOS card without a catalogue says that, if it is the second card,
   muOS will use its artwork instead of the first card's.
 
@@ -51,6 +53,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   Knulli list some systems under other names than Coverly used (`atari2600`, not
   `a2600`), so covers were written and never shown. ES-DE's own media folder and
   `RetroArch/thumbnails` are also followed when they are on the card.
+- **Covers on muOS fit beside the list.** muOS shows them at their own size, so
+  new ones are 250 x 360 at most unless Settings says another size.
 
 **If you filled an ES-DE or muOS card with an earlier version:** open it again.
 Its covers still count and are not downloaded twice; Coverly offers to move the

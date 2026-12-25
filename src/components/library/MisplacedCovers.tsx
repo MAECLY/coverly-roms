@@ -221,6 +221,11 @@ export function MisplacedCoversDialog({
                   ),
                 })}
               </p>
+              {offer.fitted && (
+                <p className="m-0 max-w-[65ch]">
+                  {t('library.misplaced.fitted', at)}
+                </p>
+              )}
               {offer.left > 0 && (
                 <p className="m-0 max-w-[65ch] tabular-nums">
                   {counted(t, 'library.misplaced.left', offer.left, locale)}

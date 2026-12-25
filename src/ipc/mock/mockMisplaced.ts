@@ -24,6 +24,7 @@ export const MOCK_MISPLACED: MisplacedCovers = {
   from: 'downloaded_media/a2600/covers',
   to: 'downloaded_media/atari2600/covers',
   more_folders: 7,
+  fitted: false,
 };
 
 const STEPS = 12;

@@ -544,6 +544,7 @@
       "leftOne": "1 se queda donde está: ya hay otra imagen con ese nombre.",
       "stayed": "{n} se quedan donde estaban.",
       "stayedOne": "1 se queda donde estaba.",
+      "fitted": "Las portadas más grandes se ajustan al tamaño de {frontend}. Al deshacer vuelven las originales.",
       "untested": "Sin probar en una consola: mira en la tuya si se ven.",
       "move": "Mover {n} imágenes",
       "moveOne": "Mover 1 imagen",

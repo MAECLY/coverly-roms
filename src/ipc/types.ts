@@ -524,6 +524,8 @@ export interface MisplacedCovers {
   to: string;
   /** How many other folders have some too. */
   more_folders: number;
+  /** Larger covers are reduced on the way (muOS shows them at their size). */
+  fitted: boolean;
 }
 
 /** The art of the open library, read again from disk. */

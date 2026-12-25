@@ -2612,14 +2612,15 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     root,
                     created_at,
                     // A move of pictures also journals folders: what it
-                    // moved is what counts.
+                    // moved is what counts (one it reduced is a new file and
+                    // the old one removed).
                     entries: match kind {
                         JobKind::Covers => (entries.iter())
                             .filter(|l| {
                                 matches!(
                                     l,
                                     Line::Entry {
-                                        op: Op::Moved { .. },
+                                        op: Op::Moved { .. } | Op::Removed { .. },
                                         ..
                                     }
                                 )

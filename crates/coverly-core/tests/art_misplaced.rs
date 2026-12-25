@@ -486,3 +486,110 @@ fn a_moved_card_is_still_recognised() {
         }
     }
 }
+
+fn picture(width: u32, height: u32) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(width, height, |x, y| image::Rgb([x as u8, y as u8, 90]))
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+const MUOS: &str = "MUOS/info/catalogue";
+const SNES: &str = "Nintendo SNES - SFC";
+
+/// A muOS card filled by 0.6.0: a big cover, one that fits and a screenshot.
+fn muos(root: &Path) -> [Vec<u8>; 3] {
+    let [big, small, shot] = [picture(600, 900), picture(200, 300), picture(700, 500)];
+    for game in ["Big", "Small"] {
+        write(root, &format!("ROMS/snes/{game}.sfc"), "rom");
+    }
+    for (path, bytes) in [
+        ("box/Big", &big),
+        ("box/Small", &small),
+        ("preview/Big", &shot),
+    ] {
+        let path = root.join(format!("{MUOS}/snes/{path}.png"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+    [big, small, shot]
+}
+
+/// muOS shows a cover at its own size: a big one would hide the list.
+#[test]
+fn a_big_cover_is_fitted_to_muos_and_the_undo_gives_it_back() {
+    let (lib, data) = dirs();
+    let root = lib.path();
+    let [_, small, shot] = muos(root);
+    let before = tree(root);
+    let done = go(root, data.path(), &plan(root, "muos")).unwrap();
+    assert_eq!((done.moved, done.left.len()), (3, 0));
+    let at = |file: &str| fs::read(root.join(format!("{MUOS}/{SNES}/{file}.png"))).unwrap();
+    let size = coverly_core::image::probe_dimensions(&at("box/Big"));
+    assert_eq!(size, Some((240, 360)));
+    assert_eq!(at("box/Small"), small);
+    assert_eq!(at("preview/Big"), shot);
+    assert!(!root.join(format!("{MUOS}/snes")).exists());
+    assert!(plan(root, "muos").moves.is_empty());
+    let jobs = coverly_core::write::list_jobs(data.path()).unwrap();
+    assert_eq!(jobs[0].entries, 3);
+    let undone = undo_job(data.path(), &done.job.unwrap()).unwrap();
+    assert!(undone.skipped_modified.is_empty());
+    assert_eq!(tree(root), before);
+}
+
+/// One already in its place is its owner's, whatever its size.
+#[test]
+fn a_big_cover_in_its_place_is_left_alone() {
+    let (lib, data) = dirs();
+    let root = lib.path();
+    let [big, ..] = muos(root);
+    let mine = root.join(format!("{MUOS}/{SNES}/box/Big.png"));
+    fs::create_dir_all(mine.parent().unwrap()).unwrap();
+    fs::write(&mine, &big).unwrap();
+    go(root, data.path(), &plan(root, "muos")).unwrap();
+    assert_eq!(fs::read(&mine).unwrap(), big);
+}
+
+/// The other frontends scale: there it only changes folder.
+#[test]
+fn a_big_cover_keeps_its_size_elsewhere() {
+    let (lib, data) = dirs();
+    let root = lib.path();
+    let big = picture(600, 900);
+    write(root, "ROMs/gc/Zelda.iso", "rom");
+    write(root, "downloaded_media/gamecube/covers/Zelda.png", "x");
+    fs::write(
+        root.join("downloaded_media/gamecube/covers/Zelda.png"),
+        &big,
+    )
+    .unwrap();
+    go(root, data.path(), &plan(root, "esde")).unwrap();
+    let there = root.join("downloaded_media/gc/covers/Zelda.png");
+    assert_eq!(fs::read(there).unwrap(), big);
+}
+
+/// Cut after the fitted one is written and before the old one is gone: the
+/// original is on the card, and the undo leaves it as it was.
+#[cfg(unix)]
+#[test]
+fn a_fit_cut_halfway_keeps_the_original() {
+    use std::os::unix::fs::PermissionsExt;
+    let (lib, data) = dirs();
+    let root = lib.path();
+    let [big, ..] = muos(root);
+    let before = tree(root);
+    let old = root.join(format!("{MUOS}/snes/box/Big.png"));
+    let p = plan(root, "muos");
+    let dir = old.parent().unwrap();
+    let locked = |mode| fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+    locked(0o555);
+    let done = go(root, data.path(), &p).unwrap();
+    locked(0o755);
+    assert!(done.stopped.is_some());
+    assert_eq!(fs::read(&old).unwrap(), big);
+    assert!(root.join(format!("{MUOS}/{SNES}/box/Big.png")).is_file());
+    undo_job(data.path(), &done.job.unwrap()).unwrap();
+    assert_eq!(tree(root), before);
+}

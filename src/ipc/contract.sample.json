@@ -1365,8 +1365,8 @@
           },
           "cover": {
             "format": "png",
-            "max_height": null,
-            "max_width": null,
+            "max_height": 360,
+            "max_width": 250,
             "template": "{root}/MUOS/info/catalogue/{system_folder}/box/{stem}.png"
           },
           "screenshot": {
@@ -5460,7 +5460,8 @@
       "bytes": 96000000,
       "from": "downloaded_media/a2600/covers",
       "to": "downloaded_media/atari2600/covers",
-      "more_folders": 4
+      "more_folders": 4,
+      "fitted": true
     },
     "new_catalogue": true
   },

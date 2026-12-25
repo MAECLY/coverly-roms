@@ -670,7 +670,7 @@ pub fn builtin_profiles() -> Vec<Profile> {
                 .iter()
                 .map(|(id, name)| (id.to_string(), name.to_string()))
                 .collect(),
-            ..profile(
+            ..own_size_cover(profile(
                 "muos",
                 "muOS",
                 "ROMS",
@@ -693,7 +693,7 @@ pub fn builtin_profiles() -> Vec<Profile> {
                     ),
                 ],
                 None,
-            )
+            ))
         },
         Profile {
             folders: folders(Some(MINUI)),
@@ -999,6 +999,17 @@ fn imgs_profile(id: &str, name: &str, roms_root: &str, column: Option<usize>) ->
     }
 }
 
+/// `profile` with the box of the one-slot handhelds for its covers. muOS
+/// shows a picture at its own size (Box Art Scale is off in its factory
+/// settings) and a larger one hides the list. Its screenshots open in a
+/// screen of their own, so they keep theirs.
+fn own_size_cover(mut profile: Profile) -> Profile {
+    if let Some(slot) = profile.slots.get_mut(&Media::Cover) {
+        slot.max_size = Some((250, 360));
+    }
+    profile
+}
+
 /// Builds a profile whose slots are all PNG with the same size limit.
 fn profile(
     id: &str,
@@ -1272,6 +1283,9 @@ mod tests {
             assert!(p.mirror_subdirs, "{id}");
             assert_eq!(p.art_dir_names, ["Imgs"], "{id}");
         }
+        let muos = profile("muos");
+        assert_eq!(muos.slot(Media::Cover).unwrap().max_size, Some((250, 360)));
+        assert_eq!(muos.slot(Media::Screenshot).unwrap().max_size, None);
         assert_eq!(profile("anbernic-stock").roms_root, "ROMS");
         assert_eq!(
             cover_path("anbernic-stock", ""),

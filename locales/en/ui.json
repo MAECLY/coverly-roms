@@ -544,6 +544,7 @@
       "leftOne": "1 stays where it is: there is already another picture with that name.",
       "stayed": "{n} stay where they were.",
       "stayedOne": "1 stays where it was.",
+      "fitted": "Larger covers are reduced to the size {frontend} shows. Undoing brings back the originals.",
       "untested": "Not tested on a handheld: check on yours that they show.",
       "move": "Move {n} pictures",
       "moveOne": "Move 1 picture",

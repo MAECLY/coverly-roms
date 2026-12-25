@@ -33,13 +33,16 @@ lists, as `genesis` for the Mega Drive in ES-DE, the art goes under that one.
   folder outside the card, Coverly writes where version 0.6.0 did.
 - **RetroArch.** `RetroArch/thumbnails` when there is a `RetroArch` folder with
   `thumbnails`, `playlists` or `saves` in it; else `thumbnails`.
-- **muOS.** With two cards, muOS reads the catalogue of the second if there is
+- **muOS.** It shows covers at their own size, so Coverly writes them at 250 x 360 at
+  most (Settings can change it). With two cards, muOS reads the catalogue of the second if there is
   one. Coverly says so before it makes one.
 
 **Pictures in another folder.** Coverly 0.6.0 and earlier named some folders
 differently, so ES-DE and muOS did not show those covers. Open the card in
 Coverly: it still counts them, does not download them again, and offers to move
 them to the folder the frontend reads. Nothing is replaced and it can be undone.
+On muOS the larger covers are also reduced to its size; undoing brings back the
+originals.
 On the command line, `coverly covers FOLDER` lists them and `--apply` moves them.
 This has not been tried on a handheld: check on yours that they show.
 

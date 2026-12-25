@@ -35,14 +35,16 @@ van con ese nombre.
   carpeta de fuera de la tarjeta, Coverly escribe donde lo hacía la 0.6.0.
 - **RetroArch.** `RetroArch/thumbnails` cuando hay una carpeta `RetroArch` con
   `thumbnails`, `playlists` o `saves` dentro; si no, `thumbnails`.
-- **muOS.** Con dos tarjetas, muOS lee el catálogo de la segunda si lo tiene.
+- **muOS.** Enseña las portadas a su tamaño, así que Coverly las escribe de 250 x 360
+  como mucho (se cambia en Ajustes). Con dos tarjetas, muOS lee el catálogo de la segunda si lo tiene.
   Coverly lo avisa antes de crearlo.
 
 **Imágenes en otra carpeta.** Coverly 0.6.0 y anteriores ponían otro nombre a
 algunas carpetas, así que ES-DE y muOS no mostraban esas portadas. Abre la
 tarjeta en Coverly: las sigue contando, no las vuelve a descargar y te ofrece
 moverlas a la carpeta que lee el frontend. No se reemplaza nada y se puede
-deshacer. En la línea de comandos, `coverly covers CARPETA` las lista y `--apply`
+deshacer. En muOS, además, las portadas más grandes se ajustan a su tamaño; al
+deshacer vuelven las originales. En la línea de comandos, `coverly covers CARPETA` las lista y `--apply`
 las mueve. No se ha probado en una consola: mira en la tuya si se ven.
 
 **Perfiles propios.** La copia que hiciste de un formato conserva sus rutas. Para
