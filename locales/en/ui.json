@@ -1548,6 +1548,7 @@
     "exportJson": "Export report (JSON)",
     "undoTitle": "Undo",
     "undo": "Undo last job",
+    "undoMoveConfirm": "Undo the last job? The images it moved go back to the folder they were in; images you changed since are kept.",
     "undoConfirm": "Undo the last job? Written images are removed and replaced ones restored; images you changed since are kept.",
     "undoYes": "Undo",
     "undoNo": "Keep",
