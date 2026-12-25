@@ -50,7 +50,7 @@ use coverly_core::profiles::custom::{
     all_profiles, find_profile, preview_paths, validate_profile, PreviewExample, ProfileFile,
     ProfileStore, PROFILES_DIR,
 };
-use coverly_core::profiles::{builtin_profiles, fit_to_root, Media, Profile};
+use coverly_core::profiles::{builtin_profiles, fit_to_root, has_frontend, Media, Profile};
 use coverly_core::progress::NoProgress;
 use coverly_core::settings::{
     backup_settings, load_settings_with_renames, save_settings, FieldError, FieldErrorCode,
@@ -2324,6 +2324,16 @@ impl AppState {
             roms: 0,
         });
         let volume = self.resolver().identity(path).map(|v| v.id);
+        // What it was opened as, while the folder of that frontend is there:
+        // the pictures of another layout beside the games would decide.
+        let last = (settings.library.recent.iter())
+            .find(|r| r.path == path)
+            .map(|r| r.profile_id.as_str())
+            .filter(|id| has_frontend(path, id));
+        let profile_id = profile_id.or_else(|| match settings.library.default_profile {
+            None => last,
+            Some(_) => None,
+        });
         let (session, view, scan) = open_session_scan(
             &OpenRequest {
                 path,

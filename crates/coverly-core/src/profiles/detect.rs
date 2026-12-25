@@ -51,6 +51,19 @@ pub fn detect(library_root: &Path) -> Vec<Detection> {
     found
 }
 
+/// Whether the frontend of `profile_id` has a folder or a file of its own at
+/// `library_root` (`ES-DE/`, `RetroArch/`, `system/batocera.conf`…), which
+/// [`detect`] reads last. A card its owner opened as that frontend is still
+/// its card, though the games have the folders of another layout beside
+/// them. Read-only.
+pub fn has_frontend(library_root: &Path, profile_id: &str) -> bool {
+    let markers = Markers::probe(library_root);
+    match profile_id {
+        "knulli" => markers.has(Marker::KnulliConf),
+        id => (frontend_rules_for(id).iter()).any(|(marker, _, _)| markers.has(*marker)),
+    }
+}
+
 /// The rules of one built-in profile, by its id.
 type Rules = fn(&str) -> &'static [(Marker, u32, &'static str)];
 

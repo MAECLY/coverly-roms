@@ -183,6 +183,30 @@ fn it_can_be_cancelled() {
     assert_eq!(tree(card.path()), before);
 }
 
+/// `Imgs` of another firmware beside `ES-DE/`: detected as Anbernic, as in
+/// 0.6.0, until its owner says that it is ES-DE.
+#[test]
+fn a_folder_opens_again_as_the_frontend_its_owner_chose() {
+    let w = fill_world();
+    let st = state(&w);
+    let card = TempDir::new().unwrap();
+    for f in [
+        "ROMs/snes/Zelda.sfc",
+        "ROMs/snes/Imgs/Zelda.png",
+        "ES-DE/settings/es_settings.xml",
+        "ES-DE/downloaded_media/snes/covers/Zelda.png",
+    ] {
+        write(card.path(), f, b"x");
+    }
+    assert_eq!(open(&st, card.path()).profile.id, "anbernic-stock");
+    st.open(card.path(), Some("esde"), &SystemDb::builtin(), &mut |_| {})
+        .unwrap();
+    assert_eq!(open(&st, card.path()).profile.id, "esde");
+    // Not once the frontend left the card: another one may be in its place.
+    fs::remove_dir_all(card.path().join("ES-DE")).unwrap();
+    assert_eq!(open(&st, card.path()).profile.id, "anbernic-stock");
+}
+
 #[test]
 fn a_new_muos_card_says_so_until_it_has_a_catalogue() {
     let w = fill_world();
