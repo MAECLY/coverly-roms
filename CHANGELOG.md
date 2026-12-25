@@ -8,6 +8,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- A save or a cover beside an archive that Coverly extracts now goes with the
+  game, with its name. It stayed behind, although the preview said it went.
+
 ## [0.6.1] - 2026-12-25
 
 The covers Coverly writes for ES-DE, muOS, RetroArch, Batocera and Knulli now

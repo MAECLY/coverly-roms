@@ -27,7 +27,7 @@ use crate::extras::ops::{write_organized, OrganizedIndex, PlacedExtra};
 use crate::identify::overrides::{Overrides, OVERRIDES_FILE};
 use crate::jobs::ItemErrorKind;
 use crate::organize::extract::{
-    archive_unchanged, decode_total, dispose_archive, extract_and_commit, m3u_text,
+    archive_unchanged, crash_point, decode_total, dispose_archive, extract_and_commit, m3u_text,
     m3u_text_in_order, Adopted, ArchiveFate, CommitRequest, ExtractError, ExtractRequest,
     ExtractTick,
 };
@@ -435,8 +435,11 @@ pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, Appl
         if matches!(item.transfer, Transfer::Extract { .. }) {
             let journal = ExtractJournal::of(&plan, item, &records, &steps);
             match journal.done(&plan, item) {
-                Some((status, targets)) => record_outcome(&mut report, item.id, status, targets),
-                None => {
+                Some((status, mut targets)) if !has_leftovers(&plan, item, &records) => {
+                    targets.extend(companion_records(&plan, item, &records));
+                    record_outcome(&mut report, item.id, status, targets)
+                }
+                _ => {
                     in_place = in_place.saturating_add(journal.completed_bytes(item));
                     pending.push(*item);
                 }
@@ -1224,6 +1227,18 @@ fn item_targets(
         .iter()
         .chain(companions)
         .filter_map(|rel| record_of(records, item.id, &plan.source_root.join(rel)))
+        .map(|r| r.target.clone())
+        .collect()
+}
+
+/// Where earlier runs put the companions of `item`.
+fn companion_records(
+    plan: &OrganizePlan,
+    item: &OrganizeItem,
+    records: &[TransferRecord],
+) -> Vec<PathBuf> {
+    (item.companions.iter())
+        .filter_map(|c| record_of(records, item.id, &plan.source_root.join(&c.source)))
         .map(|r| r.target.clone())
         .collect()
 }
@@ -2995,14 +3010,46 @@ impl<'a> Run<'a> {
                 self.index.claim(dir, name);
             }
         }
+        let targets = match self.carry_companions(item, targets) {
+            Ok(targets) => targets,
+            Err(step) => return step,
+        };
         if !trashes(self.plan, *archive_after) {
             return Step::Done(ItemStatus::Extracted, targets);
         }
         self.dispose(item.id, &archive, fp, targets)
     }
 
+    /// The companions of an extracted item, whose files are all at
+    /// `targets`, before anything happens to its archive. They follow the
+    /// item's target, which need not be the first entry.
+    fn carry_companions(
+        &mut self,
+        item: &OrganizeItem,
+        mut targets: Vec<PathBuf>,
+    ) -> Result<Vec<PathBuf>, Step> {
+        if item.companions.is_empty() {
+            return Ok(targets);
+        }
+        if crash_point().is_err() {
+            return Err(Step::Abort);
+        }
+        let mut carried: Vec<PathBuf> = (item.target.iter())
+            .map(|t| self.plan.target_root.join(t))
+            .collect();
+        let own = carried.len();
+        match self.move_companions(item, &mut carried) {
+            Some(pause) => Err(pause),
+            None => {
+                targets.extend(carried.drain(own..));
+                Ok(targets)
+            }
+        }
+    }
+
     /// Phase D: the archive to the Trash (it must still be the planned
-    /// file), and the item's status by what became of it.
+    /// file), and the item's status by what became of it. It stays when a
+    /// companion had to stay.
     fn dispose(
         &mut self,
         id: usize,
@@ -3010,6 +3057,12 @@ impl<'a> Run<'a> {
         fp: Option<crate::organize::plan::SourceFp>,
         targets: Vec<PathBuf>,
     ) -> Step {
+        if self.companions_left.contains_key(&id) {
+            return match self.writer.archive_kept(archive, Some(id)) {
+                Ok(_) => Step::Done(ItemStatus::ExtractedKept, targets),
+                Err(e) => self.on_error(&e),
+            };
+        }
         match dispose_archive(&mut self.writer, id, archive, fp, self.env.trash) {
             ArchiveFate::Trashed { .. } => Step::Done(ItemStatus::Extracted, targets),
             ArchiveFate::Kept { .. } => Step::Done(ItemStatus::ExtractedKept, targets),
@@ -3019,8 +3072,8 @@ impl<'a> Run<'a> {
 
     /// Resumes an `Extract` item an earlier run started (archives spec
     /// §9.3; leftover job temps were deleted when the run began):
-    /// - every entry complete and its final intact: only the playlist and
-    ///   the archive's fate are left (a Trash intent without a follow-up
+    /// - every entry complete and its final intact: only the playlist, the
+    ///   companions and the archive's fate are left (a Trash intent without a follow-up
     ///   is trashed again, or looked up in the Trash when the archive is
     ///   gone from its place);
     /// - else, the archive changed or vanished since the plan: everything
@@ -3046,6 +3099,14 @@ impl<'a> Run<'a> {
         if self.disk_left() {
             return Step::Pause(ItemErrorKind::VolumeGone);
         }
+        // Finished but for what goes beside it: nothing of the game or of
+        // its archive is looked at again.
+        if let Some((status, targets)) = journal.done(self.plan, item) {
+            return match self.carry_companions(item, targets) {
+                Ok(targets) => Step::Done(status, targets),
+                Err(step) => step,
+            };
+        }
         let root = self.plan.target_root.clone();
         let archive = self.plan.source_root.join(rel);
         let fp = item.fps.first().copied();
@@ -3063,6 +3124,10 @@ impl<'a> Run<'a> {
                 }
                 targets.push(m3u);
             }
+            let targets = match self.carry_companions(item, targets) {
+                Ok(targets) => targets,
+                Err(step) => return step,
+            };
             return self.resume_archive(item, &archive, *archive_after, journal, targets);
         }
         if !archive_unchanged(&archive, fp) {

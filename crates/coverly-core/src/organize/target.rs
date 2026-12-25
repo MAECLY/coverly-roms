@@ -1225,7 +1225,7 @@ fn extract_folder(
         }
         targets.push(target);
     }
-    place_extracted(targets, None, dir, &folder, layout, comps, index).map_placed(|p| {
+    place_extracted(targets, None, (dir, &folder), None, layout, comps, index).map_placed(|p| {
         p.target = folder.clone();
         p.rename = rename;
         p.claims.push((dir.to_path_buf(), folder_name));
@@ -1969,7 +1969,7 @@ fn assign_extract_targets(
                 };
                 targets.push(dir.join(safe));
             }
-            place_extracted(targets, None, dir, dir, layout, comps, index)
+            place_extracted(targets, None, (dir, dir), None, layout, comps, index)
         }
         ExtractShape::Disc {
             discs,
@@ -2093,7 +2093,19 @@ fn extract_disc(
     }
     // The playlist's sheet or image first: what the dry run shows.
     let primary = entries.iter().position(|e| e.name == first).unwrap_or(0);
-    place_extracted(targets, m3u, dir, &folder, layout, comps, index).map_placed(|p| {
+    // What the emulator opens names the save: the playlist, else the disc.
+    let opened = file_name(m3u.as_deref().unwrap_or(&targets[primary]));
+    let game = split_name(&opened).0;
+    place_extracted(
+        targets,
+        m3u,
+        (dir, &folder),
+        Some(game),
+        layout,
+        comps,
+        index,
+    )
+    .map_placed(|p| {
         p.target = p.entry_targets[primary].clone();
         // The game folder's own name, so no later item (another archive
         // whose stem differs only in case) shares it.
@@ -2170,7 +2182,7 @@ fn place_loose_discs(
         (None, true) => return unsafe_title(),
         _ => None,
     };
-    place_extracted(targets, m3u, dir, &folder, layout, comps, index).map_placed(|p| {
+    place_extracted(targets, m3u, (dir, &folder), None, layout, comps, index).map_placed(|p| {
         p.set_targets = p.entry_targets.split_off(1);
         p.target = p.entry_targets.remove(0);
         p.playlist_discs = playlist_discs;
@@ -2227,22 +2239,28 @@ impl Planned {
 }
 
 /// Reserves `targets` (one per extracted entry), the playlist and the
-/// companions (into `folder`, names kept): lengths first, then any name
+/// companions (into `folder`, named after `game` or as they are): lengths first, then any name
 /// taken on disk, by an earlier item or twice within the item →
 /// `CollisionSet`.
 #[allow(clippy::too_many_arguments)]
 fn place_extracted(
     targets: Vec<PathBuf>,
     m3u: Option<PathBuf>,
-    dir: &Path,
-    folder: &Path,
+    (dir, folder): (&Path, &Path),
+    game: Option<&str>,
     layout: &TargetLayout,
     comps: &[&Comp],
     index: &mut DirIndex,
 ) -> Planned {
     let companions: Vec<(PathBuf, PathBuf)> = comps
         .iter()
-        .map(|c| (c.rel.clone(), folder.join(&c.file_name)))
+        .map(|c| {
+            let name = match game {
+                Some(game) => format!("{game}.{}", c.ext),
+                None => c.file_name.clone(),
+            };
+            (c.rel.clone(), folder.join(name))
+        })
         .collect();
     let all: Vec<&PathBuf> = targets
         .iter()

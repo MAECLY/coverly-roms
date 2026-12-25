@@ -260,7 +260,7 @@ fn line_written() {
 
 /// A step that may not run past an injected crash: `Aborted` once the
 /// [`Fault::AbortAfterLine`] count is reached.
-fn crash_point() -> Result<(), ExtractError> {
+pub(crate) fn crash_point() -> Result<(), ExtractError> {
     #[cfg(feature = "test-util")]
     if let Some(Fault::AbortAfterLine(n)) = fault() {
         if LINES.with(std::cell::Cell::get) >= n {
