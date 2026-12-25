@@ -89,7 +89,7 @@ pub struct RulesArgs {
     #[arg(long, value_name = "GAME")]
     game: Option<String>,
     /// It goes (repeatable). One of updates, updates=all, dlc, demo, mods,
-    /// cheats, art, extras:FOLDER; `updates` is only the latest.
+    /// cheats, art, extras:manuals…; `updates` is only the latest.
     #[arg(long, value_name = "PART")]
     take: Vec<String>,
     /// It does not go (repeatable).
@@ -135,13 +135,32 @@ fn is_counted(part: &ChoicePart) -> bool {
     )
 }
 
+/// The folders of extras that Coverly names; the user's own are `user:NAME`.
+const EXTRAS: [&str; 7] = [
+    "soundtrack",
+    "manuals",
+    "artwork",
+    "videos",
+    "themes",
+    "guides",
+    "root",
+];
+
 fn part(text: &str) -> Result<ChoicePart, Failure> {
-    ChoicePart::parse(text).ok_or_else(|| {
+    let known = ChoicePart::parse(text).filter(|p| match p {
+        ChoicePart::Extras(name) => {
+            EXTRAS.contains(&&**name) || name.strip_prefix("user:").is_some_and(|n| !n.is_empty())
+        }
+        _ => true,
+    });
+    known.ok_or_else(|| {
         Failure::usage(match text {
             "saves" => "saves cannot be chosen yet".into(),
             _ => format!(
-                "unknown part {}; one of updates, dlc, demo, mods, cheats, art, extras:FOLDER",
-                one_line(text)
+                "unknown part {}; one of updates, dlc, demo, mods, cheats, art, extras:NAME, where \
+                 NAME is {} or user:YOUR_FOLDER",
+                one_line(text),
+                EXTRAS.join(", ")
             ),
         })
     })

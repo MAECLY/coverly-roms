@@ -808,6 +808,7 @@ fn an_unknown_game_is_a_usage_error_and_changes_nothing() {
         &["rules", &id, "--games", "all", "--skip", "nope"],
         &["rules", &id, "--take", "dlc", "--skip", "dlc"],
         &["rules", &id, "--take", "dlc", "--skip", "saves"],
+        &["rules", &id, "--take", "extras:Manual"],
     ] {
         c.device(args).assert().code(2);
     }
