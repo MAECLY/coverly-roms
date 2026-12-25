@@ -917,6 +917,9 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 1).
 
 - [ ] **B2:** la raya de las carátulas en «Anbernic con Android»: «Todavía no sabemos dónde guarda las carátulas esta consola» (V19).
+- [ ] **Antes de publicar una versión con dispositivos: B2a y B2b salen juntas.** Con B2a sola, qué va con cada juego solo se cambia en la línea de comandos.
+- [ ] **En las notas de esa versión: volver a la 0.6.1.** La 0.6.1 no abre una biblioteca que esta versión ya abrió: lo dice y no cambia nada. Para volver hay que poner a mano la copia de `backups/` de antes del cambio, que dura alrededor de una semana de uso, y se pierde lo hecho desde entonces.
+- [ ] **C1a: «lo quitaste» (V29) para los juegos que ya estaban en la tarjeta.** Hasta entonces salen en «Solo en la biblioteca». Todo lo que hace falta está guardado: la elección `as_is` de `device_picks`, que ninguna lectura borra, y la fila de `device_games` con su juego y su `missing_since`. Hay que mirarlas antes de ofrecer un juego, también con «toda la biblioteca», y pasarlo a `device_held`.
 - [ ] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
 - [ ] **C1b:** poner el arte y las listas en las carpetas propias del dispositivo, que pueden estar en otra raíz (V18).
 
