@@ -612,7 +612,7 @@ fn pick_by_game_system_and_search() {
     let c = Cards::new();
     let id = c.choice();
     let b = c.game(&id, "B");
-    let done = c.json(&["pick", &id, "--game", &b]);
+    let done = c.json(&["pick", &id, "--game", &b, "--game", &b]);
     assert_eq!((&done["games"], &done["to_copy"]), (&1.into(), &1.into()));
     assert_eq!(c.will(&id, "B"), "picked copy");
     c.device(&["pick", &id, "--game", &b, "--no"])

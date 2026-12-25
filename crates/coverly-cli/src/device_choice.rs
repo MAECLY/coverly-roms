@@ -278,7 +278,10 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
         pick_filter(db, &target.id, &offline, shown, !args.no, &answer)
     } else {
         known_games(db, &args.games)?;
-        pick_games(db, &target.id, &args.games, !args.no, &answer)
+        let mut games = args.games.clone();
+        games.sort();
+        games.dedup();
+        pick_games(db, &target.id, &games, !args.no, &answer)
     }
     .map_err(failure)?;
     let name = one_line(&target.nickname);

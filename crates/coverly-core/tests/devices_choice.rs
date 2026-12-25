@@ -540,6 +540,19 @@ fn a_choice_that_cannot_be_leaves_everything_as_it_was() {
 }
 
 #[test]
+fn forgetting_a_device_takes_its_choice() {
+    let (mut p, d, ids) = empty_card();
+    let mut answer = parts(&[("dlc", Take::No)]);
+    answer.items = vec![("DLC/a.nsp".into(), true)];
+    pick_games(&mut p.f.db, &d.id, &ids[..1], true, &answer).unwrap();
+    let tables = ["device_picks", "device_rules", "device_item_rules"];
+    let rows = |p: &Pair| tables.map(|t| count(p, t));
+    assert_eq!(rows(&p), [1, 1, 1]);
+    p.f.db.forget_device(&d.id).unwrap();
+    assert_eq!(rows(&p), [0, 0, 0]);
+}
+
+#[test]
 fn picking_ten_thousand_is_one_transaction() {
     let (mut p, d, _) = empty_card();
     let conn = p.f.db.conn();
