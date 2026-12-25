@@ -9,7 +9,7 @@ mod pair;
 
 use coverly_core::consoles::testing::nsp;
 use coverly_core::devices::choice::{
-    load_rules, set_item, set_rule, ChoicePart, From, GameAnswer, Goes, Take,
+    load_rules, set_item, set_rule, take_all, ChoicePart, From, GameAnswer, Goes, Take,
 };
 use coverly_core::devices::draft::{
     choice, draft_space, take_draft, Choice, ChoiceGame, Draft, Which,
@@ -190,7 +190,7 @@ fn a_draft_is_stored_whole() {
                 ..GameAnswer::default()
             },
         )],
-        next: false,
+        ..Draft::default()
     };
     assert_eq!(take(&p, &d, &draft).unwrap(), 3);
     let got = of(&p, &d, &ids);
@@ -340,4 +340,27 @@ fn an_update_without_its_game_has_nothing_to_untick() {
         .unwrap();
     let game = &of(&p, &d, &[id]).games[0];
     assert_eq!((game.items.len(), game.bytes), (0, bytes.len() as u64));
+}
+
+/// What a collection or the whole library takes goes on for the same
+/// reason when only what goes with it is answered.
+#[test]
+fn an_answer_with_keep_picks_nothing_by_hand() {
+    let (mut p, d, ids) = panel();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    let draft = Draft {
+        games: ids.clone(),
+        all: vec![(ChoicePart::Dlc, Take::No)],
+        keep: true,
+        ..Draft::default()
+    };
+    take(&p, &d, &draft).unwrap();
+    let got = of(&p, &d, &ids);
+    let goes: Vec<Goes> = got.games.iter().map(|g| g.goes).collect();
+    // The one that was there was taken as it is, and now is wanted.
+    assert_eq!(goes, [Goes::Everything, Goes::Picked, Goes::Everything]);
+    assert!(got.games.iter().flat_map(|g| &g.items).all(|i| {
+        let dlc = i.item.part == ChoicePart::Dlc;
+        i.take != dlc
+    }));
 }

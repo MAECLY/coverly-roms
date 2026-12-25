@@ -83,6 +83,9 @@ pub struct Draft {
     pub own: Vec<(String, GameAnswer)>,
     /// `all` is what the device says from now on.
     pub next: bool,
+    /// Only what goes with them is answered: one that a collection or the
+    /// whole library takes is not chosen by hand.
+    pub keep: bool,
 }
 
 /// The games of the panel, in the order of the table. Of `base`, only what
@@ -286,6 +289,13 @@ fn apply(
         let one = pick(std::slice::from_ref(id), &answer)?;
         out.games += one.games;
         out.ids.extend(one.ids);
+    }
+    if draft.keep {
+        let mut forget =
+            tx.prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?;
+        for id in draft.games.iter().filter(|id| !rules.is_picked(id)) {
+            forget.execute([device, id])?;
+        }
     }
     Ok(out)
 }

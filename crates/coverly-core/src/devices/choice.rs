@@ -273,6 +273,11 @@ impl Rules {
             .collect()
     }
 
+    /// The user said whether it goes, or it was there from the start.
+    pub(super) fn is_picked(&self, game: &str) -> bool {
+        self.picks.contains_key(game)
+    }
+
     /// `part` of the game was answered apart, whole or by items.
     pub(super) fn has_own(&self, game: &str, parts: &[ChoicePart]) -> bool {
         self.items.contains_key(game)
