@@ -32,6 +32,21 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     file…» in its menu to update it, delete it or stop using it.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file` and `forget`.
+- **Formats a frontend does not show.** When you organize for ES-DE, Batocera
+  or Knulli, Coverly says which games will not appear in its list because of
+  their format, like a `.cia` in ES-DE. They still go.
+
+### Changed
+
+- A game in a `.zip` or `.7z` that ES-DE, Batocera or Knulli does not show, like
+  one of PC-88, is extracted if that makes it appear. Arcade games never are.
+
+### Fixed
+
+- Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
+  for the systems where they do not list it, like Neo Geo CD.
+- Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
+  already happened with loose discs.
 
 ## [0.6.1] - 2026-12-25
 

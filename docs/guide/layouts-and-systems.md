@@ -46,6 +46,15 @@ originals.
 On the command line, `coverly covers FOLDER` lists them and `--apply` moves them.
 This has not been tried on a handheld: check on yours that they show.
 
+**Formats a frontend does not show.** ES-DE, Batocera and Knulli list only some
+formats of each system: ES-DE does not show `.cia` for the 3DS, nor any of the
+three `.vpk` for the PS Vita. When you organize for one of them, Coverly says
+which games will not appear, and they still go. If what hides a game is its
+`.zip` or `.7z`, Coverly extracts it, except in arcade systems, and it writes no
+`.m3u` where the frontend does not list it. With the other layouts Coverly does
+not know, and says nothing. These lists come from the source of each frontend;
+they have not been tried on a handheld.
+
 **Custom profiles.** A copy you made of a layout keeps the paths it had. To follow
 the frontend's names, write `{system_folder}` where the path says `{system_id}`,
 for example `{root}/downloaded_media/{system_folder}/covers/{stem}.png`. Coverly 0.6.0

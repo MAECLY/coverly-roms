@@ -47,6 +47,15 @@ deshacer. En muOS, además, las portadas más grandes se ajustan a su tamaño; a
 deshacer vuelven las originales. En la línea de comandos, `coverly covers CARPETA` las lista y `--apply`
 las mueve. No se ha probado en una consola: mira en la tuya si se ven.
 
+**Formatos que un frontend no muestra.** ES-DE, Batocera y Knulli solo listan
+algunos formatos de cada sistema: ES-DE no muestra los `.cia` de 3DS, y ninguno
+de los tres los `.vpk` de PS Vita. Al organizar para uno de ellos, Coverly dice
+qué juegos no van a aparecer, y se llevan igual. Si lo que esconde un juego es su
+`.zip` o `.7z`, Coverly lo extrae, menos en los sistemas de arcade, y no escribe
+un `.m3u` donde el frontend no lo lista. Con los demás formatos de carpetas
+Coverly no lo sabe y no dice nada. Estas listas salen del código de cada
+frontend; no se han probado en una consola.
+
 **Perfiles propios.** La copia que hiciste de un formato conserva sus rutas. Para
 que siga los nombres del frontend, escribe `{system_folder}` donde la ruta dice
 `{system_id}`, por ejemplo `{root}/downloaded_media/{system_folder}/covers/{stem}.png`.
