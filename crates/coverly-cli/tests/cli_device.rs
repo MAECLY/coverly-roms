@@ -709,6 +709,15 @@ fn missing_takes_for_all_or_for_some() {
     let row = c.row(&id, "Same");
     assert_eq!(row["missing"].as_array().unwrap().len(), 1);
     assert_eq!(row["missing"][0]["part"], "dlc");
+    // It is still not there: it is said, with what will happen.
+    let v = c.json(&["missing", &id]);
+    assert_eq!(v["games"][0]["will"], "complete");
+    (c.device(&["missing", &id]).assert().success())
+        .stdout(contains("DLC/Extra.nsp").and(contains("already chosen")));
+    // Asking again does not change what was chosen.
+    let done = c.json(&["missing", &id, "--take", "updates"]);
+    assert_eq!(done["games"], 0);
+    assert_eq!(c.row(&id, "Same")["missing"][0]["part"], "dlc");
     c.device(&["missing", &id, "--take", "art"])
         .assert()
         .code(2)
@@ -809,6 +818,8 @@ fn an_unknown_game_is_a_usage_error_and_changes_nothing() {
         &["rules", &id, "--take", "dlc", "--skip", "dlc"],
         &["rules", &id, "--take", "dlc", "--skip", "saves"],
         &["rules", &id, "--take", "extras:Manual"],
+        &["pick", &id, "--search", ""],
+        &["pick", &id, "--system", "gba", "--search", " "],
     ] {
         c.device(args).assert().code(2);
     }
@@ -838,8 +849,10 @@ fn json_has_a_pinned_shape() {
             "device",
             "games",
             "kept_own",
+            "picked",
             "space",
             "to_copy",
+            "to_decide",
             "to_update"
         ]
     );
@@ -854,13 +867,24 @@ fn json_has_a_pinned_shape() {
         "short_by",
         "sure",
         "total",
+        "waiting",
     ];
     assert_eq!(keys(&done["space"]), space);
+    let picked = ["all_updates", "stays", "to_copy", "to_update", "waiting"];
+    assert_eq!(keys(&done["picked"]), picked);
     let v = c.json(&["missing", &id]);
-    assert_eq!(keys(&v), ["device", "games"]);
+    assert_eq!(keys(&v), ["device", "games", "refused"]);
     assert_eq!(
         keys(&v["games"][0]),
-        ["id", "missing", "system_id", "title"]
+        [
+            "goes",
+            "id",
+            "missing",
+            "stays",
+            "system_id",
+            "title",
+            "will"
+        ]
     );
     let v = c.json(&["rules", &id]);
     let all = [
@@ -899,7 +923,66 @@ fn games_that_were_not_compared_are_said() {
     (c.device(&["pick", &id, "--system", "gba"])
         .assert()
         .success())
-    .stdout(contains(
-        "Not compared yet, so not in these figures: 3 games",
-    ));
+    .stdout(
+        contains("To copy: 2.")
+            .and(contains("They take about"))
+            .and(contains("3 games are not compared yet, so this may change")),
+    );
+}
+
+#[test]
+fn stopping_offers_again_what_was_lacking() {
+    let c = Cards::new();
+    let id = c.choice();
+    let same = c.game(&id, "Same");
+    c.json(&["pick", &id, "--game", &same]);
+    c.json(&["pick", &id, "--game", &same, "--no"]);
+    assert_eq!(c.will(&id, "Same"), "as-is nothing");
+    let done = c.json(&["missing", &id, "--take", "updates,dlc"]);
+    assert_eq!((&done["games"], &done["to_update"]), (&1.into(), &1.into()));
+    // What was never chosen does not stop.
+    let b = c.game(&id, "Bravo");
+    (c.device(&["pick", &id, "--game", &b, "--no"])
+        .assert()
+        .success())
+    .stdout(contains("no longer").not().and(contains("nothing changed")));
+}
+
+#[test]
+fn a_refused_game_is_said_apart_from_the_ones_that_lack() {
+    let c = Cards::new();
+    let id = c.choice();
+    c.json(&["rules", &id, "--games", "all"]);
+    let same = c.game(&id, "Same");
+    c.json(&["pick", &id, "--game", &same, "--no"]);
+    assert_eq!(c.json(&["missing", &id])["refused"], 1);
+    (c.device(&["missing", &id]).assert().success())
+        .stdout(contains("You said no to 1 game that is there"));
+}
+
+#[test]
+fn what_stays_in_the_library_is_said() {
+    let c = Cards::new();
+    let id = c.choice();
+    // muOS has no Switch emulator that Coverly knows.
+    c.device(&["set", &id, "--emulator", "switch=", "--profile", "muos"])
+        .assert()
+        .success();
+    (c.device(&["pick", &id, "--system", "switch"])
+        .assert()
+        .success())
+    .stdout(contains("Stays in the library: 1 update and 3 DLC").and(contains("--emulator")));
+    (c.device(&["missing", &id]).assert().success())
+        .stdout(contains("Stays in the library: 1 update and 1 DLC"));
+}
+
+#[test]
+fn an_update_without_its_game_is_not_taken_by_a_system() {
+    let c = Cards::new();
+    c.nsp("Library", "switch/Gone/Updates/Gone [v65536].nsp", 3000);
+    let id = c.choice();
+    (c.device(&["pick", &id, "--system", "switch"])
+        .assert()
+        .success())
+    .stdout(contains("3 games chosen").and(contains("without its game")));
 }

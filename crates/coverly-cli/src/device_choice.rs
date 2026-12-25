@@ -8,11 +8,13 @@ use clap::Args;
 use coverly_core::cache::Cache;
 use coverly_core::devices::choice::{
     is_in_library, load_rules, pick_games, resolve, set_item, set_rule, take_all, ChoicePart, From,
-    GameAnswer, Picked, Take,
+    GameAnswer, Goes, Picked, Take,
 };
 use coverly_core::devices::parts::{game_parts, Item};
 use coverly_core::devices::space::Space;
-use coverly_core::devices::view::{pick_filter, DeviceRow, RowsQuery, Shown, Status, Todo};
+use coverly_core::devices::view::{
+    outcome, pick_filter, DeviceRow, RowsQuery, Shown, Status, Tally, Will,
+};
 use coverly_core::devices::ArtPlace;
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
@@ -171,12 +173,11 @@ fn library_rows(
     db: &mut LibraryDb,
     cache: &Cache,
     id: &str,
-    todo: Option<Todo>,
+    query: &RowsQuery,
 ) -> Result<Vec<DeviceRow>, Failure> {
     let query = RowsQuery {
-        todo,
         limit: usize::MAX,
-        ..RowsQuery::default()
+        ..query.clone()
     };
     let rows = rows_now(db, cache, id, &query)?.rows;
     Ok(rows.into_iter().filter(|r| r.library.is_some()).collect())
@@ -239,8 +240,47 @@ fn games_text(n: usize) -> String {
     }
 }
 
+/// `1 update and 3 DLC`.
+fn tally_text(t: Tally) -> String {
+    let updates = match t.updates {
+        1 => "1 update".into(),
+        n => format!("{n} updates"),
+    };
+    match (t.updates, t.dlc) {
+        (_, 0) => updates,
+        (0, n) => format!("{n} DLC"),
+        (_, n) => format!("{updates} and {n} DLC"),
+    }
+}
+
+/// What stays in the library, and why (spec V24).
+fn stays_text<'a>(stays: impl IntoIterator<Item = (&'a &'static str, &'a Tally)>) -> String {
+    let mut out = String::new();
+    for (why, tally) in stays {
+        let why = match *why {
+            "installed-in-emulator" => "the emulator of the device installs it",
+            "extract-first" => "it has to be extracted first",
+            "not-supported" => "the emulator of the device does not use it",
+            "no-emulator" => {
+                "which emulator the device uses is not known; say it with `coverly device set \
+                 --emulator SYSTEM=EMULATOR`"
+            }
+            _ => "where the emulator of the device wants it is not known",
+        };
+        let _ = writeln!(
+            out,
+            "Stays in the library: {}, as {why}.",
+            tally_text(*tally)
+        );
+    }
+    out
+}
+
 pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Failure> {
     let target = device(db, &args.id)?;
+    if (args.search.as_ref()).is_some_and(|text| text.trim().is_empty()) {
+        return Err(Failure::usage("--search needs a text"));
+    }
     let said = [
         (ChoicePart::Updates, args.updates),
         (ChoicePart::Dlc, args.dlc),
@@ -253,6 +293,7 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
         items: items(db, &target.id, args)?,
         over_own: false,
     };
+    let mut alone = 0;
     let picked = if args.games.is_empty() {
         if let Some(system) = &args.system {
             if SystemDb::builtin().get(system).is_none() {
@@ -270,6 +311,8 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
             ..RowsQuery::default()
         };
         let stamp = rows_now(db, cache, &target.id, &query)?.stamp;
+        let rows = library_rows(db, cache, &target.id, &query)?;
+        alone = rows.iter().filter(|r| r.alone).count();
         let shown = Shown {
             query: &query,
             stamp: &stamp,
@@ -286,12 +329,23 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
     .map_err(failure)?;
     let name = one_line(&target.nickname);
     let mut out = match (picked.games, args.no) {
-        (0, _) => "No game of the library matches, so nothing changed.\n".to_string(),
+        (0, true) => "None of them was chosen, so nothing changed.\n".to_string(),
+        (0, false) => "No game of the library matches, so nothing changed.\n".to_string(),
         (n, false) => format!("{} chosen for {name}.\n", games_text(n)),
         (n, true) => format!("{} no longer chosen for {name}.\n", games_text(n)),
     };
     say_kept(&mut out, &picked);
-    finish(db, cache, &target.id, args.json, &picked, out)
+    if alone > 0 {
+        let _ = writeln!(
+            out,
+            "{} without its game: not taken with the others. Choose it with --game.",
+            match alone {
+                1 => "1 update or DLC is".into(),
+                n => format!("{n} updates or DLC are"),
+            }
+        );
+    }
+    finish(db, cache, &target.id, args.json, picked, out)
 }
 
 fn say_kept(out: &mut String, picked: &Picked) {
@@ -310,11 +364,12 @@ fn finish(
     cache: &Cache,
     id: &str,
     json: bool,
-    picked: &Picked,
+    mut picked: Picked,
     mut out: String,
 ) -> Result<(), Failure> {
     let query = RowsQuery::default();
     let view = rows_now(db, cache, id, &query)?;
+    told(db, id, &mut picked)?;
     if json {
         return print_json(&json!({
             "device": id,
@@ -322,6 +377,14 @@ fn finish(
             "kept_own": picked.kept_own,
             "to_copy": view.to_copy,
             "to_update": view.to_update,
+            "to_decide": view.to_decide,
+            "picked": {
+                "to_copy": picked.to_copy,
+                "to_update": picked.to_update,
+                "waiting": picked.waiting,
+                "stays": picked.stays,
+                "all_updates": picked.all_updates,
+            },
             "space": view.space,
         }));
     }
@@ -334,13 +397,37 @@ fn finish(
     if let Some((_, n)) = unchecked.filter(|(_, n)| **n > 0) {
         let _ = writeln!(
             out,
-            "Not compared yet, so not in these figures: {}. See `coverly device compare`.",
-            games_text(*n)
+            "{} not compared yet, so this may change. See `coverly device compare`.",
+            match n {
+                1 => "1 game is".into(),
+                n => format!("{n} games are"),
+            }
+        );
+    }
+    if view.to_decide > 0 {
+        let _ = writeln!(
+            out,
+            "Waiting for a decision, so not in these figures: {}. What the device has is \
+             another version or format, or is not known to be the same.",
+            games_text(view.to_decide)
+        );
+    }
+    out.push_str(&stays_text(&picked.stays));
+    if picked.all_updates > 0 {
+        let _ = writeln!(
+            out,
+            "All the updates of {} go: which one is the newest is not known.",
+            games_text(picked.all_updates)
         );
     }
     out.push_str(&space_text(&view.space));
     out.push_str("Nothing was written on the device.\n");
     print_stdout(&out)
+}
+
+fn told(db: &LibraryDb, id: &str, picked: &mut Picked) -> Result<(), Failure> {
+    let (offline, versions) = locations(db)?;
+    outcome(db, id, &offline, &versions, picked).map_err(failure)
 }
 
 fn space_text(s: &Space) -> String {
@@ -385,8 +472,9 @@ pub fn missing(db: &mut LibraryDb, cache: &Cache, args: &MissingArgs) -> Result<
         }
     }
     known_games(db, &args.games)?;
-    let rows: Vec<DeviceRow> = (library_rows(db, cache, &target.id, Some(Todo::Lacking))?)
+    let there: Vec<DeviceRow> = (library_rows(db, cache, &target.id, &RowsQuery::default())?)
         .into_iter()
+        .filter(|r| r.device.is_some())
         .filter(|r| {
             let id = r.library.as_ref().map(|l| &l.id);
             args.games.is_empty() || id.is_some_and(|id| args.games.contains(id))
@@ -395,7 +483,8 @@ pub fn missing(db: &mut LibraryDb, cache: &Cache, args: &MissingArgs) -> Result<
     if !take.is_empty() {
         // What lacks something else too stays without it.
         let mut by_rest: BTreeMap<Vec<ChoicePart>, Vec<String>> = BTreeMap::new();
-        for r in &rows {
+        // What was chosen already stays as it was chosen.
+        for r in there.iter().filter(|r| r.goes == Goes::AsIs) {
             let lacks = |p: &ChoicePart| r.missing.iter().any(|i| i.part == *p);
             if !take.iter().any(lacks) {
                 continue;
@@ -414,9 +503,13 @@ pub fn missing(db: &mut LibraryDb, cache: &Cache, args: &MissingArgs) -> Result<
             let picked = pick_games(db, &target.id, &games, true, &answer).map_err(failure)?;
             all.games += picked.games;
             all.kept_own += picked.kept_own;
+            all.ids.extend(picked.ids);
         }
-        let mut out = match all.games {
-            0 => "No game lacks that, so nothing changed.\n".to_string(),
+        let mut now = all.clone();
+        told(db, &target.id, &mut now)?;
+        let mut out = match now.to_update {
+            0 if all.games > 0 => String::new(),
+            0 => "No game that is not chosen yet lacks that, so nothing changed.\n".to_string(),
             n => format!(
                 "What {} lacked is chosen for {}.\n",
                 games_text(n),
@@ -424,8 +517,10 @@ pub fn missing(db: &mut LibraryDb, cache: &Cache, args: &MissingArgs) -> Result<
             ),
         };
         say_kept(&mut out, &all);
-        return finish(db, cache, &target.id, args.json, &all, out);
+        return finish(db, cache, &target.id, args.json, all, out);
     }
+    let refused = there.iter().filter(|r| r.goes == Goes::Refused).count();
+    let rows: Vec<&DeviceRow> = there.iter().filter(|r| !r.missing.is_empty()).collect();
     if args.json {
         let games: Vec<_> = (rows.iter())
             .filter_map(|r| {
@@ -435,15 +530,44 @@ pub fn missing(db: &mut LibraryDb, cache: &Cache, args: &MissingArgs) -> Result<
                     "title": l.title,
                     "system_id": r.system_id,
                     "missing": r.missing,
+                    "stays": r.stays,
+                    "goes": r.goes,
+                    "will": r.will,
                 }))
             })
             .collect();
-        return print_json(&json!({ "device": target.id, "games": games }));
+        return print_json(&json!({
+            "device": target.id, "games": games, "refused": refused,
+        }));
+    }
+    let mut stays: BTreeMap<&'static str, Tally> = BTreeMap::new();
+    for i in there.iter().flat_map(|r| &r.stays) {
+        let t = stays.entry(i.fit.key()).or_default();
+        match i.part {
+            ChoicePart::Updates => t.updates += 1,
+            _ => t.dlc += 1,
+        }
+    }
+    let mut after = stays_text(&stays);
+    if refused > 0 {
+        let _ = writeln!(
+            after,
+            "You said no to {} that {} there: what it lacks is not shown.",
+            games_text(refused),
+            if refused == 1 { "is" } else { "are" }
+        );
     }
     if rows.is_empty() {
-        return print_stdout("No game that is there lacks an update or a DLC of the library.\n");
+        return print_stdout(&format!(
+            "{} lacks an update or a DLC of the library that could go.\n{after}",
+            if after.is_empty() {
+                "No game that is there"
+            } else {
+                "No other game that is there"
+            }
+        ));
     }
-    let mut lines = vec![["GAME", "SYSTEM", "TITLE", "LACKS"]
+    let mut lines = vec![["GAME", "SYSTEM", "TITLE", "LACKS", "STATE"]
         .map(String::from)
         .to_vec()];
     for r in &rows {
@@ -456,10 +580,16 @@ pub fn missing(db: &mut LibraryDb, cache: &Cache, args: &MissingArgs) -> Result<
             r.system_id.clone(),
             one_line(&l.title),
             lacks.join(", "),
+            match r.will {
+                Will::Complete => "already chosen",
+                Will::Decide => "chosen, waits for a decision",
+                _ => "not chosen",
+            }
+            .into(),
         ]);
     }
     print_stdout(&format!(
-        "{}\n{}. Choose it with --take updates,dlc, for all or with --game.\n",
+        "{}\n{}. Choose it with --take updates,dlc, for all or with --game.\n{after}",
         table::render(&lines),
         games_text(rows.len())
     ))
@@ -536,7 +666,7 @@ fn show_rules(
 ) -> Result<(), Failure> {
     let row = match &args.game {
         None => None,
-        Some(game) => (library_rows(db, cache, id, None)?.into_iter())
+        Some(game) => (library_rows(db, cache, id, &RowsQuery::default())?.into_iter())
             .find(|r| r.library.as_ref().is_some_and(|l| l.id == *game)),
     };
     let rules = load_rules(db, id).map_err(failure)?;
