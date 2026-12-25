@@ -111,7 +111,9 @@ leave.rs   who may be written on: ask_to_write → accept → one job, on one he
 ```
 
 - **`plan_sync` writes nothing** and has no step that removes, replaces or renames a file on the card. It reads both sides now: the library's files, the names on the card, the free space. Today only `coverly device sync` calls it.
-- **A game goes whole or stays out with one reason** (`LeftOut`). Licences, BIOS files and saves are told by name and never opened; an archive with one inside, or whose list cannot be read, stays.
+- **A game goes whole or stays out with one reason** (`LeftOut`). Licences, BIOS files and saves are told by name and never opened. An archive with a licence or a BIOS inside, or whose list cannot be read, stays. An archive goes whole: a save inside goes with it.
+- **A disc game goes only with all it needs.** The sheets (`.cue`, `.gdi`, `.m3u`, `.ccd`) are read again when planning, with the name matching of the library scan. A `.sub` beside its `.ccd` goes too, and on PlayStation an `.sbi` with the name of a file of the game.
+- **Two versions with the same update** write it once. Another file with the same name leaves the second game out, and the reason says that the name is taken by this copy.
 - **The stamp** changes with the card, the library or the choice. The copy will compare it before it begins.
 - **Another version that is there** waits (`Will::Decide`). «Have both» is stored as `device_picks.beside` and only offered when no name of the game is on the card.
 - **`leave.rs` has no caller yet.** Two cards of one factory can have the same id and the same games, so only the card's own file proves a card, and only after a first copy that was asked about. Everything else is asked before each job, and the yes is good for that disk while it stays.
