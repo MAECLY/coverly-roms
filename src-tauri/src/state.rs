@@ -2330,10 +2330,8 @@ impl AppState {
             .find(|r| r.path == path)
             .map(|r| r.profile_id.as_str())
             .filter(|id| has_frontend(path, id));
-        let profile_id = profile_id.or_else(|| match settings.library.default_profile {
-            None => last,
-            Some(_) => None,
-        });
+        let default = settings.library.default_profile.as_deref();
+        let profile_id = profile_id.or(if default.is_none() { last } else { None });
         let (session, view, scan) = open_session_scan(
             &OpenRequest {
                 path,
