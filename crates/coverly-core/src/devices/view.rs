@@ -188,6 +188,9 @@ pub struct DeviceRow {
     pub will: Will,
     /// What it lacks of what the user wants there.
     pub missing: Vec<Item>,
+    /// What goes with it, of one that is not there.
+    #[serde(skip)]
+    pub going: Vec<Item>,
     /// What the user wants there and stays in the library, as the emulator
     /// of the device does not take it from a folder.
     pub stays: Vec<Item>,
@@ -541,6 +544,7 @@ pub(super) fn matching(
             goes: Goes::No,
             will: Will::Nothing,
             missing: Vec::new(),
+            going: Vec::new(),
             stays: Vec::new(),
             brings: Tally::default(),
             all_updates: false,
@@ -594,6 +598,7 @@ pub(super) fn matching(
             goes: Goes::No,
             will: Will::Nothing,
             missing: Vec::new(),
+            going: Vec::new(),
             stays: Vec::new(),
             brings: Tally::default(),
             all_updates: false,
@@ -744,9 +749,12 @@ fn decide(
         let coming = match r.device {
             Some(_) => {
                 r.missing = own(missing(rules, system, id, parts));
-                r.missing.iter().collect()
+                &r.missing
             }
-            None => going_with(rules, system, id, parts),
+            None => {
+                r.going = own(going_with(rules, system, id, parts));
+                &r.going
+            }
         };
         r.brings.add(coming);
         r.all_updates = !parts.sure_newest

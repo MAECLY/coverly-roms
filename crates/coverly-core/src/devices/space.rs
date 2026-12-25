@@ -163,6 +163,26 @@ pub struct Going {
     unsure: bool,
 }
 
+impl Going {
+    /// One whose files and folders are known one by one.
+    pub(super) fn exact(
+        game: &str,
+        system: &str,
+        files: Vec<(String, u64)>,
+        folders: usize,
+    ) -> Going {
+        Going {
+            game: game.into(),
+            system: system.into(),
+            files,
+            folders,
+            images: 0,
+            image_bytes: 0,
+            unsure: false,
+        }
+    }
+}
+
 /// A game to copy: whole, or only `lacks`.
 pub(super) struct Wanted<'a> {
     pub game: &'a str,

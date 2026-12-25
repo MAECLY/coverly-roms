@@ -19,6 +19,7 @@ use crate::library::reclaim::{old_updates, UpdateRow, CUMULATIVE_UPDATES};
 use crate::library::snapshot::FileRole;
 use crate::library::LibraryDb;
 use crate::profiles::Profile;
+use crate::systems::SystemDb;
 use crate::translate::{
     translate, Destination, EmulatorId, EntryForm, FrontendMode, GameIds, MasterEntry, MasterGame,
     NotSupportedWhy, Placement, TranslateNote, TranslateScope, TranslateTarget,
@@ -150,7 +151,44 @@ pub fn game_parts(
         .collect())
 }
 
-fn parts_of(id: &str, game: &Game, there: &There, target: &Target) -> GameParts {
+/// Where each update and DLC of the games goes, by its path inside the game.
+/// One that is not there stays in the library.
+pub(super) fn placements(
+    db: &LibraryDb,
+    device: &Device,
+    systems: &SystemDb,
+) -> Result<HashMap<String, HashMap<String, Destination>>, DeviceError> {
+    let target = Target::of(db, device)?;
+    let mut out: HashMap<String, HashMap<String, Destination>> = HashMap::new();
+    for (id, game) in with_children(db.conn(), None)? {
+        let (top, _) = top_update(&game);
+        let title = title_of(&game.rel_path, &game.system, systems);
+        let laid = target.lay(&game, title, &|f| is_newest(f, top.as_deref()));
+        let places = (game.children.iter().zip(laid))
+            .filter_map(|(f, p)| {
+                let p = p.filter(|p| target.fit(p) == Fit::Goes)?;
+                Some((inside(&game.rel_path, &f.rel_path).to_string(), p.to))
+            })
+            .collect();
+        out.insert(id, places);
+    }
+    Ok(out)
+}
+
+/// The name of a game: of its folder, or of its file when it is loose in
+/// the folder of its system.
+pub(super) fn title_of<'a>(rel_path: &'a str, system: &str, systems: &SystemDb) -> &'a str {
+    let folder = (rel_path.rsplit_once('/').map(|(dir, _)| name_of(dir)))
+        .filter(|dir| systems.resolve_folder(dir).is_none_or(|s| s.id != system));
+    folder.unwrap_or_else(|| {
+        let name = name_of(rel_path);
+        name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+    })
+}
+
+/// The path of the update to take when only the newest goes, and whether it
+/// is known which one is.
+fn top_update(game: &Game) -> (Option<String>, bool) {
     let system = &*game.system;
     let updates: Vec<UpdateRow> = (game.children.iter())
         .filter(|f| f.role == FileRole::Update)
@@ -165,11 +203,22 @@ fn parts_of(id: &str, game: &Game, there: &There, target: &Target) -> GameParts 
     let one_is_enough = CUMULATIVE_UPDATES.contains(&system) || system == "ps4";
     let top = match updates.as_slice() {
         [] => None,
-        [one] => Some(one.rel.as_str()),
-        _ if one_is_enough => old_updates(system, &updates).map(|(_, top)| top.rel.as_str()),
+        [one] => Some(one.rel.clone()),
+        _ if one_is_enough => old_updates(system, &updates).map(|(_, top)| top.rel.clone()),
         _ => None,
     };
-    let newest = |f: &SideFile| f.role != FileRole::Update || top.is_none_or(|t| t == f.rel_path);
+    let sure = updates.is_empty() || top.is_some();
+    (top, sure)
+}
+
+fn is_newest(f: &SideFile, top: Option<&str>) -> bool {
+    f.role != FileRole::Update || top.is_none_or(|t| t == f.rel_path)
+}
+
+fn parts_of(id: &str, game: &Game, there: &There, target: &Target) -> GameParts {
+    let system = &*game.system;
+    let (top, sure_newest) = top_update(game);
+    let newest = |f: &SideFile| is_newest(f, top.as_deref());
     let fits = target.fits(game, &newest);
     let items = (game.children.iter().zip(fits))
         .map(|(f, fit)| Item {
@@ -187,7 +236,7 @@ fn parts_of(id: &str, game: &Game, there: &There, target: &Target) -> GameParts 
         .collect();
     GameParts {
         items,
-        sure_newest: updates.is_empty() || top.is_some(),
+        sure_newest,
         alone: game.alone,
     }
 }
@@ -442,8 +491,24 @@ impl Target {
 
     /// Of each update and DLC of `game`, in their order.
     fn fits(&self, game: &Game, newest: &dyn Fn(&SideFile) -> bool) -> Vec<Fit> {
-        let Some(emulator) = self.emulator(&game.system) else {
+        if self.emulator(&game.system).is_none() {
             return vec![Fit::NoEmulator; game.children.len()];
+        }
+        let folder = game.rel_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        (self.lay(game, name_of(folder), newest).iter())
+            .map(|p| p.as_ref().map_or(Fit::NotKnown, |p| self.fit(p)))
+            .collect()
+    }
+
+    /// Where each of them goes. `title_dir`: the name of the folder of the game.
+    fn lay(
+        &self,
+        game: &Game,
+        title_dir: &str,
+        newest: &dyn Fn(&SideFile) -> bool,
+    ) -> Vec<Option<Placement>> {
+        let Some(emulator) = self.emulator(&game.system) else {
+            return vec![None; game.children.len()];
         };
         let entry = |rel: &str, f: Option<&SideFile>| {
             // Of a folder of a console there is only its name.
@@ -475,10 +540,9 @@ impl Target {
                 .map(|f| entry(&f.rel_path, Some(f)))
                 .collect::<Vec<_>>()
         };
-        let folder = game.rel_path.rsplit_once('/').map_or("", |(dir, _)| dir);
         let master = MasterGame {
             system: game.system.clone(),
-            title: name_of(folder).to_string(),
+            title: title_dir.to_string(),
             ids: GameIds {
                 title_id,
                 serial,
@@ -502,7 +566,7 @@ impl Target {
         (game.children.iter())
             .map(|f| {
                 let of = (placed.iter()).find(|p| p.from.as_os_str() == f.rel_path.as_str());
-                of.map_or(Fit::NotKnown, |p| self.fit(p))
+                of.cloned()
             })
             .collect()
     }

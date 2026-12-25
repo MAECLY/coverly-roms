@@ -1,0 +1,893 @@
+//! What a copy to a device would write, file by file (devices spec V28).
+//! It only adds: no step here removes, replaces or renames a file of the
+//! user's. It reads both sides now, and writes nothing.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rusqlite::Connection;
+use serde::Serialize;
+
+use super::facts::stamp;
+use super::listing::join;
+use super::parts::{placements, title_of};
+use super::shows::{shows, Folder, Folders, Shows};
+use super::space::{device_space_needed, Going, Space};
+use super::view::{matching, whole, DeviceRow, RowsQuery, Will};
+use super::whole::extension;
+use super::{inside, is_aside, list_dir, real_dir, Device, DeviceError, NoWay, PlaceRole};
+use crate::archive::{file_entries, open_archive, ContainerKind, Limits};
+use crate::consoles::never_travels;
+use crate::dedupe::saves::is_save_name;
+use crate::library::snapshot::FileRole;
+use crate::library::LibraryDb;
+use crate::organize::apply::cluster_size;
+use crate::organize::file_system_is_fat32;
+use crate::organize::target::{fat_dir_slots, fat_name_slots, FAT_DIR_SLOTS_MAX};
+use crate::scan::classify::is_bios_name;
+use crate::scan::multifile::is_list_extension;
+use crate::systems::{System, SystemDb};
+use crate::translate::Destination;
+use crate::volumes::VolumeResolver;
+use crate::write::{is_junk_name, mtime_ns, name_key, safe_file_name};
+
+/// FAT32 keeps no file of this size or larger.
+const FAT32_LIMIT: u64 = 1 << 32;
+/// A name as long as the one a file has while it is written.
+const TEMP_NAME: &str = ".coverly-00000000-0000-0000-0000-000000000000-0000000000.tmp";
+/// How deep a folder game is looked at.
+const DEEPEST: usize = 32;
+
+/// A file to copy: from a location of the library to the storage.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PlannedFile {
+    pub root_id: String,
+    pub from: String,
+    pub to: String,
+    pub size: u64,
+    pub mtime_ns: i64,
+}
+
+/// Something to say of a game that goes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Warn {
+    /// Nobody published what this frontend shows.
+    ShowsNotKnown,
+    /// It is not shown if the console has Android.
+    NotOnAndroid { ext: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PlannedGame {
+    pub game: String,
+    pub title: String,
+    pub system: String,
+    /// The sheet or the playlist is the last one.
+    pub files: Vec<PlannedFile>,
+    /// The folder of a folder game: nothing has its name there.
+    pub new_folder: Option<String>,
+    /// The name it gets there, as its own has characters a card cannot keep.
+    pub renamed: Option<String>,
+    pub warn: Vec<Warn>,
+}
+
+/// Why a game that the user wants there is not copied.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum LeftOut {
+    /// The frontend does not show that format.
+    Hidden {
+        ext: String,
+    },
+    /// The frontend has no folder for that system.
+    NoFolder,
+    /// The console has to be told which folder it is.
+    AskFolder {
+        proposed: String,
+    },
+    TooBig {
+        file: String,
+    },
+    BadName {
+        file: String,
+    },
+    /// Something is there with one of its names.
+    NameTaken {
+        path: String,
+    },
+    /// FAT32 keeps so many names in one folder.
+    FolderFull,
+    /// It seems cut, or a file of it is missing (spec V51).
+    Incomplete,
+    /// Its archive has a licence or a BIOS inside.
+    Licence,
+    NeedsExtracting,
+    /// Its archive cannot be read.
+    Unreadable,
+    Offline {
+        root_id: String,
+    },
+    /// It is no longer in the library's folder.
+    Missing,
+    /// The user removed it there.
+    Held,
+    ToDecide,
+}
+
+impl LeftOut {
+    pub fn key(&self) -> &'static str {
+        match self {
+            LeftOut::Hidden { .. } => "hidden",
+            LeftOut::NoFolder => "no-folder",
+            LeftOut::AskFolder { .. } => "ask-folder",
+            LeftOut::TooBig { .. } => "too-big",
+            LeftOut::BadName { .. } => "bad-name",
+            LeftOut::NameTaken { .. } => "name-taken",
+            LeftOut::FolderFull => "folder-full",
+            LeftOut::Incomplete => "incomplete",
+            LeftOut::Licence => "licence",
+            LeftOut::NeedsExtracting => "needs-extracting",
+            LeftOut::Unreadable => "unreadable",
+            LeftOut::Offline { .. } => "offline",
+            LeftOut::Missing => "missing",
+            LeftOut::Held => "held",
+            LeftOut::ToDecide => "to-decide",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LeftGame {
+    pub game: String,
+    pub title: String,
+    pub system: String,
+    pub why: LeftOut,
+}
+
+/// Files of the games that never leave the library, told by their names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct NeverTally {
+    pub licences: usize,
+    pub bios: usize,
+    pub saves: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DevicePlan {
+    pub storage: String,
+    pub games: Vec<PlannedGame>,
+    pub left: Vec<LeftGame>,
+    pub never: NeverTally,
+    /// Of what is copied: the covers are not, yet.
+    pub space: Space,
+    /// Changes when the card, the library or the choice does.
+    pub stamp: String,
+}
+
+/// What a plan needs to know besides the database.
+pub struct PlanQuery<'a> {
+    pub systems: &'a SystemDb,
+    pub resolver: &'a dyn VolumeResolver,
+    /// The locations that are connected, by id.
+    pub roots: &'a HashMap<String, PathBuf>,
+    /// Of it, the versions and the collections.
+    pub base: &'a RowsQuery,
+    pub cancel: &'a AtomicBool,
+}
+
+/// A game to copy, and the files the database knows of it.
+struct Wanted<'a> {
+    row: &'a DeviceRow,
+    root_id: String,
+    rel_path: String,
+    /// Path and role.
+    files: Vec<(String, FileRole)>,
+}
+
+/// A file of the library with its place from the folder of its game there.
+struct Source {
+    from: String,
+    at: String,
+    size: u64,
+    mtime_ns: i64,
+}
+
+/// What `device` would get now with its card at `card`.
+pub fn plan_sync(
+    db: &LibraryDb,
+    device: &Device,
+    card: &Path,
+    q: &PlanQuery<'_>,
+) -> Result<DevicePlan, DeviceError> {
+    let storage = device.storages.first().ok_or(DeviceError::NotFound)?;
+    // The rows and what is planned of them are of one moment.
+    let _snapshot = db.conn().unchecked_transaction()?;
+    let mut ids = db.conn().prepare_cached("SELECT id FROM roots")?;
+    let offline: HashSet<String> = (ids.query_map([], |r| r.get::<_, String>(0))?)
+        .filter(|id| !id.as_ref().is_ok_and(|id| q.roots.contains_key(id)))
+        .collect::<rusqlite::Result<_>>()?;
+    let found = matching(db, device, &offline, &whole(q.base))?;
+    let mut data = HashMap::new();
+    for place in db.device_places(&storage.id)? {
+        if place.role == PlaceRole::EmulatorData {
+            data.insert(place.emulator, place.rel_path);
+        }
+    }
+    let mut planner = Planner {
+        q,
+        folders: Folders::of(db, device, card, q.systems)?,
+        android: storage.android,
+        data,
+        parts: placements(db, device, q.systems)?,
+        fat32: file_system_is_fat32(card),
+        names: Names::new(card),
+        never: NeverTally::default(),
+    };
+
+    let mut wanted = wanted(db.conn(), &found.rows)?;
+    let order = |w: &Wanted| {
+        let title = w.row.library.as_ref().map(|l| l.title.to_lowercase());
+        (
+            w.row.system_id.clone(),
+            title,
+            w.rel_path.clone(),
+            w.root_id.clone(),
+        )
+    };
+    wanted.sort_by_cached_key(order);
+    let (mut games, mut left, mut going) = (Vec::new(), Vec::new(), Vec::new());
+    for w in &wanted {
+        if q.cancel.load(Ordering::Relaxed) {
+            return Err(DeviceError::Cancelled);
+        }
+        let Some(library) = &w.row.library else {
+            continue;
+        };
+        match planner.game(w)? {
+            Ok((game, folders)) => {
+                let files = game.files.iter().map(|f| (f.to.clone(), f.size));
+                going.push(Going::exact(
+                    &game.game,
+                    &game.system,
+                    files.collect(),
+                    folders,
+                ));
+                games.push(game);
+            }
+            Err(why) => left.push(LeftGame {
+                game: library.id.clone(),
+                title: library.title.clone(),
+                system: w.row.system_id.clone(),
+                why,
+            }),
+        }
+    }
+
+    let mut now = device.clone();
+    if let Some(s) = now.storages.first_mut() {
+        s.cluster = cluster_size(card).or(s.cluster);
+        if let Some(space) = q.resolver.space(card) {
+            s.disk_free = Some(space.free);
+            s.disk_total = Some(space.total);
+        }
+    }
+    let mut space = device_space_needed(&now, &going, 0);
+    space.waiting = left.iter().filter(|l| l.why == LeftOut::ToDecide).count();
+    let of_games = (games.iter()).flat_map(|g| {
+        (g.files.iter()).map(|f| {
+            let PlannedFile {
+                root_id,
+                from,
+                to,
+                size,
+                mtime_ns,
+            } = f;
+            format!("{}|{root_id}|{from}|{to}|{size}|{mtime_ns}", g.game)
+        })
+    });
+    let of_left = left.iter().map(|l| format!("{}|{:?}", l.game, l.why));
+    let of_card = format!(
+        "{}|{:?}|{}",
+        storage.id, storage.last_read_at, planner.fat32
+    );
+    let all: Vec<String> = of_games
+        .chain(of_left)
+        .chain([of_card, found.stamp])
+        .collect();
+    Ok(DevicePlan {
+        storage: storage.id.clone(),
+        games,
+        left,
+        never: planner.never,
+        space,
+        stamp: stamp(all.iter().map(String::as_str)),
+    })
+}
+
+/// The games of the rows with something to do.
+fn wanted<'a>(conn: &Connection, rows: &'a [DeviceRow]) -> Result<Vec<Wanted<'a>>, DeviceError> {
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    let mut out: Vec<Wanted> = Vec::new();
+    let mut query = conn.prepare_cached("SELECT root_id, rel_path FROM games WHERE id = ?1")?;
+    for row in rows.iter().filter(|r| r.will != Will::Nothing) {
+        let Some(library) = &row.library else {
+            continue;
+        };
+        let (root_id, rel_path) = query.query_row([&library.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        at.insert(&library.id, out.len());
+        out.push(Wanted {
+            row,
+            root_id,
+            rel_path,
+            files: Vec::new(),
+        });
+    }
+    let mut query = conn
+        .prepare_cached("SELECT game_id, rel_path, role FROM files WHERE missing_since IS NULL")?;
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        if let Some(i) = at.get(r.get_ref(0)?.as_str().unwrap_or_default()) {
+            let role = FileRole::parse(r.get_ref(2)?.as_str().unwrap_or_default());
+            out[*i].files.push((r.get(1)?, role));
+        }
+    }
+    for w in &mut out {
+        w.files.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+    Ok(out)
+}
+
+/// Why a file never leaves the library.
+enum Never {
+    Licence,
+    Bios,
+    Save,
+    /// What a system leaves in the folders it shows.
+    Litter,
+}
+
+fn never(name: &str, system: Option<&System>) -> Option<Never> {
+    let own = || system.is_some_and(|s| s.extensions.contains(&extension(name)));
+    if never_travels(name) {
+        Some(Never::Licence)
+    } else if is_junk_name(name) {
+        Some(Never::Litter)
+    } else if is_bios_name(name) {
+        Some(Never::Bios)
+    } else if is_save_name(Path::new(name)) && !own() {
+        Some(Never::Save)
+    } else {
+        None
+    }
+}
+
+struct Planner<'a> {
+    q: &'a PlanQuery<'a>,
+    folders: Folders,
+    android: Option<bool>,
+    /// The folder of the data of each emulator, from the storage.
+    data: HashMap<String, String>,
+    parts: HashMap<String, HashMap<String, Destination>>,
+    fat32: bool,
+    names: Names<'a>,
+    never: NeverTally,
+}
+
+type Left<T> = Result<T, LeftOut>;
+
+fn modified(meta: &fs::Metadata) -> i64 {
+    meta.modified().map_or(0, mtime_ns)
+}
+
+fn dir_of(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+fn name_of(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
+fn bad(file: &str) -> LeftOut {
+    LeftOut::BadName {
+        file: name_of(file).to_string(),
+    }
+}
+
+impl Planner<'_> {
+    /// Whether the file `name` goes; it counts the ones that never do.
+    fn travels(&mut self, name: &str, system: Option<&System>) -> bool {
+        match never(name, system) {
+            None => return true,
+            Some(Never::Licence) => self.never.licences += 1,
+            Some(Never::Bios) => self.never.bios += 1,
+            Some(Never::Save) => self.never.saves += 1,
+            Some(Never::Litter) => {}
+        }
+        false
+    }
+
+    /// What is copied of one game, and how many folders are made for it.
+    #[allow(clippy::type_complexity)]
+    fn game(&mut self, w: &Wanted) -> Result<Left<(PlannedGame, usize)>, DeviceError> {
+        let row = w.row;
+        let system = self.q.systems.get(&row.system_id);
+        for (rel, role) in &w.files {
+            if !matches!(role, FileRole::Rom | FileRole::DiscMember) {
+                self.travels(name_of(rel), system);
+            }
+        }
+        match row.will {
+            Will::Held => return Ok(Err(LeftOut::Held)),
+            Will::Decide => {
+                let cut = row.library.as_ref().is_some_and(|l| l.incomplete);
+                return Ok(Err(match cut && row.device.is_none() {
+                    true => LeftOut::Incomplete,
+                    false => LeftOut::ToDecide,
+                }));
+            }
+            _ => {}
+        }
+        let Some(root) = self.q.roots.get(&w.root_id) else {
+            let root_id = w.root_id.clone();
+            return Ok(Err(LeftOut::Offline { root_id }));
+        };
+        Ok(self.placed(w, root, system))
+    }
+
+    fn placed(
+        &mut self,
+        w: &Wanted,
+        root: &Path,
+        system: Option<&System>,
+    ) -> Left<(PlannedGame, usize)> {
+        let (row, library) = (w.row, w.row.library.as_ref().ok_or(LeftOut::Missing)?);
+        let system_dir = match self.folders.of_system(self.q.systems, &row.system_id) {
+            Folder::Is(name) => join(&self.folders.roms, &name),
+            Folder::Ask(proposed) => return Err(LeftOut::AskFolder { proposed }),
+            Folder::None => return Err(LeftOut::NoFolder),
+        };
+        let mut files: Vec<PlannedFile> = Vec::new();
+        let (mut new_folder, mut renamed, mut warn) = (None, None, Vec::new());
+        let title = title_of(&w.rel_path, &row.system_id, self.q.systems);
+        let mut put = |sources: Vec<Source>, dir: &str| {
+            files.extend(sources.into_iter().map(|s| PlannedFile {
+                root_id: w.root_id.clone(),
+                to: join(dir, &s.at),
+                from: s.from,
+                size: s.size,
+                mtime_ns: s.mtime_ns,
+            }));
+        };
+
+        let items = match row.will {
+            Will::Complete => &row.missing[..],
+            _ => &row.going[..],
+        };
+        for item in items {
+            let from = join(dir_of(&w.rel_path), &item.rel);
+            // One that was found by its whole path is not below the game.
+            let known = |rel: &str| {
+                (w.files.iter()).any(|(f, _)| f == rel || f.starts_with(&format!("{rel}/")))
+            };
+            let within = join(&w.rel_path, &item.rel);
+            let from = [from, within, item.rel.clone()]
+                .into_iter()
+                .find(|f| known(f));
+            let from = from.ok_or(LeftOut::Missing)?;
+            let to = (self.parts.get(&library.id)).and_then(|p| p.get(&item.rel));
+            let to = match to {
+                Some(Destination::System(path)) => {
+                    let path = path.to_string_lossy().replace('\\', "/");
+                    join(&system_dir, &path)
+                }
+                Some(Destination::EmulatorData { emulator, path }) => {
+                    let of = self.data.get(emulator.id()).ok_or(LeftOut::NoFolder)?;
+                    join(of, &path.to_string_lossy().replace('\\', "/"))
+                }
+                _ => return Err(LeftOut::NoFolder),
+            };
+            let mut sources = self.sources(root, &from, system)?;
+            for s in &mut sources {
+                // A single file has the name it gets there.
+                s.at = match s.at.strip_prefix(name_of(&from)) {
+                    Some(rest) => format!("{}{rest}", name_of(&to)),
+                    None => return Err(bad(&s.from)),
+                };
+            }
+            put(sources, dir_of(&to));
+        }
+
+        if row.will == Will::Copy && !row.alone {
+            let is_folder = (inside(root, &w.rel_path).map_err(|_| bad(&w.rel_path)))?.is_dir();
+            if is_folder {
+                let sources = self.sources(root, &w.rel_path, system)?;
+                let mut name = name_of(&w.rel_path).to_string();
+                let suffix = self.folders.profile.folder_game_suffix.get(&row.system_id);
+                let suffix = suffix.filter(|s| !name.to_lowercase().ends_with(&s.to_lowercase()));
+                if let Some(suffix) = suffix {
+                    name.push_str(suffix);
+                }
+                if self.folders.profile.unlisted.is_empty() {
+                    warn.push(Warn::ShowsNotKnown);
+                }
+                let of = name_of(&w.rel_path).len();
+                let sources = (sources.into_iter())
+                    .map(|s| Source {
+                        at: format!("{name}{}", &s.at[of..]),
+                        ..s
+                    })
+                    .collect();
+                new_folder = Some(join(&system_dir, &name));
+                put(sources, &system_dir);
+            } else {
+                let mut sources = self.loose(w, root, system)?;
+                warn.extend(self.format(&row.system_id, &sources)?);
+                for f in &sources {
+                    self.as_it_is(&f.from, system)?;
+                }
+                let folders = self.folders.profile.disc_layout.is_game_folder();
+                let arcade = system.is_some_and(|s| s.arcade);
+                let dir = match sources.as_mut_slice() {
+                    [one] => {
+                        let safe = safe_file_name(&one.at).map_err(|_| bad(&one.from))?;
+                        if safe != one.at {
+                            renamed = Some(safe.clone());
+                            one.at = safe;
+                        }
+                        system_dir.clone()
+                    }
+                    _ if folders && !arcade => join(&system_dir, title),
+                    _ => system_dir.clone(),
+                };
+                put(sources, &dir);
+            }
+        }
+        if files.is_empty() {
+            return Err(LeftOut::Missing);
+        }
+        for f in &files {
+            let safe = |piece: &str| safe_file_name(piece).is_ok_and(|s| s == piece);
+            if !f.to.split('/').all(safe) || is_obeyed(&f.to) {
+                return Err(bad(&f.from));
+            }
+            if self.fat32 && f.size >= FAT32_LIMIT {
+                let file = name_of(&f.from).to_string();
+                return Err(LeftOut::TooBig { file });
+            }
+            only_games(root, &f.from, system)?;
+        }
+        let folders =
+            (self.names).claim(&mut files, new_folder.as_deref(), &system_dir, self.fat32)?;
+        Ok((
+            PlannedGame {
+                game: library.id.clone(),
+                title: library.title.clone(),
+                system: row.system_id.clone(),
+                files,
+                new_folder,
+                renamed,
+                warn,
+            },
+            folders,
+        ))
+    }
+
+    /// The file or the folder `rel` of the library as it is now, each file
+    /// from the folder that has it.
+    fn sources(&mut self, root: &Path, rel: &str, system: Option<&System>) -> Left<Vec<Source>> {
+        let path = inside(root, rel).map_err(|_| bad(rel))?;
+        let meta = fs::metadata(&path).map_err(|_| LeftOut::Missing)?;
+        let name = name_of(rel).to_string();
+        let top = name.len();
+        let inner = |at: &str| at[top..].trim_start_matches('/').to_string();
+        if !meta.is_dir() {
+            return Ok(vec![Source {
+                from: rel.to_string(),
+                at: name,
+                size: meta.len(),
+                mtime_ns: modified(&meta),
+            }]);
+        }
+        let mut out = Vec::new();
+        let mut todo = vec![(path, name, 0)];
+        while let Some((dir, at, depth)) = todo.pop() {
+            let entries = fs::read_dir(&dir).map_err(|_| LeftOut::Incomplete)?;
+            for entry in entries {
+                let entry = entry.map_err(|_| LeftOut::Incomplete)?;
+                let file = entry.file_name();
+                let from = format!("{rel}{}", &at[name_of(rel).len()..]);
+                let file = file.to_str().ok_or_else(|| bad(&from))?;
+                let kind = entry.file_type().map_err(|_| LeftOut::Incomplete)?;
+                let at = join(&at, file);
+                let aside = |id: &str| is_aside(id, &format!("{}/x", inner(&at)));
+                if kind.is_dir() && system.is_some_and(|s| aside(&s.id)) {
+                    // A part of its own, or none.
+                    continue;
+                }
+                if kind.is_dir() && depth < DEEPEST {
+                    todo.push((entry.path(), at, depth + 1));
+                } else if !kind.is_file() {
+                    // A link leads out of the game.
+                    return Err(bad(file));
+                } else if self.goes_inside(system, inner(&at), file) {
+                    let meta = entry.metadata().map_err(|_| LeftOut::Incomplete)?;
+                    out.push(Source {
+                        from: join(&from, file),
+                        at,
+                        size: meta.len(),
+                        mtime_ns: modified(&meta),
+                    });
+                }
+            }
+        }
+        out.sort_by(|a, b| a.from.cmp(&b.from));
+        Ok(out)
+    }
+
+    /// Whether the file at `inner` of a folder game goes. What has the name
+    /// of a save there is its own data: the saves have their folder.
+    fn goes_inside(&mut self, system: Option<&System>, inner: String, name: &str) -> bool {
+        if never_travels(name) {
+            self.never.licences += 1;
+        } else if system.is_some_and(|s| is_aside(&s.id, &inner)) {
+            self.never.bios += 1;
+        } else {
+            return !is_junk_name(name);
+        }
+        false
+    }
+
+    /// The files of a game that is not one folder, from the one of its main
+    /// file.
+    fn loose(&mut self, w: &Wanted, root: &Path, system: Option<&System>) -> Left<Vec<Source>> {
+        let dir = dir_of(&w.rel_path);
+        let own: Vec<&String> = (w.files.iter())
+            .filter(|(_, role)| matches!(role, FileRole::Rom | FileRole::DiscMember))
+            .map(|(rel, _)| rel)
+            .collect();
+        let listed = |rel: &str| {
+            let hidden = self.folders.profile.hides(&w.row.system_id, "m3u");
+            !(hidden && own.len() > 1 && extension(rel) == "m3u")
+        };
+        // A playlist that is not listed is of no use: its discs go.
+        let own: Vec<&String> = own.iter().copied().filter(|rel| listed(rel)).collect();
+        let mut out = Vec::new();
+        for rel in own {
+            if !self.travels(name_of(rel), system) {
+                continue;
+            }
+            let at = match dir {
+                "" => Some(rel.as_str()),
+                dir => rel.strip_prefix(dir).and_then(|r| r.strip_prefix('/')),
+            };
+            let at = at.ok_or_else(|| bad(rel))?.to_string();
+            let path = inside(root, rel).map_err(|_| bad(rel))?;
+            let meta = fs::metadata(path).ok().filter(fs::Metadata::is_file);
+            let meta = meta.ok_or(LeftOut::Missing)?;
+            out.push(Source {
+                from: rel.clone(),
+                at,
+                size: meta.len(),
+                mtime_ns: modified(&meta),
+            });
+        }
+        // The sheet last, and the playlist after it.
+        out.sort_by_cached_key(|s| {
+            let ext = extension(&s.at);
+            (ext == "m3u", is_list_extension(&ext), s.at.clone())
+        });
+        match out.is_empty() {
+            // Only a BIOS or a licence.
+            true => Err(LeftOut::Licence),
+            false => Ok(out),
+        }
+    }
+
+    fn format(&self, system: &str, sources: &[Source]) -> Left<Option<Warn>> {
+        let files: Vec<&str> = sources.iter().map(|s| s.at.as_str()).collect();
+        let profile = &self.folders.profile;
+        match shows(profile, self.android, self.q.systems, system, &files) {
+            Shows::Yes => Ok(None),
+            Shows::NotKnown => Ok(Some(Warn::ShowsNotKnown)),
+            Shows::No { ext } | Shows::NotOnAndroid { ext, sure: true } => {
+                Err(LeftOut::Hidden { ext })
+            }
+            Shows::NotOnAndroid { ext, .. } => Ok(Some(Warn::NotOnAndroid { ext })),
+        }
+    }
+
+    /// Whether the console takes the game inside its archive.
+    fn as_it_is(&self, rel: &str, system: Option<&System>) -> Left<()> {
+        let own = || system.is_some_and(|s| s.extensions.contains(&extension(rel)));
+        let takes =
+            |kind| system.is_some_and(|s| s.arcade || self.folders.profile.accepts_as_is(s, kind));
+        let goes = match &*extension(rel) {
+            "zip" => takes(ContainerKind::Zip),
+            "7z" => takes(ContainerKind::SevenZip),
+            "rar" => takes(ContainerKind::Rar),
+            "tar" | "tgz" | "gz" | "bz2" | "xz" | "zst" | "lz4" | "lzma" => own(),
+            _ => true,
+        };
+        goes.then_some(()).ok_or(LeftOut::NeedsExtracting)
+    }
+}
+
+/// Whether the archive `rel` has nothing that stays, going by its list.
+fn only_games(root: &Path, rel: &str, system: Option<&System>) -> Left<()> {
+    if !matches!(&*extension(rel), "zip" | "7z" | "rar") {
+        return Ok(());
+    }
+    let path = inside(root, rel).map_err(|_| bad(rel))?;
+    let Ok(Some(archive)) = open_archive(&path, &Limits::default()) else {
+        return Err(LeftOut::Unreadable);
+    };
+    // The chips of an arcade set are named like the ones of a BIOS.
+    let arcade = system.is_some_and(|s| s.arcade);
+    let stays = |name: &str| never_travels(name) || (!arcade && is_bios_name(name));
+    let has = file_entries(&*archive).any(|e| stays(e.name.file_name()));
+    match has {
+        true => Err(LeftOut::Licence),
+        false => Ok(()),
+    }
+}
+
+/// What some consoles run or install when they find it at the root.
+fn is_obeyed(to: &str) -> bool {
+    let first = to.split('/').next().unwrap_or(to).to_lowercase();
+    match to.contains('/') {
+        true => first == "update",
+        false => matches!(&*first, "dmenu.bin" | "appfs.img" | "update"),
+    }
+}
+
+/// What a folder of the card has: by [`name_key`], the name and whether it is
+/// a folder.
+type InFolder = HashMap<String, (String, bool)>;
+
+/// The names that are taken on the card, and by the games before.
+struct Names<'a> {
+    card: &'a Path,
+    there: HashMap<String, InFolder>,
+    /// Full paths, by [`name_key`]: whether it is a folder.
+    claimed: HashMap<String, bool>,
+    slots: HashMap<String, u64>,
+}
+
+impl Names<'_> {
+    fn new(card: &Path) -> Names<'_> {
+        Names {
+            card,
+            there: HashMap::new(),
+            claimed: HashMap::new(),
+            slots: HashMap::new(),
+        }
+    }
+
+    /// The folder `dir` of the card; none is new.
+    fn folder(&mut self, dir: &str) -> Left<&InFolder> {
+        if !self.there.contains_key(dir) {
+            let mut names = InFolder::new();
+            match list_dir(self.card, dir) {
+                Ok(entries) => {
+                    for e in entries.flatten() {
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+                        names.insert(name_key(&name), (name, is_dir));
+                    }
+                }
+                Err(NoWay::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err(LeftOut::NameTaken { path: dir.into() }),
+            }
+            self.there.insert(dir.to_string(), names);
+        }
+        Ok(&self.there[dir])
+    }
+
+    /// Takes the places of a game, or none of them. The folders that are
+    /// there keep their spelling. It says how many folders are made.
+    fn claim(
+        &mut self,
+        files: &mut [PlannedFile],
+        new_folder: Option<&str>,
+        system_dir: &str,
+        fat32: bool,
+    ) -> Left<usize> {
+        let taken = |path: &str| LeftOut::NameTaken { path: path.into() };
+        let mut own: BTreeMap<String, bool> = BTreeMap::new();
+        let mut dirs: Vec<String> = Vec::new();
+        for f in files.iter_mut() {
+            // The folders above the one of the system are the card's own:
+            // the root of an Android device is not listed.
+            let known = match f.to.strip_prefix(system_dir) {
+                Some(rest) if rest.starts_with('/') => system_dir,
+                _ => "",
+            };
+            let mut at = known.to_string();
+            if !known.is_empty() {
+                match real_dir(self.card, known) {
+                    Ok(_) => {}
+                    Err(NoWay::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                        let mut dir = known;
+                        while !dir.is_empty() && real_dir(self.card, dir).is_err() {
+                            if !self.claimed.contains_key(&name_key(dir))
+                                && own.insert(name_key(dir), true).is_none()
+                            {
+                                dirs.push(dir.to_string());
+                            }
+                            dir = dir_of(dir);
+                        }
+                    }
+                    Err(_) => return Err(taken(known)),
+                }
+            }
+            let rest = f.to[known.len()..].trim_start_matches('/').to_string();
+            let mut pieces = rest.split('/').peekable();
+            while let Some(piece) = pieces.next() {
+                let is_file = pieces.peek().is_none();
+                let there = self.folder(&at)?.get(&name_key(piece)).cloned();
+                let path = join(&at, there.as_ref().map_or(piece, |(name, _)| name));
+                let key = name_key(&path);
+                let mine = new_folder.is_some_and(|n| name_key(n) == key);
+                let before = self.claimed.get(&key).copied();
+                match (there, before, own.get(&key)) {
+                    (Some((_, true)), ..) if !is_file && !mine => {}
+                    (Some(_), ..) => return Err(taken(&path)),
+                    (None, Some(true), _) if !is_file && !mine => {}
+                    (None, Some(_), _) => return Err(taken(&path)),
+                    (None, None, Some(true)) if !is_file => {}
+                    (None, None, Some(_)) => return Err(taken(&path)),
+                    (None, None, None) => {
+                        own.insert(key, !is_file);
+                        if !is_file {
+                            dirs.push(path.clone());
+                        }
+                    }
+                }
+                at = path;
+            }
+            f.to = at;
+        }
+        if fat32 {
+            let mut adds: BTreeMap<&str, u64> = BTreeMap::new();
+            for path in files.iter().map(|f| &f.to).chain(&dirs) {
+                let slots = fat_name_slots(name_of(path)).max(fat_name_slots(TEMP_NAME));
+                *adds.entry(dir_of(path)).or_default() += slots;
+            }
+            // The root is not a folder of games that fills up, and may not
+            // be listed.
+            adds.remove("");
+            let mut now = Vec::with_capacity(adds.len());
+            for (dir, add) in adds {
+                let used = match self.slots.get(dir) {
+                    Some(used) => *used,
+                    None => real_dir(self.card, dir).map_or(2, |p| fat_dir_slots(&p)),
+                };
+                if used + add > FAT_DIR_SLOTS_MAX {
+                    return Err(LeftOut::FolderFull);
+                }
+                now.push((dir.to_string(), used + add));
+            }
+            self.slots.extend(now);
+        }
+        self.claimed.extend(own);
+        Ok(dirs.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_a_console_obeys_are_refused() {
+        for to in ["update/a.sfc", "UPDATE/x/a.sfc", "dmenu.bin", "APPFS.IMG"] {
+            assert!(is_obeyed(to), "{to}");
+        }
+        for to in ["roms/update/a.sfc", "updates/a.sfc", "roms/dmenu.bin"] {
+            assert!(!is_obeyed(to), "{to}");
+        }
+    }
+}

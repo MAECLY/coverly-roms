@@ -24,6 +24,7 @@ pub mod listing;
 pub mod pairs;
 pub mod parts;
 pub mod places;
+pub mod plan;
 pub mod read;
 pub mod shows;
 pub mod space;
@@ -40,10 +41,13 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::consoles::never_travels;
+use crate::game_folder::FixedFolder;
 use crate::library::collections::CollectionError;
 use crate::library::LibraryDbError;
+use crate::organize::walk::is_folder_per_game;
 use crate::paths::is_plain_name;
 use crate::profiles::{art_is_here, Profile};
+use crate::scan::classify::is_bios_name;
 use crate::write::is_junk_name;
 
 /// A file in the folder of a game that is no part of it: a licence, or what
@@ -51,6 +55,18 @@ use crate::write::is_junk_name;
 pub(crate) fn is_left_out(rel_path: &str) -> bool {
     let name = rel_path.rsplit('/').next().unwrap_or_default();
     never_travels(name) || is_junk_name(name)
+}
+
+/// Whether `inner`, from the folder of a folder game, is not the game: a
+/// BIOS, or what Coverly keeps beside it (`Mods/`, `Saves/`…). The folder
+/// of a PC game of an arcade is all its own.
+pub(crate) fn is_aside(system: &str, inner: &str) -> bool {
+    let mut pieces = inner.trim_start_matches('/').split('/');
+    let first = pieces.next().unwrap_or_default();
+    let name = pieces.next_back();
+    !is_folder_per_game(system)
+        && ((name.is_some() && FixedFolder::from_dir_name(first).is_some())
+            || is_bios_name(name.unwrap_or(first)))
 }
 
 /// A device of the user: a console or a card, by the name they give it.
