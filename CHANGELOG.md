@@ -44,6 +44,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Fixed
 
+- A save or a cover beside an archive that Coverly extracts now goes with the
+  game, with its name. It stayed behind, although the preview said it went.
 - Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
   for the systems where they do not list it, like Neo Geo CD.
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
