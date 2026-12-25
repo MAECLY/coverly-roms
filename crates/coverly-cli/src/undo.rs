@@ -116,6 +116,7 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             JobKind::Extras => organize_text(r, &trashed, JobKind::Extras),
             JobKind::Fill => fill_text(r),
             JobKind::Structure => structure_text(r),
+            JobKind::Covers => organize_text(r, &trashed, JobKind::Covers),
         })
         .collect();
     print_stdout(&text)?;
@@ -129,6 +130,7 @@ fn kind_name(kind: JobKind) -> &'static str {
         JobKind::Dedupe => "dedupe",
         JobKind::Extras => "extras",
         JobKind::Structure => "structure",
+        JobKind::Covers => "covers",
     }
 }
 
@@ -201,6 +203,7 @@ fn organize_text(report: &UndoReport, trashed: &BTreeSet<PathBuf>, kind: JobKind
         match kind {
             JobKind::Dedupe => "dedupe",
             JobKind::Extras => "extras",
+            JobKind::Covers => "covers",
             _ => "organise",
         },
         report.job,
