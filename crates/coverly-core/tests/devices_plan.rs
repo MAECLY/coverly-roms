@@ -19,7 +19,6 @@ use coverly_core::devices::store::{DevicePatch, SystemPatch};
 use coverly_core::devices::Device;
 use coverly_core::organize::apply::set_cluster_size_override;
 use coverly_core::organize::target::{set_fat32_override, FAT_DIR_SLOTS_MAX};
-use coverly_core::write::safe_file_name;
 use devices_fx::{noise, put, tree, T};
 use pair::{all, pick_games, Pair};
 
@@ -308,7 +307,7 @@ fn four_gigabytes_exactly_is_too_big_on_fat32_and_not_on_exfat() {
 fn a_track_is_never_renamed() {
     // A loose game gets a name the card can keep, and it is said.
     let (p, d) = wants(&[("snes/A: B?.sfc", noise(900))], &[]);
-    let safe = safe_file_name("A: B?.sfc").unwrap();
+    let safe = coverly_core::write::safe_file_name("A: B?.sfc").unwrap();
     let plan_now = plan(&p, &d);
     let g = only(&plan_now);
     assert_eq!(g.renamed.as_ref(), Some(&safe));
