@@ -345,6 +345,44 @@ impl Sets<'_> {
     }
 }
 
+/// The files that a game needs beside its sheets, found as a scan finds
+/// them. The folders are listed once.
+#[derive(Default)]
+pub(crate) struct Sheets {
+    sets: Sets<'static>,
+    /// The names of each folder, by [`name_key`].
+    folders: HashMap<PathBuf, HashMap<String, OsString>>,
+}
+
+impl Sheets {
+    /// The files that `sheet` names, and not the ones that those name.
+    /// `Err`: the first name with no file, or the sheet if it cannot be read.
+    pub(crate) fn named(&mut self, sheet: &Path) -> Result<Vec<PathBuf>, String> {
+        let names = read_names(sheet, &extension(sheet), &mut super::NoMemory).map_err(|_| {
+            let name = sheet.file_name().unwrap_or_default();
+            name.to_string_lossy().into_owned()
+        })?;
+        let base = sheet.parent().unwrap_or(Path::new(""));
+        (names.into_iter())
+            .map(|name| self.sets.resolve(base, &name).ok_or(name))
+            .collect()
+    }
+
+    /// The file beside `file` with its name and the extension `ext`.
+    pub(crate) fn beside(&mut self, file: &Path, ext: &str) -> Option<PathBuf> {
+        let dir = file.parent()?;
+        let names = self.folders.entry(dir.to_path_buf()).or_insert_with(|| {
+            let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+            (entries.map(|e| e.file_name()))
+                .map(|n| (name_key(&n.to_string_lossy()), n))
+                .collect()
+        });
+        let wanted = file.with_extension(ext);
+        let name = names.get(&name_key(&wanted.file_name()?.to_string_lossy()))?;
+        Some(dir.join(name)).filter(|p| p.is_file())
+    }
+}
+
 /// The names a list file has, told to `memory`.
 fn read_names(path: &Path, ext: &str, memory: &mut dyn ScanMemory) -> std::io::Result<Vec<String>> {
     let text = read_text(path)?;

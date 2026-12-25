@@ -217,7 +217,14 @@ fn why(why: &LeftOut) -> String {
             format!("there is something else at {} already", one_line(path))
         }
         LeftOut::FolderFull => "its folder on the card (FAT32) has no room for more names".into(),
-        LeftOut::Incomplete => "it seems incomplete in the library".into(),
+        LeftOut::NameInCopy { path } => {
+            format!("another game of this copy already takes {}", one_line(path))
+        }
+        LeftOut::Incomplete { file: None } => "it seems incomplete in the library".into(),
+        LeftOut::Incomplete { file: Some(file) } => format!(
+            "a file it needs is not in the library's folder, or cannot be read: {}",
+            one_line(file)
+        ),
         LeftOut::Licence => "its archive has a licence or a BIOS inside".into(),
         LeftOut::NeedsExtracting => "it has to be extracted first".into(),
         LeftOut::Unreadable => "its archive cannot be read".into(),

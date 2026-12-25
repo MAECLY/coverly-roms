@@ -163,7 +163,7 @@ names differ and it is known that they are not the same game (`device compare
 **`device sync`:** reads the device and lists each file that a copy would write
 and each chosen game that would stay out, with the reason: a format the console
 does not show, no folder for its system, a file too big for the card, a name
-that is taken, a game you removed there… `--same-as ID`/`--not-same`,
+that is taken, a disc that lacks a track, a game you removed there… `--same-as ID`/`--not-same`,
 `--accept-missing` and `--json`. It has no option to copy yet.
 **`device missing`:** without `--take` it only lists, also what is
 already chosen; `--game ID` for some.

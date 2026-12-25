@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use super::facts::stamp;
 use super::listing::join;
-use super::parts::{placements, title_of};
+use super::parts::{placements, title_of, ItemId, Placed};
 use super::shows::{shows, Folder, Folders, Shows};
 use super::space::{device_space_needed, Going, Space};
 use super::view::{matching, whole, DeviceRow, RowsQuery, Will};
@@ -27,7 +27,7 @@ use crate::organize::apply::cluster_size;
 use crate::organize::file_system_is_fat32;
 use crate::organize::target::{fat_dir_slots, fat_name_slots, FAT_DIR_SLOTS_MAX};
 use crate::scan::classify::is_bios_name;
-use crate::scan::multifile::is_list_extension;
+use crate::scan::multifile::{is_list_extension, Sheets};
 use crate::systems::{System, SystemDb};
 use crate::translate::Destination;
 use crate::volumes::VolumeResolver;
@@ -98,10 +98,17 @@ pub enum LeftOut {
     NameTaken {
         path: String,
     },
+    /// Another game of this copy, or a file of the same one, takes that name.
+    NameInCopy {
+        path: String,
+    },
     /// FAT32 keeps so many names in one folder.
     FolderFull,
-    /// It seems cut, or a file of it is missing (spec V51).
-    Incomplete,
+    /// It seems cut, or this file that it needs is not there or cannot be
+    /// read (spec V51).
+    Incomplete {
+        file: Option<String>,
+    },
     /// Its archive has a licence or a BIOS inside.
     Licence,
     NeedsExtracting,
@@ -126,8 +133,9 @@ impl LeftOut {
             LeftOut::TooBig { .. } => "too-big",
             LeftOut::BadName { .. } => "bad-name",
             LeftOut::NameTaken { .. } => "name-taken",
+            LeftOut::NameInCopy { .. } => "name-in-copy",
             LeftOut::FolderFull => "folder-full",
-            LeftOut::Incomplete => "incomplete",
+            LeftOut::Incomplete { .. } => "incomplete",
             LeftOut::Licence => "licence",
             LeftOut::NeedsExtracting => "needs-extracting",
             LeftOut::Unreadable => "unreadable",
@@ -222,6 +230,7 @@ pub fn plan_sync(
         android: storage.android,
         data,
         parts: placements(db, device, q.systems)?,
+        sheets: Sheets::default(),
         fat32: file_system_is_fat32(card),
         names: Names::new(card),
         never: NeverTally::default(),
@@ -247,7 +256,7 @@ pub fn plan_sync(
             continue;
         };
         match planner.game(w)? {
-            Ok((game, folders)) => {
+            Ok(Some((game, folders))) => {
                 let files = game.files.iter().map(|f| (f.to.clone(), f.size));
                 going.push(Going::exact(
                     &game.game,
@@ -257,6 +266,7 @@ pub fn plan_sync(
                 ));
                 games.push(game);
             }
+            Ok(None) => {}
             Err(why) => left.push(LeftGame {
                 game: library.id.clone(),
                 title: library.title.clone(),
@@ -370,7 +380,8 @@ struct Planner<'a> {
     android: Option<bool>,
     /// The folder of the data of each emulator, from the storage.
     data: HashMap<String, String>,
-    parts: HashMap<String, HashMap<String, Destination>>,
+    parts: HashMap<String, HashMap<String, Placed>>,
+    sheets: Sheets,
     fat32: bool,
     names: Names<'a>,
     never: NeverTally,
@@ -410,8 +421,9 @@ impl Planner<'_> {
     }
 
     /// What is copied of one game, and how many folders are made for it.
+    /// `None`: all it lacks goes with another game.
     #[allow(clippy::type_complexity)]
-    fn game(&mut self, w: &Wanted) -> Result<Left<(PlannedGame, usize)>, DeviceError> {
+    fn game(&mut self, w: &Wanted) -> Result<Left<Option<(PlannedGame, usize)>>, DeviceError> {
         let row = w.row;
         let system = self.q.systems.get(&row.system_id);
         for (rel, role) in &w.files {
@@ -424,7 +436,7 @@ impl Planner<'_> {
             Will::Decide => {
                 let cut = row.library.as_ref().is_some_and(|l| l.incomplete);
                 return Ok(Err(match cut && row.device.is_none() {
-                    true => LeftOut::Incomplete,
+                    true => LeftOut::Incomplete { file: None },
                     false => LeftOut::ToDecide,
                 }));
             }
@@ -442,7 +454,7 @@ impl Planner<'_> {
         w: &Wanted,
         root: &Path,
         system: Option<&System>,
-    ) -> Left<(PlannedGame, usize)> {
+    ) -> Left<Option<(PlannedGame, usize)>> {
         let (row, library) = (w.row, w.row.library.as_ref().ok_or(LeftOut::Missing)?);
         let system_dir = match self.folders.of_system(self.q.systems, &row.system_id) {
             Folder::Is(name) => join(&self.folders.roms, &name),
@@ -466,6 +478,8 @@ impl Planner<'_> {
             Will::Complete => &row.missing[..],
             _ => &row.going[..],
         };
+        let mut ids: Vec<(String, ItemId)> = Vec::new();
+        let mut elsewhere = false;
         for item in items {
             let from = join(dir_of(&w.rel_path), &item.rel);
             // One that was found by its whole path is not below the game.
@@ -477,18 +491,26 @@ impl Planner<'_> {
                 .into_iter()
                 .find(|f| known(f));
             let from = from.ok_or(LeftOut::Missing)?;
-            let to = (self.parts.get(&library.id)).and_then(|p| p.get(&item.rel));
-            let to = match to {
-                Some(Destination::System(path)) => {
+            let place = (self.parts.get(&library.id)).and_then(|p| p.get(&item.rel));
+            let place = place.ok_or(LeftOut::NoFolder)?;
+            let to = match &place.to {
+                Destination::System(path) => {
                     let path = path.to_string_lossy().replace('\\', "/");
                     join(&system_dir, &path)
                 }
-                Some(Destination::EmulatorData { emulator, path }) => {
+                Destination::EmulatorData { emulator, path } => {
                     let of = self.data.get(emulator.id()).ok_or(LeftOut::NoFolder)?;
                     join(of, &path.to_string_lossy().replace('\\', "/"))
                 }
                 _ => return Err(LeftOut::NoFolder),
             };
+            let key = name_key(&to);
+            if (self.names.items.get(&key)).is_some_and(|before| before.is(&place.id)) {
+                // Of another version of the game: one file is of both.
+                elsewhere = true;
+                continue;
+            }
+            ids.push((key, place.id.clone()));
             let mut sources = self.sources(root, &from, system)?;
             for s in &mut sources {
                 // A single file has the name it gets there.
@@ -546,7 +568,10 @@ impl Planner<'_> {
             }
         }
         if files.is_empty() {
-            return Err(LeftOut::Missing);
+            return match elsewhere {
+                true => Ok(None),
+                false => Err(LeftOut::Missing),
+            };
         }
         for f in &files {
             let safe = |piece: &str| safe_file_name(piece).is_ok_and(|s| s == piece);
@@ -559,9 +584,12 @@ impl Planner<'_> {
             }
             only_games(root, &f.from, system)?;
         }
-        let folders =
-            (self.names).claim(&mut files, new_folder.as_deref(), &system_dir, self.fat32)?;
-        Ok((
+        let tops: Vec<&str> = (self.data.values().map(String::as_str))
+            .chain([&*system_dir])
+            .collect();
+        let folders = (self.names).claim(&mut files, new_folder.as_deref(), &tops, self.fat32)?;
+        self.names.items.extend(ids);
+        Ok(Some((
             PlannedGame {
                 game: library.id.clone(),
                 title: library.title.clone(),
@@ -572,7 +600,7 @@ impl Planner<'_> {
                 warn,
             },
             folders,
-        ))
+        )))
     }
 
     /// The file or the folder `rel` of the library as it is now, each file
@@ -594,13 +622,15 @@ impl Planner<'_> {
         let mut out = Vec::new();
         let mut todo = vec![(path, name, 0)];
         while let Some((dir, at, depth)) = todo.pop() {
-            let entries = fs::read_dir(&dir).map_err(|_| LeftOut::Incomplete)?;
+            let entries = fs::read_dir(&dir).map_err(|_| LeftOut::Incomplete { file: None })?;
             for entry in entries {
-                let entry = entry.map_err(|_| LeftOut::Incomplete)?;
+                let entry = entry.map_err(|_| LeftOut::Incomplete { file: None })?;
                 let file = entry.file_name();
                 let from = format!("{rel}{}", &at[name_of(rel).len()..]);
                 let file = file.to_str().ok_or_else(|| bad(&from))?;
-                let kind = entry.file_type().map_err(|_| LeftOut::Incomplete)?;
+                let kind = entry
+                    .file_type()
+                    .map_err(|_| LeftOut::Incomplete { file: None })?;
                 let at = join(&at, file);
                 let aside = |id: &str| is_aside(id, &format!("{}/x", inner(&at)));
                 if kind.is_dir() && system.is_some_and(|s| aside(&s.id)) {
@@ -613,7 +643,9 @@ impl Planner<'_> {
                     // A link leads out of the game.
                     return Err(bad(file));
                 } else if self.goes_inside(system, inner(&at), file) {
-                    let meta = entry.metadata().map_err(|_| LeftOut::Incomplete)?;
+                    let meta = entry
+                        .metadata()
+                        .map_err(|_| LeftOut::Incomplete { file: None })?;
                     out.push(Source {
                         from: join(&from, file),
                         at,
@@ -648,17 +680,19 @@ impl Planner<'_> {
             .filter(|(_, role)| matches!(role, FileRole::Rom | FileRole::DiscMember))
             .map(|(rel, _)| rel)
             .collect();
-        let listed = |rel: &str| {
-            let hidden = self.folders.profile.hides(&w.row.system_id, "m3u");
-            !(hidden && own.len() > 1 && extension(rel) == "m3u")
-        };
-        // A playlist that is not listed is of no use: its discs go.
-        let own: Vec<&String> = own.iter().copied().filter(|rel| listed(rel)).collect();
-        let mut out = Vec::new();
-        for rel in own {
-            if !self.travels(name_of(rel), system) {
-                continue;
+        let mut all: Vec<String> = Vec::new();
+        for rel in &own {
+            // A playlist that is not listed is of no use: its discs go.
+            let hidden = extension(rel) == "m3u"
+                && own.len() > 1
+                && self.folders.profile.hides(&w.row.system_id, "m3u");
+            if !hidden && self.travels(name_of(rel), system) {
+                all.push(rel.to_string());
             }
+        }
+        self.beside(&own, &mut all, root, system)?;
+        let mut out = Vec::new();
+        for rel in &all {
             let at = match dir {
                 "" => Some(rel.as_str()),
                 dir => rel.strip_prefix(dir).and_then(|r| r.strip_prefix('/')),
@@ -677,13 +711,69 @@ impl Planner<'_> {
         // The sheet last, and the playlist after it.
         out.sort_by_cached_key(|s| {
             let ext = extension(&s.at);
-            (ext == "m3u", is_list_extension(&ext), s.at.clone())
+            (ext == "m3u", is_sheet(&ext), s.at.clone())
         });
         match out.is_empty() {
             // Only a BIOS or a licence.
             true => Err(LeftOut::Licence),
             false => Ok(out),
         }
+    }
+
+    /// Adds to `all` what the files `own` of a game need or have beside
+    /// them, whatever the last scan knew.
+    fn beside(
+        &mut self,
+        own: &[&String],
+        all: &mut Vec<String>,
+        root: &Path,
+        system: Option<&System>,
+    ) -> Left<()> {
+        let mut known: HashSet<String> = own.iter().map(|rel| name_key(rel)).collect();
+        let mut todo: Vec<String> = own.iter().map(|rel| rel.to_string()).collect();
+        let psx = system.is_some_and(|s| s.id == "psx");
+        while let Some(rel) = todo.pop() {
+            let path = inside(root, &rel).map_err(|_| bad(&rel))?;
+            let ext = extension(&rel);
+            let mut found: Vec<(PathBuf, bool)> = Vec::new();
+            if is_sheet(&ext) {
+                if !path.is_file() {
+                    return Err(LeftOut::Missing);
+                }
+                let lacks = |file| LeftOut::Incomplete { file: Some(file) };
+                let needs = match &*ext {
+                    "ccd" => {
+                        let image = self.sheets.beside(&path, "img").ok_or_else(|| {
+                            let name = name_of(&rel);
+                            lacks(format!("{}.img", &name[..name.len() - ext.len() - 1]))
+                        })?;
+                        found.extend(self.sheets.beside(&path, "sub").map(|p| (p, false)));
+                        vec![image]
+                    }
+                    _ => self.sheets.named(&path).map_err(lacks)?,
+                };
+                found.extend(needs.into_iter().map(|p| (p, true)));
+            }
+            if psx {
+                // What a protected disc needs to start.
+                found.extend(self.sheets.beside(&path, "sbi").map(|p| (p, false)));
+            }
+            for (path, needed) in found {
+                let of_root = path.strip_prefix(root).ok().and_then(Path::to_str);
+                let of_root = of_root.ok_or_else(|| bad(&path.to_string_lossy()))?;
+                let rel = of_root.replace(std::path::MAIN_SEPARATOR, "/");
+                if !known.insert(name_key(&rel)) {
+                    continue;
+                }
+                if self.travels(name_of(&rel), system) {
+                    all.push(rel.clone());
+                    todo.push(rel);
+                } else if needed {
+                    return Err(LeftOut::Licence);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn format(&self, system: &str, sources: &[Source]) -> Left<Option<Warn>> {
@@ -713,6 +803,11 @@ impl Planner<'_> {
         };
         goes.then_some(()).ok_or(LeftOut::NeedsExtracting)
     }
+}
+
+/// Whether files of this extension need others beside them.
+fn is_sheet(ext: &str) -> bool {
+    is_list_extension(ext) || ext == "ccd"
 }
 
 /// Whether the archive `rel` has nothing that stays, going by its list.
@@ -753,6 +848,8 @@ struct Names<'a> {
     there: HashMap<String, InFolder>,
     /// Full paths, by [`name_key`]: whether it is a folder.
     claimed: HashMap<String, bool>,
+    /// The updates and DLC of the games before, by the same.
+    items: HashMap<String, ItemId>,
     slots: HashMap<String, u64>,
 }
 
@@ -762,6 +859,7 @@ impl Names<'_> {
             card,
             there: HashMap::new(),
             claimed: HashMap::new(),
+            items: HashMap::new(),
             slots: HashMap::new(),
         }
     }
@@ -787,24 +885,28 @@ impl Names<'_> {
     }
 
     /// Takes the places of a game, or none of them. The folders that are
-    /// there keep their spelling. It says how many folders are made.
+    /// there keep their spelling. It says how many folders are made. The
+    /// `tops` are the folders of the system and of the emulators.
     fn claim(
         &mut self,
         files: &mut [PlannedFile],
         new_folder: Option<&str>,
-        system_dir: &str,
+        tops: &[&str],
         fat32: bool,
     ) -> Left<usize> {
         let taken = |path: &str| LeftOut::NameTaken { path: path.into() };
+        let in_copy = |path: &str| LeftOut::NameInCopy { path: path.into() };
         let mut own: BTreeMap<String, bool> = BTreeMap::new();
         let mut dirs: Vec<String> = Vec::new();
         for f in files.iter_mut() {
-            // The folders above the one of the system are the card's own:
-            // the root of an Android device is not listed.
-            let known = match f.to.strip_prefix(system_dir) {
-                Some(rest) if rest.starts_with('/') => system_dir,
-                _ => "",
+            // The folders above them are the card's own: the root of an
+            // Android device is not listed.
+            let below = |top: &&str| {
+                !top.is_empty() && f.to.strip_prefix(top).is_some_and(|r| r.starts_with('/'))
             };
+            let known = (tops.iter().copied().filter(below))
+                .max_by_key(|t| t.len())
+                .unwrap_or("");
             let mut at = known.to_string();
             if !known.is_empty() {
                 match real_dir(self.card, known) {
@@ -836,9 +938,9 @@ impl Names<'_> {
                     (Some((_, true)), ..) if !is_file && !mine => {}
                     (Some(_), ..) => return Err(taken(&path)),
                     (None, Some(true), _) if !is_file && !mine => {}
-                    (None, Some(_), _) => return Err(taken(&path)),
+                    (None, Some(_), _) => return Err(in_copy(&path)),
                     (None, None, Some(true)) if !is_file => {}
-                    (None, None, Some(_)) => return Err(taken(&path)),
+                    (None, None, Some(_)) => return Err(in_copy(&path)),
                     (None, None, None) => {
                         own.insert(key, !is_file);
                         if !is_file {
@@ -889,5 +991,65 @@ mod tests {
         for to in ["roms/update/a.sfc", "updates/a.sfc", "roms/dmenu.bin"] {
             assert!(!is_obeyed(to), "{to}");
         }
+    }
+
+    /// A save beside a game stays, and a game that has the extension of one
+    /// goes.
+    #[test]
+    fn a_save_is_told_by_its_name_unless_the_system_has_games_like_it() {
+        let systems = SystemDb::builtin();
+        for system in systems.all() {
+            let is_save = |name: &str| matches!(never(name, Some(system)), Some(Never::Save));
+            assert!(is_save("A.srm"), "{}", system.id);
+            for ext in &system.extensions {
+                for name in [format!("A.{ext}"), format!("A.State.{ext}")] {
+                    assert!(!is_save(&name), "{} {name}", system.id);
+                }
+            }
+        }
+    }
+
+    /// While it is written, a file has a longer name than its own.
+    #[test]
+    fn the_name_of_the_file_being_written_needs_room_too() {
+        let card = tempfile::tempdir().unwrap();
+        let file = |to: &str| PlannedFile {
+            root_id: "r".into(),
+            from: to.into(),
+            to: to.into(),
+            size: 1,
+            mtime_ns: 0,
+        };
+        let left = |slots: u64| {
+            let mut names = Names::new(card.path());
+            names.slots.insert("roms".into(), FAT_DIR_SLOTS_MAX - slots);
+            names.claim(&mut [file("roms/A")], None, &["roms"], true)
+        };
+        assert!(fat_name_slots("A") < fat_name_slots(TEMP_NAME));
+        assert_eq!(left(fat_name_slots("A")), Err(LeftOut::FolderFull));
+        assert!(left(fat_name_slots(TEMP_NAME)).is_ok());
+    }
+
+    /// An Android card lets nobody list its root.
+    #[cfg(unix)]
+    #[test]
+    fn the_root_is_not_listed_for_the_data_of_an_emulator() {
+        use std::os::unix::fs::PermissionsExt;
+        let card = tempfile::tempdir().unwrap();
+        let data = "Android/data/emulator";
+        fs::create_dir_all(card.path().join(data)).unwrap();
+        let mode = |m| fs::set_permissions(card.path(), fs::Permissions::from_mode(m)).unwrap();
+        mode(0o300);
+        let mut files = [PlannedFile {
+            root_id: "r".into(),
+            from: "ps4/Game/DLC/x".into(),
+            to: format!("{data}/dlc/x"),
+            size: 1,
+            mtime_ns: 0,
+        }];
+        let folders = Names::new(card.path()).claim(&mut files, None, &["roms/ps4", data], true);
+        mode(0o700);
+        assert_eq!(folders, Ok(1));
+        assert_eq!(files[0].to, format!("{data}/dlc/x"));
     }
 }

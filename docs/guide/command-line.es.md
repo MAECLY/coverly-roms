@@ -167,7 +167,8 @@ pueden estar las dos si se llaman distinto y se sabe que no son el mismo juego
 **`device sync`:** lee el dispositivo y enseña cada archivo que escribiría una
 copia y cada juego elegido que se quedaría fuera, con el motivo: un formato que
 la consola no muestra, un sistema sin carpeta, un archivo demasiado grande para
-la tarjeta, un nombre ocupado, un juego que quitaste allí… `--same-as
+la tarjeta, un nombre ocupado, un disco al que le falta una pista, un juego que
+quitaste allí… `--same-as
 ID`/`--not-same`, `--accept-missing` y `--json`. Todavía no tiene opción de
 copiar.
 **`device missing`:** sin `--take` solo los muestra, también lo que ya

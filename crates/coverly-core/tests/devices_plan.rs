@@ -16,7 +16,7 @@ use coverly_core::devices::choice::{take_all, GameAnswer};
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::plan::{plan_sync, DevicePlan, LeftOut, PlanQuery, PlannedGame, Warn};
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
-use coverly_core::devices::Device;
+use coverly_core::devices::{Device, Place, PlaceRole};
 use coverly_core::organize::apply::set_cluster_size_override;
 use coverly_core::organize::target::{set_fat32_override, FAT_DIR_SLOTS_MAX};
 use devices_fx::{noise, put, tree, T};
@@ -397,7 +397,7 @@ fn case_and_accents_are_one_name() {
     pick_games(&mut p.f.db, &d.id, &ids, true, &GameAnswer::default()).unwrap();
     let plan = plan(&p, &d);
     assert_eq!((plan.games.len(), plan.left.len()), (1, 1), "{plan:#?}");
-    assert!(matches!(plan.left[0].why, LeftOut::NameTaken { .. }));
+    assert!(matches!(plan.left[0].why, LeftOut::NameInCopy { .. }));
 }
 
 #[test]
@@ -562,4 +562,212 @@ fn it_writes_nothing() {
         (tree(&p.path("console")), tree(&p.root()), changes()),
         before
     );
+}
+
+/// Some consoles install what they find in a folder with this name.
+#[test]
+fn nothing_goes_where_a_console_obeys_it() {
+    let (mut p, d) = wants(&[("snes/A.sfc", noise(900))], &[("update/x.txt", noise(9))]);
+    let patch = DevicePatch {
+        places: vec![Place {
+            role: PlaceRole::Roms,
+            emulator: String::new(),
+            rel_path: "update".into(),
+            by_user: true,
+        }],
+        ..DevicePatch::default()
+    };
+    p.f.db.update_device(&d.id, &patch).unwrap();
+    let bad = LeftOut::BadName {
+        file: "A.sfc".into(),
+    };
+    assert_eq!(why(&plan(&p, &d)), &bad);
+}
+
+/// The game goes; what the card has of it stays as it is.
+#[test]
+fn an_update_that_is_there_does_not_keep_its_game_out() {
+    let update = format!("switch/Game/Updates/{UPDATE}");
+    let own = [(BASE, title(0)), (update.as_str(), title(1))];
+    let there = format!("roms/switch/Updates/{UPDATE}");
+    let (mut p, d) = wants(&own, &[(there.as_str(), title(1))]);
+    emulator(&mut p, &d);
+    let plan_now = plan(&p, &d);
+    let game = "roms/switch/Game [0100000000010000][v0].nsp";
+    assert_eq!(to(only(&plan_now)), [game]);
+    // What the table counts is what goes.
+    let rows = p.rows(&d);
+    assert_eq!((rows.space.games, rows.brings.updates), (1, 0));
+}
+
+const OTHER_BASE: &str = "switch/Game B/Game B [0100000000010000][v0].nsp";
+
+/// Two versions of a game, each with its update; both are wanted.
+fn two_versions(update_b: &str, body_b: Vec<u8>) -> (Pair, Device) {
+    let update = format!("switch/Game/Updates/{UPDATE}");
+    let update_b = format!("switch/Game B/Updates/{update_b}");
+    let own = [
+        (BASE, title(0)),
+        (update.as_str(), title(1)),
+        (OTHER_BASE, title(7)),
+        (update_b.as_str(), body_b),
+    ];
+    let (mut p, d) = wants(&own, &[("roms/switch/readme.txt", noise(9))]);
+    emulator(&mut p, &d);
+    (p, d)
+}
+
+#[test]
+fn an_update_of_two_versions_is_written_once() {
+    let (p, d) = two_versions(UPDATE, title(1));
+    let plan = plan(&p, &d);
+    assert!(plan.left.is_empty(), "{:?}", plan.left);
+    let all: Vec<&str> = plan.games.iter().flat_map(to).collect();
+    let update = format!("roms/switch/Updates/{UPDATE}");
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert_eq!(all.iter().filter(|f| **f == update).count(), 1);
+    assert_eq!(plan.space.games, 2);
+}
+
+/// Both games have one more: there is nothing left to do for the second.
+#[test]
+fn a_game_whose_update_goes_with_another_needs_nothing() {
+    let (mut p, d) = two_versions(UPDATE, title(1));
+    for rel in [BASE, OTHER_BASE] {
+        let body = std::fs::read(p.root().join(rel)).unwrap();
+        put(&p.path("console"), &format!("roms/{rel}"), &body, T);
+    }
+    p.read(&d);
+    p.gather(&d, Again::Changed);
+    let ids = library_fx::ids(&p.f, &[BASE, OTHER_BASE]);
+    pick_games(&mut p.f.db, &d.id, &ids, true, &GameAnswer::default()).unwrap();
+    assert_eq!(p.rows(&d).to_update, 2);
+    let plan_now = plan(&p, &d);
+    let update = format!("roms/switch/Updates/{UPDATE}");
+    assert_eq!(to(only(&plan_now)), [update]);
+}
+
+/// The same name, and not the same file.
+#[test]
+fn a_name_that_another_game_of_the_copy_takes_is_said_so() {
+    let mut longer = title(1);
+    longer.extend(noise(64));
+    let (p, d) = two_versions(UPDATE, longer);
+    let plan = plan(&p, &d);
+    assert_eq!((plan.games.len(), plan.left.len()), (1, 1), "{plan:#?}");
+    let taken = LeftOut::NameInCopy {
+        path: format!("roms/switch/Updates/{UPDATE}"),
+    };
+    assert_eq!(plan.left[0].why, taken);
+}
+
+fn lacks(file: &str) -> LeftOut {
+    LeftOut::Incomplete {
+        file: Some(file.into()),
+    }
+}
+
+fn cue(bin: &str) -> Vec<u8> {
+    format!("FILE \"{bin}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n").into()
+}
+
+/// The sheet goes last whatever its name, and the playlist after it.
+#[test]
+fn the_sheet_goes_after_its_tracks_and_the_playlist_after_it() {
+    let own = [
+        ("psx/Disc/A.cue", cue("B.bin")),
+        ("psx/Disc/B.bin", noise(4704)),
+    ];
+    let (p, d) = wants(&own, &[]);
+    let plan_now = plan(&p, &d);
+    assert_eq!(to(only(&plan_now)), ["roms/psx/B.bin", "roms/psx/A.cue"]);
+    let mut own = own.to_vec();
+    own.push(("psx/Disc/0.m3u", b"A.cue\n".to_vec()));
+    let (p, d) = wants(&own, &[]);
+    let plan_now = plan(&p, &d);
+    let files = ["roms/psx/B.bin", "roms/psx/A.cue", "roms/psx/0.m3u"];
+    assert_eq!(to(only(&plan_now)), files);
+}
+
+#[test]
+fn a_disc_that_lacks_a_track_does_not_go() {
+    let tracks = ["psx/Disc (Track 1).bin", "psx/Disc (Track 2).bin"];
+    let whole = [
+        ("psx/Disc.cue", CUE.into()),
+        (tracks[0], noise(4704)),
+        (tracks[1], noise(2352)),
+    ];
+    // It never was there.
+    let (p, d) = wants(&whole[..2], &[]);
+    assert_eq!(why(&plan(&p, &d)), &lacks("Disc (Track 2).bin"));
+    // It was removed, before and after the library is read again.
+    let (mut p, d) = wants(&whole, &[]);
+    std::fs::remove_file(p.root().join(tracks[1])).unwrap();
+    assert_eq!(why(&plan(&p, &d)), &lacks("Disc (Track 2).bin"));
+    library_fx::rescan(&mut p.f, 5);
+    p.gather(&d, Again::Changed);
+    assert_eq!(why(&plan(&p, &d)), &lacks("Disc (Track 2).bin"));
+    // One that appeared since then goes too.
+    put(&p.root(), "psx/DISC (Track 2).bin", &noise(2352), T);
+    let plan_now = plan(&p, &d);
+    assert_eq!(to(only(&plan_now)).len(), 3);
+}
+
+#[test]
+fn a_gdi_and_a_playlist_say_what_they_need() {
+    let gdi = "2\n1 0 4 2352 track01.bin 0\n2 756 0 2352 track02.raw 0\n";
+    let own = [
+        ("dreamcast/D/D.gdi", gdi.into()),
+        ("dreamcast/D/track01.bin", noise(4704)),
+    ];
+    let (p, d) = wants(&own, &[]);
+    assert_eq!(why(&plan(&p, &d)), &lacks("track02.raw"));
+
+    let list = "Duo (Disc 1).chd\nDuo (Disc 2).chd\n";
+    let own = [
+        ("psx/Duo.m3u", list.into()),
+        ("psx/Duo (Disc 1).chd", noise(4000)),
+    ];
+    let (p, d) = wants(&own, &[]);
+    assert_eq!(why(&plan(&p, &d)), &lacks("Duo (Disc 2).chd"));
+    // And the sheets it names, theirs.
+    let own = [
+        ("psx/Duo.m3u", b"One.cue\n".to_vec()),
+        ("psx/One.cue", cue("One.bin")),
+    ];
+    let (p, d) = wants(&own, &[]);
+    assert_eq!(why(&plan(&p, &d)), &lacks("One.bin"));
+}
+
+#[test]
+fn a_ccd_goes_with_its_image_and_what_it_has_beside() {
+    let own = [
+        ("psx/C.ccd", noise(300)),
+        ("psx/C.img", noise(4704)),
+        ("psx/C.sub", noise(192)),
+    ];
+    let of = |p: &DevicePlan| goes(p).remove("C").unwrap_or_default();
+    let (p, d) = wants(&own, &[]);
+    let files = ["roms/psx/C.img", "roms/psx/C.sub", "roms/psx/C.ccd"];
+    assert_eq!(of(&plan(&p, &d)), files);
+    let (p, d) = wants(&own[..2], &[]);
+    assert_eq!(of(&plan(&p, &d)), ["roms/psx/C.img", "roms/psx/C.ccd"]);
+    let (p, d) = wants(&own[..1], &[]);
+    assert_eq!(why(&plan(&p, &d)), &lacks("C.img"));
+}
+
+#[test]
+fn an_sbi_goes_with_its_disc() {
+    let own = [
+        ("psx/G.cue", cue("G.bin")),
+        ("psx/G.bin", noise(4704)),
+        ("psx/g.SBI", noise(60)),
+        ("psx/Other.sbi", noise(61)),
+        ("psx/H.chd", noise(4001)),
+    ];
+    let (p, d) = wants(&own, &[]);
+    let goes = goes(&plan(&p, &d));
+    let files = ["roms/psx/G.bin", "roms/psx/g.SBI", "roms/psx/G.cue"];
+    assert_eq!(goes["G"], files);
+    assert_eq!(goes["H"], ["roms/psx/H.chd"]);
 }

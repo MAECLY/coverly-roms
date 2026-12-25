@@ -1223,7 +1223,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 
   | Qué | Medido | Objetivo |
   |---|---|---|
-  | La lista de una copia de 12.000 juegos a una tarjeta vacía | 161 ms | 2 s |
-  | Abrir sin nada elegido / con todo elegido | 58 ms / 158 ms (antes, 56 y 157) | no más de un 10 % sobre B2b |
+  | La lista de una copia de 12.000 juegos a una tarjeta vacía | 168 ms | 2 s |
+  | Abrir sin nada elegido / con todo elegido | 59 ms / 164 ms (antes, 56 y 157) | no más de un 10 % sobre B2b |
 
 - **Sin verificar:** ninguna consola ni tarjeta real, ni imágenes de disco: todo son carpetas y volúmenes simulados. Límites conocidos: TODO §4.

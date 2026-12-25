@@ -152,23 +152,59 @@ pub fn game_parts(
         .collect())
 }
 
+/// Which update or DLC goes to a place.
+#[derive(Clone, Debug)]
+pub(super) struct ItemId {
+    role: FileRole,
+    size: u64,
+    /// Its id and version, if it was read.
+    title: Option<(String, Option<String>)>,
+}
+
+impl ItemId {
+    /// Of two with the same place, and so the same name: whether they are
+    /// one file. [`There::has`] takes the same for it.
+    pub fn is(&self, other: &ItemId) -> bool {
+        let differ = |(a, b): (&_, &_)| a != b;
+        self.role == other.role
+            && self.size == other.size
+            && !self
+                .title
+                .as_ref()
+                .zip(other.title.as_ref())
+                .is_some_and(differ)
+    }
+}
+
+/// A place on the device, and what goes there.
+pub(super) struct Placed {
+    pub to: Destination,
+    pub id: ItemId,
+}
+
 /// Where each update and DLC of the games goes, by its path inside the game.
 /// One that is not there stays in the library.
 pub(super) fn placements(
     db: &LibraryDb,
     device: &Device,
     systems: &SystemDb,
-) -> Result<HashMap<String, HashMap<String, Destination>>, DeviceError> {
+) -> Result<HashMap<String, HashMap<String, Placed>>, DeviceError> {
     let target = Target::of(db, device)?;
-    let mut out: HashMap<String, HashMap<String, Destination>> = HashMap::new();
+    let mut out: HashMap<String, HashMap<String, Placed>> = HashMap::new();
     for (id, game) in with_children(db.conn(), None)? {
         let (top, _) = top_update(&game);
-        let title = title_of(&game.rel_path, &game.system, systems);
-        let laid = target.lay(&game, title, &|f| is_newest(f, top.as_deref()));
+        let name = title_of(&game.rel_path, &game.system, systems);
+        let laid = target.lay(&game, name, &|f| is_newest(f, top.as_deref()));
         let places = (game.children.iter().zip(laid))
             .filter_map(|(f, p)| {
                 let p = p.filter(|p| target.fit(p) == Fit::Goes)?;
-                Some((inside(&game.rel_path, &f.rel_path).to_string(), p.to))
+                let id = ItemId {
+                    role: f.role,
+                    size: f.size,
+                    title: title(f).map(|(id, _)| (id.to_string(), version_of(f))),
+                };
+                let rel = inside(&game.rel_path, &f.rel_path).to_string();
+                Some((rel, Placed { to: p.to, id }))
             })
             .collect();
         out.insert(id, places);
