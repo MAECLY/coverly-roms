@@ -253,7 +253,13 @@ export const DEVICE_GOES = [
 export type DeviceGoes = (typeof DEVICE_GOES)[number];
 
 /** What the next copy does with a game. */
-export const DEVICE_WILLS = ['copy', 'complete', 'nothing', 'decide'] as const;
+export const DEVICE_WILLS = [
+  'copy',
+  'complete',
+  'nothing',
+  'decide',
+  'held',
+] as const;
 export type DeviceWill = (typeof DEVICE_WILLS)[number];
 
 /** The rows with something to do. */
@@ -262,6 +268,7 @@ export const DEVICE_TODOS = [
   'to-update',
   'lacking',
   'to-decide',
+  'held',
 ] as const;
 export type DeviceTodo = (typeof DEVICE_TODOS)[number];
 
@@ -354,6 +361,9 @@ export interface DeviceRow {
   collection: string | null;
   /** Another version or copy of it goes, or is there, instead. */
   instead: string | null;
+  /** When it was seen that the user had removed it there, or `instead`
+   * (Unix seconds). */
+  held_since: number | null;
 }
 
 /** A collection a device follows, with what it holds. */
@@ -393,6 +403,7 @@ export interface DeviceRows {
   to_update: number;
   lacking: number;
   to_decide: number;
+  held: number;
   /** Of the rows that match, the ones that a whole filter takes. */
   takeable: number;
   /** Of those, what goes with them, what stays in the library and how many

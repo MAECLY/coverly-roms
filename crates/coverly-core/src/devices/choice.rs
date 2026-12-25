@@ -8,6 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 
 use super::follow::Followed;
+use super::held::let_go;
 use super::parts::{game_parts, Item};
 use super::view::Tally;
 use super::DeviceError;
@@ -496,6 +497,7 @@ pub(super) fn pick_with(
         let Some((system, kind)) = row else {
             return Err(DeviceError::NotFound);
         };
+        let_go(tx, device, game)?;
         if !take {
             let before = rules.picks.get(game).copied();
             for statement in &mut forget {

@@ -324,6 +324,7 @@ function makeRows(
       alone,
       collection: null,
       instead: null,
+      held_since: null,
       status,
       proof,
       whole: status === 'same' && i % 2 === 0,
@@ -347,6 +348,8 @@ function makeRows(
       (chosen && (status === 'other-version' || maybe))
     )
       row.goes = 'picked';
+    else if (scenario === 'chosen' && status === 'only-library' && i % 40 === 9)
+      row.held_since = now - 2 * DAY;
     return { ...row, will: willOf(row) };
   });
 }
@@ -366,6 +369,7 @@ const WANTED: readonly DeviceRow['goes'][] = [
 ];
 
 function willOf(r: DeviceRow): DeviceRow['will'] {
+  if (r.held_since !== null) return 'held';
   if (!WANTED.includes(r.goes) || !r.library) return 'nothing';
   if (r.status === 'only-library' || !r.device) return 'copy';
   if (r.status !== 'same') return 'decide';
@@ -376,8 +380,13 @@ function todoOf(r: DeviceRow): DeviceTodo | null {
   if (r.will === 'copy') return 'to-copy';
   if (r.will === 'complete') return 'to-update';
   if (r.will === 'decide') return 'to-decide';
+  if (r.will === 'held') return 'held';
   return r.goes === 'as-is' && r.missing.length > 0 ? 'lacking' : null;
 }
+
+/** Taking a whole filter does not ask for what was removed there. */
+const takes = (q: DeviceRowsQuery, r: DeviceRow) =>
+  r.will !== 'held' || q.todo === 'held';
 
 /** What a game that is there lacks: an update, a DLC or both. */
 function lacking(i: number): DeviceItem[] {
@@ -761,7 +770,8 @@ export function createMockDevices(
         const mine = r.library !== null && games.has(r.library.id);
         const stays =
           draft.keep && ['collection', 'everything'].includes(r.goes);
-        return settle(id, mine && !stays ? { ...r, goes: 'picked' } : r);
+        const picked = { ...r, goes: 'picked' as const, held_since: null };
+        return settle(id, mine && !stays ? picked : r);
       }),
     );
     return kept;
@@ -789,10 +799,12 @@ export function createMockDevices(
     const found = matching(id, query).shown.filter(
       (r) => r.library !== null && !r.alone,
     );
+    const left = found.filter((r) => !takes(query, r));
     if (stampOf(found) !== stamp)
       throw new BackendError('device-choice-changed');
     const games = new Set(found.map((r) => r.library!.id));
     for (const g of except) games.delete(g);
+    for (const r of left) games.delete(r.library!.id);
     return games;
   }
 
@@ -1367,7 +1379,8 @@ export function createMockDevices(
       const { shown, mine, counts, systems } = matching(id, q);
       const doing = (what: DeviceTodo) =>
         mine.filter((r) => todoOf(r) === what).length;
-      const takeable = shown.filter((r) => r.library !== null && !r.alone);
+      const found = shown.filter((r) => r.library !== null && !r.alone);
+      const takeable = found.filter((r) => takes(q, r));
       return clone({
         rows: shown.slice(q.offset, q.offset + q.limit),
         total: shown.length,
@@ -1377,6 +1390,7 @@ export function createMockDevices(
         to_update: doing('to-update'),
         lacking: doing('lacking'),
         to_decide: doing('to-decide'),
+        held: doing('held'),
         ...sums(takeable),
         takeable: takeable.length,
         chosen: (rows.get(id) ?? []).filter((r) => WANTED.includes(r.goes))
@@ -1387,7 +1401,7 @@ export function createMockDevices(
           resolve(rulesOf(id), null, p).take,
         ]).filter(([, take]) => take !== 'no'),
         space: space(id),
-        stamp: stampOf(takeable),
+        stamp: stampOf(found),
       } satisfies DeviceRows);
     },
     async pickDeviceGames(id, request) {
@@ -1402,7 +1416,7 @@ export function createMockDevices(
           : collectionOf(id, r) !== null || rulesOf(id).all
             ? 'refused'
             : goesAtFirst(r.status);
-        return settle(id, { ...r, goes });
+        return settle(id, { ...r, goes, held_since: null });
       });
       rows.set(id, after);
       const now = request.take ? after.filter(named) : [];

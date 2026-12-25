@@ -41,6 +41,7 @@ const same = (
   alone: false,
   collection: null,
   instead: null,
+  held_since: null,
   ...over,
 });
 

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::card_format::IndexEntry;
 use super::dates::{is_doubtful, unchanged};
 use super::evidence::{Evidence, FileEvidence};
+use super::held::{hold, let_go_of_what_is_there};
 use super::identity::take_sample;
 use super::read::DeviceRead;
 use super::{ArtPlace, DeviceError, DeviceStorage, Lineage, SampleFile};
@@ -265,6 +266,7 @@ pub fn store_read(
                 params![id, now],
             )?;
         }
+        hold(&tx, &read.storage_id, &missing, now)?;
     }
     // An index that another computer wrote since: of a copy, once.
     let there_now: HashMap<&str, (u64, i64)> = (read.games.iter().flat_map(|g| &g.game.files))
@@ -352,6 +354,7 @@ pub fn store_read(
         let line = line.filter(|_| !cut);
         set_card(&tx, &read.storage_id, &id, line.as_ref())?;
     }
+    let_go_of_what_is_there(&tx, &read.storage_id)?;
     tx.commit()?;
     Ok(Stored::Done {
         games: read.games.len(),

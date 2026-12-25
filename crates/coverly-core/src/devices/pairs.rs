@@ -15,6 +15,7 @@ use super::compare::{
 use super::evidence::{full_evidence, Evidence, FileEvidence};
 use super::facts::Facts;
 use super::gather::{as_listed, is_learned, learn_file, only_track};
+use super::held::let_go_of_what_is_there;
 use super::kept::{evidence_json, free_game, kept_games, said_again, KeptGame};
 use super::read::{connected, still_there, unix_now, ReadEnv};
 use super::whole::extension;
@@ -104,6 +105,7 @@ pub fn pair_games(
             params![storage.id, facts.of_all()],
         )?;
         pick_what_is_there(&tx, &storage.id)?;
+        let_go_of_what_is_there(&tx, &storage.id)?;
         tx.commit()?;
     }
     Ok(())

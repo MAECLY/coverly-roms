@@ -4820,7 +4820,13 @@ fn device_samples() -> Value {
         Goes::Refused,
         Goes::No,
     ];
-    let will = [Will::Decide, Will::Complete, Will::Nothing, Will::Copy];
+    let will = [
+        Will::Decide,
+        Will::Complete,
+        Will::Nothing,
+        Will::Copy,
+        Will::Held,
+    ];
     let mut said = (goes.into_iter().cycle()).zip(will.into_iter().cycle());
     let rows: Vec<DeviceRow> = (Status::ALL.into_iter().zip(proofs.into_iter().cycle()))
         .map(|(status, proof)| (status, proof, said.next().unwrap()))
@@ -4840,6 +4846,7 @@ fn device_samples() -> Value {
                 .into_iter()
                 .collect(),
             instead: (will == Will::Nothing).then(|| "Aurora Tales (Rev 2)".into()),
+            held_since: (will == Will::Held).then_some(1_700_000_000),
             stays: (will == Will::Copy)
                 .then(|| Item {
                     part: ChoicePart::Updates,
@@ -4927,6 +4934,7 @@ fn device_samples() -> Value {
             to_update: 2,
             lacking: 1,
             to_decide: 2,
+            held: 1,
             takeable: 7,
             brings: Tally { updates: 3, dlc: 2 },
             stays: stays.clone(),
@@ -5158,7 +5166,13 @@ fn rust_reads_the_shared_device_requests() {
     assert_eq!((query.offset, query.limit, query.by_size), (200, 200, true));
     assert_eq!((query.todo, query.chosen), (None, false));
     let todos: Vec<Todo> = serde_json::from_value(req["device_todos"].clone()).unwrap();
-    let all = [Todo::ToCopy, Todo::ToUpdate, Todo::Lacking, Todo::ToDecide];
+    let all = [
+        Todo::ToCopy,
+        Todo::ToUpdate,
+        Todo::Lacking,
+        Todo::ToDecide,
+        Todo::Held,
+    ];
     assert_eq!(todos, all);
     let named: PickGames = serde_json::from_value(req["device_pick_games"].clone()).unwrap();
     assert!(named.take && named.filter.is_none());

@@ -18,6 +18,7 @@ use super::evidence::{Evidence, FileEvidence, Gist};
 use super::facts::{stamp, Facts, Seen};
 use super::follow::Followed;
 use super::gather::is_learned;
+use super::held::held_of;
 use super::parts::{game_parts, going_with, missing, stays, GameParts, Item};
 use super::space::{device_space_needed, going, one_of_each, Now, Space, Versions, Wanted};
 use super::whole::extension;
@@ -82,6 +83,8 @@ pub enum Will {
     /// The user wants it, and what the card has is not the same, or not all
     /// of it is known.
     Decide,
+    /// The user removed it there: it goes only if they say so (V29).
+    Held,
 }
 
 /// The rows with something to do.
@@ -94,6 +97,8 @@ pub enum Todo {
     Lacking,
     /// It is chosen, and what is there is not the same or not known.
     ToDecide,
+    /// The user removed it on the device.
+    Held,
 }
 
 /// A number of updates and of DLC.
@@ -134,6 +139,13 @@ pub struct RowsQuery {
     /// Worked out apart: see [`super::follow::evaluate`].
     #[serde(skip)]
     pub followed: Followed,
+}
+
+impl RowsQuery {
+    /// Taking the whole filter takes this row of it.
+    pub(super) fn takes(&self, r: &DeviceRow) -> bool {
+        !r.alone && (r.will != Will::Held || self.todo == Some(Todo::Held))
+    }
 }
 
 /// A game as one side has it.
@@ -189,6 +201,8 @@ pub struct DeviceRow {
     pub collection: Option<String>,
     /// Another version or copy of it goes, or is there, instead.
     pub instead: Option<String>,
+    /// When it was seen that the user had removed it there, or `instead`.
+    pub held_since: Option<i64>,
 }
 
 impl DeviceRow {
@@ -197,6 +211,7 @@ impl DeviceRow {
             Will::Copy => Some(Todo::ToCopy),
             Will::Complete => Some(Todo::ToUpdate),
             Will::Decide => Some(Todo::ToDecide),
+            Will::Held => Some(Todo::Held),
             _ if self.goes == Goes::AsIs && !self.missing.is_empty() => Some(Todo::Lacking),
             _ => None,
         }
@@ -217,8 +232,10 @@ pub struct DeviceRows {
     pub to_update: usize,
     pub lacking: usize,
     pub to_decide: usize,
+    pub held: usize,
     /// Of the rows that match, the games of the library: a whole filter
-    /// takes those, and no update or DLC without its game.
+    /// takes those, and no update or DLC without its game, nor what was
+    /// removed there unless that is the filter.
     pub takeable: usize,
     /// Of those, what they would bring, and what would stay in the library
     /// by [`super::parts::Fit::key`].
@@ -350,7 +367,7 @@ pub fn pick_filter(
     }
     let except: HashSet<&str> = shown.except.iter().map(String::as_str).collect();
     let games: Vec<String> = (found.rows.into_iter())
-        .filter(|r| !r.alone)
+        .filter(|r| shown.query.takes(r))
         .filter_map(|r| Some(r.library?.id))
         .filter(|id| !except.contains(id.as_str()))
         .collect();
@@ -397,7 +414,7 @@ pub fn outcome(
             Will::Copy => picked.to_copy += 1,
             Will::Complete => picked.to_update += 1,
             Will::Decide => picked.waiting += 1,
-            Will::Nothing => {}
+            Will::Nothing | Will::Held => {}
         }
         picked.all_updates += usize::from(r.all_updates);
         tally(&mut picked.stays, &r.stays);
@@ -530,6 +547,7 @@ pub(super) fn matching(
             alone: lib.is_some_and(|l| l.kind == GameKind::Unknown),
             collection: None,
             instead: None,
+            held_since: None,
         });
     }
     for lib in library.values() {
@@ -582,6 +600,7 @@ pub(super) fn matching(
             alone: lib.kind == GameKind::Unknown,
             collection: None,
             instead: None,
+            held_since: None,
         });
     }
 
@@ -596,7 +615,7 @@ pub(super) fn matching(
         db, device, &rules, &parts, &off, &library, offline, q, &mut rows,
     )?;
     let text = fold(q.text.trim());
-    let (mut to_copy, mut to_update, mut lacking, mut to_decide) = (0, 0, 0, 0);
+    let (mut to_copy, mut to_update, mut lacking, mut to_decide, mut held) = (0, 0, 0, 0, 0);
     let mut chosen = 0;
     let mut counts = BTreeMap::new();
     let mut systems: BTreeMap<String, usize> = BTreeMap::new();
@@ -621,6 +640,7 @@ pub(super) fn matching(
             Some(Todo::ToUpdate) => to_update += 1,
             Some(Todo::Lacking) => lacking += 1,
             Some(Todo::ToDecide) => to_decide += 1,
+            Some(Todo::Held) => held += 1,
             None => {}
         }
         q.status.is_none_or(|s| s == r.status)
@@ -637,8 +657,10 @@ pub(super) fn matching(
         let size = if q.by_size { u64::MAX - bytes } else { 0 };
         (size, title, r.system_id.clone(), path)
     });
-    let games = || (rows.iter()).filter(|r| r.library.is_some() && !r.alone);
-    let of_library = || games().filter_map(|r| Some(&*r.library.as_ref()?.id));
+    let games = || (rows.iter()).filter(|r| r.library.is_some() && q.takes(r));
+    let of_library = (rows.iter())
+        .filter(|r| !r.alone)
+        .filter_map(|r| Some(&*r.library.as_ref()?.id));
     let mut brings = Tally::default();
     let mut left: BTreeMap<&'static str, Tally> = BTreeMap::new();
     for r in games() {
@@ -660,7 +682,7 @@ pub(super) fn matching(
             .filter(|(_, take)| *take != Take::No)
             .collect(),
         followed: q.followed.clone(),
-        stamp: stamp(of_library()),
+        stamp: stamp(of_library),
         rows,
         counts,
         systems: systems.into_iter().collect(),
@@ -668,6 +690,7 @@ pub(super) fn matching(
         to_update,
         lacking,
         to_decide,
+        held,
         space,
         outdated,
     })
@@ -731,23 +754,38 @@ fn decide(
             && resolve(rules, system, id, &ChoicePart::Updates).take == Take::Latest;
         r.stays = own(stays(rules, system, id, parts));
     }
+    let held = held_of(db.conn(), &device.id)?;
+    for r in rows.iter_mut().filter(|r| r.device.is_none()) {
+        // One that is not to go anyway is nobody's question.
+        let id = (r.library.as_ref()).filter(|_| r.goes != Goes::Refused);
+        r.held_since = id.and_then(|l| held.get(&l.id).copied());
+    }
     let now: HashMap<&str, Now> = (rows.iter())
         .filter_map(|r| {
             let id = &*r.library.as_ref()?.id;
-            match r.device {
-                Some(_) => Some((id, Now::There)),
-                None => r.goes.is_yes().then_some((id, Now::Absent)),
-            }
+            let state = match (&r.device, r.held_since, r.goes) {
+                (Some(_), ..) => Now::There,
+                (None, Some(since), _) => Now::Held(since),
+                (None, None, Goes::Picked) => Now::Picked,
+                (None, None, goes) if goes.is_yes() => Now::Absent,
+                _ => return None,
+            };
+            Some((id, state))
         })
         .collect();
     let mut instead = one_of_each(db.conn(), &now, &q.versions, offline)?;
     drop(now);
-    for r in rows.iter_mut().filter(|r| r.goes.is_yes()) {
+    for r in (rows.iter_mut()).filter(|r| r.goes.is_yes() || r.held_since.is_some()) {
         let other = (r.library.as_ref()).and_then(|l| instead.remove(&l.id));
+        let held = r.held_since;
+        if let Some(o) = &other {
+            r.held_since = o.held_since;
+        }
         r.will = match (&other, r.status) {
             // Changing the version of what is there is the user's to say.
             (Some(o), _) if o.there && !o.same && r.goes == Goes::Picked => Will::Decide,
             (Some(_), _) => Will::Nothing,
+            _ if held.is_some() => Will::Held,
             // It stays as it is.
             _ if r.goes == Goes::AsIs => Will::Nothing,
             // Nothing of it has a place there.

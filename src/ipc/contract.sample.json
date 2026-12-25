@@ -7039,6 +7039,7 @@
         "unknown": 3
       }
     ],
+    "held": 1,
     "lacking": 1,
     "rows": [
       {
@@ -7062,6 +7063,7 @@
         },
         "from_card": false,
         "goes": "picked",
+        "held_since": null,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7106,6 +7108,7 @@
         },
         "from_card": false,
         "goes": "as-is",
+        "held_since": null,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7162,6 +7165,7 @@
         },
         "from_card": false,
         "goes": "collection",
+        "held_since": null,
         "instead": "Aurora Tales (Rev 2)",
         "library": {
           "bytes": 1000,
@@ -7206,6 +7210,7 @@
         },
         "from_card": true,
         "goes": "everything",
+        "held_since": null,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7262,6 +7267,7 @@
         },
         "from_card": false,
         "goes": "with-its-game",
+        "held_since": 1700000000,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7283,6 +7289,43 @@
         "unread_device": null,
         "unread_library": null,
         "whole": false,
+        "will": "held"
+      },
+      {
+        "all_updates": false,
+        "alone": false,
+        "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 0,
+          "updates": 0
+        },
+        "by_user": false,
+        "collection": null,
+        "device": null,
+        "from_card": false,
+        "goes": "refused",
+        "held_since": null,
+        "instead": null,
+        "library": {
+          "bytes": 1000,
+          "files": 1,
+          "format": "gba",
+          "id": "g1",
+          "incomplete": false,
+          "rel_path": "gba/Aurora Tales.gba",
+          "title": "Aurora Tales"
+        },
+        "library_offline": false,
+        "missing": [],
+        "odd_sheet": false,
+        "proof": "full",
+        "read_at": 1700000000,
+        "status": "only-library",
+        "stays": [],
+        "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
+        "whole": false,
         "will": "decide"
       },
       {
@@ -7295,19 +7338,20 @@
         },
         "by_user": false,
         "collection": null,
-        "device": null,
-        "from_card": false,
-        "goes": "refused",
-        "instead": null,
-        "library": {
+        "device": {
           "bytes": 1000,
           "files": 1,
           "format": "gba",
-          "id": "g1",
+          "id": "dg1",
           "incomplete": false,
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "from_card": false,
+        "goes": "no",
+        "held_since": null,
+        "instead": null,
+        "library": null,
         "library_offline": false,
         "missing": [
           {
@@ -7323,9 +7367,9 @@
           }
         ],
         "odd_sheet": false,
-        "proof": "full",
+        "proof": "declared",
         "read_at": 1700000000,
-        "status": "only-library",
+        "status": "only-device",
         "stays": [],
         "system_id": "gba",
         "unread_device": null,
@@ -7353,44 +7397,9 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
-        "goes": "no",
-        "instead": "Aurora Tales (Rev 2)",
-        "library": null,
-        "library_offline": false,
-        "missing": [],
-        "odd_sheet": false,
-        "proof": "declared",
-        "read_at": 1700000000,
-        "status": "only-device",
-        "stays": [],
-        "system_id": "gba",
-        "unread_device": null,
-        "unread_library": null,
-        "whole": false,
-        "will": "nothing"
-      },
-      {
-        "all_updates": false,
-        "alone": false,
-        "also_on": ["RG SP"],
-        "brings": {
-          "dlc": 0,
-          "updates": 0
-        },
-        "by_user": false,
-        "collection": null,
-        "device": {
-          "bytes": 1000,
-          "files": 1,
-          "format": "gba",
-          "id": "dg1",
-          "incomplete": false,
-          "rel_path": "gba/Aurora Tales.gba",
-          "title": "Aurora Tales"
-        },
-        "from_card": false,
         "goes": "picked",
-        "instead": null,
+        "held_since": null,
+        "instead": "Aurora Tales (Rev 2)",
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7406,24 +7415,12 @@
         "proof": "title",
         "read_at": 1700000000,
         "status": "unchecked",
-        "stays": [
-          {
-            "bytes": 3000,
-            "fit": {
-              "kind": "installed-in-emulator"
-            },
-            "newest": true,
-            "on_device": false,
-            "part": "updates",
-            "rel": "Updates/v2.wua",
-            "version": "2"
-          }
-        ],
+        "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": "gba/B.gba",
         "whole": false,
-        "will": "copy"
+        "will": "nothing"
       }
     ],
     "space": {
