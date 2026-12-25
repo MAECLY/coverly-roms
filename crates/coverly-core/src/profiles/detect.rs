@@ -119,8 +119,12 @@ enum Marker {
     SystemDotDir,
     /// `downloaded_media/` at the root (ES-DE).
     DownloadedMedia,
+    /// `ES-DE/` at the root, with its media or its settings.
+    EsdeDir,
     /// `thumbnails/<playlist>/Named_Boxarts|Named_Snaps|Named_Titles/`.
     RetroarchThumbnails,
+    /// The same in `RetroArch/`.
+    RetroarchDir,
     /// `<SYS>/Imgs/`.
     ImgsDirs,
     /// `<SYS>/.media/`.
@@ -147,7 +151,10 @@ fn rules_for(profile_id: &str) -> &'static [(Marker, u32, &'static str)] {
             (Marker::SystemDotDir, 30, ".system/ folder"),
             (Marker::MediaDirs, 30, ".media folders"),
         ],
-        "esde" => &[(Marker::DownloadedMedia, 60, "downloaded_media/ folder")],
+        "esde" => &[
+            (Marker::DownloadedMedia, 60, "downloaded_media/ folder"),
+            (Marker::EsdeDir, 60, "ES-DE/ folder"),
+        ],
         "batocera" => &[
             (Marker::Gamelists, 30, "gamelist.xml files"),
             (Marker::ImagesDirs, 30, "images folders"),
@@ -155,11 +162,19 @@ fn rules_for(profile_id: &str) -> &'static [(Marker, u32, &'static str)] {
         ],
         // It has a `batocera.conf` too, and the same lists and pictures.
         "knulli" => &[(Marker::KnulliConf, 150, "system/knulli.conf file")],
-        "retroarch" => &[(
-            Marker::RetroarchThumbnails,
-            60,
-            "thumbnails/<playlist>/Named_* folders",
-        )],
+        "retroarch" => &[
+            (
+                Marker::RetroarchThumbnails,
+                60,
+                "thumbnails/<playlist>/Named_* folders",
+            ),
+            // An Android card has it beside the frontend it plays from.
+            (
+                Marker::RetroarchDir,
+                40,
+                "RetroArch/thumbnails/<playlist>/Named_* folders",
+            ),
+        ],
         // Game folders spec D2, Q7: the library profile is picked by the
         // user, never detected (its `.media/` folders score for MinUI).
         super::LIBRARY_PROFILE_ID => &[],
@@ -208,7 +223,20 @@ impl Markers {
                 }
             }
         }
-        if let Some(thumbs) = root_dir("thumbnails") {
+        if let Some(esde) = root_dir("es-de") {
+            let own = list(&esde);
+            let settings = find_dir(&own, "settings")
+                .is_some_and(|dir| list(&dir).iter().any(|e| e.lower == "es_settings.xml"));
+            if settings || find_dir(&own, "downloaded_media").is_some() {
+                m.found.push(Marker::EsdeDir);
+            }
+        }
+        let in_retroarch = root_dir("retroarch").and_then(|d| find_dir(&list(&d), "thumbnails"));
+        for (marker, thumbs) in [
+            (Marker::RetroarchThumbnails, root_dir("thumbnails")),
+            (Marker::RetroarchDir, in_retroarch),
+        ] {
+            let Some(thumbs) = thumbs else { continue };
             let named = list(&thumbs).iter().filter(|e| e.is_dir).any(|playlist| {
                 let kinds = list(&playlist.path);
                 ["named_boxarts", "named_snaps", "named_titles"]
@@ -216,7 +244,7 @@ impl Markers {
                     .any(|k| find_dir(&kinds, k).is_some())
             });
             if named {
-                m.found.push(Marker::RetroarchThumbnails);
+                m.found.push(marker);
             }
         }
 

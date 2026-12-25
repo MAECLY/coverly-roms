@@ -477,6 +477,20 @@ fn the_summary_counts_the_games_of_each_method() {
     );
 }
 
+/// The same place as the app: `fit_to_root` decides it for both.
+#[test]
+fn es_de_art_goes_into_its_own_folder() {
+    let f = fixture();
+    std::fs::create_dir_all(f.lib.path().join("ES-DE/gamelists")).unwrap();
+    fill(&f)
+        .args(["--profile", "esde", "--apply"])
+        .assert()
+        .success();
+    let media = f.lib.path().join("ES-DE/downloaded_media/gba/covers");
+    assert!(media.join("001 Golden Sun.png").is_file());
+    assert!(!f.lib.path().join("downloaded_media").exists());
+}
+
 #[test]
 fn the_box_types_are_accepted_by_a_layout_that_stores_them() {
     let f = fixture();

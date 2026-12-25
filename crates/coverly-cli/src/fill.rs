@@ -23,7 +23,7 @@ use coverly_core::matching::{parse_region_order, StrategyKind};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::paths::AppDirs;
 use coverly_core::plan::{NoneReason, Plan, PlanAction, PlanItem};
-use coverly_core::profiles::Media;
+use coverly_core::profiles::{fit_to_root, Media};
 use coverly_core::progress::{Phase, ProgressEvent, ProgressSink};
 use coverly_core::scan::scan_library;
 use coverly_core::settings::KNOWN_SOURCES;
@@ -278,7 +278,7 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
     }
     let apply = args.apply || (!args.dry_run && !s.safety.dry_run_default);
     let mut chosen = choose_profile(&root, args.profile.as_deref(), &cli)?;
-    chosen.profile = s.art_profile(&chosen.profile);
+    chosen.profile = s.art_profile(&fit_to_root(&chosen.profile, &root, &SystemDb::builtin()));
     let profile = &chosen.profile;
     let media = chosen_media(args, &s.art.media, &chosen)?;
     if args.report != ReportArg::Table {

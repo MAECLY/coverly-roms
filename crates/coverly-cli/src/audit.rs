@@ -114,7 +114,9 @@ pub fn run(args: &AuditArgs) -> Result<(), Failure> {
     check_root(root)?;
     let cli = crate::settings::load_cli_settings();
     let mut chosen = choose_profile(root, args.profile.as_deref(), &cli)?;
-    chosen.profile = cli.settings.art_profile(&chosen.profile);
+    chosen.profile =
+        cli.settings
+            .art_profile(&fit_to_root(&chosen.profile, root, &SystemDb::builtin()));
     let media = audited_media(args);
 
     if args.format != Format::Table {

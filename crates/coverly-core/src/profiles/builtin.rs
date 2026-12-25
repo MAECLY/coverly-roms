@@ -1041,6 +1041,7 @@ fn profile(
         older_folders: BTreeMap::new(),
         art_folders: BTreeMap::new(),
         old_slots: HashMap::new(),
+        art_elsewhere: false,
         disc_layout: FLAT,
         accepts_containers: default_accepts_containers(),
         container_overrides: default_container_overrides(),

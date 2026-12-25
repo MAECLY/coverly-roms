@@ -25,7 +25,7 @@ use crate::translate::EmulatorId;
 
 pub use builtin::{builtin_art_dir_names, builtin_profiles, LIBRARY_PROFILE_ID};
 pub use detect::{detect, detect_with_fallback, Detection};
-pub use fit::{fit_to_root, games_folder};
+pub use fit::{fit_art, fit_to_root, games_folder};
 pub use naming::art_folder;
 pub use template::{render, TemplateVars};
 
@@ -355,6 +355,9 @@ pub struct Profile {
     /// Templates earlier versions of Coverly wrote a media to, newest
     /// first. The frontend does not look there.
     pub old_slots: HashMap<Media, Vec<String>>,
+    /// The frontend was told to keep its art in a folder outside this one
+    /// (see [`fit_art`]): what is here counts, and nothing is moved.
+    pub art_elsewhere: bool,
     /// Suffix a folder game of a system must end in on this layout
     /// (system id → suffix with its dot: `ps3` → `.ps3` on ES-DE and
     /// Batocera, systems batch 2 D13). Empty elsewhere.
