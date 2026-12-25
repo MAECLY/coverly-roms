@@ -2034,7 +2034,14 @@ describe('duplicates contract', () => {
       'dlc',
       'encrypted-content',
       'install-first',
+      'folder-not-shown',
     ]);
+    expect(item.notes.at(-1)).toEqual({
+      kind: 'folder-not-shown',
+      folder: 'a2600',
+      shown_as: 'atari2600',
+      layout: 'ES-DE',
+    });
     expect(item.notes[0]).toEqual({
       kind: 'folder-suffix',
       name: "Demon's Souls (BLUS-30443).ps3",

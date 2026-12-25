@@ -1229,6 +1229,12 @@ function noteText(
         system,
         folder: n.folder,
       });
+    case 'folder-not-shown':
+      return t('organize.folderNotShown', {
+        layout: n.layout,
+        folder: n.folder,
+        own: n.shown_as,
+      });
     case 'extension-contradicted':
       // The extension's owner: under D24 a header proved another system
       // (`.st` with the Sufami magic contradicts Atari ST).
@@ -1316,6 +1322,7 @@ export function noteKey(n: ItemNote): KeyedText | null {
       return null;
     case 'multi-rom-zip':
     case 'no-folder-on-device':
+    case 'folder-not-shown':
     case 'extension-contradicted':
     case 'catalogue-missing':
     case 'encrypted':

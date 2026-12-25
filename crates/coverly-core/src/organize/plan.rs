@@ -479,6 +479,14 @@ pub enum ItemNote {
     MultiRomZip { count: usize },
     /// The target folder does not exist on the chosen device layout.
     NoFolderOnDevice { folder: String },
+    /// The card already has `folder` for the system, which `layout` does
+    /// not show: its own is `shown_as` (devices spec V18). It goes on
+    /// being used, and nothing is renamed.
+    FolderNotShown {
+        folder: String,
+        shown_as: String,
+        layout: String,
+    },
     /// The extension says one system, the contents do not look like it.
     /// `system` is the extension's owner: the item's own system when its
     /// header is missing, another one when a weak owner's header won
