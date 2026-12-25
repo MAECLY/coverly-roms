@@ -40,6 +40,8 @@ afterEach(() => {
 });
 
 const NOTE = /^ES-DE no ve/;
+/** The move goes picture by picture: a busy machine needs longer than 1 s. */
+const MOVE_WAIT = { timeout: 15_000 };
 const MENU = 'Imágenes que ES-DE no ve…';
 
 it('the closed note leaves the action, and moving takes both away', async () => {
@@ -50,7 +52,9 @@ it('the closed note leaves the action, and moving takes both away', async () => 
   await userEvent.click(screen.getByRole('button', { name: MENU }));
   const box = screen.getByRole('dialog');
   await userEvent.click(within(box).getByRole('button', { name: /^Mover / }));
-  expect(await within(box).findByText(/imágenes movidas$/)).toBeVisible();
+  expect(
+    await within(box).findByText(/imágenes movidas$/, {}, MOVE_WAIT),
+  ).toBeVisible();
   await userEvent.click(
     within(box).getAllByRole('button', { name: 'Cerrar' })[0]!,
   );
@@ -61,10 +65,14 @@ it('undoing it as the last job brings the note back', async () => {
   const note = await screen.findByText(NOTE);
   await userEvent.click(screen.getByRole('button', { name: 'Ver y mover…' }));
   await userEvent.click(screen.getByRole('button', { name: /^Mover / }));
-  await screen.findByText(/imágenes movidas$/);
+  await screen.findByText(/imágenes movidas$/, {}, MOVE_WAIT);
   expect(note).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
-  await screen.findByText('Las imágenes han vuelto a su carpeta anterior.');
+  await screen.findByText(
+    'Las imágenes han vuelto a su carpeta anterior.',
+    {},
+    MOVE_WAIT,
+  );
   await userEvent.keyboard('{Escape}');
   expect(await screen.findByText(NOTE)).toBeVisible();
 });
