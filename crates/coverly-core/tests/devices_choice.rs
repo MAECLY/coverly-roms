@@ -797,6 +797,10 @@ fn a_demo_is_not_taken_by_everything() {
     // With its game, if the user takes demos.
     set_rule(&mut p.f.db, &d.id, None, &ChoicePart::Demo, Some(Take::All)).unwrap();
     assert_eq!(will(&p, &d, &ids[5]), (Goes::WithItsGame, Will::Copy));
+    // A «no» to the demo alone does nothing, and does not say it did.
+    let none = GameAnswer::default();
+    let got = pick_games(&mut p.f.db, &d.id, &ids[5..6], false, &none).unwrap();
+    assert_eq!(got.games, 0);
     pick_games(
         &mut p.f.db,
         &d.id,
