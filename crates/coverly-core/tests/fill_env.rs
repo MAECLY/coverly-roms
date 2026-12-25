@@ -1423,7 +1423,7 @@ fn a_picked_image_replaces_the_old_one_and_removing_it_leaves_none() {
     );
     let before = tree(&w);
     let others = rom.old_files(w.lib.path(), &p, Media::Cover);
-    assert_eq!(others, [old.clone()]);
+    assert_eq!(others, std::slice::from_ref(&old));
     remove_art_and(w.lib.path(), &new, &others, w.data.path(), &opts).unwrap();
     assert!(!new.exists() && !old.exists());
     undo_last(w.data.path()).unwrap();
