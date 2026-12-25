@@ -1,0 +1,413 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import App from '@/App';
+import { I18nProvider } from '@/i18n/I18nProvider';
+import { setBackend } from '@/ipc/backend';
+import { FIXTURE_NOW } from '@/ipc/mock/fixture';
+import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
+import {
+  MOCK_COPY_JOB,
+  type MockCopyScenario,
+} from '@/ipc/mock/mockDeviceCopy';
+import { BackendError } from '@/ipc/errors';
+import type { DeviceCopyView } from '@/ipc/types';
+import { resetDeviceChoiceStore } from '@/stores/deviceChoiceStore';
+import {
+  resetDeviceCopyStore,
+  useDeviceCopyStore,
+} from '@/stores/deviceCopyStore';
+import { resetDevicesStore, useDevicesStore } from '@/stores/devicesStore';
+import { resetLibraryStore } from '@/stores/libraryStore';
+import { resetMyLibraryStore } from '@/stores/myLibraryStore';
+import { resetNavStore, useNavStore } from '@/stores/navStore';
+import { stubLayout } from '@/test/layout';
+
+let unstub: () => void;
+let b: MockBackend;
+let tell: (v: DeviceCopyView) => void;
+const user = userEvent.setup();
+
+function reset() {
+  resetNavStore();
+  resetDevicesStore();
+  resetDeviceChoiceStore();
+  resetDeviceCopyStore();
+  resetMyLibraryStore();
+  resetLibraryStore();
+}
+beforeEach(() => {
+  unstub = stubLayout(1200, 800);
+  reset();
+});
+afterEach(() => {
+  act(reset);
+  unstub();
+  vi.restoreAllMocks();
+  setBackend(null);
+});
+
+async function open(scenario: MockCopyScenario = 'copy') {
+  b = createMockBackend({
+    delayMs: 0,
+    now: FIXTURE_NOW,
+    storage: null,
+    devices: scenario,
+    library: 'two-roots',
+  });
+  const listen = b.onDeviceCopy.bind(b);
+  b.onDeviceCopy = (cb) => {
+    tell = cb;
+    return listen(cb);
+  };
+  setBackend(b);
+  useNavStore.getState().openDevice('dev-1');
+  render(
+    <I18nProvider locale="es">
+      <App />
+    </I18nProvider>,
+  );
+  await waitFor(() => expect(useDevicesStore.getState().rows).not.toBeNull());
+}
+const button = (name: string | RegExp) => screen.findByRole('button', { name });
+const press = async (name: string | RegExp) => user.click(await button(name));
+const panel = () =>
+  screen.findByRole('region', { name: 'Copiar a Mi Anbernic' });
+/** What is said aloud in the panel. */
+const said = async (text: string | RegExp) =>
+  waitFor(async () =>
+    expect(within(await panel()).getAllByRole('status')[0]).toHaveTextContent(
+      text,
+    ),
+  );
+async function list(scenario?: MockCopyScenario) {
+  await open(scenario);
+  await press('Ver y copiar');
+  await button(/^(Copiar \d|Cambiar)/);
+}
+async function copy(scenario?: MockCopyScenario) {
+  await list(scenario);
+  await press('Sí, es esta');
+  await press('Copiar 12 juegos');
+}
+
+describe('the list of a copy', () => {
+  it('says how many, how much, and that nothing is removed', async () => {
+    await list();
+    const p = await panel();
+    expect(p).toHaveTextContent(/Se copiarán 12 juegos, .+ Quedarán .+ libres/);
+    expect(p).toHaveTextContent('No se quitará ni se cambiará nada');
+    expect(p).toHaveTextContent('Las carátulas llegarán más adelante');
+    expect(p).toHaveTextContent('Nadie ha probado todavía Coverly');
+    expect(p).toHaveTextContent('a Roms/SNES');
+  });
+
+  it('the question starts on neither button', async () => {
+    await list();
+    const yes = await button('Sí, es esta');
+    const no = await button('No');
+    expect(yes).not.toHaveFocus();
+    expect(no).not.toHaveFocus();
+    expect(yes.closest('[role=group]')).toHaveTextContent(
+      'Vas a escribir en esta tarjeta de 64 GB. Tiene ',
+    );
+    expect(await button('Copiar 12 juegos')).toBeDisabled();
+    const apply = vi.spyOn(b, 'applyDeviceSync');
+    await user.click(yes);
+    await press('Copiar 12 juegos');
+    expect(apply).toHaveBeenCalledWith('dev-1', '1', true, false);
+  });
+
+  it('«No» copies nothing and lets go of the card', async () => {
+    await list();
+    const close = vi.spyOn(b, 'closeDeviceSync');
+    const apply = vi.spyOn(b, 'applyDeviceSync');
+    await press('No');
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(apply).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: /^Copiar a/ })).toBeNull();
+  });
+
+  it('what is not copied is told, with why', async () => {
+    await list('copy-left');
+    const left = screen.getByRole('region', { name: /^No se copiarán/ });
+    expect(left).toHaveTextContent('Un archivo pasa de 4 GB');
+    expect(await panel()).toHaveTextContent(
+      'Se quedan en la biblioteca: 2 archivos de licencia y 1 archivo de BIOS.',
+    );
+  });
+
+  it('one that seems cut can be copied all the same', async () => {
+    await list('copy-left');
+    const decide = vi.spyOn(b, 'decideDeviceGames');
+    await press(/^Verlos: Parecen incompletos/);
+    const all = await screen.findAllByRole('button', {
+      name: /de todas formas$/,
+    });
+    await user.click(all[0]!);
+    await waitFor(() =>
+      expect(decide).toHaveBeenCalledWith('dev-1', {
+        games: [expect.any(String)],
+        decision: 'anyway',
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('region', { name: /^No se copiarán/ }),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it('a folder that is not known is asked for', async () => {
+    await list('copy-left');
+    const set = vi.spyOn(b, 'setDeviceFolder');
+    const field = await screen.findByLabelText(/^Carpeta para/);
+    expect(field).toHaveValue('PSP');
+    expect(field).toHaveAccessibleDescription(/en el menú de la consola/);
+    await user.clear(field);
+    await user.type(field, 'MiCarpeta');
+    await press(/^Usar esta carpeta/);
+    expect(set).toHaveBeenCalledWith('dev-1', expect.any(String), 'MiCarpeta');
+    await waitFor(() =>
+      expect(screen.queryByLabelText(/^Carpeta para/)).toBeNull(),
+    );
+  });
+
+  it('a list that expired comes back with what changed', async () => {
+    await list('copy-expired');
+    await press('Sí, es esta');
+    await press('Copiar 12 juegos');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Mi Anbernic cambió. Esta es la lista nueva. 1 juego ya no está en la lista.',
+    );
+    for (const see of screen.getAllByRole('button', { name: /^Verl/ }))
+      await user.click(see);
+    expect(screen.getAllByText('Nuevo')).toHaveLength(1);
+    // The card is asked for again.
+    expect(await button('Copiar 12 juegos')).toBeDisabled();
+  });
+
+  it('a large one is asked twice', async () => {
+    await list('copy-large');
+    const apply = vi.spyOn(b, 'applyDeviceSync');
+    await press('Sí, es esta');
+    await press('Copiar 12 juegos');
+    const ask = await screen.findByRole('alertdialog');
+    expect(ask).toHaveTextContent('¿Copiar 62 GB?');
+    expect(apply).not.toHaveBeenCalled();
+    await user.click(within(ask).getByRole('button', { name: 'Copiar 62 GB' }));
+    expect(apply).toHaveBeenCalledWith('dev-1', '1', true, true);
+  });
+
+  it('one that does not fit goes to what goes', async () => {
+    await open();
+    const plan = b.planDeviceSync.bind(b);
+    b.planDeviceSync = async (id) => {
+      const p = await plan(id);
+      const space = { ...p.plan.space, short_by: 3e9 };
+      return { ...p, plan: { ...p.plan, space } };
+    };
+    await press('Ver y copiar');
+    expect(await screen.findByText(/No cabe: faltan 3 GB/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Copiar \d/ })).toBeNull();
+    await press('Cambiar qué se lleva');
+    await screen.findByRole('heading', { name: 'Qué se lleva' });
+  });
+});
+
+describe('a copy that runs', () => {
+  it('shows the game, the count and how to stop it', async () => {
+    await copy('copy-slow');
+    await said('Copiando a Mi Anbernic');
+    const p = await panel();
+    await waitFor(() => expect(p).toHaveTextContent('Juego 7 de 12'));
+    expect(p).toHaveTextContent('No desconectes la tarjeta.');
+    await press('Parar');
+    await said('Paraste la copia. Se copiaron 6 de 12 juegos.');
+  });
+
+  it('escape does not stop a copy', async () => {
+    await copy('copy-slow');
+    const stop = vi.spyOn(b, 'stopDeviceSync');
+    await said('Copiando a Mi Anbernic');
+    await user.keyboard('{Escape}');
+    // Nor does closing its panel, or its screen.
+    await press('Cerrar');
+    expect(await screen.findByText('Copiando a Mi Anbernic')).toBeVisible();
+    act(() => useNavStore.getState().closeDevice());
+    expect(await screen.findByText('Copiando a Mi Anbernic')).toBeVisible();
+    expect(stop).not.toHaveBeenCalled();
+    await press('Ver');
+    await said('Copiando a Mi Anbernic');
+    await press('Parar');
+  });
+
+  it('checking comes after the last game', async () => {
+    await copy('copy-slow');
+    await waitFor(async () =>
+      expect(await panel()).toHaveTextContent('Juego 7 de 12'),
+    );
+    // The mock holds there, once it has told all of that game.
+    await waitFor(() => {
+      const { bytes, total } = useDeviceCopyStore.getState().view!;
+      expect(bytes / total).toBeGreaterThan(0.5);
+    });
+    const view = useDeviceCopyStore.getState().view!;
+    act(() => tell({ ...view, state: 'finishing' }));
+    await said('Comprobando lo que se copió…');
+    expect(screen.queryByRole('button', { name: 'Parar' })).toBeNull();
+    await act(() => b.stopDeviceSync());
+  });
+});
+
+describe('how a copy ends', () => {
+  it('the end is said aloud', async () => {
+    await copy();
+    await said('12 juegos copiados. Ya puedes expulsar la tarjeta.');
+    await press('Ver detalles');
+    expect(
+      within(screen.getByRole('list', { name: 'Copiados' })).getAllByRole(
+        'listitem',
+      ),
+    ).toHaveLength(12);
+    await press('Expulsar');
+    expect(
+      await screen.findByText('Ya puedes sacar la tarjeta.'),
+    ).toBeVisible();
+  });
+
+  it('a card in use names the program', async () => {
+    await copy('copy-in-use');
+    await said('12 juegos copiados.');
+    await press('Expulsar');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Finder está usando la tarjeta.',
+    );
+  });
+
+  it('one that failed has its why, and can be tried again', async () => {
+    await copy('copy-failed');
+    await said('Se copiaron 11 de 12 juegos.');
+    expect(screen.getByRole('list', { name: 'Sin copiar' })).toHaveTextContent(
+      'No se pudo leer en la biblioteca',
+    );
+    await press('Reintentar');
+    expect(await button('Copiar 1 juego')).toBeVisible();
+  });
+
+  it('a card that was pulled out waits for it to return', async () => {
+    await copy('copy-unplugged');
+    await said('Se desconectó Mi Anbernic. Se copiaron 7 de 12 juegos.');
+    expect(await button('Continuar')).toBeDisabled();
+    expect(await button('Deshacer')).toBeDisabled();
+    expect(await button('Darlo por terminado')).toBeEnabled();
+  });
+
+  it('a full card can go on or go back', async () => {
+    await copy('copy-full');
+    await said('No queda sitio. Se copiaron 7 de 12 juegos.');
+    await press('Continuar');
+    await press('Sí, es esta');
+    await said('12 juegos copiados.');
+  });
+
+  it.each([
+    ['card-failed', 'Mi Anbernic da errores al escribir.'],
+    ['read-only', 'Mi Anbernic está protegida contra escritura.'],
+    ['computer-full', 'El disco de tu ordenador está lleno.'],
+    ['library', 'Se desconectó Disco.'],
+  ] as const)('a copy that stopped by %s says so', async (kind, text) => {
+    await copy();
+    await said('12 juegos copiados.');
+    const view = useDeviceCopyStore.getState().view!;
+    const end = { ...view.end!, paused: { kind }, library: 'Disco', left: 1 };
+    act(() => tell({ ...view, end }));
+    await said(text);
+    expect(await button('Continuar')).toBeEnabled();
+  });
+
+  it('a card that does not keep what is written says what not to do', async () => {
+    await copy();
+    await said('12 juegos copiados.');
+    const view = useDeviceCopyStore.getState().view!;
+    act(() => tell({ ...view, end: { ...view.end!, not_kept: true } }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No borres esos juegos de tu biblioteca.',
+    );
+    expect(await panel()).not.toHaveTextContent('Ya puedes expulsar');
+    await press('Ver qué juegos');
+  });
+
+  it('one that broke says why', async () => {
+    await copy();
+    await said('12 juegos copiados.');
+    const view = useDeviceCopyStore.getState().view!;
+    const error = { code: 'device-not-connected' };
+    act(() => tell({ ...view, end: null, error }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El dispositivo no está conectado.',
+    );
+  });
+
+  it('an undo asks for the card, and says what stayed', async () => {
+    await copy('copy-undone-partly');
+    await said('12 juegos copiados.');
+    await press('Deshacer');
+    expect(
+      (await button('Sí, es esta')).closest('[role=group]'),
+    ).toHaveTextContent('Vas a deshacer una copia en esta tarjeta de 64 GB.');
+    await press('Sí, es esta');
+    await said('Deshecho en 9 de 12 juegos.');
+    expect(await panel()).toHaveTextContent('3 ya no estaban en la tarjeta.');
+    await press('Darlo por terminado');
+    await waitFor(() => expect(useDeviceCopyStore.getState().id).toBeNull());
+  });
+});
+
+describe('a copy that was left halfway', () => {
+  it('is offered on the screen of its device', async () => {
+    await open('copy-paused');
+    expect(
+      await screen.findByText(/Una copia se quedó a medias: 7 de 12 juegos/),
+    ).toBeVisible();
+    // Nothing else is copied until it is settled.
+    expect(screen.queryByRole('button', { name: 'Ver y copiar' })).toBeNull();
+    const resume = vi.spyOn(b, 'resumeDeviceSync');
+    await press('Continuar');
+    await press('Sí, es esta');
+    expect(resume).toHaveBeenLastCalledWith({
+      job: MOCK_COPY_JOB,
+      token: '1',
+      only_what_matches: false,
+    });
+    await said('12 juegos copiados.');
+  });
+
+  it('can only be closed without its card', async () => {
+    await open('copy-paused-offline');
+    expect(await button('Continuar')).toBeDisabled();
+    await press('Darlo por terminado');
+    await waitFor(() =>
+      expect(screen.queryByText(/se quedó a medias/)).toBeNull(),
+    );
+  });
+
+  it('on another card, it always has a way out', async () => {
+    await open('copy-other-card');
+    await press('Continuar');
+    const says = await screen.findByRole('alert');
+    expect(says).toHaveTextContent('Este trabajo no se hizo en esta tarjeta');
+    expect(within(says).getAllByRole('button')).toHaveLength(3);
+    await press('Deshacer solo lo que sigue igual');
+    await press('Sí, es esta');
+    await said('Deshecho.');
+  });
+
+  it('a refusal is told where it was asked', async () => {
+    await open('copy-paused');
+    b.closeDeviceJob = () => Promise.reject(new BackendError('job-running'));
+    await press('Darlo por terminado');
+    expect(await screen.findByRole('alert')).toBeVisible();
+  });
+});

@@ -1,0 +1,284 @@
+import { useContext, useState, type JSX, type ReactNode } from 'react';
+
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { LocaleContext } from '@/i18n/core';
+import { useT } from '@/i18n/useT';
+import { errorKey, type BackendError } from '@/ipc/errors';
+import type { DeviceCard, DeviceCopyView, DeviceJob } from '@/ipc/types';
+import { counted } from '@/lib/storage';
+import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
+
+import { Games, Listed } from './Listed';
+
+const store = () => useDeviceCopyStore.getState();
+
+/** Of an eject, the program that has the card open when it is known. */
+export function CopyRefusal({ error }: { error: BackendError }): JSX.Element {
+  const t = useT();
+  const by = error.code === 'device-in-use' && error.detail;
+  return (
+    <Alert variant="danger">
+      {by
+        ? t('devices.copy.inUse', { by })
+        : t(errorKey(error.code), { detail: error.detail ?? '' })}
+    </Alert>
+  );
+}
+
+function Titles({
+  title,
+  games,
+}: {
+  title: string;
+  games: readonly string[];
+}): JSX.Element | null {
+  if (games.length === 0) return null;
+  return (
+    <Listed
+      title={title}
+      label={title}
+      items={games}
+      row={(g) => <span className="truncate">{g}</span>}
+    />
+  );
+}
+
+/** The games that a card did not keep: they are not to be deleted from the
+ * library. */
+export function NotKept({ games }: { games: readonly string[] }): JSX.Element {
+  const t = useT();
+  const [listed, setListed] = useState(false);
+  return (
+    <Alert variant="danger">
+      <p className="m-0">{t('devices.copy.notKept')}</p>
+      {listed && (
+        <Games
+          label={t('devices.copy.notKeptSee')}
+          items={games}
+          row={(g) => g}
+        />
+      )}
+      {games.length > 0 && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="mt-1.5 justify-self-start"
+          aria-expanded={listed}
+          onClick={() => setListed((v) => !v)}
+        >
+          {t(`devices.copy.${listed ? 'hide' : 'notKeptSee'}`)}
+        </Button>
+      )}
+    </Alert>
+  );
+}
+
+/** «Continuar», «Deshacer» and «Darlo por terminado», of a job that waits. */
+export function JobButtons({
+  device,
+  job,
+  resume = true,
+  undo = true,
+  primary = false,
+}: {
+  device: DeviceCard;
+  job: DeviceJob;
+  resume?: boolean;
+  undo?: boolean;
+  primary?: boolean;
+}): JSX.Element {
+  const t = useT();
+  const busy = useDeviceCopyStore((s) => s.busy);
+  const say = (key: string) => t(`devices.copy.${key}`);
+  const can = device.state === 'connected' && !busy && job.of > 0;
+  return (
+    <div className="device-question__answers">
+      {resume && job.of > 0 && (
+        <Button
+          size="sm"
+          variant={primary ? 'primary' : 'outline'}
+          disabled={!can}
+          onClick={() => void store().go(device.id, 'on', job.job)}
+        >
+          {say('resume')}
+        </Button>
+      )}
+      {undo && job.of > 0 && (
+        <Button
+          size="sm"
+          disabled={!can}
+          onClick={() => void store().go(device.id, 'back', job.job)}
+        >
+          {say('undo')}
+        </Button>
+      )}
+      <Button
+        size="sm"
+        disabled={busy}
+        onClick={() => void store().finishJob(job.job)}
+      >
+        {say('close')}
+      </Button>
+    </div>
+  );
+}
+
+/** A copy that was left halfway, said on the device's own screen. */
+export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const n = (v: number) => new Intl.NumberFormat(locale).format(v);
+  const job = device.job!;
+  return (
+    <div className="device-question">
+      <p>
+        {job.of === 0
+          ? t('devices.copy.waitingUnread')
+          : t('devices.copy.waiting', {
+              done: n(job.done),
+              of: n(job.of),
+            })}{' '}
+        {device.path === null && t('devices.copy.next.card')}
+      </p>
+      <JobButtons device={device} job={job} />
+      <p className="device-note">{t('devices.copy.closeHint')}</p>
+    </div>
+  );
+}
+
+/** How it ended, and what can be done now. Its sentence is the panel's. */
+export function CopyEnd({
+  view,
+  device,
+}: {
+  view: DeviceCopyView;
+  device: DeviceCard;
+}): JSX.Element | null {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const busy = useDeviceCopyStore((s) => s.busy);
+  const ejected = useDeviceCopyStore((s) => s.ejected === view.id);
+  const error = useDeviceCopyStore((s) => s.error);
+  const [details, setDetails] = useState(false);
+  const { end } = view;
+  if (!end) return null;
+  const undoing = view.kind === 'undo';
+  const say = (key: string, vars = {}) => t(`devices.copy.${key}`, vars);
+  const count = (key: string, games: readonly string[]) =>
+    counted(t, `devices.copy.${key}`, games.length, locale);
+  const kind = end.paused?.kind;
+  const there = device.state === 'connected';
+  const job = { job: end.job, done: end.done.length, of: end.of };
+  const stays = [...end.changed, ...end.only_copy, ...end.waiting, ...end.gone];
+  const step = ['anbernic-stock', 'knulli'].find(
+    (p) => p === device.profile_id,
+  );
+  let buttons: ReactNode;
+  if (kind || (undoing && stays.length > 0))
+    buttons = (
+      <>
+        <JobButtons
+          device={device}
+          job={job}
+          resume={!undoing}
+          // What changed, or is not there, would stay the same.
+          undo={kind !== undefined || end.waiting.length > 0}
+          primary={!undoing}
+        />
+        <p className="device-note">{say('closeHint')}</p>
+      </>
+    );
+  else
+    buttons = (
+      <div className="device-question__answers">
+        {end.failed.length > 0 && (
+          <Button
+            variant="primary"
+            disabled={busy || !there}
+            onClick={() => void store().open(device.id)}
+          >
+            {say('retry')}
+          </Button>
+        )}
+        {!ejected && (
+          <Button
+            variant={
+              end.failed.length > 0 || undoing || end.not_kept
+                ? 'outline'
+                : 'primary'
+            }
+            disabled={busy || !there}
+            onClick={() => void store().eject(device.id)}
+          >
+            {say(busy ? 'ejecting' : 'eject')}
+          </Button>
+        )}
+        {!undoing && !ejected && end.done.length > 0 && (
+          <Button
+            disabled={busy || !there}
+            onClick={() => void store().go(device.id, 'back', end.job)}
+          >
+            {say('undo')}
+          </Button>
+        )}
+        {end.done.length > 0 && !undoing && (
+          <Button
+            variant="ghost"
+            aria-expanded={details}
+            onClick={() => setDetails((v) => !v)}
+          >
+            {say(details ? 'hide' : 'details')}
+          </Button>
+        )}
+      </div>
+    );
+  return (
+    <>
+      {kind && kind !== 'stopped' && (
+        <p className="m-0">{say(`next.${kind}`)}</p>
+      )}
+      {end.not_kept && <NotKept games={end.done} />}
+      {end.failed.length > 0 && (
+        <Listed
+          title={<strong>{say('failedTitle')}</strong>}
+          label={say('failedTitle')}
+          open
+          items={end.failed}
+          row={(f) => (
+            <>
+              <span className="truncate">{f.title}</span>
+              <span className="copy-list__why">{say(`failed.${f.why}`)}</span>
+            </>
+          )}
+        />
+      )}
+      <Titles
+        title={count(undoing ? 'undoneGone' : 'gone', end.gone)}
+        games={end.gone}
+      />
+      <Titles title={count('undoneChanged', end.changed)} games={end.changed} />
+      <Titles
+        title={count('undoneOnlyCopy', end.only_copy)}
+        games={end.only_copy}
+      />
+      <Titles title={count('undoneWaiting', end.waiting)} games={end.waiting} />
+      {ejected ? (
+        <Alert variant="success">{say('ejected')}</Alert>
+      ) : (
+        step &&
+        !undoing &&
+        end.done.length > 0 && <p className="m-0">{say(`console.${step}`)}</p>
+      )}
+      {error && <CopyRefusal error={error} />}
+      {buttons}
+      {details && (
+        <Games
+          label={say('copied')}
+          items={end.done}
+          row={(g) => <span className="truncate">{g}</span>}
+        />
+      )}
+    </>
+  );
+}

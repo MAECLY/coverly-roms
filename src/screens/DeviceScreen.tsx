@@ -15,6 +15,13 @@ import {
   ChoicePanelFoot,
 } from '@/components/devices/choice/ChoicePanel';
 import { ChoiceFoot } from '@/components/devices/ChoiceFoot';
+import {
+  CopyRefusal,
+  JobWaits,
+  NotKept,
+} from '@/components/devices/copy/CopyEnd';
+import { CopyLine } from '@/components/devices/copy/CopyHost';
+import { CopyPanel, CopyPanelFoot } from '@/components/devices/copy/CopyPanel';
 import { CompareFilters } from '@/components/devices/CompareFilters';
 import { CompareTable } from '@/components/devices/CompareTable';
 import { DeviceIcon } from '@/components/devices/DeviceIcon';
@@ -66,6 +73,7 @@ import {
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useDeviceChoiceStore } from '@/stores/deviceChoiceStore';
+import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 import { useNavStore } from '@/stores/navStore';
 
 import '@/components/storage/storage.css';
@@ -109,10 +117,18 @@ export function DeviceScreen(): JSX.Element {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   /** The device whose «Qué se lleva» is open. */
   const [saysOf, setSaysOf] = useState<string | null>(null);
-  const says = saysOf !== null && saysOf === id && device && !panel;
+  const copyOpen = useDeviceCopyStore((s) => s.id !== null && s.id === id);
+  const running = useDeviceCopyStore(
+    (s) => s.view !== null && s.view.state !== 'ended',
+  );
+  const copying = useDeviceCopyStore((s) => s.view?.id === id) && running;
+  const copyView = useDeviceCopyStore((s) => s.view !== null);
+  const copyPanel = copyOpen && device !== undefined && !panel;
+  const says =
+    saysOf !== null && saysOf === id && device && !panel && !copyPanel;
   const back = () => useNavStore.getState().closeDevice();
   const rowsError = useDevicesStore((s) => s.rowsError);
-  const choosing = panel !== null;
+  const choosing = panel !== null || copyPanel;
   const chose = useRef(false);
   // The table is back, and the button that closed the panel is gone.
   useEffect(() => {
@@ -139,8 +155,11 @@ export function DeviceScreen(): JSX.Element {
       store().close();
       // Not when it is only drawn again, with a panel that was opened first.
       const nav = useNavStore.getState();
-      if (nav.screen !== 'device' || nav.deviceId !== id)
+      if (nav.screen !== 'device' || nav.deviceId !== id) {
         useDeviceChoiceStore.getState().close();
+        if (useDeviceCopyStore.getState().id === id)
+          useDeviceCopyStore.getState().close();
+      }
       store().clearError();
     };
   }, [id]);
@@ -171,19 +190,24 @@ export function DeviceScreen(): JSX.Element {
                 {profileName(t, device.profile_id)}
               </span>
               <span className="flex items-center text-ui">
-                <DeviceState state={device.state} />
+                <DeviceState state={device.state} copying={copying} />
               </span>
               <span className="ml-auto flex items-center gap-2">
-                {!says && !panel && (
+                {!says && !panel && !copyPanel && (
                   <Button onClick={() => setSaysOf(device.id)}>
                     {t('devices.goes.title')}
                   </Button>
                 )}
-                {device.state !== 'offline' && (
+                {device.state !== 'offline' && !copyPanel && (
                   <Button
-                    variant="primary"
+                    // The main one is the one of the foot, when there is one.
+                    variant={
+                      rows && rows.space.games > 0 ? 'outline' : 'primary'
+                    }
                     disabled={
-                      device.state !== 'connected' || reading !== undefined
+                      device.state !== 'connected' ||
+                      reading !== undefined ||
+                      copying
                     }
                     onClick={() =>
                       void useDevicesStore.getState().read(device.id)
@@ -205,7 +229,9 @@ export function DeviceScreen(): JSX.Element {
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem
                       disabled={
-                        device.state !== 'connected' || reading !== undefined
+                        device.state !== 'connected' ||
+                        reading !== undefined ||
+                        copying
                       }
                       onSelect={() =>
                         void useDevicesStore.getState().read(device.id, true)
@@ -241,6 +267,8 @@ export function DeviceScreen(): JSX.Element {
             {panel && rowsError && <Refusal error={rowsError} />}
             {device && panel ? (
               <ChoicePanel panel={panel} device={device} scroller={scroller} />
+            ) : copyPanel ? (
+              <CopyPanel device={device} scroller={scroller} />
             ) : says ? (
               <WhatGoes device={device} rows={rows} />
             ) : device ? (
@@ -267,15 +295,32 @@ export function DeviceScreen(): JSX.Element {
         {device && panel && (
           <ChoicePanelFoot panel={panel} device={device} rows={rows} />
         )}
+        {copyPanel && (
+          <CopyPanelFoot
+            device={device}
+            onChange={() => setSaysOf(device.id)}
+          />
+        )}
         {device &&
           rows &&
           !panel &&
+          !copyPanel &&
           (says ? (
             <WhatGoesFoot device={device} rows={rows} />
           ) : (
-            <ChoiceFoot name={device.nickname} rows={rows} />
+            <ChoiceFoot
+              device={device}
+              rows={rows}
+              canCopy={
+                device.state === 'connected' &&
+                !reading &&
+                !running &&
+                !device.job
+              }
+            />
           ))}
         {reading && <ReadLine progress={reading} />}
+        {copyView && !copyPanel && <CopyLine className="device-foot" />}
         {device && dialog === 'forget' && (
           <ForgetDeviceDialog
             device={device}
@@ -523,6 +568,7 @@ function Notices({
   const t = useT();
   const locale = useContext(LocaleContext);
   const [listed, setListed] = useState(false);
+  const copyError = useDeviceCopyStore((s) => s.error);
   const store = useDevicesStore.getState;
   const folders = unreadFolders(d.problem);
   const links = unreadFolders(d.problem, 'links');
@@ -557,6 +603,9 @@ function Notices({
           </div>
         </div>
       )}
+      {d.job && <JobWaits device={d} />}
+      {copyError && <CopyRefusal error={copyError} />}
+      {d.not_kept.length > 0 && <NotKept games={d.not_kept} />}
       {missing && (
         <div role="status" className="device-question">
           <p>

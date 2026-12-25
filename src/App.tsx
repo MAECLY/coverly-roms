@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import { CopyHost } from '@/components/devices/copy/CopyHost';
 import { StorageJobHost } from './components/storage/StorageJobHost';
 import { DeviceScreen } from './screens/DeviceScreen';
 import { DuplicatesScreen } from './screens/DuplicatesScreen';
@@ -8,6 +9,7 @@ import { OrganizeScreen } from './screens/OrganizeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { StorageScreen } from './screens/StorageScreen';
 import { StartScreen } from './screens/StartScreen';
+import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 import { useDevicesStore } from './stores/devicesStore';
 import { useJobStore } from './stores/jobStore';
 import { useLibraryStore } from './stores/libraryStore';
@@ -43,6 +45,25 @@ export default function App() {
     let alive = true;
     let off: (() => void) | undefined;
     void useDevicesStore
+      .getState()
+      .connect()
+      .then(
+        (release) => {
+          if (alive) off = release;
+          else release();
+        },
+        () => undefined,
+      );
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+  // A copy to a card, too.
+  useEffect(() => {
+    let alive = true;
+    let off: (() => void) | undefined;
+    void useDeviceCopyStore
       .getState()
       .connect()
       .then(
@@ -108,6 +129,7 @@ export default function App() {
       )}
       {/* A move goes on, and says how it ended, on any screen. */}
       <StorageJobHost />
+      <CopyHost />
     </>
   );
 }

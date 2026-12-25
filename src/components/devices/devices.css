@@ -633,3 +633,87 @@ p.on-device__item {
       5.5rem;
   }
 }
+
+/* Copying to a device. */
+.copy-panel__says {
+  margin: 0;
+  max-width: 70ch;
+  font-weight: 600;
+}
+.copy-panel__says:empty {
+  display: none;
+}
+.copy-panel__sum {
+  display: grid;
+  gap: 0.25rem;
+}
+.copy-panel__sum p {
+  margin: 0;
+}
+.copy-list {
+  padding: 0.25rem 0;
+  border-top: 1px solid var(--cr-border);
+}
+.copy-list__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 4.5rem;
+  align-items: center;
+  gap: 0 0.75rem;
+  min-height: 36px;
+}
+.copy-list__head > button {
+  grid-column: 3;
+  justify-self: end;
+}
+.copy-list__size {
+  color: var(--cr-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.copy-list__why {
+  color: var(--cr-text-secondary);
+}
+.copy-list__games {
+  margin: 0;
+  padding: 0 0 0.5rem;
+  list-style: none;
+}
+.copy-list__games li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 0 1rem;
+  min-height: 1.875rem;
+  padding: 0 0.75rem;
+}
+.copy-folder {
+  display: grid;
+  grid-template-columns: auto minmax(0, 14rem) auto;
+  align-items: center;
+  justify-content: start;
+  gap: 0.25rem 0.75rem;
+  padding: 0 0.75rem 0.75rem;
+}
+.copy-folder .device-note {
+  grid-column: 2 / -1;
+}
+.copy-progress {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 44rem;
+}
+.copy-progress p {
+  margin: 0;
+}
+.copy-progress__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.copy-progress__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
