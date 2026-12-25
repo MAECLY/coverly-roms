@@ -388,13 +388,43 @@ fn panel(db: &mut LibraryDb, device: &str, stamp: &str) {
     let space = timed("the space of a draft", most, || {
         draft_space(db, device, &offline, &base, &draft).unwrap()
     });
+    // The most that has to be compared: every other game goes already.
+    let none = GameAnswer::default();
+    pick_games(db, device, &draft.games, true, &none, &Followed::default()).unwrap();
+    let one = Draft {
+        games: draft.games[..1].to_vec(),
+        // Each one lacks an update.
+        all: vec![(ChoicePart::Updates, Take::No)],
+        ..draft.clone()
+    };
+    let beyond = timed("the space of a draft, and all the others", most, || {
+        draft_space(db, device, &offline, &base, &one).unwrap()
+    });
+    assert_eq!(beyond.others, GAMES - 1);
+    db.conn().execute_batch("DELETE FROM device_picks").unwrap();
     let mut picked = timed("store a draft", most, || {
         take_draft(db, device, &base, &draft).unwrap()
     });
     timed("what will happen to them", most, || {
         outcome(db, device, &offline, &base, &mut picked).unwrap();
     });
-    assert_eq!((picked.to_update, space.games), (GAMES, GAMES));
+    assert_eq!((picked.to_update, space.space.games), (GAMES, GAMES));
+    let apart = Draft {
+        own: (draft.games.iter())
+            .map(|id| {
+                let parts = vec![(ChoicePart::Dlc, Take::No)];
+                let answer = GameAnswer {
+                    parts,
+                    ..GameAnswer::default()
+                };
+                (id.clone(), answer)
+            })
+            .collect(),
+        ..draft.clone()
+    };
+    timed("store a draft, each one apart", most, || {
+        take_draft(db, device, &base, &apart).unwrap()
+    });
     let said = timed("what a device says, 12,000 apart", most, || {
         answers(db, device).unwrap()
     });
@@ -434,6 +464,9 @@ fn following(db: &mut LibraryDb, device: &str, art: impl Fn(&LibraryDb) -> Art) 
     };
     ids.push(db.create_collection(new, 1).unwrap().0.id);
     follow(db, device, &ids).unwrap();
+    timed("whether tags or states changed", most, || {
+        db.facts_mark().unwrap()
+    });
     let art = timed("the art of the library", most, || art(db));
     let followed = timed("three collections", most, || {
         let all = followed_collections(db, device).unwrap();
