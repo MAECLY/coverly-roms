@@ -560,7 +560,8 @@
       "kept": "{n} no han vuelto porque han cambiado.",
       "keptOne": "1 no ha vuelto porque ha cambiado.",
       "more": "Y otras {n} carpetas del mismo modo.",
-      "moreOne": "Y otra carpeta del mismo modo."
+      "moreOne": "Y otra carpeta del mismo modo.",
+      "undoing": "Devolviendo las imágenes a su carpeta"
     },
     "emptySystem": {
       "title": "Todavía no hay juegos de {system}",
