@@ -490,8 +490,9 @@ impl UndoView {
         UndoView {
             job: r.job.clone(),
             removed: r.removed.len(),
-            restored: r.restored.len(),
-            kept: r.skipped_modified.len(),
+            // A move of pictures makes the folders it emptied again.
+            restored: r.restored.iter().filter(|p| !p.is_dir()).count(),
+            kept: r.skipped_modified.len() + r.skipped_occupied.len(),
             entries,
         }
     }

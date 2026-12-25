@@ -11,6 +11,7 @@ pub mod extras_media;
 pub mod identify;
 pub mod ids_pass;
 pub mod integrity;
+pub mod misplaced;
 pub mod open;
 pub mod player;
 pub mod refresh;
@@ -78,6 +79,10 @@ pub struct Session {
     pub profile: Profile,
     pub systems: Vec<SessionSystem>,
     pub entries: Vec<SessionEntry>,
+    /// Pictures where its frontend does not look, as last read.
+    pub misplaced: Option<misplaced::MisplacedView>,
+    /// It is a muOS card without a catalogue: the first fill makes it.
+    pub new_catalogue: bool,
 }
 
 impl Session {
@@ -284,6 +289,8 @@ pub fn open_session_scan(
         profile: profile.clone(),
         systems: session_systems,
         entries,
+        misplaced: misplaced::MisplacedView::of(root, &profile, &art),
+        new_catalogue: profile.id == "muos" && !misplaced::has_catalogue(root),
     };
     Ok((session, view, scan))
 }

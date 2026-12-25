@@ -5451,7 +5451,35 @@
       "layout": "anbernic-stock",
       "name": "Anbernic (stock)",
       "games": 812
+    },
+    "misplaced": {
+      "profile": "ES-DE",
+      "games": 640,
+      "pictures": 812,
+      "left": 3,
+      "bytes": 96000000,
+      "from": "downloaded_media/a2600/covers",
+      "to": "downloaded_media/atari2600/covers",
+      "more_folders": 4
+    },
+    "new_catalogue": true
+  },
+  "covers_moved": {
+    "job": "20261224T101500Z-1bfb-0000",
+    "moved": 812,
+    "left": 3,
+    "cancelled": false,
+    "stopped": {
+      "code": "disk-full"
+    },
+    "places": {
+      "entries": [],
+      "locations": []
     }
+  },
+  "covers_progress": {
+    "done": 40,
+    "total": 812
   },
   "library_system_merged": {
     "index": 0,

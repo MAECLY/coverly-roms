@@ -2611,7 +2611,22 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     job: journal.job,
                     root,
                     created_at,
-                    entries: entries.len(),
+                    // A move of pictures also journals folders: what it
+                    // moved is what counts.
+                    entries: match kind {
+                        JobKind::Covers => (entries.iter())
+                            .filter(|l| {
+                                matches!(
+                                    l,
+                                    Line::Entry {
+                                        op: Op::Moved { .. },
+                                        ..
+                                    }
+                                )
+                            })
+                            .count(),
+                        _ => entries.len(),
+                    },
                     complete: done,
                     undone: journal.undone,
                     kind,

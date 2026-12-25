@@ -2,7 +2,7 @@
 //! resolved again (spec §7 step 9): a scan holding just those ROMs goes
 //! through the core's `resolve_art`, which reads only their art folders.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use coverly_core::art::{resolve_art, ArtState};
@@ -104,23 +104,21 @@ pub fn refresh_entries(
 /// stem, or a Batocera `<stem>-image` style name), ignoring case. Used
 /// after an undo, which reports paths only; an extra entry is harmless.
 pub fn ids_for_art_paths(session: &Session, paths: &[PathBuf]) -> Vec<u32> {
-    let stems: Vec<String> = paths
-        .iter()
-        .filter_map(|p| p.file_stem())
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .collect();
+    // Every stem, and what each has before a `-`.
+    let mut stems: HashSet<String> = HashSet::new();
+    for stem in paths.iter().filter_map(|p| p.file_stem()) {
+        let stem = stem.to_string_lossy().to_lowercase();
+        stems.extend(
+            stem.match_indices('-')
+                .map(|(at, _)| stem[..at].to_string()),
+        );
+        stems.insert(stem);
+    }
     session
         .entries
         .iter()
         .enumerate()
-        .filter(|(_, e)| {
-            let stem = e.rom.stem.to_lowercase();
-            stems.iter().any(|s| {
-                s == &stem
-                    || s.strip_prefix(stem.as_str())
-                        .is_some_and(|rest| rest.starts_with('-'))
-            })
-        })
+        .filter(|(_, e)| stems.contains(&e.rom.stem.to_lowercase()))
         .map(|(i, _)| i as u32)
         .collect()
 }

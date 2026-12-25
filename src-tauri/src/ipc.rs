@@ -35,6 +35,7 @@ use crate::jobs::view::{
 };
 use crate::jobs::JobEvents;
 use crate::library::art::entry_path;
+use crate::library::misplaced::{ArtPlacesView, MovedCoversView};
 use crate::library::refresh::EntryArtUpdate;
 use crate::library::view::{LibrarySettingsView, LibraryView, RecentView};
 use crate::library_db::{BackupView, LibraryHomeView};
@@ -64,6 +65,8 @@ pub const APP_NAME: &str = "Coverly ROMs";
 pub const SCAN_PROGRESS_EVENT: &str = "library-scan-progress";
 /// Event carrying `JobProgressEvent` (throttled).
 pub const JOB_PROGRESS_EVENT: &str = "fill-job-progress";
+/// A move of pictures: `{done, total}`.
+pub const COVERS_PROGRESS_EVENT: &str = "covers-progress";
 /// Event carrying the `JobView` after every state change.
 pub const JOB_CHANGED_EVENT: &str = "fill-job-changed";
 /// Event carrying `EntriesUpdatedEvent` after art was written.
@@ -1399,6 +1402,38 @@ pub async fn candidate_art(
 #[tauri::command]
 pub async fn undo_last_job(app: AppHandle, generation: u64) -> Result<UndoView, IpcError> {
     blocking(move || app.state::<AppState>().undo_last_job(generation)).await
+}
+
+/// Moves the pictures a location has where its frontend does not look;
+/// answers when it ends, with `covers-progress` events meanwhile.
+#[tauri::command]
+pub async fn move_misplaced_covers(
+    app: AppHandle,
+    generation: u64,
+    location: u16,
+) -> Result<MovedCoversView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .move_misplaced_covers(generation, location, &mut |event| {
+                let _ = app.emit(COVERS_PROGRESS_EVENT, event);
+            })
+    })
+    .await
+}
+
+/// Ends the running move after the picture it is on.
+#[tauri::command]
+pub fn cancel_misplaced_covers(app: AppHandle) {
+    app.state::<AppState>().cancel_misplaced_covers();
+}
+
+/// The art of the open library read again, and its locations.
+#[tauri::command]
+pub async fn refresh_art_places(
+    app: AppHandle,
+    generation: u64,
+) -> Result<ArtPlacesView, IpcError> {
+    blocking(move || app.state::<AppState>().refresh_art_places(generation)).await
 }
 
 /// Every journal kept, newest first.

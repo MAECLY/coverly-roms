@@ -390,6 +390,13 @@ pub struct LocationView {
     /// Covers this location keeps where the library does not look.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub other_covers: Option<OtherCovers>,
+    /// Pictures of its games where its own frontend does not look.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub misplaced: Option<super::misplaced::MisplacedView>,
+    /// A muOS card without a catalogue: with two cards, muOS reads the one
+    /// a fill makes here instead of the other's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub new_catalogue: bool,
 }
 
 /// Covers laid out for a device in a library location. The library reads

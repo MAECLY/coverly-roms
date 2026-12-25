@@ -83,7 +83,10 @@ import type {
   IdentityView,
   IntegrationTestResult,
   IntegrationView,
+  ArtPlaces,
+  CoversProgress,
   JobHistoryItem,
+  MovedCovers,
   JobItemView,
   JobProgressEvent,
   JobView,
@@ -642,6 +645,13 @@ export function createTauriBackend(): Backend {
     undoLastJob: (generation) =>
       call<UndoView>('undo_last_job', { generation }),
     jobHistory: () => call<JobHistoryItem[]>('job_history'),
+    moveMisplacedCovers: (generation, location) =>
+      call<MovedCovers>('move_misplaced_covers', { generation, location }),
+    cancelMisplacedCovers: () => call<void>('cancel_misplaced_covers'),
+    onCoversProgress: (cb) =>
+      listen<CoversProgress>('covers-progress', (e) => cb(e.payload)),
+    refreshArtPlaces: (generation) =>
+      call<ArtPlaces>('refresh_art_places', { generation }),
     onJobProgress: (cb) =>
       listen<JobProgressEvent>(JOB_PROGRESS_EVENT, (e) => cb(e.payload)),
     onJobChanged: (cb) =>
