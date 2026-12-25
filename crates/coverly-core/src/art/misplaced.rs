@@ -167,8 +167,14 @@ pub fn move_covers(
     }
     if done.stopped.is_none() {
         for dir in &emptied {
-            // Up to the first one that holds something.
-            for dir in dir.ancestors().take_while(|d| *d != root) {
+            // Up to the first one that holds something. The one at the root
+            // stays: `downloaded_media/` says whose card it is.
+            let inside = |d: &&Path| d.parent().is_some_and(|up| up != root);
+            for dir in dir
+                .ancestors()
+                .take_while(|d| *d != root)
+                .take_while(inside)
+            {
                 if writer.remove_empty_dir(dir).is_err() {
                     break;
                 }
