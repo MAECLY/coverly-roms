@@ -103,18 +103,13 @@ describe('Drawer art actions', () => {
     ).toBeNull();
   });
 
-  it('counts again the covers a frontend does not see once one is removed', async () => {
+  it('counts again the covers a frontend does not see once one changes', async () => {
     const view = await setup({ library: 'misplaced-covers' });
     const again = vi.spyOn(await getBackend(), 'refreshArtPlaces');
-    const drawer = show(view.entries.find((e) => e.art.cover === 'present')!);
-    await userEvent.click(
-      await within(drawer).findByRole('button', { name: 'Remove' }),
-    );
+    const drawer = show(view.entries.find((e) => e.art.cover === 'missing')!);
     expect(again).not.toHaveBeenCalled();
     await userEvent.click(
-      within(
-        screen.getByRole('alertdialog', { name: 'Remove this image?' }),
-      ).getByRole('button', { name: 'Remove image' }),
+      within(drawer).getByRole('button', { name: 'From file…' }),
     );
     await waitFor(() => expect(again).toHaveBeenCalledWith(view.generation));
   });
