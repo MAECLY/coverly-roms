@@ -143,7 +143,7 @@ pub struct Going {
     /// The folders that will be made for it.
     folders: usize,
     images: u64,
-    image_bytes: u64,
+    pub(super) image_bytes: u64,
     /// It may be there already, or the size of nothing of it is known.
     unsure: bool,
 }

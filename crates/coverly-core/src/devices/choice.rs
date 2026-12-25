@@ -274,7 +274,7 @@ impl Rules {
     }
 
     /// `part` of the game was answered apart, whole or by items.
-    fn has_own(&self, game: &str, parts: &[ChoicePart]) -> bool {
+    pub(super) fn has_own(&self, game: &str, parts: &[ChoicePart]) -> bool {
         self.items.contains_key(game)
             || (self.games.get(game)).is_some_and(|own| parts.iter().any(|p| own.contains_key(p)))
     }
@@ -292,7 +292,7 @@ pub fn load_rules(db: &LibraryDb, device: &str) -> Result<Rules, DeviceError> {
     rules_of(db.conn(), device)
 }
 
-fn rules_of(conn: &Connection, device: &str) -> Result<Rules, DeviceError> {
+pub(super) fn rules_of(conn: &Connection, device: &str) -> Result<Rules, DeviceError> {
     let mut out = Rules {
         take_all: conn
             .query_row(
@@ -403,6 +403,19 @@ pub(super) fn pick_in(
     followed: &Followed,
 ) -> Result<Picked, DeviceError> {
     let rules = rules_of(tx, device)?;
+    pick_with(tx, &rules, device, games, take, answer, followed)
+}
+
+/// [`pick_in`] with the `rules` of the device, already read.
+pub(super) fn pick_with(
+    tx: &Transaction<'_>,
+    rules: &Rules,
+    device: &str,
+    games: &[String],
+    take: bool,
+    answer: &GameAnswer,
+    followed: &Followed,
+) -> Result<Picked, DeviceError> {
     let parts: Vec<ChoicePart> = answer.parts.iter().map(|(p, _)| p.clone()).collect();
     let one = games.len() == 1;
     if !answer.items.is_empty() && !one {
@@ -480,7 +493,7 @@ pub(super) fn pick_in(
             forget[2].execute(params![device, game])?;
         }
         for (part, take) in &answer.parts {
-            put_rule(tx, &rules, device, Some((&system, game)), part, Some(*take))?;
+            put_rule(tx, rules, device, Some((&system, game)), part, Some(*take))?;
         }
         for (item, take) in &answer.items {
             item_row.execute(params![device, game, item, take])?;
@@ -490,7 +503,7 @@ pub(super) fn pick_in(
 }
 
 /// Writes one answer, or deletes it when it says what is inherited.
-fn put_rule(
+pub(super) fn put_rule(
     tx: &Transaction<'_>,
     rules: &Rules,
     device: &str,

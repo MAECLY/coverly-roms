@@ -403,7 +403,7 @@ pub fn outcome(
 
 /// Every row that matches, in its order, without what only a shown one
 /// needs. It is called inside a transaction.
-fn matching(
+pub(super) fn matching(
     db: &LibraryDb,
     device: &Device,
     offline: &HashSet<String>,
