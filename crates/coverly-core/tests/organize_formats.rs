@@ -99,7 +99,6 @@ impl World {
             return first;
         };
         let assign: Vec<Decision> = (first.items.iter())
-            .filter(|i| i.moves_in())
             .map(|i| Decision {
                 item: i.id,
                 choice: Choice::Assign {
@@ -262,17 +261,11 @@ fn an_archive_with_nothing_listed_inside_goes_as_it_is() {
 
 #[test]
 fn an_archive_that_cannot_be_extracted_goes_as_it_is() {
-    for (spoilt, goes) in [
+    for spoilt in [
         // A password on the game, and a readme without one.
-        (
-            ZipSpec::new("Game (Japan).d88", DISK, ZipMethod::Stored).aes(0),
-            true,
-        ),
-        // A name that leaves the folder: it stays, as before.
-        (
-            ZipSpec::new("../Other (Japan).d88", DISK, ZipMethod::Stored),
-            false,
-        ),
+        ZipSpec::new("Game (Japan).d88", DISK, ZipMethod::Stored).aes(0),
+        // A name that leaves the folder.
+        ZipSpec::new("../Other (Japan).d88", DISK, ZipMethod::Stored),
     ] {
         let w = World::new();
         let zip = zip_crafted(&[spoilt, ZipSpec::new("readme.txt", b"hi", ZipMethod::Stored)]);
@@ -282,8 +275,8 @@ fn an_archive_that_cannot_be_extracted_goes_as_it_is() {
         let item = only(&p);
         assert_eq!(item.action, before.action, "as where nothing is known");
         assert_eq!(item.transfer, Transfer::AsIs);
-        assert_eq!(item.moves_in(), goes, "{:?}", item.action);
-        assert_eq!(noted(item), goes.then_some("zip"));
+        assert!(item.moves_in(), "{:?}", item.action);
+        assert_eq!(noted(item), Some("zip"));
     }
 }
 
@@ -359,6 +352,58 @@ fn the_original_archive_is_untouched_when_copying() {
     );
     assert_eq!(files(w.card.path()), ["Game (Japan).d88"]);
     assert_eq!(fs::read(&zip).unwrap(), before);
+}
+
+#[test]
+fn a_save_beside_a_hidden_archive_still_arrives() {
+    let w = World::new();
+    w.put_zip("Game (Japan).zip", &[("Game (Japan).d88", DISK)]);
+    w.put("Game (Japan).srm", b"save");
+    let p = w.plan_as("esde", Some("pc88"));
+    let item = only(&p);
+    // Extracting leaves behind what is beside the archive.
+    assert_eq!(item.transfer, Transfer::AsIs);
+    assert_eq!(noted(item), Some("zip"));
+    assert_eq!(apply(&p), ItemStatus::Copied);
+    assert_eq!(
+        files(w.card.path()),
+        ["Game (Japan).srm", "Game (Japan).zip"]
+    );
+}
+
+#[test]
+fn two_hidden_archives_with_the_same_names_inside_both_go() {
+    let w = World::new();
+    for (zip, byte) in [("One.zip", 1u8), ("Two.zip", 2)] {
+        let (a, b) = (vec![byte; 4096], vec![byte + 8; 5000]);
+        w.put_zip(zip, &[("Disk 1.d88", &a), ("Disk 2.d88", &b)]);
+    }
+    let p = w.plan_as("esde", Some("pc88"));
+    let [one, two] = &p.items[..] else {
+        panic!("two archives");
+    };
+    assert!(matches!(one.transfer, Transfer::Extract { .. }));
+    assert_eq!(noted(one), None);
+    // Its disks would land on those of the first.
+    assert_eq!(two.transfer, Transfer::AsIs);
+    assert_eq!(target(two), "ROMs/pc88/Two.zip");
+    assert_eq!(noted(two), Some("zip"));
+    assert!(!(two.notes.iter()).any(|n| matches!(n, ItemNote::MultiRomExtract { .. })));
+    assert!(two.notes.contains(&ItemNote::MultiRomZip { count: 2 }));
+}
+
+#[test]
+fn a_second_run_does_not_put_the_archive_beside_its_disks() {
+    let w = World::new();
+    let b = vec![9u8; 5000];
+    w.put_zip("Game.zip", &[("Disk 1.d88", DISK), ("Disk 2.d88", &b)]);
+    assert_eq!(
+        apply(&w.plan_as("esde", Some("pc88"))),
+        ItemStatus::Extracted
+    );
+    let again = w.plan_as("esde", Some("pc88"));
+    assert!(!only(&again).moves_in(), "{:#?}", only(&again));
+    assert_eq!(files(w.card.path()), ["Disk 1.d88", "Disk 2.d88"]);
 }
 
 #[test]

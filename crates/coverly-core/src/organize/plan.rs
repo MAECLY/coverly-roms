@@ -5289,7 +5289,12 @@ fn plan_transfer(
                         count: chosen.len(),
                     });
                 }
-                (chosen, ExtractShape::Roms, SheetCheck::Read)
+                let shape = if accepted {
+                    ExtractShape::HiddenRoms
+                } else {
+                    ExtractShape::Roms
+                };
+                (chosen, shape, SheetCheck::Read)
             }
         };
     set_extract(item, insp, &chosen, sheet_check, mode)?;

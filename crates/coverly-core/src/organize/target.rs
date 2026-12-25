@@ -187,6 +187,11 @@ pub enum ExtractShape {
     /// Cartridge ROMs: each lands under its base name in the system
     /// folder; one ROM may take the catalogue name like a loose file.
     Roms,
+    /// The same, out of an archive that the emulators load and only the
+    /// frontend does not list (devices spec V20). It goes as it is when its
+    /// ROMs have no place, or when something beside it goes along, as a
+    /// save: an extraction leaves that behind.
+    HiddenRoms,
     /// A disc set, laid out by the profile's [`DiscLayout`].
     ///
     /// [`DiscLayout`]: crate::profiles::DiscLayout
@@ -486,7 +491,25 @@ pub fn assign_targets_in(
         }
         let comps: Vec<&Comp> = attached[pos].iter().collect();
         let shape = shapes.get(pos).and_then(Option::as_ref);
-        let outcome = match (shape, &item.transfer) {
+        let hidden = matches!(shape, Some(ExtractShape::HiddenRoms));
+        if hidden && !comps.is_empty() {
+            keep_archive(item);
+        }
+        let as_file = |item: &OrganizeItem, index: &mut DirIndex| {
+            let original = file_name(&item.sources[0]);
+            let stem = split_name(&original).0.to_string();
+            plan_single(
+                item,
+                (&original, &stem),
+                game_stem,
+                dir,
+                layout,
+                &comps,
+                index,
+                same_content,
+            )
+        };
+        let mut outcome = match (shape, &item.transfer) {
             (Some(ExtractShape::Folder { root, name }), Transfer::Extract { .. }) => {
                 extract_folder(item, (root, name), dir, layout, !in_dlc, &comps, index)
             }
@@ -501,22 +524,21 @@ pub fn assign_targets_in(
             _ => match item.kind {
                 ItemKind::Set => plan_set(item, dir, &comps, index, same_content),
                 ItemKind::Folder => plan_folder(item, dir, layout, !in_dlc, index),
-                ItemKind::File | ItemKind::Archive => {
-                    let original = file_name(&item.sources[0]);
-                    let stem = split_name(&original).0.to_string();
-                    plan_single(
-                        item,
-                        (&original, &stem),
-                        game_stem,
-                        dir,
-                        layout,
-                        &comps,
-                        index,
-                        same_content,
-                    )
-                }
+                ItemKind::File | ItemKind::Archive => as_file(item, index),
             },
         };
+        let no_place = matches!(&outcome, Planned::Left(r)
+            if !matches!(r, LeftReason::AlreadyPresent { .. }));
+        if hidden && no_place && item.transfer != Transfer::AsIs {
+            outcome = match all_in_place(&item.transfer, dir) {
+                // An earlier run extracted it.
+                Some(at) => Planned::Left(LeftReason::AlreadyPresent { at }),
+                None => {
+                    keep_archive(item);
+                    as_file(item, index)
+                }
+            };
+        }
         match outcome {
             Planned::Placed(placed) => {
                 for (dir, name) in &placed.claims {
@@ -564,6 +586,34 @@ pub fn assign_targets_in(
         }
     }
     left
+}
+
+/// The first file of an archive whose ROMs are all in `dir` already, with
+/// the same bytes.
+fn all_in_place(transfer: &Transfer, dir: &Path) -> Option<PathBuf> {
+    let Transfer::Extract { entries, .. } = transfer else {
+        return None;
+    };
+    let at = |e: &ExtractEntry| {
+        let path = dir.join(safe_file_name(base_name(&e.name)).ok()?);
+        same_as_entry(&path, e).then_some(path)
+    };
+    let found: Option<Vec<PathBuf>> = entries.iter().map(at).collect();
+    found?.into_iter().next()
+}
+
+/// Back to moving the archive as it is, with the note it had for that.
+fn keep_archive(item: &mut OrganizeItem) {
+    item.transfer = Transfer::AsIs;
+    item.notes.retain_mut(|n| {
+        if let ItemNote::MultiRomExtract { count } = *n {
+            *n = ItemNote::MultiRomZip { count };
+        }
+        !matches!(
+            n,
+            ItemNote::ArchiveKeptLeftovers { .. } | ItemNote::NoStoredChecksum
+        )
+    });
 }
 
 /// Companions attached to each item (by position) and the ambiguous ones.
@@ -1957,10 +2007,10 @@ fn assign_extract_targets(
         ExtractShape::Folder { .. } | ExtractShape::LooseDiscs { .. } => {
             Planned::Left(LeftReason::Unknown)
         }
-        ExtractShape::Roms if entries.len() == 1 => {
+        ExtractShape::Roms | ExtractShape::HiddenRoms if entries.len() == 1 => {
             extract_one_rom(item, &entries[0], dir, layout, comps, index)
         }
-        ExtractShape::Roms => {
+        ExtractShape::Roms | ExtractShape::HiddenRoms => {
             let mut targets = Vec::with_capacity(entries.len());
             for e in entries {
                 // No safe spelling at all (only dots and spaces): the OS
