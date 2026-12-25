@@ -16,6 +16,7 @@
 
 pub mod children;
 pub mod choices;
+pub mod misplaced;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;

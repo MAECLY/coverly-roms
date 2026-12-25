@@ -348,6 +348,9 @@ pub enum JobKind {
     /// no entries, only `created_roots`. Older builds cannot read it and
     /// refuse the journal whole.
     Structure,
+    /// Pictures moved to the folder the frontend reads (devices spec V18).
+    /// Older builds refuse it whole too.
+    Covers,
 }
 
 /// The library location a journal's root is (library A.2 D45).
@@ -3387,8 +3390,8 @@ pub fn prune_jobs_at(
     // A group is one job (A.2 D31): kept or dropped whole, its age that
     // of its newest member. Journals come newest first, so a group's
     // first member decides for every later one.
-    let (mut fills, mut organises, mut dedupes, mut extras, mut structures) =
-        (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut fills, mut organises, mut dedupes, mut extras, mut structures, mut covers) =
+        (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let mut group_kept: HashMap<String, bool> = HashMap::new();
     for journal in journals(data_dir)? {
         let (kind, group) = header_kind_group(&journal.path);
@@ -3416,6 +3419,10 @@ pub fn prune_jobs_at(
                     JobKind::Structure => {
                         structures += 1;
                         structures <= keep || young(&journal.job)
+                    }
+                    JobKind::Covers => {
+                        covers += 1;
+                        covers <= keep || young(&journal.job)
                     }
                 };
                 if let Some(g) = group {
