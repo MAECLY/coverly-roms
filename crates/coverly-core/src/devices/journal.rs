@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use super::plan::PlannedGame;
 use super::DeviceError;
 use crate::library::LibraryDb;
-use crate::write::{device_lines, plan_path, JobKind, JobMeta, JournalTag, WriteError, Writer};
+use crate::write::{
+    device_lines, list_jobs, plan_path, JobKind, JobMeta, JournalTag, WriteError, Writer,
+};
 
 /// Enough to know the card again when its device was forgotten.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +214,14 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
         games,
         complete: lines.complete,
     })
+}
+
+/// The copy to `storage` that stopped before its end, if there is one.
+pub fn paused_job(data_dir: &Path, storage: &str) -> Result<Option<String>, WriteError> {
+    let paused = (list_jobs(data_dir)?.into_iter()).find(|j| {
+        !j.undone && !j.complete && j.device.as_ref().is_some_and(|d| d.storage == storage)
+    });
+    Ok(paused.map(|j| j.job))
 }
 
 /// The journal of a copy, open to be written.

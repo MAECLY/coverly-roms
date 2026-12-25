@@ -5,9 +5,11 @@
 pub mod answers;
 pub mod card_file;
 pub mod card_format;
+mod card_io;
 pub mod card_store;
 pub mod choice;
 pub mod compare;
+pub mod copy;
 pub mod dates;
 pub mod detect;
 mod doubt;
@@ -364,6 +366,9 @@ pub enum DeviceError {
     BadChoice,
     #[error("the games on screen are no longer those")]
     ChoiceChanged,
+    /// A copy to it stopped halfway: it goes on, is undone or is closed first.
+    #[error("the copy {job} to that card did not end")]
+    Busy { job: String },
     /// Another program, or another window of this one, is writing on it.
     #[error("something else is copying to that card")]
     Working,

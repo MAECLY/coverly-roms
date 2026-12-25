@@ -1348,7 +1348,7 @@ fn reread_crc(path: &Path) -> io::Result<Option<(u64, u32)>> {
 }
 
 #[cfg(target_os = "macos")]
-fn bypass_cache(file: &File) {
+pub(crate) fn bypass_cache(file: &File) {
     use std::os::unix::io::AsRawFd;
     // SAFETY: `fcntl` on an open descriptor with an integer argument.
     unsafe {
@@ -1357,7 +1357,7 @@ fn bypass_cache(file: &File) {
 }
 
 #[cfg(target_os = "linux")]
-fn bypass_cache(file: &File) {
+pub(crate) fn bypass_cache(file: &File) {
     use std::os::unix::io::AsRawFd;
     // SAFETY: `posix_fadvise` on an open descriptor; the data was synced,
     // so dropping its clean pages makes the read go to the medium.
@@ -1367,7 +1367,7 @@ fn bypass_cache(file: &File) {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn bypass_cache(_: &File) {}
+pub(crate) fn bypass_cache(_: &File) {}
 
 /// Whether `e` says the volume (or the user's quota) is full.
 pub fn is_disk_full(e: &io::Error) -> bool {

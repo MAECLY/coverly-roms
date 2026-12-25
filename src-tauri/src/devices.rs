@@ -381,7 +381,7 @@ impl From<DeviceError> for IpcError {
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
             DeviceError::BadChoice => IpcError::BadRequest("that cannot be chosen".into()),
             DeviceError::ChoiceChanged => IpcError::DeviceChoiceChanged,
-            DeviceError::Working => IpcError::JobRunning,
+            DeviceError::Working | DeviceError::Busy { .. } => IpcError::JobRunning,
             DeviceError::Journal(e) => e.into(),
             DeviceError::Cancelled => IpcError::Cancelled,
             DeviceError::Db(e) => e.into(),

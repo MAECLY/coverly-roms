@@ -219,7 +219,10 @@ fn todays_journals_can_still_be_undone() {
     let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
     std::fs::write(journal(&data, job), text).unwrap();
     assert_eq!(list_jobs(&data).unwrap()[0].device, None);
-    assert_eq!(undo_last(&data).unwrap().removed, [art.clone()]);
+    assert_eq!(
+        undo_last(&data).unwrap().removed,
+        std::slice::from_ref(&art)
+    );
     assert!(!art.exists());
 }
 
@@ -266,7 +269,7 @@ fn a_paused_job_is_never_pruned() {
     assert_eq!(left(1, 90, now).len(), 4);
     let later = now + Duration::from_secs(400 * 86_400);
     assert_eq!(left(1, 90, later), [ended[2].clone(), paused.clone()]);
-    assert_eq!(left(0, 0, later), [paused.clone()]);
+    assert_eq!(left(0, 0, later), std::slice::from_ref(&paused));
     // With what it was going to copy.
     assert_eq!(device_job(&data, &paused).unwrap().planned.len(), 2);
 }

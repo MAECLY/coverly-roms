@@ -1909,7 +1909,7 @@ pub fn twin_listings() -> usize {
 
 /// `dir/._name`: the AppleDouble file macOS keeps next to `path` on
 /// FAT/exFAT for the extended attributes those file systems cannot store.
-fn apple_double(path: &Path) -> Option<PathBuf> {
+pub(crate) fn apple_double(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.to_str()?;
     Some(path.with_file_name(format!("._{name}")))
 }

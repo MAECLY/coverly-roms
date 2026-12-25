@@ -21,6 +21,7 @@ use crate::library::{ForbiddenDirs, LibraryDb};
 use crate::organize::file_system_is_fat32;
 use crate::volumes::VolumeResolver;
 
+#[derive(Clone, Copy)]
 pub struct WriteEnv<'a> {
     pub resolver: &'a dyn VolumeResolver,
     pub answers: &'a Answers,

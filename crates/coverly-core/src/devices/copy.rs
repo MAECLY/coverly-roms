@@ -1,0 +1,993 @@
+//! Copying games to a card, each one whole or not at all (devices spec V28,
+//! V32, V44, V46). It only adds: nothing that was there is replaced, renamed
+//! or deleted. Every step is noted on the computer before the next one, and
+//! the card is asked for before anything is written on it.
+
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rusqlite::{params, TransactionBehavior};
+use serde::Serialize;
+
+use super::card_file::WriteEnv;
+use super::card_io::{create_new, pour, read_back, sync_names, Broke};
+use super::card_store::CardFileError;
+use super::journal::{
+    paused_job, DeviceJournal, DeviceTag, OpenFile, OpenFolder, OpenGame, ReadyFile,
+};
+use super::lease::StorageLease;
+use super::leave::WriteLeave;
+use super::listing::join;
+use super::plan::{DevicePlan, PlannedGame};
+use super::watch::StorageWatch;
+use super::{inside, real_dir, DeviceError, NoWay};
+use crate::library::LibraryDb;
+use crate::organize::cluster_size;
+use crate::write::{
+    apple_double, mtime_ns, remove_dir, remove_file, rename_dir_noclobber,
+    rename_noclobber_indexed, HeldDisks, WriteError,
+};
+
+/// Kept free on the card, for its own tables.
+const SPARE: u64 = 8 << 20;
+
+pub struct CopyEnv<'a> {
+    pub write: WriteEnv<'a>,
+    /// The folder of the library's database.
+    pub library_dir: &'a Path,
+    /// Where the journals are.
+    pub data_dir: &'a Path,
+    /// The locations that are connected, by id.
+    pub roots: &'a HashMap<String, PathBuf>,
+    pub cancel: &'a AtomicBool,
+    pub progress: &'a dyn Fn(CopyProgress),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyProgress {
+    /// From 1.
+    pub game: usize,
+    pub games: usize,
+    pub title: String,
+    pub bytes: u64,
+    pub total: u64,
+}
+
+/// Why a job stopped before its end. It can go on from there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Paused {
+    /// The card is not there any more, or it is another one.
+    Card,
+    /// It is there, and gives errors or does not keep what is written.
+    CardFailed,
+    Full,
+    ReadOnly,
+    /// The journal cannot grow, so nothing else is done.
+    ComputerFull,
+    Library {
+        root_id: String,
+    },
+    /// The user stopped it.
+    Stopped,
+}
+
+/// Why a game was not copied. The others are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CopyWhy {
+    /// The file of the library is not there.
+    Missing,
+    /// It is not the one that was going to be copied.
+    Changed,
+    Unreadable,
+    /// Something took one of its names on the card.
+    NameTaken,
+    /// The card cannot have that name.
+    BadName,
+    TooBig,
+    /// There is room on the card, and not for more names in that folder.
+    FolderFull,
+    /// What the card has is not what was written.
+    ReadBack,
+}
+
+impl CopyWhy {
+    pub fn key(self) -> &'static str {
+        match self {
+            CopyWhy::Missing => "missing",
+            CopyWhy::Changed => "changed",
+            CopyWhy::Unreadable => "unreadable",
+            CopyWhy::NameTaken => "name-taken",
+            CopyWhy::BadName => "bad-name",
+            CopyWhy::TooBig => "too-big",
+            CopyWhy::FolderFull => "folder-full",
+            CopyWhy::ReadBack => "read-back",
+        }
+    }
+}
+
+/// Games are said by their id in the library.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct CopyReport {
+    pub job: String,
+    pub done: Vec<String>,
+    pub failed: Vec<(String, CopyWhy)>,
+    pub paused: Option<Paused>,
+    /// Games that a paused job has not copied yet.
+    pub left: usize,
+}
+
+/// A moment of the copy of a game, after it happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Step {
+    Opened,
+    /// A folder was made.
+    Folder,
+    /// A temporary file was made, still empty.
+    Temp,
+    /// Some of it is written.
+    Part,
+    Written,
+    Flushed,
+    ReadBack,
+    Ready,
+    /// A file, or a new folder, got its name.
+    Named,
+    NamesFlushed,
+    Done,
+    Stored,
+}
+
+/// What a test makes of a step.
+#[derive(Debug)]
+pub enum Act {
+    Go,
+    /// The program is killed: nothing else runs.
+    Kill,
+    /// The card answers with an error.
+    Fail(io::Error),
+}
+
+#[cfg(feature = "test-util")]
+type Hook = Box<dyn FnMut(Step, &Path) -> Act>;
+
+#[cfg(feature = "test-util")]
+thread_local! {
+    static HOOK: std::cell::RefCell<Option<Hook>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Test hook: asked after each step of the copies of the calling thread.
+#[doc(hidden)]
+#[cfg(feature = "test-util")]
+pub fn set_copy_hook(hook: Option<Hook>) {
+    HOOK.with(|h| *h.borrow_mut() = hook);
+}
+
+/// Test hook: stops at the time number `n` (from 0) of a step, as a killed
+/// program does.
+#[doc(hidden)]
+#[cfg(feature = "test-util")]
+pub fn set_copy_cut(at: Option<(Step, usize)>) {
+    set_copy_hook(at.map(|(step, n)| {
+        let mut seen = 0;
+        Box::new(move |s: Step, _: &Path| {
+            seen += usize::from(s == step);
+            match s == step && seen == n + 1 {
+                true => Act::Kill,
+                false => Act::Go,
+            }
+        }) as Hook
+    }));
+}
+
+pub(super) fn act(_step: Step, _path: &Path) -> Act {
+    #[cfg(feature = "test-util")]
+    return HOOK.with(|h| match &mut *h.borrow_mut() {
+        Some(hook) => hook(_step, _path),
+        None => Act::Go,
+    });
+    #[cfg(not(feature = "test-util"))]
+    Act::Go
+}
+
+/// Why the copy of a game did not get to its end.
+#[derive(Debug)]
+pub(super) enum Stop {
+    /// Only this game.
+    Drop(CopyWhy),
+    Pause(Paused),
+    Kill,
+}
+
+/// The journal could not grow.
+pub(super) fn journal_full(_: WriteError) -> Stop {
+    Stop::Pause(Paused::ComputerFull)
+}
+
+/// The card of a job, and what may be done on it.
+pub(super) struct Card<'a> {
+    pub root: PathBuf,
+    pub watch: StorageWatch<'a>,
+}
+
+impl Card<'_> {
+    /// Asked before each thing that is written.
+    pub fn there(&self) -> Result<(), Stop> {
+        self.watch.may_write().map_err(|e| pause_of(&e))
+    }
+
+    /// What an error of the card stops.
+    pub fn broke(&self, e: io::Error) -> Stop {
+        let left = self.watch.told(&e);
+        match e.kind() {
+            _ if left == CardFileError::Left => Stop::Pause(Paused::Card),
+            ErrorKind::FileTooLarge => Stop::Drop(CopyWhy::TooBig),
+            ErrorKind::InvalidFilename | ErrorKind::InvalidInput => Stop::Drop(CopyWhy::BadName),
+            _ => match crate::organize::extract::is_disk_full(&e) {
+                true => Stop::Pause(Paused::Full),
+                false => pause_of(&left),
+            },
+        }
+    }
+
+    pub fn no_way(&self, e: NoWay) -> Stop {
+        match e {
+            // A link, or a file where a folder has to be.
+            NoWay::Bad | NoWay::Link => Stop::Drop(CopyWhy::NameTaken),
+            NoWay::Io(e) if e.kind() == ErrorKind::NotADirectory => Stop::Drop(CopyWhy::NameTaken),
+            NoWay::Io(e) => self.broke(e),
+        }
+    }
+
+    pub fn at(&self, step: Step, path: &Path) -> Result<(), Stop> {
+        match act(step, path) {
+            Act::Go => Ok(()),
+            Act::Kill => Err(Stop::Kill),
+            Act::Fail(e) => Err(self.broke(e)),
+        }
+    }
+
+    /// The path of `rel`, whose folder is on the card and behind no link.
+    pub fn path(&self, rel: &str) -> Result<PathBuf, NoWay> {
+        let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+        let dir = real_dir(&self.root, dir)?;
+        inside(&dir, name).map_err(|_| NoWay::Bad)
+    }
+
+    /// Whether something is there with that name; a link counts.
+    pub fn is_taken(&self, rel: &str) -> Result<bool, Stop> {
+        let path = match self.path(rel) {
+            Ok(path) => path,
+            Err(NoWay::Io(e)) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(self.no_way(e)),
+        };
+        match fs::symlink_metadata(path) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(self.broke(e)),
+        }
+    }
+
+    /// Deletes a file that is of the job. One that is gone is no matter.
+    pub fn delete(&self, path: &Path) -> Result<(), Stop> {
+        self.there()?;
+        let double = Double::of(path);
+        match remove_file(path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(self.broke(e)),
+            _ => {
+                double.clean();
+                Ok(())
+            }
+        }
+    }
+
+    /// Deletes folders that the job made, the inner ones first, if nothing is
+    /// in them.
+    pub fn delete_empty(&self, dirs: &[String]) -> Result<(), Stop> {
+        for dir in dirs.iter().rev() {
+            self.there()?;
+            if let Ok(path) = real_dir(&self.root, dir) {
+                // What is in it is of somebody.
+                let _ = remove_dir(&path);
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes what a game has with temporary names, and only that.
+    pub fn delete_temps(&self, open: &OpenGame) -> Result<(), Stop> {
+        let Some(folder) = &open.folder else {
+            for f in &open.files {
+                if let Ok(path) = self.path(&f.temp) {
+                    self.delete(&path)?;
+                }
+            }
+            return Ok(());
+        };
+        if real_dir(&self.root, &folder.temp).is_err() {
+            return Ok(());
+        }
+        let mut dirs = vec![folder.temp.clone()];
+        for f in &open.files {
+            if let Ok(path) = self.path(&f.temp) {
+                self.delete(&path)?;
+            }
+            for dir in folders_of(&f.temp, &folder.temp) {
+                if !dirs.contains(&dir) {
+                    dirs.push(dir);
+                }
+            }
+        }
+        dirs.sort_by_key(|d| d.matches('/').count());
+        self.delete_empty(&dirs)
+    }
+
+    /// Whether the file at `path` is, byte for byte, the one that was left.
+    /// One that is not there is not.
+    pub fn is_left(
+        &self,
+        path: &Path,
+        f: &OpenFile,
+        r: &ReadyFile,
+        cancel: &AtomicBool,
+    ) -> Result<bool, Stop> {
+        match fs::symlink_metadata(path) {
+            Ok(m) if m.is_file() && m.len() == f.size => {}
+            Ok(_) => return Ok(false),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(self.broke(e)),
+        }
+        match read_back(path, cancel) {
+            Ok(s) => Ok(s.size == f.size && s.sha1 == r.sha1 && s.crc32 == r.crc32),
+            Err(Broke::Stopped) => Err(Stop::Pause(Paused::Stopped)),
+            Err(Broke::From(e) | Broke::To(e)) => Err(self.broke(e)),
+        }
+    }
+
+    pub fn save_names(&self, dirs: &[String]) -> Result<(), Stop> {
+        for dir in dirs {
+            let path = real_dir(&self.root, dir).map_err(|e| self.no_way(e))?;
+            sync_names(&path).map_err(|e| self.broke(e))?;
+        }
+        Ok(())
+    }
+
+    /// Makes a folder. One that is there by now is as good.
+    fn make_dir(&self, rel: &str) -> Result<(), Stop> {
+        self.there()?;
+        let path = self.path(rel).map_err(|e| self.no_way(e))?;
+        let double = Double::of(&path);
+        match fs::create_dir(&path) {
+            Ok(()) => double.clean(),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                real_dir(&self.root, rel).map_err(|e| self.no_way(e))?;
+            }
+            Err(e) => return Err(self.broke(e)),
+        }
+        self.at(Step::Folder, &path)
+    }
+}
+
+/// The folders between `top` and the file `rel`, the outer ones first.
+fn folders_of(rel: &str, top: &str) -> Vec<String> {
+    let below = rel.strip_prefix(top).unwrap_or_default();
+    let mut out = Vec::new();
+    let mut at = top.to_string();
+    let mut pieces: Vec<&str> = below.split('/').filter(|p| !p.is_empty()).collect();
+    pieces.pop();
+    for piece in pieces {
+        at = join(&at, piece);
+        out.push(at.clone());
+    }
+    out
+}
+
+fn pause_of(e: &CardFileError) -> Stop {
+    Stop::Pause(match e {
+        CardFileError::Left => Paused::Card,
+        CardFileError::ReadOnly => Paused::ReadOnly,
+        CardFileError::Full => Paused::Full,
+        _ => Paused::CardFailed,
+    })
+}
+
+/// The `._` file that macOS makes beside a new one on a card. One that was
+/// there before is not ours.
+struct Double(Option<PathBuf>);
+
+impl Double {
+    fn of(path: &Path) -> Double {
+        let there = |p: &PathBuf| fs::symlink_metadata(p).is_ok();
+        Double(apple_double(path).filter(|p| !there(p)))
+    }
+
+    fn clean(self) {
+        if let Some(path) = self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// The locations of the library, held from the beginning of the job.
+struct Library<'a> {
+    roots: &'a HashMap<String, PathBuf>,
+    held: HashMap<String, HeldDisks>,
+}
+
+impl Library<'_> {
+    fn of<'a>(roots: &'a HashMap<String, PathBuf>) -> Library<'a> {
+        let hold = |(id, path): (&String, &PathBuf)| (id.clone(), HeldDisks::of(path, path));
+        Library {
+            roots,
+            held: roots.iter().map(hold).collect(),
+        }
+    }
+
+    fn left(root_id: &str) -> Stop {
+        Stop::Pause(Paused::Library {
+            root_id: root_id.to_string(),
+        })
+    }
+
+    fn file(&self, f: &OpenFile) -> Result<PathBuf, Stop> {
+        let root = (self.roots.get(&f.root_id)).filter(|r| r.is_dir());
+        let root = root.ok_or_else(|| Library::left(&f.root_id))?;
+        inside(root, &f.from).map_err(|_| Stop::Drop(CopyWhy::Missing))
+    }
+
+    /// What an error of the file `f` stops.
+    fn broke(&self, f: &OpenFile, e: &io::Error) -> Stop {
+        let there = |h: &HeldDisks| h.still_there().is_ok();
+        if !self.held.get(&f.root_id).is_some_and(there) {
+            return Library::left(&f.root_id);
+        }
+        Stop::Drop(match e.kind() {
+            ErrorKind::NotFound => CopyWhy::Missing,
+            _ => CopyWhy::Unreadable,
+        })
+    }
+
+    /// The file is the one that was going to be copied.
+    fn is_same(&self, f: &OpenFile) -> Result<PathBuf, Stop> {
+        let path = self.file(f)?;
+        let meta = fs::metadata(&path).map_err(|e| self.broke(f, &e))?;
+        match is_planned(f, &meta) {
+            true => Ok(path),
+            false => Err(Stop::Drop(CopyWhy::Changed)),
+        }
+    }
+}
+
+fn is_planned(f: &OpenFile, meta: &fs::Metadata) -> bool {
+    let date = meta.modified().map_or(0, mtime_ns);
+    meta.is_file() && meta.len() == f.size && date == f.mtime_ns
+}
+
+/// One run of a job.
+pub(super) struct Run<'a, 'e> {
+    pub db: &'a mut LibraryDb,
+    pub env: &'a CopyEnv<'e>,
+    pub storage: String,
+    pub card: Card<'e>,
+    pub journal: DeviceJournal,
+    pub report: CopyReport,
+    library: Library<'a>,
+    /// Of the next temporary name.
+    temps: u32,
+    cluster: u64,
+    /// The rows of some game could not be stored.
+    rows_lack: bool,
+    bytes: u64,
+    total: u64,
+}
+
+impl<'a, 'e> Run<'a, 'e> {
+    pub fn new(
+        db: &'a mut LibraryDb,
+        env: &'a CopyEnv<'e>,
+        leave: &WriteLeave,
+        journal: DeviceJournal,
+        temps: u32,
+    ) -> Run<'a, 'e> {
+        Run {
+            db,
+            env,
+            storage: leave.storage().to_string(),
+            card: Card {
+                root: leave.path().to_path_buf(),
+                watch: leave.watch(&env.write),
+            },
+            report: CopyReport {
+                job: journal.job().to_string(),
+                ..CopyReport::default()
+            },
+            journal,
+            library: Library::of(env.roots),
+            temps,
+            cluster: cluster_size(leave.path()).unwrap_or(1),
+            rows_lack: false,
+            bytes: 0,
+            total: 0,
+        }
+    }
+
+    /// Copies `todo`, and ends the job if nothing stops it.
+    pub fn go(mut self, todo: &[(usize, &PlannedGame)]) -> Result<CopyReport, DeviceError> {
+        self.total = (todo.iter().flat_map(|(_, g)| &g.files))
+            .map(|f| f.size)
+            .sum();
+        // One that does not come back as it was written may be the file. Two
+        // in a row are the card.
+        let mut wrong = 0;
+        let mut through = 0;
+        for (n, (item, game)) in todo.iter().enumerate() {
+            let progress = |bytes, total| {
+                (self.env.progress)(CopyProgress {
+                    game: n + 1,
+                    games: todo.len(),
+                    title: game.title.clone(),
+                    bytes,
+                    total,
+                });
+            };
+            self.bytes = through;
+            progress(self.bytes, self.total);
+            let stop = match self.game(*item, game, &progress) {
+                Ok(()) => {
+                    wrong = 0;
+                    self.report.done.push(game.game.clone());
+                    None
+                }
+                Err(Stop::Drop(why)) => {
+                    wrong = if why == CopyWhy::ReadBack {
+                        wrong + 1
+                    } else {
+                        0
+                    };
+                    match self.journal.dropped(*item, why.key()) {
+                        Err(_) => Some(Stop::Pause(Paused::ComputerFull)),
+                        Ok(()) => {
+                            self.report.failed.push((game.game.clone(), why));
+                            (wrong == 2).then_some(Stop::Pause(Paused::CardFailed))
+                        }
+                    }
+                }
+                Err(stop) => Some(stop),
+            };
+            match stop {
+                None | Some(Stop::Drop(_)) => {}
+                Some(Stop::Kill) => return Err(DeviceError::Cancelled),
+                Some(Stop::Pause(why)) => {
+                    let through = self.report.done.len() + self.report.failed.len();
+                    self.report.left = todo.len() - through;
+                    self.report.paused = Some(why);
+                    break;
+                }
+            }
+            through += game.files.iter().map(|f| f.size).sum::<u64>();
+        }
+        self.end()
+    }
+
+    fn end(self) -> Result<CopyReport, DeviceError> {
+        let Run {
+            db,
+            env,
+            journal,
+            report,
+            rows_lack,
+            ..
+        } = self;
+        if report.paused.is_none() {
+            journal.finish()?;
+        }
+        if rows_lack {
+            // They are made again from the journal the next time too.
+            let _ = store_again(db, env.data_dir, &report.job);
+        }
+        Ok(report)
+    }
+
+    fn game(
+        &mut self,
+        item: usize,
+        game: &PlannedGame,
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<(), Stop> {
+        if self.env.cancel.load(Ordering::Relaxed) {
+            return Err(Stop::Pause(Paused::Stopped));
+        }
+        self.card.there()?;
+        let open = self.prepare(game)?;
+        for f in &open.files {
+            self.library.is_same(f)?;
+        }
+        self.has_room(&open)?;
+        (self.journal.open(item, open.clone())).map_err(journal_full)?;
+        self.card.at(Step::Opened, &self.card.root)?;
+        let ready = match self.write(item, &open, progress) {
+            Ok(ready) => ready,
+            Err(Stop::Kill) => return Err(Stop::Kill),
+            Err(stop) => {
+                // Without its card, or with one that fails, it stays for when
+                // the job goes on.
+                self.card.delete_temps(&open)?;
+                self.card.delete_empty(&open.dirs)?;
+                return Err(match stop {
+                    Stop::Pause(Paused::Full) if self.has_room(&open).is_ok() => {
+                        Stop::Drop(CopyWhy::FolderFull)
+                    }
+                    stop => stop,
+                });
+            }
+        };
+        self.name(item, &open, &ready, &[])
+    }
+
+    /// The paths of a game on the card, its temporary names, and the folders
+    /// that are to be made. Nothing has any of its names.
+    fn prepare(&mut self, game: &PlannedGame) -> Result<OpenGame, Stop> {
+        let mut temp = |dir: &str| {
+            let name = format!(".coverly-{}-{}.tmp", self.journal.job(), self.temps);
+            self.temps += 1;
+            join(dir, &name)
+        };
+        let dir_of = |rel: &str| rel.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
+        let folder = (game.new_folder.as_ref()).map(|to| OpenFolder {
+            to: to.clone(),
+            temp: temp(&dir_of(to)),
+        });
+        let files: Vec<OpenFile> = (game.files.iter())
+            .map(|f| OpenFile {
+                root_id: f.root_id.clone(),
+                from: f.from.clone(),
+                to: f.to.clone(),
+                temp: match &folder {
+                    Some(folder) => f.to.replacen(&folder.to, &folder.temp, 1),
+                    None => temp(&dir_of(&f.to)),
+                },
+                size: f.size,
+                mtime_ns: f.mtime_ns,
+            })
+            .collect();
+        let tops: Vec<&str> = match &folder {
+            Some(folder) => vec![&folder.to],
+            None => files.iter().map(|f| &*f.to).collect(),
+        };
+        let mut dirs: Vec<String> = Vec::new();
+        for to in tops {
+            let mut missing = Vec::new();
+            let mut dir = dir_of(to);
+            while !dir.is_empty() && !dirs.contains(&dir) {
+                match real_dir(&self.card.root, &dir) {
+                    Ok(_) => break,
+                    Err(NoWay::Io(e)) if e.kind() == ErrorKind::NotFound => {}
+                    Err(e) => return Err(self.card.no_way(e)),
+                }
+                missing.push(dir.clone());
+                dir = dir_of(&dir);
+            }
+            dirs.extend(missing.into_iter().rev());
+            if self.card.is_taken(to)? {
+                return Err(Stop::Drop(CopyWhy::NameTaken));
+            }
+        }
+        Ok(OpenGame {
+            game: game.game.clone(),
+            title: game.title.clone(),
+            system: game.system.clone(),
+            files,
+            folder,
+            dirs,
+        })
+    }
+
+    fn has_room(&self, open: &OpenGame) -> Result<(), Stop> {
+        let blocks = |bytes: u64| bytes.div_ceil(self.cluster) * self.cluster;
+        let files: u64 = open.files.iter().map(|f| blocks(f.size)).sum();
+        let inner = open.folder.as_ref().map_or(0, |folder| {
+            let mut dirs: Vec<String> = (open.files.iter())
+                .flat_map(|f| folders_of(&f.temp, &folder.temp))
+                .collect();
+            dirs.sort();
+            dirs.dedup();
+            dirs.len() + 1
+        });
+        let needed = files + (open.dirs.len() + inner) as u64 * self.cluster + SPARE;
+        match self.card.watch.free() {
+            Some(free) if free < needed => {
+                self.card.there()?;
+                Err(Stop::Pause(Paused::Full))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Writes the files of a game with their temporary names, and notes that
+    /// they are whole.
+    fn write(
+        &mut self,
+        item: usize,
+        open: &OpenGame,
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<Vec<ReadyFile>, Stop> {
+        for dir in &open.dirs {
+            self.card.make_dir(dir)?;
+        }
+        if let Some(folder) = &open.folder {
+            self.card.make_dir(&folder.temp)?;
+        }
+        let mut ready = Vec::with_capacity(open.files.len());
+        for f in &open.files {
+            if let Some(folder) = &open.folder {
+                for dir in folders_of(&f.temp, &folder.temp) {
+                    if real_dir(&self.card.root, &dir).is_err() {
+                        self.card.make_dir(&dir)?;
+                    }
+                }
+            }
+            ready.push(self.file(f, progress)?);
+        }
+        if let Some(folder) = &open.folder {
+            // Its names go with it, and nobody looks at them again.
+            let mut dirs: Vec<String> = (open.files.iter())
+                .flat_map(|f| folders_of(&f.temp, &folder.temp))
+                .collect();
+            dirs.push(folder.temp.clone());
+            dirs.sort();
+            dirs.dedup();
+            self.card.save_names(&dirs)?;
+        }
+        (self.journal.ready(item, ready.clone())).map_err(journal_full)?;
+        self.card.at(Step::Ready, &self.card.root)?;
+        Ok(ready)
+    }
+
+    fn file(&mut self, f: &OpenFile, progress: &dyn Fn(u64, u64)) -> Result<ReadyFile, Stop> {
+        let (card, library) = (&self.card, &self.library);
+        let from = library.is_same(f)?;
+        let mut source = File::open(&from).map_err(|e| library.broke(f, &e))?;
+        let date = source.metadata().and_then(|m| m.modified());
+        card.there()?;
+        let temp = card.path(&f.temp).map_err(|e| card.no_way(e))?;
+        let double = Double::of(&temp);
+        let mut out = create_new(&temp).map_err(|e| card.broke(e))?;
+        card.at(Step::Temp, &temp)?;
+        let (mut killed, total) = (false, self.total);
+        let bytes = &mut self.bytes;
+        let poured = pour(&mut source, Some(&mut out), self.env.cancel, &mut |n| {
+            *bytes += n;
+            progress(*bytes, total);
+            match act(Step::Part, &temp) {
+                Act::Go => Ok(()),
+                Act::Fail(e) => Err(e),
+                Act::Kill => {
+                    killed = true;
+                    Err(io::Error::other("killed"))
+                }
+            }
+        });
+        let sums = match poured {
+            Ok(sums) => sums,
+            Err(_) if killed => return Err(Stop::Kill),
+            Err(Broke::Stopped) => return Err(Stop::Pause(Paused::Stopped)),
+            Err(Broke::From(e)) => return Err(library.broke(f, &e)),
+            Err(Broke::To(e)) => return Err(card.broke(e)),
+        };
+        if sums.size != f.size {
+            return Err(Stop::Drop(CopyWhy::Changed));
+        }
+        // A date that the card cannot keep is no reason to leave the game.
+        if let Ok(date) = date {
+            let _ = out.set_modified(date);
+        }
+        card.at(Step::Written, &temp)?;
+        out.sync_all().map_err(|e| card.broke(e))?;
+        drop(out);
+        double.clean();
+        card.at(Step::Flushed, &temp)?;
+        let back = match read_back(&temp, self.env.cancel) {
+            Ok(back) => back,
+            Err(Broke::Stopped) => return Err(Stop::Pause(Paused::Stopped)),
+            Err(Broke::From(e) | Broke::To(e)) => return Err(card.broke(e)),
+        };
+        card.at(Step::ReadBack, &temp)?;
+        library.is_same(f)?;
+        let kept = fs::symlink_metadata(&temp).map_err(|e| card.broke(e))?;
+        // Whatever was read, it was of this card.
+        card.there()?;
+        if back != sums {
+            return Err(Stop::Drop(CopyWhy::ReadBack));
+        }
+        Ok(ReadyFile {
+            crc32: sums.crc32,
+            sha1: sums.sha1,
+            mtime_ns: kept.modified().map_or(0, mtime_ns),
+        })
+    }
+
+    /// Gives the files of a game that are whole their names, the sheet last,
+    /// and notes that it is there. `named`: which ones have theirs already.
+    pub fn name(
+        &mut self,
+        item: usize,
+        open: &OpenGame,
+        ready: &[ReadyFile],
+        named: &[bool],
+    ) -> Result<(), Stop> {
+        let card = &self.card;
+        let has = |n: usize| named.get(n).copied().unwrap_or(false);
+        let mut taken = false;
+        let mut given: Vec<usize> = Vec::new();
+        if let Some(folder) = &open.folder {
+            if !has(0) {
+                match self.give(&folder.temp, &folder.to, true)? {
+                    true => {}
+                    false => taken = true,
+                }
+            }
+        } else {
+            for (n, f) in open.files.iter().enumerate() {
+                if has(n) {
+                    given.push(n);
+                    continue;
+                }
+                if !self.give(&f.temp, &f.to, false)? {
+                    taken = true;
+                    break;
+                }
+                given.push(n);
+            }
+        }
+        if taken {
+            // Whoever took the name keeps it, and nobody sees half a game.
+            for n in given {
+                let (f, r) = (&open.files[n], &ready[n]);
+                let path = card.path(&f.to).map_err(|e| card.no_way(e))?;
+                let is_it = card.is_left(&path, f, r, self.env.cancel)?;
+                if is_it {
+                    card.delete(&path)?;
+                }
+            }
+            card.delete_temps(open)?;
+            card.delete_empty(&open.dirs)?;
+            return Err(Stop::Drop(CopyWhy::NameTaken));
+        }
+        let dir_of = |rel: &str| rel.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
+        let mut dirs: Vec<String> = match &open.folder {
+            Some(folder) => vec![dir_of(&folder.to)],
+            None => open.files.iter().map(|f| dir_of(&f.to)).collect(),
+        };
+        dirs.extend(open.dirs.iter().map(|d| dir_of(d)));
+        dirs.sort();
+        dirs.dedup();
+        card.save_names(&dirs)?;
+        card.at(Step::NamesFlushed, &card.root)?;
+        card.there()?;
+        self.journal.done(item).map_err(journal_full)?;
+        card.at(Step::Done, &card.root)?;
+        self.rows_lack |=
+            store_rows(self.db, &self.storage, &self.report.job, &[(open, ready)]).is_err();
+        self.card.at(Step::Stored, &self.card.root)
+    }
+
+    /// Gives `temp` its name, unless something has it: `false` then.
+    fn give(&self, temp: &str, to: &str, is_dir: bool) -> Result<bool, Stop> {
+        let card = &self.card;
+        card.there()?;
+        let temp = card.path(temp).map_err(|e| card.no_way(e))?;
+        let to = match card.path(to) {
+            Ok(to) => to,
+            Err(NoWay::Bad | NoWay::Link) => return Ok(false),
+            Err(e) => return Err(card.no_way(e)),
+        };
+        let double = Double::of(&to);
+        let done = match is_dir {
+            true => rename_dir_noclobber(&temp, &to),
+            false => rename_noclobber_indexed(&temp, &to),
+        };
+        match done {
+            Ok(()) => {
+                double.clean();
+                card.at(Step::Named, &to)?;
+                Ok(true)
+            }
+            Err(e) if is_taken(&e) => Ok(false),
+            Err(e) => Err(card.broke(e)),
+        }
+    }
+}
+
+/// Something has the name already.
+fn is_taken(e: &io::Error) -> bool {
+    use ErrorKind::{AlreadyExists, DirectoryNotEmpty, IsADirectory};
+    matches!(e.kind(), AlreadyExists | DirectoryNotEmpty | IsADirectory)
+}
+
+/// Notes in the database the files that Coverly left, whole.
+fn store_rows(
+    db: &mut LibraryDb,
+    storage: &str,
+    job: &str,
+    games: &[(&OpenGame, &[ReadyFile])],
+) -> Result<(), DeviceError> {
+    let tx = (db.conn_mut()).transaction_with_behavior(TransactionBehavior::Immediate)?;
+    {
+        let mut insert = tx.prepare_cached(
+            "INSERT OR REPLACE INTO device_left
+               (storage_id, rel_path, game_id, part, size, mtime_ns, crc32, sha1, verified, job)
+             SELECT ?1, ?2, (SELECT id FROM games WHERE id = ?3),
+               COALESCE((SELECT role FROM files WHERE root_id = ?4 AND rel_path = ?5
+                         AND role IN ('update', 'dlc')), 'rom'), ?6, ?7, ?8, ?9, 1, ?10
+             WHERE EXISTS (SELECT 1 FROM device_storages WHERE id = ?1)",
+        )?;
+        for (open, ready) in games {
+            for (f, r) in open.files.iter().zip(*ready) {
+                insert.execute(params![
+                    storage,
+                    f.to,
+                    open.game,
+                    f.root_id,
+                    f.from,
+                    i64::try_from(f.size).unwrap_or(i64::MAX),
+                    r.mtime_ns,
+                    r.crc32,
+                    r.sha1,
+                    job
+                ])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// The rows of every game that `job` left, from its journal.
+pub(super) fn store_again(
+    db: &mut LibraryDb,
+    data_dir: &Path,
+    job: &str,
+) -> Result<(), DeviceError> {
+    use super::journal::{device_job, GameState};
+    let read = device_job(data_dir, job)?;
+    let games: Vec<(&OpenGame, &[ReadyFile])> = (read.games.iter())
+        .filter(|g| g.state == GameState::Done)
+        .filter_map(|g| Some((g.open.as_ref()?, g.ready.as_deref()?)))
+        .collect();
+    store_rows(db, &read.tag.storage, job, &games)
+}
+
+/// Copies the games of `plan` to the card of `leave`. What stops it leaves
+/// the job paused, with the games before whole.
+pub fn copy_games(
+    db: &mut LibraryDb,
+    leave: WriteLeave,
+    plan: &DevicePlan,
+    env: &CopyEnv,
+) -> Result<CopyReport, DeviceError> {
+    if leave.storage() != plan.storage || plan.games.is_empty() {
+        return Err(DeviceError::BadChoice);
+    }
+    let _lease = StorageLease::take(env.library_dir, leave.storage())?;
+    if let Some(job) = paused_job(env.data_dir, leave.storage())? {
+        return Err(DeviceError::Busy { job });
+    }
+    let tag = DeviceTag::of(db, leave.storage())?;
+    may_begin(&leave, env)?;
+    let journal = DeviceJournal::begin(leave.path(), env.data_dir, tag, None, &plan.games)?;
+    let run = Run::new(db, env, &leave, journal, 0);
+    let todo: Vec<(usize, &PlannedGame)> = plan.games.iter().enumerate().collect();
+    run.go(&todo)
+}
+
+/// The card is there and can be written on.
+pub(super) fn may_begin(leave: &WriteLeave, env: &CopyEnv) -> Result<(), DeviceError> {
+    (leave.watch(&env.write).may_write()).map_err(|e| match e {
+        CardFileError::ReadOnly => DeviceError::ReadOnly,
+        _ => DeviceError::NotConnected,
+    })
+}
