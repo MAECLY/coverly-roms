@@ -143,7 +143,7 @@ fn covers_of_two_old_roots_move_together() {
     assert!(root
         .join(format!("{media}/atari2600/covers/Pong.png"))
         .is_file());
-    assert!(!root.join("downloaded_media").exists());
+    assert!(!root.join("downloaded_media/atari2600").exists());
     undo_job(data.path(), &done.job.unwrap()).unwrap();
     assert_eq!(tree(root), before);
 
@@ -442,4 +442,25 @@ fn moved_covers_keep_their_origin_and_choice() {
     undo_job(data.path(), &done.job.unwrap()).unwrap();
     assert_eq!(origin_of_file(&rows, Media::Cover, &at("a2600")), known);
     assert_eq!(fs::read(&choices_file).unwrap(), before);
+}
+
+/// Its folder at the root is what says that it is an ES-DE card: without
+/// it, the `Imgs` beside the games would.
+#[test]
+fn a_moved_card_is_still_recognised() {
+    let (card, data) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let root = card.path();
+    write(root, "ROMs/snes/Zelda.sfc", "x");
+    write(root, "ROMs/snes/Imgs/Other.png", "x");
+    write(root, "ES-DE/settings/es_settings.xml", "<x/>");
+    write(root, "downloaded_media/snes/covers/Zelda.png", "cover");
+    let layout = || coverly_core::profiles::detect(root)[0].profile_id.clone();
+    assert_eq!(layout(), "esde");
+    let before = tree(root);
+    let done = go(root, data.path(), &plan(root, "esde")).unwrap();
+    assert_eq!(done.moved, 1);
+    assert_eq!(layout(), "esde");
+    assert!(!root.join("downloaded_media/snes").exists());
+    undo_job(data.path(), &done.job.unwrap()).unwrap();
+    assert_eq!(tree(root), before);
 }
