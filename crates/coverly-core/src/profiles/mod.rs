@@ -348,6 +348,9 @@ pub struct Profile {
     /// Names the frontend had in earlier versions, newest first (system
     /// id → names). A folder with one of them is still its own.
     pub older_folders: BTreeMap<String, Vec<String>>,
+    /// Extensions the frontend does not list (system id → extensions, see
+    /// [`frontends::Unlisted`]). Empty: not known.
+    pub unlisted: BTreeMap<String, Vec<String>>,
     /// Folder the frontend keeps the art of a system in, where it is not
     /// the one of its games (system id → name; muOS's catalogue). When it
     /// is not empty, a system that is not here has none.
@@ -418,6 +421,13 @@ impl Profile {
     /// The slot for `media`, if this layout can store it.
     pub fn slot(&self, media: Media) -> Option<&MediaSlot> {
         self.slots.get(&media)
+    }
+
+    /// Whether the frontend is known not to list files of `system_id` with
+    /// `ext` (without the dot, any case); devices spec V20.
+    pub fn hides(&self, system_id: &str, ext: &str) -> bool {
+        (self.unlisted.get(system_id))
+            .is_some_and(|all| all.iter().any(|e| e.eq_ignore_ascii_case(ext)))
     }
 
     /// Whether a `system` ROM inside a `kind` container is moved as it is

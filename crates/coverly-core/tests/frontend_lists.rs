@@ -90,3 +90,80 @@ fn an_older_name_belongs_to_a_system_of_ours() {
         assert!(names.iter().all(|n| is_windows_safe(n)), "{id}");
     }
 }
+
+/// The formats each frontend does not list (devices spec V20).
+mod formats {
+    use super::*;
+    use coverly_core::profiles::{builtin_profiles, Profile, ProfileFolder};
+
+    fn profile(id: &str) -> Profile {
+        (builtin_profiles().into_iter().find(|p| p.id == id)).unwrap()
+    }
+
+    #[test]
+    fn rows_are_sorted_and_unique() {
+        for table in [
+            ESDE_UNLISTED,
+            BATOCERA_UNLISTED,
+            BATOCERA_ONLY_UNLISTED,
+            KNULLI_ONLY_UNLISTED,
+        ] {
+            assert!(table.windows(2).all(|w| w[0].0 < w[1].0));
+            for (id, exts) in table {
+                assert!(!exts.is_empty(), "{id}");
+                assert!(exts.windows(2).all(|w| w[0] < w[1]), "{id}");
+            }
+        }
+        for id in ["batocera", "knulli"] {
+            for (system, exts) in profile(id).unlisted {
+                let once: BTreeSet<_> = exts.iter().collect();
+                assert_eq!(once.len(), exts.len(), "{id} {system}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_row_is_a_system_and_an_extension_of_ours() {
+        let db = SystemDb::builtin();
+        for id in ["esde", "batocera", "knulli"] {
+            let p = profile(id);
+            for (system_id, exts) in &p.unlisted {
+                let system = db.get(system_id).expect(system_id);
+                assert_ne!(
+                    p.folders.get(system_id),
+                    Some(&ProfileFolder::Absent),
+                    "{id} has no folder for {system_id}"
+                );
+                for ext in exts {
+                    assert!(
+                        (system.extensions.iter().chain(&system.weak_extensions)).any(|e| e == ext)
+                            || (ext == "m3u" && system.multi_file),
+                        "{system_id} {ext}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_three_profiles_know_their_formats() {
+        let known: Vec<String> = builtin_profiles()
+            .into_iter()
+            .filter(|p| !p.unlisted.is_empty())
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(known, ["esde", "batocera", "knulli"]);
+    }
+
+    #[test]
+    fn the_table_hides_these() {
+        let (esde, batocera, knulli) = (profile("esde"), profile("batocera"), profile("knulli"));
+        assert!(esde.hides("3ds", "CIA") && !esde.hides("3ds", "3ds"));
+        // It depends on the platform.
+        assert!(!esde.hides("ps2", "zso"));
+        assert!(knulli.hides("switch", "nsz") && knulli.hides("nds", "dsi"));
+        assert!(!batocera.hides("nds", "dsi"));
+        // Not known.
+        assert!(!profile("anbernic-stock").hides("3ds", "cia"));
+    }
+}

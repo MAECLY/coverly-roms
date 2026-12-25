@@ -260,6 +260,7 @@ impl ProfileFile {
             arcade_order: vec!["fbneo".to_string(), "mame".to_string()],
             known_folders: Vec::new(),
             older_folders: BTreeMap::new(),
+            unlisted: BTreeMap::new(),
             art_folders: self.art_folders.clone(),
             old_slots,
             art_elsewhere: false,

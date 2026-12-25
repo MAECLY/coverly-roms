@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::frontends::{
-    BATOCERA_OLDER, BATOCERA_SYSTEMS, ESDE_SYSTEMS, KNULLI_SYSTEMS, MUOS_CATALOGUE,
+    Unlisted, BATOCERA_OLDER, BATOCERA_ONLY_UNLISTED, BATOCERA_SYSTEMS, BATOCERA_UNLISTED,
+    ESDE_SYSTEMS, ESDE_UNLISTED, KNULLI_ONLY_UNLISTED, KNULLI_SYSTEMS, MUOS_CATALOGUE,
 };
 use super::{
     default_accepts_containers, default_container_overrides, DiscLayout, FolderNaming, ImageFormat,
@@ -621,6 +622,15 @@ fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
 }
 
+/// The rows of `tables` together.
+fn unlisted(tables: &[Unlisted]) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (id, exts) in tables.iter().flat_map(|t| t.iter()) {
+        out.entry(id.to_string()).or_default().extend(strings(exts));
+    }
+    out
+}
+
 /// Every art folder name of every built-in profile, deduplicated
 /// case-insensitively (spec 2026-10-26-pc-arcade P4): inside a
 /// folder-per-game system, art Coverly wrote under another profile is
@@ -715,6 +725,7 @@ pub fn builtin_profiles() -> Vec<Profile> {
         Profile {
             folders: frontend_folders(ESDE, &[ESDE_FOLDERS]),
             known_folders: strings(ESDE_SYSTEMS),
+            unlisted: unlisted(&[ESDE_UNLISTED]),
             folder_game_suffix: ps3_folder_suffix(),
             disc_layout: GAME_FOLDER,
             // ES-DE `Utils::FileSystem::getStem` returns a directory's
@@ -770,6 +781,7 @@ pub fn builtin_profiles() -> Vec<Profile> {
         Profile {
             folders: frontend_folders(BATOCERA, &[BATOCERA_FOLDERS, BATOCERA_ONLY]),
             known_folders: strings(BATOCERA_SYSTEMS),
+            unlisted: unlisted(&[BATOCERA_UNLISTED, BATOCERA_ONLY_UNLISTED]),
             older_folders: BATOCERA_OLDER
                 .iter()
                 .map(|(id, names)| (id.to_string(), strings(names)))
@@ -779,6 +791,7 @@ pub fn builtin_profiles() -> Vec<Profile> {
         Profile {
             folders: frontend_folders(BATOCERA, &[BATOCERA_FOLDERS, KNULLI_FOLDERS]),
             known_folders: strings(KNULLI_SYSTEMS),
+            unlisted: unlisted(&[BATOCERA_UNLISTED, KNULLI_ONLY_UNLISTED]),
             ..batocera_profile("knulli", "Knulli")
         },
         Profile {
@@ -1050,6 +1063,7 @@ fn profile(
         arcade_order: strings(&DEFAULT_ARCADE),
         known_folders: Vec::new(),
         older_folders: BTreeMap::new(),
+        unlisted: BTreeMap::new(),
         art_folders: BTreeMap::new(),
         old_slots: HashMap::new(),
         art_elsewhere: false,
